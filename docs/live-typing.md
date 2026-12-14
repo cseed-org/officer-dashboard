@@ -69,16 +69,17 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   before leaving or rejoining that record. Each POST has a five-second deadline. Drafts are sent at most
   every ~300 ms. Unknown `conn` is 404 (the client reconnects), too large 413, too fast 429.
 - **Saves.** Once a form's write succeeds, it calls `presence.saved(text)`, which sends the
-  text as `saved`; a failed or cancelled save sends nothing. Peers are told who saved the field,
-  never the text: each tab reads the record through its page's own endpoint (`stored` in
-  `web/src/lib/live.ts`) and takes what it holds. It reads again after its own save if another tab
-  was heard of in the field, and only the newest read counts, so the record decides which save is
-  newest. A read that fails on the server or network is tried again after five seconds. A tab
-  with no local edits takes the text in place ("Updated with Alex's saved changes.", which fades). A tab with edits shows a
-  warning, and its save first asks "Alex changed this while you were editing", with **Keep
-  yours** or **Take theirs**. Create-only fields (comments, check-ins, audit notes, outreach
-  entries) use `usePresence(record, field, { overwrites: false })`: peers and "typing…" show,
-  but saving one adds an entry, so it never sends `saved` or asks.
+  text as `saved`; a failed or cancelled save sends nothing. Peers are told who saved the
+  field, never the text: each tab reads the record through its page's own endpoint (`stored` in
+  `web/src/lib/live.ts`) and takes what it holds. It also reads once after each own save, which
+  stands until that read finds other text. Only the newest read counts, so the record decides
+  which save is newest. A read that fails, other than with a 4xx, is tried again after five
+  seconds. Text found without a save notice is shown as "Someone"'s. A tab with no local edits
+  takes the text in place ("Updated with Alex's saved changes.", which fades). A tab with edits
+  shows a warning, and its save first asks "Alex changed this while you were editing", with
+  **Keep yours** or **Take theirs**. Create-only fields (comments, check-ins, audit notes,
+  outreach entries) use `usePresence(record, field, { overwrites: false })`: peers and
+  "typing…" show, but saving one adds an entry, so it never sends `saved` or asks.
 - **Reconnects.** The client reconnects with backoff (1 s doubling to 30 s, with jitter), when
   the tab becomes visible, and after 70 s with no data; it then rejoins and resends open drafts.
   A lost join response also triggers a reconnect. After rejoining, the tab reads the record again

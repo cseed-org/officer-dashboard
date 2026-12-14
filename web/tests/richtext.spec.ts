@@ -395,16 +395,19 @@ test.describe('Live client', () => {
     /** Set to hold back the answers of the reads that start meanwhile. */
     let gate: Promise<void> | undefined;
     let status: number;
+    /** The connection drops after the headers. */
+    let cut: boolean;
     const heard = (id: string, saved: boolean) =>
       client.handle('state', { record: 'contact:1', conn: 'tab-' + id, user: { id, name: id, avatarUrl: null }, field: 'notes', editing: !saved, saved });
     const newest = () => notes.lastSaved()?.text;
 
     test.beforeEach(() => {
-      [record, reads, gate, status] = ['v1', 0, undefined, 200];
+      [record, reads, gate, status, cut] = ['v1', 0, undefined, 200, false];
       globalThis.fetch = (async (url: string, init?: RequestInit) => {
         if (init?.method === 'POST') return new Response(null, { status: 204 });
         if (url !== '/api/contacts/1') return new Response(new ReadableStream(), { headers: { 'Content-Type': 'text/event-stream' } });
         reads++;
+        if (cut) return new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) }), { headers: { 'Content-Type': 'application/json' } });
         const answer = Response.json({ contact: { id: '1', notes: record } }, { status });
         await gate;
         return answer;
@@ -422,23 +425,35 @@ test.describe('Live client', () => {
       globalThis.fetch = realFetch;
     });
 
-    test('yours over an older one, a later one over yours', async () => {
+    test('yours over an older one at once, whatever the read does, and a later one over yours', async () => {
       heard('ada', true);
       await expect.poll(newest).toBe('v1');
       record = 'v2';
+      status = 503;
       notes.saved('v2');
-      await expect.poll(newest).toBe('v2');
+      expect(newest()).toBeUndefined();
+      await expect.poll(() => reads).toBe(2);
+      status = 200;
+      notes.saved('v2');
+      await expect.poll(() => reads).toBe(3);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(newest()).toBeUndefined();
       record = 'v3';
       heard('ada', true);
       await expect.poll(newest).toBe('v3');
       expect(notes.lastSaved()?.user.id).toBe('ada');
+      // Put back to what this tab saved: news all the same.
+      record = 'v2';
+      heard('ada', true);
+      await expect.poll(newest).toBe('v2');
     });
 
-    test('a newer one whose notice never came is found after your own save', async () => {
-      heard('ada', false);
+    test('a newer one is found after your own save, with its notice lost and their typing late', async () => {
       record = 'v2';
       notes.saved('v1');
       await expect.poll(newest).toBe('v2');
+      heard('ada', false);
+      expect(notes.lastSaved()).toMatchObject({ text: 'v2', user: { name: 'Someone' } });
     });
 
     test('a read from before your own save does not win over it', async () => {
@@ -449,10 +464,10 @@ test.describe('Live client', () => {
       gate = undefined;
       record = 'v2';
       notes.saved('v2');
-      await expect.poll(newest).toBe('v2');
       release();
       await new Promise((r) => setTimeout(r, 50));
-      expect(newest()).toBe('v2');
+      expect(reads).toBe(2);
+      expect(newest()).toBeUndefined();
     });
 
     test('your own save from another tab counts, and is not shown as someone else in the field', async () => {
@@ -461,19 +476,15 @@ test.describe('Live client', () => {
       expect(notes.peers()).toEqual([]);
     });
 
-    test('nobody else in the field: your save reads nothing', async () => {
-      notes.saved('v2');
-      await new Promise((r) => setTimeout(r, 50));
-      expect(reads).toBe(0);
-    });
-
-    test('a read the server fails is tried again', async () => {
-      status = 503;
-      heard('ada', true);
-      await expect.poll(() => reads).toBe(1);
-      status = 200;
-      await expect.poll(newest, { timeout: 8_000 }).toBe('v1');
-    });
+    for (const how of ['the server fails', 'the connection cuts off'])
+      test(`a read ${how} is tried again`, async () => {
+        if (how === 'the server fails') status = 503;
+        else cut = true;
+        heard('ada', true);
+        await expect.poll(() => reads).toBe(1);
+        [status, cut] = [200, false];
+        await expect.poll(newest, { timeout: 8_000 }).toBe('v1');
+      });
   });
 
   test('a stalled draft times out and queued saves, refocus and leave still run', async () => {

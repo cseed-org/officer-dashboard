@@ -34,7 +34,7 @@ export interface Presence {
   readonly field: string;
   /** Other people in this field. */
   peers(): Peer[];
-  /** What the record held when it was last read here, after another tab saved this field. */
+  /** Text the record was found to hold that this tab did not save. Null after its own save. */
   lastSaved(): Saved | null;
   /** The last text this tab saved in this field (its form called `saved`). */
   ownSave(): { text: string; at: number } | null;
@@ -111,8 +111,8 @@ class LiveClient {
   private mine = new Map<string, Mine>();
   private saves = new Map<string, Saved>();
   private ownSaves = new Map<string, { text: string; at: number }>();
-  /** Per field: the last other tab heard of there, which may have saved it. */
-  private seen = new Map<string, LiveUser>();
+  /** Fields someone may save while the stream is down: read again after a reconnect. */
+  private seen = new Set<string>();
   private reads = new Map<string, number>();
   private clock = 0;
   private sendTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -173,14 +173,15 @@ class LiveClient {
   markSaved(record: string, field: string, text: string) {
     const key = record + '\n' + field;
     this.ownSaves.set(key, { text, at: ++this.clock });
+    this.saves.delete(key);
     this.notify(record);
     this.setMine(record, field, { text, saved: true }, 0);
-    // Their save may be older than this one or newer: the record tells.
-    if (this.seen.has(key)) void this.reload(record, field);
+    // Someone may have saved since, heard of or not: the record tells.
+    void this.reload(record, field);
   }
 
   /** Take what the record holds now. Only the newest read of a field counts. */
-  private async reload(record: string, field: string) {
+  private async reload(record: string, field: string, user: LiveUser = { id: '', name: 'Someone', avatarUrl: null }) {
     const key = record + '\n' + field;
     const at = ++this.clock;
     this.reads.set(key, at);
@@ -189,12 +190,13 @@ class LiveClient {
     try {
       text = ((await stored[kind]?.(id, this.records.get(record)?.within ?? '')) as Record<string, unknown> | undefined)?.[field];
     } catch (err) {
-      if (err instanceof ApiCallError && (err.status === 0 || err.status >= 500))
-        setTimeout(() => this.reads.get(key) === at && void this.reload(record, field), READ_RETRY);
+      if (!(err instanceof ApiCallError && err.status >= 400 && err.status < 500))
+        setTimeout(() => this.reads.get(key) === at && void this.reload(record, field, user), READ_RETRY);
       return;
     }
-    const user = this.seen.get(key);
-    if (this.reads.get(key) !== at || !user || (typeof text !== 'string' && text !== null)) return;
+    if (this.reads.get(key) !== at || (typeof text !== 'string' && text !== null)) return;
+    // Nobody saved over this tab's own text: the page may load newer text later, so keep none.
+    if (!user.id && text === this.ownSaves.get(key)?.text) return;
     this.saves.set(key, { user, text: text ?? '', at });
     this.notify(record);
   }
@@ -256,7 +258,7 @@ class LiveClient {
     this.enqueue(record, async () => {
       membership.joined = await this.post({ op: 'join', record });
       if (!membership.joined && r.membership === membership) r.membership = null;
-      if (membership.joined) for (const key of this.seen.keys()) if (key.startsWith(record + '\n')) void this.reload(record, key.slice(record.length + 1));
+      if (membership.joined) for (const key of this.seen) if (key.startsWith(record + '\n')) void this.reload(record, key.slice(record.length + 1));
     });
     // Snapshot open drafts now so edits during the join follow them in order.
     for (const m of this.mine.values())
@@ -305,7 +307,7 @@ class LiveClient {
     this.saves.clear();
     this.pending.clear();
     // Anyone may save over an open draft while the stream is down.
-    for (const key of this.mine.keys()) if (!this.seen.has(key)) this.seen.set(key, { id: '', name: 'Someone', avatarUrl: null });
+    for (const key of this.mine.keys()) this.seen.add(key);
     for (const [rec, r] of this.records) {
       r.membership = null;
       if (r.peers.size) {
@@ -404,8 +406,8 @@ class LiveClient {
       for (const [k, p] of r.peers) if (p.conn === e.conn) r.peers.delete(k);
     } else if (type === 'state' && e.conn && e.user && e.field) {
       const key = e.conn + '|' + e.field;
-      this.seen.set(e.record + '\n' + e.field, e.user);
-      if (e.saved) void this.reload(e.record, e.field);
+      this.seen.add(e.record + '\n' + e.field);
+      if (e.saved) void this.reload(e.record, e.field, e.user);
       if (!e.editing && !e.saved) r.peers.delete(key);
       else {
         const prev = r.peers.get(key);
