@@ -232,7 +232,7 @@ them. Playwright gets a PR of its own, because a person has to move the image in
 them. Updates recognized as major
 receive the `major-update` label — created on the fly if missing — and require
 manual review and merging. PRs with missing, incomplete or unrecognized metadata
-wait for a person too, without a label. Docker updates are often among them:
+wait for a person too; the workflow adds no `major-update` label to them. Docker updates are often among them:
 Dependabot gives no update type for a new digest or for a tag such as
 `26-bookworm-slim`. A tag with a full version, such as `1.27.5-bookworm`, can have
 one, and then follows the same rules as any other update. Node upgrades stay on LTS majors; odd-numbered Node majors are excluded from automatic dependency updates.
