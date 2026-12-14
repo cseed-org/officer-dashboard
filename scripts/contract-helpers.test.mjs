@@ -84,7 +84,7 @@ test('M-058: parity detects response, request, query, method, path and missing e
   }
   assert.deepEqual(compare({}), ['example: missing endpoint']);
   assert.deepEqual(compare({ example: endpoint, extra: endpoint }), ['extra: missing endpoint']);
-  assert.deepEqual(compareEndpoints({ search: endpoint }, { search: { ...endpoint, response: z.string(), path: '/wrong' }, authDev: endpoint }, z.toJSONSchema), ['search.path']);
+  assert.deepEqual(compareEndpoints({ search: endpoint }, { search: { ...endpoint, response: z.string(), path: '/wrong' }, authDev: endpoint }, z.toJSONSchema), ['search.path', 'search.response']);
 });
 
 test('the contract check sends no fixed "needed by" date: the server refuses one once it has passed', () => {

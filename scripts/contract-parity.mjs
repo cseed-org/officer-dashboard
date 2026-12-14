@@ -5,10 +5,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
-// Dev login endpoints exist in only one copy; Search's validation is reconciled by PR 5.
-// Search method, path and auth still have to match.
+// Dev login endpoints exist in only one copy.
 const developmentOnly = new Set(['authDev', 'authDevInfo']);
-const searchSchemas = new Set(['query', 'response']);
 
 export function compareEndpoints(canonical, browser, toJSONSchema) {
   const differences = [];
@@ -18,7 +16,6 @@ export function compareEndpoints(canonical, browser, toJSONSchema) {
     if ((!canonical[name] || !browser[name]) && developmentOnly.has(name)) continue;
     if (!canonical[name] || !browser[name]) { differences.push(`${name}: missing endpoint`); continue; }
     for (const key of new Set([...Object.keys(canonical[name]), ...Object.keys(browser[name])])) {
-      if (name === 'search' && searchSchemas.has(key)) continue;
       try { assert.deepStrictEqual(shape(canonical[name][key]), shape(browser[name][key])); }
       catch { differences.push(`${name}.${key}`); }
     }
@@ -39,7 +36,7 @@ export async function checkContractParity(root) {
     const { canonical, browser, z } = await import(pathToFileURL(outfile).href);
     const differences = compareEndpoints(canonical, browser, z.toJSONSchema);
     if (differences.length) throw new Error(`Contract copies differ: ${differences.join(', ')}`);
-    console.log('Canonical and browser endpoint contracts match (documented dev/Search exceptions).');
+    console.log('Canonical and browser endpoint contracts match (documented dev exceptions).');
     return browser;
   } finally { rmSync(work, { recursive: true, force: true }); }
 }

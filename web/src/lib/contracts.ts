@@ -30,7 +30,6 @@ import {
   DESIGN_INDICATORS,
   DESIGN_STAGES,
   DESIGN_TYPES,
-  SEARCH_KINDS,
   FINANCE_REPORTS,
   FISCAL_PERIOD_STATUSES,
   FORM990_PARTS,
@@ -1503,21 +1502,35 @@ export type AgentJobCompleteRequest = z.infer<typeof AgentJobCompleteRequest>;
 export const HealthResponse = z.object({ ok: z.literal(true), db: z.boolean(), version: z.string().optional() });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 
-// ───────────────────────────── Search (Go backend, v2) ─────────────────────────────
+// ───────────────────────────── Search ─────────────────────────────
 
-export type SearchKind = (typeof SEARCH_KINDS)[number];
+export const SearchKind = z.enum(['event', 'request', 'user', 'account', 'contact']);
 
-/** GET /api/search?q=&limit= */
-export const SearchQuery = z.object({ q: z.string().max(100), limit: z.coerce.number().int().min(1).max(50).optional() });
+/**
+ * GET /api/search?q=<text>&limit=<1..50, default 20> — the sidebar search. Matches
+ * case-insensitively on event names and locations, request numbers, titles and vendors, user
+ * names and emails, and account names and codes.
+ */
+export const SearchQuery = z.object({
+  q: z.string().trim().min(1).max(100),
+  limit: QueryInt.min(1).max(50).default(20),
+});
 export type SearchQuery = z.infer<typeof SearchQuery>;
+
+/** `href` is an app path: /events?id=<id>, /finance?id=<id>, /admin or /finance?tab=reports&report=trial-balance. */
 export const SearchResult = z.object({
-  kind: z.enum(SEARCH_KINDS),
-  id: z.string(),
+  kind: SearchKind,
+  id: Id,
   title: z.string(),
   subtitle: z.string(),
   href: z.string(),
 });
 export type SearchResult = z.infer<typeof SearchResult>;
+
+/**
+ * Users need Edit officers or Deactivate accounts; accounts and other officers' drafts need
+ * Approve purchases (owners hold all three). Best matches first, at most `limit` results.
+ */
 export const SearchResponse = z.object({ results: z.array(SearchResult) });
 export type SearchResponse = z.infer<typeof SearchResponse>;
 
