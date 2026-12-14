@@ -571,8 +571,9 @@ is verified. Never delete the marker just to make another poll proceed.
    the timer. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
    step 7 of [Markers from 1.0.0 and older](#markers-from-100-and-older). A leftover
    `.update-before.db.partial` is an unfinished copy: never rename or restore it; `cleanup`
-   removes it. If `cleanup` says that this update did not save the checkpoint, somebody
-   saved it by hand: keep it until you know what it is for, then run `cleanup` without
+   removes it. If `cleanup` says that this update did not save the checkpoint, its origin is
+   unknown: it may have been saved by hand or by 1.0.0 or older, or its record may be lost.
+   Copy it out of `/data` to a safe place first, then run `cleanup` without
    `--transaction '<transaction>'`.
 
 A pre-swap sink outage that recovers normally is retried automatically, with a longer wait
