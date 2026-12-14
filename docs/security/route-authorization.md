@@ -320,8 +320,7 @@ These exist only in binaries built with the `dev` tag (`devauth_on.go`); the rel
 
 ## Inventory accounting
 
-- [`routes.txt`](../../server/internal/api/testdata/routes.txt) lists every registration, read from the source: explicit method/pattern registrations, not implicit HEAD/ServeMux redirects, synthetic MCP tools, or static assets individually. The three in `devauth_on.go` exist only with the dev tag.
-- `TestRouteInventory` fails when that file is out of date. Rewrite it with `go test ./internal/api -run TestRouteInventory -update`.
+- The tables list explicit method/pattern registrations, not implicit HEAD/ServeMux redirects, synthetic MCP tools, or static assets individually. The three in `devauth_on.go` exist only with the dev tag.
 - `TestRouteAuthorizationMatrixListsEveryRoute` fails when a registered route has no row here, or a row has no route. It does not check what a row says: read the handler.
 
 ## Findings fixed in this branch
