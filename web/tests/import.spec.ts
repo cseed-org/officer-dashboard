@@ -373,7 +373,7 @@ test('members: a name match and duplicate events wait under Needs review until a
 test('events: a result goes when the form changes or the next try fails', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const metrics = { registered: 2, checkedIn: 0, reflections: 0, matchedReflections: 0, unmatchedReflections: 0, checkInRate: 0, reflectionRate: 0 };
-  const answer = { eventId: null, event: null, chosen: null, kind: 'luma_guests', dryRun: true, status: 'previewed', rows: 2, created: 2, updated: 0, skipped: 0, errors: [], metrics, people: null, nameMatches: [], sharedNames: [], similarEvent: { id: 'ev-x', name: 'Event X', startsAt: '2026-10-21T18:00:00-07:00', shared: 2, people: 2 }, hold: null, previousImport: null };
+  let answer: object = { eventId: null, event: null, chosen: null, kind: 'luma_guests', dryRun: true, status: 'previewed', rows: 2, created: 2, updated: 0, skipped: 0, errors: [], metrics, people: null, nameMatches: [], sharedNames: [], similarEvent: { id: 'ev-x', name: 'Event X', startsAt: '2026-10-21T18:00:00-07:00', shared: 2, people: 2 }, hold: null, previousImport: null };
   let fail = false;
   let release = () => {};
   let held = Promise.resolve();
@@ -412,6 +412,21 @@ test('events: a result goes when the form changes or the next try fails', async 
   await expect(event).toBeDisabled();
   release();
   await expect(result).toBeVisible();
+  await expect(event).toBeEnabled();
+
+  // Nor under "Different event", which ends with another check.
+  answer = { ...answer, event: { id: 'ev-x', name: 'Event X', startsAt: '2026-10-21T18:00:00-07:00' }, chosen: { id: 'hold-1', at: '2026-10-22T18:00:00.000Z', by: null }, similarEvent: null };
+  await check.click();
+  held = new Promise((resolve) => (release = resolve));
+  await page.route('**/api/people/holds/hold-1', async (route) => {
+    await held;
+    return route.fulfill({ json: answer });
+  });
+  page.once('dialog', (d) => void d.accept());
+  await result.getByRole('button', { name: 'Different event' }).click();
+  await expect(event).toBeDisabled();
+  release();
+  await expect(dialog.getByText('Choice removed.')).toBeVisible();
   await expect(event).toBeEnabled();
 
   fail = true;
