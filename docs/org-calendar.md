@@ -125,7 +125,8 @@ there locally, nothing changes in Google) and `invitees` that add people. Adding
 adds them to the organizer's event the way a guest does in Google (a PATCH of the guest list
 only, with `If-Match` and `sendUpdates=all`), when the organizer lets guests invite others
 (`guestsCanInvite`). If they don't, the PATCH is `409`; if Google refuses later, the row
-records it and goes back to the organizer's guest list. Removing someone is `400`, any other
+records it and goes back to the organizer's guest list (a usage limit isn't a refusal: the
+add is retried). Removing someone is `400`, any other
 field `403`, and `DELETE` is `403`: decline it in Google, or ask the organizer.
 
 ## Live updates from Google
