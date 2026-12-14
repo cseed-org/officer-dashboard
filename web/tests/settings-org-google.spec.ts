@@ -96,7 +96,7 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
   await expect(card(page).locator('[data-org-google-note]')).toContainText('disconnected');
   await expect(card(page).locator('[data-org-google-note]')).not.toContainText('myaccount.google.com');
 
-  // A grant left at Google (another connection uses the account): where to remove it.
+  // A grant left at Google (Drive uses the account): where to remove it.
   await page.unroute('**/api/settings/org-google/status');
   await mockStatus(page, STATES.connected!);
   await page.reload();

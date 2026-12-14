@@ -57,7 +57,7 @@ export function OrgGooglePanel({ onStatus }: { onStatus: (st: OrgGoogleStatus) =
         text:
           'Org Google account disconnected. Meetings stay on the dashboard; nothing syncs until it is connected again.' +
           (after.grantKept
-            ? ' Google still lists this dashboard’s access, because another connection here may use the same account or Google didn’t confirm the removal. Once nothing here uses that account, remove the access at myaccount.google.com/connections.'
+            ? ' Google still lists this dashboard’s access, because Drive uses the same account or Google didn’t confirm the removal. Once Drive no longer uses that account, remove the access at myaccount.google.com/connections.'
             : ''),
       });
     } catch (e) {

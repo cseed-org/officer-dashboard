@@ -218,20 +218,11 @@ func (c *Ctx) orgGoogleDisconnect() error {
 
 // revokeOrgGrant asks Google to forget the grant of a disconnected org account and reports
 // whether it did. Revoking ends every grant that Google account gave this OAuth project, so
-// nothing is revoked while Drive or a personal connection uses the same account, or might.
+// nothing is revoked while Drive uses the same account, or when that can't be read.
 func (s *Server) revokeOrgGrant(ctx context.Context, a *store.OrgGoogleAccount) bool {
 	drive, err := s.driveAccount(ctx)
 	if err != nil || drive != nil && drive.Subject == a.Subject {
 		return false
-	}
-	personal, err := s.db.Read().GoogleTokens(ctx)
-	if err != nil {
-		return false
-	}
-	for _, t := range personal {
-		if t.AccountSub == nil || *t.AccountSub == "" || *t.AccountSub == a.Subject {
-			return false
-		}
 	}
 	g := s.google()
 	if g == nil {
