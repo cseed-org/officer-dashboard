@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 
@@ -32,6 +32,12 @@ test('dependency review, doc links and the PR title run inside the required npm-
 
   const standalone = load('pr-title.yml').jobs['pr-title'].steps[0];
   assert.deepEqual([title.run, title.env], [standalone.run, standalone.env], 'the same rule as pr-title.yml');
+});
+
+test('no second workflow reviews dependencies', () => {
+  const workflows = new URL('../.github/workflows/', import.meta.url);
+  const running = (what) => readdirSync(workflows).filter((file) => readFileSync(new URL(file, workflows), 'utf8').includes(what));
+  assert.deepEqual(running('actions/dependency-review-action@'), ['security.yml']);
 });
 
 test('CodeQL reads every command, the Python host scripts and the workflows', () => {
