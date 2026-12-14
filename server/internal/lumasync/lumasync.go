@@ -56,6 +56,9 @@ type Event struct {
 	LumaURL       string // the link pasted on Free
 	LumaID        string // evt- id from an import, when known
 	Cover         func(ctx context.Context) (mime string, body []byte, err error)
+	// Created saves the id of the Luma event Publish just made. Publish calls it before
+	// anything else can fail, so a later try never makes a second one.
+	Created func(lumaEventID string) error
 }
 
 // Link ties an event to its Luma event.
@@ -133,7 +136,7 @@ type Service struct {
 	refreshed map[string]time.Time // event id → last forced refresh
 }
 
-// New builds the Service. Nothing runs until Start.
+// New builds the Service. Nothing runs until Run.
 func New(d Deps) *Service {
 	if d.Now == nil {
 		d.Now = time.Now
@@ -233,12 +236,11 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+HookPath, s.hook)
 }
 
-// Start runs the worker (status checks, Plus pushes, milestone alerts) until ctx ends.
-func (s *Service) Start(ctx context.Context) {
-	go func() {
-		if err := s.queueUnread(ctx); err != nil {
-			s.d.Log.Warn("luma: queueing status reads failed", "error", err)
-		}
-		s.run(ctx)
-	}()
+// Run is the worker (status checks, Plus pushes, milestone alerts). It returns when ctx ends
+// and the call it is on has finished.
+func (s *Service) Run(ctx context.Context) {
+	if err := s.queueUnread(ctx); err != nil {
+		s.d.Log.Warn("luma: queueing status reads failed", "error", err)
+	}
+	s.run(ctx)
 }

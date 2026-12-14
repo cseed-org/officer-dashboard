@@ -88,6 +88,51 @@ test.describe('Settings', () => {
     expect((await stored(page)).map((p) => p.alt)).toEqual(['One', 'Two']);
   });
 
+  test.describe('while someone else adds one too', () => {
+    const names = async (page: Page) => (await stored(page)).map((p) => p.alt);
+    const save = (page: Page) => bar(page).getByRole('button', { name: 'Save' }).click();
+    const refused = (page: Page) => expect(settingsPanel(page, 'welcome-pictures').getByRole('alert')).toContainText('Someone else changed the pictures');
+    test.beforeEach(async ({ page }) => {
+      await add(page, 'One', BLUE);
+      await add(page, 'Two', BLUE);
+      await page.goto('/');
+      await openSettings(page, 'welcome-pictures');
+      await expect(rows(page)).toHaveCount(2);
+    });
+
+    test('theirs stays when a picture is added here, also after a save that failed half way', async ({ page }) => {
+      await choose(page, picture('mine.png', GOLD), picture('later.png', GOLD));
+      await rows(page).nth(2).locator('.input').fill('Mine');
+      await rows(page).nth(3).locator('.input').fill('Later');
+      await add(page, 'Theirs', WHITE);
+      let sent = 0;
+      await page.route(`**${PATH}`, (r) => (r.request().method() === 'POST' && ++sent === 2 ? r.abort() : r.continue()));
+      await save(page);
+      await expect(settingsPanel(page, 'welcome-pictures').getByRole('alert')).toContainText('later.png wasn’t saved.');
+      await save(page);
+      await expect(bar(page)).toHaveCount(0);
+      expect(await names(page)).toEqual(['One', 'Two', 'Theirs', 'Mine', 'Later']);
+    });
+
+    test('a new picture moved up is refused, theirs stays, and trying again adds nothing twice', async ({ page }) => {
+      const panel = settingsPanel(page, 'welcome-pictures');
+      await choose(page, picture('mine.png', GOLD));
+      await rows(page).nth(2).locator('.input').fill('Mine');
+      await panel.getByRole('button', { name: 'Move picture 3 up' }).click();
+      await add(page, 'Theirs', WHITE);
+      await save(page);
+      await refused(page);
+      const again = page.waitForResponse((r) => r.url().endsWith(PATH));
+      await save(page);
+      expect((await again).status()).toBe(409);
+      await refused(page);
+      expect(await names(page)).toEqual(['One', 'Two', 'Theirs', 'Mine']);
+      expect(await alts(page)).toEqual(['One', 'Mine', 'Two']);
+      await bar(page).getByRole('button', { name: 'Discard' }).click();
+      await expect(rows(page)).toHaveCount(4);
+    });
+  });
+
   test('a file that can’t be used is named, and the good ones are still added', async ({ page }) => {
     await choose(page, { name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') } as ReturnType<typeof picture>, picture('a.png', BLUE));
     const alert = settingsPanel(page, 'welcome-pictures').getByRole('alert');

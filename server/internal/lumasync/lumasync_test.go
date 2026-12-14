@@ -495,6 +495,171 @@ func TestPlusAdoptsLinkedEvents(t *testing.T) {
 	if v := e.view("ev-old"); v.LumaEventID != nil {
 		t.Fatal("a past event was adopted")
 	}
+	// A link Luma cannot resolve is an error on the event, never a new Luma event.
+	e.event("ev-bad", "published", "https://lu.ma/no-such-event", e.now.Add(9*24*time.Hour))
+	for _, status := range []int{0, 404} { // Luma's "no entity" answer, then a plain 404
+		mock.After = func(op string) int {
+			if op == "GET /v1/entities/lookup" {
+				return status
+			}
+			return 0
+		}
+		e.saved("ev-bad", nil)
+		e.s.Pass(e.ctx)
+		if n := mock.Called("POST /v1/events/create"); n != 0 {
+			t.Fatalf("lookup status %d: created %d Luma events for an unresolved link", status, n)
+		}
+		if v := e.view("ev-bad"); v.LumaEventID != nil || v.SyncError == nil || !strings.Contains(*v.SyncError, "fix the Luma link") {
+			t.Fatalf("lookup status %d: unresolved link %+v", status, v)
+		}
+	}
+	mock.After = nil
+	// The corrected link is adopted at once and clears the error.
+	mock.AddEvent(lumamock.Event{ID: "evt-fixed", Name: "Fixed", StartAt: "2026-12-10T02:00:00Z", EndAt: "2026-12-10T04:00:00Z", Timezone: "America/Los_Angeles"}, "right-link")
+	e.write(func(w *store.Queries) error {
+		return w.UpdateEvent(e.ctx, "ev-bad", store.EventPatch{LumaURL: store.Opt[string]{Set: true, V: "https://lu.ma/right-link"}}, e.now.UnixMilli())
+	})
+	e.saved("ev-bad", nil)
+	e.s.Pass(e.ctx)
+	if v := e.view("ev-bad"); v.LumaEventID == nil || *v.LumaEventID != "evt-fixed" || v.SyncError != nil {
+		t.Fatalf("corrected link %+v", v)
+	}
+	if mock.Called("POST /v1/events/create") != 0 || mock.Called("POST /v1/events/update") != 0 {
+		t.Fatal("adoption wrote to Luma")
+	}
+}
+
+// When the read after a create fails, the new Luma id is kept: the next try sends the event's
+// details to that Luma event and reads its link, and creates nothing.
+func TestPlusFailedReadAfterCreateKeepsTheLumaEvent(t *testing.T) {
+	e, mock := plusEnv(t)
+	e.plan(PlanPlus)
+	e.event("ev-r", "published", "", e.now.Add(96*time.Hour))
+	e.saved("ev-r", nil)
+	mock.After = func(op string) int {
+		if op == "GET /v1/events/get" {
+			return 500
+		}
+		return 0
+	}
+	e.s.Pass(e.ctx)
+	first := e.view("ev-r")
+	if first.SyncError == nil || !strings.Contains(*first.SyncError, "500") {
+		t.Fatalf("the failed read is not shown: %+v", first)
+	}
+	mock.After = nil
+	e.write(func(w *store.Queries) error {
+		return w.UpdateEvent(e.ctx, "ev-r", store.EventPatch{Name: store.Opt[string]{Set: true, V: "Edited meanwhile"}}, e.now.UnixMilli())
+	})
+	e.now = e.now.Add(retryPush + time.Minute)
+	e.s.Pass(e.ctx)
+	if n := mock.Called("POST /v1/events/create"); n != 1 {
+		t.Fatalf("created %d Luma events", n)
+	}
+	v := e.view("ev-r")
+	if first.LumaEventID == nil || v.LumaEventID == nil || *v.LumaEventID != *first.LumaEventID || v.URL == nil || v.SyncError != nil {
+		t.Fatalf("after the retry %+v, before %+v", v, first)
+	}
+	if b := mock.Last("POST /v1/events/update"); b == nil || b["event_id"] != *v.LumaEventID || b["name"] != "Edited meanwhile" {
+		t.Fatalf("update body %v", b)
+	}
+	if e.scalar(`SELECT push_pending FROM luma_links WHERE event_id = 'ev-r'`) != int64(0) {
+		t.Fatal("still queued")
+	}
+}
+
+// What happens here while Luma makes the event does not lose its id.
+func TestPlusKeepsTheNewLumaIDWhateverHappensMeanwhile(t *testing.T) {
+	during := func(t *testing.T, change func(e *env, stop context.CancelFunc) error) (*env, *lumamock.Server, error) {
+		e, mock := plusEnv(t)
+		e.plan(PlanPlus)
+		e.event("ev-m", "published", "", e.now.Add(96*time.Hour))
+		e.saved("ev-m", nil)
+		ctx, stop := context.WithCancel(e.ctx)
+		defer stop()
+		mock.After = func(op string) int {
+			if op == "POST /v1/events/create" {
+				if err := change(e, stop); err != nil {
+					t.Error(err)
+				}
+			}
+			return 0
+		}
+		err := e.s.push(ctx, "ev-m")
+		mock.After = nil
+		return e, mock, err
+	}
+	again := func(t *testing.T, e *env, mock *lumamock.Server) {
+		t.Helper()
+		e.now = e.now.Add(retryPush + time.Minute)
+		e.s.Pass(e.ctx)
+		if n := mock.Called("POST /v1/events/create"); n != 1 {
+			t.Fatalf("created %d Luma events", n)
+		}
+		if v := e.view("ev-m"); v.LumaEventID == nil || v.URL == nil || v.SyncError != nil {
+			t.Fatalf("link %+v", v)
+		}
+	}
+	t.Run("the server stops", func(t *testing.T) {
+		e, mock, err := during(t, func(_ *env, stop context.CancelFunc) error { stop(); return nil })
+		if err == nil {
+			t.Fatal("the push outlived the stop")
+		}
+		again(t, e, mock)
+	})
+	t.Run("No Luma is chosen", func(t *testing.T) {
+		choose := func(e *env, noLuma bool) error {
+			return e.db.Write(e.ctx, func(w *store.Queries) error { return e.s.Saved(e.ctx, w, "ev-m", &noLuma) })
+		}
+		e, mock, err := during(t, func(e *env, _ context.CancelFunc) error { return choose(e, true) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := e.view("ev-m"); !v.NoLuma || v.LumaEventID == nil {
+			t.Fatalf("link %+v", v)
+		}
+		if err := choose(e, false); err != nil {
+			t.Fatal(err)
+		}
+		again(t, e, mock)
+	})
+	t.Run("the event is deleted", func(t *testing.T) {
+		e, mock, err := during(t, func(e *env, _ context.CancelFunc) error {
+			return e.db.Write(e.ctx, func(w *store.Queries) error { return w.Exec(e.ctx, `DELETE FROM events WHERE id = 'ev-m'`) })
+		})
+		// Nothing is left to link: the error names the Luma event, so it can be removed there.
+		if err == nil || !strings.Contains(err.Error(), "evt-") {
+			t.Fatalf("push error %v", err)
+		}
+		e.s.Pass(e.ctx)
+		if n := mock.Called("POST /v1/events/create"); n != 1 {
+			t.Fatalf("created %d Luma events", n)
+		}
+	})
+}
+
+// A stop while the cover uploads creates nothing: the event would be made without its cover.
+func TestPlusStopDuringTheCoverCreatesNothing(t *testing.T) {
+	e, mock := plusEnv(t)
+	e.plan(PlanPlus)
+	e.event("ev-c", "published", "", e.now.Add(96*time.Hour))
+	e.write(func(w *store.Queries) error {
+		return w.PutEventCover(e.ctx, store.Cover{EventID: "ev-c", MimeType: "image/png", Bytes: []byte("png"), Filename: "c.png", UpdatedAt: 1})
+	})
+	e.saved("ev-c", nil)
+	ctx, stop := context.WithCancel(e.ctx)
+	mock.After = func(op string) int {
+		if op == "POST /v1/images/create-upload-url" {
+			stop()
+		}
+		return 0
+	}
+	if err := e.s.push(ctx, "ev-c"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("push error %v", err)
+	}
+	if n := mock.Called("POST /v1/events/create"); n != 0 {
+		t.Fatalf("created %d Luma events", n)
+	}
 }
 
 // The webhook needs a valid signature, applies Luma's change unless the dashboard's is
@@ -759,5 +924,67 @@ func TestPlusSharesTheGuestMatcherAndReadsHosts(t *testing.T) {
 	e.s.Pass(e.ctx)
 	if got := e.scalar(`SELECT count(*) FROM event_luma_hosts`); got != int64(1) {
 		t.Fatalf("a removed host stayed: %v", got)
+	}
+}
+
+// A save that lands while a push waits for Luma stays queued: an edit goes to the same Luma
+// event, and a changed link wins over the one the push was working on.
+func TestPlusSaveDuringAPushIsKept(t *testing.T) {
+	const create, get, update = "POST /v1/events/create", "GET /v1/events/get", "POST /v1/events/update"
+	link := func(url string) store.EventPatch {
+		return store.EventPatch{LumaURL: store.Opt[string]{Set: true, V: url}}
+	}
+	edit := store.EventPatch{Name: store.Opt[string]{Set: true, V: "Edited meanwhile"}}
+	for _, c := range []struct {
+		name, lumaURL, op string // the save lands during op
+		patch             store.EventPatch
+		creates           int
+		linked            string // "": the Luma event made here
+	}{
+		{"an edit during the create", "", create, edit, 1, ""},
+		{"an edit during the read", "", get, edit, 1, ""},
+		{"a link during the create", "", create, link("https://lu.ma/second"), 1, "evt-second"},
+		{"an edit while adopting", "https://lu.ma/first", get, edit, 0, "evt-first"},
+		{"another link while adopting", "https://lu.ma/first", get, link("https://lu.ma/second"), 0, "evt-second"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, mock := plusEnv(t)
+			mock.AddEvent(lumamock.Event{ID: "evt-first", StartAt: "2026-12-10T02:00:00Z", EndAt: "2026-12-10T04:00:00Z"}, "first")
+			mock.AddEvent(lumamock.Event{ID: "evt-second", StartAt: "2026-12-10T02:00:00Z", EndAt: "2026-12-10T04:00:00Z"}, "second")
+			e.plan(PlanPlus)
+			e.event("ev-d", "published", c.lumaURL, e.now.Add(96*time.Hour))
+			e.saved("ev-d", nil)
+			done := false
+			mock.After = func(op string) int {
+				if op == c.op && !done {
+					done = true
+					if err := e.db.Write(e.ctx, func(w *store.Queries) error {
+						if err := w.UpdateEvent(e.ctx, "ev-d", c.patch, e.now.UnixMilli()); err != nil {
+							return err
+						}
+						return e.s.Saved(e.ctx, w, "ev-d", nil)
+					}); err != nil {
+						t.Error(err)
+					}
+				}
+				return 0
+			}
+			err := e.s.push(e.ctx, "ev-d")
+			// Only a Luma event made here and left without a link is an error, which names it.
+			if left := c.creates == 1 && c.linked != ""; left != (err != nil) || left && !strings.Contains(err.Error(), "evt-mock") {
+				t.Fatalf("push error %v", err)
+			}
+			e.s.Pass(e.ctx)
+			v := e.view("ev-d")
+			if v.LumaEventID == nil || c.linked != "" && *v.LumaEventID != c.linked || v.URL == nil || v.SyncError != nil || mock.Called(create) != c.creates {
+				t.Fatalf("link %+v, created %d", v, mock.Called(create))
+			}
+			if b := mock.Last(update); c.patch.Name.Set && (b == nil || b["event_id"] != *v.LumaEventID || b["name"] != "Edited meanwhile") {
+				t.Fatalf("the edit was not sent: %v", b)
+			}
+			if e.scalar(`SELECT push_pending FROM luma_links WHERE event_id = 'ev-d'`) != int64(0) {
+				t.Fatal("still queued")
+			}
+		})
 	}
 }

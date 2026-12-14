@@ -32,7 +32,14 @@ func (s *Server) newLuma() *lumasync.Service {
 }
 
 // StartLuma runs the Luma worker (status reads, Plus sync, milestone alerts) until ctx ends.
-func (s *Server) StartLuma(ctx context.Context) { s.luma.Start(ctx) }
+// WaitBackgroundFor waits for it.
+func (s *Server) StartLuma(ctx context.Context) {
+	s.bg.Add(1)
+	go func() {
+		defer s.bg.Done()
+		s.luma.Run(ctx)
+	}()
+}
 
 // lumaFail turns a Luma error into an answer the officer can act on.
 func lumaFail(err error) error {

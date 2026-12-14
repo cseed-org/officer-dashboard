@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"officerdashboard/internal/lumasync"
 )
 
 // Exercise registrations through the real middleware stack. New private routes
@@ -70,6 +72,12 @@ func TestP2AnonymousRouteMatrix(t *testing.T) {
 	})
 	if n != 228 { // current inventory of private literal registrations, including aliases
 		t.Fatalf("route enumeration unexpectedly incomplete: %d registrations", n)
+	}
+	// Mounted in server.go, not routes.go: a delivery carries Luma's signature, not a session.
+	for name, who := range actors {
+		t.Run("POST "+lumasync.HookPath+"/"+name, func(t *testing.T) {
+			expectStatus(t, "unsigned webhook", e.post(lumasync.HookPath, map[string]any{"type": "event.updated"}, who), http.StatusUnauthorized)
+		})
 	}
 	t.Logf("checked %d private registrations with %d credential states", n, len(actors))
 }
