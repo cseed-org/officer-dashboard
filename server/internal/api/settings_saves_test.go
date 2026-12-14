@@ -50,3 +50,14 @@ func TestTokenAuditSaysWhenItExpires(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditListsSeveralEntityTypes(t *testing.T) {
+	e := newEnv(t)
+	for _, kind := range []string{"member", "members", "invite"} {
+		e.exec(`INSERT INTO audit_log(id,action,entity_type) VALUES(?,'x.y',?)`, "kinds-"+kind, kind)
+	}
+	got := string(e.mustOK(e.get("/api/admin/audit?entityType=member,members", e.director())).Raw)
+	if !strings.Contains(got, `"kinds-member"`) || !strings.Contains(got, `"kinds-members"`) || strings.Contains(got, `"kinds-invite"`) {
+		t.Fatal(got)
+	}
+}

@@ -425,6 +425,7 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
 - Failed purchasing jobs automatically re-queue and clear ownership until the third
   total attempt. After that they remain failed for an approver to handle. Sparse guest
   imports preserve prior fields.
+- `GET /api/admin/audit` takes one `entityType`, or several separated by commas.
 - `GET /api/admin/audit` and other lists use opaque date/id cursors in descending date
   order. List adapters currently load their filtered datasets in memory (v1 scale).
 - Budgets: `GET /api/finance/budgets` answers with a `version` of the year's stored lines. Send it

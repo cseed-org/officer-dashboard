@@ -1468,7 +1468,7 @@ export type ServiceTokenCreateResponse = z.infer<typeof ServiceTokenCreateRespon
 
 // ───────────────────────────── Admin: audit log ─────────────────────────────
 
-/** GET /api/admin/audit */
+/** GET /api/admin/audit. `entityType`: one, or several separated by commas. */
 export const AuditLogQuery = PageQuery.extend({ entityType: z.string().optional(), entityId: z.string().min(1).optional() });
 export type AuditLogQuery = z.infer<typeof AuditLogQuery>;
 export const AuditLogEntry = z.object({

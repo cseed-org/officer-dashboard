@@ -92,3 +92,24 @@ test('the Luma key: removing asks first, and a failed save keeps what was pasted
   await expect(panel.locator('[data-luma-settings-note]')).toHaveText('Key removed.');
   expect(calls).toEqual(['PUT', 'PUT', 'DELETE']);
 });
+
+test('the audit log lists a group of records, and a new "What" clears who and action', async ({ page }) => {
+  const entry = (id: string, name: string, action: string, entityType: string) => ({ id, actor: { id: name, name, avatarUrl: null }, actorTokenName: null, actorAgentName: null, action, entityType, entityId: id, before: null, after: null, createdAt: '2026-12-01T18:00:00.000Z' });
+  await mockAdvanced(page, 'owner', { overrides: { '/api/admin/audit': { items: [entry('a', 'Priya Shah', 'prefs.updated', 'user_prefs'), entry('b', 'Sam Lee', 'budget.replaced', 'budget')], nextCursor: null } } });
+  const asked: (string | null)[] = [];
+  await page.route('**/api/admin/audit?*', (route) => {
+    const type = new URL(route.request().url()).searchParams.get('entityType');
+    asked.push(type);
+    return type ? route.fulfill({ json: { items: [entry('c', 'Kim Park', 'connection.saved', 'connection')], nextCursor: null } }) : route.fallback();
+  });
+  await page.goto('/settings#audit-log');
+  const panel = settingsPanel(page, 'audit-log');
+  await panel.getByLabel('Who').selectOption('Priya Shah');
+  await panel.getByLabel('Action').selectOption({ index: 1 });
+  await panel.getByLabel('What').selectOption('Connections');
+  await expect(panel.locator('.audit-row')).toHaveCount(1);
+  await expect(panel.locator('.audit-row')).toContainText('Kim Park');
+  await expect(panel.getByLabel('Who')).toHaveValue('');
+  await expect(panel.getByLabel('Action')).toHaveValue('');
+  expect(asked.at(-1)?.split(',')).toContain('drive_google_account');
+});
