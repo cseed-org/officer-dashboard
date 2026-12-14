@@ -37,9 +37,9 @@ type SecretSink interface {
 //     the value is neither lost nor silently swapped in.
 //   - StoreSecret returns nil or a *StoredAsideError only after reading the file back
 //     with exactly the value. An error wrapping ErrWritten means the file it names holds
-//     the value, but may not survive a crash. Any other error means the value was NOT
-//     stored anywhere: the caller must keep it in memory and retry (or show it to the
-//     admin).
+//     the value, but may not survive a crash or has a second name to delete. Any other
+//     error means the value was NOT stored anywhere: the caller must keep it in memory
+//     and retry (or show it to the admin).
 //
 // Names are lower-case letters, digits and dashes. Values must not be empty. Neither
 // the value nor any part of it appears in an error.
