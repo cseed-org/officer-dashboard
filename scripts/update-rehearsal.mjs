@@ -70,7 +70,7 @@ const stopWorker=()=>{
  if(process.platform!=='win32') worker.kill('SIGTERM');
  else try { execFileSync('taskkill',['/pid',String(worker.pid),'/T','/F'],{stdio:'ignore'}); } catch {}
 };
-let started=false, isolated=false;
+let started=false, isolated=false, passed=false;
 const built=[];
 try {
  await startWorker();
@@ -210,6 +210,7 @@ COMPOSE_PROJECT_NAME=${id}
  assert.equal(result.code,0,result.output);
  assert.equal(probe(),marker);
  console.log('rejected C is skipped on subsequent polls');
+ passed=true;
 } finally {
  stopWorker();
  if(started) {
@@ -223,8 +224,9 @@ COMPOSE_PROJECT_NAME=${id}
   }
   docker('rm','-f',registry);
   for(const name of [id+'-app-secrets',id+'-backup-secrets']) {try {docker('volume','rm',name);} catch {}}
-  if(built.length) try {docker('image','rm',...built);} catch {}
  }
- try { rmSync(work,{recursive:true,force:true,maxRetries:10}); }
- catch(error) { console.error(`Could not remove ${work}: ${error.message}`); }
+ if(passed && !process.exitCode) {
+  try { docker('image','rm',...built); rmSync(work,{recursive:true,force:true,maxRetries:10}); }
+  catch(error) { console.error(`Could not remove ${built.join(', ')} or ${work}: ${error.message}`); }
+ } else console.error(`Kept to find the cause: ${work}${built.length?` and the images ${built.join(', ')}`:''}`);
 }
