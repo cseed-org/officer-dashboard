@@ -67,7 +67,7 @@ let bin = option('--bin');
 if (!bin) {
   bin = join(work, executableName('dashboard'));
   process.stdout.write('building the Go server… ');
-  const built = spawnSync(process.env.GO ?? 'go', ['build', '-o', bin, './cmd/dashboard'], { cwd: join(root, 'server'), stdio: ['ignore', 'inherit', 'inherit'] });
+  const built = spawnSync(process.env.GO ?? 'go', ['build', '-trimpath', '-ldflags', '-s -w -X main.version=contract-check', '-o', bin, './cmd/dashboard'], { cwd: join(root, 'server'), stdio: ['ignore', 'inherit', 'inherit'] });
   if (built.status !== 0) throw new Error(spawnFailure('go build', built));
   console.log('done');
 }
