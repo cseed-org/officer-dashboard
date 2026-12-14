@@ -437,13 +437,15 @@ func (b *Bundle) WriteText(w io.Writer) error {
 	if err := tw.Flush(); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "%d files (%d bytes) and %d directories", files, total, dirs)
+	var end bytes.Buffer
+	fmt.Fprintf(&end, "%d files (%d bytes) and %d directories", files, total, dirs)
 	if unknown > 0 {
-		fmt.Fprintf(w, "; %d not in setup's layout (flagged above)", unknown)
+		fmt.Fprintf(&end, "; %d not in setup's layout (flagged above)", unknown)
 	}
-	fmt.Fprintln(w, ".")
+	fmt.Fprintln(&end, ".")
 	for _, x := range b.Manifest.Excluded {
-		fmt.Fprintf(w, "  left out  %s: %s\n", shown(x.Path), x.Reason)
+		fmt.Fprintf(&end, "  left out  %s: %s\n", shown(x.Path), x.Reason)
 	}
-	return nil
+	_, err := w.Write(end.Bytes())
+	return err
 }

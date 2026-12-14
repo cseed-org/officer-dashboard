@@ -47,8 +47,9 @@ func TestExportFailsWhenItsOutputIsBroken(t *testing.T) {
 		text    string
 		written bool
 	}{
-		"the inventory":  {"secrets/tunnel-token", false},
-		"the passphrase": {"Its passphrase", true},
+		"the inventory":       {"secrets/tunnel-token", false},
+		"the inventory's end": {" directories", false},
+		"the passphrase":      {"Its passphrase", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			so := &memOwner{}
