@@ -257,6 +257,9 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	out, err := eng.ApplyReviewed(actx, reviewed)
 	left := writeApplyReport(deps.Stdout, out, reviewed, sink, a.dir)
 	if err != nil {
+		if sink.stored != nil {
+			err = sink.stored
+		}
 		writeAttention(deps.Stdout, left.attention)
 		code := stopped(err)
 		fmt.Fprintln(deps.Stderr, "setup: Setup stopped. Do not start cloudflared yet: fix the cause above and run setup again; it reads the account first and continues where it stopped.")

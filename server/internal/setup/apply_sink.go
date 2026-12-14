@@ -68,7 +68,10 @@ var tokenLabels = map[cfprovision.SecretName]string{cfprovision.SecretServicesTo
 //     records that resource for later runs.
 //   - A client ID that cannot be written while its client secret was kept becomes a
 //     *cfprovision.IncompleteSecretError: the secret is not lost, and the ID is still in
-//     the dashboard. So does a secret that was written but not flushed to disk.
+//     the dashboard.
+//   - A file that was written, and only what follows the write failed (hostfiles.ErrWritten),
+//     does not stop the next one. The run stops once every file is done: the secret is whole,
+//     so stored holds the error to show in place of the engine's "only in part".
 //   - Has reports whether the secret's main file exists, so a re-run fetches a tunnel
 //     token Cloudflare still has. It refuses while a set-aside copy of any of the
 //     secret's files is there, and records any other file of the secret that is missing
@@ -83,6 +86,9 @@ type hostSecretSink struct {
 	missing []string
 	// holds is set for a secret whose main file exists (found by Has, or stored in place).
 	holds map[cfprovision.SecretName]bool
+	// stored is the error for a secret that is whole on the host, though a write reported a
+	// problem after it (see above).
+	stored error
 }
 
 func newHostSecretSink(root string, owner hostfiles.Owner, tokenNames map[cfprovision.SecretName]string) *hostSecretSink {
@@ -157,7 +163,7 @@ func (s *hostSecretSink) Store(_ context.Context, sec cfprovision.Secret) error 
 	if !ok || files[0].value == nil {
 		return fmt.Errorf("setup has no host file for the %s", sec.Name)
 	}
-	var aside []string
+	var aside, unflushed []string
 	for i, f := range files {
 		rel, owner := hostfiles.SecretPath(f.name)
 		err := s.host.StoreSecret(f.name, f.value(sec))
@@ -167,15 +173,21 @@ func (s *hostSecretSink) Store(_ context.Context, sec cfprovision.Secret) error 
 			got := s.rel(sa.Path)
 			_ = s.host.NoteAside(sa.Path, s.resource(sec)) // informational: the value itself is kept
 			aside = append(aside, asideGuidance(f.label, s.resource(sec), got, rel))
+			if sa.Err != nil {
+				unflushed = append(unflushed, sa.Err.Error())
+			}
 			// The file Has found is not "left as it was" any more: it is the older one.
 			s.unnote(fmt.Sprintf("%s: %s (already on the host, left as it was)", f.label, rel))
 			s.note(fmt.Sprintf("%s: %s (set aside: %s is older and still the one in use)", f.label, got, rel))
-		case errors.Is(err, hostfiles.ErrWritten):
-			// The value is in its file, so it is not lost: a re-run finds it there.
-			return &cfprovision.IncompleteSecretError{Detail: strings.Join(append(aside, err.Error()), ". ")}
-		case err != nil && i == 0:
+		case err == nil || errors.Is(err, hostfiles.ErrWritten):
+			if err != nil {
+				unflushed = append(unflushed, err.Error())
+			}
+			s.unmiss(rel) // Has may have found it missing before this run wrote it
+			s.note(fmt.Sprintf("%s: %s (owner %d:%d, mode 0400)", f.label, rel, owner.UID, owner.GID))
+		case i == 0:
 			return err // nothing kept: the engine reports the secret as lost
-		case err != nil:
+		default:
 			// The client secret is kept; only the client ID, which the dashboard still
 			// shows, is missing. The secret is not lost, so this is not a sink failure.
 			s.miss(sec.Name, rel)
@@ -187,19 +199,22 @@ func (s *hostSecretSink) Store(_ context.Context, sec cfprovision.Secret) error 
 			}
 			detail := fmt.Sprintf("the %s could not be written (%v). The %s is in %s; %s",
 				f.label, cause, files[0].label, mustRel(files[0].name), s.copyIDStep(sec.Name, rel))
+			all := strings.Join(append(append(aside, unflushed...), detail), ". ")
 			if len(aside) > 0 {
-				return &cfprovision.NotInPlaceError{Detail: strings.Join(append(aside, detail), ". ")}
+				return &cfprovision.NotInPlaceError{Detail: all}
 			}
-			return &cfprovision.IncompleteSecretError{Detail: detail}
-		default:
-			s.unmiss(rel) // Has may have found it missing before this run wrote it
-			s.note(fmt.Sprintf("%s: %s (owner %d:%d, mode 0400)", f.label, rel, owner.UID, owner.GID))
+			return &cfprovision.IncompleteSecretError{Detail: all}
 		}
 	}
 	if len(aside) > 0 {
-		return &cfprovision.NotInPlaceError{Detail: strings.Join(aside, ". ")}
+		return &cfprovision.NotInPlaceError{Detail: strings.Join(append(aside, unflushed...), ". ")}
 	}
 	s.hold(sec.Name)
+	if len(unflushed) > 0 {
+		detail := strings.Join(unflushed, ". ")
+		s.stored = fmt.Errorf("the %s for %s is on the host, but a write reported a problem: %s. Setup stopped here, so nothing that depends on it was changed", sec.Name, sec.ResourceID, detail)
+		return &cfprovision.IncompleteSecretError{Detail: detail}
+	}
 	return nil
 }
 

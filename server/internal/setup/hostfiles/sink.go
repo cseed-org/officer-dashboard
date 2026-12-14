@@ -53,10 +53,16 @@ type HostSink struct {
 // StoredAsideError reports a secret written beside an existing one instead of over it.
 type StoredAsideError struct {
 	Name, Existing, Path string
+	// Err is what failed after Path was written (an ErrWritten error), or nil.
+	Err error
 }
 
 func (e *StoredAsideError) Error() string {
-	return fmt.Sprintf("%s already exists, so the new %s was saved to %s instead; replace the old file with it if the new one is the one in use", e.Existing, e.Name, e.Path)
+	msg := fmt.Sprintf("%s already exists, so the new %s was saved to %s instead; replace the old file with it if the new one is the one in use", e.Existing, e.Name, e.Path)
+	if e.Err != nil {
+		msg += ". " + e.Err.Error()
+	}
+	return msg
 }
 
 var secretName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -95,10 +101,10 @@ func (s *HostSink) StoreSecret(name, value string) error {
 		return nil
 	}
 	aside, err := s.storeAside(name, value)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrWritten) {
 		return fmt.Errorf("%s already exists, and %w", spec.Path, notStored(err))
 	}
-	return &StoredAsideError{Name: name, Existing: path, Path: aside}
+	return &StoredAsideError{Name: name, Existing: path, Path: aside, Err: err}
 }
 
 // SecretPath is where StoreSecret keeps name, relative to the deploy directory, and who
@@ -176,7 +182,8 @@ func AsideNote(root, rel string) string {
 
 // storeAside writes value to a new file secrets/admin/<name>.<UTC time>[-n], created
 // exclusively (an existing file is never replaced), and returns its path only once the
-// file is read back holding exactly value.
+// file is read back holding exactly value (with an ErrWritten error when only what
+// follows the write failed).
 func (s *HostSink) storeAside(name, value string) (string, error) {
 	if err := s.ensureDirs([]DirSpec{Dirs[0], AdminDir}); err != nil {
 		return "", err
@@ -196,13 +203,13 @@ func (s *HostSink) storeAside(name, value string) (string, error) {
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, ErrWritten) {
 			return "", err
 		}
 		if err := sameContent(path, value); err != nil {
 			return "", err
 		}
-		return path, nil
+		return path, err
 	}
 	return "", errors.New("no free file name in secrets/admin")
 }
