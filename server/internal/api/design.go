@@ -820,7 +820,7 @@ func (c *Ctx) designUpload() error {
 		return err
 	}
 	name := strings.TrimSpace(fh.Filename)
-	if name == "" || len(name) > 255 {
+	if name == "" || utf8.RuneCountInString(name) > 255 {
 		return badRequest("File name must be 1 to 255 characters")
 	}
 	in := files.PutInput{Folder: []string{"Design requests", id}, Filename: name, MimeType: mime, Body: body}

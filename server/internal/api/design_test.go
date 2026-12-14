@@ -2,6 +2,7 @@ package api
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -255,4 +256,14 @@ func TestLeadershipDesignOverride(t *testing.T) {
 	// Officers outside the design team still cannot reopen delivered work.
 	e.mustOK(e.post(path+"/move", map[string]any{"stage": "delivered", "confirmDeliveryOverride": true}, lead))
 	expectStatus(t, "bystander reopens", e.post(path+"/move", map[string]any{"stage": "accepted"}, e.as("user-ava")), 403)
+}
+
+func TestDesignFileNameLimitCountsCharacters(t *testing.T) {
+	e := newEnv(t)
+	priya := e.officer()
+	id := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")
+	for n, want := range map[int]int{251: 200, 252: 400} { // plus ".png"
+		r := e.post("/api/design-requests/"+id+"/files", formBody{files: []formFile{{"file", strings.Repeat("活", n) + ".png", "image/png", "\x89PNG\r\n\x1a\nrest"}}}, priya)
+		expectStatus(t, strconv.Itoa(n+4)+" characters", r, want)
+	}
 }
