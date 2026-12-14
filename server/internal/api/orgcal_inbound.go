@@ -240,13 +240,6 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 	if err != nil {
 		return err
 	}
-	want := make([]string, len(people))
-	for i, p := range people {
-		want[i] = p.Email
-	}
-	if want, err = s.inboundAddresses(ctx, want); err != nil {
-		return err
-	}
 	index, err := s.db.Read().OfficerEmailIndex(ctx)
 	if err != nil {
 		return err
@@ -276,8 +269,12 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 			known(have, a.Email)
 		}
 		attendees := append([]orgcal.Attendee{}, g.Attendees...)
-		for i, email := range want {
-			if email == "" || have[email] || (people[i].UserID != nil && have[*people[i].UserID]) {
+		for _, p := range people {
+			email := p.Email
+			if !personalGuest.Attends(email) {
+				email = p.RealEmail // copies are of club meetings only; "" for an unknown address
+			}
+			if email == "" || have[email] || (p.UserID != nil && have[*p.UserID]) {
 				continue
 			}
 			known(have, email)
@@ -370,27 +367,4 @@ func (c *Ctx) orgInboundWrite(ctx context.Context, q *store.Queries, e *store.Or
 		e.Invitees = list
 	}
 	return enqueue, nil
-}
-
-// inboundAddresses swaps a CSEED calendar officer's dashboard-only address for their email:
-// copies are of club meetings only, so someone else's meeting invites the email. An
-// officer who is gone, or has no email, is left out ("").
-func (s *Server) inboundAddresses(ctx context.Context, want []string) ([]string, error) {
-	for i, email := range want {
-		if personalGuest.Attends(email) {
-			continue
-		}
-		want[i] = ""
-		pc, err := s.db.Read().OfficerCalendar(ctx, strings.TrimSuffix(email, store.OfficerCopyDomain))
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if pc.Email != nil {
-			want[i] = *pc.Email
-		}
-	}
-	return want, nil
 }
