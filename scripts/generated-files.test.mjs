@@ -8,12 +8,12 @@ import { CONTRACTS, endpointsModule, writeEndpoints } from '../web/integrations/
 
 const root = resolve(import.meta.dirname, '..');
 test('M-013: MCP freshness accepts a CRLF copy of the generated output', () => {
-  const file = join(root, 'server/internal/api/mcp_tools.json');
-  const original = readFileSync(file);
+  const work = mkdtempSync(join(process.env.PANE_SCRATCH_DIR ?? tmpdir(), 'mcp-tools-test-'));
   try {
-    writeFileSync(file, original.toString().replace(/\r?\n/g, '\r\n'));
-    assert.match(execFileSync(process.execPath, ['scripts/gen-mcp-tools.mjs', '--check'], { cwd: root, encoding: 'utf8' }), /up to date/);
-  } finally { writeFileSync(file, original); }
+    const file = join(work, 'mcp_tools.json');
+    writeFileSync(file, readFileSync(join(root, 'server/internal/api/mcp_tools.json'), 'utf8').replace(/\r?\n/g, '\r\n'));
+    assert.match(execFileSync(process.execPath, ['scripts/gen-mcp-tools.mjs', '--check', file], { cwd: root, encoding: 'utf8' }), /up to date/);
+  } finally { rmSync(work, { recursive: true, force: true }); }
 });
 
 test('M-013: endpoint generation leaves an equivalent CRLF file untouched', () => {

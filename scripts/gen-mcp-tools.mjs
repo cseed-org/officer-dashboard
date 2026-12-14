@@ -7,7 +7,7 @@
  * which endpoints become tools and how they are named and described for an AI agent.
  *
  *   node scripts/gen-mcp-tools.mjs          # write the file
- *   node scripts/gen-mcp-tools.mjs --check  # fail if the file is out of date (CI)
+ *   node scripts/gen-mcp-tools.mjs --check [file]  # fail if the file is out of date (CI)
  *
  * Needs `npm ci` (zod, esbuild).
  */
@@ -251,9 +251,10 @@ async function main() {
     const contracts = await import(pathToFileURL(bundle).href);
     const { z } = contracts;
     const json = JSON.stringify(generate(contracts, z), null, 2) + '\n';
-    if (process.argv.includes('--check')) {
+    const check = process.argv.indexOf('--check');
+    if (check > 0) {
       let current = '';
-      try { current = readFileSync(out, 'utf8'); } catch {}
+      try { current = readFileSync(process.argv[check + 1] ?? out, 'utf8'); } catch {}
       if (current.replace(/\r\n/g, '\n') !== json) {
         console.error('server/internal/api/mcp_tools.json is out of date: run `node scripts/gen-mcp-tools.mjs`');
         process.exit(1);

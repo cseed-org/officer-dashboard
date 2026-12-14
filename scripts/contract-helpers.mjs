@@ -32,3 +32,8 @@ export function droppedKeys(raw, parsed, path = '$') {
     return parsed && Object.hasOwn(parsed, key) ? droppedKeys(raw[key], parsed[key], next) : [next];
   });
 }
+
+/** The endpoints that answered no success and have no reason listed. An expected error proves nothing about a success. */
+export function unproven(names, succeeded, refused, { errorOnly, notCalled }) {
+  return names.filter((name) => !succeeded.has(name) && !(refused.has(name) ? errorOnly : notCalled)[name]?.trim());
+}
