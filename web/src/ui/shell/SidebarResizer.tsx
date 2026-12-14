@@ -32,9 +32,12 @@ export default function SidebarResizer() {
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
     setResizing(true);
-    let last = currentWidth();
+    const start = currentWidth();
+    let last = start;
     const move = (ev: PointerEvent) => {
-      last = snapWidth(ev.clientX);
+      const n = snapWidth(ev.clientX);
+      if (n === last) return;
+      last = n;
       applySidebarWidth(last);
       setW(last);
     };
@@ -43,7 +46,7 @@ export default function SidebarResizer() {
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
       setResizing(false);
-      commit(last);
+      if (last !== start) commit(last);
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
