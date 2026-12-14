@@ -53,3 +53,19 @@ test('10-home-003: a permission change keeps the layout being arranged', async (
   await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
   expect(await order(page)).toEqual(['kpi-budget', 'kpi-upcoming', 'kpi-checkin']);
 });
+
+// Monday December 14, 2026, 5 PM Pacific: already Tuesday in UTC.
+const NOW = '2026-12-15T01:00:00Z';
+const event = (id: string, startsAt: string, endsAt: string | null = null, type = 'published') => ({ id, source: 'events', type, title: id, date: startsAt.slice(0, 10), startsAt, endsAt, href: `/events?id=${id}`, lumaUrl: null, location: null });
+async function calendar(page: Page, items: unknown[], size = '2x2') {
+  await page.clock.setFixedTime(NOW);
+  await page.route('**/api/calendar/feed?*', (r) => json(r, { items, sources: [], timezone: 'America/Los_Angeles' }));
+  await mount(page, 'Calendar', { id: 'calendar', size, me });
+  return page.locator('[data-block="calendar"]');
+}
+
+test('10-home-005: an event that began before this week is counted in it', async ({ page }) => {
+  const widget = await calendar(page, [event('Retreat', '2026-12-12T10:00:00-08:00', '2026-12-14T20:00:00-08:00')]);
+  await expect(widget.locator('.cal-chip')).toContainText('Retreat');
+  await expect(widget.locator('.cal-summary')).toHaveText('1 event this week');
+});
