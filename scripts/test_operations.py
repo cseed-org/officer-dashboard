@@ -625,7 +625,7 @@ class UpdateTests(unittest.TestCase):
         self.assertIn(OLD, self.state.read_text())
         message, = self.alerts
         self.assertIn('not started', message)
-        self.assertIn('newer than 1.0.0', message)
+        self.assertIn('newer than 1.1.0', message)  # 1.1.0 saves a checkpoint safely, but its cleanup trusts any ID
 
     def test_release_image_carries_the_label_the_updater_looks_for(self):
         dockerfile = (ROOT / 'server/Dockerfile').read_text()

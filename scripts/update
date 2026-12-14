@@ -120,13 +120,13 @@ def tool_answers(name, image, key, question, version):
 def maintenance_image(previous, candidate):
     """The image whose dashboard-backup saves, restores and cleans up the checkpoint: the
     installed one when it does that safely, and the approved candidate only when the
-    installed one does not (the first update from 1.0.0 or older, or from a build between
-    releases whose cleanup still removes a checkpoint that another command saved)."""
+    installed one does not (the first update from 1.1.0 or older: 1.1.0 checks a
+    checkpoint, but its cleanup can remove one that another command saved)."""
     for name, image in (('installed', previous), ('approved', candidate)):
         if safe_backup_tool(name, image) and update_tool(name, image):
             return image
     raise NoSafeCheckpointError('neither the installed nor the approved image can save the database safely during an update. '
-                                'Approve a release newer than 1.0.0. Nothing was stopped.')
+                                'Approve a release newer than 1.1.0. Nothing was stopped.')
 
 
 # Seconds to wait after the first, second and every later failure in a row that does not

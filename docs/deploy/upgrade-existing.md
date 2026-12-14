@@ -168,8 +168,8 @@ that does not match the record of an update is kept instead, and the update ends
 The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
 make these checks, so on the first update from one of them the updater uses the approved
 image's `dashboard-backup` instead. It only copies and checks the old database. It does the
-same on an image built between 1.0.0 and the next release whose tool could still remove a
-checkpoint that the update did not save. Labels on the image say what its tool can do, and
+same for 1.1.0, whose tool makes these checks but can still remove a checkpoint that the
+update did not save. So the approved release must be newer than 1.1.0 then. Labels on the image say what its tool can do, and
 the updater asks the tool itself before it relies on that. If neither image can do it
 safely, or an image cannot be checked, the update ends before anything is stopped. The
 sink check runs from the same image.
@@ -568,9 +568,9 @@ is verified. Never delete the marker just to make another poll proceed.
    `prod-image.env` pins that image.
 6. **Finish.** Only after recovery is verified, copy `/data/.update-before.db` and
    `/data/.update-before.json`, those that exist, out of `/data` to a place where you keep
-   private data. Do this for every marker: the `maintenance` image can be a build whose
-   `cleanup` removes a copy that the update did not save, without saying so. `--check-image`
-   accepts such an image, because it only tells whether an image *restores* safely. Then run
+   private data. Do this for every marker: the `maintenance` image can be 1.1.0, whose
+   `cleanup` can remove a copy that the update did not save without saying so. `--check-image`
+   accepts 1.1.0, because it only tells whether an image *restores* safely. Then run
    the command from step 4 with
    `cleanup` in place of `rollback`, remove `update-recovery-required.json`, then re-enable
    the timer. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
