@@ -26,6 +26,7 @@ import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGro
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
 import { check, draftOf, endDay, meetingBody } from '../src/ui/views/calendar/meeting';
+import { SettlementHoldNotice } from '../src/ui/components/SettlementHoldNotice';
 import { BudgetSection, budgetSummary } from '../src/ui/views/events/BudgetSection';
 import type { EventDetailResponse } from '../src/lib/contracts';
 
@@ -875,4 +876,11 @@ test('05-finance-005: an event’s budget leaves out denied and cancelled reques
   const html = render(h(BudgetSection, { detail, leave: () => {} }));
   expect(html).toMatch(/data-budget-total[^>]*><span>Estimated total<\/span><span class="num">\$200\.00</);
   expect(html).toMatch(/data-budget-spent[^>]*><span>Spent<\/span><span class="num">\$95\.00</);
+});
+
+test('05-finance-007: a held settlement says why', () => {
+  const reason = "This token's creator requested the purchase; held for someone else who can approve purchases to settle";
+  for (const canSettle of [true, false]) {
+    expect(render(h(SettlementHoldNotice, { hold: { attemptedCents: 9_000, approvedCents: 10_000, reason, heldAt: '2026-10-20T18:00:00Z' }, canSettle, maxCents: null }))).toContain(`Reason: ${reason}`);
+  }
 });
