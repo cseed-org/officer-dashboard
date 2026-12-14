@@ -30,6 +30,23 @@ import {
 export type InviteLinks = Record<string, string>;
 type Method = "email" | "link" | "both";
 
+/** Ending or restoring portal access, for a builder or a mentor. It works in an archived cohort too. */
+export function accessItems(a: Pick<LaunchpadAccount, "id" | "status">, who: string, act: (fn: () => Promise<unknown>, message: string) => Promise<void>): MenuItem[] {
+  const params = { id: a.id };
+  if (a.status === "disabled") return [{ label: "Enable portal access", onSelect: () => void act(() => api("launchpadAccountEnable", { params }), `${who} enabled.`) }];
+  const invited = a.status === "invited";
+  return [
+    {
+      label: invited ? "Revoke invite" : "Disable portal access",
+      danger: true,
+      onSelect: () => {
+        if (!confirm(invited ? `Revoke the invite for ${who}? Their link stops working.` : `Disable ${who}'s portal access? They are signed out at once. Their record and history stay.`)) return;
+        void act(() => api(invited ? "launchpadAccountRevoke" : "launchpadAccountDisable", { params }), invited ? `Invite for ${who} revoked.` : `${who} disabled.`);
+      },
+    },
+  ];
+}
+
 export function InvitesPanel({
   b,
   canManageLaunchpad,
@@ -87,26 +104,7 @@ export function InvitesPanel({
     const items: MenuItem[] = [];
     if (canManageLaunchpad && !readOnly && a.status === "invited") items.push({ label: "Resend invite (new link)", onSelect: () => void resend(a) });
     if (links[a.id]) items.push({ label: "Copy invite link", onSelect: () => copy(a) });
-    if (canManageLaunchpad && !readOnly && a.status === "invited")
-      items.push({
-        label: "Revoke invite",
-        danger: true,
-        onSelect: () => {
-          if (!confirm(`Revoke the invite for ${a.email}? Their link stops working.`)) return;
-          void act(() => api("launchpadAccountRevoke", { params: { id: a.id } }), `Invite for ${a.email} revoked.`);
-        },
-      });
-    if (canManageLaunchpad && a.status === "active")
-      items.push({
-        label: "Disable portal access",
-        danger: true,
-        onSelect: () => {
-          if (!confirm(`Disable ${a.name || a.email}'s portal access? They are signed out at once. Their builder record and history stay.`)) return;
-          void act(() => api("launchpadAccountDisable", { params: { id: a.id } }), `${a.email} disabled.`);
-        },
-      });
-    if (canManageLaunchpad && a.status === "disabled")
-      items.push({ label: "Enable portal access", onSelect: () => void act(() => api("launchpadAccountEnable", { params: { id: a.id } }), `${a.email} enabled.`) });
+    if (canManageLaunchpad) items.push(...accessItems(a, a.name || a.email, act));
     return items;
   };
   const nameOf = (a: LaunchpadAccount) => a.name || person(a.personId)?.name || a.email;

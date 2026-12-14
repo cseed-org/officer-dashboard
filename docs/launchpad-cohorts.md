@@ -105,7 +105,7 @@ A builder record may already carry the account's Discord ID (the column is uniqu
 
 The **Mentors** tab lists every mentor contact with these columns:
 
-- account status (none / invited / active / disabled) with Invite/Resend;
+- account status (none / invited / active / disabled) with Invite/Resend and a menu to revoke, disable or enable it;
 - an **Available** toggle;
 - **Cap** (max projects, blank = none);
 - **Load** (non-archived projects in active cohorts);

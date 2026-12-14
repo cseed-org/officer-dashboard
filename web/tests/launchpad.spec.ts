@@ -220,3 +220,22 @@ test('mentor dashboard lists assigned projects and opens one', async ({ page }, 
   }
   expect(errors).toEqual([]);
 });
+
+test('a mentor portal account is disabled, enabled and revoked from the roster', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  await devLogin(page, 'coordinator');
+  const invited = await page.request.post('/api/buildspace-launchpad/mentors/bs-mentor-jordan/invite', { data: { method: 'link' } });
+  expect(invited.ok()).toBe(true);
+  await open(page, '/buildspace-launchpad?tab=mentors');
+  const pick = async (mentor: string, item: string) => {
+    await page.locator(`tr[data-mentor="${mentor}"] [aria-haspopup="menu"]`).click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  const maya = page.locator('tr[data-mentor="bs-mentor-maya"]');
+  await pick('bs-mentor-maya', 'Disable portal access');
+  await expect(maya).toContainText('Disabled');
+  await pick('bs-mentor-maya', 'Enable portal access');
+  await expect(maya).toContainText('Active');
+  await pick('bs-mentor-jordan', 'Revoke invite');
+  await expect(page.locator('tr[data-mentor="bs-mentor-jordan"]')).toContainText('No account');
+});

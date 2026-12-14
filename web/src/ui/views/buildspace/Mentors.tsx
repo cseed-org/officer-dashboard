@@ -10,11 +10,13 @@ import { api, ApiCallError, type ResponseOf } from "../../../lib/api/client";
 import { Drawer } from "../../components/Drawer";
 import { DataTable, type Column } from "../../components/kit";
 import { PeopleChip, PersonCell } from "../../components/PeopleTable";
+import { RowMenu } from "../../components/people";
 import { PersonDrawer, PersonFacts, PersonSection } from "../../components/PersonDrawer";
 import { Empty, errorMessage, Loading, Notice } from "../../components/states";
 import { currentParams } from "../../../lib/nav";
 import { NameLinks } from "./Cards";
 import { closeAll, pushEntry } from "./history";
+import { accessItems } from "./Invites";
 import { ACCOUNT_HUE, accountLabel, copyText } from "./launchpad";
 import { trackShort } from "./model";
 
@@ -45,18 +47,25 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
     setNotice(text);
   };
   const fail = (m: LaunchpadMentor, text: string) => setSaid({ id: m.id, tone: "negative", text });
-  const save = async (m: LaunchpadMentor, patch: Partial<{ available: boolean; maxProjects: number | null }>) => {
+  const act = async (m: LaunchpadMentor, fn: () => Promise<unknown>, text: string) => {
     start();
     try {
-      await api("launchpadMentorSettings", {
-        params: { contactId: m.id },
-        body: { available: patch.available ?? m.available, maxProjects: patch.maxProjects !== undefined ? patch.maxProjects : m.maxProjects },
-      });
-      done(m, `${m.name} updated.`);
+      await fn();
+      done(m, text);
     } catch (e) {
       fail(m, errorMessage(e));
     }
   };
+  const save = (m: LaunchpadMentor, patch: Partial<{ available: boolean; maxProjects: number | null }>) =>
+    act(
+      m,
+      () =>
+        api("launchpadMentorSettings", {
+          params: { contactId: m.id },
+          body: { available: patch.available ?? m.available, maxProjects: patch.maxProjects !== undefined ? patch.maxProjects : m.maxProjects },
+        }),
+      `${m.name} updated.`,
+    );
   const resend = async (m: LaunchpadMentor) => {
     if (!m.account) return;
     start();
@@ -86,6 +95,7 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
             {m.account ? "Resend" : "Invite"}
           </button>
         )}
+        {canManageLaunchpad && m.account && <RowMenu floating label={`Portal access for ${m.name}`} items={accessItems(m.account, m.name, (fn, text) => act(m, fn, text))} />}
       </span>
     ),
     available: (m: LaunchpadMentor) => (
@@ -174,8 +184,8 @@ export function MentorRoster({ b, mentors, ...actions }: { b: BuildspaceData; me
       render: (m) => <PersonCell id={m.id} name={m.name} sub={m.org || "Mentor"} onOpen={() => open(m)} />,
     },
     { key: "org", label: "Organization", width: "12%", hideUnder: 1000, title: (m) => m.org || undefined, render: (m) => m.org || <span class="muted">—</span> },
-    { key: "focus", label: "Focus", width: "16%", hideUnder: 1000, title: (m) => m.topics.join(" · ") || undefined, render: (m) => m.topics.join(" · ") || <span class="muted">—</span> },
-    { key: "portal", label: "Portal", width: "170px", phone: "status", render: account },
+    { key: "focus", label: "Focus", width: "11%", hideUnder: 1000, title: (m) => m.topics.join(" · ") || undefined, render: (m) => m.topics.join(" · ") || <span class="muted">—</span> },
+    { key: "portal", label: "Portal", width: "224px", phone: "status", render: account },
     { key: "available", label: "Available", width: "8%", hideUnder: 620, render: available },
     { key: "cap", label: "Cap", width: "92px", hideUnder: 620, render: cap },
     { key: "load", label: "Load", width: "104px", hideUnder: 760, render: load },
