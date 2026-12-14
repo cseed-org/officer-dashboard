@@ -169,6 +169,16 @@ means the installed unit differs from the new one; it is left alone and the line
 what to do. Your settings and secrets in `server/deploy` are not tracked by git and
 are not touched.
 
+The refresh is also the only way a newer `cloudflared`, the tunnel that faces the
+internet, reaches the host: its version is in `compose.cloudflare.yml`, and the updater
+replaces only the dashboard and backup containers. Start the new version afterwards; the
+site is unreachable for a few seconds:
+
+```sh
+cd <install-dir>/server/deploy
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --no-deps cloudflared
+```
+
 Installed from a release package instead of git? See
 [Install from a release package](fresh-install.md#install-from-a-release-package-instead-of-git-clone).
 
