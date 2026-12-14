@@ -206,6 +206,12 @@ func TestStaleRouteReadBackClearsItself(t *testing.T) {
 	requireAllOK(t, r.preview())
 }
 
+func TestStalePolicyReadBackClearsItself(t *testing.T) {
+	r := existingRig(t, cffake.BeforeSignIn())
+	staleRead(t, r, acctPolicies+"/pol-site", acctPolicies)
+	requireStaleReadClears(t, r)
+}
+
 func ingressHosts(t *testing.T, r *rig) []string {
 	t.Helper()
 	res, _ := r.acct.Route(acctPath + "/cfd_tunnel/" + cffake.TunnelID + "/configurations")
