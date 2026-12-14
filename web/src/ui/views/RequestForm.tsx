@@ -322,7 +322,7 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
             id="rq-files"
             label={f.type === 'reimbursement' ? 'Receipt files' : 'Quote files'}
             error={errors.files}
-            hint={`PDF or photo, up to ${bytes(ATTACHMENT_MAX_BYTES)} each. ${f.type === 'reimbursement' ? 'Reimbursements are paid once a receipt is attached.' : 'You can add the receipt later from the request.'}`}
+            hint={`PDF or photo, up to ${bytes(ATTACHMENT_MAX_BYTES)} each. ${f.type === 'reimbursement' ? 'Reimbursements are paid once a receipt is attached.' : 'You can add the receipt once the request is approved.'}`}
           >
             <FileDrop onFiles={addFiles}>
               <input type="file" multiple accept={ATTACHMENT_MIME_TYPES.join(',')} {...describe('rq-files', errors.files, true)} onChange={(e) => {

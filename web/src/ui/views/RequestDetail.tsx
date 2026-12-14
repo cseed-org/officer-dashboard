@@ -630,6 +630,8 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
   const uploading = useRef(false);
   useTell(!!busy, onSaving);
   const canUpload = authorized && !['denied', 'closed', 'cancelled'].includes(r.status);
+  // Settling links the receipts. An approved purchase can be bought by hand, so its receipt can come.
+  const quoting = r.type === 'club_purchase' && ['draft', 'submitted'].includes(r.status);
 
   const upload = async (list: FileList | null) => {
     if (!list?.length || uploading.current || !canUpload) return;
@@ -648,8 +650,7 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
       }
       setBusy(`Uploading ${i + 1} of ${list.length}…`);
       const form = new FormData();
-      // Settling links the receipts. An approved purchase can be bought by hand, so its receipt can come.
-      form.set('kind', r.type === 'club_purchase' && ['draft', 'submitted'].includes(r.status) ? 'quote' : 'receipt');
+      form.set('kind', quoting ? 'quote' : 'receipt');
       form.set('file', file);
       try {
         added.push((await api('requestAttach', { params: { id: r.id }, body: form })).attachment);
@@ -674,7 +675,7 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
         Receipts and files
       </h3>
       {r.attachments.length === 0 ? (
-        <p class="tidy-note">No files yet. {r.type === 'reimbursement' ? 'Attach the receipt so the reimbursement can be paid.' : 'Attach the quote or the receipt once it is bought.'}</p>
+        <p class="tidy-note">No files yet. {r.type === 'reimbursement' ? 'Attach the receipt so the reimbursement can be paid.' : quoting ? 'Attach the quote. You can add the receipt once the request is approved.' : 'Attach the quote or the receipt once it is bought.'}</p>
       ) : (
         <ul class="fin-files">
           {r.attachments.map((a) => (

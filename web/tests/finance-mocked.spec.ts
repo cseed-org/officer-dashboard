@@ -97,6 +97,7 @@ test('05-finance-008: files are quotes until the purchase is approved, then rece
   for (const [type, status, kind] of [['club_purchase', 'draft', 'quote'], ['club_purchase', 'submitted', 'quote'], ['club_purchase', 'approved', 'receipt'], ['club_purchase', 'fulfilling', 'receipt'], ['club_purchase', 'fulfilled', 'receipt'], ['reimbursement', 'submitted', 'receipt']] as const) {
     await page.route('**/api/requests/req-1', (r) => json(r, { request: { ...request, type, status } }));
     await mount(page, 'Request', { id: 'req-1', meId: officer.id });
+    if (kind === 'quote') await expect(page.getByText('You can add the receipt once the request is approved.')).toBeVisible();
     await page.locator('#att-files').setInputFiles(file);
     await expect.poll(kinds, `${type} ${status}`).toEqual([kind]);
   }
@@ -111,6 +112,7 @@ test('05-finance-008: files are quotes until the purchase is approved, then rece
     await page.getByLabel('budget category').selectOption(account.id);
     await page.getByLabel('Fund', { exact: true }).selectOption(fund.id);
     await page.getByLabel('justification').fill('For the event.');
+    if (kind === 'quote') await expect(page.getByText('You can add the receipt once the request is approved.')).toBeVisible();
     await page.getByLabel(label).setInputFiles(file);
     await page.getByRole('button', { name: 'submit for approval' }).click();
     await expect.poll(kinds, `new ${kind}`).toEqual([kind]);
