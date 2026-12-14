@@ -270,6 +270,10 @@ func (c *Ctx) agentJobComplete() error {
 			return conflict("Only the token holding this active claim may complete it")
 		}
 		now := c.S.nowMs()
+		// A held completion commits too, so the token is stamped before the holds below.
+		if err := w.TouchToken(ctx, tok.ID, now); err != nil {
+			return err
+		}
 		before := jobSnapshot(j)
 		raw, _ := json.Marshal(in.Raw)
 		result := string(raw)
@@ -332,9 +336,6 @@ func (c *Ctx) agentJobComplete() error {
 			return err
 		}
 		if err := w.SaveJob(ctx, *j); err != nil {
-			return err
-		}
-		if err := w.TouchToken(ctx, tok.ID, now); err != nil {
 			return err
 		}
 		if err := c.audit(ctx, w, "job."+j.Status, "fulfillment_job", j.ID, before, jobSnapshot(j)); err != nil {

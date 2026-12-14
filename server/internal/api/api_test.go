@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"officerdashboard/internal/purchases"
 )
@@ -405,6 +406,8 @@ func TestHoldsAnAgentSettlementAboveTheEstimatePlusToleranceForDirectorReview(t 
 	e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director())
 	jobID := findJob(e.get("/api/agent/jobs", bearer(token)), id)
 	e.post("/api/agent/jobs/"+jobID+"/claim", nil, bearer(token))
+	e.clock = e.clock.Add(time.Minute)
+	heldAt := e.clock
 	over := e.post("/api/agent/jobs/"+jobID+"/complete", map[string]any{"outcome": "done", "actualTotalCents": 12501}, bearer(token))
 	if over.Status != 409 || !strings.Contains(over.str("error", "message"), "Held for someone with Approve purchases") {
 		t.Fatalf("over tolerance → %d %s", over.Status, over.Raw)
@@ -420,6 +423,10 @@ func TestHoldsAnAgentSettlementAboveTheEstimatePlusToleranceForDirectorReview(t 
 	row := e.scalar(`SELECT status || '|' || coalesce(claimed_by_token_id, 'null') || '|' || last_error FROM fulfillment_jobs WHERE id = ?`, jobID)
 	if !strings.HasPrefix(fmt.Sprint(row), "held|null|") || !strings.Contains(fmt.Sprint(row), "$125.01") {
 		t.Errorf("job row %v", row)
+	}
+	// The hold is a write by this token, so it stamps the token like any other.
+	if used := e.scalar(`SELECT last_used_at FROM service_tokens WHERE name='tolerance'`); used != heldAt.UnixMilli() {
+		t.Errorf("token last used %v, want the held completion's %d", used, heldAt.UnixMilli())
 	}
 	// A later failed (or another done) from the agent can't undo the hold or re-queue the job.
 	expectStatus(t, "failed after hold", e.post("/api/agent/jobs/"+jobID+"/complete", map[string]any{"outcome": "failed", "error": "complete rejected"}, bearer(token)), 409)

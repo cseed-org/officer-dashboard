@@ -502,6 +502,9 @@ func TestAgentTokenCannotFulfilTheCreatorsOwnRequest(t *testing.T) {
 	if s := e.scalar(`SELECT status FROM purchase_requests WHERE id = ?`, id); s != "fulfilling" {
 		t.Errorf("request after refused completion: %v", s)
 	}
+	if used := e.scalar(`SELECT last_used_at FROM service_tokens WHERE name = 'mine'`); used != e.clock.UnixMilli() {
+		t.Errorf("token last used %v after a held completion", used)
+	}
 	// Another director settles it.
 	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilled", "actualTotalCents": 9000}, lead))
 }
