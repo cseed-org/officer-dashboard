@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Poll approved :prod and update one Docker Compose host. Linux, Python 3.11+."""
 import argparse
+import builtins
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -17,6 +19,16 @@ import urllib.parse
 sys.dont_write_bytecode = True  # never leave __pycache__ in the production checkout
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hostlib import PINNED, dotenv, persist, repository, run, sync_directory  # noqa: E402  (shared with scripts/setup)
+
+# Away from the operator's terminal: Ctrl-C there must not end a command of the recovery.
+run = partial(run, stdin=subprocess.DEVNULL, start_new_session=True)
+
+
+def print(*values, **options):
+    try:
+        builtins.print(*values, **options)
+    except OSError:
+        pass  # a closed terminal must not turn a finished step into a failed one
 
 
 def discord_enabled(message_id):
@@ -447,14 +459,20 @@ def main():
                   'scripts/update --retry tries at once.', file=sys.stderr)
             return
         base = ['docker', 'compose', '--env-file', str(deploy / '.env'), '--env-file', str(state), '-f', str(deploy / 'compose.cloudflare.yml')]
-        # SIGTERM, which systemd sends at the time limit of the service and when the host shuts down.
-        # Until something is stopped it ends the update where it is. Then the running step ends
-        # first and the next one starts the recovery. The commit and the recovery ignore it.
+        # A stop request: SIGTERM from systemd, at the time limit of the service or when the host
+        # shuts down, SIGHUP from a lost SSH connection, or Ctrl-C. Until something is stopped it
+        # ends the update where it is. Then the running step ends first and the next one starts
+        # the recovery. The commit and the recovery ignore it.
+        stop_signals = [number for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+                        if signal.getsignal(number) != signal.SIG_IGN]  # nohup
+        def on_stop_request(handler):
+            for number in stop_signals:
+                signal.signal(number, handler)
         stop_requested = []
         def end_update(*_):
             raise RuntimeError('a stop was requested')
         def ignore_stop_requests():
-            signal.signal(signal.SIGTERM, lambda *_: None)  # unlike SIG_IGN, not inherited by commands
+            on_stop_request(lambda *_: None)  # unlike SIG_IGN, not inherited by commands
             stop_requested.clear()
         def compose(*arguments, image=None):
             if stop_requested:
@@ -504,7 +522,7 @@ def main():
             notify_again(alerts, 'Production update not started: ' + str(error), settings, 'host.update.preflight')
             raise
         try:
-            signal.signal(signal.SIGTERM, end_update)
+            on_stop_request(end_update)
             compose('pull', 'dashboard', image=candidate)
             candidate_version = image_version(candidate)
             maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
@@ -515,7 +533,7 @@ def main():
             # data volume is a leftover. Remove it first: one found beside the marker is then always
             # this update's. A copy that no update recorded is kept, and ends the update here.
             backup_tool('cleanup', '--leftover', image=maintenance)
-            signal.signal(signal.SIGTERM, lambda *_: stop_requested.append(True))
+            on_stop_request(lambda *_: stop_requested.append(True))
             enter('started')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')

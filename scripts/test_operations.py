@@ -5,6 +5,7 @@ import json
 import importlib.machinery
 import importlib.util
 import io
+import itertools
 import os
 from pathlib import Path
 import re
@@ -33,6 +34,8 @@ backup = load('backup', ROOT / 'server/deploy/backup.py')
 OLD = 'example/dashboard@sha256:' + 'a' * 64
 NEW = 'example/dashboard@sha256:' + 'b' * 64
 NEWER = 'example/dashboard@sha256:' + 'c' * 64
+# systemd's stop, a lost SSH connection, Ctrl-C
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 # What dashboard-backup says about a checkpoint that it keeps because it cannot attribute it.
 UNOWNED = 'an earlier copy of the database, .update-before.db, could not be matched to the update that saved it; it was kept'
 
@@ -77,8 +80,9 @@ class UpdateTests(unittest.TestCase):
         self.probes = []
         self.managed_source = None  # the managed bind source `docker compose config` reports
         def killed(*_):
-            raise SystemExit('killed')  # what SIGTERM does to a script that does not handle it
-        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, killed))
+            raise SystemExit('killed')  # what a signal does to a script that does not handle it
+        for number in STOP_SIGNALS:
+            self.addCleanup(signal.signal, number, signal.signal(number, killed))
 
     def test_discord_check_only_executes_delivery_commands(self):
         with contextlib.chdir(self.deploy), patch.object(update, 'notify', return_value=True) as notify, patch.object(
@@ -663,12 +667,12 @@ class UpdateTests(unittest.TestCase):
     def step(self, args):
         return args[0] if args[0] in ('stop', 'up', 'pull') else next(arg for arg in reversed(args) if not arg.startswith('--'))
 
-    def stop_at(self, step, image):
-        """An update that systemd asks to stop during that step, as it does at its time limit."""
+    def stop_at(self, step, image, number):
+        """An update that gets that signal during that step."""
         def command(args, env=None):
             result = self.run_command(args, env)
             if args[:2] == ['docker', 'compose'] and (self.step(args[8:]), env['DASHBOARD_IMAGE']) == (step, image):
-                signal.raise_signal(signal.SIGTERM)
+                signal.raise_signal(number)
             return result
         with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
                 'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(self.deploy):
@@ -679,10 +683,11 @@ class UpdateTests(unittest.TestCase):
         return [call.args[2] for call in notify.call_args_list]
 
     def test_stop_request_during_an_update_brings_the_previous_version_back(self):
-        for step, image in (('stop', OLD), ('backup', OLD), ('checkpoint', OLD), ('migrate', NEW), ('up', NEW), ('healthcheck', NEW)):
-            with self.subTest(step=step):
+        for number, (step, image) in itertools.product(STOP_SIGNALS, (
+                ('stop', OLD), ('backup', OLD), ('checkpoint', OLD), ('migrate', NEW), ('up', NEW), ('healthcheck', NEW))):
+            with self.subTest(signal=number, step=step):
                 self.calls.clear()
-                self.assertEqual(self.stop_at(step, image), ['host.update.reverted'])
+                self.assertEqual(self.stop_at(step, image, number), ['host.update.reverted'])
                 self.assertEqual(self.db, 'before')
                 self.assertIsNone(self.checkpoint)
                 self.assert_previous_is_back()
@@ -691,20 +696,48 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(after[0], ['stop', 'dashboard', 'backup'], 'the update went on')
 
     def test_stop_request_before_anything_stops_ends_the_update_there(self):
-        self.assertEqual(self.stop_at('pull', NEW), ['host.update.failed'])
-        self.assertEqual([args[0] for args, _ in self.calls], ['config', 'pull'])
-        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        for number in STOP_SIGNALS:
+            with self.subTest(signal=number):
+                self.calls.clear()
+                self.assertEqual(self.stop_at('pull', NEW, number), ['host.update.failed'])
+                self.assertEqual([args[0] for args, _ in self.calls], ['config', 'pull'])
+                self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+
+    def test_signal_ignored_for_the_updater_stays_ignored(self):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)  # nohup scripts/update --retry
+        self.assertEqual(self.stop_at('migrate', NEW, signal.SIGHUP), ['host.update.success'])
+
+    def test_commands_do_not_get_the_signals_of_the_terminal(self):
+        # Ctrl-C would otherwise end the docker command of a recovery that ignores it.
+        with patch.object(subprocess, 'run') as started:
+            update.run(['docker', 'version'])
+        self.assertIs(started.call_args.kwargs.get('start_new_session'), True)
+        self.assertEqual(started.call_args.kwargs.get('stdin'), subprocess.DEVNULL)
+
+    def test_closed_terminal_breaks_neither_the_recovery_nor_the_commit(self):
+        closed = types.SimpleNamespace(write=unittest.mock.Mock(side_effect=OSError(5, 'Input/output error')), flush=lambda: None)
+        for failure, result, pinned in (('startup', 'host.update.reverted', OLD), (None, 'host.update.success', NEW)):
+            with self.subTest(failure=failure):
+                self.calls.clear()
+                self.failure = failure
+                with patch.object(update, 'run', self.run_command), patch.object(update, 'discord_enabled', return_value=False) as sent, patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                        self.deploy), contextlib.redirect_stdout(closed), contextlib.redirect_stderr(closed), contextlib.suppress(Exception):
+                    update.main()
+                self.assertEqual([call.args[0] for call in sent.call_args_list], [result])
+                self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], pinned)
+                self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
 
     def test_stop_request_does_not_interrupt_a_rollback(self):
-        for step in ('stop', 'rollback', 'up', 'healthcheck', 'cleanup'):
-            with self.subTest(step=step):
+        for number, step in itertools.product(STOP_SIGNALS, ('stop', 'rollback', 'up', 'healthcheck', 'cleanup')):
+            with self.subTest(signal=number, step=step):
                 self.calls.clear()
                 self.failure = 'startup'
                 def command(args, env=None):
                     result = self.run_command(args, env)
                     if self.db == 'migrated' or any(call[0][0] == 'up' for call in self.calls):
                         if args[:2] == ['docker', 'compose'] and self.step(args[8:]) == step:
-                            signal.raise_signal(signal.SIGTERM)
+                            signal.raise_signal(number)
                     return result
                 with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
                         'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
@@ -718,7 +751,8 @@ class UpdateTests(unittest.TestCase):
         def command(args, env=None):
             result = self.run_command(args, env)
             if args[-1] == 'backup' and args[8] == 'up' or args[-1].startswith('--transaction=') and 'cleanup' in args:
-                signal.raise_signal(signal.SIGTERM)
+                for number in STOP_SIGNALS:
+                    signal.raise_signal(number)
             return result
         with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
                 'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(self.deploy):
