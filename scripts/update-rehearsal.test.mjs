@@ -83,14 +83,17 @@ test('the rehearsal passes with the updater in this checkout', (t) => {
   assert.match(updater, /'Pre-update database restored\.'/);
 });
 
-test('a rehearsal leaves no images or scratch files behind, also when it fails', (t) => {
-  for (const env of [{}, { FAKE_DRIVER_FAILS: '1' }]) {
+test('only a rehearsal that passed removes its images and scratch folder', (t) => {
+  // The second run fails in the update, the third only in the teardown.
+  for (const [env, kept] of [[{}, false], [{ FAKE_DRIVER_FAILS: '1' }, true], [{ FAKE_FOREIGN_FROM_CONFIG: '2' }, true]]) {
     const run = rehearse(t, env);
     const built = run.calls.filter((call) => call.docker === 'build').map((call) => call.args[call.args.indexOf('-t') + 1]);
     assert.equal(built.length, 4);
     const removed = run.calls.filter((call) => call.docker === 'image' && call.args[1] === 'rm').flatMap((call) => call.args.slice(2));
-    assert.deepEqual(removed, built);
-    assert.deepEqual(readdirSync(run.scratch).filter((name) => name.startsWith('update-rehearsal-')), []);
+    assert.deepEqual(removed, kept ? [] : built);
+    const folders = readdirSync(run.scratch).filter((name) => name.startsWith('update-rehearsal-'));
+    assert.equal(folders.length, kept ? 1 : 0);
+    if (kept) assert.ok(run.stderr.includes(join(run.scratch, folders[0])), run.stderr);
   }
 });
 

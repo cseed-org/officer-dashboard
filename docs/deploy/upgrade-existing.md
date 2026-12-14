@@ -244,8 +244,9 @@ removed at the end even when a check fails.
 
 If it prints `Teardown of p3-rehearsal-… did not finish`, check what is left with
 `docker compose ls -a` and `docker volume ls --filter name=p3-rehearsal-`, and remove only
-those names. Every run also removes the images it builds and its folder under `.pane/scratch`; the
-two images you built for it stay.
+those names. A run that passed also removes the images it built and its folder under
+`.pane/scratch`; any other run keeps them and prints where they are. The two images you built
+for it stay.
 
 ## What to keep, and where
 
