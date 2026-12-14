@@ -881,12 +881,15 @@ curl -fLO https://github.com/cseed-org/officer-dashboard/releases/download/v<ver
 curl -fLO https://github.com/cseed-org/officer-dashboard/releases/download/v<version>/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 install -d <install-dir>
-tar -xzf officer-dashboard-<version>.tar.gz --strip-components=1 -C <install-dir>
+gh attestation verify officer-dashboard-<version>.tar.gz --repo cseed-org/officer-dashboard \
+  --signer-workflow cseed-org/officer-dashboard/.github/workflows/release-package.yml &&
+  tar -xzf officer-dashboard-<version>.tar.gz --strip-components=1 -C <install-dir>
 cd <install-dir>/server/deploy
 ```
 
-`sha256sum` only finds a damaged download; before unpacking,
-[verify where it was built](../releases.md#verify-a-download).
+`sha256sum` only finds a damaged download. The GitHub CLI (`gh`) checks where it was
+built, and nothing is unpacked if that fails; see
+[Verify a download](../releases.md#verify-a-download).
 
 Everything else in this guide is the same. The app updates the same way too: the
 updater pulls the approved image and needs no git checkout. What differs is the
