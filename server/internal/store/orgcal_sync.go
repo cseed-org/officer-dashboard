@@ -281,6 +281,16 @@ func (q *Queries) OfficerEmailIndex(ctx context.Context) (map[string]OfficerRef,
 	return out, rows.Err()
 }
 
+// CalendarEmailTaken reports whether email is another active user's account or calendar email:
+// two officers sharing an invite address are one guest, so one of them loses their answer. The
+// user's own account email is never taken.
+func (q *Queries) CalendarEmailTaken(ctx context.Context, id, email string) (bool, error) {
+	var taken bool
+	err := q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id<>? AND active=1 AND (lower(trim(email))=? OR calendar_email=?))
+	 AND NOT EXISTS(SELECT 1 FROM users WHERE id=? AND lower(trim(email))=?)`, id, email, email, id, email).Scan(&taken)
+	return taken, err
+}
+
 // OrgInviteGeneration moves whenever an invitee could expand to different people or
 // addresses: a user's email, calendar email or active flag, a team membership, a profile.
 func (q *Queries) OrgInviteGeneration(ctx context.Context) (int64, error) {
