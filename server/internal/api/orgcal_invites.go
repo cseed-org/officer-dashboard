@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -146,19 +147,31 @@ type orgPush struct {
 	Title string
 }
 
-// materialBefore is Material with the addresses that delivery changes replaced (new to old).
-func (p orgPush) materialBefore(swapped map[string]string) string {
+// beforeSwaps is p with the guest list from before delivery changes (swapped: new address to
+// old). An officer also invited by address keeps that one too.
+func (p orgPush) beforeSwaps(swapped map[string]string, invitees []store.OrgInvitee) orgPush {
 	emails := []string{}
-	for _, v := range p.People {
-		email := v.Email
-		if old, ok := swapped[email]; ok {
-			email = old
+	p.Body.Attendees = nil
+	add := func(email string) {
+		if email == "" || slices.Contains(emails, email) {
+			return
 		}
-		if email != "" {
-			emails = append(emails, email)
+		emails = append(emails, email)
+		if personalGuest.Attends(email) {
+			p.Body.Attendees = append(p.Body.Attendees, orgcal.Attendee{Email: email})
 		}
 	}
-	return orgMaterialHash(p.Title, p.Body, emails)
+	for _, v := range p.People {
+		old, ok := swapped[v.Email]
+		add(old)
+		if !ok || slices.ContainsFunc(invitees, func(i store.OrgInvitee) bool {
+			return i.Kind == "email" && strings.EqualFold(strings.TrimSpace(i.Ref), v.Email)
+		}) {
+			add(v.Email)
+		}
+	}
+	p.Material = orgMaterialHash(p.Title, p.Body, emails)
+	return p
 }
 
 // orgGoogleEvent builds the Google body for e. status holds the live answers by address;
@@ -463,13 +476,11 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		if len(want.Body.Attendees) > orgMaxAttendees {
 			return orgPushResult{}, errTooManyGuests
 		}
-		send := orgSendUpdates(e, want, cur)
-		if len(changes) > 0 && cur != nil {
-			// Answers and delivery changes are no news, but an edit waiting with them is.
-			if e.InviteHash == nil && e.PushedHash == nil || e.InviteHash != nil && *e.InviteHash == want.materialBefore(swapped) {
-				send = orgcal.SendNone
-			}
+		news := want
+		if len(swapped) > 0 { // a delivery change is no news, but an edit waiting with it is
+			news = want.beforeSwaps(swapped, e.Invitees)
 		}
+		send := orgSendUpdates(e, news, cur)
 		if refresh && orgEmailSet(cur.Attendees) == orgEmailSet(want.Body.Attendees) {
 			send = orgcal.SendNone
 		}

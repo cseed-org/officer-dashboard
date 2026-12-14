@@ -391,3 +391,52 @@ func TestOrgInvitesPendingAnswerKeepsTheAnnouncement(t *testing.T) {
 		t.Errorf("new meeting with an answer: %+v", w)
 	}
 }
+
+// Switching delivery is no news to the guests, also for an officer invited twice: by name and
+// by address.
+func TestOrgInvitesDeliverySwitchOfADoubleInvite(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true,
+		"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "Priya@example.org"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
+	gid := e.orgGoogleID(id)
+	for _, mode := range []string{"calendar", "invites"} {
+		f.clear()
+		e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": mode}, e.as("user-priya")))
+		e.srv.WaitBackground()
+		e.syncOrg(0)
+		w := f.writes("PATCH", gid)
+		if len(w) == 0 {
+			t.Errorf("to %s: nothing sent", mode)
+		}
+		for _, r := range w {
+			if r.Query != "sendUpdates=none" {
+				t.Errorf("to %s: %s", mode, r.Query)
+			}
+		}
+	}
+}
+
+// A meeting from before invites were tracked stays silent, except for a new guest, also when an
+// answer waits with it.
+func TestOrgInvitesBeforeTrackingAnnounceANewGuest(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	guests := []any{map[string]any{"kind": "user", "ref": "user-priya"}}
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": guests})
+	for _, c := range []struct {
+		invitees []any
+		want     string
+	}{{guests, "sendUpdates=none"}, {append(guests, map[string]any{"kind": "email", "ref": "new@example.org"}), "sendUpdates=all"}} {
+		e.srv.WaitBackground()
+		e.exec(`UPDATE org_cal_events SET pushed_hash=NULL,invite_hash=NULL WHERE id=?`, id)
+		f.clear()
+		e.srv.orgMu.Lock()
+		e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": c.invitees, "description": c.want}, e.officer()))
+		e.mustOK(e.post("/api/orgcal/events/"+id+"/rsvp", map[string]any{"status": "accepted"}, e.as("user-priya")))
+		e.srv.WaitBackground()
+		e.srv.orgMu.Unlock()
+		e.syncOrg(0)
+		if got := lastWrite(t, f, "PATCH", "/calendars/internal/events/").Query; got != c.want {
+			t.Errorf("%d invitees: %s, want %s", len(c.invitees), got, c.want)
+		}
+	}
+}
