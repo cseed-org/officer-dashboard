@@ -63,6 +63,8 @@ python3 -m unittest discover -s scripts -p "test_*.py" -v
 
 Follow the [design specification](web/design/spec.md). Include screenshots at desktop 1440px and phone 390px in both light and dark themes.
 
+Link each one by commit (`https://github.com/cseed-org/officer-dashboard/raw/<commit SHA>/<path>`), not by branch: merged branches are deleted. Keep them off `main`: delete the files in a later commit of the same pull request.
+
 Playwright lives in `web/tests/`. CI runs browser-independent unit/security-link tests and selected Compose tests (shared contracts, Home speed, officer calendars, the dashboard tour, Member Delete and profiles); run the full suite locally. After following the development guide to start a seeded backend and configure the frontend proxy, run from `web/`:
 
 ```sh
