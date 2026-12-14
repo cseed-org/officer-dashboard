@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
 const workflow = parse(readFileSync(new URL('../.github/workflows/promote-production.yml', import.meta.url), 'utf8'));
@@ -71,6 +72,7 @@ const REBUILT = `sha256:${'b'.repeat(64)}`;
 // CI recorded CHECKED. A call that matches BREAKS answers, then fails.
 const STUBS = `
 git() { :; }
+node() { "$NODE" "$ROOT$1" "\${@:2}"; }
 unzip() { cat "$2"; }
 docker() {
   case "$*" in
@@ -84,19 +86,19 @@ gh() {
   case "$call" in
     */deployment-branch-policies*) reply='{"branch_policies":[{"name":"main","type":"branch"}]}' ;;
     */environments/production*) reply='{"protection_rules":[{"type":"required_reviewers","reviewers":[{}]}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' ;;
-    *"/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100 "*) reply=$RUNS ;;
+    *"/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100") reply=$RUNS ;;
     */runs/"$RUN_ID"/attempts/"$ATTEMPT"/jobs*) reply=$JOBS ;;
     */runs/"$RUN_ID"/artifacts*) reply=$ARTIFACTS ;;
-    */artifacts/1/zip) echo "$RECORDED"; return ;;
+    */artifacts/1/zip) reply=$(jq -n --arg digest "$RECORDED" '$digest') ;;
     *) return 1 ;;
   esac
-  while (( $# )); do [[ $1 == --jq ]] && filter=$2; shift; done
+  while (( $# )); do case "$1" in --jq) filter=$2 ;; --slurp) filter='[.]' ;; esac; shift; done
   jq -rc "$filter" <<< "$reply"
   [[ -z "$BREAKS" || "$call" != *"$BREAKS"* ]]
 }
 `;
 
-/** Runs the workflow's own scripts; returns the promoted image, or undefined when a step refuses. */
+/** Runs the workflow's own scripts; returns the promoted image, or what the step that refused printed. */
 function promote({ runs = [{}], publish = 'success', artifacts = [{}], recorded = CHECKED, revision = COMMIT, breaks = '' }) {
   const workflow_runs = runs.map((run, i) => ({ id: 70 + i, run_number: i + 1, run_attempt: 1, head_branch: 'main', status: 'completed', conclusion: 'success', ...run }));
   const cwd = mkdtempSync(join(tmpdir(), 'promote-'));
@@ -109,13 +111,13 @@ function promote({ runs = [{}], publish = 'success', artifacts = [{}], recorded 
     for (const step of workflow.jobs.promote.steps.filter((s) => s.run)) {
       const env = Object.entries(step.env ?? {}).map(([key, value]) => [key, value.replace(/^\$\{\{ steps\.\w+\.outputs\.(\S+) \}\}$/, (_, name) => outputs[name])]);
       const result = spawnSync('bash', [...flags, '-c', STUBS + step.run], { cwd, encoding: 'utf8', env: {
-        ...process.env, COMMIT, IMAGE: 'img', GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', ...Object.fromEntries(env),
+        ...process.env, NODE: process.execPath, ROOT: fileURLToPath(new URL('..', import.meta.url)), COMMIT, IMAGE: 'img', GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', ...Object.fromEntries(env),
         REVISION: revision, RECORDED: recorded, BREAKS: breaks, RUN_ID: String(workflow_runs.at(-1)?.id), ATTEMPT: String(workflow_runs.at(-1)?.run_attempt),
         RUNS: JSON.stringify({ workflow_runs }),
         JOBS: JSON.stringify({ jobs: [{ name: 'web', conclusion: 'success' }, { name: 'publish', conclusion: publish }] }),
         ARTIFACTS: JSON.stringify({ artifacts: artifacts.map((artifact) => ({ id: 1, name: 'image-digest-1', expired: false, ...artifact })) }),
       } });
-      if (result.status !== 0) return undefined;
+      if (result.status !== 0) return result.stdout + result.stderr;
       const promoted = /^promoted (.*)$/m.exec(result.stdout);
       if (promoted) return promoted[1];
       for (const [, name, value] of readFileSync(output, 'utf8').matchAll(/^(.+?)=(.*)$/gm)) outputs[name] = value;
@@ -130,20 +132,23 @@ test('only the digest recorded by the validated CI attempt is promoted', { skip:
   assert.equal(promote({ runs: [{}, { run_attempt: 2 }], artifacts: [{ id: 9 }, { name: 'image-digest-2' }] }), `img@${CHECKED}`, "the newest run and attempt's own artifact");
 });
 
-for (const [label, state] of Object.entries({
-  'a failed rebuild after a good attempt': { runs: [{ run_attempt: 2, conclusion: 'failure' }] },
-  'a failed rebuild in a newer run': { runs: [{}, { conclusion: 'failure' }] },
-  'a rebuild still running': { runs: [{}, { status: 'in_progress', conclusion: null }] },
-  'no CI run': { runs: [] },
-  'publish skipped': { publish: 'skipped' },
-  'publish failed': { publish: 'failure' },
-  'no artifact': { artifacts: [] },
-  'an expired artifact': { artifacts: [{ expired: true }] },
-  "only another attempt's artifact": { runs: [{ run_attempt: 2 }] },
-  'two artifacts of the attempt': { artifacts: [{}, { id: 2 }] },
-  'a malformed digest': { recorded: 'latest' },
-  "another commit's image": { revision: 'd'.repeat(40) },
-  'the branch policies break off after a good page': { breaks: '/deployment-branch-policies' },
-  'the jobs break off after a good page': { breaks: '/jobs' },
-  'the revision lookup fails after its answer': { breaks: ' inspect ' },
-})) test(`not promotable: ${label}`, { skip: missing }, () => assert.equal(promote(state), undefined));
+// release-image.test.mjs covers what the script refuses; this, that a refusal stops the workflow.
+for (const [label, state, reason] of [
+  ['a failed rebuild after a good attempt', { runs: [{ run_attempt: 2, conclusion: 'failure' }] }, /Main CI failed/],
+  ['a rebuild still running', { runs: [{}, { status: 'in_progress', conclusion: null }] }, /Main CI has not finished/],
+  ['no CI run', { runs: [] }, /Main CI has not finished/],
+  ['publish skipped', { publish: 'skipped' }, /publish job did not/],
+  ['no artifact', { artifacts: [] }, /docs\/deploy\/updating\.md[^]*found 0/],
+  ['a malformed digest', { recorded: 'latest' }, /digest is malformed/],
+  ["another commit's image", { revision: 'd'.repeat(40) }, /^$/],
+  ...['/deployment-branch-policies', '/ci.yml/runs', '/jobs', '/artifacts?', '/zip', ' inspect ']
+    .map((call) => [`${call.trim()} answers, then fails`, { breaks: call }, /^(?!img@)/]),
+]) test(`not promotable: ${label}`, { skip: missing }, () => assert.match(promote(state), reason));
+
+test('the selection script comes from main, not from the commit being promoted', () => {
+  const { if: condition, steps } = workflow.jobs.promote;
+  assert.equal(condition, "github.ref == 'refs/heads/main'");
+  const checkouts = steps.filter((step) => step.uses?.startsWith('actions/checkout@'));
+  assert.deepEqual(checkouts.map((step) => step.with.ref), [undefined], 'the dispatched ref, which is main');
+  for (const step of steps) assert.doesNotMatch(step.run ?? '', /git (checkout|switch|restore|reset|show)/);
+});

@@ -34,6 +34,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
       - name: Require main ancestry and a successful CI publish
         id: ci
         run: |
@@ -57,22 +60,22 @@ jobs:
           fi
           [[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
           git merge-base --is-ancestor "$COMMIT" origin/main
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100" \
-            --jq '.workflow_runs | max_by(.run_number)')
-          jq -e '.status == "completed" and .conclusion == "success"' <<<"$run" >/dev/null
-          run_id=$(jq -r .id <<<"$run")
-          run_attempt=$(jq -r .run_attempt <<<"$run")
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/attempts/$run_attempt/jobs?per_page=100" \
-            | jq -se 'any(.[].jobs[]; .name == "publish" and .conclusion == "success")' >/dev/null
-          artifact_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" \
-            --jq ".artifacts[] | select(.name == \"image-digest-$run_attempt\" and (.expired | not)) | .id")
-          if [[ ! "$artifact_id" =~ ^[0-9]+$ ]]; then
-            echo "::error::CI run $run_id has no single unexpired image-digest-$run_attempt artifact. See step 2 of docs/deploy/updating.md."
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100")
+          run=$(node scripts/release-image.mjs ci-run <<<"$runs")
+          if [[ ! "$run" =~ ^[0-9]+\ [0-9]+$ ]]; then
+            echo '::error::Main CI has not finished for this commit, or never ran; refusing promotion.'
+            exit 1
+          fi
+          read -r run_id run_attempt <<<"$run"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/attempts/$run_attempt/jobs?per_page=100" \
+            | node scripts/release-image.mjs publish-job
+          artifacts=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")
+          if ! artifact_id=$(node scripts/release-image.mjs digest-artifact "$run_attempt" <<<"$artifacts"); then
+            echo '::error::To build this commit again, see step 2 of docs/deploy/updating.md.'
             exit 1
           fi
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > image-digest.zip
-          digest=$(unzip -p image-digest.zip image-digest.txt)
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          digest=$(unzip -p image-digest.zip image-digest.txt | node scripts/release-image.mjs digest)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
