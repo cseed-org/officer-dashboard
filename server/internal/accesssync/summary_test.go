@@ -1,10 +1,12 @@
 package accesssync
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
+	"officerdashboard/internal/accesssync/accessfake"
 	"officerdashboard/internal/store"
 )
 
@@ -32,6 +34,10 @@ func TestSummarizeEachState(t *testing.T) {
 		{"failing 5 minutes is still running", true, started(store.AccessSyncState{FailingSince: ms(now.Add(-5 * time.Minute))}), nil, "", SummaryRunning, "Running"},
 		{"drift", true, started(store.AccessSyncState{DriftAt: ms(now)}), nil, "", SummaryDrift, "by hand"},
 		{"token refused", true, started(store.AccessSyncState{}), nil, "HTTP 401", SummaryToken, "refuses"},
+		{"token refused with a 403", true, started(store.AccessSyncState{}), nil, "HTTP 403", SummaryToken, "refuses"},
+		{"token not active", true, started(store.AccessSyncState{}), &TokenInfo{Status: "disabled"}, "", SummaryToken, "refuses"},
+		{"token check got no answer", true, started(store.AccessSyncState{}), nil, "no answer", SummaryRunning, "could not check"},
+		{"token check got a 503", true, started(store.AccessSyncState{}), &TokenInfo{Status: "active", ExpiresOn: &later}, "HTTP 503", SummaryRunning, "could not check"},
 		{"token expires soon", true, started(store.AccessSyncState{}), &TokenInfo{Status: "active", ExpiresOn: &soon}, "", SummaryToken, "2026-12-09"},
 		{"running", true, started(store.AccessSyncState{LastSuccessAt: ms(now.Add(-time.Minute))}), &TokenInfo{Status: "active", ExpiresOn: &later}, "", SummaryRunning, "last success 2026-11-29 11:59 UTC"},
 	} {
@@ -42,5 +48,48 @@ func TestSummarizeEachState(t *testing.T) {
 		if strings.Contains(got.Detail, "HTTP 401") {
 			t.Errorf("%s: the token error text is shown", c.name)
 		}
+	}
+}
+
+// A failed check is retried after a minute, then five, and daily again once it works.
+func TestAFailedTokenCheckIsRetriedSoonAndIsNotARefusal(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	check := func() string {
+		e.fake.Reset()
+		e.svc.checkToken(context.Background())
+		return methods(e.fake.Calls())
+	}
+	state := func() string {
+		info, terr := e.svc.Token()
+		return Summarize(true, e.state(), testGroup, info, terr, e.clock).State
+	}
+	e.fake.Fail(accessfake.Failure{Op: "verify", Status: 503, Times: 2})
+	if check(); state() != SummaryRunning {
+		t.Fatalf("after one 503 the sync reads %q", state())
+	}
+	if got := check(); got != "" {
+		t.Fatalf("checked again at once: %q", got)
+	}
+	e.later(time.Minute)
+	if got := check(); got != "VERIFY" {
+		t.Fatalf("calls a minute later = %q, want one retry", got)
+	}
+	e.later(time.Minute)
+	if got := check(); got != "" {
+		t.Fatalf("the second retry came before five minutes: %q", got)
+	}
+	e.later(4 * time.Minute)
+	if got := check(); got != "VERIFY" || state() != SummaryRunning {
+		t.Fatalf("calls = %q, state %q", got, state())
+	}
+	e.later(23 * time.Hour)
+	if got := check(); got != "" {
+		t.Fatalf("a good check is daily, got %q", got)
+	}
+	e.later(time.Hour)
+	e.fake.Fail(accessfake.Failure{Op: "verify", Status: 401, Times: 2}) // the account call, then the user call
+	if check(); state() != SummaryToken {
+		t.Fatalf("after a 401 the sync reads %q", state())
 	}
 }

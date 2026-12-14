@@ -800,7 +800,9 @@ call is made.
   failure and `access-sync-group-changing` alerts. Each Restore access is alerted on its own.
 - **Status:** GET `/api/admin/access-sync` (`approve_sign_in_changes`; `canManage` is true for
   the same permission) shows the last plan, what is held, sessions still to end, failures and
-  the token's expiry. `edit_officers` sees each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
+  the token's expiry. The token is checked daily; a check that fails is retried after 1, 5 and 15
+  minutes, then hourly, and the setup page calls the token refused only for a 401, a 403 or a
+  status other than `active`. `edit_officers` sees each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
   on `Invite`, under the same rule as `accessEmail`; officers and agents never do. The reply to
   POST `/api/invites` carries the new invite's `access` too, so the dialog can say whether the
   invitee gets a code yet: until someone with `approve_sign_in_changes` approves the first sync (`not_started`), while a

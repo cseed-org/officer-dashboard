@@ -51,6 +51,8 @@ type Service struct {
 	token     *TokenInfo
 	tokenErr  string
 	tokenNext time.Time
+	// tokenFailures counts failed token checks in a row, for their backoff.
+	tokenFailures int
 }
 
 // New builds the worker for a complete configuration. Callers build it only when Config is
@@ -832,8 +834,8 @@ func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
 	}
 }
 
-// checkToken verifies the token at start and daily, for the expiry warning. It never pauses
-// the sync and makes no call while paused.
+// checkToken verifies the token at start and daily, for the expiry warning; a failed check is
+// retried with the usual backoff. It never pauses the sync and makes no call while paused.
 func (s *Service) checkToken(ctx context.Context) {
 	s.runMu.Lock()
 	defer s.runMu.Unlock()
@@ -850,11 +852,11 @@ func (s *Service) checkToken(ctx context.Context) {
 	}
 	info, err := s.Client.VerifyToken(ctx)
 	s.mu.Lock()
-	s.tokenNext = now.Add(24 * time.Hour)
 	if err != nil {
-		s.tokenErr = err.Error()
+		s.tokenFailures++
+		s.tokenErr, s.tokenNext = err.Error(), now.Add(backoffFor(s.tokenFailures))
 	} else {
-		s.token, s.tokenErr = &info, ""
+		s.token, s.tokenErr, s.tokenFailures, s.tokenNext = &info, "", 0, now.Add(24*time.Hour)
 	}
 	s.mu.Unlock()
 	if err == nil && info.ExpiresOn != nil && info.ExpiresOn.Sub(now) < 30*24*time.Hour {

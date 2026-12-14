@@ -1,6 +1,7 @@
 package accesssync
 
 import (
+	"strings"
 	"time"
 
 	"officerdashboard/internal/store"
@@ -56,7 +57,7 @@ func Summarize(configured bool, st store.AccessSyncState, groupID string, token 
 			". Changes are saved and retried; " + Where + " shows what fails."}
 	case st.DriftAt != nil:
 		return Summary{SummaryDrift, "Someone changed the dashboard's Access group in Cloudflare by hand. " + Where + " shows what changed."}
-	case tokenErr != "":
+	case strings.Contains(tokenErr, "HTTP 401") || strings.Contains(tokenErr, "HTTP 403") || tokenErr == "" && token != nil && token.Status != "active":
 		return Summary{SummaryToken, "Cloudflare refuses the sync's token. " + Where + " says how to replace it."}
 	case token != nil && token.ExpiresOn != nil && token.ExpiresOn.Sub(now) < 30*24*time.Hour:
 		return Summary{SummaryToken, "Its token expires on " + token.ExpiresOn.UTC().Format("2006-01-02") + ". Make a new one before then (docs/deploy/cloudflare.md)."}
@@ -64,6 +65,9 @@ func Summarize(configured bool, st store.AccessSyncState, groupID string, token 
 	last := "no pass has succeeded yet"
 	if st.LastSuccessAt != nil {
 		last = "last success " + time.UnixMilli(*st.LastSuccessAt).UTC().Format("2006-01-02 15:04 UTC")
+	}
+	if tokenErr != "" {
+		last += "; it could not check its token and tries again"
 	}
 	return Summary{SummaryRunning, "Running: " + last + "."}
 }
