@@ -666,23 +666,28 @@ func writable(obj map[string]json.RawMessage, fields []string) map[string]json.R
 func (e *Engine) readModifyWrite(ctx context.Context, s Step, path, readPerm, writePerm, ref, record string,
 	before, body map[string]json.RawMessage, skip ...string) error {
 	read := func() (map[string]json.RawMessage, error) { return e.rawObject(ctx, readPerm, path) }
-	if _, err := e.modifyAndCompare(ctx, s, path, read, writePerm, ref, record, before, body, skip...); err != nil {
+	_, saved, err := e.modifyAndCompare(ctx, s, path, read, writePerm, ref, record, before, body, skip...)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(saved); err != nil {
 		return err
 	}
 	return e.verify(ctx, s, "")
 }
 
 // modifyAndCompare is readModifyWrite without the plan check at its end: it PUTs body,
-// reads the object back with read and returns it once nothing but the skip keys changed.
+// reads the object back with read and returns it once nothing but the skip keys changed,
+// with the record of the old values for the caller to remove.
 func (e *Engine) modifyAndCompare(ctx context.Context, s Step, path string, read func() (map[string]json.RawMessage, error), writePerm, ref, record string,
-	before, body map[string]json.RawMessage, skip ...string) (map[string]json.RawMessage, error) {
+	before, body map[string]json.RawMessage, skip ...string) (map[string]json.RawMessage, string, error) {
 	saved, err := e.savedPut(ctx, s, path, ref, writePerm, record, before, body, skip[0], body)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	after, err := read()
 	if err != nil {
-		return nil, fmt.Errorf("%s: the write succeeded, but reading it back failed (old values saved to %s): %w", s.Title, saved, err)
+		return nil, "", fmt.Errorf("%s: the write succeeded, but reading it back failed (old values saved to %s): %w", s.Title, saved, err)
 	}
 	changed, added := changedKeys(before, after, skip...)
 	for _, k := range added {
@@ -700,9 +705,9 @@ func (e *Engine) modifyAndCompare(ctx context.Context, s Step, path string, read
 			got = append(got, "old values saved to "+file+"; setup will not run again until you restore them and delete that file")
 			_ = os.Remove(saved)
 		}
-		return nil, &VerifyError{Step: s.Title, Expected: "only " + skip[0] + " to change", Got: got}
+		return nil, "", &VerifyError{Step: s.Title, Expected: "only " + skip[0] + " to change", Got: got}
 	}
-	return after, os.Remove(saved)
+	return after, saved, nil
 }
 
 // savedPut saves before to a restore record, then PUTs body, which changes key to its value
