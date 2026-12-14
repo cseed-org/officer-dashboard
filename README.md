@@ -1,7 +1,7 @@
 <a id="top"></a>
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="web/public/images/cseed-logo-white.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/cseed-logo-white.png">
     <img src="web/public/images/cseed-logo.png" alt="CSEED" width="160">
   </picture>
   <h1>CSEED Officer Dashboard</h1>

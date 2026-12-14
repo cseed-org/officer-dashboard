@@ -145,7 +145,7 @@ Yellow's role widens slightly. It stays decorative everywhere except where ink t
 
 - Reuse v2 classes first. Add a class only when a page truly needs one, and add it to `v03.css` and this table in the same PR.
 - Brand register: onboarding (D2) is the most brand-forward surface. The gallery and empty states (D1, D5) come next. Officers, Members, Events, Speakers and the Kanban (D3–D5) stay on the work register.
-- Photos come from cseed.co (`web/public/images/brand/` holds three, which the mockups use too). The build uses real club photos with `alt=""` when they are decorative. Never use stock imagery.
+- Photos come from cseed.co (`web/design/images/brand/` holds three, for the mockups). The build uses real club photos with `alt=""` when they are decorative. Never use stock imagery.
 - Both themes, 1440 and 390, with no page-level horizontal scroll: `node web/design/capture.mjs <page>` captures just your page and fails on overflow.
 - Phone principal controls stay at least 44px. The widget handle and remove button grow to 40 and 36px on phone, and the size buttons sit in the same 44px row.
 
