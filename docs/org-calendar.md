@@ -5,7 +5,7 @@ External Meetings, Weekly Programs, and Events. Officers can edit any Internal/E
 meeting. Programs and Events are locked; `sourceHref` links to their source workflows.
 These locks apply to service tokens and MCP. Officers get everything as Google Calendar
 invitations from the org account, at their account email or the address they set in
-**Settings → Calendar**; the personal Google sync and `.ics` delivery were retired in 0.21
+**Settings → Calendar** (not another active officer's account or calendar email: `409`); the personal Google sync and `.ics` delivery were retired in 0.21
 ([below](#retired-personal-sync)). The Home calendar feed is separate.
 
 Someone with **Manage connections**, in the browser, navigates to `GET /api/settings/org-google/connect` to connect the org account.

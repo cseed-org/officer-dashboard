@@ -132,6 +132,15 @@ func (c *Ctx) calendarPut() error {
 			return err
 		}
 		if email.Set {
+			if next != nil && (before == nil || *before != *next) {
+				taken, err := q.CalendarEmailTaken(ctx, u.ID, *next)
+				if err != nil {
+					return err
+				}
+				if taken {
+					return conflict("That address belongs to another officer. Use one of your own.")
+				}
+			}
 			if err = q.SetCalendarEmail(ctx, u.ID, next); err != nil {
 				return err
 			}
