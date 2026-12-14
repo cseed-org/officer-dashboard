@@ -37,7 +37,7 @@ export interface Presence {
   /** Text the record was found to hold that this tab did not save. Null after its own save. */
   lastSaved(): Saved | null;
   /** The last text this tab saved in this field (its form called `saved`). */
-  ownSave(): { text: string; at: number } | null;
+  ownSave(): Omit<Saved, 'user'> | null;
   /** Follow the record (joins it); returns the unsubscribe. */
   subscribe(cb: () => void): () => void;
   /** The cursor entered or left the field. */
@@ -67,6 +67,8 @@ export interface Saved {
   text: string;
   /** Order among this tab's reads and own saves, not a time. */
   at: number;
+  /** The overwrite question an editor has open about it. */
+  asks?: { name: string; text: string } | null;
 }
 
 type Wire = { record?: string; conn?: string; user?: LiveUser; field?: string; editing?: boolean; text?: string; saved?: boolean };
@@ -110,7 +112,7 @@ class LiveClient {
   private pending = new Map<string, Promise<void>>();
   private mine = new Map<string, Mine>();
   private saves = new Map<string, Saved>();
-  private ownSaves = new Map<string, { text: string; at: number }>();
+  private ownSaves = new Map<string, Omit<Saved, 'user'>>();
   /** Fields someone may save while the stream is down: read again after a reconnect. */
   private seen = new Set<string>();
   private reads = new Map<string, number>();
@@ -172,7 +174,8 @@ class LiveClient {
   /** This tab saved `text`: tell peers, and let this tab's editors move their baseline. */
   markSaved(record: string, field: string, text: string) {
     const key = record + '\n' + field;
-    this.ownSaves.set(key, { text, at: ++this.clock });
+    // A question still open came during this save: which is newer is not known until the read.
+    this.ownSaves.set(key, { text, at: ++this.clock, asks: this.saves.get(key)?.asks });
     this.saves.delete(key);
     this.notify(record);
     this.setMine(record, field, { text, saved: true }, 0);
@@ -196,7 +199,10 @@ class LiveClient {
     }
     if (this.reads.get(key) !== at || (typeof text !== 'string' && text !== null)) return;
     // Nobody saved over this tab's own text: the page may load newer text later, so keep none.
-    if (!user.id && text === this.ownSaves.get(key)?.text) return;
+    if (!user.id && text === this.ownSaves.get(key)?.text) {
+      this.ownSaves.set(key, { text, at });
+      return this.notify(record);
+    }
     this.saves.set(key, { user, text: text ?? '', at });
     this.ownSaves.delete(key);
     this.notify(record);
@@ -305,7 +311,7 @@ class LiveClient {
    */
   private drop() {
     this.conn = null;
-    this.saves.clear();
+    for (const [key, s] of this.saves) if (!s.asks) this.saves.delete(key);
     this.pending.clear();
     // Anyone may save over an open draft while the stream is down.
     for (const key of this.mine.keys()) this.seen.add(key);

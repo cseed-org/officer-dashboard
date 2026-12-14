@@ -156,6 +156,7 @@ export function RichText(props: RichTextProps) {
   };
   const setConflictBoth = (c: { name: string; text: string } | null) => {
     conflictRef.current = c;
+    if (saved) saved.asks = c;
     setConflict(c);
     if (!c) setAsking(false);
   };
@@ -285,7 +286,7 @@ export function RichText(props: RichTextProps) {
   useEffect(() => {
     if (!mySave || mySave.at < handledSave.current) return;
     baseline.current = mySave.text;
-    setConflictBoth(null); // the read after the save tells again
+    setConflictBoth(mySave.asks ?? null);
   }, [mySave?.at]);
 
   // "Updated with …" fades after a while (a local edit clears it at once).

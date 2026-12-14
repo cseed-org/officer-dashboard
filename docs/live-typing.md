@@ -77,9 +77,10 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   seconds. Text found without a save notice is shown as "Someone"'s. A tab with no local edits
   takes the text in place ("Updated with Alex's saved changes.", which fades). A tab with edits
   shows a warning, and its save first asks "Alex changed this while you were editing", with
-  **Keep yours** or **Take theirs**. Create-only fields (comments, check-ins, audit notes,
-  outreach entries) use `usePresence(record, field, { overwrites: false })`: peers and
-  "typing…" show, but saving one adds an entry, so it never sends `saved` or asks.
+  **Keep yours** or **Take theirs**. A warning still open when the tab's own save succeeds
+  stays until that read. Create-only fields (comments, check-ins, audit notes, outreach
+  entries) use `usePresence(record, field, { overwrites: false })`: peers and "typing…" show,
+  but saving one adds an entry, so it never sends `saved` or asks.
 - **Reconnects.** The client reconnects with backoff (1 s doubling to 30 s, with jitter), when
   the tab becomes visible, and after 70 s with no data; it then rejoins and resends open drafts.
   A lost join response also triggers a reconnect. After rejoining, the tab reads the record again

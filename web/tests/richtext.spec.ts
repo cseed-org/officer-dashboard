@@ -469,6 +469,22 @@ test.describe('Live client', () => {
       await expect.poll(newest).toBe('v2');
     });
 
+    test('a question still open when your save succeeds stays until the record shows your text', async () => {
+      record = 'v2';
+      heard('ada', true);
+      await expect.poll(newest).toBe('v2');
+      const asks = { name: 'ada', text: 'v2' };
+      notes.lastSaved()!.asks = asks; // as the editor does
+      status = 503;
+      notes.saved('v1');
+      await expect.poll(() => reads).toBe(2);
+      expect(newest()).toBeUndefined();
+      expect(notes.ownSave()).toMatchObject({ text: 'v1', asks });
+      [status, record] = [200, 'v1'];
+      await expect.poll(() => notes.ownSave()?.asks, { timeout: 8_000 }).toBeUndefined();
+      expect(newest()).toBeUndefined();
+    });
+
     test('a save answered after the record was left reads nothing', async () => {
       off();
       notes.saved('v2');
