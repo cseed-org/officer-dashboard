@@ -258,7 +258,7 @@ test('the Downloads section is added once and replaced on a rerun', () => {
 const skipWithoutGit = !existsSync(path.join(root, '.git')) && !process.env.GITHUB_ACTIONS && 'not a git checkout';
 
 // Skipped in an unpacked release package, which has no git history to archive.
-test('this repository at HEAD packages without screenshots and with its docs links rewritten', { skip: skipWithoutGit }, (t) => {
+test('this repository at HEAD packages without screenshots and with docs links that open', { skip: skipWithoutGit }, (t) => {
   const out = mkdtempSync(path.join(tmpdir(), 'release-package-head-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   const result = buildPackage({ cwd: root, ref: 'HEAD', outDir: out, repo: REPO, snapshot: true });
@@ -276,7 +276,7 @@ test('this repository at HEAD packages without screenshots and with its docs lin
     assert.ok(names.includes(kept), `${kept} is in the package`);
   }
   const mcp = tarRead(out, `officer-dashboard-${version}.tar.gz`, `${prefix}docs/mcp.md`);
-  assert.match(mcp, new RegExp(`\\]\\(https://github\\.com/cseed-org/officer-dashboard/blob/${result.commit}/docs/evidence/mcp-agents/README\\.md\\)`));
+  assert.ok(mcp.includes('](https://github.com/cseed-org/officer-dashboard/blob/v1.1.1/docs/evidence/mcp-agents/README.md)'), 'the archive link is kept as written');
   assert.doesNotMatch(mcp, /\]\(evidence\//);
   assert.ok(result.unpackedBytes < 15 * 1024 * 1024, `unpacked size ${result.unpackedBytes} stays under 15 MB`);
 });

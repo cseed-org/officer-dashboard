@@ -35,6 +35,8 @@ tmp/
 test-results/
 playwright-report/
 .mobile-check/
+# finished screenshots live at tag v1.1.1
+docs/evidence/
 
 # Local filesystem receipt adapter
 .local/

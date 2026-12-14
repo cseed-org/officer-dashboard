@@ -4,11 +4,11 @@ import { devSignIn, openDialog, THEMES, useTheme, type Theme } from './helpers';
 /**
  * PR screenshots for the rich text editor and live typing (SHOTS=1): an event page and a
  * contact's notes, editing and read-only, at 1440 and 390, light and dark, written to
- * docs/evidence/notion-editor/. One officer edits while another reads, so presence shows.
+ * tmp/shots/notion-editor/. One officer edits while another reads, so presence shows.
  */
 test.beforeEach(({}, info) => test.skip(!process.env.SHOTS || !['desktop', 'phone'].includes(info.project.name), 'SHOTS=1, desktop and phone'));
 
-const DIR = '../docs/evidence/notion-editor';
+const DIR = 'tmp/shots/notion-editor';
 const DESCRIPTION = [
   '## What to expect',
   'Three founders on their first year, then questions from the room.',

@@ -19,12 +19,12 @@ import { devSignIn, overflow, settle, useTheme, watchErrors, type Theme, ownerLo
  *
  * Needs the Go server with DEV_AUTH=1 on a freshly seeded database (cd server && make dev),
  * reached directly (WEB_ORIGIN=http://127.0.0.1:8090) or through the dev server's proxy.
- * MCP_SHOTS=1 writes docs/evidence/mcp-agents/ (see its README).
+ * MCP_SHOTS=1 writes web/tmp/shots/mcp-agents/.
  */
 const SHOTS = !!process.env.MCP_SHOTS;
 /** The repository root (run from web/, or point MCP_REPO_ROOT at it). */
 const ROOT = process.env.MCP_REPO_ROOT ?? resolve(process.cwd(), '..');
-const shotDir = `${ROOT}/docs/evidence/mcp-agents`;
+const shotDir = `${ROOT}/web/tmp/shots/mcp-agents`;
 if (SHOTS) mkdirSync(shotDir, { recursive: true });
 const REDIRECT = 'http://127.0.0.1:53682/callback';
 

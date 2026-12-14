@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { front, openIntro, overlay, pressAnywhere } from './intro-helpers';
 import { GREETINGS } from '../src/ui/onboarding/greetings';
 
+const dir = shotsDir('onboarding-intro');
+
 /**
  * V0.12 hello screen (WelcomeIntro.tsx; the motion comes from introPlan.ts, unit-tested in
  * onboarding-plan.spec.ts). A liquid-glass greeting over the video slot (or its stand-in) in 15

@@ -264,13 +264,13 @@ test('without a token sealing key the Google client cannot be changed and the pa
   await expect(oauth.locator('[data-connection-force]')).toHaveCount(0);
 });
 
-/** PR screenshots: CONNECTION_SHOTS=1 writes docs/evidence/connections/<width>-<theme>-<name>.png. */
+/** PR screenshots: CONNECTION_SHOTS=1 writes tmp/shots/connections/<width>-<theme>-<name>.png. */
 for (const theme of THEMES) {
   test(`screenshots (${theme})`, async ({ page }, info) => {
     test.skip(!process.env.CONNECTION_SHOTS, 'set CONNECTION_SHOTS=1 to write the PR screenshots');
     test.skip(info.project.name === 'tablet', '1440 and 390 only');
     const width = info.project.name === 'phone' ? 390 : 1440;
-    const out = resolve(dirname(fileURLToPath(import.meta.url)), '../../docs/evidence/connections');
+    const out = resolve(dirname(fileURLToPath(import.meta.url)), '../tmp/shots/connections');
     mkdirSync(out, { recursive: true });
     const shot = async (name: string) => {
       await page.locator('#discord-connectors').scrollIntoViewIfNeeded();
