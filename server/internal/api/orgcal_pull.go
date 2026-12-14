@@ -78,8 +78,10 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 			}
 			before := map[string]string{}
 			if e == nil || err != nil {
-				// Imported events never start sending invites: a person turns them on (F-6).
-				e = &store.OrgEvent{ID: auth.UUID(), CalendarKey: cal.Key, SourceKind: "manual", CreatedAt: s.nowMs()}
+				// Imported events never start sending invites: a person turns them on (F-6). What
+				// Google has counts as pushed, so that turning them on reads as a first announcement.
+				owned := orgOwnedHash(g, cals, cal.Key)
+				e = &store.OrgEvent{ID: auth.UUID(), CalendarKey: cal.Key, SourceKind: "manual", CreatedAt: s.nowMs(), PushedHash: &owned}
 			} else {
 				before = e.AttendeeStatus
 			}

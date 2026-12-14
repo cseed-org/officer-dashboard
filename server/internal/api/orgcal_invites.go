@@ -311,13 +311,17 @@ func orgEmailSet(attendees []orgcal.Attendee) string {
 // orgSendUpdates picks how a write is announced (design §7.2): "all" for a new invitation
 // and for a material change (time, title, place, repeat, cancellation, guests added or
 // removed), "none" for the RSVP block, reminders, the description and moves. A meeting
-// whose sendInvites is off never emails anyone. cur is the live Google copy (nil on insert).
+// whose sendInvites is off never emails anyone; turning it on announces what guests weren't
+// told. cur is the live Google copy (nil on insert).
 func orgSendUpdates(e store.OrgEvent, want orgPush, cur *orgcal.Event) string {
 	if !e.SendInvites {
 		return orgcal.SendNone
 	}
 	if cur == nil {
 		return orgcal.SendAll
+	}
+	if e.InviteHash == nil && e.PushedHash != nil {
+		return orgcal.SendAll // on Google while sendInvites was off: never announced
 	}
 	if e.InviteHash == nil {
 		// Pushed before invites were tracked: only a changed guest list is news.
