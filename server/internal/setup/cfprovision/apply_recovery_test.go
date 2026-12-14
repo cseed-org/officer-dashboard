@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"officerdashboard/internal/setup/cffake"
+	"officerdashboard/internal/setup/plan"
 )
 
 // damagePolicy changes the stored site policy beyond what setup's PUT asked for.
@@ -301,5 +302,14 @@ func TestUploadErrorNeverEchoesTheBearer(t *testing.T) {
 	}
 	if strings.Contains(errText(err)+r.out.String(), testBearer[:8]) {
 		t.Error("part of the bearer was printed")
+	}
+}
+
+func TestATokenVerifyServerErrorIsOneUnknowableLine(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: acctPath + "/tokens/verify", Status: 502})
+	m := byID(r.preview())
+	if m["token"].Kind != plan.Unknowable || m["access.idp"].Kind != plan.Create {
+		t.Errorf("token %s %v, idp %s", m["token"].Kind, m["token"].Detail, m["access.idp"].Kind)
 	}
 }
