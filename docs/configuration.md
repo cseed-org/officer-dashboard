@@ -995,8 +995,8 @@ cannot carry.
   under another name cannot be recognised, so keep the setup token outside the deploy
   directory (for example `<values-dir>/cloudflare-token`, in a folder you choose) and delete it after setup.
 - the updater's lock and state files.
-- temporary files an interrupted write left in `secrets/` (`.<name>.tmp-<digits>`),
-  listed as left out. Import lists any it finds in the deploy directory as `leftover`,
+- temporary files an interrupted write left in `secrets/` (`.<name>.tmp-<digits>`,
+  or the dashboard's own `.tmp-<digits>`), listed as left out. Import lists any it finds in the deploy directory as `leftover`,
   quoted, without stopping, and prints no command: look at each one, and delete it
   once you are sure nothing uses it.
 

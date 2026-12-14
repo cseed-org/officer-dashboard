@@ -265,6 +265,28 @@ func TestLeftoverTemporaryFiles(t *testing.T) {
 	_ = hostfiles.Root
 }
 
+// The dashboard's own temporary files in secrets/app-managed have no name before ".tmp-".
+func TestLeftoverManagedKeyFiles(t *testing.T) {
+	left := []string{"secrets/app-managed/.tmp-123456", "secrets/app-managed/.tmp-writable-123456"}
+	files := installFiles()
+	for _, rel := range left {
+		files[rel] = fakeFile{secretValue("pasted"), 0o400, app}
+	}
+	b, _, err := collectWith(t, files, func(string) Options { return Options{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Wipe()
+	for _, rel := range left {
+		if b.Content(rel) != nil {
+			t.Errorf("export carried %s", rel)
+		}
+	}
+	if len(b.Manifest.Excluded) != len(left) {
+		t.Errorf("left out: %+v", b.Manifest.Excluded)
+	}
+}
+
 // resealWithTail re-encrypts a bundle's archive with extra bytes after its end.
 func resealWithTail(t *testing.T, ct []byte, tail []byte) []byte {
 	t.Helper()
