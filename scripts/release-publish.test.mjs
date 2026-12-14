@@ -16,9 +16,6 @@ test('digest artifact comes from the run-level route, pinned to the validated at
   assert.match(gate.run, /attempts\/\$run_attempt\/jobs/, 'attempt-specific job validation stays');
   assert.match(digest.run, /actions\/runs\/\$RUN_ID\/artifacts/, 'supported run-level artifacts route');
   assert.doesNotMatch(digest.run, /attempts\/\$RUN_ATTEMPT\/artifacts/, 'no unsupported per-attempt artifacts route');
-  assert.match(digest.run, /name="image-digest-\$RUN_ATTEMPT"/, 'attempt pinned in the artifact name');
-  assert.match(digest.run, /\.expired \| not/, 'expired artifacts are excluded');
-  assert.match(digest.run, /length.*!= 1/, 'exactly one matching artifact is required');
   assert.match(digest.run, /actions\/artifacts\/\$artifact_id\/zip/, 'immutable artifact-id download');
   const upload = ci.jobs.publish.steps.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
   assert.equal(upload.with.name, 'image-digest-${{ github.run_attempt }}', 'CI names the artifact with its run attempt');
@@ -27,17 +24,11 @@ test('digest artifact comes from the run-level route, pinned to the validated at
 test('alias precedence compares published stable releases, never bare tags', () => {
   assert.match(promote.run, /repos\/\$GITHUB_REPOSITORY\/releases\?per_page=100/, 'candidates come from the Releases API');
   assert.match(promote.run, /--paginate/, 'releases are paginated');
-  assert.match(promote.run, /\.draft \| not/, 'draft releases excluded');
-  assert.match(promote.run, /\.prerelease \| not/, 'GitHub prereleases excluded');
-  assert.match(promote.run, /\.tag_name/, 'release tags feed the comparison');
   assert.doesNotMatch(promote.run, /repos\/\$GITHUB_REPOSITORY\/tags/, 'bare tags never reserve alias precedence');
-  assert.match(promote.run, /\^v\(0\|\[1-9\]\[0-9\]\*\)/, 'strict stable vX.Y.Z filter stays');
-  assert.match(promote.run, /sort -V/, 'semver-aware comparison stays');
 });
 
 test('exact-version guard fails closed on unresolved registry errors', () => {
   assert.doesNotMatch(promote.run, /imagetools inspect[^\n]*\|\| true/, 'no blanket swallow of lookup failures');
-  assert.match(promote.run, /for try in 1 2 3 4/, 'bounded retries with backoff');
   // N3: absence is a structured registry answer for the exact manifest, not a
   // substring in combined CLI output — an authorization endpoint's own 404
   // must retry and fail closed like any other unresolved error.
@@ -45,10 +36,19 @@ test('exact-version guard fails closed on unresolved registry errors', () => {
   assert.doesNotMatch(promote.run, /imagetools inspect "\$IMAGE:\$VERSION"/, 'the exact-version check does not string-match CLI errors');
   assert.match(promote.run, /https:\/\/ghcr\.io\/token\?scope=repository:\$repo_path:pull/, 'an authenticated pull-scoped registry token');
   assert.match(promote.run, /https:\/\/ghcr\.io\/v2\/\$repo_path\/manifests\/\$VERSION/, 'queries the exact manifest URL');
-  assert.match(promote.run, /"\$status" == 404/, 'absence requires HTTP 404 from the manifest API');
-  assert.match(promote.run, /grep -q MANIFEST_UNKNOWN/, 'absence requires the registry MANIFEST_UNKNOWN error for that ref');
-  assert.match(promote.run, /\[Dd\]ocker-\[Cc\]ontent-\[Dd\]igest/, 'an existing tag is compared by its digest header');
   assert.match(promote.run, /refusing to promote without knowing whether the tag already exists/, 'unresolved errors fail closed');
+});
+
+test('release-image.mjs makes every promotion decision, and its failure stops the step', () => {
+  for (const [step, calls] of [
+    [gate, ['ci-run <<< "$runs")', 'publish-job <<< "$jobs"']],
+    [digest, ['digest-artifact "$RUN_ATTEMPT" <<< "$artifacts")', 'digest)']],
+    [promote, ['version-tag "$DIGEST" "$status" "$headers" "$body")', 'tags "$VERSION")']],
+  ]) {
+    assert.match(step.run, /^set -euo pipefail\n/);
+    assert.doesNotMatch(step.run, /\|\| true/);
+    for (const call of calls) assert.ok(step.run.includes(`node scripts/release-image.mjs ${call}\n`), call);
+  }
 });
 
 test('dependabot auto-merge parses metadata with the tested repo script, not runner-incidental PyYAML', () => {
