@@ -2,6 +2,8 @@ package accounting
 
 import (
 	"encoding/csv"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -124,6 +126,69 @@ func TestUnbudgetedFundSpendingAndPerFundBalance(t *testing.T) {
 		qq.FundID = fund
 		if p := mustReport[*FinancialPosition](t, "statement-of-financial-position", d, qq); !p.Totals.Balanced {
 			t.Errorf("fund %s unbalanced: %+v", fund, p.Totals)
+		}
+	}
+}
+
+// 05-finance-002: with a fund chosen, its totals hold its own budget and all its spending;
+// an all-funds line stays in the report, with every fund's figures, outside those totals.
+func TestAllFundsBudgetStaysOutsideAFundsTotals(t *testing.T) {
+	d := baseData()
+	d.Accounts = append(d.Accounts, acct("food", "5200", "Food", "expense", ptr("IX"), ptr("24b"), nil))
+	d.Budgets = []Budget{
+		{AccountID: "exp", FiscalYear: 2027, AmountCents: 500},
+		{AccountID: "food", FundID: ptr("g"), FiscalYear: 2027, AmountCents: 70},
+	}
+	d.pair("2026-08-01", "purchase_request", "exp", "g", "cash", "g", 120)
+	d.pair("2026-08-02", "purchase_request", "exp", "r", "cash", "r", 200)
+	d.pair("2026-08-03", "purchase_request", "food", "g", "cash", "g", 30)
+	d.pair("2026-06-01", "purchase_request", "exp", "r", "cash", "r", 999) // last fiscal year
+	d.Commitments = []Commitment{
+		{ExpenseAccountID: "exp", FundID: "g", TotalCents: 5, SubmittedDate: "2026-09-01"},
+		{ExpenseAccountID: "exp", FundID: "r", TotalCents: 7, SubmittedDate: "2026-09-01"},
+	}
+	for _, c := range []struct {
+		fund                                string
+		budget, actual, committed, variance int64
+	}{
+		{"", 570, 350, 12, 208},
+		{"g", 70, 150, 5, -85},
+		{"r", 0, 200, 7, -207},
+	} {
+		qq := q
+		qq.FundID = c.fund
+		r := mustReport[*BudgetVsActual](t, "budget-vs-actual", d, qq)
+		if got := r.Totals; got.BudgetCents != c.budget || got.ActualCents != c.actual || got.CommittedCents != c.committed || got.VarianceCents != c.variance {
+			t.Errorf("fund %q totals %+v, want %+v", c.fund, got, c)
+		}
+		all := 0
+		for _, row := range r.Rows {
+			if row.Fund != nil {
+				continue
+			}
+			all++
+			if row.Account.ID != "exp" || row.BudgetCents != 500 || row.ActualCents != 320 || row.CommittedCents != 12 || row.VarianceCents != 168 {
+				t.Errorf("fund %q all-funds row %+v", c.fund, row)
+			}
+		}
+		if all != 1 {
+			t.Errorf("fund %q has %d all-funds rows, want 1", c.fund, all)
+		}
+		// The CSV names the line too, and its totals leave it out.
+		rows, err := csv.NewReader(strings.NewReader(CSV(r))).ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		section, fund, budget := slices.Index(rows[0], "section"), slices.Index(rows[0], "fund"), slices.Index(rows[0], "budgetCents")
+		var got []string
+		for _, row := range rows[1:] {
+			if row[fund] == "All funds" || row[section] == "totals" {
+				got = append(got, row[section]+" "+row[budget])
+			}
+		}
+		slices.Sort(got)
+		if want := []string{"rows 500", fmt.Sprintf("totals %d", c.budget)}; !slices.Equal(got, want) {
+			t.Errorf("fund %q CSV %v, want %v", c.fund, got, want)
 		}
 	}
 }
