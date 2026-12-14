@@ -323,6 +323,29 @@ test('an edit saves only what it changed', async ({ page }) => {
   }
 });
 
+test('"Keep yours" keeps the text the form opened with over a colleague\'s', async ({ page, browser }) => {
+  await open(page, 'user-priya');
+  const id = await create(page, `Tidy keep ${Date.now()}`);
+  const other = await browser.newPage({ baseURL: test.info().project.use.baseURL! });
+  try {
+    await page.goto(`/design?edit=${id}`);
+    const brief = form(page).getByLabel('Brief', { exact: true });
+    await brief.fill('Mine.');
+    await devSignIn(other, { as: 'owner' }, `/design?edit=${id}`);
+    await form(other).getByLabel('Brief', { exact: true }).fill('Theirs.');
+    await form(other).getByRole('button', { name: 'Save changes' }).click();
+    await expect(form(page)).toContainText('saved a newer version while you were editing');
+    await brief.fill('Tidy page brief.');
+    await form(page).getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Keep yours' }).click();
+    await expect(openDialog(page).locator(`[data-design-detail="${id}"]`)).toContainText('Changes saved.');
+    expect((await (await page.request.get(`/api/design-requests/${id}`)).json()).request.brief).toBe('Tidy page brief.');
+  } finally {
+    await other.close();
+    await remove(page, id);
+  }
+});
+
 test('delivered work loaded with "Load more" stays after a change', async ({ page }) => {
   await open(page, 'user-riley');
   const id = await create(page, `Tidy history ${Date.now()}`);

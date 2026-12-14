@@ -235,10 +235,14 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
       return showErrors(e);
     }
     if (f.link === PROGRAM && !f.program.trim()) return showErrors({ program: 'Name the program, or choose None.' });
+    const edit = changes(clean, parsed.data);
+    // "Keep yours" after a colleague's save: the text goes even when it is back to what the form opened with.
+    if ((briefLive?.lastSaved()?.text ?? f.brief) !== f.brief) edit.brief = parsed.data.brief;
+    if ((refsLive?.lastSaved()?.text ?? f.references) !== f.references) edit.references = parsed.data.references;
     setErrors({});
     setBusy(editing ? 'Saving…' : 'Sending…');
     try {
-      let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: changes(clean, parsed.data) }) : await api('designRequestCreate', { body: parsed.data });
+      let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: edit }) : await api('designRequestCreate', { body: parsed.data });
       // Sent: a reload while the files upload must not bring the text back to be sent again.
       if (draftOf) writeDraft(draftOf, null);
       briefLive?.saved(request.brief);
