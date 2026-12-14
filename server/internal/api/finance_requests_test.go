@@ -4,6 +4,35 @@ import (
 	"testing"
 )
 
+// 05-finance-002: with a fund chosen, an all-funds line keeps its own figures, outside the
+// fund's totals, while the fund's spending still counts in full.
+func TestSummaryKeepsAllFundsBudgetsOutsideAFundsTotals(t *testing.T) {
+	e := newEnv(t)
+	d := e.director()
+	e.mustOK(e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "lines": []any{
+		map[string]any{"accountId": "acct-5100", "fundId": nil, "amountCents": 50_000},
+		map[string]any{"accountId": "acct-5200", "fundId": "fund-general", "amountCents": 7_000},
+	}}, d))
+	whole := e.mustOK(e.get("/api/finance/summary?fiscalYear=2027", d))
+	if whole.num("totals", "budgetCents") != 57_000 || len(whole.list("allFunds")) != 0 {
+		t.Errorf("no filter: budget %d, allFunds %v", whole.num("totals", "budgetCents"), whole.at("allFunds"))
+	}
+	general := e.mustOK(e.get("/api/finance/summary?fiscalYear=2027&fundId=fund-general", d))
+	if got := general.num("totals", "budgetCents"); got != 7_000 {
+		t.Errorf("General's budget = %d, want its own 7000", got)
+	}
+	if len(general.list("allFunds")) != 1 || general.str("allFunds", 0, "account", "id") != "acct-5100" || general.num("allFunds", 0, "budgetCents") != 50_000 {
+		t.Errorf("allFunds %v", general.at("allFunds"))
+	}
+	var spent int64
+	for _, f := range []string{"fund-general", "fund-buildspace", "fund-buildher"} {
+		spent += e.mustOK(e.get("/api/finance/summary?fiscalYear=2027&fundId="+f, d)).num("totals", "spentCents")
+	}
+	if want := whole.num("totals", "spentCents"); spent != want {
+		t.Errorf("the funds' spending adds up to %d, want %d", spent, want)
+	}
+}
+
 // 05-finance-013: only a missing row is a 404; a failing database is a logged 500.
 func TestDatabaseErrorsAreNotAnsweredAsMissingRecords(t *testing.T) {
 	const form = "%PDF-1.4\nTest"

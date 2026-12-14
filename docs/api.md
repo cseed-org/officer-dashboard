@@ -209,6 +209,9 @@ documented in those guides.
 ¹ `?format=csv` returns `text/csv`. `:report` is one of `FINANCE_REPORTS` (`src/core/domain.ts`).
 Officers may read `budget-vs-actual` and `fund-balances` (`OFFICER_FINANCE_REPORTS`); the
 other reports need `approve_purchases` (403 otherwise).
+With `fundId`, `totals` in the summary and in `budget-vs-actual` hold that fund's own budget lines and
+all its spending. All-funds budget lines stay visible outside them, with every fund's figures: in the
+summary's `allFunds`, and as the report's last rows (`fund` null, "All funds" in the CSV).
 
 ² Any officer may set `needed` or `unknown`; `not_needed` needs **Handles design requests** (`handles_design`) or the event's host.
 

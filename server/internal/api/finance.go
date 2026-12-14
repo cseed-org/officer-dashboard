@@ -246,7 +246,10 @@ type financeSummary struct {
 	AsOf       string            `json:"asOf"`
 	Totals     summaryTotals     `json:"totals"`
 	ByCategory []summaryCategory `json:"byCategory"`
-	Funds      []summaryFund     `json:"funds"`
+	// AllFunds holds the all-funds budget lines when a fund is chosen: every fund's figures,
+	// outside Totals and ByCategory. Without a fund they are part of both.
+	AllFunds []summaryCategory `json:"allFunds"`
+	Funds    []summaryFund     `json:"funds"`
 }
 
 func makeSummary(data *accounting.ReportData, p financeParams) (*financeSummary, error) {
@@ -260,11 +263,18 @@ func makeSummary(data *accounting.ReportData, p financeParams) (*financeSummary,
 		return nil, err
 	}
 	report, balances := bva.(*accounting.BudgetVsActual), fb.(*accounting.FundBalances)
-	sum := &financeSummary{FiscalYear: p.FiscalYear, AsOf: p.AsOf, ByCategory: []summaryCategory{}, Funds: []summaryFund{}}
+	sum := &financeSummary{FiscalYear: p.FiscalYear, AsOf: p.AsOf, ByCategory: []summaryCategory{}, AllFunds: []summaryCategory{}, Funds: []summaryFund{}}
 	sum.Totals = summaryTotals{BudgetCents: report.Totals.BudgetCents, SpentCents: report.Totals.ActualCents, CommittedCents: report.Totals.CommittedCents, RemainingCents: report.Totals.VarianceCents}
 	groups := map[string]*summaryCategory{}
 	var order []string
 	for _, r := range report.Rows {
+		if p.FundID != "" && r.Fund == nil {
+			sum.AllFunds = append(sum.AllFunds, summaryCategory{
+				Account:     AccountBrief{ID: r.Account.ID, Code: r.Account.Code, Name: r.Account.Name},
+				BudgetCents: r.BudgetCents, SpentCents: r.ActualCents, CommittedCents: r.CommittedCents, RemainingCents: r.VarianceCents,
+			})
+			continue
+		}
 		g := groups[r.Account.ID]
 		if g == nil {
 			g = &summaryCategory{Account: AccountBrief{ID: r.Account.ID, Code: r.Account.Code, Name: r.Account.Name}}

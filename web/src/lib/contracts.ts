@@ -963,6 +963,14 @@ export const FinanceQuery = z.object({
 });
 export type FinanceQuery = z.infer<typeof FinanceQuery>;
 
+const FinanceCategory = z.object({
+  account: AccountOption.pick({ id: true, code: true, name: true }),
+  budgetCents: NonNegCents,
+  spentCents: Cents,
+  committedCents: NonNegCents,
+  remainingCents: Cents,
+});
+
 /** GET /api/finance/summary — what officers see on /finance. */
 export const FinanceSummaryResponse = z.object({
   fiscalYear: FiscalYear,
@@ -973,15 +981,9 @@ export const FinanceSummaryResponse = z.object({
     committedCents: NonNegCents,
     remainingCents: Cents,
   }),
-  byCategory: z.array(
-    z.object({
-      account: AccountOption.pick({ id: true, code: true, name: true }),
-      budgetCents: NonNegCents,
-      spentCents: Cents,
-      committedCents: NonNegCents,
-      remainingCents: Cents,
-    }),
-  ),
+  byCategory: z.array(FinanceCategory),
+  /** With `fundId`: the all-funds budget lines, with every fund's figures, outside `totals` and `byCategory`. Else empty. */
+  allFunds: z.array(FinanceCategory),
   funds: z.array(
     FundOption.extend({ balanceCents: Cents, awardedCents: NonNegCents.nullable(), endDate: IsoDate.nullable() }),
   ),
@@ -1057,6 +1059,7 @@ export const StatementOfFunctionalExpensesReport = ReportMeta.extend({
 
 export const BudgetVsActualReport = ReportMeta.extend({
   report: z.literal('budget-vs-actual'),
+  /** `fund` null is an all-funds line. With `fundId` it comes last, with every fund's figures, outside `totals`. */
   rows: z.array(
     z.object({
       account: AccountRef,

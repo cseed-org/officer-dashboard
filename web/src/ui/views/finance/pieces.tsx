@@ -166,6 +166,9 @@ export function BudgetFigures({ state }: { state: Loadable<FinanceSummaryRespons
   );
 }
 
+/** Under a table that one fund is chosen for, when all-funds budget lines stand in it. */
+export const AllFundsNote = () => <p class="tidy-note">All funds: a budget every fund shares, with what every fund spent. This fund’s totals leave it out.</p>;
+
 /** A toolbar's fiscal year and fund, for its `filters`. */
 export const yearFund = (lookups: LookupsResponse | null, query: Q) => {
   const on = Number(!!lookups && query.fiscalYear !== lookups.currentFiscalYear) + Number(!!query.fundId);
