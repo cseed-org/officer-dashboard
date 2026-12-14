@@ -44,14 +44,14 @@ func (q *Queries) Funds(ctx context.Context) ([]accounting.Fund, error) {
 
 // FiscalPeriod is a fiscal_periods row.
 type FiscalPeriod struct {
-	ID         string
-	FiscalYear int
-	Name       string
-	StartDate  string
-	EndDate    string
-	Status     string
-	ClosedAt   *int64
-	ClosedBy   *string
+	ID         string  `json:"id"`
+	FiscalYear int     `json:"fiscalYear"`
+	Name       string  `json:"name"`
+	StartDate  string  `json:"startDate"`
+	EndDate    string  `json:"endDate"`
+	Status     string  `json:"status"`
+	ClosedAt   *int64  `json:"closedAt"`
+	ClosedBy   *string `json:"closedBy"`
 }
 
 // FiscalPeriods lists periods by start date.
