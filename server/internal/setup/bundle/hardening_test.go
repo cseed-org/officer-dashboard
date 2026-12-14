@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -338,6 +340,46 @@ func TestExportRefusesAFileSwappedWhileItReads(t *testing.T) {
 				t.Fatal("export hung")
 			}
 		})
+	}
+}
+
+// Building and opening an archive allocate its plaintext once: a buffer that grew would
+// leave earlier copies of the secrets that the final clear cannot reach.
+func TestThePlaintextArchiveIsNeverOutgrown(t *testing.T) {
+	files := installFiles()
+	for i := range 14 {
+		files[fmt.Sprintf("secrets/app/%s-%02d", strings.Repeat("long", 50), i)] = fakeFile{strings.Repeat("x", MaxFileSize), 0o400, app}
+	}
+	b, _, err := collectWith(t, files, func(string) Options { return Options{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Wipe()
+	allocated := func(f func()) int {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		f()
+		runtime.ReadMemStats(&after)
+		return int(after.TotalAlloc - before.TotalAlloc)
+	}
+	var archive []byte
+	got := allocated(func() { archive, err = b.archive() })
+	if err != nil || got > len(archive)+1<<20 {
+		t.Errorf("archive: %d bytes allocated for %d (%v)", got, len(archive), err)
+	}
+
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sealed bytes.Buffer
+	if err := b.Seal(&sealed, id.Recipient()); err != nil {
+		t.Fatal(err)
+	}
+	// One buffer of the largest archive, then each file's own copy.
+	got = allocated(func() { _, err = Open(&sealed, id) })
+	if err != nil || got > MaxArchive+len(archive)+4<<20 {
+		t.Errorf("Open: %d bytes allocated for %d (%v)", got, len(archive), err)
 	}
 }
 
