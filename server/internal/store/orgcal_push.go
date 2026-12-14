@@ -134,10 +134,13 @@ func (q *Queries) OrgInboxLastImport(ctx context.Context) (*int64, error) {
 func (q *Queries) OrgInboxSyncToken(ctx context.Context) (string, error) {
 	var token *string
 	err := q.q.QueryRowContext(ctx, `SELECT sync_token FROM org_cal_inbox_state WHERE id=1`).Scan(&token)
-	if errors.Is(err, sql.ErrNoRows) || token == nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
-	return *token, err
+	if err != nil || token == nil {
+		return "", err
+	}
+	return *token, nil
 }
 
 // SetOrgInboxState records a finished read of the org account's own calendar.
