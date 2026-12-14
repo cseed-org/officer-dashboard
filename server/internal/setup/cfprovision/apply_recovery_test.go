@@ -220,3 +220,28 @@ func TestAStepWaitsForReadableNeeds(t *testing.T) {
 	}
 	requireAllOK(t, r.preview())
 }
+
+func TestRateLimitStepGoesAwayOnceTheSkipRuleCoversThem(t *testing.T) {
+	r := newRig(t, cffake.Live())
+	if _, err := r.apply(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	entry := zonePath + "/rulesets/phases/http_request_firewall_custom/entrypoint"
+	res, _ := r.acct.Route(entry)
+	raw, _ := json.Marshal(res.Result)
+	var rs map[string]any
+	_ = json.Unmarshal(raw, &rs)
+	for _, rule := range rs["rules"].([]any) {
+		if m := rule.(map[string]any); m["action"] == "skip" {
+			m["action_parameters"].(map[string]any)["phases"] = []any{"http_ratelimit"}
+		}
+	}
+	r.acct.Set(entry, cffake.Response{Result: rs})
+	r.out.Reset()
+	if _, err := r.apply(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(r.out.String(), "rate limiting rules") {
+		t.Errorf("still asks for what is done:\n%s", r.out.String())
+	}
+}

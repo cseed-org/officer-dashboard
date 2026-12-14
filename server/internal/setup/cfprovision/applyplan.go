@@ -444,7 +444,9 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 	// the zone has them; setup's rule does not, so that stays a manual step.
 	const rateLimitStep = "docs/deploy/cloudflare.md step 6.2 says the skip rule should also tick \"All rate limiting rules\" if you have them. " +
 		"In the domain: Security → Security rules → Agents and services: skip bot checks → Edit → tick All rate limiting rules → Save"
+	phases, _ := o.Rules[plan.RuleSkip].Params["phases"].([]any)
 	switch {
+	case slices.Contains(phases, any("http_ratelimit")): // ticked already
 	case f.RateLimitUnknown != "":
 		p.Manual = append(p.Manual, "setup could not read the zone's rate limiting rules ("+f.RateLimitUnknown+"). If it has any: "+rateLimitStep)
 	case f.RateLimitRules > 0:
