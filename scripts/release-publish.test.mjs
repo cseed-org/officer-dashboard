@@ -56,18 +56,6 @@ test('release-image.mjs makes every promotion decision, and its failure stops th
   }
 });
 
-test('dependabot auto-merge parses metadata with the tested repo script, not runner-incidental PyYAML', () => {
-  const automerge = load('dependabot-automerge.yml');
-  const text = readFileSync(new URL('../.github/workflows/dependabot-automerge.yml', import.meta.url), 'utf8');
-  assert.doesNotMatch(text, /python3|PyYAML|import yaml/, 'no runner-incidental Python dependency');
-  const update = automerge.jobs['dependabot-automerge'].steps.find((step) => step.id === 'update');
-  assert.match(update.run, /node scripts\/dependabot-update-type\.mjs/, 'parses via the tested script');
-  const checkout = automerge.jobs['dependabot-automerge'].steps.find((step) => step.uses?.startsWith('actions/checkout@'));
-  assert.equal(checkout.with.ref, '${{ github.event.pull_request.base.sha }}', 'the parser comes from the trusted base branch');
-  assert.equal(checkout.with['persist-credentials'], false);
-  assert.ok(automerge.jobs['dependabot-automerge'].steps.some((step) => step.uses?.startsWith('actions/setup-node@')), 'pinned Node runtime');
-});
-
 test('dependabot auto-merge is queued by the release App, so the merge starts main CI and release-please', () => {
   const automerge = load('dependabot-automerge.yml');
   const text = readFileSync(new URL('../.github/workflows/dependabot-automerge.yml', import.meta.url), 'utf8');
@@ -120,6 +108,9 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   assert.equal(checkouts.length, 1);
   assert.equal(checkouts[0].with.ref, '${{ github.event.pull_request.base.sha }}');
   assert.equal(checkouts[0].with['persist-credentials'], false);
+  const update = job.steps.find((step) => step.id === 'update');
+  assert.match(update.run, /node scripts\/dependabot-update-type\.mjs/, 'parses via the tested script');
+  assert.doesNotMatch(text, /python3|PyYAML|import yaml/, 'no runner-incidental Python dependency');
   assert.doesNotMatch(text, /pull_request\.head\.(sha|ref)|refs\/pull\/|gh pr checkout|npm (ci|install)|actions\/cache/, 'no head checkout, install or cache');
   for (const step of job.steps.filter((s) => s.run)) {
     assert.doesNotMatch(step.run, /\$\{\{/, 'scripts read event data from the environment, never from an inline expression');
@@ -136,7 +127,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
     'permission-contents': 'write',
     'permission-pull-requests': 'write',
   });
-  assert.ok(index(job.steps.find((step) => step.id === 'update')) < index(app) && index(app) < index(merge), 'metadata is inspected before the token exists');
+  assert.ok(index(update) < index(app) && index(app) < index(merge), 'metadata is inspected before the token exists');
   assert.equal(text.match(/secrets\.RELEASE_APP_/g).length, 2, 'the App secrets appear in that step only');
   const withdraw = job.steps.find((step) => step.run?.includes('--disable-auto'));
   assert.equal(withdraw.env.GH_TOKEN, '${{ steps.app.outputs.token }}');
