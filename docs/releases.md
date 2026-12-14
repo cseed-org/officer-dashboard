@@ -225,9 +225,13 @@ workflows and no pull request check tries the CLI: a person reviews and merges
 them. Playwright gets a PR of its own, because a person has to move the image in
 `compose.dev.yaml` with it. Compose image updates (branches under
 `dependabot/docker_compose/`) are never queued either: a person reviews and merges
-them. Major updates receive the
-`major-update` label — created on the fly if missing — and require manual review
-and merging. PRs with missing, incomplete or unrecognized metadata are left alone. Node upgrades stay on LTS majors; odd-numbered Node majors are excluded from automatic dependency updates.
+them. Updates recognized as major
+receive the `major-update` label — created on the fly if missing — and require
+manual review and merging. PRs with missing, incomplete or unrecognized metadata
+wait for a person too, without a label. Docker updates are often among them:
+Dependabot gives no update type for a new digest or for a tag such as
+`26-bookworm-slim`. A tag with a full version, such as `1.27.5-bookworm`, can have
+one, and then follows the same rules as any other update. Node upgrades stay on LTS majors; odd-numbered Node majors are excluded from automatic dependency updates.
 
 The workflow queues auto-merge with the release App's token, not the default
 `GITHUB_TOKEN`. GitHub records whoever queued auto-merge as the merger, and it
