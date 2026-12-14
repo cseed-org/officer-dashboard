@@ -138,8 +138,8 @@ func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (string,
 }
 
 // applyEvent brings a change made on Luma into the dashboard. The later write wins: a
-// dashboard edit saved after Luma's change is kept and sent to Luma again. Either way
-// the event's history records it.
+// dashboard edit saved after Luma's change, or still waiting to be sent, is kept and sent to
+// Luma again. Either way the event's history records it.
 func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, ev hookEvent, signed time.Time, now int64) (string, string, error) {
 	plan, err := s.planOf(ctx, w)
 	if err != nil || plan != PlanPlus {
@@ -169,9 +169,14 @@ func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, 
 	if len(after) == 0 {
 		return id, "unchanged", checkSoon(ctx, w, id, now)
 	}
-	if int64(e.UpdatedAt) > signed.UnixMilli() {
-		// The dashboard's edit is newer: keep it and send it to Luma again.
-		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 1, pushed_at = NULL WHERE event_id = ?`, id); err != nil {
+	l, err := linkOf(ctx, w, id)
+	if err != nil {
+		return id, "", err
+	}
+	if l.pending || int64(e.UpdatedAt) > signed.UnixMilli() {
+		// The dashboard's edit is newer, or Luma does not have it yet and this may be the echo of
+		// an earlier one: keep it and send it to Luma again.
+		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 1, pushed_at = NULL WHERE event_id = ? AND push_pending = 0`, id); err != nil {
 			return id, "", err
 		}
 		after["source"], after["kept"] = "luma", "dashboard"
