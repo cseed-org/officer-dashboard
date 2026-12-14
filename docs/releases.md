@@ -187,7 +187,10 @@ carry that number. `dashboard version` inside the image prints the commit
 instead, because the release image is the one CI already built, promoted without
 a rebuild.
 
-Dependabot uses `deps:` / `deps-dev:` titles. The auto-merge workflow runs only
+Dependabot looks for new versions weekly and proposes one only when it has been out
+for seven days, so one that is withdrawn within days never arrives; security updates
+don't wait. `registry:3` and the Python test image, both pinned by digest and used only in
+CI, get no proposals: refresh them by hand. Dependabot uses `deps:` / `deps-dev:` titles. The auto-merge workflow runs only
 when both the PR author and the event actor are `dependabot[bot]`, parses the
 structured `updated-dependencies` YAML trailer in Dependabot's own commit
 metadata (grouped updates included), and fails closed: every listed dependency
@@ -199,7 +202,9 @@ queued. A later push by Dependabot runs the workflow again. A later push by
 someone with write access (pressing **Update branch**, for example) is not
 inspected and does not withdraw the queued merge: the PR merges with that
 commit once the checks pass. Pushing to a queued Dependabot branch is
-therefore approving what you pushed. Major updates receive the
+therefore approving what you pushed. GitHub Actions updates (branches under
+`dependabot/github_actions/`) are never queued, because actions run inside the
+workflows: a person reviews and merges them. Major updates receive the
 `major-update` label — created on the fly if missing — and require manual review
 and merging. PRs with missing, incomplete or unrecognized metadata are left alone. Node upgrades stay on LTS majors; odd-numbered Node majors are excluded from automatic dependency updates.
 
@@ -223,8 +228,13 @@ variables: adding or changing a step fails that test until the list there is
 updated, which is the moment to check the step runs none of the PR's code. If the App secrets are missing, that step
 fails and the PR waits for a person.
 
-Maintainers must enable repository auto-merge and require the `pr-title` check
-alongside existing checks.
+Maintainers must enable repository auto-merge and keep `npm-audit (.)` among the
+required checks. Besides its audit, that job reviews a pull request's dependency
+changes, checks the links in the docs and checks the pull request's title, so a
+failure of any of them blocks the merge. It reads the title when the pull request
+is opened, reopened or pushed to. A title edited after that isn't blocked again:
+only the `pr-title` check, which isn't required, turns red. After correcting a
+refused title, push or reopen the pull request; a rerun still sees the old title.
 Install a repository-scoped GitHub App with contents and pull requests write
 access; save `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as repository secrets.
 Allow that App to create `v*` tags through the tag-creation ruleset, while preserving

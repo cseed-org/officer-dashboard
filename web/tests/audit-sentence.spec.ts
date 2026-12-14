@@ -146,7 +146,11 @@ test('the words follow what the entry says happened', () => {
   expect(says('invite.dm', { after: { status: 'sent' } })).toBe('sent an invite on Discord');
   expect(says('invite.dm', { after: { status: 'failed' } })).toBe('could not send an invite on Discord');
   expect(says('request.approved', { before: { title: 'Lanyards', status: 'fulfilling' }, after: { title: 'Lanyards', status: 'approved' } })).toBe('stopped buying Lanyards');
+  expect(says('fiscal_period.closed', { before: { name: 'October 2026' } })).toBe('closed October 2026');
+  expect(says('fiscal_period.locked', { before: { name: 'October 2026' } })).toBe('locked October 2026');
+  // Entries from before the keys were camelCase: the log is append-only, so they stay.
   expect(says('fiscal_period.closed', { before: { Name: 'October 2026' } })).toBe('closed October 2026');
+  expect(says('fiscal_period.locked', { before: { Name: 'October 2026' } })).toBe('locked October 2026');
   expect(says('event.import_held', { after: { name: 'Pitch night' } })).toBe('held the import of Pitch night for review');
   expect(says('attendee.merged', { before: { name: 'Sam Rivera' } })).toBe('matched guest Sam Rivera to a member');
   expect(says('agent.revoked', { before: { client: 'Claude Code', userName: 'Sam Rivera' } })).toBe('revoked agent Claude Code for Sam Rivera');

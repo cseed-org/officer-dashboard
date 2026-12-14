@@ -246,7 +246,10 @@ type financeSummary struct {
 	AsOf       string            `json:"asOf"`
 	Totals     summaryTotals     `json:"totals"`
 	ByCategory []summaryCategory `json:"byCategory"`
-	Funds      []summaryFund     `json:"funds"`
+	// AllFunds holds the all-funds budget lines when a fund is chosen: every fund's figures,
+	// outside Totals and ByCategory. Without a fund they are part of both.
+	AllFunds []summaryCategory `json:"allFunds"`
+	Funds    []summaryFund     `json:"funds"`
 }
 
 func makeSummary(data *accounting.ReportData, p financeParams) (*financeSummary, error) {
@@ -260,11 +263,18 @@ func makeSummary(data *accounting.ReportData, p financeParams) (*financeSummary,
 		return nil, err
 	}
 	report, balances := bva.(*accounting.BudgetVsActual), fb.(*accounting.FundBalances)
-	sum := &financeSummary{FiscalYear: p.FiscalYear, AsOf: p.AsOf, ByCategory: []summaryCategory{}, Funds: []summaryFund{}}
+	sum := &financeSummary{FiscalYear: p.FiscalYear, AsOf: p.AsOf, ByCategory: []summaryCategory{}, AllFunds: []summaryCategory{}, Funds: []summaryFund{}}
 	sum.Totals = summaryTotals{BudgetCents: report.Totals.BudgetCents, SpentCents: report.Totals.ActualCents, CommittedCents: report.Totals.CommittedCents, RemainingCents: report.Totals.VarianceCents}
 	groups := map[string]*summaryCategory{}
 	var order []string
 	for _, r := range report.Rows {
+		if p.FundID != "" && r.Fund == nil {
+			sum.AllFunds = append(sum.AllFunds, summaryCategory{
+				Account:     AccountBrief{ID: r.Account.ID, Code: r.Account.Code, Name: r.Account.Name},
+				BudgetCents: r.BudgetCents, SpentCents: r.ActualCents, CommittedCents: r.CommittedCents, RemainingCents: r.VarianceCents,
+			})
+			continue
+		}
 		g := groups[r.Account.ID]
 		if g == nil {
 			g = &summaryCategory{Account: AccountBrief{ID: r.Account.ID, Code: r.Account.Code, Name: r.Account.Name}}
@@ -365,8 +375,17 @@ type budgetLine struct {
 }
 
 type budgetsResponse struct {
-	FiscalYear int          `json:"fiscalYear"`
-	Lines      []budgetLine `json:"lines"`
+	FiscalYear int `json:"fiscalYear"`
+	// Version names the year's stored lines (all of them, whatever the fund filter).
+	Version string       `json:"version"`
+	Lines   []budgetLine `json:"lines"`
+}
+
+// budgetVersion changes when any line of a year's budget does: a save that names the version
+// it started from cannot overwrite lines its author never saw.
+func budgetVersion(rows []store.BudgetRow) string {
+	raw, _ := json.Marshal(lines2json(rows))
+	return auth.SHA256Hex(string(raw))
 }
 
 func (c *Ctx) budgetsView(ctx context.Context, q *store.Queries, p financeParams) (*budgetsResponse, error) {
@@ -378,7 +397,7 @@ func (c *Ctx) budgetsView(ctx context.Context, q *store.Queries, p financeParams
 	if err != nil {
 		return nil, err
 	}
-	out := &budgetsResponse{FiscalYear: p.FiscalYear, Lines: []budgetLine{}}
+	out := &budgetsResponse{FiscalYear: p.FiscalYear, Version: budgetVersion(rows), Lines: []budgetLine{}}
 	for _, b := range rows {
 		if p.FundID != "" && b.FundID != nil && *b.FundID != p.FundID {
 			continue
@@ -425,9 +444,11 @@ func (c *Ctx) budgetsPut() error {
 		Notes     *string
 	}
 	var fy int
+	var version validate.Field[string]
 	var lines []line
 	err := c.jsonBody(func(r *validate.Reader) {
 		fy = int(r.Int("fiscalYear", validate.I{Req: true, Min: validate.Lo(2000), Max: validate.Lo(2100)}).V)
+		version = r.Str("version", validate.S{Min: 1, Max: 64})
 		r.Objects("lines", true, 500, func(_ int, sub *validate.Reader) {
 			a := sub.Str("accountId", validate.S{Req: true, Min: 1, Max: 64})
 			f := sub.Str("fundId", validate.S{Req: true, Null: true, Min: 1, Max: 64})
@@ -489,6 +510,9 @@ func (c *Ctx) budgetsPut() error {
 		if err != nil {
 			return err
 		}
+		if version.Has() && version.V != budgetVersion(before) {
+			return conflict(fmt.Sprintf("The FY%d budget changed after you opened it. Open it again to see the new lines, then make your changes.", fy))
+		}
 		rows := make([]store.BudgetRow, len(lines))
 		for i, l := range lines {
 			rows[i] = store.BudgetRow{ID: auth.UUID(), FiscalYear: fy, AccountID: l.AccountID, FundID: l.FundID, AmountCents: l.Amount, Notes: l.Notes}
@@ -496,7 +520,7 @@ func (c *Ctx) budgetsPut() error {
 		if err := w.ReplaceBudgets(ctx, fy, rows, c.S.nowMs()); err != nil {
 			return err
 		}
-		return c.audit(ctx, w, "budget.replaced", "budget", fmt.Sprint(fy), before, map[string]any{"fiscalYear": fy, "lines": lines2json(lines2rows(rows))})
+		return c.audit(ctx, w, "budget.replaced", "budget", fmt.Sprint(fy), map[string]any{"fiscalYear": fy, "lines": lines2json(before)}, map[string]any{"fiscalYear": fy, "lines": lines2json(rows)})
 	})
 	if err != nil {
 		return err
@@ -509,7 +533,6 @@ func (c *Ctx) budgetsPut() error {
 	return nil
 }
 
-func lines2rows(r []store.BudgetRow) []store.BudgetRow { return r }
 func lines2json(r []store.BudgetRow) []map[string]any {
 	out := make([]map[string]any, len(r))
 	for i, b := range r {
@@ -614,7 +637,7 @@ func (c *Ctx) periodClose() error {
 		}
 		p, err := w.FiscalPeriodByID(ctx, id)
 		if err != nil {
-			return notFoundErr("Fiscal period not found")
+			return err
 		}
 		// Closing never reopens, so a period still in progress (Pacific date) would block
 		// every settlement and payout dated today until the month ends.
@@ -774,7 +797,6 @@ func (c *Ctx) overview() error {
 	}
 	now := c.S.now()
 	fyStart, _ := fiscal.YearRange(p.FiscalYear, fiscal.DefaultStartMonth)
-	from, _ := time.Parse("2006-01-02", fyStart)
 	type timed struct {
 		item EventListItem
 		at   time.Time
@@ -794,7 +816,7 @@ func (c *Ctx) overview() error {
 		if !e.at.Before(now) && e.item.Status != "draft" && e.item.Status != "cancelled" {
 			upcoming++
 		}
-		if !e.at.Before(from) && !e.at.After(now) {
+		if fiscal.PacificDate(e.at) >= fyStart && !e.at.After(now) {
 			checkIn = append(checkIn, e.item.Metrics.CheckInRate)
 			reflect = append(reflect, e.item.Metrics.ReflectionRate)
 		}

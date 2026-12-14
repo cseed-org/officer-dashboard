@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
+	"time"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/live"
@@ -31,7 +34,14 @@ func (c *Ctx) liveStream() error {
 	if err != nil {
 		return err
 	}
-	c.S.typing.ServeStream(c.W, c.R, *u)
+	// The rules of withAuth: not signed out or expired, within its longest lifetime, account active.
+	c.S.typing.ServeStream(c.W, c.R, *u, func(ctx context.Context) (bool, error) {
+		sess, err := c.S.db.Read().SessionByHash(ctx, c.SessionID, c.S.nowMs())
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil && c.S.now().Before(time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)), err
+	})
 	return nil
 }
 
@@ -51,13 +61,29 @@ func (s *Server) CloseLive() {
 	}
 }
 
+// liveFields are the fields of each record kind that take live drafts: the usePresence calls in
+// web/src (scripts/live-fields.test.mjs). Keep a retired one for tabs on an older bundle.
+var liveFields = map[string][]string{
+	"event":   {"description"},
+	"contact": {"notes", "outreach"},
+	"member":  {"auditNote"},
+	"program": {"description"},
+	"meeting": {"description"},
+	"design":  {"brief", "references", "comment"},
+	"request": {"justification", "comment"},
+	"project": {"description", "activity"},
+}
+
 // liveAllow is the one permission check internal/live asks: may this user read the record?
 // Each kind follows the read rule of its detail or list endpoint.
-func (s *Server) liveAllow(ctx context.Context, userID, record string) bool {
+func (s *Server) liveAllow(ctx context.Context, userID, record string) (bool, error) {
 	q := s.db.Read()
 	u, err := q.UserByID(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
 	if err != nil || !u.Active {
-		return false
+		return false, err
 	}
 	kind, id, _ := strings.Cut(record, ":")
 	switch kind {
@@ -69,23 +95,27 @@ func (s *Server) liveAllow(ctx context.Context, userID, record string) bool {
 		_, err = q.Member(ctx, id)
 	case "program": // GET /api/programs
 		_, err = q.Program(ctx, id)
-	case "meeting": // GET /api/orgcal/events
-		_, err = q.OrgEvent(ctx, id)
+	case "meeting": // GET /api/orgcal/events, which leaves deleted ones out
+		var e *store.OrgEvent
+		if e, err = q.OrgEvent(ctx, id); err == nil {
+			return e.DeletedAt == nil, nil
+		}
 	case "design": // GET /api/design-requests/{id}
 		_, err = q.DesignRequestByID(ctx, id)
 	case "request": // GET /api/requests/{id}: a draft is its requester's and approvers' only
 		var r *store.Request
 		r, err = q.RequestByID(ctx, id)
-		if err == nil && r.Status == "draft" && r.RequesterID != u.ID && !hasPermission(ctx, q, u, auth.ApprovePurchases) {
-			return false
+		if err == nil && r.Status == "draft" && r.RequesterID != u.ID {
+			held, err := q.UserPermissions(ctx, u)
+			return slices.Contains(held, auth.ApprovePurchases), err
 		}
 	case "project": // GET /api/buildspace-launchpad: any officer
-		var ok bool
-		if ok, err = q.BuildspaceProjectExists(ctx, id); err == nil && !ok {
-			return false
-		}
+		return q.BuildspaceProjectExists(ctx, id)
 	default:
-		return false
+		return false, nil
 	}
-	return err == nil
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }

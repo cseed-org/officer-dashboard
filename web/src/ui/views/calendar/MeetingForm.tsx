@@ -41,7 +41,7 @@ export function MeetingForm({
   // has some (added through the API or in Google), so they can be changed or removed.
   const people = !deadline || base.invitees.length > 0;
   const [d, setD] = useState<Draft>(base);
-  const descLive = usePresence(event ? `meeting:${event.id}` : null, 'description');
+  const descLive = usePresence(event ? `meeting:${event.id}` : null, 'description', { within: event?.startsAt?.slice(0, 10) ?? event?.tentativeFrom });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

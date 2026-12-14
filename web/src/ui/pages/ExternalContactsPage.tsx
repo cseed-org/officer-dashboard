@@ -447,7 +447,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       </Folds>
       <label class="field">
         <span class="field-label">General notes</span>
-        <RichText handle="menu" maxLength={10000} value={draft.notes} onChange={(notes) => setDraft((d) => ({ ...d, notes }))} presence={notesLive} />
+        <RichText handle="menu" maxLength={10000} value={draft.notes} onChange={(notes) => setDraft((d) => ({ ...d, notes }))} onAdopt={(notes) => setContact((c) => c && { ...c, notes })} presence={notesLive} />
       </label>
       {!adding && contact && (
         <div class="danger-zone action-row" data-contact-manage>
