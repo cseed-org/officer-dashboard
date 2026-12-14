@@ -117,7 +117,7 @@ func (q *Queries) FinishOrgJob(ctx context.Context, j OrgCalendarJob, r OrgPushR
 	return err
 }
 func (q *Queries) FailOrgJob(ctx context.Context, j OrgCalendarJob, next int64, message string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_outbox SET attempts=attempts+1,next_attempt_at=?,last_error=? WHERE event_id=? AND revision=?`, next, message, j.EventID, j.Revision)
+	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_outbox SET attempts=attempts+1,next_attempt_at=?,last_error=CASE WHEN `+orgIsRefresh+` THEN '`+orgRefreshMark+`: ' ELSE '' END||? WHERE event_id=? AND revision=?`, next, message, j.EventID, j.Revision)
 	return err
 }
 func (q *Queries) OrgSyncToken(ctx context.Context, key string) (string, error) {
@@ -354,10 +354,11 @@ func (q *Queries) OrgRosterInviteRows(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-// Full resync removes only Google-origin rows absent remotely. Locally pending writes win.
+// Full resync removes only Google-origin rows absent remotely. Locally pending writes win; a
+// queued guest-list refresh isn't one.
 func (q *Queries) OrgFullResync(ctx context.Context, key string, ids []string, now int64) error {
 	raw, _ := json.Marshal(ids)
-	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE calendar_key=? AND source_kind='manual' AND google_event_id IS NOT NULL AND google_event_id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT event_id FROM org_cal_outbox)`, now, now, key, string(raw))
+	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE calendar_key=? AND source_kind='manual' AND google_event_id IS NOT NULL AND google_event_id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT event_id FROM org_cal_outbox WHERE NOT `+orgIsRefresh+`)`, now, now, key, string(raw))
 	return err
 }
 

@@ -52,12 +52,16 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
+			refresh := false
 			if err == nil {
 				pending, err := q.OrgEventPending(ctx, e.ID)
 				if err != nil {
 					return err
 				}
-				if pending {
+				if refresh, err = q.OrgRefreshQueued(ctx, e.ID); err != nil {
+					return err
+				}
+				if pending && !refresh {
 					continue
 				}
 				if e.GoogleETag != nil && *e.GoogleETag == g.ETag && g.Status != "cancelled" {
@@ -71,6 +75,9 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 					e.UpdatedAt = now
 					e.GoogleETag = &g.ETag
 					if err = q.SaveOrgEvent(ctx, *e, false); err != nil {
+						return err
+					}
+					if err = q.FinishOrgJob(ctx, store.OrgCalendarJob{EventID: e.ID, Revision: e.Revision}, store.OrgPushResult{}); err != nil { // a queued refresh
 						return err
 					}
 				}
@@ -153,7 +160,7 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 				return err
 			}
 			// New answers: refresh the guest list in the description once the burst settles.
-			if orgShowsRSVPs(cal.Key) && orgStatusChanged(before, e.AttendeeStatus) {
+			if refresh || orgShowsRSVPs(cal.Key) && orgStatusChanged(before, e.AttendeeStatus) {
 				if err = q.EnqueueOrgEventAt(ctx, e.ID, s.now().Add(orgRSVPRefreshDelay).UnixMilli()); err != nil {
 					return err
 				}

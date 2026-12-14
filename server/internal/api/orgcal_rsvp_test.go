@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
+
+	"officerdashboard/internal/orgcal"
 )
 
 // Guests' answers come back from Google and are never overwritten by a dashboard write.
@@ -94,5 +97,106 @@ func TestOrgRSVPAnswerBetweenReadAndWriteRetries(t *testing.T) {
 	g, _ := f.event("internal", gid)
 	if g.Location != "Room 2" || g.Attendees[0].ResponseStatus != "tentative" {
 		t.Fatal("lost a change:", g.Location, g.Attendees)
+	}
+}
+
+// An edit made in Google while only a guest list refresh is queued is kept, whether the pull or
+// the refresh meets it first, and the refresh emails nobody.
+func TestOrgRSVPRefreshKeepsAnEditMadeInGoogle(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// between runs after the edit in Google, before the refresh is due.
+		between func(e *testEnv)
+	}{
+		{"pulled before the refresh", func(e *testEnv) { e.srv.orgNextPull = time.Time{}; e.syncOrg(30 * time.Second) }},
+		{"refreshed before the pull", func(*testEnv) {}},
+		{"after a failed refresh", func(*testEnv) {}},
+		{"after a retry of every job", func(e *testEnv) {
+			e.exec(`UPDATE org_cal_outbox SET next_attempt_at=0`) // what RetryOrgJobs does at startup and hourly
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, f := orgGoogleEnv(t)
+			id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true,
+				"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+			gid := e.orgGoogleID(id)
+			f.rsvp("internal", gid, "priya@example.org", "accepted")
+			e.syncOrg(6 * time.Minute) // stores the answer, queues the refresh
+			if n := e.scalar(`SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id); n != int64(1) {
+				t.Fatal("no refresh queued:", n)
+			}
+			if c.name == "after a failed refresh" {
+				f.mu.Lock()
+				f.failWith, f.failWithReason = 503, "backendError"
+				f.mu.Unlock()
+				e.clock = e.clock.Add(3 * time.Minute)
+				if e.srv.syncOrgCalendar(context.Background()) == nil {
+					t.Fatal("the refresh didn't fail")
+				}
+			}
+			f.edit("internal", gid, func(g *orgcal.Event) { g.Summary, g.Location = "[Internal] Renamed in Google", "Room 9" })
+			f.clear()
+			c.between(e)
+			e.syncOrg(3 * time.Minute)
+			e.syncOrg(6 * time.Minute)
+			e.syncOrg(3 * time.Minute)
+			g, _ := f.event("internal", gid)
+			if g.Summary != "[Internal] Renamed in Google" || g.Location != "Room 9" || !strings.Contains(g.Description, "Going (1): Priya Shah") {
+				t.Fatalf("Google has %q at %q: %q", g.Summary, g.Location, g.Description)
+			}
+			if got := e.scalar(`SELECT title||' at '||location FROM org_cal_events WHERE id=?`, id); got != "Renamed in Google at Room 9" {
+				t.Fatal("the dashboard has", got)
+			}
+			if n := e.scalar(`SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id); n != int64(0) {
+				t.Fatal("the refresh is still queued:", n)
+			}
+			for _, w := range f.writes("PATCH", gid) {
+				if w.Query != "sendUpdates=none" {
+					t.Fatal("the refresh emailed people:", w.Query)
+				}
+			}
+		})
+	}
+}
+
+// A meeting cancelled in Google while a refresh is queued stays cancelled.
+func TestOrgRSVPRefreshDoesNotReviveADeletedMeeting(t *testing.T) {
+	for _, pullFirst := range []bool{true, false} {
+		e, f := orgGoogleEnv(t)
+		id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
+			"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+		gid := e.orgGoogleID(id)
+		f.rsvp("internal", gid, "priya@example.org", "accepted")
+		e.syncOrg(6 * time.Minute)
+		f.edit("internal", gid, func(g *orgcal.Event) { g.Status = "cancelled" })
+		f.clear()
+		if pullFirst {
+			e.srv.orgNextPull = time.Time{}
+		}
+		e.syncOrg(30 * time.Second)
+		e.syncOrg(3 * time.Minute)
+		e.syncOrg(6 * time.Minute)
+		if n := len(f.writes("PATCH", gid)) + len(f.writes("POST", "/calendars/internal/events")); n != 0 {
+			t.Fatalf("pull first %v: wrote a cancelled meeting back %d times", pullFirst, n)
+		}
+		if e.scalar(`SELECT deleted_at IS NOT NULL FROM org_cal_events WHERE id=?`, id) != int64(1) {
+			t.Fatalf("pull first %v: still on the dashboard", pullFirst)
+		}
+	}
+}
+
+// A dashboard edit still wins over an edit made in Google before it was sent.
+func TestOrgRSVPDashboardEditStillWinsOverGoogle(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
+		"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+	gid := e.orgGoogleID(id)
+	f.rsvp("internal", gid, "priya@example.org", "accepted")
+	e.syncOrg(6 * time.Minute)
+	f.edit("internal", gid, func(g *orgcal.Event) { g.Summary = "[Internal] Renamed in Google" })
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"title": "Renamed here"}, e.officer()))
+	e.syncOrg(6 * time.Minute)
+	if g, _ := f.event("internal", gid); g.Summary != "[Internal] Renamed here" {
+		t.Fatal(g.Summary)
 	}
 }

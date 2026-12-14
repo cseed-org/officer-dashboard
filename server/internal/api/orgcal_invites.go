@@ -364,7 +364,8 @@ type orgPushResult struct {
 // orgPushEvent writes one live dashboard row to Google: a pending move first, then a read
 // of the live copy so the answers guests gave since the last pull are kept, then a
 // conditional PATCH (or an insert). A 412 (someone answered between the read and the
-// write) repeats the read once.
+// write) repeats the read once. On an unlocked calendar a guest list refresh leaves what
+// changed in Google to the pull, and emails nobody.
 func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token string, ids map[string]string, cals map[string]store.OrgCalendar, e store.OrgEvent) (orgPushResult, error) {
 	calID := ids[e.CalendarKey]
 	existing := ""
@@ -384,6 +385,13 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		// 404 on the source: either the move's answer was lost (the GET below finds it on
 		// the destination) or the event is gone (insert below).
 	}
+	refresh := false
+	if existing != "" && !cals[e.CalendarKey].Locked {
+		var err error
+		if refresh, err = s.db.Read().OrgRefreshQueued(ctx, e.ID); err != nil {
+			return orgPushResult{}, err
+		}
+	}
 	for attempt := 0; ; attempt++ {
 		var cur *orgcal.Event
 		if existing != "" {
@@ -394,6 +402,16 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			case orgcal.IsStatus(err, 404) || orgcal.IsStatus(err, 410):
 			default:
 				return orgPushResult{}, err
+			}
+		}
+		if refresh {
+			if cur == nil || cur.Status == "cancelled" {
+				return orgPushResult{}, nil
+			}
+			if e.GoogleETag == nil || *e.GoogleETag != cur.ETag {
+				return orgPushResult{}, s.db.Write(ctx, func(q *store.Queries) error {
+					return q.DelayOrgRefresh(ctx, e.ID, e.Revision, s.now().Add(orgRSVPRefreshDelay).UnixMilli())
+				})
 			}
 		}
 		status := keepCopyAnswers(e.AttendeeStatus, nil)
@@ -452,6 +470,9 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 				send = orgcal.SendNone
 			}
 		}
+		if refresh && orgEmailSet(cur.Attendees) == orgEmailSet(want.Body.Attendees) {
+			send = orgcal.SendNone
+		}
 		var out orgcal.Event
 		if cur != nil {
 			out, err = personalGuest.Write(ctx, client, token, calID, cur, want.Body, send)
@@ -485,7 +506,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 				r.Status[p.Email] = v
 			}
 		}
-		if e.SendInvites && (send == orgcal.SendAll || e.InviteHash == nil || len(changes) > 0) {
+		if e.SendInvites && (send == orgcal.SendAll || e.InviteHash == nil || len(changes) > 0 || refresh) {
 			r.Invite = &want.Material
 		}
 		return r, nil
