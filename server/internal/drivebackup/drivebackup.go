@@ -47,6 +47,7 @@ type Manifest struct {
 // Store is the part of *files.Drive the uploader and restore need.
 type Store interface {
 	EnsureFolder(ctx context.Context, path []string) (string, error)
+	FindFolder(ctx context.Context, path []string) (string, error)
 	List(ctx context.Context, folderID string) ([]files.Entry, error)
 	UploadStream(ctx context.Context, folder []string, name, mimeType string, r io.Reader, size int64, appProps map[string]string) (files.Entry, error)
 	Download(ctx context.Context, id string) (io.ReadCloser, error)
