@@ -226,9 +226,9 @@ export function BuildspaceDetail({
               <h3>Mentors</h3>
               {mentors.map((m) => (
                 <p>
-                  <a href={`/contacts?id=${encodeURIComponent(m.id)}`}>
+                  <button type="button" class="bs-link" onClick={() => pushEntry({ person: null, project: null, contact: m.id })}>
                     {m.name}
-                  </a>
+                  </button>
                   <span class="bs-sub">
                     {m.org} · {m.topics.join(", ")}
                   </span>

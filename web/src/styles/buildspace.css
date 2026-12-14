@@ -23,7 +23,8 @@
 .buildspace > .tabs .tab {min-height: 36px; font-size: var(--fs-13);}
 /* The end of the toolbar: what groups the cards, and how the list is laid out. */
 .bs-tools-end {margin-left: auto; display: flex; align-items: center; gap: 8px;}
-.bs-tools-end.btn {min-height: var(--ctl-tool);}
+.bs-tools-end.btn {height: var(--ctl-tool); min-height: 0; padding-block: 0;}
+.bs-line-todo {display: block;}
 /* Every control on one row at 1440: the search gives way first. */
 .buildspace .tools-search {flex: 1 1 140px; max-width: 240px;}
 .buildspace .tools-search input {text-overflow: ellipsis;}
@@ -124,7 +125,7 @@
   border-bottom: 1px solid var(--line);
   padding-bottom: 16px;
 }
-.bs-detail a {
+.bs-detail :is(a, .bs-link) {
   overflow-wrap: anywhere;
 }
 .bs-detail-meta {

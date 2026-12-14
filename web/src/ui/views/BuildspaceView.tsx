@@ -374,7 +374,7 @@ function BuildspaceContent({
   const editingProject = edit === "project" ? detailProject : undefined;
   const form = qs.get("new") || edit;
   const reset = () =>
-    setParams({ q: null, track: null, mentor: null, stage: null, flag: null });
+    setParams({ q: null, track: null, mentor: null, stage: null, flag: null, archived: null });
   /** A toolbar filter kept in the URL. */
   const filter = (key: (typeof FILTERS)[number]) => ({
     value: qs.get(key) || "",
@@ -494,12 +494,12 @@ function BuildspaceContent({
     {
       key: "week",
       label: "This week",
-      width: "12%",
+      width: "124px",
       phone: "status",
       title: (p) => (absenceThisWeek(p, b) ? "Absence logged" : undefined),
       render: (p) => weekBadge(p),
     },
-    { key: "activity", label: "Activity", width: "11.5%", hideUnder: 1000, render: (p) => activityCounts(p.projectId, p.id) },
+    { key: "activity", label: "Activity", width: "128px", hideUnder: 620, render: (p) => activityCounts(p.projectId, p.id) },
     {
       key: "portal",
       label: "Portal",
@@ -517,6 +517,7 @@ function BuildspaceContent({
         ),
     },
   ];
+  const openRequests = (p: BuildspaceProject) => projectActivities(p.id, b).filter(openActivity).length;
   const buildersOf = (p: BuildspaceProject) => projectPeople(p, b).map((x) => x.name).join(", ") || "No builders";
   const projectColumns: Column<BuildspaceProject>[] = [
     {
@@ -553,11 +554,22 @@ function BuildspaceContent({
       width: "118px",
       hideUnder: 760,
       render: (p) => {
-        const n = projectActivities(p.id, b).filter(openActivity).length;
+        const n = openRequests(p);
         return <span class={n ? "bs-alert" : "muted"}>{n}</span>;
       },
     },
   ];
+  /** Phones have no column for what needs doing, so the row says it when there is something. */
+  const projectLine = (p: BuildspaceProject) => {
+    const n = openRequests(p);
+    const todo = [!p.mentorIds.length && "No mentor assigned", n > 0 && `${n} open ${n === 1 ? "request" : "requests"}`].filter(Boolean);
+    return (
+      <>
+        {buildersOf(p)}
+        {todo.length > 0 && <span class="bs-line-todo tt-warn">{todo.join(" · ")}</span>}
+      </>
+    );
+  };
   const card = (p: BuildspaceProject, scope = "") => (
     <ProjectCard readOnly={readOnly} key={p.id} p={p} b={b} scope={scope} onPerson={personDrawer.open} />
   );
@@ -583,7 +595,7 @@ function BuildspaceContent({
           id: "bs-filters",
           fold: filtersFold,
           on: [...FILTERS, "archived"].filter((k) => qs.get(k)).length,
-          clear: ["q", ...FILTERS].some((k) => qs.get(k)) ? reset : undefined,
+          clear: ["q", ...FILTERS, "archived"].some((k) => qs.get(k)) ? reset : undefined,
           controls: (
             <>
               <ToolbarSelect aria-label="Filter by track" {...filter("track")}>
@@ -716,7 +728,7 @@ function BuildspaceContent({
           ) : tab === "people" ? (
             <DataTable compact="people" caption="Builders" rows={people} columns={peopleColumns} rowKey={(p) => p.id} rowData={rowData} onOpen={(p) => personDrawer.open(p.id)} />
           ) : (
-            <DataTable compact caption="Projects" rows={projects} columns={projectColumns} rowKey={(p) => p.id} rowData={rowData} phoneLine={buildersOf} onOpen={(p) => pushEntry({ project: p.id })} />
+            <DataTable compact caption="Projects" rows={projects} columns={projectColumns} rowKey={(p) => p.id} rowData={rowData} phoneLine={projectLine} onOpen={(p) => pushEntry({ project: p.id })} />
           )}
         </div>
         <div ref={outRef} class="bs-view-out" />
@@ -804,6 +816,8 @@ function BuildspaceContent({
         onClose={() => {
           const current = currentParams();
           if (current.has("person") && !current.has("edit") && !current.has("new")) return;
+          // It made way for one of its mentors.
+          if (current.has("contact") && !current.has("project") && !current.has("edit") && !current.has("new")) return;
           // Leaving a builder form steps back to the profile it came from; everything else
           // (project, project edit, new record) closes back to the list (R-4, F-2).
           if (current.has("edit") && current.has("person")) leaveEntry({ edit: null });

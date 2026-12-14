@@ -656,6 +656,19 @@ const cutOff = (page: Page, columns: string[]) => page.locator('#bs-panel .tt').
     }).map((td) => td.textContent));
 }, columns);
 
+test('the People table keeps the Activity counts: Partners and Portal make room first', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one browser covers the widths');
+  await devLogin(page, 'coordinator');
+  await open(page);
+  const column = (name: string) => page.getByRole('columnheader', { name, exact: true });
+  for (const width of [768, 820, 1100, 1280, 1320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(column('Activity'), `at ${width}`).toBeVisible();
+    for (const name of ['Partners', 'Portal']) await expect(column(name), `${name} at ${width}`).toBeVisible({ visible: width >= 1440 });
+    await expect.poll(() => cutOff(page, ['This week', 'Activity']), `cut off at ${width}`).toEqual([]);
+  }
+});
+
 test("a mentor's error or update shows on no other mentor, and never both at once", async ({ page }) => {
   await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?tab=mentors');
@@ -744,4 +757,52 @@ test('mentor rows are read whole: Resend beside an expired invite, the cap and t
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => cutOff(page, ['Portal', 'Available', 'Cap', 'Load']), `cut off at ${width}`).toEqual([]);
   }
+});
+
+test('a mentor named in a builder or a project opens the mentor pop-up, and Back returns', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  for (const [path, from] of [['?tab=projects&project=bs-moss', '#buildspace-detail[open]'], ['?person=bs-person-01', '#buildspace-person[open]']] as const) {
+    await open(page, `/buildspace-launchpad${path}`);
+    const record = page.locator(from);
+    await record.getByRole('button', { name: 'Maya Chen', exact: true }).click();
+    const mentor = page.locator('#buildspace-mentor[open]');
+    await expect(mentor.getByRole('heading', { name: 'Maya Chen' })).toBeVisible();
+    await expect(page).toHaveURL(/\/buildspace-launchpad\?.*contact=/);
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+    await page.goBack();
+    await expect(record).toBeVisible();
+    await expect(mentor).toHaveCount(0);
+  }
+});
+
+test('Clear filters is there when only Show archived is on, and turns it off', async ({ page }, info) => {
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?tab=projects&archived=1');
+  if (info.project.name === 'phone') await page.getByRole('button', { name: /^Filters/ }).click();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page).not.toHaveURL(/archived/);
+  await expect(page.locator('[data-show-archived]')).not.toBeChecked();
+  await expect(page.locator('.tools-filter-n')).toHaveCount(0);
+});
+
+test('every control in the Invites toolbar has the toolbar height', async ({ page }, info) => {
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?tab=invites');
+  const tools = page.locator('[data-invites-panel] .tools');
+  const want = info.project.name === 'phone' ? 40 : 32;
+  expect(await tools.locator('input, button').evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetWidth).map((e) => e.getBoundingClientRect().height))).toEqual([want, want]);
+  expect((await tools.boundingBox())!.height).toBe(want);
+});
+
+test('on phones a project without a mentor, or with open requests, says so in its row', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'wider screens have columns for them');
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?tab=projects');
+  const row = (name: string) => page.locator('#bs-panel .tt tbody tr').filter({ has: page.getByRole('button', { name, exact: true }) });
+  const line = row('Wayfinder XR').locator('.tt-line');
+  await expect(line).toContainText('Morgan Lee');
+  for (const text of ['No mentor assigned', /\b1 open request\b/]) await expect(line.getByText(text)).toBeVisible();
+  expect(await line.evaluate((el) => [el, ...el.querySelectorAll('*')].some((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== 'inline'))).toBe(false);
+  await expect(row('Moss').locator('.tt-line')).not.toContainText(/No mentor|open request/);
+  expect(await overflow(page)).toEqual([]);
 });
