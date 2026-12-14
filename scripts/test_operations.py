@@ -82,7 +82,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_discord_check_only_executes_delivery_commands(self):
         with contextlib.chdir(self.deploy), patch.object(update, 'notify', return_value=True) as notify, patch.object(
-                subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as compose, patch(
+                subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')) as compose, patch(
                 'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--verify-discord']):
             update.main()
         self.assertIn('TEST', notify.call_args.args[0])
@@ -113,6 +113,21 @@ class UpdateTests(unittest.TestCase):
             'backup: Backup service delivery test: Discord webhook request failed',
             'Discord delivery check failed for dashboard, backup',
         ])
+
+    def test_discord_check_says_when_the_message_settings_could_not_be_read(self):
+        unread = 'message settings could not be read; muted messages are tested too'
+        self.assertIn('"' + unread + '"', (ROOT / 'server/cmd/dashboard/main.go').read_text(encoding='utf-8'))
+        for code, reported in ((0, []), (1, ['dashboard: could not complete the delivery check',
+                                             'Discord delivery check failed for dashboard'])):
+            results = [subprocess.CompletedProcess([], code, '', unread + '\nprivate detail\n'), subprocess.CompletedProcess([], 0, '', '')]
+            out, err = io.StringIO(), io.StringIO()
+            with self.subTest(code=code), contextlib.chdir(self.deploy), patch.object(update, 'notify', return_value=True), patch.object(
+                    subprocess, 'run', side_effect=results), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy),
+                    '--verify-discord']), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                with self.assertRaises(SystemExit) if code else contextlib.nullcontext():
+                    update.main()
+                self.assertEqual(err.getvalue().splitlines(), ['dashboard: ' + unread] + reported)
+                self.assertNotIn('muted checks were skipped', out.getvalue())
 
     def compose_config(self):
         """What `docker compose config --format json` prints for the deploy directory: the

@@ -9,6 +9,9 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,5 +72,22 @@ func TestMaintenanceCommandsNeverCreateADatabase(t *testing.T) {
 		if !strings.Contains(logs.String(), "there is no database at "+path) {
 			t.Errorf("%s: %s", args[0], logs.String())
 		}
+	}
+}
+
+func TestVerifyDiscordSaysWhenTheMessageSettingsCannotBeRead(t *testing.T) {
+	sent := 0
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent++
+		fmt.Fprint(w, `{"id":"receipt"}`)
+	}))
+	defer hook.Close()
+	var out, logs bytes.Buffer
+	config := env(map[string]string{"DB_PATH": filepath.Join(t.TempDir(), "missing.db"), "DISCORD_WEBHOOK_URL": hook.URL})
+	if code := run([]string{"verify-discord"}, config, &out, &logs); code != 0 || sent != 2 {
+		t.Fatalf("exit %d, %d tests sent: %s", code, sent, logs.String())
+	}
+	if logs.String() != "message settings could not be read; muted messages are tested too\n" {
+		t.Fatalf("stderr %q", logs.String())
 	}
 }
