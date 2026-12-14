@@ -223,7 +223,7 @@ func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, db: cfg.DB, log: cfg.Log, mcpInFlight: make(chan struct{}, mcpGlobalInFlight), mcpGrantInFlight: map[string]int{}}
 	s.startedAt = cfg.Now()
 	if !cfg.LiveTypingOff {
-		s.typing = live.New(s.liveAllow, s.liveStored)
+		s.typing = live.New(s.liveAllow, liveFields, s.liveStored)
 	}
 	cfg.Alerts.DiscordEnabled = s.discordEnabled
 	s.trustedProxies = cfg.TrustedProxies

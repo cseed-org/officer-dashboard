@@ -15,6 +15,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,6 +45,8 @@ var (
 	MaxBody         int64 = 256 << 10
 	QueueLen              = 64 // events waiting for a slow tab before it is dropped
 	Heartbeat             = 25 * time.Second
+	// Draft text held from one tab, from all of a person's tabs, and in all.
+	MaxTabBytes, MaxUserBytes, MaxHubBytes = 1 << 20, 4 << 20, 32 << 20
 	// OpsPerWindow posts per tab in OpsWindow: typing is debounced to ~300 ms by the client.
 	OpsPerWindow = 40
 	OpsWindow    = 5 * time.Second
@@ -51,14 +54,12 @@ var (
 	CheckTimeout = 5 * time.Second
 )
 
-var (
-	recordRe = regexp.MustCompile(`^[a-z]{2,16}:[A-Za-z0-9_.:-]{1,100}$`)
-	fieldRe  = regexp.MustCompile(`^[a-z][A-Za-z0-9_-]{0,31}$`)
-)
+var recordRe = regexp.MustCompile(`^[a-z]{2,16}:[A-Za-z0-9_.:-]{1,100}$`)
 
 // Hub routes drafts between the tabs that follow the same record.
 type Hub struct {
 	allow  Allow
+	fields map[string][]string // record kind → the fields people type in
 	stored Stored
 	now    func() time.Time
 
@@ -70,6 +71,9 @@ type Hub struct {
 	conns    map[string]*conn
 	byRecord map[string]map[*conn]struct{}
 	closed   bool
+	// Bytes of draft text held: in all, and per person (conn.bytes has each tab's).
+	bytes     int
+	userBytes map[string]int
 }
 
 type draft struct {
@@ -87,15 +91,16 @@ type conn struct {
 	once    sync.Once
 	records map[string]bool
 	drafts  map[string]map[string]draft // record → field → draft
+	bytes   int                         // draft text held
 	ops     []time.Time
 }
 
 func (c *conn) close() { c.once.Do(func() { close(c.done) }) }
 
-// New builds a hub that asks allow before a tab may follow a record, and stored before it
-// passes on that a text was saved.
-func New(allow Allow, stored Stored) *Hub {
-	return &Hub{allow: allow, stored: stored, now: time.Now, conns: map[string]*conn{}, byRecord: map[string]map[*conn]struct{}{}}
+// New builds a hub that asks allow before a tab may follow a record, takes drafts only for
+// the fields of the record's kind, and asks stored before it passes on that a text was saved.
+func New(allow Allow, fields map[string][]string, stored Stored) *Hub {
+	return &Hub{allow: allow, fields: fields, stored: stored, now: time.Now, conns: map[string]*conn{}, byRecord: map[string]map[*conn]struct{}{}, userBytes: map[string]int{}}
 }
 
 // Close ends every stream (server shutdown) and refuses new ones.
@@ -226,7 +231,26 @@ func (h *Hub) drop(c *conn) {
 	}
 }
 
+// countLocked adds n (negative to free) to the draft bytes held from c.
+func (h *Hub) countLocked(c *conn, n int) {
+	c.bytes += n
+	h.bytes += n
+	if h.userBytes[c.user.ID] += n; h.userBytes[c.user.ID] == 0 {
+		delete(h.userBytes, c.user.ID)
+	}
+}
+
+func (d draft) size() int {
+	if d.Text == nil {
+		return 0
+	}
+	return len(*d.Text)
+}
+
 func (h *Hub) leaveLocked(c *conn, rec string) {
+	for _, d := range c.drafts[rec] {
+		h.countLocked(c, -d.size())
+	}
 	delete(c.records, rec)
 	delete(c.drafts, rec)
 	peers := h.byRecord[rec]
@@ -288,7 +312,8 @@ func (h *Hub) ServePost(w http.ResponseWriter, r *http.Request, u User) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "Invalid record")
 		return
 	}
-	if op.Op == "typing" && !fieldRe.MatchString(op.Field) {
+	kind, _, _ := strings.Cut(op.Record, ":")
+	if op.Op == "typing" && !slices.Contains(h.fields[kind], op.Field) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "Invalid field")
 		return
 	}
@@ -394,20 +419,26 @@ func (h *Hub) ServePost(w http.ResponseWriter, r *http.Request, u User) {
 			c.drafts[op.Record] = fields
 		}
 		d := fields[op.Field]
-		if len(fields) >= 32 && d == (draft{}) {
-			h.mu.Unlock()
-			writeErr(w, http.StatusTooManyRequests, "rate_limited", "Too many fields")
-			return
-		}
+		was := d.size()
 		d.Editing, d.Saved, d.At = op.Editing, op.Saved, now.UnixMilli()
 		if op.Text != nil {
 			t := *op.Text
 			d.Text = &t
 		}
-		if !d.Editing && !d.Saved {
+		forget := !d.Editing && !d.Saved
+		if forget {
 			// Left the field without saving: forget the draft.
-			delete(fields, op.Field)
 			d.Text = nil
+		}
+		more := d.size() - was
+		if more > 0 && (c.bytes+more > MaxTabBytes || h.userBytes[u.ID]+more > MaxUserBytes || h.bytes+more > MaxHubBytes) {
+			h.mu.Unlock()
+			writeErr(w, http.StatusRequestEntityTooLarge, "too_large", "Too much unsaved text is open")
+			return
+		}
+		h.countLocked(c, more)
+		if forget {
+			delete(fields, op.Field)
 		} else {
 			fields[op.Field] = d
 		}

@@ -52,6 +52,20 @@ func (s *Server) CloseLive() {
 	}
 }
 
+// liveFields are the fields of each record kind that a page gives live typing: the usePresence
+// calls in web/src (scripts/live-fields.test.mjs compares them). Removing one breaks tabs that
+// still run an older bundle.
+var liveFields = map[string][]string{
+	"event":   {"description"},
+	"contact": {"notes", "outreach"},
+	"member":  {"auditNote"},
+	"program": {"description"},
+	"meeting": {"description"},
+	"design":  {"brief", "references", "comment"},
+	"request": {"justification", "comment"},
+	"project": {"description", "activity"},
+}
+
 // liveAllow is the one permission check internal/live asks: may this user read the record?
 // Each kind follows the read rule of its detail or list endpoint.
 func (s *Server) liveAllow(ctx context.Context, userID, record string) bool {

@@ -300,3 +300,49 @@ func TestLiveSavedNoticeReflectsTheRecord(t *testing.T) {
 		t.Fatalf("newer save: %+v", ev)
 	}
 }
+
+// The fields of the usePresence calls in web/src; anything else is refused.
+func TestLiveAcceptsOnlyTheFieldsOfTheRecord(t *testing.T) {
+	e := newEnv(t)
+	srv := liveServer(e)
+	tab := openLive(t, srv, e.officer())
+	for rec, fields := range map[string][]string{
+		"event:event-hack-night":    {"description"},
+		"design:design-hack-poster": {"brief", "references", "comment"},
+		"request:req-0004":          {"justification", "comment"},
+	} {
+		tab.must(map[string]any{"op": "join", "record": rec})
+		for _, f := range fields {
+			tab.must(map[string]any{"op": "typing", "record": rec, "field": f, "editing": true, "text": "x"})
+		}
+		if code := tab.send(map[string]any{"op": "typing", "record": rec, "field": "title", "editing": true, "text": "x"}); code != 400 {
+			t.Errorf("%s title: %d, want 400", rec, code)
+		}
+	}
+}
+
+func TestLiveDraftsOfOneTabAreBounded(t *testing.T) {
+	e := newEnv(t)
+	srv := liveServer(e)
+	tab := openLive(t, srv, e.officer())
+	draft := strings.Repeat("😀", 20000) // the longest draft: 80 KB
+	held := 0
+	for i := range 16 {
+		id := "live-" + string(rune('a'+i))
+		if err := e.db.Write(context.Background(), func(q *store.Queries) error {
+			return q.SaveContact(context.Background(), store.Contact{ID: id, Name: id, Type: "speaker", Topics: []string{}})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		tab.must(map[string]any{"op": "join", "record": "contact:" + id})
+		if tab.send(map[string]any{"op": "typing", "record": "contact:" + id, "field": "notes", "editing": true, "text": draft}) == 204 {
+			held += len(draft)
+		}
+	}
+	if held > 1<<20 {
+		t.Fatalf("one tab holds %d bytes of drafts, want at most 1 MB", held)
+	}
+	if held < 900<<10 {
+		t.Fatalf("drafts refused at %d bytes, well under the cap", held)
+	}
+}

@@ -25,7 +25,7 @@ func testAllow(_ context.Context, userID, record string) bool {
 
 func hubWith(t *testing.T, allow Allow, stored Stored) (*Hub, *httptest.Server) {
 	t.Helper()
-	h := New(allow, stored)
+	h := New(allow, map[string][]string{"event": {"description", "notes"}}, stored)
 	mux := http.NewServeMux()
 	user := func(r *http.Request) User {
 		id := r.Header.Get("X-User")
@@ -304,6 +304,64 @@ func TestSaveNoticesKeepTheOrderOfTheSaves(t *testing.T) {
 			t.Fatalf("notice: %d", code)
 		}
 	}
+}
+
+func TestDraftBytesAreCappedAndFreed(t *testing.T) {
+	oldTab, oldUser, oldHub := MaxTabBytes, MaxUserBytes, MaxHubBytes
+	MaxTabBytes, MaxUserBytes, MaxHubBytes = 10, 15, 20
+	t.Cleanup(func() { MaxTabBytes, MaxUserBytes, MaxHubBytes = oldTab, oldUser, oldHub })
+	h, srv := testHub(t)
+	held := func(want int) {
+		t.Helper()
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		people := 0
+		for _, n := range h.userBytes {
+			people += n
+		}
+		if h.bytes != want || people != want {
+			t.Fatalf("holding %d bytes (%d by person), want %d", h.bytes, people, want)
+		}
+	}
+	ada, ada2, bo := open(t, srv, "ada"), open(t, srv, "ada"), open(t, srv, "bo")
+	for user, tabs := range map[string][]*stream{"ada": {ada, ada2}, "bo": {bo}} {
+		for _, s := range tabs {
+			post(t, srv, user, Op{Conn: s.conn, Op: "join", Record: "event:open"})
+		}
+	}
+	draft := func(user string, s *stream, field string, n, want int) {
+		t.Helper()
+		if code := post(t, srv, user, Op{Conn: s.conn, Op: "typing", Record: "event:open", Field: field, Editing: true, Text: ptr(strings.Repeat("x", n))}); code != want {
+			t.Fatalf("%s %s with %d bytes: %d, want %d", user, field, n, code, want)
+		}
+	}
+	draft("ada", ada, "notes", 10, 204)
+	draft("ada", ada, "description", 1, 413) // this tab is full
+	draft("ada", ada2, "notes", 5, 204)
+	draft("ada", ada2, "notes", 6, 413) // and so is this person
+	draft("bo", bo, "notes", 5, 204)
+	draft("bo", bo, "notes", 6, 413) // and the hub
+	held(20)
+
+	// A refused draft leaves the earlier one; less text always goes through.
+	draft("ada", ada, "notes", 4, 204)
+	held(14)
+	draft("ada", ada, "description", 3, 204)
+	held(17)
+	// Left unsaved, however much text comes with it.
+	if code := post(t, srv, "ada", Op{Conn: ada.conn, Op: "typing", Record: "event:open", Field: "notes", Text: ptr(strings.Repeat("x", 50))}); code != 204 {
+		t.Fatalf("unsave: %d", code)
+	}
+	held(13)
+	post(t, srv, "ada", Op{Conn: ada.conn, Op: "leave", Record: "event:open"})
+	held(10)
+	bo.cancel()
+	ada2.cancel()
+	deadline := time.Now().Add(2 * time.Second)
+	for h.Conns() != 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	held(0)
 }
 
 func TestLimitsAndShutdown(t *testing.T) {

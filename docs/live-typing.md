@@ -83,6 +83,10 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   A 404 on the stream means live typing is off, and the client stays quiet.
 - **Limits.** Nothing is persisted. 400 streams, 12 per person, 64 records per tab, 20,000
   characters per draft, 40 ops per 5 s per tab; a tab that falls 64 events behind is dropped.
+  Draft text held in memory is capped at 1 MB per tab, 4 MB per person and 32 MB in all; a
+  draft past a cap is 413 and the earlier one stays. Only the fields in `liveFields`
+  (`server/internal/api/live.go`) are accepted, else 400: add a new `usePresence` field there,
+  and keep a retired one for tabs on an older bundle.
   Saved values keep the server's existing field limits.
 
 `LIVE_TYPING=off` turns the channel off (both endpoints answer 404); the editor keeps working.
