@@ -169,10 +169,10 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
   const type = res.headers.get('content-type') ?? '';
   let json;
   let raw;
-  if (type.includes('application/json')) json = await res.json();
+  if (type.includes('application/json')) json = await res.json().catch((error) => { throw new Error(`${label}: ${error.message}`); });
   else raw = Buffer.from(await res.arrayBuffer());
   // A 204 has no body; the browser client reads it as { ok: true } (web/src/lib/api/client.ts).
-  if (res.status === 204 && expect === 204) json = { ok: true };
+  if (res.status === 204) json = { ok: true };
   responses++;
   let verdict = 'ok';
   if (expect >= 400) {
