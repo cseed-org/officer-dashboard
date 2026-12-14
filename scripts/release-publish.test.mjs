@@ -150,7 +150,7 @@ node() { command node "$ROOT/$1"; }
 jq() { if [[ "$*" == *headRefOid* ]]; then echo ${'a'.repeat(40)}; else echo "$BODIES"; fi; }
 gh() {
   case "$1 $2" in
-    'api repos/o/r/pulls/7') echo "$LIVE" ;;
+    'api repos/o/r/pulls/7') if [[ -n "$LOOKUP_FAILS" && "$*" == *empty* ]]; then return 1; fi; echo "$LIVE" ;;
     'pr view') [[ -n "$BODIES" ]] ;;
     'pr merge') [[ "$GH_TOKEN" == app ]] && echo "$*" ;;
   esac
@@ -158,7 +158,7 @@ gh() {
 `;
 
 /** Follows the workflow's own conditions, env and scripts; returns whether the App key was read and the gh calls that change auto-merge. */
-function reconcile({ type, live, event = live, branch = 'dependabot/npm_and_yarn/web/minor-and-patch-1', unreadable = false, failed = false }) {
+function reconcile({ type, live, event = live, branch = 'dependabot/npm_and_yarn/web/minor-and-patch-1', unreadable = false, lookupFails = false, failed = false }) {
   const { steps } = load('dependabot-automerge.yml').jobs['dependabot-automerge'];
   const context = {
     github: { head_ref: branch, event: { pull_request: { auto_merge: event ? {} : null, number: 7, html_url: 'URL' } } },
@@ -177,19 +177,22 @@ function reconcile({ type, live, event = live, branch = 'dependabot/npm_and_yarn
     for (const step of steps.slice(steps.findIndex(({ id }) => id === 'update'))) {
       // Without a status function in its condition, GitHub skips a step after a failure.
       const runs = (!failed || /cancelled\(\)/.test(step.if)) && evaluate(step.if ?? 'true');
-      const result = context.steps[step.id ?? step.name] = { outcome: runs ? 'success' : 'skipped', outputs: {} };
+      const result = context.steps[step.id ?? step.name] = { outcome: runs ? 'success' : 'skipped', outputs: new Proxy({}, { get: (outputs, name) => outputs[name] ?? '' }) };
       if (!runs) continue;
       if (step.id === 'app') {
-        result.outputs = { token: 'app', 'app-slug': 'cseed-release' };
+        Object.assign(result.outputs, { token: 'app', 'app-slug': 'cseed-release' });
         ran.push('app');
         continue;
       }
       writeFileSync(join(cwd, 'output'), '');
-      const { status, stdout } = spawnSync('bash', ['-e', '-c', GH + step.run], { cwd, encoding: 'utf8', env: {
-        ...process.env, ROOT: join(import.meta.dirname, '..'), GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', LIVE: live ?? '', BODIES: unreadable ? '' : JSON.stringify([body]),
-        ...Object.fromEntries(Object.entries(step.env ?? {}).map(([name, value]) => [name, String(evaluate(value) ?? '')])),
+      const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', GH + step.run], { cwd, encoding: 'utf8', env: {
+        ...process.env, ROOT: join(import.meta.dirname, '..'), GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', LIVE: live ?? '', LOOKUP_FAILS: lookupFails ? '1' : '', BODIES: unreadable ? '' : JSON.stringify([body]),
+        ...Object.fromEntries(Object.entries(step.env ?? {}).map(([name, value]) => [name, String(evaluate(value))])),
       } });
-      if (status !== 0) failed = true;
+      if (status !== 0) {
+        assert.ok(unreadable && step.id === 'update', stderr || `${step.name} failed`);
+        failed = true;
+      }
       ran.push(...stdout.split('\n').filter((line) => line.startsWith('pr merge')));
       for (const [, name, value] of readFileSync(join(cwd, 'output'), 'utf8').matchAll(/^(.+?)=(.*)$/gm)) result.outputs[name] = value;
     }
@@ -209,6 +212,8 @@ for (const [label, state, expected] of [
   ['minor to unknown is withdrawn', { live: APP }, WITHDRAW],
   ['a major update queued after the event is withdrawn', { type: 'major', live: APP, event: null }, WITHDRAW],
   ['an unreadable update queued after the event is withdrawn', { unreadable: true, live: APP, event: null }, WITHDRAW],
+  ['a failed queue lookup still withdraws', { type: 'major', live: APP, lookupFails: true }, WITHDRAW],
+  ["a failed queue lookup leaves a person's merge", { type: 'major', live: 'octocat', lookupFails: true }, ['app']],
   ['a queue gone since the event needs no App key', { type: 'major', event: APP }, []],
   ['a GitHub Actions update is withdrawn', { type: 'minor', live: APP, branch: 'dependabot/github_actions/minor-and-patch-1' }, WITHDRAW],
   ['a release-please CLI update is never queued', { type: 'minor', branch: 'dependabot/npm_and_yarn/dot-github/release-please/minor-and-patch-1' }, []],

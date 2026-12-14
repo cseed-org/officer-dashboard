@@ -53,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           # First, so that a merge queued earlier is withdrawn even if the rest fails.
-          queued_by=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.auto_merge.enabled_by.login // empty')
+          queued_by=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.auto_merge.enabled_by.login // empty') || queued_by=unknown
           echo "queued_by=$queued_by" >> "$GITHUB_OUTPUT"
           gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid,commits > pr.json
           head=$(jq -r '.headRefOid' pr.json)
@@ -98,7 +98,7 @@ jobs:
           HEAD: ${{ steps.update.outputs.head }}
         run: gh pr merge --auto --squash --match-head-commit "$HEAD" "$PR_URL"
       # An earlier head may have qualified where this one doesn't, or couldn't be
-      # read. Only a merge this App queued is withdrawn, never a person's.
+      # read. Only a merge this App queued is withdrawn.
       - name: Withdraw the queued merge of an update that no longer qualifies
         if: steps.update.outputs.queued_by && !cancelled() && steps.queue.outcome == 'skipped'
         env:
