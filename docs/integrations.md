@@ -389,7 +389,8 @@ and do not fail the traffic sync.
 ## Luma
 
 **Settings** → **Luma** (Manage connections) sets the club's plan. There is one CSEED Luma
-calendar. Every event can still choose **No Luma** in its editor. All Luma code is in
+calendar. Every event can still choose **No Luma** in its editor; the link it had is kept, and its
+guest list and the decisions on guests are closed until Luma is back on. All Luma code is in
 `server/internal/lumasync` and `web/src/ui/views/events/luma/`; Luma state is kept in its own
 `luma_*` tables, so switching the plan or turning Luma off leaves events as they are.
 Until an owner chooses a plan, the club is on Luma Free ("no plan has been chosen yet"; **Save

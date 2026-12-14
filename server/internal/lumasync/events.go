@@ -317,7 +317,8 @@ type GuestRow struct {
 	MemberID     *string `json:"memberId"`
 }
 
-// Guests lists a Plus event's guests as last synced.
+// Guests lists a Plus event's guests as last synced. An event with No Luma has none, also when it
+// was on Luma before.
 func (s *Service) Guests(ctx context.Context, q *store.Queries, eventID string) ([]GuestRow, *GuestCounts, error) {
 	plan, err := s.planOf(ctx, q)
 	if err != nil {
@@ -327,7 +328,7 @@ func (s *Service) Guests(ctx context.Context, q *store.Queries, eventID string) 
 	if err != nil {
 		return nil, nil, err
 	}
-	if plan != PlanPlus || l.lumaID == "" {
+	if plan != PlanPlus || l.noLuma || l.lumaID == "" {
 		return nil, nil, ErrOff
 	}
 	rows, err := q.Conn().QueryContext(ctx, `SELECT guest_id, email, name, status, registered_at, checked_in_at, member_id FROM luma_guests
@@ -366,7 +367,7 @@ func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string,
 	if err != nil {
 		return err
 	}
-	if plan != PlanPlus || l.lumaID == "" {
+	if plan != PlanPlus || l.noLuma || l.lumaID == "" {
 		return ErrOff
 	}
 	var n int
