@@ -877,10 +877,22 @@ func (c *Ctx) lifecycle(action string) error {
 			return forbidden("Only requester may submit")
 		}
 		now := c.S.nowMs()
-		if action == "approve" || action == "deny" {
-			if in.To == "approved" && r.RequesterID == u.ID {
-				return forbidden("You cannot approve your own request")
-			}
+		if action == "approve" && r.RequesterID == u.ID {
+			return forbidden("You cannot approve your own request")
+		}
+		// Through /transition, "approved" only sends a request being bought back (the purchase
+		// fell through or a claim went stale); a decision on a submitted request is /approve.
+		if action == "transition" && in.To == "approved" && r.Status != "fulfilling" {
+			return fail(409, "invalid_transition", "Approve a submitted request with Approve")
+		}
+		if action == "transition" && in.To == "approved" && r.RequesterID == u.ID {
+			return forbidden("Another purchase approver must send your request back")
+		}
+		decision := action == "approve" || action == "deny"
+		if (decision && r.Status != "submitted") || !purchases.CanTransition(r.Type, r.Status, in.To) {
+			return fail(409, "invalid_transition", fmt.Sprintf("Cannot move %s to %s", r.Status, in.To))
+		}
+		if decision {
 			var comment *string
 			if in.Comment != "" {
 				cm := in.Comment
@@ -895,17 +907,6 @@ func (c *Ctx) lifecycle(action string) error {
 					return err
 				}
 			}
-		}
-		// Through /transition, "approved" only sends a request being bought back (the purchase
-		// fell through or a claim went stale); a decision on a submitted request is /approve.
-		if action == "transition" && in.To == "approved" && r.Status != "fulfilling" {
-			return fail(409, "invalid_transition", "Approve a submitted request with Approve")
-		}
-		if action == "transition" && in.To == "approved" && r.RequesterID == u.ID {
-			return forbidden("Another purchase approver must send your request back")
-		}
-		if !purchases.CanTransition(r.Type, r.Status, in.To) {
-			return fail(409, "invalid_transition", fmt.Sprintf("Cannot move %s to %s", r.Status, in.To))
 		}
 		if paysOut(in.To) && r.RequesterID == u.ID {
 			return forbidden("Another purchase approver must settle or close your request")

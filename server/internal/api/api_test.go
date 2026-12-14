@@ -309,6 +309,21 @@ func TestDeniesAndCancelsRequestsAndInvalidatesDeactivatedSessions(t *testing.T)
 	if r := e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()); r.at("error", "code") != "invalid_transition" {
 		t.Errorf("error code %v", r.at("error", "code"))
 	}
+	// Approving twice says what is wrong, like every other move the lifecycle refuses.
+	twice := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
+	e.mustOK(e.post("/api/requests/"+twice+"/approve", map[string]any{}, e.director()))
+	if r := e.post("/api/requests/"+twice+"/approve", map[string]any{}, e.director()); r.Status != 409 || r.at("error", "code") != "invalid_transition" || r.str("error", "message") != "Cannot move approved to approved" {
+		t.Errorf("second approval → %d %s", r.Status, r.Raw)
+	}
+	// Nor while it is being bought, although a send-back may move it to approved from there.
+	e.mustOK(e.post("/api/requests/"+twice+"/transition", map[string]any{"to": "fulfilling"}, e.director()))
+	jobs := e.scalar(`SELECT group_concat(id || status || updated_at) FROM fulfillment_jobs WHERE request_id = ?`, twice)
+	if r := e.post("/api/requests/"+twice+"/approve", map[string]any{}, e.director()); r.Status != 409 || r.at("error", "code") != "invalid_transition" {
+		t.Errorf("approval while being bought → %d %s", r.Status, r.Raw)
+	}
+	if after := e.scalar(`SELECT group_concat(id || status || updated_at) FROM fulfillment_jobs WHERE request_id = ?`, twice); after != jobs {
+		t.Errorf("job changed from %v to %v", jobs, after)
+	}
 	cancelled := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer()))
 	cid := cancelled.str("request", "id")
 	e.post("/api/requests/"+cid+"/approve", map[string]any{}, e.director())
