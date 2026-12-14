@@ -36,6 +36,7 @@ func TestSummarizeEachState(t *testing.T) {
 		{"token refused", true, started(store.AccessSyncState{}), nil, "HTTP 401", SummaryToken, "refuses"},
 		{"token refused with a 403", true, started(store.AccessSyncState{}), nil, "HTTP 403", SummaryToken, "refuses"},
 		{"token not active", true, started(store.AccessSyncState{}), &TokenInfo{Status: "disabled"}, "", SummaryToken, "refuses"},
+		{"token known bad, then no answer", true, started(store.AccessSyncState{}), &TokenInfo{Status: "disabled"}, "no answer", SummaryToken, "refuses"},
 		{"token check got no answer", true, started(store.AccessSyncState{}), nil, "no answer", SummaryRunning, "could not check"},
 		{"token check got a 503", true, started(store.AccessSyncState{}), &TokenInfo{Status: "active", ExpiresOn: &later}, "HTTP 503", SummaryRunning, "could not check"},
 		{"token expires soon", true, started(store.AccessSyncState{}), &TokenInfo{Status: "active", ExpiresOn: &soon}, "", SummaryToken, "2026-12-09"},
