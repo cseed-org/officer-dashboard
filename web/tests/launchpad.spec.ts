@@ -253,3 +253,30 @@ test('a refused archive or delete says why inside the open record', async ({ pag
   await page.keyboard.press('Escape');
   await expect(page.getByText('Archive failed')).toHaveCount(0);
 });
+
+/** Answers every bulk invite for the first pending builder, with email configured. */
+async function fakeInvites(page: Page) {
+  await devLogin(page, 'coordinator');
+  const { accounts } = await (await page.request.get('/api/buildspace-launchpad')).json();
+  const account = accounts.find((a: { status: string; inviteExpired: boolean }) => a.status === 'invited' && !a.inviteExpired);
+  await page.route('**/cohorts/*/invites', (r) => {
+    const links = r.request().postDataJSON().method === 'email' ? [] : [{ accountId: account.id, email: account.email, url: 'http://localhost/launchpad/join?token=first' }];
+    return r.fulfill({ json: { accounts: [account], links, skipped: [], emailConfigured: true } });
+  });
+  await open(page, '/buildspace-launchpad?tab=invites');
+  const send = async (how: string) => {
+    await page.locator('[data-invite-builders]').first().click();
+    await page.locator('[data-invite-input]').fill(account.email);
+    await page.getByLabel(how, { exact: true }).check();
+    await page.locator('[data-invite-send]').click();
+    await expect(page.locator('[data-invite-result]')).toBeVisible();
+  };
+  return { send, copy: page.locator(`tr[data-account="${account.id}"] [data-copy-link]`) };
+}
+
+test('links only: the result asks to share them and does not promise email', async ({ page }) => {
+  const { send } = await fakeInvites(page);
+  await send('Just give me the links to share');
+  await expect(page.locator('[data-invite-result]')).toContainText('Nothing was emailed, so share the links below.');
+  await expect(page.locator('[data-invite-result]')).not.toContainText('on their way');
+});

@@ -238,7 +238,7 @@ function InviteForm({ accounts, cohortId, done }: { accounts: LaunchpadAccount[]
   const [result, setResult] = useState<ResponseOf<"launchpadInvite"> | null>(null);
   const rows = useMemo(() => parseInvites(text, accounts), [text, accounts]);
   const send = sendable(rows);
-  if (result) return <InviteResult result={result} />;
+  if (result) return <InviteResult result={result} method={method} />;
   return (
     <form
       class="bs-form"
@@ -323,14 +323,14 @@ function InviteForm({ accounts, cohortId, done }: { accounts: LaunchpadAccount[]
   );
 }
 
-function InviteResult({ result }: { result: ResponseOf<"launchpadInvite"> }) {
+function InviteResult({ result, method }: { result: ResponseOf<"launchpadInvite">; method: Method }) {
   const [copied, setCopied] = useState("");
   const all = result.links.map((l) => `${l.email}\t${l.url}`).join("\n");
   return (
     <div class="stack" data-invite-result>
       <Notice tone="positive">
         {result.accounts.length} {result.accounts.length === 1 ? "invite" : "invites"} ready.
-        {result.emailConfigured ? " Emails are on their way; delivery shows in the Invites table." : " Email isn't configured, so share the links below."}
+        {method === "link" ? " Nothing was emailed, so share the links below." : result.emailConfigured ? " Emails are on their way; delivery shows in the Invites table." : " Email isn't configured, so share the links below."}
       </Notice>
       {result.links.length > 0 && (
         <section class="stack stack--tight">
