@@ -188,3 +188,27 @@ func TestOrgInboundWatchesTheOrgCalendarToo(t *testing.T) {
 		t.Fatal("push did not import the invitation")
 	}
 }
+
+// Google's usage limits also answer 403: the added officer waits for the retry.
+func TestOrgInboundUsageLimitKeepsTheAddedGuest(t *testing.T) {
+	for _, reason := range []string{"quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded"} {
+		t.Run(reason, func(t *testing.T) {
+			e, f := orgGoogleEnv(t)
+			gid := f.invite("partner@acme.com")
+			e.syncOrg(0)
+			id := e.inboundRow(gid)
+			f.mu.Lock()
+			f.failWith, f.failWithReason = 403, reason
+			f.mu.Unlock()
+			e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "partner@acme.com"}, map[string]any{"kind": "user", "ref": "user-priya"}}}, e.officer()))
+			e.srv.WaitBackground()
+			if e.scalar(`SELECT guests_can_invite FROM org_cal_events WHERE id=?`, id) != int64(1) || e.scalar(`SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id) != int64(1) {
+				t.Fatal("a usage limit was taken for the organizer's refusal")
+			}
+			e.syncOrg(2 * time.Hour)
+			if g, _ := f.event("primary", gid); len(g.Attendees) != 3 || g.Attendees[2].Email != "priya@example.org" {
+				t.Fatal("not sent on the retry:", g.Attendees)
+			}
+		})
+	}
+}

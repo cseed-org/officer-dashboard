@@ -270,7 +270,7 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 		if orgcal.IsStatus(err, 412) && attempt == 0 {
 			continue // someone answered in between: read again
 		}
-		if orgcal.IsStatus(err, 403) {
+		if orgcal.IsStatus(err, 403) && !quotaError(err) { // usage limits are 403 too: those retry
 			return s.db.Write(ctx, func(q *store.Queries) error {
 				cur, err := q.OrgEvent(ctx, e.ID)
 				if err != nil {
