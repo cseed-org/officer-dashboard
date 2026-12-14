@@ -49,7 +49,7 @@ const ENDPOINTS = { ...contracts.ENDPOINTS, ...contracts.DEV_ENDPOINTS };
 // M-012: every code the server emits must fit the published ApiError schema.
 for (const dir of ['server/internal/api', 'server/internal/live']) for (const name of readdirSync(join(root, dir)).filter((n) => n.endsWith('.go') && !n.endsWith('_test.go'))) {
   const source = readFileSync(join(root, dir, name), 'utf8');
-  for (const match of source.matchAll(/(?:fail\([^,\n]+,|writeErr\([^,\n]+,[^,\n]+,|\bCode:|"code":)\s*"([a-z_]+)"/g)) {
+  for (const match of source.matchAll(/(?:fail\([^,\n]+,|writeErr\([^,\n]+,[^,\n]+,|\bCode:|"code":|\bcode :?=)\s*"([^"\n]+)"/g)) {
     const payload = { error: { code: match[1], message: 'Server failure' } };
     if (!ApiError.safeParse(payload).success) throw new Error(`Undocumented ApiError code ${match[1]} in ${name}`);
   }
