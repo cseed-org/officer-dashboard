@@ -231,13 +231,14 @@ func TestRouteGoesBeforeAWildcardThatCoversTheHost(t *testing.T) {
 	usedTunnel(routes, map[string]any{"ingress": []any{
 		map[string]any{"hostname": "wiki.example.org", "service": "http://wiki:80"},
 		map[string]any{"hostname": "*.other.org", "service": "http://other:80"},
+		map[string]any{"hostname": "*.example.org", "path": "/api", "service": "http://api:80"},
 		map[string]any{"hostname": "*.example.org", "service": "http://wiki:80"},
 		map[string]any{"service": "http_status:404"}}})
 	r := newRig(t, routes)
 	if _, err := r.apply(context.Background()); err != nil {
 		t.Fatalf("%v\n%s", err, r.out.String())
 	}
-	if got, want := ingressHosts(t, r), []string{"wiki.example.org", "*.other.org", cffake.Host, "*.example.org", ""}; !slices.Equal(got, want) {
+	if got, want := ingressHosts(t, r), []string{"wiki.example.org", "*.other.org", cffake.Host, "*.example.org", "*.example.org", ""}; !slices.Equal(got, want) {
 		t.Errorf("ingress %q, want %q", got, want)
 	}
 	requireAllOK(t, r.preview())

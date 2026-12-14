@@ -1087,7 +1087,7 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 			fromOthers = len(c.drift)
 			return finish()
 		}
-		if spec.Key == AppSite && app.Unknown == "" && routed(o) {
+		if spec.Key == AppSite && app.Unknown == "" && routed(o, d.Tunnel.Service) {
 			c.notef("WARNING: the tunnel already routes this hostname and no Access application covers it; when cloudflared connects, the dashboard is public without the Access sign-in")
 			if !o.Groups[GroupOfficers].Found && o.Groups[GroupOfficers].Unknown == "" {
 				// Review F-7 of #134: on a live install, the new group decides who still gets in.
@@ -1537,13 +1537,14 @@ func reportOthers(c *check, spec AppSpec, others []App) {
 	}
 }
 
-// routed reports whether the tunnel's routes send the dashboard hostname anywhere.
-func routed(o Observed) bool {
+// routed reports whether the tunnel routes the dashboard hostname: by its own route to any
+// service, or by a wildcard to the dashboard's.
+func routed(o Observed, service string) bool {
 	if !o.Tunnel.Found {
 		return false
 	}
 	for _, in := range o.Tunnel.Ingress {
-		if in.WildcardCovers(o.hostname) || in.Hostname != "" && strings.Trim(in.Path, "/") == "" && strings.EqualFold(in.Hostname, o.hostname) {
+		if in.WildcardCovers(o.hostname) && in.Service == service || in.Hostname != "" && strings.Trim(in.Path, "/") == "" && strings.EqualFold(in.Hostname, o.hostname) {
 			return true
 		}
 	}

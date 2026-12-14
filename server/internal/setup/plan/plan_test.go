@@ -584,11 +584,14 @@ func TestAWildcardRouteCountsForTheHostname(t *testing.T) {
 			t.Errorf("%s: %s %v, want %s", name, a.Kind, a.Detail, tc.want)
 		}
 	}
-	// Without the site application, a wildcard already makes the hostname public.
-	o := complete(d)
-	o.Tunnel.Ingress = []Ingress{{Hostname: "*.example.org", Service: d.Tunnel.Service}, {Service: "http_status:404"}}
-	delete(o.Apps, AppSite)
-	if a := byID(Diff(d, o))["access.app."+AppSite]; !strings.Contains(strings.Join(a.Detail, " "), "public without the Access sign-in") {
-		t.Errorf("no warning: %v", a.Detail)
+	// Without the site application, a wildcard to the dashboard already makes it public.
+	for service, want := range map[string]bool{d.Tunnel.Service: true, wiki.Service: false} {
+		o := complete(d)
+		o.Tunnel.Ingress = []Ingress{{Hostname: "*.example.org", Service: service}, {Service: "http_status:404"}}
+		delete(o.Apps, AppSite)
+		a := byID(Diff(d, o))["access.app."+AppSite]
+		if got := strings.Contains(strings.Join(a.Detail, " "), "public without the Access sign-in"); got != want {
+			t.Errorf("wildcard to %s: warned %v, want %v: %v", service, got, want, a.Detail)
+		}
 	}
 }
