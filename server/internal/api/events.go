@@ -438,6 +438,9 @@ func (c *Ctx) eventUpdate() error {
 		if err := w.UpdateEvent(ctx, id, patch, c.S.nowMs()); err != nil {
 			return err
 		}
+		if err := c.S.luma.Relinked(ctx, w, e); err != nil {
+			return err
+		}
 		hosts := curHosts
 		if !slices.Equal(teams, curHosts.Teams) || !slices.Equal(officers, curHosts.Officers) {
 			if hosts, err = saveHosts(ctx, w, id, teams, officers, c.S.nowMs()); err != nil {

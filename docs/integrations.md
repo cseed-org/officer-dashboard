@@ -424,8 +424,8 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   matched to members by email and copied into the event's attendance. A check-in taken back on
   Luma is taken back there too, unless a CSV has given it another time since. Switching from Free to
   Plus adopts upcoming published events that already link to Luma, by their Luma id, without
-  changing them. A link Luma cannot resolve is shown as an error on the event until an officer
-  fixes it in the handoff kit; a new Luma event is made only for an event with no link. The new
+  changing them; an edit saved while an event waits for that is sent after it. A link Luma cannot
+  resolve is shown as an error on the event until an officer fixes it in the handoff kit; a new Luma event is made only for an event with no link. The new
   event's id is saved as soon as Luma answers, and later tries go to that Luma event. When the id
   is never saved (Luma's answer does not arrive, or the write fails), the next try makes another
   one: check the Luma calendar.
