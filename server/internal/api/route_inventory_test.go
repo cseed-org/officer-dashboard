@@ -99,10 +99,11 @@ func stringConstants(parsed []*ast.File) map[string][]string {
 }
 
 type routeScan struct {
-	files  *token.FileSet
-	helper bool
-	routes []route
-	unread []error
+	files    *token.FileSet
+	helper   bool
+	forwards string // inside the body of h: the parameter it passes on to the mux
+	routes   []route
+	unread   []error
 }
 
 // walk collects the registrations under n. names are the strings an identifier can stand for:
@@ -110,6 +111,13 @@ type routeScan struct {
 func (s *routeScan) walk(n ast.Node, names map[string][]string) {
 	ast.Inspect(n, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if body, param := helperBody(n); s.helper && body != nil {
+				s.forwards = param
+				s.walk(body, names)
+				s.forwards = ""
+				return false
+			}
 		case *ast.RangeStmt:
 			if name, ok := n.Value.(*ast.Ident); ok {
 				inside := maps.Clone(names)
@@ -134,6 +142,19 @@ func (s *routeScan) walk(n ast.Node, names map[string][]string) {
 	})
 }
 
+// helperBody is the body of `h := func(pattern string, …) { … }` and the name of its pattern.
+func helperBody(n *ast.AssignStmt) (*ast.BlockStmt, string) {
+	if len(n.Lhs) != 1 || len(n.Rhs) != 1 {
+		return nil, ""
+	}
+	name, isName := n.Lhs[0].(*ast.Ident)
+	fn, isFunc := n.Rhs[0].(*ast.FuncLit)
+	if !isName || !isFunc || name.Name != "h" || len(fn.Type.Params.List) == 0 || len(fn.Type.Params.List[0].Names) == 0 {
+		return nil, ""
+	}
+	return fn.Body, fn.Type.Params.List[0].Names[0].Name
+}
+
 func (s *routeScan) registers(call *ast.CallExpr) bool {
 	if len(call.Args) != 2 {
 		return false
@@ -145,18 +166,15 @@ func (s *routeScan) registers(call *ast.CallExpr) bool {
 		if fn.Sel.Name != "Handle" && fn.Sel.Name != "HandleFunc" {
 			return false
 		}
-		// The body of h itself: mux.HandleFunc(pattern, s.wrap(fn)).
-		if inner, ok := call.Args[1].(*ast.CallExpr); ok {
-			if wrap, ok := inner.Fun.(*ast.SelectorExpr); ok && wrap.Sel.Name == "wrap" {
-				return false
-			}
-		}
-		return true
+		// h passing its own pattern on: the calls of h are the registrations.
+		param, ok := call.Args[0].(*ast.Ident)
+		return s.forwards == "" || !ok || param.Name != s.forwards
 	}
 	return false
 }
 
-// listValues are the strings in a list literal that can be read.
+// listValues are the strings in a list literal, or nil when any of them cannot be read: a route
+// that uses the loop variable then fails the scan instead of losing that element.
 func listValues(e ast.Expr, names map[string][]string) []string {
 	list, ok := e.(*ast.CompositeLit)
 	if !ok {
@@ -164,7 +182,11 @@ func listValues(e ast.Expr, names map[string][]string) []string {
 	}
 	var out []string
 	for _, item := range list.Elts {
-		out = append(out, stringValues(item, names)...)
+		values := stringValues(item, names)
+		if len(values) == 0 {
+			return nil
+		}
+		out = append(out, values...)
 	}
 	return out
 }
