@@ -396,6 +396,10 @@ class UpdateTests(unittest.TestCase):
         self.poll_at(10, image=None)  # the outage is over
         self.registry = False
         self.assertEqual(self.alerted(range(15, 12 * 60, 5), image=None), [25, 25 + 6 * 60])
+        self.registry = True
+        self.poll_at(12 * 60, image=None)
+        self.registry = False  # a new outage does not wait for the last one's 6 hours
+        self.assertEqual(self.alerted(range(12 * 60 + 5, 13 * 60, 5), image=None), [12 * 60 + 15])
         self.assertNotIn('private-detail', ''.join(self.alerts))
         self.assertEqual(self.calls, [])
         (self.deploy / '.update.lock').unlink()

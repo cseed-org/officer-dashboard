@@ -430,18 +430,18 @@ def main():
             candidate = args.image
         else:
             times = alert_times(alerts)
+            message = 'Production updates are paused: the approved image cannot be read from the registry. Check `docker login` and the network on the host.'
             try:
                 inspection = json.loads(run(['docker', 'buildx', 'imagetools', 'inspect', image_name + ':prod', '--format', '{{json .Manifest}}']))
                 candidate = image_name + '@' + inspection['digest']
             except Exception:
-                message = 'Production updates are paused: the approved image cannot be read from the registry. Check `docker login` and the network on the host.'
                 failing_since = times.setdefault('registry', time.time())
                 if time.time() - failing_since < REGISTRY_GRACE and save_alert_times(alerts, times):
                     print(message)
                 else:
                     notify_again(alerts, message, settings, 'host.update.preflight')
                 raise
-            if times.pop('registry', None):
+            if [times.pop(key) for key in ('registry', message) if key in times]:
                 save_alert_times(alerts, times)
         if not re.fullmatch(r'[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}', candidate):
             raise ValueError('candidate must be pinned by digest')
