@@ -437,6 +437,9 @@ func toolText(text string, isError bool) map[string]any {
 
 // argString renders a JSON argument as a query/form/path value.
 func argString(raw json.RawMessage) ([]string, bool) {
+	if string(raw) == "null" {
+		return nil, true
+	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return []string{s}, true
@@ -462,9 +465,6 @@ func argString(raw json.RawMessage) ([]string, bool) {
 			out = append(out, v...)
 		}
 		return out, true
-	}
-	if string(raw) == "null" {
-		return nil, true
 	}
 	return nil, false
 }
