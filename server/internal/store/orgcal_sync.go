@@ -150,9 +150,11 @@ func (q *Queries) OrgEventByGoogle(ctx context.Context, key, id string) (*OrgEve
 	}
 	return q.OrgEvent(ctx, local)
 }
+
+// OrgEventPending reports whether a dashboard edit waits to be sent; a guest list refresh isn't one.
 func (q *Queries) OrgEventPending(ctx context.Context, id string) (bool, error) {
 	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id).Scan(&n)
+	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM org_cal_outbox WHERE event_id=? AND NOT `+orgIsRefresh, id).Scan(&n)
 	return n > 0, err
 }
 func (q *Queries) OrgACLGeneration(ctx context.Context) (int64, error) {
@@ -323,8 +325,10 @@ func (q *Queries) OrgRosterInviteRows(ctx context.Context) ([]string, error) {
 // queued guest-list refresh isn't one.
 func (q *Queries) OrgFullResync(ctx context.Context, key string, ids []string, now int64) error {
 	raw, _ := json.Marshal(ids)
-	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE calendar_key=? AND source_kind='manual' AND google_event_id IS NOT NULL AND google_event_id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT event_id FROM org_cal_outbox WHERE NOT `+orgIsRefresh+`)`, now, now, key, string(raw))
-	return err
+	if err := q.Exec(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE calendar_key=? AND source_kind='manual' AND google_event_id IS NOT NULL AND google_event_id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT event_id FROM org_cal_outbox WHERE NOT `+orgIsRefresh+`)`, now, now, key, string(raw)); err != nil {
+		return err
+	}
+	return q.Exec(ctx, `DELETE FROM org_cal_outbox WHERE `+orgIsRefresh+` AND event_id IN (SELECT id FROM org_cal_events WHERE calendar_key=? AND deleted_at IS NOT NULL)`, key)
 }
 
 // OrgInviteeExpansion maps each user/subteam/all invitee ("kind:ref") to the active officer

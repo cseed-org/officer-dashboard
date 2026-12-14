@@ -281,13 +281,10 @@ func (q *Queries) OrgRefreshQueued(ctx context.Context, id string) (bool, error)
 	return n > 0, err
 }
 
-// DelayOrgRefresh puts a running guest list refresh off until at (ms); its new revision keeps
-// FinishOrgJob from dropping it.
+// DelayOrgRefresh puts a running guest list refresh off until at (ms). Out of step with its
+// event, it outlives FinishOrgJob; MatchOrgJob brings it back.
 func (q *Queries) DelayOrgRefresh(ctx context.Context, id string, revision, at int64) error {
-	if err := q.Exec(ctx, `UPDATE org_cal_outbox SET revision=revision+1,next_attempt_at=? WHERE event_id=? AND revision=?`, at, id, revision); err != nil {
-		return err
-	}
-	return q.Exec(ctx, `UPDATE org_cal_events SET revision=revision+1 WHERE id=? AND revision=?`, id, revision)
+	return q.Exec(ctx, `UPDATE org_cal_outbox SET revision=revision+1,next_attempt_at=? WHERE event_id=? AND revision=?`, at, id, revision)
 }
 
 // EnqueueOrgEventAt queues a delayed guest-list refresh no sooner than at (ms); it only
@@ -295,12 +292,13 @@ func (q *Queries) DelayOrgRefresh(ctx context.Context, id string, revision, at i
 // postpones a real change. An entry in failure backoff (attempts > 0) for the same
 // revision keeps its schedule, attempts and error, so a stream of answers during an
 // outage or the quota holdback can't re-arm it every few minutes (the refresh rides that
-// retry). Only a changed revision resets the schedule and attempts.
+// retry). Only a changed revision resets the schedule and attempts. At 0 it is a repair of a
+// locked calendar's Google copy, not a refresh.
 func (q *Queries) EnqueueOrgEventAt(ctx context.Context, id string, at int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at,last_error) SELECT id,revision,?,'`+orgRefreshMark+`' FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET
+	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at,last_error) SELECT id,revision,?1,CASE WHEN ?1>0 THEN '`+orgRefreshMark+`' END FROM org_cal_events WHERE id=?2 ON CONFLICT(event_id) DO UPDATE SET
 		next_attempt_at=CASE WHEN org_cal_outbox.attempts=0 THEN min(org_cal_outbox.next_attempt_at,excluded.next_attempt_at) WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.next_attempt_at ELSE excluded.next_attempt_at END,
 		attempts=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.attempts ELSE 0 END,
-		last_error=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.last_error WHEN `+orgIsRefresh+` THEN excluded.last_error END,
+		last_error=CASE WHEN org_cal_outbox.revision=excluded.revision AND NOT (?1=0 AND `+orgIsRefresh+`) THEN org_cal_outbox.last_error END,
 		revision=excluded.revision`, at, id)
 	return err
 }
