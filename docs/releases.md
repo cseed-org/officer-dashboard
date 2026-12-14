@@ -236,13 +236,14 @@ is opened, reopened or pushed to. A title edited after that isn't blocked again:
 only the `pr-title` check, which isn't required, turns red. After correcting a
 refused title, push or reopen the pull request; a rerun still sees the old title.
 Install a repository-scoped GitHub App with contents and pull requests write
-access; save `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as repository secrets.
+access; save `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as secrets of the
+`release` environment, which only `main` can use.
 Allow that App to create `v*` tags through the tag-creation ruleset, while preserving
 the separate rules preventing tag updates/deletion. An App token lets release PRs
 and GitHub Releases trigger CI; the default `GITHUB_TOKEN` would suppress those runs.
 Missing App secrets fail explicitly. Repository settings, secrets, rulesets and
-the protected `production` environment require maintainer setup; workflows do not
-create them.
+the `production` and `release` environments require maintainer setup. GitHub creates
+a missing environment when a workflow names it, but without any protection.
 
 ### Why 1.0.0 follows 0.24.1
 
@@ -271,8 +272,16 @@ on another repository or recovery by its administrators.
 
 Run this **once per repository, not per server**, from a machine with Node and
 authenticated GitHub CLI (`gh auth login`). The person running it needs permission
-to create an organization GitHub App, set repository secrets, install that App,
-and administer repository rulesets. Preview without making requests or changes:
+to create an organization GitHub App, create an environment and set its secrets,
+install that App, and administer repository rulesets.
+
+First create the environment: **Settings > Environments > New environment**, named
+`release`. Under **Deployment branches and tags** choose **Selected branches and tags**
+and add the branch `main` only. Add no required reviewers: both workflows run unattended.
+
+If the App already works with repository secrets, don't run the helper, which would
+create a second App; follow [the move](#move-an-existing-install-to-the-environment).
+Otherwise preview without making requests or changes:
 
 ```sh
 node scripts/setup-release-app.mjs --org cseed-org --repo officer-dashboard --dry-run
@@ -317,15 +326,35 @@ exists, finish or repair its setup instead of creating a duplicate.
 2. Create the App, record its **App ID** (not client ID), and generate a private key.
    Keep the downloaded PEM file private. Install the App using **Only select repositories**,
    selecting **officer-dashboard** only.
-3. Save both repository secrets with authenticated GitHub CLI. The first command
+3. Save both secrets in the `release` environment with authenticated GitHub CLI. The first command
    prompts for the App ID; the second reads the PEM file through stdin (Bash):
 
    ```sh
-   gh secret set RELEASE_APP_ID --repo cseed-org/officer-dashboard
-   gh secret set RELEASE_APP_PRIVATE_KEY --repo cseed-org/officer-dashboard < /path/to/private-key.pem
+   gh secret set RELEASE_APP_ID --env release --repo cseed-org/officer-dashboard
+   gh secret set RELEASE_APP_PRIVATE_KEY --env release --repo cseed-org/officer-dashboard < /path/to/private-key.pem
    ```
 
 4. In repository **Settings > Rules > Rulesets > Version tags - owners create**,
    add this App to the bypass list with **Always allow**, preserving existing actors.
    Keep **Version tags - immutable** unchanged. Verify both secret names are present
    and the App installation lists only this repository before merging a release PR.
+
+### Move an existing install to the environment
+
+Once, for a repository whose App secrets are still repository secrets:
+
+1. Create the `release` environment as described above.
+2. In the App's settings, generate a new private key. Keep the old one for now.
+3. Store the App ID and the new key in the environment, with the two commands in
+   step 3 of the manual fallback.
+4. Merge the change that adds `environment: release` to both workflows.
+5. After one good **Release please** run and one good **Dependabot auto-merge** run
+   that queued a merge, delete both repository secrets and the old App key:
+
+   ```sh
+   gh secret delete RELEASE_APP_ID --repo cseed-org/officer-dashboard
+   gh secret delete RELEASE_APP_PRIVATE_KEY --repo cseed-org/officer-dashboard
+   ```
+
+   Until then a run that can't read the environment's secrets falls back to the
+   repository's without saying so, so check the next run of each workflow as well.

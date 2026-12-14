@@ -89,6 +89,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   assert.deepEqual(automerge.on.pull_request_target, { types: ['opened', 'reopened', 'synchronize'], branches: ['main'] });
   assert.equal(job.if, "github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'", 'only Dependabot-authored, Dependabot-pushed pull requests');
   assert.deepEqual(Object.keys(automerge.jobs), ['dependabot-automerge']);
+  for (const reader of [job, release.jobs['release-please']]) assert.equal(reader.environment, 'release', 'the App key is stored in the main-only environment');
 
   // The pull request's own code never runs here. The whole list of steps is
   // pinned (each action and its inputs, each script's environment), so a
