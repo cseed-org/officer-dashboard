@@ -274,6 +274,36 @@ test('the panel puts the next step first and takes a new due date with the desig
   }
 });
 
+test('an edit saves only what it changed', async ({ page }) => {
+  await open(page, 'user-priya');
+  const title = `Tidy partial ${Date.now()}`;
+  const id = await create(page, title, { eventId: 'event-hack-night', program: 'Mentorship', dueDate: '2027-06-01' });
+  const saved = async () => {
+    const r = (await (await page.request.get(`/api/design-requests/${id}`)).json()).request;
+    return [r.title, r.dueDate, r.event?.id ?? null, r.program];
+  };
+  try {
+    await page.goto(`/design?edit=${id}`);
+    await settle(page);
+    await expect(form(page).getByLabel('Needed by')).toHaveValue('2027-06-01');
+    // Somebody else moves the date while the form is open.
+    expect((await page.request.patch(`/api/design-requests/${id}`, { data: { dueDate: '2027-06-09' } })).ok()).toBe(true);
+    await form(page).getByLabel('Title').fill(`${title} v2`);
+    await form(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(openDialog(page).locator(`[data-design-detail="${id}"]`)).toContainText('Changes saved.');
+    expect(await saved()).toEqual([`${title} v2`, '2027-06-09', 'event-hack-night', 'Mentorship']);
+    // A changed link replaces both.
+    await page.goto(`/design?edit=${id}`);
+    await settle(page);
+    await form(page).getByLabel('Event or program').selectOption('');
+    await form(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(openDialog(page).locator(`[data-design-detail="${id}"]`)).toContainText('Changes saved.');
+    expect(await saved()).toEqual([`${title} v2`, '2027-06-09', null, null]);
+  } finally {
+    await remove(page, id);
+  }
+});
+
 /** Hold every request of `method` to `url` until the returned function is called. */
 async function hold(page: Page, url: string, method: string) {
   let release!: () => void;
