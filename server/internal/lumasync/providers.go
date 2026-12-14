@@ -76,7 +76,11 @@ func (p plusProvider) Publish(ctx context.Context, e Event) (Link, error) {
 	if id == "" {
 		in := p.input(ctx, e)
 		var err error
-		if id, err = p.c.CreateEvent(ctx, in); err != nil {
+		// Shutdown waits for the answer, so the new id is saved.
+		if id, err = p.c.CreateEvent(context.WithoutCancel(ctx), in); err != nil {
+			return Link{}, err
+		}
+		if err := e.Created(id); err != nil {
 			return Link{}, err
 		}
 	}

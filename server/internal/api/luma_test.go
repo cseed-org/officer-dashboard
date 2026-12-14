@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -225,5 +226,66 @@ func TestLumaPlusGuestsAndWebhook(t *testing.T) {
 	}
 	if d := e.mustOK(e.get("/api/events/"+id, officer)); d.str("event", "name") != "Renamed on Luma" {
 		t.Fatalf("not applied %s", d.Raw)
+	}
+}
+
+// Shutdown waits for the Luma worker: a create already sent gets its answer saved before the
+// database closes.
+func TestShutdownWaitsForALumaCreate(t *testing.T) {
+	e, mock, _ := lumaEnv(t)
+	owner, officer := e.owner(), e.officer()
+	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
+	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
+	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Late answer", "startsAt": starts, "status": "published"}, officer)).str("event", "id")
+	e.srv.WaitBackground()
+	sent, answer := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(answer) })
+	defer release()
+	mock.After = func(op string) int {
+		if op == "POST /v1/events/create" {
+			close(sent)
+			<-answer
+		}
+		return 0
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	e.srv.StartLuma(ctx)
+	select {
+	case <-sent:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the worker did not create the event")
+	}
+	stop()
+	if e.srv.WaitBackgroundFor(100 * time.Millisecond) {
+		t.Error("shutdown did not wait for the create")
+	}
+	release()
+	if !e.srv.WaitBackgroundFor(10 * time.Second) {
+		t.Fatal("the worker did not stop")
+	}
+	if got, _ := e.scalar(`SELECT luma_event_id FROM luma_links WHERE event_id = ?`, id).(string); !strings.HasPrefix(got, "evt-") {
+		t.Fatalf("the new Luma id was not saved: %q", got)
+	}
+}
+
+// An empty Luma id or link, as a form may send it, is no Luma event: one is created, once.
+func TestLumaPlusEmptyReferenceCreatesOnce(t *testing.T) {
+	e, mock, _ := lumaEnv(t)
+	owner, officer := e.owner(), e.officer()
+	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
+	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
+	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Empty id", "startsAt": starts, "status": "published", "lumaId": ""}, officer)).str("event", "id")
+	if got := e.scalar(`SELECT luma_id FROM events WHERE id = ?`, id); got != "" {
+		t.Fatalf("stored id %v", got)
+	}
+	for range 2 {
+		e.srv.luma.Pass(context.Background())
+		e.clock = e.clock.Add(11 * time.Minute)
+	}
+	if n := mock.Called("POST /v1/events/create"); n != 1 {
+		t.Fatalf("created %d Luma events", n)
 	}
 }

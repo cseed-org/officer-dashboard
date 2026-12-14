@@ -416,7 +416,9 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   event's history. The event page lists the guests with approve and decline; guests are
   matched to members by email and copied into the event's attendance. Switching from Free to
   Plus adopts upcoming published events that already link to Luma, by their Luma id, without
-  changing them.
+  changing them. A new Luma event's id is saved as soon as Luma answers, and later tries go to that Luma event. When the id
+  is never saved (Luma's answer does not arrive, or the write fails), the next try makes another
+  one: check the Luma calendar.
 - **Alerts.** Half full, sold out and waitlist opened post to the dashboard Discord channel,
   once per event each; each has its own switch in **Settings** → **Discord messages**.
 - **Cloudflare Access.** `/api/hooks/luma` must bypass Access, like

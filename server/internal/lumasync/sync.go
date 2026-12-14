@@ -123,8 +123,16 @@ func (s *Service) eventOf(e *store.Event) Event {
 	return out
 }
 
-// push creates, adopts or updates the event's Luma event.
+// push creates, adopts or updates the event's Luma event. It claims the queued work through
+// pushed_at: a save that queues more sets it to NULL, and that work then stays queued.
 func (s *Service) push(ctx context.Context, eventID string) error {
+	claim := s.ms()
+	if err := s.d.DB.Write(ctx, func(w *store.Queries) error {
+		_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET pushed_at = ? WHERE event_id = ?`, claim, eventID)
+		return err
+	}); err != nil {
+		return err
+	}
 	q := s.d.DB.Read()
 	plan, err := s.planOf(ctx, q)
 	if err != nil || plan != PlanPlus {
@@ -140,31 +148,55 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 	}
 	p := s.provider(plan)
 	ev := s.eventOf(e)
-	var out Link
-	if l.lumaID == "" {
-		out, err = p.Publish(ctx, ev)
-	} else {
-		out = Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
+	ev.Created = func(lumaID string) error { return s.saveCreated(ctx, eventID, lumaID) }
+	out := Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
+	if l.lumaID != "" {
+		ev.LumaID = l.lumaID
 		err = p.Update(ctx, out, ev)
+	}
+	// Without a URL the event has no Luma event yet, or an earlier try could not read its link.
+	if err == nil && out.URL == "" {
+		out, err = p.Publish(ctx, ev)
 	}
 	now := s.ms()
 	if err != nil {
 		// Keep the failure (the event shows it) and the attempt time, so the next try waits
 		// retryPush. The write commits; the send error is still returned.
 		werr := s.d.DB.Write(ctx, func(w *store.Queries) error {
-			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ?`, short(err), now, eventID)
+			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ? AND pushed_at = ?`, short(err), now, eventID, claim)
 			return e
 		})
 		return errors.Join(err, werr)
 	}
 	return s.d.DB.Write(ctx, func(w *store.Queries) error {
 		db := w.Conn()
-		if _, err := db.ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = 0, pushed_at = ?, sync_error = NULL WHERE event_id = ?`,
-			out.LumaEventID, out.URL, now, eventID); err != nil {
+		if _, err := db.ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = 0, pushed_at = ?, sync_error = NULL WHERE event_id = ? AND pushed_at = ?`,
+			out.LumaEventID, out.URL, now, eventID, claim); err != nil {
 			return err
 		}
 		return checkSoon(ctx, w, eventID, now)
 	})
+}
+
+// saveCreated links the Luma event just made, on disk and even when ctx has ended, unless the
+// event was deleted or given another Luma event meanwhile.
+func (s *Service) saveCreated(ctx context.Context, eventID, lumaID string) error {
+	ctx = context.WithoutCancel(ctx)
+	err := s.d.DB.WriteDurable(ctx, func(w *store.Queries) error {
+		res, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ? WHERE event_id = ? AND luma_event_id IS NULL
+			AND EXISTS(SELECT 1 FROM events WHERE id = luma_links.event_id AND coalesce(luma_url, '') = '' AND coalesce(luma_id, '') = '')`, lumaID, eventID)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 1 {
+			return err
+		}
+		return errors.New("the event was deleted or given another Luma event meanwhile")
+	})
+	if err != nil {
+		return fmt.Errorf("Luma made %s but it is not linked here: %w", lumaID, err)
+	}
+	return nil
 }
 
 func short(err error) string {
