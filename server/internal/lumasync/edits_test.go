@@ -226,3 +226,74 @@ func TestALateCancellationDoesNotUndoANewerEdit(t *testing.T) {
 		t.Fatalf("new cancellation: %s, status %s", got, e.get("ev-1").Status)
 	}
 }
+
+// What a status read brings is dropped when Luma was turned off, or the link changed,
+// while it ran.
+func TestAStatusReadIsDroppedWhenSyncWasTurnedOff(t *testing.T) {
+	yes := true
+	for name, off := range map[string]func(e *env){
+		"No Luma plan": func(e *env) { e.plan(PlanNone) },
+		"Free plan":    func(e *env) { e.plan(PlanFree) },
+		"No Luma":      func(e *env) { e.saved("ev-1", &yes) },
+		"other link": func(e *env) {
+			e.write(func(w *store.Queries) error {
+				return w.Exec(e.ctx, `UPDATE luma_links SET luma_event_id = 'evt-other' WHERE event_id = 'ev-1'`)
+			})
+		},
+	} {
+		for _, fails := range []bool{false, true} {
+			e, h := hookedEnv(t)
+			e.event("ev-1", "published", "https://lu.ma/demo", e.now.Add(96*time.Hour))
+			e.saved("ev-1", nil)
+			e.s.Pass(e.ctx)
+			h.status = func() (*Snapshot, error) {
+				if fails {
+					off(e)
+					return nil, errors.New("Luma answered 500")
+				}
+				return &Snapshot{Registered: n(100), Capacity: n(100), Registration: RegWaitlist}, nil
+			}
+			h.guests = func() ([]Guest, error) {
+				off(e)
+				return []Guest{{ID: "gst-1", Email: "a@example.org", Status: "approved"}}, nil
+			}
+			e.now = e.now.Add(time.Hour)
+			if err := e.s.Refresh(e.ctx, "ev-1"); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			if got := e.scalar(`SELECT (SELECT count(*) FROM luma_guests) + (SELECT count(*) FROM event_guests) + (SELECT count(*) FROM luma_milestones) + (SELECT count(*) FROM luma_status WHERE error IS NOT NULL OR registered IS NOT NULL)`); got != int64(0) || len(*e.alerts) != 0 {
+				t.Errorf("%s (read fails: %v): %v rows written, alerts %v", name, fails, got, *e.alerts)
+			}
+			// The plan turned on meanwhile keeps the read it queued.
+			if name == "Free plan" && e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id = 'ev-1'`) != e.now.UnixMilli() {
+				t.Errorf("%s: its own status read is gone", name)
+			}
+		}
+	}
+}
+
+// Sync that comes back on just after it was found off keeps the status read it queued.
+func TestAStatusReadQueuedByTurningSyncOnStays(t *testing.T) {
+	e, _ := hookedEnv(t)
+	e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+	e.saved("ev-1", nil)
+	e.s.Pass(e.ctx)
+	e.write(func(w *store.Queries) error { return w.Exec(e.ctx, `UPDATE luma_links SET url = NULL`) })
+	e.now = e.now.Add(time.Minute)
+	// The key is missing for the first look, and saved right after it.
+	asked := false
+	e.s.d.Host = func(string) string {
+		if asked {
+			return "secret-key"
+		}
+		asked = true
+		e.saved("ev-1", nil)
+		return ""
+	}
+	if err := e.s.check(e.ctx, "ev-1"); !errors.Is(err, ErrOff) {
+		t.Fatalf("check: %v", err)
+	}
+	if got := e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id = 'ev-1'`); got != e.now.UnixMilli() {
+		t.Fatalf("next read %v, want %d", got, e.now.UnixMilli())
+	}
+}
