@@ -18,7 +18,7 @@
     "@astrojs/preact": "6.1.6",
     "astro": "7.4.14",
     "markdown-it": "15.0.3",
-    "preact": "11.2.0",
+    "preact": "11.3.0",
     "prosemirror-commands": "1.7.2",
     "prosemirror-history": "1.5.3",
     "prosemirror-inputrules": "1.7.0",
@@ -38,6 +38,7 @@
     "@typescript-eslint/parser": "8.75.0",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "preact-render-to-string": "6.8.3",
     "typescript": "6.0.3"
   },
   "overrides": {
