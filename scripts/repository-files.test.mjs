@@ -24,3 +24,10 @@ test("browser tests take screenshots from one spec, with one switch", () => {
   const readers = specs.filter((name) => /process\.env\.\w*(SHOT|EVIDENCE|FRAMES)/.test(read(`web/tests/${name}`)));
   assert.deepEqual(readers, ["shots.ts"], "use shotsDir");
 });
+
+test("every file in web/public is used by the app", { skip }, () => {
+  // Fonts and link icons have their own checks, helloMedia.ts looks for media/, and browsers ask for /favicon.ico.
+  const served = git("ls-files", "--", "web/public").filter((file) => !/^web\/public\/(fonts\/|link-icons\/|media\/|favicon\.ico$)/.test(file));
+  const source = git("ls-files", "--", "web/src").map(read).join("\n");
+  assert.deepEqual(served.filter((file) => !source.includes(file.slice("web/public".length))), []);
+});

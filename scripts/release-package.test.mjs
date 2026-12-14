@@ -170,11 +170,13 @@ test('evidence links are rewritten wherever Markdown can hold them', () => {
   }
 });
 
-test('packaging fails when an image sits outside web/public', (t) => {
-  const dir = fixture(t, { 'docs/new-shots/page.png': PNG, 'web/src/hero.JPG': PNG });
+test('packaging fails on an image outside web/public that is not one of the four allowed', (t) => {
+  const dir = fixture(t, { 'docs/new-shots/page.png': PNG, 'web/src/hero.JPG': PNG, 'docs/images/cseed-logo-white.png.bak.png': PNG, 'web/design/images/brand/extra.mp4': PNG });
   assert.throws(() => build(dir), (error) => {
     assert.match(error.message, /docs\/new-shots\/page\.png/);
     assert.match(error.message, /web\/src\/hero\.JPG/);
+    assert.match(error.message, /cseed-logo-white\.png\.bak\.png/);
+    assert.match(error.message, /brand\/extra\.mp4/);
     assert.match(error.message, /export-ignore/);
     return true;
   });
@@ -269,7 +271,8 @@ test('this repository at HEAD packages without screenshots and with docs links t
   assert.ok(files.every((file) => file.startsWith(prefix)), 'one top-level folder named for the version');
   const names = files.map((file) => file.slice(prefix.length));
   assert.deepEqual(names.filter((file) => file.startsWith('docs/evidence')), [], 'no docs/evidence');
-  assert.deepEqual(names.filter((file) => file.startsWith('web/design/') && /\.(png|jpe?g|gif|webp|svg)$/i.test(file)), [], 'no images under web/design');
+  assert.deepEqual(names.filter((file) => /\.(png|jpe?g|gif|webp|svg)$/i.test(file) && !file.startsWith('web/public/')).sort(), ['docs/images/cseed-logo-white.png',
+    'web/design/images/brand/buildher-tall.webp', 'web/design/images/brand/buildher-wide.webp', 'web/design/images/brand/community-tall.webp'], 'no screenshots');
   assert.ok(names.some((file) => file.startsWith('web/design/') && file.endsWith('.html')), 'web/design keeps its mock-up pages');
   assert.ok(names.includes('web/public/favicon.ico') && names.some((file) => /^web\/public\/.*\.png$/.test(file)), 'web/public images stay');
   for (const kept of ['README.md', 'scripts/setup', 'scripts/release-package.mjs', 'server/go.mod', 'web/package.json', 'docs/releases.md']) {
