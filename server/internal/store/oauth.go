@@ -193,9 +193,10 @@ func (q *Queries) GrantByRefreshHash(ctx context.Context, hash string) (*OAuthGr
 	return g, notFound(err)
 }
 
-// GrantByRotatedRefreshHash finds any rotated refresh token and returns its grant with
-// RotatedAt set to that token's own rotation time. The prev_refresh_hash fallback keeps
-// tokens rotated before the history migration recognisable.
+// GrantByRotatedRefreshHash finds a rotated refresh token still in the history (PurgeOAuth
+// drops old ones) and returns its grant with RotatedAt set to that token's own rotation
+// time. The prev_refresh_hash fallback keeps tokens rotated before the history migration
+// recognisable.
 func (q *Queries) GrantByRotatedRefreshHash(ctx context.Context, hash string) (*OAuthGrant, error) {
 	var grantID string
 	var rotatedAt int64
@@ -308,7 +309,8 @@ func (q *Queries) RevokeClientGrants(ctx context.Context, userID, clientID strin
 // PurgeOAuth drops expired authorization codes and registered clients that never got a
 // grant within a week (abandoned or spam registrations). Grants stay for the audit trail.
 // Rotated refresh tokens are forgotten once their grant is expired or revoked, or 30 days
-// after their rotation, when they would have expired anyway.
+// after their rotation: this must not be shorter than the refresh token lifetime
+// (oauthRefreshTTL in api/oauth.go), or a replay would no longer revoke the grant.
 func (q *Queries) PurgeOAuth(ctx context.Context, now int64) (int64, error) {
 	if _, err := q.q.ExecContext(ctx, `DELETE FROM oauth_refresh_history WHERE rotated_at < ? OR grant_id IN (SELECT id FROM oauth_grants WHERE refresh_expires_at <= ? OR revoked_at IS NOT NULL)`, now-30*24*60*60*1000, now); err != nil {
 		return 0, err
