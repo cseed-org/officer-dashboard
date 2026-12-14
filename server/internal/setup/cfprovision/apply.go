@@ -65,6 +65,8 @@ type Outputs struct {
 	UploadedWorker bool `json:"uploaded_worker,omitempty"`
 	// Done lists each completed step and the ID it created or fetched for.
 	Done []Done `json:"done"`
+	// Unconfirmed is the resource the run created but stopped before reading back as ok.
+	Unconfirmed *Done `json:"unconfirmed,omitempty"`
 	// Writes lists every write sent, with the API reference page its body follows.
 	Writes []Write `json:"writes"`
 	// Final is the plan after the run (empty if the run stopped before it).
@@ -201,6 +203,10 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 		}
 		id, err := e.run(ctx, s)
 		if err != nil {
+			// These two steps name a resource that was there before.
+			if id != "" && s.Kind != StepPolicyInclude && s.Kind != StepTunnelToken {
+				e.outputs.Unconfirmed = &Done{Step: s.Title, ID: id}
+			}
 			return e.outputs, err
 		}
 		e.outputs.Done = append(e.outputs.Done, Done{Step: s.Title, ID: id})
@@ -541,7 +547,11 @@ func (e *Engine) readErr(perm, method, path string, err error) error {
 // actions the same step fulfils) must be ok too.
 func (e *Engine) verify(ctx context.Context, s Step, createdID string, also ...string) error {
 	if err := e.discover(ctx); err != nil {
-		return fmt.Errorf("%s: the write succeeded, but reading it back failed: %w", s.Title, err)
+		what := ""
+		if createdID != "" {
+			what = " of " + createdID
+		}
+		return fmt.Errorf("%s: the write%s succeeded, but reading it back failed: %w", s.Title, what, err)
 	}
 	actions := plan.Diff(e.d, e.o)
 	for _, a := range actions {
