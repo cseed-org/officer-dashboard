@@ -29,6 +29,12 @@ before a maintainer approves 0.19.0.
 see [the step for 1.0.0](#one-time-step-for-100-keep-a-backup-from-just-before). With
 automatic updates on, do it before a maintainer approves 1.0.0.
 
+**Updating from 1.0.0 or older to a newer release?** First refresh the scripts on the host
+([step 5](#5-refresh-the-scripts-on-the-host)). The updater that came with those versions
+does not check its local copy of the database, so an update interrupted at the wrong
+moment could not be undone safely. With automatic updates on, do it before a maintainer
+approves the release.
+
 ## How updates work
 
 The host never follows the newest code by itself. It runs one exact image, written in
@@ -162,7 +168,7 @@ Installed from a release package instead of git? See
 The updater is built to leave you where you were:
 
 - **Before switching,** it takes an encrypted backup and keeps a local copy of the
-  database.
+  database. It checks that the copy is complete before it goes on.
 - **If the new version does not become healthy,** it stops it, puts the database copy
   back, starts the previous version, and sends "Production update to <version>
   failed. Previous image <version> is running. Pre-update database restored." to
@@ -720,9 +726,9 @@ For the curious, and for reading its messages. `scripts/update`:
 
 1. Stops if another update is running, or if an earlier one needs recovery.
 2. Reads the approved image. Same as the running one: done, silently.
-3. Downloads the new image.
+3. Downloads the new image and clears local copies an earlier update left behind.
 4. Stops the dashboard and the backup service, so nothing is written.
-5. Takes an encrypted backup and a local copy of the database.
+5. Takes an encrypted backup and a local copy of the database, and checks the copy.
 6. Tries the new version's database changes on a second copy.
 7. Starts the new version and checks its health for up to a minute.
 8. Starts the backup service, records the new image in `prod-image.env`, and cleans up.

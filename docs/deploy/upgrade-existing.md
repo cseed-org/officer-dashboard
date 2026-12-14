@@ -142,13 +142,30 @@ copy, starts the candidate, and checks the real `/api/health` via `dashboard hea
 The backup service starts on the candidate only after app health succeeds, then the persistent image pin changes. Neither the tunnel nor
 cloudflared is replaced by this command.
 
-If startup or health fails after migrations could run, it stops the candidate, removes
-the stopped database's WAL/SHM, restores the pre-update local checkpoint, starts the
+If startup or health fails after migrations could run, it stops the candidate, restores
+the pre-update local checkpoint, starts the
 previous digest and checks health. Keeping the decryption key off-host prevents decrypting a D1
 snapshot automatically on the host, so immediate rollback uses the stopped local
 checkpoint. A host/disk loss still requires the off-box restore. The checkpoint and
 migration copy have the data volume's existing access controls and are removed after
 success; these are temporary local working databases, not unencrypted remote backups.
+
+The checkpoint is written as `.update-before.db.partial` and gets its final name,
+`.update-before.db`, only after it passes an integrity check, is confirmed to be a
+dashboard database and is on disk. `.update-before.json` records its checksum and the ID
+of the update it belongs to. Rollback checks all of this before it changes anything, reads
+only the file the checksum covers, and restores in one SQLite transaction. If it refuses,
+the live database stays as it was. If it is interrupted, the live database is either as it
+was or the complete restored copy: keep the services stopped and run the rollback again
+before anything may write. Files left by an earlier update are never reused: each update
+removes them before it stops the app.
+
+The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
+make these checks, so on the first update from one of them the updater uses the approved
+image's `dashboard-backup` instead. It only copies and checks the old database. A label on
+the image says whether its tool is safe, and the updater asks the tool itself before it
+relies on that. If neither image can do it safely, or an image cannot be checked, the
+update ends before anything is stopped.
 
 Discord receives success, rollback or rollback-failed status without credentials or
 subprocess logs. After successful rollback the rejected digest is recorded; the timer
@@ -156,8 +173,8 @@ skips it until `:prod` changes, protecting scheduled backups from repeated faile
 snapshots. Use `scripts/update --retry` only after resolving the cause. A failed rollback
 retains the checkpoint for operator recovery. A host
 crash halfway through an update needs operator inspection before restarting the timer:
-keep the original pin and `.update-before.db`, compare the running digest, then restore
-or complete the operation. The updater takes an exclusive host lock to prevent overlap.
+follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an
+exclusive host lock to prevent overlap.
 
 Never push a deliberately broken image to production's `:prod` tag. Rehearse instead.
 
@@ -165,7 +182,8 @@ Never push a deliberately broken image to production's `:prod` tag. Rehearse ins
 
 `scripts/update-rehearsal.mjs` runs this checkout's updater against real containers and
 synthetic data. It builds images A, B and a deliberately unhealthy C, pushes them to a
-throwaway registry on `127.0.0.1:5003`, and updates A to B and then B to C. B must become
+throwaway registry on `127.0.0.1:5003`, and updates A to B and then B to C. A has no label
+for a safe checkpoint tool, like 1.0.0, so the first update uses B's. B must become
 healthy. C overwrites the data before it fails, and must be rejected: B runs again, with
 the data from before C and the image pin intact. CI runs the rehearsal every week, and on
 pull requests that change the update, backup or deploy files
@@ -478,20 +496,174 @@ line before you go on.
 
 `scripts/update` durably writes `update-recovery-required.json` before attempting a stop.
 If the host or rollback fails, every later poll refuses to update, including `--retry`.
-Keep this marker and `/data/.update-before.db`; checkpoint refuses to overwrite an
-existing checkpoint and rollback preserves it until successful recovery or commit.
+Keep this marker, `/data/.update-before.db` and `/data/.update-before.json` until recovery
+is verified. Never delete the marker just to make another poll proceed.
 
-Disable the update timer and stop both dashboard and backup services. Read the marker's
-previous/candidate pins and the actual `prod-image.env`. If the candidate pin was committed,
-verify its DB and health before deciding to retain it. Otherwise restore the original
-checkpoint using the previous image's `dashboard-backup rollback` with both services
-stopped, or restore the verified D1 ciphertext off-box if the checkpoint is unavailable.
-Start the chosen pinned services, check health and data, and persist the matching
-`prod-image.env`. Only after recovery is verified, run `dashboard-backup cleanup` against
-the stopped maintenance files, remove `update-recovery-required.json`, then re-enable
-the timer. Never delete the marker just to make another poll proceed. A pre-swap sink
-outage that recovers normally is retried automatically; candidate migration/startup
-failures are rejected after successful rollback.
+1. **Stop.** Disable the update timer and stop both the dashboard and backup services.
+   If this host still has the scripts of 1.0.0 or older, refresh them now
+   ([step 5 of the update guide](updating.md#5-refresh-the-scripts-on-the-host)): the
+   commands below need them. While the marker exists, no update can start.
+2. **Read** the marker and the image pinned in `prod-image.env`. In the marker, `previous`
+   and `candidate` are the two images, `maintenance` is the image to run
+   `dashboard-backup` from, `transaction` identifies the update and `phase` says how far
+   it got.
+3. **Decide whether to restore.** Take the first row that matches:
+
+   | What you find | What to do with the database |
+   | --- | --- |
+   | There is no `phase` | An updater from 1.0.0 or older wrote the marker, and the image pin proves nothing. Follow [Markers from 1.0.0 and older](#markers-from-100-and-older) |
+   | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
+   | `phase` is `rolling-back` | The update failed and the restore may not have finished. Run the rollback in step 4, then use the previous image, even if `prod-image.env` pins the candidate |
+   | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate |
+   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have changed the live database. Run the rollback in step 4, then use the previous image |
+   | `phase` is `started` | The candidate never opened the live database. **Do not restore.** Use the previous image |
+
+4. **Restore**, only if step 3 says so. The restore discards whatever was saved in the
+   candidate since it started, so first copy `/data/dashboard.db` and its `-wal` file
+   somewhere safe. Then, from `server/deploy`, with the values from the marker:
+
+   ```sh
+   DASHBOARD_IMAGE='<maintenance>' docker compose --env-file .env --env-file prod-image.env \
+     -f compose.cloudflare.yml run --rm --no-deps backup rollback --transaction '<transaction>'
+   ```
+
+   It is safe to run again if it was interrupted. Once it has finished, running it again
+   changes nothing. If it fails, its message says why:
+
+   - **There is an unexpected `-wal` or `-journal` file beside the checkpoint.** It is not
+     part of the saved copy. Move that one file out of `/data` and run the rollback again;
+     the checksum still protects the copy itself.
+   - **There is no checkpoint, it belongs to another update, it is not the file this update
+     saved, or it could not be verified.** The recovery has failed: the candidate may have
+     changed the live database, and the copy from before is not usable. Do not start the
+     previous version on it. With the copy you made above kept safe, restore the verified D1
+     ciphertext off-box.
+
+   Once the restore has succeeded, from the checkpoint or off-box, record that **before**
+   you start the previous image:
+
+   ```sh
+   <install-dir>/scripts/update --mark-original-ready
+   ```
+
+   The previous version may save changes as soon as it runs. If this recovery is
+   interrupted later, even after the checkpoint is gone, step 3 then says not to restore
+   again.
+
+5. **Start** the chosen image's services, check health and data, and make sure
+   `prod-image.env` pins that image.
+6. **Finish.** Only after recovery is verified, run the command from step 4 with
+   `cleanup` in place of `rollback`, remove `update-recovery-required.json`, then re-enable
+   the timer. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
+   step 7 of [Markers from 1.0.0 and older](#markers-from-100-and-older). A leftover
+   `.update-before.db.partial` is an unfinished copy: never rename or restore it; `cleanup`
+   removes it.
+
+A pre-swap sink outage that recovers normally is retried automatically; candidate
+migration/startup failures are rejected after successful rollback.
+
+### Markers from 1.0.0 and older
+
+This marker does not say whether the original database was already restored, or whether
+the checkpoint belongs to this update. The pin in `prod-image.env` does not settle it
+either: it can name the candidate although the original database is back. So decide by
+what is in the databases. Never run `rollback` from a 1.0.0 or older image: it can replace
+the database with an incomplete copy.
+
+1. Copy `/data/dashboard.db`, its `-wal` file if there is one, and
+   `/data/.update-before.db` into an empty folder outside `/data` before you change
+   anything. Keep the names.
+2. In that folder, compare everything in the two databases, including the `-wal` file:
+
+   ```sh
+   python3 - <<'PY'
+   import sqlite3, sys
+   from collections import Counter
+   live, saved = 'dashboard.db', '.update-before.db'
+   found = {}
+   for name in (live, saved):
+       try:
+           db = sqlite3.connect(name)
+           db.text_factory = lambda text: text.decode('utf-8', 'surrogateescape')
+           if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+               raise ValueError('it is damaged')
+           if not db.execute('SELECT count(*) FROM schema_migrations').fetchone()[0]:
+               raise ValueError('it is empty')
+           tables = {}
+           for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
+               rows = db.execute(f'SELECT * FROM "{table}"')
+               tables[table] = [column[0] for column in rows.description], rows.fetchall()
+           found[name] = tables
+       except Exception as error:
+           print(name, 'is not usable:', error)
+   if len(found) == 2:
+       same = True
+       for table in sorted(set(found[live]) | set(found[saved])):
+           (a, a_rows), (b, b_rows) = (found[name].get(table, ([], [])) for name in (live, saved))
+           columns = [column for column in a or b if column in (b or a)]
+           a_rows = Counter(tuple(row[a.index(column)] for column in columns) for row in a_rows)
+           b_rows = Counter(tuple(row[b.index(column)] for column in columns) for row in b_rows)
+           only = {live: a_rows - b_rows, saved: b_rows - a_rows}
+           if any(only.values()):
+               same = False
+               print(f'{table}: {sum(only[live].values())} only in {live}, {sum(only[saved].values())} only in {saved}')
+               if table in sys.argv:
+                   for name, rows in only.items():
+                       for row in rows.elements():
+                           print(f'  only in {name}:', dict(zip(columns, row)))
+       if same:
+           print('The two databases hold the same data.')
+   PY
+   ```
+
+   A checkpoint older than the marker is from an earlier update. Treat it as not usable.
+3. Take the first row that matches:
+
+   | What you find | What to do |
+   | --- | --- |
+   | `dashboard.db` is not usable | Restore the verified D1 ciphertext off-box, then use the previous image |
+   | The checkpoint is not usable | Nothing shows yet whether the live database is complete. Restore the newest D1 snapshot off-box, put it in the folder as `.update-before.db`, and run step 2 again |
+   | The two databases hold the same data | The live database is the original. Keep it and use the previous image |
+   | Any table is listed | **Do not start any version yet.** Keep both copies and reconcile them in step 4 |
+
+4. **Reconcile**, only if a table is listed. A difference can be a change that the live
+   database lost with its `-wal` file, one that the candidate made, or one that was saved
+   after a finished restore. The counts cannot tell these apart, and neither can the audit
+   log: a sign-out, for example, is not in it. To see the rows of a table, run the script
+   again with its name, such as `python3 - sessions <<'PY'`. They are private data: do not
+   paste them anywhere.
+
+   Account for every row, then choose:
+
+   - **Every difference was saved after the copy in `.update-before.db`:** keep the live
+     database. If `schema_migrations` is listed, the previous image may not understand it:
+     pin the candidate in `prod-image.env` if it is healthy, else restore the copy.
+   - **The live database lacks anything the copy has, or has anything the copy shows as
+     removed or changed before the update:** restore the copy and use the previous image.
+     The copy is the checkpoint (step 5), or the D1 ciphertext if you compared with that.
+   - **You cannot account for a row:** keep the services stopped and both copies safe until
+     you can.
+
+   Before you start anything, write down every later change that the database you chose
+   lacks, including removed access. Make those changes again as soon as it runs.
+5. To restore the checkpoint, use the exact digest of an approved release that checks it
+   first: the marker's candidate, or any release newer than 1.0.0. Check that image's tool
+   before it gets the data. This asks what the updater asks:
+
+   ```sh
+   docker pull '<image@sha256:digest>'
+   <install-dir>/scripts/update --check-image '<image@sha256:digest>'
+   ```
+
+   Only if it says the image can be used, run the rollback command from step 4 of
+   [Interrupted update recovery](#interrupted-update-recovery) with that same digest and
+   without `--transaction '<transaction>'`. If it refuses, do not use that image.
+6. If you will use the previous image, run
+   `<install-dir>/scripts/update --mark-original-ready` before you start it, also when you
+   kept the live database: nothing may be restored over it later.
+7. Continue with step 5 of [Interrupted update recovery](#interrupted-update-recovery). Run
+   `cleanup` from an image that `--check-image` accepts, also without
+   `--transaction '<transaction>'`.
 
 Complete the [live Free-plan CPU and usage rehearsal](../deployment.md#live-free-plan-rehearsal)
 before enabling unattended backups and updates.

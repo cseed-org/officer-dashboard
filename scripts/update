@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import urllib.parse
 
 sys.dont_write_bytecode = True  # never leave __pycache__ in the production checkout
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hostlib import dotenv, persist, repository, run, sync_directory  # noqa: E402  (shared with scripts/setup)
+from hostlib import PINNED, dotenv, persist, repository, run, sync_directory  # noqa: E402  (shared with scripts/setup)
 
 
 def discord_enabled(message_id):
@@ -68,6 +69,76 @@ DELIVERY_FAILURES = {
     'dashboard': re.compile(rf'(?:purchase notification|operations alert): (?:{WEBHOOK_FAILURE})|dashboard webhook is unconfigured'),
     'backup': re.compile(rf'Backup service delivery test: (?:{WEBHOOK_FAILURE})|Worker delivery test: (?:{WORKER_FAILURE})'),
 }
+
+
+SAFE_CHECKPOINT = 'officerdashboard.checkpoint'  # server/Dockerfile: 1.0.0 and older lack this label
+CHECKPOINT_VERSION = '1'  # checkpointVersion in server/cmd/dashboard-backup
+
+
+class NoSafeCheckpointError(RuntimeError):
+    """The database cannot be saved and restored safely during this update. Raised before
+    anything is stopped; its message names the fix."""
+
+
+def safe_backup_tool(name, image):
+    """Whether the image's dashboard-backup checks a checkpoint before it saves or restores
+    one. Raises when that cannot be told, or when the image says so and its tool does not."""
+    try:
+        label = run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + SAFE_CHECKPOINT + '"}}'])
+    except (OSError, subprocess.CalledProcessError):
+        raise NoSafeCheckpointError('the ' + name + ' image could not be inspected. Check Docker on the host. Nothing was stopped.') from None
+    if label != CHECKPOINT_VERSION:
+        return False
+    # A label can be inherited or stale, so ask the binary, without data, settings or network:
+    # a binary that does not know the question must not act on it or send an alert.
+    try:
+        answer = run(['docker', 'run', '--rm', '--pull=never', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+                      '--entrypoint', '/app/dashboard-backup', image, 'checkpoint-version'])
+    except (OSError, subprocess.CalledProcessError):
+        answer = ''
+    if answer != CHECKPOINT_VERSION:
+        raise NoSafeCheckpointError('the backup tool in the ' + name + ' image does not match its label, or could not be run. Nothing was stopped.')
+    return True
+
+
+def maintenance_image(previous, candidate):
+    """The image whose dashboard-backup saves, restores and cleans up the checkpoint: the
+    installed one when it does that safely, and the approved candidate only when the
+    installed one does not (the first update from 1.0.0 or older)."""
+    for name, image in (('installed', previous), ('approved', candidate)):
+        if safe_backup_tool(name, image):
+            return image
+    raise NoSafeCheckpointError('neither the installed nor the approved image can save the database safely during an update. '
+                                'Approve a release newer than 1.0.0. Nothing was stopped.')
+
+
+def refuse(message):
+    """Ends an operator's command with its reason; nothing is sent to Discord."""
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def check_image(image):
+    if not PINNED.fullmatch(image):
+        refuse('Name the exact image by digest: <image>@sha256:<digest>.')
+    try:
+        if not safe_backup_tool('given', image):
+            refuse('This image has no safe backup tool. Do not run its rollback.')
+    except NoSafeCheckpointError as error:
+        refuse('Do not run this image\'s rollback: ' + str(error))
+    print('This image can be used for recovery: its backup tool checks a checkpoint before it restores one.')
+
+
+def mark_original_ready(marker, state):
+    """After a manual restore, before the previous app starts: from then on it may write, so
+    an interrupted recovery must not restore again. Everything else in the marker stays."""
+    if not marker.exists():
+        refuse('There is no interrupted update: update-recovery-required.json does not exist.')
+    recovery = json.loads(marker.read_text())
+    if recovery.get('phase') == 'candidate-started' and dotenv(state).get('DASHBOARD_IMAGE') == recovery['candidate']:
+        refuse('This update was committed: prod-image.env pins the candidate. Keep its database; do not restore.')
+    persist(marker, json.dumps(dict(recovery, phase='original-ready')) + '\n')
+    print('Recorded: the original database is back. Do not restore again; start the previous image.')
 
 
 def image_version(image):
@@ -190,7 +261,11 @@ def main():
     parser.add_argument('--image', help='explicit immutable image for isolated rehearsal')
     parser.add_argument('--retry', action='store_true', help='retry a previously rolled-back digest')
     parser.add_argument('--verify-discord', action='store_true', help='send marked Discord tests from the updater, dashboard, backup service and Worker, then exit')
+    parser.add_argument('--check-image', metavar='IMAGE', help='for recovery: check that the backup tool of this image@sha256 digest is safe to restore with, then exit')
+    parser.add_argument('--mark-original-ready', action='store_true', help='for recovery: record that the original database is back, before the previous image starts, then exit')
     args = parser.parse_args()
+    if args.check_image is not None:
+        return check_image(args.check_image)
     deploy = Path(args.deploy_dir).resolve()
     os.chdir(deploy)
     os.umask(0o077)
@@ -218,8 +293,12 @@ def main():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            if args.mark_original_ready:
+                refuse('An update is running. Nothing was recorded.')
             return
         marker = deploy / 'update-recovery-required.json'
+        if args.mark_original_ready:
+            return mark_original_ready(marker, deploy / 'prod-image.env')
         if marker.exists():
             notify('Production update blocked: recovery required. Preserve /data/.update-before.db; follow the update recovery runbook.', settings, 'host.update.blocked')
             raise RuntimeError('incomplete update requires operator recovery')
@@ -246,8 +325,8 @@ def main():
         def compose(*arguments, image=None):
             env = dict(os.environ, DASHBOARD_IMAGE=image or previous)
             return run(base + list(arguments), env)
-        def backup_tool(command, image=None):
-            return compose('run', '--rm', '--no-deps', '--entrypoint', '/app/dashboard-backup', 'backup', command, image=image)
+        def backup_tool(*command, image=None):
+            return compose('run', '--rm', '--no-deps', '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
         def health(image):
             for _ in range(30):
                 try:
@@ -258,6 +337,18 @@ def main():
             raise RuntimeError('health check failed')
         # The previous image must include the backup client; bootstrap upgrades are manual.
         stopped = swapped = checkpoint = candidate_owned = False
+        # The recovery marker, completed with the maintenance image below. The checkpoint records
+        # the same ID, so recovery can tell that the two belong together. Each phase is on disk
+        # before what it allows:
+        #   started            the candidate has not opened the live database
+        #   candidate-started  it may have changed it, so a missing checkpoint is a failure
+        #   rolling-back       the original must be put back, whatever prod-image.env says
+        #   original-ready     it is back and the previous app may write: never restore again
+        transaction = {'previous': previous, 'candidate': candidate, 'transaction': secrets.token_hex(16)}
+        owner = '--transaction=' + transaction['transaction']
+        def enter(phase):
+            transaction['phase'] = phase
+            persist(marker, json.dumps(transaction) + '\n')
         snapshot = ''
         candidate_version = 'unknown version'
         print(f'Production update from {previous} to {candidate}', file=sys.stderr)
@@ -275,19 +366,24 @@ def main():
         try:
             compose('pull', 'dashboard', image=candidate)
             candidate_version = image_version(candidate)
-            persist(marker, json.dumps({'previous': previous, 'candidate': candidate}) + '\n')
+            maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
+            # No marker means the last update is closed, so any checkpoint still in the data volume
+            # is a leftover. Remove it first: one found beside the marker is then always this update's.
+            backup_tool('cleanup', '--leftover', image=maintenance)
+            enter('started')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
             snapshot = backup_tool('backup')
             # Preserve the stopped original until success. Temporary copies stay in the data
             # volume, with its normal SQLite access controls; no decryption key is on the host.
-            backup_tool('checkpoint')
+            backup_tool('checkpoint', owner, image=maintenance)
             checkpoint = True
             try:
                 compose('run', '--rm', '--no-deps', '-e', 'DB_PATH=/data/.migration-check.db', '--entrypoint', '/app/dashboard', 'dashboard', 'migrate', image=candidate)
             except Exception:
                 candidate_owned = True
                 raise
+            enter('candidate-started')
             swapped = True  # app startup can migrate even when compose up fails
             try:
                 compose('up', '-d', '--no-deps', 'dashboard', image=candidate)
@@ -302,22 +398,31 @@ def main():
             try:
                 clear_transaction(marker)
                 rejected.unlink(missing_ok=True)
-                backup_tool('cleanup', image=candidate)
+                backup_tool('cleanup', owner, image=maintenance)
             except Exception:
                 notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
             notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
-        except Exception:
+        except Exception as error:
             if stopped:
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
                     if checkpoint and swapped:
-                        backup_tool('rollback')
+                        enter('rolling-back')
+                        backup_tool('rollback', owner, image=maintenance)
+                    enter('original-ready')
+                    if not swapped:
+                        # The candidate never opened the live database, so its checkpoint has no
+                        # use left. The cleanup below reports a failure; do not delay the restart.
+                        try:
+                            backup_tool('cleanup', owner, image=maintenance)
+                        except Exception:
+                            pass
                     compose('up', '-d', '--no-deps', 'dashboard', 'backup')
                     health(previous)
                     persist(state, 'DASHBOARD_IMAGE=' + previous + '\n')
                     if candidate_owned:
                         persist(rejected, candidate + '\n')
-                    backup_tool('cleanup')
+                    backup_tool('cleanup', owner, image=maintenance)
                     clear_transaction(marker)
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
@@ -325,6 +430,8 @@ def main():
                 except Exception:
                     notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings, 'host.update.rollback-failed')
                     raise
+            elif isinstance(error, NoSafeCheckpointError):
+                notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
             else:
                 notify(f'Production update to {candidate_version} failed before stopping the application.', settings, 'host.update.failed')
             raise
