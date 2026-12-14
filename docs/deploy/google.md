@@ -197,7 +197,7 @@ The app's hourly Drive uploader calls `Server.Drive`, which selects this same st
 (or the service-account fallback). Access tokens refresh automatically from the sealed refresh
 token. The backup container stages encrypted snapshots in `drive-outbox`; it does not receive
 the Google OAuth secret. The uploader puts copies under the chosen root's `Backups/weekly` or
-`Backups/monthly`, retaining the newest 12 copies per folder. See [Drive backup details](../deployment.md#a-second-independent-copy-in-google-drive).
+`Backups/monthly`, retaining the newest 12 copies per folder. See [Drive backup details](../deployment.md#a-second-copy-in-google-drive).
 
 Each pass tries the upload before sending `drive-backup-stuck`. That alert applies only
 to snapshots older than 36 hours that remain queued because Drive is disconnected or

@@ -1131,7 +1131,7 @@ only while no owner exists. For problems, see
 Open **Settings** → **Connections** as the owner to see integration status, and **Google accounts** to connect Google services.
 Follow [Google setup](google.md) and
 [Google Shared Drive setup](../deployment.md#file-storage-the-google-shared-drive-person-only-setup)
-for invites, file uploads, and the independent Drive backup copy. Optional
+for invites, file uploads, and the second backup copy in Drive. Optional
 notifications, invitation DMs, membership sync, and analytics are listed in
 [Configuration](../configuration.md).
 

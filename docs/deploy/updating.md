@@ -391,7 +391,7 @@ leaves that line alone. To turn enforcement back on later, follow
 Drive copies now go to `Backups/monthly` (or `Backups/weekly`), and only that folder is
 pruned, to its newest 12 copies. `Backups/daily` keeps the up to 30 daily copies made
 before 0.19.0 for good. They stay restorable (`drive-backup list --kind daily`,
-[Drive restore](../deployment.md#a-second-independent-copy-in-google-drive)); delete the
+[Drive restore](../deployment.md#a-second-copy-in-google-drive)); delete the
 folder by hand in Drive once you no longer want them.
 
 Daily copies still waiting in the outbox when you update (Drive was disconnected or

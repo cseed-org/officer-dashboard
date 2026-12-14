@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"officerdashboard/internal/setup/cfapi"
+	"officerdashboard/internal/setup/cffake"
 	"officerdashboard/internal/setup/discord"
 	"officerdashboard/internal/setup/discord/discordfake"
 	"officerdashboard/internal/setup/hostfiles"
@@ -77,6 +79,7 @@ type verifyInstall struct {
 	secrets  []string
 	services struct{ id, secret string }
 	bearer   string
+	reader   func(string) cfapi.Reader // the Cloudflare API, for the app's own token
 }
 
 func healthyServices() string {
@@ -90,6 +93,9 @@ func newVerifyInstall(t *testing.T) *verifyInstall {
 	v := &verifyInstall{t: t, dir: deployDir(t), owner: &memOwner{}, ps: healthyServices()}
 	v.discord = discordfake.New()
 	t.Cleanup(v.discord.Close)
+	cf := cffake.Start(nil)
+	t.Cleanup(cf.Close)
+	v.reader = func(tok string) cfapi.Reader { return cfapi.New(tok, cfapi.WithBaseURL(cf.URL), cfapi.WithRetry()) }
 	secrets, _ := json.Marshal(map[string]string{
 		"discord-client-secret": v.discord.ClientSecret, "tunnel-token": tunnelToken,
 		"backup-access-client-id": accessID, "backup-access-client-secret": accessSecret,
@@ -192,7 +198,7 @@ func (v *verifyInstall) run() verifyResult {
 	code := Run(context.Background(), args, Deps{
 		Getenv: func(string) string { return "" }, Stdout: &out, Stderr: &errb, ReadFile: os.ReadFile,
 		IsTerminal: func(int) bool { return false }, Stdin: strings.NewReader(stdin), Owner: v.owner,
-		Discord: c, Now: func() time.Time { return verifyNow }, HTTPClient: withFakeSigningKeys(v.t, v.world.Client(), 0),
+		Discord: c, Now: func() time.Time { return verifyNow }, HTTPClient: withFakeSigningKeys(v.t, v.world.Client(), 0), NewReader: v.reader,
 	})
 	r := verifyResult{code, out.String(), errb.String()}
 	for _, s := range v.secrets {
@@ -285,6 +291,54 @@ func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(v.discord.Requests(), " "), "webhook") {
 		t.Error("verify did more than check the client credentials with Discord")
+	}
+}
+
+// Verify warns, and never fails, when the dashboard's own Cloudflare token reaches the
+// account that holds the backup database. It finds out with GET requests only.
+func TestVerifyWarnsWhenTheAppTokenReachesTheBackups(t *testing.T) {
+	const list = "/accounts/" + cffake.AccountID + "/d1/database"
+	db := func(name string) cffake.Response {
+		return cffake.Response{Result: []any{map[string]any{"uuid": "d1", "name": name}}}
+	}
+	for _, c := range []struct {
+		name, want string
+		prefix     string
+		answer     cffake.Response
+	}{
+		{"same account", "pending          app token and backups", "", db("dashboard-backups")},
+		{"same account, named install", "pending          app token and backups", "staging-", db("staging-dashboard-backups")},
+		{"another account", "ok               app token and backups", "", db("membership")},
+		{"no D1 permission", "ok               app token and backups", "", cffake.Response{Status: 403, Code: 10000, Message: "Authentication error"}},
+		{"no answer", "info             app token and backups", "", cffake.Response{Status: 500, Code: 1, Message: "down"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := newVerifyInstall(t)
+			fake := cffake.Start(map[string]cffake.Response{list: c.answer})
+			t.Cleanup(fake.Close)
+			token := verifytest.Random(20)
+			v.secrets = append(v.secrets, token)
+			v.reader = func(tok string) cfapi.Reader {
+				if tok != token {
+					t.Error("not the dashboard's own token")
+				}
+				return cfapi.New(tok, cfapi.WithBaseURL(fake.URL), cfapi.WithRetry())
+			}
+			v.write("secrets/app/cloudflare-api-token", token, 0o400)
+			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_API_TOKEN_FILE=/run/secrets/app/cloudflare-api-token\nCLOUDFLARE_ACCOUNT_ID="+cffake.AccountID+"\nAPP_URL=")
+			v.state(map[string]any{
+				kit.StateNamePrefix: c.prefix, kit.StateServicesExpiry: verifyNow.AddDate(0, 0, 300).Format(time.RFC3339), kit.StateBackupsExpiry: verifyNow.AddDate(0, 0, 301).Format(time.RFC3339),
+			})
+			r := v.run()
+			if r.code != 0 || !strings.Contains(r.stdout, c.want) {
+				t.Errorf("exit %d, want 0 and %q:\n%s", r.code, c.want, r.stdout)
+			}
+			for _, req := range fake.Requests() {
+				if req.Method != "GET" || req.Path != list {
+					t.Errorf("sent %s %s", req.Method, req.Path)
+				}
+			}
+		})
 	}
 }
 
