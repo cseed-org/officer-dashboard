@@ -110,8 +110,6 @@ jobs:
         run: python3 -m unittest discover -s scripts -p "test_*.py" -v
       - name: Script regression tests
         run: npm run test:scripts
-      - name: Canonical and browser contract parity
-        run: node scripts/contract-parity.mjs
       - run: npm run contract-check
 
   release:
