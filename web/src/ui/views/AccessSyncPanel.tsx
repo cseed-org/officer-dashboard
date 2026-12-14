@@ -1,5 +1,5 @@
 import { createContext, type ComponentChildren } from 'preact';
-import { useContext, useState } from 'preact/hooks';
+import { useContext, useEffect, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { AccessState, AccessSyncItem, AccessSyncStatus } from '../../lib/contracts';
@@ -176,6 +176,14 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
       setBusy(false);
     }
   };
+  // The status an approval was sent from: until the sync has acted on it, say so instead of offering it again.
+  const [approved, setApproved] = useState<AccessSyncStatus | null>(null);
+  const syncing = !!approved && !s.paused && s.lastSuccessAt === approved.lastSuccessAt && s.failures === approved.failures && (!s.held || s.held.fingerprint === approved.held?.fingerprint);
+  useEffect(() => {
+    if (!syncing) return;
+    const again = setTimeout(onChanged, 3000);
+    return () => clearTimeout(again);
+  }, [syncing, s]);
   const state = accessSyncState(s);
   const held = s.held;
   const takeOverHint = isOwner ? 'Remove them by hand, or take them over below.' : 'Remove them by hand; only an owner can take them over.';
@@ -218,10 +226,10 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
           </p>
         </>
       )}
-      {s.canManage ? (
+      {syncing ? null : s.canManage ? (
         held.approvable ? (
           <div class="action-row">
-            <button class="btn btn--primary" disabled={busy} data-access-approve onClick={() => run(() => api('accessSyncApprove', { body: { fingerprint: held.fingerprint } }))}>
+            <button class="btn btn--primary" disabled={busy} data-access-approve onClick={() => run(async () => { await api('accessSyncApprove', { body: { fingerprint: held.fingerprint } }); setApproved(s); })}>
               {held.plan.preview ? 'Start syncing' : 'Approve these changes'}
             </button>
           </div>
@@ -310,10 +318,12 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
         Pause sync
       </button>
     ));
-  const failed = error && (
+  const failed = error ? (
     <p class="notice notice--negative" role="alert">
       {error}
     </p>
+  ) : syncing && (
+    <p class="notice" role="status" data-access-syncing>Approved, syncing…</p>
   );
   if (plain) {
     const others = s.plan && !s.plan.preview ? s.plan.unrecorded.length + s.plan.byHand.length : 0;

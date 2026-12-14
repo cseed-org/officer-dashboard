@@ -189,6 +189,24 @@ test('an owner reviews the switch-on preview, sees invite grants and aliases, an
   expect(errors).toEqual([]);
 });
 
+test('after an approval the panel waits for the sync instead of offering the same button', async ({ page }) => {
+  let current = preview(true);
+  const sent = await mockSync(page, () => current);
+  await devLogin(page, 'coordinator');
+  await page.goto(PANEL);
+  await settle(page);
+  const panel = settingsPanel(page, 'sign-in-list').locator('[data-access-sync]');
+  const reloaded = page.waitForResponse((r) => r.url().endsWith('/api/admin/access-sync'));
+  await panel.locator('[data-access-approve]').click();
+  await reloaded; // still the held preview: the sync has not run yet
+  await expect(panel.locator('[data-access-syncing]')).toHaveText('Approved, syncing…');
+  await expect(panel.locator('[data-access-approve]')).toHaveCount(0);
+  current = base({ canManage: true, lastSuccessAt: '2026-11-28T18:01:00.000Z' });
+  await expect(panel.locator('[data-access-sync-summary]')).toHaveText('On');
+  await expect(panel.locator('[data-access-syncing]')).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+});
+
 test('the old Setup address says the sign-in list is waiting for approval, and the owner approves it from there', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'owner dev sign-in needs a local server without DEV_AUTH_KEY');
   const errors = watchErrors(page);
