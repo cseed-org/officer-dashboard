@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import types
 import unittest
 from unittest.mock import patch
 
@@ -30,6 +31,9 @@ update = load('updater', ROOT / 'scripts/update')
 backup = load('backup', ROOT / 'server/deploy/backup.py')
 OLD = 'example/dashboard@sha256:' + 'a' * 64
 NEW = 'example/dashboard@sha256:' + 'b' * 64
+NEWER = 'example/dashboard@sha256:' + 'c' * 64
+# What dashboard-backup says about a checkpoint that it keeps because it cannot attribute it.
+UNOWNED = 'an earlier copy of the database, .update-before.db, could not be matched to the update that saved it; it was kept'
 
 
 class DiscordSettingsTests(unittest.TestCase):
@@ -62,8 +66,11 @@ class UpdateTests(unittest.TestCase):
         self.alerts = []
         self.new_version = '0.18.0'
         self.revision = '86b8600' + 'a' * 33
-        self.safe_checkpoint = {OLD: '1', NEW: '1'}  # the image label, '' on 1.0.0 and older
-        self.checkpoint_version = {OLD: '1', NEW: '1'}  # what the binary itself answers
+        self.safe_checkpoint = {OLD: '1', NEW: '1', NEWER: '1'}  # the image label, '' on 1.0.0 and older
+        self.checkpoint_version = {OLD: '1', NEW: '1', NEWER: '1'}  # what the binary itself answers
+        self.update_tool = {OLD: '1', NEW: '1', NEWER: '1'}  # the label, '' on images whose cleanup trusts any checkpoint
+        self.update_tool_version = {OLD: '1', NEW: '1', NEWER: '1'}
+        self.foreign = False  # the checkpoint has no record of the update that saved it
         self.probes = []
         self.managed_source = None  # the managed bind source `docker compose config` reports
 
@@ -116,11 +123,17 @@ class UpdateTests(unittest.TestCase):
                 if self.safe_checkpoint[args[3]] is None:
                     raise subprocess.CalledProcessError(1, args)
                 return self.safe_checkpoint[args[3]]
+            if 'officerdashboard.update-tool' in args[5]:
+                return self.update_tool[args[3]]
             if 'org.opencontainers.image.version' in args[5]:
                 return self.new_version if args[3] == NEW else '0.17.0'
             return self.revision
         if args[:2] == ['docker', 'run']:
             self.probes.append(args)
+            if args[-1] == 'update-tool-version':
+                if self.update_tool_version[args[-2]] is None:
+                    raise subprocess.CalledProcessError(1, args)
+                return self.update_tool_version[args[-2]]
             if self.checkpoint_version[args[-2]] is None:  # 1.0.0: unknown backup command
                 raise subprocess.CalledProcessError(1, args)
             return self.checkpoint_version[args[-2]]
@@ -134,12 +147,16 @@ class UpdateTests(unittest.TestCase):
             raise RuntimeError('dashboard stopped; backup stop failed')
         if args[0] == 'stop' and self.rollback_failure and self.db == 'migrated':
             raise RuntimeError('rollback stop failed')
+        if command == 'sink-check' and self.failure == 'sink':
+            raise RuntimeError('sink offline')
         if command == 'backup' and args[0] == 'run':
             if self.failure == 'backup':
                 self.failure = None
                 raise RuntimeError('sink offline')
             return 'a' * 32
         if command == 'checkpoint':
+            if self.foreign:
+                raise RuntimeError('a checkpoint already exists')
             self.assertIsNone(self.checkpoint, 'original checkpoint overwritten')
             self.checkpoint = self.db
         if command == 'migrate' and self.failure == 'migrate':
@@ -156,13 +173,17 @@ class UpdateTests(unittest.TestCase):
                 raise RuntimeError('there is no checkpoint')
             self.db = self.checkpoint
         if command == 'cleanup':
+            if self.foreign and self.update_tool[env['DASHBOARD_IMAGE']] == '1':
+                if args[-1] == '--leftover':
+                    raise subprocess.CalledProcessError(1, args, stderr='Backup cleanup failed: ' + UNOWNED + '\n')
+                raise RuntimeError('the checkpoint was not saved by this update')
             self.checkpoint = None
         return ''
 
-    def poll(self):
+    def poll(self, *options, image=NEW):
         cwd = Path.cwd()
         try:
-            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg)), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]):
+            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg)), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', image, *options]):
                 update.main()
         finally:
             os.chdir(cwd)
@@ -209,7 +230,7 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(args[4], 'registry.example.org/club/dashboard:prod')
                 return '{"digest":"sha256:' + 'b' * 64 + '"}'
             if args[:3] == ['docker', 'image', 'inspect']:
-                return '1' if 'officerdashboard.checkpoint' in args[5] else '0.18.0'
+                return '1' if 'officerdashboard.' in args[5] else '0.18.0'
             if args[:2] == ['docker', 'run']:
                 return '1'
             if args[8:9] == ['config']:
@@ -254,7 +275,7 @@ class UpdateTests(unittest.TestCase):
                         return '{"digest":"sha256:' + 'b' * 64 + '"}'
                     if args[8:9] == ['config']:
                         return self.compose_config()
-                    if 'officerdashboard.checkpoint' in args[-1] or args[:2] == ['docker', 'run']:
+                    if 'officerdashboard.' in args[-1] or args[:2] == ['docker', 'run']:
                         return '1'
                     return ''
                 cwd = Path.cwd()
@@ -296,6 +317,217 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse((self.deploy / 'rejected-prod-image').exists())
         self.poll()
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+
+    def poll_at(self, minute, *options, failure=None, image=NEW):
+        """One poll at that minute; True when it tried to update."""
+        self.failure = failure
+        calls = len(self.calls)
+        clock = types.SimpleNamespace(time=lambda: 1_800_000_000 + minute * 60, sleep=lambda _: None)
+        with patch.object(update, 'time', clock):
+            if failure:
+                with contextlib.suppress(RuntimeError):
+                    self.poll(*options, image=image)
+            else:
+                self.poll(*options, image=image)
+        return len(self.calls) > calls
+
+    def test_each_new_try_after_a_lasting_failure_waits_longer(self):
+        # The timer polls every five minutes; the cause lasts all day.
+        for failure in ('backup', 'sidecar', 'sink'):
+            with self.subTest(failure=failure):
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.db = 'before'
+                self.alerts.clear()
+                tries = [minute for minute in range(0, 24 * 60, 5) if self.poll_at(minute, failure=failure)]
+                self.assertEqual(tries, [0, 5, 65, 425, 785, 1145])
+                self.assertEqual(len(self.alerts), len(tries))
+                self.assertNotIn('--retry', self.alerts[0])  # the next poll tries again
+                self.assertIn('in 1 h', self.alerts[1])
+                self.assertIn('in 6 h', self.alerts[2])
+                self.assertIn('--retry', self.alerts[2])
+                self.assertFalse((self.deploy / 'rejected-prod-image').exists())
+                (self.deploy / 'update-retry.json').unlink()
+        self.assertTrue(self.poll_at(0))
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+
+    def test_retry_and_a_newly_approved_image_do_not_wait(self):
+        for options, image in [(['--retry'], NEW), ([], NEWER)]:
+            with self.subTest(options=options, image=image):
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.db = 'before'
+                for minute in (0, 5):
+                    self.assertTrue(self.poll_at(minute, failure='backup'))
+                with patch('sys.stderr', new_callable=io.StringIO) as journal:
+                    self.assertFalse(self.poll_at(10))
+                self.assertIn('--retry', journal.getvalue())
+                self.assertTrue(self.poll_at(10, *options, image=image))
+                self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], image)
+                self.assertFalse((self.deploy / 'update-retry.json').exists())
+
+    def test_another_approved_image_ends_the_wait(self):
+        # The club approves the installed or a rejected image, then the failing one again.
+        (self.deploy / 'rejected-prod-image').write_text(NEWER + '\n')
+        for between in (OLD, NEWER):
+            with self.subTest(between=between):
+                self.assertEqual([self.poll_at(minute, failure='backup') for minute in (0, 5, 65, 70)], [True, True, True, False])
+                self.assertFalse(self.poll_at(75, image=between))
+                self.assertFalse((self.deploy / 'update-retry.json').exists())
+                self.assertTrue(self.poll_at(80, failure='backup'))
+                self.assertTrue(self.poll_at(85, failure='backup'))
+                (self.deploy / 'update-retry.json').unlink()
+
+    def test_failed_retry_of_a_rejected_image_asks_for_another_retry(self):
+        # What rejected the image still holds, so no later poll tries it again by itself.
+        (self.deploy / 'rejected-prod-image').write_text(NEW + '\n')
+        for minute, failure in ((0, 'backup'), (5, 'sink'), (10, 'sidecar')):
+            with self.subTest(failure=failure):
+                self.assertTrue(self.poll_at(minute, '--retry', failure=failure))
+                self.assertIn('not tried again automatically', self.alerts[-1])
+                self.assertIn('--retry', self.alerts[-1])
+                self.assertNotIn('Next try', self.alerts[-1])
+        self.assertFalse(any(self.poll_at(minute) for minute in range(15, 48 * 60, 5)))
+        self.assertTrue(self.poll_at(48 * 60, '--retry'))
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+
+    def test_unusable_wait_record_never_blocks_an_update(self):
+        for contents in ['', '[]', '{}', '{"candidate": "%s", "failures": "x", "failed_at": 0}' % NEW,
+                         json.dumps({'candidate': NEW, 'failures': 3, 'failed_at': 1_900_000_000}),  # the clock was set back
+                         '{"candidate": "%s", "failures": %s, "failed_at": 0}' % (NEW, '9' * 4300),
+                         '{"candidate": "%s", "failures": 1e999, "failed_at": 0}' % NEW,
+                         '{"candidate": "%s", "failures": true, "failed_at": 0}' % NEW,
+                         '{"candidate": "%s", "failures": -1, "failed_at": 1800000000}' % NEW,
+                         '{"candidate": "%s", "failures": 3, "failed_at": NaN}' % NEW,
+                         '{"candidate": "%s", "failures": 3, "failed_at": %s}' % (NEW, '9' * 4000),
+                         '[' * 100_000]:
+            with self.subTest(contents=contents[:120]):
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                (self.deploy / 'update-retry.json').write_text(contents)
+                self.db = 'before'
+                self.assertTrue(self.poll_at(0))
+                # Nor does it get in the way of bringing the previous version back.
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.db = 'before'
+                (self.deploy / 'update-retry.json').write_text(contents)
+                self.assertTrue(self.poll_at(0, failure='backup'))
+                self.assert_previous_is_back()
+                self.assertEqual((self.deploy / 'update-retry.json').read_text()[:200],
+                                 json.dumps({'candidate': NEW, 'failures': 1, 'failed_at': 1_800_000_000}) + '\n')
+
+    def assert_previous_is_back(self):
+        """The last start was the previous version's, it was healthy and nothing stopped it. What
+        is cleaned up after that has its own tests."""
+        start = max(i for i, (args, _) in enumerate(self.calls) if args[0] == 'up')
+        self.assertEqual(self.calls[start:start + 2], [(['up', '-d', '--no-deps', 'dashboard', 'backup'], OLD),
+                                                       (['exec', '-T', 'dashboard', '/app/dashboard', 'healthcheck'], OLD)])
+        self.assertNotIn('stop', [args[0] for args, _ in self.calls[start:]])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], OLD)
+
+    def test_failing_to_record_a_wait_does_not_stop_the_recovery(self):
+        persist = update.persist
+        for error in (OSError('disk full'), ValueError('too many digits'), RecursionError()):
+            with self.subTest(error=error):
+                attempts = []
+                def broken(path, value, mode=None):
+                    if path.name == 'update-retry.json':
+                        attempts.append(value)
+                        raise error
+                    persist(path, value, mode)
+                with patch.object(update, 'persist', broken):
+                    self.poll_at(0, failure='backup')
+                self.assertEqual(len(attempts), 1, 'the updater did not try to record the wait')
+                self.assert_previous_is_back()
+                self.assertIn('Original database retained', self.alerts[-1])
+
+    def test_unremovable_wait_record_does_not_skip_the_checkpoint_cleanup(self):
+        (self.deploy / 'update-retry.json').mkdir()
+        self.poll()
+        self.assertIsNone(self.checkpoint)
+        self.assertEqual(self.alerts, ['Production update succeeded: 0.18.0'])
+
+    def test_unusable_sink_stops_nothing(self):
+        self.failure = 'sink'
+        with self.assertRaisesRegex(RuntimeError, 'sink offline'):
+            self.poll()
+        self.assertNotIn('stop', [args[0] for args, _ in self.calls])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        self.assertIn('before stopping the application', self.alerts[0])
+
+    def test_refused_sink_check_removes_no_earlier_copy(self):
+        self.checkpoint, self.failure = 'earlier', 'sink'
+        with self.assertRaisesRegex(RuntimeError, 'sink offline'):
+            self.poll()
+        self.assertEqual(self.checkpoint, 'earlier')
+        self.assertFalse([args for args, _ in self.calls if 'cleanup' in args])
+
+    def test_copy_of_unknown_origin_is_kept_and_reported_before_anything_stops(self):
+        self.checkpoint, self.foreign = 'theirs', True
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.poll()
+        self.assertEqual(self.checkpoint, 'theirs')
+        self.assertNotIn('stop', [args[0] for args, _ in self.calls])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        message, = self.alerts
+        self.assertIn('before stopping the application', message)
+        self.assertIn('/data/.update-before.db', message)
+        self.assertIn('diagnostic("' + UNOWNED + '")', (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8'))
+
+    def test_tool_that_trusts_any_checkpoint_is_not_used(self):
+        # Both images save a checkpoint safely, but only one refuses to remove a copy that this
+        # update did not save. Such a copy appears after the leftovers were removed.
+        def command(args, env=None):
+            result = self.run_command(args, env)
+            if args[-1] == 'backup' and args[8] == 'run':
+                self.checkpoint, self.foreign = 'theirs', True
+            return result
+        for old, new, tool in (('', '1', NEW), ('1', '', OLD), ('1', '1', OLD)):
+            with self.subTest(old=old, new=new):
+                self.update_tool = {OLD: old, NEW: new}
+                self.checkpoint, self.foreign = None, False
+                self.calls.clear()
+                with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                        self.deploy), self.assertRaisesRegex(RuntimeError, 'not saved by this update'):
+                    update.main()
+                self.assertEqual(self.checkpoint, 'theirs')
+                self.assertEqual({image for name, image in self.maintenance_images() if name != 'backup'}, {tool})
+                self.assertIn((['up', '-d', '--no-deps', 'dashboard', 'backup'], OLD), self.calls)
+                self.assertEqual(self.db, 'before')
+                self.assertIn('Retain /data/.update-before.db', notify.call_args.args[0])
+                marker = self.recovery_marker()
+                self.assertEqual((marker['phase'], marker['maintenance']), ('original-ready', tool))
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def test_update_stops_nothing_when_no_tool_tells_checkpoints_apart(self):
+        for label, answer, reason in (('', '1', 'Nothing was stopped'), ('1', None, 'does not match its label')):
+            with self.subTest(label=label):
+                self.update_tool = {OLD: label, NEW: label}
+                self.update_tool_version = {OLD: answer, NEW: answer}
+                self.calls.clear()
+                with self.assertRaisesRegex(update.NoSafeCheckpointError, reason):
+                    self.poll()
+                self.assertEqual([args[0] for args, _ in self.calls], ['config', 'pull'])
+
+    def test_recovery_accepts_an_image_without_the_newer_tool(self):
+        # A marker from before can name one, and it restores its own checkpoint safely.
+        self.update_tool[NEW], self.update_tool_version[NEW] = '', None
+        self.assertEqual(self.operator('--check-image', NEW)[0], 0)
+
+    def test_release_image_carries_the_update_tool_label(self):
+        dockerfile = (ROOT / 'server/Dockerfile').read_text()
+        self.assertIn('LABEL officerdashboard.update-tool="1"\n', dockerfile[dockerfile.index(' AS runtime\n'):])
+        tool = (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8')
+        self.assertIn('const updateToolVersion = "1"', tool)
+        self.assertIn('case "sink-check":', tool)
+        self.assertEqual((update.UPDATE_TOOL, update.UPDATE_TOOL_VERSION), ('officerdashboard.update-tool', '1'))
+
+    def test_update_that_saved_no_checkpoint_removes_none(self):
+        # A checkpoint that appears after the leftover cleanup was saved by somebody else.
+        self.failure = 'backup'
+        with self.assertRaisesRegex(RuntimeError, 'sink offline'):
+            self.poll()
+        self.assertEqual([args[-1] for args, _ in self.calls if 'cleanup' in args], ['--leftover'])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
 
     def test_leftover_checkpoint_of_a_closed_update_is_removed_first(self):
         # A failed cleanup after an earlier, committed update leaves its checkpoint behind.
@@ -363,7 +595,7 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'candidate startup failed'):
             self.poll()
         self.assertEqual(self.maintenance_images(), [
-            ('cleanup', NEW), ('backup', OLD), ('checkpoint', NEW), ('rollback', NEW), ('cleanup', NEW)])
+            ('sink-check', NEW), ('cleanup', NEW), ('backup', OLD), ('checkpoint', NEW), ('rollback', NEW), ('cleanup', NEW)])
         self.assertEqual(self.db, 'before')
 
     def test_installed_image_with_the_fix_keeps_its_own_checkpoint_tool(self):
@@ -374,7 +606,7 @@ class UpdateTests(unittest.TestCase):
                 self.calls.clear()
                 self.poll()
                 self.assertEqual(self.maintenance_images(), [
-                    ('cleanup', OLD), ('backup', OLD), ('checkpoint', OLD), ('cleanup', OLD)])
+                    ('sink-check', OLD), ('cleanup', OLD), ('backup', OLD), ('checkpoint', OLD), ('cleanup', OLD)])
 
     def test_marker_names_the_image_to_recover_with(self):
         for previous, expected in (('', NEW), ('1', OLD)):
@@ -393,7 +625,7 @@ class UpdateTests(unittest.TestCase):
         self.assertIn(OLD, self.state.read_text())
         message, = self.alerts
         self.assertIn('not started', message)
-        self.assertIn('newer than 1.0.0', message)
+        self.assertIn('newer than 1.1.0', message)  # 1.1.0 saves a checkpoint safely, but its cleanup trusts any ID
 
     def test_release_image_carries_the_label_the_updater_looks_for(self):
         dockerfile = (ROOT / 'server/Dockerfile').read_text()
@@ -703,11 +935,11 @@ class UpdateTests(unittest.TestCase):
     def test_binary_is_asked_without_data_secrets_or_network(self):
         self.safe_checkpoint[OLD] = ''  # an unlabelled binary is never run
         self.poll()
-        probe, = self.probes
-        self.assertEqual(probe[-2:], [NEW, 'checkpoint-version'])
-        self.assertEqual(probe[probe.index('--network') + 1], 'none')
-        self.assertIn('--pull=never', probe)
-        self.assertFalse({'-v', '--volume', '--mount', '-e', '--env', '--env-file'} & set(probe))
+        self.assertEqual([probe[-2:] for probe in self.probes], [[NEW, 'checkpoint-version'], [NEW, 'update-tool-version']])
+        for probe in self.probes:
+            self.assertEqual(probe[probe.index('--network') + 1], 'none')
+            self.assertIn('--pull=never', probe)
+            self.assertFalse({'-v', '--volume', '--mount', '-e', '--env', '--env-file'} & set(probe))
 
     def test_cleanup_says_what_it_may_remove(self):
         self.poll()

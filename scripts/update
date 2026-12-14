@@ -73,6 +73,10 @@ DELIVERY_FAILURES = {
 
 SAFE_CHECKPOINT = 'officerdashboard.checkpoint'  # server/Dockerfile: 1.0.0 and older lack this label
 CHECKPOINT_VERSION = '1'  # checkpointVersion in server/cmd/dashboard-backup
+UPDATE_TOOL = 'officerdashboard.update-tool'  # server/Dockerfile: cleanup keeps what it cannot attribute, and sink-check
+UPDATE_TOOL_VERSION = '1'  # updateToolVersion in server/cmd/dashboard-backup
+# unownedCheckpoint in server/cmd/dashboard-backup
+UNOWNED_CHECKPOINT = 'an earlier copy of the database, .update-before.db, could not be matched to the update that saved it; it was kept'
 
 
 class NoSafeCheckpointError(RuntimeError):
@@ -82,21 +86,33 @@ class NoSafeCheckpointError(RuntimeError):
 
 def safe_backup_tool(name, image):
     """Whether the image's dashboard-backup checks a checkpoint before it saves or restores
-    one. Raises when that cannot be told, or when the image says so and its tool does not."""
+    one. That is enough to recover an interrupted update; a new one needs update_tool too."""
+    return tool_answers(name, image, SAFE_CHECKPOINT, 'checkpoint-version', CHECKPOINT_VERSION)
+
+
+def update_tool(name, image):
+    """Whether the image's dashboard-backup also has what a new update relies on: cleanup that
+    keeps a checkpoint this update did not save, and sink-check."""
+    return tool_answers(name, image, UPDATE_TOOL, 'update-tool-version', UPDATE_TOOL_VERSION)
+
+
+def tool_answers(name, image, key, question, version):
+    """Whether the image's label and its dashboard-backup both name that version. Raises when
+    that cannot be told, or when the image says so and its tool does not."""
     try:
-        label = run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + SAFE_CHECKPOINT + '"}}'])
+        label = run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + key + '"}}'])
     except (OSError, subprocess.CalledProcessError):
         raise NoSafeCheckpointError('the ' + name + ' image could not be inspected. Check Docker on the host. Nothing was stopped.') from None
-    if label != CHECKPOINT_VERSION:
+    if label != version:
         return False
     # A label can be inherited or stale, so ask the binary, without data, settings or network:
     # a binary that does not know the question must not act on it or send an alert.
     try:
         answer = run(['docker', 'run', '--rm', '--pull=never', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
-                      '--entrypoint', '/app/dashboard-backup', image, 'checkpoint-version'])
+                      '--entrypoint', '/app/dashboard-backup', image, question])
     except (OSError, subprocess.CalledProcessError):
         answer = ''
-    if answer != CHECKPOINT_VERSION:
+    if answer != version:
         raise NoSafeCheckpointError('the backup tool in the ' + name + ' image does not match its label, or could not be run. Nothing was stopped.')
     return True
 
@@ -104,12 +120,63 @@ def safe_backup_tool(name, image):
 def maintenance_image(previous, candidate):
     """The image whose dashboard-backup saves, restores and cleans up the checkpoint: the
     installed one when it does that safely, and the approved candidate only when the
-    installed one does not (the first update from 1.0.0 or older)."""
+    installed one does not (the first update from 1.1.0 or older: 1.1.0 checks a
+    checkpoint, but its cleanup can remove one that another command saved)."""
     for name, image in (('installed', previous), ('approved', candidate)):
-        if safe_backup_tool(name, image):
+        if safe_backup_tool(name, image) and update_tool(name, image):
             return image
     raise NoSafeCheckpointError('neither the installed nor the approved image can save the database safely during an update. '
-                                'Approve a release newer than 1.0.0. Nothing was stopped.')
+                                'Approve a release newer than 1.1.0. Nothing was stopped.')
+
+
+# Seconds to wait after the first, second and every later failure in a row that does not
+# reject the image. The first is 0, so a short outage only costs one poll of the timer.
+RETRY_WAITS = (0, 3600, 6 * 3600)
+
+
+def retry_wait(failures):
+    return RETRY_WAITS[min(failures, len(RETRY_WAITS)) - 1]
+
+
+# These three only decide when to try again. None of them may raise: the update and the recovery
+# of the previous version must go on without them.
+MAX_FAILURES = 10_000
+
+
+def earlier_failures(path, candidate):
+    """How often this candidate failed in a row, and the seconds left before its next try.
+    A record that is not exactly what record_failure writes, or that is from the future
+    because the clock was set back, counts as none and is removed, as is that of another image."""
+    try:
+        saved = json.loads(path.read_text())
+        failures, failed_at, now = saved['failures'], saved['failed_at'], time.time()
+        if (saved['candidate'] != candidate or type(failures) is not int or not 1 <= failures <= MAX_FAILURES
+                or type(failed_at) not in (int, float) or not 0 <= failed_at <= now):
+            raise ValueError
+        return failures, max(0, failed_at + retry_wait(failures) - now)
+    except Exception:
+        forget_failures(path)
+        return 0, 0
+
+
+def record_failure(path, candidate, failures):
+    """Saves that this candidate failed that often in a row. Returns what the alert says about
+    the next try."""
+    failures = min(failures, MAX_FAILURES)
+    try:
+        persist(path, json.dumps({'candidate': candidate, 'failures': failures, 'failed_at': time.time()}) + '\n')
+    except Exception:
+        print('Cannot record the failed try; the next poll tries again', file=sys.stderr)
+        return ''
+    hours = retry_wait(failures) // 3600
+    return f' Next try in {hours} h at the earliest; scripts/update --retry tries at once.' if hours else ''
+
+
+def forget_failures(path):
+    try:
+        path.unlink(missing_ok=True)
+    except Exception:
+        print('Cannot remove ' + path.name, file=sys.stderr)
 
 
 def refuse(message):
@@ -259,7 +326,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--deploy-dir', default=str(Path(__file__).resolve().parents[1] / 'server/deploy'))
     parser.add_argument('--image', help='explicit immutable image for isolated rehearsal')
-    parser.add_argument('--retry', action='store_true', help='retry a previously rolled-back digest')
+    parser.add_argument('--retry', action='store_true', help='retry a digest that was rolled back, or that waits after a failure')
     parser.add_argument('--verify-discord', action='store_true', help='send marked Discord tests from the updater, dashboard, backup service and Worker, then exit')
     parser.add_argument('--check-image', metavar='IMAGE', help='for recovery: check that the backup tool of this image@sha256 digest is safe to restore with, then exit')
     parser.add_argument('--mark-original-ready', action='store_true', help='for recovery: record that the original database is back, before the previous image starts, then exit')
@@ -316,10 +383,18 @@ def main():
             candidate = image_name + '@' + inspection['digest']
         if not re.fullmatch(r'[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}', candidate):
             raise ValueError('candidate must be pinned by digest')
+        # Before any early return, so that approving another image always ends the wait.
+        waiting = deploy / 'update-retry.json'
+        failures, left = earlier_failures(waiting, candidate)
         if candidate == previous:
             return
         rejected = deploy / 'rejected-prod-image'
-        if not args.retry and rejected.exists() and rejected.read_text().strip() == candidate:
+        was_rejected = rejected.exists() and rejected.read_text().strip() == candidate
+        if was_rejected and not args.retry:
+            return
+        if left and not args.retry:
+            print(f'The approved image failed to update {failures} times in a row. Next try in {left / 3600:.1f} h at the earliest; '
+                  'scripts/update --retry tries at once.', file=sys.stderr)
             return
         base = ['docker', 'compose', '--env-file', str(deploy / '.env'), '--env-file', str(state), '-f', str(deploy / 'compose.cloudflare.yml')]
         def compose(*arguments, image=None):
@@ -327,6 +402,10 @@ def main():
             return run(base + list(arguments), env)
         def backup_tool(*command, image=None):
             return compose('run', '--rm', '--no-deps', '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
+        def next_try():
+            if was_rejected:  # it still is: every poll returns above
+                return ' This version was rejected before, so it is not tried again automatically. Fix the cause, then run scripts/update --retry again.'
+            return record_failure(waiting, candidate, failures + 1)
         def health(image):
             for _ in range(30):
                 try:
@@ -336,7 +415,7 @@ def main():
                     time.sleep(2)
             raise RuntimeError('health check failed')
         # The previous image must include the backup client; bootstrap upgrades are manual.
-        stopped = swapped = checkpoint = candidate_owned = False
+        stopped = swapped = saving = checkpoint = candidate_owned = False
         # The recovery marker, completed with the maintenance image below. The checkpoint records
         # the same ID, so recovery can tell that the two belong together. Each phase is on disk
         # before what it allows:
@@ -367,8 +446,12 @@ def main():
             compose('pull', 'dashboard', image=candidate)
             candidate_version = image_version(candidate)
             maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
-            # No marker means the last update is closed, so any checkpoint still in the data volume
-            # is a leftover. Remove it first: one found beside the marker is then always this update's.
+            # A backup that the sink would refuse must not cost a stop of production, or the
+            # leftovers below.
+            backup_tool('sink-check', image=maintenance)
+            # No marker means the last update is closed, so the checkpoint of an update still in the
+            # data volume is a leftover. Remove it first: one found beside the marker is then always
+            # this update's. A copy that no update recorded is kept, and ends the update here.
             backup_tool('cleanup', '--leftover', image=maintenance)
             enter('started')
             stopped = True  # stop can partially succeed before reporting failure
@@ -376,6 +459,7 @@ def main():
             snapshot = backup_tool('backup')
             # Preserve the stopped original until success. Temporary copies stay in the data
             # volume, with its normal SQLite access controls; no decryption key is on the host.
+            saving = True  # it can leave files behind before reporting failure
             backup_tool('checkpoint', owner, image=maintenance)
             checkpoint = True
             try:
@@ -401,6 +485,7 @@ def main():
                 backup_tool('cleanup', owner, image=maintenance)
             except Exception:
                 notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
+            forget_failures(waiting)
             notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
         except Exception as error:
             if stopped:
@@ -410,7 +495,7 @@ def main():
                         enter('rolling-back')
                         backup_tool('rollback', owner, image=maintenance)
                     enter('original-ready')
-                    if not swapped:
+                    if saving and not swapped:
                         # The candidate never opened the live database, so its checkpoint has no
                         # use left. The cleanup below reports a failure; do not delay the restart.
                         try:
@@ -422,18 +507,27 @@ def main():
                     persist(state, 'DASHBOARD_IMAGE=' + previous + '\n')
                     if candidate_owned:
                         persist(rejected, candidate + '\n')
-                    backup_tool('cleanup', owner, image=maintenance)
+                    if saving:
+                        backup_tool('cleanup', owner, image=maintenance)
                     clear_transaction(marker)
+                    # The previous version is back. When the image is not to blame it is tried again,
+                    # but not on every poll.
+                    retry_note = '' if candidate_owned else next_try()
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
-                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}', settings, 'host.update.reverted')
+                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{retry_note}', settings, 'host.update.reverted')
                 except Exception:
                     notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings, 'host.update.rollback-failed')
                     raise
             elif isinstance(error, NoSafeCheckpointError):
+                # A refused preflight costs production nothing and names its fix, so it does not wait.
                 notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
             else:
-                notify(f'Production update to {candidate_version} failed before stopping the application.', settings, 'host.update.failed')
+                kept = ''
+                if UNOWNED_CHECKPOINT in str(getattr(error, 'stderr', '')):
+                    kept = (' /data/.update-before.db is a copy of the database of unknown origin and was kept. '
+                            'See "A checkpoint of unknown origin" in the update recovery runbook.')
+                notify(f'Production update to {candidate_version} failed before stopping the application.{kept}{next_try()}', settings, 'host.update.failed')
             raise
 
 if __name__ == '__main__':

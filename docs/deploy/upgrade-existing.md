@@ -135,7 +135,10 @@ Google Auth Platform → Clients → the web client, remove the redirect URI
 explains what the updater does and why.*
 
 Every five minutes `scripts/update` compares `:prod` to `prod-image.env`. On change it
-pulls the candidate by digest, stops the app and backup service to freeze writes, and requires a fresh
+pulls the candidate by digest and asks the backup Worker whether it would take a backup now
+(`dashboard-backup sink-check`: it is reachable, accepts the credentials and has daily budget
+left). If not, the update ends there and nothing is stopped. Otherwise it
+stops the app and backup service to freeze writes, and requires a fresh
 encrypted D1 snapshot plus download verification. Snapshot failure restarts the old app.
 It keeps a temporary local SQLite checkpoint, applies candidate migrations to a second
 copy, starts the candidate, and checks the real `/api/health` via `dashboard healthcheck`.
@@ -158,19 +161,30 @@ only the file the checksum covers, and restores in one SQLite transaction. If it
 the live database stays as it was. If it is interrupted, the live database is either as it
 was or the complete restored copy: keep the services stopped and run the rollback again
 before anything may write. Files left by an earlier update are never reused: each update
-removes them before it stops the app.
+removes them before it stops the app, once the sink check has passed. A `.update-before.db`
+that does not match the record of an update is kept instead, and the update ends there: see
+[A checkpoint of unknown origin](#a-checkpoint-of-unknown-origin).
 
 The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
 make these checks, so on the first update from one of them the updater uses the approved
-image's `dashboard-backup` instead. It only copies and checks the old database. A label on
-the image says whether its tool is safe, and the updater asks the tool itself before it
-relies on that. If neither image can do it safely, or an image cannot be checked, the
-update ends before anything is stopped.
+image's `dashboard-backup` instead. It only copies and checks the old database. It does the
+same for 1.1.0, whose tool makes these checks but can still remove a checkpoint that the
+update did not save. So the approved release must be newer than 1.1.0 then. Labels on the image say what its tool can do, and
+the updater asks the tool itself before it relies on that. If neither image can do it
+safely, or an image cannot be checked, the update ends before anything is stopped. The
+sink check runs from the same image.
 
 Discord receives success, rollback or rollback-failed status without credentials or
 subprocess logs. After successful rollback the rejected digest is recorded; the timer
 skips it until `:prod` changes, protecting scheduled backups from repeated failed-update
-snapshots. Use `scripts/update --retry` only after resolving the cause. A failed rollback
+snapshots. A failure that does not reject the image, such as a failed pull, backup or start
+of the new backup service, is tried again: at the next poll, then 1 hour after the second
+failure in a row and 6 hours after each later one. `update-retry.json` in the deploy
+directory keeps the count; a newly approved image starts from zero. Use
+`scripts/update --retry` only after resolving the cause: it overrides both the rejection and
+the wait, for that one run. If a rejected image then fails for a reason that does not reject
+it, it stays rejected: no poll tries it again, and the alert asks for another `--retry`. A
+failed rollback
 retains the checkpoint for operator recovery. A host
 crash halfway through an update needs operator inspection before restarting the timer:
 follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an
@@ -552,15 +566,36 @@ is verified. Never delete the marker just to make another poll proceed.
 
 5. **Start** the chosen image's services, check health and data, and make sure
    `prod-image.env` pins that image.
-6. **Finish.** Only after recovery is verified, run the command from step 4 with
+6. **Finish.** Only after recovery is verified, copy `/data/.update-before.db` and
+   `/data/.update-before.json`, those that exist, out of `/data` to a place where you keep
+   private data. Do this for every marker: the `maintenance` image can be 1.1.0, whose
+   `cleanup` can remove a copy that the update did not save without saying so. `--check-image`
+   accepts 1.1.0, because it only tells whether an image *restores* safely. Then run
+   the command from step 4 with
    `cleanup` in place of `rollback`, remove `update-recovery-required.json`, then re-enable
    the timer. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
    step 7 of [Markers from 1.0.0 and older](#markers-from-100-and-older). A leftover
    `.update-before.db.partial` is an unfinished copy: never rename or restore it; `cleanup`
-   removes it.
+   removes it. If `cleanup` says that the copy could not be matched to the update that saved
+   it, its origin is unknown: it may have been saved by hand or by 1.0.0 or older, or its
+   record may be lost or describe another file. Check that your copy opens, remove
+   `/data/.update-before.db` and run the same `cleanup` again.
 
-A pre-swap sink outage that recovers normally is retried automatically; candidate
+A pre-swap sink outage that recovers normally is retried automatically, with a longer wait
+after each failure ([Approved updates and rollback](#approved-updates-and-rollback)); candidate
 migration/startup failures are rejected after successful rollback.
+
+### A checkpoint of unknown origin
+
+An update ends before it stops anything, and Discord names `/data/.update-before.db`, when
+that file could not be matched to the update that saved it. Somebody may have saved it by
+hand, version 1.0.0 or older may have left it, or its record was lost or describes another
+file. Nothing shows which, so the updater does not remove it.
+
+1. Copy `/data/.update-before.db` out of `/data`, to a place where you keep private data,
+   and check that the copy opens.
+2. Remove `/data/.update-before.db`. The next update removes what is left beside it.
+3. Run `<install-dir>/scripts/update --retry`.
 
 ### Markers from 1.0.0 and older
 
@@ -663,7 +698,8 @@ the database with an incomplete copy.
    kept the live database: nothing may be restored over it later.
 7. Continue with step 5 of [Interrupted update recovery](#interrupted-update-recovery). Run
    `cleanup` from an image that `--check-image` accepts, also without
-   `--transaction '<transaction>'`.
+   `--transaction '<transaction>'`. It removes `.update-before.db` whoever saved it, so keep
+   the copy from step 1 until then, and copy `.update-before.json` too if there is one.
 
 Complete the [live Free-plan CPU and usage rehearsal](../deployment.md#live-free-plan-rehearsal)
 before enabling unattended backups and updates.

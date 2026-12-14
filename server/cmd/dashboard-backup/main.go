@@ -132,6 +132,25 @@ func (s *sink) list() ([]snapshot, error) {
 	return result, err
 }
 
+// checkSink reports whether the sink would take a backup now, for scripts/update to ask while
+// production still runs. It only reads: pruning and the size of the snapshot are left to the
+// backup itself.
+func checkSink() error {
+	s, err := newSink()
+	if err != nil {
+		return err
+	}
+	var u usage
+	if err = s.request("/usage", "GET", nil, &u); err != nil {
+		return err
+	}
+	// 120 writes is what upload reserves for the smallest snapshot.
+	if u.Uploads >= 200 || u.Writes+120 > u.WriteLimit {
+		return diagnostic("daily backup budget exhausted")
+	}
+	return nil
+}
+
 // diagnostic is reserved for fixed, application-authored reasons.
 type diagnostic string
 
@@ -411,6 +430,12 @@ func copyDatabaseFrom(source, mode, target string) error {
 // value of the officerdashboard.checkpoint label in server/Dockerfile.
 const checkpointVersion = "1"
 
+// updateToolVersion is what scripts/update also requires before it starts a new update: cleanup
+// that keeps a checkpoint the update did not save, and sink-check. It is the value of the
+// officerdashboard.update-tool label. checkpointVersion stays as it is, because the updater of
+// an older checkout takes any other value for an unsafe tool.
+const updateToolVersion = "1"
+
 // partialSuffix marks a checkpoint that is still being written. Rollback never reads it, and
 // the next checkpoint or cleanup removes one that a crash left behind.
 const partialSuffix = ".partial"
@@ -466,11 +491,16 @@ func readCheckpointRecord() (*checkpointRecord, error) {
 	return record, nil
 }
 
+// unownedCheckpoint is also what scripts/update looks for to name the copy in its alert.
+const unownedCheckpoint = diagnostic("an earlier copy of the database, .update-before.db, could not be matched to the update that saved it; it was kept")
+
 // cleanupCheckpoint removes the checkpoint of the named update, or with leftover that of any
-// earlier one; scripts/update uses leftover only while no update is open. Without either it
-// leaves a recorded update's checkpoint alone. It removes only what was there when it was
-// started: a checkpoint published while it waited for the lock belongs to a newer command. And
-// a leftover is not in use, so leftover keeps a recorded checkpoint if the lock was taken.
+// earlier one; scripts/update uses leftover only while no update is open. Both keep a file that
+// no update is known to have saved: it may be the only copy of its kind. Without either it
+// removes a checkpoint saved by hand and leaves a recorded update's alone. It removes only what
+// was there when it was started: a checkpoint published while it waited for the lock belongs to
+// a newer command. And a leftover is not in use, so leftover keeps a recorded checkpoint if the
+// lock was taken.
 func cleanupCheckpoint(args []string) error {
 	leftover := len(args) == 1 && args[0] == "--leftover"
 	transaction := ""
@@ -483,7 +513,7 @@ func cleanupCheckpoint(args []string) error {
 	current := func() checkpointRecord {
 		record, err := readCheckpointRecord()
 		if err != nil {
-			return checkpointRecord{Transaction: "unreadable"} // never equals an ID: only leftover removes it
+			return checkpointRecord{Transaction: "unreadable"} // never equals an ID: so the checkpoint is kept
 		}
 		if record == nil {
 			return checkpointRecord{}
@@ -500,8 +530,12 @@ func cleanupCheckpoint(args []string) error {
 		if record.Transaction != before.Transaction || record.SHA256 != before.SHA256 {
 			return diagnostic("a newer checkpoint was saved while cleanup waited; nothing was removed")
 		}
-		if !leftover && record.Transaction != "" && record.Transaction != transaction {
+		if !leftover && record.Transaction != transaction && transactionID.MatchString(record.Transaction) {
 			return diagnostic("the checkpoint belongs to an update; pass --transaction with the ID in update-recovery-required.json; nothing was removed")
+		}
+		byHand := !leftover && transaction == "" && record.Transaction == ""
+		if !byHand && !savedByUpdate(record) {
+			return unownedCheckpoint
 		}
 		if err := removeDatabase(filepath.Join(filepath.Dir(dbPath()), ".migration-check.db")); err != nil {
 			return err
@@ -509,6 +543,23 @@ func cleanupCheckpoint(args []string) error {
 		return removeCheckpoint()
 	})
 }
+
+// savedByUpdate reports whether the checkpoint is the file that an update recorded. The ID alone
+// does not show that: the record is written before the checkpoint gets its name, and stays when
+// another file takes its place. Without a checkpoint there is nothing to mistake.
+func savedByUpdate(record checkpointRecord) bool {
+	info, err := os.Lstat(checkpointPath())
+	if os.IsNotExist(err) {
+		return true
+	}
+	if err != nil || !info.Mode().IsRegular() || !transactionID.MatchString(record.Transaction) {
+		return false
+	}
+	sha, _, err := digest(checkpointPath())
+	return err == nil && sha == record.SHA256
+}
+
+var transactionID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 // transactionOption reads the optional --transaction ID that scripts/update keeps in its
 // recovery marker.
@@ -519,7 +570,7 @@ func transactionOption(args []string) (string, error) {
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return "", diagnostic("invalid options; use --transaction with the ID in update-recovery-required.json")
 	}
-	if *transaction != "" && !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(*transaction) {
+	if *transaction != "" && !transactionID.MatchString(*transaction) {
 		return "", diagnostic("invalid transaction; use the ID in update-recovery-required.json")
 	}
 	return *transaction, nil
@@ -572,6 +623,9 @@ func verifyCheckpoint(path string) error {
 	return nil
 }
 
+// linkCheckpoint is replaced in tests, to let another file take the name first.
+var linkCheckpoint = os.Link
+
 // publishCheckpoint copies the stopped database to .update-before.db. That name only ever
 // holds a verified copy that is on disk, and an existing checkpoint is never replaced. Call
 // it with the backup lock held: the temporary name is fixed.
@@ -608,7 +662,7 @@ func publishCheckpoint(transaction string) error {
 		return err
 	}
 	// A hard link publishes the verified inode atomically without replacing a destination.
-	if err = os.Link(partial, checkpoint); err != nil {
+	if err = linkCheckpoint(partial, checkpoint); err != nil {
 		return err
 	}
 	return syncPath(filepath.Dir(checkpoint))
@@ -1318,10 +1372,14 @@ func locked(fn func() error) error {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return diagnostic("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership|schedule")
+		return diagnostic("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership|schedule|sink-check")
 	}
 	if args[0] == "checkpoint-version" {
 		fmt.Println(checkpointVersion)
+		return nil
+	}
+	if args[0] == "update-tool-version" {
+		fmt.Println(updateToolVersion)
 		return nil
 	}
 	if args[0] == "discord-setting" && len(args) == 2 {
@@ -1363,6 +1421,8 @@ func run(args []string) error {
 		return nil
 	case "loop":
 		return loop()
+	case "sink-check":
+		return checkSink()
 	case "backup":
 		return locked(func() error {
 			s, _, err := currentBackupSettings(false)
@@ -1481,7 +1541,7 @@ func main() {
 		command := "command"
 		if len(os.Args) > 1 {
 			switch os.Args[1] {
-			case "backup", "loop", "download", "checkpoint", "rollback", "cleanup", "membership":
+			case "backup", "loop", "download", "checkpoint", "rollback", "cleanup", "membership", "sink-check":
 				command = os.Args[1]
 			}
 		}

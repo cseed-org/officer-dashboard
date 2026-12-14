@@ -468,6 +468,167 @@ func TestCleanupKeepsTheCheckpointOfAnActiveUpdate(t *testing.T) {
 	}
 }
 
+// An update whose checkpoint was refused because one saved by hand, or by 1.0.0 or older, was
+// there cleans up after itself. It must not remove the copy that it was refused for.
+func TestUpdateCleanupKeepsACheckpointItDidNotSave(t *testing.T) {
+	for name, recorded := range map[string]bool{"by hand": true, "1.0.0 or older": false} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "dashboard.db")
+			t.Setenv("DB_PATH", path)
+			createDashboard(t, path, "before", 10)
+			if err := run([]string{"checkpoint"}); err != nil {
+				t.Fatal(err)
+			}
+			if !recorded {
+				if err := os.Remove(checkpointRecordPath()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := run([]string{"checkpoint", "--transaction=" + thisUpdate}); err == nil {
+				t.Fatal("the update replaced an existing checkpoint")
+			}
+			if err := run([]string{"cleanup", "--transaction=" + thisUpdate}); err == nil {
+				t.Error("the update removed a checkpoint it did not save")
+			}
+			if _, err := os.Stat(checkpointPath()); err != nil {
+				t.Fatal(err)
+			}
+			if err := run([]string{"cleanup"}); err != nil {
+				t.Fatal(err)
+			}
+			wantNoFiles(t, filepath.Join(dir, ".update-before*"))
+			if err := run([]string{"cleanup", "--transaction=" + thisUpdate}); err != nil {
+				t.Errorf("cleanup with nothing to remove: %v", err)
+			}
+		})
+	}
+}
+
+// The record is written before the checkpoint gets its name, and outlives it, so the ID in it
+// alone does not say whose file is there. Neither cleanup that scripts/update runs may remove a
+// file that the record does not describe.
+func TestAutomaticCleanupKeepsAFileItsRecordDoesNotDescribe(t *testing.T) {
+	foreign := []byte("somebody's only copy")
+	publish := func(t *testing.T) {
+		t.Helper()
+		if err := run([]string{"checkpoint", "--transaction=" + thisUpdate}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replace := func(t *testing.T) {
+		t.Helper()
+		if err := os.Remove(checkpointPath()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(checkpointPath(), foreign, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, prepare := range map[string]func(*testing.T){
+		"stale record": func(t *testing.T) { publish(t); replace(t) },
+		"no checksum": func(t *testing.T) {
+			publish(t)
+			replace(t)
+			if err := writeCheckpointRecord(checkpointRecord{Transaction: thisUpdate}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"failed publication": func(t *testing.T) {
+			link := linkCheckpoint
+			defer func() { linkCheckpoint = link }()
+			linkCheckpoint = func(source, target string) error {
+				if err := os.WriteFile(target, foreign, 0600); err != nil {
+					t.Fatal(err)
+				}
+				return link(source, target)
+			}
+			if err := run([]string{"checkpoint", "--transaction=" + thisUpdate}); err == nil {
+				t.Fatal("the checkpoint replaced a file that took its name")
+			}
+		},
+		"unreadable file": func(t *testing.T) {
+			publish(t)
+			if err := os.Remove(checkpointPath()); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(checkpointPath(), 0700); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		for _, mode := range []string{"--leftover", "--transaction=" + thisUpdate} {
+			t.Run(name+"/"+strings.TrimPrefix(strings.SplitN(mode, "=", 2)[0], "--"), func(t *testing.T) {
+				dir := t.TempDir()
+				path := filepath.Join(dir, "dashboard.db")
+				t.Setenv("DB_PATH", path)
+				createDashboard(t, path, "before", 10)
+				prepare(t)
+				if err := run([]string{"cleanup", mode}); err == nil || !strings.Contains(err.Error(), "it was kept") {
+					t.Errorf("cleanup did not report the file it cannot attribute: %v", err)
+				}
+				info, err := os.Lstat(checkpointPath())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.Mode().IsRegular() {
+					if got, err := os.ReadFile(checkpointPath()); err != nil || !bytes.Equal(got, foreign) {
+						t.Fatalf("the kept file changed (%v)", err)
+					}
+				}
+				// With the file out of the way, what is left of the update can go.
+				if err := os.Remove(checkpointPath()); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(checkpointPath()+partialSuffix, []byte("unfinished"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := run([]string{"cleanup", mode}); err != nil {
+					t.Fatal(err)
+				}
+				wantNoFiles(t, filepath.Join(dir, ".update-before*"))
+			})
+		}
+	}
+}
+
+// Before each update scripts/update removes what a closed one left behind. A copy that no
+// update recorded may be the only one of its kind, so it is kept.
+func TestLeftoverCleanupKeepsACopyOfUnknownOrigin(t *testing.T) {
+	for name, prepare := range map[string]func() error{
+		"by hand":           func() error { return nil },
+		"no record":         func() error { return os.Remove(checkpointRecordPath()) },
+		"unreadable record": func() error { return os.WriteFile(checkpointRecordPath(), []byte("{"), 0600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "dashboard.db")
+			t.Setenv("DB_PATH", path)
+			createDashboard(t, path, "before", 10)
+			if err := run([]string{"checkpoint"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := prepare(); err != nil {
+				t.Fatal(err)
+			}
+			if err := run([]string{"cleanup", "--leftover"}); err == nil {
+				t.Error("cleanup removed a checkpoint that no update recorded")
+			}
+			if _, err := os.Stat(checkpointPath()); err != nil {
+				t.Fatal(err)
+			}
+			// Moved out of the way, it no longer stops the next update.
+			if err := os.Rename(checkpointPath(), filepath.Join(t.TempDir(), "kept.db")); err != nil {
+				t.Fatal(err)
+			}
+			if err := run([]string{"cleanup", "--leftover"}); err != nil {
+				t.Fatal(err)
+			}
+			wantNoFiles(t, filepath.Join(dir, ".update-before*"))
+		})
+	}
+}
+
 // A cleanup can wait for the lock while checkpoint runs. What checkpoint publishes meanwhile
 // is not what that cleanup was asked to remove.
 func TestQueuedCleanupKeepsACheckpointPublishedWhileItWaited(t *testing.T) {
@@ -546,8 +707,13 @@ func TestLeftoverCleanupQueuedDuringTheMigrationCopyKeepsTheCheckpoint(t *testin
 				t.Fatal(err)
 			}
 			wantRecord(t, path, "before")
-			// The same cleanup works once nothing else is running.
-			if err = run([]string{"cleanup", "--leftover"}); err != nil {
+			// Once nothing else is running, the same cleanup removes the checkpoint of an update.
+			// One saved by hand takes a cleanup by hand.
+			remove := []string{"cleanup"}
+			if transaction != nil {
+				remove = append(remove, "--leftover")
+			}
+			if err = run(remove); err != nil {
 				t.Fatal(err)
 			}
 			wantNoFiles(t, filepath.Join(dir, ".update-before*"))
@@ -555,8 +721,15 @@ func TestLeftoverCleanupQueuedDuringTheMigrationCopyKeepsTheCheckpoint(t *testin
 	}
 }
 
-// scripts/update asks this before it stops anything, so it must touch nothing.
+// scripts/update asks these before it stops anything, so they must touch nothing.
 func TestCheckpointVersionHasNoSideEffects(t *testing.T) {
+	for _, question := range []string{"checkpoint-version", "update-tool-version"} {
+		t.Run(question, func(t *testing.T) { wantAnswerWithoutSideEffects(t, question) })
+	}
+}
+
+func wantAnswerWithoutSideEffects(t *testing.T, question string) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
 	t.Setenv("BACKUP_BEARER_SECRET", "direct-value")
@@ -567,14 +740,14 @@ func TestCheckpointVersionHasNoSideEffects(t *testing.T) {
 	}
 	stdout := os.Stdout
 	os.Stdout = write
-	err = run([]string{"checkpoint-version"})
+	err = run([]string{question})
 	os.Stdout = stdout
 	write.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if output, err := io.ReadAll(read); err != nil || string(output) != "1\n" {
-		t.Fatalf("checkpoint-version printed %q (%v)", output, err)
+		t.Fatalf("%s printed %q (%v)", question, output, err)
 	}
 	wantNoFiles(t, filepath.Join(dir, "*"))
 	wantNoFiles(t, filepath.Join(dir, ".*"))
