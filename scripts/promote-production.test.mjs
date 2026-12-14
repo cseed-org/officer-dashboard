@@ -68,7 +68,7 @@ const CHECKED = `sha256:${'a'.repeat(64)}`;
 const REBUILT = `sha256:${'b'.repeat(64)}`;
 
 // Stand-ins for the commands the steps call. The sha- tag points at REBUILT;
-// CI recorded CHECKED.
+// CI recorded CHECKED. A call that matches BREAKS answers, then fails.
 const STUBS = `
 git() { :; }
 unzip() { cat "$2"; }
@@ -77,35 +77,40 @@ docker() {
     *' create '*) echo "promoted \${*: -1}" ;;
     *) echo '{"digest":"${REBUILT}","annotations":{"org.opencontainers.image.revision":"'"$REVISION"'"}}' ;;
   esac
+  [[ -z "$BREAKS" || "$*" != *"$BREAKS"* ]]
 }
 gh() {
-  local reply filter=.
-  case "$*" in
-    */environments/production*) reply='{"protection_rules":[{"type":"required_reviewers","reviewers":[{}]}],"deployment_branch_policy":{"protected_branches":true}}' ;;
-    */workflows/ci.yml/runs*) reply=$RUNS ;;
-    */attempts/"$ATTEMPT"/jobs*) reply=$JOBS ;;
-    */runs/*/artifacts*) reply=$ARTIFACTS ;;
+  local reply filter=. call="$*"
+  case "$call" in
+    */deployment-branch-policies*) reply='{"branch_policies":[{"name":"main","type":"branch"}]}' ;;
+    */environments/production*) reply='{"protection_rules":[{"type":"required_reviewers","reviewers":[{}]}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' ;;
+    *"/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100 "*) reply=$RUNS ;;
+    */runs/"$RUN_ID"/attempts/"$ATTEMPT"/jobs*) reply=$JOBS ;;
+    */runs/"$RUN_ID"/artifacts*) reply=$ARTIFACTS ;;
     */artifacts/1/zip) echo "$RECORDED"; return ;;
     *) return 1 ;;
   esac
   while (( $# )); do [[ $1 == --jq ]] && filter=$2; shift; done
   jq -rc "$filter" <<< "$reply"
+  [[ -z "$BREAKS" || "$call" != *"$BREAKS"* ]]
 }
 `;
 
 /** Runs the workflow's own scripts; returns the promoted image, or undefined when a step refuses. */
-function promote({ runs = [{}], publish = 'success', artifacts = [{}], recorded = CHECKED, revision = COMMIT }) {
-  const workflow_runs = runs.map((run, i) => ({ id: 7, run_number: i + 1, run_attempt: 1, head_branch: 'main', status: 'completed', conclusion: 'success', ...run }));
+function promote({ runs = [{}], publish = 'success', artifacts = [{}], recorded = CHECKED, revision = COMMIT, breaks = '' }) {
+  const workflow_runs = runs.map((run, i) => ({ id: 70 + i, run_number: i + 1, run_attempt: 1, head_branch: 'main', status: 'completed', conclusion: 'success', ...run }));
   const cwd = mkdtempSync(join(tmpdir(), 'promote-'));
   const output = join(cwd, 'output');
   const outputs = {};
   writeFileSync(output, '');
+  // What GitHub runs for `shell: bash`, and without a shell setting.
+  const flags = workflow.jobs.promote.defaults?.run?.shell === 'bash' ? ['--noprofile', '--norc', '-eo', 'pipefail'] : ['-e'];
   try {
     for (const step of workflow.jobs.promote.steps.filter((s) => s.run)) {
       const env = Object.entries(step.env ?? {}).map(([key, value]) => [key, value.replace(/^\$\{\{ steps\.\w+\.outputs\.(\S+) \}\}$/, (_, name) => outputs[name])]);
-      const result = spawnSync('bash', ['-e', '-c', STUBS + step.run], { cwd, encoding: 'utf8', env: {
+      const result = spawnSync('bash', [...flags, '-c', STUBS + step.run], { cwd, encoding: 'utf8', env: {
         ...process.env, COMMIT, IMAGE: 'img', GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', ...Object.fromEntries(env),
-        REVISION: revision, RECORDED: recorded, ATTEMPT: String(workflow_runs.at(-1)?.run_attempt),
+        REVISION: revision, RECORDED: recorded, BREAKS: breaks, RUN_ID: String(workflow_runs.at(-1)?.id), ATTEMPT: String(workflow_runs.at(-1)?.run_attempt),
         RUNS: JSON.stringify({ workflow_runs }),
         JOBS: JSON.stringify({ jobs: [{ name: 'web', conclusion: 'success' }, { name: 'publish', conclusion: publish }] }),
         ARTIFACTS: JSON.stringify({ artifacts: artifacts.map((artifact) => ({ id: 1, name: 'image-digest-1', expired: false, ...artifact })) }),
@@ -122,7 +127,7 @@ function promote({ runs = [{}], publish = 'success', artifacts = [{}], recorded 
 
 test('only the digest recorded by the validated CI attempt is promoted', { skip: missing }, () => {
   assert.equal(promote({}), `img@${CHECKED}`, 'the recorded digest, not what the sha- tag points at now');
-  assert.equal(promote({ runs: [{ run_attempt: 2 }], artifacts: [{ id: 9 }, { name: 'image-digest-2' }] }), `img@${CHECKED}`, "the newest attempt's own artifact");
+  assert.equal(promote({ runs: [{}, { run_attempt: 2 }], artifacts: [{ id: 9 }, { name: 'image-digest-2' }] }), `img@${CHECKED}`, "the newest run and attempt's own artifact");
 });
 
 for (const [label, state] of Object.entries({
@@ -138,4 +143,7 @@ for (const [label, state] of Object.entries({
   'two artifacts of the attempt': { artifacts: [{}, { id: 2 }] },
   'a malformed digest': { recorded: 'latest' },
   "another commit's image": { revision: 'd'.repeat(40) },
+  'the branch policies break off after a good page': { breaks: '/deployment-branch-policies' },
+  'the jobs break off after a good page': { breaks: '/jobs' },
+  'the revision lookup fails after its answer': { breaks: ' inspect ' },
 })) test(`not promotable: ${label}`, { skip: missing }, () => assert.equal(promote(state), undefined));

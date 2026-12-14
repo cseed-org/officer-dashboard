@@ -17,6 +17,9 @@ jobs:
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash # adds pipefail, so a gh call that fails midway stops the step
     permissions:
       contents: read
       actions: read
@@ -54,8 +57,6 @@ jobs:
           fi
           [[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
           git merge-base --is-ancestor "$COMMIT" origin/main
-          # Same selection as release-publish.yml: the newest run decides, and only
-          # the digest its latest attempt recorded counts, never the movable sha- tag.
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100" \
             --jq '.workflow_runs | max_by(.run_number)')
           jq -e '.status == "completed" and .conclusion == "success"' <<<"$run" >/dev/null
