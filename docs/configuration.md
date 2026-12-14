@@ -541,6 +541,11 @@ How it runs:
   Start the stack only after `apply` reports that every step read back `ok`: it
   creates the Access applications before anything that publishes the hostname,
   but cloudflared must not run before they exist.
+- **Old settings.** The tunnel route is added by replacing the tunnel's whole
+  configuration, so `apply` saves the old one to a `cloudflare-restore-*.json` record
+  first, in the same way as for the allow policy above. If another route or setting
+  changed, it prints the old values and every later run stops until you restore them
+  and delete the record.
 - **Confirmation.** It reads the account, prints the plan and the numbered
   steps, and asks you to type the dashboard hostname. `--yes` skips the question
   (the plan is still printed). Without a terminal and without `--yes` it changes
