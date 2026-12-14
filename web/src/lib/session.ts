@@ -149,6 +149,12 @@ function watchPermissions() {
   // Keep visible pages current even when they make no other API calls.
   window.setInterval(onReturn, 30_000);
   document.addEventListener('visibilitychange', onReturn);
+  // Back to a page the browser kept whole: whoever was signed in may have signed out since.
+  window.addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    document.documentElement.hidden = true;
+    location.reload();
+  });
 }
 
 export type MeState =
