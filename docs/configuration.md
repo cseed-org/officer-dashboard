@@ -1073,7 +1073,7 @@ content as well as by path: the layout's `secrets/tunnel-token`, the file
 `TUNNEL_TOKEN_FILE` names, and any carried file that decodes as a tunnel token (base64
 JSON with a 32-hex-digit account tag, a tunnel UUID and a secret of at least 32
 bytes). Rotation advice names only the token `.env` uses, with its recorded owner and
-mode. A
+mode when the bundle carries it. A
 token copied by hand from outside `secrets/` bypasses the guard; export says so and
 prints the two checks. Import prints the tunnel's ID
 and the two checks: the tunnel in the Cloudflare dashboard, and `docker compose ps`

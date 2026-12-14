@@ -464,14 +464,17 @@ func references(settings map[string]*hostfiles.EnvFile, hostDirs []string) (map[
 }
 
 // TunnelTokenPath is the host file the bundle's .env names as TUNNEL_TOKEN_FILE (the
-// documented secrets/tunnel-token when it names none inside secrets/).
+// documented secrets/tunnel-token when it is not set), or "" when that is outside secrets/.
 func (b *Bundle) TunnelTokenPath() string {
 	v, _ := envFiles(b.files)[".env"].Get("TUNNEL_TOKEN_FILE")
+	if strings.TrimSpace(v) == "" {
+		spec, _ := hostfiles.LookupSecret("tunnel-token")
+		return spec.Path
+	}
 	if rel, _, ok := hostFile(".env", v, b.Manifest.DeployDirs); ok {
 		return rel
 	}
-	spec, _ := hostfiles.LookupSecret("tunnel-token")
-	return spec.Path
+	return ""
 }
 
 // classify sets each entry's role from the layout: an env file, the image pin, setup's

@@ -413,7 +413,7 @@ func runImport(args []string, deps Deps) int {
 		fmt.Fprintf(deps.Stdout, "The %s (%s) came across unchanged. It seals the stored Google tokens:\n"+
 			"keep it as it is. Changing it breaks every Google connection.\n", what, file)
 	}
-	nextSteps(deps.Stdout, m.Hostname, p.ActiveTunnel, len(p.TunnelTokens) > 0)
+	nextSteps(deps.Stdout, b, p)
 	return 0
 }
 
@@ -555,8 +555,9 @@ func setupTokenNote(b *bundle.Bundle) string {
 }
 
 // nextSteps prints what is left after an import, in order. Rotation names the token the
-// install uses (.env's TUNNEL_TOKEN_FILE), with the owner and mode the bundle recorded.
-func nextSteps(w io.Writer, host string, active *bundle.TunnelToken, wroteTunnel bool) {
+// install uses (.env's TUNNEL_TOKEN_FILE), with the owner and mode the bundle recorded when
+// it carries that file.
+func nextSteps(w io.Writer, b *bundle.Bundle, p *bundle.ImportPlan) {
 	fmt.Fprintf(w, "\nImport never runs migrate and starts nothing. Next, in this order\n"+
 		"(docs/deploy/upgrade-existing.md, \"Move to another machine\"):\n"+
 		"  1. On the old host, keep the updater off: %s\n"+
@@ -565,14 +566,17 @@ func nextSteps(w io.Writer, host string, active *bundle.TunnelToken, wroteTunnel
 		"     not latest) into this host's data volume before anything starts. Do not run migrate: that starts an empty database.\n"+
 		"  3. Log in to the image registry (docker login; its credentials are not in the bundle), then start:\n"+
 		"       %s up -d\n"+
-		"  4. Check it: sign in at https://%s, open Settings > Google accounts as the owner, and check the connections.\n", oldHostUpdater, composeCmd, host)
+		"  4. Check it: sign in at https://%s, open Settings > Google accounts as the owner, and check the connections.\n", oldHostUpdater, composeCmd, b.Manifest.Hostname)
 	n := 5
-	if wroteTunnel && active != nil {
-		t := active
+	tokenFile, _ := hostfiles.ParseEnv(b.Content(".env")).Get("TUNNEL_TOKEN_FILE")
+	if t := p.ActiveTunnel; t != nil {
+		tokenFile = fmt.Sprintf("%s (owner %d:%d, mode %s)", t.Path, t.UID, t.GID, t.Mode)
+	}
+	if len(p.TunnelTokens) > 0 && tokenFile != "" {
 		fmt.Fprintf(w, "  %d. Rotate the tunnel token now that only this host runs it; setup does not rotate it.\n"+
 			"     Cloudflare dashboard → Zero Trust → Networking → Tunnels → your tunnel → Overview → Refresh token.\n"+
-			"     Put the new token in %s (owner %d:%d, mode %s), then:\n"+
-			"       %s up -d --force-recreate cloudflared\n", n, t.Path, t.UID, t.GID, t.Mode, composeCmd)
+			"     Put the new token in %s, then:\n"+
+			"       %s up -d --force-recreate cloudflared\n", n, tokenFile, composeCmd)
 		n++
 	}
 	fmt.Fprintf(w, "  %d. Delete the bundle file from every machine you copied it to, and keep the passphrase nowhere.\n", n)
