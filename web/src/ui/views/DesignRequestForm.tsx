@@ -72,11 +72,10 @@ function toBody(f: FormState) {
 }
 
 /** What an edit changed. The event and the program are one choice here, so they go together. */
-function changes(from: FormState, to: FormState, body: DesignRequestCreateRequest): DesignRequestUpdateRequest {
+function changes(from: FormState, body: DesignRequestCreateRequest): DesignRequestUpdateRequest {
   const a = toBody(from);
-  const b = toBody(to);
-  const linked = a.eventId !== b.eventId || a.program !== b.program;
-  return Object.fromEntries(Object.entries(body).filter(([k]) => (k === 'eventId' || k === 'program' ? linked : a[k as keyof typeof a] !== b[k as keyof typeof b])));
+  const linked = a.eventId !== body.eventId || a.program !== body.program;
+  return Object.fromEntries(Object.entries(body).filter(([k, v]) => (k === 'eventId' || k === 'program' ? linked : v !== a[k as keyof typeof a])));
 }
 
 const readDraft = (userId: string): FormState | null => {
@@ -239,7 +238,7 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
     setErrors({});
     setBusy(editing ? 'Saving…' : 'Sending…');
     try {
-      let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: changes(clean, f, parsed.data) }) : await api('designRequestCreate', { body: parsed.data });
+      let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: changes(clean, parsed.data) }) : await api('designRequestCreate', { body: parsed.data });
       // Sent: a reload while the files upload must not bring the text back to be sent again.
       if (draftOf) writeDraft(draftOf, null);
       briefLive?.saved(request.brief);
