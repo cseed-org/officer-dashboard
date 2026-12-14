@@ -65,6 +65,7 @@ class UpdateTests(unittest.TestCase):
         self.rollback_failure = False
         self.alerts = []
         self.delivered = True  # what notify says about each alert
+        self.registry = True  # :prod can be read; it names NEW
         self.new_version = '0.18.0'
         self.revision = '86b8600' + 'a' * 33
         self.safe_checkpoint = {OLD: '1', NEW: '1', NEWER: '1'}  # the image label, '' on 1.0.0 and older
@@ -118,6 +119,10 @@ class UpdateTests(unittest.TestCase):
         return json.dumps({'services': {'dashboard': {'volumes': volumes}}})
 
     def run_command(self, args, env=None):
+        if args[:3] == ['docker', 'buildx', 'imagetools']:
+            if not self.registry:
+                raise subprocess.CalledProcessError(1, args, stderr='401 Unauthorized: private-detail')
+            return '{"digest":"' + NEW.partition('@')[2] + '"}'
         if args[:3] == ['docker', 'image', 'inspect']:
             self.assertEqual(args[4], '--format')
             if 'officerdashboard.checkpoint' in args[5]:
@@ -184,7 +189,7 @@ class UpdateTests(unittest.TestCase):
     def poll(self, *options, image=NEW):
         cwd = Path.cwd()
         try:
-            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg) or self.delivered), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', image, *options]):
+            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg) or self.delivered), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), *(['--image', image] if image else []), *options]):
                 update.main()
         finally:
             os.chdir(cwd)
@@ -332,13 +337,13 @@ class UpdateTests(unittest.TestCase):
                 self.poll(*options, image=image)
         return len(self.calls) > calls
 
-    def alerted(self, minutes):
+    def alerted(self, minutes, image=NEW):
         """The minutes at which a poll that ends in an error sent an alert."""
         sent = []
         for minute in minutes:
             count = len(self.alerts)
             with patch.object(update, 'time', types.SimpleNamespace(time=lambda: 1_800_000_000 + minute * 60)), self.assertRaises(Exception):
-                self.poll()
+                self.poll(image=image)
             sent += [minute] * (len(self.alerts) - count)
         return sent
 
@@ -357,6 +362,22 @@ class UpdateTests(unittest.TestCase):
         self.managed_source = None
         self.safe_checkpoint = {OLD: '', NEW: ''}  # another reason is sent at once
         self.assertEqual(self.alerted(range(13 * 60, 20 * 60, 5)), [13 * 60, 19 * 60])
+
+    def test_unreadable_registry_is_reported_after_several_failures_in_a_row(self):
+        self.registry = False
+        with patch('sys.stdout', new_callable=io.StringIO) as journal:
+            self.assertEqual(self.alerted([0, 5], image=None), [])
+        self.assertEqual(journal.getvalue().count('cannot be read from the registry. Check `docker login`'), 2)
+        self.registry = True
+        self.state.write_text('DASHBOARD_IMAGE=' + NEW + '\n')
+        self.poll_at(10, image=None)  # the outage is over
+        self.registry = False
+        self.assertEqual(self.alerted(range(15, 12 * 60, 5), image=None), [25, 25 + 6 * 60])
+        self.assertNotIn('private-detail', ''.join(self.alerts))
+        self.assertEqual(self.calls, [])
+        (self.deploy / '.update.lock').unlink()
+        with patch.object(Path, 'write_text', side_effect=OSError('disk full')):
+            self.assertEqual(self.alerted([24 * 60, 24 * 60 + 5], image=None), [24 * 60, 24 * 60 + 5])
 
     def test_repeated_alert_is_never_lost(self):
         self.managed_source = 'relative/managed'
