@@ -1134,12 +1134,14 @@ export const BudgetLine = z.object({
   notes: z.string().nullable(),
 });
 export type BudgetLine = z.infer<typeof BudgetLine>;
-export const BudgetsResponse = z.object({ fiscalYear: FiscalYear, lines: z.array(BudgetLine) });
+/** `version` names the year's stored lines, all of them even with `fundId`: send it back with a save. */
+export const BudgetsResponse = z.object({ fiscalYear: FiscalYear, version: z.string(), lines: z.array(BudgetLine) });
 export type BudgetsResponse = z.infer<typeof BudgetsResponse>;
 
-/** PUT /api/finance/budgets (director) — replaces the whole fiscal year's budget. */
+/** PUT /api/finance/budgets (director) — replaces the whole fiscal year's budget: start from GET without `fundId`. */
 export const BudgetsUpsertRequest = z.object({
   fiscalYear: FiscalYear,
+  version: Id.optional().describe('The `version` these lines were edited from (GET budgets). 409 when the budget has changed since; without it, the save overwrites whatever is stored.'),
   lines: z
     .array(
       z.object({

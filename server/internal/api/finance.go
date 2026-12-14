@@ -375,8 +375,17 @@ type budgetLine struct {
 }
 
 type budgetsResponse struct {
-	FiscalYear int          `json:"fiscalYear"`
-	Lines      []budgetLine `json:"lines"`
+	FiscalYear int `json:"fiscalYear"`
+	// Version names the year's stored lines (all of them, whatever the fund filter).
+	Version string       `json:"version"`
+	Lines   []budgetLine `json:"lines"`
+}
+
+// budgetVersion changes when any line of a year's budget does: a save that names the version
+// it started from cannot overwrite lines its author never saw.
+func budgetVersion(rows []store.BudgetRow) string {
+	raw, _ := json.Marshal(lines2json(rows))
+	return auth.SHA256Hex(string(raw))
 }
 
 func (c *Ctx) budgetsView(ctx context.Context, q *store.Queries, p financeParams) (*budgetsResponse, error) {
@@ -388,7 +397,7 @@ func (c *Ctx) budgetsView(ctx context.Context, q *store.Queries, p financeParams
 	if err != nil {
 		return nil, err
 	}
-	out := &budgetsResponse{FiscalYear: p.FiscalYear, Lines: []budgetLine{}}
+	out := &budgetsResponse{FiscalYear: p.FiscalYear, Version: budgetVersion(rows), Lines: []budgetLine{}}
 	for _, b := range rows {
 		if p.FundID != "" && b.FundID != nil && *b.FundID != p.FundID {
 			continue
@@ -435,9 +444,11 @@ func (c *Ctx) budgetsPut() error {
 		Notes     *string
 	}
 	var fy int
+	var version validate.Field[string]
 	var lines []line
 	err := c.jsonBody(func(r *validate.Reader) {
 		fy = int(r.Int("fiscalYear", validate.I{Req: true, Min: validate.Lo(2000), Max: validate.Lo(2100)}).V)
+		version = r.Str("version", validate.S{Min: 1, Max: 64})
 		r.Objects("lines", true, 500, func(_ int, sub *validate.Reader) {
 			a := sub.Str("accountId", validate.S{Req: true, Min: 1, Max: 64})
 			f := sub.Str("fundId", validate.S{Req: true, Null: true, Min: 1, Max: 64})
@@ -498,6 +509,9 @@ func (c *Ctx) budgetsPut() error {
 		before, err := w.Budgets(ctx, fy)
 		if err != nil {
 			return err
+		}
+		if version.Has() && version.V != budgetVersion(before) {
+			return conflict(fmt.Sprintf("The FY%d budget changed after you opened it. Open it again to see the new lines, then make your changes.", fy))
 		}
 		rows := make([]store.BudgetRow, len(lines))
 		for i, l := range lines {

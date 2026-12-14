@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -30,6 +31,39 @@ func TestSummaryKeepsAllFundsBudgetsOutsideAFundsTotals(t *testing.T) {
 	}
 	if want := whole.num("totals", "spentCents"); spent != want {
 		t.Errorf("the funds' spending adds up to %d, want %d", spent, want)
+	}
+}
+
+// 05-finance-012: a save made from an older copy of the year's budget is refused.
+func TestBudgetSaveRefusesAnOlderCopy(t *testing.T) {
+	e := newEnv(t)
+	a, b := e.director(), e.owner()
+	save := func(who actor, version string, cents int) reply {
+		return e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "version": version, "lines": []any{
+			map[string]any{"accountId": "acct-5100", "fundId": nil, "amountCents": cents},
+		}}, who)
+	}
+	opened := e.mustOK(e.get("/api/finance/budgets?fiscalYear=2027", a)).str("version")
+	if opened == "" {
+		t.Error("no version to save from")
+	}
+	if one := e.mustOK(e.get("/api/finance/budgets?fiscalYear=2027&fundId=fund-general", a)).str("version"); one != opened {
+		t.Errorf("version %q with a fund filter, want the whole year's %q", one, opened)
+	}
+	first := e.mustOK(save(b, opened, 100))
+	late := save(a, opened, 200)
+	if late.Status != 409 || !strings.Contains(late.str("error", "message"), "budget changed") {
+		t.Errorf("late save → %d %s", late.Status, late.Raw)
+	}
+	if got := e.scalar(`SELECT group_concat(amount_cents) FROM budgets WHERE fiscal_year = 2027`); got != "100" {
+		t.Errorf("stored lines %v, want the first save's", got)
+	}
+	// The answer to a save is the next copy to save from.
+	e.mustOK(save(b, first.str("version"), 300))
+	// An empty year has a version too.
+	empty := e.mustOK(e.get("/api/finance/budgets?fiscalYear=2030", a)).str("version")
+	if empty == "" || empty == opened {
+		t.Errorf("empty year's version %q", empty)
 	}
 }
 

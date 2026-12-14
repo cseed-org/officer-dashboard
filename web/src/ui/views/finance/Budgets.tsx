@@ -199,6 +199,7 @@ function check(rows: Draft[]): Record<string, string> {
 function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; lookups: LookupsResponse; onSaved: () => void }) {
   const [saved, setSaved] = useState<Draft[]>(() => data.lines.map(toDraft));
   const [rows, setRows] = useState<Draft[]>(saved);
+  const [version, setVersion] = useState(data.version);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string } | null>(null);
@@ -230,11 +231,13 @@ function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; looku
       const next = await api('budgetsPut', {
         body: {
           fiscalYear: data.fiscalYear,
+          version,
           lines: rows.map((r) => ({ accountId: r.accountId, fundId: r.fundId || null, amountCents: dollarsToCents(r.amount)!, notes: r.notes.trim() || null })),
         },
       });
       const drafts = next.lines.map(toDraft);
       setSaved(drafts);
+      setVersion(next.version);
       setRows(drafts);
       setNotice({ tone: 'positive', text: `FY${data.fiscalYear} budget saved.` });
       onSaved();

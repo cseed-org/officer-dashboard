@@ -425,6 +425,9 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   imports preserve prior fields.
 - `GET /api/admin/audit` and other lists use opaque date/id cursors in descending date
   order. List adapters currently load their filtered datasets in memory (v1 scale).
+- Budgets: `GET /api/finance/budgets` answers with a `version` of the year's stored lines. Send it
+  back with `PUT /api/finance/budgets`, which replaces the whole year, so start from a `GET` without
+  `fundId`: 409 when the budget has changed since, and nothing is saved. Without `version` the save overwrites whatever is stored.
 - Fiscal periods: `POST /api/finance/periods` creates the 12 monthly periods of a fiscal
   year that has none (409 otherwise). `POST /api/finance/periods/:id/close` moves
   open → closed/locked or closed → locked; nothing reopens (409). A period whose
