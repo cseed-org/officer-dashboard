@@ -188,9 +188,10 @@ failed rollback
 retains the checkpoint for operator recovery. While a poll keeps finding the same problem,
 its alert is repeated every 6 hours, and the one about a required recovery once a day. The
 journal has it for every poll. When systemd stops the updater, at its time limit or because
-the host shuts down, the running step ends and the previous version is brought back; a stop
-during the rollback or after the image pin changed is ignored. Ctrl-C and a lost SSH
-connection during `scripts/update --retry` do the same: wait for the prompt. A host
+the host shuts down, the running step is ended, after a minute by force, and the previous
+version is brought back. A stop during the rollback or after the image pin changed is
+ignored. Ctrl-C and a lost SSH connection during `scripts/update --retry` do the same: the
+updater says that it got the request, and you wait for the prompt. A host
 crash halfway through an update needs operator inspection before restarting the timer:
 follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an
 exclusive host lock to prevent overlap.

@@ -8,9 +8,9 @@ import shlex
 import subprocess
 
 
-def run(args, env=None, **options):
+def run(args, env=None):
     # Capture output: compose may echo configuration; never include it in Discord/errors.
-    return subprocess.run(args, check=True, text=True, capture_output=True, env=env, **options).stdout.strip()
+    return subprocess.run(args, check=True, text=True, capture_output=True, env=env).stdout.strip()
 
 
 def dotenv(path):
