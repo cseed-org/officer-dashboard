@@ -287,7 +287,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
           tiles={[
             { label: 'Open', icon: 'inbox', hue: 'blue', value: stats ? stats.open : 0, sub: 'Not delivered yet', loading: !stats },
             { label: 'In progress', icon: 'pen', hue: 'amber', value: stats ? stats.inProgress : 0, sub: 'Being designed now', loading: !stats },
-            { label: 'Waiting on me', icon: 'user', hue: 'violet', value: stats ? stats.mine : 0, sub: 'To design or approve', alert: !!stats && stats.mine > 0, loading: !stats, href: '/design?filter=mine', pressed: filter === 'mine' },
+            { label: 'Waiting on me', icon: 'user', hue: 'violet', value: stats ? stats.mine : 0, sub: 'To design or approve', alert: !!stats && stats.mine > 0, loading: !stats, href: '/design?filter=waiting', pressed: filter === 'waiting' },
             { label: 'Due soon', icon: 'clock', hue: 'coral', value: stats ? stats.due : 0, sub: stats && stats.overdue ? `${stats.overdue} overdue` : 'In the next 3 days', alert: !!stats && stats.overdue > 0, loading: !stats, href: '/design?filter=due', pressed: filter === 'due' },
           ]}
         />

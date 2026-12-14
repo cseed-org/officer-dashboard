@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { ApiError } from '../src/lib/contracts';
 import { h } from 'preact';
 import { render } from 'preact-render-to-string';
-import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesSearch, thisWeek } from '../src/lib/design';
+import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesFilter, matchesSearch, thisWeek } from '../src/lib/design';
 import type { CalendarFeedItem, DesignRequestItem } from '../src/lib/contracts';
 import { isEmail, isGradMonth, isLinkedIn } from '../src/lib/profileRules';
 import { LINK_ICONS } from '../src/core/constants';
@@ -310,6 +310,8 @@ test('V0.9: Design "Waiting on me" counts a request once when it is both assigne
     item('delivered', { stage: 'delivered', assignee: me }),
   ];
   expect(designStats(items, 'u1', '2026-11-13').mine).toBe(3);
+  // The tile's link opens what it counts.
+  expect(items.filter((i) => matchesFilter(i, 'waiting', 'u1')).map((i) => i.id)).toEqual(['both', 'assigned', 'approve']);
 });
 
 test('V0.10: Design lanes map the five stages and only offer moves the viewer may make', () => {

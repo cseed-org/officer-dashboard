@@ -46,6 +46,25 @@ test('search, type and designer narrow the requests, and Clear filters brings th
   }
 });
 
+test('"Waiting on me" opens the requests it counts', async ({ page }) => {
+  await open(page, 'user-priya');
+  const id = await create(page, `Tidy mine ${Date.now()}`); // mine, but waiting on a designer
+  try {
+    await page.goto('/design?view=list');
+    await settle(page);
+    const tile = page.locator('[data-stat="waiting-on-me"]');
+    const items = (await (await page.request.get('/api/design-requests')).json()).items as { stage: string; assignee: { id: string } | null; requester: { id: string } }[];
+    const mine = items.filter((i) => (i.assignee?.id === 'user-priya' && i.stage !== 'delivered') || (i.requester.id === 'user-priya' && i.stage === 'in-review'));
+    await expect(tile.locator('.stat-tile-value')).toHaveText(String(mine.length));
+    await tile.click();
+    await expect(tile).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator(`.kanban-card[data-request="${id}"]`)).toHaveCount(0);
+    await expect(page.locator('[data-request]')).toHaveCount(mine.length);
+  } finally {
+    await remove(page, id);
+  }
+});
+
 test('phones fold the filters and what is due, so a card shows without scrolling', async ({ page }) => {
   test.skip(!isPhone(page), 'Wider screens show them all.');
   await open(page, 'user-riley');
