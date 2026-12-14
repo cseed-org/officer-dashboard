@@ -1,7 +1,7 @@
 // Runs scripts/update-rehearsal.mjs against fake-docker.mjs. No Docker daemon is contacted.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -81,6 +81,17 @@ test('the rehearsal passes with the updater in this checkout', (t) => {
   const updater = readFileSync(new URL('./update', import.meta.url), 'utf8');
   assert.match(updater, /failed\. Previous image \{image_version\(previous\)\} is running\. \{database\}/);
   assert.match(updater, /'Pre-update database restored\.'/);
+});
+
+test('a rehearsal leaves no images or scratch files behind, also when it fails', (t) => {
+  for (const env of [{}, { FAKE_DRIVER_FAILS: '1' }]) {
+    const run = rehearse(t, env);
+    const built = run.calls.filter((call) => call.docker === 'build').map((call) => call.args[call.args.indexOf('-t') + 1]);
+    assert.equal(built.length, 4);
+    const removed = run.calls.filter((call) => call.docker === 'image' && call.args[1] === 'rm').flatMap((call) => call.args.slice(2));
+    assert.deepEqual(removed, built);
+    assert.deepEqual(readdirSync(run.scratch).filter((name) => name.startsWith('update-rehearsal-')), []);
+  }
 });
 
 test('a rollback that restores nothing fails the rehearsal', (t) => {
