@@ -8,10 +8,10 @@ import { defaultWidgetLayout } from '../src/ui/widgets/catalog';
  * Uses the seeded requests (BuildHer workshop snacks, approved, needed by 2026-11-06) and
  * creates its own `deadline-e2e-…` drafts, deleting them afterwards. Pages that show
  * "due in N days" run with the browser clock fixed at 2026-11-04 (America/Los_Angeles).
- * DEADLINE_SHOTS=1 also writes docs/evidence/purchase-deadlines/ screenshots.
+ * DEADLINE_SHOTS=1 also writes tmp/shots/purchase-deadlines/ screenshots.
  */
 const SHOTS = !!process.env.DEADLINE_SHOTS;
-const shotDir = '../docs/evidence/purchase-deadlines';
+const shotDir = 'tmp/shots/purchase-deadlines';
 const FIXED = new Date('2026-11-04T10:00:00-08:00');
 
 /** YYYY-MM-DD `days` after today in Los Angeles (the tests' time zone). */

@@ -219,7 +219,7 @@ test.describe('programs review screenshots', () => {
         });
         const ev = await page.request.post('/api/events', { data: { name: 'Winter social (date TBD)', hostTeamIds: ['team-events'], tentativeFrom: day(14), tentativeTo: day(21) } }).then((r) => r.json());
         eventId = ev.event.id;
-        const dir = '../docs/evidence/programs';
+        const dir = 'tmp/shots/programs';
         const shot = async (name: string) => {
           await page.waitForTimeout(500);
           await page.screenshot({ path: `${dir}/programs-${info.project.name}-${theme}-${name}.png`, fullPage: !(await page.locator('dialog[open]').count()) });

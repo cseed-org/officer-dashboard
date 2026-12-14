@@ -8,7 +8,7 @@ import { ORG, OWNER_EMAIL, restoreInstall, type ClubBefore } from './org-setup-h
 
 /**
  * PR screenshots of the setup redesign: SETUP_SHOTS=1 writes
- * docs/evidence/setup-redesign/<width>-<theme>-<name>.png for every step of organization
+ * tmp/shots/setup-redesign/<width>-<theme>-<name>.png for every step of organization
  * setup, every step of officer onboarding, the invite form and Connections, at 1440 and
  * 390 px, light and dark. The behaviour is tested in org-setup.spec.ts, onboarding-v09.spec.ts,
  * officers.spec.ts and connections.spec.ts; this file only takes pictures.
@@ -16,7 +16,7 @@ import { ORG, OWNER_EMAIL, restoreInstall, type ClubBefore } from './org-setup-h
 test.skip(!process.env.SETUP_SHOTS, 'set SETUP_SHOTS=1 to write the PR screenshots');
 test.skip(!ownerLoginAvailable, 'owner dev sign-in needs a local server without DEV_AUTH_KEY');
 
-const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../docs/evidence/setup-redesign');
+const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../tmp/shots/setup-redesign');
 const TEAM = 'Outreach';
 
 /** The setup screens scroll inside a fixed shell: let the page grow for the picture, then put it back. */

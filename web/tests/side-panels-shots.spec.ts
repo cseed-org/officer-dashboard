@@ -3,13 +3,13 @@ import { devLogin, openDialog, popupsAtSide, settle, THEMES, useTheme, type Them
 
 /**
  * PR screenshots for resizable side panels and full-page records (SHOTS=1), at 1440 and 390,
- * light and dark, written to docs/evidence/side-panels/: a panel at its default width, the
+ * light and dark, written to tmp/shots/side-panels/: a panel at its default width, the
  * hover handle and its focus ring, the narrowest and a wide panel, the snap preview, and the
  * event, request and person full pages (with Link copied), plus the person and request panels.
  */
 test.beforeEach(({}, info) => test.skip(!process.env.SHOTS || !['desktop', 'phone'].includes(info.project.name), 'SHOTS=1, desktop and phone'));
 
-const DIR = '../docs/evidence/side-panels';
+const DIR = 'tmp/shots/side-panels';
 const shot = async (page: Page, name: string, theme: Theme) => {
   await expect.poll(() => openDialog(page).first().evaluate((d) => d.getAnimations().length)).toBe(0);
   await page.waitForTimeout(400);

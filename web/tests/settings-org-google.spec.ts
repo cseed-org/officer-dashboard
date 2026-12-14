@@ -7,7 +7,7 @@ import { devLogin, overflow, settle, useTheme, watchErrors, ownerLoginAvailable 
  * Settings › Google accounts › Club calendar (V0.15, plan decision 1): the owner connects the dedicated org
  * Gmail once. Each state is driven by mocking GET /api/settings/org-google/status, because a dev
  * server has no real org account. Officers never see the card, and /calendar points each role at
- * the right next step. EVIDENCE=1 saves the card in each state to docs/evidence/org-calendar/.
+ * the right next step. EVIDENCE=1 saves the card in each state to tmp/shots/org-calendar/.
  */
 type Status = { redirectUri: string; configured: boolean; connected: boolean; email: string | null; needsReconnect: boolean; lastSyncError: string | null; push: { enabled: boolean; reason: string | null; channels: unknown[] }; inbox: { lastImportAt: number | null }; quotaLimitedUntil: number | null };
 const STATES: Record<string, Status> = {
@@ -26,7 +26,7 @@ const card = (page: Page) => page.locator('[data-org-google-panel]');
 
 async function evidence(page: Page, name: string, project: string) {
   if (!process.env.EVIDENCE || project === 'tablet') return;
-  const dir = '../docs/evidence/org-calendar';
+  const dir = 'tmp/shots/org-calendar';
   mkdirSync(dir, { recursive: true });
   // A viewport shot centred on the card, so the phone's sticky top bar never covers its heading.
   await card(page).evaluate((el) => el.scrollIntoView({ block: 'center' }));

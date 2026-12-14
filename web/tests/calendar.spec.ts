@@ -9,7 +9,7 @@ import { devLogin, overflow, settle, THEMES, useTheme, watchErrors } from './hel
  * to create, the overlap cascade and the phone sheets. Every test works in its own week in 2027
  * and removes what it creates, so it can run against a shared seeded database.
  *
- * EVIDENCE=1 also saves light and dark screenshots at 1440 and 390 to docs/evidence/org-calendar/.
+ * EVIDENCE=1 also saves light and dark screenshots at 1440 and 390 to tmp/shots/org-calendar/.
  */
 const WEEK = '2027-03-08';
 const stamp = () => Date.now().toString(36);
@@ -412,7 +412,7 @@ test('calendar: overlays toggle off and on', async ({ page }, info) => {
 
 test('calendar: evidence screenshots (EVIDENCE=1)', async ({ page }, info) => {
   test.skip(!process.env.EVIDENCE || info.project.name === 'tablet', 'evidence runs only on request, at 1440 and 390');
-  const dir = '../docs/evidence/org-calendar';
+  const dir = 'tmp/shots/org-calendar';
   mkdirSync(dir, { recursive: true });
   const made: string[] = [];
   const add = async (body: Record<string, unknown>) => made.push((await meeting(page, body)).id);
@@ -1066,7 +1066,7 @@ test('calendar: deleting a meeting just created still warns about Google and its
 test('calendar: polish evidence screenshots (EVIDENCE=1)', async ({ page }, info) => {
   test.skip(!process.env.EVIDENCE || info.project.name === 'tablet', 'evidence runs only on request, at 1440 and 390');
   test.setTimeout(240_000);
-  const dir = '../docs/evidence/calendar-redesign';
+  const dir = 'tmp/shots/calendar-redesign';
   mkdirSync(dir, { recursive: true });
   const w = phone(info.project.name) ? 390 : 1440;
   // Wednesday 10 March 2027, 2:40 PM Pacific: the week of the 8th holds today and its now line.
