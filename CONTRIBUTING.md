@@ -20,6 +20,7 @@ From `server/` (Bash; set `GITHUB_SHA` to the commit SHA when running the releas
 test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
 go vet ./...
 go vet -tags dev ./...
+golangci-lint run --new-from-rev=origin/main # v2.16.0; CI runs it on Linux
 go test ./...
 go test -tags dev ./internal/api ./cmd/...
 CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_SHA::7}" -o /tmp/dashboard ./cmd/dashboard
@@ -29,6 +30,7 @@ From `web/`:
 
 ```sh
 npm ci
+npm run lint
 npm run build
 npx astro check
 node --test integrations/astro-config.test.mjs
