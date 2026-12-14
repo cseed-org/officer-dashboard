@@ -715,6 +715,20 @@ func (d *Drive) EnsureFolder(ctx context.Context, path []string) (string, error)
 	return parent, nil
 }
 
+// FindFolder returns the id EnsureFolder would for path, or "" when one of the folders is
+// missing. It creates nothing.
+func (d *Drive) FindFolder(ctx context.Context, path []string) (string, error) {
+	parent := d.rootID
+	for _, part := range path {
+		ids, err := d.findFolders(ctx, part, parent)
+		if err != nil || len(ids) == 0 {
+			return "", err
+		}
+		parent = ids[0]
+	}
+	return parent, nil
+}
+
 // FindChild returns the oldest untrashed item (file or folder) called name directly under
 // parentID, or nil when there is none.
 func (d *Drive) FindChild(ctx context.Context, parentID, name string) (*Entry, error) {
