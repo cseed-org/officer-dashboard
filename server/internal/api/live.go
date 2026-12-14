@@ -110,8 +110,11 @@ func (s *Server) liveReadable(ctx context.Context, userID, record string) (bool,
 		_, err = q.Member(ctx, id)
 	case "program": // GET /api/programs
 		_, err = q.Program(ctx, id)
-	case "meeting": // GET /api/orgcal/events
-		_, err = q.OrgEvent(ctx, id)
+	case "meeting": // GET /api/orgcal/events, which leaves deleted meetings out
+		var e *store.OrgEvent
+		if e, err = q.OrgEvent(ctx, id); err == nil {
+			return e.DeletedAt == nil, nil
+		}
 	case "design": // GET /api/design-requests/{id}
 		_, err = q.DesignRequestByID(ctx, id)
 	case "request": // GET /api/requests/{id}: a draft is its requester's and approvers' only

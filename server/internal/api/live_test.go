@@ -54,6 +54,21 @@ func TestLiveJoinUsesEachRecordsReadRule(t *testing.T) {
 	}
 }
 
+// A meeting follows the calendar page, which lists only meetings that still stand.
+func TestLiveMeetingsAreTheOnesTheCalendarLists(t *testing.T) {
+	e := newEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "allDay": true, "startsAt": "2026-11-24", "endsAt": "2026-11-25"})
+	readable := func(want bool) {
+		t.Helper()
+		if got, err := e.srv.liveAllow(context.Background(), "user-priya", "meeting:"+id); err != nil || got != want {
+			t.Fatalf("meeting: %v %v, want %v", got, err, want)
+		}
+	}
+	readable(true)
+	e.mustOK(e.do("DELETE", "/api/orgcal/events/"+id, nil, e.officer()))
+	readable(false)
+}
+
 // Two officers on a real HTTP server: one types, the other sees it, through the full
 // middleware stack (session cookie, Origin check, route).
 func TestLiveTypingEndToEnd(t *testing.T) {
