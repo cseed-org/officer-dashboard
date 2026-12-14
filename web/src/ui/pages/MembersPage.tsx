@@ -189,6 +189,8 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
       signal: controller.signal,
     }).then(
       (d) => {
+        // The last rows of the last page are gone: go to the page that is last now.
+        if (offset && d.total <= offset) return setOffset(Math.max(0, Math.ceil(d.total / limit) - 1) * limit);
         setData(d);
         setLoading(false);
       },

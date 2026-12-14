@@ -368,3 +368,25 @@ test("Members: a person link shows why the list failed, and tries again", async 
   await drawer.getByRole("button", { name: "Try again" }).click();
   await expect(drawer.getByRole("heading", { level: 2, name: "Member 0001 Seed" })).toBeVisible();
 });
+
+test("Members: losing the only row of the last page goes to the page before it", async ({ page }) => {
+  await devLoginSkipTour(page, "coordinator");
+  let people = members.slice(0, 26);
+  await page.route("**/api/members?*", (route) => {
+    const offset = Number(new URL(route.request().url()).searchParams.get("offset"));
+    return route.fulfill({ json: { officers: [], officerRows: [], items: people.slice(offset, offset + 25), total: people.length, limit: 25, offset, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } });
+  });
+  await page.route("**/api/cloudflare/sync", (route) => route.fulfill({ json: { ok: true, connected: true } }));
+  await page.goto("/members");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "26–26 of 26" })).toBeVisible();
+  // A removal and an undo read the list again as a sync does.
+  people = people.slice(0, 25);
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "1–25 of 25" })).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(25);
+  // With nobody left there is only the first page.
+  people = [];
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.getByText("No members yet")).toBeVisible();
+});
