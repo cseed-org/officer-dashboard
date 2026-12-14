@@ -26,7 +26,11 @@ source tag. Failed or missing publication stops promotion;
 the GitHub Release may exist before image aliases or the attestation are ready. A
 timeout while main CI is still running is routine, not an incident: reruns are
 idempotent, so rerun the failed release-image workflow
-from Actions once CI is green; keep the original release/tag. See
+from Actions once CI is green; keep the original release/tag. A rerun uses the
+workflow file of its release's tag. If that file has no `queue: max` (`v1.1.1` and
+older), a waiting run can be replaced by the next one: before rerunning such a
+release, check that **Actions > Publish release image** shows no waiting or running
+run. See
 [image tags and verification](deployment.md#release-images-and-verification).
 
 ## Before releasing member removal
