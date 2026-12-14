@@ -83,9 +83,17 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 		return err
 	}
 	now := s.ms()
-	if plan == PlanPlus && (e.Status == "published" || l.lumaID != "") && e.StartsAt != "" {
-		if _, err := db.ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending) VALUES(?, 1)
-			ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL`, eventID); err != nil {
+	if plan == PlanPlus {
+		if !wantsPush(e, l) {
+			err = unqueue(ctx, w, eventID)
+		} else {
+			// Linking keeps Luma's details, so an edit saved while the event waits for its link has to
+			// follow: an empty url says so to push.
+			edit := l.pending && l.lumaID == "" && (e.LumaURL != nil || e.LumaID != nil)
+			_, err = db.ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending) VALUES(?, 1)
+				ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL, url = iif(?, '', url)`, eventID, edit)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -93,6 +101,27 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 		return checkSoon(ctx, w, eventID, now)
 	}
 	return nil
+}
+
+// Relinked drops what waits for the event's old link when the save changed the link, so no edit
+// goes to the other Luma event. was is the event before the save. Call it before Saved.
+func (s *Service) Relinked(ctx context.Context, w *store.Queries, was *store.Event) error {
+	_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, url = NULL, sync_error = NULL WHERE event_id = ? AND luma_event_id IS NULL
+		AND EXISTS(SELECT 1 FROM events WHERE id = luma_links.event_id AND (luma_url IS NOT ? OR luma_id IS NOT ?))`, was.ID, was.LumaURL, was.LumaID)
+	return err
+}
+
+// wantsPush says whether Plus sends the event to Luma: a published event, or one that is on Luma
+// already. Never one without a date, and never a cancelled one: what is on Luma then stays up until
+// an officer cancels it there.
+func wantsPush(e *store.Event, l link) bool {
+	return e.StartsAt != "" && e.Status != "cancelled" && (e.Status == "published" || l.lumaID != "")
+}
+
+// unqueue drops a push that waits, with the error of its last try.
+func unqueue(ctx context.Context, w *store.Queries, eventID string) error {
+	_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, sync_error = NULL WHERE event_id = ? AND push_pending = 1`, eventID)
+	return err
 }
 
 // UnlinkPublishes reports whether taking out the event's pasted link makes Luma Plus publish a new
@@ -299,7 +328,8 @@ type GuestRow struct {
 	MemberID     *string `json:"memberId"`
 }
 
-// Guests lists a Plus event's guests as last synced.
+// Guests lists a Plus event's guests as last synced. An event with No Luma has none, also when it
+// was on Luma before.
 func (s *Service) Guests(ctx context.Context, q *store.Queries, eventID string) ([]GuestRow, *GuestCounts, error) {
 	plan, err := s.planOf(ctx, q)
 	if err != nil {
@@ -309,7 +339,7 @@ func (s *Service) Guests(ctx context.Context, q *store.Queries, eventID string) 
 	if err != nil {
 		return nil, nil, err
 	}
-	if plan != PlanPlus || l.lumaID == "" {
+	if plan != PlanPlus || l.noLuma || l.lumaID == "" {
 		return nil, nil, ErrOff
 	}
 	rows, err := q.Conn().QueryContext(ctx, `SELECT guest_id, email, name, status, registered_at, checked_in_at, member_id FROM luma_guests
@@ -347,7 +377,7 @@ func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string)
 	if err != nil {
 		return err
 	}
-	if plan != PlanPlus || l.lumaID == "" {
+	if plan != PlanPlus || l.noLuma || l.lumaID == "" {
 		return ErrOff
 	}
 	var n int
@@ -374,7 +404,7 @@ func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string)
 			return err
 		}
 		g.Name, g.RegisteredAt, g.CheckedInAt = name.String, registered.String, checkedIn.String
-		return attachGuests(ctx, w, eventID, []Guest{g}, now)
+		return attachGuests(ctx, w, eventID, []Guest{g}, nil, now)
 	})
 }
 

@@ -131,7 +131,7 @@ func (c *Client) KeySelf(ctx context.Context) (*KeySelf, error) {
 }
 
 // EventInput is what the dashboard sends to create or update an event. Nil fields are
-// left out (update keeps Luma's value).
+// left out (update keeps Luma's value). In an update a MaxCapacity of 0 takes the limit off.
 type EventInput struct {
 	Name          *string  `json:"name,omitempty"`
 	StartAt       *string  `json:"start_at,omitempty"`
@@ -167,9 +167,16 @@ func (c *Client) CreateEvent(ctx context.Context, in EventInput) (string, error)
 func (c *Client) UpdateEvent(ctx context.Context, id string, in EventInput) error {
 	body := struct {
 		EventInput
-		EventID       string `json:"event_id"`
-		SuppressEmail bool   `json:"suppress_email"`
-	}{in, id, true}
+		MaxCapacity   **int64 `json:"max_capacity,omitempty"` // in place of EventInput's: it can be null
+		EventID       string  `json:"event_id"`
+		SuppressEmail bool    `json:"suppress_email"`
+	}{EventInput: in, EventID: id, SuppressEmail: true}
+	if in.MaxCapacity != nil {
+		if *in.MaxCapacity == 0 {
+			in.MaxCapacity = nil
+		}
+		body.MaxCapacity = &in.MaxCapacity
+	}
 	return c.do(ctx, http.MethodPost, "/v1/events/update", nil, body, nil)
 }
 

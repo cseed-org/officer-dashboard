@@ -19,7 +19,7 @@ export function LumaSlot(props: Props) {
   if (e.luma.plan === 'none') return null;
   return (
     <div class="stack" data-luma-slot={e.luma.plan}>
-      <LumaStatusCard eventId={e.id} view={e.luma} />
+      <LumaStatusCard eventId={e.id} view={e.luma} cancelled={e.status === 'cancelled'} />
       {e.luma.plan === 'plus' && !e.luma.noLuma && e.luma.lumaEventId && <LumaGuestPanel eventId={e.id} guestsError={e.luma.guestsError} />}
     </div>
   );

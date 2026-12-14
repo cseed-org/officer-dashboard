@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -193,5 +194,33 @@ func TestLumaGuestImportPublishesADraft(t *testing.T) {
 	}, bearer(token)))
 	if got := status(ingested); got != "published" {
 		t.Fatalf("after ingest: %q", got)
+	}
+}
+
+// The detail names every design request of the event, also one delivered long before the six the
+// Design board opens with.
+func TestEventDetailListsItsDesignRequests(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/events", draftEvent, e.officer())).str("event", "id")
+	if got, ok := e.mustOK(e.get("/api/events/"+id, e.officer())).at("designRequests").([]any); !ok || len(got) != 0 {
+		t.Fatalf("no requests yet: %v", got)
+	}
+	add := func(n int, event any, stage string, at int) {
+		e.exec(`INSERT INTO design_requests(id,title,type,formats,urgency,brief,refs,event_id,stage,requester_id,created_at,updated_at) VALUES(?,?,'poster','[]','normal','A poster','[]',?,?,'user-priya',?,?)`,
+			fmt.Sprintf("design-%d", n), fmt.Sprintf("Poster %d", n), event, stage, at, at)
+	}
+	for i := range 8 {
+		add(i, id, "delivered", i)
+	}
+	add(8, id, "new", 8)
+	for i := 10; i < 17; i++ {
+		add(i, nil, "delivered", 1000+i)
+	}
+	got := e.mustOK(e.get("/api/events/"+id, e.officer()))
+	if l := got.list("designRequests"); len(l) != 9 {
+		t.Fatalf("%d requests: %s", len(l), got.Raw)
+	}
+	if got.str("designRequests", 0, "id") != "design-8" || got.str("designRequests", 0, "stage") != "new" || got.str("designRequests", 8, "title") != "Poster 0" || got.str("designRequests", 8, "stage") != "delivered" {
+		t.Fatalf("requests: %s", got.Raw)
 	}
 }

@@ -138,8 +138,8 @@ func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (string,
 }
 
 // applyEvent brings a change made on Luma into the dashboard. The later write wins: a
-// dashboard edit saved after Luma's change is kept and sent to Luma again. Either way
-// the event's history records it.
+// dashboard edit saved after Luma's change, or still waiting to be sent, is kept and sent to
+// Luma again. Either way the event's history records it.
 func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, ev hookEvent, signed time.Time, now int64) (string, string, error) {
 	plan, err := s.planOf(ctx, w)
 	if err != nil || plan != PlanPlus {
@@ -157,6 +157,11 @@ func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, 
 		if e.Status == "cancelled" {
 			return id, "unchanged", nil
 		}
+		if int64(e.UpdatedAt) > signed.UnixMilli() {
+			// The dashboard's edit is newer: it keeps its status. There is nothing to send, an update
+			// does not bring back an event cancelled on Luma.
+			return id, "dashboard newer", history(ctx, w, "event.luma_conflict", id, map[string]any{"status": e.Status}, map[string]any{"status": "cancelled", "source": "luma", "kept": "dashboard"}, now)
+		}
 		if err := w.UpdateEvent(ctx, id, store.EventPatch{Status: store.Opt[string]{Set: true, V: "cancelled"}}, now); err != nil {
 			return id, "", err
 		}
@@ -166,12 +171,29 @@ func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, 
 		return id, "cancelled", s.changed(ctx, w, id)
 	}
 	patch, before, after := diffEvent(e, ev)
+	if patch.Location.Set && deref(e.Location) == "" {
+		// Luma's API cannot take an address off: one cleared here stays there, and is no change.
+		cleared, err := wasHere(ctx, w, id, "location", patch.Location.V)
+		if err != nil {
+			return id, "", err
+		}
+		if cleared {
+			patch.Location = store.Opt[string]{}
+			delete(before, "location")
+			delete(after, "location")
+		}
+	}
 	if len(after) == 0 {
 		return id, "unchanged", checkSoon(ctx, w, id, now)
 	}
-	if int64(e.UpdatedAt) > signed.UnixMilli() {
-		// The dashboard's edit is newer: keep it and send it to Luma again.
-		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 1, pushed_at = NULL WHERE event_id = ?`, id); err != nil {
+	l, err := linkOf(ctx, w, id)
+	if err != nil {
+		return id, "", err
+	}
+	if l.pending || int64(e.UpdatedAt) > signed.UnixMilli() {
+		// The dashboard's edit is newer, or Luma does not have it yet and this may be the echo of
+		// an earlier one: keep it and send it to Luma again.
+		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 1, pushed_at = NULL WHERE event_id = ? AND push_pending = 0`, id); err != nil {
 			return id, "", err
 		}
 		after["source"], after["kept"] = "luma", "dashboard"
@@ -270,13 +292,19 @@ func (s *Service) applyGuest(ctx context.Context, w *store.Queries, g plus.Guest
 	if err != nil {
 		return id, "", err
 	}
+	guests := []Guest{guest}
+	undone, err := undoneCheckIns(ctx, w, id, guests)
+	if err != nil {
+		return id, "", err
+	}
+	guest = guests[0]
 	if _, err := w.Conn().ExecContext(ctx, `INSERT INTO luma_guests(event_id, guest_id, email, name, status, registered_at, checked_in_at, member_id, updated_at) VALUES(?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(event_id, guest_id) DO UPDATE SET email = excluded.email, name = excluded.name, status = excluded.status, registered_at = excluded.registered_at,
 		  checked_in_at = excluded.checked_in_at, member_id = excluded.member_id, updated_at = excluded.updated_at`,
 		id, guest.ID, guest.Email, nullStr(guest.Name), guest.Status, nullStr(guest.RegisteredAt), nullStr(guest.CheckedInAt), memberOf(members, guest.Email), now); err != nil {
 		return id, "", err
 	}
-	if err := attachGuests(ctx, w, id, []Guest{guest}, now); err != nil {
+	if err := attachGuests(ctx, w, id, guests, undone, now); err != nil {
 		return id, "", err
 	}
 	if erased {

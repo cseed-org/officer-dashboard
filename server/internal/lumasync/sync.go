@@ -2,6 +2,7 @@ package lumasync
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -127,23 +128,28 @@ func (s *Service) eventOf(e *store.Event) Event {
 // pushed_at: a save that queues more sets it to NULL, and that work then stays queued.
 func (s *Service) push(ctx context.Context, eventID string) error {
 	claim := s.ms()
+	var e *store.Event
+	var l link
+	due := false
 	if err := s.d.DB.Write(ctx, func(w *store.Queries) error {
-		_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET pushed_at = ? WHERE event_id = ?`, claim, eventID)
+		var err error
+		if e, err = w.EventByID(ctx, eventID); err != nil {
+			return err
+		}
+		if l, err = linkOf(ctx, w, eventID); err != nil {
+			return err
+		}
+		if due = wantsPush(e, l); !due {
+			return unqueue(ctx, w, eventID)
+		}
+		_, err = w.Conn().ExecContext(ctx, `UPDATE luma_links SET pushed_at = ? WHERE event_id = ?`, claim, eventID)
 		return err
-	}); err != nil {
+	}); err != nil || !due || l.noLuma {
 		return err
 	}
 	q := s.d.DB.Read()
 	plan, err := s.planOf(ctx, q)
 	if err != nil || plan != PlanPlus {
-		return err
-	}
-	e, err := q.EventByID(ctx, eventID)
-	if err != nil {
-		return err
-	}
-	l, err := linkOf(ctx, q, eventID)
-	if err != nil || l.noLuma {
 		return err
 	}
 	p := s.provider(plan)
@@ -152,6 +158,21 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 	out := Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
 	if l.lumaID != "" {
 		ev.LumaID = l.lumaID
+		if ev.Capacity == nil {
+			// Luma's limit, as last read, is one the event had here: it was cleared here, so take it
+			// off. A limit only Luma has stays.
+			var limit sql.NullInt64
+			if err := q.Conn().QueryRowContext(ctx, `SELECT (SELECT capacity FROM luma_status WHERE event_id = ?)`, eventID).Scan(&limit); err != nil {
+				return err
+			}
+			ours, err := wasHere(ctx, q, eventID, "capacity", limit)
+			if err != nil {
+				return err
+			}
+			if ours {
+				ev.Capacity = new(int64)
+			}
+		}
 		err = p.Update(ctx, out, ev)
 	}
 	// Without a URL the event has no Luma event yet, or an earlier try could not read its link.
@@ -163,7 +184,7 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		// Keep the failure (the event shows it) and the attempt time, so the next try waits
 		// retryPush. The write commits; the send error is still returned.
 		werr := s.d.DB.Write(ctx, func(w *store.Queries) error {
-			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ? AND pushed_at = ?`, short(err), now, eventID, claim)
+			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ? AND pushed_at = ? AND push_pending = 1`, short(err), now, eventID, claim)
 			return e
 		})
 		return errors.Join(err, werr)
@@ -176,7 +197,7 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		if deref(cur.LumaURL) != deref(e.LumaURL) || deref(cur.LumaID) != deref(e.LumaID) {
 			return nil // linked elsewhere or unlinked meanwhile: the next push goes by that
 		}
-		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = (pushed_at IS NOT ?), sync_error = NULL WHERE event_id = ?`,
+		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = (pushed_at IS NOT ? OR url IS ''), sync_error = NULL WHERE event_id = ?`,
 			out.LumaEventID, out.URL, claim, eventID); err != nil {
 			return err
 		}
@@ -220,31 +241,57 @@ func clip(s string, n int) string {
 	return s[:n]
 }
 
+// statusTarget is what an event's status is read with: the plan in force, and the page (Free) or
+// the Luma event (Plus). It is ErrOff when there is nothing to read.
+func (s *Service) statusTarget(ctx context.Context, q *store.Queries, e *store.Event) (string, Link, error) {
+	lk := Link{EventID: e.ID}
+	plan, err := s.planOf(ctx, q)
+	if err != nil {
+		return "", lk, err
+	}
+	l, err := linkOf(ctx, q, e.ID)
+	if err != nil {
+		return "", lk, err
+	}
+	switch {
+	case plan == PlanPlus:
+		lk.LumaEventID = l.lumaID
+	case plan == PlanFree && e.LumaURL != nil:
+		lk.URL = *e.LumaURL
+	case plan == PlanFree:
+		lk.URL = l.url
+	}
+	if l.noLuma || lk.LumaEventID == "" && lk.URL == "" {
+		return plan, lk, ErrOff
+	}
+	return plan, lk, nil
+}
+
 // check reads one event's status (and Plus guests), saves it and fires milestones.
 func (s *Service) check(ctx context.Context, eventID string) error {
 	q := s.d.DB.Read()
-	plan, err := s.planOf(ctx, q)
-	if err != nil {
-		return err
-	}
 	e, err := q.EventByID(ctx, eventID)
 	if err != nil {
 		return err
 	}
-	l, err := linkOf(ctx, q, eventID)
-	if err != nil {
+	plan, lk, err := s.statusTarget(ctx, q, e)
+	if err != nil && !errors.Is(err, ErrOff) {
 		return err
 	}
-	lk := Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
-	if plan == PlanFree && e.LumaURL != nil {
-		lk.URL = *e.LumaURL
-	}
-	stop := plan == PlanNone || l.noLuma || (plan == PlanFree && lk.URL == "") || (plan == PlanPlus && lk.LumaEventID == "")
-	if stop {
-		_ = s.d.DB.Write(ctx, func(w *store.Queries) error {
-			_, err := w.Conn().ExecContext(ctx, `UPDATE luma_status SET next_check_at = NULL WHERE event_id = ?`, eventID)
+	if err != nil {
+		if err := s.d.DB.Write(ctx, func(w *store.Queries) error {
+			cur, err := w.EventByID(ctx, eventID)
+			if err != nil {
+				return err
+			}
+			if _, _, err := s.statusTarget(ctx, w, cur); !errors.Is(err, ErrOff) {
+				return err // on again meanwhile: the read that queued stays
+			}
+			_, err = w.Conn().ExecContext(ctx, `UPDATE luma_status SET next_check_at = NULL WHERE event_id = ?`, eventID)
 			return err
-		})
+		}); err != nil {
+			return err
+		}
 		return ErrOff
 	}
 	p := s.provider(plan)
@@ -277,7 +324,21 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 		next = nextAt.UnixMilli()
 	}
 	var fired []string
+	dropped := false
 	err = s.d.DB.Write(ctx, func(w *store.Queries) error {
+		// Luma may have been turned off, or the link changed, while the read ran. What it brought is
+		// then of no use, and the change queued a read of its own if it needs one.
+		cur, err := w.EventByID(ctx, eventID)
+		if err != nil {
+			return err
+		}
+		planNow, lkNow, err := s.statusTarget(ctx, w, cur)
+		if err != nil && !errors.Is(err, ErrOff) {
+			return err
+		}
+		if dropped = err != nil || planNow != plan || lkNow != lk; dropped {
+			return nil
+		}
 		db := w.Conn()
 		if serr != nil {
 			_, err := db.ExecContext(ctx, `INSERT INTO luma_status(event_id, checked_at, error, next_check_at) VALUES(?,?,?,?)
@@ -322,7 +383,7 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 		}
 		return nil
 	})
-	if err != nil {
+	if err != nil || dropped {
 		return err
 	}
 	for _, m := range fired {
@@ -419,6 +480,10 @@ func (s *Service) saveGuests(ctx context.Context, w *store.Queries, eventID stri
 	if err != nil {
 		return err
 	}
+	undone, err := undoneCheckIns(ctx, w, eventID, guests)
+	if err != nil {
+		return err
+	}
 	if _, err := db.ExecContext(ctx, `DELETE FROM luma_guests WHERE event_id = ?`, eventID); err != nil {
 		return err
 	}
@@ -437,7 +502,40 @@ func (s *Service) saveGuests(ctx context.Context, w *store.Queries, eventID stri
 			return err
 		}
 	}
-	return attachGuests(ctx, w, eventID, guests, now)
+	return attachGuests(ctx, w, eventID, guests, undone, now)
+}
+
+// undoneCheckIns are the ids of the guests Luma had as checked in and no longer does, when the
+// attendance has that same check-in. One that came from elsewhere since (a CSV) is not Luma's to
+// take back. A guest without tickets keeps the time luma_guests has. Call it before that changes.
+func undoneCheckIns(ctx context.Context, w *store.Queries, eventID string, guests []Guest) (map[string]bool, error) {
+	out := map[string]bool{}
+	for i, g := range guests {
+		if g.CheckedInAt != "" {
+			continue
+		}
+		var was sql.NullString
+		if err := w.Conn().QueryRowContext(ctx, `SELECT checked_in_at FROM luma_guests WHERE event_id = ? AND guest_id = ?`, eventID, g.ID).Scan(&was); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if g.NoTickets {
+			guests[i].CheckedInAt = was.String
+			continue
+		}
+		at := msOf(was.String)
+		if at == nil {
+			continue
+		}
+		var same bool
+		if err := w.Conn().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM event_guests WHERE event_id = ?1 AND luma_guest_id = ?2 AND checked_in_at = ?3)
+			OR EXISTS(SELECT 1 FROM event_guest_addresses WHERE event_id = ?1 AND luma_guest_id = ?2 AND checked_in_at = ?3)`, eventID, g.ID, *at).Scan(&same); err != nil {
+			return nil, err
+		}
+		if same {
+			out[g.ID] = true
+		}
+	}
+	return out, nil
 }
 
 // erasedGuests maps the guests Delete erased to the address the event's list has for them.
@@ -466,8 +564,9 @@ func memberOf(members map[string]store.MemberMatch, email string) any {
 	return nil
 }
 
-// attachGuests sends Plus guests through the matcher the CSV import uses.
-func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest, now int64) error {
+// attachGuests sends Plus guests through the matcher the CSV import uses. undone are the guests
+// whose check-in was taken back (undoneCheckIns).
+func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest, undone map[string]bool, now int64) error {
 	in := make([]store.GuestIn, 0, len(guests))
 	done := map[string]bool{}
 	for _, g := range guests {
@@ -476,10 +575,16 @@ func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests 
 		}
 		done[g.Email] = true
 		gid, status := g.ID, g.Status
-		row := store.GuestIn{Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: msOf(g.RegisteredAt), CheckedInAt: msOf(g.CheckedInAt)}
+		row := store.GuestIn{Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: msOf(g.RegisteredAt)}
+		if !g.NoTickets {
+			row.CheckedInAt = msOf(g.CheckedInAt)
+		}
 		if g.Name != "" {
 			name := g.Name
 			row.Name = &name
+		}
+		if undone[g.ID] {
+			row.Clear = []string{"checkedInAt"}
 		}
 		in = append(in, row)
 	}
@@ -512,4 +617,14 @@ func history(ctx context.Context, w *store.Queries, action, eventID string, befo
 	a, _ := json.Marshal(after)
 	bs, as := string(b), string(a)
 	return w.InsertAudit(ctx, store.AuditEntry{ID: newID(), Action: action, EntityType: "event", EntityID: &eventID, BeforeJSON: &bs, AfterJSON: &as, CreatedAt: store.Ms(now)})
+}
+
+// wasHere says whether an event's field had this value here since its link last changed, by the
+// event's history.
+func wasHere(ctx context.Context, q *store.Queries, eventID, field string, value any) (bool, error) {
+	var was bool
+	err := q.Conn().QueryRowContext(ctx, `WITH h AS (SELECT rowid AS n, before_json AS b, after_json AS a FROM audit_log WHERE entity_type = 'event' AND entity_id = ? AND action = 'event.updated')
+		SELECT EXISTS(SELECT 1 FROM h WHERE json_extract(b, '$.' || ?) = ? AND n > coalesce((SELECT max(n) FROM h
+			WHERE json_extract(b, '$.lumaUrl') IS NOT json_extract(a, '$.lumaUrl') OR json_extract(b, '$.lumaId') IS NOT json_extract(a, '$.lumaId')), 0))`, eventID, field, value).Scan(&was)
+	return was, err
 }
