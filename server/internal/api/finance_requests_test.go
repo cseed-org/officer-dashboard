@@ -1,8 +1,18 @@
 package api
 
 import (
+	"bytes"
+	"fmt"
+	"io/fs"
+	"mime/multipart"
+	"net/http/httptest"
+	"net/textproto"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"officerdashboard/internal/files"
 )
 
 // 05-finance-002: with a fund chosen, an all-funds line keeps its own figures, outside the
@@ -189,5 +199,66 @@ func TestHomeAveragesStartTheFiscalYearInPacificTime(t *testing.T) {
 	add("july-1", "2026-07-01T07:00:00Z")
 	if got := rate(); got == before {
 		t.Errorf("midnight on July 1 Pacific is not in this year's average (%v)", got)
+	}
+}
+
+// 17-security-006: an attachment is stored with the uploader's authority at commit.
+func TestAttachmentUsesTheUploadersAuthorityAtCommit(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		who    string
+		change func(e *testEnv)
+		want   int
+	}{
+		{"approver demoted", "user-director", demoteDirector, 403},
+		{"approver, database error", "user-director", func(e *testEnv) { e.exec(`DROP TABLE team_permissions`) }, 500},
+		{"approver deactivated", "user-director", func(e *testEnv) { e.exec(`UPDATE users SET active=0 WHERE id='user-director'`) }, 403},
+		{"requester deactivated", "user-priya", func(e *testEnv) { e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`) }, 403},
+		{"requester", "user-priya", func(*testEnv) {}, 200},
+		{"approver", "user-director", func(*testEnv) {}, 200},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			e := newEnv(t, func(cfg *Config) { cfg.Files = files.Local{Root: root} })
+			id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
+
+			var body bytes.Buffer
+			mw := multipart.NewWriter(&body)
+			h := textproto.MIMEHeader{}
+			h.Set("Content-Disposition", `form-data; name="file"; filename="r.pdf"`)
+			h.Set("Content-Type", "application/pdf")
+			p, _ := mw.CreatePart(h)
+			fmt.Fprint(p, "%PDF-1.4\nTest")
+			_ = mw.Close()
+			entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			req := httptest.NewRequest("POST", "http://localhost:8090/api/requests/"+id+"/attachments", &gatedReadCloser{data: body.Bytes(), entered: entered, release: release})
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			req.AddCookie(e.login(c.who))
+			rec := httptest.NewRecorder()
+			go func() { defer close(done); e.h.ServeHTTP(rec, req) }()
+			select {
+			case <-entered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the upload was never read")
+			}
+			c.change(e) // while the file is on its way
+			close(release)
+			<-done
+
+			if rec.Code != c.want {
+				t.Errorf("status %d, want %d (%s)", rec.Code, c.want, rec.Body)
+			}
+			stored := 0
+			_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					stored++
+				}
+				return nil
+			})
+			rows := e.scalar(`SELECT count(*) FROM attachments WHERE request_id = ?`, id)
+			if ok := c.want == 200; (rows == int64(1)) != ok || (stored > 0) != ok {
+				t.Errorf("%v rows and %d files after a %d", rows, stored, rec.Code)
+			}
+		})
 	}
 }

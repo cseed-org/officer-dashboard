@@ -498,6 +498,19 @@ func (c *Ctx) requestAttach() error {
 		if err != nil {
 			return err
 		}
+		// Check the uploader again as they are now (the upload may have taken a while).
+		uploader, err := w.UserByID(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if !uploader.Active {
+			return forbidden("Account inactive")
+		}
+		if uploader.ID != cur.RequesterID {
+			if _, err := checkPermission(ctx, w, uploader, auth.ApprovePurchases); err != nil {
+				return err
+			}
+		}
 		if cur.Status == "closed" || cur.Status == "cancelled" || cur.Status == "denied" {
 			return conflict("Request no longer accepts attachments")
 		}
