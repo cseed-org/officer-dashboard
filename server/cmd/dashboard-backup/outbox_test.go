@@ -172,10 +172,11 @@ type fakeSink struct {
 	chunks    map[string][][]byte
 	kinds     map[string]string
 	promoted  []string
+	now       func() time.Time
 }
 
 func newFakeSink() *fakeSink {
-	return &fakeSink{chunks: map[string][][]byte{}, kinds: map[string]string{}}
+	return &fakeSink{chunks: map[string][][]byte{}, kinds: map[string]string{}, now: time.Now}
 }
 
 func (f *fakeSink) handler() http.Handler {
@@ -201,7 +202,7 @@ func (f *fakeSink) handler() http.Handler {
 		case r.Method == http.MethodPost && r.URL.Path == "/snapshots":
 			var m snapshot
 			json.NewDecoder(r.Body).Decode(&m)
-			m.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+			m.CreatedAt = f.now().UTC().Format(time.RFC3339)
 			f.snapshots = append(f.snapshots, m)
 			f.kinds[m.ID] = m.Kind
 			fmt.Fprint(w, "{}")

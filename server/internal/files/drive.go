@@ -966,10 +966,18 @@ func (d *Drive) UploadStream(ctx context.Context, folder []string, name, mimeTyp
 					if got < offset {
 						return Entry{}, errors.New("Drive lost part of the upload")
 					}
-					offset = got
-					continue
+					if got > offset+int64(len(part)) {
+						return Entry{}, errors.New("Drive confirmed more of the upload than was sent")
+					}
+					if got > offset {
+						offset = got
+						continue
+					}
+					// Nothing new was kept: a failed try, or this would repeat without end.
+					err = netError{errors.New("no part of the chunk was kept")}
+				default:
+					err = apiError(res)
 				}
-				err = apiError(res)
 			}
 			if ctx.Err() != nil {
 				return Entry{}, ctx.Err()
