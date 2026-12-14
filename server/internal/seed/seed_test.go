@@ -52,6 +52,9 @@ func TestAppliesCleanlyOnTopOfTheMigrations(t *testing.T) {
 			t.Errorf("%s = %d want %d", q, got, want)
 		}
 	}
+	if got := one(t, db, `SELECT count(*) FROM events e JOIN event_host_officers h ON h.event_id = e.id AND h.user_id = e.host_user_id`); got != 6 {
+		t.Errorf("%d events list their lead as a host officer", got)
+	}
 	if got := one(t, db, `SELECT count(DISTINCT status) FROM purchase_requests`); got < 5 {
 		t.Errorf("only %d distinct statuses", got)
 	}
