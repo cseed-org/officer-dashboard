@@ -206,7 +206,9 @@ func runExport(args []string, deps Deps) int {
 	defer b.Wipe()
 	m := b.Manifest
 	fmt.Fprintf(deps.Stderr, "Bundle of the install for %s (%s):\n", m.Hostname, dir)
-	b.WriteText(deps.Stderr)
+	if err := b.WriteText(deps.Stderr); err != nil {
+		return fail("cannot show what the bundle holds: %v. Nothing was written.", unwrapPath(err))
+	}
 	for _, w := range b.Warnings {
 		fmt.Fprintln(deps.Stderr, "  warning:", w)
 	}
@@ -263,8 +265,10 @@ func runExport(args []string, deps Deps) int {
 	}
 	fmt.Fprintf(deps.Stderr, "\nWrote the bundle to %s: %d bytes, SHA-256 %s.\n", where, c.n, hex.EncodeToString(c.h.Sum(nil)))
 	if passphrase != "" {
-		fmt.Fprintf(deps.Stderr, "\nIts passphrase, shown only this once and saved nowhere. Write it down now; without it the bundle cannot be opened:\n\n    %s\n\n"+
-			"Anyone with the bundle and this passphrase has every secret of this install. Carry them separately.\n", passphrase)
+		if _, err := fmt.Fprintf(deps.Stderr, "\nIts passphrase, shown only this once and saved nowhere. Write it down now; without it the bundle cannot be opened:\n\n    %s\n\n"+
+			"Anyone with the bundle and this passphrase has every secret of this install. Carry them separately.\n", passphrase); err != nil {
+			return fail("the passphrase could not be shown: %v. Nothing can open the bundle written to %s: delete it and export again.", unwrapPath(err), where)
+		}
 	} else {
 		fmt.Fprintln(deps.Stderr, "It is encrypted to the age key you gave; import needs that key's identity (--identity FILE, or typed at the terminal).")
 	}
@@ -379,7 +383,9 @@ func runImport(args []string, deps Deps) int {
 		return fail("%v. Nothing was written.", err)
 	}
 	fmt.Fprintf(deps.Stdout, "Import into %s:\n", dir)
-	p.WriteText(deps.Stdout)
+	if err := p.WriteText(deps.Stdout); err != nil {
+		return fail("cannot show the plan: %v. Nothing was written.", unwrapPath(err))
+	}
 	if p.Conflicts() > 0 {
 		if p.OtherInstall != "" {
 			fmt.Fprintf(deps.Stderr, "setup import: this deploy directory belongs to another dashboard (%s), not %s.\n", p.OtherInstall, m.Hostname)
