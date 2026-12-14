@@ -69,3 +69,16 @@ test('10-home-005: an event that began before this week is counted in it', async
   await expect(widget.locator('.cal-chip')).toContainText('Retreat');
   await expect(widget.locator('.cal-summary')).toHaveText('1 event this week');
 });
+
+test('10-home-004: "next" is the next event by instant, whatever offset it is stored with', async ({ page }) => {
+  const widget = await calendar(page, [event('Wednesday', '2026-12-16T18:00:00-08:00'), event('Tonight', '2026-12-14T18:00:00-08:00')]);
+  await expect(widget.locator('.cal-summary')).toHaveText('2 events this week · next: Tonight, Mon 6p');
+});
+
+test('10-home-004: Upcoming events names the first event by instant', async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  const at = (name: string, startsAt: string) => ({ id: name, name, status: 'published', startsAt });
+  const overview = { status: 'ready', data: { kpis: { upcomingEvents: 2 }, recentEvents: [at('Second', '2026-12-15T09:00:00-08:00'), at('First', '2026-12-15T10:00:00-05:00')] } };
+  await mount(page, 'Kpi', { id: 'kpi-upcoming', size: '1x1', me, overview });
+  await expect(page.locator('[data-block="kpi-upcoming"]')).toContainText('next: First');
+});

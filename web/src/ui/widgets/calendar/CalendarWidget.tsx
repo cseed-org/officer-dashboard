@@ -57,7 +57,7 @@ export function bucketCalendarItems(items: CalendarFeedItem[], start: string, en
       else buckets.set(date, [item]);
     }
   }
-  for (const list of buckets.values()) list.sort((a, b) => (a.startsAt ?? '').localeCompare(b.startsAt ?? ''));
+  for (const list of buckets.values()) list.sort((a, b) => +new Date(a.startsAt ?? 0) - +new Date(b.startsAt ?? 0));
   return buckets;
 }
 
@@ -100,9 +100,9 @@ export default function CalendarWidget({ me, size }: WidgetProps) {
   const monthView = size === '4x2';
   const monday = mondayOf(today);
   const range = monthView ? dates.filter((d) => monthOf(d) === month) : Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  // In order: by day, then by start within a day.
   const inRange = [...new Set(range.flatMap(itemsOn))];
-  const nowIso = new Date().toISOString();
-  const next = inRange.filter((item) => (item.startsAt ? item.startsAt > nowIso : item.date >= today)).sort((a, b) => (a.startsAt ?? a.date).localeCompare(b.startsAt ?? b.date))[0];
+  const next = inRange.find((item) => (item.startsAt ? Date.parse(item.startsAt) > Date.now() : item.date >= today));
   const period = monthView ? 'this month' : 'this week';
   const noun = inRange.every((item) => item.source === 'events') ? (inRange.length === 1 ? 'event' : 'events') : inRange.length === 1 ? 'item' : 'items';
   // A one-line summary when the calendar is sparse (a few items) or empty.
