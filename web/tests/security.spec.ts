@@ -37,6 +37,21 @@ test('signing in again returns to the same Settings panel', async ({ page }) => 
   await expect(page).toHaveURL(/\/settings\/?#club-links$/);
 });
 
+test('a page restored by Back after sign-out shows nothing and goes to /login', async ({ page }) => {
+  const session = { signedIn: true };
+  await mockSession(page, session);
+  await page.goto('/settings#club-links');
+  await expect(openDialog(page)).toBeVisible();
+  session.signedIn = false;
+  // Playwright turns the browser's back/forward cache off, so the restore is simulated.
+  const hidden = await page.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    return getComputedStyle(document.documentElement).display;
+  });
+  expect(hidden).toBe('none');
+  await expect(page).toHaveURL(/\/login\/?\?next=/);
+});
+
 test('P2-2: /login?next= never leaves the site', async ({ page }) => {
   await devLoginSkipTour(page, 'coordinator');
   for (const next of ['/.//evil.example', '/%252e//evil.example', '/x/..//evil.example', '/%5Cevil.example', '//evil.example', '%5C%5Cevil.example', 'https://evil.example/']) {
