@@ -60,8 +60,9 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   Peers then stop seeing that tab's drafts. A failed or slow check changes nothing until the
   next one.
 - **Stream.** `GET /api/live` sends `hello` (the tab's `conn` id and user), then `state`
-  events (`record`, `conn`, `user`, `field`, `editing`, `text`, `saved`, `at`) and `gone` when a
-  peer's tab closes. A `: ping` comment every 25 s keeps proxies from closing it; `retry: 3000`.
+  events (`record`, `conn`, `user`, `field`, `editing`, `text`, `saved`, `at`), `saved` after the
+  tab's own save (below) and `gone` when a peer's tab closes. A `: ping` comment every 25 s keeps
+  proxies from closing it; `retry: 3000`.
 - **Ops.** `POST /api/live` with `{conn, op, record, field?, editing?, text?, saved?}`. `join`
   answers with the drafts already open on the record; `typing` needs a join first (409).
   The tab waits for the join response before sending field updates and finishes pending saves
@@ -77,9 +78,14 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   warning, and its save first asks "Alex changed this while you were editing", with **Keep
   yours** or **Take theirs**. Create-only fields (comments, check-ins, audit notes, outreach
   entries) use `usePresence(record, field, { overwrites: false })`: peers and "typing…" show,
-  but saving one adds an entry, so it never sends `saved` or asks. The newest save wins: a tab's
-  own save replaces an older one it took from a colleague, and a colleague's later save
-  replaces its own.
+  but saving one adds an entry, so it never sends `saved` or asks.
+- **Which save is newest.** The hub looks up the saves of a field one at a time and tells each
+  tab in that order, so order on a stream is the order the record held them. The saving tab gets
+  a `saved` event (`record`, `field`, `text`: what the record holds) in its place among the
+  others. It then keeps a save it heard of earlier, from a colleague or the same person's other
+  tab, only if that is what the record holds; until the event comes, its own text stands. It
+  also stands when the event has no `text` (the lookup failed) or the post fails. Saves made
+  outside a form (API tokens, agents) send no notice.
 - **Reconnects.** The client reconnects with backoff (1 s doubling to 30 s, with jitter), when
   the tab becomes visible, and after 70 s with no data; it then rejoins and resends open drafts.
   A lost join response also triggers a reconnect. Save notifications still queued when the

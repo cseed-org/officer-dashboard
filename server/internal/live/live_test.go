@@ -19,8 +19,10 @@ import (
 func testHub(t *testing.T) (*Hub, *httptest.Server) {
 	t.Helper()
 	return hubWith(t, testAllow, func(context.Context, string, string) (*string, error) { return ptr("## Plan"), nil },
-		func(context.Context) (bool, error) { return true, nil })
+		stillSignedIn)
 }
+
+func stillSignedIn(context.Context) (bool, error) { return true, nil }
 
 func testAllow(_ context.Context, userID, record string) (bool, error) {
 	return record == "event:open" && (userID == "ada" || userID == "bo"), nil
@@ -272,14 +274,22 @@ func TestSaveNoticesKeepTheOrderOfTheSaves(t *testing.T) {
 	var mu sync.Mutex
 	text := "v1"
 	reading, release := make(chan struct{}), make(chan struct{})
-	var first sync.Once
-	_, srv := hubWith(t, testAllow, func(context.Context, string, string) (*string, error) {
+	var held atomic.Bool
+	_, srv := hubWith(t, testAllow, func(ctx context.Context, _, _ string) (*string, error) {
 		mu.Lock()
 		s := text
 		mu.Unlock()
-		first.Do(func() { close(reading); <-release })
+		// Only the first read waits: a second one that is let through answers at once.
+		if held.CompareAndSwap(false, true) {
+			close(reading)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
 		return &s, nil
-	}, func(context.Context) (bool, error) { return true, nil })
+	}, stillSignedIn)
 	ada, bo, watcher := open(t, srv, "ada"), open(t, srv, "bo"), open(t, srv, "ada")
 	post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:open"})
 	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:open"})
@@ -290,7 +300,11 @@ func TestSaveNoticesKeepTheOrderOfTheSaves(t *testing.T) {
 		codes <- post(t, srv, user, Op{Conn: conn, Op: "typing", Record: "event:open", Field: "description", Saved: true, Text: &text})
 	}
 	go notice("ada", ada.conn, "v1")
-	<-reading
+	select {
+	case <-reading:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the save was never looked up")
+	}
 	mu.Lock()
 	text = "v2"
 	mu.Unlock()
@@ -306,6 +320,76 @@ func TestSaveNoticesKeepTheOrderOfTheSaves(t *testing.T) {
 		if code := <-codes; code != 204 {
 			t.Fatalf("notice: %d", code)
 		}
+	}
+	// Each saver hears what the record held when its own save was looked up, in the same order
+	// as the other's save.
+	if got := ada.next("saved"); got.Field != "description" || *got.Text != "v1" {
+		t.Fatalf("ada's save: %+v", got)
+	}
+	if got := ada.next("state"); *got.Text != "v2" {
+		t.Fatalf("ada saw %+v", got)
+	}
+	if got := bo.next("state"); *got.Text != "v1" {
+		t.Fatalf("bo saw %+v", got)
+	}
+	if got := bo.next("saved"); *got.Text != "v2" {
+		t.Fatalf("bo's save: %+v", got)
+	}
+}
+
+// A lookup that hangs holds up later saves of its own field only, and not past CheckTimeout.
+func TestAStalledSaveHoldsUpNoOtherField(t *testing.T) {
+	old := CheckTimeout
+	CheckTimeout = 1500 * time.Millisecond
+	t.Cleanup(func() { CheckTimeout = old })
+	reading := make(chan struct{}, 4)
+	_, srv := hubWith(t, testAllow, func(ctx context.Context, _, field string) (*string, error) {
+		if field == "notes" {
+			reading <- struct{}{}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return ptr("## Plan"), nil
+	}, stillSignedIn)
+	ada, bo := open(t, srv, "ada"), open(t, srv, "bo")
+	post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:open"})
+	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:open"})
+	codes := make(chan int, 1)
+	go func() {
+		codes <- post(t, srv, "ada", Op{Conn: ada.conn, Op: "typing", Record: "event:open", Field: "notes", Saved: true, Text: ptr("stuck")})
+	}()
+	select {
+	case <-reading:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the save was never looked up")
+	}
+	start := time.Now()
+	if code := post(t, srv, "bo", Op{Conn: bo.conn, Op: "typing", Record: "event:open", Field: "description", Saved: true, Text: ptr("## Plan")}); code != 204 {
+		t.Fatalf("another field: %d", code)
+	}
+	if took := time.Since(start); took > CheckTimeout/2 {
+		t.Fatalf("another field waited %s", took)
+	}
+	if got := ada.next("state"); !got.Saved || got.Field != "description" {
+		t.Fatalf("ada saw %+v", got)
+	}
+	// The one that could not be read is an ordinary update, and its saver is told nothing.
+	select {
+	case code := <-codes:
+		if code != 204 {
+			t.Fatalf("stalled save: %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stalled save never ended")
+	}
+	if got := bo.next("saved"); *got.Text != "## Plan" {
+		t.Fatalf("bo's save: %+v", got)
+	}
+	if got := bo.next("state"); got.Saved || got.Field != "notes" {
+		t.Fatalf("stalled save reached peers as %+v", got)
+	}
+	if got := ada.next("saved"); got.Field != "notes" || got.Text != nil {
+		t.Fatalf("stalled save: %+v", got)
 	}
 }
 

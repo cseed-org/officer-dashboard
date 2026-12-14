@@ -282,36 +282,40 @@ func TestLiveSavedNoticeReflectsTheRecord(t *testing.T) {
 		t.Helper()
 		e.mustOK(e.do("PATCH", "/api/contacts/live-contact", map[string]any{"notes": notes}, l.who))
 	}
-	notice := func(l *liveTab, field, text string) {
+	// notice says text was saved; the tab then hears holds, what the record has ("": no such text).
+	notice := func(l *liveTab, field, text, holds string) {
 		t.Helper()
 		l.must(map[string]any{"op": "typing", "record": rec, "field": field, "editing": false, "saved": true, "text": text})
+		if ev := l.next("saved"); ev.Field != field || (ev.Text == nil) != (holds == "") || (ev.Text != nil && *ev.Text != holds) {
+			t.Fatalf("the saver of %q heard %+v, want %q", text, ev, holds)
+		}
 	}
 	for _, l := range []*liveTab{priya, director} {
 		l.must(map[string]any{"op": "join", "record": rec})
 	}
 
-	notice(priya, "notes", "Never saved")
+	notice(priya, "notes", "Never saved", "Stored")
 	if ev := director.next("state"); ev.Saved || ev.Text != nil {
 		t.Fatalf("peer was told %q is saved: %+v", "Never saved", ev)
 	}
 	// A create-only field has no stored text to replace.
-	notice(priya, "outreach", "Stored")
+	notice(priya, "outreach", "Stored", "")
 	if ev := director.next("state"); ev.Saved {
 		t.Fatalf("create-only field: %+v", ev)
 	}
 	save(priya, "Prefers mornings")
-	notice(priya, "notes", "Prefers mornings")
+	notice(priya, "notes", "Prefers mornings", "Prefers mornings")
 	if ev := director.next("state"); !ev.Saved || ev.Text == nil || *ev.Text != "Prefers mornings" {
 		t.Fatalf("real save: %+v", ev)
 	}
 	// Replaced before its notice: peers hear only of the newer save.
 	save(priya, "Older")
 	save(director, "Newer")
-	notice(priya, "notes", "Older")
+	notice(priya, "notes", "Older", "Newer")
 	if ev := director.next("state"); ev.Saved {
 		t.Fatalf("a replaced save was announced: %+v", ev)
 	}
-	notice(director, "notes", "Newer")
+	notice(director, "notes", "Newer", "Newer")
 	if ev := priya.next("state"); !ev.Saved || *ev.Text != "Newer" {
 		t.Fatalf("newer save: %+v", ev)
 	}

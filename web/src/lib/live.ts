@@ -32,7 +32,10 @@ export interface Presence {
   readonly field: string;
   /** Other people in this field. */
   peers(): Peer[];
-  /** The last text someone else saved in this field while it was open here; null once this tab saves a newer one. */
+  /**
+   * The last text another tab saved in this field while it was open here: a colleague's, or this
+   * person's own. Null once this tab saves a newer one, and until the server has said which is newer.
+   */
   lastSaved(): Saved | null;
   /** The last text this tab saved in this field (its form called `saved`). */
   ownSave(): { text: string; at: number } | null;
@@ -94,6 +97,8 @@ class LiveClient {
   private mine = new Map<string, Mine>();
   private saves = new Map<string, Saved>();
   private ownSaves = new Map<string, { text: string; at: number }>();
+  /** Own saves per field that the server has not answered yet with what the record holds. */
+  private unplaced = new Map<string, number>();
   private sendTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly base = '/api/live') {
@@ -120,7 +125,7 @@ class LiveClient {
       cur.subs.delete(cb);
       if (--cur.refs > 0) return;
       this.records.delete(record);
-      for (const m of [this.mine, this.saves, this.ownSaves]) for (const k of [...m.keys()]) if (k.startsWith(record + '\n')) m.delete(k);
+      for (const m of [this.mine, this.saves, this.ownSaves, this.unplaced]) for (const k of [...m.keys()]) if (k.startsWith(record + '\n')) m.delete(k);
       if (cur.membership) this.send(record, cur.membership, { op: 'leave', record });
       if (!this.records.size) this.idleTimer = setTimeout(() => this.close(), IDLE_CLOSE);
     };
@@ -140,7 +145,8 @@ class LiveClient {
   }
 
   lastSaved(record: string, field: string): Saved | null {
-    return this.saves.get(record + '\n' + field) ?? null;
+    const key = record + '\n' + field;
+    return this.unplaced.has(key) ? null : (this.saves.get(key) ?? null);
   }
 
   ownSave(record: string, field: string) {
@@ -149,11 +155,27 @@ class LiveClient {
 
   /** This tab saved `text`: tell peers, and let this tab's editors move their baseline. */
   markSaved(record: string, field: string, text: string) {
-    this.ownSaves.set(record + '\n' + field, { text, at: Date.now() });
-    // A colleague's save from before this one is out of date; one that arrives later is kept.
-    this.saves.delete(record + '\n' + field);
+    const key = record + '\n' + field;
+    this.ownSaves.set(key, { text, at: Date.now() });
+    // A save heard of meanwhile may be older than this one or newer: the server's answer tells.
+    this.unplaced.set(key, (this.unplaced.get(key) ?? 0) + 1);
+    if (!this.records.get(record)?.membership) this.place(record, field);
     this.notify(record);
     this.setMine(record, field, { text, saved: true }, 0);
+  }
+
+  /**
+   * The server looked up one of this tab's saves: the record holds `text`. Its answers and other
+   * tabs' saves come on one stream in the order the record was read, so a save heard of before
+   * this is still the newest only if it is that text. Without an answer, this tab's own stands.
+   */
+  private place(record: string, field: string, text?: string) {
+    const key = record + '\n' + field;
+    const left = (this.unplaced.get(key) ?? 0) - 1;
+    if (text === undefined ? left >= 0 : this.saves.get(key)?.text !== text) this.saves.delete(key);
+    if (left > 0) this.unplaced.set(key, left);
+    else this.unplaced.delete(key);
+    this.notify(record);
   }
 
   setMine(record: string, field: string, patch: Partial<Mine>, delay: number) {
@@ -201,7 +223,8 @@ class LiveClient {
 
   private send(record: string, membership: { joined: boolean }, body: Record<string, unknown>) {
     this.enqueue(record, async () => {
-      if (membership.joined) await this.post(body);
+      const sent = membership.joined && (await this.post(body));
+      if (body.saved && !sent) this.place(record, String(body.field));
     });
   }
 
@@ -259,6 +282,7 @@ class LiveClient {
   private drop() {
     this.conn = null;
     this.saves.clear();
+    this.unplaced.clear();
     this.pending.clear();
     for (const [rec, r] of this.records) {
       r.membership = null;
@@ -354,13 +378,16 @@ class LiveClient {
     }
     const r = e.record ? this.records.get(e.record) : undefined;
     if (!r || !e.record) return;
+    if (type === 'saved') {
+      if (e.field) this.place(e.record, e.field, e.text);
+      return;
+    }
     if (type === 'gone') {
       for (const [k, p] of r.peers) if (p.conn === e.conn) r.peers.delete(k);
     } else if (type === 'state' && e.conn && e.user && e.field) {
       const key = e.conn + '|' + e.field;
-      const saveKey = e.record + '\n' + e.field;
-      // This person's own save from another tab counts only when it replaces a colleague's.
-      if (e.saved && typeof e.text === 'string' && (e.user.id !== this.me || this.saves.has(saveKey))) this.saves.set(saveKey, { user: e.user, text: e.text, at: Date.now() });
+      // This person's other tabs count too: their save is as new to this one as a colleague's.
+      if (e.saved && typeof e.text === 'string') this.saves.set(e.record + '\n' + e.field, { user: e.user, text: e.text, at: Date.now() });
       if (!e.editing && !e.saved) r.peers.delete(key);
       else {
         const prev = r.peers.get(key);

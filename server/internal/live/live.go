@@ -70,14 +70,12 @@ type Hub struct {
 	stored Stored
 	now    func() time.Time
 
-	// saves is held from reading a saved field until its peers are told, so an older save is
-	// never announced after a newer one. Taken before mu, never under it.
-	saves sync.Mutex
-
 	mu       sync.Mutex
 	conns    map[string]*conn
 	byRecord map[string]map[*conn]struct{}
 	closed   bool
+	// saving has each field whose save is being looked up; closed when its turn ends (turn).
+	saving map[string]chan struct{}
 	// Bytes of draft text held: in all, and per person (conn.bytes has each tab's).
 	bytes     int
 	userBytes map[string]int
@@ -107,7 +105,7 @@ func (c *conn) close() { c.once.Do(func() { close(c.done) }) }
 // New builds a hub that asks allow before a tab may follow a record, takes drafts only for
 // the fields of the record's kind, and asks stored before it passes on that a text was saved.
 func New(allow Allow, fields map[string][]string, stored Stored) *Hub {
-	return &Hub{allow: allow, fields: fields, stored: stored, now: time.Now, conns: map[string]*conn{}, byRecord: map[string]map[*conn]struct{}{}, userBytes: map[string]int{}}
+	return &Hub{allow: allow, fields: fields, stored: stored, now: time.Now, conns: map[string]*conn{}, byRecord: map[string]map[*conn]struct{}{}, saving: map[string]chan struct{}{}, userBytes: map[string]int{}}
 }
 
 // Close ends every stream (server shutdown) and refuses new ones.
@@ -323,20 +321,100 @@ func (h *Hub) leaveLocked(c *conn, rec string) {
 	}
 }
 
-// confirm returns the field's stored text when it is the text op says was saved. Handlers
-// store text as sent or trimmed, so surrounding space does not count. nil: the record holds
-// something else (never saved, or already replaced), or could not be read.
-func (h *Hub) confirm(ctx context.Context, op Op) *string {
+// turn waits until no other save of the field is being looked up. A field's saves are read and
+// announced one at a time, so every tab hears of them in the order the record held them; other
+// fields do not wait. ok is false when ctx ended first. Call done either way.
+func (h *Hub) turn(ctx context.Context, field string) (done func(), ok bool) {
+	for {
+		h.mu.Lock()
+		before := h.saving[field]
+		if before == nil {
+			mine := make(chan struct{})
+			h.saving[field] = mine
+			h.mu.Unlock()
+			return func() {
+				h.mu.Lock()
+				delete(h.saving, field)
+				h.mu.Unlock()
+				close(mine)
+			}, true
+		}
+		h.mu.Unlock()
+		select {
+		case <-before:
+		case <-ctx.Done():
+			return func() {}, false
+		}
+	}
+}
+
+// typing takes a draft, a save or a cleared field from c and tells its peers. A status other
+// than 0 refuses it.
+func (h *Hub) typing(ctx context.Context, c *conn, op Op, now time.Time) (status int, code, msg string) {
+	saved := op.Saved
+	var holds *string // what the record holds, when it could be read
+	if saved {
+		ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
+		defer cancel()
+		done, ok := h.turn(ctx, op.Record+"\n"+op.Field)
+		defer done()
+		if ok {
+			// Not under the hub lock: this reads the database.
+			if text, err := h.stored(ctx, op.Record, op.Field); err == nil {
+				holds = text
+			}
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !c.records[op.Record] {
+		return http.StatusConflict, "conflict", "Join the record first"
+	}
+	fields := c.drafts[op.Record]
+	if fields == nil {
+		fields = map[string]draft{}
+		c.drafts[op.Record] = fields
+	}
+	d := fields[op.Field]
+	was := d.size()
 	if op.Text == nil {
-		return nil
+		op.Text = d.Text
 	}
-	ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
-	defer cancel()
-	s, err := h.stored(ctx, op.Record, op.Field)
-	if err != nil || s == nil || strings.TrimSpace(*s) != strings.TrimSpace(*op.Text) {
-		return nil
+	if saved {
+		// The saver hears what the record holds on the stream its peers' saves come on, so it can
+		// tell which of those its own save replaced.
+		h.send(c, frame(Event{Type: "saved", Record: op.Record, Field: op.Field, Text: holds}))
+		// Peers hear of a save only when the record holds it, with the stored text. Handlers store
+		// text as sent or trimmed, so surrounding space does not count. Anything else (never
+		// saved, already replaced, could not be read) goes out as an ordinary update.
+		if op.Saved = holds != nil && op.Text != nil && strings.TrimSpace(*holds) == strings.TrimSpace(*op.Text); op.Saved {
+			op.Text = holds
+		}
 	}
-	return s
+	d.Editing, d.Saved, d.At, d.Text = op.Editing, op.Saved, now.UnixMilli(), op.Text
+	forget := !d.Editing && !d.Saved
+	if forget {
+		// Left the field without saving: forget the draft.
+		d.Text = nil
+	}
+	more := d.size() - was
+	if more > 0 && (c.bytes+more > MaxTabBytes || h.userBytes[c.user.ID]+more > MaxUserBytes || h.bytes+more > MaxHubBytes) {
+		return http.StatusRequestEntityTooLarge, "too_large", "Too much unsaved text is open"
+	}
+	h.countLocked(c, more)
+	if forget {
+		delete(fields, op.Field)
+	} else {
+		fields[op.Field] = d
+	}
+	cu := c.user
+	b := frame(Event{Type: "state", Record: op.Record, Conn: c.id, User: &cu, Field: op.Field, Editing: d.Editing, Text: d.Text, Saved: d.Saved, At: d.At})
+	for p := range h.byRecord[op.Record] {
+		if p != c {
+			h.send(p, b)
+		}
+	}
+	return 0, "", ""
 }
 
 // Op is one post from a tab.
@@ -446,69 +524,16 @@ func (h *Hub) ServePost(w http.ResponseWriter, r *http.Request, u User) {
 		}
 		h.mu.Unlock()
 	case "typing":
-		if !c.records[op.Record] {
-			h.mu.Unlock()
+		joined := c.records[op.Record]
+		h.mu.Unlock()
+		if !joined {
 			writeErr(w, http.StatusConflict, "conflict", "Join the record first")
 			return
 		}
-		if op.Saved {
-			if op.Text == nil {
-				op.Text = c.drafts[op.Record][op.Field].Text
-			}
-			h.mu.Unlock()
-			h.saves.Lock()
-			defer h.saves.Unlock()
-			// Not under the hub lock: this reads the database. A save that does not check out is
-			// handled as an ordinary update, so peers never take its text as the saved one.
-			if text := h.confirm(r.Context(), op); text != nil {
-				op.Text = text
-			} else {
-				op.Saved = false
-			}
-			h.mu.Lock()
-			if !c.records[op.Record] {
-				h.mu.Unlock()
-				writeErr(w, http.StatusConflict, "conflict", "Join the record first")
-				return
-			}
-		}
-		fields := c.drafts[op.Record]
-		if fields == nil {
-			fields = map[string]draft{}
-			c.drafts[op.Record] = fields
-		}
-		d := fields[op.Field]
-		was := d.size()
-		d.Editing, d.Saved, d.At = op.Editing, op.Saved, now.UnixMilli()
-		if op.Text != nil {
-			t := *op.Text
-			d.Text = &t
-		}
-		forget := !d.Editing && !d.Saved
-		if forget {
-			// Left the field without saving: forget the draft.
-			d.Text = nil
-		}
-		more := d.size() - was
-		if more > 0 && (c.bytes+more > MaxTabBytes || h.userBytes[u.ID]+more > MaxUserBytes || h.bytes+more > MaxHubBytes) {
-			h.mu.Unlock()
-			writeErr(w, http.StatusRequestEntityTooLarge, "too_large", "Too much unsaved text is open")
+		if status, code, msg := h.typing(r.Context(), c, op, now); status != 0 {
+			writeErr(w, status, code, msg)
 			return
 		}
-		h.countLocked(c, more)
-		if forget {
-			delete(fields, op.Field)
-		} else {
-			fields[op.Field] = d
-		}
-		cu := c.user
-		b := frame(Event{Type: "state", Record: op.Record, Conn: c.id, User: &cu, Field: op.Field, Editing: d.Editing, Text: d.Text, Saved: d.Saved, At: d.At})
-		for p := range h.byRecord[op.Record] {
-			if p != c {
-				h.send(p, b)
-			}
-		}
-		h.mu.Unlock()
 	default:
 		h.mu.Unlock()
 		writeErr(w, http.StatusBadRequest, "bad_request", "Unknown op")
