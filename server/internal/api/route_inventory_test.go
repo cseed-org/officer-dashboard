@@ -1,7 +1,9 @@
 package api
 
 import (
+	"errors"
 	"flag"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -34,7 +36,7 @@ type route struct{ pattern, file string }
 
 // registeredRoutes reads every registration in the module's source, whatever its build tag:
 // h("GET /path", …) in this package, and mux.Handle or mux.HandleFunc anywhere. A pattern it
-// cannot work out fails the test, so a new way to register a route cannot go unnoticed.
+// cannot work out fails the test.
 func registeredRoutes(t *testing.T) []route {
 	t.Helper()
 	files := token.NewFileSet()
@@ -52,15 +54,24 @@ func registeredRoutes(t *testing.T) []route {
 	}
 	var routes []route
 	for dir, parsed := range packages {
-		names := stringConstants(parsed)
-		for _, f := range parsed {
-			s := &routeScan{t: t, files: files, helper: filepath.Base(dir) == "api"}
-			s.walk(f, names)
-			routes = append(routes, s.routes...)
+		found, err := scanRoutes(files, parsed, filepath.Base(dir) == "api")
+		if err != nil {
+			t.Fatal(err)
 		}
+		routes = append(routes, found...)
 	}
 	slices.SortFunc(routes, func(a, b route) int { return strings.Compare(a.pattern+"\t"+a.file, b.pattern+"\t"+b.file) })
 	return routes
+}
+
+// scanRoutes reads one package. helper: its routes are registered through h.
+func scanRoutes(files *token.FileSet, parsed []*ast.File, helper bool) ([]route, error) {
+	s := &routeScan{files: files, helper: helper}
+	names := stringConstants(parsed)
+	for _, f := range parsed {
+		s.walk(f, names)
+	}
+	return s.routes, errors.Join(s.unread...)
 }
 
 // stringConstants are a package's constants that are string literals.
@@ -88,10 +99,10 @@ func stringConstants(parsed []*ast.File) map[string][]string {
 }
 
 type routeScan struct {
-	t      *testing.T
 	files  *token.FileSet
-	helper bool // h registers routes in this package
+	helper bool
 	routes []route
+	unread []error
 }
 
 // walk collects the registrations under n. names are the strings an identifier can stand for:
@@ -100,28 +111,23 @@ func (s *routeScan) walk(n ast.Node, names map[string][]string) {
 	ast.Inspect(n, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.RangeStmt:
-			list, isList := n.X.(*ast.CompositeLit)
-			name, isName := n.Value.(*ast.Ident)
-			if !isList || !isName {
+			if name, ok := n.Value.(*ast.Ident); ok {
+				inside := maps.Clone(names)
+				inside[name.Name] = listValues(n.X, names)
+				s.walk(n.Body, inside)
+				return false
+			}
+		case *ast.CallExpr:
+			if !s.registers(n) {
 				return true
 			}
-			inside := maps.Clone(names)
-			inside[name.Name] = nil
-			for _, e := range list.Elts {
-				inside[name.Name] = append(inside[name.Name], stringValues(e, names)...)
+			at := s.files.Position(n.Pos())
+			patterns := stringValues(n.Args[0], names)
+			if len(patterns) == 0 {
+				s.unread = append(s.unread, fmt.Errorf("%s: cannot read this route's pattern: use a literal, a constant or a loop over literals", at))
 			}
-			s.walk(n.Body, inside)
-			return false
-		case *ast.CallExpr:
-			if s.registers(n) {
-				at := s.files.Position(n.Pos())
-				patterns := stringValues(n.Args[0], names)
-				if len(patterns) == 0 {
-					s.t.Fatalf("%s: cannot read this route's pattern: use a literal, a constant or a loop over literals", at)
-				}
-				for _, p := range patterns {
-					s.routes = append(s.routes, route{p, filepath.Base(at.Filename)})
-				}
+			for _, p := range patterns {
+				s.routes = append(s.routes, route{p, filepath.Base(at.Filename)})
 			}
 		}
 		return true
@@ -148,6 +154,19 @@ func (s *routeScan) registers(call *ast.CallExpr) bool {
 		return true
 	}
 	return false
+}
+
+// listValues are the strings in a list literal that can be read.
+func listValues(e ast.Expr, names map[string][]string) []string {
+	list, ok := e.(*ast.CompositeLit)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, item := range list.Elts {
+		out = append(out, stringValues(item, names)...)
+	}
+	return out
 }
 
 // stringValues are the strings e can be, or nil when that cannot be read from the source.
@@ -236,10 +255,16 @@ func TestRouteAuthorizationMatrixListsEveryRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, problem := range matrixProblems(string(doc), registeredRoutes(t)) {
+		t.Error(problem)
+	}
+}
+
+func matrixProblems(doc string, routes []route) []string {
 	cell := regexp.MustCompile("^\\| `([^`]+)`")
 	rows := map[string]int{}
 	inTable := false
-	for _, line := range strings.Split(string(doc), "\n") {
+	for _, line := range strings.Split(doc, "\n") {
 		if !strings.HasPrefix(line, "|") {
 			inTable = false
 		} else if strings.HasPrefix(line, "| Method / path |") {
@@ -248,13 +273,60 @@ func TestRouteAuthorizationMatrixListsEveryRoute(t *testing.T) {
 			rows[strings.TrimPrefix(m[1], "* ")]++
 		}
 	}
-	for _, r := range registeredRoutes(t) {
+	var problems []string
+	for _, r := range routes {
 		if n := rows[r.pattern]; n != 1 {
-			t.Errorf("%q (%s) has %d rows in the route authorization matrix, want 1", r.pattern, r.file, n)
+			problems = append(problems, fmt.Sprintf("%q (%s) has %d rows in the route authorization matrix, want 1", r.pattern, r.file, n))
 		}
-		delete(rows, r.pattern)
 	}
 	for pattern := range rows {
-		t.Errorf("the route authorization matrix has a row for %q, which is not registered", pattern)
+		if !slices.ContainsFunc(routes, func(r route) bool { return r.pattern == pattern }) {
+			problems = append(problems, fmt.Sprintf("the route authorization matrix has a row for %q, which is not registered", pattern))
+		}
+	}
+	return problems
+}
+
+// TestRouteScanner: every way of registering a route is either read or fails the scan.
+func TestRouteScanner(t *testing.T) {
+	const helper = "h := func(pattern string, fn handlerFunc) { mux.HandleFunc(pattern, s.wrap(fn)) }\n"
+	for _, c := range []struct {
+		name, body string
+		want       []string
+		unread     int // the line of the call that cannot be read
+	}{
+		{"through h", helper + `h("GET /api/a", list)`, []string{"GET /api/a"}, 0},
+		{"wrapped, but not through h", helper + `mux.HandleFunc("GET /api/direct", s.wrap(list))`, []string{"GET /api/direct"}, 0},
+		{"a literal inside h", `h := func(pattern string, fn handlerFunc) { mux.HandleFunc(pattern, s.wrap(fn)); mux.HandleFunc("GET /api/inner", s.wrap(fn)) }`, []string{"GET /api/inner"}, 0},
+		{"another helper", helper + `g := func(p string, fn handlerFunc) { mux.HandleFunc(p, s.wrap(fn)) }`, nil, 5},
+		{"a loop over literals and a constant", helper + `for _, p := range []string{"/a", hook} { h("OPTIONS "+p, cors) }`, []string{"OPTIONS /a", "OPTIONS /hook"}, 0},
+		{"a loop with an imported constant", helper + `for _, p := range []string{"/a", other.Path} { h("OPTIONS "+p, cors) }`, nil, 5},
+		{"a loop with a call", helper + `for _, p := range []string{"/a", path()} { h("OPTIONS "+p, cors) }`, nil, 5},
+		{"a loop that registers nothing", helper + `for _, p := range []string{"/a", path()} { use(p) }`, nil, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			files := token.NewFileSet()
+			f, err := parser.ParseFile(files, "fixture.go", "package api\nconst hook = \"/hook\"\nfunc (s *Server) routes(mux *http.ServeMux) {\n"+c.body+"\n}", parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			routes, err := scanRoutes(files, []*ast.File{f}, true)
+			if c.unread > 0 {
+				if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("fixture.go:%d:", c.unread)) {
+					t.Fatalf("error %v, want one at line %d", err, c.unread)
+				}
+				return
+			}
+			var got []string
+			for _, r := range routes {
+				got = append(got, r.pattern)
+			}
+			if err != nil || !slices.Equal(got, c.want) {
+				t.Fatalf("read %q, error %v, want %q", got, err, c.want)
+			}
+			if problems := matrixProblems("", routes); len(problems) != len(c.want) {
+				t.Fatalf("without any row: %q", problems)
+			}
+		})
 	}
 }
