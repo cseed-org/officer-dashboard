@@ -12,7 +12,7 @@ import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/layout';
 import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog';
 import { mergeActivity } from '../src/ui/components/LoadHistory';
 import { blankWhen, endsNextDay, endsOf, splitWhen, startsOf } from '../src/lib/eventWhen';
-import { byDay, cascade, clipSpan, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
+import { byDay, cascade, clipSpan, daySlot, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
 import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
@@ -738,4 +738,23 @@ test('org calendar: a timed meeting keeps the day it ends on (04-calendar-006)',
   expect(check({ ...rb, endDays: -1 })).toEqual({ end: 'The meeting ends before it starts.' });
   // The hour clocks skip is refused on the day the meeting ends (March 14).
   expect(check({ ...fresh, date: '2027-03-13', start: '22:00', end: '02:30' }).end).toContain("doesn't exist");
+});
+
+test('calendar layout: a timed item is on every day it touches (04-calendar-007)', () => {
+  const night: CalEntry = { id: 'n', title: 'Night', startsAt: '2027-03-10T22:00:00-08:00', endsAt: '2027-03-11T02:00:00-08:00' };
+  const midnight: CalEntry = { id: 'm', title: 'Until midnight', startsAt: '2027-03-10T22:00:00-08:00', endsAt: '2027-03-11T00:00:00-08:00' };
+  const trip: CalEntry = { id: 't', title: 'Trip', startsAt: '2027-03-05T09:00:00-08:00', endsAt: '2027-03-09T17:00:00-08:00' };
+  expect(entryDays(night)).toEqual(['2027-03-10', '2027-03-11']);
+  expect(entryDays(midnight)).toEqual(['2027-03-10']);
+  expect(entryDays(trip)).toEqual(['2027-03-05', '2027-03-06', '2027-03-07', '2027-03-08', '2027-03-09']);
+  expect(entryDays({ id: 'z', title: 'No length', startsAt: '2027-03-10T00:00:00-08:00', endsAt: '2027-03-10T00:00:00-08:00' })).toEqual(['2027-03-10']);
+  // The week draws each day's own part.
+  expect(daySlot(night, '2027-03-10', 0, 24)).toEqual({ start: 44, len: 4 });
+  expect(daySlot(night, '2027-03-11', 0, 24)).toEqual({ start: 0, len: 4 });
+  expect(daySlot(trip, '2027-03-08', 0, 24)).toEqual({ start: 0, len: 48 });
+  expect(daySlot(trip, '2027-03-09', 0, 24)).toEqual({ start: 0, len: 34 });
+  expect(daySlot(night, '2027-03-11', 9, 21)).toBeNull();
+  // The Events page's hours widen to show both parts.
+  expect(hourRange([night])).toEqual([0, 24]);
+  expect(hourRange([midnight])).toEqual([9, 24]);
 });

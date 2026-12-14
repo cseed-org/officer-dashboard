@@ -11,10 +11,9 @@ import {
   weekDays,
   weekLabel,
   weekdayShort,
-  weekSlot,
 } from '../../../lib/calendar';
 import type { CalEntry, TimedSlot } from './layout';
-import { clipSpan, entryClass, hourRange, hueStyle, isSpan, overlapLanes } from './layout';
+import { clipSpan, daySlot, entryClass, entryDays, hourRange, hueStyle, isSpan, overlapLanes } from './layout';
 
 function Nav({ label, onPrev, onToday, onNext }: { label: string; onPrev: () => void; onToday: () => void; onNext: () => void }) {
   return (
@@ -58,8 +57,7 @@ export function WeekView({
   const timedByDay = new Map<string, CalEntry[]>();
   for (const e of entries) {
     if (isSpan(e)) continue;
-    const d = pacificParts(e.startsAt!).date;
-    timedByDay.set(d, [...(timedByDay.get(d) ?? []), e]);
+    for (const d of entryDays(e)) timedByDay.set(d, [...(timedByDay.get(d) ?? []), e]);
   }
   for (const [d, list] of timedByDay) timedByDay.set(d, list.sort((a, b) => Date.parse(a.startsAt!) - Date.parse(b.startsAt!)));
   const spans = entries
@@ -134,7 +132,7 @@ export function WeekView({
           const dayEntries = timedByDay.get(d) ?? [];
           const slots: TimedSlot[] = [];
           for (const e of dayEntries) {
-            const slot = weekSlot(e.startsAt!, e.endsAt, first, last);
+            const slot = daySlot(e, d, first, last);
             if (slot) slots.push({ entry: e, ...slot });
           }
           const lanes = overlapLanes(slots);
@@ -181,14 +179,14 @@ export function WeekView({
       <ul class="cal-agenda" aria-label={`Agenda for ${weekLabel(monday)}`}>
         {inWeek.length === 0 && spans.length === 0 && <li class="cal-agenda-day">No events this week</li>}
         {(() => {
-          // A multi-day span is listed once, on its first visible day.
+          // An item of several days is listed once, on its first visible day.
           const seen = new Set<string>();
           return days.flatMap((d) => {
           const daySpans = spans.filter((x) => d >= (x.e.from! < monday ? monday : x.e.from!) && d <= addDays((x.e.from! < monday ? monday : x.e.from!), x.clip.len - 1));
           const list: CalEntry[] = [...daySpans.map((x) => x.e), ...(timedByDay.get(d) ?? [])];
           return list
             .filter((e) => {
-              const k = e.startsAt ? `${e.id}@${d}` : e.id;
+              const k = e.startsAt ? `${e.id}@${e.startsAt}` : e.id;
               if (seen.has(k)) return false;
               seen.add(k);
               return true;
@@ -196,7 +194,7 @@ export function WeekView({
             .map((e) => (
               <li key={e.startsAt ? `${e.id}@${d}` : e.id}>
                 <p class="cal-agenda-day">
-                  {e.startsAt ? `${weekdayShort(d)} ` : ''}
+                  {e.startsAt ? `${weekdayShort(pacificParts(e.startsAt).date)} ` : ''}
                   {e.agendaWhen}
                 </p>
                 <button
