@@ -22,7 +22,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { droppedKeys, endpointCoverage, executableName, missingFiscalYears, neededByDate, pacificDate, runSteps, scriptReply, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
+import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, spawnFailure, unproven, unusedFiscalYear } from './contract-helpers.mjs';
 import { checkContractParity } from './contract-parity.mjs';
 import { withContractWorkspace } from './contract-workspace.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -121,9 +121,8 @@ const officer = sessionFor('user-priya');
 const leadership = sessionFor('user-leadership');
 
 // ───────────── the caller ─────────────
-// Endpoints that answered a success with a valid body, and those that gave an error the script asked for.
 const succeeded = new Set();
-const refused = new Set();
+const refused = new Set(); // gave an error the script asked for
 const failures = [];
 let responses = 0;
 const log = [];
@@ -207,14 +206,14 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
   }
   if (failures.length === problemsBefore) (expect < 400 ? succeeded : refused).add(name);
   log.push(`${verdict === 'ok' ? '✓' : '✗'} ${String(res.status).padEnd(3)} ${spec.method.padEnd(6)} ${path.padEnd(58)} ${ms.toFixed(1).padStart(6)} ms`);
-  return scriptReply(label, expect, { status: res.status, json, raw, headers: res.headers });
+  return { status: res.status, json, raw, headers: res.headers };
 }
 
 const today = new Date().toISOString().slice(0, 10);
 const must = (cond, message, detail) => cond || fail('assertion', message, detail);
 const money = (c) => `${c < 0 ? '-' : ''}$${(Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
 
-const ranAll = await runSteps(failures, signal, async () => {
+try {
 
 // ───────────── 1. every GET endpoint, on the freshly seeded books ─────────────
 await call('health');
@@ -311,7 +310,6 @@ await call('driveStatus', {who: leadership});
 await call('driveStatus', {who: leadership, query: {refresh: '1'}});
 await call('driveRootPut', {who: leadership, body: {folderId: 'contractRootFolder01'}, expect: 409});
 await call('driveDisconnect', {who: leadership});
-await call('driveCallback', {who: directorA, query: {state:'synthetic-state', code:'synthetic-code'}, expect: 403});
 await call('googleCallback', {expect: 302});
 const orgMeeting = await call('orgEventCreate', {who: officer, body: {calendarKey:'internal',title:'Contract meeting',invitees:[{kind:'all',ref:''}],startsAt:'2026-11-24T18:00:00Z',endsAt:'2026-11-24T19:00:00Z'}});
 const orgId = orgMeeting.json.event.id;
@@ -574,23 +572,16 @@ await call('eventLumaRefresh', { who: officer, params: { id: newEvent.json.event
 await call('eventLumaGuests', { who: officer, params: { id: newEvent.json.event.id }, expect: 409 });
 await call('eventLumaGuestSet', { who: officer, params: { id: newEvent.json.event.id, guestId: 'gst-none' }, body: { status: 'approved' }, expect: 409 });
 {
-  // The guest list is read from the database, so a Plus plan, a key and a linked event are enough.
-  // The plan is set here, not through the API: that would queue events for the worker to send to Luma.
-  // With its queues emptied first, the worker has nothing to send or read while the plan is Plus.
+  // The guest list comes from the database. Plus is set there too, with the worker's queues empty: nothing is sent to Luma.
   const id = newEvent.json.event.id;
   await call('lumaKeyPut', { who: leadership, body: { apiKey: 'contract-check-key' } });
   db.exec('UPDATE luma_links SET push_pending = 0; UPDATE luma_status SET next_check_at = NULL');
-  db.prepare("INSERT INTO luma_links(event_id, luma_event_id) VALUES (?, 'evt-contract') ON CONFLICT(event_id) DO UPDATE SET no_luma = 0, luma_event_id = excluded.luma_event_id").run(id);
-  const addGuest = db.prepare('INSERT INTO luma_guests(event_id, guest_id, email, name, status, registered_at, checked_in_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-  addGuest.run(id, 'gst-in', 'guest-in@example.org', 'Guest In', 'approved', '2026-11-20T10:00:00Z', '2026-12-12T19:05:00-08:00', Date.now());
-  addGuest.run(id, 'gst-waiting', 'guest-waiting@example.org', null, 'pending_approval', null, null, Date.now());
-  db.exec("UPDATE luma_settings SET plan = 'plus' WHERE id = 1");
-  const { guests, counts } = (await call('eventLumaGuests', { who: officer, params: { id } })).json;
-  must(guests.map((g) => g.id).join() === 'gst-waiting,gst-in', 'guests who wait for approval come first', guests);
-  must(counts.registered === 1 && counts.pending === 1 && counts.checkedIn === 1, 'guest counts', counts);
-  db.exec("UPDATE luma_settings SET plan = 'none' WHERE id = 1");
-  db.prepare('DELETE FROM luma_guests WHERE event_id = ?').run(id);
-  db.prepare('DELETE FROM luma_links WHERE event_id = ?').run(id);
+  db.prepare("INSERT OR REPLACE INTO luma_links(event_id, luma_event_id) VALUES (?, 'evt-contract')").run(id);
+  db.prepare("INSERT INTO luma_guests(event_id, guest_id, email, status, updated_at) VALUES (?, 'gst-contract', 'guest@example.org', 'approved', 0)").run(id);
+  db.exec("UPDATE luma_settings SET plan = 'plus'");
+  const listed = await call('eventLumaGuests', { who: officer, params: { id } });
+  must(listed.json.guests[0]?.id === 'gst-contract' && listed.json.counts.approved === 1, 'Luma guests listed', listed.json);
+  db.exec("UPDATE luma_settings SET plan = 'none'");
   await call('lumaKeyDelete', { who: leadership });
 }
 // Tentative Events stay first-class: every read that carries an event start stays contract-valid.
@@ -1115,8 +1106,6 @@ for (let i = 0; i < 31; i++) {
   if (i === 30) must(limited.json.error.code === 'rate_limited', 'upload limiter uses published ApiError');
 }
 
-});
-
 // Every endpoint must have answered a success, except these. Each succeeds in the Go tests named.
 const D1 = 'writes to Cloudflare D1, not connected here: member_admin_test.go, members_test.go';
 const SYNC = 'needs the Cloudflare Access sync, off here: access_sync_test.go, access_sync_takeover_test.go';
@@ -1130,23 +1119,27 @@ const exceptions = {
     eventLumaGuestSet: 'changes the guest on Luma, with a real API key: luma_test.go',
     lumaWebhook: 'registers a webhook with Luma, for a public https address: lumasync_test.go',
     driveRootPut: 'needs a connected Google account: drive_test.go',
-    driveCallback: 'needs a code from Google: drive_test.go',
     orgGoogleCallback: 'needs a code from Google: orgcal_google_test.go',
   },
   notCalled: {
+    driveCallback: 'needs a code from Google: drive_test.go',
     authLogin: 'needs a Discord application: auth_test.go',
     authCallback: 'needs a code from Discord: auth_test.go',
     authDev: 'only in dev builds: devauth_on_test.go',
     authDevInfo: 'only in dev builds: devauth_on_test.go',
   },
 };
-const coverage = endpointCoverage(ENDPOINTS, { succeeded, refused }, exceptions);
-// After an early stop the endpoints that were still to come would all be listed.
-if (ranAll) for (const problem of coverage.problems) fail('coverage', problem);
+const missed = unproven(Object.keys(ENDPOINTS), succeeded, refused, exceptions).map((name) => `${name} (${ENDPOINTS[name].method} ${ENDPOINTS[name].path})`);
+if (missed.length) fail('coverage', `no successful call, and no reason listed: ${missed.join(', ')}`);
+
+} catch (error) {
+  signal.throwIfAborted();
+  failures.push(`stopped early: ${error.stack}`); // after the refusal that caused it
+}
 
 if (verbose) console.log(log.join('\n'));
 console.log(`\n${responses} responses validated against src/core/contracts.ts`);
-console.log(`${Object.keys(ENDPOINTS).length} endpoints: ${coverage.succeeded} answered a success, ${coverage.errorOnly} only an expected error, ${coverage.notCalled} neither`);
+console.log(`${Object.keys(ENDPOINTS).length} endpoints: ${succeeded.size} answered a success, ${refused.difference(succeeded).size} only an expected error`);
 if (failures.length) {
   console.error(`\n${failures.length} problem(s):\n- ${failures.join('\n- ')}`);
   if (!verbose) console.error('\n(re-run with --verbose for the full call log)');

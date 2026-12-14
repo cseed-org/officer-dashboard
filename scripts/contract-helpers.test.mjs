@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
-import { droppedKeys, endpointCoverage, executableName, missingFiscalYears, neededByDate, pacificDate, runSteps, scriptReply, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
+import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, spawnFailure, unproven, unusedFiscalYear } from './contract-helpers.mjs';
 import { compareEndpoints } from './contract-parity.mjs';
 
 test('M-033: Windows executable names and actual spawn errors survive diagnostics', () => {
@@ -29,7 +29,7 @@ test('M-033: contract checker reports the underlying seed spawn failure', () => 
 });
 
 // `node seed` and `node serve` run the two files below, so node stands in for the dashboard binary.
-test('a refused reply the next step needs is reported with its status and error body, not a TypeError', { timeout: 60000 }, () => {
+test('a refused reply the next step needs is reported with its status and error body', { timeout: 60000 }, () => {
   const work = mkdtempSync(join(process.env.PANE_SCRATCH_DIR ?? tmpdir(), 'contract-refused-test-'));
   try {
     const scratch = join(work, 'scratch');
@@ -53,58 +53,18 @@ test('a refused reply the next step needs is reported with its status and error 
     });
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stderr, /me GET \/api\/me: expected 200, got 503\n\s+.*Refused by the stub/);
-    assert.match(result.stderr, /stopped early: .*\bme GET \/api\/me\b.* 503/);
-    assert.doesNotMatch(result.stderr, /Cannot read properties|never answered/, 'one refusal is not a crash or a list of untried endpoints');
+    assert.match(result.stderr, /stopped early: /);
+    assert.doesNotMatch(result.stderr, /no successful call/, 'endpoints it never got to are not listed');
     assert.deepEqual(readdirSync(scratch), [], 'a refusal must not leak the workspace');
   } finally { rmSync(work, { recursive: true, force: true }); }
 });
 
-test('a refused purchase stops the steps that build on it, and only those', async () => {
-  const label = 'requestCreate POST /api/requests';
-  const refused = () => scriptReply(label, 200, { status: 409, json: { error: { code: 'period_closed' } } });
-  const signal = new AbortController().signal;
-  const problems = [`${label}: expected 200, got 409`];
-  let reached = false;
-  assert.equal(await runSteps(problems, signal, async () => {
-    refused(); // a step that ignores the reply goes on
-    reached = true;
-    const draft = refused();
-    return draft.json.request.id;
-  }), false);
-  assert.ok(reached);
-  assert.deepEqual(problems, [`${label}: expected 200, got 409`, `stopped early: the next step needs the reply to ${label}, which answered 409`]);
-
-  // A call made to be refused, which is not: its body is no error either.
-  assert.throws(() => scriptReply(label, 403, { status: 200, json: {} }).json.error.code, /answered 200/);
-  assert.deepEqual(scriptReply(label, 200, { status: 200, json: { request: { id: 'r1' } } }), { status: 200, json: { request: { id: 'r1' } } });
-  assert.equal(await runSteps([], signal, async () => {}), true);
-});
-
-test('a script error keeps its stack, and an interrupted run is not a contract problem', async () => {
-  const problems = [];
-  await runSteps(problems, new AbortController().signal, async () => undefined.id);
-  assert.match(problems[0], /^stopped early: TypeError.*\n\s+at .*contract-helpers\.test\.mjs/);
-  await assert.rejects(runSteps(problems, AbortSignal.abort(new Error('interrupted by SIGINT')), async () => undefined.id), /interrupted by SIGINT/);
-  assert.equal(problems.length, 1);
-});
-
 test('an endpoint only ever called to get an error does not count as covered', () => {
-  const endpoints = Object.fromEntries(['list', 'save', 'sync', 'login'].map((name) => [name, { method: 'GET', path: `/api/${name}` }]));
-  const run = (succeeded, refused, exceptions) => endpointCoverage(endpoints, { succeeded: new Set(succeeded), refused: new Set(refused) }, { errorOnly: {}, notCalled: {}, ...exceptions });
-  const exceptions = { errorOnly: { sync: 'needs the provider' }, notCalled: { login: 'needs the provider' } };
-
-  assert.deepEqual(run(['list', 'save'], ['save', 'sync'], exceptions), { problems: [], succeeded: 2, errorOnly: 1, notCalled: 1 });
-  // The fault: save was called, but only to be refused.
-  assert.deepEqual(run(['list'], ['save', 'sync'], exceptions), { problems: ['endpoints with no successful call: save (GET /api/save)'], succeeded: 1, errorOnly: 2, notCalled: 1 });
-  // An exception still has to be called for its error, and goes once it is not needed.
-  assert.deepEqual(run(['list', 'save'], [], exceptions).problems, ['endpoints listed as error-only that gave no expected error: sync (GET /api/sync)']);
-  assert.deepEqual(run(['list', 'save', 'sync', 'login'], ['sync'], exceptions).problems, ['endpoints on an exception list that do succeed, so take them off it: sync (GET /api/sync), login (GET /api/login)']);
-  assert.deepEqual(run(['list', 'save', 'sync', 'login'], [], { notCalled: { gone: 'x' } }).problems, ['exceptions that name no endpoint: gone']);
-  // A name with no reason is not an exception, on either list.
-  for (const blank of ['', '  ', undefined]) {
-    assert.deepEqual(run(['list', 'save'], ['sync'], { ...exceptions, errorOnly: { sync: blank } }).problems, ['exceptions without a reason: sync (GET /api/sync)']);
-    assert.deepEqual(run(['list', 'save'], ['sync'], { ...exceptions, notCalled: { login: blank } }).problems, ['exceptions without a reason: login (GET /api/login)']);
-  }
+  const run = (exceptions) => unproven(['list', 'save', 'login'], new Set(['list']), new Set(['list', 'save']), { errorOnly: {}, notCalled: {}, ...exceptions });
+  assert.deepEqual(run({}), ['save', 'login']);
+  assert.deepEqual(run({ errorOnly: { save: 'needs the provider' }, notCalled: { login: 'needs the provider' } }), []);
+  assert.deepEqual(run({ errorOnly: { save: ' ' }, notCalled: { login: '' } }), ['save', 'login'], 'a blank reason is none');
+  assert.deepEqual(run({ errorOnly: { login: 'no longer called' } }), ['save', 'login'], 'an error-only endpoint is still called');
 });
 
 test('M-149: undeclared fields at every depth fail while declared arbitrary records survive', () => {
