@@ -321,9 +321,19 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 				quickRemovals += quick
 			}
 			for _, email := range plan.Forget {
+				m := in.Members[email]
 				if err := w.DeleteAccessMember(ctx, email); err != nil {
 					return err
 				}
+				if m.State == StateAdding { // it never landed
+					continue
+				}
+				// Taken out by hand: finish the removal, but don't count it toward G3.
+				quick, err := s.removed(ctx, w, email, m, false, nowMs, "group read")
+				if err != nil {
+					return err
+				}
+				quickRemovals += quick
 			}
 			// An invite's email now held by an account (accepted, or carried over from an expired
 			// invite) is an account's from here on (R-4).

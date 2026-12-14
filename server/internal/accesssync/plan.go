@@ -116,7 +116,8 @@ type Plan struct {
 	Claims []string `json:"-"`
 	// Finalize are removals that already landed: forget the row and queue the revoke.
 	Finalize []string `json:"-"`
-	// Forget are rows for emails neither wanted nor in the group: dropped with no Cloudflare call.
+	// Forget are rows for emails neither wanted nor in the group: an add that never landed, or a
+	// removal made by hand, which then gets its revoke queued.
 	Forget []string `json:"-"`
 	// ByHand are wanted and in the group, but the dashboard didn't put them there.
 	ByHand []string `json:"byHand"`

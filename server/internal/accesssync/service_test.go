@@ -542,3 +542,35 @@ func TestTokenAndEmailsStayOutOfLogsErrorsAuditAndTheDatabase(t *testing.T) {
 		}
 	}
 }
+
+// Someone taken out of the group by hand and then turned off is removed like anyone else, but
+// doesn't count toward the 24-hour hold. An add that never landed has nothing to finish.
+func TestFinishRemovalsMadeByHand(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	// Recorded "added" until the pass that finds both changes.
+	e.fake.HandRemove("priya@example.org")
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	// Marked "missing" by a pass first, then turned off.
+	e.fake.HandRemove("ava@example.org")
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if e.members()["ava@example.org"] != StateMissing {
+		t.Fatalf("members = %v", e.members())
+	}
+	e.exec(`INSERT INTO access_sync_members(email,state,changed_at) VALUES('never@example.org','adding',0)`)
+	e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.fake.Revoked(); !sameSet(got, "priya@example.org", "ava@example.org") {
+		t.Fatalf("revoked = %v", got)
+	}
+	if got := e.audits("access.removed"); len(got) != 2 || strings.Contains(got[0]+got[1], `"account"`) {
+		t.Fatalf("access.removed audits = %v", got)
+	}
+	if m := e.members(); len(m) != 3 {
+		t.Fatalf("members = %v", m)
+	}
+}

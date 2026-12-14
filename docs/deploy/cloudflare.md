@@ -716,7 +716,8 @@ What the take-over does and doesn't do:
   in the dashboard**. The dashboard leaves a hand removal removed and flags it, and it reads the
   group again just before each write, but a hand edit made while its write is in flight can
   still be overwritten (Cloudflare offers no way to detect that). Turning them off makes sure the
-  next pass wants them out too.
+  next pass wants them out too, and that pass finishes the removal: it records it and ends their
+  Cloudflare session if the token may. It doesn't count toward the 24-hour hold.
 
 What the token could do if it leaked: add any email to any Access group in the account, or
 empty a group. With the optional session permission, also edit your Zero Trust organization's
