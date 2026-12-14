@@ -199,7 +199,7 @@ Each pass tries the upload before sending `drive-backup-stuck`. That alert appli
 to snapshots older than 36 hours that remain queued because Drive is disconnected or
 the upload failed. Successful uploads do not trigger it, including when retention
 fails and leaves the pair queued for retry; the retention alert covers that failure.
-Permanent upload failures are alerted and set aside instead of reported as stuck.
+A snapshot damaged in the outbox is alerted and set aside instead of reported as stuck.
 
 Connecting fixes the missing Drive destination, but does not generate a backup by itself:
 

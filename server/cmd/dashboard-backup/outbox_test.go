@@ -498,3 +498,81 @@ func TestScheduledLeavesABackupStatusNote(t *testing.T) {
 		t.Fatalf("the note holds more than times: %s", raw)
 	}
 }
+
+// rejectOutboxPair sets a published pair aside, as the dashboard's uploader does with a
+// damaged one.
+func rejectOutboxPair(t *testing.T, period string) {
+	t.Helper()
+	for _, suffix := range []string{".db.gz.age", ".json"} {
+		path := filepath.Join(driveOutboxDir(), "dashboard-"+period+suffix)
+		if err := os.Rename(path, path+".rejected"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRejectedDriveSnapshotIsReplacedOncePerPeriod(t *testing.T) {
+	for _, schedule := range []backupcadence.Drive{backupcadence.DriveWeekly, backupcadence.DriveMonthly} {
+		t.Run(string(schedule), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
+			source := filepath.Join(dir, "snapshot.age")
+			if err := os.WriteFile(source, []byte("ciphertext"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+			if err := driveOutboxPublisher(schedule, now)(source); err != nil {
+				t.Fatal(err)
+			}
+			next := now.AddDate(0, 0, 1)
+			pair := filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now))
+			for _, suffix := range []string{".db.gz.age", ".json"} {
+				if err := os.Rename(pair+suffix, pair+suffix+".rejected"); err != nil {
+					t.Fatal(err)
+				}
+				if driveOutboxPublisher(schedule, next) != nil {
+					t.Fatalf("only the %s is set aside: nothing would be published, and the one replacement used up", suffix)
+				}
+				if err := os.Rename(pair+suffix+".rejected", pair+suffix); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rejectOutboxPair(t, schedule.Period(now))
+			replace := driveOutboxPublisher(schedule, next)
+			if replace == nil {
+				t.Fatal("the rejected snapshot is not replaced in this period")
+			}
+			if err := replace(source); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now)+".json")); err != nil {
+				t.Fatal(err)
+			}
+			if driveOutboxPublisher(schedule, next) != nil {
+				t.Fatal("replaced again while the replacement waits")
+			}
+			rejectOutboxPair(t, schedule.Period(now))
+			if driveOutboxPublisher(schedule, next) != nil {
+				t.Fatal("a cause that repeats must not be published at every backup")
+			}
+			later := now.AddDate(0, 1, 0)
+			if err := driveOutboxPublisher(schedule, later)(source); err != nil {
+				t.Fatal(err)
+			}
+			rejectOutboxPair(t, schedule.Period(later))
+			replace = driveOutboxPublisher(schedule, later)
+			if replace == nil {
+				t.Fatal("the next period has no replacement of its own")
+			}
+			if err := replace(source); err != nil {
+				t.Fatal(err)
+			}
+			if err := evictInactiveDriveOutbox(backupcadence.DriveOff); err != nil {
+				t.Fatal(err)
+			}
+			if driveOutboxPublisher(schedule, later) == nil {
+				t.Fatal("evicting the waiting replacement must allow publishing again")
+			}
+		})
+	}
+}
