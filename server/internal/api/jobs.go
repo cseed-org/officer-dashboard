@@ -270,17 +270,30 @@ func (c *Ctx) agentJobComplete() error {
 			return conflict("Only the token holding this active claim may complete it")
 		}
 		now := c.S.nowMs()
-		// A held completion commits too, so the token is stamped before the holds below.
+		// A held completion commits too, so the token is stamped before the hold below.
 		if err := w.TouchToken(ctx, tok.ID, now); err != nil {
 			return err
 		}
 		before := jobSnapshot(j)
 		raw, _ := json.Marshal(in.Raw)
 		result := string(raw)
+		ceiling := purchases.MaxAgentSettlementCents(r.TotalCents, c.S.cfg.Tolerance)
+		switch {
+		// Automation may not book more than the approved estimate plus tolerance. The
+		// attempt is recorded and the request stays `fulfilling` for an owner to settle:
+		// approvers share this ceiling (settlementCeiling).
+		case in.Outcome == "done" && in.Done.ActualCents > ceiling:
+			heldMsg = fmt.Sprintf("Actual %s is over the approved %s plus tolerance (max %s). Held for an owner to settle.",
+				money.Format(in.Done.ActualCents), money.Format(r.TotalCents), money.Format(ceiling))
 		// The requester never settles their own request (M1), including through a token they
 		// created. Claims refuse this; one made before that rule is held for someone else to settle.
-		if r.RequesterID == tok.CreatedBy {
+		case r.RequesterID == tok.CreatedBy:
 			heldMsg = "This token's creator requested the purchase; held for someone else who can approve purchases to settle"
+		}
+		if heldMsg != "" {
+			// Terminal for the agent: the claim is cleared and the job is out of `queued`,
+			// so neither a later complete/failed nor a claim can re-queue it and trigger a
+			// second purchase.
 			j.Status, j.ClaimedByTokenID, j.ClaimedAt, j.LastError, j.ResultJSON, j.UpdatedAt = "held", nil, nil, &heldMsg, &result, store.Ms(now)
 			if err := w.SaveJob(ctx, *j); err != nil {
 				return err
@@ -291,28 +304,6 @@ func (c *Ctx) agentJobComplete() error {
 			heldNote = &notify.Event{Type: "request.held", RequestID: r.ID, Number: r.Number, Title: r.Title,
 				AttemptedCents: notify.Cents(in.Done.ActualCents), ApprovedCents: notify.Cents(r.TotalCents), Reason: heldMsg}
 			return nil // commit the hold, then answer 409 below
-		}
-		if in.Outcome == "done" {
-			// Automation may not book more than the approved estimate plus tolerance. The
-			// attempt is recorded and the request stays `fulfilling` for an Approve purchases holder to settle.
-			ceiling := purchases.MaxAgentSettlementCents(r.TotalCents, c.S.cfg.Tolerance)
-			if in.Done.ActualCents > ceiling {
-				heldMsg = fmt.Sprintf("Actual %s is over the approved %s plus tolerance (max %s). Held for someone with Approve purchases.",
-					money.Format(in.Done.ActualCents), money.Format(r.TotalCents), money.Format(ceiling))
-				// Terminal for the agent: the claim is cleared and the job is out of `queued`,
-				// so neither a later complete/failed nor a claim can re-queue it and trigger a
-				// second purchase.
-				j.Status, j.ClaimedByTokenID, j.ClaimedAt, j.LastError, j.ResultJSON, j.UpdatedAt = "held", nil, nil, &heldMsg, &result, store.Ms(now)
-				if err := w.SaveJob(ctx, *j); err != nil {
-					return err
-				}
-				if err := c.audit(ctx, w, "job.held_for_review", "fulfillment_job", j.ID, before, jobSnapshot(j)); err != nil {
-					return err
-				}
-				heldNote = &notify.Event{Type: "request.held", RequestID: r.ID, Number: r.Number, Title: r.Title,
-					AttemptedCents: notify.Cents(in.Done.ActualCents), ApprovedCents: notify.Cents(r.TotalCents), Reason: heldMsg}
-				return nil // commit the hold, then answer 409 below
-			}
 		}
 		j.ResultJSON, j.UpdatedAt = &result, store.Ms(now)
 		var reqChange store.StatusChange

@@ -433,8 +433,8 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   "periods" tab (`approve_purchases`) drives both. Manual/contribution postings remain core-only.
 - Agent settlements above max(estimate × 1.10, estimate + $25) return 409 and move the
   job to `held` (terminal for the agent: claim cleared, never re-queued). The request
-  detail's `settlementHold` carries the attempted and approved amounts until an approver
-  settles it; a `request.held` notification fires (see README, "Agent settlement tolerance").
+  detail's `settlementHold` carries the attempted and approved amounts until an owner settles it
+  (an approver shares the same ceiling); a `request.held` notification fires (see README, "Agent settlement tolerance").
 - Request numbers (`<FY>-<NNNN>`) come from a per-fiscal-year counter (migration 0004 in the Go
   server), so deleting a draft never frees its number. Journal entries are dated by the
   organisation's Pacific calendar day, not UTC.

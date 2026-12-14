@@ -409,7 +409,7 @@ func TestHoldsAnAgentSettlementAboveTheEstimatePlusToleranceForDirectorReview(t 
 	e.clock = e.clock.Add(time.Minute)
 	heldAt := e.clock
 	over := e.post("/api/agent/jobs/"+jobID+"/complete", map[string]any{"outcome": "done", "actualTotalCents": 12501}, bearer(token))
-	if over.Status != 409 || !strings.Contains(over.str("error", "message"), "Held for someone with Approve purchases") {
+	if over.Status != 409 || !strings.Contains(over.str("error", "message"), "Held for an owner to settle") {
 		t.Fatalf("over tolerance → %d %s", over.Status, over.Raw)
 	}
 	held := e.get("/api/requests/"+id, e.director())
@@ -417,7 +417,7 @@ func TestHoldsAnAgentSettlementAboveTheEstimatePlusToleranceForDirectorReview(t 
 		t.Errorf("held request %s", held.Raw)
 	}
 	if held.num("request", "settlementHold", "attemptedCents") != 12501 || held.num("request", "settlementHold", "approvedCents") != 10000 ||
-		!strings.Contains(held.str("request", "settlementHold", "reason"), "Held for someone with Approve purchases") {
+		!strings.Contains(held.str("request", "settlementHold", "reason"), "Held for an owner to settle") {
 		t.Errorf("settlementHold %v", held.at("request", "settlementHold"))
 	}
 	row := e.scalar(`SELECT status || '|' || coalesce(claimed_by_token_id, 'null') || '|' || last_error FROM fulfillment_jobs WHERE id = ?`, jobID)

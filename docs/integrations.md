@@ -245,8 +245,8 @@ estimate + $25 (set by `AGENT_SETTLEMENT_TOLERANCE_PERCENT` / `_CENTS`). Above t
 gets a 409 and the job becomes `held`: its claim is cleared, so later complete, failed or
 claim calls from the agent return 409 and can never re-queue it (no second purchase).
 A `request.held` notification carries the attempted vs approved amount, and
-the request page shows a "Held for review" banner (`settlementHold`). An approver other
-than the requester settles it with `POST /api/requests/:id/transition` (`to: 'fulfilled'`), which
+the request page shows a "Held for review" banner (`settlementHold`). An owner other
+than the requester settles that amount with `POST /api/requests/:id/transition` (`to: 'fulfilled'`), which
 clears the hold; sending it back to `approved` cancels the held job instead. Approvers
 share the estimate-plus-tolerance settlement ceiling; only an owner can settle above it.
 

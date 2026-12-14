@@ -505,6 +505,11 @@ func TestAgentTokenCannotFulfilTheCreatorsOwnRequest(t *testing.T) {
 	if used := e.scalar(`SELECT last_used_at FROM service_tokens WHERE name = 'mine'`); used != e.clock.UnixMilli() {
 		t.Errorf("token last used %v after a held completion", used)
 	}
+	// Over the ceiling too, only an owner can settle it.
+	e.exec(`UPDATE fulfillment_jobs SET status='claimed', claimed_by_token_id=? WHERE id=?`, ownID, job)
+	if r := e.post("/api/agent/jobs/"+job+"/complete", map[string]any{"outcome": "done", "actualTotalCents": 900000}, bearer(own)); r.Status != 409 || !strings.Contains(r.str("error", "message"), "Held for an owner to settle") {
+		t.Errorf("own token, over the ceiling → %d %s", r.Status, r.Raw)
+	}
 	// Another director settles it.
 	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilled", "actualTotalCents": 9000}, lead))
 }
