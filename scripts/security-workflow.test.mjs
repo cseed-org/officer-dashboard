@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 
@@ -32,6 +32,28 @@ test('dependency review, doc links and the PR title run inside the required npm-
 
   const standalone = load('pr-title.yml').jobs['pr-title'].steps[0];
   assert.deepEqual([title.run, title.env], [standalone.run, standalone.env], 'the same rule as pr-title.yml');
+});
+
+test('no second workflow reviews dependencies or checks doc links', () => {
+  const workflows = new URL('../.github/workflows/', import.meta.url);
+  const running = (what) => readdirSync(workflows).filter((file) => readFileSync(new URL(file, workflows), 'utf8').includes(what));
+  assert.deepEqual(running('actions/dependency-review-action@'), ['security.yml']);
+  assert.deepEqual(running('scripts/check-doc-links.'), ['security.yml']);
+});
+
+test('a pull request fails on high npm advisories, main and the weekly run on any', () => {
+  const audit = security.jobs['npm-audit'].steps.at(-1); // last, so a red audit skips no other check
+  assert.equal(audit.if, undefined);
+  assert.equal(audit.run, "npm audit --omit=dev --audit-level=${{ github.event_name == 'pull_request' && 'high' || 'low' }}");
+});
+
+test("a newer push cancels only the same pull request's older run", () => {
+  const group = "${{ github.event_name == 'pull_request' && github.ref || github.run_id }}";
+  assert.deepEqual(security.concurrency, { group: `security-${group}`, 'cancel-in-progress': true });
+  assert.deepEqual(load('codeql.yml').concurrency, { group: `codeql-${group}`, 'cancel-in-progress': true });
+  const title = load('pr-title.yml');
+  assert.deepEqual(Object.keys(title.on), ['pull_request']);
+  assert.deepEqual(title.concurrency, { group: 'pr-title-${{ github.ref }}', 'cancel-in-progress': true });
 });
 
 test('CodeQL reads every command, the Python host scripts and the workflows', () => {
