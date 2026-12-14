@@ -236,7 +236,7 @@ let redirecting = false;
 export function redirectToLogin() {
   if (redirecting || typeof location === 'undefined') return;
   redirecting = true;
-  location.replace(href.login(location.pathname + location.search));
+  location.replace(href.login(location.pathname + location.search + location.hash));
 }
 
 async function toApiError(res: Response): Promise<ApiCallError> {
