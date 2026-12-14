@@ -187,8 +187,9 @@ carry that number. `dashboard version` inside the image prints the commit
 instead, because the release image is the one CI already built, promoted without
 a rebuild.
 
-Dependabot proposes a version a week after it came out, so one that is withdrawn
-within days never arrives; security updates don't wait. It uses `deps:` / `deps-dev:` titles. The auto-merge workflow runs only
+Dependabot looks for new versions weekly and proposes one only when it has been out
+for seven days, so one that is withdrawn within days never arrives; security updates
+don't wait. It uses `deps:` / `deps-dev:` titles. The auto-merge workflow runs only
 when both the PR author and the event actor are `dependabot[bot]`, parses the
 structured `updated-dependencies` YAML trailer in Dependabot's own commit
 metadata (grouped updates included), and fails closed: every listed dependency
