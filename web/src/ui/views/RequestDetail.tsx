@@ -648,7 +648,8 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
       }
       setBusy(`Uploading ${i + 1} of ${list.length}…`);
       const form = new FormData();
-      form.set('kind', 'receipt');
+      // Settling, from Buying on, links the receipts: what comes earlier is a quote.
+      form.set('kind', r.type === 'club_purchase' && ['draft', 'submitted', 'approved'].includes(r.status) ? 'quote' : 'receipt');
       form.set('file', file);
       try {
         added.push((await api('requestAttach', { params: { id: r.id }, body: form })).attachment);

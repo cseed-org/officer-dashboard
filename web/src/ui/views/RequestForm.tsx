@@ -205,7 +205,7 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
       for (const [i, file] of files.entries()) {
         setBusy(`Uploading ${i + 1} of ${files.length}…`);
         const form = new FormData();
-        form.set('kind', 'receipt');
+        form.set('kind', f.type === 'reimbursement' ? 'receipt' : 'quote');
         form.set('file', file);
         try {
           await api('requestAttach', { params: { id: request.id }, body: form });

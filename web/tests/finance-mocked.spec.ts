@@ -69,3 +69,35 @@ test('05-finance-006: a request promises no message', async ({ page }) => {
     await expect(page.locator('[data-status-region]')).toHaveText(said);
   }
 });
+
+test('05-finance-008: files are quotes until the club starts buying, then receipts', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { kinds: unknown[] };
+    w.kinds = [];
+    const send = window.fetch;
+    window.fetch = (url, init) => { if (init?.body instanceof FormData) w.kinds.push(init.body.get('kind')); return send(url, init); };
+  });
+  const kinds = () => page.evaluate(() => (window as unknown as { kinds: unknown[] }).kinds);
+  await page.route('**/api/requests/req-1/attachments', (r) => json(r, { attachment }));
+  for (const [type, status, kind] of [['club_purchase', 'draft', 'quote'], ['club_purchase', 'approved', 'quote'], ['club_purchase', 'fulfilling', 'receipt'], ['club_purchase', 'fulfilled', 'receipt'], ['reimbursement', 'submitted', 'receipt']] as const) {
+    await page.route('**/api/requests/req-1', (r) => json(r, { request: { ...request, type, status } }));
+    await mount(page, 'Request', { id: 'req-1', meId: officer.id });
+    await page.locator('#att-files').setInputFiles(file);
+    await expect.poll(kinds, `${type} ${status}`).toEqual([kind]);
+  }
+
+  await page.route('**/api/requests', (r) => json(r, { request }));
+  for (const [choice, kind] of [['club buys it', 'quote'], ['pay me back', 'receipt']] as const) {
+    await mount(page, 'RequestForm', {});
+    await page.getByLabel(choice).check();
+    await page.getByLabel('what is it?').fill('Lanyards');
+    await page.getByLabel('vendor').fill('Acme');
+    await page.getByLabel('unit cost').fill('100');
+    await page.getByLabel('budget category').selectOption(account.id);
+    await page.getByLabel('Fund', { exact: true }).selectOption(fund.id);
+    await page.getByLabel('justification').fill('For the event.');
+    await page.locator('#rq-files').setInputFiles(file);
+    await page.getByRole('button', { name: 'submit for approval' }).click();
+    await expect.poll(kinds, `new ${kind}`).toEqual([kind]);
+  }
+});
