@@ -11,7 +11,7 @@ const TERM = /^(Spring|Summer|Fall) \d{4}$/;
 
 /** Invites a fresh officer as a director, then signs in as them. Lands on /onboarding. */
 async function newInvitee(page: Page) {
-  const id = discordId(8);
+  const id = discordId();
   await devLogin(page, 'coordinator');
   const r = await page.request.post('/api/invites', { data: { name: 'Quinn Intake', discordId: id, subteamIds: ['team-events'], method: 'link', schoolEmail: `invitee.${id}@school.example` } });
   expect(r.ok(), `POST /api/invites → ${r.status()} ${await r.text()}`).toBe(true);

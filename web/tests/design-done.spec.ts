@@ -20,7 +20,7 @@ async function showLane(page: Page, l: 'todo' | 'doing' | 'review' | 'done') {
 test('a rejected Undo keeps the card where the server has it, with an error', async ({ page }) => {
   await devSignIn(page, { user: 'user-riley' }, '/design');
   const title = `Undo rejected ${Date.now()}`;
-  const id = await create(page, title, { type: 'social' });
+  const id = await create(page, title);
   try {
     await moveTo(page, id, 'accepted');
     await page.goto('/design?view=board');
@@ -54,7 +54,7 @@ for (const how of ['menu', 'keyboard'] as const) {
     test.skip(!ownerLoginAvailable, 'Delivery overrides require local owner sign-in');
     await devSignIn(page, { as: 'owner' }, '/design');
     const title = `Done moment ${how} ${Date.now()}`;
-    const id = await create(page, title, { type: 'social' });
+    const id = await create(page, title);
     try {
       await moveTo(page, id, 'in-review');
       await page.goto('/design?view=board&lane=review');
@@ -90,7 +90,7 @@ for (const how of ['menu', 'keyboard'] as const) {
 test('the requester approving in the detail gets the Done moment, and Undo returns it to review', async ({ page }) => {
   await devSignIn(page, { as: 'officer', user: 'user-priya' }, '/design');
   const title = `Approve undo ${Date.now()}`;
-  const id = await create(page, title, { type: 'social' });
+  const id = await create(page, title);
   try {
     await devSignIn(page, { user: 'user-riley' }, '/design');
     await moveTo(page, id, 'in-review');
@@ -122,7 +122,7 @@ for (const [from, how] of [['accepted', 'keyboard'], ['new', 'drag']] as const) 
     test.skip(!ownerLoginAvailable, 'Delivery overrides require local owner sign-in');
     await devSignIn(page, { as: 'owner' }, '/design');
     const title = `To do Done ${from} ${Date.now()}`;
-    const id = await create(page, title, { type: 'social' });
+    const id = await create(page, title);
     try {
       if (from === 'accepted') await moveTo(page, id, 'accepted');
       await page.goto('/design?view=board');
@@ -171,7 +171,7 @@ test('an owner delivering a New request from the detail gets the Done moment, an
   test.skip(!ownerLoginAvailable, 'Delivery overrides require local owner sign-in');
   await devSignIn(page, { as: 'owner' }, '/design');
   const title = `Detail New Done ${Date.now()}`;
-  const id = await create(page, title, { type: 'social' });
+  const id = await create(page, title);
   try {
     await page.goto(`/design?id=${id}`);
     await settle(page);

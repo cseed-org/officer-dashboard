@@ -52,11 +52,10 @@ export async function devLogin(page: Page, as: 'coordinator' | 'officer' | 'owne
   await expect(page).toHaveURL(/\/$/);
 }
 
-/** The phone layout (below 768px). */
 export const isPhone = (page: Page) => page.viewportSize()!.width < 768;
 
 /** A fresh 18-digit Discord user id. */
-export const discordId = (prefix = 9) => `${prefix}${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
+export const discordId = () => `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
 
 /** The dashboard tour won't start for whoever is signed in. */
 export const markTourSeen = (page: Page) => page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
