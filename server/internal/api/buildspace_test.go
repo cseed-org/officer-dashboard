@@ -190,3 +190,16 @@ func TestBuildspaceOfficerReusesDiscordFromArchivedCohort(t *testing.T) {
 	}
 	expectStatus(t, "held in an active cohort", e.do("PUT", "/api/buildspace-launchpad/people/rowan-third", p, officer), 409)
 }
+
+func TestBuildspaceRenameReachesPortalAccount(t *testing.T) {
+	e := newEnv(t)
+	e.mustOK(e.do("PUT", "/api/buildspace-launchpad/people/bs-person-01", map[string]any{"name": "Alex Rivera", "projectId": "bs-moss", "joinedOn": "2026-10-05", "discordId": "100000000000000001"}, e.officer()))
+	if me := e.mustOK(e.get("/api/portal/me", e.portalLogin("lp-account-alex"))); me.str("account", "name") != "Alex Rivera" {
+		t.Fatalf("portal header %s", me.Raw)
+	}
+	for _, v := range e.mustOK(e.get("/api/buildspace-launchpad", e.officer())).list("accounts") {
+		if a := v.(map[string]any); a["id"] == "lp-account-alex" && a["name"] != "Alex Rivera" {
+			t.Fatalf("Invites table %v", a["name"])
+		}
+	}
+}
