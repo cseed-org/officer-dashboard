@@ -51,6 +51,8 @@ func lumaFail(err error) error {
 		return notFoundErr("That guest is not on this event")
 	case errors.Is(err, lumasync.ErrTooSoon):
 		return fail(http.StatusTooManyRequests, "rate_limited", "Refreshed less than a minute ago")
+	case errors.Is(err, lumasync.ErrNoKey), errors.Is(err, lumasync.ErrNoPublicURL):
+		return badRequest(err.Error())
 	case errors.As(err, &pe):
 		return fail(http.StatusBadGateway, "internal", pe.Error())
 	}
@@ -176,20 +178,10 @@ func (c *Ctx) lumaWebhook() error {
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install cannot save the webhook secret: MANAGED_SECRETS_DIR is not set")
 	}
-	check := func() error {
-		_, err := c.canManageConnections(c.S.db.Read())
-		return err
-	}
-	if err := c.S.luma.RegisterWebhook(c.Context(), c.User.ID, check, c.lumaCommit("luma.webhook", nil, map[string]any{"webhook": "registered"})); err != nil {
-		var pe *plus.Error
-		var refused *APIError
-		switch {
-		case errors.As(err, &pe):
-			return lumaFail(err)
-		case errors.As(err, &refused):
-			return err
-		}
-		return badRequest(err.Error())
+	if err := c.S.luma.RegisterWebhook(c.Context(), c.User.ID,
+		c.lumaCommit("luma.webhook_replacing", map[string]any{"webhook": "registered"}, map[string]any{"webhook": "replacing"}),
+		c.lumaCommit("luma.webhook", nil, map[string]any{"webhook": "registered"})); err != nil {
+		return lumaFail(err)
 	}
 	return c.lumaSettings(c.S.db.Read())
 }
@@ -254,12 +246,12 @@ func (c *Ctx) eventLumaGuestSet() error {
 		return err
 	}
 	ctx := c.Context()
-	if u, err := c.S.db.Read().UserByID(ctx, c.User.ID); err != nil || !u.Active {
-		return forbidden("Account inactive")
-	}
 	guest := c.R.PathValue("guestId")
 	if err := c.S.luma.SetGuest(ctx, e.ID, guest, status.V, func(w *store.Queries) error {
-		return c.audit(ctx, w, "event.luma_guest", "event", e.ID, nil, map[string]any{"guestId": guest, "status": status.V})
+		if u, err := w.UserByID(ctx, c.User.ID); err != nil || !u.Active {
+			return forbidden("Account inactive")
+		}
+		return c.audit(ctx, w, "event.luma_guest", "event", e.ID, nil, map[string]any{"guestId": guest, "requested": status.V})
 	}); err != nil {
 		return lumaFail(err)
 	}

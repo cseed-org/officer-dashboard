@@ -336,9 +336,9 @@ func (s *Service) Guests(ctx context.Context, q *store.Queries, eventID string) 
 // ErrNoGuest means the guest is not on the event.
 var ErrNoGuest = errors.New("that guest is not on this event")
 
-// SetGuest approves or declines a guest on Luma, then saves the new status together with
-// commit, the caller's audit row.
-func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string, commit func(w *store.Queries) error) error {
+// SetGuest approves or declines a guest on Luma, then saves the new status. request is the
+// caller's check and audit row, written right before the call: Luma emails the guest.
+func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string, request func(w *store.Queries) error) error {
 	q := s.d.DB.Read()
 	plan, err := s.planOf(ctx, q)
 	if err != nil {
@@ -358,13 +358,13 @@ func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string,
 	if n == 0 {
 		return ErrNoGuest
 	}
+	if err := s.d.DB.Write(ctx, request); err != nil {
+		return err
+	}
 	if err := s.provider(plan).SetGuest(ctx, Link{EventID: eventID, LumaEventID: l.lumaID}, guestID, status); err != nil {
 		return err
 	}
 	return s.d.DB.Write(ctx, func(w *store.Queries) error {
-		if err := commit(w); err != nil {
-			return err
-		}
 		now := s.ms()
 		db := w.Conn()
 		if _, err := db.ExecContext(ctx, `UPDATE luma_guests SET status = ?, updated_at = ? WHERE event_id = ? AND guest_id = ?`, status, now, eventID, guestID); err != nil {

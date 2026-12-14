@@ -3,6 +3,7 @@ package lumasync
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -178,18 +179,24 @@ func (s *Service) TestKey(ctx context.Context) (string, error) {
 	return "Connected to Luma.", nil
 }
 
+// What RegisterWebhook needs first, in words for the person.
+var (
+	ErrNoKey       = errors.New("Save the Luma API key first")
+	ErrNoPublicURL = errors.New("Luma can only reach a dashboard with a public https APP_URL")
+)
+
 // RegisterWebhook creates the Luma webhook to this dashboard and saves its signing secret.
-// check is the caller's permission check, run again before anything changes at Luma; commit
-// is that check and the audit row, run in the write transaction. When the transaction
-// fails, the new webhook is deleted at Luma. Luma's API does not say whether two webhooks may
-// share an address, so the old one goes first, and Settings then shows none until the end.
-func (s *Service) RegisterWebhook(ctx context.Context, by string, check func() error, commit func(w *store.Queries) error) error {
+// replace and commit are the caller's permission check and audit row: replace runs before an
+// old webhook is deleted at Luma, commit when the new one is saved. When that fails, the new
+// webhook is deleted at Luma. Luma's API does not say whether two webhooks may share an
+// address, so the old one goes first, and the dashboard then has none until the end.
+func (s *Service) RegisterWebhook(ctx context.Context, by string, replace, commit func(w *store.Queries) error) error {
 	c := s.client()
 	if c.Key == "" {
-		return errors.New("Save the Luma API key first")
+		return ErrNoKey
 	}
 	if !strings.HasPrefix(s.d.AppURL, "https://") {
-		return errors.New("Luma can only reach a dashboard with a public https APP_URL")
+		return ErrNoPublicURL
 	}
 	address := strings.TrimRight(s.d.AppURL, "/") + HookPath
 	// Registering again replaces the webhook: remove every one that already points here,
@@ -198,20 +205,25 @@ func (s *Service) RegisterWebhook(ctx context.Context, by string, check func() e
 	if err != nil {
 		return err
 	}
-	if err := check(); err != nil {
-		return err
+	maps.DeleteFunc(hooks, func(_, u string) bool { return u != address })
+	if len(hooks) > 0 {
+		if err := s.d.DB.Write(ctx, replace); err != nil {
+			return err
+		}
 	}
-	for id, u := range hooks {
-		if u == address {
-			if err := c.DeleteWebhook(ctx, id); err != nil {
+	for id := range hooks {
+		if err := c.DeleteWebhook(ctx, id); err != nil {
+			return err
+		}
+		kept := context.WithoutCancel(ctx) // the webhook is gone, whoever still waits
+		if err := s.d.DB.Write(kept, func(w *store.Queries) error {
+			if err := w.Exec(kept, `UPDATE luma_settings SET webhook_id = NULL`); err != nil {
 				return err
 			}
-			kept := context.WithoutCancel(ctx) // the webhook is gone, whoever still waits
-			if err := s.d.DB.Write(kept, func(w *store.Queries) error {
-				return w.Exec(kept, `UPDATE luma_settings SET webhook_id = NULL WHERE webhook_id = ?`, id)
-			}); err != nil {
-				return err
-			}
+			_, err := s.d.Dir.Remove(managed.LumaWebhookSecret)
+			return err
+		}); err != nil {
+			return err
 		}
 	}
 	hook, err := c.CreateWebhook(ctx, address)
@@ -238,7 +250,7 @@ func (s *Service) RegisterWebhook(ctx context.Context, by string, check func() e
 		err = errors.Join(err, undo())
 	}
 	if derr := c.DeleteWebhook(context.WithoutCancel(ctx), hook.ID); derr != nil {
-		s.d.Log.Warn("a Luma webhook that was not saved is still at Luma; delete it there", "webhook", hook.ID, "error", derr)
+		s.d.Log.Warn("a Luma webhook that was not saved is still at Luma; delete it there", "webhook", hook.ID)
 	}
 	return err
 }

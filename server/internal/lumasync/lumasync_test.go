@@ -744,7 +744,7 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	e, mock := plusEnv(t)
 	dir := managed.Dir{Path: t.TempDir()}
 	e.s.d.Dir = dir
-	if err := e.s.RegisterWebhook(e.ctx, "", func() error { return nil }, allowed); err != nil {
+	if err := e.s.RegisterWebhook(e.ctx, "", allowed, allowed); err != nil {
 		t.Fatal(err)
 	}
 	if mock.HookURL != "https://dash.example.org/api/hooks/luma" {
@@ -764,7 +764,7 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	// and webhooks for other addresses are left alone.
 	mock.Webhooks["whk-other"] = map[string]any{"id": "whk-other", "url": "https://elsewhere.example.org/hook"}
 	e.write(func(w *store.Queries) error { return w.Exec(e.ctx, `UPDATE luma_settings SET webhook_id = NULL`) })
-	if err := e.s.RegisterWebhook(e.ctx, "", func() error { return nil }, allowed); err != nil {
+	if err := e.s.RegisterWebhook(e.ctx, "", allowed, allowed); err != nil {
 		t.Fatal(err)
 	}
 	ours := 0
