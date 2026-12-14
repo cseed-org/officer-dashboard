@@ -279,7 +279,7 @@ test('M-110 M-146: archived builder portal has no Past due prompt and filters un
 
 test('M-037 M-064: calendar caches by viewer and approval permission, refreshes on expired focus, and ignores resize', async ({ page }) => {
   let reads = 0;
-  await page.route('**/api/calendar/feed?*', (r) => json(r, { items: [{ id: 'item', source: 'events', type: 'event', title: `Feed ${++reads}`, date: new Date().toISOString().slice(0, 10), startsAt: null, endsAt: null, href: '/events?id=item', lumaUrl: null, location: null }], sources: [], timezone: 'America/Los_Angeles' }));
+  await page.route('**/api/calendar/feed?*', (r) => json(r, { items: [{ id: 'item', source: 'events', type: 'event', title: `Feed ${++reads}`, date: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), startsAt: null, endsAt: null, href: '/events?id=item', lumaUrl: null, location: null }], sources: [], timezone: 'America/Los_Angeles' }));
   await mount(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: [] } }); await expect(page.locator('.cal-chip')).toContainText('Feed 1');
   await rerender(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: ['approve_purchases'] } }); await expect(page.locator('.cal-chip')).toContainText('Feed 2');
   await page.setViewportSize({ width: 1200, height: 900 }); expect(reads).toBe(2);
@@ -482,7 +482,7 @@ test('PR-150 F3: an invite name fix and a reissue send no teams, so a stale view
   await page.route('**/api/invites', (r) => { if (r.request().method() === 'GET') return json(r, { invites: [invite], dmConfigured: true, accessSync: false }); bodies.push(r.request().postDataJSON()); return json(r, { invite, token: 'new', link: base + '/login?invite=new', reinvited: true, dm: { status: 'skipped', sentAt: null, message: null } }); });
   await page.route('**/api/invites/i', (r) => { bodies.push(r.request().postDataJSON()); return json(r, { invite: { ...invite, name: 'Invitee Fixed' } }); });
   await mount(page, 'Officers', { me, section: 'invites' }); const row = page.locator('[data-invite="900000000000000001"]');
-  await row.getByRole('button', { name: /^More for/ }).click(); await page.getByRole('menuitem', { name: 'Edit details' }).click(); await page.locator('#inv-edit-name').fill('Invitee Fixed'); await page.locator('[data-invite-edit-save]').click(); await expect.poll(() => bodies.length).toBe(1);
+  await row.getByRole('button', { name: /^More for/ }).click(); await page.getByRole('menuitem', { name: 'Edit details' }).click(); await expect(page.locator('#inv-edit-name')).toHaveValue('Invitee'); await page.locator('#inv-edit-name').fill('Invitee Fixed'); await page.locator('[data-invite-edit-save]').click(); await expect.poll(() => bodies.length).toBe(1);
   expect(bodies[0]).toMatchObject({ name: 'Invitee Fixed' }); expect(bodies[0]).not.toHaveProperty('subteamIds');
   await expect(page.locator('#invite-edit[open]')).toHaveCount(0);
   await row.getByRole('button', { name: 'Copy link', exact: true }).click(); await expect.poll(() => bodies.length).toBe(2);

@@ -382,6 +382,7 @@ test('after a search result and Keep editing, typing goes on where it was', asyn
     ['Edit invite', '/officers?tab=invites', async () => {
       await page.locator(`[data-invite="${digits}"] .person-name`).click();
       await page.locator('#invite-details [data-invite-edit]').click();
+      await expect(page.locator('#inv-edit-name')).toHaveValue('Typed Invite');
     }, () => page.locator('#inv-edit-name')],
     ['Manage', '/officers?person=user-riley', () => page.locator('#profile').getByRole('tab', { name: 'Manage' }).click(), () => page.locator('#profile').getByLabel('Title', { exact: true })],
     ['My profile', '/officers', async () => {

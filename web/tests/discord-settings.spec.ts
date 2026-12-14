@@ -35,7 +35,11 @@ test('Discord settings save a message switch and confirm sensitive host alerts b
     await confirm.getByRole('button', {name: 'Keep on'}).click();
     await expect(confirm).not.toBeVisible(); // gone before the switch is pressed again
     await expect(blocked).toBeChecked();
-    await blocked.press('Space');
+    // The dialog's close event comes a moment after it is gone, and closes one opened before it.
+    await expect(async () => {
+      if (!(await confirm.isVisible())) await blocked.press('Space');
+      await expect(confirm).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
     await confirm.getByRole('button', {name: 'Turn off alert', exact:true}).click();
     await expect(blocked).not.toBeChecked();
     await expect(confirm).not.toBeVisible();
