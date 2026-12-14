@@ -223,8 +223,13 @@ variables: adding or changing a step fails that test until the list there is
 updated, which is the moment to check the step runs none of the PR's code. If the App secrets are missing, that step
 fails and the PR waits for a person.
 
-Maintainers must enable repository auto-merge and require the `pr-title` check
-alongside existing checks.
+Maintainers must enable repository auto-merge and keep `npm-audit (.)` among the
+required checks. Besides its audit, that job reviews a pull request's dependency
+changes, checks the links in the docs and checks the pull request's title, so a
+failure of any of them blocks the merge. It reads the title when the pull request
+is opened, reopened or pushed to. A title edited after that isn't blocked again:
+only the `pr-title` check, which isn't required, turns red. After correcting a
+refused title, push or reopen the pull request; a rerun still sees the old title.
 Install a repository-scoped GitHub App with contents and pull requests write
 access; save `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as repository secrets.
 Allow that App to create `v*` tags through the tag-creation ruleset, while preserving

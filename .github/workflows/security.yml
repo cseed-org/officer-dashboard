@@ -95,3 +95,28 @@ jobs:
           node-version: 24
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=low
+      # The rest runs here because npm-audit (.) is a required check: a failure blocks the
+      # merge. Never move it behind `needs:`: a skipped required job counts as passed.
+      - name: Review dependency changes
+        if: matrix.dir == '.' && github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+      - name: Install root tooling dependencies
+        if: matrix.dir == '.'
+        run: npm ci --ignore-scripts
+      - name: Check relative links and section anchors
+        if: matrix.dir == '.'
+        run: node scripts/check-doc-links.mjs
+      - name: Require a conventional commit title
+        if: matrix.dir == '.' && github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$TITLE" =~ ^(feat|fix|perf|deps|deps-dev|docs|chore|ci|build|refactor|revert|style|test)(\([^()]+\))?!?:[[:space:]].+ ]]; then
+            echo "::error::PR title must be a conventional commit such as 'feat: add calendar export'. Allowed types: feat, fix, perf, deps, deps-dev, docs, chore, ci, build, refactor, revert, style, test."
+            exit 1
+          fi
+          echo "PR title is a conventional commit: $TITLE"
