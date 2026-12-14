@@ -17,6 +17,7 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
+COPY src/core /src/src/core
 RUN npm run build
 
 # The backup Worker (server/deploy/backup-sink), bundled with the esbuild version its

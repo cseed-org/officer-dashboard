@@ -272,7 +272,7 @@ test('this repository at HEAD packages without screenshots and with its docs lin
   assert.deepEqual(names.filter((file) => file.startsWith('web/design/') && /\.(png|jpe?g|gif|webp|svg)$/i.test(file)), [], 'no images under web/design');
   assert.ok(names.some((file) => file.startsWith('web/design/') && file.endsWith('.html')), 'web/design keeps its mock-up pages');
   assert.ok(names.includes('web/public/favicon.ico') && names.some((file) => /^web\/public\/.*\.png$/.test(file)), 'web/public images stay');
-  for (const kept of ['README.md', 'scripts/setup', 'scripts/release-package.mjs', 'server/go.mod', 'web/package.json', 'docs/releases.md']) {
+  for (const kept of ['README.md', 'scripts/setup', 'scripts/release-package.mjs', 'server/go.mod', 'web/package.json', 'src/core/contracts.ts', 'docs/releases.md']) {
     assert.ok(names.includes(kept), `${kept} is in the package`);
   }
   const mcp = tarRead(out, `officer-dashboard-${version}.tar.gz`, `${prefix}docs/mcp.md`);
