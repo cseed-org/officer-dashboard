@@ -395,8 +395,8 @@ func TestMissingItemsAreNamedWithTheFixNeverInvented(t *testing.T) {
 		"MISSING: not set: run `scripts/setup kit`",
 		"MISSING: not set: run `scripts/setup host --yes --app-url",
 		"MISSING: missing: run `scripts/setup apply`, which creates the token and writes both files. If the token already exists, Cloudflare never shows its secret again: " +
-			"Zero Trust → Access controls → Service credentials → Service Tokens → dashboard-backups-host → Refresh, then save the new secret to secrets/backup/access-client-secret",
-		"officer-dashboard services → Refresh, then save the new secret to secrets/admin/services-access-client-id",
+			"Zero Trust → Access controls → Service credentials → Service Tokens → dashboard-backups-host → Rotate, then save the new secret to secrets/backup/access-client-secret",
+		"copy its Client ID from Zero Trust → Access controls → Service credentials → Service Tokens → officer-dashboard services and save it to secrets/admin/services-access-client-id",
 		"BACKUP_SINK_URL=<BACKUP_SINK_URL>",
 	} {
 		if !strings.Contains(text, want) {
