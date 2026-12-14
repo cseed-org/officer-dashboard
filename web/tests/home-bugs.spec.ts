@@ -137,3 +137,19 @@ test('10-home-008: Undo puts a removed widget back, and never takes a later chan
   await expect(handle(page, 'kpi-checkin')).toBeFocused();
   await expect(undo).toHaveCount(0);
 });
+
+test('10-home-009: a touch that becomes a scroll announces nothing; a cancelled drag does', async ({ page }) => {
+  await home(page, false);
+  const live = page.locator('#blocks-live');
+  await page.locator('[data-widget="kpi-checkin"]').dispatchEvent('pointercancel', { bubbles: true });
+  await page.waitForTimeout(100);
+  await expect(live).toBeEmpty();
+  await page.getByRole('button', { name: 'Edit home' }).click();
+  const box = (await page.locator('[data-widget="kpi-checkin"]').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 30, { steps: 4 });
+  await page.keyboard.press('Escape');
+  await expect(live).toHaveText('Move cancelled');
+  await page.mouse.up();
+});

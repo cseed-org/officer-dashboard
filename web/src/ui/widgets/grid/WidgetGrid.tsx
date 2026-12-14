@@ -133,9 +133,10 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     document.documentElement.classList.remove('is-dragging');
   }
   function cancelPointer() {
+    const active = drag ?? resizing;
+    if (!active) return releasePointer(); // a touch that became a scroll, or a press that never moved
     settleFrom.current = null;
-    const snapshot = drag?.snapshot ?? resizing?.snapshot ?? pendingDrag.current?.snapshot;
-    if (snapshot) setLayout(snapshot);
+    setLayout(active.snapshot);
     releasePointer();
     setDrag(null); setResizing(null);
     setLive(resizing ? 'Resize cancelled' : 'Move cancelled');
