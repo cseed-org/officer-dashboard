@@ -1104,8 +1104,8 @@ for (let i = 0; i < 31; i++) {
   if (i === 30) must(limited.json.error.code === 'rate_limited', 'upload limiter uses published ApiError');
 }
 
-// Every endpoint must have answered a success, except these. Each succeeds in the Go tests named.
-const D1 = 'writes to Cloudflare D1, not connected here: member_admin_test.go, members_test.go';
+// Every endpoint must have answered a success, except these.
+const D1 = 'requires a D1 connection';
 const SYNC = 'needs the Cloudflare Access sync, off here: access_sync_test.go, access_sync_takeover_test.go';
 const exceptions = {
   // Called here for the error only.
