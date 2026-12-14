@@ -508,6 +508,13 @@ func (c *Ctx) eventDelete() error {
 	return nil
 }
 
+// eventDesignRequest is a design request as its event's detail names it.
+type eventDesignRequest struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Stage string `json:"stage"`
+}
+
 func (c *Ctx) eventDetail() error {
 	u, err := c.officer()
 	if err != nil {
@@ -555,11 +562,20 @@ func (c *Ctx) eventDetail() error {
 			spent += *reqs[i].ActualTotalCents
 		}
 	}
+	rows, err := q.EventDesignRequests(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	designs := []eventDesignRequest{}
+	for _, d := range rows {
+		designs = append(designs, eventDesignRequest{d.ID, d.Title, d.Stage})
+	}
 	writeJSON(c.W, 200, map[string]any{
 		"event": EventDetail{EventListItem: items[0], URL: e.URL, Description: e.Description, UpdatedAt: isoMs(int64(e.UpdatedAt)),
 			Notion: NotionLink{URL: e.NotionURL, Placeholder: e.NotionURL == nil || notion.IsPlaceholder(*e.NotionURL)}, HostProfiles: profiles, Luma: lumaView},
-		"requests":   list,
-		"spentCents": spent,
+		"requests":       list,
+		"spentCents":     spent,
+		"designRequests": designs,
 	})
 	return nil
 }

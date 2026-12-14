@@ -211,8 +211,7 @@ function EditorForm({
   // takes no typing: neither could be honoured.
   const creating = busy && !event;
   const { close, leave } = useDrawerForm(dirty, creating);
-  const design = useApi('designRequestsList', {}, undefined, !!event);
-  const requests = design.status === 'ready' ? design.data.items.filter((r) => r.event?.id === event?.id) : [];
+  const requests = detail?.designRequests ?? [];
 
   // After a refused save the first field with a mistake takes the focus (its section opens).
   const form = useRef<HTMLFormElement>(null);

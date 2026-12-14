@@ -216,6 +216,11 @@ func (q *Queries) UpdateEvent(ctx context.Context, id string, p EventPatch, now 
 	return err
 }
 
+// EventDesignRequests lists every design request of the event, newest change first.
+func (q *Queries) EventDesignRequests(ctx context.Context, id string) ([]DesignRequest, error) {
+	return q.designRows(ctx, `WHERE event_id = ? ORDER BY updated_at DESC, id`, id)
+}
+
 // EventRequestCount counts purchase requests that point at the event (they block a delete).
 func (q *Queries) EventRequestCount(ctx context.Context, id string) (int, error) {
 	var n int

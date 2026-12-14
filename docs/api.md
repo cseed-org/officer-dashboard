@@ -964,7 +964,8 @@ no permission adds event powers except changing a host and marking design not ne
   must be removed in Luma separately.
 - **Notion (stub).** On create the server asks `NotionSync` for a page; the stub stores a
   placeholder link and `notion.placeholder` is `true`. See `docs/notion-integration.md`.
-- **Design request.** "Request design" opens the Design board's new-request form for the
+- **Design request.** The detail's `designRequests` are all requests made for the event (id, title,
+  stage), delivered ones too. "Request design" opens the Design board's new-request form for the
   event (`/design?new=1&eventId=<id>`). The board prefills it from the event and keeps the
   link on its own side (`design_requests.event_id`), built in the design-requests Pane.
 

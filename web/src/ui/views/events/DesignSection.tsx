@@ -1,10 +1,10 @@
-import type { DesignNeed, DesignRequestsListResponse } from '../../../lib/contracts';
+import type { DesignNeed, EventDetailResponse } from '../../../lib/contracts';
 import { STAGE_LABEL } from '../../../lib/design';
 import { plural } from '../../../lib/format';
 import { href } from '../../../lib/routes';
 import { designRequestHref, followLeaving, type Leave } from './shared';
 
-type Requests = DesignRequestsListResponse['items'];
+type Requests = EventDetailResponse['designRequests'];
 
 const BLOCKED = 'The host or someone with Handles design requests can mark it as not needed.';
 

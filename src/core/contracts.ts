@@ -457,6 +457,8 @@ export const EventDetailResponse = z.object({
   /** Purchase requests linked to this event. */
   requests: z.array(z.lazy(() => PurchaseRequestListItem)),
   spentCents: Cents,
+  /** Every design request made for this event, delivered ones too. */
+  designRequests: z.array(z.lazy(() => z.object({ id: Id, title: z.string(), stage: DesignStage }))),
 });
 export type EventDetailResponse = z.infer<typeof EventDetailResponse>;
 
