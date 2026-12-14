@@ -592,8 +592,15 @@ func TestLeftoverCleanupQueuedDuringTheMigrationCopyKeepsTheCheckpoint(t *testin
 	}
 }
 
-// scripts/update asks this before it stops anything, so it must touch nothing.
+// scripts/update asks these before it stops anything, so they must touch nothing.
 func TestCheckpointVersionHasNoSideEffects(t *testing.T) {
+	for _, question := range []string{"checkpoint-version", "update-tool-version"} {
+		t.Run(question, func(t *testing.T) { wantAnswerWithoutSideEffects(t, question) })
+	}
+}
+
+func wantAnswerWithoutSideEffects(t *testing.T, question string) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
 	t.Setenv("BACKUP_BEARER_SECRET", "direct-value")
@@ -604,14 +611,14 @@ func TestCheckpointVersionHasNoSideEffects(t *testing.T) {
 	}
 	stdout := os.Stdout
 	os.Stdout = write
-	err = run([]string{"checkpoint-version"})
+	err = run([]string{question})
 	os.Stdout = stdout
 	write.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if output, err := io.ReadAll(read); err != nil || string(output) != "1\n" {
-		t.Fatalf("checkpoint-version printed %q (%v)", output, err)
+		t.Fatalf("%s printed %q (%v)", question, output, err)
 	}
 	wantNoFiles(t, filepath.Join(dir, "*"))
 	wantNoFiles(t, filepath.Join(dir, ".*"))

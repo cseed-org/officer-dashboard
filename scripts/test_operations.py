@@ -66,7 +66,9 @@ class UpdateTests(unittest.TestCase):
         self.revision = '86b8600' + 'a' * 33
         self.safe_checkpoint = {OLD: '1', NEW: '1', NEWER: '1'}  # the image label, '' on 1.0.0 and older
         self.checkpoint_version = {OLD: '1', NEW: '1', NEWER: '1'}  # what the binary itself answers
-        self.sink_check = {OLD: '', NEW: '', NEWER: ''}  # '1' is the label of an image whose tool has sink-check
+        self.update_tool = {OLD: '1', NEW: '1', NEWER: '1'}  # the label, '' on images whose cleanup trusts any checkpoint
+        self.update_tool_version = {OLD: '1', NEW: '1', NEWER: '1'}
+        self.foreign = False  # the checkpoint has no record of the update that saved it
         self.probes = []
         self.managed_source = None  # the managed bind source `docker compose config` reports
 
@@ -119,13 +121,17 @@ class UpdateTests(unittest.TestCase):
                 if self.safe_checkpoint[args[3]] is None:
                     raise subprocess.CalledProcessError(1, args)
                 return self.safe_checkpoint[args[3]]
-            if 'officerdashboard.sink-check' in args[5]:
-                return self.sink_check[args[3]]
+            if 'officerdashboard.update-tool' in args[5]:
+                return self.update_tool[args[3]]
             if 'org.opencontainers.image.version' in args[5]:
                 return self.new_version if args[3] == NEW else '0.17.0'
             return self.revision
         if args[:2] == ['docker', 'run']:
             self.probes.append(args)
+            if args[-1] == 'update-tool-version':
+                if self.update_tool_version[args[-2]] is None:
+                    raise subprocess.CalledProcessError(1, args)
+                return self.update_tool_version[args[-2]]
             if self.checkpoint_version[args[-2]] is None:  # 1.0.0: unknown backup command
                 raise subprocess.CalledProcessError(1, args)
             return self.checkpoint_version[args[-2]]
@@ -147,6 +153,8 @@ class UpdateTests(unittest.TestCase):
                 raise RuntimeError('sink offline')
             return 'a' * 32
         if command == 'checkpoint':
+            if self.foreign:
+                raise RuntimeError('a checkpoint already exists')
             self.assertIsNone(self.checkpoint, 'original checkpoint overwritten')
             self.checkpoint = self.db
         if command == 'migrate' and self.failure == 'migrate':
@@ -163,6 +171,8 @@ class UpdateTests(unittest.TestCase):
                 raise RuntimeError('there is no checkpoint')
             self.db = self.checkpoint
         if command == 'cleanup':
+            if self.foreign and args[-1] != '--leftover' and self.update_tool[env['DASHBOARD_IMAGE']] == '1':
+                raise RuntimeError('the checkpoint was not saved by this update')
             self.checkpoint = None
         return ''
 
@@ -216,7 +226,7 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(args[4], 'registry.example.org/club/dashboard:prod')
                 return '{"digest":"sha256:' + 'b' * 64 + '"}'
             if args[:3] == ['docker', 'image', 'inspect']:
-                return '1' if 'officerdashboard.checkpoint' in args[5] else '0.18.0'
+                return '1' if 'officerdashboard.' in args[5] else '0.18.0'
             if args[:2] == ['docker', 'run']:
                 return '1'
             if args[8:9] == ['config']:
@@ -261,7 +271,7 @@ class UpdateTests(unittest.TestCase):
                         return '{"digest":"sha256:' + 'b' * 64 + '"}'
                     if args[8:9] == ['config']:
                         return self.compose_config()
-                    if 'officerdashboard.checkpoint' in args[-1] or args[:2] == ['docker', 'run']:
+                    if 'officerdashboard.' in args[-1] or args[:2] == ['docker', 'run']:
                         return '1'
                     return ''
                 cwd = Path.cwd()
@@ -319,7 +329,6 @@ class UpdateTests(unittest.TestCase):
 
     def test_each_new_try_after_a_lasting_failure_waits_longer(self):
         # The timer polls every five minutes; the cause lasts all day.
-        self.sink_check[OLD] = '1'
         for failure in ('backup', 'sidecar', 'sink'):
             with self.subTest(failure=failure):
                 self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
@@ -399,7 +408,6 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.alerts, ['Production update succeeded: 0.18.0'])
 
     def test_unusable_sink_stops_nothing(self):
-        self.sink_check[OLD] = '1'
         self.failure = 'sink'
         with self.assertRaisesRegex(RuntimeError, 'sink offline'):
             self.poll()
@@ -407,20 +415,53 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
         self.assertIn('before stopping the application', self.alerts[0])
 
-    def test_sink_check_runs_from_an_image_that_has_it(self):
-        for old, new, used in [('1', '1', [OLD]), ('', '1', [NEW]), ('', '<no value>', [])]:
+    def test_tool_that_trusts_any_checkpoint_is_not_used(self):
+        # Both images save a checkpoint safely, but only one refuses to remove a copy that this
+        # update did not save. Such a copy appears after the leftovers were removed.
+        def command(args, env=None):
+            result = self.run_command(args, env)
+            if args[-1] == 'backup' and args[8] == 'run':
+                self.checkpoint, self.foreign = 'theirs', True
+            return result
+        for old, new, tool in (('', '1', NEW), ('1', '', OLD), ('1', '1', OLD)):
             with self.subTest(old=old, new=new):
-                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.update_tool = {OLD: old, NEW: new}
+                self.checkpoint, self.foreign = None, False
                 self.calls.clear()
-                self.sink_check = {OLD: old, NEW: new}
-                self.poll()
-                self.assertEqual([image for args, image in self.calls if args[-1] == 'sink-check'], used)
-                self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+                with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                        self.deploy), self.assertRaisesRegex(RuntimeError, 'not saved by this update'):
+                    update.main()
+                self.assertEqual(self.checkpoint, 'theirs')
+                self.assertEqual({image for name, image in self.maintenance_images() if name != 'backup'}, {tool})
+                self.assertIn((['up', '-d', '--no-deps', 'dashboard', 'backup'], OLD), self.calls)
+                self.assertEqual(self.db, 'before')
+                self.assertIn('Retain /data/.update-before.db', notify.call_args.args[0])
+                marker = self.recovery_marker()
+                self.assertEqual((marker['phase'], marker['maintenance']), ('original-ready', tool))
+                (self.deploy / 'update-recovery-required.json').unlink()
 
-    def test_release_image_carries_the_sink_check_label(self):
+    def test_update_stops_nothing_when_no_tool_tells_checkpoints_apart(self):
+        for label, answer, reason in (('', '1', 'Nothing was stopped'), ('1', None, 'does not match its label')):
+            with self.subTest(label=label):
+                self.update_tool = {OLD: label, NEW: label}
+                self.update_tool_version = {OLD: answer, NEW: answer}
+                self.calls.clear()
+                with self.assertRaisesRegex(update.NoSafeCheckpointError, reason):
+                    self.poll()
+                self.assertEqual([args[0] for args, _ in self.calls], ['config', 'pull'])
+
+    def test_recovery_accepts_an_image_without_the_newer_tool(self):
+        # A marker from before can name one, and it restores its own checkpoint safely.
+        self.update_tool[NEW], self.update_tool_version[NEW] = '', None
+        self.assertEqual(self.operator('--check-image', NEW)[0], 0)
+
+    def test_release_image_carries_the_update_tool_label(self):
         dockerfile = (ROOT / 'server/Dockerfile').read_text()
-        self.assertIn('LABEL ' + update.SINK_CHECK + '="1"\n', dockerfile[dockerfile.index(' AS runtime\n'):])
-        self.assertIn('case "sink-check":', (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8'))
+        self.assertIn('LABEL ' + update.UPDATE_TOOL + '="' + update.UPDATE_TOOL_VERSION + '"\n', dockerfile[dockerfile.index(' AS runtime\n'):])
+        tool = (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8')
+        self.assertIn('const updateToolVersion = "' + update.UPDATE_TOOL_VERSION + '"', tool)
+        self.assertIn('case "sink-check":', tool)
 
     def test_update_that_saved_no_checkpoint_removes_none(self):
         # A checkpoint that appears after the leftover cleanup was saved by somebody else.
@@ -496,7 +537,7 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'candidate startup failed'):
             self.poll()
         self.assertEqual(self.maintenance_images(), [
-            ('cleanup', NEW), ('backup', OLD), ('checkpoint', NEW), ('rollback', NEW), ('cleanup', NEW)])
+            ('cleanup', NEW), ('sink-check', NEW), ('backup', OLD), ('checkpoint', NEW), ('rollback', NEW), ('cleanup', NEW)])
         self.assertEqual(self.db, 'before')
 
     def test_installed_image_with_the_fix_keeps_its_own_checkpoint_tool(self):
@@ -507,7 +548,7 @@ class UpdateTests(unittest.TestCase):
                 self.calls.clear()
                 self.poll()
                 self.assertEqual(self.maintenance_images(), [
-                    ('cleanup', OLD), ('backup', OLD), ('checkpoint', OLD), ('cleanup', OLD)])
+                    ('cleanup', OLD), ('sink-check', OLD), ('backup', OLD), ('checkpoint', OLD), ('cleanup', OLD)])
 
     def test_marker_names_the_image_to_recover_with(self):
         for previous, expected in (('', NEW), ('1', OLD)):
@@ -836,11 +877,11 @@ class UpdateTests(unittest.TestCase):
     def test_binary_is_asked_without_data_secrets_or_network(self):
         self.safe_checkpoint[OLD] = ''  # an unlabelled binary is never run
         self.poll()
-        probe, = self.probes
-        self.assertEqual(probe[-2:], [NEW, 'checkpoint-version'])
-        self.assertEqual(probe[probe.index('--network') + 1], 'none')
-        self.assertIn('--pull=never', probe)
-        self.assertFalse({'-v', '--volume', '--mount', '-e', '--env', '--env-file'} & set(probe))
+        self.assertEqual([probe[-2:] for probe in self.probes], [[NEW, 'checkpoint-version'], [NEW, 'update-tool-version']])
+        for probe in self.probes:
+            self.assertEqual(probe[probe.index('--network') + 1], 'none')
+            self.assertIn('--pull=never', probe)
+            self.assertFalse({'-v', '--volume', '--mount', '-e', '--env', '--env-file'} & set(probe))
 
     def test_cleanup_says_what_it_may_remove(self):
         self.poll()

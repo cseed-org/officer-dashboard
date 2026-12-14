@@ -165,13 +165,12 @@ removes them before it stops the app.
 
 The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
 make these checks, so on the first update from one of them the updater uses the approved
-image's `dashboard-backup` instead. It only copies and checks the old database. A label on
-the image says whether its tool is safe, and the updater asks the tool itself before it
-relies on that. If neither image can do it safely, or an image cannot be checked, the
-update ends before anything is stopped.
-
-The sink check also runs from the installed image, or from the approved one when the
-installed one is too old to have it. If neither has it, the check is skipped.
+image's `dashboard-backup` instead. It only copies and checks the old database. It does the
+same on an image built between 1.0.0 and the next release whose tool could still remove a
+checkpoint that the update did not save. Labels on the image say what its tool can do, and
+the updater asks the tool itself before it relies on that. If neither image can do it
+safely, or an image cannot be checked, the update ends before anything is stopped. The
+sink check runs from the same image.
 
 Discord receives success, rollback or rollback-failed status without credentials or
 subprocess logs. After successful rollback the rejected digest is recorded; the timer

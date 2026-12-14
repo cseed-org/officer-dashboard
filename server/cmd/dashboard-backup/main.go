@@ -430,6 +430,12 @@ func copyDatabaseFrom(source, mode, target string) error {
 // value of the officerdashboard.checkpoint label in server/Dockerfile.
 const checkpointVersion = "1"
 
+// updateToolVersion is what scripts/update also requires before it starts a new update: cleanup
+// that keeps a checkpoint the update did not save, and sink-check. It is the value of the
+// officerdashboard.update-tool label. checkpointVersion stays as it is, because the updater of
+// an older checkout takes any other value for an unsafe tool.
+const updateToolVersion = "1"
+
 // partialSuffix marks a checkpoint that is still being written. Rollback never reads it, and
 // the next checkpoint or cleanup removes one that a crash left behind.
 const partialSuffix = ".partial"
@@ -1350,6 +1356,10 @@ func run(args []string) error {
 	}
 	if args[0] == "checkpoint-version" {
 		fmt.Println(checkpointVersion)
+		return nil
+	}
+	if args[0] == "update-tool-version" {
+		fmt.Println(updateToolVersion)
 		return nil
 	}
 	if args[0] == "discord-setting" && len(args) == 2 {

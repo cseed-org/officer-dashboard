@@ -73,6 +73,8 @@ DELIVERY_FAILURES = {
 
 SAFE_CHECKPOINT = 'officerdashboard.checkpoint'  # server/Dockerfile: 1.0.0 and older lack this label
 CHECKPOINT_VERSION = '1'  # checkpointVersion in server/cmd/dashboard-backup
+UPDATE_TOOL = 'officerdashboard.update-tool'  # server/Dockerfile: cleanup keeps what it cannot attribute, and sink-check
+UPDATE_TOOL_VERSION = '1'  # updateToolVersion in server/cmd/dashboard-backup
 
 
 class NoSafeCheckpointError(RuntimeError):
@@ -82,21 +84,33 @@ class NoSafeCheckpointError(RuntimeError):
 
 def safe_backup_tool(name, image):
     """Whether the image's dashboard-backup checks a checkpoint before it saves or restores
-    one. Raises when that cannot be told, or when the image says so and its tool does not."""
+    one. That is enough to recover an interrupted update; a new one needs update_tool too."""
+    return tool_answers(name, image, SAFE_CHECKPOINT, 'checkpoint-version', CHECKPOINT_VERSION)
+
+
+def update_tool(name, image):
+    """Whether the image's dashboard-backup also has what a new update relies on: cleanup that
+    keeps a checkpoint this update did not save, and sink-check."""
+    return tool_answers(name, image, UPDATE_TOOL, 'update-tool-version', UPDATE_TOOL_VERSION)
+
+
+def tool_answers(name, image, key, question, version):
+    """Whether the image's label and its dashboard-backup both name that version. Raises when
+    that cannot be told, or when the image says so and its tool does not."""
     try:
-        label = run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + SAFE_CHECKPOINT + '"}}'])
+        label = run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + key + '"}}'])
     except (OSError, subprocess.CalledProcessError):
         raise NoSafeCheckpointError('the ' + name + ' image could not be inspected. Check Docker on the host. Nothing was stopped.') from None
-    if label != CHECKPOINT_VERSION:
+    if label != version:
         return False
     # A label can be inherited or stale, so ask the binary, without data, settings or network:
     # a binary that does not know the question must not act on it or send an alert.
     try:
         answer = run(['docker', 'run', '--rm', '--pull=never', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
-                      '--entrypoint', '/app/dashboard-backup', image, 'checkpoint-version'])
+                      '--entrypoint', '/app/dashboard-backup', image, question])
     except (OSError, subprocess.CalledProcessError):
         answer = ''
-    if answer != CHECKPOINT_VERSION:
+    if answer != version:
         raise NoSafeCheckpointError('the backup tool in the ' + name + ' image does not match its label, or could not be run. Nothing was stopped.')
     return True
 
@@ -104,24 +118,13 @@ def safe_backup_tool(name, image):
 def maintenance_image(previous, candidate):
     """The image whose dashboard-backup saves, restores and cleans up the checkpoint: the
     installed one when it does that safely, and the approved candidate only when the
-    installed one does not (the first update from 1.0.0 or older)."""
+    installed one does not (the first update from 1.0.0 or older, or from a build between
+    releases whose cleanup still removes a checkpoint that another command saved)."""
     for name, image in (('installed', previous), ('approved', candidate)):
-        if safe_backup_tool(name, image):
+        if safe_backup_tool(name, image) and update_tool(name, image):
             return image
     raise NoSafeCheckpointError('neither the installed nor the approved image can save the database safely during an update. '
                                 'Approve a release newer than 1.0.0. Nothing was stopped.')
-
-
-SINK_CHECK = 'officerdashboard.sink-check'  # server/Dockerfile: images without it have no sink-check command
-
-
-def sink_check_image(previous, candidate):
-    """The image whose dashboard-backup can ask the sink whether it would take a backup, or
-    None: an older tool would only report an unknown command to Discord."""
-    for image in (previous, candidate):
-        if run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + SINK_CHECK + '"}}']) == '1':
-            return image
-    return None
 
 
 # Seconds to wait after the first, second and every later failure in a row that does not
@@ -438,9 +441,7 @@ def main():
             # is a leftover. Remove it first: one found beside the marker is then always this update's.
             backup_tool('cleanup', '--leftover', image=maintenance)
             # A backup that the sink would refuse must not cost a stop of production.
-            checker = sink_check_image(previous, candidate)
-            if checker:
-                backup_tool('sink-check', image=checker)
+            backup_tool('sink-check', image=maintenance)
             enter('started')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
