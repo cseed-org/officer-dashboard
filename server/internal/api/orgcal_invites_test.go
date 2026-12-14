@@ -289,3 +289,43 @@ func TestOrgInvitesGuestCap(t *testing.T) {
 		t.Fatal("no clear error:", msg)
 	}
 }
+
+// Turning invitations on for a meeting Google already has announces it once: to guests added
+// while they were off, and to the guests of a meeting imported from Google.
+func TestOrgInvitesTurnedOnLaterAnnounceOnce(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	who := e.officer()
+	query := func(id string, body map[string]any) string {
+		t.Helper()
+		f.clear()
+		e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, body, who))
+		e.srv.WaitBackground()
+		return lastWrite(t, f, "PATCH", "/calendars/internal/events/").Query
+	}
+	guest := []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}
+	made := e.meeting(map[string]any{"calendarKey": "internal", "title": "Made quietly", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": false, "invitees": guest})
+	f.mu.Lock()
+	f.events["internal"] = append(f.events["internal"], orgcal.Event{ID: "g-import", ETag: "v1", Summary: "Made in Google", Status: "confirmed", Start: orgcal.Time{DateTime: "2026-11-25T18:00:00Z"}, End: orgcal.Time{DateTime: "2026-11-25T19:00:00Z"}, Attendees: []orgcal.Attendee{{Email: "guest@example.org", ResponseStatus: "needsAction"}}})
+	f.mu.Unlock()
+	e.syncOrg(6 * time.Minute)
+	imported := e.scalar(`SELECT id FROM org_cal_events WHERE google_event_id='g-import'`).(string)
+	for name, id := range map[string]string{"made here": made, "imported": imported} {
+		if got := query(id, map[string]any{"sendInvites": true}); got != "sendUpdates=all" {
+			t.Errorf("%s, turned on: %s", name, got)
+		}
+		if got := query(id, map[string]any{"description": "Notes"}); got != "sendUpdates=none" {
+			t.Errorf("%s, next quiet edit: %s", name, got)
+		}
+		// Off and on again with nothing new: the guests already know.
+		query(id, map[string]any{"sendInvites": false})
+		if got := query(id, map[string]any{"sendInvites": true}); got != "sendUpdates=none" {
+			t.Errorf("%s, off and on again: %s", name, got)
+		}
+	}
+	// A row pushed before invites were tracked has neither fingerprint: its next push is silent.
+	legacy := e.meeting(map[string]any{"calendarKey": "internal", "title": "Before tracking", "startsAt": "2026-11-26T18:00:00Z", "endsAt": "2026-11-26T19:00:00Z", "sendInvites": true, "invitees": guest})
+	e.exec(`UPDATE org_cal_events SET pushed_hash=NULL,invite_hash=NULL WHERE id=?`, legacy)
+	if got := query(legacy, map[string]any{"description": "Notes"}); got != "sendUpdates=none" {
+		t.Error("a row from before tracking emailed everybody:", got)
+	}
+}

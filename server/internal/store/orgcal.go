@@ -231,12 +231,13 @@ func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) er
 		e.Kind = "meeting"
 	}
 	// google_calendar_key, pushed_hash and invite_hash belong to the sync (FinishOrgJob): a
-	// save keeps them, except that a row with no Google copy has no Google calendar either.
-	_, err = q.q.ExecContext(ctx, `INSERT INTO org_cal_events (`+orgEventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,NULL,NULL,?,?,?,?,?,?)
+	// save keeps them, except that a row with no Google copy has no Google calendar either. Only
+	// a new row imported from Google brings its pushed_hash.
+	_, err = q.q.ExecContext(ctx, `INSERT INTO org_cal_events (`+orgEventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,NULL,?,?,?,?,?,?)
  ON CONFLICT(id) DO UPDATE SET calendar_key=excluded.calendar_key,title=excluded.title,description=excluded.description,location=excluded.location,starts_at=excluded.starts_at,ends_at=excluded.ends_at,all_day=excluded.all_day,tentative_from=excluded.tentative_from,tentative_to=excluded.tentative_to,rrule=excluded.rrule,reminders=excluded.reminders,send_invites=excluded.send_invites,source_kind=excluded.source_kind,source_id=excluded.source_id,google_event_id=excluded.google_event_id,google_etag=excluded.google_etag,updated_by=excluded.updated_by,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,revision=org_cal_events.revision+1,recurrence=excluded.recurrence,timezone=excluded.timezone,
  google_calendar_key=CASE WHEN excluded.google_event_id IS NULL THEN NULL ELSE coalesce(excluded.google_calendar_key,org_cal_events.google_calendar_key,excluded.calendar_key) END,
  origin=excluded.origin,inbound_google_id=excluded.inbound_google_id,organizer_email=excluded.organizer_email,guests_can_invite=excluded.guests_can_invite,kind=excluded.kind,done=excluded.done`,
-		e.ID, e.CalendarKey, e.Title, e.Description, e.Location, e.StartsAt, e.EndsAt, e.AllDay, e.TentativeFrom, e.TentativeTo, e.RRule, string(raw), e.SendInvites, e.SourceKind, e.SourceID, e.GoogleEventID, e.GoogleETag, e.CreatedBy, e.UpdatedBy, e.CreatedAt, e.UpdatedAt, e.DeletedAt, string(rec), e.TimeZone, e.GoogleCalendarKey, e.Origin, e.InboundGoogleID, e.OrganizerEmail, e.GuestsCanInvite, e.Kind, e.Done)
+		e.ID, e.CalendarKey, e.Title, e.Description, e.Location, e.StartsAt, e.EndsAt, e.AllDay, e.TentativeFrom, e.TentativeTo, e.RRule, string(raw), e.SendInvites, e.SourceKind, e.SourceID, e.GoogleEventID, e.GoogleETag, e.CreatedBy, e.UpdatedBy, e.CreatedAt, e.UpdatedAt, e.DeletedAt, string(rec), e.TimeZone, e.GoogleCalendarKey, e.PushedHash, e.Origin, e.InboundGoogleID, e.OrganizerEmail, e.GuestsCanInvite, e.Kind, e.Done)
 	if err != nil {
 		return err
 	}
