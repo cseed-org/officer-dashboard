@@ -245,3 +245,22 @@ func TestRateLimitStepGoesAwayOnceTheSkipRuleCoversThem(t *testing.T) {
 		t.Errorf("still asks for what is done:\n%s", r.out.String())
 	}
 }
+
+func TestAMissingZoneIsTheOnlyBlocker(t *testing.T) {
+	routes := cffake.Fresh()
+	routes["/zones"] = cffake.Response{Result: []any{}}
+	r := newRig(t, routes)
+	_, err := r.apply(context.Background())
+	var blocked *BlockedError
+	if !errors.As(err, &blocked) || len(blocked.Reasons) != 1 || !strings.Contains(blocked.Reasons[0], "no zone in this account") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(r.out.String(), "rate limiting") {
+		t.Errorf("output:\n%s", r.out.String())
+	}
+	for _, q := range r.acct.Requests() {
+		if strings.Contains(q.Path, "//") {
+			t.Errorf("requested %s", q.Path)
+		}
+	}
+}
