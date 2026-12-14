@@ -18,14 +18,16 @@ test('dependency review, doc links and the PR title run inside the required npm-
   const root = "matrix.dir == '.'";
   const pullRequest = `${root} && github.event_name == 'pull_request'`;
   const find = (what) => job.steps.find((step) => step.run === what || step.uses?.startsWith(`${what}@`));
+  const install = find('npm ci --ignore-scripts');
   const links = find('node scripts/check-doc-links.mjs');
   const review = find('actions/dependency-review-action');
   const title = job.steps.find((step) => step.env?.TITLE);
+  assert.equal(install?.if, root);
   assert.equal(links?.if, root);
   assert.equal(review?.if, pullRequest);
   assert.deepEqual(review.with, { 'fail-on-severity': 'high' });
   assert.equal(title?.if, pullRequest);
-  assert.ok(job.steps.indexOf(find('npm ci --ignore-scripts')) < job.steps.indexOf(links));
+  assert.ok(job.steps.indexOf(install) < job.steps.indexOf(links));
   for (const step of job.steps) assert.equal(step['continue-on-error'], undefined);
 
   const standalone = load('pr-title.yml').jobs['pr-title'].steps[0];
@@ -41,7 +43,7 @@ test('CodeQL reads every command, the Python host scripts and the workflows', ()
   assert.match(analyze.steps.find((step) => step.run).run, /go build \.\/cmd\/\.\.\.$/);
 });
 
-test('every pinned image is proposed for update or read from a file that is', () => {
+test('Dependabot reads the Compose files, the Go image has one source and the Python image a digest', () => {
   const { updates } = parse(readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8'));
   const compose = updates.filter((update) => update['package-ecosystem'] === 'docker-compose').map((update) => update.directory);
   assert.deepEqual(compose, ['/', '/server/deploy']);
