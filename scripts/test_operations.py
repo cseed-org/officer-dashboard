@@ -548,16 +548,35 @@ class UpdateTests(unittest.TestCase):
                 self.calls.clear()
                 with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
                         'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
-                        self.deploy), self.assertRaisesRegex(RuntimeError, 'not saved by this update'):
+                        self.deploy), self.assertRaisesRegex(RuntimeError, 'a checkpoint already exists'):
                     update.main()
                 self.assertEqual(self.checkpoint, 'theirs')
                 self.assertEqual({image for name, image in self.maintenance_images() if name != 'backup'}, {tool})
                 self.assertIn((['up', '-d', '--no-deps', 'dashboard', 'backup'], OLD), self.calls)
                 self.assertEqual(self.db, 'before')
-                self.assertIn('Retain /data/.update-before.db', notify.call_args.args[0])
-                marker = self.recovery_marker()
-                self.assertEqual((marker['phase'], marker['maintenance']), ('original-ready', tool))
-                (self.deploy / 'update-recovery-required.json').unlink()
+                self.assertIn('Temporary update files could not be removed', notify.call_args.args[0])
+                self.assert_previous_is_back()
+
+    def test_failed_cleanup_after_a_good_rollback_does_not_block_updates(self):
+        for failure in ('migrate', 'startup', 'sidecar'):
+            with self.subTest(failure=failure):
+                self.failure, self.checkpoint, self.db = failure, None, 'before'
+                def command(args, env=None):
+                    if any(arg.startswith('--transaction=') for arg in args) and 'cleanup' in args:
+                        raise RuntimeError('data volume is full')
+                    return self.run_command(args, env)
+                with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                        self.deploy), self.assertRaisesRegex(RuntimeError, 'failed'):
+                    update.main()
+                self.assertEqual(self.db, 'before')
+                self.assert_previous_is_back()
+                notify.assert_called_once()
+                self.assertEqual(notify.call_args.args[2], 'host.update.reverted')
+                self.assertIn('Temporary update files could not be removed', notify.call_args.args[0])
+        self.failure = None
+        self.poll('--retry')  # removes what was left behind
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
 
     def test_update_stops_nothing_when_no_tool_tells_checkpoints_apart(self):
         for label, answer, reason in (('', '1', 'Nothing was stopped'), ('1', None, 'does not match its label')):
