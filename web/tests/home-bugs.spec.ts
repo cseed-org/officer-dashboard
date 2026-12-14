@@ -152,3 +152,12 @@ test('10-home-009: a touch that becomes a scroll announces nothing; a cancelled 
   await expect(live).toHaveText('Move cancelled');
   await page.mouse.up();
 });
+
+test('10-home-010: a remount after Done shows the saved layout', async ({ page }) => {
+  const allow = await home(page);
+  await handle(page, 'kpi-budget').press('Home');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'Edit home' })).toBeVisible();
+  await allow('manage_teams');
+  await expect.poll(() => order(page)).toEqual(['kpi-budget', 'kpi-upcoming', 'kpi-checkin']);
+});
