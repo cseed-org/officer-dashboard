@@ -76,7 +76,7 @@ CHECKPOINT_VERSION = '1'  # checkpointVersion in server/cmd/dashboard-backup
 UPDATE_TOOL = 'officerdashboard.update-tool'  # server/Dockerfile: cleanup keeps what it cannot attribute, and sink-check
 UPDATE_TOOL_VERSION = '1'  # updateToolVersion in server/cmd/dashboard-backup
 # unownedCheckpoint in server/cmd/dashboard-backup
-UNOWNED_CHECKPOINT = 'an earlier copy of the database, .update-before.db, has no readable record of the update that saved it; it was kept'
+UNOWNED_CHECKPOINT = 'an earlier copy of the database, .update-before.db, could not be matched to the update that saved it; it was kept'
 
 
 class NoSafeCheckpointError(RuntimeError):
