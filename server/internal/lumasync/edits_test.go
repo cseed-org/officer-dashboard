@@ -202,3 +202,27 @@ func TestNoLumaClosesTheGuestsOfASyncedEvent(t *testing.T) {
 		t.Errorf("decision after turning Luma back on: %v", err)
 	}
 }
+
+// A cancellation made on Luma before the dashboard's last edit does not cancel the event.
+func TestALateCancellationDoesNotUndoANewerEdit(t *testing.T) {
+	e, _ := hookedEnv(t)
+	changed := 0
+	e.s.d.Changed = func(context.Context, *store.Queries, string) error { changed++; return nil }
+	e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+	e.saved("ev-1", nil)
+	e.s.Pass(e.ctx)
+	signed := e.now.Add(time.Minute)
+	e.now = e.now.Add(2 * time.Minute)
+	e.edit("ev-1", store.EventPatch{Status: text("published")})
+	data := map[string]any{"id": "evt-ev-1"}
+	if got := e.apply("late", "event.canceled", data, signed); got != "dashboard newer" || e.get("ev-1").Status != "published" || changed != 0 {
+		t.Fatalf("late cancellation: %s, status %s, %d calendar changes", got, e.get("ev-1").Status, changed)
+	}
+	if got := e.scalar(`SELECT json_extract(after_json, '$.status') || json_extract(after_json, '$.kept') FROM audit_log WHERE action = 'event.luma_conflict'`); got != "cancelleddashboard" {
+		t.Fatalf("history %v", got)
+	}
+	// One made after the edit cancels it, also while that edit still waits to be sent.
+	if got := e.apply("new", "event.canceled", data, e.now.Add(time.Second)); got != "cancelled" || e.get("ev-1").Status != "cancelled" || changed != 1 {
+		t.Fatalf("new cancellation: %s, status %s", got, e.get("ev-1").Status)
+	}
+}
