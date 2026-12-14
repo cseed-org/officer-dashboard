@@ -35,7 +35,8 @@ original feed link. Recurring meetings link to the selected occurrence.
 
 Date-only deadlines stay on their calendar date. Events follow the effective time
 zone in Settings, including events spanning midnight and daylight-saving changes.
-The widget hides cancelled events.
+The widget hides cancelled events. Draft events stay on it, marked **Draft** before the
+title, but not in its count or "next:".
 
 ## API
 

@@ -83,3 +83,14 @@ test('10-home-004: Upcoming events names the first event by instant', async ({ p
   await mount(page, 'Kpi', { id: 'kpi-upcoming', size: '1x1', me, overview });
   await expect(page.locator('[data-block="kpi-upcoming"]')).toContainText('next: First');
 });
+
+test('10-home-V003: a draft event says so, and is neither counted nor next', async ({ page }) => {
+  const items = [event('Idea', '2026-12-15T18:00:00-08:00', null, 'draft'), event('Social', '2026-12-17T18:00:00-08:00')];
+  const widget = await calendar(page, items);
+  await expect(widget.locator('.cal-chip', { hasText: 'Idea' })).toContainText('Draft: Idea');
+  await expect(widget.locator('.cal-chip', { hasText: 'Social' })).not.toContainText('Draft');
+  await expect(widget.locator('.cal-summary')).toHaveText('1 event this week · next: Social, Thu 6p');
+  await render(page, 'Calendar', { id: 'calendar', size: '4x2', me });
+  await expect(widget.locator('.wc-aside')).toContainText('1 event');
+  await expect(widget.locator('.cal-dot')).toHaveCount(1);
+});
