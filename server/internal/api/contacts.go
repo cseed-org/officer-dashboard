@@ -210,6 +210,7 @@ func (c *Ctx) contactDelete() error {
 	}
 	ctx := c.Context()
 	id := c.R.PathValue("id")
+	directorWriteHook()
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
 		v, err := q.ContactByID(ctx, id)
 		if errors.Is(err, store.ErrNotFound) {
@@ -235,6 +236,24 @@ func (c *Ctx) contactDelete() error {
 			if a.MentorID != nil && *a.MentorID == id {
 				return conflict(v.Name + " has mentor check-ins in Buildspace + Launchpad, so the contact can't be deleted.")
 			}
+		}
+		// A portal account and its sessions go with the contact, so that takes the same permission
+		// as any other account change. Roster settings alone are no account.
+		a, err := q.LaunchpadAccountByContact(ctx, id)
+		if err == nil {
+			if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
+				var denied *APIError
+				if errors.As(err, &denied) && denied.Status == 403 {
+					return forbidden(v.Name + " has a Launchpad portal account, which would be deleted too. Ask someone with the Manage Launchpad permission to delete this contact.")
+				}
+				return err
+			}
+			if err := c.audit(ctx, q, "buildspace_launchpad.account.deleted", "buildspace_launchpad_account", a.ID,
+				map[string]any{"kind": a.Kind, "email": a.Email, "status": a.Status, "contactId": id}, nil); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
 		}
 		if err := q.DeleteContact(ctx, id); err != nil {
 			return err

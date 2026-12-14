@@ -3730,7 +3730,7 @@
     {
       "name": "delete_contact",
       "title": "Delete contact",
-      "description": "Delete an external contact. Ask the officer to confirm first.",
+      "description": "Delete an external contact and any linked Launchpad portal account (that needs manage_launchpad). Ask the officer to confirm first.",
       "endpoint": "contactDelete",
       "method": "DELETE",
       "path": "/api/contacts/:id",
