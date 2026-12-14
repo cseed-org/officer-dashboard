@@ -9,33 +9,23 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // A test server: the X-User header names the signed-in user; only "ada" and "bo" may read
-// "event:open", and nobody may read "event:secret". Its stored description is "## Plan".
+// "event:open", and nobody may read "event:secret".
 func testHub(t *testing.T) (*Hub, *httptest.Server) {
 	t.Helper()
-	return hubWith(t, testAllow, func(context.Context, string, string) (*string, error) { return ptr("## Plan"), nil },
-		stillSignedIn)
+	return hubWith(t, func(_ context.Context, userID, record string) (bool, error) {
+		return record == "event:open" && (userID == "ada" || userID == "bo"), nil
+	}, func(context.Context) (bool, error) { return true, nil })
 }
 
-type may = func(context.Context, string) (bool, error)
-
-func stillSignedIn(context.Context) (may, error) {
-	return func(context.Context, string) (bool, error) { return true, nil }, nil
-}
-
-func testAllow(_ context.Context, userID, record string) (bool, error) {
-	return record == "event:open" && (userID == "ada" || userID == "bo"), nil
-}
-
-func hubWith(t *testing.T, allow Allow, stored Stored, signedIn SignedIn) (*Hub, *httptest.Server) {
+func hubWith(t *testing.T, allow Allow, signedIn func(context.Context) (bool, error)) (*Hub, *httptest.Server) {
 	t.Helper()
-	h := New(allow, map[string][]string{"event": {"description", "notes"}}, stored)
+	h := New(allow, map[string][]string{"event": {"description", "notes"}})
 	mux := http.NewServeMux()
 	user := func(r *http.Request) User {
 		id := r.Header.Get("X-User")
@@ -161,9 +151,9 @@ func TestDraftsReachOnlyPeersOnTheSameRecord(t *testing.T) {
 	}
 	ada.quiet() // the sender does not hear its own draft
 
-	// Saving is announced, so the other editor can ask before overwriting.
+	// Saving is announced, so the other editor can ask before overwriting. It brings no text.
 	post(t, srv, "ada", Op{Conn: ada.conn, Op: "typing", Record: "event:open", Field: "description", Editing: true, Saved: true})
-	if got := bo.next("state"); !got.Saved || *got.Text != "## Plan" {
+	if got := bo.next("state"); !got.Saved || got.Text != nil {
 		t.Fatalf("save: %+v", got)
 	}
 	// Leaving the field without saving clears the draft for everyone.
@@ -273,187 +263,48 @@ func TestHeartbeatKeepsAnIdleStreamOpen(t *testing.T) {
 	}
 }
 
-// Notices go out in the order the record was read: a save that was checked first is never
-// announced after the one that replaced it.
-func TestSaveNoticesKeepTheOrderOfTheSaves(t *testing.T) {
-	var mu sync.Mutex
-	text := "v1"
-	reading, release := make(chan struct{}), make(chan struct{})
-	var held atomic.Bool
-	_, srv := hubWith(t, testAllow, func(ctx context.Context, _, _ string) (*string, error) {
-		mu.Lock()
-		s := text
-		mu.Unlock()
-		// Only the first read waits: a second one that is let through answers at once.
-		if held.CompareAndSwap(false, true) {
-			close(reading)
-			select {
-			case <-release:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
-		return &s, nil
-	}, stillSignedIn)
-	ada, bo, watcher := open(t, srv, "ada"), open(t, srv, "bo"), open(t, srv, "ada")
-	post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:open"})
-	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:open"})
-	post(t, srv, "ada", Op{Conn: watcher.conn, Op: "join", Record: "event:open"})
-
-	codes := make(chan int, 2)
-	notice := func(user, conn, text string) {
-		codes <- post(t, srv, user, Op{Conn: conn, Op: "typing", Record: "event:open", Field: "description", Saved: true, Text: &text})
-	}
-	go notice("ada", ada.conn, "v1")
-	select {
-	case <-reading:
-	case <-time.After(3 * time.Second):
-		t.Fatal("the save was never looked up")
-	}
-	mu.Lock()
-	text = "v2"
-	mu.Unlock()
-	go notice("bo", bo.conn, "v2")
-	watcher.quiet()
-	close(release)
-	for _, want := range []string{"v1", "v2"} {
-		if got := watcher.next("state"); !got.Saved || *got.Text != want {
-			t.Fatalf("got %+v, want %s saved", got, want)
-		}
-	}
-	for range 2 {
-		if code := <-codes; code != 204 {
-			t.Fatalf("notice: %d", code)
-		}
-	}
-	// Each saver hears what the record held when its own save was looked up, in the same order
-	// as the other's save.
-	if got := ada.next("saved"); got.Field != "description" || *got.Text != "v1" {
-		t.Fatalf("ada's save: %+v", got)
-	}
-	if got := ada.next("state"); *got.Text != "v2" {
-		t.Fatalf("ada saw %+v", got)
-	}
-	if got := bo.next("state"); *got.Text != "v1" {
-		t.Fatalf("bo saw %+v", got)
-	}
-	if got := bo.next("saved"); *got.Text != "v2" {
-		t.Fatalf("bo's save: %+v", got)
-	}
-}
-
-// A lookup that hangs holds up later saves of its own field only, and not past CheckTimeout.
-func TestAStalledSaveHoldsUpNoOtherField(t *testing.T) {
-	old := CheckTimeout
-	CheckTimeout = 1500 * time.Millisecond
-	t.Cleanup(func() { CheckTimeout = old })
-	reading := make(chan struct{}, 4)
-	_, srv := hubWith(t, testAllow, func(ctx context.Context, _, field string) (*string, error) {
-		if field == "notes" {
-			reading <- struct{}{}
-			<-ctx.Done()
-			return nil, ctx.Err()
-		}
-		return ptr("## Plan"), nil
-	}, stillSignedIn)
-	ada, bo := open(t, srv, "ada"), open(t, srv, "bo")
-	post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:open"})
-	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:open"})
-	codes := make(chan int, 1)
-	go func() {
-		codes <- post(t, srv, "ada", Op{Conn: ada.conn, Op: "typing", Record: "event:open", Field: "notes", Saved: true, Text: ptr("stuck")})
-	}()
-	select {
-	case <-reading:
-	case <-time.After(3 * time.Second):
-		t.Fatal("the save was never looked up")
-	}
-	start := time.Now()
-	if code := post(t, srv, "bo", Op{Conn: bo.conn, Op: "typing", Record: "event:open", Field: "description", Saved: true, Text: ptr("## Plan")}); code != 204 {
-		t.Fatalf("another field: %d", code)
-	}
-	if took := time.Since(start); took > CheckTimeout/2 {
-		t.Fatalf("another field waited %s", took)
-	}
-	if got := ada.next("state"); !got.Saved || got.Field != "description" {
-		t.Fatalf("ada saw %+v", got)
-	}
-	// The one that could not be read is an ordinary update, and its saver is told nothing.
-	select {
-	case code := <-codes:
-		if code != 204 {
-			t.Fatalf("stalled save: %d", code)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the stalled save never ended")
-	}
-	if got := bo.next("saved"); *got.Text != "## Plan" {
-		t.Fatalf("bo's save: %+v", got)
-	}
-	if got := bo.next("state"); got.Saved || got.Field != "notes" {
-		t.Fatalf("stalled save reached peers as %+v", got)
-	}
-	if got := ada.next("saved"); got.Field != "notes" || got.Text != nil {
-		t.Fatalf("stalled save: %+v", got)
-	}
-}
-
 func TestDraftBytesAreCappedAndFreed(t *testing.T) {
-	oldTab, oldUser, oldHub := MaxTabBytes, MaxUserBytes, MaxHubBytes
-	MaxTabBytes, MaxUserBytes, MaxHubBytes = 10, 15, 20
-	t.Cleanup(func() { MaxTabBytes, MaxUserBytes, MaxHubBytes = oldTab, oldUser, oldHub })
+	oldUser, oldHub := MaxUserBytes, MaxHubBytes
+	MaxUserBytes, MaxHubBytes = 15, 20
+	t.Cleanup(func() { MaxUserBytes, MaxHubBytes = oldUser, oldHub })
 	h, srv := testHub(t)
-	held := func(want int) {
-		t.Helper()
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		people := 0
-		for _, n := range h.userBytes {
-			people += n
-		}
-		if h.bytes != want || people != want {
-			t.Fatalf("holding %d bytes (%d by person), want %d", h.bytes, people, want)
-		}
-	}
 	ada, ada2, bo := open(t, srv, "ada"), open(t, srv, "ada"), open(t, srv, "bo")
-	for user, tabs := range map[string][]*stream{"ada": {ada, ada2}, "bo": {bo}} {
-		for _, s := range tabs {
-			post(t, srv, user, Op{Conn: s.conn, Op: "join", Record: "event:open"})
-		}
+	join := func(user string, s *stream) {
+		post(t, srv, user, Op{Conn: s.conn, Op: "join", Record: "event:open"})
 	}
-	draft := func(user string, s *stream, field string, n, want int) {
+	join("ada", ada)
+	join("ada", ada2)
+	join("bo", bo)
+	draft := func(user string, s *stream, op Op, n, want int) {
 		t.Helper()
-		if code := post(t, srv, user, Op{Conn: s.conn, Op: "typing", Record: "event:open", Field: field, Editing: true, Text: ptr(strings.Repeat("x", n))}); code != want {
-			t.Fatalf("%s %s with %d bytes: %d, want %d", user, field, n, code, want)
+		op.Conn, op.Op, op.Record, op.Text = s.conn, "typing", "event:open", ptr(strings.Repeat("x", n))
+		if code := post(t, srv, user, op); code != want {
+			t.Fatalf("%s %s with %d bytes: %d, want %d", user, op.Field, n, code, want)
 		}
 	}
-	draft("ada", ada, "notes", 10, 204)
-	draft("ada", ada, "description", 1, 413) // this tab is full
-	draft("ada", ada2, "notes", 5, 204)
-	draft("ada", ada2, "notes", 6, 413) // and so is this person
-	draft("bo", bo, "notes", 5, 204)
-	draft("bo", bo, "notes", 6, 413) // and the hub
-	held(20)
+	notes, description := Op{Field: "notes", Editing: true}, Op{Field: "description", Editing: true}
+	draft("ada", ada, notes, 10, 204)
+	draft("ada", ada2, notes, 5, 204)
+	draft("ada", ada2, notes, 6, 413) // this person's tabs together
+	draft("bo", bo, notes, 5, 204)
+	draft("bo", bo, notes, 6, 413) // everyone
 
 	// A refused draft leaves the earlier one; less text always goes through.
-	draft("ada", ada, "notes", 4, 204)
-	held(14)
-	draft("ada", ada, "description", 3, 204)
-	held(17)
-	// Left unsaved, however much text comes with it.
-	if code := post(t, srv, "ada", Op{Conn: ada.conn, Op: "typing", Record: "event:open", Field: "notes", Text: ptr(strings.Repeat("x", 50))}); code != 204 {
-		t.Fatalf("unsave: %d", code)
-	}
-	held(13)
+	draft("ada", ada, notes, 4, 204)
+	draft("ada", ada, description, 7, 413)
+	draft("ada", ada, description, 6, 204)
+	// Saved, left and disconnected all free their text.
+	draft("ada", ada, Op{Field: "description", Editing: true, Saved: true}, 6, 204)
+	draft("ada", ada, Op{Field: "notes"}, 4, 204)
+	draft("ada", ada, notes, 10, 204)
 	post(t, srv, "ada", Op{Conn: ada.conn, Op: "leave", Record: "event:open"})
-	held(10)
-	bo.cancel()
+	join("ada", ada)
+	draft("ada", ada, notes, 10, 204)
 	ada2.cancel()
-	deadline := time.Now().Add(2 * time.Second)
-	for h.Conns() != 1 && time.Now().Before(deadline) {
+	for deadline := time.Now().Add(2 * time.Second); h.Conns() != 2 && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
 	}
-	held(0)
+	draft("ada", ada, notes, 15, 204)
 }
 
 // Only a clear no ends a stream: while the database fails or hangs, everyone stays connected.
@@ -476,14 +327,7 @@ func TestAFailedCheckKeepsTheStream(t *testing.T) {
 		}
 		return true, nil
 	}
-	_, srv := hubWith(t, func(ctx context.Context, _, _ string) (bool, error) { return check(ctx) },
-		func(context.Context, string, string) (*string, error) { return nil, nil },
-		func(ctx context.Context) (may, error) {
-			if ok, err := check(ctx); err != nil || !ok {
-				return nil, err
-			}
-			return func(ctx context.Context, _ string) (bool, error) { return check(ctx) }, nil
-		})
+	_, srv := hubWith(t, func(ctx context.Context, _, _ string) (bool, error) { return check(ctx) }, check)
 	ada, bo := open(t, srv, "ada"), open(t, srv, "bo")
 	post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:open"})
 	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:open"})
@@ -517,45 +361,54 @@ func TestAFailedCheckKeepsTheStream(t *testing.T) {
 	}
 }
 
-// A pass over many slow records has one time limit, so the session is still checked on time.
-func TestSlowRecordsDoNotDelayTheSessionCheck(t *testing.T) {
+// Records too slow for one pass: the session is still checked on time, and every record gets
+// its turn before any gets a second one.
+func TestSlowRecordsTakeTurns(t *testing.T) {
 	oldBeat, oldCheck := Heartbeat, CheckTimeout
 	Heartbeat, CheckTimeout = 50*time.Millisecond, 200*time.Millisecond
 	t.Cleanup(func() { Heartbeat, CheckTimeout = oldBeat, oldCheck })
-	var out atomic.Bool
-	asked := make(chan struct{}, 1000)
-	_, srv := hubWith(t, func(context.Context, string, string) (bool, error) { return true, nil },
-		func(context.Context, string, string) (*string, error) { return nil, nil },
-		func(context.Context) (may, error) {
-			if out.Load() {
-				return nil, nil
-			}
-			return func(ctx context.Context, _ string) (bool, error) {
-				asked <- struct{}{}
-				<-ctx.Done()
-				return false, ctx.Err()
-			}, nil
-		})
+	const records = 6
+	var joined, out atomic.Bool
+	checked := make(chan string, 100)
+	_, srv := hubWith(t, func(ctx context.Context, userID, record string) (bool, error) {
+		if !joined.Load() || userID == "bo" {
+			return true, nil
+		}
+		slow := 120 * time.Millisecond // one fits in a pass, the second is cut short
+		if record == "event:0" {
+			slow = time.Hour
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(slow):
+			checked <- record
+			return record != "event:1", nil
+		}
+	}, func(context.Context) (bool, error) { return !out.Load(), nil })
 	ada, bo := open(t, srv, "ada"), open(t, srv, "bo")
-	for i := range 30 {
-		if code := post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:" + strconv.Itoa(i)}); code != 204 {
-			t.Fatalf("join: %d", code)
+	for i := range records {
+		post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:" + strconv.Itoa(i)})
+	}
+	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:1"})
+	joined.Store(true)
+	seen := map[string]bool{}
+	for range records - 1 { // all but the one that never answers
+		select {
+		case rec := <-checked:
+			if seen[rec] {
+				t.Fatalf("%s was checked again after only %v", rec, seen)
+			}
+			seen[rec] = true
+		case <-time.After(3 * time.Second):
+			t.Fatalf("checked only %v", seen)
 		}
 	}
-	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:0"})
-	select {
-	case <-asked:
-	case <-time.After(3 * time.Second):
-		t.Fatal("no record was checked")
-	}
-	// Slow is not a no: ada still follows the record.
-	post(t, srv, "bo", Op{Conn: bo.conn, Op: "typing", Record: "event:0", Field: "notes", Editing: true, Text: ptr("hi")})
-	if got := ada.next("state"); *got.Text != "hi" {
-		t.Fatalf("ada saw %+v", got)
+	if got := bo.next("gone"); got.Record != "event:1" || got.Conn != ada.conn {
+		t.Fatalf("the refused record: %+v", got)
 	}
 	out.Store(true)
-	// 30 records at 200 ms each would take 6 s.
-	for deadline := time.After(2 * time.Second); ; {
+	for deadline := time.After(time.Second); ; {
 		select {
 		case _, ok := <-ada.events:
 			if !ok {

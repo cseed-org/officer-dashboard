@@ -266,6 +266,9 @@ test('a colleague’s newer save that arrives before your own write is answered 
 
     release();
     await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    // B's text replaces A's in the open form, with nothing left to ask about.
+    await expect(aNotes).toHaveText('Second version');
+    await expect(openDialog(a.page)).not.toContainText('saved a newer version');
     await a.page.locator('#contact-edit').getByRole('button', { name: 'Close', exact: true }).click();
     await openDialog(a.page).getByRole('tab', { name: 'Overview', exact: true }).click();
     await expect(openDialog(a.page).locator('[data-rich-text-view]')).toContainText('Second version');

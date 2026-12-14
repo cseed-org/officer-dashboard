@@ -2,9 +2,8 @@
 // per browser tab, plus a small POST to join a record, send a draft, or leave.
 //
 // Nothing is stored: the hub holds who is connected and their latest draft in memory, and
-// forgets both when the stream closes. The caller decides who may read which record, and what
-// a record holds, through the functions given to New; this package knows nothing about the
-// dashboard's features.
+// forgets both when the stream closes. The caller decides who may read which record through
+// the Allow function given to New; this package knows nothing about the dashboard's features.
 package live
 
 import (
@@ -13,7 +12,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -30,19 +28,9 @@ type User struct {
 	AvatarURL *string `json:"avatarUrl"`
 }
 
-// Allow reports whether userID may read record ("kind:id"). It is asked on every join. An error
-// means it could not be looked up, and refuses the join.
+// Allow reports whether userID may read record ("kind:id"). It is asked on every join and
+// heartbeat; an error means it could not be looked up.
 type Allow func(ctx context.Context, userID, record string) (bool, error)
-
-// SignedIn is asked on every heartbeat whether the session that opened a stream still stands.
-// If so, may tells which records its person may read now, without loading them again for each;
-// a nil may means the session is over. An error, from either, means it could not be looked up:
-// the stream and its records stay.
-type SignedIn func(ctx context.Context) (may func(ctx context.Context, record string) (bool, error), err error)
-
-// Stored returns the text a record's field holds now, or nil when saving the field adds an
-// entry instead of replacing text. It is asked before peers hear that a text was saved.
-type Stored func(ctx context.Context, record, field string) (*string, error)
 
 // Limits keep memory small on the Pi. Exported so tests can shrink them.
 var (
@@ -51,16 +39,15 @@ var (
 	MaxRecords            = 64    // records one tab follows
 	MaxText               = 20000 // characters in one draft
 	MaxBody         int64 = 256 << 10
-	QueueLen              = 64 // events waiting for a slow tab before it is dropped
+	MaxUserBytes          = 1 << 20  // draft text held for one person
+	MaxHubBytes           = 32 << 20 // and for everyone
+	QueueLen              = 64       // events waiting for a slow tab before it is dropped
 	Heartbeat             = 25 * time.Second
-	// Draft text held from one tab, from all of a person's tabs, and in all.
-	MaxTabBytes, MaxUserBytes, MaxHubBytes = 1 << 20, 4 << 20, 32 << 20
+	// CheckTimeout bounds the session check and the pass over a tab's records. Both fit in a Heartbeat.
+	CheckTimeout = 5 * time.Second
 	// OpsPerWindow posts per tab in OpsWindow: typing is debounced to ~300 ms by the client.
 	OpsPerWindow = 40
 	OpsWindow    = 5 * time.Second
-	// CheckTimeout bounds a session check, one pass over a tab's records, and a save's lookup.
-	// Two of them fit in a Heartbeat, so slow records never delay the next session check.
-	CheckTimeout = 5 * time.Second
 )
 
 var recordRe = regexp.MustCompile(`^[a-z]{2,16}:[A-Za-z0-9_.:-]{1,100}$`)
@@ -68,26 +55,26 @@ var recordRe = regexp.MustCompile(`^[a-z]{2,16}:[A-Za-z0-9_.:-]{1,100}$`)
 // Hub routes drafts between the tabs that follow the same record.
 type Hub struct {
 	allow  Allow
-	fields map[string][]string // record kind → the fields people type in
-	stored Stored
+	fields map[string][]string // record kind → its fields
 	now    func() time.Time
 
 	mu       sync.Mutex
 	conns    map[string]*conn
 	byRecord map[string]map[*conn]struct{}
 	closed   bool
-	// saving has each field whose save is being looked up; closed when its turn ends (turn).
-	saving map[string]chan struct{}
-	// Bytes of draft text held: in all, and per person (conn.bytes has each tab's).
-	bytes     int
-	userBytes map[string]int
 }
 
 type draft struct {
 	Editing bool
 	Text    *string
-	Saved   bool
 	At      int64
+}
+
+func (d draft) size() int {
+	if d.Text == nil {
+		return 0
+	}
+	return len(*d.Text)
 }
 
 type conn struct {
@@ -98,16 +85,15 @@ type conn struct {
 	once    sync.Once
 	records map[string]bool
 	drafts  map[string]map[string]draft // record → field → draft
-	bytes   int                         // draft text held
 	ops     []time.Time
 }
 
 func (c *conn) close() { c.once.Do(func() { close(c.done) }) }
 
-// New builds a hub that asks allow before a tab may follow a record, takes drafts only for
-// the fields of the record's kind, and asks stored before it passes on that a text was saved.
-func New(allow Allow, fields map[string][]string, stored Stored) *Hub {
-	return &Hub{allow: allow, fields: fields, stored: stored, now: time.Now, conns: map[string]*conn{}, byRecord: map[string]map[*conn]struct{}{}, saving: map[string]chan struct{}{}, userBytes: map[string]int{}}
+// New builds a hub that asks allow before a tab may follow a record, and takes drafts for the
+// fields of each record kind.
+func New(allow Allow, fields map[string][]string) *Hub {
+	return &Hub{allow: allow, fields: fields, now: time.Now, conns: map[string]*conn{}, byRecord: map[string]map[*conn]struct{}{}}
 }
 
 // Close ends every stream (server shutdown) and refuses new ones.
@@ -137,7 +123,7 @@ type Event struct {
 	// Editing: the peer's cursor is in the field. Text: their draft, when they typed.
 	Editing bool    `json:"editing"`
 	Text    *string `json:"text,omitempty"`
-	// Saved: the peer just saved this text, and the record holds it.
+	// Saved: the peer says they saved the field. Their word carries no text: read the record.
 	Saved bool  `json:"saved,omitempty"`
 	At    int64 `json:"at,omitempty"`
 }
@@ -164,8 +150,8 @@ func newID() string {
 
 // ServeStream holds a tab's event stream open until the tab goes away. The first event,
 // "hello", carries the connection id the tab sends with each post, and who it is. The stream
-// ends once signedIn says the session is over.
-func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User, signedIn SignedIn) {
+// ends once signedIn says no; after an error it is asked again on the next heartbeat.
+func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User, signedIn func(context.Context) (bool, error)) {
 	c := &conn{id: newID(), user: u, out: make(chan []byte, QueueLen), done: make(chan struct{}), records: map[string]bool{}, drafts: map[string]map[string]draft{}}
 	h.mu.Lock()
 	if h.closed {
@@ -207,24 +193,16 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User, signed
 	if !write(append([]byte("retry: 3000\n"), frame(Event{Type: "hello", Conn: c.id, User: &u})...)) {
 		return
 	}
+	go h.recheck(r.Context(), c, signedIn, Heartbeat)
 	tick := time.NewTicker(Heartbeat)
 	defer tick.Stop()
-	// Apart from the writes, so a slow database does not hold up events.
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	go h.recheck(ctx, c, signedIn, Heartbeat)
 	for {
 		select {
-		case <-ctx.Done():
+		case <-r.Context().Done():
 			return
 		case <-c.done:
 			return
 		case b := <-c.out:
-			select {
-			case <-c.done: // closed: nothing still queued goes out
-				return
-			default:
-			}
 			if !write(b) {
 				return
 			}
@@ -237,12 +215,12 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User, signed
 	}
 }
 
-// recheck asks on every heartbeat whether the tab may still listen. A session that ended ends
-// the stream; a record the person may no longer read is dropped. Either way peers stop seeing
-// this tab's drafts. Only a clear no counts: after an error, the next heartbeat asks again.
-func (h *Hub) recheck(ctx context.Context, c *conn, signedIn SignedIn, every time.Duration) {
+// recheck asks on every heartbeat whether the tab may still listen: a session that ended ends
+// the stream, and a record its person may no longer read is dropped.
+func (h *Hub) recheck(ctx context.Context, c *conn, signedIn func(context.Context) (bool, error), every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
+	var queue []string // the tab's records, the one checked longest ago first
 	for {
 		select {
 		case <-ctx.Done():
@@ -250,32 +228,40 @@ func (h *Hub) recheck(ctx context.Context, c *conn, signedIn SignedIn, every tim
 		case <-tick.C:
 		}
 		check, cancel := context.WithTimeout(ctx, CheckTimeout)
-		may, err := signedIn(check)
+		ok, err := signedIn(check)
 		cancel()
-		if err != nil {
-			continue
-		}
-		if may == nil {
+		if err == nil && !ok {
 			h.drop(c)
 			return
 		}
-		h.recheckRecords(ctx, c, may)
+		if err == nil {
+			queue = h.recheckRecords(ctx, c, queue)
+		}
 	}
 }
 
-// recheckRecords is one pass over the tab's records. It stops when its time is up; the order
-// differs every time, so a later pass reaches the rest.
-func (h *Hub) recheckRecords(ctx context.Context, c *conn, may func(context.Context, string) (bool, error)) {
+// recheckRecords checks the tab's records until its time is up and returns the order for the
+// next pass. The first one always gets the whole time, so each is reached within as many
+// passes as the tab has records.
+func (h *Hub) recheckRecords(ctx context.Context, c *conn, queue []string) []string {
 	ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
 	defer cancel()
 	h.mu.Lock()
-	records := slices.Collect(maps.Keys(c.records))
-	h.mu.Unlock()
-	for _, rec := range records {
-		if ctx.Err() != nil {
-			return
+	queue = slices.DeleteFunc(queue, func(rec string) bool { return !c.records[rec] })
+	for rec := range c.records {
+		if !slices.Contains(queue, rec) {
+			queue = append(queue, rec)
 		}
-		if ok, err := may(ctx, rec); err != nil || ok {
+	}
+	h.mu.Unlock()
+	for i := range len(queue) {
+		rec := queue[0]
+		ok, err := h.allow(ctx, c.user.ID, rec)
+		if i > 0 && ctx.Err() != nil {
+			break // cut short: first next time
+		}
+		queue = append(queue[1:], rec)
+		if err != nil || ok {
 			continue
 		}
 		h.mu.Lock()
@@ -288,6 +274,7 @@ func (h *Hub) recheckRecords(ctx context.Context, c *conn, may func(context.Cont
 		}
 		h.mu.Unlock()
 	}
+	return queue
 }
 
 // drop forgets a closed tab and tells the peers on its records that it left.
@@ -301,26 +288,7 @@ func (h *Hub) drop(c *conn) {
 	}
 }
 
-// countLocked adds n (negative to free) to the draft bytes held from c.
-func (h *Hub) countLocked(c *conn, n int) {
-	c.bytes += n
-	h.bytes += n
-	if h.userBytes[c.user.ID] += n; h.userBytes[c.user.ID] == 0 {
-		delete(h.userBytes, c.user.ID)
-	}
-}
-
-func (d draft) size() int {
-	if d.Text == nil {
-		return 0
-	}
-	return len(*d.Text)
-}
-
 func (h *Hub) leaveLocked(c *conn, rec string) {
-	for _, d := range c.drafts[rec] {
-		h.countLocked(c, -d.size())
-	}
 	delete(c.records, rec)
 	delete(c.drafts, rec)
 	peers := h.byRecord[rec]
@@ -334,100 +302,20 @@ func (h *Hub) leaveLocked(c *conn, rec string) {
 	}
 }
 
-// turn waits until no other save of the field is being looked up. A field's saves are read and
-// announced one at a time, so every tab hears of them in the order the record held them; other
-// fields do not wait. ok is false when ctx ended first. Call done either way.
-func (h *Hub) turn(ctx context.Context, field string) (done func(), ok bool) {
-	for {
-		h.mu.Lock()
-		before := h.saving[field]
-		if before == nil {
-			mine := make(chan struct{})
-			h.saving[field] = mine
-			h.mu.Unlock()
-			return func() {
-				h.mu.Lock()
-				delete(h.saving, field)
-				h.mu.Unlock()
-				close(mine)
-			}, true
-		}
-		h.mu.Unlock()
-		select {
-		case <-before:
-		case <-ctx.Done():
-			return func() {}, false
-		}
-	}
-}
-
-// typing takes a draft, a save or a cleared field from c and tells its peers. A status other
-// than 0 refuses it.
-func (h *Hub) typing(ctx context.Context, c *conn, op Op, now time.Time) (status int, code, msg string) {
-	saved := op.Saved
-	var holds *string // what the record holds, when it could be read
-	if saved {
-		ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
-		defer cancel()
-		done, ok := h.turn(ctx, op.Record+"\n"+op.Field)
-		defer done()
-		if ok {
-			// Not under the hub lock: this reads the database.
-			if text, err := h.stored(ctx, op.Record, op.Field); err == nil {
-				holds = text
+// fitsLocked reports whether more bytes of draft text fit in userID's share and the hub's.
+func (h *Hub) fitsLocked(userID string, more int) bool {
+	person, all := more, more
+	for _, c := range h.conns {
+		for _, fields := range c.drafts {
+			for _, d := range fields {
+				all += d.size()
+				if c.user.ID == userID {
+					person += d.size()
+				}
 			}
 		}
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if !c.records[op.Record] {
-		return http.StatusConflict, "conflict", "Join the record first"
-	}
-	fields := c.drafts[op.Record]
-	if fields == nil {
-		fields = map[string]draft{}
-		c.drafts[op.Record] = fields
-	}
-	d := fields[op.Field]
-	was := d.size()
-	if op.Text == nil {
-		op.Text = d.Text
-	}
-	if saved {
-		// The saver hears what the record holds on the stream its peers' saves come on, so it can
-		// tell which of those its own save replaced.
-		h.send(c, frame(Event{Type: "saved", Record: op.Record, Field: op.Field, Text: holds}))
-		// Peers hear of a save only when the record holds it, with the stored text. Handlers store
-		// text as sent or trimmed, so surrounding space does not count. Anything else (never
-		// saved, already replaced, could not be read) goes out as an ordinary update.
-		if op.Saved = holds != nil && op.Text != nil && strings.TrimSpace(*holds) == strings.TrimSpace(*op.Text); op.Saved {
-			op.Text = holds
-		}
-	}
-	d.Editing, d.Saved, d.At, d.Text = op.Editing, op.Saved, now.UnixMilli(), op.Text
-	forget := !d.Editing && !d.Saved
-	if forget {
-		// Left the field without saving: forget the draft.
-		d.Text = nil
-	}
-	more := d.size() - was
-	if more > 0 && (c.bytes+more > MaxTabBytes || h.userBytes[c.user.ID]+more > MaxUserBytes || h.bytes+more > MaxHubBytes) {
-		return http.StatusRequestEntityTooLarge, "too_large", "Too much unsaved text is open"
-	}
-	h.countLocked(c, more)
-	if forget {
-		delete(fields, op.Field)
-	} else {
-		fields[op.Field] = d
-	}
-	cu := c.user
-	b := frame(Event{Type: "state", Record: op.Record, Conn: c.id, User: &cu, Field: op.Field, Editing: d.Editing, Text: d.Text, Saved: d.Saved, At: d.At})
-	for p := range h.byRecord[op.Record] {
-		if p != c {
-			h.send(p, b)
-		}
-	}
-	return 0, "", ""
+	return person <= MaxUserBytes && all <= MaxHubBytes
 }
 
 // Op is one post from a tab.
@@ -437,7 +325,7 @@ type Op struct {
 	Record string `json:"record"`
 	Field  string `json:"field"`
 	// typing: whether the cursor is in the field, the draft (omitted = unchanged), and
-	// whether this text was just saved.
+	// whether the field was just saved.
 	Editing bool    `json:"editing"`
 	Text    *string `json:"text"`
 	Saved   bool    `json:"saved"`
@@ -537,16 +425,43 @@ func (h *Hub) ServePost(w http.ResponseWriter, r *http.Request, u User) {
 		}
 		h.mu.Unlock()
 	case "typing":
-		joined := c.records[op.Record]
-		h.mu.Unlock()
-		if !joined {
+		if !c.records[op.Record] {
+			h.mu.Unlock()
 			writeErr(w, http.StatusConflict, "conflict", "Join the record first")
 			return
 		}
-		if status, code, msg := h.typing(r.Context(), c, op, now); status != 0 {
-			writeErr(w, status, code, msg)
+		fields := c.drafts[op.Record]
+		if fields == nil {
+			fields = map[string]draft{}
+			c.drafts[op.Record] = fields
+		}
+		d := fields[op.Field]
+		before := d.size()
+		d.Editing, d.At = op.Editing, now.UnixMilli()
+		if op.Text != nil {
+			d.Text = op.Text
+		}
+		if op.Saved || !op.Editing {
+			d.Text = nil
+		}
+		if more := d.size() - before; more > 0 && !h.fitsLocked(u.ID, more) {
+			h.mu.Unlock()
+			writeErr(w, http.StatusRequestEntityTooLarge, "too_large", "Too much unsaved text is open")
 			return
 		}
+		if d.Editing {
+			fields[op.Field] = d
+		} else {
+			delete(fields, op.Field)
+		}
+		cu := c.user
+		b := frame(Event{Type: "state", Record: op.Record, Conn: c.id, User: &cu, Field: op.Field, Editing: d.Editing, Text: d.Text, Saved: op.Saved, At: d.At})
+		for p := range h.byRecord[op.Record] {
+			if p != c {
+				h.send(p, b)
+			}
+		}
+		h.mu.Unlock()
 	default:
 		h.mu.Unlock()
 		writeErr(w, http.StatusBadRequest, "bad_request", "Unknown op")

@@ -264,13 +264,24 @@ test.describe('Sanitizing', () => {
 });
 
 test.describe('Live client', () => {
+  // api() schedules the contract's load on the page; here it never loads.
+  test.beforeEach(() => {
+    const page = { readyState: 'loading', addEventListener() {} };
+    Object.assign(globalThis, { document: page, window: page });
+  });
+  test.afterEach(() => {
+    for (const name of ['document', 'window']) Reflect.deleteProperty(globalThis, name);
+  });
+
   test('reconnects after the stream drops, rejoins, and resends its open draft', async () => {
     const posts: Record<string, unknown>[] = [];
     let streams = 0;
+    let held = 'final'; // what the record holds
     const enc = new TextEncoder();
     const ends: (() => void)[] = [];
     const realFetch = globalThis.fetch;
-    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === '/api/events/1') return Response.json({ event: { id: '1', description: held } });
       if (init?.method === 'POST') {
         const op = JSON.parse(String(init.body));
         posts.push(op);
@@ -299,7 +310,8 @@ test.describe('Live client', () => {
       client.handle('state', { record: 'event:1', conn: 'p2', user: { id: 'me', name: 'Me', avatarUrl: null }, field: 'description', editing: true, text: 'mine' });
       expect(client.peers('event:1', 'description').map((p) => p.user.id)).toEqual(['ada']);
       client.handle('state', { record: 'event:1', conn: 'p1', user: { id: 'ada', name: 'Ada', avatarUrl: null }, field: 'description', editing: true, saved: true, text: 'final' });
-      expect(client.lastSaved('event:1', 'description')).toMatchObject({ text: 'final', user: { id: 'ada' } });
+      await expect.poll(() => client.lastSaved('event:1', 'description')).toMatchObject({ text: 'final', user: { id: 'ada' } });
+      held = 'saved while away';
       // The stream ends (tunnel restart): peers are cleared, then it reconnects and catches up.
       ends[0]!();
       await expect.poll(() => client.peers('event:1', 'description').length).toBe(0);
@@ -309,6 +321,7 @@ test.describe('Live client', () => {
       await expect.poll(() => posts.filter((p) => p.conn === 'c3').map((p) => p.op), { timeout: 5000 }).toEqual(['join', 'typing']);
       expect(posts.filter((p) => p.conn === 'c2').map((p) => p.op)).toEqual(['join']);
       expect(posts.at(-1)).toMatchObject({ op: 'typing', field: 'description', editing: true, text: '## Draft' });
+      await expect.poll(() => client.lastSaved('event:1', 'description')?.text).toBe('saved while away');
       off();
       await expect.poll(() => posts.at(-1)).toMatchObject({ op: 'leave', record: 'event:1' });
       expect(seen.length).toBeGreaterThan(0);
@@ -372,31 +385,35 @@ test.describe('Live client', () => {
     }
   });
 
-  test.describe('the newest save wins, by what the record holds', () => {
+  test.describe('after a save, the record tells which text is newest', () => {
     const realFetch = globalThis.fetch;
     let client: InstanceType<typeof __test.LiveClient>;
     let notes: ReturnType<typeof __test.presenceOn>;
     let off: () => void;
-    let status = 204;
-    /** Another tab's verified save, and the server's answer to this tab's own: one stream, in order. */
-    const saves = (id: string, text: string, field = 'notes') =>
-      client.handle('state', { record: 'contact:1', conn: 'tab-' + id, user: { id, name: id, avatarUrl: null }, field, editing: false, saved: true, text });
-    const holds = (text?: string) => client.handle('saved', { record: 'contact:1', field: 'notes', text });
+    let record: string;
+    let reads: number;
+    /** Set to hold back the answers of the reads that start meanwhile. */
+    let gate: Promise<void> | undefined;
+    let status: number;
+    const heard = (id: string, saved: boolean) =>
+      client.handle('state', { record: 'contact:1', conn: 'tab-' + id, user: { id, name: id, avatarUrl: null }, field: 'notes', editing: !saved, saved });
+    const newest = () => notes.lastSaved()?.text;
 
-    test.beforeEach(async () => {
-      status = 204;
-      const posts: string[] = [];
-      globalThis.fetch = (async (_url: string, init?: RequestInit) => {
-        if (init?.method !== 'POST') return new Response(new ReadableStream(), { headers: { 'Content-Type': 'text/event-stream' } });
-        posts.push(JSON.parse(String(init.body)).op);
-        return new Response(null, { status });
+    test.beforeEach(() => {
+      [record, reads, gate, status] = ['v1', 0, undefined, 200];
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return new Response(null, { status: 204 });
+        if (url !== '/api/contacts/1') return new Response(new ReadableStream(), { headers: { 'Content-Type': 'text/event-stream' } });
+        reads++;
+        const answer = Response.json({ contact: { id: '1', notes: record } }, { status });
+        await gate;
+        return answer;
       }) as typeof fetch;
       client = new __test.LiveClient('/test/live');
       notes = __test.presenceOn(client, 'contact:1', 'notes', {});
       // The contact page keeps the record followed while its editor opens and closes.
       off = notes.subscribe(() => {});
       client.handle('hello', { conn: 'c1', user: { id: 'me', name: 'Me', avatarUrl: null } });
-      await expect.poll(() => posts).toEqual(['join']);
     });
     test.afterEach(async () => {
       off();
@@ -405,78 +422,57 @@ test.describe('Live client', () => {
       globalThis.fetch = realFetch;
     });
 
-    test('yours over an older one, a later one over yours', () => {
-      saves('ada', 'v1');
-      saves('ada', 'kept', 'other');
-      expect(notes.lastSaved()?.text).toBe('v1');
+    test('yours over an older one, a later one over yours', async () => {
+      heard('ada', true);
+      await expect.poll(newest).toBe('v1');
+      record = 'v2';
       notes.saved('v2');
-      expect(notes.lastSaved()).toBeNull();
-      expect(notes.ownSave()?.text).toBe('v2');
-      holds('v2');
-      expect(notes.lastSaved()).toBeNull();
-      expect(client.lastSaved('contact:1', 'other')?.text).toBe('kept');
-      saves('ada', 'v3');
-      expect(notes.lastSaved()).toMatchObject({ text: 'v3', user: { id: 'ada' } });
+      await expect.poll(newest).toBe('v2');
+      record = 'v3';
+      heard('ada', true);
+      await expect.poll(newest).toBe('v3');
+      expect(notes.lastSaved()?.user.id).toBe('ada');
     });
 
-    test('a newer one heard of before your own write was answered comes back', () => {
-      saves('ada', 'v2'); // stored after v1, while the answer to v1 was on its way
+    test('a newer one whose notice never came is found after your own save', async () => {
+      heard('ada', false);
+      record = 'v2';
       notes.saved('v1');
-      expect(notes.lastSaved()).toBeNull(); // not known yet which is newer
-      holds('v2');
-      expect(notes.lastSaved()).toMatchObject({ text: 'v2', user: { id: 'ada' } });
+      await expect.poll(newest).toBe('v2');
     });
 
-    test('an older one heard of after your own save stays out', () => {
+    test('a read from before your own save does not win over it', async () => {
+      let release!: () => void;
+      gate = new Promise((resolve) => { release = resolve; });
+      heard('ada', true);
+      await expect.poll(() => reads).toBe(1);
+      gate = undefined;
+      record = 'v2';
       notes.saved('v2');
-      saves('ada', 'v1'); // its notice was slow
-      expect(notes.lastSaved()).toBeNull();
-      holds('v2');
-      expect(notes.lastSaved()).toBeNull();
+      await expect.poll(newest).toBe('v2');
+      release();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(newest()).toBe('v2');
     });
 
-    test('an older one does not come back when someone else replaced yours', () => {
-      saves('ada', 'v1');
-      notes.saved('v2');
-      holds('v3');
-      expect(notes.lastSaved()).toBeNull();
-      saves('bo', 'v3');
-      expect(notes.lastSaved()).toMatchObject({ text: 'v3', user: { id: 'bo' } });
+    test('your own save from another tab counts, and is not shown as someone else in the field', async () => {
+      heard('me', true);
+      await expect.poll(newest).toBe('v1');
+      expect(notes.peers()).toEqual([]);
     });
 
-    test('two saves in a row wait for both answers', () => {
-      saves('ada', 'v1');
+    test('nobody else in the field: your save reads nothing', async () => {
       notes.saved('v2');
-      notes.saved('v3');
-      holds('v3');
-      expect(notes.lastSaved()).toBeNull();
-      saves('ada', 'v4');
-      holds('v4');
-      expect(notes.lastSaved()?.text).toBe('v4');
+      await new Promise((r) => setTimeout(r, 50));
+      expect(reads).toBe(0);
     });
 
-    test('your own save from another tab counts as newer too', () => {
-      saves('ada', 'v1');
-      notes.saved('v2');
-      holds('v2');
-      saves('me', 'v3');
-      expect(notes.lastSaved()).toMatchObject({ text: 'v3', user: { id: 'me' } });
-      // Still not shown as someone else in the field.
-      expect(notes.peers().map((p) => p.user.id)).toEqual(['ada']);
-    });
-
-    test('a save the server could not place keeps yours, and later ones still count', async () => {
-      saves('ada', 'v1');
-      notes.saved('v2');
-      holds(undefined);
-      expect(notes.lastSaved()).toBeNull();
-      status = 500;
-      saves('ada', 'v3');
-      notes.saved('v4');
-      await expect.poll(() => {
-        saves('ada', 'v5');
-        return notes.lastSaved()?.text;
-      }).toBe('v5');
+    test('a read the server fails is tried again', async () => {
+      status = 503;
+      heard('ada', true);
+      await expect.poll(() => reads).toBe(1);
+      status = 200;
+      await expect.poll(newest, { timeout: 8_000 }).toBe('v1');
     });
   });
 

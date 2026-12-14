@@ -267,57 +267,18 @@ func (l *liveTab) next(want string) liveEvent {
 	return liveEvent{}
 }
 
-// A peer adopts saved text into its form, so "saved" must be what the record holds.
-func TestLiveSavedNoticeReflectsTheRecord(t *testing.T) {
+// Peers hear that a field was saved, never with what text: they read that from the record.
+func TestLiveSavedNoticeCarriesNoText(t *testing.T) {
 	e := newEnv(t)
 	srv := liveServer(e)
-	priya, director := openLive(t, srv, e.officer()), openLive(t, srv, e.director())
-	const rec = "contact:live-contact"
-	if err := e.db.Write(context.Background(), func(q *store.Queries) error {
-		return q.SaveContact(context.Background(), store.Contact{ID: "live-contact", Name: "Live", Type: "speaker", Topics: []string{}, Notes: "Stored"})
-	}); err != nil {
-		t.Fatal(err)
-	}
-	save := func(l *liveTab, notes string) {
-		t.Helper()
-		e.mustOK(e.do("PATCH", "/api/contacts/live-contact", map[string]any{"notes": notes}, l.who))
-	}
-	// notice says text was saved; the tab then hears holds, what the record has ("": no such text).
-	notice := func(l *liveTab, field, text, holds string) {
-		t.Helper()
-		l.must(map[string]any{"op": "typing", "record": rec, "field": field, "editing": false, "saved": true, "text": text})
-		if ev := l.next("saved"); ev.Field != field || (ev.Text == nil) != (holds == "") || (ev.Text != nil && *ev.Text != holds) {
-			t.Fatalf("the saver of %q heard %+v, want %q", text, ev, holds)
-		}
-	}
-	for _, l := range []*liveTab{priya, director} {
+	priya, marcus := openLive(t, srv, e.officer()), openLive(t, srv, e.as("user-marcus"))
+	const rec = "event:event-hack-night"
+	for _, l := range []*liveTab{priya, marcus} {
 		l.must(map[string]any{"op": "join", "record": rec})
 	}
-
-	notice(priya, "notes", "Never saved", "Stored")
-	if ev := director.next("state"); ev.Saved || ev.Text != nil {
-		t.Fatalf("peer was told %q is saved: %+v", "Never saved", ev)
-	}
-	// A create-only field has no stored text to replace.
-	notice(priya, "outreach", "Stored", "")
-	if ev := director.next("state"); ev.Saved {
-		t.Fatalf("create-only field: %+v", ev)
-	}
-	save(priya, "Prefers mornings")
-	notice(priya, "notes", "Prefers mornings", "Prefers mornings")
-	if ev := director.next("state"); !ev.Saved || ev.Text == nil || *ev.Text != "Prefers mornings" {
-		t.Fatalf("real save: %+v", ev)
-	}
-	// Replaced before its notice: peers hear only of the newer save.
-	save(priya, "Older")
-	save(director, "Newer")
-	notice(priya, "notes", "Older", "Newer")
-	if ev := director.next("state"); ev.Saved {
-		t.Fatalf("a replaced save was announced: %+v", ev)
-	}
-	notice(director, "notes", "Newer", "Newer")
-	if ev := priya.next("state"); !ev.Saved || *ev.Text != "Newer" {
-		t.Fatalf("newer save: %+v", ev)
+	priya.must(map[string]any{"op": "typing", "record": rec, "field": "description", "editing": false, "saved": true, "text": "Never saved"})
+	if ev := marcus.next("state"); !ev.Saved || ev.Text != nil || ev.User.ID != "user-priya" {
+		t.Fatalf("peer heard %+v", ev)
 	}
 }
 
