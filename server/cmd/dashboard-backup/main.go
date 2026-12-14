@@ -1547,14 +1547,19 @@ func pause(duration time.Duration) error {
 	}
 }
 
-// Called only while holding the backup lock. MkdirTemp uses numeric suffixes;
+// Called only while holding the backup lock. MkdirTemp and CreateTemp use numeric suffixes;
 // never follow symlinks or remove unrelated directories in the application volume.
 func reclaimWork() error {
-	entries, err := os.ReadDir(filepath.Dir(dbPath()))
+	_ = reclaimIn(driveOutboxDir(), `^\.publish-[0-9]+$`) // trouble in the outbox never stops a backup
+	return reclaimIn(filepath.Dir(dbPath()), `^(backup-|membership-|\.dashboard-download-|\.publish-|\.backup-status-)[0-9]+$`)
+}
+
+func reclaimIn(dir, names string) error {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	owned := regexp.MustCompile(`^(backup-|membership-|\.dashboard-download-)[0-9]+$`)
+	owned := regexp.MustCompile(names)
 	for _, entry := range entries {
 		if !owned.MatchString(entry.Name()) {
 			continue
@@ -1567,7 +1572,14 @@ func reclaimWork() error {
 		if !ok || stat.Uid != uint32(os.Getuid()) || info.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(filepath.Dir(dbPath()), entry.Name())); err != nil {
+		path := filepath.Join(dir, entry.Name())
+		if strings.HasPrefix(entry.Name(), ".publish-") || strings.HasPrefix(entry.Name(), ".backup-status-") {
+			if info.Mode().IsRegular() {
+				_ = os.Remove(path) // a leftover file never stops a backup
+			}
+			continue
+		}
+		if err := os.RemoveAll(path); err != nil {
 			return err
 		}
 	}
