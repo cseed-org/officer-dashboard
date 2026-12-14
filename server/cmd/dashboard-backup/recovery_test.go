@@ -105,6 +105,7 @@ func TestDownloadDoesNotReplaceConcurrentDestination(t *testing.T) {
 func TestRelativeDatabasePathsAndCheckpointPreservation(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("DB_PATH", "./relative%20?#.db")
+	createDashboard(t, dbPath(), "other", 1)
 	db, err := openDB(dbPath(), "rwc")
 	if err != nil {
 		t.Fatal(err)

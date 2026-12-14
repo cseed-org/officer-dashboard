@@ -7,9 +7,12 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from unittest.mock import patch
 
@@ -59,6 +62,9 @@ class UpdateTests(unittest.TestCase):
         self.alerts = []
         self.new_version = '0.18.0'
         self.revision = '86b8600' + 'a' * 33
+        self.safe_checkpoint = {OLD: '1', NEW: '1'}  # the image label, '' on 1.0.0 and older
+        self.checkpoint_version = {OLD: '1', NEW: '1'}  # what the binary itself answers
+        self.probes = []
         self.managed_source = None  # the managed bind source `docker compose config` reports
 
     def test_discord_check_only_executes_delivery_commands(self):
@@ -106,14 +112,23 @@ class UpdateTests(unittest.TestCase):
     def run_command(self, args, env=None):
         if args[:3] == ['docker', 'image', 'inspect']:
             self.assertEqual(args[4], '--format')
+            if 'officerdashboard.checkpoint' in args[5]:
+                if self.safe_checkpoint[args[3]] is None:
+                    raise subprocess.CalledProcessError(1, args)
+                return self.safe_checkpoint[args[3]]
             if 'org.opencontainers.image.version' in args[5]:
                 return self.new_version if args[3] == NEW else '0.17.0'
             return self.revision
+        if args[:2] == ['docker', 'run']:
+            self.probes.append(args)
+            if self.checkpoint_version[args[-2]] is None:  # 1.0.0: unknown backup command
+                raise subprocess.CalledProcessError(1, args)
+            return self.checkpoint_version[args[-2]]
         args = args[8:]  # docker compose and the three configuration options
         self.calls.append((args, env['DASHBOARD_IMAGE']))
         if args[0] == 'config':
             return self.compose_config()
-        command = args[-1]
+        command = next(arg for arg in reversed(args) if not arg.startswith('--'))
         if args[0] == 'stop' and self.failure == 'partial-stop':
             self.failure = None
             raise RuntimeError('dashboard stopped; backup stop failed')
@@ -137,6 +152,8 @@ class UpdateTests(unittest.TestCase):
             if self.failure == 'startup':
                 raise RuntimeError('candidate startup failed after migration')
         if command == 'rollback':
+            if self.checkpoint is None:
+                raise RuntimeError('there is no checkpoint')
             self.db = self.checkpoint
         if command == 'cleanup':
             self.checkpoint = None
@@ -192,7 +209,9 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(args[4], 'registry.example.org/club/dashboard:prod')
                 return '{"digest":"sha256:' + 'b' * 64 + '"}'
             if args[:3] == ['docker', 'image', 'inspect']:
-                return '0.18.0'
+                return '1' if 'officerdashboard.checkpoint' in args[5] else '0.18.0'
+            if args[:2] == ['docker', 'run']:
+                return '1'
             if args[8:9] == ['config']:
                 return self.compose_config()
             self.assertEqual(args[2:8], ['--env-file', str(self.deploy / '.env'), '--env-file', str(self.state), '-f', str(self.deploy / 'compose.cloudflare.yml')])
@@ -235,6 +254,8 @@ class UpdateTests(unittest.TestCase):
                         return '{"digest":"sha256:' + 'b' * 64 + '"}'
                     if args[8:9] == ['config']:
                         return self.compose_config()
+                    if 'officerdashboard.checkpoint' in args[-1] or args[:2] == ['docker', 'run']:
+                        return '1'
                     return ''
                 cwd = Path.cwd()
                 try:
@@ -275,6 +296,425 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse((self.deploy / 'rejected-prod-image').exists())
         self.poll()
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+
+    def test_leftover_checkpoint_of_a_closed_update_is_removed_first(self):
+        # A failed cleanup after an earlier, committed update leaves its checkpoint behind.
+        self.checkpoint = 'stale'
+        self.poll()
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+
+    def test_interrupted_update_never_leaves_an_earlier_checkpoint_to_restore(self):
+        self.checkpoint = 'stale'
+        def power_loss(args, env=None):
+            if args[8:9] == ['stop']:
+                raise KeyboardInterrupt  # not an Exception: the script gets no chance to recover
+            return self.run_command(args, env)
+        with patch.object(update, 'run', power_loss), patch.object(update, 'notify'), patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                self.deploy), self.assertRaises(KeyboardInterrupt):
+            update.main()
+        self.assertTrue((self.deploy / 'update-recovery-required.json').exists())
+        self.assertIsNone(self.checkpoint)
+
+    def test_failed_leftover_cleanup_stops_nothing(self):
+        def command(args, env=None):
+            if 'cleanup' in args:
+                raise RuntimeError('data volume is read-only')
+            return self.run_command(args, env)
+        with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                self.deploy), self.assertRaises(RuntimeError):
+            update.main()
+        self.assertNotIn('stop', [args[0] for args, _ in self.calls])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        self.assertIn('before stopping the application', notify.call_args.args[0])
+
+    def recovery_marker(self):
+        return json.loads((self.deploy / 'update-recovery-required.json').read_text())
+
+    def test_checkpoint_and_rollback_belong_to_the_transaction_in_the_marker(self):
+        seen = []
+        def command(args, env=None):
+            for name in ('checkpoint', 'rollback'):
+                if name in args[8:]:
+                    option = [arg for arg in args if arg.startswith('--transaction=')]
+                    self.assertEqual(option, ['--transaction=' + self.recovery_marker()['transaction']], name)
+                    seen.append((name, option[0]))
+            return self.run_command(args, env)
+        for _ in range(2):
+            self.failure = 'startup'
+            with patch.object(update, 'run', command), patch.object(update, 'notify'), patch(
+                    'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                    self.deploy), self.assertRaisesRegex(RuntimeError, 'candidate startup failed'):
+                update.main()
+        self.assertEqual([name for name, _ in seen], ['checkpoint', 'rollback'] * 2)
+        self.assertRegex(seen[0][1], r'^--transaction=[a-f0-9]{32}$')
+        self.assertNotEqual(seen[0][1], seen[2][1])
+
+    def maintenance_images(self):
+        """The image each backup-tool command ran with, in order."""
+        return [(next(arg for arg in reversed(args) if not arg.startswith('--')), image)
+                for args, image in self.calls if args[0] == 'run' and '/app/dashboard-backup' in args]
+
+    def test_first_update_from_an_unsafe_image_uses_the_candidates_checkpoint_tool(self):
+        self.safe_checkpoint[OLD] = ''
+        self.checkpoint = 'stale'
+        self.failure = 'startup'
+        with self.assertRaisesRegex(RuntimeError, 'candidate startup failed'):
+            self.poll()
+        self.assertEqual(self.maintenance_images(), [
+            ('cleanup', NEW), ('backup', OLD), ('checkpoint', NEW), ('rollback', NEW), ('cleanup', NEW)])
+        self.assertEqual(self.db, 'before')
+
+    def test_installed_image_with_the_fix_keeps_its_own_checkpoint_tool(self):
+        for candidate in ('1', ''):  # '' is an older release approved on purpose
+            with self.subTest(candidate=candidate):
+                self.safe_checkpoint[NEW] = candidate
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.calls.clear()
+                self.poll()
+                self.assertEqual(self.maintenance_images(), [
+                    ('cleanup', OLD), ('backup', OLD), ('checkpoint', OLD), ('cleanup', OLD)])
+
+    def test_marker_names_the_image_to_recover_with(self):
+        for previous, expected in (('', NEW), ('1', OLD)):
+            with self.subTest(previous=previous):
+                self.safe_checkpoint[OLD] = previous
+                self.lose_power(lambda args, env: args[:1] == ['stop'])
+                self.assertEqual(self.recovery_marker()['maintenance'], expected)
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def test_update_stops_nothing_when_neither_image_has_a_safe_checkpoint(self):
+        self.safe_checkpoint = {OLD: '', NEW: '<no value>'}
+        with self.assertRaisesRegex(RuntimeError, 'Nothing was stopped'):
+            self.poll()
+        self.assertEqual([args[0] for args, _ in self.calls], ['config', 'pull'])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        self.assertIn(OLD, self.state.read_text())
+        message, = self.alerts
+        self.assertIn('not started', message)
+        self.assertIn('newer than 1.0.0', message)
+
+    def test_release_image_carries_the_label_the_updater_looks_for(self):
+        dockerfile = (ROOT / 'server/Dockerfile').read_text()
+        runtime = dockerfile[dockerfile.index(' AS runtime\n'):]
+        self.assertIn('LABEL ' + update.SAFE_CHECKPOINT + '="' + update.CHECKPOINT_VERSION + '"\n', runtime)
+        tool = (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8')
+        self.assertIn('const checkpointVersion = "' + update.CHECKPOINT_VERSION + '"', tool)
+
+    def lose_power(self, at):
+        def command(args, env=None):
+            if at(args[8:], env):
+                raise KeyboardInterrupt  # not an Exception: the script gets no chance to recover
+            return self.run_command(args, env)
+        with patch.object(update, 'run', command), patch.object(update, 'notify'), patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                self.deploy), self.assertRaises(KeyboardInterrupt):
+            update.main()
+
+    def test_marker_says_the_original_database_is_ready_before_the_previous_app_restarts(self):
+        # From here on the previous app accepts writes that a second restore would discard.
+        for failure in ('backup', 'migrate', 'startup'):
+            with self.subTest(failure=failure):
+                self.db, self.checkpoint, self.failure = 'before', None, failure
+                self.lose_power(lambda args, env: args[:1] == ['up'] and env['DASHBOARD_IMAGE'] == OLD)
+                self.assertEqual(self.db, 'before')
+                self.assertEqual(self.recovery_marker()['phase'], 'original-ready')
+                if failure != 'startup':
+                    self.assertIsNone(self.checkpoint, 'a checkpoint nobody needs can still be restored')
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def test_marker_does_not_claim_the_original_database_before_it_is_restored(self):
+        self.failure = 'startup'
+        self.lose_power(lambda args, env: 'rollback' in args)
+        self.assertEqual(self.db, 'migrated')
+        self.assertEqual(self.checkpoint, 'before')
+        self.assertEqual(self.recovery_marker()['phase'], 'rolling-back')
+
+    def test_marker_says_when_the_candidate_may_have_changed_the_live_database(self):
+        self.lose_power(lambda args, env: 'migrate' in args)
+        self.assertEqual(self.recovery_marker()['phase'], 'started')
+        (self.deploy / 'update-recovery-required.json').unlink()
+        self.lose_power(lambda args, env: args[:1] == ['up'])
+        self.assertEqual(self.recovery_marker()['phase'], 'candidate-started')
+
+    def test_checkpoint_lost_after_the_candidate_ran_is_a_failed_recovery(self):
+        # Something removed the checkpoint between two commands of this update.
+        self.failure = 'startup'
+        def command(args, env=None):
+            if args[8:9] == ['up'] and env['DASHBOARD_IMAGE'] == NEW:
+                self.checkpoint = None
+            return self.run_command(args, env)
+        with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                self.deploy), self.assertRaisesRegex(RuntimeError, 'no checkpoint'):
+            update.main()
+        self.assertIn('rollback FAILED', notify.call_args.args[0])
+        self.assertEqual(self.recovery_marker()['phase'], 'rolling-back')
+        self.assertNotIn(['up', '-d', '--no-deps', 'dashboard', 'backup'], [args for args, _ in self.calls],
+                         'the previous version was started on a migrated database')
+
+    def test_rollback_phase_survives_a_candidate_pin_that_was_not_synced(self):
+        # The pin is replaced, then syncing its directory fails, and power is lost after the
+        # database is restored but before the marker says so.
+        real = update.persist
+        def persist(path, value, mode=None):
+            if 'original-ready' in value:
+                raise KeyboardInterrupt
+            real(path, value, mode)
+            if path == self.state and NEW in value:
+                raise OSError('cannot sync the deploy directory')
+        with patch.object(update, 'persist', persist), self.assertRaises(KeyboardInterrupt):
+            self.poll()
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+        self.assertEqual(self.db, 'before')
+        self.assertEqual(self.recovery_marker()['phase'], 'rolling-back')
+
+    def recovery_steps(self):
+        steps = (ROOT / 'docs/deploy/upgrade-existing.md').read_text(encoding='utf-8')
+        return steps[steps.index('## Interrupted update recovery'):steps.index('Complete the [live Free-plan CPU')]
+
+    def recovery_decision(self, phase, pin):
+        """What the table tells an operator to do: the first row whose condition holds."""
+        for line in self.recovery_steps().splitlines():
+            cells = [cell.strip() for cell in line.split('|')]
+            if len(cells) != 4 or cells[1].startswith(('What you find', '---')):
+                continue
+            condition = cells[1]
+            named = re.search(r'`phase` is `([a-z-]+)`', condition)
+            pinned = re.search(r'pins the (candidate|previous image)', condition)
+            if 'no `phase`' in condition and phase is not None:
+                continue
+            if named and named[1] != phase:
+                continue
+            if pinned and pinned[1].split()[0] != pin:
+                continue
+            return cells[2]
+        self.fail(f'the recovery steps do not cover phase {phase} with the {pin} image pinned')
+
+    def test_recovery_table_decides_correctly_for_every_phase_and_pin(self):
+        source = (ROOT / 'scripts/update').read_text(encoding='utf-8')
+        self.assertEqual(set(re.findall(r"enter\('([a-z-]+)'\)", source)),
+                         {'started', 'candidate-started', 'rolling-back', 'original-ready'})
+        for pin in ('previous', 'candidate'):
+            # 1.0.0 could pin the candidate and still put the original database back.
+            self.assertIn('#markers-from-100-and-older', self.recovery_decision(None, pin))
+            self.assertIn('Do not restore', self.recovery_decision('original-ready', pin))
+            self.assertIn('previous image', self.recovery_decision('original-ready', pin))
+            self.assertIn('Run the rollback', self.recovery_decision('rolling-back', pin))
+            self.assertIn('previous image', self.recovery_decision('started', pin))
+            self.assertIn('Do not restore', self.recovery_decision('started', pin))
+        self.assertIn('Run the rollback', self.recovery_decision('candidate-started', 'previous'))
+        self.assertIn('keep the candidate', self.recovery_decision('candidate-started', 'candidate'))
+
+    def operator(self, *arguments):
+        """Runs scripts/update as an operator does; returns its exit status and output."""
+        out, err, status = io.StringIO(), io.StringIO(), 0
+        with patch.object(update, 'run', self.run_command), patch.object(update, 'notify') as notify, patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), *arguments]), contextlib.chdir(
+                self.deploy), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                update.main()
+            except SystemExit as stopped:
+                status = stopped.code
+        notify.assert_not_called()
+        return status, out.getvalue() + err.getvalue()
+
+    def test_manual_restore_is_recorded_before_the_previous_app_can_write(self):
+        marker = self.deploy / 'update-recovery-required.json'
+        for phase in ('candidate-started', 'rolling-back', None):
+            with self.subTest(phase=phase):
+                before = {'previous': OLD, 'candidate': NEW, 'transaction': 'c' * 32, 'maintenance': NEW}
+                if phase is None:  # as 1.0.0 wrote it
+                    before = {'previous': OLD, 'candidate': NEW}
+                marker.write_text(json.dumps(dict(before, phase=phase) if phase else before) + '\n')
+                self.assertEqual(self.operator('--mark-original-ready')[0], 0)
+                self.assertEqual(self.recovery_marker(), dict(before, phase='original-ready'))
+                # Interrupted after cleanup removed the checkpoint, with new writes in the live
+                # database: the steps must not lead back to a restore.
+                self.assertIn('Do not restore', self.recovery_decision(self.recovery_marker()['phase'], 'previous'))
+                self.assertEqual(self.operator('--mark-original-ready')[0], 0, 'safe to repeat')
+        self.assertEqual(self.calls, [], 'the command only writes the marker')
+
+    def follow_recovery_steps(self):
+        """Steps 3 to 6 for a failed update, up to a crash just before the marker is removed."""
+        phase = self.recovery_marker().get('phase')
+        if 'Run the rollback' in self.recovery_decision(phase, 'previous'):
+            if self.checkpoint is None:
+                self.db = 'before'  # restored off-box
+            else:
+                self.run_command([''] * 8 + ['run', 'rollback'], {'DASHBOARD_IMAGE': OLD})
+            self.assertEqual(self.operator('--mark-original-ready')[0], 0)
+        self.db += ' + new write'  # the previous app runs
+        self.run_command([''] * 8 + ['run', 'cleanup'], {'DASHBOARD_IMAGE': OLD})
+
+    def test_recovery_interrupted_after_cleanup_keeps_new_writes(self):
+        for checkpoint in ('before', None):
+            with self.subTest(checkpoint=checkpoint):
+                self.db, self.checkpoint = 'before', None
+                self.failure, self.rollback_failure = 'startup', True
+                with self.assertRaises(RuntimeError):
+                    self.poll()
+                self.assertEqual((self.db, self.checkpoint), ('migrated', 'before'))
+                self.checkpoint = checkpoint
+                self.follow_recovery_steps()
+                self.assertIsNone(self.checkpoint)
+                self.follow_recovery_steps()
+                self.assertEqual(self.db, 'before + new write + new write')
+                with self.assertRaisesRegex(RuntimeError, 'operator recovery'):
+                    self.poll()
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def legacy_comparison(self, live, saved, *tables):
+        """Runs the comparison script of the steps for a 1.0.0 marker on copies of two databases."""
+        legacy = self.recovery_steps().split('### Markers from 1.0.0 and older')[1]
+        script = textwrap.dedent(re.search(r"python3 - <<'PY'\n(.*?)\n *PY\n", legacy, re.S)[1])
+        with tempfile.TemporaryDirectory(dir=os.environ.get('PANE_SCRATCH_DIR')) as folder:
+            for name, files in (('dashboard.db', live), ('.update-before.db', saved)):
+                for suffix, data in files.items():
+                    Path(folder, name + suffix).write_bytes(data)
+            return subprocess.run([sys.executable, '-', *tables], input=script, cwd=folder, check=True, text=True, capture_output=True).stdout
+
+    def legacy_decision(self, live, saved):
+        """The first row that matches what the comparison prints."""
+        printed = self.legacy_comparison(live, saved)
+        holds = {
+            '`dashboard.db` is not usable': 'dashboard.db is not usable' in printed,
+            'The checkpoint is not usable': '.update-before.db is not usable' in printed,
+            'The two databases hold the same data': 'The two databases hold the same data' in printed,
+            'Any table is listed': bool(re.search(r'^\w+: \d+ only in dashboard.db, \d+ only in .update-before.db$', printed, re.M)),
+        }
+        legacy = self.recovery_steps().split('### Markers from 1.0.0 and older')[1]
+        rows = [[cell.strip() for cell in line.split('|')] for line in legacy.splitlines() if line.lstrip().startswith('| ')]
+        rows = [row for row in rows if not row[1].startswith(('What you find', '---'))]
+        self.assertEqual({row[1] for row in rows}, set(holds))
+        return next(row[2] for row in rows if holds[row[1]])
+
+    def test_legacy_steps_keep_the_live_database_only_when_nothing_differs(self):
+        path = self.deploy / 'source.db'
+        db = sqlite3.connect(path, isolation_level=None)
+        self.addCleanup(db.close)
+        db.execute('PRAGMA journal_mode=WAL')
+        for table in ('schema_migrations (name TEXT)', 'audit_log (id TEXT)', 'sessions (id TEXT PRIMARY KEY, user_id TEXT)', 'users (id TEXT)'):
+            db.execute('CREATE TABLE ' + table)
+        db.execute("INSERT INTO schema_migrations VALUES ('0000_init.sql')")
+        db.execute("INSERT INTO audit_log VALUES ('old')")
+        db.execute("INSERT INTO users VALUES ('member')")
+        db.execute("INSERT INTO sessions VALUES ('signed-out', 'member')")
+        db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+
+        def files():
+            return {'': path.read_bytes(), '-wal': Path(str(path) + '-wal').read_bytes()}
+
+        # A sign-out leaves no audit entry, and here only the WAL has it.
+        db.execute("DELETE FROM sessions WHERE id = 'signed-out'")
+        live = files()
+        with contextlib.closing(sqlite3.connect(self.deploy / 'saved.db')) as copy:
+            db.backup(copy)
+        saved = {'': (self.deploy / 'saved.db').read_bytes()}
+        self.assertIn('Keep it', self.legacy_decision(live, saved))
+
+        # 1.0.0 removes the live WAL before it copies the checkpoint back. Interrupted there, the
+        # live database is intact, but the session that was signed out works again.
+        lost = {'': live['']}
+        self.assertIn('Do not start', self.legacy_decision(lost, saved))
+        self.assertEqual(self.legacy_comparison(lost, saved), 'sessions: 1 only in dashboard.db, 0 only in .update-before.db\n')
+        self.assertIn("only in dashboard.db: {'id': 'signed-out', 'user_id': 'member'}", self.legacy_comparison(lost, saved, 'sessions'))
+
+        # Writes since the checkpoint are not proof that nothing before it was lost.
+        db.execute("INSERT INTO sessions VALUES ('newer', 'member')")
+        self.assertIn('Do not start', self.legacy_decision(files(), saved))
+        db.execute("INSERT INTO audit_log VALUES ('newer')")
+        self.assertIn('Do not start', self.legacy_decision(files(), saved))
+
+        # A candidate's new column does not make every row of its table differ.
+        db.execute("INSERT INTO schema_migrations VALUES ('0001_next.sql')")
+        db.execute('ALTER TABLE users ADD COLUMN pronouns TEXT')
+        self.assertIn('Do not start', self.legacy_decision(files(), saved))
+        self.assertNotIn('users:', self.legacy_comparison(files(), saved))
+
+        for unusable in ({}, {'': b''}, {'': b'not a database' * 100}):
+            self.assertIn('newest D1 snapshot', self.legacy_decision(live, unusable))
+            self.assertIn('off-box', self.legacy_decision(unusable, saved))
+
+    def test_marking_the_original_database_is_refused_when_it_cannot_be_true(self):
+        marker = self.deploy / 'update-recovery-required.json'
+        status, output = self.operator('--mark-original-ready')
+        self.assertNotEqual(status, 0)
+        self.assertIn('no interrupted update', output)
+        self.assertFalse(marker.exists())
+        committed = json.dumps({'previous': OLD, 'candidate': NEW, 'transaction': 'c' * 32, 'phase': 'candidate-started'})
+        marker.write_text(committed)
+        self.state.write_text('DASHBOARD_IMAGE=' + NEW + '\n')
+        status, output = self.operator('--mark-original-ready')
+        self.assertNotEqual(status, 0)
+        self.assertIn('was committed', output)
+        self.assertEqual(marker.read_text(), committed)
+
+    def test_marking_the_original_database_fails_when_it_is_not_on_disk(self):
+        marker = self.deploy / 'update-recovery-required.json'
+        marker.write_text(json.dumps({'previous': OLD, 'candidate': NEW, 'phase': 'rolling-back'}))
+        with patch.object(update.persist.__globals__['os'], 'fsync', side_effect=OSError('disk failure')), self.assertRaises(OSError):
+            self.operator('--mark-original-ready')
+
+    def test_operator_can_check_an_image_exactly_as_the_updater_does(self):
+        self.assertEqual(self.operator('--check-image', NEW)[0], 0)
+        probe, = self.probes
+        self.assertEqual(probe[-2:], [NEW, 'checkpoint-version'])
+        self.assertEqual(probe[probe.index('--network') + 1], 'none')
+        for label, answer, reason in (('1', None, 'does not match its label'), ('', '1', 'no safe backup tool'), (None, '1', 'could not be inspected')):
+            with self.subTest(reason=reason):
+                self.safe_checkpoint[NEW], self.checkpoint_version[NEW] = label, answer
+                status, output = self.operator('--check-image', NEW)
+                self.assertNotEqual(status, 0)
+                self.assertIn(reason, output)
+        status, output = self.operator('--check-image', 'example/dashboard:latest')
+        self.assertNotEqual(status, 0)
+        self.assertIn('digest', output)
+        self.assertEqual(self.calls, [], 'the data volume is never mounted')
+
+    def test_recovery_steps_use_the_commands_that_make_them_safe(self):
+        steps = self.recovery_steps()
+        current, legacy = steps.split('### Markers from 1.0.0 and older')
+        self.assertLess(current.index('backup rollback --transaction'), current.index('--mark-original-ready'))
+        self.assertLess(current.index('--mark-original-ready'), current.index('**Start** the chosen'))
+        self.assertIn("--check-image '<image@sha256:digest>'", legacy)
+        self.assertIn('--mark-original-ready', legacy)
+        self.assertNotIn('docker image inspect', legacy, 'a label alone proves nothing')
+
+    def test_unreadable_installed_image_is_not_taken_for_an_old_one(self):
+        self.safe_checkpoint[OLD] = None
+        with self.assertRaisesRegex(RuntimeError, 'could not be inspected'):
+            self.poll()
+        self.assertEqual([args[0] for args, _ in self.calls], ['config', 'pull'])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+
+    def test_labelled_image_with_an_old_binary_stops_the_update_before_anything_else(self):
+        for old, new, label in ((None, '1', '1'), ('', '1', '1'), ('1', None, '')):
+            with self.subTest(old=old, new=new):
+                self.safe_checkpoint[OLD] = label
+                self.checkpoint_version = {OLD: old, NEW: new}
+                self.calls.clear()
+                with self.assertRaisesRegex(RuntimeError, 'does not match its label'):
+                    self.poll()
+                self.assertEqual([args[0] for args, _ in self.calls], ['config', 'pull'])
+                self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+
+    def test_binary_is_asked_without_data_secrets_or_network(self):
+        self.safe_checkpoint[OLD] = ''  # an unlabelled binary is never run
+        self.poll()
+        probe, = self.probes
+        self.assertEqual(probe[-2:], [NEW, 'checkpoint-version'])
+        self.assertEqual(probe[probe.index('--network') + 1], 'none')
+        self.assertIn('--pull=never', probe)
+        self.assertFalse({'-v', '--volume', '--mount', '-e', '--env', '--env-file'} & set(probe))
+
+    def test_cleanup_says_what_it_may_remove(self):
+        self.poll()
+        options = [args[-1] for args, _ in self.calls if 'cleanup' in args]
+        self.assertEqual(options[0], '--leftover')
+        self.assertRegex(options[1], r'^--transaction=[a-f0-9]{32}$')
+        self.assertEqual(len(options), 2)
 
     def test_partial_stop_reconciles_previous_services(self):
         self.failure = 'partial-stop'

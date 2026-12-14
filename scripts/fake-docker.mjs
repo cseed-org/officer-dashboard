@@ -21,6 +21,7 @@ const data = resolve(dirname(FAKE_DOCKER_LOG), 'data').replaceAll('\\', '/');
 const live = `${data}/dashboard.db`;
 mkdirSync(data);
 const wrappers = {};
+const dockerfiles = {};
 let configCalls = 0;
 let running;
 
@@ -102,8 +103,15 @@ function docker(args, env) {
   log({ docker: args[0], args });
   if (args.includes('BACKUP_REHEARSAL_MODE=recipient')) return 'age1synthetic\nPASS';
   if (args.at(-1) === '/etc/hosts') return `127.0.0.1\tlocalhost\n${FAKE_BRIDGE ?? '192.0.2.1'}\thost.docker.internal`;
-  if (args[0] === 'build' && args[1] === '-t') wrappers[args[2].at(-1)] = readFileSync(resolve(args[3], 'dashboard-wrapper'), 'utf8');
-  if (args[0] === 'image') return JSON.stringify([{ RepoDigests: [digest(args[2].split(':').at(-1))] }]);
+  if (args[0] === 'build' && args[1] === '-t') {
+    wrappers[args[2].at(-1)] = readFileSync(resolve(args[3], 'dashboard-wrapper'), 'utf8');
+    dockerfiles[args[2].at(-1)] = readFileSync(resolve(args[3], 'Dockerfile'), 'utf8');
+  }
+  if (args[0] === 'image') {
+    // The base image (server/Dockerfile) sets this label to 1.
+    const label = /^LABEL officerdashboard\.checkpoint="(.*)"$/m.exec(dockerfiles[args[2].at(-1)])?.[1] ?? '1';
+    return JSON.stringify([{ RepoDigests: [digest(args[2].split(':').at(-1))], Config: { Labels: { 'officerdashboard.checkpoint': label } } }]);
+  }
   if (args[0] === 'inspect') {
     return JSON.stringify([{
       Image: `sha256:${running.split(':').at(-1)}`,
