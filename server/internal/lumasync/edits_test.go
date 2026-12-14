@@ -354,3 +354,87 @@ func TestACheckInTakenBackLeavesTheAttendance(t *testing.T) {
 	e.apply("back", "guest.updated", hook(id, map[string]any{"checked_in_at": nil}), e.now)
 	want(e, "taken back, attendance from a CSV", 0, 1)
 }
+
+// audit records what the events code records for a save.
+func (e *env) audit(id, field string, was, now any) {
+	e.t.Helper()
+	e.write(func(w *store.Queries) error {
+		return history(e.ctx, w, "event.updated", id, map[string]any{field: was}, map[string]any{field: now}, e.now.UnixMilli())
+	})
+}
+
+// A cleared capacity is cleared on Luma, and a cleared place does not come back from it.
+func TestAClearedCapacityAndPlaceStayCleared(t *testing.T) {
+	e, mock := plusEnv(t)
+	e.plan(PlanPlus)
+	e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+	e.edit("ev-1", store.EventPatch{Capacity: store.Opt[int64]{Set: true, V: 80}})
+	e.s.Pass(e.ctx)
+	id := *e.view("ev-1").LumaEventID
+	if c := mock.Events[id].MaxCapacity; c == nil || *c != 80 {
+		t.Fatalf("capacity on Luma %v", c)
+	}
+	e.now = e.now.Add(time.Minute)
+	// Luma never gets the second place: it still has Room 101.
+	e.edit("ev-1", store.EventPatch{Location: text("Hall B")})
+	e.audit("ev-1", "location", "Room 101", "Hall B")
+	e.edit("ev-1", store.EventPatch{Capacity: store.Opt[int64]{Set: true, Null: true}, Location: none})
+	e.audit("ev-1", "capacity", 80, nil)
+	e.audit("ev-1", "location", "Hall B", nil)
+	e.s.Pass(e.ctx)
+	if c := mock.Events[id].MaxCapacity; c != nil {
+		t.Errorf("capacity on Luma is still %d", *c)
+	}
+	e.now = e.now.Add(time.Minute)
+	data := mock.EventJSON(id)
+	data["name"] = "Renamed on Luma"
+	if got := e.apply("later", "event.updated", data, e.now); got != "updated" {
+		t.Fatal(got)
+	}
+	if ev := e.get("ev-1"); ev.Name != "Renamed on Luma" || ev.Capacity != nil || ev.Location != nil {
+		t.Errorf("came back: capacity %v, place %v", ev.Capacity, ev.Location)
+	}
+	// A new place on Luma still arrives.
+	data["geo_address_json"] = map[string]any{"type": "manual", "address": "Hall 2"}
+	e.now = e.now.Add(time.Minute)
+	e.apply("moved", "event.updated", data, e.now)
+	if ev := e.get("ev-1"); ev.Location == nil || *ev.Location != "Hall 2" {
+		t.Errorf("new place %v", ev.Location)
+	}
+}
+
+// A limit sent to Luma is taken off when cleared here, also when no status read has seen it yet.
+func TestAClearedLimitIsTakenOffBeforeAnyRead(t *testing.T) {
+	e, h := hookedEnv(t)
+	h.status = func() (*Snapshot, error) { return nil, errors.New("Luma answered 500") }
+	var sent []*int64
+	h.update = func(ev Event) error { sent = append(sent, ev.Capacity); return nil }
+	e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+	e.edit("ev-1", store.EventPatch{Capacity: store.Opt[int64]{Set: true, V: 80}})
+	e.s.Pass(e.ctx)
+	e.edit("ev-1", store.EventPatch{Capacity: store.Opt[int64]{Set: true, Null: true}})
+	e.audit("ev-1", "capacity", 80, nil)
+	e.now = e.now.Add(time.Minute)
+	e.s.Pass(e.ctx)
+	if len(sent) != 1 || sent[0] == nil || *sent[0] != 0 {
+		t.Fatalf("sent %v, want one update that takes the limit off", sent)
+	}
+}
+
+// An adopted event's own capacity survives an edit here, also when the event had the same one and
+// it was cleared before the link.
+func TestACapacityOnlyLumaHasIsLeftAlone(t *testing.T) {
+	e, mock := plusEnv(t)
+	room := int64(40)
+	mock.AddEvent(lumamock.Event{ID: "evt-own", Name: "On Luma", StartAt: "2026-12-10T02:00:00Z", EndAt: "2026-12-10T04:00:00Z", Timezone: "America/Los_Angeles", MaxCapacity: &room}, "own")
+	e.event("ev-1", "published", "https://lu.ma/own", e.now.Add(9*24*time.Hour))
+	e.audit("ev-1", "capacity", 40, nil)
+	e.audit("ev-1", "lumaUrl", nil, "https://lu.ma/own")
+	e.plan(PlanPlus)
+	e.s.Pass(e.ctx)
+	e.edit("ev-1", store.EventPatch{Name: text("Renamed here")})
+	e.s.Pass(e.ctx)
+	if c := mock.Events["evt-own"].MaxCapacity; mock.Called("POST /v1/events/update") != 1 || c == nil || *c != 40 {
+		t.Fatalf("capacity on Luma %v after %d updates", c, mock.Called("POST /v1/events/update"))
+	}
+}
