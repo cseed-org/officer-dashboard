@@ -904,8 +904,7 @@ func (c *Ctx) lifecycle(action string) error {
 				return err
 			}
 			if in.To == "approved" && r.Type == purchases.ClubPurchase {
-				payload := fmt.Sprintf(`{"vendor":%q,"itemUrl":%s,"quantity":%d,"totalCents":%d}`, r.Vendor, jsonStrOrNull(r.ItemURL), r.Quantity, r.TotalCents)
-				if err := w.InsertJob(ctx, store.Job{ID: auth.UUID(), RequestID: r.ID, Status: "queued", PayloadJSON: &payload, CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)}); err != nil {
+				if err := w.InsertJob(ctx, store.Job{ID: auth.UUID(), RequestID: r.ID, Status: "queued", CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)}); err != nil {
 					return err
 				}
 			}
@@ -1011,13 +1010,6 @@ func nilIfEmpty(s string) any {
 		return nil
 	}
 	return s
-}
-
-func jsonStrOrNull(s *string) string {
-	if s == nil {
-		return "null"
-	}
-	return fmt.Sprintf("%q", *s)
 }
 
 // payout records paying a reimbursement (debit payable, credit checking) when it closes.

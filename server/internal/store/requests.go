@@ -434,17 +434,16 @@ type Job struct {
 	Attempts         int
 	LastError        *string
 	ResultJSON       *string
-	PayloadJSON      *string
 	CreatedAt        Ms
 	UpdatedAt        Ms
 }
 
-const jobCols = `id, request_id, status, claimed_by_token_id, claimed_at, attempts, last_error, result_json, payload_json, created_at, updated_at`
+const jobCols = `id, request_id, status, claimed_by_token_id, claimed_at, attempts, last_error, result_json, created_at, updated_at`
 
 func scanJob(s interface{ Scan(...any) error }) (*Job, error) {
 	var j Job
 	var claimed *Ms
-	err := s.Scan(&j.ID, &j.RequestID, &j.Status, &j.ClaimedByTokenID, &claimed, &j.Attempts, &j.LastError, &j.ResultJSON, &j.PayloadJSON, &j.CreatedAt, &j.UpdatedAt)
+	err := s.Scan(&j.ID, &j.RequestID, &j.Status, &j.ClaimedByTokenID, &claimed, &j.Attempts, &j.LastError, &j.ResultJSON, &j.CreatedAt, &j.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -457,8 +456,8 @@ func scanJob(s interface{ Scan(...any) error }) (*Job, error) {
 
 // InsertJob queues a purchasing job.
 func (q *Queries) InsertJob(ctx context.Context, j Job) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO fulfillment_jobs (`+jobCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		j.ID, j.RequestID, j.Status, j.ClaimedByTokenID, j.ClaimedAt, j.Attempts, j.LastError, j.ResultJSON, j.PayloadJSON, int64(j.CreatedAt), int64(j.UpdatedAt))
+	_, err := q.q.ExecContext(ctx, `INSERT INTO fulfillment_jobs (`+jobCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		j.ID, j.RequestID, j.Status, j.ClaimedByTokenID, j.ClaimedAt, j.Attempts, j.LastError, j.ResultJSON, int64(j.CreatedAt), int64(j.UpdatedAt))
 	return err
 }
 

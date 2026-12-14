@@ -72,3 +72,13 @@ func TestDatabaseErrorsAreNotAnsweredAsMissingRecords(t *testing.T) {
 	expectStatus(t, "unknown event", e.post("/api/requests", with(purchase, "eventId", "nope"), e.officer()), 404)
 	expectStatus(t, "unknown period", e.post("/api/finance/periods/nope/close", map[string]any{"to": "closed"}, e.director()), 404)
 }
+
+// 05-finance-015: a job stores no hand-built copy of its request.
+func TestApprovalStoresNoInvalidJobPayload(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true, "vendor", "Caf\u007f & Co"), e.officer())).str("request", "id")
+	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
+	if ok := e.scalar(`SELECT payload_json IS NULL OR json_valid(payload_json) FROM fulfillment_jobs WHERE request_id = ?`, id); ok != int64(1) {
+		t.Errorf("payload is not JSON: %v", e.scalar(`SELECT payload_json FROM fulfillment_jobs WHERE request_id = ?`, id))
+	}
+}
