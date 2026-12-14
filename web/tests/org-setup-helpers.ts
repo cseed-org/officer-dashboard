@@ -1,6 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
-/** Shared by the organization setup specs (org-setup.spec.ts, setup-redesign-shots.spec.ts). */
 export const OWNER_EMAIL = 'owner.signin@example.org';
 export const ORG = 'Playwright Builders';
 

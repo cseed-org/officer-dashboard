@@ -1,9 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { devLoginSkipTour, overflow, settle, useTheme } from './helpers';
+import { shotsDir } from './shots';
 
 // Capture the same real screens before and after; baseline mode omits the new geometry assertions.
 const baseline = process.env.PROFILE_LAYOUT_BASELINE === '1';
-const shots = process.env.PROFILE_LAYOUT_SHOTS;
+const shots = shotsDir('profile-layout');
 
 /** `tall`: the height of a control from tablet up. Settings is a compact pop-up (36px); phones always get 44px. */
 async function check(page: Page, scope: Locator, name: string, theme: string, tall = 40) {

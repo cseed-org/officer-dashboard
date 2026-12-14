@@ -64,6 +64,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
 
   // Stage 2: optional details.
   await stage(page, 2);
+  await expect(page.locator('#step-title')).toHaveText('About you');
   await page.fill('#pf-personalEmail', 'nope');
   await next(page);
   await expect(page.locator('#pf-personalEmail-error')).toBeVisible();
@@ -75,6 +76,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   // Stage 3: title; the free-text "Team or committee" is gone (teams come from the invite),
   // and the start term is shown, never an input.
   await stage(page, 3);
+  await expect(page.locator('#step-title')).toHaveText('Your role');
   await expect(page.locator('#pf-team')).toHaveCount(0);
   await page.fill('#pf-title', 'Outreach lead');
   await expect(page.locator('[data-start-term]')).toContainText(/Start term: (Spring|Summer|Fall) \d{4}/);
@@ -88,6 +90,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await expect(page.locator('#pf-title')).toHaveValue('Outreach lead');
   await next(page);
   await stage(page, 4); // Calendar delivery is a field alongside Home widgets.
+  await expect(page.locator('#step-title')).toHaveText('Calendar and widgets');
   const calendar = page.locator('[data-calendar-invites]');
   await expect(calendar).toBeVisible();
   // The choice is offered only where the server sets ORG_CALENDAR_PERSONAL_MODE=1 (calendar-mode.spec.ts).

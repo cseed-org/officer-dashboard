@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { devLogin, devSignIn, openFilters, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { shotsDir } from './shots';
 import { defaultWidgetLayout } from '../src/ui/widgets/catalog';
 
 /**
@@ -8,10 +9,10 @@ import { defaultWidgetLayout } from '../src/ui/widgets/catalog';
  * Uses the seeded requests (BuildHer workshop snacks, approved, needed by 2026-11-06) and
  * creates its own `deadline-e2e-…` drafts, deleting them afterwards. Pages that show
  * "due in N days" run with the browser clock fixed at 2026-11-04 (America/Los_Angeles).
- * DEADLINE_SHOTS=1 also writes tmp/shots/purchase-deadlines/ screenshots.
+ * SHOTS=purchase-deadlines also writes tmp/shots/purchase-deadlines/ screenshots (shots.ts).
  */
-const SHOTS = !!process.env.DEADLINE_SHOTS;
-const shotDir = 'tmp/shots/purchase-deadlines';
+const shotDir = shotsDir('purchase-deadlines');
+const SHOTS = !!shotDir;
 const FIXED = new Date('2026-11-04T10:00:00-08:00');
 
 /** YYYY-MM-DD `days` after today in Los Angeles (the tests' time zone). */
