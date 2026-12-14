@@ -112,3 +112,13 @@ test('10-home-006: a click on the sidebar handle saves no width; a drag does', a
   await page.mouse.up();
   await expect.poll(() => saved).toEqual([{ sidebarWidth: 200 }]);
 });
+
+test('10-home-007: Retry on the Links widget loads the links', async ({ page }) => {
+  let down = true;
+  await page.route('**/api/club/settings', (r) => down ? json(r, failure, 500) : json(r, club));
+  await mount(page, 'Links', { id: 'links', size: '2x2', me });
+  await expect(page.locator('.wc-error')).toBeVisible();
+  down = false;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('link', { name: /Club website/ })).toBeVisible();
+});
