@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -483,5 +484,95 @@ func TestCheckRootNeedsAWritableFolder(t *testing.T) {
 	missing, _ := NewDrive(acct, "missing", fake)
 	if _, err := missing.CheckRoot(ctx); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing root: %v", err)
+	}
+}
+
+// resumeIncomplete is Drive's 308 answer to a chunk; confirmed < 0 leaves Range out.
+func resumeIncomplete(confirmed int) *http.Response {
+	r := &http.Response{StatusCode: http.StatusPermanentRedirect, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}
+	if confirmed >= 0 {
+		r.Header.Set("Range", fmt.Sprintf("bytes=0-%d", confirmed-1))
+	}
+	return r
+}
+
+// doerFunc lets a test lose a response after the fake has handled the request.
+type doerFunc func(*http.Request) (*http.Response, error)
+
+func (f doerFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+// bounded ends an upload that never would: after 50 chunks or 5 seconds every request is
+// refused before it reaches the fake, which keeps the body of each request.
+func bounded(t *testing.T, d *Drive) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	next, chunks := d.http, 0
+	d.http = doerFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodPut {
+			chunks++
+		}
+		if chunks > 50 || ctx.Err() != nil {
+			return drivefake.Error(http.StatusBadRequest, "endlessUpload"), nil
+		}
+		return next.Do(r)
+	})
+	return ctx
+}
+
+func TestUploadStreamStopsWhenDriveConfirmsNoProgress(t *testing.T) {
+	body := bytes.Repeat([]byte("x"), 600<<10)
+	for _, c := range []struct {
+		name, stuckAt string
+		confirmed     int
+	}{{"first chunk, no Range", "bytes 0-", -1}, {"second chunk, same Range", "bytes 262144-", 256 << 10}} {
+		t.Run(c.name, func(t *testing.T) {
+			d, fake, waits := onDrive(t)
+			d.chunk = 256 << 10
+			puts := 0
+			fake.Fail = func(r *http.Request) *http.Response {
+				if r.Method != http.MethodPut || !strings.HasPrefix(r.Header.Get("Content-Range"), c.stuckAt) {
+					return nil
+				}
+				puts++
+				return resumeIncomplete(c.confirmed)
+			}
+			_, err := d.UploadStream(bounded(t, d), nil, "x", "application/octet-stream", bytes.NewReader(body), int64(len(body)), nil)
+			if err == nil || puts != d.tries || len(*waits) != d.tries-1 {
+				t.Fatalf("%d sends, %d waits, error %v; want %d sends with a wait between them", puts, len(*waits), err, d.tries)
+			}
+		})
+	}
+}
+
+func TestUploadStreamAcceptsPartialProgressAndRefusesAnOffsetItDidNotSend(t *testing.T) {
+	body := bytes.Repeat([]byte("0123456789abcdef"), (600<<10)/16)
+	d, fake, waits := onDrive(t)
+	d.chunk = 256 << 10
+	// Drive keeps only the first 100 KiB of the first chunk: the rest is sent again from there.
+	d.http = doerFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.Header.Get("Content-Range"), "bytes 0-") {
+			r.Header.Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", 100<<10-1, len(body)))
+			r.Body = io.NopCloser(io.LimitReader(r.Body, 100<<10))
+		}
+		return fake.Do(r)
+	})
+	e, err := d.UploadStream(bounded(t, d), nil, "x", "application/octet-stream", bytes.NewReader(body), int64(len(body)), nil)
+	if err != nil || !bytes.Equal(fake.Get(e.ID).Body, body) || len(*waits) != 0 {
+		t.Fatalf("partial progress: %v, waits %v", err, *waits)
+	}
+
+	d, fake, _ = onDrive(t)
+	d.chunk = 256 << 10
+	puts := 0
+	fake.Fail = func(r *http.Request) *http.Response {
+		if r.Method != http.MethodPut {
+			return nil
+		}
+		puts++
+		return resumeIncomplete(300 << 10)
+	}
+	if _, err := d.UploadStream(bounded(t, d), nil, "x", "application/octet-stream", bytes.NewReader(body), int64(len(body)), nil); err == nil || puts != 1 {
+		t.Fatalf("an offset past the chunk was accepted: %d sends, %v", puts, err)
 	}
 }
