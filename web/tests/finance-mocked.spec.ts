@@ -54,3 +54,18 @@ test('05-finance-010: next year can be picked, and an address past the API’s r
   await page.locator('#fin-fy').selectOption('2028');
   await expect.poll(() => [...asked]).toEqual([2027, 2028]);
 });
+
+test('05-finance-006: a request promises no message', async ({ page }) => {
+  await page.route('**/api/requests/req-1', (r) => json(r, { request }));
+  await mount(page, 'Request', { id: 'req-1', meId: officer.id });
+  await expect(page.getByText('Waiting for approval.', { exact: true })).toBeVisible();
+
+  for (const [decision, button, said] of [['approve', /^Approve \$/, 'Approved.'], ['deny', 'Deny', 'Denied.']] as const) {
+    await page.route('**/api/requests/req-1', (r) => json(r, { request: { ...request, allowedTransitions: ['approved', 'denied'] } }));
+    await page.route(`**/api/requests/req-1/${decision}`, (r) => json(r, { request: { ...request, status: decision === 'deny' ? 'denied' : 'approved' } }));
+    await mount(page, 'Request', { id: 'req-1', meId: me.id, canApprove: true });
+    await page.getByLabel(/^Comment/).fill('Looks fine.');
+    await page.getByRole('button', { name: button }).click();
+    await expect(page.locator('[data-status-region]')).toHaveText(said);
+  }
+});

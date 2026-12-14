@@ -338,7 +338,7 @@ test('a typed decision comment is not lost by closing the panel', async ({ page 
   await expect(leaving(page)).toBeVisible();
   await page.getByRole('button', { name: 'Keep editing' }).click();
   await openDialog(page).getByRole('button', { name: 'Deny' }).click();
-  await expect(openDialog(page).getByText('Denied. The requester has been notified.')).toBeVisible();
+  await expect(openDialog(page).getByText('Denied.', { exact: true })).toBeVisible();
   await expect(openDialog(page).locator('.detail-sub .badge')).toHaveText('Denied');
   // Nothing is waiting to be saved now, so it just closes.
   await page.keyboard.press('Escape');
@@ -366,7 +366,7 @@ test('a decision that fails says so by its button, and keeps the comment', async
   await expect(panel.getByLabel(/^Comment/)).toContainText('Good price.');
   await expect(panel.getByLabel(/^Comment/)).toBeFocused();
   await panel.getByRole('button', { name: 'Deny' }).click();
-  await expect(panel.getByText('Denied. The requester has been notified.')).toBeVisible();
+  await expect(panel.getByText('Denied.', { exact: true })).toBeVisible();
   await expect(panel.locator('[data-failed]')).toHaveCount(0);
 });
 

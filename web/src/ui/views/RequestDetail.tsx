@@ -420,7 +420,7 @@ function Actions({
 
   const visible = [...t].filter((s) => s !== 'approved' && s !== 'denied');
   if (!canDecide && !visible.length && !r.canEdit) {
-    if (r.status === 'submitted' && mine) return <Notice tone="attention">Waiting for approval. You'll get a Discord ping when it's decided.</Notice>;
+    if (r.status === 'submitted' && mine) return <Notice tone="attention">Waiting for approval.</Notice>;
     return null;
   }
 
@@ -448,7 +448,7 @@ function Actions({
                 disabled={!!busy}
                 onClick={() => {
                   if (!confirm(`Approve ${formatCents(r.totalCents)} for “${r.title}” from ${r.requester.name}? This commits the money in the budget.`)) return;
-                  void run('approve', () => api('requestApprove', { params: { id: r.id }, body: { comment: comment.trim() || undefined } }), 'Approved. The requester has been notified.');
+                  void run('approve', () => api('requestApprove', { params: { id: r.id }, body: { comment: comment.trim() || undefined } }), 'Approved.');
                 }}
               >
                 {busy === 'approve' ? 'Approving…' : `Approve ${formatCents(r.totalCents)}`}
@@ -466,7 +466,7 @@ function Actions({
                     return;
                   }
                   setCommentError(undefined);
-                  void run('deny', () => api('requestDeny', { params: { id: r.id }, body: { comment: comment.trim() } }), 'Denied. The requester has been notified.');
+                  void run('deny', () => api('requestDeny', { params: { id: r.id }, body: { comment: comment.trim() } }), 'Denied.');
                 }}
               >
                 {busy === 'deny' ? 'Denying…' : 'Deny'}

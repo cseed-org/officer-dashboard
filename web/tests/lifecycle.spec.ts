@@ -73,7 +73,7 @@ test('club purchase: officer submits, an approver approves, records the purchase
   await d.getByLabel(/Comment/).fill('Approved for Hack Night.');
   page.once('dialog', (x) => void x.accept());
   await d.getByRole('button', { name: 'approve $159.30' }).click();
-  await expect(d.getByText('Approved. The requester has been notified.')).toBeVisible();
+  await expect(d.getByText('Approved.', { exact: true })).toBeVisible();
   await expect(badge(page)).toHaveText('Approved');
   await expect(d.locator('.timeline-comment')).toHaveText('Approved for Hack Night.');
 
