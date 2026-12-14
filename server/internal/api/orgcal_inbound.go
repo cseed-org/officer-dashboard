@@ -210,8 +210,9 @@ func orgFillInbound(e *store.OrgEvent, g orgcal.Event, people map[string]store.O
 
 // orgPushInbound adds the officers someone added on the dashboard to the organizer's event
 // (a guest adding people, which the organizer allows). The organizer's own guests are never
-// removed. When Google refuses (the organizer turned "guests can invite" off), the row
-// says so and goes back to the organizer's list.
+// removed, and people they already invited are not sent again. When Google refuses (the
+// organizer turned "guests can invite" off), the row says so and goes back to the organizer's
+// list.
 func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token string, e store.OrgEvent) error {
 	if e.DeletedAt != nil || e.InboundGoogleID == nil {
 		return nil
@@ -241,6 +242,12 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 		}
 		have := map[string]bool{}
 		invited := map[string]bool{}
+		for email := range e.AttendeeStatus { // the organizer's guests at the last import
+			have[email] = true
+			if p, ok := people[email]; ok && email != account {
+				invited[p.UserID] = true
+			}
+		}
 		for _, a := range g.Attendees {
 			email := strings.ToLower(strings.TrimSpace(a.Email))
 			have[email] = true

@@ -129,7 +129,7 @@ still waiting to be sent. On the dashboard,
 `PATCH /api/orgcal/events/{id}` accepts only `calendarKey` (`internal` or `external`: filed
 there locally, nothing changes in Google) and `invitees` that add people. Adding officers
 adds them to the organizer's event the way a guest does in Google (a PATCH of the guest list
-only, with `If-Match` and `sendUpdates=all`), when the organizer lets guests invite others
+only, with `If-Match` and `sendUpdates=all`; only people who aren't on it yet are added), when the organizer lets guests invite others
 (`guestsCanInvite`). If they don't, the PATCH is `409`; if Google refuses later, the row
 records it and goes back to the organizer's guest list (a usage limit isn't a refusal: the
 add is retried). Removing someone is `400`, any other
