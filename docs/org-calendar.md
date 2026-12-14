@@ -21,7 +21,8 @@ cancel a running sync pass instead of waiting for it.
 `GET /api/orgcal/calendars` gives every officer (and calendar:read/write tokens) two booleans,
 because calendar IDs stay set after a disconnect and so cannot show whether sync is live:
 `googleConnected` is true while an org account is connected and Google has not revoked it;
-`syncProblem` is true when it needs reconnecting or the last sync pass recorded an error.
+`syncProblem` is true when it needs reconnecting, the last sync pass recorded an error, or a
+meeting is waiting to be sent again after a failure.
 The account email and error text stay on the status endpoint (**Manage connections**). While
 `googleConnected` is false, meetings save locally and no invites go out until someone
 connects again. The error flags are kept in memory, so after a restart the next pass sets them again.
@@ -33,7 +34,8 @@ is best effort with its own backoff: an address Google rejects is logged and ski
 delivery and pulls continue.
 
 Meetings support title, description, location, start/end, all-day, recurrence, reminders,
-invitees and send-invites. Invitees use `{kind,ref}` with kind user/subteam/email. User and
+invitees and send-invites. Invitees use `{kind,ref}` with kind user/subteam/email; an email
+that is not of the form `name@example.org` is a 400. User and
 subteam references expand against active officer emails when sent. For people, External
 defaults to sending invites and Internal to off; the flag controls Google sendUpdates all/none,
 including cancellation. Requests from a calendar:write service token or an MCP agent default
@@ -83,7 +85,10 @@ all-day event. If someone moves its Google copy to a time or across several days
 repeat, the next pull makes it a meeting.
 
 Writes save their projection and outbox in one SQLite transaction. Failures retain jobs with
-exponential backoff from one minute to one hour. Startup/hourly retry resumes jobs;
+exponential backoff from one minute to one hour. A meeting that cannot be sent (too many
+guests, an address Google refuses) holds back only itself: other meetings, pulls, officer
+copies and push channels carry on. Only a token, network or shutdown error ends the pass, and
+the whole sync then backs off. Startup/hourly retry resumes jobs;
 deterministic Google IDs prevent duplicate inserts. ID/etag metadata identifies later
 patches. Revision checks preserve edits committed during an in-flight send.
 

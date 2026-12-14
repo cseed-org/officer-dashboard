@@ -266,6 +266,13 @@ func (q *Queries) EnqueueOrgEventAt(ctx context.Context, id string, at int64) er
 		revision=excluded.revision`, at, id)
 	return err
 }
+
+// OrgJobsFailing reports whether a queued meeting failed its last try.
+func (q *Queries) OrgJobsFailing(ctx context.Context) (bool, error) {
+	var failing bool
+	err := q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM org_cal_outbox WHERE attempts>0)`).Scan(&failing)
+	return failing, err
+}
 func (q *Queries) DeleteOrgSource(ctx context.Context, kind, id string, now int64) error {
 	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=?,revision=revision+1 WHERE source_kind=? AND source_id=?`, now, now, kind, id)
 	if err != nil {

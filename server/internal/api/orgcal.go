@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -335,6 +336,9 @@ func validateOrgKind(e *store.OrgEvent) error {
 	return nil
 }
 
+// orgInviteeEmail is the web form's check (EMAIL in web/src/ui/views/calendar/meeting.ts).
+var orgInviteeEmail = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+
 // validateOrgInvitees: people, teams, addresses, or everyone (kind "all", ref "").
 func validateOrgInvitees(list []store.OrgInvitee) error {
 	if len(list) > 200 {
@@ -350,8 +354,8 @@ func validateOrgInvitees(list []store.OrgInvitee) error {
 		if v.Ref == "" || len(v.Ref) > 254 || (v.Kind != "email" && v.Kind != "user" && v.Kind != "subteam") {
 			return badRequest("Invalid invitee")
 		}
-		if v.Kind == "email" && !strings.Contains(v.Ref, "@") {
-			return badRequest("Invalid invitee email")
+		if v.Kind == "email" && !orgInviteeEmail.MatchString(strings.TrimSpace(v.Ref)) {
+			return badRequest("Invalid invitee email: " + v.Ref)
 		}
 	}
 	return nil

@@ -107,10 +107,30 @@ func (s *Server) syncOrgCalendar(ctx context.Context) error {
 		s.orgFailures = 0
 		s.orgRetryAt = time.Time{}
 	}
+	// A meeting waiting for its retry is still a problem to show, though the pass went on
+	// and only that meeting backs off.
+	outcome := err
+	if err == nil {
+		failing, readErr := s.db.Read().OrgJobsFailing(ctx)
+		if readErr != nil {
+			outcome = readErr
+		} else if failing {
+			outcome = errOrgJobsFailing
+		}
+	}
 	if ctx.Err() == nil { // a cancelled pass (account change, shutdown) says nothing about Google
-		s.recordOrgSync(err)
+		s.recordOrgSync(outcome)
 	}
 	return err
+}
+
+var errOrgJobsFailing = errors.New("some meetings could not be sent to Google")
+
+// orgPassLost reports a failure of the whole pass (the token, the network or the pass's own
+// context) rather than of the one meeting being sent.
+func orgPassLost(ctx context.Context, err error) bool {
+	var transport *url.Error
+	return ctx.Err() != nil || errors.Is(err, calendar.ErrGoogleRevoked) || errors.As(err, &transport)
 }
 
 // recordOrgSync keeps the last pass outcome for GET /api/settings/org-google/status.
@@ -307,16 +327,17 @@ func orgCalendarMaps(cals []store.OrgCalendar) (ids map[string]string, byKey map
 	return ids, byKey
 }
 
+// orgDrain sends every due job. A job that fails keeps its error and its own retry time in
+// the outbox and the drain goes on; only an error about the whole pass is returned.
 func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token string, cals []store.OrgCalendar) error {
 	ids, byKey := orgCalendarMaps(cals)
-	var failures []error
 	for {
 		jobs, err := s.db.Read().OrgCalendarJobs(ctx, s.nowMs())
 		if err != nil {
 			return err
 		}
 		if len(jobs) == 0 {
-			break
+			return nil
 		}
 		for _, job := range jobs {
 			e, err := s.db.Read().OrgEvent(ctx, job.EventID)
@@ -380,14 +401,16 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 				err = s.db.Write(ctx, func(q *store.Queries) error {
 					return q.FailOrgJob(ctx, job, next.UnixMilli(), sendErr.Error())
 				})
-				failures = append(failures, sendErr)
+				if orgPassLost(ctx, sendErr) {
+					return sendErr
+				}
+				s.log.Warn("org calendar meeting not sent; retained for retry", "event", e.ID, "error", sendErr)
 			}
 			if err != nil {
 				return err
 			}
 		}
 	}
-	return errors.Join(failures...)
 }
 
 // Move a recurrence instance using its original start; reset a move removed locally.
