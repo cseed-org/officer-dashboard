@@ -67,7 +67,7 @@ func (c *Ctx) orgGoogleStatus() error {
 	}
 	var lastErr any
 	if last != "" {
-		lastErr = "Calendar sync failed. Retry or reconnect the calendar account."
+		lastErr = last
 	}
 	push, err := c.S.orgPushStatus(c.Context())
 	if err != nil {

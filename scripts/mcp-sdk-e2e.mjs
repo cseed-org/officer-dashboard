@@ -2,7 +2,7 @@
 // discovery, dynamic client registration and PKCE itself; this script plays the officer's
 // browser (dev sign-in, consent page, Allow) and then calls tools. docs/mcp.md.
 //
-//   npm i --no-save @modelcontextprotocol/sdk   # once, at the repository root
+//   npm i --no-save @modelcontextprotocol/sdk@1.32.2   # once, at the repository root
 //   BASE=http://localhost:8090 node scripts/mcp-sdk-e2e.mjs [officer|director]
 //   BASE=https://<x>.trycloudflare.com DEV_AUTH_KEY=<key> node scripts/mcp-sdk-e2e.mjs officer
 //

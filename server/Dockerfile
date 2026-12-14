@@ -18,7 +18,8 @@ COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
 COPY src/core /src/src/core
-RUN npm run build
+COPY scripts/third-party-licenses.mjs scripts/third-party-licenses.astro.mjs /src/scripts/
+RUN npm run build -- --config ../scripts/third-party-licenses.astro.mjs
 
 # The backup Worker (server/deploy/backup-sink), bundled with the esbuild version its
 # package-lock.json pins, so `dashboard setup` can deploy it without Node on the host. The
@@ -33,8 +34,9 @@ COPY server/deploy/backup-sink/src ./src
 COPY server/deploy/backup-sink/migrations ./migrations
 COPY server/deploy/backup-sink/wrangler.toml ./
 # Bundled as the Worker tests bundle it (test/sink.test.ts); node:* is the Workers
-# runtime's own (nodejs_compat).
-RUN ./node_modules/.bin/esbuild src/index.ts --bundle --format=esm --platform=node --external:'node:*' --outfile=/out/worker.js \
+# runtime's own (nodejs_compat). It has no npm packages, so /licenses lists none for it.
+RUN ./node_modules/.bin/esbuild src/index.ts --bundle --format=esm --platform=node --external:'node:*' --outfile=/out/worker.js --metafile=/tmp/worker.json \
+ && ! grep node_modules/ /tmp/worker.json \
  && mkdir -p /out/src /out/migrations \
  && cp -r src/. /out/src/ && cp migrations/*.sql /out/migrations/ && cp wrangler.toml /out/
 
@@ -114,4 +116,37 @@ ENTRYPOINT ["/app/entrypoint.sh"]
 FROM runtime AS backup-test-image
 COPY --from=backup-test /out/backup-test /app/backup-test
 
+# The licence texts of the third-party software above. One that is missing fails the build.
+FROM build AS licences
+COPY LICENSE NOTICE scripts/third-party-licenses /licenses/
+COPY web/public/fonts/LICENSES.txt /licenses/fonts/
+COPY web/public/link-icons/LICENSES.txt /licenses/link-icons/
+COPY --from=web /licenses/npm /licenses/npm
+COPY --from=rootfs /usr/share/doc/ca-certificates/copyright /usr/share/common-licenses/MPL-2.0 /licenses/ca-certificates/
+COPY --from=runtime /bin/busybox /tmp/busybox
+RUN mkdir /licenses/go /licenses/glibc /licenses/libgcc \
+ && cp /usr/share/common-licenses/CC0-1.0 /licenses/link-icons/ \
+ && cp /usr/local/go/LICENSE /licenses/go/ \
+ && go version -m /out/dashboard /out/dashboard-backup > /tmp/buildinfo \
+ && awk '$1 == "dep" { print $2, $3 }' /tmp/buildinfo | sort -u > /tmp/modules \
+ && test -s /tmp/modules \
+ && while read -r path version; do \
+      mkdir -p "/licenses/go/$path@$version" \
+      && cp "$(go list -m -f '{{.Dir}}' "$path")/LICENSE" "/licenses/go/$path@$version/" \
+      && test -s "/licenses/go/$path@$version/LICENSE" || exit 1; \
+    done < /tmp/modules \
+ && cp "/usr/share/doc/libc6-dev-$TARGETARCH-cross/copyright" /usr/share/common-licenses/LGPL-2.1 /licenses/glibc/ \
+ && cp /usr/share/doc/gcc-12-base/copyright /usr/share/common-licenses/GPL-3 /licenses/libgcc/ \
+ && glibc=$(dpkg-query -W -f '${Built-Using}' "libc6-dev-$TARGETARCH-cross" | grep -oP 'glibc \(= \K[^)]+') \
+ && busybox=$(grep -aoPm1 'BusyBox v\K[0-9.]+' /tmp/busybox | head -1) \
+ && test -n "$busybox" \
+ && cd /licenses \
+ && sed -i "s/@GLIBC@/$glibc/; s/@BUSYBOX@/$busybox/" README.txt \
+ && for text in LICENSE NOTICE README.txt busybox/LICENSE musl/COPYRIGHT getconf/LICENSE \
+      fonts/LICENSES.txt link-icons/LICENSES.txt link-icons/CC0-1.0 go/LICENSE glibc/copyright glibc/LGPL-2.1 \
+      libgcc/copyright libgcc/GPL-3 ca-certificates/copyright ca-certificates/MPL-2.0; do \
+      test -s "$text" || { echo "no licence text: $text" >&2; exit 1; }; \
+    done
+
 FROM runtime AS release
+COPY --from=licences /licenses /licenses

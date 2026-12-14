@@ -245,7 +245,21 @@ func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) er
 	if enqueue {
 		return q.EnqueueOrgEvent(ctx, e.ID)
 	}
-	return nil
+	return q.MatchOrgJob(ctx, e.ID)
+}
+
+// MatchOrgJob moves a waiting push, if there is one, to the event's current revision. Its
+// attempts, retry time and error stay: there is nothing new to send, only the same work for
+// a newer row.
+func (q *Queries) MatchOrgJob(ctx context.Context, id string) error {
+	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_outbox SET revision=(SELECT revision FROM org_cal_events WHERE id=event_id) WHERE event_id=?`, id)
+	return err
+}
+
+// DropOrgJob forgets a waiting push that has nothing left to send.
+func (q *Queries) DropOrgJob(ctx context.Context, id string) error {
+	_, err := q.q.ExecContext(ctx, `DELETE FROM org_cal_outbox WHERE event_id=?`, id)
+	return err
 }
 func (q *Queries) EnqueueOrgEvent(ctx context.Context, id string) error {
 	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0,last_error=NULL`, id)
@@ -265,6 +279,20 @@ func (q *Queries) EnqueueOrgEventAt(ctx context.Context, id string, at int64) er
 		last_error=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.last_error END,
 		revision=excluded.revision`, at, id)
 	return err
+}
+
+// SetOrgCopyUnconfirmed records where an event's Google copy is expected before an insert or
+// move is sent. It has no etag until FinishOrgJob: the next push then looks for the copy.
+func (q *Queries) SetOrgCopyUnconfirmed(ctx context.Context, id, googleID, key string) error {
+	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET google_event_id=?,google_calendar_key=?,google_etag=NULL WHERE id=?`, googleID, key, id)
+	return err
+}
+
+// OrgJobsFailing reports whether a queued meeting failed its last try.
+func (q *Queries) OrgJobsFailing(ctx context.Context) (bool, error) {
+	var failing bool
+	err := q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM org_cal_outbox WHERE attempts>0)`).Scan(&failing)
+	return failing, err
 }
 func (q *Queries) DeleteOrgSource(ctx context.Context, kind, id string, now int64) error {
 	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=?,revision=revision+1 WHERE source_kind=? AND source_id=?`, now, now, kind, id)
