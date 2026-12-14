@@ -158,8 +158,8 @@ func (e *Engine) signInShared(ctx context.Context) (string, error) {
 // signInInclude adds the sign-in group to the allow policy by read-modify-write: every
 // writable field goes back exactly as it was read, and include gains one rule at its end,
 // {"group":{"id":…}} ("GroupRule object { group }: Matches an Access group."). The policy
-// is read back and compared field by field; any other difference is saved to a restore
-// record, which stops later runs until it is dealt with.
+// is saved to a restore record first, read back and compared field by field; any other
+// difference keeps a record, which stops later runs until it is dealt with.
 func (e *Engine) signInInclude(ctx context.Context, s Step) error {
 	t, ok := e.signInTarget()
 	gid := e.o.Groups[plan.GroupSignIn].ID
