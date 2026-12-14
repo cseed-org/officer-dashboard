@@ -199,3 +199,24 @@ func TestRouteGoesBeforeAWildcardThatCoversTheHost(t *testing.T) {
 	}
 	requireAllOK(t, r.preview())
 }
+
+// A group list that stops answering mid-run must not turn into an empty group ID.
+func TestAStepWaitsForReadableNeeds(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	r.acct.OnWrite(func(req cffake.Request) {
+		if strings.HasSuffix(req.Path, "/access/service_tokens") && strings.Contains(req.Body, "backups") {
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: acctGroups, Status: 503})
+		}
+	})
+	_, err := r.apply(context.Background())
+	if err == nil || !strings.Contains(err.Error(), `Access group "Officers"`) || !strings.Contains(err.Error(), "run setup again") {
+		t.Fatalf("err = %v", err)
+	}
+	if i := writeIndex(r.acct.Writes(), http.MethodPost, "/access/policies"); i >= 0 {
+		t.Errorf("sent %s", r.acct.Writes()[i].Body)
+	}
+	if _, err := r.apply(context.Background()); err != nil {
+		t.Fatalf("re-run: %v", err)
+	}
+	requireAllOK(t, r.preview())
+}

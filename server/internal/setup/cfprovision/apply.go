@@ -193,6 +193,12 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 	}
 	for i, s := range ap.Steps {
 		fmt.Fprintf(e.out, "\n[%d/%d] %s\n", i+1, len(ap.Steps), s.Title)
+		// The read-back of the step before may have failed on something this one uses.
+		for _, a := range plan.Diff(e.d, e.o) {
+			if slices.Contains(s.Needs, a.ID) && a.Kind != plan.OK {
+				return e.outputs, fmt.Errorf("%s: not started, because %s %q is %s now%s; run setup again", s.Title, a.Resource, a.Name, a.Kind, firstDetail(a))
+			}
+		}
 		id, err := e.run(ctx, s)
 		if err != nil {
 			return e.outputs, err
