@@ -456,6 +456,27 @@ test.describe('Live client', () => {
       expect(notes.lastSaved()).toMatchObject({ text: 'v2', user: { name: 'Someone' } });
     });
 
+    test('your own text put back over a later one while the stream was down is news', async () => {
+      record = 'v2';
+      notes.saved('v2');
+      record = 'v3';
+      heard('ada', true);
+      await expect.poll(newest).toBe('v3');
+      client['drop']();
+      expect(newest()).toBeUndefined();
+      record = 'v2';
+      client.handle('hello', { conn: 'c2', user: { id: 'me', name: 'Me', avatarUrl: null } });
+      await expect.poll(newest).toBe('v2');
+    });
+
+    test('a save answered after the record was left reads nothing', async () => {
+      off();
+      notes.saved('v2');
+      await new Promise((r) => setTimeout(r, 50));
+      expect(reads).toBe(0);
+      expect(notes.lastSaved()).toBeNull();
+    });
+
     test('a read from before your own save does not win over it', async () => {
       let release!: () => void;
       gate = new Promise((resolve) => { release = resolve; });

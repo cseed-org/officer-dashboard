@@ -177,7 +177,7 @@ class LiveClient {
     this.notify(record);
     this.setMine(record, field, { text, saved: true }, 0);
     // Someone may have saved since, heard of or not: the record tells.
-    void this.reload(record, field);
+    if (this.records.has(record)) void this.reload(record, field);
   }
 
   /** Take what the record holds now. Only the newest read of a field counts. */
@@ -198,6 +198,7 @@ class LiveClient {
     // Nobody saved over this tab's own text: the page may load newer text later, so keep none.
     if (!user.id && text === this.ownSaves.get(key)?.text) return;
     this.saves.set(key, { user, text: text ?? '', at });
+    this.ownSaves.delete(key);
     this.notify(record);
   }
 
