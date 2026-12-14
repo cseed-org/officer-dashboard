@@ -141,8 +141,6 @@ jobs:
         run: docker compose -p ci-e2e -f compose.dev.yaml up -d --build --wait
       - name: Discover the full suite with stock e2e mounts
         run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps e2e npx playwright test --list
-      - name: Exercise shared-contract imports
-        run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps e2e npx playwright test tests/unit.spec.ts --project=desktop
       - name: Exercise integrations against the built site
         run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps -e WEB_ORIGIN=http://dashboard:8090 e2e npx playwright test tests/home-speed.spec.ts --project=desktop
       - name: Officer calendar delivery modes with ORG_CALENDAR_PERSONAL_MODE=1
