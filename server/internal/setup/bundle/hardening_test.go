@@ -343,6 +343,40 @@ func TestExportRefusesAFileSwappedWhileItReads(t *testing.T) {
 	}
 }
 
+// A file import wrote counts as written when only flushing its directory failed.
+func TestImportCountsAFileWhoseFlushFailed(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("needs a directory this user cannot read: not root, not Windows")
+	}
+	src, dst, o := checkout(t), checkout(t), &memOwner{}
+	populate(t, src, o, installFiles())
+	b, err := open(sealed(t, src, o))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := func() *ImportPlan {
+		p, err := PlanImport(dst, b, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if err := plan().Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dst, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	p := plan()
+	if err := os.Chmod(dst, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dst, 0o700) })
+	if err := p.Apply(); err == nil || !strings.Contains(err.Error(), "(1 of 1 written") {
+		t.Fatalf("got %v", err)
+	}
+}
+
 // Building and opening an archive allocate its plaintext once: a buffer that grew would
 // leave earlier copies of the secrets that the final clear cannot reach.
 func TestThePlaintextArchiveIsNeverOutgrown(t *testing.T) {

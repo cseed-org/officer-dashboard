@@ -345,6 +345,9 @@ func (p *ImportPlan) Apply() error {
 		} else {
 			err = hostfiles.CreateFile(full, s.data, s.mode, s.ids, p.owner)
 		}
+		if errors.Is(err, hostfiles.ErrWritten) {
+			i++ // this one is there too
+		}
 		if err != nil {
 			return fail(err)
 		}
