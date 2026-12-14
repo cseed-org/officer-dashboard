@@ -134,3 +134,26 @@ func TestFinanceAuditBeforeImagesUseTheAPIsKeys(t *testing.T) {
 		t.Errorf("locked period was closed by %v at %v, want user-director at %d", by, at, closed)
 	}
 }
+
+// 05-finance-018: the evening of June 30 in Washington is still last fiscal year, although
+// it is July 1 in UTC.
+func TestHomeAveragesStartTheFiscalYearInPacificTime(t *testing.T) {
+	e := newEnv(t)
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
+	add := func(id, at string) {
+		e.mustOK(e.post("/api/ingest/luma", map[string]any{
+			"event":  map[string]any{"lumaId": id, "name": id, "startsAt": at},
+			"guests": []any{map[string]any{"email": "nobody-came@example.org"}},
+		}, bearer(token)))
+	}
+	rate := func() any { return e.mustOK(e.get("/api/overview", e.officer())).at("kpis", "avgCheckInRate") }
+	before := rate()
+	add("june-30-evening", "2026-07-01T02:00:00Z")
+	if got := rate(); got != before {
+		t.Errorf("June 30, 7 pm Pacific moved this year's average from %v to %v", before, got)
+	}
+	add("july-1", "2026-07-01T07:00:00Z")
+	if got := rate(); got == before {
+		t.Errorf("midnight on July 1 Pacific is not in this year's average (%v)", got)
+	}
+}

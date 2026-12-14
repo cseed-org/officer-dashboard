@@ -783,7 +783,6 @@ func (c *Ctx) overview() error {
 	}
 	now := c.S.now()
 	fyStart, _ := fiscal.YearRange(p.FiscalYear, fiscal.DefaultStartMonth)
-	from, _ := time.Parse("2006-01-02", fyStart)
 	type timed struct {
 		item EventListItem
 		at   time.Time
@@ -803,7 +802,7 @@ func (c *Ctx) overview() error {
 		if !e.at.Before(now) && e.item.Status != "draft" && e.item.Status != "cancelled" {
 			upcoming++
 		}
-		if !e.at.Before(from) && !e.at.After(now) {
+		if fiscal.PacificDate(e.at) >= fyStart && !e.at.After(now) {
 			checkIn = append(checkIn, e.item.Metrics.CheckInRate)
 			reflect = append(reflect, e.item.Metrics.ReflectionRate)
 		}
