@@ -468,6 +468,43 @@ func TestCleanupKeepsTheCheckpointOfAnActiveUpdate(t *testing.T) {
 	}
 }
 
+// An update whose checkpoint was refused because one saved by hand, or by 1.0.0 or older, was
+// there cleans up after itself. It must not remove the copy that it was refused for.
+func TestUpdateCleanupKeepsACheckpointItDidNotSave(t *testing.T) {
+	for name, recorded := range map[string]bool{"by hand": true, "1.0.0 or older": false} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "dashboard.db")
+			t.Setenv("DB_PATH", path)
+			createDashboard(t, path, "before", 10)
+			if err := run([]string{"checkpoint"}); err != nil {
+				t.Fatal(err)
+			}
+			if !recorded {
+				if err := os.Remove(checkpointRecordPath()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := run([]string{"checkpoint", "--transaction=" + thisUpdate}); err == nil {
+				t.Fatal("the update replaced an existing checkpoint")
+			}
+			if err := run([]string{"cleanup", "--transaction=" + thisUpdate}); err == nil {
+				t.Error("the update removed a checkpoint it did not save")
+			}
+			if _, err := os.Stat(checkpointPath()); err != nil {
+				t.Fatal(err)
+			}
+			if err := run([]string{"cleanup"}); err != nil {
+				t.Fatal(err)
+			}
+			wantNoFiles(t, filepath.Join(dir, ".update-before*"))
+			if err := run([]string{"cleanup", "--transaction=" + thisUpdate}); err != nil {
+				t.Errorf("cleanup with nothing to remove: %v", err)
+			}
+		})
+	}
+}
+
 // A cleanup can wait for the lock while checkpoint runs. What checkpoint publishes meanwhile
 // is not what that cleanup was asked to remove.
 func TestQueuedCleanupKeepsACheckpointPublishedWhileItWaited(t *testing.T) {
