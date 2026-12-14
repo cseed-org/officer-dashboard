@@ -104,7 +104,7 @@ func (s *Service) Kick() {
 
 // Start runs the worker until ctx ends: a pass now, after each nudge, when the roster's
 // generation moves (checked every 30 seconds), hourly (invites expire on their own), and
-// when a backoff ends.
+// when a backoff ends: the pass's, a queued revoke's or the token check's.
 func (s *Service) Start(ctx context.Context) {
 	go func() {
 		hourly := time.NewTicker(time.Hour)
@@ -123,16 +123,24 @@ func (s *Service) Start(ctx context.Context) {
 		defer retry.Stop()
 		for {
 			s.mu.Lock()
-			wait := time.Until(s.retryAt)
+			ends := []time.Time{s.retryAt, s.tokenNext}
 			s.mu.Unlock()
+			if rs, err := s.DB.Read().AccessRevocations(ctx); err == nil {
+				for _, r := range rs {
+					ends = append(ends, time.UnixMilli(r.NextAttemptAt))
+				}
+			}
+			wait := time.Hour
+			for _, at := range ends {
+				if d := time.Until(at); d > 0 {
+					wait = min(wait, d)
+				}
+			}
 			if !retry.Stop() {
 				select {
 				case <-retry.C:
 				default:
 				}
-			}
-			if wait <= 0 {
-				wait = time.Hour
 			}
 			retry.Reset(wait)
 			select {

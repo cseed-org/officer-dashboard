@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -598,4 +599,32 @@ func TestThePlanAfterAWriteLeavesOutWhatWasWritten(t *testing.T) {
 	if p, _ := e.svc.LastPlan(); len(p.Adds) != 1 {
 		t.Fatalf("adds after a failed write = %v", p.Adds)
 	}
+}
+
+// The worker wakes for a queued revoke's own retry time, with nothing else to wake it.
+func TestTheWorkerRetriesARevokeAtItsOwnTime(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	// The worker's clock runs 59 seconds behind until the revoke has failed, so its one-minute
+	// backoff ends a second later.
+	var behind atomic.Int64
+	behind.Store(int64(59 * time.Second))
+	e.svc.Now = func() time.Time { return time.Now().Add(-time.Duration(behind.Load())) }
+	e.svc.hook = func(step string) error {
+		if step == "revoke" {
+			time.AfterFunc(200*time.Millisecond, func() { behind.Store(0) })
+		}
+		return nil
+	}
+	e.fake.Fail(accessfake.Failure{Op: "revoke", Status: 502})
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.svc.Start(ctx)
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if sameSet(e.fake.Revoked(), "priya@example.org") {
+			return
+		}
+	}
+	t.Fatalf("not retried; revoked = %v, attempts = %v", e.fake.Revoked(), e.scalar(`SELECT attempts FROM access_sync_revocations`))
 }

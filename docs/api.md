@@ -787,7 +787,8 @@ call is made.
   survive restarts. The worker pauses itself when a write doesn't read back as planned, the
   group is gone (404), Cloudflare refuses a write as malformed (400), or the worker hits an
   internal error (`internal_error`: a panic is caught, the rest of the dashboard keeps running).
-- **Failures:** retried after 1, 5 and 15 minutes, then hourly; a 429 waits for `retry-after`
+- **Failures:** retried after 1, 5 and 15 minutes, then hourly (each queued session ending at its
+  own time); a 429 waits for `retry-after`
   (at most an hour); a
   401 or 403 retries hourly and alerts. A revoke refused with 403 is expected (the sync token
   has Access: Groups Edit only, so it can't end sessions): it is skipped and audited as
