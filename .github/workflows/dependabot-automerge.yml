@@ -68,7 +68,7 @@ jobs:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app
         # Also when a merge is already queued: the last step may have to withdraw it.
-        if: contains(fromJSON('["version-update:semver-minor","version-update:semver-patch"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/') && !startsWith(github.head_ref, 'dependabot/docker_compose/') && !startsWith(github.head_ref, 'dependabot/npm_and_yarn/dot-github/release-please/') || (!cancelled() && github.event.pull_request.auto_merge)
+        if: (contains(fromJSON('["version-update:semver-minor","version-update:semver-patch"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/') && !startsWith(github.head_ref, 'dependabot/docker_compose/') && !startsWith(github.head_ref, 'dependabot/npm_and_yarn/dot-github/release-please/') || github.event.pull_request.auto_merge) && !cancelled()
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

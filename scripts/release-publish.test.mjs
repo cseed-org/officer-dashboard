@@ -120,7 +120,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   // or withdraw a queued merge, and its token is narrowed to what that needs.
   const app = job.steps.find((step) => step.id === 'app');
   assert.equal(app.uses, release.jobs['release-please'].steps.find((step) => step.id === 'app').uses, 'the same pinned action release-please uses');
-  assert.equal(app.if, `${merge.if} || (!cancelled() && github.event.pull_request.auto_merge)`, 'no token for major, unrecognized, GitHub Actions, Compose image or release-please CLI updates, unless a merge is queued');
+  assert.equal(app.if, `(${merge.if} || github.event.pull_request.auto_merge) && !cancelled()`, 'no token for major, unrecognized, GitHub Actions, Compose image or release-please CLI updates, unless a merge is queued');
   assert.deepEqual(app.with, {
     'app-id': '${{ secrets.RELEASE_APP_ID }}',
     'private-key': '${{ secrets.RELEASE_APP_PRIVATE_KEY }}',
