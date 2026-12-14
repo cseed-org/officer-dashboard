@@ -436,6 +436,16 @@ test('M-086: multi-day spans and exclusive-midnight ends keep their dates', asyn
   expect(dates('date-only')).toEqual([]); // clipped before the visible range
 });
 
+test('10-home-004: one day’s calendar items sort by instant across offsets, date-only first', async () => {
+  const { bucketCalendarItems } = await import('../src/ui/widgets/calendar/CalendarWidget');
+  const items = [
+    calendarItem('second', '2026-11-10', '2026-11-10T09:00:00-08:00'),
+    calendarItem('first', '2026-11-10', '2026-11-10T10:00:00-05:00'),
+    calendarItem('deadline', '2026-11-10'),
+  ];
+  expect(bucketCalendarItems(items, '2026-11-09', '2026-11-16').get('2026-11-10')!.map((item) => item.id)).toEqual(['deadline', 'first', 'second']);
+});
+
 // ───────────── Org calendar (V0.15): shared calendar layout and /calendar helpers ─────────────
 
 const orgEvent = (over: Partial<OrgCalendarEvent>): OrgCalendarEvent => ({
