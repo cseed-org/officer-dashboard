@@ -177,8 +177,8 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 	creating := func(id string) bool { return kind(id) == plan.Create }
 
 	for _, file := range f.PendingRestores {
-		p.Blockers = append(p.Blockers, "an earlier run changed Cloudflare settings it should not have; their old values are in "+file+
-			". Restore them in the dashboard, then delete that file and run setup again")
+		p.Blockers = append(p.Blockers, "an earlier run changed Cloudflare settings it should not have, or could not check its write; their old values are in "+file+
+			". Compare them in the dashboard and restore what differs, then delete that file and run setup again")
 	}
 	if opt.StateDir == "" {
 		p.Blockers = append(p.Blockers, "Options.StateDir is required: it is where setup finds the restore records of earlier runs")

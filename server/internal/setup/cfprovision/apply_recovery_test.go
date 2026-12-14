@@ -1,0 +1,112 @@
+package cfprovision
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	"officerdashboard/internal/setup/cffake"
+)
+
+// damagePolicy changes the stored site policy beyond what setup's PUT asked for.
+func damagePolicy(r *rig) func() {
+	return func() {
+		res, _ := r.acct.Route(acctPolicies)
+		raw, _ := json.Marshal(res.Result)
+		var list []any
+		_ = json.Unmarshal(raw, &list)
+		for _, p := range list {
+			if m := p.(map[string]any); m["id"] == "pol-site" {
+				delete(m, "connection_rules")
+				m["session_duration"] = "1h"
+			}
+		}
+		r.acct.Set(acctPolicies, cffake.Response{Result: list})
+	}
+}
+
+// requireBlockedByRecord fails unless the next run stops, unwritten, on one restore record
+// that holds want.
+func requireBlockedByRecord(t *testing.T, r *rig, want string) {
+	t.Helper()
+	files, _ := pendingRestores(r.opt.StateDir)
+	if len(files) != 1 {
+		t.Fatalf("restore records: %v", files)
+	}
+	if raw, _ := os.ReadFile(files[0]); !strings.Contains(string(raw), want) {
+		t.Errorf("the record lacks the old value %s:\n%s", want, raw)
+	}
+	n := len(r.acct.Writes())
+	_, err := r.apply(context.Background())
+	var blocked *BlockedError
+	if !errors.As(err, &blocked) || !strings.Contains(err.Error(), files[0]) || len(r.acct.Writes()) != n {
+		t.Fatalf("second run: err = %v, %d new writes", err, len(r.acct.Writes())-n)
+	}
+}
+
+func TestUncheckedPolicyWriteKeepsTheOldValues(t *testing.T) {
+	put := acctPolicies + "/pol-site"
+	t.Run("the PUT has no clear answer", func(t *testing.T) {
+		r := existingRig(t, cffake.BeforeSignIn())
+		r.acct.Inject(cffake.Injection{Method: http.MethodPut, Path: put, Status: 504, Apply: true, After: damagePolicy(r)})
+		_, err := r.apply(context.Background())
+		var ue *UncertainError
+		if !errors.As(err, &ue) || !strings.Contains(err.Error(), r.opt.StateDir) {
+			t.Fatalf("err = %v", err)
+		}
+		requireBlockedByRecord(t, r, "connection_rules")
+	})
+	t.Run("the read-back fails", func(t *testing.T) {
+		r := existingRig(t, cffake.BeforeSignIn())
+		r.acct.Inject(cffake.Injection{Method: http.MethodPut, Path: put, After: func() {
+			damagePolicy(r)()
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: acctPolicies, Status: 503})
+		}})
+		_, err := r.apply(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "reading it back failed") || !strings.Contains(err.Error(), r.opt.StateDir) {
+			t.Fatalf("err = %v", err)
+		}
+		requireBlockedByRecord(t, r, "connection_rules")
+	})
+}
+
+func TestUncheckedWriteThatDidNoDamageDoesNotBlock(t *testing.T) {
+	put := acctPolicies + "/pol-site"
+	for name, in := range map[string]cffake.Injection{
+		"not applied":     {Status: 504},
+		"applied cleanly": {Status: 504, Apply: true},
+		"refused":         {Status: 400, Code: 12130, Message: "invalid"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := existingRig(t, cffake.BeforeSignIn())
+			in.Method, in.Path = http.MethodPut, put
+			r.acct.Inject(in)
+			if _, err := r.apply(context.Background()); err == nil {
+				t.Fatal("run 1 did not stop")
+			}
+			if files, _ := pendingRestores(r.opt.StateDir); (len(files) == 0) != (in.Status == 400) {
+				t.Errorf("records after run 1: %v", files)
+			}
+			if _, err := r.apply(context.Background()); err != nil {
+				t.Fatalf("run 2: %v", err)
+			}
+			if files, _ := pendingRestores(r.opt.StateDir); len(files) != 0 {
+				t.Errorf("records after run 2: %v", files)
+			}
+			requireAllOK(t, r.preview(), "worker.version")
+		})
+	}
+}
+
+func TestNothingIsSentWhenTheOldValuesCannotBeSaved(t *testing.T) {
+	r := existingRig(t, cffake.BeforeSignIn())
+	r.opt.StateDir += "/missing"
+	_, err := r.apply(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "nothing was sent") || writeIndex(r.acct.Writes(), http.MethodPut, "/pol-site") >= 0 {
+		t.Fatalf("err = %v, writes %v", err, writesOf(r))
+	}
+}

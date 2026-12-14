@@ -141,7 +141,7 @@ type Reviewed struct {
 }
 
 // Preview reads the account and the host's secret files and returns what Apply would do
-// now, blockers included. It writes nothing and prints nothing.
+// now, blockers included. It changes nothing in Cloudflare and prints nothing.
 func (e *Engine) Preview(ctx context.Context) (Reviewed, error) {
 	e.tables = map[string]plan.Tables{}
 	if err := e.discover(ctx); err != nil {
@@ -341,6 +341,10 @@ func (e *Engine) facts(ctx context.Context, actions []plan.Action) (Facts, error
 	if f.PendingRestores, err = pendingRestores(e.opt.StateDir); err != nil {
 		return f, err
 	}
+	// The record of an unchecked write that turns out to have done no damage is done with.
+	f.PendingRestores = slices.DeleteFunc(f.PendingRestores, func(file string) bool {
+		return e.undamaged(ctx, file) && os.Remove(file) == nil
+	})
 	f.RateLimitRules, f.RateLimitUnknown = e.rateLimitRules(ctx)
 	for _, a := range actions {
 		if a.ID == plan.SignInPolicyID && a.Kind == plan.Create {
@@ -590,8 +594,9 @@ func (e *Engine) keepSecret(ctx context.Context, sec Secret, recovery string) er
 // are optional; session_duration "Must be in the format `300ms` or `2h45m`.")
 // The reference does not say whether a PUT resets the fields it omits, so the body is a
 // read-modify-write: every documented writable field the organization has now, with
-// session_duration set. Every field is compared before and after; a difference is saved
-// with its old value to a restore record, which stops later runs until it is dealt with.
+// session_duration set. The old values are saved to a restore record before the write,
+// and every field is compared after it; a difference keeps a record, which stops later
+// runs until it is dealt with.
 func (e *Engine) session(ctx context.Context, s Step) error {
 	path := e.accountPath("/access/organizations")
 	before, err := e.rawObject(ctx, "Access: Organizations Read", path)
@@ -638,7 +643,8 @@ func writable(obj map[string]json.RawMessage, fields []string) map[string]json.R
 // readModifyWrite PUTs body to path, reads the object back and compares it with before,
 // ignoring the keys this write is meant to change (skip; the first is the one it sets).
 // Any other change is printed with its old value and saved to a restore record; every
-// later run refuses to start while that record exists.
+// later run refuses to start while that record exists. A write that could not be checked
+// leaves its record too, which the next run compares with Cloudflare first (undamaged).
 func (e *Engine) readModifyWrite(ctx context.Context, s Step, path, readPerm, writePerm, ref, record string,
 	before, body map[string]json.RawMessage, skip ...string) error {
 	read := func() (map[string]json.RawMessage, error) { return e.rawObject(ctx, readPerm, path) }
@@ -652,12 +658,13 @@ func (e *Engine) readModifyWrite(ctx context.Context, s Step, path, readPerm, wr
 // reads the object back with read and returns it once nothing but the skip keys changed.
 func (e *Engine) modifyAndCompare(ctx context.Context, s Step, path string, read func() (map[string]json.RawMessage, error), writePerm, ref, record string,
 	before, body map[string]json.RawMessage, skip ...string) (map[string]json.RawMessage, error) {
-	if err := e.send(ctx, s, "PUT", path, ref, writePerm, body, nil); err != nil {
+	saved, err := e.savedPut(ctx, s, path, ref, writePerm, record, before, body, skip[0], body)
+	if err != nil {
 		return nil, err
 	}
 	after, err := read()
 	if err != nil {
-		return nil, fmt.Errorf("%s: the write succeeded, but reading it back failed: %w", s.Title, err)
+		return nil, fmt.Errorf("%s: the write succeeded, but reading it back failed (old values saved to %s): %w", s.Title, saved, err)
 	}
 	changed, added := changedKeys(before, after, skip...)
 	for _, k := range added {
@@ -673,10 +680,32 @@ func (e *Engine) modifyAndCompare(ctx context.Context, s Step, path string, read
 			got = append(got, "the restore record could not be saved ("+ferr.Error()+"); copy the old values above")
 		} else {
 			got = append(got, "old values saved to "+file+"; setup will not run again until you restore them and delete that file")
+			_ = os.Remove(saved)
 		}
 		return nil, &VerifyError{Step: s.Title, Expected: "only " + skip[0] + " to change", Got: got}
 	}
-	return after, nil
+	return after, os.Remove(saved)
+}
+
+// savedPut saves before to a restore record, then PUTs body, which changes key to its value
+// in want. It returns the record for the caller to remove once the read-back is clean. A
+// refused write changed nothing, so its record is removed here; one without a clear answer
+// keeps it.
+func (e *Engine) savedPut(ctx context.Context, s Step, path, ref, perm, record string, before, want map[string]json.RawMessage, key string, body any) (string, error) {
+	file, err := e.saveRestore(record+unchecked, path, before, want, []string{key})
+	if err != nil {
+		return "", fmt.Errorf("%s: the old values could not be saved first, so nothing was sent: %w", s.Title, err)
+	}
+	err = e.send(ctx, s, "PUT", path, ref, perm, body, nil)
+	var uncertain *UncertainError
+	switch {
+	case err == nil:
+		return file, nil
+	case errors.As(err, &uncertain):
+		return "", fmt.Errorf("old values saved to %s: %w", file, err)
+	}
+	_ = os.Remove(file)
+	return "", err
 }
 
 func orMissing(v json.RawMessage) string {
@@ -689,26 +718,33 @@ func orMissing(v json.RawMessage) string {
 // restorePrefix names restore records in Options.StateDir.
 const restorePrefix = "cloudflare-restore-"
 
+// unchecked ends the resource name of a record saved before a write: its changed keys are
+// the ones setup meant to change, not damage.
+const unchecked = "-unchecked"
+
+type restoreChange struct {
+	Before json.RawMessage `json:"before"`
+	After  json.RawMessage `json:"after"`
+}
+
+type restoreRecord struct {
+	Resource string                     `json:"resource"`
+	Path     string                     `json:"path"`
+	SavedAt  string                     `json:"saved_at"`
+	Changed  map[string]restoreChange   `json:"changed"`
+	Before   map[string]json.RawMessage `json:"before"`
+}
+
 // saveRestore writes the old values of the changed keys, and the whole object as it was,
 // to a restore record in the state directory (mode 0600; settings only, no secret).
 func (e *Engine) saveRestore(record, path string, before, after map[string]json.RawMessage, changed []string) (string, error) {
 	if e.opt.StateDir == "" {
 		return "", errors.New("no state directory")
 	}
-	type change struct {
-		Before json.RawMessage `json:"before"`
-		After  json.RawMessage `json:"after"`
-	}
 	now := time.Now().UTC()
-	rec := struct {
-		Resource string                     `json:"resource"`
-		Path     string                     `json:"path"`
-		SavedAt  string                     `json:"saved_at"`
-		Changed  map[string]change          `json:"changed"`
-		Before   map[string]json.RawMessage `json:"before"`
-	}{Resource: record, Path: path, SavedAt: now.Format(time.RFC3339), Changed: map[string]change{}, Before: before}
+	rec := restoreRecord{Resource: record, Path: path, SavedAt: now.Format(time.RFC3339), Changed: map[string]restoreChange{}, Before: before}
 	for _, k := range changed {
-		rec.Changed[k] = change{Before: before[k], After: after[k]}
+		rec.Changed[k] = restoreChange{Before: before[k], After: after[k]}
 	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
@@ -732,6 +768,34 @@ func pendingRestores(dir string) ([]string, error) {
 	}
 	sort.Strings(files)
 	return files, nil
+}
+
+// undamaged reports whether file is the record of an unchecked write and Cloudflare now
+// shows the object as it was before that write, or with only the change setup meant.
+func (e *Engine) undamaged(ctx context.Context, file string) bool {
+	raw, err := os.ReadFile(file)
+	var rec restoreRecord
+	if err != nil || json.Unmarshal(raw, &rec) != nil || !strings.HasSuffix(rec.Resource, unchecked) {
+		return false
+	}
+	var live map[string]json.RawMessage
+	if i := strings.LastIndex(rec.Path, "/"); i > 0 && strings.HasSuffix(rec.Path[:i], "/policies") {
+		live, err = e.rawPolicy(ctx, signInTarget{listPath: rec.Path[:i], pol: plan.Policy{ID: stringField(rec.Before, "id")}})
+	} else {
+		live, err = e.rawObject(ctx, "", rec.Path)
+	}
+	if err != nil {
+		return false
+	}
+	meant := []string{"updated_at"}
+	for k, c := range rec.Changed {
+		if !jsonEqual(live[k], c.Before) && !jsonEqual(live[k], c.After) {
+			return false
+		}
+		meant = append(meant, k)
+	}
+	changed, _ := changedKeys(rec.Before, live, meant...)
+	return len(changed) == 0
 }
 
 // idp: POST /accounts/{account_id}/access/identity_providers

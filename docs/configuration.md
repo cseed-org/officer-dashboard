@@ -512,8 +512,11 @@ There is one exception to "never changes what exists". On an install whose
 allow policy lacks that group, and `apply` adds it: one more include, beside the
 groups already there. It does that only when the policy is exactly the one the guide
 describes (Allow, including Officers and Launchpad and nothing else), sends every
-other field back as it read it, compares the policy before and after, and saves a
-restore record if anything else changed. It never removes an include. A reusable
+other field back as it read it, and compares the policy before and after. It saves
+the old values to a `cloudflare-restore-*.json` record in the deploy directory before
+the write, and removes it when nothing else changed. If the write could not be
+checked, the next run compares the record with Cloudflare: it goes on when nothing
+else changed, and stops with the record's path otherwise. It never removes an include. A reusable
 policy that other Access applications also use is not edited (the group would be let
 into those too): the plan prints the step to do by hand instead. Any other policy
 shows as `drift` with what to add yourself.
