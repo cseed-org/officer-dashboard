@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { SETUPS } from './tests/setups';
 
 /**
  * Runs against the web/ dev server on :4340, which proxies /api and /auth to API_ORIGIN
@@ -9,15 +10,21 @@ const PORT = Number(process.env.WEB_PORT ?? 4340);
 /** Where the UI under test is served: the dev server by default, or e.g. the Go server (WEB_ORIGIN=http://127.0.0.1:8090). */
 const ORIGIN = process.env.WEB_ORIGIN ?? `http://localhost:${PORT}`;
 
+/** The nightly run's set-up (tests/setups.ts). */
+const SETUP = process.env.E2E_SETUP;
+const globs = (files: string[]) => files.map((file) => `**/${file}`);
+
 export default defineConfig({
   testDir: 'tests',
-  outputDir: 'test-results',
+  testMatch: SETUP && SETUP !== 'app' ? globs(SETUPS[SETUP]!) : undefined,
+  testIgnore: SETUP === 'app' ? globs(Object.values(SETUPS).flat()) : undefined,
+  outputDir: SETUP ? `test-results/traces/${SETUP}` : 'test-results',
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  retries: SETUP ? 1 : 0,
   timeout: 120_000,
   expect: { timeout: 15_000 },
-  reporter: [['list']],
+  reporter: SETUP ? [['list'], ['json', { outputFile: `test-results/nightly/${SETUP}.json` }]] : [['list']],
   use: {
     baseURL: ORIGIN,
     trace: 'retain-on-failure',

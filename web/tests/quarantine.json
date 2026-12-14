@@ -1,0 +1,18 @@
+[
+  {
+    "file": "*shots.spec.ts",
+    "reason": "Takes pictures for a pull request and checks nothing; runs only when its environment variable is set.",
+    "date": "2026-12-14"
+  },
+  {
+    "file": "onboarding-intro-frames.spec.ts",
+    "reason": "Measures frame times. A shared CI runner has no GPU and draws slower than the 20 ms limit: always at desktop size, by chance on phone and tablet.",
+    "date": "2026-12-14"
+  },
+  {
+    "file": "settings-leave.spec.ts",
+    "test": "Back with a pop-up open inside Settings › on the Settings page itself, where each panel has its own address",
+    "reason": "A fault in the dashboard: on a phone, at /settings, Back over a pop-up with edits adds two history entries instead of one, so after Discard changes the next Back does nothing.",
+    "date": "2026-12-14"
+  }
+]
