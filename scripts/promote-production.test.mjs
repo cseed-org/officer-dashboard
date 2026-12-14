@@ -71,6 +71,7 @@ const REBUILT = `sha256:${'b'.repeat(64)}`;
 // CI recorded CHECKED. A call that matches BREAKS answers, then fails.
 const STUBS = `
 git() { :; }
+node() { command node "$ROOT/$1" "\${@:2}"; }
 unzip() { cat "$2"; }
 docker() {
   case "$*" in
@@ -84,13 +85,13 @@ gh() {
   case "$call" in
     */deployment-branch-policies*) reply='{"branch_policies":[{"name":"main","type":"branch"}]}' ;;
     */environments/production*) reply='{"protection_rules":[{"type":"required_reviewers","reviewers":[{}]}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' ;;
-    *"/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100 "*) reply=$RUNS ;;
+    *"/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100") reply=$RUNS ;;
     */runs/"$RUN_ID"/attempts/"$ATTEMPT"/jobs*) reply=$JOBS ;;
     */runs/"$RUN_ID"/artifacts*) reply=$ARTIFACTS ;;
     */artifacts/1/zip) echo "$RECORDED"; return ;;
     *) return 1 ;;
   esac
-  while (( $# )); do [[ $1 == --jq ]] && filter=$2; shift; done
+  while (( $# )); do case $1 in --jq) filter=$2 ;; --slurp) filter='[.]' ;; esac; shift; done
   jq -rc "$filter" <<< "$reply"
   [[ -z "$BREAKS" || "$call" != *"$BREAKS"* ]]
 }
@@ -109,7 +110,7 @@ function promote({ runs = [{}], publish = 'success', artifacts = [{}], recorded 
     for (const step of workflow.jobs.promote.steps.filter((s) => s.run)) {
       const env = Object.entries(step.env ?? {}).map(([key, value]) => [key, value.replace(/^\$\{\{ steps\.\w+\.outputs\.(\S+) \}\}$/, (_, name) => outputs[name])]);
       const result = spawnSync('bash', [...flags, '-c', STUBS + step.run], { cwd, encoding: 'utf8', env: {
-        ...process.env, COMMIT, IMAGE: 'img', GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', ...Object.fromEntries(env),
+        ...process.env, ROOT: join(import.meta.dirname, '..'), COMMIT, IMAGE: 'img', GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', ...Object.fromEntries(env),
         REVISION: revision, RECORDED: recorded, BREAKS: breaks, RUN_ID: String(workflow_runs.at(-1)?.id), ATTEMPT: String(workflow_runs.at(-1)?.run_attempt),
         RUNS: JSON.stringify({ workflow_runs }),
         JOBS: JSON.stringify({ jobs: [{ name: 'web', conclusion: 'success' }, { name: 'publish', conclusion: publish }] }),

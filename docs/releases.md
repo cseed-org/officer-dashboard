@@ -26,7 +26,11 @@ source tag. Failed or missing publication stops promotion;
 the GitHub Release may exist before image aliases or the attestation are ready. A
 timeout while main CI is still running is routine, not an incident: reruns are
 idempotent, so rerun the failed release-image workflow
-from Actions once CI is green; keep the original release/tag. See
+from Actions once CI is green; keep the original release/tag. A rerun uses the
+workflow file of its release's tag. If that file has no `queue: max` (`v1.1.1` and
+older), a waiting run can be replaced by the next one: before rerunning such a
+release, check that **Actions > Publish release image** shows no waiting or running
+run. See
 [image tags and verification](deployment.md#release-images-and-verification).
 
 ## Before releasing member removal
@@ -141,8 +145,18 @@ images), but refreshing the installed scripts and Compose files means downloadin
 the newer package; see
 [Fresh install](deploy/fresh-install.md#install-from-a-release-package-instead-of-git-clone).
 
-Verify a download with `sha256sum -c SHA256SUMS --ignore-missing`, or its build
-provenance with `gh attestation verify officer-dashboard-X.Y.Z.tar.gz --repo cseed-org/officer-dashboard`.
+The tag of a published release can't move, but its files can be replaced: GitHub's
+immutable releases are off, because packaging attaches the files after publication
+and a rerun replaces them. So verify a download by its build provenance, which shows
+that this repository's packaging workflow built it:
+
+```sh
+gh attestation verify officer-dashboard-X.Y.Z.tar.gz --repo cseed-org/officer-dashboard \
+  --signer-workflow cseed-org/officer-dashboard/.github/workflows/release-package.yml
+```
+
+`sha256sum -c SHA256SUMS --ignore-missing` only finds a damaged download, because
+`SHA256SUMS` can be replaced along with the files.
 
 ### Rerun or backfill a package
 
@@ -197,15 +211,24 @@ must carry a recognized semver update type or the PR stays manual. Minor and
 patch PRs are queued into GitHub's auto-merge queue only if the head is still
 the inspected commit at that moment; they still need every required check and
 any required approval to pass. That check happens once, when the merge is
-queued. A later push by Dependabot runs the workflow again. A later push by
+queued. A later push by Dependabot runs the workflow again, and if the update
+no longer qualifies or can't be read, the workflow withdraws the merge it
+queued, never one a person queued. A later push by
 someone with write access (pressing **Update branch**, for example) is not
 inspected and does not withdraw the queued merge: the PR merges with that
 commit once the checks pass. Pushing to a queued Dependabot branch is
 therefore approving what you pushed. GitHub Actions updates (branches under
-`dependabot/github_actions/`) are never queued, because actions run inside the
-workflows: a person reviews and merges them. Major updates receive the
-`major-update` label — created on the fly if missing — and require manual review
-and merging. PRs with missing, incomplete or unrecognized metadata are left alone. Node upgrades stay on LTS majors; odd-numbered Node majors are excluded from automatic dependency updates.
+`dependabot/github_actions/`) and updates of the release-please CLI (in
+`.github/release-please`) are never queued, because they run inside the
+workflows and no pull request check tries the CLI: a person reviews and merges
+them. Playwright gets a PR of its own, because a person has to move the image in
+`compose.dev.yaml` with it. Updates recognized as major
+receive the `major-update` label — created on the fly if missing — and require
+manual review and merging. PRs with missing, incomplete or unrecognized metadata
+wait for a person too, without a label. Docker updates are often among them:
+Dependabot gives no update type for a new digest or for a tag such as
+`26-bookworm-slim`. A tag with a full version, such as `1.27.5-bookworm`, can have
+one, and then follows the same rules as any other update. Node upgrades stay on LTS majors; odd-numbered Node majors are excluded from automatic dependency updates.
 
 The workflow queues auto-merge with the release App's token, not the default
 `GITHUB_TOKEN`. GitHub records whoever queued auto-merge as the merger, and it
@@ -218,9 +241,9 @@ Dependabot starts on `pull_request` gets no Actions secrets, and it runs the
 PR's own copy of the workflow. `pull_request_target` runs the copy on `main`,
 so a PR cannot change the steps that handle the key. In exchange the workflow
 must never run the PR's code: it checks out the base commit only, installs
-nothing and restores no cache. The key is read by one step, only after the
-update is known to be minor or patch, and the token it mints goes to the
-merge step alone. It runs only for PRs into `main`.
+nothing and restores no cache. The key is read by one step, only when the
+update is known to be minor or patch or a merge is already queued, and the
+token it mints goes to the steps that queue and withdraw the merge alone. It runs only for PRs into `main`.
 `scripts/release-publish.test.mjs` pins these properties, including the exact
 list of steps with each action's inputs and each script's environment
 variables: adding or changing a step fails that test until the list there is

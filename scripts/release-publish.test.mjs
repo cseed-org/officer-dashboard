@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
@@ -16,9 +17,6 @@ test('digest artifact comes from the run-level route, pinned to the validated at
   assert.match(gate.run, /attempts\/\$run_attempt\/jobs/, 'attempt-specific job validation stays');
   assert.match(digest.run, /actions\/runs\/\$RUN_ID\/artifacts/, 'supported run-level artifacts route');
   assert.doesNotMatch(digest.run, /attempts\/\$RUN_ATTEMPT\/artifacts/, 'no unsupported per-attempt artifacts route');
-  assert.match(digest.run, /name="image-digest-\$RUN_ATTEMPT"/, 'attempt pinned in the artifact name');
-  assert.match(digest.run, /\.expired \| not/, 'expired artifacts are excluded');
-  assert.match(digest.run, /length.*!= 1/, 'exactly one matching artifact is required');
   assert.match(digest.run, /actions\/artifacts\/\$artifact_id\/zip/, 'immutable artifact-id download');
   const upload = ci.jobs.publish.steps.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
   assert.equal(upload.with.name, 'image-digest-${{ github.run_attempt }}', 'CI names the artifact with its run attempt');
@@ -27,17 +25,11 @@ test('digest artifact comes from the run-level route, pinned to the validated at
 test('alias precedence compares published stable releases, never bare tags', () => {
   assert.match(promote.run, /repos\/\$GITHUB_REPOSITORY\/releases\?per_page=100/, 'candidates come from the Releases API');
   assert.match(promote.run, /--paginate/, 'releases are paginated');
-  assert.match(promote.run, /\.draft \| not/, 'draft releases excluded');
-  assert.match(promote.run, /\.prerelease \| not/, 'GitHub prereleases excluded');
-  assert.match(promote.run, /\.tag_name/, 'release tags feed the comparison');
   assert.doesNotMatch(promote.run, /repos\/\$GITHUB_REPOSITORY\/tags/, 'bare tags never reserve alias precedence');
-  assert.match(promote.run, /\^v\(0\|\[1-9\]\[0-9\]\*\)/, 'strict stable vX.Y.Z filter stays');
-  assert.match(promote.run, /sort -V/, 'semver-aware comparison stays');
 });
 
 test('exact-version guard fails closed on unresolved registry errors', () => {
   assert.doesNotMatch(promote.run, /imagetools inspect[^\n]*\|\| true/, 'no blanket swallow of lookup failures');
-  assert.match(promote.run, /for try in 1 2 3 4/, 'bounded retries with backoff');
   // N3: absence is a structured registry answer for the exact manifest, not a
   // substring in combined CLI output — an authorization endpoint's own 404
   // must retry and fail closed like any other unresolved error.
@@ -45,22 +37,23 @@ test('exact-version guard fails closed on unresolved registry errors', () => {
   assert.doesNotMatch(promote.run, /imagetools inspect "\$IMAGE:\$VERSION"/, 'the exact-version check does not string-match CLI errors');
   assert.match(promote.run, /https:\/\/ghcr\.io\/token\?scope=repository:\$repo_path:pull/, 'an authenticated pull-scoped registry token');
   assert.match(promote.run, /https:\/\/ghcr\.io\/v2\/\$repo_path\/manifests\/\$VERSION/, 'queries the exact manifest URL');
-  assert.match(promote.run, /"\$status" == 404/, 'absence requires HTTP 404 from the manifest API');
-  assert.match(promote.run, /grep -q MANIFEST_UNKNOWN/, 'absence requires the registry MANIFEST_UNKNOWN error for that ref');
-  assert.match(promote.run, /\[Dd\]ocker-\[Cc\]ontent-\[Dd\]igest/, 'an existing tag is compared by its digest header');
   assert.match(promote.run, /refusing to promote without knowing whether the tag already exists/, 'unresolved errors fail closed');
 });
 
-test('dependabot auto-merge parses metadata with the tested repo script, not runner-incidental PyYAML', () => {
-  const automerge = load('dependabot-automerge.yml');
-  const text = readFileSync(new URL('../.github/workflows/dependabot-automerge.yml', import.meta.url), 'utf8');
-  assert.doesNotMatch(text, /python3|PyYAML|import yaml/, 'no runner-incidental Python dependency');
-  const update = automerge.jobs['dependabot-automerge'].steps.find((step) => step.id === 'update');
-  assert.match(update.run, /node scripts\/dependabot-update-type\.mjs/, 'parses via the tested script');
-  const checkout = automerge.jobs['dependabot-automerge'].steps.find((step) => step.uses?.startsWith('actions/checkout@'));
-  assert.equal(checkout.with.ref, '${{ github.event.pull_request.base.sha }}', 'the parser comes from the trusted base branch');
-  assert.equal(checkout.with['persist-credentials'], false);
-  assert.ok(automerge.jobs['dependabot-automerge'].steps.some((step) => step.uses?.startsWith('actions/setup-node@')), 'pinned Node runtime');
+test('releases publish one at a time, and a waiting one is not replaced by the next', () => {
+  assert.deepEqual(publish.concurrency, { group: 'release-image', queue: 'max', 'cancel-in-progress': false });
+});
+
+test('release-image.mjs makes every promotion decision, and its failure stops the step', () => {
+  for (const [step, calls] of [
+    [gate, ['ci-run <<< "$runs")', 'publish-job <<< "$jobs"']],
+    [digest, ['digest-artifact "$RUN_ATTEMPT" <<< "$artifacts")', 'digest)']],
+    [promote, ['version-tag "$DIGEST" "$status" "$headers" "$body")', 'tags "$VERSION")']],
+  ]) {
+    assert.match(step.run, /^set -euo pipefail\n/);
+    assert.doesNotMatch(step.run, /\|\| true/);
+    for (const call of calls) assert.ok(step.run.includes(`node scripts/release-image.mjs ${call}\n`), call);
+  }
 });
 
 test('dependabot auto-merge is queued by the release App, so the merge starts main CI and release-please', () => {
@@ -74,7 +67,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   const merge = job.steps.find((step) => step.run?.includes('gh pr merge'));
   assert.equal(merge.env.GH_TOKEN, '${{ steps.app.outputs.token }}', 'auto-merge is queued with the App token');
   assert.match(merge.run, /^gh pr merge --auto --squash --match-head-commit "\$HEAD" "\$PR_URL"$/, 'still queued behind required checks, and only if the head is still the inspected commit when it is queued');
-  assert.equal(merge.if, "contains(fromJSON('[\"version-update:semver-minor\",\"version-update:semver-patch\"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/')", 'only minor and patch updates, and never of the actions that workflows run');
+  assert.equal(merge.if, "contains(fromJSON('[\"version-update:semver-minor\",\"version-update:semver-patch\"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/') && !startsWith(github.head_ref, 'dependabot/npm_and_yarn/dot-github/release-please/')", 'only minor and patch updates, and never of the actions or the CLI that workflows run');
 
   // Dependabot-triggered pull_request runs get no Actions secrets, and they
   // run the pull request's copy of this file. pull_request_target runs the
@@ -104,7 +97,8 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
       'permission-contents': 'write',
       'permission-pull-requests': 'write',
     } },
-    { run: 'Queue minor and patch updates behind required checks', env: ['GH_TOKEN', 'PR_URL', 'HEAD'] },
+    { run: 'queue', env: ['GH_TOKEN', 'PR_URL', 'HEAD'] },
+    { run: 'Withdraw the queued merge of an update that no longer qualifies', env: ['GH_TOKEN', 'APP_SLUG', 'PR_NUMBER', 'PR_URL'] },
     { run: 'Mark major updates for manual review', env: ['GH_TOKEN', 'PR_URL'] },
     { run: 'Leave updates without fully recognized semver metadata to a person', env: [] },
   ]);
@@ -113,25 +107,30 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   assert.equal(checkouts.length, 1);
   assert.equal(checkouts[0].with.ref, '${{ github.event.pull_request.base.sha }}');
   assert.equal(checkouts[0].with['persist-credentials'], false);
+  const update = job.steps.find((step) => step.id === 'update');
+  assert.match(update.run, /node scripts\/dependabot-update-type\.mjs/, 'parses via the tested script');
+  assert.doesNotMatch(text, /python3|PyYAML|import yaml/, 'no runner-incidental Python dependency');
   assert.doesNotMatch(text, /pull_request\.head\.(sha|ref)|refs\/pull\/|gh pr checkout|npm (ci|install)|actions\/cache/, 'no head checkout, install or cache');
   for (const step of job.steps.filter((s) => s.run)) {
     assert.doesNotMatch(step.run, /\$\{\{/, 'scripts read event data from the environment, never from an inline expression');
   }
 
-  // The App key is read by one pinned step, only once the update is known to
-  // be minor or patch, and its token is narrowed to what queuing a merge needs.
+  // The App key is read by one pinned step, only to queue a minor or patch update
+  // or withdraw a queued merge, and its token is narrowed to what that needs.
   const app = job.steps.find((step) => step.id === 'app');
   assert.equal(app.uses, release.jobs['release-please'].steps.find((step) => step.id === 'app').uses, 'the same pinned action release-please uses');
-  assert.equal(app.if, merge.if, 'no token for major, unrecognized or GitHub Actions updates');
+  assert.equal(app.if, `${merge.if} || (!cancelled() && github.event.pull_request.auto_merge)`, 'no token for major, unrecognized, GitHub Actions or release-please CLI updates, unless a merge is queued');
   assert.deepEqual(app.with, {
     'app-id': '${{ secrets.RELEASE_APP_ID }}',
     'private-key': '${{ secrets.RELEASE_APP_PRIVATE_KEY }}',
     'permission-contents': 'write',
     'permission-pull-requests': 'write',
   });
-  assert.ok(index(job.steps.find((step) => step.id === 'update')) < index(app) && index(app) < index(merge), 'metadata is inspected before the token exists');
+  assert.ok(index(update) < index(app) && index(app) < index(merge), 'metadata is inspected before the token exists');
   assert.equal(text.match(/secrets\.RELEASE_APP_/g).length, 2, 'the App secrets appear in that step only');
-  assert.equal(text.match(/steps\.app\.outputs\.token/g).length, 1, 'the App token reaches the merge step only');
+  const withdraw = job.steps.find((step) => step.run?.includes('--disable-auto'));
+  assert.equal(withdraw.env.GH_TOKEN, '${{ steps.app.outputs.token }}');
+  assert.equal(text.match(/steps\.app\.outputs\.token/g).length, 2, 'the App token reaches the queue and withdraw steps only');
   for (const step of job.steps.filter((s) => s.uses)) assert.match(step.uses, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/, `${step.uses} is pinned by commit`);
 
   // GITHUB_TOKEN keeps reading the pull request and labelling major updates;
@@ -139,9 +138,62 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   assert.deepEqual(automerge.permissions, { contents: 'read', 'pull-requests': 'write', issues: 'write' });
 });
 
+/** Follows the workflow's own conditions and merge scripts; returns the steps that ran and the gh calls that change auto-merge. */
+function reconcile({ highest, queuedBy, branch = 'dependabot/npm_and_yarn/web/minor-and-patch-1', failed = false }) {
+  const { steps } = load('dependabot-automerge.yml').jobs['dependabot-automerge'];
+  const context = {
+    github: { head_ref: branch, event: { pull_request: { auto_merge: queuedBy ? {} : null } } },
+    steps: { update: { outputs: { highest } } },
+    cancelled: () => false,
+    contains: (list, item) => list.includes(item),
+    fromJSON: JSON.parse,
+    startsWith: (text, prefix) => text.startsWith(prefix),
+  };
+  const ran = [];
+  for (const step of steps.slice(steps.findIndex(({ id }) => id === 'update') + 1)) {
+    // Without a status function in its condition, GitHub skips a step after a failure.
+    const runs = (!failed || /cancelled\(\)/.test(step.if)) && new Function(...Object.keys(context), `return ${step.if}`)(...Object.values(context));
+    if (step.id) context.steps[step.id] = { outcome: runs ? 'success' : 'skipped' };
+    if (!runs) continue;
+    if (!step.run?.includes('gh pr merge')) {
+      if (step.id) ran.push(step.id);
+      continue;
+    }
+    const gh = 'gh() { if [[ "$1" == api ]]; then [[ "$*" == "api repos/o/r/pulls/7 --jq .auto_merge.enabled_by.login" ]] && echo "$QUEUED_BY"; else echo "$*"; fi; }\n';
+    const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', gh + step.run], { encoding: 'utf8', env: {
+      ...process.env, GITHUB_REPOSITORY: 'o/r', PR_NUMBER: '7', PR_URL: 'URL', HEAD: 'HEAD', APP_SLUG: 'cseed-release', QUEUED_BY: queuedBy ?? 'null',
+    } });
+    assert.equal(status, 0, stderr);
+    ran.push(...stdout.split('\n').filter(Boolean));
+  }
+  return ran;
+}
+
+const APP = 'cseed-release[bot]';
+const QUEUE = ['app', 'pr merge --auto --squash --match-head-commit HEAD URL'];
+const WITHDRAW = ['app', 'pr merge --disable-auto URL'];
+for (const [label, state, expected] of [
+  ['a new minor update is queued', { highest: 'version-update:semver-minor' }, QUEUE],
+  ['still minor stays queued', { highest: 'version-update:semver-minor', queuedBy: APP }, QUEUE],
+  ['minor to major is withdrawn', { highest: 'version-update:semver-major', queuedBy: APP }, WITHDRAW],
+  ['minor to unknown is withdrawn', { highest: 'none', queuedBy: APP }, WITHDRAW],
+  ['a GitHub Actions update is withdrawn', { highest: 'version-update:semver-minor', queuedBy: APP, branch: 'dependabot/github_actions/minor-and-patch-1' }, WITHDRAW],
+  ['a release-please CLI update is never queued', { highest: 'version-update:semver-minor', branch: 'dependabot/npm_and_yarn/dot-github/release-please/minor-and-patch-1' }, []],
+  ['an update that could not be read is withdrawn', { failed: true, queuedBy: APP }, WITHDRAW],
+  ["a person's merge is left queued", { highest: 'version-update:semver-major', queuedBy: 'octocat' }, ['app']],
+  ['a major update with nothing queued reads no App key', { highest: 'version-update:semver-major' }, []],
+]) test(`dependabot auto-merge: ${label}`, () => assert.deepEqual(reconcile(state), expected));
+
 test('Dependabot waits a week before it proposes a new version', () => {
   const { updates } = parse(readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8'));
   for (const update of updates) assert.deepEqual(update.cooldown, { 'default-days': 7 }, `${update['package-ecosystem']} ${update.directory}`);
+});
+
+test('Dependabot updates Playwright on its own, and the release-please CLI like the root packages', () => {
+  const { updates } = parse(readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8'));
+  const npm = (directory) => updates.find((update) => update['package-ecosystem'] === 'npm' && update.directory === directory);
+  assert.deepEqual(npm('/web').groups, { 'minor-and-patch': { 'update-types': ['minor', 'patch'], 'exclude-patterns': ['@playwright/test'] } });
+  assert.deepEqual(npm('/.github/release-please'), { ...npm('/'), directory: '/.github/release-please' });
 });
 
 test('release packages attach on publish or a manual tag, with least permissions and pinned actions', () => {
