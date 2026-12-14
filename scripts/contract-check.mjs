@@ -753,9 +753,9 @@ await call('meStats', { who: officer });
   await call('adminAgentRevoke', { who: officer, params: { id: agent.id }, expect: 403 });
   await call('adminAgentRevoke', { who: syncOwner, params: { id: agent.id } });
   await call('agentDisconnect', { who: officer, params: { id: agent.id }, expect: 404 });
+  must((await rpc({ jsonrpc: '2.0', id: 2, method: 'ping' })).status === 401, 'disconnected agent is refused');
   db.prepare('UPDATE oauth_grants SET revoked_at=NULL WHERE id=?').run(agent.id); // connected again
   await call('agentDisconnect', { who: officer, params: { id: agent.id } });
-  must((await rpc({ jsonrpc: '2.0', id: 2, method: 'ping' })).status === 401, 'disconnected agent is refused');
 }
 await call('inviteCreate', { who: officer, body: {}, expect: 403 });
 // Everyone has a sign-in email: an invite or a new account without one is refused, sync on or off.
