@@ -320,7 +320,7 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
           </Field>
           <Field
             id="rq-files"
-            label={f.type === 'reimbursement' ? 'Receipt files' : 'Quote or receipt files'}
+            label={f.type === 'reimbursement' ? 'Receipt files' : 'Quote files'}
             error={errors.files}
             hint={`PDF or photo, up to ${bytes(ATTACHMENT_MAX_BYTES)} each. ${f.type === 'reimbursement' ? 'Reimbursements are paid once a receipt is attached.' : 'You can add the receipt later from the request.'}`}
           >

@@ -85,7 +85,7 @@ test('05-finance-006 05-finance-009: a request promises no message and names no 
   }
 });
 
-test('05-finance-008: files are quotes until the club starts buying, then receipts', async ({ page }) => {
+test('05-finance-008: files are quotes until the purchase is approved, then receipts', async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { kinds: unknown[] };
     w.kinds = [];
@@ -94,7 +94,7 @@ test('05-finance-008: files are quotes until the club starts buying, then receip
   });
   const kinds = () => page.evaluate(() => (window as unknown as { kinds: unknown[] }).kinds);
   await page.route('**/api/requests/req-1/attachments', (r) => json(r, { attachment }));
-  for (const [type, status, kind] of [['club_purchase', 'draft', 'quote'], ['club_purchase', 'approved', 'quote'], ['club_purchase', 'fulfilling', 'receipt'], ['club_purchase', 'fulfilled', 'receipt'], ['reimbursement', 'submitted', 'receipt']] as const) {
+  for (const [type, status, kind] of [['club_purchase', 'draft', 'quote'], ['club_purchase', 'submitted', 'quote'], ['club_purchase', 'approved', 'receipt'], ['club_purchase', 'fulfilling', 'receipt'], ['club_purchase', 'fulfilled', 'receipt'], ['reimbursement', 'submitted', 'receipt']] as const) {
     await page.route('**/api/requests/req-1', (r) => json(r, { request: { ...request, type, status } }));
     await mount(page, 'Request', { id: 'req-1', meId: officer.id });
     await page.locator('#att-files').setInputFiles(file);
@@ -102,7 +102,7 @@ test('05-finance-008: files are quotes until the club starts buying, then receip
   }
 
   await page.route('**/api/requests', (r) => json(r, { request }));
-  for (const [choice, kind] of [['club buys it', 'quote'], ['pay me back', 'receipt']] as const) {
+  for (const [choice, label, kind] of [['club buys it', 'Quote files', 'quote'], ['pay me back', 'Receipt files', 'receipt']] as const) {
     await mount(page, 'RequestForm', {});
     await page.getByLabel(choice).check();
     await page.getByLabel('what is it?').fill('Lanyards');
@@ -111,7 +111,7 @@ test('05-finance-008: files are quotes until the club starts buying, then receip
     await page.getByLabel('budget category').selectOption(account.id);
     await page.getByLabel('Fund', { exact: true }).selectOption(fund.id);
     await page.getByLabel('justification').fill('For the event.');
-    await page.locator('#rq-files').setInputFiles(file);
+    await page.getByLabel(label).setInputFiles(file);
     await page.getByRole('button', { name: 'submit for approval' }).click();
     await expect.poll(kinds, `new ${kind}`).toEqual([kind]);
   }
