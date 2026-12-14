@@ -432,7 +432,7 @@ How it stays safe:
   someone with **Approve sign-in changes** presses **I have checked it** (or approves the changes that
   wait on it). Another edit raises it again.
 - Someone you remove from the group by hand stays removed and is flagged on the Officers page.
-  Someone with **Approve sign-in changes** can press **Restore access** (an owner's email needs an owner).
+  Someone with **Approve sign-in changes** can press **Restore access** on that officer or invite (an owner's email needs an owner).
 
 ### Done by setup
 

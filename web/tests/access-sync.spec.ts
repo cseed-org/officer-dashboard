@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiError, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
+import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiError, InvitesResponse, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
 import { devLogin, devSignIn, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
 
@@ -402,6 +402,37 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await inv.locator('#inv-team input[type=checkbox]').first().check();
   await inv.locator('[data-send-invite]').click();
   await expect(inv.locator('#inv-schoolEmail-error')).toContainText('Enter their school email');
+  expect(errors).toEqual([]);
+});
+
+test('an invite’s email removed in Cloudflare by hand is restored from the invite, after a confirmation', async ({ page }) => {
+  const errors = watchErrors(page);
+  let state = 'removed_by_hand';
+  const sent = await mockSync(page, () => base({}));
+  await page.route('**/api/invites', (r) => r.fulfill({ json: InvitesResponse.parse({
+    dmConfigured: false, accessSync: true,
+    invites: [{
+      id: 'inv-sam', name: 'Sam Lee', discordId: '900000000000000777', subteams: [], invitedBy: null, method: 'link', status: 'pending',
+      dmSentAt: null, dmError: null, createdAt: new Date().toISOString(), expiresAt: null, acceptedAt: null, onboardedAt: null, userId: null,
+      schoolEmail: 'sam@example.org', personalEmail: null, usePersonalEmail: false, accessEmail: 'sam@example.org',
+      access: { email: 'sam@example.org', state },
+    }],
+  }) }));
+  await devLogin(page, 'coordinator');
+  await page.goto('/officers?tab=invites');
+  await settle(page);
+  await page.locator('[data-invites]').getByText('Sam Lee').first().click();
+  const d = openDialog(page);
+  await expect(d.locator('[data-invite-access-state="removed_by_hand"]')).toBeVisible();
+  await d.locator('[data-invite-restore]').click();
+  const ask = page.getByRole('dialog').filter({ hasText: 'on purpose' });
+  await expect(ask).toContainText('sam@example.org');
+  expect(sent).toEqual([]);
+  state = 'adding';
+  await ask.locator('[data-confirm-go]').click();
+  await expect(d.locator('[data-invite-access-state="adding"]')).toBeVisible();
+  await expect(d.locator('[data-invite-restore]')).toHaveCount(0);
+  expect(sent).toEqual([{ path: '/api/admin/access-sync/restore', body: { accessEmail: 'sam@example.org' } }]);
   expect(errors).toEqual([]);
 });
 
