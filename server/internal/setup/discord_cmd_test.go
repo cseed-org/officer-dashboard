@@ -41,7 +41,8 @@ type discordHarness struct {
 	pending    string
 	flushes    int
 	flushedErr error
-	askedFirst bool // the owner question was printed before a flush
+	onFlush    func() // runs just before the owner question
+	askedFirst bool   // the owner question was printed before a flush
 	now        time.Time
 	answers    []func(printed string) string
 	prompts    []string
@@ -135,6 +136,9 @@ func (h *discordHarness) run(args ...string) hostResult {
 		Now:     func() time.Time { return h.now },
 		FlushInput: func(int) error {
 			h.flushes++
+			if h.onFlush != nil {
+				h.onFlush()
+			}
 			h.askedFirst = h.askedFirst || strings.Contains(errb.String(), "Type yes")
 			if h.flushedErr != nil {
 				return h.flushedErr
@@ -913,5 +917,22 @@ func TestConnectCopiesNoBackupWebhookKeptElsewhere(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(h.dir, "secrets/backup/discord-webhook-url")); !errors.Is(err, fs.ErrNotExist) {
 		t.Error("a backup webhook file was written")
+	}
+}
+
+// Stopping at the owner question loses nothing: the webhook Discord made is already kept.
+func TestConnectWritesTheWebhookBeforeTheOwnerQuestion(t *testing.T) {
+	h := connected(t)
+	h.onFlush = func() {
+		for _, rel := range []string{"secrets/app/discord-webhook-url", "secrets/backup/discord-webhook-url"} {
+			checkSecretFile(t, h, rel, h.f.Webhooks()[0].URL)
+		}
+		if h.env("dashboard.env", "DISCORD_WEBHOOK_URL_FILE") == "" || h.env("backup.env", "DISCORD_WEBHOOK_URL_FILE") == "" {
+			t.Error("the env files do not name the webhook files yet")
+		}
+	}
+	h.approve()
+	if r := h.run("connect", "--deploy-dir", h.dir); r.code != 0 || h.flushes != 1 {
+		t.Fatalf("%d, %d questions\n%s\n%s", r.code, h.flushes, r.stdout, r.stderr)
 	}
 }
