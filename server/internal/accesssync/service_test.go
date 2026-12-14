@@ -628,3 +628,40 @@ func TestTheWorkerRetriesARevokeAtItsOwnTime(t *testing.T) {
 	}
 	t.Fatalf("not retried; revoked = %v, attempts = %v", e.fake.Revoked(), e.scalar(`SELECT attempts FROM access_sync_revocations`))
 }
+
+// Pause pressed during a pass: nothing more is sent, but a write already made is read back.
+func TestPauseStopsAPassThatIsRunning(t *testing.T) {
+	for _, c := range []struct{ at, calls, after string }{
+		{"intents", "GET GET", "GET GET PUT GET REVOKE REVOKE"},
+		{"put", "GET GET PUT GET", "GET REVOKE REVOKE"},
+		{"revoke", "GET GET PUT GET REVOKE", "GET REVOKE"},
+	} {
+		t.Run(c.at, func(t *testing.T) {
+			e := newEnv(t)
+			e.started(five)
+			e.exec(`INSERT INTO access_sync_revocations(email,queued_at) VALUES('queued@example.org',0)`)
+			e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+			e.svc.hook = func(step string) error {
+				if step == c.at {
+					e.exec(`UPDATE access_sync_state SET paused=1, paused_reason='owner'`)
+				}
+				return nil
+			}
+			if err := e.pass(); err != nil {
+				t.Fatal(err)
+			}
+			if got := methods(e.fake.Calls()); got != c.calls {
+				t.Fatalf("calls = %q, want %q", got, c.calls)
+			}
+			e.svc.hook = nil
+			e.fake.Reset()
+			e.exec(`UPDATE access_sync_state SET paused=0, paused_reason=NULL`)
+			if err := e.pass(); err != nil {
+				t.Fatal(err)
+			}
+			if got := methods(e.fake.Calls()); got != c.after || has(e.fake.Emails(), "priya@example.org") {
+				t.Fatalf("after the resume: calls = %q, want %q; group %v", got, c.after, e.fake.Emails())
+			}
+		})
+	}
+}

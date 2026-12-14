@@ -705,7 +705,8 @@ What the take-over does and doesn't do:
 ### Pause, roll the token, turn it off
 
 - **Pause:** someone with **Approve sign-in changes** presses **Pause sync** in the **Cloudflare access** panel (Settings → Sign-in list). Nothing reaches Cloudflare
-  until someone with that permission resumes it, across restarts too.
+  until someone with that permission resumes it, across restarts too. Only a write already on its way
+  is finished, with its read-back.
 - **Roll the token** (a leak, or the expiry warning): **API Tokens** → the token → **Roll**,
   write the new value to the file as above, restart the dashboard.
 - **Turn it off:** remove `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE` and

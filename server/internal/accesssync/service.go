@@ -438,6 +438,11 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 		s.Log.Warn("access sync: the group changed while planning; nothing written, planning again", "aborts", s.aborts)
 		return gen, true, nil
 	}
+	// Someone may have paused the sync during this pass: stop here, or finish the write below
+	// with its read-back.
+	if cur, err := s.DB.Read().AccessSyncState(ctx); err != nil || pausedCheck(cur) {
+		return gen, false, err
+	}
 	// From here the group may differ from the planning read: forget it, so a take-over waits for
 	// a read after this write (review F-2). A verified write puts the read-back in its place.
 	s.forgetRead()
@@ -809,6 +814,9 @@ func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
 				return s.audit(ctx, w, "access.revoke_cancelled", r.Email, map[string]any{"email": r.Email}, now.UnixMilli())
 			})
 			continue
+		}
+		if st, err := s.DB.Read().AccessSyncState(ctx); err != nil || pausedCheck(st) {
+			return
 		}
 		result, err := s.Client.RevokeUser(ctx, r.Email)
 		if serr := s.step("revoke"); serr != nil {

@@ -784,7 +784,8 @@ call is made.
   The real responses are recorded by `access_sync_contract_test.go` and parsed with both
   contracts by `scripts/access-sync-contract.test.mjs`. Plan items carry `takenOver`, and `access.removed` rows `takenOver: true`.
 - **Pause:** POST `/pause` and `/resume` (owners) switch every Cloudflare call off and on, and
-  survive restarts. The worker pauses itself when a write doesn't read back as planned, the
+  survive restarts. A pass that is running stops before its next write or session ending; a write
+  already sent is still read back. The worker pauses itself when a write doesn't read back as planned, the
   group is gone (404), Cloudflare refuses a write as malformed (400), or the worker hits an
   internal error (`internal_error`: a panic is caught, the rest of the dashboard keeps running).
 - **Failures:** retried after 1, 5 and 15 minutes, then hourly (each queued session ending at its
