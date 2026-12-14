@@ -280,3 +280,13 @@ test('links only: the result asks to share them and does not promise email', asy
   await expect(page.locator('[data-invite-result]')).toContainText('Nothing was emailed, so share the links below.');
   await expect(page.locator('[data-invite-result]')).not.toContainText('on their way');
 });
+
+test('an invite sent again by email takes the old link off the Invites tab', async ({ page }) => {
+  const { send, copy } = await fakeInvites(page);
+  await send('Just give me the links to share');
+  await page.keyboard.press('Escape');
+  await expect(copy).toBeVisible();
+  await send('Email each builder their link');
+  await page.keyboard.press('Escape');
+  await expect(copy).toHaveCount(0);
+});

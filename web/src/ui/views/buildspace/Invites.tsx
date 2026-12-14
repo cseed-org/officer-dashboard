@@ -99,11 +99,12 @@ export function InvitesPanel({
     active: b.accounts.filter((a) => a.status === "active").length,
     onboarded: b.accounts.filter((a) => a.onboardedAt !== null).length,
   };
+  const linkOf = (a: LaunchpadAccount) => (a.status === "invited" && !a.inviteExpired ? links[a.id] : undefined);
   const copy = (a: LaunchpadAccount) => void copyText(links[a.id]!).then((ok) => setNotice(ok ? "Invite link copied." : links[a.id]!));
   const actions = (a: LaunchpadAccount) => {
     const items: MenuItem[] = [];
     if (canManageLaunchpad && !readOnly && a.status === "invited") items.push({ label: "Resend invite (new link)", onSelect: () => void resend(a) });
-    if (links[a.id]) items.push({ label: "Copy invite link", onSelect: () => copy(a) });
+    if (linkOf(a)) items.push({ label: "Copy invite link", onSelect: () => copy(a) });
     if (canManageLaunchpad) items.push(...accessItems(a, a.name || a.email, act));
     return items;
   };
@@ -168,7 +169,7 @@ export function InvitesPanel({
         const items = actions(a);
         return (
           <span class="tidy-invite-actions">
-            {links[a.id] && (
+            {linkOf(a) && (
               <button type="button" class="btn btn--small" data-copy-link onClick={() => copy(a)}>
                 Copy link
               </button>
@@ -216,7 +217,8 @@ export function InvitesPanel({
             accounts={b.accounts}
             cohortId={cohort.id}
             done={(res) => {
-              const l: InviteLinks = {};
+              // Each of these has a new link now, sent here or only by email: the old one is dead.
+              const l: InviteLinks = Object.fromEntries(res.accounts.map((a) => [a.id, ""]));
               for (const x of res.links) l[x.accountId] = x.url;
               addLinks(l);
               reload();
