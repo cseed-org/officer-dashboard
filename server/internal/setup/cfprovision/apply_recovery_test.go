@@ -264,3 +264,28 @@ func TestAMissingZoneIsTheOnlyBlocker(t *testing.T) {
 		}
 	}
 }
+
+func TestACreatedButUnconfirmedResourceIsReported(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	r.acct.OnWrite(func(req cffake.Request) {
+		if req.Path == acctPath+"/cfd_tunnel" {
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/zones", Status: 400})
+		}
+	})
+	out, err := r.apply(context.Background())
+	res, _ := r.acct.Route(acctPath + "/cfd_tunnel")
+	tunnels := res.Result.([]any)
+	id := tunnels[len(tunnels)-1].(map[string]any)["id"].(string)
+	if err == nil || !strings.Contains(err.Error(), id) {
+		t.Errorf("the error does not name tunnel %s: %v", id, err)
+	}
+	if out.Unconfirmed == nil || out.Unconfirmed.ID != id || !strings.Contains(out.Unconfirmed.Step, "create tunnel") {
+		t.Errorf("unconfirmed = %+v", out.Unconfirmed)
+	}
+	// A policy that was there before is not reported as created.
+	r = existingRig(t, cffake.BeforeSignIn())
+	r.acct.Inject(cffake.Injection{Method: http.MethodPut, Path: acctPolicies + "/pol-site", Status: 400})
+	if out, err := r.apply(context.Background()); err == nil || out.Unconfirmed != nil {
+		t.Errorf("err = %v, unconfirmed = %+v", err, out.Unconfirmed)
+	}
+}
