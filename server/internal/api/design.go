@@ -883,10 +883,11 @@ func (c *Ctx) designFileDownload() error {
 		return notFoundErr("Record not found")
 	}
 	// Drive files are streamed through here too: officers never need access to the drive.
-	if f.Storage != c.S.storageKind(ctx) {
+	st := c.S.storeFor(ctx, f.Storage)
+	if st == nil {
 		return files.ErrUnavailable
 	}
-	file, err := c.S.cfg.Files.Get(ctx, f.StorageKey)
+	file, err := st.Get(ctx, f.StorageKey)
 	if err != nil {
 		return err
 	}
