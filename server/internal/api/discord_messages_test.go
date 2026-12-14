@@ -381,3 +381,11 @@ func TestDiscordTeamDeleteDMsAreBuiltBeforeTheDeleteAndSentOnlyAfterCommit(t *te
 		t.Fatalf("unexpected recipients: %v", dm.sent)
 	}
 }
+
+// The alert is about emails an owner took over, not the group (accesssync TakeOver).
+func TestTheTakeOverMessageIsAboutEmails(t *testing.T) {
+	m, ok := discordMessageByID("access-sync-taken-over")
+	if !ok || !strings.Contains(m.Label, "emails") || strings.Contains(m.Label+m.Description, "took over the configured") {
+		t.Fatalf("message = %+v", m)
+	}
+}
