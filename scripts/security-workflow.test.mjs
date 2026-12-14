@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 
@@ -34,16 +34,15 @@ test('dependency review, doc links and the PR title run inside the required npm-
   assert.deepEqual([title.run, title.env], [standalone.run, standalone.env], 'the same rule as pr-title.yml');
 });
 
-test('no second workflow reviews dependencies or checks doc links', () => {
-  const workflows = new URL('../.github/workflows/', import.meta.url);
-  const running = (what) => readdirSync(workflows).filter((file) => readFileSync(new URL(file, workflows), 'utf8').includes(what));
-  assert.deepEqual(running('actions/dependency-review-action@'), ['security.yml']);
-  assert.deepEqual(running('scripts/check-doc-links.'), ['security.yml']);
+test('the separate dependency review and docs workflows stay deleted', () => {
+  for (const file of ['dependency-review.yml', 'docs.yml']) {
+    assert.equal(existsSync(new URL(`../.github/workflows/${file}`, import.meta.url)), false, file);
+  }
 });
 
 test('a pull request fails on high npm advisories, main and the weekly run on any', () => {
   const audit = security.jobs['npm-audit'].steps.at(-1); // last, so a red audit skips no other check
-  assert.equal(audit.if, undefined);
+  assert.equal(audit.if, '${{ !cancelled() }}');
   assert.equal(audit.run, "npm audit --omit=dev --audit-level=${{ github.event_name == 'pull_request' && 'high' || 'low' }}");
 });
 

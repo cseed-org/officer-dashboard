@@ -125,5 +125,5 @@ jobs:
           fi
           echo "PR title is a conventional commit: $TITLE"
       - name: Audit production dependencies
-        # An advisory below high doesn't hold up a pull request; main and the weekly run report it.
+        if: ${{ !cancelled() }}
         run: npm audit --omit=dev --audit-level=${{ github.event_name == 'pull_request' && 'high' || 'low' }}
