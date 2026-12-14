@@ -94,6 +94,22 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
   expect(deletes).toBe(1);
   await expect(card(page).locator('[data-org-google="not-connected"]')).toBeVisible();
   await expect(card(page).locator('[data-org-google-note]')).toContainText('disconnected');
+  await expect(card(page).locator('[data-org-google-note]')).not.toContainText('myaccount.google.com');
+
+  // A grant left at Google (another connection uses the account): where to remove it.
+  await page.unroute('**/api/settings/org-google/status');
+  await mockStatus(page, STATES.connected!);
+  await page.reload();
+  await settle(page);
+  await page.unroute('**/api/settings/org-google');
+  await page.route('**/api/settings/org-google', (route) =>
+    route.request().method() === 'DELETE'
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...STATES['not-connected'], grantKept: true }) })
+      : route.fallback(),
+  );
+  await card(page).locator('[data-org-google-disconnect]').click();
+  await confirm.locator('[data-confirm-org-disconnect]').click();
+  await expect(card(page).locator('[data-org-google-note]')).toContainText('myaccount.google.com/connections');
 
   // Revoked access or a failing sync: a warning and Reconnect.
   for (const name of ['needs-reconnect', 'sync-error'] as const) {
