@@ -6,6 +6,7 @@ import (
 )
 
 func TestMyHostingStats(t *testing.T) {
+	t.Parallel()
 	db, err := OpenReady(t.TempDir() + "/stats.db")
 	if err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 
 // M-098: the hourly purge also removes portal sessions past their expiry.
 func TestPurgeExpiredSessionsIncludesPortalSessions(t *testing.T) {
+	t.Parallel()
 	db, err := OpenReady(t.TempDir() + "/purge.db")
 	if err != nil {
 		t.Fatal(err)

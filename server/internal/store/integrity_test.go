@@ -108,6 +108,7 @@ func (x *tdb) status(id string) (status, memo string) {
 }
 
 func TestPostingAJournalEntry(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	k := x.key()
 	x.posted(k, 5000)
@@ -139,6 +140,7 @@ func TestPostingAJournalEntry(t *testing.T) {
 }
 
 func TestDraftsAreEditable(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	k := x.key()
 	x.draft(k, "2026-09-15")
@@ -152,6 +154,7 @@ func TestDraftsAreEditable(t *testing.T) {
 }
 
 func TestPostedEntriesAreImmutable(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	k := x.key()
 	x.posted(k, 5000)
@@ -168,6 +171,7 @@ func TestPostedEntriesAreImmutable(t *testing.T) {
 }
 
 func TestReversalReferencesPostedEntry(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	k := x.key()
 	x.posted(k, 5000)
@@ -186,6 +190,7 @@ func TestReversalReferencesPostedEntry(t *testing.T) {
 // REPLACE deletes the conflicting row without firing DELETE triggers when recursive_triggers
 // is off, so the INSERT guards must look at existing rows.
 func TestReplaceAndUpsertCannotRewritePostedBooksOrAuditLog(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	k := x.key()
 	x.posted(k, 100)
@@ -224,6 +229,7 @@ func TestReplaceAndUpsertCannotRewritePostedBooksOrAuditLog(t *testing.T) {
 }
 
 func TestAuditLogIsAppendOnly(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	k := x.key()
 	x.must(`INSERT INTO audit_log (id, action, entity_type, entity_id) VALUES (?, 'request.approve', 'purchase_request', 'r1')`, k)
@@ -232,6 +238,7 @@ func TestAuditLogIsAppendOnly(t *testing.T) {
 }
 
 func TestJournalLineAmounts(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	k := x.key()
 	x.draft(k, "2026-09-15")
@@ -248,6 +255,7 @@ func TestJournalLineAmounts(t *testing.T) {
 }
 
 func TestMoneyColumnsHoldIntegerCents(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	insert := func(unit, tax, total any) error {
 		return x.run(`INSERT INTO purchase_requests (id, number, requester_id, type, title, vendor, quantity, unit_cost_cents, tax_ship_cents, total_cents, expense_account_id, fund_id, justification)
@@ -267,6 +275,7 @@ func TestMoneyColumnsHoldIntegerCents(t *testing.T) {
 }
 
 func TestBudgetsAreUniquePerAccountFundYear(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	ins := func(id string) error {
 		return x.run(`INSERT INTO budgets (id, fiscal_year, account_id, fund_id, amount_cents) VALUES (?, 2060, 'cash', NULL, 100)`, id)
@@ -280,6 +289,7 @@ func TestBudgetsAreUniquePerAccountFundYear(t *testing.T) {
 }
 
 func TestBackendGuards(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	// Historical ranks no longer impose a last-director invariant.
 	x.must(`INSERT INTO users (id, discord_id, name, role) VALUES ('dir1', '100000000000000010', 'Dir', 'director')`)
@@ -304,11 +314,13 @@ func TestBackendGuards(t *testing.T) {
 }
 
 func TestForeignKeysAreOn(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	x.rejects("FOREIGN KEY", `INSERT INTO approvals (id, request_id, director_id, decision) VALUES ('a', 'nope', 'u1', 'approved')`)
 }
 
 func TestMigrationsAreIdempotentAndReaderSeesWriterCommits(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/m.db"
 	d, err := Open(path)
 	if err != nil {

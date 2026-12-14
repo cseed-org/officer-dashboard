@@ -9,6 +9,7 @@ import (
 // A panic inside a Write callback still reaches the caller, unchanged, and the single writer
 // connection is given back: the next write runs (it used to block forever).
 func TestWritePanicRollsBackAndFreesTheWriter(t *testing.T) {
+	t.Parallel()
 	db, err := OpenReady(t.TempDir() + "/panic.db")
 	if err != nil {
 		t.Fatal(err)

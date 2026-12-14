@@ -6,6 +6,7 @@ import (
 )
 
 func TestBootstrapOwnerIsIdempotentAndIgnoredAfterTransfer(t *testing.T) {
+	t.Parallel()
 	db, err := OpenReady(t.TempDir() + "/owner.db")
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +54,7 @@ func TestBootstrapOwnerIsIdempotentAndIgnoredAfterTransfer(t *testing.T) {
 	}
 }
 func TestBootstrapOwnerUpsertsInactiveExistingAccount(t *testing.T) {
+	t.Parallel()
 	db, err := OpenReady(t.TempDir() + "/owner.db")
 	if err != nil {
 		t.Fatal(err)
@@ -73,6 +75,7 @@ func TestBootstrapOwnerUpsertsInactiveExistingAccount(t *testing.T) {
 	}
 }
 func TestLastOwnerDatabaseGuards(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	x.must(`INSERT INTO users(id,discord_id,name,role,active,is_owner) VALUES('owner','123456789012345678','Owner','leadership',1,1)`)
 	x.must(`INSERT INTO users(id,discord_id,name,role) VALUES('leader','123456789012345679','Leader','leadership')`)

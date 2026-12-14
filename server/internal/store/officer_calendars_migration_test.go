@@ -6,6 +6,7 @@ import (
 )
 
 func TestOfficerCalendarModeUpgrade(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0053")
 	must(`INSERT INTO users(id,discord_id,name,email,role,is_owner,active) VALUES('mode-user','100000000000000090','Officer','officer@example.org','officer',0,1)`)
 	if err := migrate(context.Background(), db); err != nil {

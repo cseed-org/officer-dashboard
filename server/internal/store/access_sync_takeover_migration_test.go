@@ -11,6 +11,7 @@ import (
 // previous image reads a taken-over row as an ordinary account email it added, so it goes
 // through the same guards; only Release is unavailable there.
 func TestAccessSyncTakeOverMigrationIsAdditive(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0042")
 	must(`INSERT INTO access_sync_members(email,state,added_at,changed_at,note,source) VALUES
 	 ('a@example.org','added',1,1,NULL,'account'),('b@example.org','removing',1,2,NULL,NULL),('c@example.org','missing',1,3,'removed in Cloudflare by hand','invite')`)
@@ -41,6 +42,7 @@ func TestAccessSyncTakeOverMigrationIsAdditive(t *testing.T) {
 // Release forgets only a taken-over row that is still only recorded: never one a pass is
 // removing, one marked removed by hand, or one that wasn't taken over.
 func TestReleaseForgetsOnlyARecordedTakeOver(t *testing.T) {
+	t.Parallel()
 	db, err := OpenReady(t.TempDir() + "/release.db")
 	if err != nil {
 		t.Fatal(err)

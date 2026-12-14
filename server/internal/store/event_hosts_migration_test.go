@@ -10,6 +10,7 @@ import (
 // Migration 0054 keeps an event's host officer as its lead, makes whoever created a hostless
 // event its lead, and moves the one host team into the host teams.
 func TestEventHostsMigrationBackfillsLeadAndTeams(t *testing.T) {
+	t.Parallel()
 	db, err := sql.Open(driverName, "file:"+t.TempDir()+"/upgrade.db")
 	if err != nil {
 		t.Fatal(err)

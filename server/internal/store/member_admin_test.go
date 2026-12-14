@@ -19,6 +19,7 @@ func openMemberAdminDB(t *testing.T) *DB {
 }
 
 func TestMemberStatusRoundTripAndExpiry(t *testing.T) {
+	t.Parallel()
 	db := openMemberAdminDB(t)
 	ctx := context.Background()
 	by := "user-director"
@@ -111,6 +112,7 @@ func TestMemberStatusRoundTripAndExpiry(t *testing.T) {
 }
 
 func TestMemberFlagsRoundTrip(t *testing.T) {
+	t.Parallel()
 	db := openMemberAdminDB(t)
 	ctx := context.Background()
 	by := "user-leadership"
@@ -145,6 +147,7 @@ func TestMemberFlagsRoundTrip(t *testing.T) {
 // ReplaceMembers wipes and refills the mirror; a removed member's own tables survive, and
 // the refill does not bring the person back while their removal stands.
 func TestReplaceMembersSkipsRemovedAndKeepsStatus(t *testing.T) {
+	t.Parallel()
 	db := openMemberAdminDB(t)
 	ctx := context.Background()
 	err := db.Write(ctx, func(q *Queries) error {
@@ -183,6 +186,7 @@ func TestReplaceMembersSkipsRemovedAndKeepsStatus(t *testing.T) {
 }
 
 func TestEraseAnonymizesOneMembersGuestRows(t *testing.T) {
+	t.Parallel()
 	db := openMemberAdminDB(t)
 	ctx := context.Background()
 	if _, err := db.W.Exec(`INSERT INTO events(id,name,starts_at) VALUES('e1','Event','2026-01-01T00:00:00Z'),('e2','Other','2026-01-02T00:00:00Z')`); err != nil {
@@ -245,6 +249,7 @@ func TestEraseAnonymizesOneMembersGuestRows(t *testing.T) {
 // Delete scrubs the member's snapshots from the audit log through the redaction-only
 // exception; every other update stays impossible.
 func TestScrubMemberAuditRedactsOnlySnapshots(t *testing.T) {
+	t.Parallel()
 	db := openMemberAdminDB(t)
 	ctx := context.Background()
 	mk := func(id, action, entityType, entityID, before, after string) {
@@ -306,6 +311,7 @@ func TestScrubMemberAuditRedactsOnlySnapshots(t *testing.T) {
 // The redaction exception names every audit_log column, so a column added later has to be added
 // to the trigger too; otherwise it could be rewritten along with a redaction.
 func TestAuditRedactionCoversEveryColumn(t *testing.T) {
+	t.Parallel()
 	db := openMemberAdminDB(t)
 	if _, err := db.W.Exec(`INSERT INTO audit_log(id,action,entity_type,entity_id,after_json) VALUES('x1','member.updated','member','p1','{}'),('x2','member.deleted','member','p1',NULL)`); err != nil {
 		t.Fatal(err)
@@ -339,6 +345,7 @@ func TestAuditRedactionCoversEveryColumn(t *testing.T) {
 // A removal that was interrupted before D1 answered doesn't hide a member D1 still has, and the
 // refill never drops its saved copy: D1 may still run the delete (cfsync settles it later).
 func TestReplaceMembersKeepsAnUnconfirmedRemoval(t *testing.T) {
+	t.Parallel()
 	db := openMemberAdminDB(t)
 	ctx := context.Background()
 	for _, id := range []string{"p-kept", "p-gone"} {

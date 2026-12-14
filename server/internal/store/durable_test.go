@@ -9,6 +9,7 @@ import (
 
 // WriteDurable commits with synchronous=FULL and leaves the writer as it was.
 func TestWriteDurableCommitsAndRestoresTheWriter(t *testing.T) {
+	t.Parallel()
 	d, err := OpenReady(filepath.Join(t.TempDir(), "durable.db"))
 	if err != nil {
 		t.Fatal(err)

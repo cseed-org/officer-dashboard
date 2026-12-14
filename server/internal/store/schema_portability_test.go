@@ -9,6 +9,7 @@ import (
 )
 
 func TestMigratedSchemaHasNoAppFunctions(t *testing.T) {
+	t.Parallel()
 	db, err := Open(filepath.Join(t.TempDir(), "schema.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -35,6 +36,7 @@ func TestMigratedSchemaHasNoAppFunctions(t *testing.T) {
 }
 
 func TestMigratedDatabaseWorksWithoutAppFunctions(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "backup.db")
 	db, err := Open(path)
 	if err != nil {
@@ -72,6 +74,7 @@ func TestMigratedDatabaseWorksWithoutAppFunctions(t *testing.T) {
 }
 
 func TestAuditCursorIndexReplacesCreatedIndex(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	var redundant int
 	if err := x.db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='index' AND name='audit_created_idx'`).Scan(&redundant); err != nil {

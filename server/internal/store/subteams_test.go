@@ -19,6 +19,7 @@ func teamsDB(t *testing.T) (*DB, context.Context) {
 }
 
 func TestTeamNamesAreTrimmedBoundedAndUniqueIgnoringCase(t *testing.T) {
+	t.Parallel()
 	db, ctx := teamsDB(t)
 	err := db.Write(ctx, func(w *Queries) error {
 		team, err := w.CreateSubteam(ctx, "t-ops", "  Operations  ", false)
@@ -98,6 +99,7 @@ func teamsOf(t *testing.T, ctx context.Context, w *Queries, user string) string 
 
 // A new install has no teams at all: migration 0044 removes the Design row 0008 added.
 func TestNewInstallHasNoTeams(t *testing.T) {
+	t.Parallel()
 	db, ctx := teamsDB(t)
 	teams, err := db.Read().Subteams(ctx)
 	if err != nil || len(teams) != 0 {
@@ -106,6 +108,7 @@ func TestNewInstallHasNoTeams(t *testing.T) {
 }
 
 func TestMembershipsAddRemoveAndReplace(t *testing.T) {
+	t.Parallel()
 	db, ctx := teamsDB(t)
 	err := db.Write(ctx, func(w *Queries) error {
 		teamFixture(t, ctx, w)
@@ -161,6 +164,7 @@ func TestMembershipsAddRemoveAndReplace(t *testing.T) {
 
 // Design powers follow the switch on any of a person's teams, never a team's name.
 func TestDesignerComesFromAnySwitchedOnTeam(t *testing.T) {
+	t.Parallel()
 	db, ctx := teamsDB(t)
 	err := db.Write(ctx, func(w *Queries) error {
 		teamFixture(t, ctx, w)
@@ -227,6 +231,7 @@ func TestDesignerComesFromAnySwitchedOnTeam(t *testing.T) {
 }
 
 func TestDeleteTeamReassignsAndKeepsTheLastTeam(t *testing.T) {
+	t.Parallel()
 	db, ctx := teamsDB(t)
 	err := db.Write(ctx, func(w *Queries) error {
 		teamFixture(t, ctx, w)
@@ -320,6 +325,7 @@ func TestDeleteTeamReassignsAndKeepsTheLastTeam(t *testing.T) {
 
 // Before setup is complete the last team can be removed, leaving none.
 func TestLastUnusedTeamCanGoBeforeSetupCompletes(t *testing.T) {
+	t.Parallel()
 	db, ctx := teamsDB(t)
 	err := db.Write(ctx, func(w *Queries) error {
 		if _, err := w.CreateSubteam(ctx, "t-ops", "Operations", false); err != nil {
@@ -340,6 +346,7 @@ func TestLastUnusedTeamCanGoBeforeSetupCompletes(t *testing.T) {
 
 // A team invitee reaches a person through each of their teams, and their address is sent once.
 func TestCalendarTeamInviteesUseMemberships(t *testing.T) {
+	t.Parallel()
 	db, ctx := teamsDB(t)
 	err := db.Write(ctx, func(w *Queries) error {
 		teamFixture(t, ctx, w)

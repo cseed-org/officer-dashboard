@@ -13,6 +13,7 @@ import (
 // existing sign-in email, and derives a sign-in email from the school email for people who
 // had none, skipping and listing the ones that would collide.
 func TestSignInEmailMigration(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0046")
 	must(`INSERT INTO subteams(id,name) VALUES('t1','Events')`)
 	user := func(id, discord, access string) {
@@ -107,6 +108,7 @@ func TestSignInEmailMigration(t *testing.T) {
 // The sign-in email is stored by one function. Anything else that wrote the column could
 // leave it different from the school or personal email it is derived from.
 func TestOnlyOneFunctionWritesAccessEmail(t *testing.T) {
+	t.Parallel()
 	write := regexp.MustCompile(`(?is)(UPDATE\s+(users|invites|` + "`" + `\+table\+` + "`" + `)\s+SET\b[^;` + "`" + `]*?\baccess_email\s*=)|(INSERT\s+INTO\s+(users|invites)\s*\([^)]*\baccess_email\b)|("access_email",\s*p\.)`)
 	root := filepath.Join("..", "..")
 	found := 0
@@ -136,6 +138,7 @@ func TestOnlyOneFunctionWritesAccessEmail(t *testing.T) {
 
 // Every write of an input recomputes the result in the same transaction.
 func TestAccessEmailFollowsItsInputs(t *testing.T) {
+	t.Parallel()
 	db, err := OpenReady(filepath.Join(t.TempDir(), "derive.db"))
 	if err != nil {
 		t.Fatal(err)
