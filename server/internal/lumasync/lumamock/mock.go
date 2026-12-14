@@ -65,7 +65,11 @@ type Server struct {
 	Bodies map[string][]map[string]any
 	Secret string // the webhook secret /v2/webhooks/create returns
 	// Lenient lets a test send a request the spec refuses without failing; it still gets 400.
-	Lenient  bool
+	Lenient bool
+	// After, when set, runs once Luma has done an operation and before its answer is sent. A
+	// status other than 0 is sent in place of the answer: the operation happened, its caller
+	// does not learn the result.
+	After    func(op string) int
 	HookURL  string
 	Webhooks map[string]map[string]any // id → the webhook as /v1/webhooks/list shows it
 	PageSize int
@@ -183,6 +187,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.Bodies[name] = append(s.Bodies[name], body)
 	out, status, msg := s.answer(r, body)
 	s.mu.Unlock()
+	if s.After != nil {
+		if st := s.After(name); st != 0 {
+			status, msg = st, "mock failure"
+		}
+	}
 	if status != 200 {
 		s.fail(w, status, msg)
 		return
