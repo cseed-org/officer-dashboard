@@ -113,7 +113,6 @@ func (s *Service) alert(ctx context.Context, key, message string) {
 var (
 	dayNameRE  = regexp.MustCompile(`^dashboard-(\d{4}-\d{2}-\d{2})\.db\.gz\.age$`)
 	manifestRE = regexp.MustCompile(`^dashboard-\d{4}-(?:W\d{2}|\d{2}(?:-\d{2})?)\.json$`)
-	shaRE      = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	backupMIME = "application/octet-stream"
 )
 
@@ -257,8 +256,7 @@ func (s *Service) RunOnce(ctx context.Context) error {
 	return nil
 }
 
-// errPermanent marks upload failures that can never succeed on retry (a corrupt outbox
-// pair, or a different file already in Drive under the same name).
+// errPermanent marks upload failures that can never succeed on retry (a corrupt outbox pair).
 var errPermanent = errors.New("will not succeed on retry")
 
 // reject sets a permanently failed pair aside (<name>.rejected) so later passes and the
@@ -347,20 +345,33 @@ func (s *Service) uploadCopy(ctx context.Context, store Store, p pending, kind s
 	}
 	sha, size := p.manifest.SHA256, p.manifest.Size
 	if existing != nil {
-		if existing.Size > 0 && shaRE.MatchString(existing.AppProperties["sha256"]) && existing.AppProperties["sha256"] != sha {
-			// Preserve the first copy of this period, including older monthly backups.
-			return nil
-		}
-		if existing.AppProperties["sha256"] != sha || existing.Size != size {
-			return fmt.Errorf("Drive already holds a different %s: %w", p.name, errPermanent)
-		}
-		return nil
+		// Preserve the first copy of this period, including older monthly backups.
+		return checkExistingCopy(ctx, store, *existing)
 	}
 	props := map[string]string{"sha256": sha, "size": strconv.FormatInt(size, 10), "kind": kind}
 	if err := s.uploadStream(ctx, store, folder, p, size, props); err != nil {
 		return err
 	}
 	return verify(ctx, store, id, p.name, size, sha)
+}
+
+// checkExistingCopy returns nil only for a copy that Restore would accept, because the queued
+// pair is then deleted. With a broken one the pair stays queued until someone deletes that copy.
+func checkExistingCopy(ctx context.Context, store Store, e files.Entry) error {
+	rc, err := store.Download(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	hash := sha256.New()
+	n, err := io.Copy(hash, rc)
+	if err != nil {
+		return err
+	}
+	if n != e.Size || hex.EncodeToString(hash.Sum(nil)) != e.AppProperties["sha256"] {
+		return fmt.Errorf("the %s already in Drive is damaged; delete it in Drive and the waiting snapshot replaces it", e.Name)
+	}
+	return nil
 }
 
 func (s *Service) uploadStream(ctx context.Context, store Store, folder []string, p pending, size int64, props map[string]string) error {

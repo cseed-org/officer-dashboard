@@ -473,6 +473,7 @@ type stubStore struct {
 }
 
 func (s *stubStore) EnsureFolder(context.Context, []string) (string, error) { return "folder", nil }
+func (s *stubStore) FindFolder(context.Context, []string) (string, error)   { return "folder", nil }
 func (s *stubStore) List(context.Context, string) ([]files.Entry, error) {
 	if s.listErr != nil {
 		return nil, s.listErr
@@ -515,5 +516,99 @@ func TestRetentionIgnoresForeignFiles(t *testing.T) {
 	}
 	if len(st.deleted) != 1 || st.deleted[0] != "f01" {
 		t.Fatalf("retention deleted %v, want just the oldest copy f01", st.deleted)
+	}
+}
+
+// listedSize lists every file with the same size, whatever Drive holds.
+type listedSize struct {
+	Store
+	size int64
+}
+
+func (l listedSize) List(ctx context.Context, id string) ([]files.Entry, error) {
+	entries, err := l.Store.List(ctx, id)
+	for i := range entries {
+		entries[i].Size = l.size
+	}
+	return entries, err
+}
+
+// The queued pair is dropped only when the copy Drive already holds for the period can be
+// restored; a broken one is never touched and the pair waits until it is gone.
+func TestQueuedPairIsKeptUnlessTheEarlierCopyIsWhole(t *testing.T) {
+	const earlier, queued = "first ciphertext", "queued ciphertext, longer"
+	sha := func(s string) string { sum := sha256.Sum256([]byte(s)); return hex.EncodeToString(sum[:]) }
+	for _, tc := range []struct {
+		name, body string
+		props      map[string]string
+		whole      bool
+	}{
+		{"whole", earlier, map[string]string{"sha256": sha(earlier), "size": "16"}, true},
+		{"whole, no stored size", earlier, map[string]string{"sha256": sha(earlier)}, true},
+		{"same size, other bytes", "FIRST ciphertext", map[string]string{"sha256": sha(earlier), "size": "16"}, false},
+		{"truncated", earlier[:5], map[string]string{"sha256": sha(earlier), "size": "16"}, false},
+		{"the queued snapshot", queued, map[string]string{"sha256": sha(queued), "size": "25"}, true},
+		{"the queued snapshot's sha256 and size, other bytes", strings.ToUpper(queued), map[string]string{"sha256": sha(queued), "size": "25"}, false},
+		{"truncated copy of the queued snapshot", queued[:5], map[string]string{"sha256": sha(queued), "size": "25"}, false},
+		{"no sha256", earlier, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outbox := t.TempDir()
+			now := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
+			name := "dashboard-2026-11.db.gz.age"
+			fake := drivefake.New()
+			backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME})
+			folder := fake.Add(drivefake.File{Name: "monthly", MimeType: drivefake.FolderMIME, Parent: backups})
+			id := fake.Add(drivefake.File{Name: name, Parent: folder, Body: []byte(tc.body), AppProperties: tc.props})
+			writeOutbox(t, outbox, name, []byte(queued), now.Add(-time.Hour))
+			var alerts []string
+			svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now },
+				Alert: func(_ context.Context, _, message string) { alerts = append(alerts, message) }}
+			if err := svc.RunOnce(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if f := fake.Get(id); f.Trashed || string(f.Body) != tc.body || fake.Count(http.MethodPost, "/upload/") != 0 {
+				t.Fatal("the copy in Drive was changed")
+			}
+			left := strings.Join(outboxFiles(t, outbox), " ")
+			if tc.whole {
+				if left != "" || len(alerts) != 0 {
+					t.Fatalf("outbox %q, alerts %v", left, alerts)
+				}
+				return
+			}
+			if left != name+" dashboard-2026-11.json" || len(alerts) != 1 || !strings.Contains(alerts[0], name) {
+				t.Fatalf("outbox %q, alerts %v", left, alerts)
+			}
+			// An officer deletes the broken copy: the next pass uploads the kept pair.
+			if err := testDrive(fake).DeleteByID(context.Background(), id); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.RunOnce(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if f := fake.Path("Backups", "monthly", name); f == nil || string(f.Body) != queued || len(outboxFiles(t, outbox)) != 0 {
+				t.Fatal("the kept pair was not uploaded")
+			}
+		})
+	}
+}
+
+func TestQueuedPairIsKeptWhenDriveListsAnotherSize(t *testing.T) {
+	outbox := t.TempDir()
+	now := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
+	body := []byte("ciphertext")
+	sum := sha256.Sum256(body)
+	fake := drivefake.New()
+	backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME})
+	folder := fake.Add(drivefake.File{Name: "monthly", MimeType: drivefake.FolderMIME, Parent: backups})
+	fake.Add(drivefake.File{Name: "dashboard-2026-11.db.gz.age", Parent: folder, Body: body, AppProperties: map[string]string{"sha256": hex.EncodeToString(sum[:])}})
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("queued"), now)
+	svc := &Service{Drive: staticDrive(listedSize{testDrive(fake), 99}), Outbox: outbox, Now: func() time.Time { return now }}
+	if err := svc.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if left := strings.Join(outboxFiles(t, outbox), " "); left != "dashboard-2026-11.db.gz.age dashboard-2026-11.json" {
+		t.Fatalf("outbox %q: restore refuses this copy, so the queued pair must stay", left)
 	}
 }
