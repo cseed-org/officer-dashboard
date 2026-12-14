@@ -573,6 +573,26 @@ await call('eventDetail', { who: officer, params: { id: newEvent.json.event.id }
 await call('eventLumaRefresh', { who: officer, params: { id: newEvent.json.event.id }, expect: 409 });
 await call('eventLumaGuests', { who: officer, params: { id: newEvent.json.event.id }, expect: 409 });
 await call('eventLumaGuestSet', { who: officer, params: { id: newEvent.json.event.id, guestId: 'gst-none' }, body: { status: 'approved' }, expect: 409 });
+{
+  // The guest list is read from the database, so a Plus plan, a key and a linked event are enough.
+  // The plan is set here, not through the API: that would queue events for the worker to send to Luma.
+  // With its queues emptied first, the worker has nothing to send or read while the plan is Plus.
+  const id = newEvent.json.event.id;
+  await call('lumaKeyPut', { who: leadership, body: { apiKey: 'contract-check-key' } });
+  db.exec('UPDATE luma_links SET push_pending = 0; UPDATE luma_status SET next_check_at = NULL');
+  db.prepare("INSERT INTO luma_links(event_id, luma_event_id) VALUES (?, 'evt-contract') ON CONFLICT(event_id) DO UPDATE SET no_luma = 0, luma_event_id = excluded.luma_event_id").run(id);
+  const addGuest = db.prepare('INSERT INTO luma_guests(event_id, guest_id, email, name, status, registered_at, checked_in_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  addGuest.run(id, 'gst-in', 'guest-in@example.org', 'Guest In', 'approved', '2026-11-20T10:00:00Z', '2026-12-12T19:05:00-08:00', Date.now());
+  addGuest.run(id, 'gst-waiting', 'guest-waiting@example.org', null, 'pending_approval', null, null, Date.now());
+  db.exec("UPDATE luma_settings SET plan = 'plus' WHERE id = 1");
+  const { guests, counts } = (await call('eventLumaGuests', { who: officer, params: { id } })).json;
+  must(guests.map((g) => g.id).join() === 'gst-waiting,gst-in', 'guests who wait for approval come first', guests);
+  must(counts.registered === 1 && counts.pending === 1 && counts.checkedIn === 1, 'guest counts', counts);
+  db.exec("UPDATE luma_settings SET plan = 'none' WHERE id = 1");
+  db.prepare('DELETE FROM luma_guests WHERE event_id = ?').run(id);
+  db.prepare('DELETE FROM luma_links WHERE event_id = ?').run(id);
+  await call('lumaKeyDelete', { who: leadership });
+}
 // Tentative Events stay first-class: every read that carries an event start stays contract-valid.
 const tentative = await call('eventCreate', { who: officer, body: { name: 'Contract tentative mixer', startsAt: null, tentativeFrom: '2026-12-01', tentativeTo: '2026-12-05', status: 'published', hostUserId: 'user-priya', hostTeamIds: ['team-events'] } });
 const tentativeId = tentative.json.event.id;
@@ -1100,14 +1120,14 @@ for (let i = 0; i < 31; i++) {
 // Every endpoint must have answered a success, except these. Each succeeds in the Go tests named.
 const D1 = 'writes to Cloudflare D1, not connected here: member_admin_test.go, members_test.go';
 const SYNC = 'needs the Cloudflare Access sync, off here: access_sync_test.go, access_sync_takeover_test.go';
-const LUMA = 'needs an account on Luma, never reached from here: luma_test.go';
 const exceptions = {
   // Called here for the error only.
   errorOnly: {
     memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1,
     accessSyncApprove: SYNC, accessSyncPause: SYNC, accessSyncResume: SYNC, accessSyncRestore: SYNC,
     accessSyncTakeOverPreview: SYNC, accessSyncTakeOver: SYNC, accessSyncRelease: SYNC,
-    eventLumaRefresh: LUMA, eventLumaGuests: LUMA, eventLumaGuestSet: LUMA,
+    eventLumaRefresh: 'reads the event from Luma over the network: luma_test.go',
+    eventLumaGuestSet: 'changes the guest on Luma, with a real API key: luma_test.go',
     lumaWebhook: 'registers a webhook with Luma, for a public https address: lumasync_test.go',
     driveRootPut: 'needs a connected Google account: drive_test.go',
     driveCallback: 'needs a code from Google: drive_test.go',
