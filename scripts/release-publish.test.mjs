@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 
@@ -80,6 +82,9 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   assert.deepEqual(Object.keys(automerge.jobs), ['dependabot-automerge']);
   for (const reader of [job, release.jobs['release-please']]) assert.equal(reader.environment, 'release', 'the App key is stored in the main-only environment');
 
+  // One run at a time, so an older one can't act on a newer head. None replaces a waiting one.
+  assert.deepEqual(automerge.concurrency, { group: 'dependabot-automerge-${{ github.event.pull_request.number }}', queue: 'max', 'cancel-in-progress': false });
+
   // The pull request's own code never runs here. The whole list of steps is
   // pinned (each action and its inputs, each script's environment), so a
   // cache restore, a package manager, a second checkout or a new action that
@@ -120,7 +125,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   // or withdraw a queued merge, and its token is narrowed to what that needs.
   const app = job.steps.find((step) => step.id === 'app');
   assert.equal(app.uses, release.jobs['release-please'].steps.find((step) => step.id === 'app').uses, 'the same pinned action release-please uses');
-  assert.equal(app.if, `(${merge.if} || github.event.pull_request.auto_merge) && !cancelled()`, 'no token for major, unrecognized, GitHub Actions, Compose image or release-please CLI updates, unless a merge is queued');
+  assert.equal(app.if, `(${merge.if} || steps.update.outputs.queued_by) && !cancelled()`, 'no token for major, unrecognized, GitHub Actions, Compose image or release-please CLI updates, unless a merge is queued');
   assert.deepEqual(app.with, {
     'app-id': '${{ secrets.RELEASE_APP_ID }}',
     'private-key': '${{ secrets.RELEASE_APP_PRIVATE_KEY }}',
@@ -139,50 +144,77 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   assert.deepEqual(automerge.permissions, { contents: 'read', 'pull-requests': 'write', issues: 'write' });
 });
 
-/** Follows the workflow's own conditions and merge scripts; returns the steps that ran and the gh calls that change auto-merge. */
-function reconcile({ highest, queuedBy, branch = 'dependabot/npm_and_yarn/web/minor-and-patch-1', failed = false }) {
+// Stand-ins for what the scripts call. LIVE is who queued the merge now; jq only picks fields here.
+const GH = `
+node() { command node "$ROOT/$1"; }
+jq() { if [[ "$*" == *headRefOid* ]]; then echo ${'a'.repeat(40)}; else echo "$BODIES"; fi; }
+gh() {
+  case "$1 $2" in
+    'api repos/o/r/pulls/7') echo "$LIVE" ;;
+    'pr view') [[ -n "$BODIES" ]] ;;
+    'pr merge') [[ "$GH_TOKEN" == app ]] && echo "$*" ;;
+  esac
+}
+`;
+
+/** Follows the workflow's own conditions, env and scripts; returns whether the App key was read and the gh calls that change auto-merge. */
+function reconcile({ type, live, event = live, branch = 'dependabot/npm_and_yarn/web/minor-and-patch-1', unreadable = false, failed = false }) {
   const { steps } = load('dependabot-automerge.yml').jobs['dependabot-automerge'];
   const context = {
-    github: { head_ref: branch, event: { pull_request: { auto_merge: queuedBy ? {} : null } } },
-    steps: { update: { outputs: { highest } } },
+    github: { head_ref: branch, event: { pull_request: { auto_merge: event ? {} : null, number: 7, html_url: 'URL' } } },
+    secrets: { GITHUB_TOKEN: 'read' },
+    steps: {},
     cancelled: () => false,
     contains: (list, item) => list.includes(item),
     fromJSON: JSON.parse,
     startsWith: (text, prefix) => text.startsWith(prefix),
   };
+  const evaluate = (expression) => new Function(...Object.keys(context), `return ${expression.replace(/^\$\{\{|\}\}$/g, '').replace('.app-slug', "['app-slug']")}`)(...Object.values(context));
+  const body = `---\nupdated-dependencies:\n- dependency-name: x\n${type ? `  update-type: version-update:semver-${type}\n` : ''}...`;
+  const cwd = mkdtempSync(join(tmpdir(), 'automerge-'));
   const ran = [];
-  for (const step of steps.slice(steps.findIndex(({ id }) => id === 'update') + 1)) {
-    // Without a status function in its condition, GitHub skips a step after a failure.
-    const runs = (!failed || /cancelled\(\)/.test(step.if)) && new Function(...Object.keys(context), `return ${step.if}`)(...Object.values(context));
-    if (step.id) context.steps[step.id] = { outcome: runs ? 'success' : 'skipped' };
-    if (!runs) continue;
-    if (!step.run?.includes('gh pr merge')) {
-      if (step.id) ran.push(step.id);
-      continue;
+  try {
+    for (const step of steps.slice(steps.findIndex(({ id }) => id === 'update'))) {
+      // Without a status function in its condition, GitHub skips a step after a failure.
+      const runs = (!failed || /cancelled\(\)/.test(step.if)) && evaluate(step.if ?? 'true');
+      const result = context.steps[step.id ?? step.name] = { outcome: runs ? 'success' : 'skipped', outputs: {} };
+      if (!runs) continue;
+      if (step.id === 'app') {
+        result.outputs = { token: 'app', 'app-slug': 'cseed-release' };
+        ran.push('app');
+        continue;
+      }
+      writeFileSync(join(cwd, 'output'), '');
+      const { status, stdout } = spawnSync('bash', ['-e', '-c', GH + step.run], { cwd, encoding: 'utf8', env: {
+        ...process.env, ROOT: join(import.meta.dirname, '..'), GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', LIVE: live ?? '', BODIES: unreadable ? '' : JSON.stringify([body]),
+        ...Object.fromEntries(Object.entries(step.env ?? {}).map(([name, value]) => [name, String(evaluate(value) ?? '')])),
+      } });
+      if (status !== 0) failed = true;
+      ran.push(...stdout.split('\n').filter((line) => line.startsWith('pr merge')));
+      for (const [, name, value] of readFileSync(join(cwd, 'output'), 'utf8').matchAll(/^(.+?)=(.*)$/gm)) result.outputs[name] = value;
     }
-    const gh = 'gh() { if [[ "$1" == api ]]; then [[ "$*" == "api repos/o/r/pulls/7 --jq .auto_merge.enabled_by.login" ]] && echo "$QUEUED_BY"; else echo "$*"; fi; }\n';
-    const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', gh + step.run], { encoding: 'utf8', env: {
-      ...process.env, GITHUB_REPOSITORY: 'o/r', PR_NUMBER: '7', PR_URL: 'URL', HEAD: 'HEAD', APP_SLUG: 'cseed-release', QUEUED_BY: queuedBy ?? 'null',
-    } });
-    assert.equal(status, 0, stderr);
-    ran.push(...stdout.split('\n').filter(Boolean));
+  } finally {
+    rmSync(cwd, { recursive: true });
   }
   return ran;
 }
 
 const APP = 'cseed-release[bot]';
-const QUEUE = ['app', 'pr merge --auto --squash --match-head-commit HEAD URL'];
+const QUEUE = ['app', `pr merge --auto --squash --match-head-commit ${'a'.repeat(40)} URL`];
 const WITHDRAW = ['app', 'pr merge --disable-auto URL'];
 for (const [label, state, expected] of [
-  ['a new minor update is queued', { highest: 'version-update:semver-minor' }, QUEUE],
-  ['still minor stays queued', { highest: 'version-update:semver-minor', queuedBy: APP }, QUEUE],
-  ['minor to major is withdrawn', { highest: 'version-update:semver-major', queuedBy: APP }, WITHDRAW],
-  ['minor to unknown is withdrawn', { highest: 'none', queuedBy: APP }, WITHDRAW],
-  ['a GitHub Actions update is withdrawn', { highest: 'version-update:semver-minor', queuedBy: APP, branch: 'dependabot/github_actions/minor-and-patch-1' }, WITHDRAW],
-  ['a release-please CLI update is never queued', { highest: 'version-update:semver-minor', branch: 'dependabot/npm_and_yarn/dot-github/release-please/minor-and-patch-1' }, []],
-  ['an update that could not be read is withdrawn', { failed: true, queuedBy: APP }, WITHDRAW],
-  ["a person's merge is left queued", { highest: 'version-update:semver-major', queuedBy: 'octocat' }, ['app']],
-  ['a major update with nothing queued reads no App key', { highest: 'version-update:semver-major' }, []],
+  ['a new minor update is queued', { type: 'minor' }, QUEUE],
+  ['still minor stays queued', { type: 'minor', live: APP }, QUEUE],
+  ['minor to major is withdrawn', { type: 'major', live: APP }, WITHDRAW],
+  ['minor to unknown is withdrawn', { live: APP }, WITHDRAW],
+  ['a major update queued after the event is withdrawn', { type: 'major', live: APP, event: null }, WITHDRAW],
+  ['an unreadable update queued after the event is withdrawn', { unreadable: true, live: APP, event: null }, WITHDRAW],
+  ['a queue gone since the event needs no App key', { type: 'major', event: APP }, []],
+  ['a GitHub Actions update is withdrawn', { type: 'minor', live: APP, branch: 'dependabot/github_actions/minor-and-patch-1' }, WITHDRAW],
+  ['a release-please CLI update is never queued', { type: 'minor', branch: 'dependabot/npm_and_yarn/dot-github/release-please/minor-and-patch-1' }, []],
+  ['a failed checkout withdraws', { type: 'minor', live: APP, failed: true }, WITHDRAW],
+  ["a person's merge is left queued", { type: 'major', live: 'octocat' }, ['app']],
+  ['a major update with nothing queued reads no App key', { type: 'major' }, []],
 ]) test(`dependabot auto-merge: ${label}`, () => assert.deepEqual(reconcile(state), expected));
 
 test('Dependabot waits a week before it proposes a new version', () => {
