@@ -928,7 +928,7 @@ no permission adds event powers except changing a host and marking design not ne
   or by a Luma ingest or CSV import, may have no lead or no host team; the UI marks the latter
   "Needs a host team". A `PATCH` to such an event that sends only `status` goes through; any
   other `PATCH` answers 400 on `hostUserId`, then on `hostTeamIds`, unless the body picks them.
-  `hostSubteamId` still works and is the first host team. A host whose account is off and who is no
+  `hostSubteamId` still works and is the first host team; `hostTeamIds` wins when a body has both. A host whose account is off and who is no
   current member is named "A former officer", without a picture, title or teams, here and on the
   Design board; their id stays, so saving the event keeps them.
 - **Luma plan.** `noLuma: true` gives any event No Luma whatever the plan. On Luma Free a new

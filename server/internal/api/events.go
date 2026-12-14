@@ -390,6 +390,10 @@ func (c *Ctx) eventUpdate() error {
 		if err := hostsOK(cat, teams, officers, curHosts); err != nil {
 			return err
 		}
+		if (in.Hosts.TeamsSet || in.HostSubteamID.Set) && len(teams) > 0 {
+			// hostSubteamId is the first host team, whatever a body that names both says.
+			in.HostSubteamID = validate.Field[string]{Set: true, V: teams[0]}
+		}
 		startsAt, endsAt := e.StartsAt, e.EndsAt
 		if in.StartsAt.Has() {
 			startsAt = in.StartsAt.V
