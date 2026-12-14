@@ -162,7 +162,7 @@ the live database stays as it was. If it is interrupted, the live database is ei
 was or the complete restored copy: keep the services stopped and run the rollback again
 before anything may write. Files left by an earlier update are never reused: each update
 removes them before it stops the app, once the sink check has passed. A `.update-before.db`
-that no update recorded is kept instead, and the update ends there: see
+that does not match the record of an update is kept instead, and the update ends there: see
 [A checkpoint of unknown origin](#a-checkpoint-of-unknown-origin).
 
 The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
@@ -566,15 +566,20 @@ is verified. Never delete the marker just to make another poll proceed.
 
 5. **Start** the chosen image's services, check health and data, and make sure
    `prod-image.env` pins that image.
-6. **Finish.** Only after recovery is verified, run the command from step 4 with
+6. **Finish.** Only after recovery is verified, copy `/data/.update-before.db` and
+   `/data/.update-before.json`, those that exist, out of `/data` to a place where you keep
+   private data. Do this for every marker: the `maintenance` image can be a build whose
+   `cleanup` removes a copy that the update did not save, without saying so. `--check-image`
+   accepts such an image, because it only tells whether an image *restores* safely. Then run
+   the command from step 4 with
    `cleanup` in place of `rollback`, remove `update-recovery-required.json`, then re-enable
    the timer. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
    step 7 of [Markers from 1.0.0 and older](#markers-from-100-and-older). A leftover
    `.update-before.db.partial` is an unfinished copy: never rename or restore it; `cleanup`
-   removes it. If `cleanup` says that this update did not save the checkpoint, its origin is
-   unknown: it may have been saved by hand or by 1.0.0 or older, or its record may be lost.
-   Copy it out of `/data` to a safe place first, then run `cleanup` without
-   `--transaction '<transaction>'`.
+   removes it. If `cleanup` says that the copy could not be matched to the update that saved
+   it, its origin is unknown: it may have been saved by hand or by 1.0.0 or older, or its
+   record may be lost or describe another file. Check that your copy opens, remove
+   `/data/.update-before.db` and run the same `cleanup` again.
 
 A pre-swap sink outage that recovers normally is retried automatically, with a longer wait
 after each failure ([Approved updates and rollback](#approved-updates-and-rollback)); candidate
@@ -583,9 +588,9 @@ migration/startup failures are rejected after successful rollback.
 ### A checkpoint of unknown origin
 
 An update ends before it stops anything, and Discord names `/data/.update-before.db`, when
-that file has no readable record of the update that saved it. Somebody may have saved it by
-hand, version 1.0.0 or older may have left it, or its record was lost. Nothing shows which,
-so the updater does not remove it.
+that file could not be matched to the update that saved it. Somebody may have saved it by
+hand, version 1.0.0 or older may have left it, or its record was lost or describes another
+file. Nothing shows which, so the updater does not remove it.
 
 1. Copy `/data/.update-before.db` out of `/data`, to a place where you keep private data,
    and check that the copy opens.
@@ -693,7 +698,8 @@ the database with an incomplete copy.
    kept the live database: nothing may be restored over it later.
 7. Continue with step 5 of [Interrupted update recovery](#interrupted-update-recovery). Run
    `cleanup` from an image that `--check-image` accepts, also without
-   `--transaction '<transaction>'`.
+   `--transaction '<transaction>'`. It removes `.update-before.db` whoever saved it, so keep
+   the copy from step 1 until then, and copy `.update-before.json` too if there is one.
 
 Complete the [live Free-plan CPU and usage rehearsal](../deployment.md#live-free-plan-rehearsal)
 before enabling unattended backups and updates.
