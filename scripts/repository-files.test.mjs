@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => readFileSync(path.join(root, file), "utf8");
@@ -49,4 +50,11 @@ test("git ignores every env file but the examples, and no tracked file is ignore
   const examples = ["server/deploy/.env.example", "server/deploy/dashboard.env.example"];
   assert.deepEqual(git("check-ignore", "--no-index", "--", ...env, ...examples), env);
   assert.deepEqual(git("ls-files", "-ci", "--exclude-standard"), []);
+});
+
+test("the bug form offers every page in the sidebar, by its current name", () => {
+  const pages = [...read("web/src/layouts/AppLayout.astro").matchAll(/\{ key: '\w+', label: '([^']+)', href:/g)].map(([, label]) => label);
+  const area = parse(read(".github/ISSUE_TEMPLATE/bug_report.yml")).body.find((field) => field.id === "area").attributes.options;
+  assert.ok(pages.length);
+  assert.deepEqual(area.slice(0, pages.length), pages);
 });
