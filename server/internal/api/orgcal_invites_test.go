@@ -329,3 +329,65 @@ func TestOrgInvitesTurnedOnLaterAnnounceOnce(t *testing.T) {
 		t.Error("a row from before tracking emailed everybody:", got)
 	}
 }
+
+// An answer or a delivery change waiting with a real edit doesn't silence the edit.
+func TestOrgInvitesPendingAnswerKeepsTheAnnouncement(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	priya := e.as("user-priya")
+	guests := []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": guests})
+	gid := e.orgGoogleID(id)
+	// held queues everything, then sends it in one pass.
+	held := func(queue func()) []orgRequest {
+		t.Helper()
+		e.srv.WaitBackground()
+		f.clear()
+		e.srv.orgMu.Lock()
+		queue()
+		e.srv.WaitBackground()
+		e.srv.orgMu.Unlock()
+		e.syncOrg(0)
+		return append(f.writes("PATCH", gid), f.writes("POST", "/calendars/internal/events")...)
+	}
+	answer := func(status string) {
+		e.mustOK(e.post("/api/orgcal/events/"+id+"/rsvp", map[string]any{"status": status}, priya))
+	}
+	edit := func(body map[string]any) { e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, body, priya)) }
+	mode := func(m string) { e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": m}, priya)) }
+	for _, c := range []struct {
+		name  string
+		queue func()
+		want  string
+	}{
+		{"answer alone", func() { answer("accepted") }, "sendUpdates=none"},
+		{"answer, then a new time", func() {
+			answer("tentative")
+			edit(map[string]any{"startsAt": "2026-11-24T20:00:00Z", "endsAt": "2026-11-24T21:00:00Z"})
+		}, "sendUpdates=all"},
+		{"a quiet edit, then an answer", func() { edit(map[string]any{"description": "Notes"}); answer("accepted") }, "sendUpdates=none"},
+		{"a new guest, then an answer", func() {
+			edit(map[string]any{"invitees": append(guests, map[string]any{"kind": "email", "ref": "new@example.org"})})
+			answer("accepted")
+		}, "sendUpdates=all"},
+		{"delivery change alone", func() { mode("calendar") }, "sendUpdates=none"},
+		{"delivery change and a new place", func() { mode("invites"); edit(map[string]any{"location": "Room 4"}) }, "sendUpdates=all"},
+	} {
+		w := held(c.queue)
+		if len(w) != 1 || w[0].Query != c.want {
+			t.Errorf("%s: %d writes %+v, want one %s", c.name, len(w), w, c.want)
+		}
+		e.syncOrg(0)
+		if got := f.writes("PATCH", gid); len(got) != 1 {
+			t.Errorf("%s: sent again: %d", c.name, len(got))
+		}
+	}
+	// The first push of a new meeting is an invitation, whoever already answered here.
+	w := held(func() {
+		r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "New", "startsAt": "2026-11-25T18:00:00Z", "endsAt": "2026-11-25T19:00:00Z", "sendInvites": true, "invitees": guests}, priya))
+		id = r.str("event", "id")
+		answer("accepted")
+	})
+	if len(w) != 1 || w[0].Method != "POST" || w[0].Query != "sendUpdates=all" {
+		t.Errorf("new meeting with an answer: %+v", w)
+	}
+}

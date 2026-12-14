@@ -376,7 +376,8 @@ calendars created by a previous account.
 Switching modes queues attendee swaps on upcoming org-owned meetings (including recurring
 series and Events/program projections): the email guest is removed or added, and the
 latest answer is carried over. These changes use `sendUpdates=none`, including on retry; ordinary email-guest
-invitation policy remains unchanged. Past meetings are left alone.
+invitation policy remains unchanged: an edit guests should hear about that is sent together
+with an answer or a switch still emails them. Past meetings are left alone.
 
 Invited officers can choose Going, Not going or Maybe on an org-owned meeting's detail card.
 The chosen button shows as pressed once the server has saved it ("Saving…" until then), and the

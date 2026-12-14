@@ -142,6 +142,23 @@ type orgPush struct {
 	// times, place, repeat rules, status and the guest list. Owned fingerprints everything
 	// the dashboard owns except answers and the generated block (drift, roster requeue).
 	Material, Owned string
+	// Title is the title without the calendar's prefix, as Material has it.
+	Title string
+}
+
+// materialBefore is Material with the addresses that delivery changes replaced (new to old).
+func (p orgPush) materialBefore(swapped map[string]string) string {
+	emails := []string{}
+	for _, v := range p.People {
+		email := v.Email
+		if old, ok := swapped[email]; ok {
+			email = old
+		}
+		if email != "" {
+			emails = append(emails, email)
+		}
+	}
+	return orgMaterialHash(p.Title, p.Body, emails)
 }
 
 // orgGoogleEvent builds the Google body for e. status holds the live answers by address;
@@ -225,7 +242,7 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 	for _, p := range people {
 		emails = append(emails, p.Email)
 	}
-	return orgPush{Body: body, People: people, Material: orgMaterialHash(title, body, emails), Owned: orgOwnedHash(body, cals, e.CalendarKey)}, nil
+	return orgPush{Body: body, People: people, Material: orgMaterialHash(title, body, emails), Owned: orgOwnedHash(body, cals, e.CalendarKey), Title: title}, nil
 }
 
 // orgInstant normalizes a Google time so the same moment hashes the same however written.
@@ -395,6 +412,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		for _, p := range people {
 			invited[p.Email] = true
 		}
+		swapped := map[string]string{}
 		for _, change := range changes {
 			pc, err := s.db.Read().OfficerCalendar(ctx, change.UserID)
 			if err != nil {
@@ -403,6 +421,9 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			address := officerDelivery(*pc)
 			if change.Status != nil && !invited[address] && invited[change.OldAddress] {
 				address = change.OldAddress
+			}
+			if address != change.OldAddress && (!personalGuest.Attends(address) || !personalGuest.Attends(change.OldAddress)) {
+				swapped[address] = change.OldAddress // switched delivery mode: not a new guest
 			}
 			answer := status[change.OldAddress]
 			if answer == "" {
@@ -425,8 +446,11 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			return orgPushResult{}, errTooManyGuests
 		}
 		send := orgSendUpdates(e, want, cur)
-		if len(changes) > 0 {
-			send = orgcal.SendNone
+		if len(changes) > 0 && cur != nil {
+			// Answers and delivery changes are no news, but an edit waiting with them is.
+			if e.InviteHash == nil && e.PushedHash == nil || e.InviteHash != nil && *e.InviteHash == want.materialBefore(swapped) {
+				send = orgcal.SendNone
+			}
 		}
 		var out orgcal.Event
 		if cur != nil {
