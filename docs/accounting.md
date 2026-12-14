@@ -15,7 +15,7 @@ operational assertion that the purchase satisfies the grant purpose; time-restri
 or otherwise conditional gifts need CPA review before being spent.
 
 Approval records an encumbrance memo in the audit log; approved/fulfilling requests
-count as commitments. A $100 estimate settled for $95 posts $95 of expense and releases
+count as commitments, except in a fiscal year that has not started. A $100 estimate settled for $95 posts $95 of expense and releases
 all $100 of commitment. Club purchases credit checking (1000); reimbursements credit
 reimbursements payable (2100). **Closing a reimbursement confirms it has been paid**
 and posts Dr 2100 / Cr 1000. Closing a club purchase only archives it. Free settlements
