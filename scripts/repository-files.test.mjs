@@ -43,3 +43,10 @@ test("no image build gets the deployment secrets", () => {
     assert.deepEqual([...secrets, ...examples].filter(sent), examples, dockerfile);
   }
 });
+
+test("git ignores every env file but the examples, and no tracked file is ignored", { skip }, () => {
+  const env = [".env", ".env.local", "web/.env.development", "server/deploy/.env.bak", "server/deploy/dashboard.env", "server/deploy/dashboard.env.bak"];
+  const examples = ["server/deploy/.env.example", "server/deploy/dashboard.env.example"];
+  assert.deepEqual(git("check-ignore", "--no-index", "--", ...env, ...examples), env);
+  assert.deepEqual(git("ls-files", "-ci", "--exclude-standard"), []);
+});
