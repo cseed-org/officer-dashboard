@@ -509,8 +509,9 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 		for _, reg := range r.erase {
 			names, addresses = append(names, deref(reg.Name)), append(addresses, reg.Email)
 			if reg.GuestID != nil {
-				p.ids = append(p.ids, *reg.GuestID)
-				guestIDs[[2]string{g.EventID, *reg.GuestID}] = true
+				id := strings.TrimSpace(*reg.GuestID) // the ingest API keeps the spaces it was sent
+				p.ids = append(p.ids, id)
+				guestIDs[[2]string{g.EventID, id}] = true
 			}
 		}
 		for i, reg := range r.stay {
