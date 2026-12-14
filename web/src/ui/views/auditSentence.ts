@@ -87,8 +87,9 @@ const SENTENCES: Record<string, Sentence> = {
   'request.attachment': 'added a file to a purchase request',
   'budget.replaced': (a) => (a.after.fiscalYear ? `changed the FY${String(a.after.fiscalYear)} budget` : 'changed a budget'),
   'fiscal_year.periods_created': 'set up a fiscal year',
-  'fiscal_period.closed': (a) => `closed ${text(a.before.Name) ?? 'a fiscal period'}`,
-  'fiscal_period.locked': (a) => `locked ${text(a.before.Name) ?? 'a fiscal period'}`,
+  // Older entries hold `Name`, and the log is append-only.
+  'fiscal_period.closed': (a) => `closed ${text(a.before.name ?? a.before.Name) ?? 'a fiscal period'}`,
+  'fiscal_period.locked': (a) => `locked ${text(a.before.name ?? a.before.Name) ?? 'a fiscal period'}`,
   'job.claimed': 'took on an approved purchase',
   'job.done': 'finished an approved purchase',
   'job.failed': 'could not finish an approved purchase',

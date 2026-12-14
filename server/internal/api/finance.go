@@ -506,7 +506,7 @@ func (c *Ctx) budgetsPut() error {
 		if err := w.ReplaceBudgets(ctx, fy, rows, c.S.nowMs()); err != nil {
 			return err
 		}
-		return c.audit(ctx, w, "budget.replaced", "budget", fmt.Sprint(fy), before, map[string]any{"fiscalYear": fy, "lines": lines2json(lines2rows(rows))})
+		return c.audit(ctx, w, "budget.replaced", "budget", fmt.Sprint(fy), map[string]any{"fiscalYear": fy, "lines": lines2json(before)}, map[string]any{"fiscalYear": fy, "lines": lines2json(rows)})
 	})
 	if err != nil {
 		return err
@@ -519,7 +519,6 @@ func (c *Ctx) budgetsPut() error {
 	return nil
 }
 
-func lines2rows(r []store.BudgetRow) []store.BudgetRow { return r }
 func lines2json(r []store.BudgetRow) []map[string]any {
 	out := make([]map[string]any, len(r))
 	for i, b := range r {

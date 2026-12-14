@@ -111,3 +111,26 @@ func TestApprovalStoresNoInvalidJobPayload(t *testing.T) {
 		t.Errorf("payload is not JSON: %v", e.scalar(`SELECT payload_json FROM fulfillment_jobs WHERE request_id = ?`, id))
 	}
 }
+
+// 05-finance-016: the before and after images of one audit entry use the same keys.
+func TestFinanceAuditBeforeImagesUseTheAPIsKeys(t *testing.T) {
+	e := newEnv(t)
+	d := e.director()
+	e.mustOK(e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "lines": []any{}}, d))
+	if n := e.scalar(`SELECT json_array_length(before_json, '$.lines') FROM audit_log WHERE action = 'budget.replaced'`); n != int64(10) {
+		t.Errorf("before lines %v, want the 10 seeded ones", n)
+	}
+	if v := e.scalar(`SELECT json_extract(before_json, '$.lines[0].accountId') FROM audit_log WHERE action = 'budget.replaced'`); v == nil || v == "" {
+		t.Errorf("before line has no accountId: %v", e.scalar(`SELECT before_json FROM audit_log WHERE action = 'budget.replaced'`))
+	}
+	e.exec(`INSERT INTO fiscal_periods(id,fiscal_year,name,start_date,end_date,status) VALUES('p-old',2020,'January 2020','2020-01-01','2020-01-31','open')`)
+	e.mustOK(e.post("/api/finance/periods/p-old/close", map[string]any{"to": "closed"}, d))
+	if got := e.scalar(`SELECT coalesce(json_extract(before_json, '$.name'),'-') || '|' || coalesce(json_extract(before_json, '$.status'),'-') || '|' || coalesce(json_extract(before_json, '$.endDate'),'-') FROM audit_log WHERE action = 'fiscal_period.closed'`); got != "January 2020|open|2020-01-31" {
+		t.Errorf("period before image %v", got)
+	}
+	closed := e.clock.UnixMilli()
+	e.mustOK(e.post("/api/finance/periods/p-old/close", map[string]any{"to": "locked"}, d))
+	if by, at := e.scalar(`SELECT json_extract(before_json, '$.closedBy') FROM audit_log WHERE action = 'fiscal_period.locked'`), e.scalar(`SELECT json_extract(before_json, '$.closedAt') FROM audit_log WHERE action = 'fiscal_period.locked'`); by != "user-director" || at != closed {
+		t.Errorf("locked period was closed by %v at %v, want user-director at %d", by, at, closed)
+	}
+}
