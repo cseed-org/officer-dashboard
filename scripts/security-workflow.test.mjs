@@ -34,10 +34,12 @@ test('dependency review, doc links and the PR title run inside the required npm-
   assert.deepEqual([title.run, title.env], [standalone.run, standalone.env], 'the same rule as pr-title.yml');
 });
 
-test('no second workflow reviews dependencies', () => {
+test('no second workflow reviews dependencies or checks doc links', () => {
   const workflows = new URL('../.github/workflows/', import.meta.url);
   const running = (what) => readdirSync(workflows).filter((file) => readFileSync(new URL(file, workflows), 'utf8').includes(what));
   assert.deepEqual(running('actions/dependency-review-action@'), ['security.yml']);
+  assert.deepEqual(running('scripts/check-doc-links.'), ['security.yml']);
+  assert.ok(load('ci.yml').jobs.contract.steps.some((step) => step.run === 'npm run test:scripts'), "the link checker's own tests");
 });
 
 test('CodeQL reads every command, the Python host scripts and the workflows', () => {
