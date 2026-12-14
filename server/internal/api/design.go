@@ -1017,17 +1017,19 @@ func eventStartMs(ev *store.Event) *int64 {
 func (c *Ctx) removeDesignFiles(ctx context.Context, requestID string, fs []store.DesignFile) {
 	var orphans []map[string]any
 	for _, f := range fs {
-		st := c.S.storeFor(ctx, f.Storage)
-		reason := "no " + f.Storage + " storage is configured"
-		if st != nil {
-			err := st.Delete(ctx, f.StorageKey)
-			if err == nil {
-				continue
-			}
-			reason = "delete failed"
-			c.S.log.Error("could not remove a design file", "key", f.StorageKey, "error", err)
-		} else {
+		sts, reason := c.S.storesFor(ctx, f.Storage), ""
+		if len(sts) == 0 {
+			reason = "no " + f.Storage + " storage is configured"
 			c.S.log.Error("design file left in storage", "key", f.StorageKey, "storage", f.Storage, "reason", reason)
+		}
+		for _, st := range sts { // two Drives: the one without the file reports no error
+			if err := st.Delete(ctx, f.StorageKey); err != nil {
+				reason = "delete failed"
+				c.S.log.Error("could not remove a design file", "key", f.StorageKey, "error", err)
+			}
+		}
+		if reason == "" {
+			continue
 		}
 		orphans = append(orphans, map[string]any{"id": f.ID, "filename": f.Filename, "storage": f.Storage, "storageKey": f.StorageKey, "reason": reason})
 	}

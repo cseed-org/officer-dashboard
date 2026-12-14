@@ -332,14 +332,6 @@ func kindOf(st files.Store) string {
 	return ""
 }
 
-// storeFor returns the first of storesFor, or nil.
-func (s *Server) storeFor(ctx context.Context, storage string) files.Store {
-	if sts := s.storesFor(ctx, storage); len(sts) > 0 {
-		return sts[0]
-	}
-	return nil
-}
-
 // storedFile reads a file recorded with `storage`. The current store and the fallback can both
 // be a Drive, and the row doesn't say which: one without the file passes the question on.
 func (s *Server) storedFile(ctx context.Context, storage, key string) (*files.File, error) {

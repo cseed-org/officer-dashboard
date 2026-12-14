@@ -465,6 +465,44 @@ func TestADisconnectedAccountsFilesAreTrashedThroughTheServiceAccountFallback(t 
 	}
 }
 
+func TestAServiceAccountsFilesAreTrashedAfterAnotherAccountIsConnected(t *testing.T) {
+	e, _, _ := driveEnv(t)
+	_, acct := newServiceAccount(t)
+	old := drivefake.New()
+	sa, err := files.NewDrive(acct, old.RootID, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.cfg.Files.(*storeSwitch).setFallback(sa)
+	priya := e.officer()
+	upload := func() (string, string) {
+		id := e.mustOK(e.post("/api/design-requests", with(designBody(), "eventId", nil), priya)).str("request", "id")
+		e.mustOK(e.post("/api/design-requests/"+id+"/files", formBody{files: []formFile{{"file", "ref.png", "image/png", "\x89PNG\r\n\x1a\nsynthetic"}}}, priya))
+		return id, old.Path("Design requests", id, "ref.png").ID
+	}
+	id, key := upload()
+	failing, failingKey := upload()
+	connectDrive(t, e) // another Drive, without the files
+	e.mustOK(e.do("DELETE", "/api/design-requests/"+id, nil, priya))
+	if f := old.Get(key); f == nil || !f.Trashed {
+		t.Errorf("file %+v not trashed through the service account", f)
+	}
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='design_request.files_orphaned'`); n != int64(0) {
+		t.Errorf("%v orphan audits", n)
+	}
+	old.Fail = func(r *http.Request) *http.Response {
+		if r.Method != "PATCH" {
+			return nil
+		}
+		return drivefake.Error(403, "insufficientFilePermissions")
+	}
+	e.mustOK(e.do("DELETE", "/api/design-requests/"+failing, nil, priya))
+	after := e.scalar(`SELECT coalesce(max(after_json),'') FROM audit_log WHERE action='design_request.files_orphaned' AND entity_id=?`, failing).(string)
+	if !strings.Contains(after, failingKey) || !strings.Contains(after, "delete failed") {
+		t.Errorf("orphan audit %q", after)
+	}
+}
+
 // newServiceAccount makes a throwaway service-account key JSON (generated per test run).
 func newServiceAccount(t *testing.T) (*rsa.PrivateKey, string) {
 	t.Helper()
