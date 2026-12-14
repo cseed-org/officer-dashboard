@@ -12,7 +12,7 @@ import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/layout';
 import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog';
 import { mergeActivity } from '../src/ui/components/LoadHistory';
 import { blankWhen, endsNextDay, endsOf, splitWhen, startsOf } from '../src/lib/eventWhen';
-import { byDay, cascade, clipSpan, daySlot, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
+import { byDay, cascade, clipSpan, daySlot, dayTime, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
 import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
@@ -754,6 +754,10 @@ test('calendar layout: a timed item is on every day it touches (04-calendar-007)
   expect(daySlot(trip, '2027-03-08', 0, 24)).toEqual({ start: 0, len: 48 });
   expect(daySlot(trip, '2027-03-09', 0, 24)).toEqual({ start: 0, len: 34 });
   expect(daySlot(night, '2027-03-11', 9, 21)).toBeNull();
+  // Its time, as the agenda says it.
+  expect(dayTime(night, '2027-03-10')).toBe('10 PM – Mar 11, 2 AM');
+  expect(dayTime(night, '2027-03-11')).toBe('Until 2 AM');
+  expect(dayTime(trip, '2027-03-08')).toBe('All day');
   // The Events page's hours widen to show both parts.
   expect(hourRange([night])).toEqual([0, 24]);
   expect(hourRange([midnight])).toEqual([9, 24]);

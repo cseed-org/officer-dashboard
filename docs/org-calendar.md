@@ -230,7 +230,7 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   items, day by day (start and end on the left, the place under the title); picking a day
   scrolls to it.
   A timed item that crosses midnight is on every day it touches: the week draws each day's part,
-  later days show no start time, and the agenda says "Until 2 AM".
+  later days say "Until 2 AM" or "All day" in place of the start time.
 - **Phone:** two header rows: the month, Today and **+**, then the view pill, ‹ › and the
   **Calendars** button, which opens the panel as a bottom sheet. It opens on the **Agenda**; swipe
   the day strip for another week. **Week** shows three days at a time beside fixed hours, opens on
