@@ -32,6 +32,8 @@ backup = load('backup', ROOT / 'server/deploy/backup.py')
 OLD = 'example/dashboard@sha256:' + 'a' * 64
 NEW = 'example/dashboard@sha256:' + 'b' * 64
 NEWER = 'example/dashboard@sha256:' + 'c' * 64
+# What dashboard-backup says about a checkpoint that it keeps because it cannot attribute it.
+UNOWNED = 'an earlier copy of the database, .update-before.db, could not be matched to the update that saved it; it was kept'
 
 
 class DiscordSettingsTests(unittest.TestCase):
@@ -173,7 +175,7 @@ class UpdateTests(unittest.TestCase):
         if command == 'cleanup':
             if self.foreign and self.update_tool[env['DASHBOARD_IMAGE']] == '1':
                 if args[-1] == '--leftover':
-                    raise subprocess.CalledProcessError(1, args, stderr='Backup cleanup failed: ' + update.UNOWNED_CHECKPOINT + '\n')
+                    raise subprocess.CalledProcessError(1, args, stderr='Backup cleanup failed: ' + UNOWNED + '\n')
                 raise RuntimeError('the checkpoint was not saved by this update')
             self.checkpoint = None
         return ''
@@ -408,10 +410,16 @@ class UpdateTests(unittest.TestCase):
                 (self.deploy / 'update-retry.json').write_text(contents)
                 self.assertTrue(self.poll_at(0, failure='backup'))
                 self.assert_previous_is_back()
+                self.assertEqual((self.deploy / 'update-retry.json').read_text()[:200],
+                                 json.dumps({'candidate': NEW, 'failures': 1, 'failed_at': 1_800_000_000}) + '\n')
 
     def assert_previous_is_back(self):
-        self.assertEqual(self.calls[-2:], [(['up', '-d', '--no-deps', 'dashboard', 'backup'], OLD),
-                                           (['exec', '-T', 'dashboard', '/app/dashboard', 'healthcheck'], OLD)])
+        """The last start was the previous version's, it was healthy and nothing stopped it. What
+        is cleaned up after that has its own tests."""
+        start = max(i for i, (args, _) in enumerate(self.calls) if args[0] == 'up')
+        self.assertEqual(self.calls[start:start + 2], [(['up', '-d', '--no-deps', 'dashboard', 'backup'], OLD),
+                                                       (['exec', '-T', 'dashboard', '/app/dashboard', 'healthcheck'], OLD)])
+        self.assertNotIn('stop', [args[0] for args, _ in self.calls[start:]])
         self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], OLD)
 
@@ -419,12 +427,15 @@ class UpdateTests(unittest.TestCase):
         persist = update.persist
         for error in (OSError('disk full'), ValueError('too many digits'), RecursionError()):
             with self.subTest(error=error):
+                attempts = []
                 def broken(path, value, mode=None):
                     if path.name == 'update-retry.json':
+                        attempts.append(value)
                         raise error
                     persist(path, value, mode)
                 with patch.object(update, 'persist', broken):
                     self.poll_at(0, failure='backup')
+                self.assertEqual(len(attempts), 1, 'the updater did not try to record the wait')
                 self.assert_previous_is_back()
                 self.assertIn('Original database retained', self.alerts[-1])
 
@@ -459,8 +470,7 @@ class UpdateTests(unittest.TestCase):
         message, = self.alerts
         self.assertIn('before stopping the application', message)
         self.assertIn('/data/.update-before.db', message)
-        tool = (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8')
-        self.assertIn('diagnostic("' + update.UNOWNED_CHECKPOINT + '")', tool)
+        self.assertIn('diagnostic("' + UNOWNED + '")', (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8'))
 
     def test_tool_that_trusts_any_checkpoint_is_not_used(self):
         # Both images save a checkpoint safely, but only one refuses to remove a copy that this
@@ -505,10 +515,11 @@ class UpdateTests(unittest.TestCase):
 
     def test_release_image_carries_the_update_tool_label(self):
         dockerfile = (ROOT / 'server/Dockerfile').read_text()
-        self.assertIn('LABEL ' + update.UPDATE_TOOL + '="' + update.UPDATE_TOOL_VERSION + '"\n', dockerfile[dockerfile.index(' AS runtime\n'):])
+        self.assertIn('LABEL officerdashboard.update-tool="1"\n', dockerfile[dockerfile.index(' AS runtime\n'):])
         tool = (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8')
-        self.assertIn('const updateToolVersion = "' + update.UPDATE_TOOL_VERSION + '"', tool)
+        self.assertIn('const updateToolVersion = "1"', tool)
         self.assertIn('case "sink-check":', tool)
+        self.assertEqual((update.UPDATE_TOOL, update.UPDATE_TOOL_VERSION), ('officerdashboard.update-tool', '1'))
 
     def test_update_that_saved_no_checkpoint_removes_none(self):
         # A checkpoint that appears after the leftover cleanup was saved by somebody else.
