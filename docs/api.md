@@ -1234,7 +1234,7 @@ Service tokens cannot use these session-authenticated endpoints.
 | POST | `/api/contacts` | Create; requires `name`, `type`. Returns `{contact}`. |
 | GET | `/api/contacts/:id` | `{contact}` or 404. |
 | PATCH | `/api/contacts/:id` | Partial update; omitted fields are preserved. Returns `{contact}`. |
-| DELETE | `/api/contacts/:id` | Delete contact, event links and outreach; returns `{ok:true}`. Audit retains the complete prior record. |
+| DELETE | `/api/contacts/:id` | Delete contact, event links and outreach; returns `{ok:true}`. Audit retains the complete prior record. 409 for a mentor with a project or check-ins. A contact with a Launchpad portal account also needs `manage_launchpad` (403 otherwise, nothing deleted): the account and its sessions go too, with their own audit entry. |
 | POST | `/api/contacts/:id/outreach` | Append outreach; requires `date` (ISO datetime with offset), `channel`, `outcome`; optional `note`. Returns `{contact}`. Officer comes from the session. |
 
 Contact fields: `id`, `name` (1–200), `org`, `role` (up to 200), `type`
