@@ -32,6 +32,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Require main ancestry and a successful CI publish
+        id: ci
         run: |
           # A missing/unprotected Environment can otherwise start without human approval.
           # Require a required_reviewers rule with at least one reviewer and
@@ -53,8 +54,25 @@ jobs:
           fi
           [[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
           git merge-base --is-ancestor "$COMMIT" origin/main
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&status=success" \
-            --jq '.workflow_runs | any(.head_branch == "main" and .conclusion == "success")' | grep -qx true
+          # Same selection as release-publish.yml: the newest run decides, and only
+          # the digest its latest attempt recorded counts, never the movable sha- tag.
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100" \
+            --jq '.workflow_runs | max_by(.run_number)')
+          jq -e '.status == "completed" and .conclusion == "success"' <<<"$run" >/dev/null
+          run_id=$(jq -r .id <<<"$run")
+          run_attempt=$(jq -r .run_attempt <<<"$run")
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/attempts/$run_attempt/jobs?per_page=100" \
+            | jq -se 'any(.[].jobs[]; .name == "publish" and .conclusion == "success")' >/dev/null
+          artifact_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" \
+            --jq ".artifacts[] | select(.name == \"image-digest-$run_attempt\" and (.expired | not)) | .id")
+          if [[ ! "$artifact_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::CI run $run_id has no single unexpired image-digest-$run_attempt artifact. See step 2 of docs/deploy/updating.md."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > image-digest.zip
+          digest=$(unzip -p image-digest.zip image-digest.txt)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -62,9 +80,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Retag the approved immutable source as prod
+        env:
+          DIGEST: ${{ steps.ci.outputs.digest }}
         run: |
-          source="$IMAGE:sha-${COMMIT:0:7}"
-          digest=$(docker buildx imagetools inspect "$source" --format '{{json .Manifest}}' | jq -r .digest)
-          revision=$(docker buildx imagetools inspect "$IMAGE@$digest" --format '{{json .Manifest}}' | jq -r '.annotations["org.opencontainers.image.revision"]')
+          revision=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Manifest}}' | jq -r '.annotations["org.opencontainers.image.revision"]')
           test "$revision" = "$COMMIT"
-          docker buildx imagetools create --tag "$IMAGE:prod" "$IMAGE@$digest"
+          docker buildx imagetools create --tag "$IMAGE:prod" "$IMAGE@$DIGEST"

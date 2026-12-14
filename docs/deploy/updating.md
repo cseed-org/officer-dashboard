@@ -77,6 +77,14 @@ A repository maintainer does this, in the browser:
 *You should see* the run finish green in about a minute. *If it fails on "CI",* that
 commit has no green push run: pick another.
 
+Only the image that green run recorded can be approved, and GitHub keeps the record for 90
+days. *If the run says there is no `image-digest` artifact,* build the image again:
+
+- CI run less than 30 days old: open it, choose **Re-run all jobs**, wait until it is green,
+  then approve the same SHA. **Re-run failed jobs** doesn't record the image again.
+- Older: GitHub can't rerun it. Bring the code back to `main` with a pull request, for
+  example one that reverts the later changes, and approve the commit that makes.
+
 ## 3. Update now
 
 ```sh

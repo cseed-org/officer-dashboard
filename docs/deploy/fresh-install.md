@@ -1172,8 +1172,8 @@ administrator bypass where available.
 In Actions → **Approve production image**, run on `main` with the full commit SHA
 whose main CI publication passed. A maintainer reviews that SHA and approves the
 pending `production` deployment. The workflow checks ancestry, CI, and image
-revision, then publishes its digest as `:prod`. Release version tags alone do
-not approve a production image.
+revision, then publishes the digest that CI run recorded as `:prod`. Release
+version tags alone do not approve a production image.
 
 Once installation, backups, and recovery checks pass, install the updater units.
 `<install-dir>/scripts/setup install-units` renders the service for this
