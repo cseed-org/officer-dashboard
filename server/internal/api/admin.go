@@ -186,7 +186,7 @@ func (c *Ctx) adminUserUpdate() error {
 
 		before, err := w.UserByID(ctx, c.R.PathValue("id"))
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if before.IsOwner {
 			if _, err := c.ownerIn(w); err != nil {
@@ -403,7 +403,7 @@ func (c *Ctx) adminTokenRevoke() error {
 		}
 		t, err := w.TokenByID(ctx, c.R.PathValue("id"))
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if t.RevokedAt != nil {
 			return conflict("Token already revoked")
