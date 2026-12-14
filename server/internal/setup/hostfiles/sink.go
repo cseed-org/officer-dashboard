@@ -36,8 +36,10 @@ type SecretSink interface {
 //     created exclusively, and StoreSecret returns a *StoredAsideError naming it, so
 //     the value is neither lost nor silently swapped in.
 //   - StoreSecret returns nil or a *StoredAsideError only after reading the file back
-//     with exactly the value. Any other error means the value was NOT stored anywhere:
-//     the caller must keep it in memory and retry (or show it to the admin).
+//     with exactly the value. An error wrapping ErrWritten means the file it names holds
+//     the value, but may not survive a crash. Any other error means the value was NOT
+//     stored anywhere: the caller must keep it in memory and retry (or show it to the
+//     admin).
 //
 // Names are lower-case letters, digits and dashes. Values must not be empty. Neither
 // the value nor any part of it appears in an error.
@@ -73,6 +75,9 @@ func (s *HostSink) StoreSecret(name, value string) error {
 		return err
 	}
 	notStored := func(err error) error {
+		if errors.Is(err, ErrWritten) {
+			return fmt.Errorf("the new %s was stored: %w", name, err)
+		}
 		return fmt.Errorf("the new %s was NOT stored (%w); keep the value and retry", name, err)
 	}
 	if err := s.ensureDirs(dirs); err != nil {

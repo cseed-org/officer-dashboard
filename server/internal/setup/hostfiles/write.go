@@ -8,10 +8,15 @@ import (
 	"path/filepath"
 )
 
+// ErrWritten is in an error returned after path already holds the new data: only what
+// follows the write failed.
+var ErrWritten = errors.New("written")
+
 // WriteFileAtomic replaces path with data so that a reader sees the old file or the new
 // one, never part of either: it writes a temporary file in the same directory, flushes
 // it, sets its mode (and owner, when ids is not nil), renames it over path and flushes
-// the directory. On any error the temporary file is removed and path is unchanged.
+// the directory. On any error but ErrWritten the temporary file is removed and path is
+// unchanged.
 func WriteFileAtomic(path string, data []byte, mode os.FileMode, ids *IDs, o Owner) error {
 	return writeAtomic(path, data, mode, ids, o, true)
 }
@@ -71,7 +76,7 @@ func writeAtomic(path string, data []byte, mode os.FileMode, ids *IDs, o Owner, 
 	}
 	done = true
 	if err := syncDir(dir); err != nil {
-		return fmt.Errorf("%s: written, but flushing its directory failed: %w", path, pathless(err))
+		return fmt.Errorf("%s: %w, but flushing its directory failed: %w", path, ErrWritten, pathless(err))
 	}
 	return nil
 }

@@ -68,7 +68,7 @@ var tokenLabels = map[cfprovision.SecretName]string{cfprovision.SecretServicesTo
 //     records that resource for later runs.
 //   - A client ID that cannot be written while its client secret was kept becomes a
 //     *cfprovision.IncompleteSecretError: the secret is not lost, and the ID is still in
-//     the dashboard.
+//     the dashboard. So does a secret that was written but not flushed to disk.
 //   - Has reports whether the secret's main file exists, so a re-run fetches a tunnel
 //     token Cloudflare still has. It refuses while a set-aside copy of any of the
 //     secret's files is there, and records any other file of the secret that is missing
@@ -170,6 +170,9 @@ func (s *hostSecretSink) Store(_ context.Context, sec cfprovision.Secret) error 
 			// The file Has found is not "left as it was" any more: it is the older one.
 			s.unnote(fmt.Sprintf("%s: %s (already on the host, left as it was)", f.label, rel))
 			s.note(fmt.Sprintf("%s: %s (set aside: %s is older and still the one in use)", f.label, got, rel))
+		case errors.Is(err, hostfiles.ErrWritten):
+			// The value is in its file, so it is not lost: a re-run finds it there.
+			return &cfprovision.IncompleteSecretError{Detail: strings.Join(append(aside, err.Error()), ". ")}
 		case err != nil && i == 0:
 			return err // nothing kept: the engine reports the secret as lost
 		case err != nil:
