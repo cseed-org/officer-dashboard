@@ -1186,6 +1186,23 @@ func scheduled(schedule backupcadence.D1, drive backupcadence.Drive, now time.Ti
 	if err != nil {
 		return err
 	}
+	if err = followUp(schedule, m.ID, now); err != nil {
+		return followUpError{err, m.ID}
+	}
+	return nil
+}
+
+// followUpError says that the snapshot is stored but the work after it failed.
+type followUpError struct {
+	error
+	snapshot string
+}
+
+func (e followUpError) Unwrap() error { return e.error }
+
+// followUp promotes the snapshot when it is the first of its UTC day and takes the weekly
+// membership export when it is due. It can be repeated: the sink says what is missing.
+func followUp(schedule backupcadence.D1, snapshotID string, now time.Time) error {
 	membershipConfigured := setting("BACKUP_MEMBERSHIP_API_TOKEN") != ""
 	if schedule.Mode == backupcadence.D1Daily && !membershipConfigured {
 		return nil
@@ -1212,7 +1229,7 @@ func scheduled(schedule backupcadence.D1, drive backupcadence.Drive, now time.Ti
 		}
 	}
 	if schedule.Mode != backupcadence.D1Daily && !daily {
-		if err = s.request("/snapshots/"+m.ID+"/promote", "POST", nil, nil); err != nil {
+		if err = s.request("/snapshots/"+snapshotID+"/promote", "POST", nil, nil); err != nil {
 			return err
 		}
 	}
@@ -1274,6 +1291,9 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 	var lastAlert, retryAt, lastSnapshot, lastRecovery time.Time
 	var lastSettingsAlert, lastOutboxAlert time.Time
 	var prunedFor backupcadence.Drive
+	// unfinished is the stored snapshot whose follow-up work failed. Only that work is tried
+	// again, every hour until the next backup is due.
+	unfinished := ""
 	current := backupcadence.DefaultSettings()
 	loaded := false
 	for {
@@ -1317,14 +1337,24 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 			}
 		}
 		next := schedule.Next(now, lastSuccess)
-		if retryAt.After(next) {
+		followUpOnly := unfinished != "" && next.After(now)
+		if followUpOnly || retryAt.After(next) {
 			next = retryAt
 		}
 		if !next.After(now) {
-			err := locked(func() error { return scheduled(schedule, current.DriveSchedule, now) })
+			err := locked(func() error {
+				if followUpOnly {
+					return followUp(schedule, unfinished, now)
+				}
+				return scheduled(schedule, current.DriveSchedule, now)
+			})
 			if err != nil {
 				if errors.Is(err, context.Canceled) {
 					return err
+				}
+				var stored followUpError
+				if errors.As(err, &stored) {
+					unfinished, lastSnapshot = stored.snapshot, now
 				}
 				slot := schedule.Slot(now)
 				if !lastAlert.Equal(slot) {
@@ -1334,12 +1364,14 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 				retryAt = clock().Truncate(time.Hour).Add(time.Hour)
 				next = retryAt
 			} else {
-				if hasDB {
+				switch {
+				case followUpOnly: // the snapshot was stored earlier
+				case hasDB:
 					lastSnapshot = now
-				} else {
+				default:
 					lastRecovery = now
 				}
-				retryAt = time.Time{}
+				unfinished, retryAt = "", time.Time{}
 				next = schedule.Slot(now).Add(schedule.Interval())
 			}
 		}
