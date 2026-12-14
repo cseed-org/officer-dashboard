@@ -419,7 +419,8 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   Luma applies unless the dashboard's edit is newer or still waits to be sent. A cancellation on
   Luma goes by its time alone: it applies unless an edit here is newer. Every case is in the
   event's history. The event page lists the guests with approve and decline; guests are
-  matched to members by email and copied into the event's attendance. Switching from Free to
+  matched to members by email and copied into the event's attendance. A check-in taken back on
+  Luma is taken back there too, unless a CSV has given it another time since. Switching from Free to
   Plus adopts upcoming published events that already link to Luma, by their Luma id, without
   changing them. A link Luma cannot resolve is shown as an error on the event until an officer
   fixes it in the handoff kit; a new Luma event is made only for an event with no link. The new

@@ -3,6 +3,7 @@ package lumasync
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -468,6 +469,10 @@ func (s *Service) saveGuests(ctx context.Context, w *store.Queries, eventID stri
 	if err != nil {
 		return err
 	}
+	undone, err := undoneCheckIns(ctx, w, eventID, guests)
+	if err != nil {
+		return err
+	}
 	if _, err := db.ExecContext(ctx, `DELETE FROM luma_guests WHERE event_id = ?`, eventID); err != nil {
 		return err
 	}
@@ -486,7 +491,40 @@ func (s *Service) saveGuests(ctx context.Context, w *store.Queries, eventID stri
 			return err
 		}
 	}
-	return attachGuests(ctx, w, eventID, guests, now)
+	return attachGuests(ctx, w, eventID, guests, undone, now)
+}
+
+// undoneCheckIns are the ids of the guests Luma had as checked in and no longer does, when the
+// attendance has that same check-in. One that came from elsewhere since (a CSV) is not Luma's to
+// take back. A guest without tickets keeps the time luma_guests has. Call it before that changes.
+func undoneCheckIns(ctx context.Context, w *store.Queries, eventID string, guests []Guest) (map[string]bool, error) {
+	out := map[string]bool{}
+	for i, g := range guests {
+		if g.CheckedInAt != "" {
+			continue
+		}
+		var was sql.NullString
+		if err := w.Conn().QueryRowContext(ctx, `SELECT checked_in_at FROM luma_guests WHERE event_id = ? AND guest_id = ?`, eventID, g.ID).Scan(&was); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if g.NoTickets {
+			guests[i].CheckedInAt = was.String
+			continue
+		}
+		at := msOf(was.String)
+		if at == nil {
+			continue
+		}
+		var same bool
+		if err := w.Conn().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM event_guests WHERE event_id = ?1 AND luma_guest_id = ?2 AND checked_in_at = ?3)
+			OR EXISTS(SELECT 1 FROM event_guest_addresses WHERE event_id = ?1 AND luma_guest_id = ?2 AND checked_in_at = ?3)`, eventID, g.ID, *at).Scan(&same); err != nil {
+			return nil, err
+		}
+		if same {
+			out[g.ID] = true
+		}
+	}
+	return out, nil
 }
 
 // erasedGuests maps the guests Delete erased to the address the event's list has for them.
@@ -515,8 +553,9 @@ func memberOf(members map[string]store.MemberMatch, email string) any {
 	return nil
 }
 
-// attachGuests sends Plus guests through the matcher the CSV import uses.
-func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest, now int64) error {
+// attachGuests sends Plus guests through the matcher the CSV import uses. undone are the guests
+// whose check-in was taken back (undoneCheckIns).
+func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest, undone map[string]bool, now int64) error {
 	in := make([]store.GuestIn, 0, len(guests))
 	done := map[string]bool{}
 	for _, g := range guests {
@@ -525,10 +564,16 @@ func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests 
 		}
 		done[g.Email] = true
 		gid, status := g.ID, g.Status
-		row := store.GuestIn{Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: msOf(g.RegisteredAt), CheckedInAt: msOf(g.CheckedInAt)}
+		row := store.GuestIn{Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: msOf(g.RegisteredAt)}
+		if !g.NoTickets {
+			row.CheckedInAt = msOf(g.CheckedInAt)
+		}
 		if g.Name != "" {
 			name := g.Name
 			row.Name = &name
+		}
+		if undone[g.ID] {
+			row.Clear = []string{"checkedInAt"}
 		}
 		in = append(in, row)
 	}

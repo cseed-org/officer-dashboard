@@ -48,6 +48,7 @@ type Host struct{ ID, Email, Name string }
 
 type Guest struct {
 	ID, Email, Name, Status, RegisteredAt, CheckedInAt string
+	NoTickets                                          bool // the answer leaves event_tickets out
 }
 
 // Server is a running mock.
@@ -437,8 +438,11 @@ func guestJSON(g *Guest) map[string]any {
 	if g.CheckedInAt != "" {
 		checked = g.CheckedInAt
 	}
-	return map[string]any{"id": g.ID, "user_email": g.Email, "user_name": g.Name, "approval_status": g.Status, "registered_at": g.RegisteredAt,
-		"event_tickets": []any{map[string]any{"checked_in_at": checked}}}
+	out := map[string]any{"id": g.ID, "user_email": g.Email, "user_name": g.Name, "approval_status": g.Status, "registered_at": g.RegisteredAt}
+	if !g.NoTickets {
+		out["event_tickets"] = []any{map[string]any{"checked_in_at": checked}}
+	}
+	return out
 }
 
 // Hook signs and sends a webhook delivery to url as Luma would.

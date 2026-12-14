@@ -86,6 +86,7 @@ type Guest struct {
 	Status       string // approved | pending_approval | waitlist | declined | invited | session
 	RegisteredAt string
 	CheckedInAt  string
+	NoTickets    bool // Luma sent no tickets: nothing is known about the check-in
 }
 
 // Provider is one plan's way of talking to Luma.

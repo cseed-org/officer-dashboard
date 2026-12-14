@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"officerdashboard/internal/lumasync/lumamock"
 	"officerdashboard/internal/store"
 )
 
@@ -296,4 +297,60 @@ func TestAStatusReadQueuedByTurningSyncOnStays(t *testing.T) {
 	if got := e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id = 'ev-1'`); got != e.now.UnixMilli() {
 		t.Fatalf("next read %v, want %d", got, e.now.UnixMilli())
 	}
+}
+
+// A check-in taken back on Luma leaves the attendance too. Attendance from elsewhere, and
+// a webhook that says nothing about tickets, change nothing.
+func TestACheckInTakenBackLeavesTheAttendance(t *testing.T) {
+	const at = "2026-12-05T18:05:00Z"
+	setup := func() (*env, *lumamock.Server, string) {
+		e, mock := plusEnv(t)
+		e.plan(PlanPlus)
+		e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+		e.saved("ev-1", nil)
+		e.s.Pass(e.ctx)
+		id := *e.view("ev-1").LumaEventID
+		mock.AddGuest(id, lumamock.Guest{ID: "gst-1", Email: "a@example.org", Status: "approved", RegisteredAt: "2026-11-20T10:00:00Z", CheckedInAt: at})
+		e.now = e.now.Add(time.Hour)
+		e.s.Pass(e.ctx)
+		return e, mock, id
+	}
+	hook := func(id string, tickets ...any) map[string]any {
+		return map[string]any{"id": "gst-1", "user_email": "a@example.org", "approval_status": "approved", "event_tickets": tickets, "event": map[string]any{"id": id}}
+	}
+	want := func(e *env, why string, luma, attendance int64) {
+		t.Helper()
+		if l, a := e.scalar(`SELECT count(checked_in_at) FROM luma_guests`), e.scalar(`SELECT count(checked_in_at) FROM event_guests`); l != luma || a != attendance {
+			t.Errorf("%s: %v on the guest list, %v in the attendance; want %d, %d", why, l, a, luma, attendance)
+		}
+	}
+	e, mock, id := setup()
+	want(e, "checked in", 1, 1)
+	mock.Guests[id][0].CheckedInAt = ""
+	e.now = e.now.Add(time.Hour)
+	e.s.Pass(e.ctx)
+	want(e, "taken back, by a read", 0, 0)
+
+	e, mock, id = setup()
+	e.apply("no-tickets", "guest.updated", hook(id), e.now)
+	want(e, "webhook without tickets", 1, 1)
+	mock.Guests[id][0].NoTickets = true
+	e.now = e.now.Add(time.Hour)
+	e.s.Pass(e.ctx)
+	want(e, "read without tickets", 1, 1)
+	e.apply("back", "guest.updated", hook(id, map[string]any{"checked_in_at": nil}), e.now)
+	want(e, "taken back, by a webhook", 0, 0)
+
+	e, _, id = setup()
+	csv := int64(1796500000000)
+	e.write(func(w *store.Queries) error {
+		_, err := w.AttachGuests(e.ctx, "ev-1", []store.GuestIn{{Email: "a@example.org", CheckedInAt: &csv}}, store.GuestSource{Kind: store.SourceCSV}, 1)
+		return err
+	})
+	e.apply("no-tickets", "guest.updated", hook(id), e.now)
+	if got := e.scalar(`SELECT checked_in_at FROM event_guests`); got != csv {
+		t.Errorf("a webhook without tickets changed the CSV's check-in to %v", got)
+	}
+	e.apply("back", "guest.updated", hook(id, map[string]any{"checked_in_at": nil}), e.now)
+	want(e, "taken back, attendance from a CSV", 0, 1)
 }
