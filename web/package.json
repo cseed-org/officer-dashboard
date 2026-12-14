@@ -11,6 +11,7 @@
     "build": "astro build",
     "preview": "astro preview --port 4340",
     "check": "astro check",
+    "lint": "eslint src",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -34,6 +35,9 @@
     "@astrojs/check": "0.9.12",
     "@playwright/test": "1.65.2",
     "@types/node": "^26.6.11",
+    "@typescript-eslint/parser": "8.75.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "typescript": "6.0.3"
   },
   "overrides": {

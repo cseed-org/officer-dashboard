@@ -1,0 +1,14 @@
+# golangci-lint v2.16.0. CI judges changed lines only.
+version: "2"
+linters:
+  default: none
+  enable: [bodyclose, errcheck, gocognit, ineffassign, sqlclosecheck, staticcheck, unused]
+  settings:
+    errcheck:
+      exclude-functions:
+        - (*database/sql.Tx).Rollback # deferred; after a commit it returns ErrTxDone
+    gocognit:
+      min-complexity: 40
+  exclusions:
+    presets:
+      - std-error-handling # Close, Flush, Print
