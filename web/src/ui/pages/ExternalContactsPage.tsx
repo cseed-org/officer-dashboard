@@ -455,6 +455,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
             {confirmDelete ? "Confirm delete contact and outreach history" : "Delete contact"}
           </button>
           {confirmDelete && <button type="button" class="btn" onClick={() => setConfirmDelete(false)}>Keep contact</button>}
+          {confirmDelete && <p class="field-hint" role="status">If this contact has a Launchpad portal account, it is deleted too. That needs the Manage Launchpad permission.</p>}
         </div>
       )}
     </fieldset>

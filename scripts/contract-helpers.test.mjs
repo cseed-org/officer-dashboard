@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
-import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
+import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, spawnFailure, unproven, unusedFiscalYear } from './contract-helpers.mjs';
 import { compareEndpoints } from './contract-parity.mjs';
 
 test('M-033: Windows executable names and actual spawn errors survive diagnostics', () => {
@@ -26,6 +26,45 @@ test('M-033: contract checker reports the underlying seed spawn failure', () => 
     assert.match(result.stderr, /seed failed: .*ENOENT/);
     assert.deepEqual(readdirSync(work), [], 'a setup error must not leak its workspace');
   } finally { rmSync(work, { recursive: true, force: true }); }
+});
+
+// `node seed` and `node serve` run the two files below, so node stands in for the dashboard binary.
+for (const [kind, reply] of [['valid', '{"error":{"code":"not_configured","message":"Refused by the stub"}}'], ['broken', `{"error":${'x'.repeat(5000)}`]]) test(`a refused call is reported with its status and body: ${kind} JSON`, { timeout: 60000 }, () => {
+  const work = mkdtempSync(join(process.env.PANE_SCRATCH_DIR ?? tmpdir(), 'contract-refused-test-'));
+  try {
+    const scratch = join(work, 'scratch');
+    mkdirSync(scratch);
+    writeFileSync(join(work, 'seed'), `
+      import { DatabaseSync } from 'node:sqlite';
+      const db = new DatabaseSync(process.env.DB_PATH);
+      db.exec('CREATE TABLE sessions (id, user_id, expires_at, user_agent, created_at)');
+      db.close();
+    `);
+    writeFileSync(join(work, 'serve'), `
+      import { createServer } from 'node:http';
+      const [host, port] = process.env.ADDR.split(':');
+      createServer((req, res) => {
+        const healthy = req.url === '/api/health';
+        res.writeHead(healthy ? 200 : 503, { 'content-type': 'application/json' });
+        res.end(healthy ? '{}' : ${JSON.stringify(reply)});
+      }).listen(Number(port), host);
+    `);
+    const result = spawnSync(process.execPath, [resolve(import.meta.dirname, 'contract-check.mjs'), '--bin', process.execPath], {
+      cwd: work, encoding: 'utf8', env: { ...process.env, PANE_SCRATCH_DIR: scratch },
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.ok(result.stderr.includes(`stopped early: Error: orgCalendars GET /api/orgcal/calendars: expected 200, got 503\n    ${reply.slice(0, 600)}\n`), result.stderr);
+    assert.doesNotMatch(result.stderr, /TypeError|SyntaxError|no successful call/);
+    assert.deepEqual(readdirSync(scratch), [], 'a refusal must not leak the workspace');
+  } finally { rmSync(work, { recursive: true, force: true }); }
+});
+
+test('an endpoint only ever called to get an error does not count as covered', () => {
+  const run = (exceptions) => unproven(['list', 'save', 'login'], new Set(['list']), new Set(['list', 'save']), { errorOnly: {}, notCalled: {}, ...exceptions });
+  assert.deepEqual(run({}), ['save', 'login']);
+  assert.deepEqual(run({ errorOnly: { save: 'needs the provider' }, notCalled: { login: 'needs the provider' } }), []);
+  assert.deepEqual(run({ errorOnly: { save: ' ' }, notCalled: { login: '' } }), ['save', 'login'], 'a blank reason is none');
+  assert.deepEqual(run({ errorOnly: { login: 'no longer called' } }), ['save', 'login'], 'an error-only endpoint is still called');
 });
 
 test('M-149: undeclared fields at every depth fail while declared arbitrary records survive', () => {

@@ -268,7 +268,8 @@ export function Requests({ canApprove, tick, fy, fyFailed, onRetryFy }: { canApp
                 />
                 <p class="list-foot">
                   <span>
-                    {d.nextCursor ? `First ${d.items.length} of ${countFor(FILTERS.find((f) => f.key === status)!)} requests` : plural(d.items.length, 'request')} · {formatCents(d.items.reduce((sum, r) => sum + r.totalCents, 0))} {d.nextCursor ? 'shown' : 'total'}
+                    {/* The counts include requests without a date, which this order leaves out. */}
+                    {d.nextCursor ? (sort === 'deadline' ? `First ${d.items.length} requests with a needed-by date` : `First ${d.items.length} of ${countFor(FILTERS.find((f) => f.key === status)!)} requests`) : plural(d.items.length, 'request')} · {formatCents(d.items.reduce((sum, r) => sum + r.totalCents, 0))} {d.nextCursor ? 'shown' : 'total'}
                   </span>
                   {d.nextCursor && (
                     <button type="button" class="btn btn--small" disabled={moreBusy} onClick={() => void more()}>

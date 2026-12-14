@@ -107,10 +107,30 @@ func (s *Server) syncOrgCalendar(ctx context.Context) error {
 		s.orgFailures = 0
 		s.orgRetryAt = time.Time{}
 	}
+	// A meeting waiting for its retry is still a problem to show, though the pass went on
+	// and only that meeting backs off.
+	outcome := err
+	if err == nil {
+		failing, readErr := s.db.Read().OrgJobsFailing(ctx)
+		if readErr != nil {
+			outcome = readErr
+		} else if failing {
+			outcome = errOrgJobsFailing
+		}
+	}
 	if ctx.Err() == nil { // a cancelled pass (account change, shutdown) says nothing about Google
-		s.recordOrgSync(err)
+		s.recordOrgSync(outcome)
 	}
 	return err
+}
+
+var errOrgJobsFailing = errors.New("some meetings could not be sent to Google")
+
+// orgPassLost reports a failure of the whole pass (the token, the network or the pass's own
+// context) rather than of the one meeting being sent.
+func orgPassLost(ctx context.Context, err error) bool {
+	var transport *url.Error
+	return ctx.Err() != nil || errors.Is(err, calendar.ErrGoogleRevoked) || errors.Is(err, orgcal.ErrAnswerLost) || errors.As(err, &transport)
 }
 
 // recordOrgSync keeps the last pass outcome for GET /api/settings/org-google/status.
@@ -121,8 +141,15 @@ func (s *Server) recordOrgSync(err error) {
 		s.orgLastError, s.orgNeedsReauth = "", false
 		return
 	}
-	s.orgLastError = "Calendar sync failed. Retry or reconnect the calendar account."
 	s.orgNeedsReauth = errors.Is(err, calendar.ErrGoogleRevoked)
+	switch {
+	case s.orgNeedsReauth:
+		s.orgLastError = "Calendar sync failed: reconnect the calendar account."
+	case errors.Is(err, errOrgJobsFailing):
+		s.orgLastError = "Some meetings could not be sent to Google. They will be retried."
+	default:
+		s.orgLastError = "Calendar sync failed. It will be retried."
+	}
 }
 
 // cancelOrgPass stops a running sync pass so connect/disconnect need not wait for it.
@@ -307,16 +334,17 @@ func orgCalendarMaps(cals []store.OrgCalendar) (ids map[string]string, byKey map
 	return ids, byKey
 }
 
+// orgDrain sends every due job. A job that fails keeps its error and its own retry time in
+// the outbox and the drain goes on; only an error about the whole pass is returned.
 func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token string, cals []store.OrgCalendar) error {
 	ids, byKey := orgCalendarMaps(cals)
-	var failures []error
 	for {
 		jobs, err := s.db.Read().OrgCalendarJobs(ctx, s.nowMs())
 		if err != nil {
 			return err
 		}
 		if len(jobs) == 0 {
-			break
+			return nil
 		}
 		for _, job := range jobs {
 			e, err := s.db.Read().OrgEvent(ctx, job.EventID)
@@ -324,6 +352,11 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 				return err
 			}
 			if e.Revision != job.Revision {
+				// Edited since the list was read (the row already matches again), or left out of
+				// step by an older version. Either way the next read sends the latest revision.
+				if err = s.db.Write(ctx, func(q *store.Queries) error { return q.MatchOrgJob(ctx, job.EventID) }); err != nil {
+					return err
+				}
 				continue
 			}
 			gkey := e.CalendarKey
@@ -332,7 +365,12 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 			}
 			result := store.OrgPushResult{CalendarKey: e.CalendarKey}
 			var status map[string]string
+			if e.GoogleEventID != nil && e.GoogleETag == nil {
+				gkey, err = orgCopyCalendar(ctx, client, token, ids, gkey, *e.GoogleEventID)
+				e.GoogleCalendarKey = &gkey
+			}
 			switch {
+			case err != nil:
 			case e.Origin == "inbound":
 				err = s.orgPushInbound(ctx, client, token, *e)
 			case e.DeletedAt != nil:
@@ -380,14 +418,30 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 				err = s.db.Write(ctx, func(q *store.Queries) error {
 					return q.FailOrgJob(ctx, job, next.UnixMilli(), sendErr.Error())
 				})
-				failures = append(failures, sendErr)
+				if orgPassLost(ctx, sendErr) {
+					return sendErr
+				}
+				s.log.Warn("org calendar meeting not sent; retained for retry", "event", e.ID, "error", sendErr)
 			}
 			if err != nil {
 				return err
 			}
 		}
 	}
-	return errors.Join(failures...)
+}
+
+// orgCopyCalendar finds the calendar that has event id, or returns key when none does.
+func orgCopyCalendar(ctx context.Context, client orgcal.Client, token string, ids map[string]string, key, id string) (string, error) {
+	for k, cal := range ids {
+		g, err := client.Get(ctx, token, cal, id)
+		if err == nil && g.Status != "cancelled" {
+			return k, nil
+		}
+		if err != nil && !orgcal.IsStatus(err, 404) && !orgcal.IsStatus(err, 410) {
+			return key, err
+		}
+	}
+	return key, nil
 }
 
 // Move a recurrence instance using its original start; reset a move removed locally.
