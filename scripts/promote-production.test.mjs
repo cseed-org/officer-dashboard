@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 
@@ -60,3 +62,80 @@ test('branch-policy precheck accepts only protected branches or exactly one bran
   assert.equal(gateAllows({ deployment_branch_policy: { protected_branches: false, custom_branch_policies: false } }, [page([main])]), false, 'unrestricted branch policy');
   assert.equal(gateAllows({ deployment_branch_policy: null }, [page([main])]), false, 'no deployment branch policy at all');
 });
+
+const COMMIT = 'c'.repeat(40);
+const CHECKED = `sha256:${'a'.repeat(64)}`;
+const REBUILT = `sha256:${'b'.repeat(64)}`;
+
+// Stand-ins for the commands the steps call. The sha- tag points at REBUILT;
+// CI recorded CHECKED.
+const STUBS = `
+git() { :; }
+unzip() { cat "$2"; }
+docker() {
+  case "$*" in
+    *' create '*) echo "promoted \${*: -1}" ;;
+    *) echo '{"digest":"${REBUILT}","annotations":{"org.opencontainers.image.revision":"'"$REVISION"'"}}' ;;
+  esac
+}
+gh() {
+  local reply filter=.
+  case "$*" in
+    */environments/production*) reply='{"protection_rules":[{"type":"required_reviewers","reviewers":[{}]}],"deployment_branch_policy":{"protected_branches":true}}' ;;
+    */workflows/ci.yml/runs*) reply=$RUNS ;;
+    */attempts/"$ATTEMPT"/jobs*) reply=$JOBS ;;
+    */runs/*/artifacts*) reply=$ARTIFACTS ;;
+    */artifacts/1/zip) echo "$RECORDED"; return ;;
+    *) return 1 ;;
+  esac
+  while (( $# )); do [[ $1 == --jq ]] && filter=$2; shift; done
+  jq -rc "$filter" <<< "$reply"
+}
+`;
+
+/** Runs the workflow's own scripts; returns the promoted image, or undefined when a step refuses. */
+function promote({ runs = [{}], publish = 'success', artifacts = [{}], recorded = CHECKED, revision = COMMIT }) {
+  const workflow_runs = runs.map((run, i) => ({ id: 7, run_number: i + 1, run_attempt: 1, head_branch: 'main', status: 'completed', conclusion: 'success', ...run }));
+  const cwd = mkdtempSync(join(tmpdir(), 'promote-'));
+  const output = join(cwd, 'output');
+  const outputs = {};
+  writeFileSync(output, '');
+  try {
+    for (const step of workflow.jobs.promote.steps.filter((s) => s.run)) {
+      const env = Object.entries(step.env ?? {}).map(([key, value]) => [key, value.replace(/^\$\{\{ steps\.\w+\.outputs\.(\S+) \}\}$/, (_, name) => outputs[name])]);
+      const result = spawnSync('bash', ['-e', '-c', STUBS + step.run], { cwd, encoding: 'utf8', env: {
+        ...process.env, COMMIT, IMAGE: 'img', GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', ...Object.fromEntries(env),
+        REVISION: revision, RECORDED: recorded, ATTEMPT: String(workflow_runs.at(-1)?.run_attempt),
+        RUNS: JSON.stringify({ workflow_runs }),
+        JOBS: JSON.stringify({ jobs: [{ name: 'web', conclusion: 'success' }, { name: 'publish', conclusion: publish }] }),
+        ARTIFACTS: JSON.stringify({ artifacts: artifacts.map((artifact) => ({ id: 1, name: 'image-digest-1', expired: false, ...artifact })) }),
+      } });
+      if (result.status !== 0) return undefined;
+      const promoted = /^promoted (.*)$/m.exec(result.stdout);
+      if (promoted) return promoted[1];
+      for (const [, name, value] of readFileSync(output, 'utf8').matchAll(/^(.+?)=(.*)$/gm)) outputs[name] = value;
+    }
+  } finally {
+    rmSync(cwd, { recursive: true });
+  }
+}
+
+test('only the digest recorded by the validated CI attempt is promoted', { skip: missing }, () => {
+  assert.equal(promote({}), `img@${CHECKED}`, 'the recorded digest, not what the sha- tag points at now');
+  assert.equal(promote({ runs: [{ run_attempt: 2 }], artifacts: [{ id: 9 }, { name: 'image-digest-2' }] }), `img@${CHECKED}`, "the newest attempt's own artifact");
+});
+
+for (const [label, state] of Object.entries({
+  'a failed rebuild after a good attempt': { runs: [{ run_attempt: 2, conclusion: 'failure' }] },
+  'a failed rebuild in a newer run': { runs: [{}, { conclusion: 'failure' }] },
+  'a rebuild still running': { runs: [{}, { status: 'in_progress', conclusion: null }] },
+  'no CI run': { runs: [] },
+  'publish skipped': { publish: 'skipped' },
+  'publish failed': { publish: 'failure' },
+  'no artifact': { artifacts: [] },
+  'an expired artifact': { artifacts: [{ expired: true }] },
+  "only another attempt's artifact": { runs: [{ run_attempt: 2 }] },
+  'two artifacts of the attempt': { artifacts: [{}, { id: 2 }] },
+  'a malformed digest': { recorded: 'latest' },
+  "another commit's image": { revision: 'd'.repeat(40) },
+})) test(`not promotable: ${label}`, { skip: missing }, () => assert.equal(promote(state), undefined));
