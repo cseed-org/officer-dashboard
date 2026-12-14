@@ -161,6 +161,15 @@ means the installed unit differs from the new one; it is left alone and the line
 what to do. Your settings and secrets in `server/deploy` are not tracked by git and
 are not touched.
 
+The service file of 1.1.1 and older gives an update 15 minutes and the rollback after that
+only 90 seconds. If `officer-dashboard-update.service` shows `conflict` and you never changed it
+yourself, remove it and run `install-units` again:
+
+```sh
+rm /etc/systemd/system/officer-dashboard-update.service
+<install-dir>/scripts/setup install-units --no-enable-updates
+```
+
 Installed from a release package instead of git? See
 [Install from a release package](fresh-install.md#install-from-a-release-package-instead-of-git-clone).
 
@@ -180,7 +189,8 @@ The updater is built to leave you where you were:
   is not retried every five minutes.
 - **If the version is not to blame,** because the backup or the new backup service failed,
   it tries the same version again: at the next check, then after 1 hour, then every
-  6 hours. Discord says when the next try is.
+  6 hours. Discord says when the next try is. The same happens when the update takes longer
+  than 30 minutes or the host shuts down meanwhile.
 
 What to do:
 
@@ -191,7 +201,7 @@ What to do:
 | Discord says that `/data/.update-before.db` is of unknown origin | Nothing was stopped. Keep the file until you have copied it: [A checkpoint of unknown origin](upgrade-existing.md#a-checkpoint-of-unknown-origin) |
 | Discord says "Next try in … h at the earliest" | The backup or something else on the host keeps failing, and the old version is running. Fix the cause; the "Backup … failed" message just before it usually names it. Then wait for the next try, or start it: `python3 <install-dir>/scripts/update --retry` |
 | The journal says `Update failed: RuntimeError`, and Discord says "recovery required" or "rollback FAILED" | The update was interrupted halfway. **Do not delete any file to make it go again.** Follow [Interrupted update recovery](upgrade-existing.md#interrupted-update-recovery) |
-| The journal shows a registry or login error | Root's registry login expired: `docker login ghcr.io --username <your GitHub user>`, then step 3 again |
+| The journal or Discord says "the approved image cannot be read from the registry" | Discord says so once it has lasted about ten minutes. Usually root's registry login expired: `docker login ghcr.io --username <your GitHub user>`, then step 3 again |
 | The dashboard is down and nothing was reported | `cd <install-dir>/server/deploy`, then `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps`, then [Troubleshooting](troubleshooting.md) |
 
 ## 7. Going back to an older version on purpose

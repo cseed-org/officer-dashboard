@@ -5,14 +5,18 @@ import json
 import importlib.machinery
 import importlib.util
 import io
+import itertools
 import os
 from pathlib import Path
 import re
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
+import time
 import types
 import unittest
 from unittest.mock import patch
@@ -32,6 +36,8 @@ backup = load('backup', ROOT / 'server/deploy/backup.py')
 OLD = 'example/dashboard@sha256:' + 'a' * 64
 NEW = 'example/dashboard@sha256:' + 'b' * 64
 NEWER = 'example/dashboard@sha256:' + 'c' * 64
+# systemd's stop, a lost SSH connection, Ctrl-C
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 # What dashboard-backup says about a checkpoint that it keeps because it cannot attribute it.
 UNOWNED = 'an earlier copy of the database, .update-before.db, could not be matched to the update that saved it; it was kept'
 
@@ -64,6 +70,10 @@ class UpdateTests(unittest.TestCase):
         self.failure = None
         self.rollback_failure = False
         self.alerts = []
+        self.delivered = True  # what notify says about each alert
+        self.containers = ''  # one-off containers of this update that still run
+        self.container_filters, self.stopped_containers = [], []
+        self.registry = True  # :prod can be read; it names NEW
         self.new_version = '0.18.0'
         self.revision = '86b8600' + 'a' * 33
         self.safe_checkpoint = {OLD: '1', NEW: '1', NEWER: '1'}  # the image label, '' on 1.0.0 and older
@@ -73,10 +83,14 @@ class UpdateTests(unittest.TestCase):
         self.foreign = False  # the checkpoint has no record of the update that saved it
         self.probes = []
         self.managed_source = None  # the managed bind source `docker compose config` reports
+        def killed(*_):
+            raise SystemExit('killed')  # what a signal does to a script that does not handle it
+        for number in STOP_SIGNALS:
+            self.addCleanup(signal.signal, number, signal.signal(number, killed))
 
     def test_discord_check_only_executes_delivery_commands(self):
         with contextlib.chdir(self.deploy), patch.object(update, 'notify', return_value=True) as notify, patch.object(
-                subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as compose, patch(
+                subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')) as compose, patch(
                 'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--verify-discord']):
             update.main()
         self.assertIn('TEST', notify.call_args.args[0])
@@ -108,6 +122,21 @@ class UpdateTests(unittest.TestCase):
             'Discord delivery check failed for dashboard, backup',
         ])
 
+    def test_discord_check_says_when_the_message_settings_could_not_be_read(self):
+        unread = 'message settings could not be read; muted messages are tested too'
+        self.assertIn('"' + unread + '"', (ROOT / 'server/cmd/dashboard/main.go').read_text(encoding='utf-8'))
+        for code, reported in ((0, []), (1, ['dashboard: could not complete the delivery check',
+                                             'Discord delivery check failed for dashboard'])):
+            results = [subprocess.CompletedProcess([], code, '', unread + '\nprivate detail\n'), subprocess.CompletedProcess([], 0, '', '')]
+            out, err = io.StringIO(), io.StringIO()
+            with self.subTest(code=code), contextlib.chdir(self.deploy), patch.object(update, 'notify', return_value=True), patch.object(
+                    subprocess, 'run', side_effect=results), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy),
+                    '--verify-discord']), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                with self.assertRaises(SystemExit) if code else contextlib.nullcontext():
+                    update.main()
+                self.assertEqual(err.getvalue().splitlines(), ['dashboard: ' + unread] + reported)
+                self.assertNotIn('muted checks were skipped', out.getvalue())
+
     def compose_config(self):
         """What `docker compose config --format json` prints for the deploy directory: the
         read-only secrets bind and, when set, the writable managed directory's."""
@@ -117,6 +146,16 @@ class UpdateTests(unittest.TestCase):
         return json.dumps({'services': {'dashboard': {'volumes': volumes}}})
 
     def run_command(self, args, env=None):
+        if args[:3] == ['docker', 'buildx', 'imagetools']:
+            if not self.registry:
+                raise subprocess.CalledProcessError(1, args, stderr='401 Unauthorized: private-detail')
+            return '{"digest":"' + NEW.partition('@')[2] + '"}'
+        if args[:2] == ['docker', 'ps']:
+            self.container_filters.append(args[-1])
+            return self.containers
+        if args[:2] == ['docker', 'stop']:
+            self.stopped_containers.append((args[2], len(self.calls)))
+            return ''
         if args[:3] == ['docker', 'image', 'inspect']:
             self.assertEqual(args[4], '--format')
             if 'officerdashboard.checkpoint' in args[5]:
@@ -183,7 +222,7 @@ class UpdateTests(unittest.TestCase):
     def poll(self, *options, image=NEW):
         cwd = Path.cwd()
         try:
-            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg)), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', image, *options]):
+            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg) or self.delivered), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), *(['--image', image] if image else []), *options]):
                 update.main()
         finally:
             os.chdir(cwd)
@@ -330,6 +369,65 @@ class UpdateTests(unittest.TestCase):
             else:
                 self.poll(*options, image=image)
         return len(self.calls) > calls
+
+    def alerted(self, minutes, image=NEW):
+        """The minutes at which a poll that ends in an error sent an alert."""
+        sent = []
+        for minute in minutes:
+            count = len(self.alerts)
+            with patch.object(update, 'time', types.SimpleNamespace(time=lambda: 1_800_000_000 + minute * 60)), self.assertRaises(Exception):
+                self.poll(image=image)
+            sent += [minute] * (len(self.alerts) - count)
+        return sent
+
+    def test_recovery_alert_is_repeated_daily_and_sent_at_once_for_another_update(self):
+        marker = self.deploy / 'update-recovery-required.json'
+        marker.write_text('{"transaction": "one"}')
+        os.utime(marker, (1, 1))
+        self.assertEqual(self.alerted(range(0, 48 * 60, 5)), [0, 24 * 60])
+        marker.write_text('{"transaction": "two"}')
+        os.utime(marker, (2, 2))
+        self.assertEqual(self.alerted(range(48 * 60 - 5, 49 * 60, 5)), [48 * 60 - 5])
+
+    def test_refusal_that_stops_nothing_is_not_sent_on_every_poll(self):
+        self.managed_source = 'relative/managed'
+        self.assertEqual(self.alerted(range(0, 13 * 60, 5)), [0, 6 * 60, 12 * 60])
+        self.managed_source = None
+        self.safe_checkpoint = {OLD: '', NEW: ''}  # another reason is sent at once
+        self.assertEqual(self.alerted(range(13 * 60, 20 * 60, 5)), [13 * 60, 19 * 60])
+
+    def test_unreadable_registry_is_reported_after_several_failures_in_a_row(self):
+        self.registry = False
+        with patch('sys.stdout', new_callable=io.StringIO) as journal:
+            self.assertEqual(self.alerted([0, 5], image=None), [])
+        self.assertEqual(journal.getvalue().count('cannot be read from the registry. Check `docker login`'), 2)
+        self.registry = True
+        self.state.write_text('DASHBOARD_IMAGE=' + NEW + '\n')
+        self.poll_at(10, image=None)  # the outage is over
+        self.registry = False
+        self.assertEqual(self.alerted(range(15, 12 * 60, 5), image=None), [25, 25 + 6 * 60])
+        self.registry = True
+        self.poll_at(12 * 60, image=None)
+        self.registry = False  # a new outage does not wait for the last one's 6 hours
+        self.assertEqual(self.alerted(range(12 * 60 + 5, 13 * 60, 5), image=None), [12 * 60 + 15])
+        self.assertNotIn('private-detail', ''.join(self.alerts))
+        self.assertEqual(self.calls, [])
+        (self.deploy / '.update.lock').unlink()
+        with patch.object(Path, 'write_text', side_effect=OSError('disk full')):
+            self.assertEqual(self.alerted([24 * 60, 24 * 60 + 5], image=None), [24 * 60, 24 * 60 + 5])
+
+    def test_repeated_alert_is_never_lost(self):
+        self.managed_source = 'relative/managed'
+        for delivered in (None, 'muted'):  # not delivered: the next poll sends it
+            self.delivered = delivered
+            self.assertEqual(self.alerted([0, 5]), [0, 5])
+        self.delivered = True
+        with patch.object(Path, 'write_text', side_effect=OSError('disk full')):
+            self.assertEqual(self.alerted([10, 15]), [10, 15])
+        for contents in ['', '[]', '[' * 100_000, 'null', '{"%s": "x"}' % 'x']:
+            (self.deploy / '.update.lock').write_text(contents)
+            self.assertEqual(self.alerted([20, 25]), [20], contents[:20])
+        self.assertEqual(self.alerted([0]), [0])  # the clock was set back
 
     def test_each_new_try_after_a_lasting_failure_waits_longer(self):
         # The timer polls every five minutes; the cause lasts all day.
@@ -487,16 +585,35 @@ class UpdateTests(unittest.TestCase):
                 self.calls.clear()
                 with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
                         'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
-                        self.deploy), self.assertRaisesRegex(RuntimeError, 'not saved by this update'):
+                        self.deploy), self.assertRaisesRegex(RuntimeError, 'a checkpoint already exists'):
                     update.main()
                 self.assertEqual(self.checkpoint, 'theirs')
                 self.assertEqual({image for name, image in self.maintenance_images() if name != 'backup'}, {tool})
                 self.assertIn((['up', '-d', '--no-deps', 'dashboard', 'backup'], OLD), self.calls)
                 self.assertEqual(self.db, 'before')
-                self.assertIn('Retain /data/.update-before.db', notify.call_args.args[0])
-                marker = self.recovery_marker()
-                self.assertEqual((marker['phase'], marker['maintenance']), ('original-ready', tool))
-                (self.deploy / 'update-recovery-required.json').unlink()
+                self.assertIn('Temporary update files could not be removed', notify.call_args.args[0])
+                self.assert_previous_is_back()
+
+    def test_failed_cleanup_after_a_good_rollback_does_not_block_updates(self):
+        for failure in ('migrate', 'startup', 'sidecar'):
+            with self.subTest(failure=failure):
+                self.failure, self.checkpoint, self.db = failure, None, 'before'
+                def command(args, env=None):
+                    if any(arg.startswith('--transaction=') for arg in args) and 'cleanup' in args:
+                        raise RuntimeError('data volume is full')
+                    return self.run_command(args, env)
+                with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                        self.deploy), self.assertRaisesRegex(RuntimeError, 'failed'):
+                    update.main()
+                self.assertEqual(self.db, 'before')
+                self.assert_previous_is_back()
+                notify.assert_called_once()
+                self.assertEqual(notify.call_args.args[2], 'host.update.reverted')
+                self.assertIn('Temporary update files could not be removed', notify.call_args.args[0])
+        self.failure = None
+        self.poll('--retry')  # removes what was left behind
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
 
     def test_update_stops_nothing_when_no_tool_tells_checkpoints_apart(self):
         for label, answer, reason in (('', '1', 'Nothing was stopped'), ('1', None, 'does not match its label')):
@@ -560,6 +677,192 @@ class UpdateTests(unittest.TestCase):
         self.assertNotIn('stop', [args[0] for args, _ in self.calls])
         self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
         self.assertIn('before stopping the application', notify.call_args.args[0])
+
+    def step(self, args):
+        return args[0] if args[0] in ('stop', 'up', 'pull') else next(arg for arg in reversed(args) if not arg.startswith('--'))
+
+    def stop_at(self, step, image, number):
+        """An update that gets that signal during that step."""
+        def command(args, env=None):
+            result = self.run_command(args, env)
+            if args[:2] == ['docker', 'compose'] and (self.step(args[8:]), env['DASHBOARD_IMAGE']) == (step, image):
+                signal.raise_signal(number)
+            return result
+        with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(self.deploy):
+            try:
+                update.main()
+            except Exception:
+                pass
+        return [call.args[2] for call in notify.call_args_list]
+
+    def test_stop_request_during_an_update_brings_the_previous_version_back(self):
+        for number, (step, image) in itertools.product(STOP_SIGNALS, (
+                ('stop', OLD), ('backup', OLD), ('checkpoint', OLD), ('migrate', NEW), ('up', NEW), ('healthcheck', NEW))):
+            with self.subTest(signal=number, step=step):
+                self.calls.clear()
+                self.assertEqual(self.stop_at(step, image, number), ['host.update.reverted'])
+                self.assertEqual(self.db, 'before')
+                self.assertIsNone(self.checkpoint)
+                self.assert_previous_is_back()
+                self.assertFalse((self.deploy / 'rejected-prod-image').exists(), 'the image is not to blame')
+                after = self.calls[next(i for i, (args, used) in enumerate(self.calls) if (self.step(args), used) == (step, image)) + 1]
+                self.assertEqual(after[0], ['stop', 'dashboard', 'backup'], 'the update went on')
+
+    def stop_while_running(self, step, image, on_sigterm, seconds=20):
+        """An update that is asked to stop while a real command, which ends by itself after that many
+        seconds, still runs as that step. Returns the alerts and how long it took."""
+        ready, ended = self.deploy / 'ready', self.deploy / 'ended'
+        ready.unlink(missing_ok=True)
+        ended.unlink(missing_ok=True)
+        child = ('import pathlib, signal, sys, time\n'
+                 f'def end(*_):\n    pathlib.Path({str(ended)!r}).write_text("SIGTERM")\n    {on_sigterm}\n'
+                 f'signal.signal(signal.SIGTERM, end)\npathlib.Path({str(ready)!r}).touch()\n'
+                 f'until = time.monotonic() + {seconds}\nwhile time.monotonic() < until: time.sleep(0.05)\n')
+        def interrupt():
+            while not ready.exists():
+                time.sleep(0.05)
+            signal.raise_signal(signal.SIGTERM)
+        real = update.run
+        def command(args, env=None):
+            result = self.run_command(args, env)
+            if args[:2] == ['docker', 'compose'] and (self.step(args[8:]), env['DASHBOARD_IMAGE']) == (step, image) and not ready.exists():
+                threading.Thread(target=interrupt).start()
+                real([sys.executable, '-c', child], env)
+            return result
+        self.calls.clear()
+        began = time.monotonic()
+        with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                self.deploy), contextlib.suppress(Exception):
+            update.main()
+        return [call.args[2] for call in notify.call_args_list], time.monotonic() - began
+
+    def test_stop_request_ends_the_running_step(self):
+        for step, image in (('pull', NEW), ('backup', OLD), ('up', NEW)):
+            with self.subTest(step=step), patch.object(update.os, 'write') as terminal:
+                alerts, took = self.stop_while_running(step, image, 'sys.exit(1)')
+                self.assertLess(took, 10)
+                self.assertEqual((self.deploy / 'ended').read_text(), 'SIGTERM', 'docker must get it, to pass it on')
+                self.assertIn(b'Stop requested', terminal.call_args.args[1])
+                self.assertEqual(alerts, ['host.update.failed' if step == 'pull' else 'host.update.reverted'])
+                self.assertEqual(self.db, 'before')
+                self.assertFalse((self.deploy / 'rejected-prod-image').exists(), 'the image is not to blame')
+                if step != 'pull':
+                    self.assert_previous_is_back()
+
+    def test_step_that_ignores_a_stop_request_and_its_container_are_ended(self):
+        self.containers = 'one-off'
+        with patch.object(update, 'STEP_GRACE', 1):
+            alerts, took = self.stop_while_running('backup', OLD, 'pass')
+        self.assertLess(took, 10)
+        self.assertEqual(alerts, ['host.update.reverted'])
+        # Before the recovery, which waits for the lock that the container holds.
+        backup = next(i for i, (args, _) in enumerate(self.calls) if args[-1] == 'backup' and args[0] == 'run')
+        self.assertEqual(self.stopped_containers, [('one-off', backup + 1)])
+        labels = {args[args.index('--label') + 1] for args, _ in self.calls if args[0] == 'run' and '--leftover' not in args}
+        self.assertEqual(self.container_filters, ['label=' + label for label in labels])
+
+    def test_stop_request_does_not_end_a_running_command_of_the_recovery(self):
+        self.failure = 'startup'
+        alerts, took = self.stop_while_running('rollback', OLD, 'sys.exit(1)', seconds=3)
+        self.assertGreater(took, 3)
+        self.assertFalse((self.deploy / 'ended').exists())
+        self.assertEqual(alerts, ['host.update.reverted'])
+        self.assert_previous_is_back()
+
+    def test_stop_request_before_anything_stops_ends_the_update_there(self):
+        for number, (step, image) in itertools.product(STOP_SIGNALS, (('pull', NEW), ('sink-check', OLD), ('cleanup', OLD))):
+            with self.subTest(signal=number, step=step):
+                self.calls.clear()
+                self.assertEqual(self.stop_at(step, image, number), ['host.update.failed'])
+                self.assertEqual(self.step(self.calls[-1][0]), step)
+                self.assertNotIn('stop', [args[0] for args, _ in self.calls])
+                self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+
+    def test_second_signal_does_not_lose_the_alert(self):
+        sent = []
+        def notify(*args):
+            signal.raise_signal(signal.SIGINT)
+            sent.append(args[2])
+        def command(args, env=None):
+            if args[8:9] == ['pull']:
+                signal.raise_signal(signal.SIGINT)
+            return self.run_command(args, env)
+        with patch.object(update, 'run', command), patch.object(update, 'notify', notify), patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                self.deploy), contextlib.suppress(Exception):
+            update.main()
+        self.assertEqual(sent, ['host.update.failed'])
+
+    def test_signal_ignored_for_the_updater_stays_ignored(self):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)  # nohup scripts/update --retry
+        self.assertEqual(self.stop_at('migrate', NEW, signal.SIGHUP), ['host.update.success'])
+
+    def test_commands_do_not_get_the_signals_of_the_terminal(self):
+        # Ctrl-C would otherwise end the docker command of a recovery that ignores it.
+        with patch.object(subprocess, 'Popen', side_effect=OSError) as started, self.assertRaises(OSError):
+            update.run(['docker', 'version'])
+        self.assertIs(started.call_args.kwargs['start_new_session'], True)
+        self.assertEqual(started.call_args.kwargs['stdin'], subprocess.DEVNULL)
+
+    def test_command_result_is_returned_or_raised_with_its_diagnostics(self):
+        self.assertEqual(update.run([sys.executable, '-c', 'print(" out ")']), 'out')
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            update.run([sys.executable, '-c', 'import sys; sys.exit("why")'])
+        self.assertEqual(failed.exception.stderr.strip(), 'why')
+
+    def test_closed_terminal_breaks_neither_the_recovery_nor_the_commit(self):
+        closed = types.SimpleNamespace(write=unittest.mock.Mock(side_effect=OSError(5, 'Input/output error')), flush=lambda: None)
+        for failure, result, pinned in (('startup', 'host.update.reverted', OLD), (None, 'host.update.success', NEW)):
+            with self.subTest(failure=failure):
+                self.calls.clear()
+                self.failure = failure
+                with patch.object(update, 'run', self.run_command), patch.object(update, 'discord_enabled', return_value=False) as sent, patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                        self.deploy), contextlib.redirect_stdout(closed), contextlib.redirect_stderr(closed), contextlib.suppress(Exception):
+                    update.main()
+                self.assertEqual([call.args[0] for call in sent.call_args_list], [result])
+                self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], pinned)
+                self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+
+    def test_stop_request_does_not_interrupt_a_rollback(self):
+        for number, step in itertools.product(STOP_SIGNALS, ('stop', 'rollback', 'up', 'healthcheck', 'cleanup')):
+            with self.subTest(signal=number, step=step):
+                self.calls.clear()
+                self.failure = 'startup'
+                def command(args, env=None):
+                    result = self.run_command(args, env)
+                    if self.db == 'migrated' or any(call[0][0] == 'up' for call in self.calls):
+                        if args[:2] == ['docker', 'compose'] and self.step(args[8:]) == step:
+                            signal.raise_signal(number)
+                    return result
+                with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                        self.deploy), self.assertRaisesRegex(RuntimeError, 'candidate startup failed'):
+                    update.main()
+                self.assertEqual(notify.call_args.args[2], 'host.update.reverted')
+                self.assertEqual(self.db, 'before')
+                self.assert_previous_is_back()
+
+    def test_stop_request_at_the_commit_does_not_undo_it(self):
+        def command(args, env=None):
+            result = self.run_command(args, env)
+            if args[-1] == 'backup' and args[8] == 'up' or args[-1].startswith('--transaction=') and 'cleanup' in args:
+                for number in STOP_SIGNALS:
+                    signal.raise_signal(number)
+            return result
+        with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(self.deploy):
+            update.main()
+        self.assertEqual([call.args[2] for call in notify.call_args_list], ['host.update.success'])
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+        self.assertIsNone(self.checkpoint)
+
+    def test_service_leaves_time_for_the_rollback_and_signals_only_the_updater(self):
+        unit = (ROOT / 'server/deploy/officer-dashboard-update.service').read_text()
+        self.assertIn('\nKillMode=mixed\n', unit)
+        self.assertIn('\nTimeoutStopSec=15min\n', unit)
 
     def recovery_marker(self):
         return json.loads((self.deploy / 'update-recovery-required.json').read_text())

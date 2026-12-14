@@ -72,6 +72,10 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		setup.Version = version
 		return setup.Main(args[1:], getenv, stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "version" {
+		fmt.Fprintln(stdout, version)
+		return 0
+	}
 	resolved, warnings, err := resolveSettings(getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, "invalid application secret file configuration:", err)
@@ -96,8 +100,11 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		if err == nil {
 			n, a := discordSenders(s, log)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			messages, _ := store.ReadHostDiscordMessages(ctx, s.DBPath)
+			messages, err := store.ReadHostDiscordMessages(ctx, s.DBPath)
 			cancel()
+			if err != nil {
+				fmt.Fprintln(stderr, "message settings could not be read; muted messages are tested too") // scripts/update relays this line
+			}
 			enabled := func(id string) bool { on, exists := messages[id]; return !exists || on }
 			if err := notify.VerifyDelivery(context.Background(), n, a, s.AppURL, enabled); err != nil {
 				// These delivery diagnostics contain only sender names and safe reasons.
@@ -125,8 +132,6 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return accessSyncCmd(args, getenv, stdout, stderr, accesssync.DefaultBaseURL)
 	case "luma-check":
 		return lumaCheckCmd(args, getenv, stdout, stderr, "")
-	case "version":
-		fmt.Fprintln(stdout, version)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|accept-sealing-key|provision-leadership|healthcheck|mcp-check|luma-check|drive-backup|access-sync|setup|verify-discord|version]\n", cmd)
 		return 2
@@ -290,6 +295,17 @@ func openDB(path string) (*store.DB, error) {
 		}
 	}
 	return store.Open(path)
+}
+
+// openExistingDB is openDB for a maintenance command: it never creates the database, because
+// an empty one at the real path would pass the entrypoint's missing-database check.
+func openExistingDB(path string) (*store.DB, error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("there is no database at %s: check DB_PATH and that the data volume is mounted; nothing was created", path)
+	} else if err != nil {
+		return nil, err
+	}
+	return openDB(path)
 }
 
 func discordSenders(s settings, log *slog.Logger) (notify.Notifier, *notify.Alerter) {
@@ -666,7 +682,7 @@ func acceptSealingKeyCmd(args []string, getenv func(string) string, stdout io.Wr
 	if len(s.SealingKey) == 0 {
 		return errors.New("no token sealing key: TOKEN_SEALING_KEY_FILE is not set (run `scripts/setup host --yes` on the host)")
 	}
-	db, err := openDB(s.DBPath)
+	db, err := openExistingDB(s.DBPath)
 	if err != nil {
 		return err
 	}
