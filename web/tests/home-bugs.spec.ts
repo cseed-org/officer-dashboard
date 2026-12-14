@@ -145,6 +145,7 @@ test('10-home-008: Undo puts a removed widget back, and never takes a later chan
   await undo.click();
   expect(await order(page)).toEqual(['kpi-budget', 'kpi-checkin']);
   await expect(handle(page, 'kpi-checkin')).toBeFocused();
+  await expect(page.locator('#blocks-live')).toHaveText('Restored Avg check-in rate');
   await expect(undo).toHaveCount(0);
 });
 

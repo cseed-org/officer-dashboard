@@ -394,7 +394,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
       </>}
       {error && <p class="small" role="alert">{error} {!loaded && <>Showing the default home. <button class="btn btn--small" onClick={() => setTick(tick + 1)}>Retry preferences</button></>}</p>}
     </div>
-    {editing && removed?.after === ((drag ?? resizing)?.snapshot ?? layout) && <p role="status">Widget removed. <button class="btn btn--small" onClick={() => { setLayout(removed.before); focusAfter.current = `[data-widget="${CSS.escape(removed.id)}"] .blk-handle`; }}>Undo</button></p>}
+    {editing && removed?.after === ((drag ?? resizing)?.snapshot ?? layout) && <p role="status">Widget removed. <button class="btn btn--small" onClick={() => { setLayout(removed.before); setLive(`Restored ${title(removed.id)}`); focusAfter.current = `[data-widget="${CSS.escape(removed.id)}"] .blk-handle`; }}>Undo</button></p>}
     <div class="blocks-wrap">
       <ul ref={grid} style={gridWidth ? { '--cols': gridColumns(gridWidth) } : undefined} data-layout-revision={layoutCommit.current.count} class={`blocks${editing ? ' is-editing' : ''}${entering ? ' is-entering' : ''}`} aria-label="Home widgets" onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={cancelPointer}>
         {/* First in the list so tiles paint over them: outlines show only in the grid's empty space. */}
