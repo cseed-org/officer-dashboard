@@ -100,9 +100,11 @@ nothing (filing an invitation) moves a waiting push to the new revision and keep
 
 Every five minutes, paginated incremental pulls use stored sync tokens. HTTP 410 performs
 a full resync. Internal/External edits/deletes update local records; pending dashboard
-writes win. Locked calendars never import source changes: drift queues a re-push (a push that
-already failed keeps its retry time) and extra Google events are removed. Pulls leave the Google
-copy of a waiting push to that push, whichever calendar it is on. The loop uses TryLock, backoff and the server shutdown context.
+writes win. A queued guest list refresh isn't one: an edit or deletion made in Google meanwhile
+is kept, and the refresh emails nobody about it. Locked calendars never import source changes:
+drift queues a re-push (a push that already failed keeps its retry time) and extra Google events
+are removed. Pulls leave the Google copy of a waiting push to that push, whichever calendar it is
+on. The loop uses TryLock, backoff and the server shutdown context.
 Disconnected or unconfigured servers make no Google calls.
 
 ## Invitations sent to the org account

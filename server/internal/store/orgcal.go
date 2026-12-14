@@ -272,6 +272,29 @@ func (q *Queries) EnqueueOrgEvent(ctx context.Context, id string) error {
 	return err
 }
 
+// orgRefreshMark starts last_error of a job that only refreshes the guest list: nothing on the
+// dashboard waits to be sent, so an edit made in Google meanwhile wins. EnqueueOrgEvent clears it.
+const orgRefreshMark = "guest list refresh"
+
+// orgIsRefresh matches the outbox rows that carry orgRefreshMark.
+const orgIsRefresh = `coalesce(org_cal_outbox.last_error,'') LIKE '` + orgRefreshMark + `%'`
+
+// OrgRefreshQueued reports whether the event's queued job only refreshes the guest list.
+func (q *Queries) OrgRefreshQueued(ctx context.Context, id string) (bool, error) {
+	var n int
+	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM org_cal_outbox WHERE event_id=? AND `+orgIsRefresh, id).Scan(&n)
+	return n > 0, err
+}
+
+// DelayOrgRefresh puts a running guest list refresh off until at (ms); its new revision keeps
+// FinishOrgJob from dropping it.
+func (q *Queries) DelayOrgRefresh(ctx context.Context, id string, revision, at int64) error {
+	if err := q.Exec(ctx, `UPDATE org_cal_outbox SET revision=revision+1,next_attempt_at=? WHERE event_id=? AND revision=?`, at, id, revision); err != nil {
+		return err
+	}
+	return q.Exec(ctx, `UPDATE org_cal_events SET revision=revision+1 WHERE id=? AND revision=?`, id, revision)
+}
+
 // EnqueueOrgEventAt queues a delayed guest-list refresh no sooner than at (ms); it only
 // follows new answers. An entry already due earlier keeps its time, so a refresh never
 // postpones a real change. An entry in failure backoff (attempts > 0) for the same
@@ -279,10 +302,10 @@ func (q *Queries) EnqueueOrgEvent(ctx context.Context, id string) error {
 // outage or the quota holdback can't re-arm it every few minutes (the refresh rides that
 // retry). Only a changed revision resets the schedule and attempts.
 func (q *Queries) EnqueueOrgEventAt(ctx context.Context, id string, at int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at) SELECT id,revision,? FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET
+	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at,last_error) SELECT id,revision,?,'`+orgRefreshMark+`' FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET
 		next_attempt_at=CASE WHEN org_cal_outbox.attempts=0 THEN min(org_cal_outbox.next_attempt_at,excluded.next_attempt_at) WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.next_attempt_at ELSE excluded.next_attempt_at END,
 		attempts=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.attempts ELSE 0 END,
-		last_error=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.last_error END,
+		last_error=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.last_error WHEN `+orgIsRefresh+` THEN excluded.last_error END,
 		revision=excluded.revision`, at, id)
 	return err
 }
