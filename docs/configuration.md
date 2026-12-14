@@ -833,7 +833,7 @@ application, and registering its redirect `<APP_URL>/auth/callback` under
 | --- | --- |
 | `scripts/setup discord --dry-run` | checks the values with Discord and prints the plan. The deploy directory is mounted read-only |
 | `scripts/setup discord [--yes]` | the same checks, then, with `--yes`, writes `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET_FILE` and `DISCORD_BOT_TOKEN_FILE` (only with a bot token) to `dashboard.env`, and the two secret files. Without `--yes` it writes nothing |
-| `scripts/setup discord connect [--dry-run]` | once the dashboard runs: prints one Discord link and reads back the setup code the dashboard shows. Then writes `BOOTSTRAP_OWNER_DISCORD_ID`, `BOOTSTRAP_OWNER_NAME` (when unset) and the webhook. `--dry-run` only says what it would ask for |
+| `scripts/setup discord connect [--dry-run]` | once the dashboard runs: prints one Discord link and reads back the setup code the dashboard shows. Then writes `BOOTSTRAP_OWNER_DISCORD_ID`, `BOOTSTRAP_OWNER_NAME` (when unset, and only a name an env file can hold) and the webhook. `--dry-run` only says what it would ask for |
 
 **Values.** The client ID, client secret and bot token come from
 `--client-id-file`, `--client-secret-file` and `--bot-token-file`, which are files on

@@ -936,3 +936,19 @@ func TestConnectWritesTheWebhookBeforeTheOwnerQuestion(t *testing.T) {
 		t.Fatalf("%d, %d questions\n%s\n%s", r.code, h.flushes, r.stdout, r.stderr)
 	}
 }
+
+// A display name no env file can hold is left out; the owner and the webhook are kept.
+func TestConnectLeavesOutANameAnEnvFileCannotHold(t *testing.T) {
+	h := connected(t)
+	h.f.GlobalName = "Sam's #1"
+	h.approve()
+	r := h.run("connect", "--deploy-dir", h.dir)
+	if r.code != 0 || !strings.Contains(r.stdout, "BOOTSTRAP_OWNER_NAME is left out") {
+		t.Fatalf("%d\n%s\n%s", r.code, r.stdout, r.stderr)
+	}
+	if id, name := h.env("dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID"), h.env("dashboard.env", "BOOTSTRAP_OWNER_NAME"); id != h.f.UserID || name != "" {
+		t.Errorf("owner ID %q, name %q", id, name)
+	}
+	checkSecretFile(t, h, "secrets/app/discord-webhook-url", h.f.Webhooks()[0].URL)
+	checkSecretFile(t, h, "secrets/backup/discord-webhook-url", h.f.Webhooks()[0].URL)
+}
