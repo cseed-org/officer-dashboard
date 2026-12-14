@@ -742,3 +742,39 @@ func TestAnApprovalLastsUntilItsWriteIsVerified(t *testing.T) {
 		spent(t, e)
 	})
 }
+
+// While only account removals wait, an addition and an invite's removal are not "Held for review".
+func TestChipsSayHeldOnlyForWhatTheHoldStops(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ VALUES('inv-1','Sam','100000000000000777','user-director','link','h1',?,'sam@example.org',?)`, e.clock.Add(24*time.Hour).UnixMilli(), e.clock.UnixMilli())
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`) // the second in 24 hours: held
+	e.exec(`DELETE FROM invites WHERE id='inv-1'`)
+	e.setEmail("user-marcus", "marcus@example.org")
+	e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+	_ = e.pass()
+	if !sameSet(e.heldGuards(), "G3") {
+		t.Fatalf("setup: held = %v", e.heldGuards())
+	}
+	x, err := Index(context.Background(), e.db.Read(), e.svc, e.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		email  string
+		wanted bool
+		want   string
+	}{{"ava@example.org", false, PersonHeld}, {"marcus@example.org", true, PersonWaiting}, {"sam@example.org", false, PersonWaiting}} {
+		if got := x.For(&c.email, c.wanted).State; got != c.want {
+			t.Errorf("%s: %s, want %s", c.email, got, c.want)
+		}
+	}
+}
