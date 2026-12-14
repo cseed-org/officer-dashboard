@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -481,8 +482,13 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	if err := s.step("recorded"); err != nil {
 		return gen, false, err
 	}
+	// What was written is no longer next, and the group is the one just read back.
+	next := *plan
+	next.Adds = slices.DeleteFunc(slices.Clone(plan.Adds), func(it Item) bool { return slices.Contains(add, it.Email) })
+	next.Removes = slices.DeleteFunc(slices.Clone(plan.Removes), func(it Item) bool { return slices.Contains(remove, it.Email) })
+	next.GroupFingerprint = after.Fingerprint()
 	s.mu.Lock()
-	s.lastGroup, s.lastAt = after, now
+	s.last, s.lastGroup, s.lastAt = &next, after, now
 	s.mu.Unlock()
 	s.alertQuick(ctx, quickRemovals)
 	if err := s.succeeded(ctx, st); err != nil {

@@ -574,3 +574,28 @@ func TestFinishRemovalsMadeByHand(t *testing.T) {
 		t.Fatalf("members = %v", m)
 	}
 }
+
+// After a verified write the changes it made are no longer "next".
+func TestThePlanAfterAWriteLeavesOutWhatWasWritten(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.HandAdd(`{"email":{"email":"stranger@example.org"}}`)
+	e.setEmail("user-marcus", "marcus@example.org")
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := e.svc.LastPlan()
+	if p.Adds == nil || p.Removes == nil || len(p.Adds)+len(p.Removes) != 0 {
+		t.Fatalf("still next: adds %v, removes %v", p.Adds, p.Removes)
+	}
+	if !sameSet(p.Unrecorded, "stranger@example.org") {
+		t.Fatalf("unrecorded = %v", p.Unrecorded)
+	}
+	// A write that fails leaves them listed.
+	e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+	e.setEmail("user-marcus", "marcus.new@example.org")
+	_ = e.pass()
+	if p, _ := e.svc.LastPlan(); len(p.Adds) != 1 {
+		t.Fatalf("adds after a failed write = %v", p.Adds)
+	}
+}
