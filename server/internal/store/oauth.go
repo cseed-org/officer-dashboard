@@ -307,8 +307,10 @@ func (q *Queries) RevokeClientGrants(ctx context.Context, userID, clientID strin
 
 // PurgeOAuth drops expired authorization codes and registered clients that never got a
 // grant within a week (abandoned or spam registrations). Grants stay for the audit trail.
+// Rotated refresh tokens are forgotten once their grant is expired or revoked, or 30 days
+// after their rotation, when they would have expired anyway.
 func (q *Queries) PurgeOAuth(ctx context.Context, now int64) (int64, error) {
-	if _, err := q.q.ExecContext(ctx, `DELETE FROM oauth_refresh_history WHERE grant_id IN (SELECT id FROM oauth_grants WHERE refresh_expires_at <= ?)`, now); err != nil {
+	if _, err := q.q.ExecContext(ctx, `DELETE FROM oauth_refresh_history WHERE rotated_at < ? OR grant_id IN (SELECT id FROM oauth_grants WHERE refresh_expires_at <= ? OR revoked_at IS NOT NULL)`, now-30*24*60*60*1000, now); err != nil {
 		return 0, err
 	}
 	if _, err := q.q.ExecContext(ctx, `DELETE FROM oauth_codes WHERE expires_at <= ?`, now-usedCodeKeepMs); err != nil {
