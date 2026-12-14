@@ -457,6 +457,7 @@ func (c *Ctx) requestAttach() error {
 	if err := c.R.ParseMultipartForm(8 << 20); err != nil {
 		return badRequest("Expected multipart/form-data with a file")
 	}
+	defer c.R.MultipartForm.RemoveAll() // as in designUpload
 	rd := validate.FromValues(c.R.MultipartForm.Value)
 	kind := rd.Str("kind", validate.S{Enum: attachmentKinds, HasDef: true, Default: "receipt"})
 	if rd.Issues.Any() {

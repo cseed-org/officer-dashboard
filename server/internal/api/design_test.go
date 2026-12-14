@@ -275,35 +275,49 @@ func TestDesignFileNameLimitCountsCharacters(t *testing.T) {
 	}
 }
 
-func TestALargeDesignUploadLeavesNoTempFile(t *testing.T) {
-	e := newEnv(t)
-	priya := e.officer()
-	id := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")
-	// A real server: net/http removes the temp files of its own request when the handler returns.
-	srv := httptest.NewServer(e.h)
-	defer srv.Close()
-	tmp := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	p, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="file"; filename="big.png"`}, "Content-Type": {"image/png"}})
-	p.Write(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 9<<20)...))
-	mw.Close()
-	req, _ := http.NewRequest("POST", srv.URL+"/api/design-requests/"+id+"/files", &body)
-	req.Host = "localhost:8090"
-	req.Header.Set("Origin", "http://localhost:8090")
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.AddCookie(priya.cookie)
-	res, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := io.ReadAll(res.Body) // the handler has returned
-	res.Body.Close()
-	if res.StatusCode != 200 {
-		t.Fatalf("upload: %d %s", res.StatusCode, raw)
-	}
-	if left, _ := os.ReadDir(tmp); len(left) != 0 {
-		t.Errorf("%d temp files left behind", len(left))
+// uploads are the two places that take files: design requests and receipts.
+var uploads = []struct {
+	create, files string
+	body          map[string]any
+	url           []any // of the stored file, in the upload's answer
+}{
+	{"/api/design-requests", "/files", designBody(), []any{"request", "files", 0, "url"}},
+	{"/api/requests", "/attachments", with(purchase, "submit", true), []any{"attachment", "url"}},
+}
+
+func TestALargeUploadLeavesNoTempFile(t *testing.T) {
+	for _, u := range uploads {
+		t.Run(u.create, func(t *testing.T) {
+			e := newEnv(t)
+			priya := e.officer()
+			id := e.mustOK(e.post(u.create, u.body, priya)).str("request", "id")
+			// A real server: net/http removes the temp files of its own request when the handler returns.
+			srv := httptest.NewServer(e.h)
+			defer srv.Close()
+			tmp := t.TempDir()
+			t.Setenv("TMPDIR", tmp)
+			var body bytes.Buffer
+			mw := multipart.NewWriter(&body)
+			p, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="file"; filename="big.png"`}, "Content-Type": {"image/png"}})
+			p.Write(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 9<<20)...))
+			mw.Close()
+			req, _ := http.NewRequest("POST", srv.URL+u.create+"/"+id+u.files, &body)
+			req.Host = "localhost:8090"
+			req.Header.Set("Origin", "http://localhost:8090")
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			req.AddCookie(priya.cookie)
+			res, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := io.ReadAll(res.Body) // the handler has returned
+			res.Body.Close()
+			if res.StatusCode != 200 {
+				t.Fatalf("upload: %d %s", res.StatusCode, raw)
+			}
+			if left, _ := os.ReadDir(tmp); len(left) != 0 {
+				t.Errorf("%d temp files left behind", len(left))
+			}
+		})
 	}
 }
