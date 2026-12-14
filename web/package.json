@@ -1,7 +1,7 @@
 {
   "name": "cseed-officer-dashboard-web",
   "type": "module",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "engines": {
     "node": "^24.0.0"

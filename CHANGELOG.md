@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/cseed-org/officer-dashboard/compare/v1.1.0...v1.1.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **update:** stop retrying a failing pre-update backup every five minutes ([#301](https://github.com/cseed-org/officer-dashboard/issues/301)) ([0353ac7](https://github.com/cseed-org/officer-dashboard/commit/0353ac7536872008930fdd6031b5d52a1bd3989f))
+
 ## [1.1.0](https://github.com/cseed-org/officer-dashboard/compare/v1.0.0...v1.1.0) (2026-12-14)
 
 
