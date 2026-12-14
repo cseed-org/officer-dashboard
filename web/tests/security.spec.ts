@@ -18,6 +18,25 @@ test('P2-1: a 401 from any API call during a session goes to /login', async ({ p
   expect(new URL(page.url()).pathname).toBe('/login');
 });
 
+/** The API as one officer sees it, without a server: signed in or out. */
+async function mockSession(page: import('@playwright/test').Page, session: { signedIn: boolean }) {
+  const me = { user: { id: 'test', name: 'Sample officer', role: 'officer', isOwner: true, avatarUrl: null, discordId: '100000000000000001', title: null }, permissions: [], onboarding: null, orgSetupRequired: false };
+  await page.route((url) => url.pathname.startsWith('/api/'), (r) => {
+    if (!session.signedIn) return r.fulfill({ status: 401, json: { error: { code: 'unauthenticated', message: 'Sign in first' } } });
+    return new URL(r.request().url()).pathname === '/api/me' ? r.fulfill({ json: me }) : r.fulfill({ status: 503, json: { error: { code: 'internal', message: 'Not mocked' } } });
+  });
+}
+
+test('signing in again returns to the same Settings panel', async ({ page }) => {
+  const session = { signedIn: false };
+  await mockSession(page, session);
+  await page.goto('/settings#club-links');
+  await expect(page).toHaveURL(/\/login\/?\?next=%2Fsettings%23club-links$/);
+  session.signedIn = true;
+  await page.reload();
+  await expect(page).toHaveURL(/\/settings\/?#club-links$/);
+});
+
 test('P2-2: /login?next= never leaves the site', async ({ page }) => {
   await devLoginSkipTour(page, 'coordinator');
   for (const next of ['/.//evil.example', '/%252e//evil.example', '/x/..//evil.example', '/%5Cevil.example', '//evil.example', '%5C%5Cevil.example', 'https://evil.example/']) {

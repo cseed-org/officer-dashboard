@@ -55,7 +55,7 @@ export function ErrorState({ error, onRetry, title }: { error: unknown; onRetry?
       <p class="state-body">{errorMessage(error)}</p>
       <div class="state-action">
         {status === 401 ? (
-          <a href={href.login(location.pathname + location.search)}>Sign in again →</a>
+          <a href={href.login(location.pathname + location.search + location.hash)}>Sign in again →</a>
         ) : status === 404 ? (
           <a href={href.home}>Back home →</a>
         ) : (
