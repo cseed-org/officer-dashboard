@@ -30,14 +30,19 @@ var template = sync.OnceValues(func() ([]byte, error) {
 	return os.ReadFile(path)
 })
 
-// Open is store.Open on a new, migrated and empty database at path. Tests of the migrations,
-// of an upgrade or of the first start call store.Open instead.
+// Open is store.Open on a new, migrated and empty database at path, which must not exist
+// yet. Tests of the migrations, of an upgrade or of the first start call store.Open instead.
 func Open(path string) (*store.DB, error) {
 	raw, err := template()
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	_, err = f.Write(raw)
+	if err := errors.Join(err, f.Close()); err != nil {
 		return nil, err
 	}
 	return store.Open(path)

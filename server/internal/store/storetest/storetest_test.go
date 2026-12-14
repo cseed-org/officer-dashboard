@@ -77,3 +77,28 @@ func TestTemplateEqualsAFreshlyMigratedDatabase(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenGivesEachTestItsOwnDatabase(t *testing.T) {
+	dir := t.TempDir()
+	first, err := Open(filepath.Join(dir, "first.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if _, err := first.W.Exec(`INSERT INTO users(id,discord_id,name) VALUES('u','100000000000000001','N')`); err != nil {
+		t.Fatal(err)
+	}
+	second, err := Open(filepath.Join(dir, "second.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	var users int
+	if err := second.R.QueryRow(`SELECT count(*) FROM users`).Scan(&users); err != nil || users != 0 {
+		t.Errorf("the second copy has %d users (%v)", users, err)
+	}
+	if db, err := Open(filepath.Join(dir, "first.db")); err == nil {
+		db.Close()
+		t.Error("Open replaced an existing database")
+	}
+}
