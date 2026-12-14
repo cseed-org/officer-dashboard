@@ -187,7 +187,8 @@ carry that number. `dashboard version` inside the image prints the commit
 instead, because the release image is the one CI already built, promoted without
 a rebuild.
 
-Dependabot uses `deps:` / `deps-dev:` titles. The auto-merge workflow runs only
+Dependabot proposes a version a week after it came out, so one that is withdrawn
+within days never arrives; security updates don't wait. It uses `deps:` / `deps-dev:` titles. The auto-merge workflow runs only
 when both the PR author and the event actor are `dependabot[bot]`, parses the
 structured `updated-dependencies` YAML trailer in Dependabot's own commit
 metadata (grouped updates included), and fails closed: every listed dependency
@@ -199,7 +200,9 @@ queued. A later push by Dependabot runs the workflow again. A later push by
 someone with write access (pressing **Update branch**, for example) is not
 inspected and does not withdraw the queued merge: the PR merges with that
 commit once the checks pass. Pushing to a queued Dependabot branch is
-therefore approving what you pushed. Major updates receive the
+therefore approving what you pushed. GitHub Actions updates (branches under
+`dependabot/github_actions/`) are never queued, because actions run inside the
+workflows: a person reviews and merges them. Major updates receive the
 `major-update` label — created on the fly if missing — and require manual review
 and merging. PRs with missing, incomplete or unrecognized metadata are left alone. Node upgrades stay on LTS majors; odd-numbered Node majors are excluded from automatic dependency updates.
 
