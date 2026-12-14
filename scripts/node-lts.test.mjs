@@ -12,9 +12,11 @@ import { parse } from 'yaml';
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
+const NODE = Number(read('.node-version'));
+
 // Every place a Node major is pinned: { source, major }.
 function pinnedNodeMajors() {
-  const pins = [];
+  const pins = [{ source: '.node-version', major: NODE }];
   for (const file of ['server/Dockerfile', 'docker/dev.Dockerfile']) {
     const text = read(file);
     for (const match of text.matchAll(/^FROM\s+(?:--platform=\S+\s+)*node:(\d+)/gm)) {
@@ -22,7 +24,8 @@ function pinnedNodeMajors() {
     }
   }
   const workflows = readdirSync(new URL('../.github/workflows/', import.meta.url))
-    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'));
+    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
+    .filter((name) => name !== 'ci.yml'); // moves to .node-version next; then drop this line
   for (const name of workflows) {
     const text = read(`.github/workflows/${name}`);
     for (const match of text.matchAll(/node-version:\s*['"]?(\d+)/g)) {
@@ -43,7 +46,6 @@ function pinnedNodeMajors() {
       pins.push({ source: `${file} engines.node ${engines}`, major: Number(lowerBound[1]) });
     }
   }
-  assert.ok(pins.length > 0, 'expected to find at least one pinned Node major');
   return pins;
 }
 
@@ -66,6 +68,18 @@ function ignoredOddMajors(update) {
   return covered;
 }
 
+test('every Node pin equals .node-version', () => {
+  assert.deepEqual(pinnedNodeMajors().filter(({ major }) => major !== NODE), [], `.node-version says ${NODE}`);
+});
+
+test('every golang image equals the toolchain in server/go.mod', () => {
+  const toolchain = read('server/go.mod').match(/^toolchain go(\S+)/m)[1];
+  for (const file of ['server/Dockerfile', 'docker/dev.Dockerfile', '.github/workflows/security.yml']) {
+    const tags = [...read(file).matchAll(/\bgolang:([\d.]+)/g)].map((match) => match[1]);
+    assert.deepEqual([...new Set(tags)], [toolchain], file);
+  }
+});
+
 test('every pinned Node major is even (LTS)', () => {
   const pins = pinnedNodeMajors();
   for (const { source, major } of pins) {
@@ -80,9 +94,11 @@ test('dependabot odd-major ignores stay ahead of the pinned majors', () => {
     (update.ignore ?? []).some((rule) => rule['dependency-name'] === 'node' || rule['dependency-name'] === '@types/node'));
   assert.ok(nodeEntries.length >= 3, 'expected docker /server, docker /docker and npm /web ignore entries');
   for (const update of nodeEntries) {
+    assert.ok(update.ignore.some((rule) => rule['update-types']?.includes('version-update:semver-major')),
+      `${update['package-ecosystem']} ${update.directory} would move one Node pin without the others`);
     const covered = ignoredOddMajors(update);
     for (const major of covered) {
-      assert.equal(major % 2, 1, `${update['package-ecosystem']} ${update.directory} ignores even major ${major}, blocking LTS proposals`);
+      assert.equal(major % 2, 1, `${update['package-ecosystem']} ${update.directory} ignores even major ${major}; the semver-major rule does that`);
     }
     const first = Math.min(...covered);
     for (let m = first; m <= highest + 10; m += 2) {

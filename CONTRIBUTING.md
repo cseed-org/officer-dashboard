@@ -12,7 +12,7 @@ Start with [development setup](docs/development.md) for prerequisites, local ser
 
 ## Checks
 
-These are the core checks in [CI](.github/workflows/ci.yml). Run each block from the indicated directory. Go requires cgo and a C compiler for SQLite. CI uses Node 24 and the Go version in `server/go.mod`.
+These are the core checks in [CI](.github/workflows/ci.yml). Run each block from the indicated directory. Go requires cgo and a C compiler for SQLite. CI uses the Node version in `.node-version` and the Go version in `server/go.mod`.
 
 From `server/` (Bash; set `GITHUB_SHA` to the commit SHA when running the release build locally):
 
