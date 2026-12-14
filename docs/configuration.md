@@ -116,8 +116,13 @@ publishes a Google Drive copy once a month. `hourly` backs up at the start of ev
 UTC hour and `6h` at 00:00, 06:00, 12:00 and 18:00 UTC; `BACKUP_D1_UTC_HOUR` moves
 the daily run. `weekly` publishes the Drive copy once per ISO week, and `off` stops
 new Drive copies. A failed backup is retried at the start of the next hour, whatever
-the schedule. A backup service that starts (or is recreated) after missing its
-current slot backs up at once.
+the schedule. When the backup is stored but the work after it fails (the daily promotion
+or the weekly membership export), only that work is retried, every hour until the next
+backup. A restart in between drops that retry and leaves the work to the next scheduled
+backup. A change from `hourly` or `6h` to `daily` in between drops the daily promotion for
+good: that UTC day can end without a daily snapshot, and its hourly ones are deleted after
+48 hours. A backup service that starts (or is recreated) after missing its current slot
+backs up at once.
 
 The schedule lives in the dashboard database (table `backup_settings`, created empty
 by migration 0049). The three variables above only **seed** it: the first time the
