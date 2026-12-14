@@ -246,6 +246,10 @@ func TestOrgInboundAnswersFollowTheOfficer(t *testing.T) {
 	if r.str("event", "myStatus") != "accepted" {
 		t.Error("after filing:", string(r.Raw))
 	}
+	// Only Google's answers are stored.
+	if got := e.scalar(`SELECT attendee_status FROM org_cal_events WHERE id=?`, e.inboundRow(alternate)).(string); strings.Contains(got, "p.cal@example.org") {
+		t.Error("stored", got)
+	}
 }
 
 // Adding a person sends that person only: officers the organizer already invited, at any of

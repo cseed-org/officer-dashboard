@@ -200,6 +200,7 @@ func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
 		me = c.User.ID
 	}
 	cache := map[string][]store.OrgAttendee{}
+	var index map[string]store.OfficerRef
 	for i := range list {
 		e := &list[i]
 		people, ok := cache[e.ID]
@@ -208,8 +209,17 @@ func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
 			if people, err = c.S.db.Read().OrgInviteePeople(c.Context(), e.ID); err != nil {
 				return err
 			}
+			status := e.AttendeeStatus
+			if e.Origin == "inbound" {
+				if index == nil {
+					if index, err = c.S.db.Read().OfficerEmailIndex(c.Context()); err != nil {
+						return err
+					}
+				}
+				status = orgInboundAnswers(status, people, index)
+			}
 			for j := range people {
-				if people[j].Status = e.AttendeeStatus[people[j].Email]; people[j].Status == "" {
+				if people[j].Status = status[people[j].Email]; people[j].Status == "" {
 					people[j].Status = "needsAction"
 				}
 				if !personalGuest.Attends(people[j].Email) { // never show the dashboard-only key
