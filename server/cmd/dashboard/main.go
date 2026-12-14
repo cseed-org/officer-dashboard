@@ -292,6 +292,17 @@ func openDB(path string) (*store.DB, error) {
 	return store.Open(path)
 }
 
+// openExistingDB is openDB for a maintenance command: it never creates the database, because
+// an empty one at the real path would pass the entrypoint's missing-database check.
+func openExistingDB(path string) (*store.DB, error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("there is no database at %s: check DB_PATH and that the data volume is mounted; nothing was created", path)
+	} else if err != nil {
+		return nil, err
+	}
+	return openDB(path)
+}
+
 func discordSenders(s settings, log *slog.Logger) (notify.Notifier, *notify.Alerter) {
 	var n notify.Notifier
 	if s.WebhookURL != "" {
@@ -666,7 +677,7 @@ func acceptSealingKeyCmd(args []string, getenv func(string) string, stdout io.Wr
 	if len(s.SealingKey) == 0 {
 		return errors.New("no token sealing key: TOKEN_SEALING_KEY_FILE is not set (run `scripts/setup host --yes` on the host)")
 	}
-	db, err := openDB(s.DBPath)
+	db, err := openExistingDB(s.DBPath)
 	if err != nil {
 		return err
 	}
