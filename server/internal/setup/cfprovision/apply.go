@@ -351,7 +351,9 @@ func (e *Engine) facts(ctx context.Context, actions []plan.Action) (Facts, error
 	f.PendingRestores = slices.DeleteFunc(f.PendingRestores, func(file string) bool {
 		return e.undamaged(ctx, file) && os.Remove(file) == nil
 	})
-	f.RateLimitRules, f.RateLimitUnknown = e.rateLimitRules(ctx)
+	if e.o.Zone.ID != "" {
+		f.RateLimitRules, f.RateLimitUnknown = e.rateLimitRules(ctx)
+	}
 	for _, a := range actions {
 		if a.ID == plan.SignInPolicyID && a.Kind == plan.Create {
 			if f.SignInPolicyShared, err = e.signInShared(ctx); err != nil {

@@ -171,6 +171,9 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		case a.Kind != plan.OK:
 			p.Blockers = append(p.Blockers, fmt.Sprintf("%s is %s%s; setup needs it ok before it changes anything. Its line above says what to do", a.Resource, a.Kind, firstDetail(a)))
 		}
+		if id == "zone" && a.Kind != plan.OK {
+			return p // nothing else was read
+		}
 	}
 
 	add := func(s Step) { p.Steps = append(p.Steps, s) }
