@@ -22,6 +22,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: SETUP ? 1 : 0,
+  // A test.only left in would skip the rest of its file and stay green.
+  forbidOnly: !!process.env.GITHUB_ACTIONS,
   timeout: 120_000,
   expect: { timeout: 15_000 },
   reporter: SETUP ? [['list'], ['json', { outputFile: `test-results/nightly/${SETUP}.json` }]] : [['list']],
