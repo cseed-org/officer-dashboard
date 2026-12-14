@@ -143,6 +143,12 @@ jobs:
         run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps e2e npx playwright test --list
       - name: Exercise integrations against the built site
         run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps -e WEB_ORIGIN=http://dashboard:8090 e2e npx playwright test tests/home-speed.spec.ts --project=desktop
+      - name: No officer calendar settings without ORG_CALENDAR_PERSONAL_MODE
+        # The tests skip on a server that has the mode, so two must have passed.
+        shell: bash
+        run: |
+          docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps -e WEB_ORIGIN=http://dashboard:8090 e2e npx playwright test tests/calendar-mode.spec.ts --grep "hidden while off" --project=desktop | tee mode-off.log
+          grep -q "2 passed" mode-off.log
       - name: Content security policy, and officer calendar delivery modes with ORG_CALENDAR_PERSONAL_MODE=1
         # Recreates only the app (about 10s) with the flag on; the tests use the Go-served site.
         run: |
