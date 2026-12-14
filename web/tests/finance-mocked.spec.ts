@@ -116,3 +116,9 @@ test('05-finance-008: files are quotes until the club starts buying, then receip
     await expect.poll(kinds, `new ${kind}`).toEqual([kind]);
   }
 });
+
+test('05-finance-017: the approver’s widget does not call every request theirs to approve', async ({ page }) => {
+  await page.route('**/api/requests?*', (r) => json(r, { items: [{ ...request, requester: officer }], nextCursor: null, counts: { submitted: 1 } }));
+  await mount(page, 'MyAction', { id: 'my-action', size: '2x2', me, overview: { status: 'loading' } });
+  await expect(page.getByText('Awaiting approval', { exact: true })).toBeVisible();
+});
