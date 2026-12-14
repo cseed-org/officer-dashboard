@@ -42,6 +42,15 @@ test('no second workflow reviews dependencies or checks doc links', () => {
   assert.ok(load('ci.yml').jobs.contract.steps.some((step) => step.run === 'npm run test:scripts'), "the link checker's own tests");
 });
 
+test("a newer push cancels only the same pull request's older run", () => {
+  const group = "${{ github.event_name == 'pull_request' && github.ref || github.run_id }}";
+  assert.deepEqual(security.concurrency, { group: `security-${group}`, 'cancel-in-progress': true });
+  assert.deepEqual(load('codeql.yml').concurrency, { group: `codeql-${group}`, 'cancel-in-progress': true });
+  const title = load('pr-title.yml');
+  assert.deepEqual(Object.keys(title.on), ['pull_request']);
+  assert.deepEqual(title.concurrency, { group: 'pr-title-${{ github.ref }}', 'cancel-in-progress': true });
+});
+
 test('CodeQL reads every command, the Python host scripts and the workflows', () => {
   const { analyze } = load('codeql.yml').jobs;
   assert.equal(analyze.name, 'CodeQL (${{ matrix.language }})');
