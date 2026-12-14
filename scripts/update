@@ -552,15 +552,19 @@ def main():
                     persist(state, 'DASHBOARD_IMAGE=' + previous + '\n')
                     if candidate_owned:
                         persist(rejected, candidate + '\n')
+                    files_note = ''
                     if saving:
-                        backup_tool('cleanup', owner, image=maintenance)
+                        try:
+                            backup_tool('cleanup', owner, image=maintenance)
+                        except Exception:  # the next update removes or reports them before it stops anything
+                            files_note = ' Temporary update files could not be removed; the next update tries again.'
                     clear_transaction(marker)
                     # The previous version is back. When the image is not to blame it is tried again,
                     # but not on every poll.
                     retry_note = '' if candidate_owned else next_try()
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
-                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{retry_note}', settings, 'host.update.reverted')
+                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{files_note}{retry_note}', settings, 'host.update.reverted')
                 except Exception:
                     notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings, 'host.update.rollback-failed')
                     raise
