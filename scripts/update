@@ -2,7 +2,6 @@
 """Poll approved :prod and update one Docker Compose host. Linux, Python 3.11+."""
 import argparse
 import builtins
-from functools import partial
 import json
 import os
 from pathlib import Path
@@ -18,10 +17,36 @@ import urllib.parse
 
 sys.dont_write_bytecode = True  # never leave __pycache__ in the production checkout
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hostlib import PINNED, dotenv, persist, repository, run, sync_directory  # noqa: E402  (shared with scripts/setup)
+from hostlib import PINNED, dotenv, persist, repository, sync_directory  # noqa: E402  (shared with scripts/setup)
 
-# Away from the operator's terminal: Ctrl-C there must not end a command of the recovery.
-run = partial(run, stdin=subprocess.DEVNULL, start_new_session=True)
+stop_requested = []  # filled by a signal while an update can still be given up
+STEP_GRACE = 60  # seconds a command has to end after that; the recovery needs the rest of TimeoutStopSec
+
+
+def run(args, env=None):
+    """hostlib.run for a command that a stop request ends. docker gets SIGTERM and passes it on to
+    the container. The command is away from the terminal: Ctrl-C must not end one of the recovery."""
+    with subprocess.Popen(args, text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          env=env, start_new_session=True) as child:
+        kill_at = None
+        while True:
+            try:
+                output, errors = child.communicate(timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                if stop_requested and kill_at is None:
+                    kill_at = time.monotonic() + STEP_GRACE
+                    os.killpg(child.pid, signal.SIGTERM)
+                elif kill_at and time.monotonic() > kill_at:
+                    os.killpg(child.pid, signal.SIGKILL)
+            except BaseException:
+                child.kill()
+                raise
+    if child.returncode:
+        if kill_at:
+            raise RuntimeError('a stop was requested')
+        raise subprocess.CalledProcessError(child.returncode, args, output, errors)
+    return output.strip()
 
 
 def print(*values, **options):
@@ -460,27 +485,32 @@ def main():
             return
         base = ['docker', 'compose', '--env-file', str(deploy / '.env'), '--env-file', str(state), '-f', str(deploy / 'compose.cloudflare.yml')]
         # A stop request: SIGTERM from systemd, at the time limit of the service or when the host
-        # shuts down, SIGHUP from a lost SSH connection, or Ctrl-C. Until something is stopped it
-        # ends the update where it is. Then the running step ends first and the next one starts
-        # the recovery. The commit and the recovery ignore it.
+        # shuts down, SIGHUP from a lost SSH connection, or Ctrl-C. It ends the running step, and
+        # with it the update; the recovery follows if something was stopped. The commit and the
+        # recovery ignore it.
         stop_signals = [number for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
                         if signal.getsignal(number) != signal.SIG_IGN]  # nohup
-        def on_stop_request(handler):
+        def on_stop_request(act):
+            def received(*_):
+                try:
+                    os.write(2, b'Stop requested. The updater ends safely first; do not kill it.\n')  # print is not reentrant
+                except OSError:
+                    pass
+                act()
             for number in stop_signals:
-                signal.signal(number, handler)
-        stop_requested = []
-        def end_update(*_):
-            raise RuntimeError('a stop was requested')
+                signal.signal(number, received)
         def ignore_stop_requests():
-            on_stop_request(lambda *_: None)  # unlike SIG_IGN, not inherited by commands
+            on_stop_request(lambda: None)
             stop_requested.clear()
-        def compose(*arguments, image=None):
+        def check_stop_request():
             if stop_requested:
-                end_update()
+                raise RuntimeError('a stop was requested')
+        def compose(*arguments, image=None):
+            check_stop_request()
             env = dict(os.environ, DASHBOARD_IMAGE=image or previous)
             return run(base + list(arguments), env)
         def backup_tool(*command, image=None):
-            return compose('run', '--rm', '--no-deps', '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
+            return compose('run', '--rm', '--no-deps', '--label', label, '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
         def next_try():
             if was_rejected:  # it still is: every poll returns above
                 return ' This version was rejected before, so it is not tried again automatically. Fix the cause, then run scripts/update --retry again.'
@@ -504,6 +534,7 @@ def main():
         #   original-ready     it is back and the previous app may write: never restore again
         transaction = {'previous': previous, 'candidate': candidate, 'transaction': secrets.token_hex(16)}
         owner = '--transaction=' + transaction['transaction']
+        label = 'officerdashboard.update=' + transaction['transaction']
         def enter(phase):
             transaction['phase'] = phase
             persist(marker, json.dumps(transaction) + '\n')
@@ -522,7 +553,7 @@ def main():
             notify_again(alerts, 'Production update not started: ' + str(error), settings, 'host.update.preflight')
             raise
         try:
-            on_stop_request(end_update)
+            on_stop_request(lambda: stop_requested.append(True))
             compose('pull', 'dashboard', image=candidate)
             candidate_version = image_version(candidate)
             maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
@@ -533,7 +564,7 @@ def main():
             # data volume is a leftover. Remove it first: one found beside the marker is then always
             # this update's. A copy that no update recorded is kept, and ends the update here.
             backup_tool('cleanup', '--leftover', image=maintenance)
-            on_stop_request(lambda *_: stop_requested.append(True))
+            check_stop_request()
             enter('started')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
@@ -544,7 +575,7 @@ def main():
             backup_tool('checkpoint', owner, image=maintenance)
             checkpoint = True
             try:
-                compose('run', '--rm', '--no-deps', '-e', 'DB_PATH=/data/.migration-check.db', '--entrypoint', '/app/dashboard', 'dashboard', 'migrate', image=candidate)
+                compose('run', '--rm', '--no-deps', '--label', label, '-e', 'DB_PATH=/data/.migration-check.db', '--entrypoint', '/app/dashboard', 'dashboard', 'migrate', image=candidate)
             except Exception:
                 candidate_owned = not stop_requested
                 raise
@@ -570,8 +601,14 @@ def main():
             forget_failures(waiting)
             notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
         except Exception as error:
+            ignore_stop_requests()
             if stopped:
-                ignore_stop_requests()
+                # A container whose docker command was killed goes on, and can hold the backup lock.
+                try:
+                    for container in run(['docker', 'ps', '-q', '--filter', 'label=' + label]).split():
+                        run(['docker', 'stop', container])
+                except Exception:
+                    pass
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
                     if checkpoint and swapped:

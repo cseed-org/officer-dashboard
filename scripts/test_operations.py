@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
+import time
 import types
 import unittest
 from unittest.mock import patch
@@ -69,6 +71,8 @@ class UpdateTests(unittest.TestCase):
         self.rollback_failure = False
         self.alerts = []
         self.delivered = True  # what notify says about each alert
+        self.containers = ''  # one-off containers of this update that still run
+        self.container_filters, self.stopped_containers = [], []
         self.registry = True  # :prod can be read; it names NEW
         self.new_version = '0.18.0'
         self.revision = '86b8600' + 'a' * 33
@@ -146,6 +150,12 @@ class UpdateTests(unittest.TestCase):
             if not self.registry:
                 raise subprocess.CalledProcessError(1, args, stderr='401 Unauthorized: private-detail')
             return '{"digest":"' + NEW.partition('@')[2] + '"}'
+        if args[:2] == ['docker', 'ps']:
+            self.container_filters.append(args[-1])
+            return self.containers
+        if args[:2] == ['docker', 'stop']:
+            self.stopped_containers.append((args[2], len(self.calls)))
+            return ''
         if args[:3] == ['docker', 'image', 'inspect']:
             self.assertEqual(args[4], '--format')
             if 'officerdashboard.checkpoint' in args[5]:
@@ -699,13 +709,91 @@ class UpdateTests(unittest.TestCase):
                 after = self.calls[next(i for i, (args, used) in enumerate(self.calls) if (self.step(args), used) == (step, image)) + 1]
                 self.assertEqual(after[0], ['stop', 'dashboard', 'backup'], 'the update went on')
 
+    def stop_while_running(self, step, image, on_sigterm, seconds=20):
+        """An update that is asked to stop while a real command, which ends by itself after that many
+        seconds, still runs as that step. Returns the alerts and how long it took."""
+        ready, ended = self.deploy / 'ready', self.deploy / 'ended'
+        ready.unlink(missing_ok=True)
+        ended.unlink(missing_ok=True)
+        child = ('import pathlib, signal, sys, time\n'
+                 f'def end(*_):\n    pathlib.Path({str(ended)!r}).write_text("SIGTERM")\n    {on_sigterm}\n'
+                 f'signal.signal(signal.SIGTERM, end)\npathlib.Path({str(ready)!r}).touch()\n'
+                 f'until = time.monotonic() + {seconds}\nwhile time.monotonic() < until: time.sleep(0.05)\n')
+        def interrupt():
+            while not ready.exists():
+                time.sleep(0.05)
+            signal.raise_signal(signal.SIGTERM)
+        real = update.run
+        def command(args, env=None):
+            result = self.run_command(args, env)
+            if args[:2] == ['docker', 'compose'] and (self.step(args[8:]), env['DASHBOARD_IMAGE']) == (step, image) and not ready.exists():
+                threading.Thread(target=interrupt).start()
+                real([sys.executable, '-c', child], env)
+            return result
+        self.calls.clear()
+        began = time.monotonic()
+        with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                self.deploy), contextlib.suppress(Exception):
+            update.main()
+        return [call.args[2] for call in notify.call_args_list], time.monotonic() - began
+
+    def test_stop_request_ends_the_running_step(self):
+        for step, image in (('pull', NEW), ('backup', OLD), ('up', NEW)):
+            with self.subTest(step=step), patch.object(update.os, 'write') as terminal:
+                alerts, took = self.stop_while_running(step, image, 'sys.exit(1)')
+                self.assertLess(took, 10)
+                self.assertEqual((self.deploy / 'ended').read_text(), 'SIGTERM', 'docker must get it, to pass it on')
+                self.assertIn(b'Stop requested', terminal.call_args.args[1])
+                self.assertEqual(alerts, ['host.update.failed' if step == 'pull' else 'host.update.reverted'])
+                self.assertEqual(self.db, 'before')
+                self.assertFalse((self.deploy / 'rejected-prod-image').exists(), 'the image is not to blame')
+                if step != 'pull':
+                    self.assert_previous_is_back()
+
+    def test_step_that_ignores_a_stop_request_and_its_container_are_ended(self):
+        self.containers = 'one-off'
+        with patch.object(update, 'STEP_GRACE', 1):
+            alerts, took = self.stop_while_running('backup', OLD, 'pass')
+        self.assertLess(took, 10)
+        self.assertEqual(alerts, ['host.update.reverted'])
+        # Before the recovery, which waits for the lock that the container holds.
+        backup = next(i for i, (args, _) in enumerate(self.calls) if args[-1] == 'backup' and args[0] == 'run')
+        self.assertEqual(self.stopped_containers, [('one-off', backup + 1)])
+        labels = {args[args.index('--label') + 1] for args, _ in self.calls if args[0] == 'run' and '--leftover' not in args}
+        self.assertEqual(self.container_filters, ['label=' + label for label in labels])
+
+    def test_stop_request_does_not_end_a_running_command_of_the_recovery(self):
+        self.failure = 'startup'
+        alerts, took = self.stop_while_running('rollback', OLD, 'sys.exit(1)', seconds=3)
+        self.assertGreater(took, 3)
+        self.assertFalse((self.deploy / 'ended').exists())
+        self.assertEqual(alerts, ['host.update.reverted'])
+        self.assert_previous_is_back()
+
     def test_stop_request_before_anything_stops_ends_the_update_there(self):
-        for number in STOP_SIGNALS:
-            with self.subTest(signal=number):
+        for number, (step, image) in itertools.product(STOP_SIGNALS, (('pull', NEW), ('sink-check', OLD), ('cleanup', OLD))):
+            with self.subTest(signal=number, step=step):
                 self.calls.clear()
-                self.assertEqual(self.stop_at('pull', NEW, number), ['host.update.failed'])
-                self.assertEqual([args[0] for args, _ in self.calls], ['config', 'pull'])
+                self.assertEqual(self.stop_at(step, image, number), ['host.update.failed'])
+                self.assertEqual(self.step(self.calls[-1][0]), step)
+                self.assertNotIn('stop', [args[0] for args, _ in self.calls])
                 self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+
+    def test_second_signal_does_not_lose_the_alert(self):
+        sent = []
+        def notify(*args):
+            signal.raise_signal(signal.SIGINT)
+            sent.append(args[2])
+        def command(args, env=None):
+            if args[8:9] == ['pull']:
+                signal.raise_signal(signal.SIGINT)
+            return self.run_command(args, env)
+        with patch.object(update, 'run', command), patch.object(update, 'notify', notify), patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                self.deploy), contextlib.suppress(Exception):
+            update.main()
+        self.assertEqual(sent, ['host.update.failed'])
 
     def test_signal_ignored_for_the_updater_stays_ignored(self):
         signal.signal(signal.SIGHUP, signal.SIG_IGN)  # nohup scripts/update --retry
@@ -713,10 +801,16 @@ class UpdateTests(unittest.TestCase):
 
     def test_commands_do_not_get_the_signals_of_the_terminal(self):
         # Ctrl-C would otherwise end the docker command of a recovery that ignores it.
-        with patch.object(subprocess, 'run') as started:
+        with patch.object(subprocess, 'Popen', side_effect=OSError) as started, self.assertRaises(OSError):
             update.run(['docker', 'version'])
-        self.assertIs(started.call_args.kwargs.get('start_new_session'), True)
-        self.assertEqual(started.call_args.kwargs.get('stdin'), subprocess.DEVNULL)
+        self.assertIs(started.call_args.kwargs['start_new_session'], True)
+        self.assertEqual(started.call_args.kwargs['stdin'], subprocess.DEVNULL)
+
+    def test_command_result_is_returned_or_raised_with_its_diagnostics(self):
+        self.assertEqual(update.run([sys.executable, '-c', 'print(" out ")']), 'out')
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            update.run([sys.executable, '-c', 'import sys; sys.exit("why")'])
+        self.assertEqual(failed.exception.stderr.strip(), 'why')
 
     def test_closed_terminal_breaks_neither_the_recovery_nor_the_commit(self):
         closed = types.SimpleNamespace(write=unittest.mock.Mock(side_effect=OSError(5, 'Input/output error')), flush=lambda: None)
