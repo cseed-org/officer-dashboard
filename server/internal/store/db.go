@@ -273,22 +273,36 @@ type Queries struct {
 	cache *queryCache
 }
 
+// prepared returns the cached statement for query. Preparing can wait for a free
+// connection, so it happens outside the lock.
+func (q *Queries) prepared(ctx context.Context, query string) (*sql.Stmt, error) {
+	q.cache.mu.Lock()
+	stmt := q.cache.stmts[query]
+	q.cache.mu.Unlock()
+	if stmt != nil {
+		return stmt, nil
+	}
+	stmt, err := q.q.PrepareContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	q.cache.mu.Lock()
+	defer q.cache.mu.Unlock()
+	if first := q.cache.stmts[query]; first != nil {
+		_ = stmt.Close()
+		return first, nil
+	}
+	q.cache.stmts[query] = stmt
+	return stmt, nil
+}
+
 // query reuses selected read-only statements. Transaction-bound Queries have no
 // cache, keeping every statement on that transaction's snapshot/connection.
 func (q *Queries) query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	if q.cache == nil {
 		return q.q.QueryContext(ctx, query, args...)
 	}
-	q.cache.mu.Lock()
-	stmt := q.cache.stmts[query]
-	var err error
-	if stmt == nil {
-		stmt, err = q.q.PrepareContext(ctx, query)
-		if err == nil {
-			q.cache.stmts[query] = stmt
-		}
-	}
-	q.cache.mu.Unlock()
+	stmt, err := q.prepared(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -299,16 +313,7 @@ func (q *Queries) queryRow(ctx context.Context, query string, args ...any) *sql.
 	if q.cache == nil {
 		return q.q.QueryRowContext(ctx, query, args...)
 	}
-	q.cache.mu.Lock()
-	stmt := q.cache.stmts[query]
-	var err error
-	if stmt == nil {
-		stmt, err = q.q.PrepareContext(ctx, query)
-		if err == nil {
-			q.cache.stmts[query] = stmt
-		}
-	}
-	q.cache.mu.Unlock()
+	stmt, err := q.prepared(ctx, query)
 	if err != nil {
 		return q.q.QueryRowContext(ctx, query, args...)
 	}
