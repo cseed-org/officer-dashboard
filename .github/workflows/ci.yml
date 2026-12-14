@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -243,6 +243,10 @@ jobs:
     # main-controlled workflow behind the protected production environment (PR #104).
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [web, go, contract, release, gitleaks]
+    # Runs on main overlap: publish one at a time and drop none.
+    concurrency:
+      group: publish-main
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -269,6 +273,9 @@ jobs:
           fi
           echo "version=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           echo "image_version=$image_version" >> "$GITHUB_OUTPUT"
+          # Only the newest commit moves the main tag, so a slower, older run cannot take it back.
+          head=$(git ls-remote --exit-code origin refs/heads/main)
+          echo "newest=$([[ "$head" == "$GITHUB_SHA"* ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       # CI publishes main and sha-<7-character commit>; PR #104 promotes a checked SHA to prod.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -276,7 +283,7 @@ jobs:
           images: ${{ env.IMAGE }}
           flavor: latest=false
           tags: |
-            type=raw,value=main,enable={{is_default_branch}}
+            type=raw,value=main,enable=${{ steps.version.outputs.newest }}
             type=sha,prefix=sha-,format=short,enable={{is_default_branch}}
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.image_version }}
