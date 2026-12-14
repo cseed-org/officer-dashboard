@@ -19,6 +19,7 @@ import {
   STAGE_LABEL,
   thisWeek,
   TYPE_LABEL,
+  withHistory,
   type DesignFilter,
   type DesignLane,
 } from '../../lib/design';
@@ -68,7 +69,10 @@ export default function DesignView({ me }: { me: CurrentUser }) {
   const [q, setQ] = useState('');
   const eventId = search.get('eventId') ?? undefined;
 
-  const state = useApi('designRequestsList');
+  const list = useApi('designRequestsList');
+  /** Delivered work once more was loaded: a reload answers with the first page only. */
+  const [history, setHistory] = useState<Pick<DesignRequestsListResponse, 'items' | 'deliveredNextCursor'> | null>(null);
+  const state = history && list.status === 'ready' ? { ...list, data: withHistory(list.data, history) } : list;
   const latest = useRef(state);
   latest.current = state;
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -87,9 +91,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
       const more = await api('designRequestsList', { query: { deliveredOnly: 'true', deliveredCursor: before.data.deliveredNextCursor }, signal: ctrl.signal });
       const current = latest.current;
       if (ctrl.signal.aborted || current.status !== 'ready') return;
-      const byId = new Map(current.data.items.map((i) => [i.id, i]));
-      for (const i of more.items) byId.set(i.id, i);
-      state.set({ ...current.data, items: [...byId.values()], deliveredNextCursor: more.deliveredNextCursor });
+      setHistory({ items: [...current.data.items.filter((i) => i.stage === 'delivered'), ...more.items], deliveredNextCursor: more.deliveredNextCursor });
     } catch (error) {
       if (!ctrl.signal.aborted) setToast({ text: errorMessage(error) });
     } finally {
@@ -442,11 +444,15 @@ export default function DesignView({ me }: { me: CurrentUser }) {
             id={openId}
             me={me}
             flash={flash?.id === openId ? flash : null}
-            onShown={setLoaded}
+            onShown={(r) => {
+              setLoaded(r);
+              setHistory((h) => h && { ...h, items: h.items.map((i) => (i.id === r.id ? r : i)) });
+            }}
             onEdit={() => setParams({ ...PANELS, edit: openId })}
             onChanged={state.reload}
             onDeleted={(t) => {
               setParams({ id: null });
+              setHistory((h) => h && { ...h, items: h.items.filter((i) => i.id !== openId) });
               state.reload();
               setToast({ text: `“${t}” was removed.` });
             }}

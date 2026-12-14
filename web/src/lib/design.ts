@@ -4,7 +4,7 @@
  * designMoveTargets so a card offers the same moves before its detail is loaded.
  */
 import type { Hue } from './colors';
-import type { DesignIndicator, DesignRequestItem, DesignStage, DesignType, DesignUpcomingEvent } from './contracts';
+import type { DesignIndicator, DesignRequestItem, DesignRequestsListResponse, DesignStage, DesignType, DesignUpcomingEvent } from './contracts';
 import { DESIGN_STAGES } from './contracts';
 import { plural, todayPacific } from './format';
 
@@ -160,6 +160,12 @@ export function matchesSearch(item: Pick<DesignRequestItem, 'title' | 'event' | 
 
 /** Nearest due first; undated work last, then most recently updated. */
 export const byDue = (a: DesignRequestItem, b: DesignRequestItem) => (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31') || b.updatedAt.localeCompare(a.updatedAt);
+
+/** The list with the delivered work loaded before; what the list itself holds wins. */
+export function withHistory(list: DesignRequestsListResponse, history: Pick<DesignRequestsListResponse, 'items' | 'deliveredNextCursor'>): DesignRequestsListResponse {
+  const ids = new Set(list.items.map((i) => i.id));
+  return { ...list, items: [...list.items, ...history.items.filter((i) => !ids.has(i.id))], deliveredNextCursor: history.deliveredNextCursor };
+}
 
 /** My work: what is assigned to me (open), what waits on my approval, and what nobody has taken. */
 export function myWork(items: DesignRequestItem[], meId: string) {

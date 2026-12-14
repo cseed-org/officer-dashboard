@@ -323,6 +323,41 @@ test('an edit saves only what it changed', async ({ page }) => {
   }
 });
 
+test('delivered work loaded with "Load more" stays after a change', async ({ page }) => {
+  await open(page, 'user-riley');
+  const id = await create(page, `Tidy history ${Date.now()}`);
+  const real = await (await page.request.get('/api/design-requests')).json();
+  const done = (n: number) => ({ ...real.items[0], id: `done-${n}`, title: `Delivered ${n}`, stage: 'delivered', updatedAt: `2026-01-${30 - n}T00:00:00Z` });
+  let reloads = 0;
+  // The server answers with the first delivered page; the rest comes with the cursor.
+  await page.route(/\/api\/design-requests(\?.*)?$/, async (route) => {
+    if (new URL(route.request().url()).searchParams.get('deliveredCursor')) return route.fulfill({ json: { ...real, items: [done(7), done(8)], deliveredNextCursor: null } });
+    reloads++;
+    const { items, ...rest } = await (await route.fetch()).json();
+    const open = items.filter((i: { stage: string }) => i.stage !== 'delivered');
+    await route.fulfill({ json: { ...rest, items: [...open, ...[1, 2, 3, 4, 5, 6].map(done)], deliveredNextCursor: 'next', deliveredTotal: 8 } });
+  });
+  try {
+    await page.goto('/design?view=list');
+    await settle(page);
+    const rows = page.getByRole('table', { name: 'Design requests' }).locator('tbody tr');
+    await page.getByRole('button', { name: 'Load more delivered work' }).click();
+    await expect(rows.filter({ hasText: 'Delivered 8' })).toHaveCount(1);
+    const all = await rows.count();
+    const before = reloads;
+    const row = rows.filter({ hasText: 'Tidy history' });
+    await row.getByRole('button', { name: /^Actions for / }).click();
+    await page.getByRole('menuitem', { name: 'Move to Accepted' }).click();
+    await expect.poll(() => reloads).toBeGreaterThan(before);
+    await expect(row).toContainText('Riley Park'); // the reload's answer is in
+    await expect(rows).toHaveCount(all);
+    await expect(page.getByRole('button', { name: 'Load more delivered work' })).toHaveCount(0);
+  } finally {
+    await page.request.post(`/api/design-requests/${id}/move`, { data: { stage: 'new' } });
+    await remove(page, id);
+  }
+});
+
 /** Hold every request of `method` to `url` until the returned function is called. */
 async function hold(page: Page, url: string, method: string) {
   let release!: () => void;

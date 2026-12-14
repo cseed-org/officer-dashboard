@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 import { ApiError } from '../src/lib/contracts';
 import { h } from 'preact';
 import { render } from 'preact-render-to-string';
-import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesFilter, matchesSearch, thisWeek } from '../src/lib/design';
-import type { CalendarFeedItem, DesignRequestItem } from '../src/lib/contracts';
+import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesFilter, matchesSearch, thisWeek, withHistory } from '../src/lib/design';
+import type { CalendarFeedItem, DesignRequestItem, DesignRequestsListResponse } from '../src/lib/contracts';
 import { isEmail, isGradMonth, isLinkedIn } from '../src/lib/profileRules';
 import { LINK_ICONS } from '../src/core/constants';
 import { findLinkIcons, hasDarkIcon, isBrandIcon } from '../src/lib/linkIcons';
@@ -312,6 +312,14 @@ test('V0.9: Design "Waiting on me" counts a request once when it is both assigne
   expect(designStats(items, 'u1', '2026-11-13').mine).toBe(3);
   // The tile's link opens what it counts.
   expect(items.filter((i) => matchesFilter(i, 'waiting', 'u1')).map((i) => i.id)).toEqual(['both', 'assigned', 'approve']);
+});
+
+test('Design: a reloaded list keeps the delivered work loaded before, and wins where both have a request', () => {
+  const item = (id: string, stage = 'delivered') => ({ id, stage }) as DesignRequestItem;
+  const list = { items: [item('new'), item('reopened', 'in-review')], deliveredNextCursor: 'first' } as DesignRequestsListResponse;
+  const r = withHistory(list, { items: [item('new'), item('reopened'), item('old')], deliveredNextCursor: null });
+  expect(r.items.map((i) => [i.id, i.stage])).toEqual([['new', 'delivered'], ['reopened', 'in-review'], ['old', 'delivered']]);
+  expect(r.deliveredNextCursor).toBeNull();
 });
 
 test('V0.10: Design lanes map the five stages and only offer moves the viewer may make', () => {
