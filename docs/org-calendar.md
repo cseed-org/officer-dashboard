@@ -266,7 +266,7 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
 - **Open an item:** a compact card beside it (Google Calendar style), or a bottom sheet on a
   phone. No side drawer. It shows the title, time and repeat, calendar, location, the start of the
   description, the guests with their answers, and icon buttons: Edit and Delete (Internal and
-  External meetings), Copy link, Open in Google Calendar (when synced) and Close. Esc, Close or a
+  External meetings), Copy link, Open in Google Calendar (when synced; not on outside invitations) and Close. Esc, Close or a
   click outside closes it and focus returns to the item. Edit turns it into the editor in place.
   Invited officers answer **Going / Maybe / Not going** from the card ([officer delivery modes](#officer-delivery-modes)
   has the rules); on a phone the three are one segmented pill. Invitations from outside the club
