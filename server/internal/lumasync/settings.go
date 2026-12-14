@@ -114,31 +114,36 @@ func (s *Service) queueUnread(ctx context.Context) error {
 }
 
 // SaveKey saves the Plus API key as a file in the managed directory. It is never read back
-// out, logged or put in a backup. When Plus was waiting for a key, Plus starts.
-func (s *Service) SaveKey(ctx context.Context, key string) error {
+// out, logged or put in a backup. When Plus was waiting for a key, Plus starts. commit is
+// the caller's permission check and audit row (see keyChange).
+func (s *Service) SaveKey(ctx context.Context, key string, commit func(w *store.Queries) error) error {
 	key = strings.TrimSpace(key)
 	if key == "" || len(key) > 500 || strings.ContainsAny(key, " \t\r\n") {
 		return errors.New("Paste the API key from Luma (Calendar → Settings → Developer)")
 	}
-	return s.keyChange(ctx, func() (func() error, error) {
+	return s.keyChange(ctx, commit, func() (func() error, error) {
 		return s.d.Dir.Write(map[string]string{managed.LumaAPIKey: key})
 	})
 }
 
 // RemoveKey removes the saved key. A chosen Plus then runs as Free.
-func (s *Service) RemoveKey(ctx context.Context) error {
-	return s.keyChange(ctx, func() (func() error, error) {
+func (s *Service) RemoveKey(ctx context.Context, commit func(w *store.Queries) error) error {
+	return s.keyChange(ctx, commit, func() (func() error, error) {
 		return s.d.Dir.Remove(managed.LumaAPIKey)
 	})
 }
 
 // keyChange saves or removes the key, then queues what the plan in force now needs. It runs
-// inside a write transaction, so it is serialized with other key changes and SetPlan. The key
-// file is not part of the transaction: when the transaction fails after the file changed,
-// change's undo puts the file back, so a retry still sees the plan change and queues its work.
-func (s *Service) keyChange(ctx context.Context, change func() (undo func() error, err error)) error {
+// inside a write transaction, so it is serialized with other key changes and SetPlan. commit
+// runs first in it, so a refusal changes nothing. The key file is not part of the
+// transaction: when the transaction fails after the file changed, change's undo puts the
+// file back, so a retry still sees the plan change and queues its work.
+func (s *Service) keyChange(ctx context.Context, commit func(w *store.Queries) error, change func() (undo func() error, err error)) error {
 	var undo func() error
 	err := s.d.DB.Write(ctx, func(w *store.Queries) error {
+		if err := commit(w); err != nil {
+			return err
+		}
 		before, err := s.planOf(ctx, w)
 		if err != nil {
 			return err
@@ -174,7 +179,10 @@ func (s *Service) TestKey(ctx context.Context) (string, error) {
 }
 
 // RegisterWebhook creates the Luma webhook to this dashboard and saves its signing secret.
-func (s *Service) RegisterWebhook(ctx context.Context, by string) error {
+// check is the caller's permission check, run again before anything changes at Luma; commit
+// is that check and the audit row, run in the write transaction. When the transaction
+// fails, the new webhook is deleted at Luma.
+func (s *Service) RegisterWebhook(ctx context.Context, by string, check func() error, commit func(w *store.Queries) error) error {
 	c := s.client()
 	if c.Key == "" {
 		return errors.New("Save the Luma API key first")
@@ -189,6 +197,9 @@ func (s *Service) RegisterWebhook(ctx context.Context, by string) error {
 	if err != nil {
 		return err
 	}
+	if err := check(); err != nil {
+		return err
+	}
 	for id, u := range hooks {
 		if u == address {
 			if err := c.DeleteWebhook(ctx, id); err != nil {
@@ -200,12 +211,27 @@ func (s *Service) RegisterWebhook(ctx context.Context, by string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.d.Dir.Write(map[string]string{managed.LumaWebhookSecret: hook.Secret}); err != nil {
-		return err
-	}
-	return s.d.DB.Write(ctx, func(w *store.Queries) error {
-		_, err := w.Conn().ExecContext(ctx, `UPDATE luma_settings SET webhook_id = ?, updated_at = iif(updated_at IS NULL, NULL, ?),
-			updated_by = iif(updated_at IS NULL, NULL, nullif(?, '')) WHERE id = 1`, hook.ID, s.ms(), by)
+	var undo func() error
+	err = s.d.DB.Write(ctx, func(w *store.Queries) error {
+		err := commit(w)
+		if err != nil {
+			return err
+		}
+		if _, err = w.Conn().ExecContext(ctx, `UPDATE luma_settings SET webhook_id = ?, updated_at = iif(updated_at IS NULL, NULL, ?),
+			updated_by = iif(updated_at IS NULL, NULL, nullif(?, '')) WHERE id = 1`, hook.ID, s.ms(), by); err != nil {
+			return err
+		}
+		undo, err = s.d.Dir.Write(map[string]string{managed.LumaWebhookSecret: hook.Secret})
 		return err
 	})
+	if err == nil {
+		return nil
+	}
+	if undo != nil {
+		err = errors.Join(err, undo())
+	}
+	if derr := c.DeleteWebhook(context.WithoutCancel(ctx), hook.ID); derr != nil {
+		s.d.Log.Warn("a Luma webhook that was not saved is still at Luma; delete it there", "webhook", hook.ID, "error", derr)
+	}
+	return err
 }

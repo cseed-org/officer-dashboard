@@ -113,20 +113,25 @@ func (c *Ctx) lumaKeyPut() error {
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install cannot save keys: MANAGED_SECRETS_DIR is not set. Set LUMA_API_KEY_FILE on the host instead")
 	}
-	if err := c.S.luma.SaveKey(c.Context(), key.V); err != nil {
+	if err := c.S.luma.SaveKey(c.Context(), key.V, c.lumaCommit("luma.key_saved", nil, map[string]any{"key": "saved"})); err != nil {
 		if strings.HasPrefix(err.Error(), "Paste") {
 			return badRequest(err.Error())
 		}
 		return err
 	}
-	ctx := c.Context()
-	if err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		return c.audit(ctx, w, "luma.key_saved", "settings", "luma", nil, map[string]any{"key": "saved"})
-	}); err != nil {
-		return err
-	}
 	c.S.luma.Kick()
 	return c.lumaSettings(c.S.db.Read())
+}
+
+// lumaCommit is what a Luma settings change runs in its write transaction before anything
+// else: the permission check, again, and the audit row.
+func (c *Ctx) lumaCommit(action string, before, after any) func(w *store.Queries) error {
+	return func(w *store.Queries) error {
+		if _, err := c.canManageConnections(w); err != nil {
+			return err
+		}
+		return c.audit(c.Context(), w, action, "settings", "luma", before, after)
+	}
 }
 
 func (c *Ctx) lumaKeyDelete() error {
@@ -136,13 +141,7 @@ func (c *Ctx) lumaKeyDelete() error {
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install has no saved keys")
 	}
-	if err := c.S.luma.RemoveKey(c.Context()); err != nil {
-		return err
-	}
-	ctx := c.Context()
-	if err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		return c.audit(ctx, w, "luma.key_removed", "settings", "luma", map[string]any{"key": "saved"}, nil)
-	}); err != nil {
+	if err := c.S.luma.RemoveKey(c.Context(), c.lumaCommit("luma.key_removed", map[string]any{"key": "saved"}, nil)); err != nil {
 		return err
 	}
 	c.S.luma.Kick()
@@ -177,18 +176,20 @@ func (c *Ctx) lumaWebhook() error {
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install cannot save the webhook secret: MANAGED_SECRETS_DIR is not set")
 	}
-	ctx := c.Context()
-	if err := c.S.luma.RegisterWebhook(ctx, c.User.ID); err != nil {
+	check := func() error {
+		_, err := c.canManageConnections(c.S.db.Read())
+		return err
+	}
+	if err := c.S.luma.RegisterWebhook(c.Context(), c.User.ID, check, c.lumaCommit("luma.webhook", nil, map[string]any{"webhook": "registered"})); err != nil {
 		var pe *plus.Error
-		if errors.As(err, &pe) {
+		var refused *APIError
+		switch {
+		case errors.As(err, &pe):
 			return lumaFail(err)
+		case errors.As(err, &refused):
+			return err
 		}
 		return badRequest(err.Error())
-	}
-	if err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		return c.audit(ctx, w, "luma.webhook", "settings", "luma", nil, map[string]any{"webhook": "registered"})
-	}); err != nil {
-		return err
 	}
 	return c.lumaSettings(c.S.db.Read())
 }
@@ -253,6 +254,9 @@ func (c *Ctx) eventLumaGuestSet() error {
 		return err
 	}
 	ctx := c.Context()
+	if u, err := c.S.db.Read().UserByID(ctx, c.User.ID); err != nil || !u.Active {
+		return forbidden("Account inactive")
+	}
 	guest := c.R.PathValue("guestId")
 	if err := c.S.luma.SetGuest(ctx, e.ID, guest, status.V); err != nil {
 		return lumaFail(err)

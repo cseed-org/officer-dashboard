@@ -87,6 +87,9 @@ func newEnv(t *testing.T, d Deps) *env {
 	return e
 }
 
+// allowed is the commit of a caller whose permission still holds.
+func allowed(*store.Queries) error { return nil }
+
 func (e *env) write(fn func(w *store.Queries) error) {
 	e.t.Helper()
 	if err := e.db.Write(e.ctx, fn); err != nil {
@@ -231,14 +234,14 @@ func TestEffectivePlan(t *testing.T) {
 		t.Fatal("Plus work queued without a key")
 	}
 	// Saving a key brings Plus back and adopts the events that link to Luma.
-	if err := e.s.SaveKey(e.ctx, "secret-key"); err != nil {
+	if err := e.s.SaveKey(e.ctx, "secret-key", allowed); err != nil {
 		t.Fatal(err)
 	}
 	want(PlanPlus, PlanPlus, ReasonChosen)
 	if e.scalar(`SELECT push_pending FROM luma_links WHERE event_id = 'ev-k'`) != int64(1) {
 		t.Fatal("the linked event was not adopted")
 	}
-	if err := e.s.RemoveKey(e.ctx); err != nil {
+	if err := e.s.RemoveKey(e.ctx, allowed); err != nil {
 		t.Fatal(err)
 	}
 	want(PlanPlus, PlanFree, ReasonNoKey)
@@ -261,14 +264,14 @@ func TestKeyChangeIsUndoneWhenQueueingFails(t *testing.T) {
 	}
 	// Saving the key: the Plus adoption fails, so the key is not left saved.
 	fail("luma_links")
-	if err := e.s.SaveKey(e.ctx, "secret-key"); err == nil {
+	if err := e.s.SaveKey(e.ctx, "secret-key", allowed); err == nil {
 		t.Fatal("a failed adoption was not reported")
 	}
 	if _, _, ok, _ := dir.Read(managed.LumaAPIKey); ok {
 		t.Fatal("the key stayed saved after the transaction failed")
 	}
 	healed()
-	if err := e.s.SaveKey(e.ctx, "secret-key"); err != nil {
+	if err := e.s.SaveKey(e.ctx, "secret-key", allowed); err != nil {
 		t.Fatal(err)
 	}
 	if e.scalar(`SELECT push_pending FROM luma_links WHERE event_id = 'ev-u'`) != int64(1) {
@@ -276,14 +279,14 @@ func TestKeyChangeIsUndoneWhenQueueingFails(t *testing.T) {
 	}
 	// Removing the key: the Free status reads fail to queue, so the key is put back.
 	fail("luma_status")
-	if err := e.s.RemoveKey(e.ctx); err == nil {
+	if err := e.s.RemoveKey(e.ctx, allowed); err == nil {
 		t.Fatal("a failed queue was not reported")
 	}
 	if v, _, ok, _ := dir.Read(managed.LumaAPIKey); !ok || v != "secret-key" {
 		t.Fatal("the key was not put back after the transaction failed")
 	}
 	healed()
-	if err := e.s.RemoveKey(e.ctx); err != nil {
+	if err := e.s.RemoveKey(e.ctx, allowed); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := e.s.Plan(e.ctx); p != PlanFree {
@@ -741,7 +744,7 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	e, mock := plusEnv(t)
 	dir := managed.Dir{Path: t.TempDir()}
 	e.s.d.Dir = dir
-	if err := e.s.RegisterWebhook(e.ctx, ""); err != nil {
+	if err := e.s.RegisterWebhook(e.ctx, "", func() error { return nil }, allowed); err != nil {
 		t.Fatal(err)
 	}
 	if mock.HookURL != "https://dash.example.org/api/hooks/luma" {
@@ -761,7 +764,7 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	// and webhooks for other addresses are left alone.
 	mock.Webhooks["whk-other"] = map[string]any{"id": "whk-other", "url": "https://elsewhere.example.org/hook"}
 	e.write(func(w *store.Queries) error { return w.Exec(e.ctx, `UPDATE luma_settings SET webhook_id = NULL`) })
-	if err := e.s.RegisterWebhook(e.ctx, ""); err != nil {
+	if err := e.s.RegisterWebhook(e.ctx, "", func() error { return nil }, allowed); err != nil {
 		t.Fatal(err)
 	}
 	ours := 0
@@ -777,10 +780,10 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	if err != nil || !st.WebhookRegistered || !st.KeySaved || !st.KeyFromHost {
 		t.Fatalf("settings %+v %v", st, err)
 	}
-	if err := e.s.SaveKey(e.ctx, "bad key with spaces"); err == nil {
+	if err := e.s.SaveKey(e.ctx, "bad key with spaces", allowed); err == nil {
 		t.Fatal("accepted a key with spaces")
 	}
-	if err := e.s.SaveKey(e.ctx, "secret-key-2"); err != nil {
+	if err := e.s.SaveKey(e.ctx, "secret-key-2", allowed); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := e.s.Settings(e.ctx, e.db.Read()); st.KeyFromHost || st.KeySavedAt == nil {
