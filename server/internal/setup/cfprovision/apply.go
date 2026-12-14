@@ -779,9 +779,13 @@ func (e *Engine) undamaged(ctx context.Context, file string) bool {
 		return false
 	}
 	var live map[string]json.RawMessage
-	if i := strings.LastIndex(rec.Path, "/"); i > 0 && strings.HasSuffix(rec.Path[:i], "/policies") {
+	i := strings.LastIndex(rec.Path, "/")
+	switch {
+	case i > 0 && strings.HasSuffix(rec.Path[:i], "/policies"):
 		live, err = e.rawPolicy(ctx, signInTarget{listPath: rec.Path[:i], pol: plan.Policy{ID: stringField(rec.Before, "id")}})
-	} else {
+	case rec.Path == e.tunnelConfigPath():
+		live, err = e.tunnelConfig(ctx)
+	default:
 		live, err = e.rawObject(ctx, "", rec.Path)
 	}
 	if err != nil {
@@ -1193,6 +1197,10 @@ func (e *Engine) fetchTunnelToken(ctx context.Context, s Step, id string) error 
 	return e.keepSecret(ctx, Secret{Name: SecretTunnelToken, ResourceID: id, Value: tok}, tunnelRecovery(e.d.Tunnel.Name))
 }
 
+func (e *Engine) tunnelConfigPath() string {
+	return e.accountPath("/cfd_tunnel/" + url.PathEscape(e.o.Tunnel.ID) + "/configurations")
+}
+
 // tunnelConfig reads the tunnel's whole remote configuration, keeping every field.
 // GET /accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations
 // https://developers.cloudflare.com/api/resources/zero_trust/subresources/tunnels/subresources/cloudflared/subresources/configurations/methods/get/
@@ -1201,7 +1209,7 @@ func (e *Engine) fetchTunnelToken(ctx context.Context, s Step, id string) error 
 // the doc name that has never had a connection (one left by an interrupted run).
 func (e *Engine) tunnelConfig(ctx context.Context) (map[string]json.RawMessage, error) {
 	id := e.o.Tunnel.ID
-	path := e.accountPath("/cfd_tunnel/" + url.PathEscape(id) + "/configurations")
+	path := e.tunnelConfigPath()
 	var res struct {
 		Config map[string]json.RawMessage `json:"config"`
 	}
@@ -1256,7 +1264,7 @@ func (e *Engine) neverConnected(ctx context.Context, id string) (bool, error) {
 // originRequest}). The catch-all {"service":"http_status:404"} is the API guide's
 // https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel-api/
 func (e *Engine) route(ctx context.Context, s Step) error {
-	path := e.accountPath("/cfd_tunnel/" + url.PathEscape(e.o.Tunnel.ID) + "/configurations")
+	path := e.tunnelConfigPath()
 	cfg, err := e.tunnelConfig(ctx)
 	if err != nil {
 		return err
@@ -1288,22 +1296,23 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 		newCfg[k] = v
 	}
 	newCfg["ingress"] = next
+	wantIngress, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
 	// The GET and this PUT are milliseconds apart and the PUT carries no version
 	// precondition (none is documented), so an edit made in the dashboard in between
 	// would be lost. That risk is accepted; the read-back below catches it for every key
 	// the GET returned.
-	if err := e.send(ctx, s, "PUT", path,
+	saved, err := e.savedPut(ctx, s, path,
 		"https://developers.cloudflare.com/api/resources/zero_trust/subresources/tunnels/subresources/cloudflared/subresources/configurations/methods/update/",
-		"Cloudflare Tunnel Edit", map[string]any{"config": newCfg}, nil); err != nil {
+		"Cloudflare Tunnel Edit", tunnelRecord, cfg, map[string]json.RawMessage{"ingress": wantIngress}, "ingress", map[string]any{"config": newCfg})
+	if err != nil {
 		return err
 	}
 	after, err := e.tunnelConfig(ctx)
 	if err != nil {
-		return fmt.Errorf("%s: the write succeeded, but reading it back failed: %w", s.Title, err)
-	}
-	if !jsonEqual(after["ingress"], next) {
-		return &VerifyError{Step: s.Title, ResourceID: e.o.Tunnel.ID, Expected: "the previous routes in order, with " + e.d.Hostname + " added before the catch-all",
-			Got: []string{"ingress " + string(after["ingress"])}}
+		return fmt.Errorf("%s: the write succeeded, but reading it back failed (old values saved to %s): %w", s.Title, saved, err)
 	}
 	// A key Cloudflare adds on its own (a fresh tunnel's warp-routing default, say) is
 	// reported, not failed; a key that was there before must be unchanged.
@@ -1311,15 +1320,31 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 	for _, k := range added {
 		fmt.Fprintf(e.out, "  note: Cloudflare now also returns config.%s = %s\n", k, after[k])
 	}
+	if !jsonEqual(after["ingress"], next) {
+		changed = append(changed, "ingress")
+	}
 	if len(changed) > 0 {
 		got := []string{}
 		for _, k := range changed {
 			got = append(got, fmt.Sprintf("config.%s: was %s, now %s", k, orMissing(cfg[k]), orMissing(after[k])))
 		}
-		return &VerifyError{Step: s.Title, ResourceID: e.o.Tunnel.ID, Expected: "only the ingress rules to change", Got: got}
+		file, err := e.saveRestore(tunnelRecord, path, cfg, after, changed)
+		if err != nil {
+			file = saved
+		} else {
+			_ = os.Remove(saved)
+		}
+		got = append(got, "old values saved to "+file+"; setup will not run again until you restore them and delete that file")
+		return &VerifyError{Step: s.Title, ResourceID: e.o.Tunnel.ID, Expected: "the previous routes in order, with " + e.d.Hostname + " added before the catch-all, and nothing else to change", Got: got}
+	}
+	if err := os.Remove(saved); err != nil {
+		return err
 	}
 	return e.verify(ctx, s, "")
 }
+
+// tunnelRecord names the restore records of a tunnel's configuration.
+const tunnelRecord = "tunnel-configuration"
 
 func isCatchAll(r map[string]json.RawMessage) bool {
 	return stringField(r, "hostname") == "" && stringField(r, "path") == "" && stringField(r, "service") != ""

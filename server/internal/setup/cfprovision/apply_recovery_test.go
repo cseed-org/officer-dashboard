@@ -110,3 +110,54 @@ func TestNothingIsSentWhenTheOldValuesCannotBeSaved(t *testing.T) {
 		t.Fatalf("err = %v, writes %v", err, writesOf(r))
 	}
 }
+
+// The tunnel's configuration is replaced whole, so its old routes are kept the same way.
+func TestRouteDamageIsRecordedAndBlocksReruns(t *testing.T) {
+	path := acctPath + "/cfd_tunnel/" + cffake.TunnelID + "/configurations"
+	dropWiki := func(cfg map[string]any) { cfg["ingress"] = cfg["ingress"].([]any)[1:] }
+	for name, in := range map[string]cffake.Injection{
+		"read back":         {},
+		"no clear answer":   {Status: 504, Apply: true},
+		"other key dropped": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			routes := cffake.Fresh()
+			usedTunnel(routes, map[string]any{"warp-routing": map[string]any{"enabled": true}})
+			r := newRig(t, routes)
+			in.Method, in.Path, in.After = http.MethodPut, path, setConfig(r, dropWiki)
+			want := "wiki.example.org"
+			if name == "other key dropped" {
+				in.After = setConfig(r, func(cfg map[string]any) { delete(cfg, "warp-routing") })
+				want = "warp-routing"
+			}
+			r.acct.Inject(in)
+			_, err := r.apply(context.Background())
+			if err == nil || in.Status == 0 && !strings.Contains(err.Error(), want) {
+				t.Fatalf("the error does not show the old value %s: %v", want, err)
+			}
+			requireBlockedByRecord(t, r, want)
+			if writeIndex(r.acct.Writes(), http.MethodPost, "/dns_records") >= 0 {
+				t.Error("published DNS over a damaged tunnel")
+			}
+		})
+	}
+}
+
+func TestUncheckedRouteWriteThatDidNoDamageDoesNotBlock(t *testing.T) {
+	for _, applied := range []bool{false, true} {
+		routes := cffake.Fresh()
+		usedTunnel(routes, nil)
+		r := newRig(t, routes)
+		r.acct.Inject(cffake.Injection{Method: http.MethodPut, Path: acctPath + "/cfd_tunnel/" + cffake.TunnelID + "/configurations", Status: 504, Apply: applied})
+		if _, err := r.apply(context.Background()); err == nil {
+			t.Fatal("run 1 did not stop")
+		}
+		if _, err := r.apply(context.Background()); err != nil {
+			t.Fatalf("applied %v: run 2: %v", applied, err)
+		}
+		if files, _ := pendingRestores(r.opt.StateDir); len(files) != 0 {
+			t.Errorf("applied %v: records left: %v", applied, files)
+		}
+		requireAllOK(t, r.preview())
+	}
+}
