@@ -66,11 +66,11 @@ func TestExportFailsWhenItsOutputIsBroken(t *testing.T) {
 }
 
 // What reached standard output before a failure is not export's to remove, so it says so.
-func TestExportSaysStandardOutputMayHoldPartOfABundle(t *testing.T) {
+func TestExportSaysStandardOutputIsNotAUsableBundle(t *testing.T) {
 	so := &memOwner{}
 	var stderr bytes.Buffer
 	code := runWith(&brokenAt{text: "age-encryption.org"}, &stderr, so, "", "export", "--deploy-dir", installedDeployDir(t, so), "--out", "-", "--launcher-checked-stderr-tty")
-	if code != 1 || !strings.Contains(stderr.String(), "Standard output may hold part of a bundle") {
+	if code != 1 || !strings.Contains(stderr.String(), "What reached standard output is not a usable bundle") {
 		t.Fatalf("exit %d\n%s", code, stderr.String())
 	}
 }

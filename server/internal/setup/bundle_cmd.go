@@ -255,7 +255,7 @@ func runExport(args []string, deps Deps) int {
 	}
 	if err != nil {
 		if file == nil {
-			return fail("%v. Standard output may hold part of a bundle: delete it.", err)
+			return fail("%v. What reached standard output is not a usable bundle.", err)
 		}
 		if rerr := os.Remove(out); rerr != nil {
 			return fail("%v. The partial bundle %s could not be removed (%v): delete it.", err, out, unwrapPath(rerr))
