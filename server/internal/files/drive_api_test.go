@@ -576,3 +576,34 @@ func TestUploadStreamAcceptsPartialProgressAndRefusesAnOffsetItDidNotSend(t *tes
 		t.Fatalf("an offset past the chunk was accepted: %d sends, %v", puts, err)
 	}
 }
+
+func TestUploadStreamAcceptsAFinishedUploadFromTheStatusCheck(t *testing.T) {
+	d, fake, _ := onDrive(t)
+	d.chunk = 256 << 10
+	body := bytes.Repeat([]byte("0123456789abcdef"), (600<<10)/16)
+	lastChunks := 0
+	var finished *http.Response
+	d.http = doerFunc(func(r *http.Request) (*http.Response, error) {
+		if finished != nil && strings.HasPrefix(r.Header.Get("Content-Range"), "bytes */") {
+			return finished, nil
+		}
+		res, err := fake.Do(r)
+		if r.Method == http.MethodPut && strings.HasPrefix(r.Header.Get("Content-Range"), "bytes 524288-") {
+			if lastChunks++; lastChunks == 1 {
+				finished = res
+				return nil, errors.New("connection reset") // Drive has the file; its answer is lost
+			}
+		}
+		return res, err
+	})
+	e, err := d.UploadStream(context.Background(), nil, "x", "application/octet-stream", bytes.NewReader(body), int64(len(body)), map[string]string{"sha256": "synthetic"})
+	if err != nil {
+		t.Fatalf("a finished upload was thrown away: %v", err)
+	}
+	if f := fake.Get(e.ID); f == nil || !bytes.Equal(f.Body, body) || e.Size != int64(len(body)) || lastChunks != 1 {
+		t.Fatalf("entry %+v, last chunk sent %d times", e, lastChunks)
+	}
+	if n := len(fake.Children(fake.RootID)); n != 1 {
+		t.Fatalf("%d files in Drive, want 1", n)
+	}
+}

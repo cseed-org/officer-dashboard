@@ -949,15 +949,7 @@ func (d *Drive) UploadStream(ctx context.Context, folder []string, name, mimeTyp
 			if err == nil {
 				switch {
 				case res.StatusCode == http.StatusOK || res.StatusCode == http.StatusCreated:
-					defer res.Body.Close()
-					var w wireEntry
-					if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&w); err != nil {
-						return Entry{}, err
-					}
-					if offset+int64(len(part)) != size {
-						return Entry{}, errors.New("Drive finished the upload early")
-					}
-					return w.entry(), nil
+					return finished(res, start+n == size)
 				case res.StatusCode == http.StatusPermanentRedirect:
 					got, perr := committed(res)
 					if perr != nil {
@@ -996,12 +988,28 @@ func (d *Drive) UploadStream(ctx context.Context, folder []string, name, mimeTyp
 				if got, perr := committed(res); perr == nil && got >= start && got <= start+n {
 					offset = got
 				}
+			} else if err == nil && (res.StatusCode == http.StatusOK || res.StatusCode == http.StatusCreated) {
+				return finished(res, start+n == size) // Drive had it all; only its answer was lost
 			} else if err == nil {
 				_ = apiError(res)
 			}
 		}
 	}
 	return Entry{}, errors.New("Drive did not confirm the upload")
+}
+
+// finished reads the file from Drive's answer to a completed resumable upload, which can only
+// follow the last chunk.
+func finished(res *http.Response, lastChunk bool) (Entry, error) {
+	defer res.Body.Close()
+	var w wireEntry
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&w); err != nil {
+		return Entry{}, err
+	}
+	if !lastChunk {
+		return Entry{}, errors.New("Drive finished the upload early")
+	}
+	return w.entry(), nil
 }
 
 // committed reads the byte count Drive confirms in a 308 answer to a resumable upload.
