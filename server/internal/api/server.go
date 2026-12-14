@@ -155,7 +155,7 @@ type Server struct {
 	clientChanging          atomic.Bool
 	connMu                  sync.Mutex // one connection change at a time
 	connLimit               *rateLimiter
-	bg                      sync.WaitGroup // background calendar work
+	bg                      sync.WaitGroup // background calendar and Luma work
 	retireMu                sync.Mutex     // one personal-Google retire run at a time
 	orgMu                   sync.Mutex
 	orgRunMu                sync.Mutex

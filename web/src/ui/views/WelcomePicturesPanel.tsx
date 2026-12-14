@@ -101,7 +101,8 @@ export function WelcomePicturesPanel() {
         const body = new FormData();
         body.set('file', item.file);
         body.set('alt', item.alt.trim());
-        have = items((await api('welcomePictureAdd', { body })).pictures);
+        // The answer lists every picture. One that someone else added stays out of `have`, or arrange() would remove it.
+        have = [...have, items((await api('welcomePictureAdd', { body })).pictures).pop()!];
         // It is the server's now, so another try after a later failure doesn't add it twice.
         want = want.map((x) => (x.key === item.key ? have[have.length - 1]! : x));
         setSaved(have);

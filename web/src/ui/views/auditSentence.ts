@@ -242,6 +242,7 @@ const SENTENCES: Record<string, Sentence> = {
   'buildspace_launchpad.account.enabled': 'turned a Launchpad portal account on',
   'buildspace_launchpad.account.disabled': 'turned a Launchpad portal account off',
   'buildspace_launchpad.account.revoked': (a) => `revoked the Launchpad portal invite of ${text(a.before.email) ?? 'someone'}`,
+  'buildspace_launchpad.account.deleted': (a) => `deleted the Launchpad portal account of ${text(a.before.email) ?? 'someone'}`,
   'buildspace_launchpad.account.accepted': 'accepted their invite',
   'buildspace_launchpad.account.detached': 'moved their Discord sign-in from another portal account',
   'buildspace_launchpad.portal.onboarded': 'finished setting up their account',
