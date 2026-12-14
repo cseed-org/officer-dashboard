@@ -166,3 +166,90 @@ func TestContactClubSupportFlagAndFilter(t *testing.T) {
 	}
 	expectStatus(t, "bad filter", e.get("/api/contacts?clubSupport=maybe", e.officer()), 400)
 }
+
+const contactMentors = "/api/buildspace-launchpad/mentors/"
+
+// mentorWithAccount is a mentor contact with roster settings, an active portal account and a portal session.
+func mentorWithAccount(t *testing.T, e *testEnv, name, discordID string) (contactID, accountID string) {
+	t.Helper()
+	email := strings.ToLower(strings.ReplaceAll(name, " ", ".")) + "@example.org"
+	contactID = e.mustOK(e.post("/api/contacts", map[string]any{"name": name, "type": "mentor", "email": email}, e.officer())).str("contact", "id")
+	e.mustOK(e.do("PUT", contactMentors+contactID+"/settings", map[string]any{"available": true, "maxProjects": 2}, e.director()))
+	accountID = e.mustOK(e.post(contactMentors+contactID+"/invite", map[string]any{"method": "link"}, e.director())).str("account", "id")
+	e.activate(accountID, discordID)
+	return contactID, accountID
+}
+
+func contactRows(e *testEnv, contactID, accountID string) int64 {
+	return e.scalar(`SELECT (SELECT count(*) FROM contacts WHERE id=?)+(SELECT count(*) FROM buildspace_launchpad_accounts WHERE id=?)+
+ (SELECT count(*) FROM buildspace_launchpad_sessions WHERE account_id=?)+(SELECT count(*) FROM buildspace_launchpad_mentor_settings WHERE contact_id=?)`,
+		contactID, accountID, accountID, contactID).(int64)
+}
+
+func TestContactDeleteWithPortalAccountNeedsManageLaunchpad(t *testing.T) {
+	e := newEnv(t)
+	id, account := mentorWithAccount(t, e, "Mira Mentor", "discord-mira")
+	deletions := `SELECT count(*) FROM audit_log WHERE entity_id IN (?,?) AND action LIKE '%.deleted'`
+
+	r := e.do("DELETE", "/api/contacts/"+id, nil, e.officer())
+	if r.Status != 403 || !strings.Contains(string(r.Raw), "Mira Mentor has a Launchpad portal account") || !strings.Contains(string(r.Raw), "Manage Launchpad") {
+		t.Errorf("officer without the permission: %d %s", r.Status, r.Raw)
+	}
+	_, tokens := connectAgent(t, e, "user-priya", "Claude")
+	if text, isErr := toolCall(e, tokens.str("access_token"), "delete_contact", map[string]any{"id": id}); !isErr || !strings.Contains(text, "Manage Launchpad") {
+		t.Errorf("their agent: %v %s", isErr, text)
+	}
+	if n := contactRows(e, id, account); n != 4 {
+		t.Fatalf("a refused delete left %d of 4 rows", n)
+	}
+	if n := e.scalar(deletions, id, account); n != int64(0) {
+		t.Fatalf("a refused delete wrote %v audit entries", n)
+	}
+
+	e.mustOK(e.do("DELETE", "/api/contacts/"+id, nil, e.director()))
+	if n := contactRows(e, id, account); n != 0 {
+		t.Fatalf("%d rows left", n)
+	}
+	if n := e.scalar(deletions, id, account); n != int64(2) {
+		t.Fatalf("want an audit entry each for the contact and the account, got %v", n)
+	}
+	before, _ := e.scalar(`SELECT before_json FROM audit_log WHERE action='buildspace_launchpad.account.deleted' AND entity_type='buildspace_launchpad_account' AND entity_id=? AND actor_user_id='user-director'`, account).(string)
+	for _, want := range []string{`"email":"mira.mentor@example.org"`, `"kind":"mentor"`, `"status":"active"`, `"contactId":"` + id + `"`} {
+		if !strings.Contains(before, want) {
+			t.Errorf("account audit %s has no %s", before, want)
+		}
+	}
+
+	id, account = mentorWithAccount(t, e, "Noor Mentor", "discord-noor")
+	_, tokens = connectAgent(t, e, "user-director", "Claude")
+	if text, isErr := toolCall(e, tokens.str("access_token"), "delete_contact", map[string]any{"id": id}); isErr {
+		t.Fatalf("agent with the permission: %s", text)
+	}
+	if n := contactRows(e, id, account); n != 0 {
+		t.Fatalf("%d rows left", n)
+	}
+}
+
+// Roster settings alone are no account: they go with the contact, whoever deletes it.
+func TestContactDeleteWithoutPortalAccount(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Omar Mentor", "type": "mentor"}, e.officer())).str("contact", "id")
+	e.mustOK(e.do("PUT", contactMentors+id+"/settings", map[string]any{"available": false, "maxProjects": nil}, e.director()))
+	e.mustOK(e.do("DELETE", "/api/contacts/"+id, nil, e.officer()))
+	if n := contactRows(e, id, ""); n != 0 {
+		t.Fatalf("%d rows left", n)
+	}
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='buildspace_launchpad.account.deleted'`); n != int64(0) {
+		t.Fatalf("%v account deletions in the audit log", n)
+	}
+}
+
+func TestContactDeleteReloadsPermissionAtCommit(t *testing.T) {
+	e := newEnv(t)
+	id, account := mentorWithAccount(t, e, "Pia Mentor", "discord-pia")
+	r := pausedDirectorRequest(t, e, "DELETE", "/api/contacts/"+id, nil, func() { demoteDirector(e) })
+	expectStatus(t, "permission lost before the write", r, 403)
+	if n := contactRows(e, id, account); n != 4 {
+		t.Fatalf("a refused delete left %d of 4 rows", n)
+	}
+}
