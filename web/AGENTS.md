@@ -11,7 +11,7 @@ Routes, styles and the dev proxy are in [docs/frontend.md](../docs/frontend.md),
   views import no page. `npm run lint` checks this and the hooks rules. Counts in
   `web/eslint-suppressions.json` may only go down.
 - A file in `web/src/ui/pages/` wraps its view in `Gate` (`web/src/ui/shell/Gate.tsx`), which loads the
-  signed-in officer first.
+  signed-in officer first. `OnboardingPage` and `OrgSetupPage` load it themselves.
 - There is no router: an open tab, filter or drawer lives in the query string (`useSearch`, `setParams`
   in `web/src/lib/nav.ts`).
 - Preact 11 runs `useEffect` cleanups after the paint that follows an unmount. A "still mounted" guard

@@ -2,7 +2,7 @@
 
 ## A handler that writes
 
-`contactSave` in `server/internal/api/contacts.go` is a plain example.
+`launchpadCohortCreate` in `server/internal/api/launchpad.go` is a plain example.
 
 1. `c.officer()` or `c.can(permission)`, then the whole body with `c.jsonBody`.
 2. One `db.Write`. In it, ask again with `c.canIn(q, permission)`, read current state through `q`,
