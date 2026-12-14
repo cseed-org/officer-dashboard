@@ -197,7 +197,9 @@ must carry a recognized semver update type or the PR stays manual. Minor and
 patch PRs are queued into GitHub's auto-merge queue only if the head is still
 the inspected commit at that moment; they still need every required check and
 any required approval to pass. That check happens once, when the merge is
-queued. A later push by Dependabot runs the workflow again. A later push by
+queued. A later push by Dependabot runs the workflow again, and if the update
+no longer qualifies or can't be read, the workflow withdraws the merge it
+queued, never one a person queued. A later push by
 someone with write access (pressing **Update branch**, for example) is not
 inspected and does not withdraw the queued merge: the PR merges with that
 commit once the checks pass. Pushing to a queued Dependabot branch is
@@ -218,9 +220,9 @@ Dependabot starts on `pull_request` gets no Actions secrets, and it runs the
 PR's own copy of the workflow. `pull_request_target` runs the copy on `main`,
 so a PR cannot change the steps that handle the key. In exchange the workflow
 must never run the PR's code: it checks out the base commit only, installs
-nothing and restores no cache. The key is read by one step, only after the
-update is known to be minor or patch, and the token it mints goes to the
-merge step alone. It runs only for PRs into `main`.
+nothing and restores no cache. The key is read by one step, only when the
+update is known to be minor or patch or a merge is already queued, and the
+token it mints goes to the steps that queue and withdraw the merge alone. It runs only for PRs into `main`.
 `scripts/release-publish.test.mjs` pins these properties, including the exact
 list of steps with each action's inputs and each script's environment
 variables: adding or changing a step fails that test until the list there is

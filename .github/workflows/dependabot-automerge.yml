@@ -66,7 +66,8 @@ jobs:
       # Queued with the release App's token, the push starts them all.
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app
-        if: contains(fromJSON('["version-update:semver-minor","version-update:semver-patch"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/')
+        # Also when a merge is already queued: the last step may have to withdraw it.
+        if: contains(fromJSON('["version-update:semver-minor","version-update:semver-patch"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/') || (!cancelled() && github.event.pull_request.auto_merge)
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -77,12 +78,27 @@ jobs:
       # runs this workflow again. A later push by someone with write access (an
       # "Update branch", say) is not inspected and leaves the merge queued.
       - name: Queue minor and patch updates behind required checks
+        id: queue
         if: contains(fromJSON('["version-update:semver-minor","version-update:semver-patch"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/')
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD: ${{ steps.update.outputs.head }}
         run: gh pr merge --auto --squash --match-head-commit "$HEAD" "$PR_URL"
+      # An earlier head may have qualified where this one doesn't, or couldn't be
+      # read. Only a merge this App queued is withdrawn, never a person's.
+      - name: Withdraw the queued merge of an update that no longer qualifies
+        if: github.event.pull_request.auto_merge && !cancelled() && steps.queue.outcome == 'skipped'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          queued_by=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .auto_merge.enabled_by.login)
+          if [[ "$queued_by" == "${APP_SLUG}[bot]" ]]; then gh pr merge --disable-auto "$PR_URL"; fi
       - name: Mark major updates for manual review
         if: steps.update.outputs.highest == 'version-update:semver-major'
         env:

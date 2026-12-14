@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
@@ -108,7 +109,8 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
       'permission-contents': 'write',
       'permission-pull-requests': 'write',
     } },
-    { run: 'Queue minor and patch updates behind required checks', env: ['GH_TOKEN', 'PR_URL', 'HEAD'] },
+    { run: 'queue', env: ['GH_TOKEN', 'PR_URL', 'HEAD'] },
+    { run: 'Withdraw the queued merge of an update that no longer qualifies', env: ['GH_TOKEN', 'APP_SLUG', 'PR_NUMBER', 'PR_URL'] },
     { run: 'Mark major updates for manual review', env: ['GH_TOKEN', 'PR_URL'] },
     { run: 'Leave updates without fully recognized semver metadata to a person', env: [] },
   ]);
@@ -122,11 +124,11 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
     assert.doesNotMatch(step.run, /\$\{\{/, 'scripts read event data from the environment, never from an inline expression');
   }
 
-  // The App key is read by one pinned step, only once the update is known to
-  // be minor or patch, and its token is narrowed to what queuing a merge needs.
+  // The App key is read by one pinned step, only to queue a minor or patch update
+  // or withdraw a queued merge, and its token is narrowed to what that needs.
   const app = job.steps.find((step) => step.id === 'app');
   assert.equal(app.uses, release.jobs['release-please'].steps.find((step) => step.id === 'app').uses, 'the same pinned action release-please uses');
-  assert.equal(app.if, merge.if, 'no token for major, unrecognized or GitHub Actions updates');
+  assert.equal(app.if, `${merge.if} || (!cancelled() && github.event.pull_request.auto_merge)`, 'no token for major, unrecognized or GitHub Actions updates, unless a merge is queued');
   assert.deepEqual(app.with, {
     'app-id': '${{ secrets.RELEASE_APP_ID }}',
     'private-key': '${{ secrets.RELEASE_APP_PRIVATE_KEY }}',
@@ -135,13 +137,60 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   });
   assert.ok(index(job.steps.find((step) => step.id === 'update')) < index(app) && index(app) < index(merge), 'metadata is inspected before the token exists');
   assert.equal(text.match(/secrets\.RELEASE_APP_/g).length, 2, 'the App secrets appear in that step only');
-  assert.equal(text.match(/steps\.app\.outputs\.token/g).length, 1, 'the App token reaches the merge step only');
+  const withdraw = job.steps.find((step) => step.run?.includes('--disable-auto'));
+  assert.equal(withdraw.env.GH_TOKEN, '${{ steps.app.outputs.token }}');
+  assert.equal(text.match(/steps\.app\.outputs\.token/g).length, 2, 'the App token reaches the queue and withdraw steps only');
   for (const step of job.steps.filter((s) => s.uses)) assert.match(step.uses, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/, `${step.uses} is pinned by commit`);
 
   // GITHUB_TOKEN keeps reading the pull request and labelling major updates;
   // it no longer merges, so it no longer needs to write contents.
   assert.deepEqual(automerge.permissions, { contents: 'read', 'pull-requests': 'write', issues: 'write' });
 });
+
+/** Follows the workflow's own conditions and merge scripts; returns the steps that ran and the gh calls that change auto-merge. */
+function reconcile({ highest, queuedBy, branch = 'dependabot/npm_and_yarn/web/minor-and-patch-1', failed = false }) {
+  const { steps } = load('dependabot-automerge.yml').jobs['dependabot-automerge'];
+  const context = {
+    github: { head_ref: branch, event: { pull_request: { auto_merge: queuedBy ? {} : null } } },
+    steps: { update: { outputs: { highest } } },
+    cancelled: () => false,
+    contains: (list, item) => list.includes(item),
+    fromJSON: JSON.parse,
+    startsWith: (text, prefix) => text.startsWith(prefix),
+  };
+  const ran = [];
+  for (const step of steps.slice(steps.findIndex(({ id }) => id === 'update') + 1)) {
+    // Without a status function in its condition, GitHub skips a step after a failure.
+    const runs = (!failed || /cancelled\(\)/.test(step.if)) && new Function(...Object.keys(context), `return ${step.if}`)(...Object.values(context));
+    if (step.id) context.steps[step.id] = { outcome: runs ? 'success' : 'skipped' };
+    if (!runs) continue;
+    if (!step.run?.includes('gh pr merge')) {
+      if (step.id) ran.push(step.id);
+      continue;
+    }
+    const gh = 'gh() { if [[ "$1" == api ]]; then [[ "$*" == "api repos/o/r/pulls/7 --jq .auto_merge.enabled_by.login" ]] && echo "$QUEUED_BY"; else echo "$*"; fi; }\n';
+    const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', gh + step.run], { encoding: 'utf8', env: {
+      ...process.env, GITHUB_REPOSITORY: 'o/r', PR_NUMBER: '7', PR_URL: 'URL', HEAD: 'HEAD', APP_SLUG: 'cseed-release', QUEUED_BY: queuedBy ?? 'null',
+    } });
+    assert.equal(status, 0, stderr);
+    ran.push(...stdout.split('\n').filter(Boolean));
+  }
+  return ran;
+}
+
+const APP = 'cseed-release[bot]';
+const QUEUE = ['app', 'pr merge --auto --squash --match-head-commit HEAD URL'];
+const WITHDRAW = ['app', 'pr merge --disable-auto URL'];
+for (const [label, state, expected] of [
+  ['a new minor update is queued', { highest: 'version-update:semver-minor' }, QUEUE],
+  ['still minor stays queued', { highest: 'version-update:semver-minor', queuedBy: APP }, QUEUE],
+  ['minor to major is withdrawn', { highest: 'version-update:semver-major', queuedBy: APP }, WITHDRAW],
+  ['minor to unknown is withdrawn', { highest: 'none', queuedBy: APP }, WITHDRAW],
+  ['a GitHub Actions update is withdrawn', { highest: 'version-update:semver-minor', queuedBy: APP, branch: 'dependabot/github_actions/minor-and-patch-1' }, WITHDRAW],
+  ['an update that could not be read is withdrawn', { failed: true, queuedBy: APP }, WITHDRAW],
+  ["a person's merge is left queued", { highest: 'version-update:semver-major', queuedBy: 'octocat' }, ['app']],
+  ['a major update with nothing queued reads no App key', { highest: 'version-update:semver-major' }, []],
+]) test(`dependabot auto-merge: ${label}`, () => assert.deepEqual(reconcile(state), expected));
 
 test('Dependabot waits a week before it proposes a new version', () => {
   const { updates } = parse(readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8'));
