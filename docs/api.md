@@ -241,7 +241,8 @@ is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is 
 a draft or leaves; officers' browser sessions only, nothing stored. Protocol, permission scoping
 and limits: [Rich text and live typing](live-typing.md#live-typing). With `LIVE_TYPING=off` both
 answer 404. A draft for a field the record kind does not have is 400, and one past the limits on
-held text is 413. Long text fields are Markdown under their existing names and limits.
+held text is 413. The stream ends when its session does. Long text fields are Markdown under
+their existing names and limits.
 
 ## Rules the backend enforces
 

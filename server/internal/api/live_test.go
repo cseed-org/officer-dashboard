@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"officerdashboard/internal/live"
 	"officerdashboard/internal/store"
 )
 
@@ -47,8 +48,8 @@ func TestLiveJoinUsesEachRecordsReadRule(t *testing.T) {
 		{"user-nobody", "event:event-hack-night", false},
 	}
 	for _, c := range cases {
-		if got := e.srv.liveAllow(ctx, c.user, c.record); got != c.want {
-			t.Errorf("%s reading %s: %v, want %v", c.user, c.record, got, c.want)
+		if got, err := e.srv.liveAllow(ctx, c.user, c.record); err != nil || got != c.want {
+			t.Errorf("%s reading %s: %v %v, want %v", c.user, c.record, got, err, c.want)
 		}
 	}
 }
@@ -344,5 +345,85 @@ func TestLiveDraftsOfOneTabAreBounded(t *testing.T) {
 	}
 	if held < 900<<10 {
 		t.Fatalf("drafts refused at %d bytes, well under the cap", held)
+	}
+}
+
+// Access is checked again on the heartbeat: the stream of a person who may no longer sign in
+// ends, and their draft leaves the record.
+func TestLiveStreamEndsWithTheSession(t *testing.T) {
+	old := live.Heartbeat
+	live.Heartbeat = 50 * time.Millisecond
+	t.Cleanup(func() { live.Heartbeat = old })
+	const rec = "event:event-hack-night"
+	for name, revoke := range map[string]func(e *testEnv, who actor){
+		"deactivated": func(e *testEnv, _ actor) {
+			e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, e.director()))
+		},
+		"signed out": func(e *testEnv, who actor) { e.do("POST", "/auth/logout", nil, who) },
+		"session expired": func(e *testEnv, _ actor) {
+			e.exec(`UPDATE sessions SET expires_at = ? WHERE user_id = 'user-priya'`, testNow.UnixMilli())
+		},
+		"past the longest session": func(e *testEnv, _ actor) {
+			e.exec(`UPDATE sessions SET created_at = ? WHERE user_id = 'user-priya'`, testNow.Add(-sessionMaxAge).UnixMilli())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			srv := liveServer(e)
+			priya, marcus := openLive(t, srv, e.officer()), openLive(t, srv, e.as("user-marcus"))
+			for _, l := range []*liveTab{priya, marcus} {
+				l.must(map[string]any{"op": "join", "record": rec})
+			}
+			priya.must(map[string]any{"op": "typing", "record": rec, "field": "description", "editing": true, "text": "Held draft"})
+			marcus.next("state")
+			time.Sleep(4 * live.Heartbeat) // checks that find nothing wrong
+			marcus.must(map[string]any{"op": "typing", "record": rec, "field": "description", "editing": true, "text": "Still here"})
+			priya.next("state")
+
+			revoke(e, priya.who)
+			if ev := marcus.next("gone"); ev.Conn != priya.conn {
+				t.Fatalf("gone: %+v", ev)
+			}
+			select {
+			case ev, ok := <-priya.events:
+				if ok {
+					t.Fatalf("still delivered %+v", ev)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("stream still open")
+			}
+			marcus.must(map[string]any{"op": "leave", "record": rec}) // everyone else stays connected
+		})
+	}
+}
+
+func TestLiveRecordDropsWithItsPermission(t *testing.T) {
+	old := live.Heartbeat
+	live.Heartbeat = 50 * time.Millisecond
+	t.Cleanup(func() { live.Heartbeat = old })
+	e := newEnv(t)
+	srv := liveServer(e)
+	director, marcus := openLive(t, srv, e.director()), openLive(t, srv, e.as("user-marcus"))
+	const draft, open = "request:req-0006", "event:event-hack-night" // a draft: its requester (Marcus) and approvers
+	for _, rec := range []string{draft, open} {
+		for _, l := range []*liveTab{director, marcus} {
+			l.must(map[string]any{"op": "join", "record": rec})
+		}
+	}
+	marcus.must(map[string]any{"op": "typing", "record": draft, "field": "justification", "editing": true, "text": "Why"})
+	director.next("state")
+
+	e.exec(`DELETE FROM team_permissions WHERE permission = 'approve_purchases'`)
+	if ev := marcus.next("gone"); ev.Conn != director.conn || ev.Record != draft {
+		t.Fatalf("marcus: %+v", ev)
+	}
+	// The tab that lost access forgets the draft it was showing.
+	if ev := director.next("gone"); ev.Conn != marcus.conn || ev.Record != draft {
+		t.Fatalf("director: %+v", ev)
+	}
+	marcus.must(map[string]any{"op": "typing", "record": draft, "field": "justification", "editing": true, "text": "Why not"})
+	marcus.must(map[string]any{"op": "typing", "record": open, "field": "description", "editing": true, "text": "Agenda"})
+	if ev := director.next("state"); ev.Record != open {
+		t.Fatalf("after losing access the director got %+v", ev)
 	}
 }

@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -16,14 +18,15 @@ import (
 // "event:open", and nobody may read "event:secret". Its stored description is "## Plan".
 func testHub(t *testing.T) (*Hub, *httptest.Server) {
 	t.Helper()
-	return hubWith(t, testAllow, func(context.Context, string, string) (*string, error) { return ptr("## Plan"), nil })
+	return hubWith(t, testAllow, func(context.Context, string, string) (*string, error) { return ptr("## Plan"), nil },
+		func(context.Context) (bool, error) { return true, nil })
 }
 
-func testAllow(_ context.Context, userID, record string) bool {
-	return record == "event:open" && (userID == "ada" || userID == "bo")
+func testAllow(_ context.Context, userID, record string) (bool, error) {
+	return record == "event:open" && (userID == "ada" || userID == "bo"), nil
 }
 
-func hubWith(t *testing.T, allow Allow, stored Stored) (*Hub, *httptest.Server) {
+func hubWith(t *testing.T, allow Allow, stored Stored, signedIn SignedIn) (*Hub, *httptest.Server) {
 	t.Helper()
 	h := New(allow, map[string][]string{"event": {"description", "notes"}}, stored)
 	mux := http.NewServeMux()
@@ -31,7 +34,7 @@ func hubWith(t *testing.T, allow Allow, stored Stored) (*Hub, *httptest.Server) 
 		id := r.Header.Get("X-User")
 		return User{ID: id, Name: strings.ToUpper(id)}
 	}
-	mux.HandleFunc("GET /live", func(w http.ResponseWriter, r *http.Request) { h.ServeStream(w, r, user(r)) })
+	mux.HandleFunc("GET /live", func(w http.ResponseWriter, r *http.Request) { h.ServeStream(w, r, user(r), signedIn) })
 	mux.HandleFunc("POST /live", func(w http.ResponseWriter, r *http.Request) { h.ServePost(w, r, user(r)) })
 	srv := httptest.NewServer(mux)
 	t.Cleanup(func() { h.Close(); srv.Close() })
@@ -276,7 +279,7 @@ func TestSaveNoticesKeepTheOrderOfTheSaves(t *testing.T) {
 		mu.Unlock()
 		first.Do(func() { close(reading); <-release })
 		return &s, nil
-	})
+	}, func(context.Context) (bool, error) { return true, nil })
 	ada, bo, watcher := open(t, srv, "ada"), open(t, srv, "bo"), open(t, srv, "ada")
 	post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:open"})
 	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:open"})
@@ -362,6 +365,61 @@ func TestDraftBytesAreCappedAndFreed(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	held(0)
+}
+
+// Only a clear no ends a stream: while the database fails or hangs, everyone stays connected.
+func TestAFailedCheckKeepsTheStream(t *testing.T) {
+	oldBeat, oldCheck := Heartbeat, CheckTimeout
+	Heartbeat, CheckTimeout = 20*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { Heartbeat, CheckTimeout = oldBeat, oldCheck })
+	const fine, failing, hanging, refusing = 0, 1, 2, 3
+	var mode, asked atomic.Int32
+	check := func(ctx context.Context) (bool, error) {
+		asked.Add(1)
+		switch mode.Load() {
+		case failing:
+			return false, errors.New("database is locked")
+		case hanging:
+			<-ctx.Done()
+			return false, ctx.Err()
+		case refusing:
+			return false, nil
+		}
+		return true, nil
+	}
+	_, srv := hubWith(t, func(ctx context.Context, _, _ string) (bool, error) { return check(ctx) },
+		func(context.Context, string, string) (*string, error) { return nil, nil }, check)
+	ada, bo := open(t, srv, "ada"), open(t, srv, "bo")
+	post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:open"})
+	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:open"})
+	for _, m := range []int32{failing, hanging, fine} {
+		mode.Store(m)
+		// Two tabs, each asked about its session and its record, several times over.
+		for from, deadline := asked.Load(), time.Now().Add(3*time.Second); asked.Load() < from+12; {
+			if time.Now().After(deadline) {
+				t.Fatalf("mode %d: the checks stopped", m)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if code := post(t, srv, "bo", Op{Conn: bo.conn, Op: "typing", Record: "event:open", Field: "notes", Editing: true, Text: ptr("still here")}); code != 204 {
+			t.Fatalf("mode %d: typing: %d", m, code)
+		}
+		if got := ada.next("state"); *got.Text != "still here" {
+			t.Fatalf("mode %d: %+v", m, got)
+		}
+	}
+	mode.Store(refusing)
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case _, ok := <-ada.events:
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("stream still open after a refusal")
+		}
+	}
 }
 
 func TestLimitsAndShutdown(t *testing.T) {

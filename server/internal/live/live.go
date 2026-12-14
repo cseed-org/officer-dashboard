@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -29,8 +30,14 @@ type User struct {
 	AvatarURL *string `json:"avatarUrl"`
 }
 
-// Allow reports whether userID may read record ("kind:id"). It is asked on every join.
-type Allow func(ctx context.Context, userID, record string) bool
+// Allow reports whether userID may read record ("kind:id"). It is asked on every join, and
+// again on every heartbeat. An error means it could not be looked up: a join is refused, and
+// a tab already following the record keeps it.
+type Allow func(ctx context.Context, userID, record string) (bool, error)
+
+// SignedIn reports whether the session that opened a stream still stands. It is asked on
+// every heartbeat; an error (it could not be looked up) keeps the stream.
+type SignedIn func(ctx context.Context) (bool, error)
 
 // Stored returns the text a record's field holds now, or nil when saving the field adds an
 // entry instead of replacing text. It is asked before peers hear that a text was saved.
@@ -50,7 +57,7 @@ var (
 	// OpsPerWindow posts per tab in OpsWindow: typing is debounced to ~300 ms by the client.
 	OpsPerWindow = 40
 	OpsWindow    = 5 * time.Second
-	// CheckTimeout bounds one question to the caller (Allow, Stored).
+	// CheckTimeout bounds one question to the caller (SignedIn, Allow, Stored).
 	CheckTimeout = 5 * time.Second
 )
 
@@ -156,8 +163,9 @@ func newID() string {
 }
 
 // ServeStream holds a tab's event stream open until the tab goes away. The first event,
-// "hello", carries the connection id the tab sends with each post, and who it is.
-func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User) {
+// "hello", carries the connection id the tab sends with each post, and who it is. The stream
+// ends once signedIn says no.
+func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User, signedIn SignedIn) {
 	c := &conn{id: newID(), user: u, out: make(chan []byte, QueueLen), done: make(chan struct{}), records: map[string]bool{}, drafts: map[string]map[string]draft{}}
 	h.mu.Lock()
 	if h.closed {
@@ -201,13 +209,22 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User) {
 	}
 	tick := time.NewTicker(Heartbeat)
 	defer tick.Stop()
+	// Apart from the writes, so a slow database does not hold up events.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	go h.recheck(ctx, c, signedIn, Heartbeat)
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
 		case <-c.done:
 			return
 		case b := <-c.out:
+			select {
+			case <-c.done: // closed: nothing still queued goes out
+				return
+			default:
+			}
 			if !write(b) {
 				return
 			}
@@ -216,6 +233,48 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User) {
 			if !write([]byte(": ping\n\n")) {
 				return
 			}
+		}
+	}
+}
+
+// recheck asks on every heartbeat whether the tab may still listen. A session that ended ends
+// the stream; a record the person may no longer read is dropped. Either way peers stop seeing
+// this tab's drafts. Only a clear no counts: after an error, the next heartbeat asks again.
+func (h *Hub) recheck(ctx context.Context, c *conn, signedIn SignedIn, every time.Duration) {
+	refused := func(ask func(context.Context) (bool, error)) bool {
+		ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
+		defer cancel()
+		ok, err := ask(ctx)
+		return err == nil && !ok
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if refused(signedIn) {
+			h.drop(c)
+			return
+		}
+		h.mu.Lock()
+		records := slices.Collect(maps.Keys(c.records))
+		h.mu.Unlock()
+		for _, rec := range records {
+			if !refused(func(ctx context.Context) (bool, error) { return h.allow(ctx, c.user.ID, rec) }) {
+				continue
+			}
+			h.mu.Lock()
+			if c.records[rec] {
+				h.leaveLocked(c, rec)
+				// The tab forgets the peers it was shown there.
+				for p := range h.byRecord[rec] {
+					h.send(c, frame(Event{Type: "gone", Record: rec, Conn: p.id}))
+				}
+			}
+			h.mu.Unlock()
 		}
 	}
 }
@@ -354,7 +413,7 @@ func (h *Hub) ServePost(w http.ResponseWriter, r *http.Request, u User) {
 		}
 		h.mu.Unlock()
 		// The permission check may read the database: not under the hub lock.
-		if !h.allow(r.Context(), u.ID, op.Record) {
+		if ok, err := h.allow(r.Context(), u.ID, op.Record); err != nil || !ok {
 			writeErr(w, http.StatusNotFound, "not_found", "Record not found")
 			return
 		}

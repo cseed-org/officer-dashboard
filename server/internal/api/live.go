@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
+	"time"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/live"
@@ -32,8 +34,23 @@ func (c *Ctx) liveStream() error {
 	if err != nil {
 		return err
 	}
-	c.S.typing.ServeStream(c.W, c.R, *u)
+	c.S.typing.ServeStream(c.W, c.R, *u, func(ctx context.Context) (bool, error) {
+		return c.S.sessionStands(ctx, c.SessionID, u.ID)
+	})
 	return nil
+}
+
+// sessionStands reports whether the session still signs userID in, by the rules of withAuth:
+// not signed out or expired, within its longest lifetime, and the account active.
+func (s *Server) sessionStands(ctx context.Context, id, userID string) (bool, error) {
+	sess, err := s.db.Read().SessionByHash(ctx, id, s.nowMs())
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sess.User.ID == userID && s.now().Before(time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)), nil
 }
 
 func (c *Ctx) livePost() error {
@@ -67,12 +84,21 @@ var liveFields = map[string][]string{
 }
 
 // liveAllow is the one permission check internal/live asks: may this user read the record?
-// Each kind follows the read rule of its detail or list endpoint.
-func (s *Server) liveAllow(ctx context.Context, userID, record string) bool {
+// Each kind follows the read rule of its detail or list endpoint. An error means the answer
+// could not be read, not that it is no.
+func (s *Server) liveAllow(ctx context.Context, userID, record string) (bool, error) {
+	ok, err := s.liveReadable(ctx, userID, record)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return ok && err == nil, err
+}
+
+func (s *Server) liveReadable(ctx context.Context, userID, record string) (bool, error) {
 	q := s.db.Read()
 	u, err := q.UserByID(ctx, userID)
 	if err != nil || !u.Active {
-		return false
+		return false, err
 	}
 	kind, id, _ := strings.Cut(record, ":")
 	switch kind {
@@ -91,18 +117,16 @@ func (s *Server) liveAllow(ctx context.Context, userID, record string) bool {
 	case "request": // GET /api/requests/{id}: a draft is its requester's and approvers' only
 		var r *store.Request
 		r, err = q.RequestByID(ctx, id)
-		if err == nil && r.Status == "draft" && r.RequesterID != u.ID && !hasPermission(ctx, q, u, auth.ApprovePurchases) {
-			return false
+		if err == nil && r.Status == "draft" && r.RequesterID != u.ID {
+			held, err := q.UserPermissions(ctx, u)
+			return slices.Contains(held, auth.ApprovePurchases), err
 		}
 	case "project": // GET /api/buildspace-launchpad: any officer
-		var ok bool
-		if ok, err = q.BuildspaceProjectExists(ctx, id); err == nil && !ok {
-			return false
-		}
+		return q.BuildspaceProjectExists(ctx, id)
 	default:
-		return false
+		return false, nil
 	}
-	return err == nil
+	return err == nil, err
 }
 
 // liveStored is the text a record's field holds now, which internal/live compares with what a

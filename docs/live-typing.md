@@ -54,7 +54,11 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   permission function (`liveAllow`), which applies the read rule of the record's detail endpoint
   (a draft purchase request: its requester and `approve_purchases` only). Records are
   `event`, `contact`, `member`, `program`, `meeting`, `design`, `request` and `project`, and
-  each must exist. Events only go to tabs that joined the same record.
+  each must exist. Events only go to tabs that joined the same record. Every heartbeat (25 s)
+  checks the session and each joined record again: the stream ends once the person is signed
+  out, expired or deactivated, and a record they may no longer read is dropped from the tab.
+  Peers then stop seeing that tab's drafts. A failed or slow check changes nothing until the
+  next one.
 - **Stream.** `GET /api/live` sends `hello` (the tab's `conn` id and user), then `state`
   events (`record`, `conn`, `user`, `field`, `editing`, `text`, `saved`, `at`) and `gone` when a
   peer's tab closes. A `: ping` comment every 25 s keeps proxies from closing it; `retry: 3000`.
