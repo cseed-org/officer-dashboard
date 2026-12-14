@@ -660,3 +660,25 @@ func TestPortalPurchaseRequestFollowsFinance(t *testing.T) {
 		}
 	}
 }
+
+// A returning builder's old account stays disabled and its link dead, even after the old
+// cohort is restored and an officer tries to enable it.
+func TestLaunchpadDetachedAccountStaysDisabled(t *testing.T) {
+	e := discordEnv(t, `{"id":"300000000000000002","username":"returning"}`, nil)
+	e.exec(`INSERT INTO buildspace_launchpad_accounts(id,kind,email,name,status,cohort_id,person_id,discord_id,invite_token_hash,invite_expires_at,accepted_at,created_at,updated_at) VALUES('old','builder','rowan@uw.example','Rowan','active','cohort-spring-2026','bs-person-13','300000000000000002',?,?,1,1,1)`,
+		auth.SHA256Hex("old-token"), e.clock.Add(24*time.Hour).UnixMilli())
+	if r := oauthPortal(t, e, "launchpad="+linkInvite(t, e, "cohort-fall-2026", "rowan@uw.example")); r.Header.Get("Location") != "/launchpad" {
+		t.Fatalf("→ %s", r.Header.Get("Location"))
+	}
+	e.mustOK(e.do("PATCH", "/api/buildspace-launchpad/cohorts/cohort-spring-2026", map[string]any{"status": "active"}, e.director()))
+	expectStatus(t, "enable a detached account", e.post("/api/buildspace-launchpad/accounts/old/enable", nil, e.director()), 409)
+	if prev := e.mustOK(e.get("/api/portal/invite?token=old-token", anon)); prev.str("reason") != "not_found" {
+		t.Fatalf("old link %s", prev.Raw)
+	}
+	if r := oauthPortal(t, e, "launchpad=old-token"); r.Header.Get("Location") != "/launchpad/join?error=invalid" {
+		t.Fatalf("old link → %s", r.Header.Get("Location"))
+	}
+	if e.scalar(`SELECT status FROM buildspace_launchpad_accounts WHERE id='old'`) != "disabled" {
+		t.Fatal("detached account not disabled")
+	}
+}

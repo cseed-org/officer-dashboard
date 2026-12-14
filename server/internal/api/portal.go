@@ -194,6 +194,7 @@ func (c *Ctx) portalAccept(discordID, tokenHash string) error {
 				return nil
 			}
 			other.DiscordID, other.Status, other.UpdatedAt = nil, "disabled", now
+			other.InviteTokenHash, other.InviteExpiresAt = nil, nil
 			if err := q.SaveLaunchpadAccount(ctx, other); err != nil {
 				return err
 			}

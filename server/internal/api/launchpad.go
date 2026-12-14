@@ -473,6 +473,9 @@ func (c *Ctx) launchpadAccountSetStatus(disable bool) error {
 			// Someone who never accepted goes back to a pending invite (resend to share a link).
 			a.Status = "active"
 			if a.DiscordID == nil {
+				if a.AcceptedAt != nil {
+					return conflict("This builder moved to a newer cohort, so this account stays disabled")
+				}
 				a.Status = "invited"
 			}
 		}
