@@ -505,6 +505,43 @@ func TestUpdateCleanupKeepsACheckpointItDidNotSave(t *testing.T) {
 	}
 }
 
+// Before each update scripts/update removes what a closed one left behind. A copy that no
+// update recorded may be the only one of its kind, so it is kept.
+func TestLeftoverCleanupKeepsACopyOfUnknownOrigin(t *testing.T) {
+	for name, prepare := range map[string]func() error{
+		"by hand":           func() error { return nil },
+		"no record":         func() error { return os.Remove(checkpointRecordPath()) },
+		"unreadable record": func() error { return os.WriteFile(checkpointRecordPath(), []byte("{"), 0600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "dashboard.db")
+			t.Setenv("DB_PATH", path)
+			createDashboard(t, path, "before", 10)
+			if err := run([]string{"checkpoint"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := prepare(); err != nil {
+				t.Fatal(err)
+			}
+			if err := run([]string{"cleanup", "--leftover"}); err == nil {
+				t.Error("cleanup removed a checkpoint that no update recorded")
+			}
+			if _, err := os.Stat(checkpointPath()); err != nil {
+				t.Fatal(err)
+			}
+			// Moved out of the way, it no longer stops the next update.
+			if err := os.Rename(checkpointPath(), filepath.Join(t.TempDir(), "kept.db")); err != nil {
+				t.Fatal(err)
+			}
+			if err := run([]string{"cleanup", "--leftover"}); err != nil {
+				t.Fatal(err)
+			}
+			wantNoFiles(t, filepath.Join(dir, ".update-before*"))
+		})
+	}
+}
+
 // A cleanup can wait for the lock while checkpoint runs. What checkpoint publishes meanwhile
 // is not what that cleanup was asked to remove.
 func TestQueuedCleanupKeepsACheckpointPublishedWhileItWaited(t *testing.T) {
@@ -583,8 +620,13 @@ func TestLeftoverCleanupQueuedDuringTheMigrationCopyKeepsTheCheckpoint(t *testin
 				t.Fatal(err)
 			}
 			wantRecord(t, path, "before")
-			// The same cleanup works once nothing else is running.
-			if err = run([]string{"cleanup", "--leftover"}); err != nil {
+			// Once nothing else is running, the same cleanup removes the checkpoint of an update.
+			// One saved by hand takes a cleanup by hand.
+			remove := []string{"cleanup"}
+			if transaction != nil {
+				remove = append(remove, "--leftover")
+			}
+			if err = run(remove); err != nil {
 				t.Fatal(err)
 			}
 			wantNoFiles(t, filepath.Join(dir, ".update-before*"))

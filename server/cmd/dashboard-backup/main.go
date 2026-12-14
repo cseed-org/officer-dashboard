@@ -491,8 +491,12 @@ func readCheckpointRecord() (*checkpointRecord, error) {
 	return record, nil
 }
 
+// unownedCheckpoint is also what scripts/update looks for to name the copy in its alert.
+const unownedCheckpoint = diagnostic("an earlier copy of the database, .update-before.db, has no readable record of the update that saved it; it was kept")
+
 // cleanupCheckpoint removes the checkpoint of the named update, or with leftover that of any
-// earlier one; scripts/update uses leftover only while no update is open. Without either it
+// earlier one; scripts/update uses leftover only while no update is open. leftover keeps a
+// checkpoint that no update recorded: it may be the only copy of its kind. Without either it
 // leaves a recorded update's checkpoint alone, and with an ID any that this update did not
 // save. It removes only what was there when it was
 // started: a checkpoint published while it waited for the lock belongs to a newer command. And
@@ -509,7 +513,7 @@ func cleanupCheckpoint(args []string) error {
 	current := func() checkpointRecord {
 		record, err := readCheckpointRecord()
 		if err != nil {
-			return checkpointRecord{Transaction: "unreadable"} // never equals an ID: only leftover removes it
+			return checkpointRecord{Transaction: "unreadable"} // never equals an ID: so it is kept
 		}
 		if record == nil {
 			return checkpointRecord{}
@@ -537,12 +541,21 @@ func cleanupCheckpoint(args []string) error {
 				return err
 			}
 		}
+		if leftover && !transactionID.MatchString(record.Transaction) {
+			if _, err := os.Lstat(checkpointPath()); err == nil {
+				return unownedCheckpoint
+			} else if !os.IsNotExist(err) {
+				return err
+			}
+		}
 		if err := removeDatabase(filepath.Join(filepath.Dir(dbPath()), ".migration-check.db")); err != nil {
 			return err
 		}
 		return removeCheckpoint()
 	})
 }
+
+var transactionID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 // transactionOption reads the optional --transaction ID that scripts/update keeps in its
 // recovery marker.
@@ -553,7 +566,7 @@ func transactionOption(args []string) (string, error) {
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return "", diagnostic("invalid options; use --transaction with the ID in update-recovery-required.json")
 	}
-	if *transaction != "" && !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(*transaction) {
+	if *transaction != "" && !transactionID.MatchString(*transaction) {
 		return "", diagnostic("invalid transaction; use the ID in update-recovery-required.json")
 	}
 	return *transaction, nil

@@ -161,7 +161,9 @@ only the file the checksum covers, and restores in one SQLite transaction. If it
 the live database stays as it was. If it is interrupted, the live database is either as it
 was or the complete restored copy: keep the services stopped and run the rollback again
 before anything may write. Files left by an earlier update are never reused: each update
-removes them before it stops the app.
+removes them before it stops the app, once the sink check has passed. A `.update-before.db`
+that no update recorded is kept instead, and the update ends there: see
+[A checkpoint of unknown origin](#a-checkpoint-of-unknown-origin).
 
 The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
 make these checks, so on the first update from one of them the updater uses the approved
@@ -574,6 +576,18 @@ is verified. Never delete the marker just to make another poll proceed.
 A pre-swap sink outage that recovers normally is retried automatically, with a longer wait
 after each failure ([Approved updates and rollback](#approved-updates-and-rollback)); candidate
 migration/startup failures are rejected after successful rollback.
+
+### A checkpoint of unknown origin
+
+An update ends before it stops anything, and Discord names `/data/.update-before.db`, when
+that file has no readable record of the update that saved it. Somebody may have saved it by
+hand, version 1.0.0 or older may have left it, or its record was lost. Nothing shows which,
+so the updater does not remove it.
+
+1. Copy `/data/.update-before.db` out of `/data`, to a place where you keep private data,
+   and check that the copy opens.
+2. Remove `/data/.update-before.db`. The next update removes what is left beside it.
+3. Run `<install-dir>/scripts/update --retry`.
 
 ### Markers from 1.0.0 and older
 

@@ -171,7 +171,9 @@ class UpdateTests(unittest.TestCase):
                 raise RuntimeError('there is no checkpoint')
             self.db = self.checkpoint
         if command == 'cleanup':
-            if self.foreign and args[-1] != '--leftover' and self.update_tool[env['DASHBOARD_IMAGE']] == '1':
+            if self.foreign and self.update_tool[env['DASHBOARD_IMAGE']] == '1':
+                if args[-1] == '--leftover':
+                    raise subprocess.CalledProcessError(1, args, stderr='Backup cleanup failed: ' + update.UNOWNED_CHECKPOINT + '\n')
                 raise RuntimeError('the checkpoint was not saved by this update')
             self.checkpoint = None
         return ''
@@ -415,6 +417,26 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
         self.assertIn('before stopping the application', self.alerts[0])
 
+    def test_refused_sink_check_removes_no_earlier_copy(self):
+        self.checkpoint, self.failure = 'earlier', 'sink'
+        with self.assertRaisesRegex(RuntimeError, 'sink offline'):
+            self.poll()
+        self.assertEqual(self.checkpoint, 'earlier')
+        self.assertFalse([args for args, _ in self.calls if 'cleanup' in args])
+
+    def test_copy_of_unknown_origin_is_kept_and_reported_before_anything_stops(self):
+        self.checkpoint, self.foreign = 'theirs', True
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.poll()
+        self.assertEqual(self.checkpoint, 'theirs')
+        self.assertNotIn('stop', [args[0] for args, _ in self.calls])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        message, = self.alerts
+        self.assertIn('before stopping the application', message)
+        self.assertIn('/data/.update-before.db', message)
+        tool = (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8')
+        self.assertIn('diagnostic("' + update.UNOWNED_CHECKPOINT + '")', tool)
+
     def test_tool_that_trusts_any_checkpoint_is_not_used(self):
         # Both images save a checkpoint safely, but only one refuses to remove a copy that this
         # update did not save. Such a copy appears after the leftovers were removed.
@@ -537,7 +559,7 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'candidate startup failed'):
             self.poll()
         self.assertEqual(self.maintenance_images(), [
-            ('cleanup', NEW), ('sink-check', NEW), ('backup', OLD), ('checkpoint', NEW), ('rollback', NEW), ('cleanup', NEW)])
+            ('sink-check', NEW), ('cleanup', NEW), ('backup', OLD), ('checkpoint', NEW), ('rollback', NEW), ('cleanup', NEW)])
         self.assertEqual(self.db, 'before')
 
     def test_installed_image_with_the_fix_keeps_its_own_checkpoint_tool(self):
@@ -548,7 +570,7 @@ class UpdateTests(unittest.TestCase):
                 self.calls.clear()
                 self.poll()
                 self.assertEqual(self.maintenance_images(), [
-                    ('cleanup', OLD), ('sink-check', OLD), ('backup', OLD), ('checkpoint', OLD), ('cleanup', OLD)])
+                    ('sink-check', OLD), ('cleanup', OLD), ('backup', OLD), ('checkpoint', OLD), ('cleanup', OLD)])
 
     def test_marker_names_the_image_to_recover_with(self):
         for previous, expected in (('', NEW), ('1', OLD)):

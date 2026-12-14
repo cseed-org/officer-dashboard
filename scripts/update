@@ -75,6 +75,8 @@ SAFE_CHECKPOINT = 'officerdashboard.checkpoint'  # server/Dockerfile: 1.0.0 and 
 CHECKPOINT_VERSION = '1'  # checkpointVersion in server/cmd/dashboard-backup
 UPDATE_TOOL = 'officerdashboard.update-tool'  # server/Dockerfile: cleanup keeps what it cannot attribute, and sink-check
 UPDATE_TOOL_VERSION = '1'  # updateToolVersion in server/cmd/dashboard-backup
+# unownedCheckpoint in server/cmd/dashboard-backup
+UNOWNED_CHECKPOINT = 'an earlier copy of the database, .update-before.db, has no readable record of the update that saved it; it was kept'
 
 
 class NoSafeCheckpointError(RuntimeError):
@@ -437,11 +439,13 @@ def main():
             compose('pull', 'dashboard', image=candidate)
             candidate_version = image_version(candidate)
             maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
-            # No marker means the last update is closed, so any checkpoint still in the data volume
-            # is a leftover. Remove it first: one found beside the marker is then always this update's.
-            backup_tool('cleanup', '--leftover', image=maintenance)
-            # A backup that the sink would refuse must not cost a stop of production.
+            # A backup that the sink would refuse must not cost a stop of production, or the
+            # leftovers below.
             backup_tool('sink-check', image=maintenance)
+            # No marker means the last update is closed, so the checkpoint of an update still in the
+            # data volume is a leftover. Remove it first: one found beside the marker is then always
+            # this update's. A copy that no update recorded is kept, and ends the update here.
+            backup_tool('cleanup', '--leftover', image=maintenance)
             enter('started')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
@@ -513,7 +517,11 @@ def main():
                 notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
             else:
                 next_try = record_failure(waiting, candidate, failures + 1)
-                notify(f'Production update to {candidate_version} failed before stopping the application.{next_try}', settings, 'host.update.failed')
+                kept = ''
+                if UNOWNED_CHECKPOINT in str(getattr(error, 'stderr', '')):
+                    kept = (' /data/.update-before.db is a copy of the database of unknown origin and was kept. '
+                            'See "A checkpoint of unknown origin" in the update recovery runbook.')
+                notify(f'Production update to {candidate_version} failed before stopping the application.{kept}{next_try}', settings, 'host.update.failed')
             raise
 
 if __name__ == '__main__':
