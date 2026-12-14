@@ -110,8 +110,9 @@ export default function OrgSetupPage() {
   /** The step whose heading takes focus once it is on screen (null: leave focus alone). */
   const focusStep = useRef<number | null>(null);
   // The popstate listener is installed once, so it reads the live values through refs.
-  const live = useRef({ step, reached, completed });
-  live.current = { step, reached, completed };
+  const live = useRef({ step, reached, completed, returning });
+  live.current = { step, reached, completed, returning };
+  const saveEditsRef = useRef<() => Promise<boolean>>(async () => true);
 
   /** The invitations sent since setup was finished: the ones this step sent. */
   const loadInvites = () =>
@@ -169,7 +170,12 @@ export default function OrgSetupPage() {
   useEffect(() => {
     load();
     // The browser's Back and Forward move between the steps already reached.
-    const onPop = () => {
+    const onPop = async () => {
+      const left = live.current;
+      if (urlStep().step !== left.step && !(await saveEditsRef.current())) {
+        history.pushState({ step: left.step, back: left.returning }, '', stepUrl(left.step, left.returning));
+        return;
+      }
       const { reached: r, completed: c, step: from } = live.current;
       const asked = urlStep();
       const ok = asked.step >= 0 && asked.step <= r && (!c || asked.step >= REVIEW);
@@ -273,6 +279,10 @@ export default function OrgSetupPage() {
     }
   };
 
+  /** Saves step 1's edits before the stepper or the browser leaves it. False: they are not saved, so stay. */
+  const saveEdits = async () => STEPS[step]!.key !== 'organization' || !organizationDirty() || saveOrganization();
+  saveEditsRef.current = saveEdits;
+
   const finish = async () => {
     setBusy(true);
     setStepError(null);
@@ -325,7 +335,7 @@ export default function OrgSetupPage() {
     return void leave();
   };
 
-  /** Step 1's fields as saved: an Edit left without saving shows them again, not the abandoned entries. */
+  /** Step 1's fields as saved: an Edit left by Back to review shows them again, not the abandoned entries. */
   const resetOrganization = () => {
     if (!data) return;
     const fresh = !data.club.orgName;
@@ -687,7 +697,7 @@ export default function OrgSetupPage() {
       {bar}
       <div class="onb-main">
         <div class="onb-col">
-          <Stepper steps={STEPS} current={step} reached={reached} label="Organization setup" disabled={busy} onGo={(i) => { if (returning && STEPS[step]!.key === 'organization') resetOrganization(); show(i); }} canGo={(i) => !completed || i >= REVIEW} />
+          <Stepper steps={STEPS} current={step} reached={reached} label="Organization setup" disabled={busy} onGo={async (i) => { if (await saveEdits()) show(i); }} canGo={(i) => !completed || i >= REVIEW} />
           <section class="onb-step is-entering" key={key} aria-busy={busy || undefined} aria-labelledby="step-title">
             <StepHead index={step} total={STEPS.length} title={h.title} lede={h.lede} required={h.required} titleRef={titleRef} />
             {body}
