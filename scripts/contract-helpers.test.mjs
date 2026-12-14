@@ -29,7 +29,7 @@ test('M-033: contract checker reports the underlying seed spawn failure', () => 
 });
 
 // `node seed` and `node serve` run the two files below, so node stands in for the dashboard binary.
-test('a refused reply the next step needs is reported with its status and error body', { timeout: 60000 }, () => {
+for (const [kind, reply] of [['valid', '{"error":{"code":"not_configured","message":"Refused by the stub"}}'], ['broken', `{"error":${'x'.repeat(5000)}`]]) test(`a refused call is reported with its status and body: ${kind} JSON`, { timeout: 60000 }, () => {
   const work = mkdtempSync(join(process.env.PANE_SCRATCH_DIR ?? tmpdir(), 'contract-refused-test-'));
   try {
     const scratch = join(work, 'scratch');
@@ -44,17 +44,17 @@ test('a refused reply the next step needs is reported with its status and error 
       import { createServer } from 'node:http';
       const [host, port] = process.env.ADDR.split(':');
       createServer((req, res) => {
-        res.writeHead(req.url === '/api/health' ? 200 : 503, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { code: 'not_configured', message: 'Refused by the stub' } }));
+        const healthy = req.url === '/api/health';
+        res.writeHead(healthy ? 200 : 503, { 'content-type': 'application/json' });
+        res.end(healthy ? '{}' : ${JSON.stringify(reply)});
       }).listen(Number(port), host);
     `);
     const result = spawnSync(process.execPath, [resolve(import.meta.dirname, 'contract-check.mjs'), '--bin', process.execPath], {
       cwd: work, encoding: 'utf8', env: { ...process.env, PANE_SCRATCH_DIR: scratch },
     });
     assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /me GET \/api\/me: expected 200, got 503\n\s+.*Refused by the stub/);
-    assert.match(result.stderr, /stopped early: /);
-    assert.doesNotMatch(result.stderr, /no successful call/, 'endpoints it never got to are not listed');
+    assert.ok(result.stderr.includes(`stopped early: Error: orgCalendars GET /api/orgcal/calendars: expected 200, got 503\n    ${reply.slice(0, 600)}\n`), result.stderr);
+    assert.doesNotMatch(result.stderr, /TypeError|SyntaxError|no successful call/);
     assert.deepEqual(readdirSync(scratch), [], 'a refusal must not leak the workspace');
   } finally { rmSync(work, { recursive: true, force: true }); }
 });

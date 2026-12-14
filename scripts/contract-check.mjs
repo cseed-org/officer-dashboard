@@ -165,6 +165,7 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
   const started = performance.now();
   const res = await fetch(base + path, init);
   const ms = performance.now() - started;
+  if (res.status !== expect) throw new Error(`${label}: expected ${expect}, got ${res.status}\n    ${(await res.text()).slice(0, 600)}`);
   const type = res.headers.get('content-type') ?? '';
   let json;
   let raw;
@@ -174,10 +175,7 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
   if (res.status === 204 && expect === 204) json = { ok: true };
   responses++;
   let verdict = 'ok';
-  if (res.status !== expect) {
-    verdict = `status ${res.status}`;
-    fail(label, `expected ${expect}, got ${res.status}`, json ?? raw?.toString().slice(0, 200));
-  } else if (expect >= 400) {
+  if (expect >= 400) {
     const browserError = BrowserApiError.safeParse(json);
     if (!browserError.success) fail(label, 'error body violates browser ApiError', browserError.error.issues);
     const r = ApiError.safeParse(json);
@@ -1134,7 +1132,7 @@ if (missed.length) fail('coverage', `no successful call, and no reason listed: $
 
 } catch (error) {
   signal.throwIfAborted();
-  failures.push(`stopped early: ${error.stack}`); // after the refusal that caused it
+  failures.push(`stopped early: ${error.stack}`);
 }
 
 if (verbose) console.log(log.join('\n'));
