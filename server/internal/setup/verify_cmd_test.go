@@ -350,13 +350,18 @@ func TestVerifyWarnsWhenTheAppTokenReachesTheBackups(t *testing.T) {
 	if r := v.run(); !strings.Contains(r.stdout, "info             app token and backups") {
 		t.Errorf("no line about a token file verify cannot read:\n%s", r.stdout)
 	}
-	// Without setup-state.json the backup database's name is not known.
-	v = newVerifyInstall(t)
-	v.cf.Set(list, db("staging-dashboard-backups"))
-	appToken(v)
-	_ = os.Remove(filepath.Join(v.dir, kit.StateFile))
-	if r := v.run(); !strings.Contains(r.stdout, "info             app token and backups") {
-		t.Errorf("a named install without its state:\n%s", r.stdout)
+	// Without setup-state.json, or its name_prefix, the backup database's name is not known.
+	for name, lose := range map[string]func(*verifyInstall){
+		"state":  func(v *verifyInstall) { _ = os.Remove(filepath.Join(v.dir, kit.StateFile)) },
+		"prefix": func(v *verifyInstall) { v.state(map[string]any{}) },
+	} {
+		v := newVerifyInstall(t)
+		v.cf.Set(list, db("staging-dashboard-backups"))
+		appToken(v)
+		lose(v)
+		if r := v.run(); !strings.Contains(r.stdout, "info             app token and backups") {
+			t.Errorf("a named install without its %s:\n%s", name, r.stdout)
+		}
 	}
 }
 

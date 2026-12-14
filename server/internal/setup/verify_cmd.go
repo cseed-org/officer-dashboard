@@ -519,13 +519,13 @@ func (v *verifyRun) backupReach(ctx context.Context) {
 		return
 	}
 	v.hide = append(v.hide, token)
-	state, err := v.readState()
-	if err != nil || state == nil {
-		c.Status, c.Found = verify.Info, "could not be checked: "+kit.StateFile+", which names the backup database, is missing or unreadable"
+	state, _ := v.readState()
+	prefix, ok := state[kit.StateNamePrefix].(string) // "" without a prefix; setup always writes it
+	if !ok {
+		c.Status, c.Found = verify.Info, "could not be checked: "+kit.StateFile+", which names the backup database, is missing, unreadable or incomplete"
 		v.add(c)
 		return
 	}
-	prefix, _ := state[kit.StateNamePrefix].(string)
 	name := prefix + "dashboard-backups"
 	type database struct {
 		Name string `json:"name"`
