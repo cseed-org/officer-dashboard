@@ -176,3 +176,29 @@ func TestAWebhookLeavesAWaitingPushAlone(t *testing.T) {
 		}
 	}
 }
+
+// No Luma closes the guest list and the decisions, and keeps the link.
+func TestNoLumaClosesTheGuestsOfASyncedEvent(t *testing.T) {
+	e, h := hookedEnv(t)
+	h.guests = func() ([]Guest, error) {
+		return []Guest{{ID: "gst-1", Email: "a@example.org", Status: "pending_approval"}}, nil
+	}
+	e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+	e.saved("ev-1", nil)
+	e.s.Pass(e.ctx)
+	if rows, _, err := e.s.Guests(e.ctx, e.db.Read(), "ev-1"); err != nil || len(rows) != 1 {
+		t.Fatalf("guests before: %v %v", rows, err)
+	}
+	yes, no := true, false
+	e.saved("ev-1", &yes)
+	if rows, _, err := e.s.Guests(e.ctx, e.db.Read(), "ev-1"); !errors.Is(err, ErrOff) || rows != nil {
+		t.Errorf("guests with No Luma: %v %v", rows, err)
+	}
+	if err := e.s.SetGuest(e.ctx, "ev-1", "gst-1", "approved"); !errors.Is(err, ErrOff) || h.set != 0 {
+		t.Errorf("decision with No Luma: %v, %d sent", err, h.set)
+	}
+	e.saved("ev-1", &no)
+	if err := e.s.SetGuest(e.ctx, "ev-1", "gst-1", "approved"); err != nil || h.set != 1 {
+		t.Errorf("decision after turning Luma back on: %v", err)
+	}
+}
