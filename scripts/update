@@ -101,6 +101,7 @@ DELIVERY_FAILURES = {
     'dashboard': re.compile(rf'(?:purchase notification|operations alert): (?:{WEBHOOK_FAILURE})|dashboard webhook is unconfigured'),
     'backup': re.compile(rf'Backup service delivery test: (?:{WEBHOOK_FAILURE})|Worker delivery test: (?:{WORKER_FAILURE})'),
 }
+SETTINGS_UNREAD = 'message settings could not be read; muted messages are tested too'  # server/cmd/dashboard/main.go
 
 
 SAFE_CHECKPOINT = 'officerdashboard.checkpoint'  # server/Dockerfile: 1.0.0 and older lack this label
@@ -370,13 +371,16 @@ def main():
     os.umask(0o077)
     settings = dotenv(deploy / 'dashboard.env')
     if args.verify_discord:
-        failed = []
+        failed, skipped = [], '; muted checks were skipped'
         if not notify('TEST: Host updater alert delivery test.', settings, 'host.test.update'):
             failed.append('host updater')
         compose = ['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env', '-f', 'compose.cloudflare.yml', 'exec', '-T']
         for service, binary in [('dashboard', '/app/dashboard'), ('backup', '/app/dashboard-backup')]:
             result = subprocess.run(compose + [service, binary, 'verify-discord'], capture_output=True,
                                     text=True, errors='replace')
+            if SETTINGS_UNREAD in result.stderr.splitlines():
+                print(f'{service}: {SETTINGS_UNREAD}', file=sys.stderr)
+                skipped = ''
             if result.returncode:
                 failed.append(service)
                 reasons = [line for line in result.stderr.splitlines() if DELIVERY_FAILURES[service].fullmatch(line)]
@@ -385,7 +389,7 @@ def main():
         if failed:
             print('Discord delivery check failed for ' + ', '.join(failed), file=sys.stderr)
             raise SystemExit(1)
-        print('Discord delivery checks completed; muted checks were skipped.')
+        print(f'Discord delivery checks completed{skipped}.')
         return
     import fcntl
     alerts = deploy / '.update.lock'
