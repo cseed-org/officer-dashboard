@@ -132,6 +132,25 @@ func (s *sink) list() ([]snapshot, error) {
 	return result, err
 }
 
+// checkSink reports whether the sink would take a backup now, for scripts/update to ask while
+// production still runs. It only reads: pruning and the size of the snapshot are left to the
+// backup itself.
+func checkSink() error {
+	s, err := newSink()
+	if err != nil {
+		return err
+	}
+	var u usage
+	if err = s.request("/usage", "GET", nil, &u); err != nil {
+		return err
+	}
+	// 120 writes is what upload reserves for the smallest snapshot.
+	if u.Uploads >= 200 || u.Writes+120 > u.WriteLimit {
+		return diagnostic("daily backup budget exhausted")
+	}
+	return nil
+}
+
 // diagnostic is reserved for fixed, application-authored reasons.
 type diagnostic string
 
@@ -468,7 +487,8 @@ func readCheckpointRecord() (*checkpointRecord, error) {
 
 // cleanupCheckpoint removes the checkpoint of the named update, or with leftover that of any
 // earlier one; scripts/update uses leftover only while no update is open. Without either it
-// leaves a recorded update's checkpoint alone. It removes only what was there when it was
+// leaves a recorded update's checkpoint alone, and with an ID any that this update did not
+// save. It removes only what was there when it was
 // started: a checkpoint published while it waited for the lock belongs to a newer command. And
 // a leftover is not in use, so leftover keeps a recorded checkpoint if the lock was taken.
 func cleanupCheckpoint(args []string) error {
@@ -500,8 +520,16 @@ func cleanupCheckpoint(args []string) error {
 		if record.Transaction != before.Transaction || record.SHA256 != before.SHA256 {
 			return diagnostic("a newer checkpoint was saved while cleanup waited; nothing was removed")
 		}
-		if !leftover && record.Transaction != "" && record.Transaction != transaction {
-			return diagnostic("the checkpoint belongs to an update; pass --transaction with the ID in update-recovery-required.json; nothing was removed")
+		if !leftover && record.Transaction != transaction {
+			if record.Transaction != "" {
+				return diagnostic("the checkpoint belongs to an update; pass --transaction with the ID in update-recovery-required.json; nothing was removed")
+			}
+			// This update records its ID before its checkpoint gets its final name.
+			if _, err := os.Lstat(checkpointPath()); err == nil {
+				return diagnostic("the checkpoint was not saved by the update that --transaction names; nothing was removed")
+			} else if !os.IsNotExist(err) {
+				return err
+			}
 		}
 		if err := removeDatabase(filepath.Join(filepath.Dir(dbPath()), ".migration-check.db")); err != nil {
 			return err
@@ -1318,7 +1346,7 @@ func locked(fn func() error) error {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return diagnostic("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership|schedule")
+		return diagnostic("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership|schedule|sink-check")
 	}
 	if args[0] == "checkpoint-version" {
 		fmt.Println(checkpointVersion)
@@ -1363,6 +1391,8 @@ func run(args []string) error {
 		return nil
 	case "loop":
 		return loop()
+	case "sink-check":
+		return checkSink()
 	case "backup":
 		return locked(func() error {
 			s, _, err := currentBackupSettings(false)
@@ -1481,7 +1511,7 @@ func main() {
 		command := "command"
 		if len(os.Args) > 1 {
 			switch os.Args[1] {
-			case "backup", "loop", "download", "checkpoint", "rollback", "cleanup", "membership":
+			case "backup", "loop", "download", "checkpoint", "rollback", "cleanup", "membership", "sink-check":
 				command = os.Args[1]
 			}
 		}

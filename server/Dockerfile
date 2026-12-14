@@ -97,6 +97,8 @@ COPY server/deploy/entrypoint.sh /app/entrypoint.sh
 # scripts/update reads this, then asks the binary itself (dashboard-backup checkpoint-version):
 # it verifies a checkpoint before it publishes or restores it, and binds it to one update.
 LABEL officerdashboard.checkpoint="1"
+# scripts/update runs dashboard-backup sink-check before it stops anything, from an image with this label.
+LABEL officerdashboard.sink-check="1"
 USER dashboard
 # Listening on all interfaces, the server refuses to start without APP_URL (the public https
 # origin). Behind a proxy on the Docker network, set TRUSTED_PROXIES (e.g. 172.16.0.0/12) so
