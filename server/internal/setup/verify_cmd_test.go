@@ -79,7 +79,8 @@ type verifyInstall struct {
 	secrets  []string
 	services struct{ id, secret string }
 	bearer   string
-	reader   func(string) cfapi.Reader // the Cloudflare API, for the app's own token
+	cf       *cffake.Server            // the Cloudflare API, for the app's own token
+	reader   func(string) cfapi.Reader // reads cf
 }
 
 func healthyServices() string {
@@ -93,9 +94,9 @@ func newVerifyInstall(t *testing.T) *verifyInstall {
 	v := &verifyInstall{t: t, dir: deployDir(t), owner: &memOwner{}, ps: healthyServices()}
 	v.discord = discordfake.New()
 	t.Cleanup(v.discord.Close)
-	cf := cffake.Start(nil)
-	t.Cleanup(cf.Close)
-	v.reader = func(tok string) cfapi.Reader { return cfapi.New(tok, cfapi.WithBaseURL(cf.URL), cfapi.WithRetry()) }
+	v.cf = cffake.Start(map[string]cffake.Response{})
+	t.Cleanup(v.cf.Close)
+	v.reader = func(tok string) cfapi.Reader { return cfapi.New(tok, cfapi.WithBaseURL(v.cf.URL), cfapi.WithRetry()) }
 	secrets, _ := json.Marshal(map[string]string{
 		"discord-client-secret": v.discord.ClientSecret, "tunnel-token": tunnelToken,
 		"backup-access-client-id": accessID, "backup-access-client-secret": accessSecret,
@@ -301,6 +302,13 @@ func TestVerifyWarnsWhenTheAppTokenReachesTheBackups(t *testing.T) {
 	db := func(name string) cffake.Response {
 		return cffake.Response{Result: []any{map[string]any{"uuid": "d1", "name": name}}}
 	}
+	appToken := func(v *verifyInstall) string {
+		token := verifytest.Random(20)
+		v.secrets = append(v.secrets, token)
+		v.write("secrets/app/cloudflare-api-token", token, 0o400)
+		v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_API_TOKEN_FILE=/run/secrets/app/cloudflare-api-token\nCLOUDFLARE_ACCOUNT_ID="+cffake.AccountID+"\nAPP_URL=")
+		return token
+	}
 	for _, c := range []struct {
 		name, want string
 		prefix     string
@@ -314,18 +322,15 @@ func TestVerifyWarnsWhenTheAppTokenReachesTheBackups(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			v := newVerifyInstall(t)
-			fake := cffake.Start(map[string]cffake.Response{list: c.answer})
-			t.Cleanup(fake.Close)
-			token := verifytest.Random(20)
-			v.secrets = append(v.secrets, token)
+			v.cf.Set(list, c.answer)
+			token := appToken(v)
+			read := v.reader
 			v.reader = func(tok string) cfapi.Reader {
 				if tok != token {
 					t.Error("not the dashboard's own token")
 				}
-				return cfapi.New(tok, cfapi.WithBaseURL(fake.URL), cfapi.WithRetry())
+				return read(tok)
 			}
-			v.write("secrets/app/cloudflare-api-token", token, 0o400)
-			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_API_TOKEN_FILE=/run/secrets/app/cloudflare-api-token\nCLOUDFLARE_ACCOUNT_ID="+cffake.AccountID+"\nAPP_URL=")
 			v.state(map[string]any{
 				kit.StateNamePrefix: c.prefix, kit.StateServicesExpiry: verifyNow.AddDate(0, 0, 300).Format(time.RFC3339), kit.StateBackupsExpiry: verifyNow.AddDate(0, 0, 301).Format(time.RFC3339),
 			})
@@ -333,7 +338,7 @@ func TestVerifyWarnsWhenTheAppTokenReachesTheBackups(t *testing.T) {
 			if r.code != 0 || !strings.Contains(r.stdout, c.want) {
 				t.Errorf("exit %d, want 0 and %q:\n%s", r.code, c.want, r.stdout)
 			}
-			for _, req := range fake.Requests() {
+			for _, req := range v.cf.Requests() {
 				if req.Method != "GET" || req.Path != list {
 					t.Errorf("sent %s %s", req.Method, req.Path)
 				}
@@ -344,6 +349,14 @@ func TestVerifyWarnsWhenTheAppTokenReachesTheBackups(t *testing.T) {
 	v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_API_TOKEN_FILE=/elsewhere/token\nCLOUDFLARE_ACCOUNT_ID="+cffake.AccountID+"\nAPP_URL=")
 	if r := v.run(); !strings.Contains(r.stdout, "info             app token and backups") {
 		t.Errorf("no line about a token file verify cannot read:\n%s", r.stdout)
+	}
+	// Without setup-state.json the backup database's name is not known.
+	v = newVerifyInstall(t)
+	v.cf.Set(list, db("staging-dashboard-backups"))
+	appToken(v)
+	_ = os.Remove(filepath.Join(v.dir, kit.StateFile))
+	if r := v.run(); !strings.Contains(r.stdout, "info             app token and backups") {
+		t.Errorf("a named install without its state:\n%s", r.stdout)
 	}
 }
 
