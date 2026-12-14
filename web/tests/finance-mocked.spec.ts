@@ -55,6 +55,20 @@ test('05-finance-010: next year can be picked, and an address past the API’s r
   await expect.poll(() => [...asked]).toEqual([2027, 2028]);
 });
 
+test('05-finance-011: a year without periods gets them even when a later year has some', async ({ page }) => {
+  let created: unknown;
+  await page.route('**/api/finance/periods', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    created = r.request().postDataJSON();
+    return json(r, { periods: [period('2025-10', 2026, 'October 2025', '31'), october] });
+  });
+  await mount(page, 'Finance', { me }, '?tab=periods&fy=2026');
+  await page.getByRole('region', { name: 'FY2026' }).getByRole('button', { name: 'Create FY2026 periods' }).click();
+  await expect(page.getByText('FY2026 periods created.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'FY2026' })).toContainText('October 2025');
+  expect(created).toEqual({ fiscalYear: 2026 });
+});
+
 test('05-finance-006 05-finance-009: a request promises no message and names no file store', async ({ page }) => {
   await page.route('**/api/requests/req-1', (r) => json(r, { request }));
   await mount(page, 'Request', { id: 'req-1', meId: officer.id });
