@@ -726,6 +726,56 @@ func TestAnApprovalLastsUntilItsWriteIsVerified(t *testing.T) {
 			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
 		}
 	})
+	// An approval given while a pass replaces the plan it names is never left for a later pass.
+	during := func(e *env, change string) {
+		e.exec(change)
+		e.svc.hook = func(step string) error {
+			if step == "start" {
+				e.svc.hook = nil
+				e.approve()
+			}
+			return nil
+		}
+		_ = e.pass()
+		e.later(2 * time.Minute)
+	}
+	t.Run("approved while another plan's write fails", func(t *testing.T) {
+		e := newEnv(t)
+		e.started(five)
+		e.exec(`UPDATE users SET active=0 WHERE id IN ('user-priya','user-ava')`)
+		_ = e.pass()
+		e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+		during(e, `UPDATE users SET active=1 WHERE id='user-ava'`)
+		if st := e.state(); st.PendingFingerprint == nil || st.HeldPlan != nil {
+			t.Fatalf("setup: %+v", st)
+		}
+		e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`)
+		_ = e.pass()
+		if len(e.fake.Emails()) != 5 || !has(e.heldGuards(), "G3") {
+			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
+		}
+	})
+	t.Run("approved while nothing is left to write", func(t *testing.T) {
+		e := newEnv(t)
+		e.started(five)
+		e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+		_ = e.pass()
+		// The addition is written, and fails; the removal waits.
+		e.setEmail("user-marcus", "marcus@example.org")
+		e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`)
+		e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+		_ = e.pass()
+		e.later(2 * time.Minute)
+		during(e, `UPDATE users SET active=CASE id WHEN 'user-ava' THEN 1 ELSE 0 END WHERE id IN ('user-ava','user-marcus')`)
+		if st := e.state(); st.PendingFingerprint == nil || st.HeldPlan != nil {
+			t.Fatalf("setup: %+v", st)
+		}
+		e.exec(`UPDATE users SET active=CASE id WHEN 'user-ava' THEN 0 ELSE 1 END WHERE id IN ('user-ava','user-marcus')`)
+		_ = e.pass()
+		if !has(e.fake.Emails(), "ava@example.org") || !has(e.heldGuards(), "G3") {
+			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
+		}
+	})
 	t.Run("starting", func(t *testing.T) {
 		e := newEnv(t)
 		e.setEmail("user-leadership", "owner@example.org")

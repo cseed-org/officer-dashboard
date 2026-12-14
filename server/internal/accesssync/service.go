@@ -413,7 +413,9 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 				return err
 			}
 		}
-		patch := store.AccessStatePatch{PendingFingerprint: store.Set(expected)}
+		// An approval next to a pending write is always that write's own: drop any other, such as
+		// one given during this pass for the plan it replaced.
+		patch := store.AccessStatePatch{PendingFingerprint: store.Set(expected), ApprovedFingerprint: store.Clear[string]()}
 		if lifted {
 			// Keep the approval for this exact plan until the write is verified. Once started, the
 			// same plan is no longer a preview.
@@ -652,7 +654,8 @@ func (s *Service) saveHeld(ctx context.Context, w *store.Queries, st store.Acces
 	}
 	if len(held) == 0 {
 		if st.HeldPlan != nil {
-			patch.HeldPlan, patch.HeldReason, patch.HeldAt = store.Clear[string](), store.Clear[string](), store.Clear[int64]()
+			// With its approval, even one given during this pass: an older write may still be pending.
+			patch.HeldPlan, patch.HeldReason, patch.HeldAt, patch.ApprovedFingerprint = store.Clear[string](), store.Clear[string](), store.Clear[int64](), store.Clear[string]()
 		}
 		return w.PatchAccessSyncState(ctx, patch)
 	}
