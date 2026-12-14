@@ -343,3 +343,34 @@ func TestLogoutReportsASessionItCouldNotDelete(t *testing.T) {
 		t.Error("the session was left behind")
 	}
 }
+
+// An invite sign-in is completed only with the token from the link.
+func TestInviteSignInNeedsTheLinkToken(t *testing.T) {
+	signIn := func(e *testEnv, query, cookie, value string) string {
+		r := e.get("/auth/login?"+query, anon)
+		loc, _ := url.Parse(r.Header.Get("Location"))
+		cs := setCookies(r)
+		for _, c := range cs {
+			if c.Name == cookie {
+				c.Value = value
+			}
+		}
+		return e.get("/auth/callback?code=good-code&state="+loc.Query().Get("state"), actor{cookies: cs}).Header.Get("Location")
+	}
+	e := discordEnv(t, `{"id":"300000000000000001","username":"newbie"}`, nil)
+	token := linkInvite(t, e, "cohort-fall-2026", "newbie@uw.example")
+	if to := signIn(e, "launchpad="+token, lpInviteCookieName, auth.SHA256Hex(token)); to != "/launchpad/join?error=invalid" {
+		t.Errorf("Launchpad, another value → %s", to)
+	}
+	if to := signIn(e, "launchpad="+token, lpInviteCookieName, token); to != "/launchpad" {
+		t.Errorf("Launchpad, the token → %s", to)
+	}
+	e = discordEnv(t, `{"id":"`+inviteeID+`","username":"alex"}`, nil)
+	token = e.mustOK(e.post("/api/invites", inviteBody("link"), e.director())).str("token")
+	if to := signIn(e, "invite="+token, inviteCookieName, auth.SHA256Hex(token)); to != "/onboarding?unavailable=1" {
+		t.Errorf("officer, another value → %s", to)
+	}
+	if to := signIn(e, "invite="+token, inviteCookieName, token); to != "/onboarding" {
+		t.Errorf("officer, the token → %s", to)
+	}
+}
