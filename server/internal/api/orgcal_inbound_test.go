@@ -247,3 +247,42 @@ func TestOrgInboundAnswersFollowTheOfficer(t *testing.T) {
 		t.Error("after filing:", string(r.Raw))
 	}
 }
+
+// Adding a person sends that person only: officers the organizer already invited, at any of
+// their addresses, are not added again, nor is a guest the organizer removed since.
+func TestOrgInboundAddSendsOnlyTheNewPerson(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
+	gid := f.invite("partner@acme.com", "priya@uw.edu", "bob@gmail.com")
+	e.syncOrg(0)
+	id := e.inboundRow(gid)
+	f.edit("primary", gid, func(g *orgcal.Event) { g.Attendees = g.Attendees[:3] }) // Bob, not pulled yet
+	f.clear()
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{
+		map[string]any{"kind": "email", "ref": "partner@acme.com"}, map[string]any{"kind": "email", "ref": "bob@gmail.com"}, map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "user", "ref": "user-director"}}}, e.officer()))
+	e.srv.WaitBackground()
+	emails := []string{}
+	for _, a := range lastWrite(t, f, "PATCH", "/calendars/primary/events/"+gid).Body["attendees"].([]any) {
+		emails = append(emails, a.(map[string]any)["email"].(string))
+	}
+	want := "partner@acme.com,org@example.org,priya@uw.edu," + userEmail(t, e, "user-director")
+	if got := strings.Join(emails, ","); got != want {
+		t.Fatalf("sent %s, want %s", got, want)
+	}
+}
+
+// Adding everyone skips the officers already invited, and writes nothing when nobody is new.
+func TestOrgInboundAddTeamSkipsInvitedOfficers(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	e.exec(`UPDATE users SET personal_email='priya.home@gmail.com' WHERE id='user-priya'`)
+	e.exec(`UPDATE users SET active=0 WHERE id NOT IN ('user-priya','user-leadership')`)
+	gid := f.invite("partner@acme.com", "Priya.Home@gmail.com", userEmail(t, e, "user-leadership"))
+	e.syncOrg(0)
+	f.clear()
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+e.inboundRow(gid), map[string]any{"invitees": []any{
+		map[string]any{"kind": "email", "ref": "partner@acme.com"}, map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "user", "ref": "user-leadership"}, map[string]any{"kind": "all", "ref": ""}}}, e.officer()))
+	e.srv.WaitBackground()
+	if w := f.writes("PATCH", "/calendars/primary/events/"); len(w) != 0 {
+		t.Fatal("wrote to the organizer's event:", w)
+	}
+}
