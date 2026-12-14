@@ -189,7 +189,8 @@ a rebuild.
 
 Dependabot looks for new versions weekly and proposes one only when it has been out
 for seven days, so one that is withdrawn within days never arrives; security updates
-don't wait. It uses `deps:` / `deps-dev:` titles. The auto-merge workflow runs only
+don't wait. `registry:3` and the Python test image, both pinned by digest and used only in
+CI, get no proposals: refresh them by hand. Dependabot uses `deps:` / `deps-dev:` titles. The auto-merge workflow runs only
 when both the PR author and the event actor are `dependabot[bot]`, parses the
 structured `updated-dependencies` YAML trailer in Dependabot's own commit
 metadata (grouped updates included), and fails closed: every listed dependency

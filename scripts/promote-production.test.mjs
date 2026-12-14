@@ -71,7 +71,7 @@ const REBUILT = `sha256:${'b'.repeat(64)}`;
 // Stand-ins for the commands the steps call. The sha- tag points at REBUILT;
 // CI recorded CHECKED. A call that matches BREAKS answers, then fails.
 const STUBS = `
-git() { :; }
+git() { [[ -z "$BREAKS" || "$*" != *"$BREAKS"* ]]; }
 node() { "$NODE" "$ROOT$1" "\${@:2}"; }
 unzip() { cat "$2"; }
 docker() {
@@ -141,7 +141,7 @@ for (const [label, state, reason] of [
   ['no artifact', { artifacts: [] }, /docs\/deploy\/updating\.md[^]*found 0/],
   ['a malformed digest', { recorded: 'latest' }, /digest is malformed/],
   ["another commit's image", { revision: 'd'.repeat(40) }, /^$/],
-  ...['/deployment-branch-policies', '/ci.yml/runs', '/jobs', '/artifacts?', '/zip', ' inspect ']
+  ...['merge-base', '/deployment-branch-policies', '/ci.yml/runs', '/jobs', '/artifacts?', '/zip', ' inspect ']
     .map((call) => [`${call.trim()} answers, then fails`, { breaks: call }, /^(?!img@)/]),
 ]) test(`not promotable: ${label}`, { skip: missing }, () => assert.match(promote(state), reason));
 
