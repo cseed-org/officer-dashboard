@@ -10,7 +10,7 @@ database. Production runs on a 64-bit Linux host, usually in Docker.
 server/
   cmd/dashboard        main: serve | seed | migrate | accept-sealing-key | provision-leadership | healthcheck | mcp-check | luma-check | drive-backup | access-sync | setup | verify-discord | version
   internal/api         HTTP handlers, middleware, sessions, routes
-  internal/store       every SQL statement; embedded migrations 0000 onward
+  internal/store       SQL statements; embedded migrations 0000 onward; schema.sql, their result
   internal/analytics   People analytics: terms, retention, growth and event figures, worked out from sets the store reads
   internal/accounting  posting engine, journal validation, financial reports, CSV export
   internal/purchases   request lifecycle, agent settlement tolerance
@@ -37,6 +37,7 @@ server/
   internal/money       integer-cent parsing/formatting
   internal/validate    request validation with zod-shaped error details
   internal/seed        the FY2027 sample books for development
+  internal/archtest    tests of the import rules below and of function length
   internal/web         static file server: directory (dev) or go:embed (release)
   deploy/              Dockerfile support, backup helper/updater, systemd units
   scripts/backup       online SQLite backup
@@ -130,7 +131,12 @@ last-owner guard, one approval and one settlement per request.
 Each mutation uses a `BEGIN IMMEDIATE` transaction and re-reads current state
 before writing, protecting against conflicting concurrent changes.
 
-All SQL is in `internal/store`; handlers call typed methods.
+SQL is in `internal/store`; handlers call typed methods. `internal/lumasync` keeps its own
+`luma_*` tables and runs its SQL through `Queries.Conn`, inside the caller's transaction. The seed
+and the development sign-in load fixtures with `Queries.Exec`.
+
+Only `cmd` imports `internal/api`. `internal/store` depends on no handler or sync package.
+`internal/money`, `internal/fiscal` and `internal/validate` import nothing internal.
 
 ### Search
 
