@@ -123,3 +123,17 @@ test('10-home-007: Retry on the Links widget loads the links', async ({ page }) 
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByRole('link', { name: /Club website/ })).toBeVisible();
 });
+
+test('10-home-008: Undo puts a removed widget back, and never takes a later change with it', async ({ page }) => {
+  await home(page);
+  const undo = page.getByRole('button', { name: 'Undo' });
+  await page.getByRole('button', { name: 'Remove Upcoming events' }).click();
+  await handle(page, 'kpi-budget').press('Home');
+  await expect.poll(() => order(page)).toEqual(['kpi-budget', 'kpi-checkin']);
+  await expect(undo).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove Avg check-in rate' }).click();
+  await undo.click();
+  expect(await order(page)).toEqual(['kpi-budget', 'kpi-checkin']);
+  await expect(handle(page, 'kpi-checkin')).toBeFocused();
+  await expect(undo).toHaveCount(0);
+});
