@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"officerdashboard/internal/purchases"
 )
@@ -309,6 +310,21 @@ func TestDeniesAndCancelsRequestsAndInvalidatesDeactivatedSessions(t *testing.T)
 	if r := e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()); r.at("error", "code") != "invalid_transition" {
 		t.Errorf("error code %v", r.at("error", "code"))
 	}
+	// Approving twice says what is wrong, like every other move the lifecycle refuses.
+	twice := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
+	e.mustOK(e.post("/api/requests/"+twice+"/approve", map[string]any{}, e.director()))
+	if r := e.post("/api/requests/"+twice+"/approve", map[string]any{}, e.director()); r.Status != 409 || r.at("error", "code") != "invalid_transition" || r.str("error", "message") != "Cannot move approved to approved" {
+		t.Errorf("second approval → %d %s", r.Status, r.Raw)
+	}
+	// Nor while it is being bought, although a send-back may move it to approved from there.
+	e.mustOK(e.post("/api/requests/"+twice+"/transition", map[string]any{"to": "fulfilling"}, e.director()))
+	jobs := e.scalar(`SELECT group_concat(id || status || updated_at) FROM fulfillment_jobs WHERE request_id = ?`, twice)
+	if r := e.post("/api/requests/"+twice+"/approve", map[string]any{}, e.director()); r.Status != 409 || r.at("error", "code") != "invalid_transition" {
+		t.Errorf("approval while being bought → %d %s", r.Status, r.Raw)
+	}
+	if after := e.scalar(`SELECT group_concat(id || status || updated_at) FROM fulfillment_jobs WHERE request_id = ?`, twice); after != jobs {
+		t.Errorf("job changed from %v to %v", jobs, after)
+	}
 	cancelled := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer()))
 	cid := cancelled.str("request", "id")
 	e.post("/api/requests/"+cid+"/approve", map[string]any{}, e.director())
@@ -390,8 +406,10 @@ func TestHoldsAnAgentSettlementAboveTheEstimatePlusToleranceForDirectorReview(t 
 	e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director())
 	jobID := findJob(e.get("/api/agent/jobs", bearer(token)), id)
 	e.post("/api/agent/jobs/"+jobID+"/claim", nil, bearer(token))
+	e.clock = e.clock.Add(time.Minute)
+	heldAt := e.clock
 	over := e.post("/api/agent/jobs/"+jobID+"/complete", map[string]any{"outcome": "done", "actualTotalCents": 12501}, bearer(token))
-	if over.Status != 409 || !strings.Contains(over.str("error", "message"), "Held for someone with Approve purchases") {
+	if over.Status != 409 || !strings.Contains(over.str("error", "message"), "Held for an owner to settle") {
 		t.Fatalf("over tolerance → %d %s", over.Status, over.Raw)
 	}
 	held := e.get("/api/requests/"+id, e.director())
@@ -399,12 +417,16 @@ func TestHoldsAnAgentSettlementAboveTheEstimatePlusToleranceForDirectorReview(t 
 		t.Errorf("held request %s", held.Raw)
 	}
 	if held.num("request", "settlementHold", "attemptedCents") != 12501 || held.num("request", "settlementHold", "approvedCents") != 10000 ||
-		!strings.Contains(held.str("request", "settlementHold", "reason"), "Held for someone with Approve purchases") {
+		!strings.Contains(held.str("request", "settlementHold", "reason"), "Held for an owner to settle") {
 		t.Errorf("settlementHold %v", held.at("request", "settlementHold"))
 	}
 	row := e.scalar(`SELECT status || '|' || coalesce(claimed_by_token_id, 'null') || '|' || last_error FROM fulfillment_jobs WHERE id = ?`, jobID)
 	if !strings.HasPrefix(fmt.Sprint(row), "held|null|") || !strings.Contains(fmt.Sprint(row), "$125.01") {
 		t.Errorf("job row %v", row)
+	}
+	// The hold is a write by this token, so it stamps the token like any other.
+	if used := e.scalar(`SELECT last_used_at FROM service_tokens WHERE name='tolerance'`); used != heldAt.UnixMilli() {
+		t.Errorf("token last used %v, want the held completion's %d", used, heldAt.UnixMilli())
 	}
 	// A later failed (or another done) from the agent can't undo the hold or re-queue the job.
 	expectStatus(t, "failed after hold", e.post("/api/agent/jobs/"+jobID+"/complete", map[string]any{"outcome": "failed", "error": "complete rejected"}, bearer(token)), 409)

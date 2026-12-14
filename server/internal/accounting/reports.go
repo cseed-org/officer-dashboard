@@ -548,42 +548,51 @@ func (c *calc) committed(accountID string, fundID string, queryFund string) int6
 	return n
 }
 
+// budgetRow compares one budget line with what was spent and committed against it.
+func (c *calc) budgetRow(b Budget) BudgetRow {
+	bf := ""
+	if b.FundID != nil {
+		bf = *b.FundID
+	}
+	actual := sumLines(c.current, func(l ReportLine) bool {
+		return l.AccountID == b.AccountID && (bf == "" || l.FundID == bf)
+	}, amount)
+	committed := c.committed(b.AccountID, bf, c.q.FundID)
+	row := BudgetRow{BudgetCents: b.AmountCents, ActualCents: actual, CommittedCents: committed, VarianceCents: b.AmountCents - actual - committed}
+	if a := c.acct[b.AccountID]; a != nil {
+		row.Account = a.Ref()
+	}
+	if bf != "" {
+		if f := c.fund[bf]; f != nil {
+			brief := f.Brief()
+			row.Fund = &brief
+		}
+	}
+	if b.AmountCents != 0 {
+		rate := float64(actual) / float64(b.AmountCents)
+		if rate < 0 {
+			rate = 0
+		}
+		row.UsedRate = &rate
+	}
+	return row
+}
+
 func (c *calc) budgetVsActual() *BudgetVsActual {
 	r := &BudgetVsActual{ReportMeta: c.meta, Report: "budget-vs-actual", Rows: []BudgetRow{}}
 	// Fund-specific and all-fund budgets may coexist for different accounts; overlaps are rejected on write.
-	var budgets []Budget
+	var budgets, shared []Budget
 	for _, b := range c.d.Budgets {
-		if b.FiscalYear == c.q.FiscalYear && (c.q.FundID == "" || b.FundID == nil || *b.FundID == c.q.FundID) {
+		switch {
+		case b.FiscalYear != c.q.FiscalYear:
+		case c.q.FundID == "" || (b.FundID != nil && *b.FundID == c.q.FundID):
 			budgets = append(budgets, b)
+		case b.FundID == nil:
+			shared = append(shared, b)
 		}
 	}
 	for _, b := range budgets {
-		bf := ""
-		if b.FundID != nil {
-			bf = *b.FundID
-		}
-		actual := sumLines(c.current, func(l ReportLine) bool {
-			return l.AccountID == b.AccountID && (bf == "" || l.FundID == bf)
-		}, amount)
-		committed := c.committed(b.AccountID, bf, c.q.FundID)
-		row := BudgetRow{BudgetCents: b.AmountCents, ActualCents: actual, CommittedCents: committed, VarianceCents: b.AmountCents - actual - committed}
-		if a := c.acct[b.AccountID]; a != nil {
-			row.Account = a.Ref()
-		}
-		if bf != "" {
-			if f := c.fund[bf]; f != nil {
-				brief := f.Brief()
-				row.Fund = &brief
-			}
-		}
-		if b.AmountCents != 0 {
-			rate := float64(actual) / float64(b.AmountCents)
-			if rate < 0 {
-				rate = 0
-			}
-			row.UsedRate = &rate
-		}
-		r.Rows = append(r.Rows, row)
+		r.Rows = append(r.Rows, c.budgetRow(b))
 	}
 	// Include each unbudgeted account/fund combination, even when another fund has a budget.
 	for _, a := range c.d.Accounts {
@@ -622,6 +631,14 @@ func (c *calc) budgetVsActual() *BudgetVsActual {
 		r.Totals.ActualCents += row.ActualCents
 		r.Totals.CommittedCents += row.CommittedCents
 		r.Totals.VarianceCents += row.VarianceCents
+	}
+	// With a fund chosen, an all-funds line is no part of that fund's budget: it stays in the
+	// report, after the totals are made, against what every fund spent.
+	if len(shared) > 0 {
+		whole := newCalc(c.d, Query{FiscalYear: c.q.FiscalYear, AsOf: c.q.AsOf})
+		for _, b := range shared {
+			r.Rows = append(r.Rows, whole.budgetRow(b))
+		}
 	}
 	return r
 }
@@ -860,6 +877,9 @@ func flatten(v any, prefix string, out *record) {
 			flatten(e, p, out)
 		}
 	default:
+		if t == nil && prefix == "fund" {
+			t = "All funds" // a budget line with no fund of its own, worded as on the page
+		}
 		out.set(prefix, cell{v: t})
 	}
 }

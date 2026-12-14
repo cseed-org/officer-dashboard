@@ -120,7 +120,7 @@ func (c *Ctx) requestDetail() error {
 	q := c.S.db.Read()
 	r, err := q.RequestByID(ctx, c.R.PathValue("id"))
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	// Drafts are private to their requester and directors; anyone else gets the same 404 as a
 	// missing request.
@@ -198,7 +198,7 @@ func validateCategory(ctx context.Context, q *store.Queries, accountID, fundID s
 	}
 	if eventID != nil {
 		if _, err := q.EventByID(ctx, *eventID); err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 	}
 	return nil
@@ -299,7 +299,7 @@ func (c *Ctx) requestUpdate() error {
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if u.ID != r.RequesterID {
 			return forbidden("Only the requester may edit or delete")
@@ -406,7 +406,7 @@ func (c *Ctx) requestDelete() error {
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if u.ID != r.RequesterID {
 			return forbidden("Only the requester may edit or delete")
@@ -445,7 +445,7 @@ func (c *Ctx) requestAttach() error {
 	id := c.R.PathValue("id")
 	r, err := c.S.db.Read().RequestByID(ctx, id)
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	if u.ID != r.RequesterID && !c.has(auth.ApprovePurchases) {
 		return forbidden("Only the requester or a purchase approver may upload")
@@ -496,7 +496,20 @@ func (c *Ctx) requestAttach() error {
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		cur, err := w.RequestByID(ctx, id)
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
+		}
+		// Check the uploader again as they are now (the upload may have taken a while).
+		uploader, err := w.UserByID(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if !uploader.Active {
+			return forbidden("Account inactive")
+		}
+		if uploader.ID != cur.RequesterID {
+			if _, err := checkPermission(ctx, w, uploader, auth.ApprovePurchases); err != nil {
+				return err
+			}
 		}
 		if cur.Status == "closed" || cur.Status == "cancelled" || cur.Status == "denied" {
 			return conflict("Request no longer accepts attachments")
@@ -538,13 +551,15 @@ func (c *Ctx) attachmentDownload() error {
 	q := c.S.db.Read()
 	a, err := q.AttachmentByID(ctx, c.R.PathValue("id"))
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	requesterID := ""
 	if a.RequestID != nil {
-		if r, err := q.RequestByID(ctx, *a.RequestID); err == nil {
-			requesterID = r.RequesterID
+		r, err := q.RequestByID(ctx, *a.RequestID)
+		if err != nil {
+			return err
 		}
+		requesterID = r.RequesterID
 	}
 	if !canOpenReceipt(u, c.has(auth.ApprovePurchases), a.UploadedBy, requesterID) {
 		return forbidden("Only the uploader, requester or a purchase approver may open receipts")
@@ -871,30 +886,14 @@ func (c *Ctx) lifecycle(action string) error {
 		}
 		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if action == "submit" && r.RequesterID != u.ID {
 			return forbidden("Only requester may submit")
 		}
 		now := c.S.nowMs()
-		if action == "approve" || action == "deny" {
-			if in.To == "approved" && r.RequesterID == u.ID {
-				return forbidden("You cannot approve your own request")
-			}
-			var comment *string
-			if in.Comment != "" {
-				cm := in.Comment
-				comment = &cm
-			}
-			if err := w.InsertApproval(ctx, store.Approval{ID: auth.UUID(), RequestID: r.ID, DirectorID: u.ID, Decision: in.To, Comment: comment, CreatedAt: store.Ms(now)}); err != nil {
-				return err
-			}
-			if in.To == "approved" && r.Type == purchases.ClubPurchase {
-				payload := fmt.Sprintf(`{"vendor":%q,"itemUrl":%s,"quantity":%d,"totalCents":%d}`, r.Vendor, jsonStrOrNull(r.ItemURL), r.Quantity, r.TotalCents)
-				if err := w.InsertJob(ctx, store.Job{ID: auth.UUID(), RequestID: r.ID, Status: "queued", PayloadJSON: &payload, CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)}); err != nil {
-					return err
-				}
-			}
+		if action == "approve" && r.RequesterID == u.ID {
+			return forbidden("You cannot approve your own request")
 		}
 		// Through /transition, "approved" only sends a request being bought back (the purchase
 		// fell through or a claim went stale); a decision on a submitted request is /approve.
@@ -904,8 +903,24 @@ func (c *Ctx) lifecycle(action string) error {
 		if action == "transition" && in.To == "approved" && r.RequesterID == u.ID {
 			return forbidden("Another purchase approver must send your request back")
 		}
-		if !purchases.CanTransition(r.Type, r.Status, in.To) {
+		decision := action == "approve" || action == "deny"
+		if (decision && r.Status != "submitted") || !purchases.CanTransition(r.Type, r.Status, in.To) {
 			return fail(409, "invalid_transition", fmt.Sprintf("Cannot move %s to %s", r.Status, in.To))
+		}
+		if decision {
+			var comment *string
+			if in.Comment != "" {
+				cm := in.Comment
+				comment = &cm
+			}
+			if err := w.InsertApproval(ctx, store.Approval{ID: auth.UUID(), RequestID: r.ID, DirectorID: u.ID, Decision: in.To, Comment: comment, CreatedAt: store.Ms(now)}); err != nil {
+				return err
+			}
+			if in.To == "approved" && r.Type == purchases.ClubPurchase {
+				if err := w.InsertJob(ctx, store.Job{ID: auth.UUID(), RequestID: r.ID, Status: "queued", CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)}); err != nil {
+					return err
+				}
+			}
 		}
 		if paysOut(in.To) && r.RequesterID == u.ID {
 			return forbidden("Another purchase approver must settle or close your request")
@@ -925,14 +940,10 @@ func (c *Ctx) lifecycle(action string) error {
 			}
 		}
 		switch {
-		case in.To == "cancelled":
-			if err := w.MoveJobs(ctx, r.ID, []string{"queued", "claimed", "held"}, "cancelled", now); err != nil {
-				return err
-			}
-		case in.To == "approved" && r.Status == "fulfilling":
-			// Sending a request back to approved cancels its held or claimed job (never re-queued,
+		case in.To == "cancelled", in.To == "approved" && r.Status == "fulfilling":
+			// Sending a request back to approved cancels its job, a queued one too (never re-queued,
 			// so nothing is bought twice); a director can buy it by hand from there.
-			if err := w.MoveJobs(ctx, r.ID, []string{"held", "claimed"}, "cancelled", now); err != nil {
+			if err := w.MoveJobs(ctx, r.ID, []string{"queued", "claimed", "held"}, "cancelled", now); err != nil {
 				return err
 			}
 		case in.To == "fulfilled":
@@ -1012,13 +1023,6 @@ func nilIfEmpty(s string) any {
 		return nil
 	}
 	return s
-}
-
-func jsonStrOrNull(s *string) string {
-	if s == nil {
-		return "null"
-	}
-	return fmt.Sprintf("%q", *s)
 }
 
 // payout records paying a reimbursement (debit payable, credit checking) when it closes.

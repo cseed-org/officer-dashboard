@@ -94,8 +94,8 @@ func TestSettlementAmountIsBounded(t *testing.T) {
 }
 
 // A request stuck in "buying" (a manual move or a stale agent claim) goes back to approved:
-// allowedTransitions offers it and the API accepts it, the claimed job is cancelled, and a
-// queued job is only listed to the agent while its request is approved.
+// allowedTransitions offers it and the API accepts it, and whatever job it had (queued or
+// claimed) is cancelled, so the agent cannot buy what an approver then buys by hand.
 func TestBuyingRequestGoesBackToApproved(t *testing.T) {
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "agent", "scopes": []string{"agent:jobs"}}, e.director())).str("plaintext")
@@ -113,10 +113,17 @@ func TestBuyingRequestGoesBackToApproved(t *testing.T) {
 		t.Fatal("approved not offered")
 	}
 	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "approved"}, e.director()))
-	if findJob(e.get("/api/agent/jobs", bearer(token)), id) != jobID {
-		t.Fatal("queued job not listed again once approved")
+	if findJob(e.get("/api/agent/jobs", bearer(token)), id) != "" {
+		t.Fatal("the agent is offered a job the screen says is cancelled")
 	}
+	if st := e.scalar(`SELECT status FROM fulfillment_jobs WHERE id=?`, jobID); st != "cancelled" {
+		t.Fatalf("queued job %v after send-back", st)
+	}
+	expectStatus(t, "claim after send-back", e.post("/api/agent/jobs/"+jobID+"/claim", nil, bearer(token)), 409)
 	// Claimed by the agent, then sent back: the claim is cancelled, so nothing is bought twice.
+	id = e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
+	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
+	jobID = findJob(e.get("/api/agent/jobs", bearer(token)), id)
 	e.mustOK(e.post("/api/agent/jobs/"+jobID+"/claim", nil, bearer(token)))
 	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "approved"}, e.director()))
 	if st := e.scalar(`SELECT status FROM fulfillment_jobs WHERE id=?`, jobID); st != "cancelled" {
