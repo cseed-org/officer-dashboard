@@ -79,6 +79,7 @@ export function endpointCoverage(endpoints, { succeeded, refused }, { errorOnly,
   report('endpoints with no successful call', names.filter((name) => !succeeded.has(name) && !listed.includes(name)));
   report('endpoints listed as error-only that gave no expected error', Object.keys(errorOnly).filter((name) => endpoints[name] && !succeeded.has(name) && !refused.has(name)));
   report('endpoints on an exception list that do succeed, so take them off it', listed.filter((name) => succeeded.has(name)));
+  report('exceptions without a reason', [...Object.entries(errorOnly), ...Object.entries(notCalled)].filter(([, reason]) => typeof reason !== 'string' || !reason.trim()).map(([name]) => name));
   report('exceptions that name no endpoint', listed.filter((name) => !endpoints[name]));
   const onlyRefused = names.filter((name) => refused.has(name) && !succeeded.has(name)).length;
   return { problems, succeeded: succeeded.size, errorOnly: onlyRefused, notCalled: names.length - succeeded.size - onlyRefused };

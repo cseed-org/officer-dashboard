@@ -100,6 +100,11 @@ test('an endpoint only ever called to get an error does not count as covered', (
   assert.deepEqual(run(['list', 'save'], [], exceptions).problems, ['endpoints listed as error-only that gave no expected error: sync (GET /api/sync)']);
   assert.deepEqual(run(['list', 'save', 'sync', 'login'], ['sync'], exceptions).problems, ['endpoints on an exception list that do succeed, so take them off it: sync (GET /api/sync), login (GET /api/login)']);
   assert.deepEqual(run(['list', 'save', 'sync', 'login'], [], { notCalled: { gone: 'x' } }).problems, ['exceptions that name no endpoint: gone']);
+  // A name with no reason is not an exception, on either list.
+  for (const blank of ['', '  ', undefined]) {
+    assert.deepEqual(run(['list', 'save'], ['sync'], { ...exceptions, errorOnly: { sync: blank } }).problems, ['exceptions without a reason: sync (GET /api/sync)']);
+    assert.deepEqual(run(['list', 'save'], ['sync'], { ...exceptions, notCalled: { login: blank } }).problems, ['exceptions without a reason: login (GET /api/login)']);
+  }
 });
 
 test('M-149: undeclared fields at every depth fail while declared arbitrary records survive', () => {
