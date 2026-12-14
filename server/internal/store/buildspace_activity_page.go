@@ -12,6 +12,7 @@ import (
 // dashboard signals remain complete. Only completed history is paged.
 type BuildspaceActivityPage struct {
 	WeekStart, WeekDue string
+	Today              string // read only with Visibility, for check-in completion
 	Cursor             string
 	PersonID, MentorID string
 	Visibility         []string
@@ -31,9 +32,10 @@ func (q *Queries) BuildspaceMentorPage(ctx context.Context, page BuildspaceActiv
 }
 
 // Check-in completion is visible independently of a note's body visibility. Read
-// only person IDs, keeping hidden notes out of both the payload and history cursor.
+// only person IDs, keeping hidden notes out of both the payload and history cursor. An entry
+// dated after today does not finish the week early, like the officers' check-in signal.
 func weeklyDoneScope(scope string, args []any, p BuildspaceActivityPage) (string, []any) {
-	args = append(append([]any{}, args...), p.WeekStart, p.WeekDue)
+	args = append(append([]any{}, args...), p.WeekStart, p.Today)
 	scope += ` AND a.kind='weekly' AND a.person_id IS NOT NULL AND a.date>=? AND a.date<=?`
 	if p.PersonID != "" {
 		scope += ` AND a.person_id=?`

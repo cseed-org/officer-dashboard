@@ -148,7 +148,7 @@ Portal endpoints (`/api/portal`, portal cookie):
 | `GET /api/portal/invite?token=` | public | Invite preview for the join page. |
 | `GET /api/portal/me` | any account | Account, kind, cohort, onboarding state, `officer: boolean` (an officer session is also present). |
 | `POST /api/portal/logout` | any account | Ends the portal session. |
-| `GET /api/portal/builder` | builder | Dashboard: cohort, person, project, teammates, mentors (name, org, topics), team-visible activity, schedule/week, own this-week status, and `joinable` projects while not onboarded. |
+| `GET /api/portal/builder` | builder | Dashboard: cohort, person, project, teammates, mentors (name, org, topics), team-visible activity, schedule/week, own this-week status (an entry dated ahead counts from its date), and `joinable` projects while not onboarded. |
 | `POST /api/portal/builder/onboarding` | builder, not onboarded, cohort active | See Onboarding. |
 | `PATCH /api/portal/builder/profile` | builder | Name, pronouns, designation, bio. |
 | `PATCH /api/portal/builder/project` | builder | Name, description, track, stage, links of their own project (not mentors). |

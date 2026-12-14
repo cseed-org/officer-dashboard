@@ -474,13 +474,6 @@ func weekStatus(b *store.Buildspace, sched store.BuildspaceSchedule, p *store.Bu
 	if b.WeeklyDone[p.ID] {
 		return "done"
 	}
-	for _, a := range b.Activity {
-		// Only entries dated through today count, like the officers' check-in signal; a
-		// future-dated entry does not finish this week early.
-		if a.Kind == "weekly" && a.PersonID != nil && *a.PersonID == p.ID && a.Date >= sched.Week.Start && a.Date <= sched.Week.Due && a.Date <= sched.Today {
-			return "done"
-		}
-	}
 	if sched.PastDue {
 		return "past-due"
 	}
@@ -553,7 +546,7 @@ func (c *Ctx) portalBuilder() error {
 		return err
 	}
 	person := deref(s.account.PersonID)
-	register, err := q.BuildspaceCohortPage(c.Context(), deref(s.account.CohortID), store.BuildspaceActivityPage{WeekStart: sched.Week.Start, WeekDue: sched.Week.Due, Cursor: activityCursor, PersonID: person, SkipActivity: s.account.PersonID == nil, Visibility: []string{"team"}})
+	register, err := q.BuildspaceCohortPage(c.Context(), deref(s.account.CohortID), store.BuildspaceActivityPage{WeekStart: sched.Week.Start, WeekDue: sched.Week.Due, Today: sched.Today, Cursor: activityCursor, PersonID: person, SkipActivity: s.account.PersonID == nil, Visibility: []string{"team"}})
 	if err != nil {
 		return err
 	}
@@ -964,7 +957,7 @@ func (c *Ctx) portalMentor() error {
 	if err != nil {
 		return err
 	}
-	b, err := q.BuildspaceMentorPage(c.Context(), store.BuildspaceActivityPage{WeekStart: sched.Week.Start, WeekDue: sched.Week.Due, Cursor: activityCursor, MentorID: deref(s.account.ContactID), Visibility: []string{"team", "mentors"}})
+	b, err := q.BuildspaceMentorPage(c.Context(), store.BuildspaceActivityPage{WeekStart: sched.Week.Start, WeekDue: sched.Week.Due, Today: sched.Today, Cursor: activityCursor, MentorID: deref(s.account.ContactID), Visibility: []string{"team", "mentors"}})
 	if err != nil {
 		return err
 	}

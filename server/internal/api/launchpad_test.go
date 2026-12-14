@@ -600,3 +600,29 @@ func TestLaunchpadArchiveRestoreDeleteAndExclusions(t *testing.T) {
 	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/people/new-b", nil, director))
 	expectStatus(t, "move across cohorts", e.do("PUT", "/api/buildspace-launchpad/people/bs-person-13", map[string]any{"name": "Rowan", "projectId": "bs-moss", "joinedOn": "2026-03-30"}, officer), 409)
 }
+
+// An entry dated later this week does not finish the week before that day, in either portal.
+func TestFutureWeeklyEntryLeavesPortalWeekAwaiting(t *testing.T) {
+	e := newEnv(t)
+	e.exec(`DELETE FROM buildspace_launchpad_activity WHERE person_id='bs-person-01' AND kind='weekly'`)
+	alex := e.portalLogin("lp-account-alex")
+	e.mustOK(e.post("/api/portal/builder/activity", map[string]any{"kind": "weekly", "date": "2026-11-01", "body": "Planned for tomorrow", "status": "on-track"}, alex))
+	week := func() (string, string) {
+		builder := e.mustOK(e.get("/api/portal/builder", alex)).str("thisWeek")
+		for _, p := range e.mustOK(e.get("/api/portal/mentor", e.portalLogin("lp-account-maya"))).list("projects") {
+			for _, v := range p.(map[string]any)["builders"].([]any) {
+				if b := v.(map[string]any); b["id"] == "bs-person-01" {
+					return builder, b["thisWeek"].(string)
+				}
+			}
+		}
+		return builder, ""
+	}
+	if b, m := week(); b != "awaiting" || m != "awaiting" {
+		t.Fatalf("before the entry's date: builder %q mentor %q", b, m)
+	}
+	e.clock = e.clock.Add(23 * time.Hour)
+	if b, m := week(); b != "done" || m != "done" {
+		t.Fatalf("on the entry's date: builder %q mentor %q", b, m)
+	}
+}
