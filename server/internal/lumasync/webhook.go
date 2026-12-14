@@ -157,6 +157,11 @@ func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, 
 		if e.Status == "cancelled" {
 			return id, "unchanged", nil
 		}
+		if int64(e.UpdatedAt) > signed.UnixMilli() {
+			// The dashboard's edit is newer: it keeps its status. There is nothing to send, an update
+			// does not bring back an event cancelled on Luma.
+			return id, "dashboard newer", history(ctx, w, "event.luma_conflict", id, map[string]any{"status": e.Status}, map[string]any{"status": "cancelled", "source": "luma", "kept": "dashboard"}, now)
+		}
 		if err := w.UpdateEvent(ctx, id, store.EventPatch{Status: store.Opt[string]{Set: true, V: "cancelled"}}, now); err != nil {
 			return id, "", err
 		}
