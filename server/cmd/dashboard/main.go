@@ -72,6 +72,10 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		setup.Version = version
 		return setup.Main(args[1:], getenv, stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "version" {
+		fmt.Fprintln(stdout, version)
+		return 0
+	}
 	resolved, warnings, err := resolveSettings(getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, "invalid application secret file configuration:", err)
@@ -128,8 +132,6 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return accessSyncCmd(args, getenv, stdout, stderr, accesssync.DefaultBaseURL)
 	case "luma-check":
 		return lumaCheckCmd(args, getenv, stdout, stderr, "")
-	case "version":
-		fmt.Fprintln(stdout, version)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|accept-sealing-key|provision-leadership|healthcheck|mcp-check|luma-check|drive-backup|access-sync|setup|verify-discord|version]\n", cmd)
 		return 2
