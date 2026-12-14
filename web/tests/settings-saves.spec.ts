@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { mockAdvanced } from './advanced-fixtures';
-import { settingsDialog, settingsPanel } from './settings-helpers';
+import { openSection, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
 const CLUB = { orgName: 'Sample club', clubTimezone: 'UTC', location: 'Seattle', websiteUrl: 'https://old.example/web', notionUrl: 'https://old.example/notion', driveUrl: 'https://old.example/drive', websiteIcon: '', notionIcon: '', driveIcon: '' };
 
@@ -37,4 +37,29 @@ test('saving club details sends only the field that changed', async ({ page }) =
   await bar.getByRole('button', { name: 'Save' }).click();
   await expect(bar).toHaveCount(0);
   expect(sent).toEqual([{ location: 'Tacoma' }]);
+});
+
+test('without a clipboard, copying in Settings says to select the text', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // As on a plain http address.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+  await mockAdvanced(page, 'owner', { overrides: { '/api/admin/tokens': { tokens: [] } } });
+  await page.goto('/settings#drive');
+  await openSection(page, 'Setup details');
+  const line = settingsDialog(page).locator('.scode').first();
+  await line.getByRole('button').click();
+  await expect(line.getByRole('status')).toHaveText('Select it to copy');
+
+  const token = { id: 't1', name: 'Scraper', prefix: 'cseed_abcdef', scopes: ['ingest:luma'], createdBy: { id: 'test', name: 'Sample officer', avatarUrl: null }, createdAt: '2026-12-01T18:00:00.000Z', lastUsedAt: null, expiresAt: null, revokedAt: null };
+  await page.route('**/api/admin/tokens', (route) => route.request().method() === 'POST' ? route.fulfill({ json: { token, plaintext: 'cseed_sample-token-for-the-test' } }) : route.fallback());
+  const panel = await openSettings(page, 'service-tokens');
+  await panel.locator('[data-admin-create]').click();
+  const drawer = page.locator('#create-token[open]');
+  await drawer.getByLabel('Name', { exact: true }).fill('Scraper');
+  await drawer.getByRole('checkbox', { name: /ingest:luma/ }).check();
+  await drawer.getByRole('button', { name: 'Create token' }).click();
+  await panel.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(panel.getByText('Select it to copy')).toBeVisible();
+  expect(errors).toEqual([]);
 });

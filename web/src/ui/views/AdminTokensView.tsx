@@ -13,6 +13,7 @@ import { DotLabel } from '../components/people';
 import { Async, Empty, errorMessage, Loading, Notice } from '../components/states';
 import { useSettingsStep } from '../settings/form';
 import { usePlace } from '../settings/place';
+import { copyText } from './buildspace/launchpad';
 
 const SCOPE_INFO: Record<ServiceTokenScope, string> = {
   'ingest:buildspace': 'post builder weekly check-ins (Discord bot)',
@@ -133,7 +134,7 @@ export default function AdminTokensView() {
 }
 
 function NewSecret({ name, plaintext, onDone }: { name: string; plaintext: string; onDone: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null);
   return (
     <section class="secret-panel" aria-labelledby="secret-h" role="alert">
       <div class="secret-panel-head">
@@ -144,24 +145,14 @@ function NewSecret({ name, plaintext, onDone }: { name: string; plaintext: strin
       </div>
       <div class="secret">
         <code data-secret>{plaintext}</code>
-        <button
-          type="button"
-          class="btn btn--primary"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(plaintext);
-              setCopied(true);
-            } catch {
-              setCopied(false);
-            }
-          }}
-        >
+        <button type="button" class="btn btn--primary" onClick={async () => setCopied(await copyText(plaintext))}>
           {copied ? 'Copied' : 'Copy'}
         </button>
         <button type="button" class="btn" onClick={onDone}>
           Done
         </button>
       </div>
+      {copied === false && <p class="small flush">That couldn’t be copied. Select it to copy.</p>}
     </section>
   );
 }
