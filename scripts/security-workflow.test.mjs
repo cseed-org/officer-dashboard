@@ -30,3 +30,12 @@ test('dependency review, doc links and the PR title run inside the required npm-
   const standalone = load('pr-title.yml').jobs['pr-title'].steps[0];
   assert.deepEqual([title.run, title.env], [standalone.run, standalone.env], 'the same rule as pr-title.yml');
 });
+
+test('CodeQL reads every command, the Python host scripts and the workflows', () => {
+  const { analyze } = load('codeql.yml').jobs;
+  assert.equal(analyze.name, 'CodeQL (${{ matrix.language }})');
+  assert.deepEqual(analyze.strategy.matrix, { language: ['go', 'javascript-typescript', 'python', 'actions'] });
+  const init = analyze.steps.find((step) => step.uses?.startsWith('github/codeql-action/init@'));
+  assert.equal(init.with['build-mode'], "${{ matrix.language == 'go' && 'manual' || 'none' }}");
+  assert.match(analyze.steps.find((step) => step.run).run, /go build \.\/cmd\/\.\.\.$/);
+});
