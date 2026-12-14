@@ -65,15 +65,20 @@ func TestJobDetailsConstantQueriesAndParity(t *testing.T) {
 	}
 	// Grow actual independent requests, rather than repeating a single ID in the batch.
 	base := requests[0]
-	for i := 0; i < 200; i++ {
-		r := base
-		r.ID = fmt.Sprintf("perf-request-%03d", i)
-		r.Status = "approved"
-		r.RequesterID = "user-priya"
-		if err := e.db.Write(ctx, func(q *store.Queries) error { _, err := q.InsertRequest(ctx, r, 2027); return err }); err != nil {
-			t.Fatal(err)
+	if err := e.db.Write(ctx, func(q *store.Queries) error {
+		for i := 0; i < 200; i++ {
+			r := base
+			r.ID = fmt.Sprintf("perf-request-%03d", i)
+			r.Status = "approved"
+			r.RequesterID = "user-priya"
+			if _, err := q.InsertRequest(ctx, r, 2027); err != nil {
+				return err
+			}
+			jobs = append(jobs, store.Job{ID: r.ID, RequestID: r.ID, Status: "queued"})
 		}
-		jobs = append(jobs, store.Job{ID: r.ID, RequestID: r.ID, Status: "queued"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	jobs = jobs[len(jobs)-200:]
 	for _, n := range []int{1, 50, 200} {
