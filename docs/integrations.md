@@ -408,7 +408,10 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
 - **Luma Plus.** The API key is pasted in Settings and saved as the managed secret file
   `luma-api-key` (never shown again, never logged, not in backups); **Test** calls
   `GET /v1/api-keys/get-self`. Publishing an event creates the Luma event (name, time and
-  zone, location, Markdown description, cover); later edits update it. **Register webhook**
+  zone, location, Markdown description, cover); later edits update it. A draft, cancelled or
+  undated event is never published, also when an earlier try still waits to be repeated. An event
+  cancelled here that is on Luma gets no more changes and stays up there; its page here says to
+  cancel it in Luma too. **Register webhook**
   makes Luma post `event.updated`, `event.canceled`, `guest.registered` and `guest.updated` to
   `POST /api/hooks/luma`, signed with a secret saved as `luma-webhook-secret`; deliveries are
   verified, deduplicated by `Webhook-Id`, and older than 5 minutes refused. A change made on

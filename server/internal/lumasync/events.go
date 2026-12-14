@@ -83,9 +83,14 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 		return err
 	}
 	now := s.ms()
-	if plan == PlanPlus && (e.Status == "published" || l.lumaID != "") && e.StartsAt != "" {
-		if _, err := db.ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending) VALUES(?, 1)
-			ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL`, eventID); err != nil {
+	if plan == PlanPlus {
+		if !wantsPush(e, l) {
+			err = unqueue(ctx, w, eventID)
+		} else {
+			_, err = db.ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending) VALUES(?, 1)
+				ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL`, eventID)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -93,6 +98,19 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 		return checkSoon(ctx, w, eventID, now)
 	}
 	return nil
+}
+
+// wantsPush says whether Plus sends the event to Luma: a published event, or one that is on Luma
+// already. Never one without a date, and never a cancelled one: what is on Luma then stays up until
+// an officer cancels it there.
+func wantsPush(e *store.Event, l link) bool {
+	return e.StartsAt != "" && e.Status != "cancelled" && (e.Status == "published" || l.lumaID != "")
+}
+
+// unqueue drops a push that waits, with the error of its last try.
+func unqueue(ctx context.Context, w *store.Queries, eventID string) error {
+	_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, sync_error = NULL WHERE event_id = ? AND push_pending = 1`, eventID)
+	return err
 }
 
 // UnlinkPublishes reports whether taking out the event's pasted link makes Luma Plus publish a new
