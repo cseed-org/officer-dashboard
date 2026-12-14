@@ -40,6 +40,8 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   // Inviting an existing account is refused with a clear reason.
   await page.locator('[data-open-invite]').click();
   const d = openDialog(page);
+  await d.locator('[data-send-invite]').click();
+  await expect(d.locator('#inv-name-error')).toBeVisible();
   await d.getByLabel('Name').fill('Priya');
   await d.getByLabel('Discord user ID').fill('100000000000000002');
   await d.locator('[data-invite-school-email]').fill('priya.again@example.org');

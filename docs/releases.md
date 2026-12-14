@@ -118,15 +118,15 @@ A published release has three parts, none built by hand:
 | Release package `officer-dashboard-X.Y.Z.tar.gz`, `.zip` and `SHA256SUMS` | release assets, linked from a **Downloads** section in the notes | `release-package.yml` |
 
 The package is the tagged source: app, scripts, tests and every Markdown doc. It
-leaves out the screenshots (`docs/evidence` and the images under `web/design`),
-which are most of the repository's size; the images the app serves
-(`web/public`) stay. In the packaged docs, links into `docs/evidence` point at
+leaves out the screenshots (the images under `web/design`, and `docs/evidence`
+in tags up to `v1.1.1`); the images the app serves (`web/public`),
+the README's dark logo and the mock-ups' photos stay. In the packaged docs, links into `docs/evidence` point at
 GitHub at the release tag, so they still open. It holds no binary and no image
 tarball: the app image stays on GHCR.
 
 The exclusion list is the `export-ignore` lines in `.gitattributes`, and nowhere
 else: `scripts/release-package.mjs` packages what `git archive` exports. It then
-refuses to continue if an image sits outside `web/public` or the package passes
+refuses to continue if any other image is in it or the package passes
 15 MB, so a new screenshot folder fails the packaging run instead of quietly
 growing the download. Fix that by adding an `export-ignore` line.
 

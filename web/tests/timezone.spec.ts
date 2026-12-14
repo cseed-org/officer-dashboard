@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { devSignIn, fillWhen, overflow, settle } from './helpers';
 import { openSettings, settingsDialog } from './settings-helpers';
-import { mkdirSync } from 'node:fs';
+import { shotsDir } from './shots';
 
 const save = (page: Page) => page.locator('[data-settings-bar]').getByRole('button', { name: 'Save', exact: true }).click();
 /** Settings stays on a panel until its save is done. */
@@ -71,11 +71,11 @@ test('an officer with Organization settings manages club location; settings fit 
   await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
   if (info.project.name === 'tablet') return;
   await openSettings(page, 'appearance');
-  mkdirSync('design/shots/v04', { recursive: true });
+  const shots = shotsDir('timezone');
   for (const theme of ['light', 'dark'] as const) {
     await pickTheme(page, theme);
     expect(await overflow(page)).toEqual([]);
-    await page.screenshot({ path: `design/shots/v04/timezone-${info.project.name === 'phone' ? '390' : '1440'}-${theme}.png`, fullPage: true });
+    if (shots) await page.screenshot({ path: `${shots}/timezone-${info.project.name === 'phone' ? '390' : '1440'}-${theme}.png`, fullPage: true });
   }
   await pickTheme(page, 'light');
 });

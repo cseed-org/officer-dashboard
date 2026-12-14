@@ -170,11 +170,13 @@ test('evidence links are rewritten wherever Markdown can hold them', () => {
   }
 });
 
-test('packaging fails when an image sits outside web/public', (t) => {
-  const dir = fixture(t, { 'docs/new-shots/page.png': PNG, 'web/src/hero.JPG': PNG });
+test('packaging fails on an image outside web/public that is not one of the four allowed', (t) => {
+  const dir = fixture(t, { 'docs/new-shots/page.png': PNG, 'web/src/hero.JPG': PNG, 'docs/images/cseed-logo-white.png.bak.png': PNG, 'web/design/images/brand/extra.mp4': PNG });
   assert.throws(() => build(dir), (error) => {
     assert.match(error.message, /docs\/new-shots\/page\.png/);
     assert.match(error.message, /web\/src\/hero\.JPG/);
+    assert.match(error.message, /cseed-logo-white\.png\.bak\.png/);
+    assert.match(error.message, /brand\/extra\.mp4/);
     assert.match(error.message, /export-ignore/);
     return true;
   });
@@ -258,7 +260,7 @@ test('the Downloads section is added once and replaced on a rerun', () => {
 const skipWithoutGit = !existsSync(path.join(root, '.git')) && !process.env.GITHUB_ACTIONS && 'not a git checkout';
 
 // Skipped in an unpacked release package, which has no git history to archive.
-test('this repository at HEAD packages without screenshots and with its docs links rewritten', { skip: skipWithoutGit }, (t) => {
+test('this repository at HEAD packages without screenshots and with docs links that open', { skip: skipWithoutGit }, (t) => {
   const out = mkdtempSync(path.join(tmpdir(), 'release-package-head-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   const result = buildPackage({ cwd: root, ref: 'HEAD', outDir: out, repo: REPO, snapshot: true });
@@ -269,14 +271,15 @@ test('this repository at HEAD packages without screenshots and with its docs lin
   assert.ok(files.every((file) => file.startsWith(prefix)), 'one top-level folder named for the version');
   const names = files.map((file) => file.slice(prefix.length));
   assert.deepEqual(names.filter((file) => file.startsWith('docs/evidence')), [], 'no docs/evidence');
-  assert.deepEqual(names.filter((file) => file.startsWith('web/design/') && /\.(png|jpe?g|gif|webp|svg)$/i.test(file)), [], 'no images under web/design');
+  assert.deepEqual(names.filter((file) => /\.(png|jpe?g|gif|webp|svg)$/i.test(file) && !file.startsWith('web/public/')).sort(), ['docs/images/cseed-logo-white.png',
+    'web/design/images/brand/buildher-tall.webp', 'web/design/images/brand/buildher-wide.webp', 'web/design/images/brand/community-tall.webp'], 'no screenshots');
   assert.ok(names.some((file) => file.startsWith('web/design/') && file.endsWith('.html')), 'web/design keeps its mock-up pages');
   assert.ok(names.includes('web/public/favicon.ico') && names.some((file) => /^web\/public\/.*\.png$/.test(file)), 'web/public images stay');
   for (const kept of ['README.md', 'scripts/setup', 'scripts/release-package.mjs', 'server/go.mod', 'web/package.json', 'docs/releases.md']) {
     assert.ok(names.includes(kept), `${kept} is in the package`);
   }
   const mcp = tarRead(out, `officer-dashboard-${version}.tar.gz`, `${prefix}docs/mcp.md`);
-  assert.match(mcp, new RegExp(`\\]\\(https://github\\.com/cseed-org/officer-dashboard/blob/${result.commit}/docs/evidence/mcp-agents/README\\.md\\)`));
+  assert.ok(mcp.includes('](https://github.com/cseed-org/officer-dashboard/blob/v1.1.1/docs/evidence/mcp-agents/README.md)'), 'the archive link is kept as written');
   assert.doesNotMatch(mcp, /\]\(evidence\//);
   assert.ok(result.unpackedBytes < 15 * 1024 * 1024, `unpacked size ${result.unpackedBytes} stays under 15 MB`);
 });
