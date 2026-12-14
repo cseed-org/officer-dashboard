@@ -48,7 +48,8 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   const [tick, setTick] = useState(0);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [resizing, setResizing] = useState<Resize | null>(null);
-  const [removed, setRemoved] = useState<Placement[] | null>(null);
+  /** The last removal, undoable until the next change to the layout. */
+  const [removed, setRemoved] = useState<{ id: string; before: Placement[]; after: Placement[] } | null>(null);
   const previewSize = useGridResize();
   const pendingDrag = useRef<Drag | null>(null);
   const captured = useRef<{ element: HTMLElement; id: number } | null>(null);
@@ -346,11 +347,10 @@ export default function WidgetGrid({ children, entering = false }: { children: (
       document.body.appendChild(ghost);
       ghost.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.94)' }], { duration: 160 }).finished.finally(() => ghost.remove());
     }
-    setRemoved(layout);
     // Widgets below rise, and a later widget that fits the freed spot fills it.
     const kept = layout!.filter((p) => p.id !== id);
     const next = gridWidth ? settle(kept, gridWidth) : kept;
-    setLayout(next);
+    setLayout(next); setRemoved({ id, before: layout!, after: next });
     setLive(`Removed ${title(id)}`);
     const neighbour = next[Math.min(i, next.length - 1)];
     focusAfter.current = neighbour ? `[data-widget="${CSS.escape(neighbour.id)}"] .blk-handle` : '.blk-add';
@@ -392,7 +392,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
       </>}
       {error && <p class="small" role="alert">{error} {!loaded && <>Showing the default home. <button class="btn btn--small" onClick={() => setTick(tick + 1)}>Retry preferences</button></>}</p>}
     </div>
-    {editing && removed && <p role="status">Widget removed. <button class="btn btn--small" onClick={() => { setLayout(removed); setRemoved(null); }}>Undo</button></p>}
+    {editing && removed?.after === ((drag ?? resizing)?.snapshot ?? layout) && <p role="status">Widget removed. <button class="btn btn--small" onClick={() => { setLayout(removed.before); focusAfter.current = `[data-widget="${CSS.escape(removed.id)}"] .blk-handle`; }}>Undo</button></p>}
     <div class="blocks-wrap">
       <ul ref={grid} style={gridWidth ? { '--cols': gridColumns(gridWidth) } : undefined} data-layout-revision={layoutCommit.current.count} class={`blocks${editing ? ' is-editing' : ''}${entering ? ' is-entering' : ''}`} aria-label="Home widgets" onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={cancelPointer}>
         {/* First in the list so tiles paint over them: outlines show only in the grid's empty space. */}
