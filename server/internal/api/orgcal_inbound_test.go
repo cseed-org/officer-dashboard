@@ -212,3 +212,38 @@ func TestOrgInboundUsageLimitKeepsTheAddedGuest(t *testing.T) {
 		})
 	}
 }
+
+// Officers invited at another of their addresses, or who use a CSEED calendar, see the answer
+// Google has for them; the address the organizer used is not shown.
+func TestOrgInboundAnswersFollowTheOfficer(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
+	alternate := f.invite("partner@acme.com", "priya@uw.edu")
+	account := f.invite("partner@acme.com", "priya@example.org")
+	f.rsvp("primary", alternate, "priya@uw.edu", "accepted")
+	f.rsvp("primary", account, "priya@example.org", "tentative")
+	check := func(when string) {
+		t.Helper()
+		r := e.mustOK(e.get("/api/orgcal/events?from=2026-11-01&to=2026-12-01&cal=external", e.as("user-priya")))
+		want := map[string]string{e.inboundRow(alternate): "accepted", e.inboundRow(account): "tentative"}
+		for i := range r.list("events") {
+			if id := r.str("events", i, "id"); r.str("events", i, "myStatus") != want[id] {
+				t.Errorf("%s: %s is %v, want %s", when, id, r.at("events", i, "myStatus"), want[id])
+			}
+		}
+		if len(r.list("events")) != 2 || strings.Contains(string(r.Raw), "uw.edu") || strings.Contains(string(r.Raw), "officer-calendar.invalid") {
+			t.Error(when, string(r.Raw))
+		}
+	}
+	e.syncOrg(0)
+	check("email invites")
+	calendarOfficer(t, e)
+	check("CSEED calendar")
+	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "invites", "calendarEmail": "p.cal@example.org"}, e.as("user-priya")))
+	check("another calendar email")
+	// Filing it keeps the answers, in the reply too.
+	r := e.mustOK(e.do("PATCH", "/api/orgcal/events/"+e.inboundRow(alternate), map[string]any{"calendarKey": "internal"}, e.as("user-priya")))
+	if r.str("event", "myStatus") != "accepted" {
+		t.Error("after filing:", string(r.Raw))
+	}
+}
