@@ -748,7 +748,9 @@ call is made.
   that aren't plain emails, can't be approved.
 - **Checked by hand:** after the group changed outside the dashboard (`drift`) with nothing held,
   POST `/drift-checked` names the group the person saw (`plan.groupFingerprint`) and takes it as the
-  dashboard's own last state; 409 if it changed since. It is audited as `access.drift_checked`, and
+  dashboard's own last state; 409 if it changed since. That covers the whole group, while the plan
+  lists only plain emails: `plan.nonEmailRules` counts the other include rules, and the exclude and
+  require rules and the name are only in Cloudflare. It is audited as `access.drift_checked`, and
   a later hand edit sets `drift` again. With changes held, approving them settles it instead.
 - **Take over** (owners only, in the browser: never anyone else, an agent or a service token). The
   one exception to "only emails it added": after a restore an owner may record emails that are in

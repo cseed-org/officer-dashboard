@@ -15,7 +15,7 @@ import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
 
 const emptyPlan = (over: Partial<AccessSyncPlan> = {}): AccessSyncPlan => ({
   adds: [], removes: [], kept: [], missing: [], byHand: [], unrecorded: [], holds: [],
-  drift: false, preview: false, rulesBefore: 4, rulesAfter: 4, groupFingerprint: 'g'.repeat(64), fingerprint: 'f'.repeat(32), ...over,
+  drift: false, preview: false, rulesBefore: 4, rulesAfter: 4, groupFingerprint: 'g'.repeat(64), fingerprint: 'f'.repeat(32), nonEmailRules: 0, ...over,
 });
 
 const previewPlan = emptyPlan({
@@ -439,7 +439,8 @@ test('an invite’s email removed in Cloudflare by hand is restored from the inv
 test('a group changed by hand needs attention until someone with Approve sign-in changes has checked it', async ({ page }) => {
   const errors = watchErrors(page);
   const seen = 'd'.repeat(64);
-  const changed = (canManage: boolean) => base({ drift: true, canManage, plan: emptyPlan({ drift: true, groupFingerprint: seen, unrecorded: ['stranger@example.org'] }) });
+  // Someone also added an everyone rule: no list names it.
+  const changed = (canManage: boolean) => base({ drift: true, canManage, plan: emptyPlan({ drift: true, groupFingerprint: seen, unrecorded: ['stranger@example.org'], nonEmailRules: 1 }) });
   let current = changed(false);
   const sent = await mockSync(page, () => current);
   await devLogin(page, 'coordinator');
@@ -456,6 +457,9 @@ test('a group changed by hand needs attention until someone with Approve sign-in
   await page.reload();
   await settle(page);
   await expect(panel.locator('[data-access-sync-summary]')).toHaveText('Changed by hand');
+  const unlisted = panel.locator('[data-access-drift-unlisted]');
+  await expect(unlisted.locator('strong')).toHaveText('1');
+  await expect(unlisted).toContainText('exclude rules, require rules and the group’s name aren’t listed here: check them in Cloudflare');
   expect(await overflow(page)).toEqual([]);
   current = base({ canManage: true });
   await panel.getByRole('button', { name: 'I have checked it' }).click();

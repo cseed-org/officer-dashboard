@@ -32,7 +32,7 @@ func TestSummarizeEachState(t *testing.T) {
 		{"held", true, started(store.AccessSyncState{HeldPlan: str("{}")}), nil, "", SummaryHeld, "held for someone with Approve sign-in changes to approve"},
 		{"failing 20 minutes", true, started(store.AccessSyncState{FailingSince: ms(now.Add(-20 * time.Minute)), LastError: str("HTTP 503")}), nil, "", SummaryFailing, "HTTP 503"},
 		{"failing 5 minutes is still running", true, started(store.AccessSyncState{FailingSince: ms(now.Add(-5 * time.Minute))}), nil, "", SummaryRunning, "Running"},
-		{"drift", true, started(store.AccessSyncState{DriftAt: ms(now)}), nil, "", SummaryDrift, "by hand"},
+		{"drift", true, started(store.AccessSyncState{DriftAt: ms(now)}), nil, "", SummaryDrift, "by hand. Someone with Approve sign-in changes checks the group in Cloudflare"},
 		{"token refused", true, started(store.AccessSyncState{}), nil, "HTTP 401", SummaryToken, "refuses"},
 		{"token refused with a 403", true, started(store.AccessSyncState{}), nil, "HTTP 403", SummaryToken, "refuses"},
 		{"token not active", true, started(store.AccessSyncState{}), &TokenInfo{Status: "disabled"}, "", SummaryToken, "refuses"},

@@ -1290,6 +1290,8 @@ export const AccessSyncPlan = z.object({
   adds: z.array(AccessSyncItem), removes: z.array(AccessSyncItem), kept: z.array(AccessSyncItem), missing: z.array(AccessSyncItem),
   byHand: z.array(z.string()), unrecorded: z.array(z.string()), holds: z.array(AccessSyncHold),
   drift: z.boolean(), preview: z.boolean(), rulesBefore: z.number().int(), rulesAfter: z.number().int(), groupFingerprint: z.string(), fingerprint: z.string(),
+  /** Include rules that aren't plain emails (everyone, an email domain…): counted, not listed. */
+  nonEmailRules: z.number().int(),
 });
 export type AccessSyncPlan = z.infer<typeof AccessSyncPlan>;
 /** A pending invite whose email is in the dashboard's group: access granted before anyone signed in. */

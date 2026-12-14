@@ -133,6 +133,8 @@ type Plan struct {
 	GroupFingerprint string `json:"groupFingerprint"`
 	// Fingerprint names this exact plan; the approval quotes it.
 	Fingerprint string `json:"fingerprint"`
+	// NonEmailRules counts the include rules that aren't plain emails, which no list here names.
+	NonEmailRules int `json:"nonEmailRules"`
 }
 
 // The guards. Each is its own function so a test can prove it matters by replacing it with
@@ -216,15 +218,9 @@ var (
 			return nil
 		}
 		name := strings.ToLower(strings.TrimSpace(in.Group.Name))
-		other := 0
-		for _, r := range in.Group.Include {
-			if r.Email == "" {
-				other++
-			}
-		}
-		if name == "officers" || name == "launchpad" || other > 0 {
+		if name == "officers" || name == "launchpad" || p.NonEmailRules > 0 {
 			return &Hold{Guard: "group", Scope: "all", Approvable: false,
-				Reason: "The configured group \"" + in.Group.Name + "\" isn't the sync's own (" + itoa(len(in.Group.Include)) + " entries, " + itoa(other) +
+				Reason: "The configured group \"" + in.Group.Name + "\" isn't the sync's own (" + itoa(len(in.Group.Include)) + " entries, " + itoa(p.NonEmailRules) +
 					" not plain emails). Set the group ID in dashboard.env to a new group, never Officers or Launchpad."}
 		}
 		return nil
@@ -331,7 +327,9 @@ func Build(in *Input) *Plan {
 		drop[it.Email] = true
 	}
 	for _, r := range in.Group.Include {
-		if r.Email != "" && drop[r.Email] {
+		if r.Email == "" {
+			p.NonEmailRules++
+		} else if drop[r.Email] {
 			removed++
 		}
 	}

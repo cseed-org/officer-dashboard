@@ -351,6 +351,19 @@ test('Approve sign-in changes without Manage connections still reaches the panel
   expect(requests).not.toContain('/api/settings/backups');
 });
 
+test('a hand edit of the group is a red item for Approve sign-in changes alone, without the install status', async ({ page }) => {
+  const requests = await mockAdvanced(page, 'manager', { overrides: {
+    '/api/me': {
+      user: { id: 'test', name: 'Sample officer', role: 'officer', isOwner: false, avatarUrl: null, discordId: '100000000000000001', title: null },
+      permissions: ['approve_sign_in_changes'], onboarding: null, orgSetupRequired: false,
+    },
+    '/api/admin/access-sync': syncOn({ drift: true }),
+  } });
+  await page.goto('/settings');
+  await expect(listed(page, 'sign-in-list').locator('[data-count-badge="alert"]')).toHaveText('11 needs attention');
+  expect(requests).not.toContain('/api/setup/status');
+});
+
 /** An Officers page with no officers: enough for the page to render its directory. */
 const OFFICERS = { '/api/officers': { officers: [], subteams: [], canManage: true, canChangeRoles: true }, '/api/invites': { invites: [], dmConfigured: false, accessSync: true }, '/api/contacts': { items: [] } };
 

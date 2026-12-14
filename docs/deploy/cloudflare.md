@@ -430,7 +430,9 @@ How it stays safe:
   writes a second time to fix a surprise.
 - After you edit the group by hand, the **Cloudflare access** panel and the Officers page say so until
   someone with **Approve sign-in changes** presses **I have checked it** (or approves the changes that
-  wait on it). Another edit raises it again.
+  wait on it). Another edit raises it again. The panel counts the include rules that aren't plain
+  emails but doesn't list them, the exclude and require rules or the group's name: check those in
+  Cloudflare first.
 - Someone you remove from the group by hand stays removed and is flagged on the Officers page.
   Someone with **Approve sign-in changes** can press **Restore access** on that officer or invite (an owner's email needs an owner).
 

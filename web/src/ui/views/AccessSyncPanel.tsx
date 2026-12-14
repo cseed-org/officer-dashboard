@@ -246,6 +246,11 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
   const drift = s.drift && !held && (
     <div class="notice notice--negative" role="status" data-access-drift>
       <p>Someone changed this group in Cloudflare by hand. Check who is in it; until then the sync holds any removal.</p>
+      {plan && (
+        <p data-access-drift-unlisted>
+          Include rules that aren’t plain emails, such as everyone or an email domain: <strong>{plan.nonEmailRules}</strong>. Those, exclude rules, require rules and the group’s name aren’t listed here: check them in Cloudflare.
+        </p>
+      )}
       {s.canManage && plan && (
         <button class="btn" disabled={busy} data-access-drift-checked onClick={() => run(() => api('accessSyncDriftChecked', { body: { fingerprint: plan.groupFingerprint } }))}>
           I have checked it

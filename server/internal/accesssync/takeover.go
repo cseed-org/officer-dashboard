@@ -575,7 +575,7 @@ func (s *Service) DriftChecked(ctx context.Context, fingerprint string, authoriz
 			return err
 		}
 		if st.DriftAt == nil || st.HeldPlan != nil || plan == nil || plan.GroupFingerprint != fingerprint {
-			return refuse(409, "list_changed", "The group isn't as you saw it any more. Look again.")
+			return refuse(409, "list_changed", "The group, or what waits for approval, has changed since you looked. Look again.")
 		}
 		if err := w.PatchAccessSyncState(ctx, store.AccessStatePatch{DriftAt: store.Clear[int64](), GroupFingerprint: store.Set(fingerprint)}); err != nil {
 			return err
