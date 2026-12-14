@@ -161,3 +161,9 @@ test('10-home-010: a remount after Done shows the saved layout', async ({ page }
   await allow('manage_teams');
   await expect.poll(() => order(page)).toEqual(['kpi-budget', 'kpi-upcoming', 'kpi-checkin']);
 });
+
+test('10-home-013: the people list loads when the rest of Analytics failed', async ({ page }) => {
+  await page.route('**/api/analytics/people?*', (r) => json(r, { event: null, total: 0, named: 0, removed: 0, erased: 0, limit: 50, offset: 0, items: [] }));
+  await mount(page, 'Analytics', { me }, '?list=active');
+  await expect(page.locator('#analytics-people')).toContainText('Nobody here');
+});
