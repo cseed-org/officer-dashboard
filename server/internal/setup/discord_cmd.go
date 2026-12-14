@@ -234,7 +234,11 @@ func runDiscord(ctx context.Context, args []string, deps Deps) int {
 	} else if effBot != "" {
 		a, err := dc.Application(ctx, discord.Secret(effBot))
 		if discord.IsRejected(err) {
-			return fail("Discord refused the bot token: copy it again (Developer Portal → your app → Bot → Reset Token). Nothing was written.")
+			hint := "copy it again (Developer Portal → your app → Bot → Reset Token)"
+			if bot.here {
+				hint = "the stored token (secrets/app/discord-bot-token) is out of date; after Reset Token in the Developer Portal, replace it with `scripts/setup host --yes --rotate discord-bot-token --secret discord-bot-token=FILE`"
+			}
+			return fail("Discord refused the bot token: %s. Nothing was written.", hint)
 		}
 		if err != nil {
 			return fail("%v. Nothing was written.", err)

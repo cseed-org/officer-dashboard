@@ -952,3 +952,13 @@ func TestConnectLeavesOutANameAnEnvFileCannotHold(t *testing.T) {
 	checkSecretFile(t, h, "secrets/app/discord-webhook-url", h.f.Webhooks()[0].URL)
 	checkSecretFile(t, h, "secrets/backup/discord-webhook-url", h.f.Webhooks()[0].URL)
 }
+
+// A stored bot token wins over a given one, so a refused one needs host --rotate.
+func TestDiscordRefusedStoredBotTokenSaysHowToReplaceIt(t *testing.T) {
+	h := connected(t)
+	h.f.BotToken += "x" // reset in the Developer Portal
+	r := h.run(append([]string{"--deploy-dir", h.dir, "--yes"}, h.credentials()...)...)
+	if r.code != 1 || !strings.Contains(r.stderr, "scripts/setup host --yes --rotate discord-bot-token --secret discord-bot-token=FILE") {
+		t.Errorf("%d\n%s", r.code, r.stderr)
+	}
+}
