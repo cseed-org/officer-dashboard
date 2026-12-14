@@ -1181,7 +1181,7 @@ The job runs on startup and every 24 hours, with a four-minute deadline (manual 
 Membership_submissions in a transaction. Analytics queries fail independently per widget;
 last successful data remains available with an error and timestamp. Snapshots upsert by
 widget and UTC date. Account analytics cover the account; traffic/security cover the
-configured zone. Web Analytics reports seven days; other analytics report the prior 24 hours (D1 usage uses the previous UTC date). Demographics stay in the mirror and are never exposed in directory responses. Signup counts include today and 7/30-day windows. If a daily job collides with another operation, it retries in one minute.
+configured zone. Web Analytics reports seven days; other analytics report the prior 24 hours (D1 usage uses the previous UTC date). Demographics stay in the mirror and are never exposed in directory responses. Signup counts include today and 7/30-day windows, up to the last successful sync and by days in the club's time zone. If a daily job collides with another operation, it retries in one minute.
 Last sync timestamps are epoch milliseconds, nullable before the first success.
 
 Traffic requests, cache and bandwidth sync independently of security events. Security

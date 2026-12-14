@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"officerdashboard/internal/cfsync"
@@ -10,6 +11,7 @@ import (
 	"officerdashboard/internal/store"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMembersRolesValidationAndAudit(t *testing.T) {
@@ -251,5 +253,35 @@ func TestMembersExportUsesTheDirectoryOfficerFilter(t *testing.T) {
 	}
 	if strings.Contains(yes, "user-") {
 		t.Errorf("officer-only rows leaked into the member CSV:\n%s", yes)
+	}
+}
+
+// The days of "Joined today" are the club's: this sync ran at 7 pm on Nov 9 in Seattle, already Nov 10 in UTC.
+func TestMemberSignupsCountClubDays(t *testing.T) {
+	e := newEnv(t, func(cfg *Config) {
+		cfg.Cloudflare = &cfsync.Service{Client: cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"}), DB: cfg.DB}
+	})
+	ctx := context.Background()
+	synced := time.Date(2026, 11, 10, 3, 0, 0, 0, time.UTC).UnixMilli()
+	if err := e.db.Write(ctx, func(q *store.Queries) error {
+		for i, joined := range []string{
+			"2026-11-09", "2026-11-10T02:00:00Z", // today
+			"2026-11-09T05:00:00Z", "2026-11-03", // the evening before, and the first of 7 days
+			"2026-11-03 05:00:00", "2026-10-11", // the day before that, and the first of 30 days
+			"2026-10-11T05:00:00Z", "2026-11-10T04:00:00Z", "unknown", // too early, after the sync, unreadable
+		} {
+			if err := q.SaveMember(ctx, cloudflare.Person{ID: fmt.Sprint("m-", i), FirstName: "M", LastName: "X", JoinDate: joined}); err != nil {
+				return err
+			}
+		}
+		return q.SyncState(ctx, "members", &synced, "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := e.mustOK(e.get("/api/cloudflare/widgets", e.officer()))
+	for key, want := range map[string]int64{"today": 2, "last7Days": 4, "last30Days": 6, "members": 9} {
+		if got := r.num("widgets", 4, "data", key); got != want {
+			t.Errorf("%s = %d; want %d", key, got, want)
+		}
 	}
 }

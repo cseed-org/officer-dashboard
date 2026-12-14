@@ -501,7 +501,8 @@ func (c *Ctx) cloudflareWidgets() error {
 		var data any
 		if connected && last != nil {
 			if kind == "member-signups" {
-				counts, e := c.S.db.Read().MemberSignupCounts(c.Context(), *last)
+				q := c.S.db.Read()
+				counts, e := q.MemberSignupCounts(c.Context(), time.UnixMilli(*last).In(c.S.clubLocation(c.Context(), q)))
 				if e != nil {
 					return e
 				}
