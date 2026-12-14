@@ -251,6 +251,8 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   Esc or a stray click never loses what was typed. Slot
   clicks and drags are pointer only; keyboard users press **Create** or a month day's number (a
   button named "New meeting on <date>"). `?new=` carries the draft (`2027-03-10T14:00-15:30`).
+  An end earlier than the start is on the next day, as on the Events page, and the form says so;
+  a meeting that ends on any other day shows its own **End date**.
 - **Create** starts on today within the displayed week or month, otherwise on its first day.
   The phone month uses the selected day.
 - **Deadline / task:** **Create** → **Deadline / task** (`?new=YYYY-MM-DD&kind=deadline`) opens a smaller
