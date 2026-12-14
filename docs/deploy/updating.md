@@ -112,7 +112,8 @@ you approved.
 **If nothing changed,** the journal shows only the three systemd lines, with no
 "Production update succeeded" line, within a few seconds, and the version is the same. That means the host already runs the approved image:
 either nothing new was approved (step 2), or this exact version failed here before and
-is being skipped ([step 6](#6-when-an-update-fails)).
+is being skipped ([step 6](#6-when-an-update-fails)). A version that is only waiting for
+its next try says so in the journal.
 
 *If the command says the unit is not found,* the updater was never installed:
 
@@ -167,6 +168,8 @@ Installed from a release package instead of git? See
 
 The updater is built to leave you where you were:
 
+- **Before stopping anything,** it asks the backup Worker whether it would take a backup.
+  If not, the update ends there and the dashboard keeps running.
 - **Before switching,** it takes an encrypted backup and keeps a local copy of the
   database. It checks that the copy is complete before it goes on.
 - **If the new version does not become healthy,** it stops it, puts the database copy
@@ -175,12 +178,16 @@ The updater is built to leave you where you were:
   Discord, with the snapshot ID of the backup it took.
 - **It then skips that version** until a different one is approved, so a bad version
   is not retried every five minutes.
+- **If the version is not to blame,** because the backup or the new backup service failed,
+  it tries the same version again: at the next check, then after 1 hour, then every
+  6 hours. Discord says when the next try is.
 
 What to do:
 
 | What you see | What to do |
 | --- | --- |
 | Discord says the update failed and was rolled back | Nothing urgent: the old version is running. Get the problem fixed and a new version approved. To try the same version again after fixing a cause on the host: `python3 <install-dir>/scripts/update --retry` |
+| Discord says "Next try in … h at the earliest" | The backup or something else on the host keeps failing, and the old version is running. Fix the cause; the "Backup … failed" message just before it usually names it. Then wait for the next try, or start it: `python3 <install-dir>/scripts/update --retry` |
 | The journal says `Update failed: RuntimeError`, and Discord says "recovery required" or "rollback FAILED" | The update was interrupted halfway. **Do not delete any file to make it go again.** Follow [Interrupted update recovery](upgrade-existing.md#interrupted-update-recovery) |
 | The journal shows a registry or login error | Root's registry login expired: `docker login ghcr.io --username <your GitHub user>`, then step 3 again |
 | The dashboard is down and nothing was reported | `cd <install-dir>/server/deploy`, then `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps`, then [Troubleshooting](troubleshooting.md) |

@@ -135,7 +135,10 @@ Google Auth Platform → Clients → the web client, remove the redirect URI
 explains what the updater does and why.*
 
 Every five minutes `scripts/update` compares `:prod` to `prod-image.env`. On change it
-pulls the candidate by digest, stops the app and backup service to freeze writes, and requires a fresh
+pulls the candidate by digest and asks the backup Worker whether it would take a backup now
+(`dashboard-backup sink-check`: it is reachable, accepts the credentials and has daily budget
+left). If not, the update ends there and nothing is stopped. Otherwise it
+stops the app and backup service to freeze writes, and requires a fresh
 encrypted D1 snapshot plus download verification. Snapshot failure restarts the old app.
 It keeps a temporary local SQLite checkpoint, applies candidate migrations to a second
 copy, starts the candidate, and checks the real `/api/health` via `dashboard healthcheck`.
@@ -167,10 +170,18 @@ the image says whether its tool is safe, and the updater asks the tool itself be
 relies on that. If neither image can do it safely, or an image cannot be checked, the
 update ends before anything is stopped.
 
+The sink check also runs from the installed image, or from the approved one when the
+installed one is too old to have it. If neither has it, the check is skipped.
+
 Discord receives success, rollback or rollback-failed status without credentials or
 subprocess logs. After successful rollback the rejected digest is recorded; the timer
 skips it until `:prod` changes, protecting scheduled backups from repeated failed-update
-snapshots. Use `scripts/update --retry` only after resolving the cause. A failed rollback
+snapshots. A failure that does not reject the image, such as a failed pull, backup or start
+of the new backup service, is tried again: at the next poll, then 1 hour after the second
+failure in a row and 6 hours after each later one. `update-retry.json` in the deploy
+directory keeps the count; a newly approved image starts from zero. Use
+`scripts/update --retry` only after resolving the cause: it overrides both the rejection and
+the wait. A failed rollback
 retains the checkpoint for operator recovery. A host
 crash halfway through an update needs operator inspection before restarting the timer:
 follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an
@@ -557,9 +568,12 @@ is verified. Never delete the marker just to make another poll proceed.
    the timer. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
    step 7 of [Markers from 1.0.0 and older](#markers-from-100-and-older). A leftover
    `.update-before.db.partial` is an unfinished copy: never rename or restore it; `cleanup`
-   removes it.
+   removes it. If `cleanup` says that this update did not save the checkpoint, somebody
+   saved it by hand: keep it until you know what it is for, then run `cleanup` without
+   `--transaction '<transaction>'`.
 
-A pre-swap sink outage that recovers normally is retried automatically; candidate
+A pre-swap sink outage that recovers normally is retried automatically, with a longer wait
+after each failure ([Approved updates and rollback](#approved-updates-and-rollback)); candidate
 migration/startup failures are rejected after successful rollback.
 
 ### Markers from 1.0.0 and older

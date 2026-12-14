@@ -31,6 +31,7 @@ for setup or [Updates and recovery](upgrade-existing.md) for a failed update.
 | Invalid bootstrap Discord ID | Copy the owner's 17–20 digit user ID again; see [Discord setup](fresh-install.md#3-create-the-discord-app). |
 | Missing, empty, or unreadable secret file | Check the path, ownership, mode, and mount. App/backup files use UID 10001; the tunnel token uses UID 65532. Do not set both a direct secret and its `_FILE` variant. |
 | Migration or health failure during an update | Keep logs, the previous pin, and checkpoint. Follow [interrupted update recovery](upgrade-existing.md#interrupted-update-recovery). |
+| The journal says the approved image "failed to update … times in a row" | Fix the cause, then wait for the next try or run `scripts/update --retry`. See [when an update fails](updating.md#6-when-an-update-fails). |
 | `update-recovery-required.json` blocks updates | Complete recovery before removing the marker. `--retry` does not override it. |
 
 ## The site does not open
