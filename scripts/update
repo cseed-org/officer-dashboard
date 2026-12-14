@@ -33,7 +33,7 @@ def discord_enabled(message_id):
 def notify(message, settings, message_id='host.update.failed'):
     print(message)
     if not discord_enabled(message_id):
-        return True
+        return 'muted'
     url = settings.get('DISCORD_WEBHOOK_URL')
     if settings.get('DISCORD_WEBHOOK_URL_FILE'):
         try:
@@ -55,6 +55,35 @@ def notify(message, settings, message_id='host.update.failed'):
             return True
         except Exception:
             print('Discord notification failed', file=sys.stderr)
+
+
+# When each alert that every poll would repeat was last sent. The times are in .update.lock,
+# which only the poll that holds the lock uses. Without a usable time the alert is sent.
+ALERT_REPEAT, RECOVERY_REPEAT = 6 * 3600, 24 * 3600
+
+
+def alert_times(path):
+    try:
+        now = time.time()
+        return {alert: at for alert, at in json.loads(path.read_text()).items() if 0 <= now - at < RECOVERY_REPEAT}
+    except Exception:
+        return {}
+
+
+def save_alert_times(path, times):
+    try:
+        path.write_text(json.dumps(times))
+    except Exception:
+        print('Cannot record when an alert was sent; the next poll may repeat it', file=sys.stderr)
+
+
+def notify_again(path, message, settings, message_id, alert=None, every=ALERT_REPEAT):
+    """Sends a message that every poll would repeat, at most once in that many seconds."""
+    times, alert = alert_times(path), alert or message
+    if time.time() - times.get(alert, 0) < every:
+        print(message)
+    elif notify(message, settings, message_id) is True:
+        save_alert_times(path, {**times, alert: time.time()})
 
 
 # Compose can mix deployment settings into its diagnostics. Only relay complete
@@ -356,7 +385,8 @@ def main():
         print('Discord delivery checks completed; muted checks were skipped.')
         return
     import fcntl
-    with open(deploy / '.update.lock', 'a') as lock:
+    alerts = deploy / '.update.lock'
+    with open(alerts, 'a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -367,7 +397,8 @@ def main():
         if args.mark_original_ready:
             return mark_original_ready(marker, deploy / 'prod-image.env')
         if marker.exists():
-            notify('Production update blocked: recovery required. Preserve /data/.update-before.db; follow the update recovery runbook.', settings, 'host.update.blocked')
+            notify_again(alerts, 'Production update blocked: recovery required. Preserve /data/.update-before.db; follow the update recovery runbook.', settings, 'host.update.blocked',
+                         f'recovery {marker.stat().st_mtime_ns}', RECOVERY_REPEAT)
             raise RuntimeError('incomplete update requires operator recovery')
         state = deploy / 'prod-image.env'
         if not state.exists():
@@ -440,7 +471,7 @@ def main():
             ensure_managed_dir(config)
         except ManagedDirError as error:
             print(str(error), file=sys.stderr)
-            notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
+            notify_again(alerts, 'Production update not started: ' + str(error), settings, 'host.update.preflight')
             raise
         try:
             compose('pull', 'dashboard', image=candidate)
@@ -521,7 +552,7 @@ def main():
                     raise
             elif isinstance(error, NoSafeCheckpointError):
                 # A refused preflight costs production nothing and names its fix, so it does not wait.
-                notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
+                notify_again(alerts, 'Production update not started: ' + str(error), settings, 'host.update.preflight')
             else:
                 kept = ''
                 if UNOWNED_CHECKPOINT in str(getattr(error, 'stderr', '')):

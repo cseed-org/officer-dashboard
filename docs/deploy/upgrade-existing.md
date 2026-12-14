@@ -185,7 +185,9 @@ directory keeps the count; a newly approved image starts from zero. Use
 the wait, for that one run. If a rejected image then fails for a reason that does not reject
 it, it stays rejected: no poll tries it again, and the alert asks for another `--retry`. A
 failed rollback
-retains the checkpoint for operator recovery. A host
+retains the checkpoint for operator recovery. While a poll keeps finding the same problem,
+its alert is repeated every 6 hours, and the one about a required recovery once a day. The
+journal has it for every poll. A host
 crash halfway through an update needs operator inspection before restarting the timer:
 follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an
 exclusive host lock to prevent overlap.
