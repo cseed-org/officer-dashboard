@@ -7,7 +7,7 @@ Start with [development setup](docs/development.md) for prerequisites, local ser
 - Branch from the latest `origin/main`; keep each branch focused on one change.
 - Open an issue for substantial behavior changes, then link it in a pull request targeting `main`.
 - Explain the problem, resulting behavior and validation. Keep unrelated cleanup separate.
-- Use a Conventional Commit PR title, such as `feat: add calendar export` or `fix: handle expired sign-in`. The squash merge subject drives release notes and version bumps; `pr-title` checks it.
+- Use a Conventional Commit PR title, such as `feat: add calendar export` or `fix: handle expired sign-in`. The squash merge subject drives release notes and version bumps: when you merge, make it the PR title, the only text `pr-title` checks, because GitHub can propose a lone commit's title instead.
 - Wait for CI and maintainer review; address feedback before merging.
 
 ## Checks
