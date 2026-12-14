@@ -355,6 +355,20 @@ func TestACheckInTakenBackLeavesTheAttendance(t *testing.T) {
 	want(e, "taken back, attendance from a CSV", 0, 1)
 }
 
+// A date set on Luma replaces the tentative range.
+func TestADateFromLumaEndsTheTentativeRange(t *testing.T) {
+	e, _ := hookedEnv(t)
+	e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+	e.saved("ev-1", nil)
+	e.s.Pass(e.ctx)
+	e.edit("ev-1", store.EventPatch{StartsAt: none, EndsAt: none, TentativeFrom: text("2027-01-10"), TentativeTo: text("2027-01-12")})
+	e.now = e.now.Add(time.Minute)
+	e.apply("date", "event.updated", map[string]any{"id": "evt-ev-1", "start_at": "2027-01-11T02:00:00Z", "end_at": "2027-01-11T04:00:00Z"}, e.now)
+	if ev := e.get("ev-1"); ev.StartsAt == "" || ev.TentativeFrom != nil || ev.TentativeTo != nil {
+		t.Fatalf("start %q, range %v to %v", ev.StartsAt, ev.TentativeFrom, ev.TentativeTo)
+	}
+}
+
 // audit records what the events code records for a save.
 func (e *env) audit(id, field string, was, now any) {
 	e.t.Helper()
