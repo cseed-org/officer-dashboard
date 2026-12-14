@@ -236,6 +236,8 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   across each week row. **Agenda:** a day strip with dots on busy days over the week's
   items, day by day (start and end on the left, the place under the title); picking a day
   scrolls to it.
+  A timed item that crosses midnight is on every day it touches: the week draws each day's part,
+  later days show no start time, and the agenda says "Until 2 AM".
 - **Phone:** two header rows: the month, Today and **+**, then the view pill, ‹ › and the
   **Calendars** button, which opens the panel as a bottom sheet. It opens on the **Agenda**; swipe
   the day strip for another week. **Week** shows three days at a time beside fixed hours, opens on
