@@ -1561,12 +1561,12 @@ export type WidgetPlacement = z.infer<typeof WidgetPlacement>;
 export const IanaTimezone = z.string().max(100).refine((v) => {
   try { return v !== 'Local' && (v === 'UTC' || v.includes('/')) && !!new Intl.DateTimeFormat('en-US', { timeZone: v }); } catch { return false; }
 }, 'Choose an IANA time zone');
-const ClubLink = z.string().max(2048).refine(v => { if (!v) return true; try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !!u.hostname && !u.username && !u.password; } catch { return false; } }, 'Use an http or https URL').default('');
+const ClubLink = z.string().max(2048).refine(v => { if (!v) return true; try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !!u.hostname && !u.username && !u.password; } catch { return false; } }, 'Use an http or https URL');
 /** The icon of a club link: '' for none, a built-in one, or 'upload:<when>' for a picture of its own (`linkIconGet`). */
 export const ClubLinkIcon = z.union([z.enum(['', ...LINK_ICONS]), z.string().regex(/^upload:\d+$/)], 'Choose an icon from the list');
 export type ClubLinkIcon = z.infer<typeof ClubLinkIcon>;
 /** `orgName` is the organization's own name: empty until leadership sets it in organization setup. */
-export const ClubSettings = z.object({ websiteUrl: ClubLink, notionUrl: ClubLink, driveUrl: ClubLink, clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80), websiteIcon: ClubLinkIcon.default(''), notionIcon: ClubLinkIcon.default(''), driveIcon: ClubLinkIcon.default('') });
+export const ClubSettings = z.object({ websiteUrl: ClubLink.default(''), notionUrl: ClubLink.default(''), driveUrl: ClubLink.default(''), clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80), websiteIcon: ClubLinkIcon.default(''), notionIcon: ClubLinkIcon.default(''), driveIcon: ClubLinkIcon.default('') });
 export type ClubSettings = z.infer<typeof ClubSettings>;
 export const BackupSettings = z.object({
   d1Schedule: z.enum(['hourly', '6h', 'daily']),
@@ -1576,15 +1576,18 @@ export const BackupSettings = z.object({
 export type BackupSettings = z.infer<typeof BackupSettings>;
 export const BackupSettingsPut = BackupSettings.partial({ d1UtcHour: true });
 /**
- * PUT /api/club/settings. `orgName` and the icons are optional: a save that leaves one out keeps it.
+ * PUT /api/club/settings. Every field is optional: a save keeps what it leaves out.
  * An icon sent back as 'upload:…' also stays as it is; `linkIconPut` uploads one.
  */
-export const ClubSettingsUpdate = ClubSettings.omit({ orgName: true, websiteIcon: true, notionIcon: true, driveIcon: true }).extend({
-  orgName: z.string().trim().min(1).max(80).optional(),
-  websiteIcon: ClubLinkIcon.optional(),
-  notionIcon: ClubLinkIcon.optional(),
-  driveIcon: ClubLinkIcon.optional(),
-});
+export const ClubSettingsUpdate = ClubSettings.extend({
+  websiteUrl: ClubLink,
+  notionUrl: ClubLink,
+  driveUrl: ClubLink,
+  orgName: z.string().trim().min(1).max(80),
+  websiteIcon: ClubLinkIcon,
+  notionIcon: ClubLinkIcon,
+  driveIcon: ClubLinkIcon,
+}).partial();
 export type ClubSettingsUpdate = z.infer<typeof ClubSettingsUpdate>;
 /** A picture behind the words on the hello screen. `alt` says what it shows. */
 export const WelcomePicture = z.object({ id: Id, alt: z.string().min(1).max(200), url: z.string(), width: z.number().int().positive(), height: z.number().int().positive() });

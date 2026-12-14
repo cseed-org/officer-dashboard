@@ -1,9 +1,27 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
+
+func TestClubSettingsKeepWhatASaveLeavesOut(t *testing.T) {
+	e := newEnv(t)
+	owner := e.as("user-leadership")
+	e.mustOK(e.do("PUT", "/api/club/settings", map[string]any{"location": "Austin, TX", "clubTimezone": "America/Chicago", "notionUrl": "https://notion.example/club"}, owner))
+	links := e.mustOK(e.do("PUT", "/api/club/settings", map[string]any{"driveUrl": "https://drive.example/club"}, owner))
+	if links.str("location") != "Austin, TX" || links.str("clubTimezone") != "America/Chicago" || links.str("notionUrl") != "https://notion.example/club" || links.str("driveUrl") != "https://drive.example/club" {
+		t.Fatal(string(links.Raw))
+	}
+	place := e.mustOK(e.do("PUT", "/api/club/settings", map[string]any{"location": "Dallas, TX"}, owner))
+	if place.str("location") != "Dallas, TX" || place.str("clubTimezone") != "America/Chicago" {
+		t.Fatal(string(place.Raw))
+	}
+	for _, body := range []map[string]any{{"location": " "}, {"clubTimezone": ""}, {"clubTimezone": "Local"}} {
+		expectStatus(t, fmt.Sprint(body), e.do("PUT", "/api/club/settings", body, owner), 400)
+	}
+}
 
 func TestAdminChangesSayADatabaseFaultIsNotAMissingRecord(t *testing.T) {
 	e := newEnv(t)

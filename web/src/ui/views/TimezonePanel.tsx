@@ -40,6 +40,7 @@ function useFields<F extends Record<string, string>>(read: () => F) {
     values,
     set: (k: keyof F, v: string) => put({ ...current.current, [k]: v }),
     dirty: Object.keys(values).some((k) => values[k] !== applied.current[k]),
+    changed: Object.fromEntries(Object.entries(values).filter(([k, x]) => x !== applied.current[k]).map(([k, x]) => [k, x.trim()])) as Partial<F>,
     /** What was saved is what the form shows now. */
     saved: (next: F) => { applied.current = next; put(next); },
   };
@@ -108,9 +109,9 @@ export function ClubDetailsPanel() {
     const club = timezoneSnapshot().club;
     return { orgName: club?.orgName ?? '', location: club?.location ?? '', clubTimezone: club?.clubTimezone ?? effectiveTimezone() };
   };
-  const { values: v, set, dirty, saved } = useFields<{ orgName: string; location: string; clubTimezone: string }>(read);
+  const { values: v, set, dirty, changed, saved } = useFields<{ orgName: string; location: string; clubTimezone: string }>(read);
   const { busy, errors, submit, alert } = useSave({ run: async () => {
-    const c: ClubSettings = await api('clubSettingsPut', { body: { clubTimezone: v.clubTimezone.trim(), location: v.location, orgName: v.orgName.trim() } });
+    const c: ClubSettings = await api('clubSettingsPut', { body: changed });
     saved({ orgName: c.orgName, location: c.location, clubTimezone: c.clubTimezone });
     await refreshTimezone();
   } });
