@@ -1,0 +1,112 @@
+import { expect, type Page, test } from '@playwright/test';
+
+// The events page over made-up API answers: no server needed, only the dev server's modules.
+const me = { id: 'u-1', name: 'Ada Lane', email: 'ada@club.example', avatarUrl: null, isOwner: false, onboardedAt: '2026-01-01T00:00:00.000Z' };
+const person = { id: 'u-1', name: 'Ada Lane', avatarUrl: null };
+const team = { id: 'team-events', name: 'Events' };
+const item = (id: string, over: Record<string, unknown> = {}) => ({
+  id, lumaId: null, name: id, startsAt: '2030-05-15T18:00:00.000Z', endsAt: '2030-05-15T20:00:00.000Z', tentativeFrom: null, tentativeTo: null, location: 'Hall', host: person, hostSubteam: team,
+  status: 'published', capacity: null, lumaUrl: null, coverUrl: null, designNeed: 'unknown', hostTeams: [team], hostOfficers: [person],
+  metrics: { registered: 0, checkedIn: 0, reflections: 0, matchedReflections: 0, unmatchedReflections: 0, checkInRate: null, reflectionRate: null }, ...over,
+});
+const range = (id: string, from: string, to: string) => item(id, { startsAt: '', endsAt: null, tentativeFrom: from, tentativeTo: to });
+const luma = { plan: 'plus', noLuma: false, url: 'https://luma.com/demo', lumaEventId: 'evt-1', registered: 12, capacity: 40, registration: 'open', approvalRequired: false, phase: 'upcoming', checkedAt: Date.now(), okAt: Date.now(), unavailable: false, syncError: null, guestsError: null, guests: null };
+const detail = (over: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => ({
+  event: { ...item('ev-1', { name: 'Demo night' }), url: null, description: null, notion: { url: null, placeholder: true }, updatedAt: '2026-12-01T00:00:00.000Z', hostProfiles: [], luma, ...over },
+  requests: [], spentCents: 0, designRequests: [], ...more,
+});
+const lookups = { expenseAccounts: [], funds: [], events: [], subteams: [team], hosts: [{ ...person, teamIds: [team.id] }], currentFiscalYear: 2027, lumaPlan: 'plus' };
+const later = Array.from({ length: 200 }, (_, i) => item(`later-${i}`, { startsAt: '2031-01-01T10:00:00.000Z', endsAt: null }));
+
+type Answer = (url: URL, method: string) => unknown;
+/** Opens the events page at `query`, with `answers` by path on top of the usual ones. */
+async function open(page: Page, query: string, answers: Record<string, Answer> = {}, theme = 'light') {
+  await page.route(/^https?:\/\/[^/]+\/api\//, async (route) => {
+    const url = new URL(route.request().url());
+    const own = answers[url.pathname]?.(url, route.request().method());
+    if (own === 500) return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Temporary failure' } } });
+    const usual: Record<string, unknown> = { '/api/me': { user: me, permissions: [], onboarding: null, orgSetupRequired: false }, '/api/lookups': lookups, '/api/events/ev-1/metrics': { eventId: 'ev-1', totals: item('x').metrics, registrationsByDay: [], reflectionsByDay: [] }, '/api/events/ev-1/luma/guests': { guests: [], counts: { registered: 0, approved: 0, pending: 0, waitlist: 0, declined: 0, checkedIn: 0 } } };
+    return route.fulfill({ json: own ?? usual[url.pathname] ?? { items: [], nextCursor: null, deliveredTotal: 0 } });
+  });
+  await page.route('**/__events*', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en" data-theme="${theme}"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main id="fixture" style="padding:16px"></main></body></html>` }));
+  await page.goto(`/__events${query}`);
+  await page.evaluate(async () => {
+    for (const css of ['tokens', 'base', 'components', 'v03', 'ledger', 'tidy', 'events']) await import(/* @vite-ignore */ `/src/styles/${css}.css`);
+    const path = '/tests/web-bugs.fixture.tsx';
+    (await import(/* @vite-ignore */ path)).mount('Events', {});
+  });
+}
+const shown = (page: Page, id: string) => page.locator(`[data-cal-event="${id}"]`).filter({ visible: true }).first();
+
+/** 200 later events fill the first page of the list; a calendar's own days have a second page too. */
+const calendar = (secondPage: unknown = { items: [item('first-page'), item('second-page'), item('june', { startsAt: '2030-06-20T18:00:00.000Z' }), range('starts-in-may', '2030-05-10', '2030-05-12'), range('around', '2030-01-01', '2030-12-31')], nextCursor: null }): Record<string, Answer> => ({
+  '/api/events': ({ searchParams: q }) => (q.get('cursor') ? secondPage : q.get('from') ? { items: [item('first-page'), range('starts-in-may', '2030-05-10', '2030-05-12')], nextCursor: 'more' } : { items: later, nextCursor: 'more' }),
+});
+
+for (const view of ['month&m=2030-05', 'week&w=2030-05-13']) {
+  test(`the ${view.split('&')[0]} shows every event, dated or tentative, past the first page`, async ({ page }) => {
+    await open(page, `?view=${view}`, calendar());
+    for (const id of ['around', 'first-page', 'second-page']) await expect(shown(page, id), id).toBeVisible();
+    if (view.startsWith('month')) await expect(shown(page, 'starts-in-may')).toBeVisible();
+    else await expect(page.locator('[data-cal-event="starts-in-may"]')).toHaveCount(0);
+    await expect(page.locator('[data-cal-event="june"]')).toHaveCount(0);
+  });
+}
+
+test('a calendar that could not load every page says so', async ({ page }) => {
+  await open(page, '?view=month&m=2030-05', calendar(500));
+  await expect(page.getByText('Events couldn’t load')).toBeVisible();
+  await expect(page.locator('[data-cal-event]')).toHaveCount(0);
+});
+
+test('the form names a design request delivered long ago', async ({ page }) => {
+  // The board opens with other requests: the event's own comes with the event.
+  await open(page, '?edit=ev-1', { '/api/events/ev-1': () => detail({}, { designRequests: [{ id: 'design-1', title: 'Old poster', stage: 'delivered' }] }) });
+  const fold = page.getByRole('button', { name: /^Design request/ });
+  await expect(fold).toContainText('1 request');
+  await fold.click();
+  await expect(page.getByRole('link', { name: 'Old poster' })).toBeVisible();
+});
+
+for (const theme of ['light', 'dark']) {
+  test(`an event cancelled here asks for it to be cancelled in Luma (${theme})`, async ({ page }) => {
+    let status = 'published';
+    const answers: Record<string, Answer> = {
+      '/api/events/ev-1': (_, method) => {
+        if (method === 'PATCH') status = 'cancelled';
+        return method === 'PATCH' ? { event: item('ev-1', { status }) } : detail({ status });
+      },
+    };
+    await open(page, '?id=ev-1', answers, theme);
+    await expect(page.locator('[data-luma-card]')).toBeVisible();
+    await expect(page.locator('[data-luma-cancelled]')).toHaveCount(0);
+
+    await open(page, '?edit=ev-1', answers, theme);
+    await page.getByRole('button', { name: /^Details/ }).click();
+    await page.locator('#ev-status').selectOption('cancelled');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('#ev-saved')).toHaveText('Changes saved. It is still on Luma: cancel it there too.');
+
+    await open(page, '?id=ev-1', answers, theme);
+    await expect(page.locator('[data-luma-cancelled]')).toContainText('cancel it in Luma too');
+  });
+}
+
+test('an event cancelled with No Luma still asks for it to be cancelled in Luma', async ({ page }) => {
+  let saved = { status: 'published', luma };
+  const answers: Record<string, Answer> = {
+    '/api/events/ev-1': (_, method) => {
+      if (method === 'PATCH') saved = { status: 'cancelled', luma: { ...luma, noLuma: true } };
+      return method === 'PATCH' ? { event: item('ev-1', { status: 'cancelled' }) } : detail(saved);
+    },
+  };
+  await open(page, '?edit=ev-1', answers);
+  await page.getByRole('button', { name: /^Details/ }).click();
+  await page.locator('#ev-status').selectOption('cancelled');
+  await page.getByLabel('No Luma for this event').check();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.locator('#ev-saved')).toHaveText('Changes saved. It is still on Luma: cancel it there too.');
+
+  await open(page, '?id=ev-1', answers);
+  await expect(page.locator('[data-luma-cancelled]')).toContainText('cancel it in Luma too');
+});
