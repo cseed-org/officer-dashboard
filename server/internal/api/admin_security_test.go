@@ -17,7 +17,11 @@ func pausedDirectorRequest(t *testing.T, e *testEnv, method, path string, body a
 	t.Cleanup(func() { directorWriteHook = oldHook })
 	result := make(chan reply, 1)
 	go func() { result <- e.do(method, path, body, e.director()) }()
-	<-entered
+	select {
+	case <-entered:
+	case r := <-result:
+		t.Fatalf("finished before its write was held: %d %s", r.Status, r.Raw)
+	}
 	released := false
 	defer func() {
 		if !released {

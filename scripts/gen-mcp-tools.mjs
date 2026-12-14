@@ -102,7 +102,7 @@ const TOOLS = {
   contactCreate: { name: 'create_contact', title: 'Create contact', description: 'Add an external contact.' },
   contactUpdate: { name: 'update_contact', title: 'Update contact', description: 'Edit an external contact (partial update).' },
   contactOutreachCreate: { name: 'log_outreach', title: 'Log outreach', description: 'Record outreach to a contact (channel, outcome, notes).' },
-  contactDelete: { name: 'delete_contact', title: 'Delete contact', hint: 'destructive', description: 'Delete an external contact. Ask the officer to confirm first.' },
+  contactDelete: { name: 'delete_contact', title: 'Delete contact', hint: 'destructive', description: 'Delete an external contact and any linked Launchpad portal account (that needs manage_launchpad). Ask the officer to confirm first.' },
 
   // ── members ──
   membersList: { name: 'list_members', title: 'List members', hint: 'read', omit: ['removed'], description: 'Search club members (the D1 mirror).' },
