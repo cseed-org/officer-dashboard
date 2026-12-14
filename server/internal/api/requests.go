@@ -571,11 +571,7 @@ func (c *Ctx) attachmentDownload() error {
 	}
 	// Drive receipts are streamed through here too, after the check above: nobody needs
 	// access to the drive, and nobody gets a link that outlives that check.
-	st := c.S.storeFor(ctx, a.Storage)
-	if st == nil {
-		return files.ErrUnavailable
-	}
-	file, err := st.Get(ctx, a.StorageKey)
+	file, err := c.S.storedFile(ctx, a.Storage, a.StorageKey)
 	if err != nil {
 		return err
 	}

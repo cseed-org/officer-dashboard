@@ -502,6 +502,42 @@ func TestFilesOfAnEarlierStorageDownloadWhileItIsSetUp(t *testing.T) {
 	}
 }
 
+func TestFilesOfTheServiceAccountDownloadAfterAnAccountIsConnected(t *testing.T) {
+	_, acct := newServiceAccount(t)
+	serviceAccount := func(fake *drivefake.Fake) files.Store {
+		d, err := files.NewDrive(acct, fake.RootID, fake)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	for _, u := range uploads {
+		t.Run(u.create, func(t *testing.T) {
+			e, fake, _ := driveEnv(t)
+			w := e.srv.cfg.Files.(*storeSwitch)
+			w.setFallback(serviceAccount(drivefake.New()))
+			priya := e.officer()
+			id := e.mustOK(e.post(u.create, u.body, priya)).str("request", "id")
+			const png = "\x89PNG\r\n\x1a\nsynthetic"
+			url := e.mustOK(e.post(u.create+"/"+id+u.files, formBody{files: []formFile{{"file", "ref.png", "image/png", png}}}, priya)).str(u.url...)
+			connectDrive(t, e) // another Drive, without the file
+			if r := e.get(url, priya); r.Status != 200 || string(r.Raw) != png {
+				t.Errorf("after connecting an account: %d %s", r.Status, r.Raw)
+			}
+			fake.Fail = func(r *http.Request) *http.Response {
+				if r.URL.Query().Get("alt") != "media" {
+					return nil
+				}
+				return drivefake.Error(403, "insufficientFilePermissions")
+			}
+			expectStatus(t, "an error is not a missing file", e.get(url, priya), 500)
+			fake.Fail = nil
+			w.setFallback(serviceAccount(drivefake.New()))
+			expectStatus(t, "in neither Drive", e.get(url, priya), 404)
+		})
+	}
+}
+
 func TestARefusedUploadIsRemovedFromTheStorageThatTookIt(t *testing.T) {
 	for _, u := range uploads {
 		t.Run(u.create, func(t *testing.T) {
