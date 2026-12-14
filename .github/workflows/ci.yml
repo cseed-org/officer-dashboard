@@ -143,12 +143,12 @@ jobs:
         run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps e2e npx playwright test --list
       - name: Exercise integrations against the built site
         run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps -e WEB_ORIGIN=http://dashboard:8090 e2e npx playwright test tests/home-speed.spec.ts --project=desktop
-      - name: Officer calendar delivery modes with ORG_CALENDAR_PERSONAL_MODE=1
+      - name: Content security policy, and officer calendar delivery modes with ORG_CALENDAR_PERSONAL_MODE=1
         # Recreates only the app (about 10s) with the flag on; the tests use the Go-served site.
         run: |
           docker compose -p ci-e2e -f compose.dev.yaml stop web
           docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml up -d --no-deps --wait app
-          docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts --project=desktop
+          docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts tests/csp.spec.ts --project=desktop
       - name: The dashboard tour finds all six of its stops
         # A renamed or moved control would otherwise drop its stop without a sound. Same app as
         # above: on its loopback the many sign-ins here are not rate limited.

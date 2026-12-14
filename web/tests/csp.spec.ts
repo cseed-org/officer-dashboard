@@ -85,11 +85,18 @@ test('an invitee on /onboarding plays the hello intro to the end without violati
 
 test('a Discord avatar loads under img-src', async ({ page }) => {
   const violations = await watchCSP(page);
+  // No seeded officer has a picture, and the test must not need Discord.
+  const avatarUrl = 'https://cdn.discordapp.com/avatars/1/csp.png';
+  await page.route(avatarUrl, (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"/>' }));
+  await page.route('**/api/me', async (r) => {
+    const response = await r.fetch();
+    const me = await response.json();
+    await r.fulfill({ response, json: { ...me, user: { ...me.user, avatarUrl } } });
+  });
   await devSignIn(page, { as: 'officer', user: 'user-priya' }, '/settings');
   await settle(page);
-  const avatar = page.locator('img.avatar').first();
-  test.skip((await avatar.count()) === 0, 'seeded user has no avatar_url');
-  await expect(avatar).toHaveAttribute('src', /cdn\.discordapp\.com/);
+  const avatar = page.locator(`img[src="${avatarUrl}"]`).first();
+  await expect.poll(() => avatar.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   expect(violations).toEqual([]);
 });
 

@@ -64,7 +64,7 @@ python3 -m unittest discover -s scripts -p "test_*.py" -v
 
 Follow the [design specification](web/design/spec.md). Include screenshots at desktop 1440px and phone 390px in both light and dark themes.
 
-Playwright lives in `web/tests/`. Pull requests run the tests that need no page and a few Compose tests (Home speed, officer calendars, the dashboard tour, Member Delete and profiles). `e2e-nightly.yml` runs every spec each night on phone, tablet and desktop; to run it on your branch: `gh workflow run e2e-nightly.yml --ref <branch>`. A test that fails runs once more, and is listed as flaky if it then passes. It is not a required check.
+Playwright lives in `web/tests/`. Pull requests run the tests that need no page and a few Compose tests (Home speed, the content security policy, officer calendars, the dashboard tour, Member Delete and profiles). `e2e-nightly.yml` runs every spec each night on phone, tablet and desktop; to run it on your branch: `gh workflow run e2e-nightly.yml --ref <branch>`. A test that fails runs once more, and is listed as flaky if it then passes. It is not a required check.
 
 A new spec file runs there by itself. If it needs another server than the built site with an unkeyed dev sign-in, name it in `web/tests/setups.ts`. Tests in `web/tests/quarantine.json` run and are reported, but do not fail the run. That list only gets shorter: fix a failing test instead of adding it.
 
