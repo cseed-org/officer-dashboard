@@ -87,8 +87,11 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 		if !wantsPush(e, l) {
 			err = unqueue(ctx, w, eventID)
 		} else {
+			// Linking keeps Luma's details, so an edit saved while the event waits for its link has to
+			// follow: an empty url says so to push.
+			edit := l.pending && l.lumaID == "" && (e.LumaURL != nil || e.LumaID != nil)
 			_, err = db.ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending) VALUES(?, 1)
-				ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL`, eventID)
+				ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL, url = iif(?, '', url)`, eventID, edit)
 		}
 		if err != nil {
 			return err
@@ -98,6 +101,14 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 		return checkSoon(ctx, w, eventID, now)
 	}
 	return nil
+}
+
+// Relinked drops what waits for the event's old link when the save changed the link, so no edit
+// goes to the other Luma event. was is the event before the save. Call it before Saved.
+func (s *Service) Relinked(ctx context.Context, w *store.Queries, was *store.Event) error {
+	_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, url = NULL, sync_error = NULL WHERE event_id = ? AND luma_event_id IS NULL
+		AND EXISTS(SELECT 1 FROM events WHERE id = luma_links.event_id AND (luma_url IS NOT ? OR luma_id IS NOT ?))`, was.ID, was.LumaURL, was.LumaID)
+	return err
 }
 
 // wantsPush says whether Plus sends the event to Luma: a published event, or one that is on Luma

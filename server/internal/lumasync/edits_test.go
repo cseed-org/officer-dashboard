@@ -47,8 +47,12 @@ func hookedEnv(t *testing.T) (*env, *hooked) {
 // edit saves a change the way the events code does.
 func (e *env) edit(id string, p store.EventPatch) {
 	e.t.Helper()
+	was := e.get(id)
 	e.write(func(w *store.Queries) error {
 		if err := w.UpdateEvent(e.ctx, id, p, e.now.UnixMilli()); err != nil {
+			return err
+		}
+		if err := e.s.Relinked(e.ctx, w, was); err != nil {
 			return err
 		}
 		return e.s.Saved(e.ctx, w, id, nil)
@@ -432,5 +436,64 @@ func TestACapacityOnlyLumaHasIsLeftAlone(t *testing.T) {
 	e.s.Pass(e.ctx)
 	if c := mock.Events["evt-own"].MaxCapacity; mock.Called("POST /v1/events/update") != 1 || c == nil || *c != 40 {
 		t.Fatalf("capacity on Luma %v after %d updates", c, mock.Called("POST /v1/events/update"))
+	}
+}
+
+// An edit saved while the event waits to be linked, during a try or between two, is sent after the
+// try that links. A changed link drops it: the other Luma event keeps its details.
+func TestAnEditBeforeTheLinkIsSentAfterIt(t *testing.T) {
+	edit, link := &store.EventPatch{Name: text("Edited")}, &store.EventPatch{LumaURL: text("https://lu.ma/second")}
+	for _, c := range []struct {
+		name            string
+		during, between *store.EventPatch // the first try; the first and the second
+		sent            int
+	}{
+		{"an edit during a try", edit, nil, 1},
+		{"an edit between two tries", nil, edit, 1},
+		{"another link during a try", link, nil, 0},
+		{"an edit, then another link", edit, link, 0},
+	} {
+		e, h := hookedEnv(t)
+		e.event("ev-1", "published", "https://lu.ma/first", e.now.Add(96*time.Hour))
+		e.saved("ev-1", nil)
+		adopt, tries := h.publish, 0
+		h.publish = func(ev Event) (Link, error) {
+			if tries++; tries == 1 && c.during != nil {
+				e.edit("ev-1", *c.during)
+			}
+			if tries <= 2 {
+				return Link{}, errors.New("Luma is down")
+			}
+			return adopt(ev)
+		}
+		var sent []string
+		h.update = func(ev Event) error { sent = append(sent, ev.Name); return nil }
+		e.s.Pass(e.ctx)
+		if c.between != nil {
+			e.edit("ev-1", *c.between)
+		}
+		for range 4 {
+			e.now = e.now.Add(retryPush + time.Minute)
+			e.s.Pass(e.ctx)
+		}
+		if tries != 3 || len(sent) != c.sent || c.sent == 1 && sent[0] != "Edited" {
+			t.Errorf("%s: %d tries, sent %v, want %d", c.name, tries, sent, c.sent)
+		}
+	}
+}
+
+// Correcting a link that failed takes its error away, also when the same save cancels the event.
+func TestACorrectedLinkDropsTheOldError(t *testing.T) {
+	e, h := hookedEnv(t)
+	h.publish = func(Event) (Link, error) { return Link{}, errors.New("no such event") }
+	e.event("ev-1", "published", "https://lu.ma/first", e.now.Add(96*time.Hour))
+	e.saved("ev-1", nil)
+	e.s.Pass(e.ctx)
+	if e.view("ev-1").SyncError == nil {
+		t.Fatal("the failed link shows no error")
+	}
+	e.edit("ev-1", store.EventPatch{LumaURL: text("https://lu.ma/second"), Status: text("cancelled")})
+	if got := e.view("ev-1").SyncError; got != nil {
+		t.Fatalf("still says %q", *got)
 	}
 }

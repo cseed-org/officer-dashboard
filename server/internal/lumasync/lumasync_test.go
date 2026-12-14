@@ -958,8 +958,12 @@ func TestPlusSaveDuringAPushIsKept(t *testing.T) {
 			mock.After = func(op string) int {
 				if op == c.op && !done {
 					done = true
+					was := e.get("ev-d")
 					if err := e.db.Write(e.ctx, func(w *store.Queries) error {
 						if err := w.UpdateEvent(e.ctx, "ev-d", c.patch, e.now.UnixMilli()); err != nil {
+							return err
+						}
+						if err := e.s.Relinked(e.ctx, w, was); err != nil {
 							return err
 						}
 						return e.s.Saved(e.ctx, w, "ev-d", nil)
