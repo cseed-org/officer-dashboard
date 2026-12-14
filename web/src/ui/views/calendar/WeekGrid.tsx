@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { dayNumber, minuteRange, pacificParts, pacificToday, timeRange, weekDays, weekdayShort, weekLabel } from '../../../lib/calendar';
+import { dayNumber, minuteRange, pacificParts, pacificToday, weekDays, weekdayShort, weekLabel } from '../../../lib/calendar';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { zoneAbbr, zoneName } from '../../../lib/orgcal';
-import { cascade, clipSpan, daySlot, entryDays, hueStyle, isSpan, overlapLanes, startsOn, weekOpensAt, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
+import { cascade, clipSpan, daySlot, dayTime, entryDays, hueStyle, isSpan, overlapLanes, startsOn, weekOpensAt, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
 import { Icon } from '../../components/Icon';
 
 /** 13 → "1 PM". */
@@ -272,7 +272,7 @@ export function WeekGrid({
                         {s.entry.locked && <span class="visually-hidden"> (read-only)</span>}
                       </span>
                       <span class="oc-ev-m">
-                        {timeRange(s.entry.startsAt!, s.entry.endsAt)}
+                        {dayTime(s.entry, d)}
                         {s.entry.location && s.len > 2 && <span class="oc-ev-loc"> · {s.entry.location}</span>}
                       </span>
                     </button>

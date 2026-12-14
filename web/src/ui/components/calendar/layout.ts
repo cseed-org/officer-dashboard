@@ -6,7 +6,7 @@
  * clock) or a date span (`from`/`to`, inclusive YYYY-MM-DD): all-day meetings and
  * tentative ranges. Times use the helpers in lib/calendar.ts.
  */
-import { addDays, diffDays, pacificParts, weekSlot } from '../../../lib/calendar';
+import { addDays, diffDays, pacificParts, timeRange, weekSlot } from '../../../lib/calendar';
 import type { Hue } from '../../../lib/colors';
 
 export interface CalEntry {
@@ -120,6 +120,10 @@ export function entryDays(e: CalEntry): string[] {
   for (let d = addDays(from, 1); d <= to; d = addDays(d, 1)) days.push(d);
   return days;
 }
+
+/** When a timed entry is on one of its days: its own times on the first, then "All day" or "Until 2 AM". */
+export const dayTime = (e: CalEntry, day: string) =>
+  startsOn(e, day) ? timeRange(e.startsAt!, e.endsAt) : entryDays(e).at(-1) === day ? `Until ${timeRange(e.endsAt!)}` : 'All day';
 
 /**
  * The part of a timed entry drawn on one of its days (entryDays), in 30-minute rows from

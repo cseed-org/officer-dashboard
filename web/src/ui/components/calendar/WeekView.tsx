@@ -7,13 +7,12 @@ import {
   mondayOf,
   pacificParts,
   pacificToday,
-  timeRange,
   weekDays,
   weekLabel,
   weekdayShort,
 } from '../../../lib/calendar';
 import type { CalEntry, TimedSlot } from './layout';
-import { clipSpan, daySlot, entryClass, entryDays, hourRange, hueStyle, isSpan, overlapLanes } from './layout';
+import { clipSpan, daySlot, dayTime, entryClass, entryDays, hourRange, hueStyle, isSpan, overlapLanes } from './layout';
 
 function Nav({ label, onPrev, onToday, onNext }: { label: string; onPrev: () => void; onToday: () => void; onNext: () => void }) {
   return (
@@ -168,7 +167,7 @@ export function WeekView({
                     {s.entry.note ?? ''}
                     {s.entry.locked && <span class="visually-hidden"> (read-only)</span>}
                   </span>
-                  <span class="cal-block-time">{timeRange(s.entry.startsAt!, s.entry.endsAt)}</span>
+                  <span class="cal-block-time">{dayTime(s.entry, d)}</span>
                 </button>
               ))}
               {nowLine && d === nowParts.date && nowRow >= 0 && nowRow <= rows && <div class="cal-now" style={{ '--now': nowRow } as Record<string, string | number>} aria-hidden="true" />}
