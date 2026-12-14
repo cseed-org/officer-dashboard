@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, markTourSeen, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 // V0.6: Buildspace + Launchpad motion parity and the configurable check-in due day.
 const SHOTS = 'tmp/verify/launchpad';
@@ -39,7 +39,7 @@ async function open(page: Page, path = '/buildspace-launchpad') {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } }).catch(() => undefined);
+  await markTourSeen(page).catch(() => undefined);
 });
 
 test('tabs slide one indicator and views crossfade without resizing the page', async ({ page }, info) => {

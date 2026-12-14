@@ -1,14 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devSignIn, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
+import { create, lane, remove, type Lane } from './design-helpers';
+import { devSignIn, isPhone, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
 
 /**
  * The Tidy Design page (web/design/tidy-spec.md § 14): search and filters, compact cards, the
  * request form in the record pop-up, and the panel's next step. Moving cards is covered in
  * design-actions.spec.ts, design-drag.spec.ts and design-done.spec.ts.
  */
-type Lane = 'todo' | 'doing' | 'review' | 'done';
-const phone = () => test.info().project.name === 'phone';
-const lane = (page: Page, l: Lane) => page.locator(`.lane[data-lane="${l}"]`);
 const form = (page: Page) => openDialog(page).locator('[data-design-form]');
 const leaving = (page: Page) => page.getByRole('alertdialog', { name: 'Leave without saving?' });
 
@@ -16,12 +14,6 @@ async function open(page: Page, user: string, path = '/design') {
   await devSignIn(page, { user }, path);
   await settle(page);
 }
-async function create(page: Page, title: string, data: Record<string, unknown> = {}) {
-  const res = await page.request.post('/api/design-requests', { data: { title, type: 'poster', brief: 'Tidy page brief.', ...data } });
-  expect(res.ok(), await res.text()).toBe(true);
-  return (await res.json()).request.id as string;
-}
-const remove = (page: Page, id: string) => page.request.delete(`/api/design-requests/${id}`).catch(() => {});
 
 test('search, type and designer narrow the requests, and Clear filters brings them back', async ({ page }) => {
   const errors = watchErrors(page);
@@ -55,7 +47,7 @@ test('search, type and designer narrow the requests, and Clear filters brings th
 });
 
 test('phones fold the filters and what is due, so a card shows without scrolling', async ({ page }) => {
-  test.skip(!phone(), 'Wider screens show them all.');
+  test.skip(!isPhone(page), 'Wider screens show them all.');
   await open(page, 'user-riley');
   const card = page.locator('[data-board] .kanban-card:visible').first();
   expect((await card.boundingBox())!.y).toBeLessThan(page.viewportSize()!.height * 0.65);
@@ -103,7 +95,7 @@ test('a card says its type, what it is for, who asked, the date, the stage and t
     await settle(page);
     const card = page.locator(`[data-request="${id}"]`);
     for (const said of ['Poster', title, 'Mentorship', 'from Riley', 'Jun 1', 'High', 'New', 'No designer yet', '1 comment']) await expect(card).toContainText(said);
-    if (!phone()) expect((await card.boundingBox())!.height).toBeLessThanOrEqual(100);
+    if (!isPhone(page)) expect((await card.boundingBox())!.height).toBeLessThanOrEqual(100);
     // Anywhere on the card opens it, and closing it keeps the view it was opened from.
     await card.locator('.kanban-card-foot').click({ position: { x: 4, y: 4 } });
     await expect(openDialog(page).locator(`[data-design-detail="${id}"]`)).toBeVisible();
@@ -116,7 +108,7 @@ test('a card says its type, what it is for, who asked, the date, the stage and t
 });
 
 test('on a phone the lane switch stays under the top bar while the board scrolls', async ({ page }) => {
-  test.skip(!phone(), 'Only phones show one lane at a time.');
+  test.skip(!isPhone(page), 'Only phones show one lane at a time.');
   await open(page, 'user-riley');
   const stamp = Date.now();
   const ids: string[] = [];

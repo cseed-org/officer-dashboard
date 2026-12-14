@@ -52,13 +52,22 @@ export async function devLogin(page: Page, as: 'coordinator' | 'officer' | 'owne
   await expect(page).toHaveURL(/\/$/);
 }
 
+/** The phone layout (below 768px). */
+export const isPhone = (page: Page) => page.viewportSize()!.width < 768;
+
+/** A fresh 18-digit Discord user id. */
+export const discordId = (prefix = 9) => `${prefix}${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
+
+/** The dashboard tour won't start for whoever is signed in. */
+export const markTourSeen = (page: Page) => page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+
 /**
  * devLogin, with the dashboard tour marked seen. It starts by itself on Home and covers the
  * page, so tests that use Home, the menu or the search button sign in with this.
  */
 export async function devLoginSkipTour(page: Page, as: 'coordinator' | 'officer' | 'owner') {
   await devLogin(page, as);
-  const r = await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true }, timeout: 15_000 });
+  const r = await markTourSeen(page);
   expect(r.ok(), `PUT /api/me/prefs → ${r.status()}`).toBe(true);
   await page.reload();
 }

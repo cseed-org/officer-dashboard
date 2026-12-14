@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { devLogin, devSignIn, openDialog, popupsAtSide, settle, watchErrors } from './helpers';
+import { devLogin, devSignIn, markTourSeen, openDialog, popupsAtSide, settle, watchErrors } from './helpers';
 
 /**
  * Notion-style side panels (D-50, D-51): every right-hand panel resizes from its left edge
@@ -244,7 +244,7 @@ async function officer(browser: Browser, as: 'coordinator' | 'officer') {
   const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
   const page = await ctx.newPage();
   await devSignIn(page, { as });
-  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await markTourSeen(page);
   return { ctx, page };
 }
 

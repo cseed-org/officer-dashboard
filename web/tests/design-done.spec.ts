@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { create, lane, remove } from './design-helpers';
 import { devSignIn, ownerLoginAvailable, settle } from './helpers';
 
 /**
@@ -6,13 +7,7 @@ import { devSignIn, ownerLoginAvailable, settle } from './helpers';
  * the request to the stage it came from on the server, and a failed Undo shows the server's
  * truth instead of a stale lane.
  */
-const lane = (page: Page, l: 'todo' | 'doing' | 'review' | 'done') => page.locator(`.lane[data-lane="${l}"]`);
 const stage = async (page: Page, id: string) => (await (await page.request.get(`/api/design-requests/${id}`)).json()).request.stage as string;
-async function create(page: Page, title: string) {
-  const res = await page.request.post('/api/design-requests', { data: { title, type: 'social', brief: 'Done moment brief.' } });
-  expect(res.ok()).toBe(true);
-  return (await res.json()).request.id as string;
-}
 async function moveTo(page: Page, id: string, to: string) {
   expect((await page.request.post(`/api/design-requests/${id}/move`, { data: { stage: to } })).ok()).toBe(true);
 }
@@ -25,7 +20,7 @@ async function showLane(page: Page, l: 'todo' | 'doing' | 'review' | 'done') {
 test('a rejected Undo keeps the card where the server has it, with an error', async ({ page }) => {
   await devSignIn(page, { user: 'user-riley' }, '/design');
   const title = `Undo rejected ${Date.now()}`;
-  const id = await create(page, title);
+  const id = await create(page, title, { type: 'social' });
   try {
     await moveTo(page, id, 'accepted');
     await page.goto('/design?view=board');
@@ -50,7 +45,7 @@ test('a rejected Undo keeps the card where the server has it, with an error', as
   } finally {
     await page.unroute(`**/api/design-requests/${id}/move`);
     if (await stage(page, id) !== 'new') await moveTo(page, id, 'new');
-    await page.request.delete(`/api/design-requests/${id}`);
+    await remove(page, id);
   }
 });
 
@@ -59,7 +54,7 @@ for (const how of ['menu', 'keyboard'] as const) {
     test.skip(!ownerLoginAvailable, 'Delivery overrides require local owner sign-in');
     await devSignIn(page, { as: 'owner' }, '/design');
     const title = `Done moment ${how} ${Date.now()}`;
-    const id = await create(page, title);
+    const id = await create(page, title, { type: 'social' });
     try {
       await moveTo(page, id, 'in-review');
       await page.goto('/design?view=board&lane=review');
@@ -87,7 +82,7 @@ for (const how of ['menu', 'keyboard'] as const) {
       await expect(lane(page, 'review')).toContainText(title);
       await expect(lane(page, 'done').locator(`[data-request="${id}"]`)).toHaveCount(0);
     } finally {
-      await page.request.delete(`/api/design-requests/${id}`);
+      await remove(page, id);
     }
   });
 }
@@ -95,7 +90,7 @@ for (const how of ['menu', 'keyboard'] as const) {
 test('the requester approving in the detail gets the Done moment, and Undo returns it to review', async ({ page }) => {
   await devSignIn(page, { as: 'officer', user: 'user-priya' }, '/design');
   const title = `Approve undo ${Date.now()}`;
-  const id = await create(page, title);
+  const id = await create(page, title, { type: 'social' });
   try {
     await devSignIn(page, { user: 'user-riley' }, '/design');
     await moveTo(page, id, 'in-review');
@@ -117,7 +112,7 @@ test('the requester approving in the detail gets the Done moment, and Undo retur
     await devSignIn(page, { user: 'user-riley' }, '/design');
     if (await stage(page, id) !== 'new') await moveTo(page, id, 'new');
     await devSignIn(page, { user: 'user-priya' }, '/design');
-    await page.request.delete(`/api/design-requests/${id}`);
+    await remove(page, id);
   }
 });
 
@@ -127,7 +122,7 @@ for (const [from, how] of [['accepted', 'keyboard'], ['new', 'drag']] as const) 
     test.skip(!ownerLoginAvailable, 'Delivery overrides require local owner sign-in');
     await devSignIn(page, { as: 'owner' }, '/design');
     const title = `To do Done ${from} ${Date.now()}`;
-    const id = await create(page, title);
+    const id = await create(page, title, { type: 'social' });
     try {
       if (from === 'accepted') await moveTo(page, id, 'accepted');
       await page.goto('/design?view=board');
@@ -167,7 +162,7 @@ for (const [from, how] of [['accepted', 'keyboard'], ['new', 'drag']] as const) 
       await expect(lane(page, 'done').locator(`[data-request="${id}"]`)).toHaveCount(0);
       await expect(card.locator('.approval-chip')).toHaveCount(from === 'new' ? 1 : 0);
     } finally {
-      await page.request.delete(`/api/design-requests/${id}`);
+      await remove(page, id);
     }
   });
 }
@@ -176,7 +171,7 @@ test('an owner delivering a New request from the detail gets the Done moment, an
   test.skip(!ownerLoginAvailable, 'Delivery overrides require local owner sign-in');
   await devSignIn(page, { as: 'owner' }, '/design');
   const title = `Detail New Done ${Date.now()}`;
-  const id = await create(page, title);
+  const id = await create(page, title, { type: 'social' });
   try {
     await page.goto(`/design?id=${id}`);
     await settle(page);
@@ -192,6 +187,6 @@ test('an owner delivering a New request from the detail gets the Done moment, an
     await expect(detail).toHaveAttribute('data-stage', 'new');
     expect(await stage(page, id)).toBe('new');
   } finally {
-    await page.request.delete(`/api/design-requests/${id}`);
+    await remove(page, id);
   }
 });
