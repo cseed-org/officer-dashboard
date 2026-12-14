@@ -217,10 +217,14 @@ func (s *Service) RegisterWebhook(ctx context.Context, by string, replace, commi
 		}
 		kept := context.WithoutCancel(ctx) // the webhook is gone, whoever still waits
 		if err := s.d.DB.Write(kept, func(w *store.Queries) error {
-			if err := w.Exec(kept, `UPDATE luma_settings SET webhook_id = NULL`); err != nil {
+			res, err := w.Conn().ExecContext(kept, `UPDATE luma_settings SET webhook_id = NULL WHERE webhook_id = ?`, id)
+			if err != nil {
 				return err
 			}
-			_, err := s.d.Dir.Remove(managed.LumaWebhookSecret)
+			if n, err := res.RowsAffected(); err != nil || n == 0 {
+				return err // not the saved one: its secret still signs
+			}
+			_, err = s.d.Dir.Remove(managed.LumaWebhookSecret)
 			return err
 		}); err != nil {
 			return err

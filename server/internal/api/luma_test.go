@@ -408,6 +408,27 @@ func TestLumaWebhookRechecksPermission(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "luma-webhook-secret")); err != nil || len(mock.Webhooks) != 1 || e.scalar(`SELECT count(*) FROM audit_log WHERE action='luma.webhook'`) != int64(1) {
 		t.Errorf("webhook not registered: %v %v", mock.Webhooks, err)
 	}
+	// Of two webhooks here the first is deleted, and Luma refuses to delete the saved one:
+	// it stays saved with its secret. The order varies, so the one left is made the saved one.
+	mock.Webhooks["whk-extra"] = map[string]any{"id": "whk-extra", "url": mock.HookURL}
+	var saved string
+	mock.After = func(op string) int {
+		if op != "POST /v1/webhooks/delete" {
+			return 0
+		}
+		if saved != "" {
+			return 400
+		}
+		for id := range mock.Webhooks {
+			saved = id
+		}
+		e.exec(`UPDATE luma_settings SET webhook_id = ?`, saved)
+		return 0
+	}
+	expectStatus(t, "saved webhook not deleted", e.post(lumaSettingsPath+"/webhook", nil, e.owner()), 502)
+	if _, err := os.Stat(filepath.Join(dir, "luma-webhook-secret")); err != nil || saved == "" || e.scalar(`SELECT webhook_id FROM luma_settings`) != saved {
+		t.Errorf("the saved webhook %q lost its id or secret: %v", saved, err)
+	}
 	// A server fault is a 5xx without its details, and the new webhook is taken back.
 	e, mock, _ = lumaEnv(t, func(c *Config) { c.AppURL = "https://dash.example.org" })
 	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, e.owner()))
@@ -436,6 +457,9 @@ func TestLumaGuestChangeRechecksTheOfficer(t *testing.T) {
 	r := e.post("/api/events/"+id+"/luma/guests/gst-1", map[string]any{"status": "approved"}, officer)
 	if n := mock.Called(update); r.Status == 200 || n != 0 {
 		t.Errorf("guest change without its audit row: %d, %d guest updates sent to Luma", r.Status, n)
+	}
+	if got := e.scalar(`SELECT status FROM luma_guests WHERE guest_id='gst-1'`); got != "pending_approval" {
+		t.Errorf("status after the failed audit: %v", got)
 	}
 	e.exec(`DROP TRIGGER no_audit`)
 	status := pausedMutation(t, e, "POST", "/api/events/"+id+"/luma/guests/gst-1", map[string]any{"status": "approved"}, officer, func() {
