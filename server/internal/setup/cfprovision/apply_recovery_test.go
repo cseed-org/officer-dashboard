@@ -289,3 +289,17 @@ func TestACreatedButUnconfirmedResourceIsReported(t *testing.T) {
 		t.Errorf("err = %v, unconfirmed = %+v", err, out.Unconfirmed)
 	}
 }
+
+func TestUploadErrorNeverEchoesTheBearer(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	r.acct.Inject(cffake.Injection{Method: http.MethodPut, Path: acctPath + "/workers/scripts/" + r.d.Worker.Script,
+		Status: 400, Code: 10021, Message: strings.Repeat("x", 280) + testBearer})
+	_, err := r.apply(context.Background())
+	var rej *RejectedError
+	if !errors.As(err, &rej) || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "10021") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(errText(err)+r.out.String(), testBearer[:8]) {
+		t.Error("part of the bearer was printed")
+	}
+}
