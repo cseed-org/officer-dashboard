@@ -1256,7 +1256,8 @@ func (e *Engine) neverConnected(ctx context.Context, id string) (bool, error) {
 }
 
 // route adds the dashboard's ingress rule, keeping every other rule, every other config
-// field and the catch-all last.
+// field and the catch-all last. It goes before a wildcard that covers the hostname:
+// cloudflared uses the first rule that matches.
 // PUT /accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations {"config": {…}}
 // https://developers.cloudflare.com/api/resources/zero_trust/subresources/tunnels/subresources/cloudflared/subresources/configurations/methods/update/
 // ("Replaces the configuration for a remotely managed Cloudflare Tunnel, including its
@@ -1282,7 +1283,13 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 	case len(ingress) == 0:
 		next = []map[string]json.RawMessage{ours, catchAll}
 	case isCatchAll(ingress[len(ingress)-1]):
-		next = append(append(append(next, ingress[:len(ingress)-1]...), ours), ingress[len(ingress)-1])
+		at := slices.IndexFunc(ingress, func(r map[string]json.RawMessage) bool {
+			return plan.Ingress{Hostname: stringField(r, "hostname"), Path: stringField(r, "path")}.WildcardCovers(e.d.Hostname)
+		})
+		if at < 0 {
+			at = len(ingress) - 1
+		}
+		next = slices.Insert(slices.Clone(ingress), at, ours)
 	default:
 		return &RejectedError{Step: s.Title, Method: "PUT", Path: path, Cause: "the tunnel's last ingress rule is not a catch-all; setup will not edit routes it does not understand"}
 	}
@@ -1335,7 +1342,7 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 			_ = os.Remove(saved)
 		}
 		got = append(got, "old values saved to "+file+"; setup will not run again until you restore them and delete that file")
-		return &VerifyError{Step: s.Title, ResourceID: e.o.Tunnel.ID, Expected: "the previous routes in order, with " + e.d.Hostname + " added before the catch-all, and nothing else to change", Got: got}
+		return &VerifyError{Step: s.Title, ResourceID: e.o.Tunnel.ID, Expected: "the previous routes in order, with " + e.d.Hostname + " added before the catch-all or the wildcard that covers it, and nothing else to change", Got: got}
 	}
 	if err := os.Remove(saved); err != nil {
 		return err

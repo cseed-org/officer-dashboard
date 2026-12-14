@@ -119,6 +119,13 @@ type Tunnel struct {
 
 type Ingress struct{ Hostname, Path, Service string }
 
+// WildcardCovers reports whether the rule's hostname is a wildcard that takes every request
+// to host. cloudflared's "*." matches any number of labels.
+func (in Ingress) WildcardCovers(host string) bool {
+	return strings.HasPrefix(in.Hostname, "*.") && strings.Trim(in.Path, "/") == "" &&
+		strings.HasSuffix(strings.ToLower(host), strings.ToLower(in.Hostname[1:]))
+}
+
 type DNS struct {
 	Unknown string
 	Records []DNSRecord
@@ -401,10 +408,17 @@ func Diff(d Desired, o Observed) []Action {
 		route.unknownf("%s", o.Tunnel.IngressUnknown)
 		route.todof("check that the setup token has the permissions `dashboard setup -h` lists, then run setup again")
 	default:
-		found := false
+		found, wildcard := false, Ingress{}
 		for _, r := range o.Tunnel.Ingress {
+			if wildcard.Hostname == "" && r.WildcardCovers(d.Hostname) {
+				wildcard = r
+			}
 			if strings.EqualFold(r.Hostname, d.Hostname) && strings.Trim(r.Path, "/") == "" {
 				found = true
+				if wildcard.Hostname != "" && wildcard.Service != d.Tunnel.Service {
+					route.driftf("the route of %s comes after %s, which sends its requests to %s: cloudflared uses the first route that matches", d.Hostname, wildcard.Hostname, wildcard.Service)
+					route.todof("delete the route of %s (Zero Trust → Networking → Tunnels → the tunnel → Routes) and run setup again, which adds it before %s. Do it only after the Access application lines above read ok (run `scripts/setup apply` first if they say create): this makes the hostname reach the dashboard", d.Hostname, wildcard.Hostname)
+				}
 				if r.Service != d.Tunnel.Service {
 					route.driftf("routes %s to %s; docs ask for %s, the dashboard container on the tunnel network. Setup keeps every route as it is",
 						d.Hostname, r.Service, d.Tunnel.Service)
@@ -1529,7 +1543,7 @@ func routed(o Observed) bool {
 		return false
 	}
 	for _, in := range o.Tunnel.Ingress {
-		if in.Hostname != "" && strings.Trim(in.Path, "/") == "" && strings.EqualFold(in.Hostname, o.hostname) {
+		if in.WildcardCovers(o.hostname) || in.Hostname != "" && strings.Trim(in.Path, "/") == "" && strings.EqualFold(in.Hostname, o.hostname) {
 			return true
 		}
 	}
