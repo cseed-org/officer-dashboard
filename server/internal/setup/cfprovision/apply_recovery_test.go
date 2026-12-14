@@ -164,6 +164,48 @@ func TestUncheckedRouteWriteThatDidNoDamageDoesNotBlock(t *testing.T) {
 	}
 }
 
+// staleRead makes the read-back after the PUT to put answer as path does now.
+func staleRead(t *testing.T, r *rig, put, path string) {
+	t.Helper()
+	res, _ := r.acct.Route(path)
+	raw, _ := json.Marshal(res.Result)
+	var old any
+	if err := json.Unmarshal(raw, &old); err != nil {
+		t.Fatal(err)
+	}
+	r.acct.Inject(cffake.Injection{Method: http.MethodPut, Path: put, After: func() {
+		r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: path, Result: old})
+	}})
+}
+
+// requireStaleReadClears fails unless run 1 stops on the read-back and names its record,
+// and run 2 finds nothing wrong, removes it and finishes.
+func requireStaleReadClears(t *testing.T, r *rig) {
+	t.Helper()
+	_, err := r.apply(context.Background())
+	var ve *VerifyError
+	files, _ := pendingRestores(r.opt.StateDir)
+	if !errors.As(err, &ve) || len(files) != 1 || !strings.Contains(err.Error(), files[0]) {
+		t.Fatalf("run 1: err = %v, records %v", err, files)
+	}
+	if _, err := r.apply(context.Background()); err != nil {
+		t.Fatalf("run 2: %v", err)
+	}
+	if files, _ := pendingRestores(r.opt.StateDir); len(files) != 0 {
+		t.Errorf("records left: %v", files)
+	}
+}
+
+func TestStaleRouteReadBackClearsItself(t *testing.T) {
+	routes := cffake.Fresh()
+	usedTunnel(routes, nil)
+	r := newRig(t, routes)
+	path := acctPath + "/cfd_tunnel/" + cffake.TunnelID + "/configurations"
+	staleRead(t, r, path, path)
+	requireStaleReadClears(t, r)
+	requireAllOK(t, r.preview())
+}
+
 func ingressHosts(t *testing.T, r *rig) []string {
 	t.Helper()
 	res, _ := r.acct.Route(acctPath + "/cfd_tunnel/" + cffake.TunnelID + "/configurations")
