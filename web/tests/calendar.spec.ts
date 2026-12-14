@@ -805,7 +805,7 @@ test('calendar: phones switch between agenda, a three-day week and a month of do
     const listed = month.locator('.oc-ag-i', { hasText: m.title });
     await expect(listed).toBeVisible();
     await listed.click();
-    await expect(page.locator('dialog#orgcal-item').getByRole('heading', { name: m.title })).toBeVisible();
+    await expect(page.locator('dialog#orgcal-item').getByRole('heading', { name: m.title })).toBeFocused();
     await page.keyboard.press('Escape');
     expect(await overflow(page)).toEqual([]);
     // Create starts on the picked day.

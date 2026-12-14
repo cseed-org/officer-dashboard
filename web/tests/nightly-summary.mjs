@@ -1,6 +1,6 @@
 // The verdict on a nightly run, as Markdown: node web/tests/nightly-summary.mjs <directory with the JSON reports>
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, matchesGlob } from 'node:path';
+import { join } from 'node:path';
 
 const here = import.meta.dirname;
 const dir = process.argv[2];
@@ -14,15 +14,17 @@ const flatten = (file, suite, titles = []) => [
       file,
       title: [...titles, spec.title].join(' › '),
       project: t.projectName,
-      // Skipped without a test.skip: an earlier failure in the file stopped it.
-      status: t.status === 'unexpected' || (t.status === 'skipped' && !skip) ? 'failed' : t.status === 'expected' ? 'passed' : t.status,
+      // Skipped without a test.skip: an earlier failure in the file stopped it. Playwright also
+      // calls a test flaky that failed and was then skipped.
+      status: t.status === 'unexpected' || (t.status === 'skipped' && !skip) || (t.status === 'flaky' && t.results.at(-1).status !== 'passed') ? 'failed' : t.status === 'expected' ? 'passed' : t.status,
       reason: skip?.description ?? '',
     };
   })),
   ...(suite.suites ?? []).flatMap((s) => flatten(file, s, [...titles, s.title])),
 ];
 const tests = reports.flatMap((r) => r.suites.flatMap((s) => flatten(s.file, s)));
-const covers = (q, t) => matchesGlob(t.file, q.file) && (!q.test || q.test === t.title);
+// An entry without a test excuses a file that runs none, not a failure in it.
+const covers = (q, t) => q.file === t.file && q.test === t.title;
 const name = (t) => `${t.file} › ${t.title}`;
 const entry = (q) => `${q.file} › ${q.test ?? 'every test'}`;
 
@@ -33,8 +35,9 @@ const ranNames = new Set(ran.map(name));
 const red = {
   'Failed': failed.filter((t) => !quarantine.some((q) => covers(q, t))).map((t) => `[${t.project}] ${name(t)}`),
   'Errors outside a test': reports.flatMap((r) => r.errors.map((e) => e.message.split('\n')[0])),
-  'Spec files that ran no test': readdirSync(here).filter((f) => f.endsWith('.spec.ts') && !ran.some((t) => t.file === f) && !quarantine.some((q) => !q.test && matchesGlob(f, q.file))),
-  'Quarantine entries that match no test': quarantine.filter((q) => !tests.some((t) => covers(q, t))).map(entry),
+  'Screen sizes without results': ['phone', 'tablet', 'desktop'].filter((p) => !ran.some((t) => t.project === p)),
+  'Spec files that ran no test': readdirSync(here).filter((f) => f.endsWith('.spec.ts') && !ran.some((t) => t.file === f) && !quarantine.some((q) => !q.test && q.file === f)),
+  'Quarantine entries that match no test': quarantine.filter((q) => !tests.some((t) => (q.test ? covers(q, t) : q.file === t.file))).map(entry),
 };
 const notes = {
   'Flaky: failed, then passed on the retry': flaky.map((t) => `[${t.project}] ${name(t)}`),

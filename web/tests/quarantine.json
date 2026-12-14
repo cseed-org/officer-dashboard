@@ -1,12 +1,54 @@
 [
   {
-    "file": "*shots.spec.ts",
+    "file": "admin-shots.spec.ts",
+    "reason": "Takes pictures for a pull request and checks nothing; runs only when its environment variable is set.",
+    "date": "2026-12-14"
+  },
+  {
+    "file": "google-redirect-shots.spec.ts",
+    "reason": "Takes pictures for a pull request and checks nothing; runs only when its environment variable is set.",
+    "date": "2026-12-14"
+  },
+  {
+    "file": "home-v07-shots.spec.ts",
+    "reason": "Takes pictures for a pull request and checks nothing; runs only when its environment variable is set.",
+    "date": "2026-12-14"
+  },
+  {
+    "file": "richtext-shots.spec.ts",
+    "reason": "Takes pictures for a pull request and checks nothing; runs only when its environment variable is set.",
+    "date": "2026-12-14"
+  },
+  {
+    "file": "settings-advanced-shots.spec.ts",
+    "reason": "Takes pictures for a pull request and checks nothing; runs only when its environment variable is set.",
+    "date": "2026-12-14"
+  },
+  {
+    "file": "setup-redesign-shots.spec.ts",
+    "reason": "Takes pictures for a pull request and checks nothing; runs only when its environment variable is set.",
+    "date": "2026-12-14"
+  },
+  {
+    "file": "shots.spec.ts",
+    "reason": "Takes pictures for a pull request and checks nothing; runs only when its environment variable is set.",
+    "date": "2026-12-14"
+  },
+  {
+    "file": "side-panels-shots.spec.ts",
     "reason": "Takes pictures for a pull request and checks nothing; runs only when its environment variable is set.",
     "date": "2026-12-14"
   },
   {
     "file": "onboarding-intro-frames.spec.ts",
-    "reason": "Measures frame times. A shared CI runner has no GPU and draws slower than the 20 ms limit: always at desktop size, by chance on phone and tablet.",
+    "test": "frame times while it plays",
+    "reason": "Measures frame times. A shared CI runner has no GPU and draws slower than the 20 ms limit: by chance on each screen size.",
+    "date": "2026-12-14"
+  },
+  {
+    "file": "onboarding-intro-frames.spec.ts",
+    "test": "frame times while it plays (CPU 4× slower)",
+    "reason": "Measures frame times. A shared CI runner has no GPU and draws slower than the 20 ms limit: always.",
     "date": "2026-12-14"
   },
   {
