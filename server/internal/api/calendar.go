@@ -132,6 +132,9 @@ func (c *Ctx) calendarPut() error {
 			return err
 		}
 		if email.Set {
+			if next != nil && !personalGuest.Attends(*next) {
+				return badRequest("Use an address that can receive invitations.")
+			}
 			if next != nil && (before == nil || *before != *next) {
 				taken, err := q.CalendarEmailTaken(ctx, u.ID, *next)
 				if err != nil {

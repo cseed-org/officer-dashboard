@@ -14,6 +14,7 @@ func TestCalendarEmailOfAnotherOfficerIsRefused(t *testing.T) {
 	e.exec(`UPDATE users SET calendar_email='d.cal@example.org' WHERE id='user-director'`)
 	expectStatus(t, "another account email", put(account), 409)
 	expectStatus(t, "another calendar email", put("D.Cal@Example.org"), 409)
+	expectStatus(t, "the address of a CSEED calendar officer", put("user-director@officer-calendar.invalid"), 400)
 	if r := e.mustOK(e.get("/api/me/calendar", who)); r.at("calendarEmail") != nil || e.auditCount("calendar.email_changed", "user-priya") != 0 {
 		t.Fatal("a refused address was stored:", string(r.Raw))
 	}
