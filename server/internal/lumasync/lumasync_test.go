@@ -462,7 +462,7 @@ func TestPlusPublishUpdateAndGuests(t *testing.T) {
 	if got := e.scalar(`SELECT count(*) FROM event_guests WHERE event_id='ev-p' AND luma_guest_id IS NOT NULL`); got != int64(3) {
 		t.Fatalf("attendance mirror %v", got)
 	}
-	if err := e.s.SetGuest(e.ctx, "ev-p", "gst-2", "approved"); err != nil {
+	if err := e.s.SetGuest(e.ctx, "ev-p", "gst-2", "approved", allowed); err != nil {
 		t.Fatal(err)
 	}
 	if b := mock.Last("POST /v1/events/guests/update-status"); b["guest_id"] != "gst-2" || b["status"] != "approved" {
@@ -475,7 +475,7 @@ func TestPlusPublishUpdateAndGuests(t *testing.T) {
 	if _, c, _ := e.s.Guests(e.ctx, e.db.Read(), "ev-p"); c.Registered != 2 || c.Pending != 0 {
 		t.Fatalf("counts after approve %+v", c)
 	}
-	if err := e.s.SetGuest(e.ctx, "ev-p", "gst-404", "declined"); !errors.Is(err, ErrNoGuest) {
+	if err := e.s.SetGuest(e.ctx, "ev-p", "gst-404", "declined", allowed); !errors.Is(err, ErrNoGuest) {
 		t.Fatalf("unknown guest %v", err)
 	}
 }

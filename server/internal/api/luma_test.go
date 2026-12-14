@@ -362,14 +362,18 @@ func TestLumaKeyChangesRecheckPermissionAtCommit(t *testing.T) {
 }
 
 // Registering the webhook checks the permission before it changes anything at Luma and again
-// at commit, and takes back a webhook it may not keep.
+// at commit, and takes back a webhook it may not keep. Settings says what Luma then has.
 func TestLumaWebhookRechecksPermission(t *testing.T) {
-	const hook = "https://dash.example.org" + lumasync.HookPath
 	for during, wantHooks := range map[string]int{"GET /v1/webhooks/list": 1, "POST /v2/webhooks/create": 0} {
 		t.Run(during, func(t *testing.T) {
 			e, mock, dir := lumaEnv(t, func(c *Config) { c.AppURL = "https://dash.example.org" })
 			e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, e.owner()))
-			mock.Webhooks["whk-old"] = map[string]any{"id": "whk-old", "url": hook}
+			e.mustOK(e.post(lumaSettingsPath+"/webhook", nil, e.owner()))
+			old := e.scalar(`SELECT webhook_id FROM luma_settings`).(string)
+			secret, err := os.ReadFile(filepath.Join(dir, "luma-webhook-secret"))
+			if err != nil {
+				t.Fatal(err)
+			}
 			director := connectionsDirector(e)
 			mock.After = func(op string) int {
 				if op == during {
@@ -378,14 +382,20 @@ func TestLumaWebhookRechecksPermission(t *testing.T) {
 				return 0
 			}
 			expectStatus(t, "webhook after the permission was taken", e.post(lumaSettingsPath+"/webhook", nil, director), 403)
-			if len(mock.Webhooks) != wantHooks || (wantHooks == 1) != (mock.Webhooks["whk-old"] != nil) {
+			if len(mock.Webhooks) != wantHooks || (wantHooks == 1) != (mock.Webhooks[old] != nil) {
 				t.Errorf("webhooks left at Luma: %v", mock.Webhooks)
 			}
-			if _, err := os.Stat(filepath.Join(dir, "luma-webhook-secret")); !os.IsNotExist(err) {
-				t.Errorf("the signing secret was saved: %v", err)
+			if now, err := os.ReadFile(filepath.Join(dir, "luma-webhook-secret")); err != nil || string(now) != string(secret) {
+				t.Errorf("the signing secret changed: %v", err)
 			}
-			if e.scalar(`SELECT webhook_id IS NULL FROM luma_settings`) != int64(1) || e.scalar(`SELECT count(*) FROM audit_log WHERE action='luma.webhook'`) != int64(0) {
-				t.Error("the refused webhook was recorded")
+			if got := e.mustOK(e.get(lumaSettingsPath, e.owner())).at("settings", "webhookRegistered"); got != (wantHooks == 1) {
+				t.Errorf("Settings says registered: %v, webhooks at Luma: %d", got, len(mock.Webhooks))
+			}
+			if wantHooks == 1 && e.scalar(`SELECT webhook_id FROM luma_settings`) != old {
+				t.Error("the kept webhook is no longer recorded")
+			}
+			if e.scalar(`SELECT count(*) FROM audit_log WHERE action='luma.webhook'`) != int64(1) {
+				t.Error("the refused webhook was audited")
 			}
 		})
 	}
@@ -398,7 +408,7 @@ func TestLumaWebhookRechecksPermission(t *testing.T) {
 }
 
 // Luma emails a guest who is approved or declined, so an officer deactivated while the body
-// was read sends nothing.
+// was read sends nothing. The new status is saved only with its audit row.
 func TestLumaGuestChangeRechecksTheOfficer(t *testing.T) {
 	e, mock, _ := lumaEnv(t)
 	owner, officer := e.owner(), e.officer()
@@ -411,10 +421,17 @@ func TestLumaGuestChangeRechecksTheOfficer(t *testing.T) {
 	mock.AddGuest(lumaID, lumamock.Guest{ID: "gst-1", Email: "pat@example.org", Name: "Pat", Status: "pending_approval", RegisteredAt: "2026-11-20T10:00:00Z"})
 	e.clock = e.clock.Add(2 * time.Minute)
 	e.mustOK(e.post("/api/events/"+id+"/luma/refresh", nil, officer))
+	e.exec(`CREATE TRIGGER no_audit BEFORE INSERT ON audit_log WHEN NEW.action='event.luma_guest' BEGIN SELECT RAISE(ABORT,'no audit'); END`)
+	r := e.post("/api/events/"+id+"/luma/guests/gst-1", map[string]any{"status": "approved"}, officer)
+	if got := e.scalar(`SELECT status FROM luma_guests WHERE guest_id='gst-1'`); r.Status == 200 || got != "pending_approval" {
+		t.Errorf("guest change without its audit row: %d, status %v", r.Status, got)
+	}
+	e.exec(`DROP TRIGGER no_audit`)
+	sent := mock.Called("POST /v1/events/guests/update-status")
 	status := pausedMutation(t, e, "POST", "/api/events/"+id+"/luma/guests/gst-1", map[string]any{"status": "approved"}, officer, func() {
 		e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
 	})
-	if n := mock.Called("POST /v1/events/guests/update-status"); status != 403 || n != 0 {
-		t.Errorf("deactivated officer: %d, %d guest updates sent to Luma", status, n)
+	if n := mock.Called("POST /v1/events/guests/update-status"); status != 403 || n != sent {
+		t.Errorf("deactivated officer: %d, %d guest updates sent to Luma, want %d", status, n, sent)
 	}
 }

@@ -181,7 +181,8 @@ func (s *Service) TestKey(ctx context.Context) (string, error) {
 // RegisterWebhook creates the Luma webhook to this dashboard and saves its signing secret.
 // check is the caller's permission check, run again before anything changes at Luma; commit
 // is that check and the audit row, run in the write transaction. When the transaction
-// fails, the new webhook is deleted at Luma.
+// fails, the new webhook is deleted at Luma. Luma's API does not say whether two webhooks may
+// share an address, so the old one goes first, and Settings then shows none until the end.
 func (s *Service) RegisterWebhook(ctx context.Context, by string, check func() error, commit func(w *store.Queries) error) error {
 	c := s.client()
 	if c.Key == "" {
@@ -203,6 +204,12 @@ func (s *Service) RegisterWebhook(ctx context.Context, by string, check func() e
 	for id, u := range hooks {
 		if u == address {
 			if err := c.DeleteWebhook(ctx, id); err != nil {
+				return err
+			}
+			kept := context.WithoutCancel(ctx) // the webhook is gone, whoever still waits
+			if err := s.d.DB.Write(kept, func(w *store.Queries) error {
+				return w.Exec(kept, `UPDATE luma_settings SET webhook_id = NULL WHERE webhook_id = ?`, id)
+			}); err != nil {
 				return err
 			}
 		}

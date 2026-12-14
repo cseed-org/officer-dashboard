@@ -258,13 +258,10 @@ func (c *Ctx) eventLumaGuestSet() error {
 		return forbidden("Account inactive")
 	}
 	guest := c.R.PathValue("guestId")
-	if err := c.S.luma.SetGuest(ctx, e.ID, guest, status.V); err != nil {
-		return lumaFail(err)
-	}
-	if err := c.S.db.Write(ctx, func(w *store.Queries) error {
+	if err := c.S.luma.SetGuest(ctx, e.ID, guest, status.V, func(w *store.Queries) error {
 		return c.audit(ctx, w, "event.luma_guest", "event", e.ID, nil, map[string]any{"guestId": guest, "status": status.V})
 	}); err != nil {
-		return err
+		return lumaFail(err)
 	}
 	rows, counts, err := c.S.luma.Guests(ctx, c.S.db.Read(), e.ID)
 	if err != nil {
