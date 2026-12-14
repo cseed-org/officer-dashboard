@@ -50,8 +50,9 @@ jobs:
           fi
           sudo python3 scripts/setup_e2e.py --image "$image"
           # The hostfiles package's own real-chown test, as root, in the Dockerfile's Go image.
+          golang=$(sed -n 's/^FROM .* \(golang:[^ ]*\) .*/\1/p' server/Dockerfile)
           docker run --rm -e HOSTFILES_REQUIRE_ROOT=1 -v "$PWD/server:/src" -w /src \
-            golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f \
+            "$golang" \
             go test -run 'TestRealOwnershipAsRoot|TestCompleteInstallIsANoOp|TestApplyRealOwnershipAsRoot|TestKitWritesTheRecipientWithRealOwnershipAsRoot|TestBundleRealOwnershipAsRoot' -v ./internal/setup/hostfiles/ ./internal/setup/ ./internal/setup/bundle/
 
   govulncheck:

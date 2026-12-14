@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
@@ -38,4 +39,20 @@ test('CodeQL reads every command, the Python host scripts and the workflows', ()
   const init = analyze.steps.find((step) => step.uses?.startsWith('github/codeql-action/init@'));
   assert.equal(init.with['build-mode'], "${{ matrix.language == 'go' && 'manual' || 'none' }}");
   assert.match(analyze.steps.find((step) => step.run).run, /go build \.\/cmd\/\.\.\.$/);
+});
+
+test('every pinned image is proposed for update or read from a file that is', () => {
+  const { updates } = parse(readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8'));
+  const compose = updates.filter((update) => update['package-ecosystem'] === 'docker-compose').map((update) => update.directory);
+  assert.deepEqual(compose, ['/', '/server/deploy']);
+
+  const backup = security.jobs['backup-sink'].steps.map((step) => step.run ?? '').join('\n');
+  assert.doesNotMatch(backup, /golang:\d/, 'no second copy of the Go image');
+  const pattern = /golang=\$\((sed .+ server\/Dockerfile)\)/.exec(backup)?.[1];
+  assert.ok(pattern, 'the Go image comes from server/Dockerfile');
+  const { stdout } = spawnSync('bash', ['-c', pattern], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
+  assert.match(stdout, /^golang:[\d.]+-bookworm@sha256:[0-9a-f]{64}\n$/);
+
+  const roundtrip = readFileSync(new URL('backup-roundtrip.mjs', import.meta.url), 'utf8');
+  assert.match(roundtrip, /FROM python:3\.14-alpine@sha256:[0-9a-f]{64}\\n/);
 });

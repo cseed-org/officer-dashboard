@@ -43,6 +43,22 @@ updates:
           - ">= 31, < 32"
           - ">= 33, < 34"
           - ">= 35, < 36"
+  # compose.dev.yaml's Playwright image: CI stays red until a person moves @playwright/test
+  # in web/package.json in the same pull request (scripts/playwright-version.test.mjs).
+  - package-ecosystem: docker-compose
+    directory: /
+    commit-message:
+      prefix: deps
+      prefix-development: deps-dev
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose
+    directory: /server/deploy
+    commit-message:
+      prefix: deps
+      prefix-development: deps-dev
+    schedule:
+      interval: weekly
   - package-ecosystem: gomod
     directory: /server
     commit-message:
