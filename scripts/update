@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import signal
 import stat
 import subprocess
 import sys
@@ -442,7 +443,18 @@ def main():
                   'scripts/update --retry tries at once.', file=sys.stderr)
             return
         base = ['docker', 'compose', '--env-file', str(deploy / '.env'), '--env-file', str(state), '-f', str(deploy / 'compose.cloudflare.yml')]
+        # SIGTERM, which systemd sends at the time limit of the service and when the host shuts down.
+        # Until something is stopped it ends the update where it is. Then the running step ends
+        # first and the next one starts the recovery. The commit and the recovery ignore it.
+        stop_requested = []
+        def end_update(*_):
+            raise RuntimeError('a stop was requested')
+        def ignore_stop_requests():
+            signal.signal(signal.SIGTERM, lambda *_: None)  # unlike SIG_IGN, not inherited by commands
+            stop_requested.clear()
         def compose(*arguments, image=None):
+            if stop_requested:
+                end_update()
             env = dict(os.environ, DASHBOARD_IMAGE=image or previous)
             return run(base + list(arguments), env)
         def backup_tool(*command, image=None):
@@ -488,6 +500,7 @@ def main():
             notify_again(alerts, 'Production update not started: ' + str(error), settings, 'host.update.preflight')
             raise
         try:
+            signal.signal(signal.SIGTERM, end_update)
             compose('pull', 'dashboard', image=candidate)
             candidate_version = image_version(candidate)
             maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
@@ -498,6 +511,7 @@ def main():
             # data volume is a leftover. Remove it first: one found beside the marker is then always
             # this update's. A copy that no update recorded is kept, and ends the update here.
             backup_tool('cleanup', '--leftover', image=maintenance)
+            signal.signal(signal.SIGTERM, lambda *_: stop_requested.append(True))
             enter('started')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
@@ -510,7 +524,7 @@ def main():
             try:
                 compose('run', '--rm', '--no-deps', '-e', 'DB_PATH=/data/.migration-check.db', '--entrypoint', '/app/dashboard', 'dashboard', 'migrate', image=candidate)
             except Exception:
-                candidate_owned = True
+                candidate_owned = not stop_requested
                 raise
             enter('candidate-started')
             swapped = True  # app startup can migrate even when compose up fails
@@ -518,9 +532,10 @@ def main():
                 compose('up', '-d', '--no-deps', 'dashboard', image=candidate)
                 health(candidate)
             except Exception:
-                candidate_owned = True
+                candidate_owned = not stop_requested
                 raise
             compose('up', '-d', '--no-deps', 'backup', image=candidate)
+            ignore_stop_requests()
             persist(state, 'DASHBOARD_IMAGE=' + candidate + '\n')
             # The update is committed. Cleanup failure must not initiate a rollback after
             # its checkpoint may already have been removed.
@@ -534,6 +549,7 @@ def main():
             notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
         except Exception as error:
             if stopped:
+                ignore_stop_requests()
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
                     if checkpoint and swapped:
