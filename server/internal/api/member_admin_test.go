@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"officerdashboard/internal/accesssync/accessfake"
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
@@ -682,5 +683,36 @@ func TestMemberRemoveNamesAPendingInvite(t *testing.T) {
 	r := e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 	if r.str("removal", "access", "state") != "by_hand" || !strings.Contains(r.str("removal", "access", "message"), "invite") {
 		t.Fatalf("remove: %s", r.Raw)
+	}
+}
+
+// While the sync is paused or backing off, a removal reads nothing from Cloudflare either.
+func TestMemberRemoveMakesNoCloudflareCallWhileTheSyncMakesNone(t *testing.T) {
+	for name, quiet := range map[string]func(s *syncEnv, owner actor){
+		"paused": func(s *syncEnv, owner actor) { s.mustOK(s.post("/api/admin/access-sync/pause", nil, owner)) },
+		"backing off": func(s *syncEnv, _ actor) {
+			s.fake.Fail(accessfake.Failure{Op: "get", Status: 503})
+			s.pass()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSyncEnv(t)
+			owner := s.owner()
+			withD1(t, s.testEnv)
+			s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+			s.mustOK(s.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@uw.example"}, owner))
+			s.pass()
+			s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": s.mustOK(s.get("/api/admin/access-sync", owner)).str("held", "fingerprint")}, owner))
+			s.pass()
+			quiet(s, owner)
+			s.fake.Reset()
+			r := s.mustOK(s.post("/api/members/m-priya/remove", map[string]any{}, owner))
+			if got := r.str("removal", "access", "message"); r.str("removal", "access", "state") != "queued" || strings.Contains(got, "paused") != (name == "paused") {
+				t.Errorf("remove: %s", r.Raw)
+			}
+			if n := len(s.fake.Calls()); n != 0 {
+				t.Errorf("%d calls to Cloudflare", n)
+			}
+		})
 	}
 }
