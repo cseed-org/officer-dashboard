@@ -75,7 +75,15 @@ A repository maintainer does this, in the browser:
    `production`, then **Approve and deploy**.
 
 *You should see* the run finish green in about a minute. *If it fails on "CI",* that
-commit has no green push run: pick another.
+commit has no green push run: pick another, or its run has not finished: wait.
+
+Only the image that green run recorded can be approved, and GitHub keeps the record for 90
+days. *If the run says it found 0 `image-digest` artifacts,* build the image again:
+
+- CI run less than 30 days old: open it, choose **Re-run all jobs**, wait until it is green,
+  then approve the same SHA. **Re-run failed jobs** doesn't record the image again.
+- Older: GitHub can't rerun it. Bring the code back to `main` with a pull request, for
+  example one that reverts the later changes, and approve the commit that makes.
 
 ## 3. Update now
 
@@ -160,6 +168,16 @@ git -C <install-dir> pull
 means the installed unit differs from the new one; it is left alone and the line says
 what to do. Your settings and secrets in `server/deploy` are not tracked by git and
 are not touched.
+
+The refresh is also the only way a newer `cloudflared`, the tunnel that faces the
+internet, reaches the host: its version is in `compose.cloudflare.yml`, and the updater
+replaces only the dashboard and backup containers. Start the new version afterwards; the
+site is unreachable for a few seconds:
+
+```sh
+cd <install-dir>/server/deploy
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --no-deps cloudflared
+```
 
 Installed from a release package instead of git? See
 [Install from a release package](fresh-install.md#install-from-a-release-package-instead-of-git-clone).

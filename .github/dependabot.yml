@@ -7,6 +7,8 @@ updates:
       prefix-development: deps-dev
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     # D-14: stay on Node LTS (even) majors, enforced in two layers:
     # 1. These ignore lists are the first line: Dependabot never proposes odd
     #    (non-LTS) majors such as 25 (PR #113, EOL June 2026). Docker ignore
@@ -32,6 +34,8 @@ updates:
       prefix-development: deps-dev
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     # Same two layers as /server: skip non-LTS (odd) Node majors, keep proposing
     # even ones; scripts/node-lts.test.mjs fails CI when this list falls behind.
     ignore:
@@ -43,6 +47,26 @@ updates:
           - ">= 31, < 32"
           - ">= 33, < 34"
           - ">= 35, < 36"
+  # compose.dev.yaml's Playwright image: CI stays red until a person moves @playwright/test
+  # in web/package.json in the same pull request (scripts/playwright-version.test.mjs).
+  - package-ecosystem: docker-compose
+    directory: /
+    commit-message:
+      prefix: deps
+      prefix-development: deps-dev
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: docker-compose
+    directory: /server/deploy
+    commit-message:
+      prefix: deps
+      prefix-development: deps-dev
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: gomod
     directory: /server
     commit-message:
@@ -50,6 +74,8 @@ updates:
       prefix-development: deps-dev
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       minor-and-patch:
         update-types: [minor, patch]
@@ -60,6 +86,8 @@ updates:
       prefix-development: deps-dev
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       minor-and-patch:
         update-types: [minor, patch]
@@ -70,6 +98,8 @@ updates:
       prefix-development: deps-dev
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     # @types/node majors track the Node runtime; skip non-LTS (odd) majors too.
     # Same fail-closed backstop: scripts/node-lts.test.mjs enforces coverage.
     ignore:
@@ -85,6 +115,8 @@ updates:
       prefix-development: deps-dev
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       minor-and-patch:
         update-types: [minor, patch]
@@ -95,6 +127,8 @@ updates:
       prefix-development: deps-dev
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       minor-and-patch:
         update-types: [minor, patch]
