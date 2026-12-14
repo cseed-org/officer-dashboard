@@ -24,8 +24,7 @@ function pinnedNodeMajors() {
     }
   }
   const workflows = readdirSync(new URL('../.github/workflows/', import.meta.url))
-    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
-    .filter((name) => name !== 'ci.yml'); // moves to .node-version next; then drop this line
+    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'));
   for (const name of workflows) {
     const text = read(`.github/workflows/${name}`);
     for (const match of text.matchAll(/node-version:\s*['"]?(\d+)/g)) {
