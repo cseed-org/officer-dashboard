@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -15,4 +16,19 @@ func TestAdminChangesSayADatabaseFaultIsNotAMissingRecord(t *testing.T) {
 	e.exec(`UPDATE users SET created_at='unreadable' WHERE id='user-priya'`)
 	expectStatus(t, "unreadable account", e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"name": "Priya"}, director), 500)
 	expectStatus(t, "unknown account", e.do("PATCH", "/api/admin/users/none", map[string]any{"name": "Nobody"}, director), 404)
+}
+
+func TestTokenAuditSaysWhenItExpires(t *testing.T) {
+	e := newEnv(t)
+	for _, days := range []any{30, nil} {
+		made := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "audited", "scopes": []string{"ingest:luma"}, "expiresInDays": days}, e.director()))
+		want := `"expiresAt":null`
+		if days != nil {
+			want = `"expiresAt":"` + made.str("token", "expiresAt") + `"`
+		}
+		after := e.scalar(`SELECT after_json FROM audit_log WHERE action='token.created' AND entity_id=?`, made.str("token", "id")).(string)
+		if !strings.Contains(after, want) {
+			t.Errorf("expires in %v days: %s has no %s", days, after, want)
+		}
+	}
 }

@@ -370,7 +370,7 @@ func (c *Ctx) adminTokenCreate() error {
 		if err := w.InsertToken(ctx, t); err != nil {
 			return err
 		}
-		if err := c.audit(ctx, w, "token.created", "service_token", id, nil, map[string]any{"name": name, "scopes": uniq, "prefix": t.Prefix}); err != nil {
+		if err := c.audit(ctx, w, "token.created", "service_token", id, nil, map[string]any{"name": name, "scopes": uniq, "prefix": t.Prefix, "expiresAt": isoPtr(t.ExpiresAt)}); err != nil {
 			return err
 		}
 		cat, err := loadCatalog(ctx, w, false)
