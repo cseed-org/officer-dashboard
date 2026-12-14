@@ -171,6 +171,18 @@ func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, 
 		return id, "cancelled", s.changed(ctx, w, id)
 	}
 	patch, before, after := diffEvent(e, ev)
+	if patch.Location.Set && deref(e.Location) == "" {
+		// Luma's API cannot take an address off: one cleared here stays there, and is no change.
+		cleared, err := wasHere(ctx, w, id, "location", patch.Location.V)
+		if err != nil {
+			return id, "", err
+		}
+		if cleared {
+			patch.Location = store.Opt[string]{}
+			delete(before, "location")
+			delete(after, "location")
+		}
+	}
 	if len(after) == 0 {
 		return id, "unchanged", checkSoon(ctx, w, id, now)
 	}

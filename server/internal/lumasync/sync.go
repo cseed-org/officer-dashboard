@@ -158,6 +158,21 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 	out := Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
 	if l.lumaID != "" {
 		ev.LumaID = l.lumaID
+		if ev.Capacity == nil {
+			// Luma's limit, as last read, is one the event had here: it was cleared here, so take it
+			// off. A limit only Luma has stays.
+			var limit sql.NullInt64
+			if err := q.Conn().QueryRowContext(ctx, `SELECT (SELECT capacity FROM luma_status WHERE event_id = ?)`, eventID).Scan(&limit); err != nil {
+				return err
+			}
+			ours, err := wasHere(ctx, q, eventID, "capacity", limit)
+			if err != nil {
+				return err
+			}
+			if ours {
+				ev.Capacity = new(int64)
+			}
+		}
 		err = p.Update(ctx, out, ev)
 	}
 	// Without a URL the event has no Luma event yet, or an earlier try could not read its link.
@@ -602,4 +617,14 @@ func history(ctx context.Context, w *store.Queries, action, eventID string, befo
 	a, _ := json.Marshal(after)
 	bs, as := string(b), string(a)
 	return w.InsertAudit(ctx, store.AuditEntry{ID: newID(), Action: action, EntityType: "event", EntityID: &eventID, BeforeJSON: &bs, AfterJSON: &as, CreatedAt: store.Ms(now)})
+}
+
+// wasHere says whether an event's field had this value here since its link last changed, by the
+// event's history.
+func wasHere(ctx context.Context, q *store.Queries, eventID, field string, value any) (bool, error) {
+	var was bool
+	err := q.Conn().QueryRowContext(ctx, `WITH h AS (SELECT rowid AS n, before_json AS b, after_json AS a FROM audit_log WHERE entity_type = 'event' AND entity_id = ? AND action = 'event.updated')
+		SELECT EXISTS(SELECT 1 FROM h WHERE json_extract(b, '$.' || ?) = ? AND n > coalesce((SELECT max(n) FROM h
+			WHERE json_extract(b, '$.lumaUrl') IS NOT json_extract(a, '$.lumaUrl') OR json_extract(b, '$.lumaId') IS NOT json_extract(a, '$.lumaId')), 0))`, eventID, field, value).Scan(&was)
+	return was, err
 }

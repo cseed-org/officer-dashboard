@@ -52,7 +52,7 @@ type Event struct {
 	TimeZone      string
 	Location      string
 	DescriptionMD string
-	Capacity      *int64
+	Capacity      *int64 // 0 in an Update: an officer took the limit off
 	LumaURL       string // the link pasted on Free
 	LumaID        string // evt- id from an import, when known
 	Cover         func(ctx context.Context) (mime string, body []byte, err error)

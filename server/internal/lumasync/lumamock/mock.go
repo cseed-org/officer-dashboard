@@ -383,6 +383,8 @@ func (s *Server) apply(e *Event, b map[string]any) {
 	if v, ok := b["max_capacity"].(float64); ok {
 		n := int64(v)
 		e.MaxCapacity = &n
+	} else if v, sent := b["max_capacity"]; sent && v == nil {
+		e.MaxCapacity = nil
 	}
 	if v, ok := b["geo_address_json"].(map[string]any); ok {
 		e.Address = str(v["address"])

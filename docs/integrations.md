@@ -412,7 +412,9 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   zone, location, Markdown description, cover); later edits update it. A draft, cancelled or
   undated event is never published, also when an earlier try still waits to be repeated. An event
   cancelled here that is on Luma gets no more changes and stays up there; its page here says to
-  cancel it in Luma too. **Register webhook**
+  cancel it in Luma too. Clearing the capacity here takes the limit off on Luma; a limit the event
+  has not had here since its link last changed stays. Luma's API cannot remove a place, so one cleared
+  here stays on Luma and is not copied back. **Register webhook**
   makes Luma post `event.updated`, `event.canceled`, `guest.registered` and `guest.updated` to
   `POST /api/hooks/luma`, signed with a secret saved as `luma-webhook-secret`; deliveries are
   verified, deduplicated by `Webhook-Id`, and older than 5 minutes refused. An update made on
