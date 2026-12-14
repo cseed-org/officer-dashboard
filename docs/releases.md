@@ -159,8 +159,8 @@ gh attestation verify officer-dashboard-X.Y.Z.tar.gz --repo cseed-org/officer-da
 
 `sha256sum -c SHA256SUMS --ignore-missing` only finds a damaged download, because
 `SHA256SUMS` can be replaced along with the files. Adding
-`--source-ref refs/tags/vX.Y.Z` to the first command also proves the version; files
-attached by a manual run don't have that ref.
+`--source-ref refs/tags/vX.Y.Z` to the first command also proves which tag the
+workflow ran from, not which version the file holds.
 
 ### Rerun or backfill a package
 

@@ -895,8 +895,8 @@ Everything else in this guide is the same. The app updates the same way too: the
 updater pulls the approved image and needs no git checkout. What differs is the
 install directory's own files (Compose files, `scripts/setup`, `scripts/update`,
 these docs): a package has no git history, so `git pull` and `git checkout <tag>`
-do not work there. To refresh them, back up, then unpack the newer package over the
-same directory with the same `tar` command; your `.env`, `prod-image.env` and
+do not work there. To refresh them, back up, then repeat the block above for the newer
+package, verification included, with the same directory; your `.env`, `prod-image.env` and
 secret files are not in the package and stay as they are, but a file a newer
 release removed is left behind. Clone with git instead if you want `git pull`,
 `git status` and exact file removal on the host.
