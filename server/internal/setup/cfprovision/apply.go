@@ -1302,7 +1302,7 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 		next = []map[string]json.RawMessage{ours, catchAll}
 	case isCatchAll(ingress[len(ingress)-1]):
 		at := slices.IndexFunc(ingress, func(r map[string]json.RawMessage) bool {
-			return plan.Ingress{Hostname: stringField(r, "hostname"), Path: stringField(r, "path")}.WildcardCovers(e.d.Hostname)
+			return plan.Ingress{Hostname: stringField(r, "hostname")}.WildcardCovers(e.d.Hostname) // whatever its path
 		})
 		if at < 0 {
 			at = len(ingress) - 1
