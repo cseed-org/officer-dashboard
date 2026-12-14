@@ -3,6 +3,7 @@ package lumasync
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -57,8 +58,12 @@ func (p plusProvider) ready() error {
 	return nil
 }
 
+// errBadLink is shown on the event, whose handoff kit is where its link is edited.
+var errBadLink = errors.New("Luma found no event at this event's link. Open the handoff kit and fix the Luma link")
+
 // Publish adopts the Luma event the event already links to (by its evt- id, else by its
-// link), or creates one. An adopted event keeps Luma's details until the next edit.
+// link), or creates one when it links to none. An adopted event keeps Luma's details until
+// the next edit. A link Luma cannot resolve is an error, never a new Luma event.
 func (p plusProvider) Publish(ctx context.Context, e Event) (Link, error) {
 	if err := p.ready(); err != nil {
 		return Link{}, err
@@ -66,12 +71,17 @@ func (p plusProvider) Publish(ctx context.Context, e Event) (Link, error) {
 	id := e.LumaID
 	if id == "" && e.LumaURL != "" {
 		ent, err := p.c.Lookup(ctx, e.LumaURL)
+		var refused *plus.Error
+		if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
+			return Link{}, errBadLink
+		}
 		if err != nil {
 			return Link{}, err
 		}
-		if ent != nil {
-			id = ent.Event.ID
+		if ent == nil || ent.Event.ID == "" {
+			return Link{}, errBadLink
 		}
+		id = ent.Event.ID
 	}
 	if id == "" {
 		in := p.input(ctx, e)

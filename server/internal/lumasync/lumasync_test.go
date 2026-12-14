@@ -495,6 +495,38 @@ func TestPlusAdoptsLinkedEvents(t *testing.T) {
 	if v := e.view("ev-old"); v.LumaEventID != nil {
 		t.Fatal("a past event was adopted")
 	}
+	// A link Luma cannot resolve is an error on the event, never a new Luma event.
+	e.event("ev-bad", "published", "https://lu.ma/no-such-event", e.now.Add(9*24*time.Hour))
+	for _, status := range []int{0, 404} { // Luma's "no entity" answer, then a plain 404
+		mock.After = func(op string) int {
+			if op == "GET /v1/entities/lookup" {
+				return status
+			}
+			return 0
+		}
+		e.saved("ev-bad", nil)
+		e.s.Pass(e.ctx)
+		if n := mock.Called("POST /v1/events/create"); n != 0 {
+			t.Fatalf("lookup status %d: created %d Luma events for an unresolved link", status, n)
+		}
+		if v := e.view("ev-bad"); v.LumaEventID != nil || v.SyncError == nil || !strings.Contains(*v.SyncError, "fix the Luma link") {
+			t.Fatalf("lookup status %d: unresolved link %+v", status, v)
+		}
+	}
+	mock.After = nil
+	// The corrected link is adopted at once and clears the error.
+	mock.AddEvent(lumamock.Event{ID: "evt-fixed", Name: "Fixed", StartAt: "2026-12-10T02:00:00Z", EndAt: "2026-12-10T04:00:00Z", Timezone: "America/Los_Angeles"}, "right-link")
+	e.write(func(w *store.Queries) error {
+		return w.UpdateEvent(e.ctx, "ev-bad", store.EventPatch{LumaURL: store.Opt[string]{Set: true, V: "https://lu.ma/right-link"}}, e.now.UnixMilli())
+	})
+	e.saved("ev-bad", nil)
+	e.s.Pass(e.ctx)
+	if v := e.view("ev-bad"); v.LumaEventID == nil || *v.LumaEventID != "evt-fixed" || v.SyncError != nil {
+		t.Fatalf("corrected link %+v", v)
+	}
+	if mock.Called("POST /v1/events/create") != 0 || mock.Called("POST /v1/events/update") != 0 {
+		t.Fatal("adoption wrote to Luma")
+	}
 }
 
 // When the read after a create fails, the new Luma id is kept: the next try sends the event's
