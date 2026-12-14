@@ -16,7 +16,7 @@ import { byDay, cascade, clipSpan, entryDays, hourRange, overlapLanes, weekOpens
 import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
-import { check, draftOf, meetingBody } from '../src/ui/views/calendar/meeting';
+import { check, draftOf, endDay, meetingBody } from '../src/ui/views/calendar/meeting';
 
 /** Pure-function tests (no browser); run once, in the desktop project. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
@@ -711,4 +711,31 @@ test('an event form’s date and times: same day, past midnight, or an end date 
   expect(startsOf({ ...blankWhen, starts: '18:00' })).toBe('');
   expect(endsOf({ ...blankWhen, ends: '20:00' })).toBe('');
   expect(endsOf({ ...blankWhen, date: '2027-03-12', starts: '18:00', ends: '20:00', long: true })).toBe('');
+});
+
+test('org calendar: a timed meeting keeps the day it ends on (04-calendar-006)', () => {
+  const fresh = { ...draftOf(null, '2027-03-12', 'internal'), title: 'Late' };
+  // An end earlier than the start is on the next day, midnight included.
+  const late = { ...fresh, start: '22:00', end: '00:00' };
+  expect(check(late)).toEqual({});
+  expect(endDay(late)).toBe('2027-03-13');
+  expect(meetingBody(late, null, null)).toMatchObject({ startsAt: '2027-03-12T22:00:00-08:00', endsAt: '2027-03-13T00:00:00-08:00' });
+  expect(check({ ...fresh, start: '22:00', end: '22:00' })).toEqual({ end: 'The meeting ends before it starts.' });
+  // An imported one opens, saves a title alone, and keeps its days when a time or the date changes.
+  const party = orgEvent({ startsAt: '2027-03-12T22:00:00-08:00', endsAt: '2027-03-13T01:00:00-08:00' });
+  const pb = draftOf(party, '1', 'internal');
+  expect(check(pb)).toEqual({});
+  expect(meetingBody({ ...pb, title: 'Renamed' }, party, pb)).toEqual({ title: 'Renamed' });
+  // Friday 9 AM to Sunday 5 PM.
+  const retreat = orgEvent({ startsAt: '2027-03-19T09:00:00-07:00', endsAt: '2027-03-21T17:00:00-07:00' });
+  const rb = draftOf(retreat, '1', 'internal');
+  expect(endDay(rb)).toBe('2027-03-21');
+  expect(meetingBody({ ...rb, start: '10:00' }, retreat, rb)).toMatchObject({ startsAt: '2027-03-19T10:00:00-07:00', endsAt: '2027-03-21T17:00:00-07:00' });
+  expect(meetingBody({ ...rb, date: '2027-03-26' }, retreat, rb)).toMatchObject({ startsAt: '2027-03-26T09:00:00-07:00', endsAt: '2027-03-28T17:00:00-07:00' });
+  // Exactly a day long, and an end date picked before the start.
+  const day = orgEvent({ startsAt: '2027-03-19T09:00:00-07:00', endsAt: '2027-03-20T09:00:00-07:00' });
+  expect(endDay(draftOf(day, '1', 'internal'))).toBe('2027-03-20');
+  expect(check({ ...rb, endDays: -1 })).toEqual({ end: 'The meeting ends before it starts.' });
+  // The hour clocks skip is refused on the day the meeting ends (March 14).
+  expect(check({ ...fresh, date: '2027-03-13', start: '22:00', end: '02:30' }).end).toContain("doesn't exist");
 });

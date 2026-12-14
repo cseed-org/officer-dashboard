@@ -1,10 +1,10 @@
 import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
-import { longDay, shortDay, weekdayShort } from '../../../lib/calendar';
+import { diffDays, longDay, shortDay, weekdayShort } from '../../../lib/calendar';
 import type { OrgCalendar, OrgCalendarEvent, OrgEventWriteRequest } from '../../../lib/contracts';
 import { InviteesField, useInviteeNames, withPendingEmail } from './InviteesField';
-import { check, draftOf, isDate, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
+import { check, draftOf, endDay, isDate, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
 import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, zoneName, type Repeat } from '../../../lib/orgcal';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { describe } from '../../components/kit';
@@ -171,10 +171,26 @@ export function MeetingForm({
                 <>
                   <TimeChip id="mt-start" label={`Starts · ${tz}`} value={d.start} onInput={set('start')} error={errors.start} />
                   <span class="oc-chip-sep">–</span>
+                  {d.endDays !== null && isDate(d.date) && (
+                    <DateChip
+                      id="mt-endday"
+                      label="End date"
+                      value={endDay(d)}
+                      onInput={(ev) => {
+                        const day = (ev.currentTarget as HTMLInputElement).value;
+                        if (isDate(day)) setD((x) => ({ ...x, endDays: diffDays(x.date, day) }));
+                      }}
+                    />
+                  )}
                   <TimeChip id="mt-end" label="Ends" value={d.end} onInput={set('end')} error={errors.end} />
                 </>
               )}
             </div>
+            {!d.allDay && d.endDays === null && d.end && d.end < d.start && isDate(d.date) && (
+              <p class="oc-ed-hint" data-ends-next-day>
+                Ends the next day, {weekdayShort(endDay(d))}, {shortDay(endDay(d))}
+              </p>
+            )}
             {dateHint && (
               <p class="oc-ed-hint" id="mt-date-hint">
                 {dateHint}
