@@ -3,6 +3,7 @@ import { memo } from 'preact/compat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import { timezoneSnapshot } from '../../../lib/timezone';
+import { useUnsavedEdits } from '../../../lib/unsaved';
 import { Icon } from '../../components/Icon';
 import { Loading } from '../../components/states';
 import { addSlot, blocks, fitsAt, gridColumns, migrateLayout, moveInOrder, pack, settle, sizeLabel, sizeName, trackAt, type GridCell, type Pin, type Placement } from './layout';
@@ -40,6 +41,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   });
   const [saved, setSaved] = useState<Placement[]>([]);
   const [editing, setEditing] = useState(false);
+  useUnsavedEdits(editing);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);

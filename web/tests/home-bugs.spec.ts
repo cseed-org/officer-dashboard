@@ -1,0 +1,55 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+/** Home regressions, on components mounted alone (web-bugs.fixture.tsx). Every request is answered here: no API needed. */
+const json = (route: Route, value: unknown, status = 200) => route.fulfill({ status, json: value });
+const failure = { error: { code: 'internal', message: 'Temporary failure' } };
+const user = { id: 'u', name: 'Ada', avatarUrl: null, isOwner: false, discordId: '1', role: 'officer', title: null };
+const me = { ...user, permissions: [] };
+const club = { websiteUrl: 'https://club.example', notionUrl: '', driveUrl: '', clubTimezone: 'America/Los_Angeles', location: 'Seattle', orgName: 'Club', websiteIcon: '', notionIcon: '', driveIcon: '' };
+const layout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'kpi-budget', size: '1x1' }];
+let prefs: Record<string, unknown>;
+
+test.beforeEach(async ({ page }) => {
+  prefs = { sidebarWidth: 0, dashboardTutorialSeen: true, timezoneMode: 'club', timezone: '', effectiveTimezone: 'America/Los_Angeles', widgetLayout: layout };
+  await page.route(/^https?:\/\/[^/]+\/api\//, (r) => json(r, failure, 500));
+  await page.route('**/api/club/settings', (r) => json(r, club));
+  await page.route('**/api/me/prefs', (r) => {
+    if (r.request().method() === 'PUT') prefs = { ...prefs, ...r.request().postDataJSON() };
+    return json(r, prefs);
+  });
+  await page.route('**/__regression*', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><body><style>#fixture > .wc { width:640px; height:360px }</style><div id="fixture"></div></body></html>' }));
+});
+
+async function mount(page: Page, kind: string, props: Record<string, unknown> = {}, query = '') {
+  await page.goto('/__regression' + query);
+  await render(page, kind, props);
+}
+const render = (page: Page, kind: string, props: Record<string, unknown> = {}) => page.evaluate(async ({ kind, props }) => {
+  const path = '/tests/web-bugs.fixture.tsx';
+  (await import(/* @vite-ignore */ path)).mount(kind, props);
+}, { kind, props });
+
+const order = (page: Page) => page.locator('[data-widget]').evaluateAll((els) => els.map((e) => e.getAttribute('data-widget')));
+/** Home's grid in the page gate, in edit mode when `edit`. `allow` changes the person's permissions. */
+async function home(page: Page, edit = true) {
+  let permissions: string[] = [];
+  await page.route('**/api/me', (r) => r.fulfill({ json: { user, onboarding: null, orgSetupRequired: false, permissions }, headers: { 'x-perm-version': permissions.join() || 'none' } }));
+  await mount(page, 'Home');
+  await expect(page.locator('[data-widget]')).toHaveCount(3);
+  if (edit) await page.getByRole('button', { name: 'Edit home' }).click();
+  return async (permission: string) => {
+    permissions = [permission];
+    await page.evaluate(() => dispatchEvent(new Event('cseed-permissions')));
+    await expect(page.locator('[data-permissions-changed]')).toBeVisible();
+  };
+}
+const handle = (page: Page, id: string) => page.locator(`[data-widget="${id}"] .blk-handle`);
+
+test('10-home-003: a permission change keeps the layout being arranged', async ({ page }) => {
+  const allow = await home(page);
+  await handle(page, 'kpi-budget').press('Home');
+  await expect.poll(() => order(page)).toEqual(['kpi-budget', 'kpi-upcoming', 'kpi-checkin']);
+  await allow('manage_teams');
+  await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+  expect(await order(page)).toEqual(['kpi-budget', 'kpi-upcoming', 'kpi-checkin']);
+});
