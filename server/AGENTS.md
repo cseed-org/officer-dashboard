@@ -10,6 +10,7 @@
 3. Notify after the commit. Never call a network service inside `Write`: there is one writer.
 
 - Return the errors of `server/internal/api/errors.go`; most others become a blank 500.
+- A new function may have a cognitive complexity of 40 at most (golangci-lint).
 - Use `s.now()`, so tests can move the clock. `time.Now()` is for measuring elapsed time only.
 - `WriteDurable` is for a commit that a step outside the database relies on, such as replacing a key
   file. `Write` can lose its last commit in a power cut.
@@ -18,7 +19,8 @@
 
 SQL goes in `server/internal/store/`. A package that keeps its own tables, as
 `server/internal/lumasync/` does, uses `Queries.Conn` and is named in
-`server/internal/archtest/boundaries_test.go`.
+`server/internal/archtest/boundaries_test.go`. Exempt: `server/cmd/`, the sample data and the
+development sign-in.
 
 - Read the schema in `server/internal/store/schema.sql`.
 - Separate a migration's statements with `--> statement-breakpoint`.

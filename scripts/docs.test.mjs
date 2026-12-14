@@ -53,7 +53,7 @@ test("API guide references live contract enforcement and implementation files", 
 
 test("every path in the AGENTS.md files exists", () => {
   for (const guide of ["AGENTS.md", "server/AGENTS.md", "web/AGENTS.md"]) {
-    const paths = [...read(guide).matchAll(/`([\w.-]+\/[\w./-]*)`/g)].map((match) => match[1]);
+    const paths = [...read(guide).matchAll(/`(\.node-version|[\w.-]+\/[\w./-]*)`/g)].map((match) => match[1]);
     assert.ok(paths.length > 0, guide);
     assert.deepEqual(paths.filter((path) => !existsSync(new URL(`../${path}`, import.meta.url))), [], guide);
   }
