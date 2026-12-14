@@ -7,9 +7,11 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/validate"
@@ -181,6 +183,14 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	sort.Strings(names)
+	shipped, _ := json.Marshal(names)
+	var unknown string
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(group_concat(name, ', '), '') FROM (SELECT name FROM schema_migrations WHERE name NOT IN (SELECT value FROM json_each(?)) ORDER BY name)`, string(shipped)).Scan(&unknown); err != nil {
+		return err
+	}
+	if unknown != "" { // only a warning: going back to an older version on purpose must work
+		slog.Warn("a newer version has changed this database; this version may not work with it", "unknown_migrations", unknown)
+	}
 	// Restore enforcement even if a migration fails. Open uses one writer connection.
 	defer db.ExecContext(context.Background(), `PRAGMA foreign_keys=ON`)
 	for _, name := range names {
