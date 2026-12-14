@@ -367,7 +367,8 @@ export default function OrgSetupPage() {
   const finishLater = async (discard = false) => {
     setStepError(null);
     if (!discard && STEPS[step]!.key === 'organization' && organizationDirty() && !(await saveOrganization())) {
-      setStepError({ text: 'These entries are not saved yet. Correct the marked fields to keep them, or leave without them.', action: { label: 'Leave without saving', run: () => void finishLater(true) } });
+      // saveOrganization has already said why when no field is marked (the server could not be reached, for example).
+      setStepError((e) => ({ text: e?.text ?? 'These entries are not saved yet. Correct the marked fields to keep them, or leave without them.', action: { label: 'Leave without saving', run: () => void finishLater(true) } }));
       return;
     }
     signOut();

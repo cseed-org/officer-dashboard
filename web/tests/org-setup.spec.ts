@@ -506,6 +506,31 @@ test('organization setup: edits to step 1 are saved when the owner leaves by the
   }
 });
 
+test('organization setup: Save and finish later says why step 1 could not be saved', async ({ page }) => {
+  await devSignIn(page, { as: 'owner' });
+  const before = (await (await page.request.get('/api/club/settings')).json()) as ClubBefore;
+  try {
+    await devSignIn(page, { as: 'owner', orgsetup: 'reset' });
+    await settle(page);
+    await page.locator('#org-orgName').fill(ORG);
+    await page.locator('#org-location').fill('Austin, TX');
+    await page.locator('#org-signInEmail').fill(OWNER_EMAIL);
+    const reason = 'The database is busy. Try again in a minute.';
+    await page.route('**/api/club/settings', (route) =>
+      route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: reason } } }) : route.fallback(),
+    );
+    await page.locator('[data-org-finish-later]').click();
+    const error = page.locator('[data-step-error]');
+    await expect(error).toContainText(reason);
+    await expect(error).not.toContainText('marked fields');
+    await error.getByRole('button', { name: 'Leave without saving' }).click();
+    await expect(page).toHaveURL(/\/login/);
+  } finally {
+    await devSignIn(page, { as: 'owner' }).catch(() => {});
+    await restoreInstall(page.request, before);
+  }
+});
+
 test('officers and directors are not sent to organization setup and cannot manage teams', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/org-setup');
