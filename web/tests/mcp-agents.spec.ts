@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, expect, request as pwRequest, type APIRequestContext, type Page } from '@playwright/test';
 import { devSignIn, overflow, settle, useTheme, watchErrors, type Theme, ownerLoginAvailable } from './helpers';
+import { shotsDir } from './shots';
 
 /**
  * MCP agents (docs/mcp.md), end to end against a live server: the OAuth connect flow in the
@@ -19,12 +20,12 @@ import { devSignIn, overflow, settle, useTheme, watchErrors, type Theme, ownerLo
  *
  * Needs the Go server with DEV_AUTH=1 on a freshly seeded database (cd server && make dev),
  * reached directly (WEB_ORIGIN=http://127.0.0.1:8090) or through the dev server's proxy.
- * MCP_SHOTS=1 writes web/tmp/shots/mcp-agents/.
+ * SHOTS=mcp-agents writes tmp/shots/mcp-agents/ (shots.ts).
  */
-const SHOTS = !!process.env.MCP_SHOTS;
+const shotDir = shotsDir('mcp-agents');
+const SHOTS = !!shotDir;
 /** The repository root (run from web/, or point MCP_REPO_ROOT at it). */
 const ROOT = process.env.MCP_REPO_ROOT ?? resolve(process.cwd(), '..');
-const shotDir = `${ROOT}/web/tmp/shots/mcp-agents`;
 if (SHOTS) mkdirSync(shotDir, { recursive: true });
 const REDIRECT = 'http://127.0.0.1:53682/callback';
 

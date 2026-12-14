@@ -2,12 +2,13 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
 import { devLogin, overflow, settle, useTheme, watchErrors, ownerLoginAvailable } from './helpers';
+import { shotsDir } from './shots';
 
 /**
  * Settings › Google accounts › Club calendar (V0.15, plan decision 1): the owner connects the dedicated org
  * Gmail once. Each state is driven by mocking GET /api/settings/org-google/status, because a dev
  * server has no real org account. Officers never see the card, and /calendar points each role at
- * the right next step. EVIDENCE=1 saves the card in each state to tmp/shots/org-calendar/.
+ * the right next step. SHOTS=org-google saves the card in each state (shots.ts).
  */
 type Status = { redirectUri: string; configured: boolean; connected: boolean; email: string | null; needsReconnect: boolean; lastSyncError: string | null; push: { enabled: boolean; reason: string | null; channels: unknown[] }; inbox: { lastImportAt: number | null }; quotaLimitedUntil: number | null };
 const STATES: Record<string, Status> = {
@@ -25,8 +26,8 @@ async function mockStatus(page: Page, status: Status) {
 const card = (page: Page) => page.locator('[data-org-google-panel]');
 
 async function evidence(page: Page, name: string, project: string) {
-  if (!process.env.EVIDENCE || project === 'tablet') return;
-  const dir = 'tmp/shots/org-calendar';
+  const dir = shotsDir('org-google');
+  if (!dir || project === 'tablet') return;
   mkdirSync(dir, { recursive: true });
   // A viewport shot centred on the card, so the phone's sticky top bar never covers its heading.
   await card(page).evaluate((el) => el.scrollIntoView({ block: 'center' }));

@@ -2,11 +2,12 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { devLogin, devSignIn, overflow, settle, useTheme } from './helpers';
+import { shotsDir } from './shots';
 
 async function shot(page:Page,name:string,width:number,theme:string) {
   expect(await overflow(page)).toEqual([]);
-  if (!process.env.EVIDENCE) return;
-  const dir=resolve(process.env.PANE_SCRATCH_DIR ?? '../.pane/scratch','calendar-mode-shots');
+  const dir=shotsDir('calendar-mode');
+  if (!dir) return;
   mkdirSync(dir,{recursive:true});
   await page.screenshot({path:resolve(dir,`${name}-${width}-${theme}.png`)});
 }

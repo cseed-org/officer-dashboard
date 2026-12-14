@@ -78,5 +78,5 @@ range query and the deadline sort.
   form validation and `min`, list hints and sort, approver calendar chips and popovers, no
   calendar controls at 4×2/2×2/2×1, no layout shift on load, no overflow, phone month dots,
   inline edit, another officer can't edit, My actions hint, and the overdue state.
-  `DEADLINE_SHOTS=1` captures current screenshots for review. The browser clock is fixed at
+  `SHOTS=purchase-deadlines` captures current screenshots for review. The browser clock is fixed at
   2026-11-04 (and 2026-11-08 for overdue).

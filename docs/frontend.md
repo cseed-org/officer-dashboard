@@ -133,8 +133,12 @@ confirms **Manage connections** (`<html data-manage-connections>`).
 ```sh
 npm run check          # astro check, 0 errors
 npx playwright test    # phone 390×844, tablet 820×1180, desktop 1440×900; light + dark
-SHOTS=1 npx playwright test shots --project=desktop --project=phone   # tmp/shots/*.png
+SHOTS=1 npx playwright test tests/shots.spec.ts --project=desktop --project=phone   # tmp/shots/<set>/*.png
 ```
+
+`SHOTS=1` takes every screenshot set, `SHOTS=<set>` one (`SHOTS=admin`). For a set in another spec, run
+that spec: `SHOTS=calendar-redesign npx playwright test tests/calendar.spec.ts`. Pictures go to
+`web/tmp/shots/<set>/`, which is git-ignored.
 
 Playwright reuses a dev server already on :4340 (otherwise it starts one). The backend
 behind it needs seed data; the lifecycle tests create new requests titled `agent-e2e-…`.
@@ -171,7 +175,7 @@ External Contacts uses `/contacts`. The legacy `/speakers` route redirects to it
 **Reduced motion.** There is no video, centring or glide. The stand-in (or poster) stands still, the languages cross-fade slowly, and a press fades to the logo in about half a second.
 
 Specs:
-- `tests/onboarding-intro.spec.ts`: only intro layers show, first paint, early presses, keys, swipe, all 15 languages in the glass with no ink lost, the video slot, exact landing with no double draw at every width in light and dark, and reduced motion. `INTRO_FRAMES=<dir>` saves frame strips.
+- `tests/onboarding-intro.spec.ts`: only intro layers show, first paint, early presses, keys, swipe, all 15 languages in the glass with no ink lost, the video slot, exact landing with no double draw at every width in light and dark, and reduced motion. `SHOTS=onboarding-intro` saves frame strips.
 - `tests/onboarding-intro-frames.spec.ts`: frame times, also under a 4× CPU throttle. It runs without tracing.
 - `tests/csp.spec.ts`: an invitee plays the intro under the page policy.
 - `tests/settings-replay-intro.spec.ts`: the Settings replay (below).

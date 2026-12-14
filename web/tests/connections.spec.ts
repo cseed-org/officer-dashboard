@@ -1,9 +1,9 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { settingsDialog } from './settings-helpers';
 import { devSignIn, ownerLoginAvailable, THEMES, useTheme } from './helpers';
+import { shotsDir } from './shots';
 
 /**
  * Settings › Connections: an owner replaces the Discord bot token, the notification webhook
@@ -219,6 +219,19 @@ test('a failed test refuses the save until the owner chooses Save anyway', async
   await expect(row(page, 'google-service-account').locator('[data-connection-test]')).toBeDisabled();
 });
 
+test('a new Discord webhook can be tested before it is saved', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'owner dev login requires an unkeyed loopback server');
+  await mockConnections(page);
+  await page.route('**/api/settings/connections/*/test', (route) => route.fulfill({ json: { ok: true, message: 'Discord accepted the webhook. Nothing was posted.' } }));
+  await openConnections(page);
+  const hook = row(page, 'discord-webhook');
+  await hook.locator('[data-connection-replace]').click();
+  // Assembled from pieces so secret scanners do not take it for a real address.
+  await hook.getByLabel('Webhook URL').fill(['https://discord.example.com/api/webhooks/', '000000/', 'xxxxxxxxxxxxxxxx'].join(''));
+  await hook.locator('[data-connection-test-candidate]').click();
+  await expect(hook.locator('[data-connection-note]')).toContainText('Test passed');
+});
+
 test('removing a client that falls back to another client ID asks before connected accounts must reconnect', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'owner dev login requires an unkeyed loopback server');
   const urls: string[] = [];
@@ -264,13 +277,13 @@ test('without a token sealing key the Google client cannot be changed and the pa
   await expect(oauth.locator('[data-connection-force]')).toHaveCount(0);
 });
 
-/** PR screenshots: CONNECTION_SHOTS=1 writes tmp/shots/connections/<width>-<theme>-<name>.png. */
+/** PR screenshots: SHOTS=connections writes tmp/shots/connections/<width>-<theme>-<name>.png. */
 for (const theme of THEMES) {
   test(`screenshots (${theme})`, async ({ page }, info) => {
-    test.skip(!process.env.CONNECTION_SHOTS, 'set CONNECTION_SHOTS=1 to write the PR screenshots');
+    const out = shotsDir('connections');
+    test.skip(!out, 'set SHOTS=1 or SHOTS=connections to write the PR screenshots');
     test.skip(info.project.name === 'tablet', '1440 and 390 only');
     const width = info.project.name === 'phone' ? 390 : 1440;
-    const out = resolve(dirname(fileURLToPath(import.meta.url)), '../tmp/shots/connections');
     mkdirSync(out, { recursive: true });
     const shot = async (name: string) => {
       await page.locator('#discord-connectors').scrollIntoViewIfNeeded();

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { devLogin, devLoginOwner, fillWhen, openDialog, openFold, overflow, ownerLoginAvailable, settle, useTheme, watchErrors } from './helpers';
+import { shotsDir } from './shots';
 
 /**
  * Event hosts and lead (every template), and the Luma templates: No Luma, Free and Plus.
@@ -242,10 +243,10 @@ test('status card: counts, capacity, state and last checked; unavailable keeps t
   }
 });
 
-// PR captures: LUMA_SHOTS=<dir> npx playwright test luma-templates --project=desktop
-const out = process.env.LUMA_SHOTS;
+// PR captures: SHOTS=luma npx playwright test luma-templates --project=desktop
+const out = shotsDir('luma');
 test.describe('luma screenshots', () => {
-  test.skip(!out, 'set LUMA_SHOTS for PR captures');
+  test.skip(!out, 'set SHOTS=1 or SHOTS=luma for PR captures');
   const plusStatus = {
     ...freeStatus, syncError: null, url: 'https://luma.com/demo-night', lumaEventId: 'evt-demo', registered: 96, capacity: 120, registration: 'open', approvalRequired: true,
     guests: { registered: 96, approved: 96, pending: 5, waitlist: 3, declined: 2, checkedIn: 0 },
@@ -264,8 +265,8 @@ test.describe('luma screenshots', () => {
       await page.setViewportSize({ width, height: 900 });
       await useTheme(page, theme);
       await asManager(page);
-      mkdirSync(resolve(out!), { recursive: true });
-      const shot = (name: string) => resolve(out!, `${name}-${width}-${theme}.png`);
+      mkdirSync(resolve(out), { recursive: true });
+      const shot = (name: string) => resolve(out, `${name}-${width}-${theme}.png`);
       try {
         // Settings → Luma: Plus with no key, and Free by default (no plan chosen).
         if ((await setPlan(page, 'plus')).planReason === 'no_key') {

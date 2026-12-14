@@ -1,15 +1,17 @@
 import { expect, test } from '@playwright/test';
 import { devLoginSkipTour, devSignIn, settle } from './helpers';
+import { shotsDir } from './shots';
 
-// Optional review artifacts stay outside the repository during local runs.
+// SHOTS=server-performance: review screenshots (shots.ts).
 test.afterEach(async ({ page }, info) => {
-  if (!process.env.SERVER_PERF_SHOTS || info.status !== 'passed') return;
+  const dir = shotsDir('server-performance');
+  if (!dir || info.status !== 'passed') return;
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
       document.documentElement.style.colorScheme = theme;
     }, theme);
-    await page.screenshot({ path: `/artifacts/perf/${info.project.name}-${info.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${theme}.png`, fullPage: true });
+    await page.screenshot({ path: `${dir}/${info.project.name}-${info.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${theme}.png`, fullPage: true });
   }
 });
 

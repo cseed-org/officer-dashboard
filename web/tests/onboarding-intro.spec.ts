@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { front, openIntro, overlay, pressAnywhere } from './intro-helpers';
+import { shotsDir } from './shots';
 import { GREETINGS } from '../src/ui/onboarding/greetings';
 
 const dir = shotsDir('onboarding-intro');
@@ -10,7 +11,7 @@ const dir = shotsDir('onboarding-intro');
  * languages with nothing else on screen; one press anywhere starts it, even before the page's
  * script has run; the glass word holds in the centre and glides to the corner, and the
  * wordmark lands exactly on the page logo with an opacity-only swap and no double draw.
- * Needs the Go server with DEV_AUTH=1 behind WEB_ORIGIN. INTRO_FRAMES=<dir> also saves frame strips.
+ * Needs the Go server with DEV_AUTH=1 behind WEB_ORIGIN. SHOTS=onboarding-intro also saves frame strips (shots.ts).
  */
 type Row = { t: number; state: string; shellVisible: boolean; logo: number; logoBox: number[]; mark: number; markBox: number[]; sapling: number; backdrop: number; shellBox: number[] };
 
@@ -291,7 +292,7 @@ test('all 15 languages render in the glass, with no mark clipped', async ({ page
       return shot;
     })();
     await info.attach(`${lang}.png`, { body: glass, contentType: 'image/png' });
-    if (process.env.INTRO_FRAMES) await band.screenshot({ path: `${process.env.INTRO_FRAMES}/${info.project.name}-glass-${String(i).padStart(2, '0')}-${lang}.png` });
+    if (dir) await band.screenshot({ path: `${dir}/${info.project.name}-glass-${String(i).padStart(2, '0')}-${lang}.png` });
     // Every pixel that is ink in solid type must also be lit in the glass: a clipped mark would show the backdrop.
     const r = await page.evaluate(
       async ([g, s]) => {
@@ -500,8 +501,7 @@ test('prefers-reduced-motion: the poster or stand-in stands still, languages cro
 // Six contact sheets: each screenshot freezes the actual screen at a known plan time.
 for (const theme of ['light', 'dark'] as const) {
   test(`frame strips for the PR (${theme})`, async ({ page }, info) => {
-    const dir = process.env.INTRO_FRAMES;
-    test.skip(!dir, 'set INTRO_FRAMES=<dir> to record frames');
+    test.skip(!dir, 'set SHOTS=1 or SHOTS=onboarding-intro to record frames');
     await openIntro(page, { theme, before: p => p.clock.install() });
     await page.waitForFunction(() => window.__wiReady === true);
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 50);
