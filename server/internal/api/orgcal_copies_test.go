@@ -284,11 +284,20 @@ func TestCalendarCopyOffboarding(t *testing.T) {
 }
 
 func TestCalendarCopyInboundAddresses(t *testing.T) {
-	e, _ := orgGoogleEnv(t, personalOn)
+	e, f := orgGoogleEnv(t, personalOn)
+	gid := f.invite("partner@acme.com")
+	e.syncOrg(0)
 	calendarOfficer(t, e)
-	got := []store.OrgAttendee{{Email: "user-priya@officer-calendar.invalid"}, {Email: "ghost@officer-calendar.invalid"}, {Email: "guest@example.org"}}
-	if err := e.srv.inboundAddresses(t.Context(), got); err != nil || got[0].Email != "priya@example.org" || got[1].Email != "" || got[2].Email != "guest@example.org" {
-		t.Fatal(got, err)
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+e.inboundRow(gid), map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "partner@acme.com"},
+		map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "ghost@officer-calendar.invalid"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}}, e.officer()))
+	e.srv.WaitBackground()
+	g, _ := f.event("primary", gid)
+	got := []string{}
+	for _, a := range g.Attendees[2:] { // after the organizer and the org account
+		got = append(got, a.Email)
+	}
+	if strings.Join(got, ",") != "guest@example.org,priya@example.org" {
+		t.Fatal(got)
 	}
 }
 
