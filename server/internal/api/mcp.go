@@ -253,9 +253,9 @@ func (c *Ctx) mcpPostLarge(g *store.OAuthGrant, u *store.User) error {
 }
 
 func (c *Ctx) mcpPostBody(g *store.OAuthGrant, u *store.User, smallBody bool) error {
-	raw, err := io.ReadAll(http.MaxBytesReader(c.W, c.R.Body, mcpMaxBody))
+	raw, err := readBody(c, mcpMaxBody)
 	if err != nil {
-		return fail(http.StatusRequestEntityTooLarge, "too_large", "Request too large")
+		return err
 	}
 	raw = bytes.TrimSpace(raw)
 	p := principal{user: u, agentID: g.ID}
