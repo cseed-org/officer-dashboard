@@ -129,8 +129,9 @@ func (p pending) manifestPath() string {
 }
 
 // scan lists the upload-ready outbox files (oldest first) and drops manifests whose
-// ciphertext is gone, which a finished upload can leave behind.
-func (s *Service) scan(schedule backupcadence.Drive) ([]pending, error) {
+// ciphertext is gone, which a finished upload can leave behind. A manifest it cannot use
+// alerts and never holds up the other files.
+func (s *Service) scan(ctx context.Context, schedule backupcadence.Drive) ([]pending, error) {
 	entries, err := os.ReadDir(s.Outbox)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -156,20 +157,24 @@ func (s *Service) scan(schedule backupcadence.Drive) ([]pending, error) {
 			continue // mid-publish: the sidecar writes the manifest last
 		}
 		if err != nil {
-			return nil, err
+			// The read may work next time, so this says nothing about the pair.
+			s.alert(ctx, "drive-backup-scan", "Google Drive backups: cannot read the manifest of "+name+"; trying again at the next pass: "+err.Error())
+			continue
 		}
-		var m Manifest
-		if err := json.Unmarshal(raw, &m); err != nil {
-			return nil, fmt.Errorf("outbox manifest for %s: %w", name, err)
+		p := pending{name: name, path: filepath.Join(s.Outbox, name)}
+		if err := json.Unmarshal(raw, &p.manifest); err != nil {
+			s.alert(ctx, "drive-backup-upload", "Google Drive backups: the manifest of "+name+" is damaged; the snapshot was set aside: "+err.Error())
+			s.reject(p)
+			continue
 		}
-		created, err := time.Parse(time.RFC3339, m.Created)
+		p.created, err = time.Parse(time.RFC3339, p.manifest.Created)
 		if err != nil {
-			created = time.Time{}
+			p.created = time.Time{}
 			if info, statErr := e.Info(); statErr == nil {
-				created = info.ModTime()
+				p.created = info.ModTime()
 			}
 		}
-		out = append(out, pending{name: name, path: filepath.Join(s.Outbox, name), manifest: m, created: created})
+		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out, nil
@@ -192,7 +197,7 @@ func (s *Service) RunOnce(ctx context.Context) error {
 	if schedule == backupcadence.DriveOff {
 		return nil
 	}
-	waiting, err := s.scan(schedule)
+	waiting, err := s.scan(ctx, schedule)
 	if err != nil {
 		s.alert(ctx, "drive-backup-scan", "Google Drive backups: cannot read the outbox: "+err.Error())
 		return err
