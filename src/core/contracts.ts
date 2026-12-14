@@ -253,7 +253,7 @@ export type LookupsResponse = z.infer<typeof LookupsResponse>;
 
 // ───────────────────────────── Search ─────────────────────────────
 
-export const SearchKind = z.enum(['event', 'request', 'user', 'account', 'contact']);
+export const SearchKind = z.enum(SEARCH_KINDS);
 
 /**
  * GET /api/search?q=<text>&limit=<1..50, default 20> — the sidebar search. Matches
