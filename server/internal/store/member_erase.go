@@ -509,7 +509,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 		for _, reg := range r.erase {
 			names, addresses = append(names, deref(reg.Name)), append(addresses, reg.Email)
 			if reg.GuestID != nil {
-				id := strings.TrimSpace(*reg.GuestID) // the ingest API keeps the spaces it was sent
+				id := strings.TrimSpace(*reg.GuestID) // rows of an earlier release can have spaces around it
 				p.ids = append(p.ids, id)
 				guestIDs[[2]string{g.EventID, id}] = true
 			}
@@ -1195,13 +1195,14 @@ func (q *Queries) RejoinEvents(ctx context.Context, personID string, who AuditEn
 	return moved, q.Exec(ctx, `UPDATE luma_guests SET member_id = ?1 WHERE member_id IS NULL AND lower(trim(email)) IN (SELECT email FROM member_email WHERE person_id = ?1)`, personID)
 }
 
-// ErasedGuests says which of these Luma guest ids are people Delete erased.
+// ErasedGuests says which of these Luma guest ids are people Delete erased. An earlier release
+// could store an id with spaces around it.
 func (q *Queries) ErasedGuests(ctx context.Context, ids []string) (map[string]bool, error) {
 	raw, err := json.Marshal(append([]string{}, ids...))
 	if err != nil {
 		return nil, err
 	}
-	found, err := q.texts(ctx, `SELECT luma_guest_id FROM erased_guests WHERE luma_guest_id IN (SELECT value FROM json_each(?))`, string(raw))
+	found, err := q.texts(ctx, `SELECT trim(luma_guest_id, char(9,10,13,32)) AS id FROM erased_guests WHERE id IN (SELECT value FROM json_each(?))`, string(raw))
 	out := make(map[string]bool, len(found))
 	for _, id := range found {
 		out[id] = true
