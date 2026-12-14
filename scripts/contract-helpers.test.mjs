@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
-import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
+import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, runSteps, scriptReply, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
 import { compareEndpoints } from './contract-parity.mjs';
 
 test('M-033: Windows executable names and actual spawn errors survive diagnostics', () => {
@@ -26,6 +26,66 @@ test('M-033: contract checker reports the underlying seed spawn failure', () => 
     assert.match(result.stderr, /seed failed: .*ENOENT/);
     assert.deepEqual(readdirSync(work), [], 'a setup error must not leak its workspace');
   } finally { rmSync(work, { recursive: true, force: true }); }
+});
+
+// `node seed` and `node serve` run the two files below, so node stands in for the dashboard binary.
+test('a refused reply the next step needs is reported with its status and error body, not a TypeError', { timeout: 60000 }, () => {
+  const work = mkdtempSync(join(process.env.PANE_SCRATCH_DIR ?? tmpdir(), 'contract-refused-test-'));
+  try {
+    const scratch = join(work, 'scratch');
+    mkdirSync(scratch);
+    writeFileSync(join(work, 'seed'), `
+      import { DatabaseSync } from 'node:sqlite';
+      const db = new DatabaseSync(process.env.DB_PATH);
+      db.exec('CREATE TABLE sessions (id, user_id, expires_at, user_agent, created_at)');
+      db.close();
+    `);
+    writeFileSync(join(work, 'serve'), `
+      import { createServer } from 'node:http';
+      const [host, port] = process.env.ADDR.split(':');
+      createServer((req, res) => {
+        res.writeHead(req.url === '/api/health' ? 200 : 503, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { code: 'not_configured', message: 'Refused by the stub' } }));
+      }).listen(Number(port), host);
+    `);
+    const result = spawnSync(process.execPath, [resolve(import.meta.dirname, 'contract-check.mjs'), '--bin', process.execPath], {
+      cwd: work, encoding: 'utf8', env: { ...process.env, PANE_SCRATCH_DIR: scratch },
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /me GET \/api\/me: expected 200, got 503\n\s+.*Refused by the stub/);
+    assert.match(result.stderr, /stopped early: .*\bme GET \/api\/me\b.* 503/);
+    assert.doesNotMatch(result.stderr, /Cannot read properties|never answered/, 'one refusal is not a crash or a list of untried endpoints');
+    assert.deepEqual(readdirSync(scratch), [], 'a refusal must not leak the workspace');
+  } finally { rmSync(work, { recursive: true, force: true }); }
+});
+
+test('a refused purchase stops the steps that build on it, and only those', async () => {
+  const label = 'requestCreate POST /api/requests';
+  const refused = () => scriptReply(label, 200, { status: 409, json: { error: { code: 'period_closed' } } });
+  const signal = new AbortController().signal;
+  const problems = [`${label}: expected 200, got 409`];
+  let reached = false;
+  assert.equal(await runSteps(problems, signal, async () => {
+    refused(); // a step that ignores the reply goes on
+    reached = true;
+    const draft = refused();
+    return draft.json.request.id;
+  }), false);
+  assert.ok(reached);
+  assert.deepEqual(problems, [`${label}: expected 200, got 409`, `stopped early: the next step needs the reply to ${label}, which answered 409`]);
+
+  // A call made to be refused, which is not: its body is no error either.
+  assert.throws(() => scriptReply(label, 403, { status: 200, json: {} }).json.error.code, /answered 200/);
+  assert.deepEqual(scriptReply(label, 200, { status: 200, json: { request: { id: 'r1' } } }), { status: 200, json: { request: { id: 'r1' } } });
+  assert.equal(await runSteps([], signal, async () => {}), true);
+});
+
+test('a script error keeps its stack, and an interrupted run is not a contract problem', async () => {
+  const problems = [];
+  await runSteps(problems, new AbortController().signal, async () => undefined.id);
+  assert.match(problems[0], /^stopped early: TypeError.*\n\s+at .*contract-helpers\.test\.mjs/);
+  await assert.rejects(runSteps(problems, AbortSignal.abort(new Error('interrupted by SIGINT')), async () => undefined.id), /interrupted by SIGINT/);
+  assert.equal(problems.length, 1);
 });
 
 test('M-149: undeclared fields at every depth fail while declared arbitrary records survive', () => {

@@ -32,3 +32,33 @@ export function droppedKeys(raw, parsed, path = '$') {
     return parsed && Object.hasOwn(parsed, key) ? droppedKeys(raw[key], parsed[key], next) : [next];
   });
 }
+
+/** A step needed the body of a reply that had another status than the script expects. */
+export class UnexpectedReply extends Error {}
+
+/**
+ * What a call hands back to the script. After an unexpected status the body is an error, or a
+ * success nobody asked for: reading it as the planned reply stops the run and says so. Steps
+ * that never read it go on.
+ */
+export function scriptReply(label, expect, { json, ...reply }) {
+  if (reply.status === expect) return { ...reply, json };
+  return Object.defineProperty(reply, 'json', {
+    get() { throw new UnexpectedReply(`the next step needs the reply to ${label}, which answered ${reply.status}`); },
+  });
+}
+
+/**
+ * Runs the scripted calls and reports whether they all ran. A step that cannot go on is one more
+ * problem, so the problems found before it, such as a refusal and its error body, are still printed.
+ */
+export async function runSteps(problems, signal, steps) {
+  try {
+    await steps();
+    return true;
+  } catch (error) {
+    signal.throwIfAborted();
+    problems.push(`stopped early: ${error instanceof UnexpectedReply ? error.message : error.stack}`);
+    return false;
+  }
+}

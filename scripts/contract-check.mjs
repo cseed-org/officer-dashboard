@@ -21,7 +21,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
+import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, runSteps, scriptReply, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
 import { checkContractParity } from './contract-parity.mjs';
 import { withContractWorkspace } from './contract-workspace.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -203,12 +203,14 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
     }
   }
   log.push(`${verdict === 'ok' ? '✓' : '✗'} ${String(res.status).padEnd(3)} ${spec.method.padEnd(6)} ${path.padEnd(58)} ${ms.toFixed(1).padStart(6)} ms`);
-  return { status: res.status, json, raw, headers: res.headers };
+  return scriptReply(label, expect, { status: res.status, json, raw, headers: res.headers });
 }
 
 const today = new Date().toISOString().slice(0, 10);
 const must = (cond, message, detail) => cond || fail('assertion', message, detail);
 const money = (c) => `${c < 0 ? '-' : ''}$${(Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+
+const ranAll = await runSteps(failures, signal, async () => {
 
 // ───────────── 1. every GET endpoint, on the freshly seeded books ─────────────
 await call('health');
@@ -1074,10 +1076,12 @@ for (let i = 0; i < 31; i++) {
   if (i === 30) must(limited.json.error.code === 'rate_limited', 'upload limiter uses published ApiError');
 }
 
+});
+
 // Everything with a zod response schema must have been exercised.
 const SKIP = new Set(['authLogin', 'authCallback', 'authLogout', 'authDev', 'authDevInfo', 'googleCallback', 'orgGoogleConnect', 'orgGoogleCallback', 'driveConnect', 'driveCallback']); // redirects, and dev-build-only routes: covered by the Go tests
 const missed = Object.entries(ENDPOINTS).filter(([n, e]) => !SKIP.has(n) && !covered.has(n)).map(([n, e]) => `${n} (${e.method} ${e.path})`);
-if (missed.length) fail('coverage', `endpoints never called: ${missed.join(', ')}`);
+if (ranAll && missed.length) fail('coverage', `endpoints never called: ${missed.join(', ')}`);
 
 if (verbose) console.log(log.join('\n'));
 const exercised = covered.size;
