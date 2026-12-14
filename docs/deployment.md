@@ -127,9 +127,13 @@ bytes, not a second database copy) to the dashboard through `/data/drive-outbox/
 `dashboard-<YYYY-MM>.db.gz.age` (or `dashboard-<YYYY>-W<ww>.db.gz.age`) plus a sha256
 manifest, at most three waiting. The dashboard, which holds the Drive sign-in, uploads
 each waiting file to `Backups/monthly/` (or `Backups/weekly/`), verifies Drive's stored
-size and sha256, and only then deletes its local copy. Uploads are idempotent (a file
-already in Drive under the same name and sha is only deleted locally) and retried hourly
+size and sha256, and only then deletes its local copy. Uploads are retried hourly
 after quota, rate-limit or network failures. Upload failures alert on Discord.
+When Drive already holds a copy for the same period, that first copy stays and the
+local one is deleted, but only if the first copy, downloaded again, has its listed size and
+its sha256. If not, the alert
+asks you to delete it in Drive: the local snapshot waits and is uploaded at the next hourly
+pass after that.
 `drive-backup-stuck` fires only for snapshots older than 36 hours that remain queued
 after a pass because Drive is disconnected or the current pass's upload failed.
 An old snapshot that uploads successfully does not trigger it, even if retention fails
