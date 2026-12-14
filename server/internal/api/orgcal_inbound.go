@@ -81,11 +81,15 @@ func (s *Server) orgPullInbox(ctx context.Context, client orgcal.Client, token s
 			}
 			seen = append(seen, g.ID)
 			if e != nil {
+				if e.GoogleETag != nil && *e.GoogleETag == g.ETag && e.DeletedAt == nil {
+					continue
+				}
 				pending, err := q.OrgEventPending(ctx, e.ID)
 				if err != nil {
 					return err
 				}
-				if pending || (e.GoogleETag != nil && *e.GoogleETag == g.ETag && e.DeletedAt == nil) {
+				if pending {
+					next = syncToken // a guest add waits: read this change again after it
 					continue
 				}
 			} else {

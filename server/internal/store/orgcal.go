@@ -281,6 +281,13 @@ func (q *Queries) EnqueueOrgEventAt(ctx context.Context, id string, at int64) er
 	return err
 }
 
+// SetOrgCopyUnconfirmed records where an event's Google copy is expected before an insert or
+// move is sent. It has no etag until FinishOrgJob: the next push then looks for the copy.
+func (q *Queries) SetOrgCopyUnconfirmed(ctx context.Context, id, googleID, key string) error {
+	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET google_event_id=?,google_calendar_key=?,google_etag=NULL WHERE id=?`, googleID, key, id)
+	return err
+}
+
 // OrgJobsFailing reports whether a queued meeting failed its last try.
 func (q *Queries) OrgJobsFailing(ctx context.Context) (bool, error) {
 	var failing bool

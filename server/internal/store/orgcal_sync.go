@@ -140,10 +140,11 @@ func (q *Queries) SetOrgSyncToken(ctx context.Context, key, token string) error 
 }
 
 // OrgEventByGoogle finds the row whose Google copy is event id on calendar key: where the
-// copy lives now, which differs from calendar_key while a move is pending.
+// copy lives now, which differs from calendar_key while a move is pending. An unconfirmed
+// copy of a waiting push may be on any calendar; an exact match comes first.
 func (q *Queries) OrgEventByGoogle(ctx context.Context, key, id string) (*OrgEvent, error) {
 	var local string
-	err := q.q.QueryRowContext(ctx, `SELECT id FROM org_cal_events WHERE coalesce(google_calendar_key,calendar_key)=? AND google_event_id=? AND origin='dashboard' ORDER BY deleted_at IS NOT NULL LIMIT 1`, key, id).Scan(&local)
+	err := q.q.QueryRowContext(ctx, `SELECT id FROM org_cal_events WHERE (coalesce(google_calendar_key,calendar_key)=?1 OR google_etag IS NULL AND id IN (SELECT event_id FROM org_cal_outbox)) AND google_event_id=?2 AND origin='dashboard' ORDER BY coalesce(google_calendar_key,calendar_key)=?1 DESC,deleted_at IS NOT NULL LIMIT 1`, key, id).Scan(&local)
 	if err != nil {
 		return nil, notFound(err)
 	}

@@ -130,7 +130,7 @@ var errOrgJobsFailing = errors.New("some meetings could not be sent to Google")
 // context) rather than of the one meeting being sent.
 func orgPassLost(ctx context.Context, err error) bool {
 	var transport *url.Error
-	return ctx.Err() != nil || errors.Is(err, calendar.ErrGoogleRevoked) || errors.As(err, &transport)
+	return ctx.Err() != nil || errors.Is(err, calendar.ErrGoogleRevoked) || errors.Is(err, orgcal.ErrAnswerLost) || errors.As(err, &transport)
 }
 
 // recordOrgSync keeps the last pass outcome for GET /api/settings/org-google/status.
@@ -141,8 +141,15 @@ func (s *Server) recordOrgSync(err error) {
 		s.orgLastError, s.orgNeedsReauth = "", false
 		return
 	}
-	s.orgLastError = "Calendar sync failed. Retry or reconnect the calendar account."
 	s.orgNeedsReauth = errors.Is(err, calendar.ErrGoogleRevoked)
+	switch {
+	case s.orgNeedsReauth:
+		s.orgLastError = "Calendar sync failed: reconnect the calendar account."
+	case errors.Is(err, errOrgJobsFailing):
+		s.orgLastError = "Some meetings could not be sent to Google. They will be retried."
+	default:
+		s.orgLastError = "Calendar sync failed. It will be retried."
+	}
 }
 
 // cancelOrgPass stops a running sync pass so connect/disconnect need not wait for it.
@@ -358,7 +365,12 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 			}
 			result := store.OrgPushResult{CalendarKey: e.CalendarKey}
 			var status map[string]string
+			if e.GoogleEventID != nil && e.GoogleETag == nil {
+				gkey, err = orgCopyCalendar(ctx, client, token, ids, gkey, *e.GoogleEventID)
+				e.GoogleCalendarKey = &gkey
+			}
 			switch {
+			case err != nil:
 			case e.Origin == "inbound":
 				err = s.orgPushInbound(ctx, client, token, *e)
 			case e.DeletedAt != nil:
@@ -416,6 +428,20 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 			}
 		}
 	}
+}
+
+// orgCopyCalendar finds the calendar that has event id, or returns key when none does.
+func orgCopyCalendar(ctx context.Context, client orgcal.Client, token string, ids map[string]string, key, id string) (string, error) {
+	for k, cal := range ids {
+		g, err := client.Get(ctx, token, cal, id)
+		if err == nil && g.Status != "cancelled" {
+			return k, nil
+		}
+		if err != nil && !orgcal.IsStatus(err, 404) && !orgcal.IsStatus(err, 410) {
+			return key, err
+		}
+	}
+	return key, nil
 }
 
 // Move a recurrence instance using its original start; reset a move removed locally.

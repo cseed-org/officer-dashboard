@@ -176,7 +176,7 @@ func (s *Server) orgPullLocked(ctx context.Context, client orgcal.Client, token 
 		if g.RecurringEventID != "" {
 			master, err := s.db.Read().OrgEventByGoogle(ctx, cal.Key, g.RecurringEventID)
 			if err == nil {
-				if err = s.db.Write(ctx, func(q *store.Queries) error { return q.EnqueueOrgEvent(ctx, master.ID) }); err != nil {
+				if err = s.db.Write(ctx, func(q *store.Queries) error { return q.EnqueueOrgEventAt(ctx, master.ID, 0) }); err != nil {
 					return err
 				}
 			} else if !errors.Is(err, store.ErrNotFound) {
@@ -198,7 +198,7 @@ func (s *Server) orgPullLocked(ctx context.Context, client orgcal.Client, token 
 		}
 		if e.DeletedAt != nil {
 			if g.Status != "cancelled" {
-				if err = client.Delete(ctx, token, *cal.GoogleCalendarID, g.ID, false); err != nil {
+				if err = s.db.Write(ctx, func(q *store.Queries) error { return q.EnqueueOrgEventAt(ctx, e.ID, 0) }); err != nil {
 					return err
 				}
 			}
@@ -211,7 +211,7 @@ func (s *Server) orgPullLocked(ctx context.Context, client orgcal.Client, token 
 		status := keepCopyAnswers(e.AttendeeStatus, orgAttendeeStatus(g.Attendees))
 		err = s.db.Write(ctx, func(q *store.Queries) error {
 			if drift {
-				return q.EnqueueOrgEvent(ctx, e.ID)
+				return q.EnqueueOrgEventAt(ctx, e.ID, 0)
 			}
 			if err := q.SetOrgGoogleETag(ctx, e.ID, g.ETag); err != nil {
 				return err
@@ -236,7 +236,7 @@ func (s *Server) orgPullLocked(ctx context.Context, client orgcal.Client, token 
 			}
 			for _, e := range all {
 				if e.CalendarKey == cal.Key && e.GoogleEventID != nil && !seen[*e.GoogleEventID] {
-					if err = q.EnqueueOrgEvent(ctx, e.ID); err != nil {
+					if err = q.EnqueueOrgEventAt(ctx, e.ID, 0); err != nil {
 						return err
 					}
 				}

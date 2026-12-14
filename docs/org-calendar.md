@@ -15,7 +15,7 @@ separate user-bound state cookies and the full Calendar scope. Register
 disconnect (**Manage connections** only) retain local data and calendar IDs. Reconnecting the same account reuses
 its calendars; changing accounts creates four new calendars without deleting the old ones.
 The status response adds `needsReconnect` (the org refresh token was revoked: connect again)
-and `lastSyncError` (the last failed sync pass, null when healthy). Connect and disconnect
+and `lastSyncError` (the last pass failed, or a meeting is waiting to be sent again; null when healthy). Connect and disconnect
 cancel a running sync pass instead of waiting for it.
 
 `GET /api/orgcal/calendars` gives every officer (and calendar:read/write tokens) two booleans,
@@ -87,18 +87,21 @@ all-day event. If someone moves its Google copy to a time or across several days
 repeat, the next pull makes it a meeting.
 
 Writes save their projection and outbox in one SQLite transaction. Failures retain jobs with
-exponential backoff from one minute to one hour. A meeting that cannot be sent (too many
-guests, an address Google refuses) holds back only itself: other meetings, pulls, officer
-copies and push channels carry on. Only a token, network or shutdown error ends the pass, and
-the whole sync then backs off. Startup/hourly retry resumes jobs;
-deterministic Google IDs prevent duplicate inserts. ID/etag metadata identifies later
+exponential backoff from one minute to one hour. When Google or the dashboard refuses one
+meeting (too many guests, an address Google rejects), only that meeting waits, and the pass goes
+on to the other meetings, the pulls, the officer copies and the push channels. Other failures
+still end the pass and back off the whole sync: the token, the network (an answer cut off
+halfway included), reading or saving the queue, or a calendar that can't be read or cleared. Startup/hourly retry resumes jobs;
+deterministic Google IDs prevent duplicate inserts, and a push after an unconfirmed insert or
+move first looks for the copy on all four calendars. ID/etag metadata identifies later
 patches. Revision checks preserve edits committed during an in-flight send. A save that sends
 nothing (filing an invitation) moves a waiting push to the new revision and keeps its retry time.
 
 Every five minutes, paginated incremental pulls use stored sync tokens. HTTP 410 performs
 a full resync. Internal/External edits/deletes update local records; pending dashboard
-writes win. Locked calendars never import source changes: drift queues a re-push and extra
-Google events are removed. The loop uses TryLock, backoff and the server shutdown context.
+writes win. Locked calendars never import source changes: drift queues a re-push (a push that
+already failed keeps its retry time) and extra Google events are removed. Pulls leave the Google
+copy of a waiting push to that push, whichever calendar it is on. The loop uses TryLock, backoff and the server shutdown context.
 Disconnected or unconfigured servers make no Google calls.
 
 ## Invitations sent to the org account
@@ -113,7 +116,8 @@ knows (by account, calendar, school, personal or sign-in email) become officer i
 the meeting is theirs; everyone else is an email invitee. Their answers are stored like any
 other meeting's.
 
-The organizer owns it. Their changes (time, place, description, guests) overwrite the row;
+The organizer owns it. Their changes (time, place, description, guests) overwrite the row (while
+a guest add waits to be sent, they arrive after it);
 cancelling it, or taking the org account off the guest list, removes it, with any guest add
 still waiting to be sent. On the dashboard,
 `PATCH /api/orgcal/events/{id}` accepts only `calendarKey` (`internal` or `external`: filed

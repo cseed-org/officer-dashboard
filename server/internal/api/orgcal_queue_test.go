@@ -74,6 +74,9 @@ func TestOrgFailingMeetingHoldsBackOnlyItself(t *testing.T) {
 	if !e.syncProblem() {
 		t.Error("the failure is not reported")
 	}
+	if r := e.mustOK(e.get("/api/settings/org-google/status", e.owner())); strings.Contains(strings.ToLower(r.str("lastSyncError")), "reconnect") {
+		t.Error("advises reconnecting for one meeting:", r.str("lastSyncError"))
+	}
 	// A meeting saved right after it goes out now, and the warning stays while the failed
 	// one waits for its retry.
 	next := e.meeting(map[string]any{"calendarKey": "internal", "title": "Next", "startsAt": "2026-11-26T18:00:00Z", "endsAt": "2026-11-26T19:00:00Z"})
@@ -145,6 +148,12 @@ func TestOrgPassStopsOnTokenAndNetworkFailures(t *testing.T) {
 			}
 			if n := e.scalar(`SELECT sum(attempts) FROM org_cal_outbox`); n != int64(1) {
 				t.Error("kept sending after the pass was lost:", n)
+			}
+			if n := e.scalar(`SELECT count(*) FROM org_cal_outbox`); n != int64(2) {
+				t.Error("meetings still waiting:", n)
+			}
+			if n := len(f.writes("PATCH", "/events/")); kind == "token" && n != 1 {
+				t.Error("writes after the token was refused:", n)
 			}
 			if !e.srv.orgRetryAt.After(e.clock) {
 				t.Error("no backoff")

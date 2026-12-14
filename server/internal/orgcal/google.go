@@ -47,6 +47,10 @@ func (e *HTTPError) Error() string {
 	return msg
 }
 
+// ErrAnswerLost means Google accepted a request but the connection failed while its answer
+// was read: what it did is unknown here.
+var ErrAnswerLost = errors.New("org calendar response lost")
+
 var googleCredential = regexp.MustCompile(`(?i)(?:(?:proxy-)?authorization["']?\s*[:=]\s*[^\r\n]+|(?:bearer|basic)\s+[^\s,;]+|(?:access_token|refresh_token|id_token|client_secret|token)["']?\s*[:=]\s*["']?[^\s&"',;]+)`)
 
 func IsStatus(err error, status int) bool {
@@ -134,7 +138,12 @@ func (c Client) Do(ctx context.Context, token, method, path string, header map[s
 	}
 	if out != nil {
 		if err = json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(out); err != nil {
-			return fmt.Errorf("org calendar response: %w", err)
+			var syntax *json.SyntaxError
+			var field *json.UnmarshalTypeError
+			if errors.As(err, &syntax) || errors.As(err, &field) {
+				return fmt.Errorf("org calendar response: %w", err) // read in full, not understood
+			}
+			return fmt.Errorf("%w: %w", ErrAnswerLost, err)
 		}
 	}
 	return nil

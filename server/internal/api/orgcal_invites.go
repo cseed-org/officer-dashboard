@@ -352,6 +352,11 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 	}
 	if existing != "" && e.GoogleCalendarKey != nil && *e.GoogleCalendarKey != e.CalendarKey {
 		from := ids[*e.GoogleCalendarKey]
+		if err := s.db.Write(ctx, func(q *store.Queries) error {
+			return q.SetOrgCopyUnconfirmed(ctx, e.ID, existing, *e.GoogleCalendarKey)
+		}); err != nil {
+			return orgPushResult{}, err
+		}
 		if _, err := client.Move(ctx, token, from, existing, calID, orgcal.SendNone); err != nil && !orgcal.IsStatus(err, 404) && !orgcal.IsStatus(err, 410) {
 			return orgPushResult{}, err
 		}
@@ -433,6 +438,9 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			}
 		} else {
 			want.Body.ID = calendar.EventID(e.ID, calID)
+			if err := s.db.Write(ctx, func(q *store.Queries) error { return q.SetOrgCopyUnconfirmed(ctx, e.ID, want.Body.ID, e.CalendarKey) }); err != nil {
+				return orgPushResult{}, err
+			}
 			out, err = personalGuest.Write(ctx, client, token, calID, nil, want.Body, send)
 			if orgcal.IsStatus(err, 409) && attempt == 0 {
 				// Inserted before, its answer lost: read it and patch it like any other.
