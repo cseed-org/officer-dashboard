@@ -289,15 +289,24 @@ func (s *Server) Alerts() *notify.Alerter { return s.cfg.Alerts }
 
 // storeFile uploads through cfg.Files and alerts when Drive is full or throttling us; the
 // API then answers 507 storage_quota (toAPIError), so the upload is never lost silently.
-func (s *Server) storeFile(ctx context.Context, in files.PutInput) (files.Stored, error) {
-	stored, err := s.cfg.Files.Put(ctx, in)
+// It also returns the store that took the file, to remove it again if its row can't be saved.
+func (s *Server) storeFile(ctx context.Context, in files.PutInput) (files.Stored, files.Store, error) {
+	st := s.cfg.Files
+	if w, ok := st.(*storeSwitch); ok {
+		cur, err := w.current(ctx)
+		if err != nil {
+			return files.Stored{}, nil, err
+		}
+		st = cur
+	}
+	stored, err := st.Put(ctx, in)
 	switch {
 	case errors.Is(err, files.ErrQuota):
 		s.cfg.Alerts.Alert(ctx, "drive-quota-full", "Google Drive is out of storage, so uploads fail. Free space or raise the shared drive's limit.")
 	case errors.Is(err, files.ErrRateLimited):
 		s.cfg.Alerts.Alert(ctx, "drive-rate-limited", "Google Drive is rate limiting the dashboard; an upload failed after retries.")
 	}
-	return stored, err
+	return stored, st, err
 }
 
 // storageKind names the backend files are stored in now, as the storage column records it.

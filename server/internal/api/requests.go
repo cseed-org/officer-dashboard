@@ -489,7 +489,7 @@ func (c *Ctx) requestAttach() error {
 		at = *r.SubmittedAt
 	}
 	fy, _ := fiscal.YearFor(fiscal.PacificDate(time.UnixMilli(at)), fiscal.DefaultStartMonth)
-	stored, err := c.S.storeFile(ctx, files.PutInput{Folder: []string{"Finance", fmt.Sprintf("FY%d", fy), r.ID}, Filename: fh.Filename, MimeType: mime, Body: body})
+	stored, st, err := c.S.storeFile(ctx, files.PutInput{Folder: []string{"Finance", fmt.Sprintf("FY%d", fy), r.ID}, Filename: fh.Filename, MimeType: mime, Body: body})
 	if err != nil {
 		return err
 	}
@@ -532,11 +532,7 @@ func (c *Ctx) requestAttach() error {
 	})
 	if err != nil {
 		// The row was not stored; do not leave the blob behind.
-		ctx, derr := context.WithoutCancel(ctx), error(files.ErrUnavailable)
-		if st := c.S.storeFor(ctx, stored.Storage); st != nil {
-			derr = st.Delete(ctx, stored.Key)
-		}
-		if derr != nil {
+		if derr := st.Delete(context.WithoutCancel(ctx), stored.Key); derr != nil {
 			c.S.log.Error("could not remove an orphaned upload", "key", stored.Key, "error", derr)
 		}
 		return err

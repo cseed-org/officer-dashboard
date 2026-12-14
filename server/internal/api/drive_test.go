@@ -539,52 +539,65 @@ func TestFilesOfTheServiceAccountDownloadAfterAnAccountIsConnected(t *testing.T)
 }
 
 func TestARefusedUploadIsRemovedFromTheStorageThatTookIt(t *testing.T) {
+	_, acct := newServiceAccount(t)
 	for _, u := range uploads {
-		t.Run(u.create, func(t *testing.T) {
-			e, fake, _ := driveEnv(t)
-			root := t.TempDir()
-			e.srv.cfg.Files.(*storeSwitch).setFallback(files.Local{Root: root})
-			priya := e.officer()
-			id := e.mustOK(e.post(u.create, u.body, priya)).str("request", "id")
-			connectDrive(t, e)
-			ctx := context.Background()
-			revoke := func(at any) {
-				if err := e.db.Write(ctx, func(q *store.Queries) error { return q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=?`, at) }); err != nil {
+		for _, storage := range []string{"local disk", "service account"} {
+			t.Run(u.create+" "+storage, func(t *testing.T) {
+				e, fake, _ := driveEnv(t)
+				root := t.TempDir()
+				fallback := files.Store(files.Local{Root: root})
+				stored := func() int { l, _ := os.ReadDir(root); return len(l) / 2 } // the file and its type
+				if storage == "service account" {
+					old := drivefake.New()
+					sa, err := files.NewDrive(acct, old.RootID, old)
+					if err != nil {
+						t.Fatal(err)
+					}
+					fallback = sa
+					stored = func() int { return old.Count("POST", "/upload/") - old.Count("PATCH", "/drive/v3/files/") }
+				}
+				e.srv.cfg.Files.(*storeSwitch).setFallback(fallback)
+				priya := e.officer()
+				id := e.mustOK(e.post(u.create, u.body, priya)).str("request", "id")
+				connectDrive(t, e)
+				ctx := context.Background()
+				revoke := func(at any) {
+					if err := e.db.Write(ctx, func(q *store.Queries) error { return q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=?`, at) }); err != nil {
+						t.Fatal(err)
+					}
+				}
+				revoke(1) // uploads go to the fallback
+				calls := len(fake.Calls())
+				up := make(chan reply)
+				// The writer is held until the file is stored; then the account is back and the uploader is off.
+				err := e.db.Write(ctx, func(q *store.Queries) error {
+					go func() {
+						up <- e.post(u.create+"/"+id+u.files, formBody{files: []formFile{{"file", "ref.png", "image/png", "\x89PNG\r\n\x1a\nsynthetic"}}}, priya)
+					}()
+					for i := 0; stored() < 1 && i < 500; i++ {
+						time.Sleep(10 * time.Millisecond)
+					}
+					if stored() < 1 {
+						t.Error("the upload never reached the fallback")
+					}
+					if err := q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=NULL`); err != nil {
+						return err
+					}
+					return q.Exec(ctx, `UPDATE users SET active=0 WHERE id='user-priya'`)
+				})
+				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			revoke(1) // uploads go to local disk
-			calls := len(fake.Calls())
-			stored := func() int { l, _ := os.ReadDir(root); return len(l) }
-			up := make(chan reply)
-			// The writer is held until the file is on disk; then Drive is back and the uploader is off.
-			err := e.db.Write(ctx, func(q *store.Queries) error {
-				go func() {
-					up <- e.post(u.create+"/"+id+u.files, formBody{files: []formFile{{"file", "ref.png", "image/png", "\x89PNG\r\n\x1a\nsynthetic"}}}, priya)
-				}()
-				for i := 0; stored() < 2 && i < 500; i++ {
-					time.Sleep(10 * time.Millisecond)
+				expectStatus(t, "upload by an inactive officer", <-up, 403)
+				if n := stored(); n != 0 {
+					t.Errorf("%d files left", n)
 				}
-				if stored() < 2 {
-					t.Error("the upload never reached local disk")
+				for _, c := range fake.Calls()[calls:] {
+					if c.Method == "DELETE" || c.Method == "PATCH" {
+						t.Errorf("the account's Drive got the key: %s %s", c.Method, c.URL.Path)
+					}
 				}
-				if err := q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=NULL`); err != nil {
-					return err
-				}
-				return q.Exec(ctx, `UPDATE users SET active=0 WHERE id='user-priya'`)
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			expectStatus(t, "upload by an inactive officer", <-up, 403)
-			if n := stored(); n != 0 {
-				t.Errorf("%d files left on local disk", n)
-			}
-			for _, c := range fake.Calls()[calls:] {
-				if c.Method == "DELETE" || c.Method == "PATCH" {
-					t.Errorf("Drive got the local file's key: %s %s", c.Method, c.URL.Path)
-				}
-			}
-		})
+		}
 	}
 }
