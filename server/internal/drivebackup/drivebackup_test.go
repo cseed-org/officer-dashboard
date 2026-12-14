@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,9 @@ func writeOutbox(t *testing.T, dir, name string, body []byte, created time.Time)
 	sum := sha256.Sum256(body)
 	sha := hex.EncodeToString(sum[:])
 	if err := os.WriteFile(filepath.Join(dir, name), body, 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(dir, name), created, created); err != nil {
 		t.Fatal(err)
 	}
 	kind := "daily"
@@ -282,11 +286,9 @@ func TestFailingFileDoesNotBlockNewer(t *testing.T) {
 	if len(alerts) != 1 || !strings.Contains(alerts[0], "dashboard-2026-10") {
 		t.Fatalf("alerts: %v", alerts)
 	}
-	// The rejected pair is set aside and no longer scanned.
-	for _, name := range []string{"dashboard-2026-10.db.gz.age.rejected", "dashboard-2026-10.json.rejected"} {
-		if _, err := os.Stat(filepath.Join(outbox, name)); err != nil {
-			t.Fatalf("rejected pair not set aside: %v", err)
-		}
+	// The rejected pair is older than the uploaded one, so it goes with it.
+	if left := outboxFiles(t, outbox); len(left) != 0 {
+		t.Fatalf("left in the outbox: %v", left)
 	}
 	if err := svc.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
@@ -649,4 +651,74 @@ func TestUnreadableManifestDoesNotBlockOtherUploads(t *testing.T) {
 	}
 }
 
-/
+func TestRejectedPairsStayUntilANewerUpload(t *testing.T) {
+	outbox := t.TempDir()
+	day := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+	schedule := backupcadence.DriveMonthly
+	svc := &Service{Drive: staticDrive(testDrive(drivefake.New())), Outbox: outbox, Now: func() time.Time { return day },
+		Schedule: func(context.Context) (backupcadence.Drive, error) { return schedule, nil }}
+	reject := func(period string, published time.Time) {
+		writeOutbox(t, outbox, "dashboard-"+period+".db.gz.age", []byte("good bytes"), published)
+		if err := os.WriteFile(filepath.Join(outbox, "dashboard-"+period+".json"), []byte("damaged"), 0640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass := func(when string, kept ...string) {
+		t.Helper()
+		if err := svc.RunOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		for _, period := range kept {
+			want = append(want, "dashboard-"+period+".db.gz.age.rejected", "dashboard-"+period+".json.rejected")
+		}
+		if left := outboxFiles(t, outbox); !slices.Equal(left, want) {
+			t.Fatalf("%s: outbox %v, want %v", when, left, want)
+		}
+	}
+	reject("2026-10", day.AddDate(0, -2, 0))
+	reject("2026-12", day)
+	pass("two rejected in one pass", "2026-10", "2026-12")
+	schedule = backupcadence.DriveWeekly
+	reject("2026-W48", day.AddDate(0, 0, -5))
+	pass("nothing uploaded yet", "2026-10", "2026-12", "2026-W48")
+	schedule = backupcadence.DriveMonthly
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("november"), day.AddDate(0, -1, 0))
+	pass("an older waiting pair uploaded", "2026-12", "2026-W48")
+	writeOutbox(t, outbox, "dashboard-2026-12.db.gz.age", []byte("replacement"), day.AddDate(0, 0, 1))
+	pass("the replacement uploaded")
+	schedule = backupcadence.DriveWeekly
+	reject("2026-W50", day.AddDate(0, 0, 7))
+	pass("a newer one rejected", "2026-W50")
+	schedule = backupcadence.DriveMonthly
+	writeOutbox(t, outbox, "dashboard-2026-12.db.gz.age", []byte("second in december"), day.AddDate(0, 0, 9))
+	pass("Drive kept its older copy of the month", "2026-W50")
+}
+
+func TestFailedSetAsideChangesNothing(t *testing.T) {
+	outbox := t.TempDir()
+	now := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+	svc := &Service{Drive: staticDrive(testDrive(drivefake.New())), Outbox: outbox, Now: func() time.Time { return now }}
+	pass := func(want string) {
+		t.Helper()
+		if err := svc.RunOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if left := strings.Join(outboxFiles(t, outbox), " "); left != want {
+			t.Fatalf("outbox %s\nwant   %s", left, want)
+		}
+	}
+	writeOutbox(t, outbox, "dashboard-2026-12.db.gz.age", []byte("ciphertext"), now)
+	if err := os.WriteFile(filepath.Join(outbox, "dashboard-2026-12.db.gz.age"), []byte("damaged"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	inTheWay := filepath.Join(outbox, "dashboard-2026-12.db.gz.age.rejected")
+	if err := os.Mkdir(inTheWay, 0750); err != nil {
+		t.Fatal(err)
+	}
+	pass("dashboard-2026-12.db.gz.age dashboard-2026-12.db.gz.age.rejected dashboard-2026-12.json")
+	if err := os.Remove(inTheWay); err != nil {
+		t.Fatal(err)
+	}
+	pass("dashboard-2026-12.db.gz.age.rejected dashboard-2026-12.json.rejected")
+}

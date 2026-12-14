@@ -266,12 +266,16 @@ func (s *Service) RunOnce(ctx context.Context) error {
 var errPermanent = errors.New("will not succeed on retry")
 
 // reject sets a permanently failed pair aside (<name>.rejected) so later passes and the
-// operator no longer trip over it. The bytes stay on disk for inspection.
+// operator no longer trip over it. The ciphertext goes last: the sidecar replaces the pair
+// when it sees that file.
 func (s *Service) reject(p pending) {
-	for _, path := range []string{p.path, p.manifestPath()} {
-		if err := os.Rename(path, path+".rejected"); err != nil && !errors.Is(err, os.ErrNotExist) {
-			s.log().Warn("could not set aside the rejected outbox file", "path", path, "error", err)
-		}
+	if err := os.Rename(p.manifestPath(), p.manifestPath()+".rejected"); err != nil {
+		s.log().Warn("could not set aside the rejected outbox file", "path", p.manifestPath(), "error", err)
+		return
+	}
+	if err := os.Rename(p.path, p.path+".rejected"); err != nil {
+		s.log().Warn("could not set aside the rejected outbox file", "path", p.path, "error", err)
+		_ = os.Rename(p.manifestPath()+".rejected", p.manifestPath()) // the next pass tries again
 	}
 }
 
@@ -358,7 +362,20 @@ func (s *Service) uploadCopy(ctx context.Context, store Store, p pending, kind s
 	if err := s.uploadStream(ctx, store, folder, p, size, props); err != nil {
 		return err
 	}
-	return verify(ctx, store, id, p.name, size, sha)
+	if err := verify(ctx, store, id, p.name, size, sha); err != nil {
+		return err
+	}
+	// A rejected pair may still hold good bytes, so it stays until a newer snapshot is in Drive.
+	if uploaded, err := os.Stat(p.path); err == nil {
+		rejected, _ := filepath.Glob(filepath.Join(s.Outbox, "dashboard-*.db.gz.age.rejected"))
+		for _, path := range rejected {
+			if info, err := os.Stat(path); err == nil && info.ModTime().Before(uploaded.ModTime()) {
+				_ = os.Remove(path)
+				_ = os.Remove(strings.TrimSuffix(path, ".db.gz.age.rejected") + ".json.rejected")
+			}
+		}
+	}
+	return nil
 }
 
 // checkExistingCopy returns nil only for a copy that Restore would accept, because the queued
