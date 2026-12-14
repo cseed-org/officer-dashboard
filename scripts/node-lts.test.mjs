@@ -23,14 +23,6 @@ function pinnedNodeMajors() {
       pins.push({ source: `${file} FROM node:${match[1]}`, major: Number(match[1]) });
     }
   }
-  const workflows = readdirSync(new URL('../.github/workflows/', import.meta.url))
-    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'));
-  for (const name of workflows) {
-    const text = read(`.github/workflows/${name}`);
-    for (const match of text.matchAll(/node-version:\s*['"]?(\d+)/g)) {
-      pins.push({ source: `.github/workflows/${name} node-version ${match[1]}`, major: Number(match[1]) });
-    }
-  }
   for (const file of ['package.json', 'web/package.json']) {
     const manifest = JSON.parse(read(file));
     const typesNode = manifest.dependencies?.['@types/node'] ?? manifest.devDependencies?.['@types/node'];
@@ -69,6 +61,16 @@ function ignoredOddMajors(update) {
 
 test('every Node pin equals .node-version', () => {
   assert.deepEqual(pinnedNodeMajors().filter(({ major }) => major !== NODE), [], `.node-version says ${NODE}`);
+});
+
+test('every setup-node step reads .node-version', () => {
+  const steps = readdirSync(new URL('../.github/workflows/', import.meta.url)).flatMap((name) =>
+    Object.values(parse(read(`.github/workflows/${name}`)).jobs)
+      .flatMap((job) => job.steps ?? [])
+      .filter((step) => step.uses?.startsWith('actions/setup-node@'))
+      .map((step) => ({ name, file: step.with?.['node-version-file'], version: step.with?.['node-version'] })));
+  assert.ok(steps.length > 0);
+  assert.deepEqual(steps.filter(({ file, version }) => file !== '.node-version' || version !== undefined), []);
 });
 
 test('every golang image equals the toolchain in server/go.mod', () => {
