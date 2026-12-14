@@ -139,7 +139,7 @@ export function upsertDownloads(body, { repo = DEFAULT_REPO, tag, version }) {
     '',
     `- ${asset(`${NAME}-${version}.tar.gz`)}: app source, scripts, tests and docs, without screenshots`,
     `- ${asset(`${NAME}-${version}.zip`)}: the same files as a zip`,
-    `- ${asset('SHA256SUMS')}: check a download with \`sha256sum -c SHA256SUMS --ignore-missing\`, or its build provenance with \`gh attestation verify <file> --repo ${repo}\``,
+    `- ${asset('SHA256SUMS')}: finds a damaged download with \`sha256sum -c SHA256SUMS --ignore-missing\`; verify a download with \`gh attestation verify <file> --repo ${repo} --signer-workflow ${repo}/.github/workflows/release-package.yml\``,
     `- [Documentation at ${tag}](https://github.com/${repo}/tree/${tag}/docs)`,
     `- Container image: \`ghcr.io/${repo}:${version}\``,
     MARK_END,

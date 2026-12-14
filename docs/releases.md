@@ -145,6 +145,8 @@ images), but refreshing the installed scripts and Compose files means downloadin
 the newer package; see
 [Fresh install](deploy/fresh-install.md#install-from-a-release-package-instead-of-git-clone).
 
+### Verify a download
+
 The tag of a published release can't move, but its files can be replaced: GitHub's
 immutable releases are off, because packaging attaches the files after publication
 and a rerun replaces them. So verify a download by its build provenance, which shows

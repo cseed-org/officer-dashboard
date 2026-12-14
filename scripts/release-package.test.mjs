@@ -240,7 +240,8 @@ test('the Downloads section is added once and replaced on a rerun', () => {
     '## Downloads',
     '[officer-dashboard-1.2.3.tar.gz](https://github.com/cseed-org/officer-dashboard/releases/download/v1.2.3/officer-dashboard-1.2.3.tar.gz)',
     '[officer-dashboard-1.2.3.zip](https://github.com/cseed-org/officer-dashboard/releases/download/v1.2.3/officer-dashboard-1.2.3.zip)',
-    '[SHA256SUMS](https://github.com/cseed-org/officer-dashboard/releases/download/v1.2.3/SHA256SUMS)',
+    '[SHA256SUMS](https://github.com/cseed-org/officer-dashboard/releases/download/v1.2.3/SHA256SUMS): finds a damaged download',
+    '`gh attestation verify <file> --repo cseed-org/officer-dashboard --signer-workflow cseed-org/officer-dashboard/.github/workflows/release-package.yml`',
     'https://github.com/cseed-org/officer-dashboard/tree/v1.2.3/docs',
     '`ghcr.io/cseed-org/officer-dashboard:1.2.3`',
   ]) assert.ok(first.includes(expected), `Downloads names ${expected}`);

@@ -885,6 +885,9 @@ tar -xzf officer-dashboard-<version>.tar.gz --strip-components=1 -C <install-dir
 cd <install-dir>/server/deploy
 ```
 
+`sha256sum` only finds a damaged download; before unpacking,
+[verify where it was built](../releases.md#verify-a-download).
+
 Everything else in this guide is the same. The app updates the same way too: the
 updater pulls the approved image and needs no git checkout. What differs is the
 install directory's own files (Compose files, `scripts/setup`, `scripts/update`,
