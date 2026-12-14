@@ -327,8 +327,8 @@ in memory under both systemd and Docker,
 without exporting their contents. Supported app entrypoint keys are
 `DISCORD_CLIENT_SECRET_FILE`, `DISCORD_WEBHOOK_URL_FILE`, `DISCORD_BOT_TOKEN_FILE`,
 `SMTP_USERNAME_FILE`, `SMTP_PASSWORD_FILE`, `GOOGLE_OAUTH_CLIENT_SECRET_FILE`,
-`GOOGLE_SERVICE_ACCOUNT_JSON_FILE`, `CLOUDFLARE_API_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`
-and `DEV_AUTH_KEY_FILE`.
+`GOOGLE_SERVICE_ACCOUNT_JSON_FILE`, `CLOUDFLARE_API_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`,
+`LUMA_API_KEY_FILE`, `LUMA_WEBHOOK_SECRET_FILE` and `DEV_AUTH_KEY_FILE`.
 `GOOGLE_SERVICE_ACCOUNT_JSON` and `CLOUDFLARE_ACCESS_SYNC_TOKEN` are file-only: a private key or
 a token that edits who gets past Cloudflare, pasted into the environment, leaks through process
 listings and compose files, so a direct value stops startup.
@@ -337,7 +337,8 @@ app execution. The backup helper reads `BACKUP_BEARER_SECRET_FILE`,
 `BACKUP_ACCESS_CLIENT_ID_FILE`, `BACKUP_ACCESS_CLIENT_SECRET_FILE`,
 `BACKUP_MEMBERSHIP_API_TOKEN_FILE` and `DISCORD_WEBHOOK_URL_FILE` into process memory,
 without exporting their values. Off-box restore accepts the same sink `_FILE` keys.
-A missing/empty/unreadable file, or a direct credential plus `_FILE`, fails closed.
+A missing/empty/unreadable file, or a direct credential plus `_FILE`, fails closed. For the two
+Luma keys it is only a warning at startup: the file is ignored and the direct value, if any, is used.
 Direct values remain compatible for isolated tests and non-container configurations;
 the production templates use files. Every `dashboard` subcommand resolves app `_FILE` keys
 itself; the image ships no shell-side resolver.
