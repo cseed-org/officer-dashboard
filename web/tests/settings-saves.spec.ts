@@ -63,3 +63,32 @@ test('without a clipboard, copying in Settings says to select the text', async (
   await expect(panel.getByText('Select it to copy')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('the Luma key: removing asks first, and a failed save keeps what was pasted', async ({ page }) => {
+  const settings = { plan: 'plus', effectivePlan: 'plus', planReason: 'chosen', keySaved: true, keySavedAt: 1764612000000, keyFromHost: false, canSaveKey: true, webhookRegistered: false, webhookUrl: 'https://officers.example/api/hooks/luma', updatedAt: null, updatedBy: null };
+  await mockAdvanced(page, 'owner', { overrides: { '/api/settings/luma': { settings } } });
+  const calls: string[] = [];
+  await page.route('**/api/settings/luma/key', (route) => {
+    calls.push(route.request().method());
+    return route.fulfill(route.request().method() === 'PUT' && calls.length === 1
+      ? { status: 500, json: { error: { code: 'internal', message: 'Operation failed' } } }
+      : { json: { settings } });
+  });
+  await page.goto('/settings#luma');
+  const panel = settingsPanel(page, 'luma');
+  const key = panel.getByLabel('Luma API key');
+  await key.fill('pasted-key');
+  await panel.getByRole('button', { name: 'Replace key' }).click();
+  await expect(panel.locator('[data-luma-settings-note]')).toHaveText('Operation failed');
+  await expect(key).toHaveValue('pasted-key');
+  await panel.getByRole('button', { name: 'Replace key' }).click();
+  await expect(key).toHaveValue('');
+
+  page.once('dialog', (d) => void d.dismiss());
+  await panel.getByRole('button', { name: 'Remove key' }).click();
+  expect(calls).toEqual(['PUT', 'PUT']);
+  page.once('dialog', (d) => void d.accept());
+  await panel.getByRole('button', { name: 'Remove key' }).click();
+  await expect(panel.locator('[data-luma-settings-note]')).toHaveText('Key removed.');
+  expect(calls).toEqual(['PUT', 'PUT', 'DELETE']);
+});
