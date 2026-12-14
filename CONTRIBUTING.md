@@ -1,6 +1,6 @@
 # Contributing
 
-Start with [development setup](docs/development.md) for prerequisites, local services, seed data and sign-in. Follow our [Code of Conduct](CODE_OF_CONDUCT.md).
+Start with [development setup](docs/development.md) for prerequisites, local services, seed data and sign-in. Follow our [Code of Conduct](CODE_OF_CONDUCT.md). [AGENTS.md](AGENTS.md) has the code conventions.
 
 ## Branches and pull requests
 
