@@ -2,8 +2,9 @@
 // per browser tab, plus a small POST to join a record, send a draft, or leave.
 //
 // Nothing is stored: the hub holds who is connected and their latest draft in memory, and
-// forgets both when the stream closes. The caller decides who may read which record through
-// the Allow function given to New; this package knows nothing about the dashboard's features.
+// forgets both when the stream closes. The caller decides who may read which record, and what
+// a record holds, through the functions given to New; this package knows nothing about the
+// dashboard's features.
 package live
 
 import (
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -29,6 +31,10 @@ type User struct {
 // Allow reports whether userID may read record ("kind:id"). It is asked on every join.
 type Allow func(ctx context.Context, userID, record string) bool
 
+// Stored returns the text a record's field holds now, or nil when saving the field adds an
+// entry instead of replacing text. It is asked before peers hear that a text was saved.
+type Stored func(ctx context.Context, record, field string) (*string, error)
+
 // Limits keep memory small on the Pi. Exported so tests can shrink them.
 var (
 	MaxConns              = 400   // streams open at once
@@ -41,6 +47,8 @@ var (
 	// OpsPerWindow posts per tab in OpsWindow: typing is debounced to ~300 ms by the client.
 	OpsPerWindow = 40
 	OpsWindow    = 5 * time.Second
+	// CheckTimeout bounds one question to the caller (Allow, Stored).
+	CheckTimeout = 5 * time.Second
 )
 
 var (
@@ -50,8 +58,13 @@ var (
 
 // Hub routes drafts between the tabs that follow the same record.
 type Hub struct {
-	allow Allow
-	now   func() time.Time
+	allow  Allow
+	stored Stored
+	now    func() time.Time
+
+	// saves is held from reading a saved field until its peers are told, so an older save is
+	// never announced after a newer one. Taken before mu, never under it.
+	saves sync.Mutex
 
 	mu       sync.Mutex
 	conns    map[string]*conn
@@ -79,9 +92,10 @@ type conn struct {
 
 func (c *conn) close() { c.once.Do(func() { close(c.done) }) }
 
-// New builds a hub that asks allow before a tab may follow a record.
-func New(allow Allow) *Hub {
-	return &Hub{allow: allow, now: time.Now, conns: map[string]*conn{}, byRecord: map[string]map[*conn]struct{}{}}
+// New builds a hub that asks allow before a tab may follow a record, and stored before it
+// passes on that a text was saved.
+func New(allow Allow, stored Stored) *Hub {
+	return &Hub{allow: allow, stored: stored, now: time.Now, conns: map[string]*conn{}, byRecord: map[string]map[*conn]struct{}{}}
 }
 
 // Close ends every stream (server shutdown) and refuses new ones.
@@ -111,7 +125,7 @@ type Event struct {
 	// Editing: the peer's cursor is in the field. Text: their draft, when they typed.
 	Editing bool    `json:"editing"`
 	Text    *string `json:"text,omitempty"`
-	// Saved: the peer just saved this text.
+	// Saved: the peer just saved this text, and the record holds it.
 	Saved bool  `json:"saved,omitempty"`
 	At    int64 `json:"at,omitempty"`
 }
@@ -226,6 +240,22 @@ func (h *Hub) leaveLocked(c *conn, rec string) {
 	}
 }
 
+// confirm returns the field's stored text when it is the text op says was saved. Handlers
+// store text as sent or trimmed, so surrounding space does not count. nil: the record holds
+// something else (never saved, or already replaced), or could not be read.
+func (h *Hub) confirm(ctx context.Context, op Op) *string {
+	if op.Text == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
+	defer cancel()
+	s, err := h.stored(ctx, op.Record, op.Field)
+	if err != nil || s == nil || strings.TrimSpace(*s) != strings.TrimSpace(*op.Text) {
+		return nil
+	}
+	return s
+}
+
 // Op is one post from a tab.
 type Op struct {
 	Conn   string `json:"conn"`
@@ -336,6 +366,27 @@ func (h *Hub) ServePost(w http.ResponseWriter, r *http.Request, u User) {
 			h.mu.Unlock()
 			writeErr(w, http.StatusConflict, "conflict", "Join the record first")
 			return
+		}
+		if op.Saved {
+			if op.Text == nil {
+				op.Text = c.drafts[op.Record][op.Field].Text
+			}
+			h.mu.Unlock()
+			h.saves.Lock()
+			defer h.saves.Unlock()
+			// Not under the hub lock: this reads the database. A save that does not check out is
+			// handled as an ordinary update, so peers never take its text as the saved one.
+			if text := h.confirm(r.Context(), op); text != nil {
+				op.Text = text
+			} else {
+				op.Saved = false
+			}
+			h.mu.Lock()
+			if !c.records[op.Record] {
+				h.mu.Unlock()
+				writeErr(w, http.StatusConflict, "conflict", "Join the record first")
+				return
+			}
 		}
 		fields := c.drafts[op.Record]
 		if fields == nil {

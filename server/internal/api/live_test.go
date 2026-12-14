@@ -154,3 +154,149 @@ func TestLiveTypingEndToEnd(t *testing.T) {
 		t.Fatalf("cross-origin post: %d", res.StatusCode)
 	}
 }
+
+// liveTab is one browser tab on a real HTTP server: its event stream, and posts with its
+// session cookie.
+type liveTab struct {
+	t      *testing.T
+	srv    *httptest.Server
+	who    actor
+	conn   string
+	events chan liveEvent // closed when the stream ends
+}
+
+type liveEvent struct {
+	Type, Record, Conn, Field string
+	User                      struct{ ID string }
+	Editing, Saved            bool
+	Text                      *string
+}
+
+func liveServer(e *testEnv) *httptest.Server {
+	srv := httptest.NewServer(e.h)
+	e.t.Cleanup(srv.Close)
+	e.t.Cleanup(e.srv.CloseLive)
+	return srv
+}
+
+func openLive(t *testing.T, srv *httptest.Server, who actor) *liveTab {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/live", nil)
+	req.AddCookie(who.cookie)
+	res, err := srv.Client().Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("stream: %v %v", res, err)
+	}
+	l := &liveTab{t: t, srv: srv, who: who, events: make(chan liveEvent, 256)}
+	go func() {
+		defer close(l.events)
+		defer res.Body.Close()
+		sc := bufio.NewScanner(res.Body)
+		sc.Buffer(nil, 1<<20)
+		typ := ""
+		for sc.Scan() {
+			if v, ok := strings.CutPrefix(sc.Text(), "event: "); ok {
+				typ = v
+			} else if v, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				ev := liveEvent{Type: typ}
+				_ = json.Unmarshal([]byte(v), &ev)
+				ev.Type = typ
+				l.events <- ev
+			}
+		}
+	}()
+	l.conn = l.next("hello").Conn
+	return l
+}
+
+func (l *liveTab) send(body map[string]any) int {
+	l.t.Helper()
+	body["conn"] = l.conn
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", l.srv.URL+"/api/live", strings.NewReader(string(raw)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://localhost:8090")
+	req.AddCookie(l.who.cookie)
+	res, err := l.srv.Client().Do(req)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	res.Body.Close()
+	return res.StatusCode
+}
+
+func (l *liveTab) must(body map[string]any) {
+	l.t.Helper()
+	if code := l.send(body); code != 204 {
+		l.t.Fatalf("%v: %d", body, code)
+	}
+}
+
+func (l *liveTab) next(want string) liveEvent {
+	l.t.Helper()
+	select {
+	case ev, ok := <-l.events:
+		if !ok {
+			l.t.Fatalf("stream ended waiting for %s", want)
+		}
+		if ev.Type != want {
+			l.t.Fatalf("got %+v, want %s", ev, want)
+		}
+		return ev
+	case <-time.After(3 * time.Second):
+		l.t.Fatalf("timed out waiting for %s", want)
+	}
+	return liveEvent{}
+}
+
+// A peer adopts saved text into its form, so "saved" must be what the record holds.
+func TestLiveSavedNoticeReflectsTheRecord(t *testing.T) {
+	e := newEnv(t)
+	srv := liveServer(e)
+	priya, director := openLive(t, srv, e.officer()), openLive(t, srv, e.director())
+	const rec = "contact:live-contact"
+	if err := e.db.Write(context.Background(), func(q *store.Queries) error {
+		return q.SaveContact(context.Background(), store.Contact{ID: "live-contact", Name: "Live", Type: "speaker", Topics: []string{}, Notes: "Stored"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	save := func(l *liveTab, notes string) {
+		t.Helper()
+		e.mustOK(e.do("PATCH", "/api/contacts/live-contact", map[string]any{"notes": notes}, l.who))
+	}
+	notice := func(l *liveTab, field, text string) {
+		t.Helper()
+		l.must(map[string]any{"op": "typing", "record": rec, "field": field, "editing": false, "saved": true, "text": text})
+	}
+	for _, l := range []*liveTab{priya, director} {
+		l.must(map[string]any{"op": "join", "record": rec})
+	}
+
+	notice(priya, "notes", "Never saved")
+	if ev := director.next("state"); ev.Saved || ev.Text != nil {
+		t.Fatalf("peer was told %q is saved: %+v", "Never saved", ev)
+	}
+	// A create-only field has no stored text to replace.
+	notice(priya, "outreach", "Stored")
+	if ev := director.next("state"); ev.Saved {
+		t.Fatalf("create-only field: %+v", ev)
+	}
+	save(priya, "Prefers mornings")
+	notice(priya, "notes", "Prefers mornings")
+	if ev := director.next("state"); !ev.Saved || ev.Text == nil || *ev.Text != "Prefers mornings" {
+		t.Fatalf("real save: %+v", ev)
+	}
+	// Replaced before its notice: peers hear only of the newer save.
+	save(priya, "Older")
+	save(director, "Newer")
+	notice(priya, "notes", "Older")
+	if ev := director.next("state"); ev.Saved {
+		t.Fatalf("a replaced save was announced: %+v", ev)
+	}
+	notice(director, "notes", "Newer")
+	if ev := priya.next("state"); !ev.Saved || *ev.Text != "Newer" {
+		t.Fatalf("newer save: %+v", ev)
+	}
+}

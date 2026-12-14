@@ -7,17 +7,25 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
 // A test server: the X-User header names the signed-in user; only "ada" and "bo" may read
-// "event:open", and nobody may read "event:secret".
+// "event:open", and nobody may read "event:secret". Its stored description is "## Plan".
 func testHub(t *testing.T) (*Hub, *httptest.Server) {
 	t.Helper()
-	h := New(func(_ context.Context, userID, record string) bool {
-		return record == "event:open" && (userID == "ada" || userID == "bo")
-	})
+	return hubWith(t, testAllow, func(context.Context, string, string) (*string, error) { return ptr("## Plan"), nil })
+}
+
+func testAllow(_ context.Context, userID, record string) bool {
+	return record == "event:open" && (userID == "ada" || userID == "bo")
+}
+
+func hubWith(t *testing.T, allow Allow, stored Stored) (*Hub, *httptest.Server) {
+	t.Helper()
+	h := New(allow, stored)
 	mux := http.NewServeMux()
 	user := func(r *http.Request) User {
 		id := r.Header.Get("X-User")
@@ -252,6 +260,49 @@ func TestHeartbeatKeepsAnIdleStreamOpen(t *testing.T) {
 	s := open(t, srv, "ada")
 	for range 2 {
 		s.next("comment")
+	}
+}
+
+// Notices go out in the order the record was read: a save that was checked first is never
+// announced after the one that replaced it.
+func TestSaveNoticesKeepTheOrderOfTheSaves(t *testing.T) {
+	var mu sync.Mutex
+	text := "v1"
+	reading, release := make(chan struct{}), make(chan struct{})
+	var first sync.Once
+	_, srv := hubWith(t, testAllow, func(context.Context, string, string) (*string, error) {
+		mu.Lock()
+		s := text
+		mu.Unlock()
+		first.Do(func() { close(reading); <-release })
+		return &s, nil
+	})
+	ada, bo, watcher := open(t, srv, "ada"), open(t, srv, "bo"), open(t, srv, "ada")
+	post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:open"})
+	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:open"})
+	post(t, srv, "ada", Op{Conn: watcher.conn, Op: "join", Record: "event:open"})
+
+	codes := make(chan int, 2)
+	notice := func(user, conn, text string) {
+		codes <- post(t, srv, user, Op{Conn: conn, Op: "typing", Record: "event:open", Field: "description", Saved: true, Text: &text})
+	}
+	go notice("ada", ada.conn, "v1")
+	<-reading
+	mu.Lock()
+	text = "v2"
+	mu.Unlock()
+	go notice("bo", bo.conn, "v2")
+	watcher.quiet()
+	close(release)
+	for _, want := range []string{"v1", "v2"} {
+		if got := watcher.next("state"); !got.Saved || *got.Text != want {
+			t.Fatalf("got %+v, want %s saved", got, want)
+		}
+	}
+	for range 2 {
+		if code := <-codes; code != 204 {
+			t.Fatalf("notice: %d", code)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"officerdashboard/internal/auth"
@@ -88,4 +89,59 @@ func (s *Server) liveAllow(ctx context.Context, userID, record string) bool {
 		return false
 	}
 	return err == nil
+}
+
+// liveStored is the text a record's field holds now, which internal/live compares with what a
+// tab says it saved. Create-only fields (comments, notes to a log) have none: nil.
+func (s *Server) liveStored(ctx context.Context, record, field string) (*string, error) {
+	q := s.db.Read()
+	kind, id, _ := strings.Cut(record, ":")
+	var text string
+	var err error
+	switch kind + "." + field {
+	case "event.description":
+		var e *store.Event
+		if e, err = q.EventByID(ctx, id); err == nil && e.Description != nil {
+			text = *e.Description
+		}
+	case "contact.notes":
+		var c *store.Contact
+		if c, err = q.ContactByID(ctx, id); err == nil {
+			text = c.Notes
+		}
+	case "program.description":
+		var p *store.Program
+		if p, err = q.Program(ctx, id); err == nil {
+			text = p.Description
+		}
+	case "meeting.description":
+		var e *store.OrgEvent
+		if e, err = q.OrgEvent(ctx, id); err == nil {
+			text = e.Description
+		}
+	case "design.brief", "design.references":
+		var d *store.DesignRequest
+		if d, err = q.DesignRequestByID(ctx, id); err == nil {
+			if text = d.Brief; field == "references" {
+				text = d.Refs
+			}
+		}
+	case "request.justification":
+		var r *store.Request
+		if r, err = q.RequestByID(ctx, id); err == nil {
+			text = r.Justification
+		}
+	case "project.description":
+		text, err = q.BuildspaceProjectDescription(ctx, id)
+	default:
+		return nil, nil
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		s.log.Warn("live typing: could not read a saved field", "record", record, "field", field, "error", err)
+		return nil, err
+	}
+	return &text, nil
 }

@@ -493,6 +493,13 @@ func (q *Queries) BuildspaceProjectExists(ctx context.Context, id string) (bool,
 	return n > 0, err
 }
 
+// BuildspaceProjectDescription returns ErrNotFound when no project has the id.
+func (q *Queries) BuildspaceProjectDescription(ctx context.Context, id string) (string, error) {
+	var d string
+	err := q.q.QueryRowContext(ctx, `SELECT description FROM buildspace_launchpad_projects WHERE id=?`, id).Scan(&d)
+	return d, notFound(err)
+}
+
 // SetBuildspaceProjectArchived archives (at != nil) or restores a project.
 func (q *Queries) SetBuildspaceProjectArchived(ctx context.Context, id string, at *int64) error {
 	return q.Exec(ctx, `UPDATE buildspace_launchpad_projects SET archived_at=? WHERE id=?`, at, id)

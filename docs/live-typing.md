@@ -64,7 +64,11 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   before leaving or rejoining that record. Each POST has a five-second deadline. Drafts are sent at most
   every ~300 ms. Unknown `conn` is 404 (the client reconnects), too large 413, too fast 429.
 - **Saves.** Once a form's write succeeds, it calls `presence.saved(text)`, which sends the
-  text as `saved`; a failed or cancelled save sends nothing. A tab with no local edits takes it
+  text as `saved`; a failed or cancelled save sends nothing. The hub then reads the field
+  (`liveStored`) and tells peers it was saved only when the record holds that text, ignoring
+  surrounding space; they get the stored text. If someone has already saved over it, or the
+  record cannot be read, peers get an ordinary update instead; a newer save from a form brings
+  its own notice. A tab with no local edits takes it
   in place ("Updated with Alex's saved changes.", which fades). A tab with edits shows a
   warning, and its save first asks "Alex changed this while you were editing", with **Keep
   yours** or **Take theirs**. Create-only fields (comments, check-ins, audit notes, outreach
