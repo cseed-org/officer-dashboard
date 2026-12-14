@@ -13,8 +13,8 @@ import (
 	"testing"
 )
 
-// tableOwners keep their own tables and write SQL for them through Queries.Conn.
-var tableOwners = []string{"internal/lumasync"}
+// sqlOwners write SQL: the store, the sample data, and packages that keep their own tables.
+var sqlOwners = []string{"internal/store", "internal/seed", "internal/lumasync"}
 
 type source struct {
 	pkg  string // such as internal/store
@@ -95,16 +95,18 @@ func TestBasePackagesImportNothingInternal(t *testing.T) {
 	}
 }
 
-func TestOnlyTableOwnersUseTheRawConnection(t *testing.T) {
+func TestOnlySQLOwnersWriteSQL(t *testing.T) {
+	raw := []string{"Exec", "ExecContext", "QueryContext", "QueryRowContext"}
 	for _, s := range sources(t) {
-		if slices.Contains(tableOwners, s.pkg) {
+		// devauth_on.go is the development sign-in: it resets the sample data.
+		if slices.Contains(sqlOwners, s.pkg) || filepath.Base(fset.Position(s.file.Pos()).Filename) == "devauth_on.go" {
 			continue
 		}
 		ast.Inspect(s.file, func(n ast.Node) bool {
-			// sql.DB.Conn takes a context, Queries.Conn nothing.
-			if call, ok := n.(*ast.CallExpr); ok && len(call.Args) == 0 {
-				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Conn" {
-					t.Errorf("%s uses Queries.Conn: add a method to internal/store", fset.Position(n.Pos()))
+			if call, ok := n.(*ast.CallExpr); ok {
+				// sql.DB.Conn takes a context, Queries.Conn nothing.
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (slices.Contains(raw, sel.Sel.Name) || sel.Sel.Name == "Conn" && len(call.Args) == 0) {
+					t.Errorf("%s calls %s: add a method to internal/store", fset.Position(n.Pos()), sel.Sel.Name)
 				}
 			}
 			return true

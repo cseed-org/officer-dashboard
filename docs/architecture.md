@@ -135,7 +135,7 @@ SQL is in `internal/store`; handlers call typed methods. `internal/lumasync` kee
 `luma_*` tables and runs its SQL through `Queries.Conn`, inside the caller's transaction. The seed
 and the development sign-in load fixtures with `Queries.Exec`.
 
-Only `cmd` imports `internal/api`. `internal/store` depends on no handler or sync package.
+Only `cmd` and the test server `internal/setup/verify/verifytest` import `internal/api`. `internal/store` depends on no handler or sync package.
 `internal/money`, `internal/fiscal` and `internal/validate` import nothing internal.
 
 ### Search
