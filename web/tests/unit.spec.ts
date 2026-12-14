@@ -883,4 +883,9 @@ test('05-finance-007: a held settlement says why', () => {
   for (const canSettle of [true, false]) {
     expect(render(h(SettlementHoldNotice, { hold: { attemptedCents: 9_000, approvedCents: 10_000, reason, heldAt: '2026-10-20T18:00:00Z' }, canSettle, maxCents: null }))).toContain(`Reason: ${reason}`);
   }
+  // Saved by 1.1.1, which named approvers where only an owner can.
+  const over = 'Actual $130.00 is over the approved $100.00 plus tolerance (max $125.00).';
+  const hold = { attemptedCents: 13_000, approvedCents: 10_000, reason: `${over} Held for someone with Approve purchases.`, heldAt: '2026-10-20T18:00:00Z' };
+  expect(render(h(SettlementHoldNotice, { hold, canSettle: true, maxCents: 12_500 }))).toContain(`so an owner settles it. Reason: ${over}</p>`);
+  expect(render(h(SettlementHoldNotice, { hold, canSettle: false, maxCents: null }))).toContain(`Someone else who may record that amount settles it. Reason: ${over}</p>`);
 });
