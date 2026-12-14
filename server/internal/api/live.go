@@ -34,23 +34,27 @@ func (c *Ctx) liveStream() error {
 	if err != nil {
 		return err
 	}
-	c.S.typing.ServeStream(c.W, c.R, *u, func(ctx context.Context) (bool, error) {
-		return c.S.sessionStands(ctx, c.SessionID, u.ID)
-	})
+	c.S.typing.ServeStream(c.W, c.R, *u, c.S.liveSession(c.SessionID, u.ID))
 	return nil
 }
 
-// sessionStands reports whether the session still signs userID in, by the rules of withAuth:
-// not signed out or expired, within its longest lifetime, and the account active.
-func (s *Server) sessionStands(ctx context.Context, id, userID string) (bool, error) {
-	sess, err := s.db.Read().SessionByHash(ctx, id, s.nowMs())
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
+// liveSession checks a stream's session by the rules of withAuth: not signed out or expired,
+// within its longest lifetime, and the account active. The user it loads answers for every
+// record of that pass.
+func (s *Server) liveSession(id, userID string) live.SignedIn {
+	return func(ctx context.Context) (func(context.Context, string) (bool, error), error) {
+		sess, err := s.db.Read().SessionByHash(ctx, id, s.nowMs())
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if sess.User.ID != userID || !s.now().Before(time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)) {
+			return nil, nil
+		}
+		return func(ctx context.Context, record string) (bool, error) { return s.liveReadable(ctx, &sess.User, record) }, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	return sess.User.ID == userID && s.now().Before(time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)), nil
 }
 
 func (c *Ctx) livePost() error {
@@ -83,23 +87,23 @@ var liveFields = map[string][]string{
 	"project": {"description", "activity"},
 }
 
-// liveAllow is the one permission check internal/live asks: may this user read the record?
-// Each kind follows the read rule of its detail or list endpoint. An error means the answer
-// could not be read, not that it is no.
+// liveAllow is asked when a tab joins a record: may this user read it?
 func (s *Server) liveAllow(ctx context.Context, userID, record string) (bool, error) {
-	ok, err := s.liveReadable(ctx, userID, record)
+	u, err := s.db.Read().UserByID(ctx, userID)
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}
-	return ok && err == nil, err
-}
-
-func (s *Server) liveReadable(ctx context.Context, userID, record string) (bool, error) {
-	q := s.db.Read()
-	u, err := q.UserByID(ctx, userID)
 	if err != nil || !u.Active {
 		return false, err
 	}
+	return s.liveReadable(ctx, u, record)
+}
+
+// liveReadable is the one permission check behind live typing. Each kind follows the read rule
+// of its detail or list endpoint. An error means the answer could not be read, not that it is no.
+func (s *Server) liveReadable(ctx context.Context, u *store.User, record string) (bool, error) {
+	q := s.db.Read()
+	var err error
 	kind, id, _ := strings.Cut(record, ":")
 	switch kind {
 	case "event": // GET /api/events/{id}
@@ -127,6 +131,9 @@ func (s *Server) liveReadable(ctx context.Context, userID, record string) (bool,
 	case "project": // GET /api/buildspace-launchpad: any officer
 		return q.BuildspaceProjectExists(ctx, id)
 	default:
+		return false, nil
+	}
+	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}
 	return err == nil, err

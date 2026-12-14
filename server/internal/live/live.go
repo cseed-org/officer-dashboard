@@ -30,14 +30,15 @@ type User struct {
 	AvatarURL *string `json:"avatarUrl"`
 }
 
-// Allow reports whether userID may read record ("kind:id"). It is asked on every join, and
-// again on every heartbeat. An error means it could not be looked up: a join is refused, and
-// a tab already following the record keeps it.
+// Allow reports whether userID may read record ("kind:id"). It is asked on every join. An error
+// means it could not be looked up, and refuses the join.
 type Allow func(ctx context.Context, userID, record string) (bool, error)
 
-// SignedIn reports whether the session that opened a stream still stands. It is asked on
-// every heartbeat; an error (it could not be looked up) keeps the stream.
-type SignedIn func(ctx context.Context) (bool, error)
+// SignedIn is asked on every heartbeat whether the session that opened a stream still stands.
+// If so, may tells which records its person may read now, without loading them again for each;
+// a nil may means the session is over. An error, from either, means it could not be looked up:
+// the stream and its records stay.
+type SignedIn func(ctx context.Context) (may func(ctx context.Context, record string) (bool, error), err error)
 
 // Stored returns the text a record's field holds now, or nil when saving the field adds an
 // entry instead of replacing text. It is asked before peers hear that a text was saved.
@@ -57,7 +58,8 @@ var (
 	// OpsPerWindow posts per tab in OpsWindow: typing is debounced to ~300 ms by the client.
 	OpsPerWindow = 40
 	OpsWindow    = 5 * time.Second
-	// CheckTimeout bounds one question to the caller (SignedIn, Allow, Stored).
+	// CheckTimeout bounds a session check, one pass over a tab's records, and a save's lookup.
+	// Two of them fit in a Heartbeat, so slow records never delay the next session check.
 	CheckTimeout = 5 * time.Second
 )
 
@@ -162,7 +164,7 @@ func newID() string {
 
 // ServeStream holds a tab's event stream open until the tab goes away. The first event,
 // "hello", carries the connection id the tab sends with each post, and who it is. The stream
-// ends once signedIn says no.
+// ends once signedIn says the session is over.
 func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User, signedIn SignedIn) {
 	c := &conn{id: newID(), user: u, out: make(chan []byte, QueueLen), done: make(chan struct{}), records: map[string]bool{}, drafts: map[string]map[string]draft{}}
 	h.mu.Lock()
@@ -239,12 +241,6 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User, signed
 // the stream; a record the person may no longer read is dropped. Either way peers stop seeing
 // this tab's drafts. Only a clear no counts: after an error, the next heartbeat asks again.
 func (h *Hub) recheck(ctx context.Context, c *conn, signedIn SignedIn, every time.Duration) {
-	refused := func(ask func(context.Context) (bool, error)) bool {
-		ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
-		defer cancel()
-		ok, err := ask(ctx)
-		return err == nil && !ok
-	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -253,27 +249,44 @@ func (h *Hub) recheck(ctx context.Context, c *conn, signedIn SignedIn, every tim
 			return
 		case <-tick.C:
 		}
-		if refused(signedIn) {
+		check, cancel := context.WithTimeout(ctx, CheckTimeout)
+		may, err := signedIn(check)
+		cancel()
+		if err != nil {
+			continue
+		}
+		if may == nil {
 			h.drop(c)
 			return
 		}
-		h.mu.Lock()
-		records := slices.Collect(maps.Keys(c.records))
-		h.mu.Unlock()
-		for _, rec := range records {
-			if !refused(func(ctx context.Context) (bool, error) { return h.allow(ctx, c.user.ID, rec) }) {
-				continue
-			}
-			h.mu.Lock()
-			if c.records[rec] {
-				h.leaveLocked(c, rec)
-				// The tab forgets the peers it was shown there.
-				for p := range h.byRecord[rec] {
-					h.send(c, frame(Event{Type: "gone", Record: rec, Conn: p.id}))
-				}
-			}
-			h.mu.Unlock()
+		h.recheckRecords(ctx, c, may)
+	}
+}
+
+// recheckRecords is one pass over the tab's records. It stops when its time is up; the order
+// differs every time, so a later pass reaches the rest.
+func (h *Hub) recheckRecords(ctx context.Context, c *conn, may func(context.Context, string) (bool, error)) {
+	ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
+	defer cancel()
+	h.mu.Lock()
+	records := slices.Collect(maps.Keys(c.records))
+	h.mu.Unlock()
+	for _, rec := range records {
+		if ctx.Err() != nil {
+			return
 		}
+		if ok, err := may(ctx, rec); err != nil || ok {
+			continue
+		}
+		h.mu.Lock()
+		if c.records[rec] {
+			h.leaveLocked(c, rec)
+			// The tab forgets the peers it was shown there.
+			for p := range h.byRecord[rec] {
+				h.send(c, frame(Event{Type: "gone", Record: rec, Conn: p.id}))
+			}
+		}
+		h.mu.Unlock()
 	}
 }
 

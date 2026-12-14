@@ -57,7 +57,8 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   each must exist. Events only go to tabs that joined the same record. Every heartbeat (25 s)
   checks the session and each joined record again: the stream ends once the person is signed
   out, expired or deactivated, and a record they may no longer read is dropped from the tab.
-  Peers then stop seeing that tab's drafts. A failed or slow check changes nothing until the
+  Peers then stop seeing that tab's drafts. The records of a tab share one five-second limit, so
+  slow ones never delay the next session check. A failed or slow check changes nothing until the
   next one.
 - **Stream.** `GET /api/live` sends `hello` (the tab's `conn` id and user), then `state`
   events (`record`, `conn`, `user`, `field`, `editing`, `text`, `saved`, `at`), `saved` after the

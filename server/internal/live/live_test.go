@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,7 +23,11 @@ func testHub(t *testing.T) (*Hub, *httptest.Server) {
 		stillSignedIn)
 }
 
-func stillSignedIn(context.Context) (bool, error) { return true, nil }
+type may = func(context.Context, string) (bool, error)
+
+func stillSignedIn(context.Context) (may, error) {
+	return func(context.Context, string) (bool, error) { return true, nil }, nil
+}
 
 func testAllow(_ context.Context, userID, record string) (bool, error) {
 	return record == "event:open" && (userID == "ada" || userID == "bo"), nil
@@ -472,7 +477,13 @@ func TestAFailedCheckKeepsTheStream(t *testing.T) {
 		return true, nil
 	}
 	_, srv := hubWith(t, func(ctx context.Context, _, _ string) (bool, error) { return check(ctx) },
-		func(context.Context, string, string) (*string, error) { return nil, nil }, check)
+		func(context.Context, string, string) (*string, error) { return nil, nil },
+		func(ctx context.Context) (may, error) {
+			if ok, err := check(ctx); err != nil || !ok {
+				return nil, err
+			}
+			return func(ctx context.Context, _ string) (bool, error) { return check(ctx) }, nil
+		})
 	ada, bo := open(t, srv, "ada"), open(t, srv, "bo")
 	post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:open"})
 	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:open"})
@@ -502,6 +513,56 @@ func TestAFailedCheckKeepsTheStream(t *testing.T) {
 			}
 		case <-deadline:
 			t.Fatal("stream still open after a refusal")
+		}
+	}
+}
+
+// A pass over many slow records has one time limit, so the session is still checked on time.
+func TestSlowRecordsDoNotDelayTheSessionCheck(t *testing.T) {
+	oldBeat, oldCheck := Heartbeat, CheckTimeout
+	Heartbeat, CheckTimeout = 50*time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { Heartbeat, CheckTimeout = oldBeat, oldCheck })
+	var out atomic.Bool
+	asked := make(chan struct{}, 1000)
+	_, srv := hubWith(t, func(context.Context, string, string) (bool, error) { return true, nil },
+		func(context.Context, string, string) (*string, error) { return nil, nil },
+		func(context.Context) (may, error) {
+			if out.Load() {
+				return nil, nil
+			}
+			return func(ctx context.Context, _ string) (bool, error) {
+				asked <- struct{}{}
+				<-ctx.Done()
+				return false, ctx.Err()
+			}, nil
+		})
+	ada, bo := open(t, srv, "ada"), open(t, srv, "bo")
+	for i := range 30 {
+		if code := post(t, srv, "ada", Op{Conn: ada.conn, Op: "join", Record: "event:" + strconv.Itoa(i)}); code != 204 {
+			t.Fatalf("join: %d", code)
+		}
+	}
+	post(t, srv, "bo", Op{Conn: bo.conn, Op: "join", Record: "event:0"})
+	select {
+	case <-asked:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no record was checked")
+	}
+	// Slow is not a no: ada still follows the record.
+	post(t, srv, "bo", Op{Conn: bo.conn, Op: "typing", Record: "event:0", Field: "notes", Editing: true, Text: ptr("hi")})
+	if got := ada.next("state"); *got.Text != "hi" {
+		t.Fatalf("ada saw %+v", got)
+	}
+	out.Store(true)
+	// 30 records at 200 ms each would take 6 s.
+	for deadline := time.After(2 * time.Second); ; {
+		select {
+		case _, ok := <-ada.events:
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("signed out, and the stream is still open")
 		}
 	}
 }
