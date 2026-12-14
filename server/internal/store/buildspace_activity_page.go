@@ -8,6 +8,12 @@ import (
 	"strings"
 )
 
+// purchaseDone lists the Finance statuses that end a linked purchase.
+const purchaseDone = `'denied','cancelled','fulfilled','reimbursed','closed'`
+
+// PurchaseOpen reports whether a linked purchase with this Finance status is still an open request.
+func PurchaseOpen(status string) bool { return !strings.Contains(purchaseDone, "'"+status+"'") }
+
 // BuildspaceActivityPage always retains current-week activity and open requests so
 // dashboard signals remain complete. Only completed history is paged.
 type BuildspaceActivityPage struct {
@@ -168,9 +174,8 @@ func (q *Queries) lastActivityDates(ctx context.Context, scope string, args []an
 }
 
 func (q *Queries) activityPageWhere(ctx context.Context, scope string, args []any, weeklyScope string, weeklyArgs []any, p BuildspaceActivityPage) ([]BuildspaceActivity, *string, map[string]bool, error) {
-	// The second open condition retains mentor signals that use activity.status even
-	// after a linked purchase is resolved. It is intentionally a superset of the UI flags.
-	live := `((a.date>=? AND a.date<=?) OR (a.kind IN ('request','purchase') AND (a.status='open' OR (p.status IS NOT NULL AND p.status NOT IN ('denied','cancelled','fulfilled','reimbursed','closed')))))`
+	// A linked purchase is open as long as Finance says so, whatever its own status.
+	live := `((a.date>=? AND a.date<=?) OR (a.kind IN ('request','purchase') AND ((p.status IS NULL AND a.status='open') OR (p.status IS NOT NULL AND p.status NOT IN (` + purchaseDone + `)))))`
 	historyArgs := append(append([]any{}, args...), p.WeekStart, p.WeekDue)
 	cursorWhere := ""
 	if p.Cursor != "" {

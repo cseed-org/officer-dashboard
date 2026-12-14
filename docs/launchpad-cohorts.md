@@ -79,7 +79,7 @@ Portal sessions use the same TTL, sliding renewal and absolute lifetime as offic
 | Officer (dashboard) | officers | team, mentors, officers |
 | Discord ingest | team | — |
 
-Builders read `team` entries on their own project. Mentors read `team` and `mentors` entries on projects they are assigned to. Officers read everything. Linked Finance purchase titles and statuses are only shown to officers.
+Builders read `team` entries on their own project. Mentors read `team` and `mentors` entries on projects they are assigned to. Officers read everything. Linked Finance purchase titles and statuses are only shown to officers; portals see such an entry as open until Finance finishes or denies the purchase, then as resolved.
 
 ## Lifecycle rules
 

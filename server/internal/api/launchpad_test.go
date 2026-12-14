@@ -626,3 +626,37 @@ func TestFutureWeeklyEntryLeavesPortalWeekAwaiting(t *testing.T) {
 		t.Fatalf("on the entry's date: builder %q mentor %q", b, m)
 	}
 }
+
+// A linked purchase is open in the mentor portal while it is open in Finance, whatever the
+// entry's own status says; the Finance status itself never leaves the officer dashboard.
+func TestPortalPurchaseRequestFollowsFinance(t *testing.T) {
+	e := newEnv(t)
+	e.exec(`UPDATE buildspace_launchpad_activity SET status='open', visibility='mentors' WHERE id='bs-a3'`)
+	for purchase, want := range map[string]struct {
+		open   float64
+		status string
+	}{"req-0002": {0, "resolved"}, "req-0005": {1, "open"}} { // fulfilled, submitted
+		e.exec(`UPDATE buildspace_launchpad_activity SET purchase_id=? WHERE id='bs-a3'`, purchase)
+		r := e.mustOK(e.get("/api/portal/mentor", e.portalLogin("lp-account-maya")))
+		if strings.Contains(string(r.Raw), "fulfilled") || strings.Contains(string(r.Raw), "submitted") {
+			t.Fatal("Finance status sent to the portal")
+		}
+		status := ""
+		var open any
+		for _, v := range r.list("projects") {
+			p := v.(map[string]any)
+			if p["id"] != "bs-sprout" {
+				continue
+			}
+			open = p["flags"].(map[string]any)["openRequests"]
+			for _, a := range p["activity"].([]any) {
+				if a := a.(map[string]any); a["id"] == "bs-a3" {
+					status = a["status"].(string)
+				}
+			}
+		}
+		if open != want.open || status != want.status {
+			t.Errorf("%s: open requests %v status %q, want %v %q", purchase, open, status, want.open, want.status)
+		}
+	}
+}
