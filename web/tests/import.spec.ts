@@ -369,3 +369,53 @@ test('members: a name match and duplicate events wait under Needs review until a
   await expect(page.locator('.toast')).toHaveText('Linked to Jordan Lee. 2 events moved.');
   expect(sent).toEqual([{ decision: 'confirm' }]);
 });
+
+test('events: a result goes when the form changes or the next try fails', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const metrics = { registered: 2, checkedIn: 0, reflections: 0, matchedReflections: 0, unmatchedReflections: 0, checkInRate: 0, reflectionRate: 0 };
+  const answer = { eventId: null, event: null, chosen: null, kind: 'luma_guests', dryRun: true, status: 'previewed', rows: 2, created: 2, updated: 0, skipped: 0, errors: [], metrics, people: null, nameMatches: [], sharedNames: [], similarEvent: { id: 'ev-x', name: 'Event X', startsAt: '2026-10-21T18:00:00-07:00', shared: 2, people: 2 }, hold: null, previousImport: null };
+  let fail = false;
+  let release = () => {};
+  let held = Promise.resolve();
+  await page.route('**/api/events/import', async (route) => {
+    await held;
+    return fail ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The import failed.' } } }) : route.fulfill({ json: answer });
+  });
+  await page.goto('/events?import=1');
+  await settle(page);
+  const dialog = openDialog(page);
+  const event = dialog.getByLabel('Event', { exact: true });
+  const result = dialog.locator('[data-import-result]');
+  const check = dialog.getByRole('button', { name: 'Check file' });
+  await event.selectOption('__new');
+  await dialog.getByLabel('Event name').fill('Copy of X');
+  await dialog.getByLabel('Luma event ID').fill('evt-copy');
+  await dialog.getByLabel('date').fill('2026-10-21');
+  await dialog.getByLabel('CSV file').setInputFiles({ name: 'guests.csv', mimeType: 'text/csv', buffer: Buffer.from('name,email\nAda,ada@example.org\n') });
+  const changes: (() => Promise<unknown>)[] = [
+    () => dialog.getByLabel('Event name').fill('Copy of X again'),
+    () => dialog.getByLabel('Luma event ID').fill('evt-copy2'),
+    () => dialog.getByLabel('date').fill('2026-10-22'),
+    () => dialog.getByRole('radio', { name: 'Reflection survey' }).check(),
+    () => event.selectOption({ index: 1 }),
+  ];
+  for (const change of changes) {
+    await check.click();
+    await expect(result.getByRole('button', { name: 'Import into that event' })).toBeVisible();
+    await change();
+    await expect(result).toHaveCount(0);
+  }
+
+  // The form can't change under a request.
+  held = new Promise((resolve) => (release = resolve));
+  await check.click();
+  await expect(event).toBeDisabled();
+  release();
+  await expect(result).toBeVisible();
+  await expect(event).toBeEnabled();
+
+  fail = true;
+  await check.click();
+  await expect(dialog.getByRole('alert')).toHaveText('The import failed.');
+  await expect(result).toHaveCount(0);
+});
