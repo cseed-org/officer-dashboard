@@ -191,7 +191,8 @@ jobs:
           build-args: VERSION=pr-${{ github.event.pull_request.number }}
           push: false
           cache-from: type=gha,scope=image
-          cache-to: type=gha,scope=image,mode=max
+          # mode=max also saved the build stages, which took longer to save than to build again.
+          cache-to: type=gha,scope=image,mode=min
       - name: Load the linux/amd64 image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
