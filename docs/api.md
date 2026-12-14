@@ -917,7 +917,8 @@ no permission adds event powers except changing a host and marking design not ne
   `GET /api/lookups` lists `subteams`, active `hosts` and the Luma plan in force (`lumaPlan`) for the editor.
 - **Date or range.** An event has `startsAt`, or `tentativeFrom` and `tentativeTo` (dates, both
   included) while it has no set date. Setting the date ends the range, also when it comes from
-  Luma or an ingest.
+  Luma or an ingest. To go back to a range, send `startsAt: null` with it: a range alone on an event
+  with a date answers 400.
 - **Hosts and lead.** `hostTeamIds` (≤ 20) and `hostOfficerIds` (≤ 50) replace the event's
   host teams and host officers; lists return `hostTeams` and `hostOfficers` (lead first), the
   detail `hostProfiles`. `hostUserId` is the lead: it defaults to the caller on create, is

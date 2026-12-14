@@ -424,6 +424,9 @@ func (c *Ctx) eventUpdate() error {
 		if startsAt == "" && (tf == nil || tt == nil || *tt < *tf) {
 			return badRequest("Set startsAt or an inclusive tentative range")
 		}
+		if startsAt != "" && !in.StartsAt.Has() && (in.TentativeFrom.Has() || in.TentativeTo.Has()) {
+			return badRequest("This event has a date. Send startsAt null with the tentative range to replace it")
+		}
 		before := hostSnapshot(eventSnapshot(e), curHosts)
 		patch := store.EventPatch{TentativeFrom: optOf(in.TentativeFrom), TentativeTo: optOf(in.TentativeTo), Name: optOf(in.Name), StartsAt: optOf(in.StartsAt), EndsAt: optOf(in.EndsAt), Location: optOf(in.Location),
 			URL: optOf(in.URL), LumaID: optOf(in.LumaID), HostUserID: optOf(in.HostUserID), Status: optOf(in.Status), Description: optOf(in.Description),
