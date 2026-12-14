@@ -4,8 +4,8 @@ A static Astro site with Preact islands. There is no server code here: every pag
 plain HTML from `npm run build` (`web/dist`), and all data comes from `/api/*` at
 runtime, same origin, with the session cookie. The Go backend serves `web/dist`.
 
-- Contract: `src/lib/contracts.ts` is a hand-synced copy of the canonical
-  `../src/core/contracts.ts` (plus `src/lib/domain.ts`). Every response is validated with its
+- Contract: `src/lib/contracts.ts` re-exports `../src/core/contracts.ts`, the only copy. Every
+  response is validated with its
   zod schema (`src/lib/api/client.ts`); drift shows as a "did not match the API contract" error,
   not a blank page. `api()` sends requests from `src/lib/endpoints.generated.ts` (method and path
   only, rewritten from `ENDPOINTS` by every `npm run build`/`npm run dev`; commit it with contract

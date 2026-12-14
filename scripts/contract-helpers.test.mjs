@@ -4,9 +4,10 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
 import { z } from 'zod';
 import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, spawnFailure, unproven, unusedFiscalYear } from './contract-helpers.mjs';
-import { compareEndpoints } from './contract-parity.mjs';
 
 test('M-033: Windows executable names and actual spawn errors survive diagnostics', () => {
   assert.equal(executableName('dashboard', 'win32'), 'dashboard.exe');
@@ -74,17 +75,21 @@ test('M-149: undeclared fields at every depth fail while declared arbitrary reco
   assert.deepEqual(droppedKeys({ items: [] }, schema.parse({ items: [] })), []);
 });
 
-test('M-058: parity detects response, request, query, method, path and missing endpoint drift', () => {
-  const endpoint = { method: 'GET', path: '/api/example', auth: 'officer', query: z.object({ q: z.string() }), body: z.object({ id: z.string() }), response: z.object({ id: z.string() }) };
-  const compare = (browser) => compareEndpoints({ example: endpoint }, browser, z.toJSONSchema);
-  assert.deepEqual(compare({ example: { ...endpoint } }), []);
-  for (const key of ['method', 'path', 'auth', 'body', 'query', 'response']) {
-    const changed = typeof endpoint[key] === 'string' ? 'changed' : z.object({ id: z.number() });
-    assert.deepEqual(compare({ example: { ...endpoint, [key]: changed } }), [`example.${key}`]);
-  }
-  assert.deepEqual(compare({}), ['example: missing endpoint']);
-  assert.deepEqual(compare({ example: endpoint, extra: endpoint }), ['extra: missing endpoint']);
-  assert.deepEqual(compareEndpoints({ search: endpoint }, { search: { ...endpoint, response: z.string(), path: '/wrong' }, authDev: endpoint }, z.toJSONSchema), ['search.path', 'search.response']);
+test('M-058: the web app uses the core contract and constants, not a copy that can drift', async () => {
+  const work = mkdtempSync(join(process.env.PANE_SCRATCH_DIR ?? tmpdir(), 'one-contract-test-'));
+  try {
+    const outfile = join(work, 'contracts.mjs');
+    const pairs = { contracts: 'web/src/lib/contracts.ts', constants: 'web/src/core/constants.ts' };
+    await build({
+      stdin: { contents: Object.entries(pairs).map(([name, web]) => `export * as ${name} from './src/core/${name}.ts'; export * as ${name}Web from './${web}';`).join('\n'), resolveDir: resolve(import.meta.dirname, '..'), loader: 'ts' },
+      bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'error',
+    });
+    const modules = await import(pathToFileURL(outfile).href);
+    for (const name of Object.keys(pairs)) {
+      assert.deepEqual(Object.keys(modules[`${name}Web`]), Object.keys(modules[name]));
+      for (const [key, value] of Object.entries(modules[name])) assert.ok(modules[`${name}Web`][key] === value, `${name}.${key} is a copy`);
+    }
+  } finally { rmSync(work, { recursive: true, force: true }); }
 });
 
 test('the contract check sends no fixed "needed by" date: the server refuses one once it has passed', () => {

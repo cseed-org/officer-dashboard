@@ -177,8 +177,7 @@ Run from the repository root:
 | --- | --- |
 | [server/](server/) | Go API, accounting engine, embedded SQLite migrations, deployment assets. |
 | [web/](web/) | Static Astro + Preact UI, design references, Playwright tests. |
-| [src/core/contracts.ts](src/core/contracts.ts) | Canonical zod API schemas; enums in `src/core/domain.ts`. |
-| [web/src/lib/contracts.ts](web/src/lib/contracts.ts) | Front-end contract schemas. |
+| [src/core/contracts.ts](src/core/contracts.ts) | Zod API schemas, for the server checks and the web app; constants in `src/core/constants.ts`. |
 | [scripts/](scripts/) | Contract checks, MCP tool generation, script tests, documentation links and release tooling. |
 | [docs/](docs/README.md) | Guides and API reference. |
 

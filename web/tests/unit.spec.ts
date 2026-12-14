@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ApiError as BrowserApiError } from '../src/lib/contracts';
-import { ApiError as CanonicalApiError } from '../../src/core/contracts';
+import { ApiError } from '../src/lib/contracts';
 import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesSearch, thisWeek } from '../src/lib/design';
 import type { CalendarFeedItem, DesignRequestItem } from '../src/lib/contracts';
 import { isGradMonth, isLinkedIn } from '../src/lib/profileRules';
@@ -22,11 +21,10 @@ import { check, draftOf, meetingBody } from '../src/ui/views/calendar/meeting';
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
 const O = 'http://localhost:4340';
 
-test('M-012: API failures including oversized MCP bodies match both contracts', () => {
+test('M-012: API failures including oversized MCP bodies match the contract', () => {
   for (const code of ['bad_request', 'unauthenticated', 'forbidden', 'not_found', 'conflict', 'invalid_transition', 'import_failed', 'internal', 'onboarding_required', 'over_tolerance', 'archived', 'rate_limited', 'not_configured', 'too_large']) {
     const body = { error: { code, message: 'Server failure' } };
-    expect(BrowserApiError.safeParse(body).success, code).toBe(true);
-    expect(CanonicalApiError.safeParse(body).success, code).toBe(true);
+    expect(ApiError.safeParse(body).success, code).toBe(true);
   }
 });
 
@@ -124,14 +122,10 @@ test('events: the Luma URL rule matches the server', async () => {
 
 test('URLs: stored links accept http(s) only, like the server (validate.IsURL)', async () => {
   const { EventUpsertRequest, LumaIngestRequest, PurchaseRequestUpdateRequest } = await import('../src/lib/contracts');
-  const core = await import('../../src/core/contracts');
   const schemas = [
     EventUpsertRequest.shape.url,
     LumaIngestRequest.shape.event.shape.url,
     PurchaseRequestUpdateRequest.shape.itemUrl,
-    core.EventUpsertRequest.shape.url,
-    core.LumaIngestRequest.shape.event.shape.url,
-    core.PurchaseRequestUpdateRequest.shape.itemUrl,
   ];
   for (const schema of schemas) {
     for (const ok of ['https://www.adafruit.com/', 'http://x.y/path?q=1']) expect(schema.safeParse(ok).success, ok).toBe(true);

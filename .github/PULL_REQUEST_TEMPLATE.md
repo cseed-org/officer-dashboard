@@ -23,7 +23,6 @@ Run the commands in [CONTRIBUTING.md](https://github.com/cseed-org/officer-dashb
 - [ ] Go release build with cgo and CI flags passes.
 - [ ] Root contract check passes (`npm run contract-check`; CI uses `node scripts/contract-check.mjs`).
 - [ ] Web `npm ci`, `npm run build` and `npx astro check` pass.
-- [ ] Shared zod contracts and domain types are synchronized where changed.
 - [ ] New migrations use the next numbered SQL filename; tests use `store.MigrationCount()`.
 - [ ] Relevant local Playwright tests pass for UI changes.
 - [ ] UI screenshots attached: 1440px and 390px, each in light and dark themes.

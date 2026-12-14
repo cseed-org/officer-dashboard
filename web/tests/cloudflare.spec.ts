@@ -1,16 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
-import { CloudflareWidget as WebWidget } from '../src/lib/contracts';
-import { CloudflareWidget as CoreWidget } from '../../src/core/contracts';
+import { CloudflareWidget } from '../src/lib/contracts';
 
-test('both contracts validate security status while preserving legacy and other widget data', () => {
+test('the contract validates security status while preserving legacy and other widget data', () => {
   const widget = { id: 'traffic-security', connected: true, lastSync: 123, error: '' };
-  for (const schema of [WebWidget, CoreWidget]) {
-    for (const data of [null, { members: 12 }, { viewer: {} }, ...['available', 'unavailable', 'error'].map(securityEvents => ({ securityEvents, viewer: {} }))]) {
-      expect(schema.parse({ ...widget, data }).data).toEqual(data);
-    }
-    expect(schema.safeParse({ ...widget, data: { securityEvents: 'unknown' } }).success).toBe(false);
+  for (const data of [null, { members: 12 }, { viewer: {} }, ...['available', 'unavailable', 'error'].map(securityEvents => ({ securityEvents, viewer: {} }))]) {
+    expect(CloudflareWidget.parse({ ...widget, data }).data).toEqual(data);
   }
+  expect(CloudflareWidget.safeParse({ ...widget, data: { securityEvents: 'unknown' } }).success).toBe(false);
 });
 
 test.beforeEach(async ({ page }) => {
