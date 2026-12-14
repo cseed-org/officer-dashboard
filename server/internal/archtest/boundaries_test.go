@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"path/filepath"
 	"slices"
@@ -96,18 +97,35 @@ func TestBasePackagesImportNothingInternal(t *testing.T) {
 }
 
 func TestOnlySQLOwnersWriteSQL(t *testing.T) {
-	raw := []string{"Exec", "ExecContext", "QueryContext", "QueryRowContext"}
 	for _, s := range sources(t) {
-		// devauth_on.go is the development sign-in: it resets the sample data.
-		if slices.Contains(sqlOwners, s.pkg) || filepath.Base(fset.Position(s.file.Pos()).Filename) == "devauth_on.go" {
+		file := s.pkg + "/" + filepath.Base(fset.Position(s.file.Pos()).Filename)
+		// Commands open databases themselves. The development sign-in resets the sample data.
+		if slices.Contains(sqlOwners, s.pkg) || strings.HasPrefix(s.pkg, "cmd/") || file == "internal/api/devauth_on.go" {
 			continue
 		}
 		ast.Inspect(s.file, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok {
-				// sql.DB.Conn takes a context, Queries.Conn nothing.
-				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (slices.Contains(raw, sel.Sel.Name) || sel.Sel.Name == "Conn" && len(call.Args) == 0) {
-					t.Errorf("%s calls %s: add a method to internal/store", fset.Position(n.Pos()), sel.Sel.Name)
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			var raw bool
+			switch sel.Sel.Name {
+			case "Exec", "ExecContext", "QueryContext", "QueryRow", "QueryRowContext":
+				raw = true
+			case "Conn": // sql.DB.Conn takes a context, Queries.Conn nothing
+				raw = len(call.Args) == 0
+			case "Query": // url.URL.Query takes nothing, the D1 client a context
+				if len(call.Args) > 0 {
+					first := types.ExprString(call.Args[0])
+					raw = first != "ctx" && !strings.HasSuffix(first, ".Context()")
 				}
+			}
+			if raw {
+				t.Errorf("%s calls %s: add a method to internal/store", fset.Position(n.Pos()), sel.Sel.Name)
 			}
 			return true
 		})
