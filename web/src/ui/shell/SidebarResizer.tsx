@@ -35,7 +35,8 @@ export default function SidebarResizer() {
     const start = currentWidth();
     let last = start;
     const move = (ev: PointerEvent) => {
-      const n = snapWidth(ev.clientX);
+      const moved = ev.clientX - e.clientX;
+      const n = Math.abs(moved) < 4 ? start : snapWidth(start + moved); // a click may slip a little
       if (n === last) return;
       last = n;
       applySidebarWidth(last);

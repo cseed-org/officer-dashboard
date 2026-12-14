@@ -105,19 +105,21 @@ test('10-home-V003: a range with only drafts counts 0 events, not "nothing sched
   await expect(widget.locator('.wc-aside')).toHaveText('December 2026 · 0 events');
 });
 
-test('10-home-006: a click on the sidebar handle saves no width; a drag does', async ({ page }) => {
-  await page.setViewportSize({ width: 820, height: 900 }); // a tablet: icons only until somebody resizes
+// A tablet (icons only until somebody resizes) and a desktop.
+for (const [width, edge] of [[820, 64], [1440, 232]] as const) test(`10-home-006: a click on the sidebar handle saves no width; a drag does · ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
   const saved: unknown[] = [];
   page.on('request', (r) => { if (r.method() === 'PUT') saved.push(r.postDataJSON()); });
   await mount(page, 'SidebarResizer');
-  await page.addStyleTag({ content: '.sidebar-resizer { left: 60px !important; }' });
-  await page.mouse.move(64, 200);
+  await page.addStyleTag({ content: `.sidebar-resizer { left: ${edge - 4}px !important; }` });
+  await page.mouse.move(edge, 200);
   await page.mouse.down();
-  await page.mouse.move(66, 200);
+  await page.mouse.move(edge + 2, 200);
   await page.mouse.up();
   await page.waitForTimeout(700); // longer than the save's 400 ms delay
   expect(saved).toEqual([]);
   await expect(page.locator('html')).not.toHaveAttribute('data-sidebar');
+  await page.mouse.move(edge, 200);
   await page.mouse.down();
   await page.mouse.move(200, 200);
   await page.mouse.up();
