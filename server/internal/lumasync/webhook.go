@@ -280,13 +280,19 @@ func (s *Service) applyGuest(ctx context.Context, w *store.Queries, g plus.Guest
 	if err != nil {
 		return id, "", err
 	}
+	guests := []Guest{guest}
+	undone, err := undoneCheckIns(ctx, w, id, guests)
+	if err != nil {
+		return id, "", err
+	}
+	guest = guests[0]
 	if _, err := w.Conn().ExecContext(ctx, `INSERT INTO luma_guests(event_id, guest_id, email, name, status, registered_at, checked_in_at, member_id, updated_at) VALUES(?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(event_id, guest_id) DO UPDATE SET email = excluded.email, name = excluded.name, status = excluded.status, registered_at = excluded.registered_at,
 		  checked_in_at = excluded.checked_in_at, member_id = excluded.member_id, updated_at = excluded.updated_at`,
 		id, guest.ID, guest.Email, nullStr(guest.Name), guest.Status, nullStr(guest.RegisteredAt), nullStr(guest.CheckedInAt), memberOf(members, guest.Email), now); err != nil {
 		return id, "", err
 	}
-	if err := attachGuests(ctx, w, id, []Guest{guest}, now); err != nil {
+	if err := attachGuests(ctx, w, id, guests, undone, now); err != nil {
 		return id, "", err
 	}
 	if erased {
