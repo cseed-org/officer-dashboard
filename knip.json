@@ -2,10 +2,14 @@
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.mjs", "src/core/contracts.ts"]
+      "entry": ["scripts/mcp-sdk-e2e.mjs", "src/core/contracts.ts"]
     },
     "web": {
-      "entry": ["{design,scripts}/*.{js,mjs}", "integrations/*.test.mjs", "tests/*.fixture.tsx"]
+      "entry": [
+        "design/{capture,capture-events-v03,check-people,verify-home-v03,verify-speakers-design}.mjs",
+        "design/{home-v03,people-preview}.js",
+        "tests/{cloudflare,web-bugs}.fixture.tsx"
+      ]
     }
   }
 }
