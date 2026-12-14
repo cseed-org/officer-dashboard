@@ -32,6 +32,8 @@ const VITALS: Record<string, { name: string; good: number; poor: number; limit: 
   "INP · p75": { name: "Interaction (INP)", good: 200_000, poor: 500_000, limit: "≤ 200 ms" },
   "CLS · p75": { name: "Layout shift (CLS)", good: 0.1, poor: 0.25, limit: "≤ 0.1" },
 };
+/** The one figure a 1×1 tile shows, by label: the server sorts the metric groups by name. */
+const HEADLINES = ["Requests", "Worker requests", "LCP · p75", "Page views", "Total members"];
 const vitalChip = (label: string, n: number) => {
   const v = VITALS[label];
   if (!v) return null;
@@ -57,6 +59,7 @@ export default function CloudflareWidget({
       ? state.data.widgets.find((w) => w.id === id)
       : undefined;
   const metrics = widget ? extractMetrics(widget) : [];
+  const first = metrics.find(([label]) => HEADLINES.includes(label));
   const securityStatus = id === "traffic-security" ? widget?.data?.securityEvents : undefined;
   const securityUnavailable = securityStatus === "unavailable" || securityStatus === "error";
   const stale = !!(
@@ -88,9 +91,8 @@ export default function CloudflareWidget({
     );
   else if (!widget.data)
     body = empty(widget.error ? "Sync unavailable · check Cloudflare permissions" : "Waiting for first sync");
-  else if (!metrics.length) body = empty("No data for this period");
+  else if (!metrics.length || (size === "S" && !first)) body = empty("No data for this period");
   else {
-    const [first] = metrics;
     const value = (v: string) => <CountUp value={v} />;
     if (size === "S") {
       const sub =
