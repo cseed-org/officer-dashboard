@@ -79,7 +79,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   const merge = job.steps.find((step) => step.run?.includes('gh pr merge'));
   assert.equal(merge.env.GH_TOKEN, '${{ steps.app.outputs.token }}', 'auto-merge is queued with the App token');
   assert.match(merge.run, /^gh pr merge --auto --squash --match-head-commit "\$HEAD" "\$PR_URL"$/, 'still queued behind required checks, and only if the head is still the inspected commit when it is queued');
-  assert.equal(merge.if, "contains(fromJSON('[\"version-update:semver-minor\",\"version-update:semver-patch\"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/') && !startsWith(github.head_ref, 'dependabot/docker_compose/')", 'only minor and patch updates, and never of the actions that workflows run or of Compose images');
+  assert.equal(merge.if, "contains(fromJSON('[\"version-update:semver-minor\",\"version-update:semver-patch\"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/') && !startsWith(github.head_ref, 'dependabot/docker_compose/') && !startsWith(github.head_ref, 'dependabot/npm_and_yarn/dot-github/release-please/')", 'only minor and patch updates, and never of the actions or the CLI that workflows run or of Compose images');
 
   // Dependabot-triggered pull_request runs get no Actions secrets, and they
   // run the pull request's copy of this file. pull_request_target runs the
@@ -129,7 +129,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   // or withdraw a queued merge, and its token is narrowed to what that needs.
   const app = job.steps.find((step) => step.id === 'app');
   assert.equal(app.uses, release.jobs['release-please'].steps.find((step) => step.id === 'app').uses, 'the same pinned action release-please uses');
-  assert.equal(app.if, `${merge.if} || (!cancelled() && github.event.pull_request.auto_merge)`, 'no token for major, unrecognized, GitHub Actions or Compose image updates, unless a merge is queued');
+  assert.equal(app.if, `${merge.if} || (!cancelled() && github.event.pull_request.auto_merge)`, 'no token for major, unrecognized, GitHub Actions, Compose image or release-please CLI updates, unless a merge is queued');
   assert.deepEqual(app.with, {
     'app-id': '${{ secrets.RELEASE_APP_ID }}',
     'private-key': '${{ secrets.RELEASE_APP_PRIVATE_KEY }}',
@@ -188,6 +188,7 @@ for (const [label, state, expected] of [
   ['minor to major is withdrawn', { highest: 'version-update:semver-major', queuedBy: APP }, WITHDRAW],
   ['minor to unknown is withdrawn', { highest: 'none', queuedBy: APP }, WITHDRAW],
   ['a GitHub Actions update is withdrawn', { highest: 'version-update:semver-minor', queuedBy: APP, branch: 'dependabot/github_actions/minor-and-patch-1' }, WITHDRAW],
+  ['a release-please CLI update is never queued', { highest: 'version-update:semver-minor', branch: 'dependabot/npm_and_yarn/dot-github/release-please/minor-and-patch-1' }, []],
   ['an update that could not be read is withdrawn', { failed: true, queuedBy: APP }, WITHDRAW],
   ["a person's merge is left queued", { highest: 'version-update:semver-major', queuedBy: 'octocat' }, ['app']],
   ['a major update with nothing queued reads no App key', { highest: 'version-update:semver-major' }, []],
@@ -196,6 +197,13 @@ for (const [label, state, expected] of [
 test('Dependabot waits a week before it proposes a new version', () => {
   const { updates } = parse(readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8'));
   for (const update of updates) assert.deepEqual(update.cooldown, { 'default-days': 7 }, `${update['package-ecosystem']} ${update.directory}`);
+});
+
+test('Dependabot updates Playwright on its own, and the release-please CLI like the root packages', () => {
+  const { updates } = parse(readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8'));
+  const npm = (directory) => updates.find((update) => update['package-ecosystem'] === 'npm' && update.directory === directory);
+  assert.deepEqual(npm('/web').groups, { 'minor-and-patch': { 'update-types': ['minor', 'patch'], 'exclude-patterns': ['@playwright/test'] } });
+  assert.deepEqual(npm('/.github/release-please'), { ...npm('/'), directory: '/.github/release-please' });
 });
 
 test('release packages attach on publish or a manual tag, with least permissions and pinned actions', () => {

@@ -205,10 +205,13 @@ someone with write access (pressing **Update branch**, for example) is not
 inspected and does not withdraw the queued merge: the PR merges with that
 commit once the checks pass. Pushing to a queued Dependabot branch is
 therefore approving what you pushed. GitHub Actions updates (branches under
-`dependabot/github_actions/`) are never queued, because actions run inside the
-workflows: a person reviews and merges them. Compose image updates (branches
-under `dependabot/docker_compose/`) are never queued either: a person reviews
-and merges them. Major updates receive the
+`dependabot/github_actions/`) and updates of the release-please CLI (in
+`.github/release-please`) are never queued, because they run inside the
+workflows and no pull request check tries the CLI: a person reviews and merges
+them. Playwright gets a PR of its own, because a person has to move the image in
+`compose.dev.yaml` with it. Compose image updates (branches under
+`dependabot/docker_compose/`) are never queued either: a person reviews and merges
+them. Major updates receive the
 `major-update` label — created on the fly if missing — and require manual review
 and merging. PRs with missing, incomplete or unrecognized metadata are left alone. Node upgrades stay on LTS majors; odd-numbered Node majors are excluded from automatic dependency updates.
 
