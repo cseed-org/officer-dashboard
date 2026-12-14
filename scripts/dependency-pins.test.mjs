@@ -15,3 +15,10 @@ test('027: the miniflare override lasts until miniflare 5, which needs none', ()
   assert.match(devDependencies.miniflare, /^4\./, 'delete the miniflare override, and this test');
   assert.deepEqual(overrides['miniflare@4'], { '.': '$miniflare', sharp: '0.35.5', undici: '7.30.1' });
 });
+
+test('V004: web still needs its css-what override', () => {
+  // npm audit needs css-what 8.1.0 (pull request 242), but svgo and css-select ask for 6 and 7.
+  assert.equal(json('web/package.json').overrides['css-what'], '8.1.0');
+  const asks = Object.values(json('web/package-lock.json').packages).map((p) => p.dependencies?.['css-what']).filter(Boolean);
+  assert.ok(asks.some((range) => /^\^[67]\./.test(range)), 'delete the css-what override in web/package.json, and this test');
+});
