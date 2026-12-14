@@ -36,6 +36,15 @@ test.beforeEach(async ({ page }) => {
   page.on('dialog', (d) => void d.accept());
 });
 
+test('05-finance-004: a month ends by the Pacific date, not the viewer’s', async ({ page }) => {
+  await page.clock.setFixedTime('2026-11-01T06:30:00Z'); // Oct 31, 11:30 PM Pacific; Nov 1 in Tokyo
+  await page.goto('/__finance?tab=periods');
+  await call(page, 'applyTimezone', { effectiveTimezone: 'Asia/Tokyo', sidebarWidth: 240 });
+  await call(page, 'mount', 'Finance', { me });
+  await expect(page.getByRole('row', { name: /October 2026/ })).toContainText('In progress');
+  await expect(page.locator('[data-period-action]')).toHaveCount(0);
+});
+
 test('05-finance-010: next year can be picked, and an address past the API’s range is ignored', async ({ page }) => {
   const asked = new Set<number>();
   await page.route('**/api/finance/summary?*', (r) => { asked.add(fyOf(r)); return r.fallback(); });

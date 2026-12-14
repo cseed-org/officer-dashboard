@@ -2,7 +2,8 @@ import { useState } from 'preact/hooks';
 import type { FinancePeriod } from '../../../lib/contracts';
 import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
-import { fmtDate, pacificDate } from '../../../lib/format';
+import { fmtDate } from '../../../lib/format';
+import { orgDateOf } from '../../../lib/orgcal';
 import { Badge, DataTable } from '../../components/kit';
 import { Failed } from '../../components/panel';
 import { StatRow } from '../../components/StatRow';
@@ -14,7 +15,8 @@ const TONE = { open: 'positive', closed: 'neutral', locked: 'attention' } as con
 /** Create a fiscal year's monthly periods and close or lock them. */
 export function Periods({ fiscalYear }: { fiscalYear: number }) {
   const state = useApi('periods');
-  const today = pacificDate(new Date());
+  // The server ends a period by the Pacific date, whatever the viewer's time zone.
+  const today = orgDateOf(new Date().toISOString());
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Why it failed, said in the year it was asked for (`create`: by that button). */
