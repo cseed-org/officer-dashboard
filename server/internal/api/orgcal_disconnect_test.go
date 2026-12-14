@@ -8,7 +8,7 @@ import (
 )
 
 // Disconnecting the club calendar revokes its grant at Google, except while Drive uses the
-// same Google account, or that can't be read. The answer then says it remains.
+// same Google account, or that can't be read. The answer then says it may remain.
 func TestOrgGoogleDisconnectRevokesOnlyAnUnsharedGrant(t *testing.T) {
 	ctx := context.Background()
 	drive := func(sub string) func(*store.Queries) error {

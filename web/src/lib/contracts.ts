@@ -2411,7 +2411,7 @@ export const OrgGoogleStatus = z.object({redirectUri: z.url(), configured: z.boo
   push: OrgGooglePush, inbox: z.object({ lastImportAt: z.number().int().nullable() }),
   /** Until when Google's calendar usage limits hold back writes (Unix ms), else null. */
   quotaLimitedUntil: z.number().int().nullable(),
-  /** True only in a disconnect's answer: the grant is still active at Google (Drive uses the account, or Google didn't confirm). */
+  /** True only in a disconnect's answer: the grant may remain at Google (Drive uses or may use the account, or Google didn't confirm). */
   grantKept: z.boolean().optional()});
 export type OrgGoogleStatus = z.infer<typeof OrgGoogleStatus>;
 /** Owners' view of file storage (server/internal/api/drive.go). Never carries tokens. */

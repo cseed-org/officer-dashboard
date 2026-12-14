@@ -59,7 +59,7 @@ func (c *Ctx) orgGoogleState() (email *string, reconnect bool, lastErr string, e
 }
 func (c *Ctx) orgGoogleStatus() error { return c.orgGoogleAnswer(false) }
 
-// orgGoogleAnswer writes the status. grantKept is for a disconnect that left the grant at Google.
+// orgGoogleAnswer writes the status. grantKept is for a disconnect whose grant may remain at Google.
 func (c *Ctx) orgGoogleAnswer(grantKept bool) error {
 	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
 		return err

@@ -149,10 +149,10 @@ Signed in as the org Gmail, open Google Calendar → **Settings** → **Event se
 **Add invitations to my calendar** and choose **From everyone**. Invitations partners send to
 the org account then land on its calendar, where the dashboard imports them.
 
-Disconnect stops synchronization, keeps meetings and calendars, and removes the dashboard's
-access at Google. Google removes it for every connection of that account at once, so while Drive
-uses the same account the access stays, and Settings says so: once Drive no longer uses the
-account, remove it at
+Disconnect stops synchronization, keeps meetings and calendars, and asks Google to remove the
+dashboard's access (best effort). Google removes it for every connection of that account at once,
+so it isn't asked while Drive uses the same account. Settings says when the access may remain:
+once Drive no longer uses the account, check
 [myaccount.google.com/connections](https://myaccount.google.com/connections). Reconnecting the same account
 reuses its four calendars; a different account gets new calendars. See [Organization calendar](../org-calendar.md)
 for sync semantics and [MCP agents](../mcp.md#connecting) for officer-agent access.
