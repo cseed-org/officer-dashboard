@@ -223,17 +223,9 @@ func migrate(ctx context.Context, db *sql.DB) error {
 				return fmt.Errorf("migration %s statement %d: %w", name, i+1, err)
 			}
 		}
-		check, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
-		if err != nil {
+		if err := foreignKeyCheck(ctx, tx); err != nil {
 			_ = tx.Rollback()
-			return err
-		}
-		broken := check.Next()
-		checkErr := check.Err()
-		check.Close()
-		if broken || checkErr != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("migration %s: foreign_key_check failed: %v", name, checkErr)
+			return fmt.Errorf("migration %s: %w", name, err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)`, name, time.Now().UnixMilli()); err != nil {
 			_ = tx.Rollback()
@@ -248,15 +240,23 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	}
 	// 0003 rebuilds a table with foreign_keys=OFF, which SQLite ignores inside a transaction;
 	// verify nothing was left dangling.
-	rows, err := db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err := foreignKeyCheck(ctx, db); err != nil {
+		return fmt.Errorf("after migrations: %w", err)
+	}
+	return nil
+}
+
+// foreignKeyCheck names the first row that refers to a missing one.
+func foreignKeyCheck(ctx context.Context, q Q) error {
+	var table, row, parent string
+	err := q.QueryRowContext(ctx, `SELECT "table", COALESCE(rowid, '(no row id)'), parent FROM pragma_foreign_key_check LIMIT 1`).Scan(&table, &row, &parent)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("foreign_key_check: %w", err)
 	}
-	defer rows.Close()
-	if rows.Next() {
-		return errors.New("foreign_key_check failed after migrations")
-	}
-	return rows.Err()
+	return fmt.Errorf("foreign_key_check failed: %s row %s refers to a missing row in %s", table, row, parent)
 }
 
 // Q is what both *sql.DB and *sql.Tx offer; store methods run on either.
