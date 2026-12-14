@@ -478,23 +478,27 @@ func newServiceAccount(t *testing.T) (*rsa.PrivateKey, string) {
 	return key, string(acct)
 }
 
-func TestDesignFilesOfAnEarlierStorageDownloadWhileItIsSetUp(t *testing.T) {
-	e, fake, _ := driveEnv(t)
-	w := e.srv.cfg.Files.(*storeSwitch)
-	w.setFallback(files.Local{Root: t.TempDir()})
-	priya := e.officer()
-	id := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")
-	const png = "\x89PNG\r\n\x1a\nsynthetic"
-	url := e.mustOK(e.post("/api/design-requests/"+id+"/files", formBody{files: []formFile{{"file", "ref.png", "image/png", png}}}, priya)).str("request", "files", 0, "url")
-	connectDrive(t, e) // new files go to Drive from here on
-	calls := len(fake.Calls())
-	if r := e.get(url, priya); r.Status != 200 || string(r.Raw) != png {
-		t.Errorf("local file after connecting Drive: %d %s", r.Status, r.Raw)
-	}
-	w.setFallback(files.Unavailable{})
-	expectStatus(t, "local storage no longer set up", e.get(url, priya), 503)
-	if n := len(fake.Calls()) - calls; n != 0 {
-		t.Errorf("Drive was asked %d times for a local file", n)
+func TestFilesOfAnEarlierStorageDownloadWhileItIsSetUp(t *testing.T) {
+	for _, u := range uploads {
+		t.Run(u.create, func(t *testing.T) {
+			e, fake, _ := driveEnv(t)
+			w := e.srv.cfg.Files.(*storeSwitch)
+			w.setFallback(files.Local{Root: t.TempDir()})
+			priya := e.officer()
+			id := e.mustOK(e.post(u.create, u.body, priya)).str("request", "id")
+			const png = "\x89PNG\r\n\x1a\nsynthetic"
+			url := e.mustOK(e.post(u.create+"/"+id+u.files, formBody{files: []formFile{{"file", "ref.png", "image/png", png}}}, priya)).str(u.url...)
+			connectDrive(t, e) // new files go to Drive from here on
+			calls := len(fake.Calls())
+			if r := e.get(url, priya); r.Status != 200 || string(r.Raw) != png {
+				t.Errorf("local file after connecting Drive: %d %s", r.Status, r.Raw)
+			}
+			w.setFallback(files.Unavailable{})
+			expectStatus(t, "local storage no longer set up", e.get(url, priya), 503)
+			if n := len(fake.Calls()) - calls; n != 0 {
+				t.Errorf("Drive was asked %d times for a local file", n)
+			}
+		})
 	}
 }
 

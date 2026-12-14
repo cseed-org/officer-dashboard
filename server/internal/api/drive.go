@@ -299,8 +299,7 @@ func (s *Server) storeFile(ctx context.Context, in files.PutInput) (files.Stored
 	return stored, err
 }
 
-// storageKind names the backend files are stored in now, as the storage column records it,
-// so a download or delete after a backend switch never hands one backend the other's keys.
+// storageKind names the backend files are stored in now, as the storage column records it.
 func (s *Server) storageKind(ctx context.Context) string {
 	st := s.cfg.Files
 	if w, ok := st.(*storeSwitch); ok {
