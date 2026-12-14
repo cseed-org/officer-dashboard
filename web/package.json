@@ -34,6 +34,7 @@
     "@astrojs/check": "0.9.12",
     "@playwright/test": "1.65.2",
     "@types/node": "^26.6.11",
+    "preact-render-to-string": "6.8.2",
     "typescript": "6.0.3"
   },
   "overrides": {
