@@ -285,8 +285,8 @@ answer 404. Long text fields are Markdown under their existing names and limits.
   notification; submit / deny / fulfilled also notify.
 - **Back to approved.** A holder of `approve_purchases` other than the requester can send a request being bought
   (`fulfilling`) back with `POST /api/requests/:id/transition {"to":"approved"}` (the purchase fell
-  through, or an agent claim went stale). Its held or claimed job is cancelled, never re-queued, so
-  nothing is bought twice. `to: "approved"` on any other status is 409; decisions use `/approve`.
+  through, or an agent claim went stale). Its queued, held or claimed job is cancelled, never re-queued, so
+  nothing is bought twice: an approver buys it by hand, or cancels it. `to: "approved"` on any other status is 409; decisions use `/approve`.
   The agent's queue (`GET /api/agent/jobs`) lists a queued job only while its request is `approved`.
   Settlement amounts are capped at $1,000,000,000.00 (`actualTotalCents` ≤ 100000000000).
 - **Design requests.** Every officer sees the whole board (`GET /api/design-requests`) and
@@ -437,7 +437,8 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   organisation's Pacific calendar day, not UTC.
 - Receipt uploads must carry the magic bytes of their declared type (PDF, PNG, JPEG, WebP, HEIC).
 - Known v1 parity: an approver may move `approved → fulfilling` through `/transition` without the
-  agent claiming a job; no purchasing job exists for that request, so an approver settles it by hand.
+  agent claiming the job, then settles it by hand. The job stays queued, hidden from agents, until the
+  request is sent back, cancelled or fulfilled.
 
 ## V0.3 foundation
 

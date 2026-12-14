@@ -925,14 +925,10 @@ func (c *Ctx) lifecycle(action string) error {
 			}
 		}
 		switch {
-		case in.To == "cancelled":
-			if err := w.MoveJobs(ctx, r.ID, []string{"queued", "claimed", "held"}, "cancelled", now); err != nil {
-				return err
-			}
-		case in.To == "approved" && r.Status == "fulfilling":
-			// Sending a request back to approved cancels its held or claimed job (never re-queued,
+		case in.To == "cancelled", in.To == "approved" && r.Status == "fulfilling":
+			// Sending a request back to approved cancels its job, a queued one too (never re-queued,
 			// so nothing is bought twice); a director can buy it by hand from there.
-			if err := w.MoveJobs(ctx, r.ID, []string{"held", "claimed"}, "cancelled", now); err != nil {
+			if err := w.MoveJobs(ctx, r.ID, []string{"queued", "claimed", "held"}, "cancelled", now); err != nil {
 				return err
 			}
 		case in.To == "fulfilled":
