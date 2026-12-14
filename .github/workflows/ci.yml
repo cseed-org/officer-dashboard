@@ -167,6 +167,13 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: docker compose -p ci-e2e -f compose.dev.yaml logs --tail 100
+      # Traces hold pages and cookies of the seeded development server only.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: compose-e2e-traces
+          path: test-results/docker
+          retention-days: 5
       - name: Clean up
         if: always()
         run: docker compose -p ci-e2e -f compose.dev.yaml down -v
