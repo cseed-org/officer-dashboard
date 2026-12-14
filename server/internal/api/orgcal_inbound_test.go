@@ -290,3 +290,25 @@ func TestOrgInboundAddTeamSkipsInvitedOfficers(t *testing.T) {
 		t.Fatal("wrote to the organizer's event:", w)
 	}
 }
+
+// A guest the organizer removed isn't invited again by a guest add that waited meanwhile.
+func TestOrgInboundWaitingAddLeavesRemovedGuestsOut(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	gid := f.invite("partner@acme.com", "bob@gmail.com")
+	e.syncOrg(0)
+	id := e.inboundRow(gid)
+	f.mu.Lock()
+	f.failWith, f.failWithReason = 503, "backendError"
+	f.mu.Unlock()
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "partner@acme.com"}, map[string]any{"kind": "email", "ref": "bob@gmail.com"}, map[string]any{"kind": "user", "ref": "user-priya"}}}, e.officer()))
+	e.srv.WaitBackground()
+	f.edit("primary", gid, func(g *orgcal.Event) { g.Attendees = g.Attendees[:2] })
+	e.syncOrg(2 * time.Hour)
+	if !f.invited("primary", gid, "priya@example.org") || f.invited("primary", gid, "bob@gmail.com") {
+		g, _ := f.event("primary", gid)
+		t.Fatal("guests after the retry:", g.Attendees)
+	}
+	if e.scalar(`SELECT count(*) FROM org_cal_invitees WHERE event_id=? AND ref='bob@gmail.com'`, id) != int64(0) {
+		t.Fatal("the dashboard still lists the removed guest")
+	}
+}
