@@ -391,7 +391,7 @@ func TestSyncTokenMustBeItsOwn(t *testing.T) {
 			t.Fatal(err)
 		}
 		res := r.runQuiet("--yes", "--access-sync-token-file", syncTokenFile(t, syncToken))
-		if res.code != 1 || len(r.acct.Requests()) != 0 || !strings.Contains(res.stderr, "the same token as CLOUDFLARE_API_TOKEN_FILE") {
+		if res.code != 1 || len(r.acct.Requests()) != 0 || !strings.Contains(res.stderr, "the same token as CLOUDFLARE_API_TOKEN in dashboard.env") {
 			t.Fatalf("exit %d, %d requests\n%s", res.code, len(r.acct.Requests()), res.stderr)
 		}
 		if exists(filepath.Join(r.dir, hostfiles.AccessSyncToken.Path)) || len(r.envValues(syncKeys)) != 0 {
@@ -405,7 +405,7 @@ func TestSyncTokenMustBeItsOwn(t *testing.T) {
 			t.Fatal(err)
 		}
 		res := r.runQuiet("--yes", "--access-sync-token-file", syncTokenFile(t, syncToken))
-		if res.code != 1 || len(r.acct.Requests()) != 0 || !strings.Contains(res.stderr, "the same token as CLOUDFLARE_API_TOKEN") {
+		if res.code != 1 || len(r.acct.Requests()) != 0 || !strings.Contains(res.stderr, "the same token as CLOUDFLARE_API_TOKEN in dashboard.env") {
 			t.Fatalf("exit %d, %d requests\n%s", res.code, len(r.acct.Requests()), res.stderr)
 		}
 		if exists(filepath.Join(r.dir, hostfiles.AccessSyncToken.Path)) || len(r.envValues(syncKeys)) != 0 {

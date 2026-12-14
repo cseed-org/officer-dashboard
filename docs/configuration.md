@@ -612,8 +612,8 @@ permission you hold, so setup's token is never given that. Pass its file with
 `--access-sync-token-file`; the launcher mounts it read-only, and setup installs it
 as `secrets/app/cloudflare-access-sync-token` (owner 10001, mode 0400). It is never
 printed, never an argument value and never in the environment. Setup refuses, before
-it reads Cloudflare, a file holding the setup token itself or the token in
-`CLOUDFLARE_API_TOKEN_FILE`, and never replaces a token file that exists. Without
+it reads Cloudflare, a file holding the setup token itself or the analytics token
+(`CLOUDFLARE_API_TOKEN` or its `_FILE` form), and never replaces a token file that exists. Without
 the flag everything else is still done, the output says
 `missing  secrets/app/cloudflare-access-sync-token`, and none of the sync's settings
 is written. `setup-state.json` records the sign-in group's ID. Restart the dashboard
