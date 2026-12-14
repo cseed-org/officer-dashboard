@@ -223,8 +223,7 @@ func (c *Ctx) portalAccept(discordID, tokenHash string) error {
 	}
 	if signIn {
 		// Same checks as any returning sign-in (archived builder, disabled account).
-		_, err := c.portalSignIn(discordID)
-		return err
+		return c.portalSignIn(discordID)
 	}
 	if err := c.S.createPortalSession(ctx, c.W, c.R, accountID); err != nil {
 		c.S.log.Error("create portal session failed", "error", err)
@@ -283,18 +282,19 @@ func (s *Server) portalAccountFor(ctx context.Context, discordID string) (string
 }
 
 // portalSignIn starts a portal session for an already-bound account.
-func (c *Ctx) portalSignIn(discordID string) (bool, error) {
+func (c *Ctx) portalSignIn(discordID string) error {
 	id, reason, err := c.S.portalAccountFor(c.Context(), discordID)
+	if err == nil && reason == "" {
+		err = c.S.createPortalSession(c.Context(), c.W, c.R, id)
+	}
 	if err != nil {
-		return false, err
+		c.S.log.Error("portal sign-in failed", "error", err)
+		reason = "failed"
 	}
 	if reason != "" {
-		return false, c.portalRedirect("/launchpad/login?error=" + reason)
+		return c.portalRedirect("/launchpad/login?error=" + reason)
 	}
-	if err := c.S.createPortalSession(c.Context(), c.W, c.R, id); err != nil {
-		return false, err
-	}
-	return true, c.portalRedirect("/launchpad")
+	return c.portalRedirect("/launchpad")
 }
 
 // launchpadID is a short random ID for portal-created rows, so derived IDs (calendar items

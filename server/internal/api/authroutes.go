@@ -136,8 +136,7 @@ func (c *Ctx) authCallback() error {
 		return c.portalAccept(profile.ID, lpInvite)
 	}
 	if lpLogin {
-		_, err := c.portalSignIn(profile.ID)
-		return err
+		return c.portalSignIn(profile.ID)
 	}
 	var userID, acceptedUserID string
 	var denied string

@@ -712,3 +712,12 @@ func TestLaunchpadArchivedCohortStillEndsAccess(t *testing.T) {
 	expectStatus(t, "disabled account signed out", e.get("/api/portal/me", alex), 401)
 	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/accounts/lp-invite-sky", nil, director))
 }
+
+// A server error after Discord answered lands on the portal sign-in page, never on raw JSON.
+func TestLaunchpadSignInServerErrorRedirects(t *testing.T) {
+	e := discordEnv(t, `{"id":"100000000000000001","username":"alex"}`, nil)
+	e.exec(`ALTER TABLE buildspace_launchpad_sessions RENAME TO sessions_gone`)
+	if r := oauthPortal(t, e, "portal=1"); r.Status != 302 || r.Header.Get("Location") != "/launchpad/login?error=failed" {
+		t.Fatalf("→ %d %s %s", r.Status, r.Header.Get("Location"), r.Raw)
+	}
+}
