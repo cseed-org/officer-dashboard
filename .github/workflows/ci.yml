@@ -70,9 +70,21 @@ jobs:
         run: |
           go install "filippo.io/age/cmd/age@$(go list -m -f '{{.Version}}' filippo.io/age)"
           echo "AGE_CLI=$(go env GOPATH)/bin/age" >> "$GITHUB_ENV"
-      - run: go test ./...
+      - name: go test, with every name and time
+        run: |
+          set -o pipefail
+          go test -json ./... > /tmp/all.json || { jq -rj 'select(.Output) | .Output' /tmp/all.json | tail -300; exit 1; }
+          jq -rc 'select(.Action=="pass" or .Action=="skip" or .Action=="fail") | [.Action, .Package, (.Test // "-"), .Elapsed] | @tsv' /tmp/all.json > /tmp/tests-all.tsv
       - name: go test (dev build tag, where /auth/dev exists)
-        run: go test -tags dev ./internal/api ./cmd/...
+        run: |
+          set -o pipefail
+          go test -json -tags dev ./internal/api ./cmd/... > /tmp/dev.json || { jq -rj 'select(.Output) | .Output' /tmp/dev.json | tail -300; exit 1; }
+          jq -rc 'select(.Action=="pass" or .Action=="skip" or .Action=="fail") | [.Action, .Package, (.Test // "-"), .Elapsed] | @tsv' /tmp/dev.json > /tmp/tests-dev.tsv
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-test-names
+          path: /tmp/tests-*.tsv
+          retention-days: 7
       - name: build (release flags)
         run: CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_SHA::7}" -o /tmp/dashboard ./cmd/dashboard
 
