@@ -80,12 +80,9 @@ func (s *Server) loadReportData(ctx context.Context, q *store.Queries, asOf stri
 			return nil, err
 		}
 	}
-	year, err := fiscal.YearFor(asOf, fiscal.DefaultStartMonth)
-	if err != nil {
-		return nil, err
-	}
 	// Today's open purchases are no commitment of a year that has not started.
-	if start, _ := fiscal.YearRange(year, fiscal.DefaultStartMonth); start > today {
+	year, _ := fiscal.YearFor(today, fiscal.DefaultStartMonth)
+	if _, end := fiscal.YearRange(year, fiscal.DefaultStartMonth); asOf > end {
 		requests = nil
 	}
 	byRequest := commitmentHistory(history)
