@@ -300,10 +300,7 @@ func (e *Engine) uploadWorker(ctx context.Context, s Step) (string, error) {
 	fmt.Fprintf(e.out, "  PUT %s (multipart: %s and the metadata)\n", script, sinkbundle.MainModule)
 	err = e.write.PutModule(ctx, script, meta, []cfwrite.Module{{Name: sinkbundle.MainModule, ContentType: "application/javascript+module", Body: b.Script}}, nil)
 	if err != nil {
-		if webhook != "" {
-			err = secretWriteFailure(err)
-		}
-		return "", e.writeErr(s, "PUT", script, "Workers Scripts Edit", err)
+		return "", e.writeErr(s, "PUT", script, "Workers Scripts Edit", secretWriteFailure(err))
 	}
 	e.outputs.UploadedWorker = true
 	// Turned off before anything else, so the workers.dev URL is up only for these two
@@ -338,7 +335,8 @@ func (e *Engine) loadBackupWebhook(ctx context.Context) (string, error) {
 	return webhook, nil
 }
 
-// Cloudflare may echo parts of the submitted webhook in error messages.
+// secretWriteFailure drops Cloudflare's message, which may echo part of the request, and
+// keeps the status and codes.
 func secretWriteFailure(err error) error {
 	var ce *cfapi.Error
 	if errors.As(err, &ce) {
