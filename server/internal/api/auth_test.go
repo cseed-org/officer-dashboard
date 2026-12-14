@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -325,8 +326,8 @@ func TestLogoutReportsASessionItCouldNotDelete(t *testing.T) {
 			e.exec(c.fail)
 			r := e.post("/auth/logout", nil, who)
 			cleared := slices.ContainsFunc(setCookies(r), func(c *http.Cookie) bool { return c.MaxAge < 0 })
-			if r.Status < 400 || cleared {
-				t.Errorf("failed logout → %d, cookie cleared: %v", r.Status, cleared)
+			if r.Status != 500 || cleared || !strings.Contains(string(r.Raw), "Sign-out did not work, so you are still signed in.") {
+				t.Errorf("failed logout → %d %s, cookie cleared: %v", r.Status, r.Raw, cleared)
 			}
 			e.exec(c.mend)
 			expectStatus(t, "still signed in", e.get("/api/me", who), 200)

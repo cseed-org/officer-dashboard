@@ -238,7 +238,9 @@ func (c *Ctx) authLogout() error {
 	if token := c.cookie(c.S.sessionCookieName()); token != "" {
 		ctx := context.WithoutCancel(c.Context())
 		if err := c.S.db.Write(ctx, func(w *store.Queries) error { return w.DeleteSession(ctx, auth.SHA256Hex(token)) }); err != nil {
-			return err
+			c.S.log.Error("sign-out failed", "error", err)
+			http.Error(c.W, "Sign-out did not work, so you are still signed in. Go back and try again.", http.StatusInternalServerError)
+			return nil
 		}
 	}
 	c.S.clearCookie(c.W, c.S.sessionCookieName())

@@ -145,15 +145,13 @@ func TestAccessKeyRefreshHoldsUpOnlyWhoNeedsIt(t *testing.T) {
 	if <-unknown != nil {
 		t.Error("a key that was never read was accepted")
 	}
-	// A failed refresh is not tried again at once while the earlier keys still verify.
+	// 5 s after a failure the keys are read again for a key not read yet, also while an earlier one verifies.
+	unknown = ask("new", later.Add(5*time.Second))
 	select {
-	case key := <-ask("key", later.Add(30*time.Second)):
-		if key == nil {
-			t.Error("the earlier key was refused between refreshes")
-		}
 	case <-started:
-		t.Error("the keys were read again 30 s after a failure")
 		release <- nil
+	case <-unknown:
+		t.Error("a key not read yet was refused 5 s after a failure without a new read")
 	}
 }
 

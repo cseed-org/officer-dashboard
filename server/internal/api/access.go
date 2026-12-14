@@ -164,11 +164,7 @@ func (v *AccessVerifier) key(ctx context.Context, kid string, now time.Time, log
 	if err != nil {
 		// A disconnected caller must not put the verifier in cooldown.
 		if ctx.Err() == nil {
-			retry := 5 * time.Second
-			if key != nil {
-				retry = time.Minute
-			}
-			v.nextFetch = now.Add(retry)
+			v.nextFetch = now.Add(5 * time.Second)
 			log.Warn("Cloudflare Access signing key refresh failed", "reason", err.Error())
 		}
 		return key

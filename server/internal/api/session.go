@@ -162,7 +162,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 				writeError(w, toAPIError(err, s.log))
 				return
 			default:
-				if p := cleanPath(r.URL.Path); strings.HasPrefix(p, "/api/") && auth.RequiresOfficerSession(p) {
+				if strings.HasPrefix(assetPath, "/api/") && auth.RequiresOfficerSession(assetPath) {
 					writeError(w, toAPIError(err, s.log))
 					return
 				}
