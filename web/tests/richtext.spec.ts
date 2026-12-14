@@ -680,6 +680,7 @@ test.describe('typed text reads back as it was typed', () => {
     ['a line of =', paragraph!.create(null, lines('Title\n===')), 'Title\n\\==='],
     ['four spaces', paragraph!.create(null, lines('    indented')), '&#32;   indented'],
     ['a tab', paragraph!.create(null, lines('\tindented')), '&#9;indented'],
+    ['four spaces in bold', paragraph!.create(null, schema.text('    indented', [schema.marks.strong!.create()])), '**&#32;   indented**'],
     ['a lone list marker', paragraph!.create(null, lines('+')), '\\+'],
   ] as const)
     test(what, () => {

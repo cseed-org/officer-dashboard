@@ -272,11 +272,9 @@ export const serializer = new MarkdownSerializer(
       const atStart = index === 0 && parent.isTextblock && parent.type.name !== 'heading';
       let out = escText(state, node.text ?? '', afterBreak || atStart);
       // What `state.esc` misses. A line after a break starts a list only with text after "1)".
+      if (atStart) out = out.replace(/^(?: (?= {3}| {0,2}\t)|\t)/, (c) => `&#${c.charCodeAt(0)};`);
       if (!node.marks.length) {
-        if (atStart)
-          out = out
-            .replace(/^ {0,3}(?:\d{1,9}(?=[.)](?:\s|$))|(?=[->]|\+(?:\s|$)))/, '$&\\')
-            .replace(/^(?: (?= {3}| {0,2}\t)|\t)/, (c) => `&#${c.charCodeAt(0)};`);
+        if (atStart) out = out.replace(/^ {0,3}(?:\d{1,9}(?=[.)](?:\s|$))|(?=[->]|\+(?:\s|$)))/, '$&\\');
         else if (afterBreak) out = out.replace(/^ {0,3}(?:1(?=[.)]\s)|(?=[->]|\+\s|=+\s*$))/, '$&\\');
         else if (parent.type.name === 'heading' && index === parent.childCount - 1) out = out.replace(/(^|\s)(?=#+\s*$)/, '$1\\');
       }
