@@ -256,7 +256,7 @@ answer 404. Long text fields are Markdown under their existing names and limits.
   unchanged deadline that has since passed may stay. Edits follow the draft rule above and
   are audited in `request.updated`. `GET /api/requests?sort=deadline` lists only requests
   with a deadline, soonest first (cursor `YYYY-MM-DD|id`); the default `sort=newest` is
-  unchanged. See [Purchase deadlines](purchase-deadlines.md).
+  unchanged. `counts` ignores the order, so it includes requests without a deadline. See [Purchase deadlines](purchase-deadlines.md).
 - **No self-payout.** The requester never settles (`fulfilled`, `reimbursed`) or closes their
   own request, whatever their permissions (403); another holder of `approve_purchases` does. `allowedTransitions` leaves
   those moves out for the requester. The same holds for the purchasing agent: a token never

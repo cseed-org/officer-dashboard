@@ -104,7 +104,7 @@ func (f RequestFilter) where(withStatus bool) (string, []any) {
 		conds = append(conds, "status = ?")
 		args = append(args, f.Status)
 	}
-	if f.ByDeadline {
+	if withStatus && f.ByDeadline {
 		conds = append(conds, "needed_by IS NOT NULL")
 	}
 	if withStatus && f.HasCursor && f.ByDeadline {
@@ -120,7 +120,7 @@ func (f RequestFilter) where(withStatus bool) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-// RequestCounts counts requests per status over the filter, ignoring status and cursor.
+// RequestCounts counts requests per status over the filter, ignoring status, order and cursor.
 func (q *Queries) RequestCounts(ctx context.Context, f RequestFilter) (map[string]int, error) {
 	where, args := f.where(false)
 	rows, err := q.q.QueryContext(ctx, `SELECT status, count(*) FROM purchase_requests`+where+` GROUP BY status`, args...)
