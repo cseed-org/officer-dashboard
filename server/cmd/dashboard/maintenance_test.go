@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -8,6 +9,9 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"officerdashboard/internal/files"
@@ -42,6 +46,28 @@ func TestConnectDriveIgnoresTheStoredAccountWithoutAnOAuthClient(t *testing.T) {
 		}
 		if _, err := drive.EnsureFolder(context.Background(), []string{"Backups"}); err != nil {
 			t.Fatalf("the service account the uploader uses was not chosen: %v", err)
+		}
+	}
+}
+
+func TestMaintenanceCommandsNeverCreateADatabase(t *testing.T) {
+	keyFile := filepath.Join(t.TempDir(), "token-sealing-key")
+	if err := os.WriteFile(keyFile, []byte(strings.Repeat("cd", 32)+"\n"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"accept-sealing-key", "--yes"},
+		{"provision-leadership", "--owner", "--discord-id", "123456789012345678"},
+	} {
+		dir := filepath.Join(t.TempDir(), "mistyped")
+		path := filepath.Join(dir, "dashboard.db")
+		var out, logs bytes.Buffer
+		code := run(args, env(map[string]string{"DB_PATH": path, "TOKEN_SEALING_KEY_FILE": keyFile}), &out, &logs)
+		if _, err := os.Stat(dir); code != 1 || !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: exit %d, created: %t", args[0], code, err == nil)
+		}
+		if !strings.Contains(logs.String(), "there is no database at "+path) {
+			t.Errorf("%s: %s", args[0], logs.String())
 		}
 	}
 }

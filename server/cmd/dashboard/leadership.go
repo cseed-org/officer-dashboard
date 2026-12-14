@@ -32,7 +32,7 @@ func leadershipCmd(args []string, getenv func(string) string, stdout io.Writer) 
 	if !validate.IsDiscordID(discordID) {
 		return fmt.Errorf("--discord-id must be a 17–20 digit Discord ID")
 	}
-	db, err := openDB(cfg.DBPath)
+	db, err := openExistingDB(cfg.DBPath)
 	if err != nil {
 		return err
 	}
