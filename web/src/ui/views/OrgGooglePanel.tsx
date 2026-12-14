@@ -111,7 +111,7 @@ export function OrgGooglePanel({ onStatus }: { onStatus: (st: OrgGoogleStatus) =
         )}
         {st.configured && trouble && (
           <p class="notice notice--attention" role="status" data-org-google-warning>
-            {st.needsReconnect ? 'Google revoked access to the account. Reconnect to resume syncing.' : 'The last sync with Google failed.'}
+            {st.needsReconnect ? 'Google revoked access to the account. Reconnect to resume syncing.' : 'Some changes may not have reached Google.'}
             {st.lastSyncError && (
               <>
                 {' '}

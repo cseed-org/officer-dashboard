@@ -572,9 +572,9 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 		shutdown, cancel := context.WithDeadline(context.Background(), deadline)
 		defer cancel()
 		err := httpSrv.Shutdown(shutdown)
-		// Let the calendar worker finish (and record) what it is sending, within the budget.
+		// Let the calendar and Luma workers finish (and record) what they are sending, within the budget.
 		if !srv.WaitBackgroundFor(time.Until(deadline)) {
-			log.Warn("calendar deliveries still running at shutdown; the outbox resumes them at the next start")
+			log.Warn("calendar or Luma deliveries still running at shutdown; the next start resumes them")
 		}
 		return err
 	}

@@ -14,7 +14,8 @@
     "wrangler": "4.171.0"
   },
   "overrides": {
-    "miniflare@4.20260730.0": {
+    "miniflare@4": {
+      ".": "$miniflare",
       "sharp": "0.35.5",
       "undici": "7.30.1"
     },

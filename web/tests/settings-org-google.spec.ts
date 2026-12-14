@@ -102,7 +102,7 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
     await page.reload();
     await settle(page);
     const warning = card(page).locator('[data-org-google-warning]');
-    await expect(warning).toContainText(name === 'needs-reconnect' ? 'revoked' : 'The last sync with Google failed.');
+    await expect(warning).toContainText(name === 'needs-reconnect' ? 'revoked' : 'Some changes may not have reached Google.');
     await expect(warning).toContainText(STATES[name]!.lastSyncError!);
     await expect(card(page).locator('[data-org-google-connect]')).toHaveText('Reconnect');
     await expect(card(page).locator('[data-org-google-connect]')).toHaveAttribute('href', '/api/settings/org-google/connect');

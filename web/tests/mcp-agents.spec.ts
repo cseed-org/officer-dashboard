@@ -899,7 +899,7 @@ for (const name of GO_TESTS) {
 
 // ───────────────────────────── real clients (optional) ─────────────────────────────
 
-/** The official MCP TypeScript SDK client (scripts/mcp-sdk-e2e.mjs). MCP_SDK_E2E=1 after `npm i --no-save @modelcontextprotocol/sdk` at the root. */
+/** The official MCP TypeScript SDK client (scripts/mcp-sdk-e2e.mjs). MCP_SDK_E2E=1 after `npm i --no-save @modelcontextprotocol/sdk@1.32.2` at the root. */
 for (const [role, userId] of [['officer', 'user-priya'], ['coordinator', 'user-director']] as const) {
   test(`official MCP SDK client, end to end, as ${role}`, async ({ page, baseURL }) => {
     desktopOnly();
