@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 
 	"officerdashboard/internal/auth"
@@ -208,10 +209,29 @@ func orgFillInbound(e *store.OrgEvent, g orgcal.Event, people map[string]store.O
 	return true
 }
 
+// orgInboundAnswers is status with each officer's answer under the address the dashboard shows
+// them by, when the organizer invited another of their addresses.
+func orgInboundAnswers(status map[string]string, people []store.OrgAttendee, index map[string]store.OfficerRef) map[string]string {
+	out := maps.Clone(status)
+	for _, p := range people {
+		if have := status[p.Email]; p.UserID == nil || have != "" && have != "needsAction" {
+			continue
+		}
+		for address, answer := range status {
+			// The first by name when two of their addresses answered, so it never flickers.
+			if have := out[p.Email]; index[address].UserID == *p.UserID && answer != "needsAction" && (have == "" || have == "needsAction" || answer < have) {
+				out[p.Email] = answer
+			}
+		}
+	}
+	return out
+}
+
 // orgPushInbound adds the officers someone added on the dashboard to the organizer's event
 // (a guest adding people, which the organizer allows). The organizer's own guests are never
-// removed, and people they already invited are not sent again. When Google refuses (the organizer turned "guests can invite" off), the row
-// says so and goes back to the organizer's list.
+// removed, and people they already invited are not sent again. When Google refuses (the
+// organizer turned "guests can invite" off), the row says so and goes back to the organizer's
+// list.
 func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token string, e store.OrgEvent) error {
 	if e.DeletedAt != nil || e.InboundGoogleID == nil {
 		return nil
