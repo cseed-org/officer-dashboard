@@ -275,9 +275,10 @@ authenticated GitHub CLI (`gh auth login`). The person running it needs permissi
 to create an organization GitHub App, create an environment and set its secrets,
 install that App, and administer repository rulesets.
 
-First create the environment: **Settings > Environments > New environment**, named
-`release`. Under **Deployment branches and tags** choose **Selected branches and tags**
-and add the branch `main` only. Add no required reviewers: both workflows run unattended.
+Before running the helper, create the environment: **Settings > Environments > New
+environment**, named `release`, or open it if a workflow run already created it, because
+then it has no protection. Under **Deployment branches and tags** choose **Selected
+branches and tags** and add the branch `main` only. Add no required reviewers: both workflows run unattended.
 
 If the App already works with repository secrets, don't run the helper, which would
 create a second App; follow [the move](#move-an-existing-install-to-the-environment).
@@ -303,7 +304,7 @@ If a port is occupied, use `--port 0`. Keep this terminal running during approva
 and installation. The loopback callback requires the person to use a browser on
 the same machine as the helper.
 
-If both secrets already exist, the helper stops without making changes. `--force`
+If both secrets already exist in the environment, the helper stops without making changes. `--force`
 intentionally creates a replacement App and overwrites the secrets; it does not
 remove the old App or its bypass. If only one secret exists, it stops for manual
 recovery unless forced. An installation timeout leaves saved secrets in place but
@@ -348,13 +349,14 @@ Once, for a repository whose App secrets are still repository secrets:
 3. Store the App ID and the new key in the environment, with the two commands in
    step 3 of the manual fallback.
 4. Merge the change that adds `environment: release` to both workflows.
-5. After one good **Release please** run and one good **Dependabot auto-merge** run
-   that queued a merge, delete both repository secrets and the old App key:
+5. When the **Release please** run of that merge is green, delete both repository
+   secrets and re-run it. Now it can only use the environment; if it fails, fix the
+   environment and re-run.
 
    ```sh
    gh secret delete RELEASE_APP_ID --repo cseed-org/officer-dashboard
    gh secret delete RELEASE_APP_PRIVATE_KEY --repo cseed-org/officer-dashboard
+   gh run rerun <run-id> --repo cseed-org/officer-dashboard
    ```
 
-   Until then a run that can't read the environment's secrets falls back to the
-   repository's without saying so, so check the next run of each workflow as well.
+6. When the re-run is green, delete the old App key.
