@@ -1,4 +1,5 @@
 {
+  "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {
       "entry": ["scripts/*.mjs", "src/core/contracts.ts"]

@@ -56,14 +56,16 @@ jobs:
             {
               echo "## Unused Go code (build tags: ${tags:-none})"
               echo '```'
-              golangci-lint run --enable-only unused --build-tags "$tags" --issues-exit-code 0 \
+              golangci-lint run --no-config --enable-only unused --build-tags "$tags" --issues-exit-code 0 \
                 --max-issues-per-linter 0 --max-same-issues 0 \
-                --output.text.print-issued-lines=false --output.text.colors=false
+                --output.text.print-issued-lines=false
               echo '```'
             } | tee -a "$GITHUB_STEP_SUMMARY"
           done
+          # Type-check errors count as issues, so they exit 0 too. Keep this line last: set -e ignores "!".
+          ! grep -qF '(typecheck)' "$GITHUB_STEP_SUMMARY"
       - name: JavaScript and TypeScript (knip)
         run: |
           npm ci --ignore-scripts
           npm ci --ignore-scripts --prefix web
-          npx --yes knip@6.56.0 --exclude unlisted,binaries --reporter markdown --no-exit-code | tee -a "$GITHUB_STEP_SUMMARY"
+          npx --yes --ignore-scripts knip@6.56.0 --exclude unlisted,binaries --reporter markdown --no-exit-code | tee -a "$GITHUB_STEP_SUMMARY"
