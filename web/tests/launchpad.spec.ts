@@ -254,6 +254,29 @@ test('a refused archive or delete says why inside the open record', async ({ pag
   await expect(page.getByText('Archive failed')).toHaveCount(0);
 });
 
+test('an account whose builder moved to a newer cohort is never offered Enable', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const register = await (await page.request.get('/api/buildspace-launchpad')).json();
+  const account = { ...register.accounts[0], status: 'disabled', acceptedAt: 1 };
+  register.accounts = [
+    { ...account, id: 'moved', email: 'moved@uw.example', discordLinked: false },
+    { ...account, id: 'paused', email: 'paused@uw.example', discordLinked: true },
+  ];
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
+  await page.route('**/cohorts/*/invites', (r) => r.fulfill({ json: { accounts: [], links: [], skipped: [{ email: 'back@uw.example', reason: 'disabled' }], emailConfigured: true } }));
+  await open(page, '/buildspace-launchpad?tab=invites');
+  await page.locator('tr[data-account="paused"] [aria-haspopup="menu"]').click();
+  await expect(page.getByRole('menuitem', { name: 'Enable portal access' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('tr[data-account="moved"]')).toBeVisible();
+  await expect(page.locator('tr[data-account="moved"] [aria-haspopup="menu"]')).toHaveCount(0);
+  await page.locator('[data-invite-builders]').first().click();
+  await page.locator('[data-invite-input]').fill('back@uw.example');
+  await page.locator('[data-invite-send]').click();
+  await expect(page.locator('[data-invite-result]')).toContainText('has a disabled account');
+  await expect(page.locator('[data-invite-result]')).not.toContainText('enable it');
+});
+
 /** Answers every bulk invite for the first pending builder, with email configured. */
 async function fakeInvites(page: Page) {
   await devLogin(page, 'coordinator');

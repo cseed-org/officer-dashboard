@@ -105,7 +105,9 @@ export function InvitesPanel({
     const items: MenuItem[] = [];
     if (canManageLaunchpad && !readOnly && a.status === "invited") items.push({ label: "Resend invite (new link)", onSelect: () => void resend(a) });
     if (linkOf(a)) items.push({ label: "Copy invite link", onSelect: () => copy(a) });
-    if (canManageLaunchpad) items.push(...accessItems(a, a.name || a.email, act));
+    // The server refuses to enable an account whose builder moved to a newer cohort.
+    const moved = a.status === "disabled" && a.acceptedAt && !a.discordLinked;
+    if (canManageLaunchpad && !moved) items.push(...accessItems(a, a.name || a.email, act));
     return items;
   };
   const nameOf = (a: LaunchpadAccount) => a.name || person(a.personId)?.name || a.email;
