@@ -876,7 +876,7 @@ func (c *Ctx) registerWrite(requiresManage bool, fn func(q *store.Queries, b *st
 
 func activeCohort(b *store.Buildspace, id string) error {
 	if co := b.Cohort(id); co == nil || co.Status != "active" {
-		return conflict("This cohort is archived")
+		return conflict("This cohort is archived; restore it first")
 	}
 	return nil
 }
@@ -959,6 +959,9 @@ func (c *Ctx) launchpadProjectDelete() error {
 		if p == nil {
 			return notFoundErr("Project not found")
 		}
+		if err := activeCohort(b, p.CohortID); err != nil {
+			return err
+		}
 		for _, v := range b.People {
 			if v.ProjectID == p.ID {
 				return conflict("This project still has builders; delete or archive it instead")
@@ -1028,6 +1031,9 @@ func (c *Ctx) launchpadPersonDelete() error {
 		p := b.Person(c.R.PathValue("id"))
 		if p == nil {
 			return notFoundErr("Builder not found")
+		}
+		if err := activeCohort(b, p.CohortID); err != nil {
+			return err
 		}
 		for _, a := range b.Activity {
 			if a.PersonID != nil && *a.PersonID == p.ID {

@@ -682,3 +682,33 @@ func TestLaunchpadDetachedAccountStaysDisabled(t *testing.T) {
 		t.Fatal("detached account not disabled")
 	}
 }
+
+func TestLaunchpadArchivedCohortRefusesDeletes(t *testing.T) {
+	e := newEnv(t)
+	director := e.director()
+	e.exec(`INSERT INTO buildspace_launchpad_projects(id,name,description,track,stage,links,updated_at,cohort_id) VALUES('empty','Empty','','Software','Ideating','[]',1,'cohort-fall-2026')`)
+	e.exec(`INSERT INTO buildspace_launchpad_people(id,name,project_id,cohort_id,joined_on) VALUES('no-history','No history','bs-moss','cohort-fall-2026','2026-10-01')`)
+	setCohort := func(status string) {
+		e.mustOK(e.do("PATCH", "/api/buildspace-launchpad/cohorts/cohort-fall-2026", map[string]any{"status": status}, director))
+	}
+	setCohort("archived")
+	for _, path := range []string{"projects/empty", "people/no-history"} {
+		r := e.do("DELETE", "/api/buildspace-launchpad/"+path, nil, director)
+		if r.Status != 409 || !strings.Contains(r.str("error", "message"), "restore it first") {
+			t.Errorf("delete %s in an archived cohort → %d %s", path, r.Status, r.Raw)
+		}
+	}
+	setCohort("active")
+	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/projects/empty", nil, director))
+	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/people/no-history", nil, director))
+}
+
+func TestLaunchpadArchivedCohortStillEndsAccess(t *testing.T) {
+	e := newEnv(t)
+	director := e.director()
+	alex := e.portalLogin("lp-account-alex")
+	e.mustOK(e.do("PATCH", "/api/buildspace-launchpad/cohorts/cohort-fall-2026", map[string]any{"status": "archived"}, director))
+	e.mustOK(e.post("/api/buildspace-launchpad/accounts/lp-account-alex/disable", nil, director))
+	expectStatus(t, "disabled account signed out", e.get("/api/portal/me", alex), 401)
+	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/accounts/lp-invite-sky", nil, director))
+}
