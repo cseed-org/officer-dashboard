@@ -879,13 +879,13 @@ test('05-finance-005: an event’s budget leaves out denied and cancelled reques
 });
 
 test('05-finance-007: a held settlement says why', () => {
-  const reason = "This token's creator requested the purchase; held for someone else who can approve purchases to settle";
-  for (const canSettle of [true, false]) {
-    expect(render(h(SettlementHoldNotice, { hold: { attemptedCents: 9_000, approvedCents: 10_000, reason, heldAt: '2026-10-20T18:00:00Z' }, canSettle, maxCents: null }))).toContain(`Reason: ${reason}`);
+  const notice = (attemptedCents: number, reason: string, canSettle: boolean) =>
+    render(h(SettlementHoldNotice, { hold: { attemptedCents, approvedCents: 10_000, reason, heldAt: '2026-10-20T18:00:00Z' }, canSettle, maxCents: canSettle ? 12_500 : null }));
+  expect(notice(9_000, "This token's creator requested the purchase; held for someone else who can approve purchases to settle", true)).toContain("Settle it below with the actual amount. Reason: This token's creator requested the purchase</p>");
+  // Each version's ending, which named approvers where only an owner can settle.
+  const over = 'Actual $130.00 exceeds the approved $100.00 plus tolerance (max $125.00)';
+  for (const ending of ['; held for review by someone who can approve purchases', '. Held for someone with Approve purchases.', '. Held for an owner to settle.']) {
+    expect(notice(13_000, over + ending, true)).toContain(`so an owner settles it. Reason: ${over}</p>`);
+    expect(notice(13_000, over + ending, false)).toContain(`Someone else who may record that amount settles it. Reason: ${over}</p>`);
   }
-  // Saved by 1.1.1, which named approvers where only an owner can.
-  const over = 'Actual $130.00 is over the approved $100.00 plus tolerance (max $125.00).';
-  const hold = { attemptedCents: 13_000, approvedCents: 10_000, reason: `${over} Held for someone with Approve purchases.`, heldAt: '2026-10-20T18:00:00Z' };
-  expect(render(h(SettlementHoldNotice, { hold, canSettle: true, maxCents: 12_500 }))).toContain(`so an owner settles it. Reason: ${over}</p>`);
-  expect(render(h(SettlementHoldNotice, { hold, canSettle: false, maxCents: null }))).toContain(`Someone else who may record that amount settles it. Reason: ${over}</p>`);
 });

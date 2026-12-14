@@ -14,8 +14,8 @@ export function SettlementHoldNotice({ hold, canSettle, maxCents }: { hold: Purc
     : maxCents !== null && hold.attemptedCents > maxCents
       ? `That is over the ${formatCents(maxCents)} you can record, so an owner settles it.`
       : 'Settle it below with the actual amount.';
-  // An over-tolerance reason ends in who settles it, wrongly in holds saved by 1.1.1: `next` says it.
-  const reason = hold.reason.split(' Held for ')[0];
+  // A saved reason ends in who settles it, which older holds get wrong: `next` says it.
+  const reason = hold.reason.split(/[.;] held for /i)[0];
   return (
     <div data-settlement-hold>
       <Notice tone="attention">
