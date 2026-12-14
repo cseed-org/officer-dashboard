@@ -353,11 +353,50 @@ class UpdateTests(unittest.TestCase):
 
     def test_unusable_wait_record_never_blocks_an_update(self):
         for contents in ['', '[]', '{}', '{"candidate": "%s", "failures": "x", "failed_at": 0}' % NEW,
-                         json.dumps({'candidate': NEW, 'failures': 3, 'failed_at': 1_900_000_000})]:  # the clock was set back
-            with self.subTest(contents=contents):
+                         json.dumps({'candidate': NEW, 'failures': 3, 'failed_at': 1_900_000_000}),  # the clock was set back
+                         '{"candidate": "%s", "failures": %s, "failed_at": 0}' % (NEW, '9' * 4300),
+                         '{"candidate": "%s", "failures": 1e999, "failed_at": 0}' % NEW,
+                         '{"candidate": "%s", "failures": true, "failed_at": 0}' % NEW,
+                         '{"candidate": "%s", "failures": -1, "failed_at": 1800000000}' % NEW,
+                         '{"candidate": "%s", "failures": 3, "failed_at": NaN}' % NEW,
+                         '{"candidate": "%s", "failures": 3, "failed_at": %s}' % (NEW, '9' * 4000),
+                         '[' * 100_000]:
+            with self.subTest(contents=contents[:120]):
                 self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
                 (self.deploy / 'update-retry.json').write_text(contents)
+                self.db = 'before'
                 self.assertTrue(self.poll_at(0))
+                # Nor does it get in the way of bringing the previous version back.
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.db = 'before'
+                (self.deploy / 'update-retry.json').write_text(contents)
+                self.assertTrue(self.poll_at(0, failure='backup'))
+                self.assert_previous_is_back()
+
+    def assert_previous_is_back(self):
+        self.assertEqual(self.calls[-2:], [(['up', '-d', '--no-deps', 'dashboard', 'backup'], OLD),
+                                           (['exec', '-T', 'dashboard', '/app/dashboard', 'healthcheck'], OLD)])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], OLD)
+
+    def test_failing_to_record_a_wait_does_not_stop_the_recovery(self):
+        persist = update.persist
+        for error in (OSError('disk full'), ValueError('too many digits'), RecursionError()):
+            with self.subTest(error=error):
+                def broken(path, value, mode=None):
+                    if path.name == 'update-retry.json':
+                        raise error
+                    persist(path, value, mode)
+                with patch.object(update, 'persist', broken):
+                    self.poll_at(0, failure='backup')
+                self.assert_previous_is_back()
+                self.assertIn('Original database retained', self.alerts[-1])
+
+    def test_unremovable_wait_record_does_not_skip_the_checkpoint_cleanup(self):
+        (self.deploy / 'update-retry.json').mkdir()
+        self.poll()
+        self.assertIsNone(self.checkpoint)
+        self.assertEqual(self.alerts, ['Production update succeeded: 0.18.0'])
 
     def test_unusable_sink_stops_nothing(self):
         self.sink_check[OLD] = '1'

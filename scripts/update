@@ -133,19 +133,44 @@ def retry_wait(failures):
     return RETRY_WAITS[min(failures, len(RETRY_WAITS)) - 1]
 
 
+# These three only decide when to try again. None of them may raise: the update and the recovery
+# of the previous version must go on without them.
+MAX_FAILURES = 10_000
+
+
 def earlier_failures(path, candidate):
     """How often this candidate failed in a row, and the seconds left before its next try.
-    An unreadable record, or one from a clock that was set back, never blocks an update."""
+    A record that is not exactly what record_failure writes, or that is from the future
+    because the clock was set back, counts as none."""
     try:
         saved = json.loads(path.read_text())
-        if saved['candidate'] != candidate:
+        failures, failed_at, now = saved['failures'], saved['failed_at'], time.time()
+        if (saved['candidate'] != candidate or type(failures) is not int or not 1 <= failures <= MAX_FAILURES
+                or type(failed_at) not in (int, float) or not 0 <= failed_at <= now):
             return 0, 0
-        failures = max(1, int(saved['failures']))
-        elapsed = time.time() - saved['failed_at']
-    except (OSError, ValueError, KeyError, TypeError):
+        return failures, max(0, failed_at + retry_wait(failures) - now)
+    except Exception:
         return 0, 0
-    wait = retry_wait(failures)
-    return failures, wait - elapsed if 0 <= elapsed < wait else 0
+
+
+def record_failure(path, candidate, failures):
+    """Saves that this candidate failed that often in a row. Returns what the alert says about
+    the next try."""
+    failures = min(failures, MAX_FAILURES)
+    try:
+        persist(path, json.dumps({'candidate': candidate, 'failures': failures, 'failed_at': time.time()}) + '\n')
+    except Exception:
+        print('Cannot record the failed try; the next poll tries again', file=sys.stderr)
+        return ''
+    hours = retry_wait(failures) // 3600
+    return f' Next try in {hours} h at the earliest; scripts/update --retry tries at once.' if hours else ''
+
+
+def forget_failures(path):
+    try:
+        path.unlink(missing_ok=True)
+    except Exception:
+        print('Cannot remove ' + path.name, file=sys.stderr)
 
 
 def refuse(message):
@@ -445,24 +470,12 @@ def main():
             try:
                 clear_transaction(marker)
                 rejected.unlink(missing_ok=True)
-                waiting.unlink(missing_ok=True)
                 backup_tool('cleanup', owner, image=maintenance)
             except Exception:
                 notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
+            forget_failures(waiting)
             notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
         except Exception as error:
-            next_try = ''
-            if not candidate_owned and not isinstance(error, NoSafeCheckpointError):
-                # The image is not to blame, so it is tried again, but not on every poll. A refused
-                # preflight costs production nothing and names its fix, so it does not wait.
-                failures += 1
-                try:
-                    persist(waiting, json.dumps({'candidate': candidate, 'failures': failures, 'failed_at': time.time()}) + '\n')
-                except OSError:
-                    print('Cannot record the failed try; the next poll tries again', file=sys.stderr)
-                else:
-                    if retry_wait(failures):
-                        next_try = f' Next try in {retry_wait(failures) // 3600} h at the earliest; scripts/update --retry tries at once.'
             if stopped:
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
@@ -485,6 +498,9 @@ def main():
                     if saving:
                         backup_tool('cleanup', owner, image=maintenance)
                     clear_transaction(marker)
+                    # The previous version is back. When the image is not to blame it is tried again,
+                    # but not on every poll.
+                    next_try = '' if candidate_owned else record_failure(waiting, candidate, failures + 1)
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
                     notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{next_try}', settings, 'host.update.reverted')
@@ -492,8 +508,10 @@ def main():
                     notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings, 'host.update.rollback-failed')
                     raise
             elif isinstance(error, NoSafeCheckpointError):
+                # A refused preflight costs production nothing and names its fix, so it does not wait.
                 notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
             else:
+                next_try = record_failure(waiting, candidate, failures + 1)
                 notify(f'Production update to {candidate_version} failed before stopping the application.{next_try}', settings, 'host.update.failed')
             raise
 
