@@ -225,31 +225,57 @@ func clip(s string, n int) string {
 	return s[:n]
 }
 
+// statusTarget is what an event's status is read with: the plan in force, and the page (Free) or
+// the Luma event (Plus). It is ErrOff when there is nothing to read.
+func (s *Service) statusTarget(ctx context.Context, q *store.Queries, e *store.Event) (string, Link, error) {
+	lk := Link{EventID: e.ID}
+	plan, err := s.planOf(ctx, q)
+	if err != nil {
+		return "", lk, err
+	}
+	l, err := linkOf(ctx, q, e.ID)
+	if err != nil {
+		return "", lk, err
+	}
+	switch {
+	case plan == PlanPlus:
+		lk.LumaEventID = l.lumaID
+	case plan == PlanFree && e.LumaURL != nil:
+		lk.URL = *e.LumaURL
+	case plan == PlanFree:
+		lk.URL = l.url
+	}
+	if l.noLuma || lk.LumaEventID == "" && lk.URL == "" {
+		return plan, lk, ErrOff
+	}
+	return plan, lk, nil
+}
+
 // check reads one event's status (and Plus guests), saves it and fires milestones.
 func (s *Service) check(ctx context.Context, eventID string) error {
 	q := s.d.DB.Read()
-	plan, err := s.planOf(ctx, q)
-	if err != nil {
-		return err
-	}
 	e, err := q.EventByID(ctx, eventID)
 	if err != nil {
 		return err
 	}
-	l, err := linkOf(ctx, q, eventID)
-	if err != nil {
+	plan, lk, err := s.statusTarget(ctx, q, e)
+	if err != nil && !errors.Is(err, ErrOff) {
 		return err
 	}
-	lk := Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
-	if plan == PlanFree && e.LumaURL != nil {
-		lk.URL = *e.LumaURL
-	}
-	stop := plan == PlanNone || l.noLuma || (plan == PlanFree && lk.URL == "") || (plan == PlanPlus && lk.LumaEventID == "")
-	if stop {
-		_ = s.d.DB.Write(ctx, func(w *store.Queries) error {
-			_, err := w.Conn().ExecContext(ctx, `UPDATE luma_status SET next_check_at = NULL WHERE event_id = ?`, eventID)
+	if err != nil {
+		if err := s.d.DB.Write(ctx, func(w *store.Queries) error {
+			cur, err := w.EventByID(ctx, eventID)
+			if err != nil {
+				return err
+			}
+			if _, _, err := s.statusTarget(ctx, w, cur); !errors.Is(err, ErrOff) {
+				return err // on again meanwhile: the read that queued stays
+			}
+			_, err = w.Conn().ExecContext(ctx, `UPDATE luma_status SET next_check_at = NULL WHERE event_id = ?`, eventID)
 			return err
-		})
+		}); err != nil {
+			return err
+		}
 		return ErrOff
 	}
 	p := s.provider(plan)
@@ -282,7 +308,21 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 		next = nextAt.UnixMilli()
 	}
 	var fired []string
+	dropped := false
 	err = s.d.DB.Write(ctx, func(w *store.Queries) error {
+		// Luma may have been turned off, or the link changed, while the read ran. What it brought is
+		// then of no use, and the change queued a read of its own if it needs one.
+		cur, err := w.EventByID(ctx, eventID)
+		if err != nil {
+			return err
+		}
+		planNow, lkNow, err := s.statusTarget(ctx, w, cur)
+		if err != nil && !errors.Is(err, ErrOff) {
+			return err
+		}
+		if dropped = err != nil || planNow != plan || lkNow != lk; dropped {
+			return nil
+		}
 		db := w.Conn()
 		if serr != nil {
 			_, err := db.ExecContext(ctx, `INSERT INTO luma_status(event_id, checked_at, error, next_check_at) VALUES(?,?,?,?)
@@ -327,7 +367,7 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 		}
 		return nil
 	})
-	if err != nil {
+	if err != nil || dropped {
 		return err
 	}
 	for _, m := range fired {
