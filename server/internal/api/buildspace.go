@@ -356,7 +356,18 @@ func (c *Ctx) buildspacePersonSave() error {
 					}
 				}
 			} else if p.DiscordID != nil && old.DiscordID != nil && *p.DiscordID == *old.DiscordID {
-				return conflict("Discord ID already belongs to a builder")
+				// A returning builder: the record in an archived cohort lets go of the ID, as in portal onboarding.
+				if co := b.Cohort(old.CohortID); co == nil || co.Status != "archived" {
+					return conflict("Discord ID already belongs to a builder")
+				}
+				released := old
+				released.DiscordID = nil
+				if err := q.SaveBuildspacePerson(c.Context(), released); err != nil {
+					return err
+				}
+				if err := c.audit(c.Context(), q, "buildspace_launchpad.person.saved", "buildspace_launchpad_person", old.ID, old, released); err != nil {
+					return err
+				}
 			}
 		}
 		if err = q.SaveBuildspacePerson(c.Context(), p); err != nil {
