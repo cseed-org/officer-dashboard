@@ -42,6 +42,13 @@ test('no second workflow reviews dependencies or checks doc links', () => {
   assert.ok(load('ci.yml').jobs.contract.steps.some((step) => step.run === 'npm run test:scripts'), "the link checker's own tests");
 });
 
+test('a pull request fails on high npm advisories, main and the weekly run on any', () => {
+  const audit = security.jobs['npm-audit'].steps.find((step) => step.run?.startsWith('npm audit'));
+  assert.equal(audit.if, undefined);
+  assert.equal(audit.run, "npm audit --omit=dev --audit-level=${{ github.event_name == 'pull_request' && 'high' || 'low' }}");
+  assert.ok(security.jobs['backup-sink'].steps.some((step) => step.run === 'npm audit --audit-level=high'));
+});
+
 test("a newer push cancels only the same pull request's older run", () => {
   const group = "${{ github.event_name == 'pull_request' && github.ref || github.run_id }}";
   assert.deepEqual(security.concurrency, { group: `security-${group}`, 'cancel-in-progress': true });
