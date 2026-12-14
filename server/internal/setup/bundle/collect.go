@@ -85,7 +85,11 @@ func findIdentities(root string) error {
 			found = append(found, rel)
 			return nil
 		}
-		f, err := os.Open(p)
+		info, err := d.Info()
+		if err != nil {
+			return fmt.Errorf("cannot read %s to check it is not an age identity: %w", rel, pathless(err))
+		}
+		f, err := openChecked(p, info)
 		if err != nil {
 			return fmt.Errorf("cannot read %s to check it is not an age identity: %w", rel, pathless(err))
 		}
@@ -150,13 +154,9 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 			if info.Size() > MaxFileSize {
 				return fmt.Errorf("%s is %d bytes, more than the %d a bundle carries for one file; move it out of %s/ or copy it by hand", rel, info.Size(), MaxFileSize, hostfiles.SecretsDir)
 			}
-			data, err := os.ReadFile(full)
+			data, err := readChecked(full, info)
 			if err != nil {
 				return fmt.Errorf("%s: %w", rel, pathless(err))
-			}
-			if len(data) > MaxFileSize {
-				clear(data)
-				return fmt.Errorf("%s grew past %d bytes while it was read", rel, MaxFileSize)
 			}
 			if total += int64(len(data)); total > MaxArchive {
 				clear(data)

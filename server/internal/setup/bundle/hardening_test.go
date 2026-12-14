@@ -287,6 +287,60 @@ func TestLeftoverManagedKeyFiles(t *testing.T) {
 	}
 }
 
+// swapOwner runs swap when export asks for the owner of path, which is after it looked at
+// the file and before it reads it.
+type swapOwner struct {
+	*memOwner
+	path string
+	swap func()
+}
+
+func (o swapOwner) Owner(p string) (hostfiles.IDs, error) {
+	ids, err := o.memOwner.Owner(p)
+	if p == o.path {
+		o.swap()
+	}
+	return ids, err
+}
+
+// A file in a directory the dashboard can write, swapped for a symlink or a FIFO while
+// export runs, stops the export: nothing is read through it.
+func TestExportRefusesAFileSwappedWhileItReads(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte(secretValue("outside")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, put := range map[string]func(path string) error{
+		"symlink": func(path string) error { return os.Symlink(outside, path) },
+		"FIFO":    makeFIFO,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, o := checkout(t), &memOwner{}
+			files := installFiles()
+			files["secrets/app-managed/luma-api-key"] = fakeFile{secretValue("luma"), 0o400, app}
+			populate(t, dir, o, files)
+			path := filepath.Join(dir, "secrets", "app-managed", "luma-api-key")
+			done := make(chan error, 1)
+			go func() {
+				_, err := Collect(dir, swapOwner{o, path, func() {
+					if err := errors.Join(os.Remove(path), put(path)); err != nil {
+						t.Error(err)
+					}
+				}}, Options{})
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if !errors.Is(err, errChanged) {
+					t.Fatalf("got %v", err)
+				}
+			case <-timeout(10):
+				t.Fatal("export hung")
+			}
+		})
+	}
+}
+
 // resealWithTail re-encrypts a bundle's archive with extra bytes after its end.
 func resealWithTail(t *testing.T, ct []byte, tail []byte) []byte {
 	t.Helper()
