@@ -47,6 +47,17 @@ test('only a main push can reach registry login and publication', () => {
   }
 });
 
+test('every main push runs to the end, and an older one cannot take the main tag back', () => {
+  const group = (github) => ci.concurrency.group.replace(/\$\{\{(.*?)\}\}/g, (_, expression) => runInNewContext(expression, { github }));
+  const pull = { event_name: 'pull_request', ref: 'refs/pull/103/merge' };
+  assert.equal(group({ ...pull, sha: 'a' }), group({ ...pull, sha: 'b' }), 'a new push to a pull request cancels the old run');
+  assert.notEqual(group({ ...main, sha: 'a' }), group({ ...main, sha: 'b' }), 'main runs never wait for or cancel each other');
+  assert.deepEqual(ci.jobs.publish.concurrency, { group: 'publish-main', queue: 'max' }, 'one publish at a time, none dropped');
+  const steps = ci.jobs.publish.steps;
+  assert.match(steps.find((step) => step.id === 'version').run, /git ls-remote --exit-code origin refs\/heads\/main/);
+  assert.match(steps.find((step) => step.id === 'meta').with.tags, /type=raw,value=main,enable=\$\{\{ steps\.version\.outputs\.newest \}\}/);
+});
+
 test('failed, cancelled or skipped secret scanning blocks every publish step', () => {
   assert.ok(ci.jobs.publish.needs.includes('gitleaks'));
   assert.equal(ci.jobs.gitleaks.uses, './.github/workflows/gitleaks.yml');
