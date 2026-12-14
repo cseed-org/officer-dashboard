@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { ApiError } from '../src/lib/contracts';
+import { h } from 'preact';
+import { render } from 'preact-render-to-string';
 import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesSearch, thisWeek } from '../src/lib/design';
 import type { CalendarFeedItem, DesignRequestItem } from '../src/lib/contracts';
 import { isEmail, isGradMonth, isLinkedIn } from '../src/lib/profileRules';
@@ -24,6 +26,8 @@ import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGro
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
 import { check, draftOf, endDay, meetingBody } from '../src/ui/views/calendar/meeting';
+import { BudgetSection, budgetSummary } from '../src/ui/views/events/BudgetSection';
+import type { EventDetailResponse } from '../src/lib/contracts';
 
 /** Pure-function tests (no browser); run once, in the desktop project. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
@@ -862,4 +866,13 @@ test('calendar layout: a timed item is on every day it touches (04-calendar-007)
   // The Events page's hours widen to show both parts.
   expect(hourRange([night])).toEqual([0, 24]);
   expect(hourRange([midnight])).toEqual([9, 24]);
+});
+
+test('05-finance-005: an event’s budget leaves out denied and cancelled requests and shows what was spent', () => {
+  const requests = (['approved', 'fulfilled', 'denied', 'cancelled'] as const).map((status, i) => ({ id: `r${i}`, title: status, status, totalCents: 10_000 }));
+  const detail = { event: { id: 'ev-1' }, requests, spentCents: 9_500 } as unknown as EventDetailResponse;
+  expect(budgetSummary(detail)).toBe('4 requests, $200.00 estimated');
+  const html = render(h(BudgetSection, { detail, leave: () => {} }));
+  expect(html).toMatch(/data-budget-total[^>]*><span>Estimated total<\/span><span class="num">\$200\.00</);
+  expect(html).toMatch(/data-budget-spent[^>]*><span>Spent<\/span><span class="num">\$95\.00</);
 });
