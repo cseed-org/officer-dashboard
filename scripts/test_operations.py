@@ -362,6 +362,18 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], image)
                 self.assertFalse((self.deploy / 'update-retry.json').exists())
 
+    def test_another_approved_image_ends_the_wait(self):
+        # The club approves the installed or a rejected image, then the failing one again.
+        (self.deploy / 'rejected-prod-image').write_text(NEWER + '\n')
+        for between in (OLD, NEWER):
+            with self.subTest(between=between):
+                self.assertEqual([self.poll_at(minute, failure='backup') for minute in (0, 5, 65, 70)], [True, True, True, False])
+                self.assertFalse(self.poll_at(75, image=between))
+                self.assertFalse((self.deploy / 'update-retry.json').exists())
+                self.assertTrue(self.poll_at(80, failure='backup'))
+                self.assertTrue(self.poll_at(85, failure='backup'))
+                (self.deploy / 'update-retry.json').unlink()
+
     def test_unusable_wait_record_never_blocks_an_update(self):
         for contents in ['', '[]', '{}', '{"candidate": "%s", "failures": "x", "failed_at": 0}' % NEW,
                          json.dumps({'candidate': NEW, 'failures': 3, 'failed_at': 1_900_000_000}),  # the clock was set back

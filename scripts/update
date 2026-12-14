@@ -146,15 +146,16 @@ MAX_FAILURES = 10_000
 def earlier_failures(path, candidate):
     """How often this candidate failed in a row, and the seconds left before its next try.
     A record that is not exactly what record_failure writes, or that is from the future
-    because the clock was set back, counts as none."""
+    because the clock was set back, counts as none and is removed, as is that of another image."""
     try:
         saved = json.loads(path.read_text())
         failures, failed_at, now = saved['failures'], saved['failed_at'], time.time()
         if (saved['candidate'] != candidate or type(failures) is not int or not 1 <= failures <= MAX_FAILURES
                 or type(failed_at) not in (int, float) or not 0 <= failed_at <= now):
-            return 0, 0
+            raise ValueError
         return failures, max(0, failed_at + retry_wait(failures) - now)
     except Exception:
+        forget_failures(path)
         return 0, 0
 
 
@@ -382,13 +383,14 @@ def main():
             candidate = image_name + '@' + inspection['digest']
         if not re.fullmatch(r'[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}', candidate):
             raise ValueError('candidate must be pinned by digest')
+        # Before any early return, so that approving another image always ends the wait.
+        waiting = deploy / 'update-retry.json'
+        failures, left = earlier_failures(waiting, candidate)
         if candidate == previous:
             return
         rejected = deploy / 'rejected-prod-image'
         if not args.retry and rejected.exists() and rejected.read_text().strip() == candidate:
             return
-        waiting = deploy / 'update-retry.json'
-        failures, left = earlier_failures(waiting, candidate)
         if left and not args.retry:
             print(f'The approved image failed to update {failures} times in a row. Next try in {left / 3600:.1f} h at the earliest; '
                   'scripts/update --retry tries at once.', file=sys.stderr)
