@@ -118,9 +118,8 @@ A published release has three parts, none built by hand:
 | Release package `officer-dashboard-X.Y.Z.tar.gz`, `.zip` and `SHA256SUMS` | release assets, linked from a **Downloads** section in the notes | `release-package.yml` |
 
 The package is the tagged source: app, scripts, tests and every Markdown doc. It
-leaves out the screenshots (`docs/evidence` and the images under `web/design`),
-which are most of the repository's size; the images the app serves
-(`web/public`) stay. In the packaged docs, links into `docs/evidence` point at
+leaves out the screenshots (the images under `web/design`, and `docs/evidence`
+in tags up to `v1.1.1`); the images the app serves (`web/public`) stay. In the packaged docs, links into `docs/evidence` point at
 GitHub at the release tag, so they still open. It holds no binary and no image
 tarball: the app image stays on GHCR.
 
