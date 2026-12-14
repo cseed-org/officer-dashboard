@@ -1,6 +1,13 @@
 package api
 
 import (
+	"bytes"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/textproto"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -265,5 +272,38 @@ func TestDesignFileNameLimitCountsCharacters(t *testing.T) {
 	for n, want := range map[int]int{251: 200, 252: 400} { // plus ".png"
 		r := e.post("/api/design-requests/"+id+"/files", formBody{files: []formFile{{"file", strings.Repeat("活", n) + ".png", "image/png", "\x89PNG\r\n\x1a\nrest"}}}, priya)
 		expectStatus(t, strconv.Itoa(n+4)+" characters", r, want)
+	}
+}
+
+func TestALargeDesignUploadLeavesNoTempFile(t *testing.T) {
+	e := newEnv(t)
+	priya := e.officer()
+	id := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")
+	// A real server: net/http removes the temp files of its own request when the handler returns.
+	srv := httptest.NewServer(e.h)
+	defer srv.Close()
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	p, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="file"; filename="big.png"`}, "Content-Type": {"image/png"}})
+	p.Write(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 9<<20)...))
+	mw.Close()
+	req, _ := http.NewRequest("POST", srv.URL+"/api/design-requests/"+id+"/files", &body)
+	req.Host = "localhost:8090"
+	req.Header.Set("Origin", "http://localhost:8090")
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.AddCookie(priya.cookie)
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(res.Body) // the handler has returned
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("upload: %d %s", res.StatusCode, raw)
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Errorf("%d temp files left behind", len(left))
 	}
 }

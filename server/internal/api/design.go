@@ -790,6 +790,7 @@ func (c *Ctx) designUpload() error {
 	if err := c.R.ParseMultipartForm(8 << 20); err != nil {
 		return badRequest("Expected multipart/form-data with a file")
 	}
+	defer c.R.MultipartForm.RemoveAll() // net/http cleans up only its own request; withAuth passes a copy
 	rd := validate.FromValues(c.R.MultipartForm.Value)
 	kind := rd.Str("kind", validate.S{Enum: []string{"reference", "review", "delivered"}, HasDef: true, Default: "reference"})
 	if rd.Issues.Any() {
