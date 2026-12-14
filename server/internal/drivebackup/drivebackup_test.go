@@ -612,3 +612,41 @@ func TestQueuedPairIsKeptWhenDriveListsAnotherSize(t *testing.T) {
 		t.Fatalf("outbox %q: restore refuses this copy, so the queued pair must stay", left)
 	}
 }
+
+func TestUnreadableManifestDoesNotBlockOtherUploads(t *testing.T) {
+	outbox := t.TempDir()
+	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	for _, month := range []string{"09", "10", "11"} {
+		writeOutbox(t, outbox, "dashboard-2026-"+month+".db.gz.age", []byte("ciphertext "+month), now.Add(-time.Hour))
+	}
+	// October's manifest is not JSON. September's cannot be read for now (a directory stands in
+	// for a failing read), which says nothing about the pair.
+	if err := os.WriteFile(filepath.Join(outbox, "dashboard-2026-10.json"), []byte(`{"sha256":`), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(outbox, "dashboard-2026-09.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(outbox, "dashboard-2026-09.json"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	fake := drivefake.New()
+	var alerts []string
+	svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now },
+		Alert: func(_ context.Context, _, message string) { alerts = append(alerts, message) }}
+	if err := svc.RunOnce(context.Background()); err != nil {
+		t.Fatalf("one unreadable manifest failed the pass: %v", err)
+	}
+	if fake.Path("Backups", "monthly", "dashboard-2026-11.db.gz.age") == nil {
+		t.Fatal("the readable snapshot was not uploaded")
+	}
+	want := "dashboard-2026-09.db.gz.age dashboard-2026-09.json dashboard-2026-10.db.gz.age.rejected dashboard-2026-10.json.rejected"
+	if left := strings.Join(outboxFiles(t, outbox), " "); left != want {
+		t.Fatalf("outbox %s\nwant   %s", left, want)
+	}
+	if all := strings.Join(alerts, "\n"); len(alerts) != 2 || !strings.Contains(all, "2026-09") || !strings.Contains(all, "2026-10") {
+		t.Fatalf("alerts: %v", alerts)
+	}
+}
+
+/
