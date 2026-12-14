@@ -83,6 +83,8 @@ const weekItem = (page: Page, isPhone: boolean, date: string, text: string | Reg
   isPhone ? page.locator('.oc-ag-list .oc-ag-i', { hasText: text }) : page.locator(`.oc-col[data-date="${date}"] .oc-ev`, { hasText: text });
 
 test.beforeEach(async ({ page }) => {
+  // Outside every week used below. A linked item is looked up half a year either way.
+  await page.clock.setFixedTime(new Date('2026-12-14T10:00:00-08:00'));
   await freshToggles(page);
   await devLogin(page, 'officer');
 });
