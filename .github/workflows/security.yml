@@ -99,10 +99,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Audit production dependencies
-        # An advisory below high doesn't hold up a pull request; main and the weekly run report it.
-        run: npm audit --omit=dev --audit-level=${{ github.event_name == 'pull_request' && 'high' || 'low' }}
-      # The rest runs here because npm-audit (.) is a required check: a failure blocks the
+      # These checks run here because npm-audit (.) is a required check: a failure blocks the
       # merge. Never move it behind `needs:`: a skipped required job counts as passed.
       - name: Review dependency changes
         if: matrix.dir == '.' && github.event_name == 'pull_request'
@@ -127,3 +124,6 @@ jobs:
             exit 1
           fi
           echo "PR title is a conventional commit: $TITLE"
+      - name: Audit production dependencies
+        # An advisory below high doesn't hold up a pull request; main and the weekly run report it.
+        run: npm audit --omit=dev --audit-level=${{ github.event_name == 'pull_request' && 'high' || 'low' }}
