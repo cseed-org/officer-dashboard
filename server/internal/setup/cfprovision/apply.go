@@ -1331,7 +1331,7 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 	// the GET returned.
 	saved, err := e.savedPut(ctx, s, path,
 		"https://developers.cloudflare.com/api/resources/zero_trust/subresources/tunnels/subresources/cloudflared/subresources/configurations/methods/update/",
-		"Cloudflare Tunnel Edit", tunnelRecord, cfg, map[string]json.RawMessage{"ingress": wantIngress}, "ingress", map[string]any{"config": newCfg})
+		"Cloudflare Tunnel Edit", "tunnel-configuration", cfg, map[string]json.RawMessage{"ingress": wantIngress}, "ingress", map[string]any{"config": newCfg})
 	if err != nil {
 		return err
 	}
@@ -1353,13 +1353,7 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 		for _, k := range changed {
 			got = append(got, fmt.Sprintf("config.%s: was %s, now %s", k, orMissing(cfg[k]), orMissing(after[k])))
 		}
-		file, err := e.saveRestore(tunnelRecord, path, cfg, after, changed)
-		if err != nil {
-			file = saved
-		} else {
-			_ = os.Remove(saved)
-		}
-		got = append(got, "old values saved to "+file+"; setup will not run again until you restore them and delete that file")
+		got = append(got, "old values saved to "+saved+"; the next run compares them with Cloudflare and stops if anything is still wrong")
 		return &VerifyError{Step: s.Title, ResourceID: e.o.Tunnel.ID, Expected: "the previous routes in order, with " + e.d.Hostname + " added before the catch-all or the wildcard that covers it, and nothing else to change", Got: got}
 	}
 	if err := os.Remove(saved); err != nil {
@@ -1367,9 +1361,6 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 	}
 	return e.verify(ctx, s, "")
 }
-
-// tunnelRecord names the restore records of a tunnel's configuration.
-const tunnelRecord = "tunnel-configuration"
 
 func isCatchAll(r map[string]json.RawMessage) bool {
 	return stringField(r, "hostname") == "" && stringField(r, "path") == "" && stringField(r, "service") != ""
