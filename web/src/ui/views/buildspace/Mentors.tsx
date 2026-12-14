@@ -1,8 +1,8 @@
 /**
  * The mentor roster (Mentors tab, table layout), the mentor's record pop-up and the Auto-assign
- * mentors dialog (docs/launchpad-cohorts.md). Availability and caps are officer settings; portal
- * invites for mentors are restricted to Manage Launchpad. Auto-assign previews a random, even
- * spread and applies exactly the pairs shown, all or none.
+ * mentors dialog (docs/launchpad-cohorts.md). Availability, caps, portal invites and auto-assign
+ * need Manage Launchpad. Auto-assign previews a random, even spread and applies exactly the pairs
+ * shown, all or none.
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { BuildspaceData, BuildspaceProject, LaunchpadMentor } from "../../../lib/contracts";
@@ -94,7 +94,7 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
           type="checkbox"
           role="switch"
           checked={m.available}
-          disabled={readOnly}
+          disabled={readOnly || !canManageLaunchpad}
           aria-label={`${m.name} available for new projects`}
           onChange={(e) => void save(m, { available: e.currentTarget.checked })}
         />
@@ -105,7 +105,7 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
       <CapBox
         key={m.id}
         m={m}
-        disabled={readOnly}
+        disabled={readOnly || !canManageLaunchpad}
         change={(v) => {
           start();
           const n = v === "" ? null : Math.round(Number(v));

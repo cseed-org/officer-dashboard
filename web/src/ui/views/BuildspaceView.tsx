@@ -192,7 +192,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
             setNotice("Check-in schedule saved.");
           }}
         />
-        {(tab === "projects" || tab === "mentors") && (
+        {canManageLaunchpad && (tab === "projects" || tab === "mentors") && (
           <button type="button" class="btn" data-auto-assign-open disabled={!canAdd} onClick={() => setAutoAssign(true)}>
             Auto-assign mentors
           </button>

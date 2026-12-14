@@ -69,6 +69,18 @@ test('officers cannot manage cohorts', async ({ page }) => {
   await expect(page.locator('[data-new-cohort]')).toHaveCount(0);
 });
 
+test('officers without Manage Launchpad see invites and mentors without the controls', async ({ page }) => {
+  await devLogin(page, 'officer');
+  await open(page, '/buildspace-launchpad?tab=invites');
+  await expect(page.locator('[data-invites-table] tr[data-status="invited"]').first()).toBeVisible();
+  await expect(page.locator('[data-invite-builders], [data-invites-table] [aria-haspopup="menu"]')).toHaveCount(0);
+  await open(page, '/buildspace-launchpad?tab=mentors');
+  const roster = page.locator('[data-mentor-roster]');
+  await expect(roster.getByText('Maya Chen').first()).toBeVisible();
+  await expect(page.locator('[data-auto-assign-open]')).toHaveCount(0);
+  await expect(roster.locator('input:enabled, [data-mentor-invite], [aria-haspopup="menu"]')).toHaveCount(0);
+});
+
 test('invite dialog previews pasted rows before sending', async ({ page }, info) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');

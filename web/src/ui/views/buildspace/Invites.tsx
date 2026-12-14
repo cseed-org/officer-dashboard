@@ -85,9 +85,9 @@ export function InvitesPanel({
   const copy = (a: LaunchpadAccount) => void copyText(links[a.id]!).then((ok) => setNotice(ok ? "Invite link copied." : links[a.id]!));
   const actions = (a: LaunchpadAccount) => {
     const items: MenuItem[] = [];
-    if (!readOnly && a.status === "invited") items.push({ label: "Resend invite (new link)", onSelect: () => void resend(a) });
+    if (canManageLaunchpad && !readOnly && a.status === "invited") items.push({ label: "Resend invite (new link)", onSelect: () => void resend(a) });
     if (links[a.id]) items.push({ label: "Copy invite link", onSelect: () => copy(a) });
-    if (!readOnly && a.status === "invited")
+    if (canManageLaunchpad && !readOnly && a.status === "invited")
       items.push({
         label: "Revoke invite",
         danger: true,
@@ -181,7 +181,7 @@ export function InvitesPanel({
       },
     },
   ];
-  const canInvite = !readOnly && !!cohort;
+  const canInvite = canManageLaunchpad && !readOnly && !!cohort;
   return (
     <div class="tidy-list" data-invites-panel>
       {(b.accounts.length > 0 || canInvite) && (
