@@ -915,6 +915,9 @@ no permission adds event powers except changing a host and marking design not ne
   existed before migration 0009). `description` (≤ 5000), `capacity` (1–100000),
   `hostSubteamId` (a `subteams` id; the name comes back as `hostSubteam`), `hostUserId`.
   `GET /api/lookups` lists `subteams`, active `hosts` and the Luma plan in force (`lumaPlan`) for the editor.
+- **Date or range.** An event has `startsAt`, or `tentativeFrom` and `tentativeTo` (dates, both
+  included) while it has no set date. Setting the date ends the range, also when it comes from
+  Luma or an ingest.
 - **Hosts and lead.** `hostTeamIds` (≤ 20) and `hostOfficerIds` (≤ 50) replace the event's
   host teams and host officers; lists return `hostTeams` and `hostOfficers` (lead first), the
   detail `hostProfiles`. `hostUserId` is the lead: it defaults to the caller on create, is
