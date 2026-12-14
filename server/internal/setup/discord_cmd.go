@@ -534,8 +534,12 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 				ownerFailed = true
 			case confirmOwner(deps, u):
 				kvs := []hostfiles.KV{{Key: "BOOTSTRAP_OWNER_DISCORD_ID", Value: u.ID}}
-				if realValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_NAME") == "" && printable(u.DisplayName()) != "" {
-					kvs = append(kvs, hostfiles.KV{Key: "BOOTSTRAP_OWNER_NAME", Value: printable(u.DisplayName())})
+				if name := printable(u.DisplayName()); realValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_NAME") == "" && name != "" {
+					if _, err := hostfiles.FormatValue(name); err != nil {
+						fmt.Fprintf(deps.Stdout, "BOOTSTRAP_OWNER_NAME is left out: an env file cannot hold the name %q. The ID is enough.\n", name)
+					} else {
+						kvs = append(kvs, hostfiles.KV{Key: "BOOTSTRAP_OWNER_NAME", Value: name})
+					}
 				}
 				pl := hostfiles.NewPlanner(dir, owner)
 				pl.Env("dashboard.env", "dashboard.env.example", kvs)
