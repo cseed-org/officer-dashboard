@@ -6,7 +6,7 @@ import { effectiveTimezone } from '../../../lib/timezone';
 import { can } from '../../../lib/session';
 import WidgetCard from '../shell/WidgetCard';
 import type { WidgetProps } from '../registry';
-import { shortTime } from './CalendarChip';
+import { isDraft, shortTime } from './CalendarChip';
 import { MonthView } from './MonthView';
 import { WeekView } from './WeekView';
 
@@ -101,7 +101,7 @@ export default function CalendarWidget({ me, size }: WidgetProps) {
   const monday = mondayOf(today);
   const range = monthView ? dates.filter((d) => monthOf(d) === month) : Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   // In order: by day, then by start within a day.
-  const inRange = [...new Set(range.flatMap(itemsOn))];
+  const inRange = [...new Set(range.flatMap(itemsOn))].filter((item) => !isDraft(item));
   const next = inRange.find((item) => (item.startsAt ? Date.parse(item.startsAt) > Date.now() : item.date >= today));
   const period = monthView ? 'this month' : 'this week';
   const noun = inRange.every((item) => item.source === 'events') ? (inRange.length === 1 ? 'event' : 'events') : inRange.length === 1 ? 'item' : 'items';
