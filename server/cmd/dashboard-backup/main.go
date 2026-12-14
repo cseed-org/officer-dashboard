@@ -858,19 +858,33 @@ func driveOutboxPeriod(schedule backupcadence.Drive) string {
 	return strings.TrimSpace(string(body))
 }
 
+const driveOutboxReplaced = " replaced"
+
 func driveOutboxPublisher(schedule backupcadence.Drive, now time.Time) func(string) error {
 	period := schedule.Period(now)
 	if period == "" {
 		return nil
 	}
-	if driveOutboxPeriod(schedule) == period {
+	marker := period
+	switch driveOutboxPeriod(schedule) {
+	case period + driveOutboxReplaced:
 		return nil
+	case period:
+		// Replace a pair that the uploader set aside as damaged, but only once: a cause that
+		// repeats must not publish at every backup.
+		pair := filepath.Join(driveOutboxDir(), "dashboard-"+period)
+		_, rejected := os.Stat(pair + ".db.gz.age.rejected")
+		_, waiting := os.Stat(pair + ".json")
+		if rejected != nil || waiting == nil {
+			return nil
+		}
+		marker += driveOutboxReplaced
 	}
 	return func(encrypted string) error {
 		if err := publishDriveOutbox(encrypted, period, now, schedule); err != nil {
 			return err
 		}
-		return publishBytes([]byte(period+"\n"), driveOutboxMarker(schedule), 0600)
+		return publishBytes([]byte(marker+"\n"), driveOutboxMarker(schedule), 0600)
 	}
 }
 
@@ -1011,7 +1025,7 @@ func evictInactiveDriveOutbox(active backupcadence.Drive) error {
 		if schedule == active {
 			continue
 		}
-		marker := driveOutboxPeriod(schedule)
+		marker := strings.TrimSuffix(driveOutboxPeriod(schedule), driveOutboxReplaced)
 		for _, entry := range entries {
 			name := entry.Name()
 			if strings.HasSuffix(name, ".json") {

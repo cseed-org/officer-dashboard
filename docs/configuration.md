@@ -197,7 +197,8 @@ on failed uploads. `drive-backup-stuck` fires only for snapshots older than 36 h
 that remain queued because Drive is disconnected or the current pass's upload failed.
 An old snapshot that uploads successfully does not trigger it, even if retention fails
 and the pair stays in the outbox for retry; retention failures have their own alert.
-Permanent upload failures are alerted and set aside, rather than reported as stuck.
+A snapshot damaged in the outbox is alerted and set aside as `.rejected`, rather than
+reported as stuck; the next scheduled backup publishes a replacement, once per month (or week).
 Retention looks only at the folder of the current schedule:
 copies in `Backups/daily` (written before 0.19.0) and in the folder of a schedule no
 longer chosen are never deleted; remove them by hand in Drive when you no longer want

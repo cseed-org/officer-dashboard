@@ -143,7 +143,8 @@ pass after that.
 after a pass because Drive is disconnected or the current pass's upload failed.
 An old snapshot that uploads successfully does not trigger it, even if retention fails
 and the pair stays in the outbox for retry; retention failures have their own alert.
-Permanent upload failures are alerted and set aside, rather than reported as stuck.
+A snapshot damaged in the outbox is alerted and set aside as `.rejected`, rather than
+reported as stuck; the next scheduled backup publishes a replacement, once per month (or week).
 After each verified upload the uploader keeps the newest 12 copies
 in the current schedule's folder. It never deletes from another folder, so
 `Backups/daily/`, written before 0.19.0, is no longer pruned: delete it by hand once you
