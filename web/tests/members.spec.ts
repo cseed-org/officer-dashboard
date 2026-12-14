@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { devLogin, openFilters, useTheme, overflow, THEMES } from "./helpers";
+import { devLogin, devLoginSkipTour, openFilters, useTheme, overflow, THEMES } from "./helpers";
 import { defaultWidgetLayout } from "../src/ui/widgets/catalog";
 
 const makeMember = (n: number) => ({
@@ -333,4 +333,21 @@ test("Members: sync problems keep their full notice, and nothing found offers Cl
   await page.locator(".people-empty").getByRole("button", { name: "Clear filters" }).click();
   await expect(page.locator("tbody tr")).toHaveCount(1);
   await expect(page.getByLabel("Search members")).toHaveValue("");
+});
+
+test("Members: a failed Sync now keeps its reason on screen", async ({ page }) => {
+  await devLoginSkipTour(page, "coordinator");
+  let lists = 0;
+  await page.route("**/api/members?*", (route) => {
+    lists++;
+    return route.fulfill({ json: { officers: [], officerRows: [], items: [makeMember(1)], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } });
+  });
+  await page.route("**/api/cloudflare/sync", (route) => route.fulfill({ status: 409, json: { error: { code: "conflict", message: "A sync or member update is already running" } } }));
+  await page.goto("/members");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  const before = lists;
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect.poll(() => lists).toBeGreaterThan(before);
+  await expect(page.locator("[data-people-card='members']")).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByRole("alert")).toHaveText("A sync or member update is already running");
 });

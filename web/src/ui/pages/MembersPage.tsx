@@ -141,6 +141,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [status, setStatus] = useState(""),
+    [syncFailure, setSyncFailure] = useState(""),
     [syncing, setSyncing] = useState(false);
   const person = usePersonParam("id");
   const detailId = person.personId;
@@ -313,6 +314,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
   async function sync() {
     setSyncing(true);
     setStatus("");
+    setSyncFailure("");
     try {
       const d = await api("cloudflareSync");
       setStatus(
@@ -320,7 +322,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
       );
       setTick((t) => t + 1);
     } catch (e) {
-      setError((e as Error).message);
+      setSyncFailure((e as Error).message);
       setTick((t) => t + 1);
     } finally {
       setSyncing(false);
@@ -358,6 +360,11 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
       {status && (
         <p role="status" class="notice members-notice">
           {status}
+        </p>
+      )}
+      {syncFailure && (
+        <p role="alert" class="notice notice--negative members-notice">
+          {syncFailure}
         </p>
       )}
       {admin.notice}
