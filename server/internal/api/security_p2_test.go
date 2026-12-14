@@ -13,7 +13,7 @@ import (
 
 // Exercise registrations through the real middleware stack. New private routes
 // are included automatically, rather than silently missing a static deny-list.
-func TestP2AnonymousRouteMatrix(t *testing.T) {
+func TestAnonymousRoutes(t *testing.T) {
 	src, err := parser.ParseFile(token.NewFileSet(), "routes.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
