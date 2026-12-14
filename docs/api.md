@@ -740,8 +740,9 @@ call is made.
   held: a pass that would empty the
   group or runs on a database with no active owner or account, and removals while the group has
   changed outside the dashboard (additions still go through). POST `/approve` names the held
-  plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan: if the
-  plan changes before the pass, it is spent (`access.approval_expired`). Taking the group past
+  plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan, and lasts
+  until its write to Cloudflare is verified: a failed write is retried without asking again, but if
+  the plan changes first, the approval is spent (`access.approval_expired`). Taking the group past
   900 rules, and a preview on a group named `Officers` or `Launchpad` or already holding rules
   that aren't plain emails, can't be approved.
 - **Take over** (owners only, in the browser: never anyone else, an agent or a service token). The

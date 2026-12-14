@@ -410,7 +410,15 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 				return err
 			}
 		}
-		return w.PatchAccessSyncState(ctx, store.AccessStatePatch{PendingFingerprint: store.Set(expected)})
+		patch := store.AccessStatePatch{PendingFingerprint: store.Set(expected)}
+		if lifted {
+			// Keep the approval for this exact plan until the write is verified. Once started, the
+			// same plan is no longer a preview.
+			same := *plan
+			same.Preview = false
+			patch.ApprovedFingerprint = store.Set(planFingerprint(&same))
+		}
+		return w.PatchAccessSyncState(ctx, patch)
 	})
 	if err != nil {
 		return gen, false, err
@@ -486,6 +494,9 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 		patch := store.AccessStatePatch{GroupFingerprint: store.Set(after.Fingerprint()), PendingFingerprint: store.Clear[string](), GroupName: store.Set(after.Name)}
 		if after.UpdatedAt != "" {
 			patch.GroupUpdatedAt = store.Set(after.UpdatedAt)
+		}
+		if lifted {
+			patch.ApprovedFingerprint = store.Clear[string]()
 		}
 		return w.PatchAccessSyncState(ctx, patch)
 	})
@@ -598,8 +609,10 @@ func (s *Service) newUnmanaged(plan *Plan) []string {
 
 // boundApproval is the approval only while it names the plan that is held now: an
 // approval given for one held plan never lifts a later one, even with the same fingerprint (F-2).
+// Once a pass acts on it nothing is held, and it stands while that write is unverified.
 func boundApproval(st store.AccessSyncState) *string {
-	if st.ApprovedFingerprint == nil || HeldFingerprint(st.HeldPlan) != *st.ApprovedFingerprint {
+	writing := st.HeldPlan == nil && st.PendingFingerprint != nil
+	if st.ApprovedFingerprint == nil || !writing && HeldFingerprint(st.HeldPlan) != *st.ApprovedFingerprint {
 		return nil
 	}
 	return st.ApprovedFingerprint
@@ -625,10 +638,13 @@ func (s *Service) saveHeld(ctx context.Context, w *store.Queries, st store.Acces
 		patch.DriftAt = store.Clear[int64]()
 		patch.GroupFingerprint = store.Set(plan.GroupFingerprint)
 	} else if st.ApprovedFingerprint != nil {
-		// The plan changed since it was approved: the approval is spent (F-2).
+		// The plan changed since it was approved: the approval is spent (F-2). It was used, not
+		// dropped, if the write it stood for landed after all.
 		patch.ApprovedFingerprint = store.Clear[string]()
-		if err := s.audit(ctx, w, "access.approval_expired", "group", map[string]any{"approved": *st.ApprovedFingerprint, "plan": plan.Fingerprint}, now); err != nil {
-			return err
+		if st.HeldPlan != nil || st.PendingFingerprint == nil || *st.PendingFingerprint != plan.GroupFingerprint {
+			if err := s.audit(ctx, w, "access.approval_expired", "group", map[string]any{"approved": *st.ApprovedFingerprint, "plan": plan.Fingerprint}, now); err != nil {
+				return err
+			}
 		}
 	}
 	if len(held) == 0 {

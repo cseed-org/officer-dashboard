@@ -665,3 +665,80 @@ func TestPauseStopsAPassThatIsRunning(t *testing.T) {
 		})
 	}
 }
+
+// An approval covers its exact plan until the write is verified: a failed write is retried
+// without asking again, and nothing else is.
+func TestAnApprovalLastsUntilItsWriteIsVerified(t *testing.T) {
+	held := func(t *testing.T) *env {
+		e := newEnv(t)
+		e.started(five)
+		e.exec(`UPDATE users SET active=0 WHERE id IN ('user-priya','user-ava')`)
+		_ = e.pass()
+		e.approve()
+		return e
+	}
+	spent := func(t *testing.T, e *env) {
+		t.Helper()
+		if st := e.state(); st.ApprovedFingerprint != nil {
+			t.Fatal("the approval was kept")
+		}
+	}
+	for _, op := range []accessfake.Failure{{Op: "put", Status: 503}, {Op: "put", ApplyThenFail: true}} {
+		t.Run("the same plan", func(t *testing.T) {
+			e := held(t)
+			e.fake.Fail(op)
+			if err := e.pass(); err == nil {
+				t.Fatal("no error")
+			}
+			e.later(2 * time.Minute)
+			if err := e.pass(); err != nil {
+				t.Fatal(err)
+			}
+			if g := e.fake.Emails(); len(g) != 3 || e.state().HeldPlan != nil {
+				t.Fatalf("group %v, held %v", g, e.heldGuards())
+			}
+			spent(t, e)
+			if a := e.audits("access.approval_expired"); len(a) != 0 {
+				t.Fatalf("a used approval was audited as expired: %v", a)
+			}
+		})
+	}
+	t.Run("another plan", func(t *testing.T) {
+		e := held(t)
+		e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+		_ = e.pass()
+		e.exec(`UPDATE users SET active=0 WHERE id='user-riley'`)
+		e.later(2 * time.Minute)
+		_ = e.pass()
+		if len(e.fake.Emails()) != 5 || !has(e.heldGuards(), "G3") {
+			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
+		}
+		spent(t, e)
+		// Back to the plan that was approved: it needs a new approval.
+		e.exec(`UPDATE users SET active=1 WHERE id='user-riley'`)
+		_ = e.pass()
+		if len(e.fake.Emails()) != 5 || !has(e.heldGuards(), "G3") {
+			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
+		}
+	})
+	t.Run("starting", func(t *testing.T) {
+		e := newEnv(t)
+		e.setEmail("user-leadership", "owner@example.org")
+		for i := range HoldAdditions + 1 {
+			e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ VALUES(?,'New',?,'user-director','link',?,?,?,?)`, "inv-"+itoa(i), "10000000000000090"+itoa(i), "hash-"+itoa(i), e.clock.Add(24*time.Hour).UnixMilli(), "new"+itoa(i)+"@example.org", e.clock.UnixMilli())
+		}
+		_ = e.pass()
+		e.approve()
+		e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+		_ = e.pass()
+		e.later(2 * time.Minute)
+		if err := e.pass(); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(e.fake.Emails()); n != HoldAdditions+2 || e.state().HeldPlan != nil {
+			t.Fatalf("%d emails in the group, held %v", n, e.heldGuards())
+		}
+		spent(t, e)
+	})
+}
