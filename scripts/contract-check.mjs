@@ -42,7 +42,7 @@ async function check(resources, signal) {
 // ───────────── schemas ─────────────
 // contracts.ts has extensionless relative imports, so bundle it (zod included) for node.
 const bundle = join(work, 'contracts.mjs');
-await build({ stdin: { contents: "export * from './src/core/contracts.ts'; export { DEV_ENDPOINTS } from './src/core/dev-contracts.ts';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: bundle, logLevel: 'error' });
+await build({ stdin: { contents: "export * from './src/core/contracts.ts'; export { ENDPOINTS as DEV_ENDPOINTS } from './src/core/dev-contracts.ts';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: bundle, logLevel: 'error' });
 signal.throwIfAborted();
 const { ApiError, LINK_ICONS, ...contracts } = await import(pathToFileURL(bundle).href);
 const ENDPOINTS = { ...contracts.ENDPOINTS, ...contracts.DEV_ENDPOINTS };

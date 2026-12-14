@@ -27,7 +27,7 @@ const documentedPath = (path) => {
 };
 
 test("every ENDPOINTS path is documented in a guide", () => {
-  const endpoints = extractEndpoints(read("src/core/contracts.ts"));
+  const endpoints = { ...extractEndpoints(read("src/core/contracts.ts")), ...extractEndpoints(read("src/core/dev-contracts.ts")) };
   const missing = Object.entries(endpoints)
     .filter(([, endpoint]) => !documentedPath(endpoint.path))
     .map(([name, endpoint]) => `${name}: ${endpoint.method} ${endpoint.path}`);

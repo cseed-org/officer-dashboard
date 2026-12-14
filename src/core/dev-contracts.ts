@@ -5,7 +5,7 @@ import { z } from 'zod';
 export const DevInfoResponse = z.object({ enabled: z.literal(true), keyRequired: z.boolean(), authorized: z.boolean() });
 export type DevInfoResponse = z.infer<typeof DevInfoResponse>;
 
-export const DEV_ENDPOINTS = {
+export const ENDPOINTS = {
   /** Dev builds: GET shows a confirmation page; the form POSTs (as|user|discord, next, key) and redirects. */
   authDev: { method: 'POST', path: '/auth/dev', auth: 'public', response: 'redirect' },
   authDevInfo: { method: 'GET', path: '/auth/dev/info', auth: 'public', response: DevInfoResponse },
