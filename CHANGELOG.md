@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.1.0](https://github.com/cseed-org/officer-dashboard/compare/v1.0.0...v1.1.0) (2026-12-14)
+
+
+### Features
+
+* **web:** Buildspace + Launchpad uses the shared tables, toolbar and pop-ups ([#300](https://github.com/cseed-org/officer-dashboard/issues/300)) ([a8f1fb4](https://github.com/cseed-org/officer-dashboard/commit/a8f1fb495901593f6a097872af9aca03afa3842b))
+* **web:** full-width pages, one info box size and one page header ([#264](https://github.com/cseed-org/officer-dashboard/issues/264)) ([614fe80](https://github.com/cseed-org/officer-dashboard/commit/614fe8099ca8989aa3c1242d4044ca0359dc1f4e))
+
+
+### Bug Fixes
+
+* **contract:** stop the contract check failing on fixed dates ([#298](https://github.com/cseed-org/officer-dashboard/issues/298)) ([712b965](https://github.com/cseed-org/officer-dashboard/commit/712b965c829d07d4304706e2b3c927fd34343ac1))
+* **rehearsal:** isolate the update rehearsal from a real install ([#297](https://github.com/cseed-org/officer-dashboard/issues/297)) ([fccbfd1](https://github.com/cseed-org/officer-dashboard/commit/fccbfd14a2c57375fdce10a5244dad86a99f9849))
+* **restore:** make the offline restore work without /data ([#296](https://github.com/cseed-org/officer-dashboard/issues/296)) ([39f510b](https://github.com/cseed-org/officer-dashboard/commit/39f510b4897cf78258118018e30f96faf80c7862))
+* **update:** never roll back from an incomplete checkpoint ([#295](https://github.com/cseed-org/officer-dashboard/issues/295)) ([7d68c05](https://github.com/cseed-org/officer-dashboard/commit/7d68c0524cca190e5970544120925dd8ebf1adbb))
+
 ## [1.0.0](https://github.com/cseed-org/officer-dashboard/compare/v0.24.1...v1.0.0) (2026-12-13)
 
 
