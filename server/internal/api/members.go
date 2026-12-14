@@ -218,7 +218,9 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 			if o.Email == "" {
 				o.Email = e
 			}
-			if id, ok := byEmail[store.Fold(e)]; ok && o.MemberID == nil {
+		}
+		for _, e := range accountEmails(*u) {
+			if id, ok := byEmail[e]; ok && o.MemberID == nil {
 				o.MemberID = &id
 			}
 		}

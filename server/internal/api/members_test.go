@@ -285,3 +285,26 @@ func TestMemberSignupsCountClubDays(t *testing.T) {
 		}
 	}
 }
+
+func TestMembersMatchAnOfficerWithoutAProfile(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.db.Write(ctx, func(q *store.Queries) error {
+		if err := q.Exec(ctx, `DELETE FROM officer_profiles WHERE user_id='user-marcus'`); err != nil {
+			return err
+		}
+		if err := q.Exec(ctx, `UPDATE users SET school_email='marcus.new@uw.example' WHERE id='user-marcus'`); err != nil {
+			return err
+		}
+		return q.SaveMember(ctx, cloudflare.Person{ID: "m-marcus", FirstName: "Marcus", LastName: "Member", JoinDate: "2026-01-01", UWEmail: strp("Marcus.New@uw.example")})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := e.mustOK(e.get("/api/members?officer=yes", e.officer()))
+	if listed(r) != "m-marcus" || strings.Contains(fmt.Sprint(r.at("officerRows")), "user-marcus") {
+		t.Errorf("listed %q beside %v", listed(r), r.at("officerRows"))
+	}
+	if strings.Contains(fmt.Sprint(r.at("officers")), "marcus.new@uw.example") {
+		t.Errorf("shows the email before there is a profile: %v", r.at("officers"))
+	}
+}
