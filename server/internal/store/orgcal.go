@@ -165,6 +165,11 @@ func (q *Queries) OrgEvent(ctx context.Context, id string) (*OrgEvent, error) {
 	}
 	e.AttendeeStatus = map[string]string{}
 	_ = json.Unmarshal([]byte(status), &e.AttendeeStatus)
+	if e.Origin == "inbound" {
+		if err = q.officerAnswers(ctx, e); err != nil {
+			return nil, err
+		}
+	}
 	return e, nil
 }
 func (q *Queries) OrgEvents(ctx context.Context) ([]OrgEvent, error) {

@@ -249,6 +249,41 @@ func (q *Queries) OrgInviteePeople(ctx context.Context, id string) ([]OrgAttende
 	return out, nil
 }
 
+// officerAnswers lets an imported invitation's answers be read at each officer's invite address:
+// the organizer may have invited them at another address they are known by, and a CSEED-calendar
+// officer's invite address never reaches Google. The organizer's addresses stay as they are.
+func (q *Queries) officerAnswers(ctx context.Context, e *OrgEvent) error {
+	if len(e.AttendeeStatus) == 0 {
+		return nil
+	}
+	people, err := q.OrgInviteePeople(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	index, err := q.OfficerEmailIndex(ctx)
+	if err != nil {
+		return err
+	}
+	addresses := make([]string, 0, len(e.AttendeeStatus))
+	for address := range e.AttendeeStatus {
+		addresses = append(addresses, address)
+	}
+	sort.Strings(addresses)
+	byUser := map[string]string{} // an answer wins over "needsAction" at another address
+	for _, address := range addresses {
+		o, ok := index[address]
+		if had := byUser[o.UserID]; ok && (had == "" || had == "needsAction") {
+			byUser[o.UserID] = e.AttendeeStatus[address]
+		}
+	}
+	for _, p := range people {
+		if had := e.AttendeeStatus[p.Email]; p.UserID != nil && (had == "" || had == "needsAction") && byUser[*p.UserID] != "" {
+			e.AttendeeStatus[p.Email] = byUser[*p.UserID]
+		}
+	}
+	return nil
+}
+
 // OfficerRef is the user an email address belongs to.
 type OfficerRef struct {
 	UserID, Name string

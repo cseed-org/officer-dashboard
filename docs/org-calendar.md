@@ -114,7 +114,7 @@ a guest, as an External meeting with `origin: "inbound"`, the `organizerEmail`, 
 `sendInvites: false`. The org account's own entries are never imported. Guests the dashboard
 knows (by account, calendar, school, personal or sign-in email) become officer invitees, so
 the meeting is theirs; everyone else is an email invitee. Their answers are stored like any
-other meeting's.
+other meeting's, and an officer's shows whichever of their addresses the organizer invited.
 
 The organizer owns it. Their changes (time, place, description, guests) overwrite the row (while
 a guest add waits to be sent, they arrive after it);
