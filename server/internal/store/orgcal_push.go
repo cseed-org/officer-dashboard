@@ -172,7 +172,8 @@ func (q *Queries) MoveOrgInboundOverrides(ctx context.Context, master, key strin
 	return err
 }
 
-// OrgInboxFullResync removes imported rows the org account's calendar no longer has.
+// OrgInboxFullResync removes imported rows the org account's calendar no longer has, also when
+// a guest add still waits: it has no invitation to go to.
 func (q *Queries) OrgInboxFullResync(ctx context.Context, seen []string, now int64) error {
 	raw, _ := json.Marshal(seen)
 	if err := q.Exec(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE origin='inbound' AND deleted_at IS NULL AND inbound_google_id NOT IN (SELECT value FROM json_each(?))`, now, now, string(raw)); err != nil {

@@ -312,3 +312,21 @@ func TestOrgInboundWaitingAddLeavesRemovedGuestsOut(t *testing.T) {
 		t.Fatal("the dashboard still lists the removed guest")
 	}
 }
+
+// An invitation missing from a full reload is gone, also while a guest add waits for it.
+func TestOrgInboundFullReloadRemovesAWaitingInvitation(t *testing.T) {
+	e, f, _, id := waitingGuestAdd(t)
+	e.exec(`UPDATE org_cal_outbox SET next_attempt_at=?`, e.clock.Add(time.Hour).UnixMilli()) // the pull comes first
+	f.mu.Lock()
+	f.events["primary"], f.gone = nil, true
+	f.mu.Unlock()
+	e.exec(`DELETE FROM org_cal_sync_state`) // the 410 is for the invitations
+	e.syncOrg(6 * time.Minute)
+	e.syncOrg(2 * time.Hour)
+	if f.gone {
+		t.Fatal("no full reload")
+	}
+	if e.scalar(`SELECT deleted_at IS NOT NULL FROM org_cal_events WHERE id=?`, id) != int64(1) || e.scalar(`SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id) != int64(0) {
+		t.Fatal("the invitation or its guest add is still there")
+	}
+}
