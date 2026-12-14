@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
-import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, runSteps, scriptReply, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
+import { droppedKeys, endpointCoverage, executableName, missingFiscalYears, neededByDate, pacificDate, runSteps, scriptReply, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
 import { compareEndpoints } from './contract-parity.mjs';
 
 test('M-033: Windows executable names and actual spawn errors survive diagnostics', () => {
@@ -86,6 +86,20 @@ test('a script error keeps its stack, and an interrupted run is not a contract p
   assert.match(problems[0], /^stopped early: TypeError.*\n\s+at .*contract-helpers\.test\.mjs/);
   await assert.rejects(runSteps(problems, AbortSignal.abort(new Error('interrupted by SIGINT')), async () => undefined.id), /interrupted by SIGINT/);
   assert.equal(problems.length, 1);
+});
+
+test('an endpoint only ever called to get an error does not count as covered', () => {
+  const endpoints = Object.fromEntries(['list', 'save', 'sync', 'login'].map((name) => [name, { method: 'GET', path: `/api/${name}` }]));
+  const run = (succeeded, refused, exceptions) => endpointCoverage(endpoints, { succeeded: new Set(succeeded), refused: new Set(refused) }, { errorOnly: {}, notCalled: {}, ...exceptions });
+  const exceptions = { errorOnly: { sync: 'needs the provider' }, notCalled: { login: 'needs the provider' } };
+
+  assert.deepEqual(run(['list', 'save'], ['save', 'sync'], exceptions), { problems: [], succeeded: 2, errorOnly: 1, notCalled: 1 });
+  // The fault: save was called, but only to be refused.
+  assert.deepEqual(run(['list'], ['save', 'sync'], exceptions), { problems: ['endpoints with no successful call: save (GET /api/save)'], succeeded: 1, errorOnly: 2, notCalled: 1 });
+  // An exception still has to be called for its error, and goes once it is not needed.
+  assert.deepEqual(run(['list', 'save'], [], exceptions).problems, ['endpoints listed as error-only that gave no expected error: sync (GET /api/sync)']);
+  assert.deepEqual(run(['list', 'save', 'sync', 'login'], ['sync'], exceptions).problems, ['endpoints on an exception list that do succeed, so take them off it: sync (GET /api/sync), login (GET /api/login)']);
+  assert.deepEqual(run(['list', 'save', 'sync', 'login'], [], { notCalled: { gone: 'x' } }).problems, ['exceptions that name no endpoint: gone']);
 });
 
 test('M-149: undeclared fields at every depth fail while declared arbitrary records survive', () => {

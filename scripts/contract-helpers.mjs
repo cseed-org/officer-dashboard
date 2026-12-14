@@ -62,3 +62,24 @@ export async function runSteps(problems, signal, steps) {
     return false;
   }
 }
+
+/**
+ * What a run proved about each endpoint: `succeeded` answered a call that was meant to work, with a
+ * valid body; `refused` gave an error the script asked for. An error says nothing about the shape of
+ * a success, so every endpoint needs a success unless it is listed with a reason: `errorOnly` (still
+ * called, for its error) or `notCalled`.
+ */
+export function endpointCoverage(endpoints, { succeeded, refused }, { errorOnly, notCalled }) {
+  const names = Object.keys(endpoints);
+  const listed = [...Object.keys(errorOnly), ...Object.keys(notCalled)];
+  const problems = [];
+  const report = (message, found) => {
+    if (found.length) problems.push(`${message}: ${found.map((name) => (endpoints[name] ? `${name} (${endpoints[name].method} ${endpoints[name].path})` : name)).join(', ')}`);
+  };
+  report('endpoints with no successful call', names.filter((name) => !succeeded.has(name) && !listed.includes(name)));
+  report('endpoints listed as error-only that gave no expected error', Object.keys(errorOnly).filter((name) => endpoints[name] && !succeeded.has(name) && !refused.has(name)));
+  report('endpoints on an exception list that do succeed, so take them off it', listed.filter((name) => succeeded.has(name)));
+  report('exceptions that name no endpoint', listed.filter((name) => !endpoints[name]));
+  const onlyRefused = names.filter((name) => refused.has(name) && !succeeded.has(name)).length;
+  return { problems, succeeded: succeeded.size, errorOnly: onlyRefused, notCalled: names.length - succeeded.size - onlyRefused };
+}

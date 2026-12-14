@@ -9,8 +9,9 @@
  *      fulfil/settle → close), a reimbursement on a restricted grant, the purchasing-agent
  *      job flow, a Luma ingest, a CSV import, event, budget and fiscal-period writes,
  * and validates every request body, query string and response against the zod schemas in
- * ENDPOINTS (error responses against ApiError). Any schema error, unexpected status or
- * endpoint that was never exercised fails the run.
+ * ENDPOINTS (error responses against ApiError). Any schema error or unexpected status fails
+ * the run, and so does an endpoint that never answered a success, unless it is on the list
+ * of exceptions at the end.
  *
  *   node scripts/contract-check.mjs [--bin path/to/dashboard] [--keep] [--verbose]
  *
@@ -21,7 +22,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, runSteps, scriptReply, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
+import { droppedKeys, endpointCoverage, executableName, missingFiscalYears, neededByDate, pacificDate, runSteps, scriptReply, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
 import { checkContractParity } from './contract-parity.mjs';
 import { withContractWorkspace } from './contract-workspace.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -120,7 +121,9 @@ const officer = sessionFor('user-priya');
 const leadership = sessionFor('user-leadership');
 
 // ───────────── the caller ─────────────
-const covered = new Set();
+// Endpoints that answered a success with a valid body, and those that gave an error the script asked for.
+const succeeded = new Set();
+const refused = new Set();
 const failures = [];
 let responses = 0;
 const log = [];
@@ -136,7 +139,7 @@ function fail(label, message, detail) {
 async function call(name, { who = anon, params = {}, query, body, form, expect = 200, headers = {}, csv = false } = {}) {
   const spec = ENDPOINTS[name];
   if (!spec) throw new Error(`unknown endpoint ${name}`);
-  covered.add(name);
+  const problemsBefore = failures.length;
   const label = `${name} ${spec.method} ${spec.path}${expect === 200 ? '' : ` (expect ${expect})`}`;
   let path = spec.path.replace(/:(\w+)/g, (_, k) => encodeURIComponent(params[k] ?? (fail(label, `missing path param ${k}`), k)));
   if (query !== undefined) {
@@ -202,6 +205,7 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
       if (dropped.length) fail(label, 'response contains undeclared keys', dropped);
     }
   }
+  if (failures.length === problemsBefore) (expect < 400 ? succeeded : refused).add(name);
   log.push(`${verdict === 'ok' ? '✓' : '✗'} ${String(res.status).padEnd(3)} ${spec.method.padEnd(6)} ${path.padEnd(58)} ${ms.toFixed(1).padStart(6)} ms`);
   return scriptReply(label, expect, { status: res.status, json, raw, headers: res.headers });
 }
@@ -250,6 +254,11 @@ await call('setupStatus', {who: leadership});
   await call('connectionPut', {who: leadership, params: {name: 'google-oauth'}, body: {values: {...oauth, clientId: 'not-a-client-id'}}, expect: 400});
   await call('connectionPut', {who: leadership, params: {name: 'discord-login'}, body: {values: {clientSecret: 'x'}}, expect: 404});
   const saved = await call('connectionPut', {who: leadership, params: {name: 'google-oauth'}, body: {values: oauth}});
+  // With a client saved, both consent redirects work; nothing follows them to Google.
+  for (const name of ['orgGoogleConnect', 'driveConnect']) {
+    const consent = await call(name, {who: leadership, expect: 302});
+    must(consent.headers.get('location')?.startsWith('https://accounts.google.com/'), `${name} goes to Google's consent page`);
+  }
   if (saved.json.connection.source !== 'dashboard' || saved.json.connection.state !== 'active' || !saved.json.connection.updatedAt || !saved.json.connection.updatedBy) fail(label, 'saved connection is not reported as saved', saved.json);
   const after = await call('connectionsList', {who: leadership});
   for (const r of [saved, after, await call('connectionTest', {who: leadership, params: {name: 'google-oauth'}, body: {}}), await call('setupStatus', {who: leadership}), await call('adminAudit', {who: leadership, query: {limit: '100'}})]) {
@@ -302,6 +311,8 @@ await call('driveStatus', {who: leadership});
 await call('driveStatus', {who: leadership, query: {refresh: '1'}});
 await call('driveRootPut', {who: leadership, body: {folderId: 'contractRootFolder01'}, expect: 409});
 await call('driveDisconnect', {who: leadership});
+await call('driveCallback', {who: directorA, query: {state:'synthetic-state', code:'synthetic-code'}, expect: 403});
+await call('googleCallback', {expect: 302});
 const orgMeeting = await call('orgEventCreate', {who: officer, body: {calendarKey:'internal',title:'Contract meeting',invitees:[{kind:'all',ref:''}],startsAt:'2026-11-24T18:00:00Z',endsAt:'2026-11-24T19:00:00Z'}});
 const orgId = orgMeeting.json.event.id;
 await call('orgRSVP', {who: officer,params:{id:orgId},body:{status:'accepted'}});
@@ -733,6 +744,8 @@ await call('meStats', { who: officer });
   await call('adminAgentRevoke', { who: officer, params: { id: agent.id }, expect: 403 });
   await call('adminAgentRevoke', { who: syncOwner, params: { id: agent.id } });
   await call('agentDisconnect', { who: officer, params: { id: agent.id }, expect: 404 });
+  db.prepare('UPDATE oauth_grants SET revoked_at=NULL WHERE id=?').run(agent.id); // connected again
+  await call('agentDisconnect', { who: officer, params: { id: agent.id } });
   must((await rpc({ jsonrpc: '2.0', id: 2, method: 'ping' })).status === 401, 'disconnected agent is refused');
 }
 await call('inviteCreate', { who: officer, body: {}, expect: 403 });
@@ -778,6 +791,10 @@ await call('orgSetupSignInEmailPut', { who: syncOwner, body: { schoolEmail: 'not
 // user-leadership is no longer an owner after the ownerTransfer above).
 await call('orgSetupSignInEmailPut', { who: leadership, body: { schoolEmail: 'Sam.Signin@example.org' }, expect: 403 });
 await call('orgSetupSignInEmailPut', { who: syncOwner, body: { schoolEmail: 'ava.signin@example.org' }, expect: 409 });
+const { org_setup_completed_at: setupDone } = db.prepare('SELECT org_setup_completed_at FROM club_settings WHERE id=1').get();
+db.prepare('UPDATE club_settings SET org_setup_completed_at=NULL WHERE id=1').run();
+must((await call('orgSetupSignInEmailPut', { who: syncOwner, body: { schoolEmail: 'ava.signin@example.org' } })).json.email === 'ava.signin@example.org', 'an owner sets their own sign-in email during setup');
+db.prepare('UPDATE club_settings SET org_setup_completed_at=? WHERE id=1').run(setupDone);
 must((await call('invitesList', { who: directorA })).json.invites.length >= 2, 'invites listed');
 // The Cloudflare Access sync is off on this server (no CLOUDFLARE_ACCESS_SYNC_*): the status says so,
 // officers can't read it, and the owner actions refuse without touching Cloudflare.
@@ -1070,6 +1087,8 @@ const widthPut = await call('prefsPut', {who: officer, body: {sidebarWidth: 240}
 must(widthPut.json.sidebarWidth === 240, 'sidebarWidth saves');
 await call('prefsPut', {who: officer, body: {sidebarWidth: 0}});
 
+await call('authLogout', { who: sessionFor('user-marcus'), expect: 303 });
+
 // M-012: exercise the real upload limiter (loopback plus a forwarded hop is not exempt).
 for (let i = 0; i < 31; i++) {
   const limited = await call('requestAttach', {who: directorA, params: {id: 'missing-rate-limit'}, form: upload(), headers: {'x-forwarded-for': '192.0.2.200'}, expect: i < 30 ? 404 : 429});
@@ -1078,14 +1097,36 @@ for (let i = 0; i < 31; i++) {
 
 });
 
-// Everything with a zod response schema must have been exercised.
-const SKIP = new Set(['authLogin', 'authCallback', 'authLogout', 'authDev', 'authDevInfo', 'googleCallback', 'orgGoogleConnect', 'orgGoogleCallback', 'driveConnect', 'driveCallback']); // redirects, and dev-build-only routes: covered by the Go tests
-const missed = Object.entries(ENDPOINTS).filter(([n, e]) => !SKIP.has(n) && !covered.has(n)).map(([n, e]) => `${n} (${e.method} ${e.path})`);
-if (ranAll && missed.length) fail('coverage', `endpoints never called: ${missed.join(', ')}`);
+// Every endpoint must have answered a success, except these. Each succeeds in the Go tests named.
+const D1 = 'writes to Cloudflare D1, not connected here: member_admin_test.go, members_test.go';
+const SYNC = 'needs the Cloudflare Access sync, off here: access_sync_test.go, access_sync_takeover_test.go';
+const LUMA = 'needs an account on Luma, never reached from here: luma_test.go';
+const exceptions = {
+  // Called here for the error only.
+  errorOnly: {
+    memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1,
+    accessSyncApprove: SYNC, accessSyncPause: SYNC, accessSyncResume: SYNC, accessSyncRestore: SYNC,
+    accessSyncTakeOverPreview: SYNC, accessSyncTakeOver: SYNC, accessSyncRelease: SYNC,
+    eventLumaRefresh: LUMA, eventLumaGuests: LUMA, eventLumaGuestSet: LUMA,
+    lumaWebhook: 'registers a webhook with Luma, for a public https address: lumasync_test.go',
+    driveRootPut: 'needs a connected Google account: drive_test.go',
+    driveCallback: 'needs a code from Google: drive_test.go',
+    orgGoogleCallback: 'needs a code from Google: orgcal_google_test.go',
+  },
+  notCalled: {
+    authLogin: 'needs a Discord application: auth_test.go',
+    authCallback: 'needs a code from Discord: auth_test.go',
+    authDev: 'only in dev builds: devauth_on_test.go',
+    authDevInfo: 'only in dev builds: devauth_on_test.go',
+  },
+};
+const coverage = endpointCoverage(ENDPOINTS, { succeeded, refused }, exceptions);
+// After an early stop the endpoints that were still to come would all be listed.
+if (ranAll) for (const problem of coverage.problems) fail('coverage', problem);
 
 if (verbose) console.log(log.join('\n'));
-const exercised = covered.size;
-console.log(`\n${responses} responses from ${exercised} of ${Object.keys(ENDPOINTS).length} endpoints validated against src/core/contracts.ts`);
+console.log(`\n${responses} responses validated against src/core/contracts.ts`);
+console.log(`${Object.keys(ENDPOINTS).length} endpoints: ${coverage.succeeded} answered a success, ${coverage.errorOnly} only an expected error, ${coverage.notCalled} neither`);
 if (failures.length) {
   console.error(`\n${failures.length} problem(s):\n- ${failures.join('\n- ')}`);
   if (!verbose) console.error('\n(re-run with --verbose for the full call log)');
