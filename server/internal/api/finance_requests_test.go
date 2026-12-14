@@ -1,0 +1,74 @@
+package api
+
+import (
+	"testing"
+)
+
+// 05-finance-013: only a missing row is a 404; a failing database is a logged 500.
+func TestDatabaseErrorsAreNotAnsweredAsMissingRecords(t *testing.T) {
+	const form = "%PDF-1.4\nTest"
+	receipt := formBody{files: []formFile{{"file", "r.pdf", "application/pdf", form}}}
+	setup := func(t *testing.T) (e *testEnv, id, job, file, token string) {
+		e = newEnv(t)
+		token = e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "agent", "scopes": []string{"agent:jobs"}}, e.director())).str("plaintext")
+		id = e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
+		file = e.mustOK(e.do("POST", "/api/requests/"+id+"/attachments", receipt, e.officer())).str("attachment", "id")
+		e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
+		job = findJob(e.get("/api/agent/jobs", bearer(token)), id)
+		return
+	}
+	// A value the store cannot scan stands in for any failing read.
+	const badRequest = `UPDATE purchase_requests SET created_at = 'broken'`
+	const badJob = `UPDATE fulfillment_jobs SET created_at = 'broken'`
+	for _, c := range []struct {
+		name, breakIt string
+		call          func(e *testEnv, id, job, file, token string) reply
+	}{
+		{"detail", badRequest, func(e *testEnv, id, _, _, _ string) reply { return e.get("/api/requests/"+id, e.officer()) }},
+		{"update", badRequest, func(e *testEnv, id, _, _, _ string) reply {
+			return e.do("PATCH", "/api/requests/"+id, map[string]any{"title": "x"}, e.officer())
+		}},
+		{"delete", badRequest, func(e *testEnv, id, _, _, _ string) reply {
+			return e.do("DELETE", "/api/requests/"+id, nil, e.officer())
+		}},
+		{"attach", badRequest, func(e *testEnv, id, _, _, _ string) reply {
+			return e.do("POST", "/api/requests/"+id+"/attachments", receipt, e.officer())
+		}},
+		{"transition", badRequest, func(e *testEnv, id, _, _, _ string) reply {
+			return e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilling"}, e.director())
+		}},
+		{"download", `UPDATE attachments SET created_at = 'broken'`, func(e *testEnv, _, _, file, _ string) reply {
+			return e.get("/api/attachments/"+file, e.officer())
+		}},
+		{"download, request", badRequest, func(e *testEnv, _, _, file, _ string) reply {
+			return e.get("/api/attachments/"+file, e.as("user-marcus"))
+		}},
+		{"claim, job", badJob, func(e *testEnv, _, job, _, token string) reply {
+			return e.post("/api/agent/jobs/"+job+"/claim", nil, bearer(token))
+		}},
+		{"claim, request", badRequest, func(e *testEnv, _, job, _, token string) reply {
+			return e.post("/api/agent/jobs/"+job+"/claim", nil, bearer(token))
+		}},
+		{"complete, job", badJob, func(e *testEnv, _, job, _, token string) reply {
+			return e.post("/api/agent/jobs/"+job+"/complete", map[string]any{"outcome": "failed", "error": "x"}, bearer(token))
+		}},
+		{"complete, request", badRequest, func(e *testEnv, _, job, _, token string) reply {
+			return e.post("/api/agent/jobs/"+job+"/complete", map[string]any{"outcome": "failed", "error": "x"}, bearer(token))
+		}},
+		{"period", `UPDATE fiscal_periods SET closed_at = 'broken' WHERE id = 'period-2026-10'`, func(e *testEnv, _, _, _, _ string) reply {
+			return e.post("/api/finance/periods/period-2026-10/close", map[string]any{"to": "closed"}, e.director())
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, id, job, file, token := setup(t)
+			e.exec(c.breakIt)
+			expectStatus(t, "broken row", c.call(e, id, job, file, token), 500)
+		})
+	}
+	e, _, _, _, token := setup(t)
+	expectStatus(t, "unknown request", e.get("/api/requests/nope", e.officer()), 404)
+	expectStatus(t, "unknown job", e.post("/api/agent/jobs/nope/claim", nil, bearer(token)), 404)
+	expectStatus(t, "unknown file", e.get("/api/attachments/nope", e.officer()), 404)
+	expectStatus(t, "unknown event", e.post("/api/requests", with(purchase, "eventId", "nope"), e.officer()), 404)
+	expectStatus(t, "unknown period", e.post("/api/finance/periods/nope/close", map[string]any{"to": "closed"}, e.director()), 404)
+}

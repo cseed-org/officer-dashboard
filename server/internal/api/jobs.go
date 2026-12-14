@@ -81,7 +81,7 @@ var jobStatuses = []string{"queued", "claimed", "held", "done", "failed", "cance
 func (c *Ctx) jobView(cat *catalog, q *store.Queries, j *store.Job) (FulfillmentJob, error) {
 	r, err := q.RequestByID(c.Context(), j.RequestID)
 	if err != nil {
-		return FulfillmentJob{}, notFoundErr("Record not found")
+		return FulfillmentJob{}, err
 	}
 	core, err := requestCore(c.Context(), q, cat, r)
 	if err != nil {
@@ -195,11 +195,11 @@ func (c *Ctx) agentJobClaim() error {
 		}
 		j, err := w.JobByID(ctx, c.R.PathValue("id"))
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		r, err := w.RequestByID(ctx, j.RequestID)
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if j.Status != "queued" || r.Status != "approved" {
 			return conflict("Job is not available to claim")
@@ -260,11 +260,11 @@ func (c *Ctx) agentJobComplete() error {
 		}
 		j, err := w.JobByID(ctx, c.R.PathValue("id"))
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		r, err := w.RequestByID(ctx, j.RequestID)
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if j.Status != "claimed" || j.ClaimedByTokenID == nil || *j.ClaimedByTokenID != tok.ID || r.Status != "fulfilling" {
 			return conflict("Only the token holding this active claim may complete it")

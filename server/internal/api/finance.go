@@ -614,7 +614,7 @@ func (c *Ctx) periodClose() error {
 		}
 		p, err := w.FiscalPeriodByID(ctx, id)
 		if err != nil {
-			return notFoundErr("Fiscal period not found")
+			return err
 		}
 		// Closing never reopens, so a period still in progress (Pacific date) would block
 		// every settlement and payout dated today until the month ends.

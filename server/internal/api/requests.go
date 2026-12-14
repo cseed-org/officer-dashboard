@@ -120,7 +120,7 @@ func (c *Ctx) requestDetail() error {
 	q := c.S.db.Read()
 	r, err := q.RequestByID(ctx, c.R.PathValue("id"))
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	// Drafts are private to their requester and directors; anyone else gets the same 404 as a
 	// missing request.
@@ -198,7 +198,7 @@ func validateCategory(ctx context.Context, q *store.Queries, accountID, fundID s
 	}
 	if eventID != nil {
 		if _, err := q.EventByID(ctx, *eventID); err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 	}
 	return nil
@@ -299,7 +299,7 @@ func (c *Ctx) requestUpdate() error {
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if u.ID != r.RequesterID {
 			return forbidden("Only the requester may edit or delete")
@@ -406,7 +406,7 @@ func (c *Ctx) requestDelete() error {
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if u.ID != r.RequesterID {
 			return forbidden("Only the requester may edit or delete")
@@ -445,7 +445,7 @@ func (c *Ctx) requestAttach() error {
 	id := c.R.PathValue("id")
 	r, err := c.S.db.Read().RequestByID(ctx, id)
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	if u.ID != r.RequesterID && !c.has(auth.ApprovePurchases) {
 		return forbidden("Only the requester or a purchase approver may upload")
@@ -496,7 +496,7 @@ func (c *Ctx) requestAttach() error {
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		cur, err := w.RequestByID(ctx, id)
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if cur.Status == "closed" || cur.Status == "cancelled" || cur.Status == "denied" {
 			return conflict("Request no longer accepts attachments")
@@ -538,13 +538,15 @@ func (c *Ctx) attachmentDownload() error {
 	q := c.S.db.Read()
 	a, err := q.AttachmentByID(ctx, c.R.PathValue("id"))
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	requesterID := ""
 	if a.RequestID != nil {
-		if r, err := q.RequestByID(ctx, *a.RequestID); err == nil {
-			requesterID = r.RequesterID
+		r, err := q.RequestByID(ctx, *a.RequestID)
+		if err != nil {
+			return err
 		}
+		requesterID = r.RequesterID
 	}
 	if !canOpenReceipt(u, c.has(auth.ApprovePurchases), a.UploadedBy, requesterID) {
 		return forbidden("Only the uploader, requester or a purchase approver may open receipts")
@@ -871,7 +873,7 @@ func (c *Ctx) lifecycle(action string) error {
 		}
 		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		if action == "submit" && r.RequesterID != u.ID {
 			return forbidden("Only requester may submit")
