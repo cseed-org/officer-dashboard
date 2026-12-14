@@ -780,20 +780,56 @@ func (d *Drive) Put(ctx context.Context, in PutInput) (Stored, error) {
 	if err != nil {
 		return Stored{}, err
 	}
+	id, err := d.newFileID(ctx)
+	if err != nil {
+		return Stored{}, err
+	}
 	meta := struct {
+		ID      string   `json:"id,omitempty"`
 		Name    string   `json:"name"`
 		Parents []string `json:"parents"`
-	}{in.Filename, []string{parent}}
+	}{id, in.Filename, []string{parent}}
 	var f struct {
 		ID string `json:"id"`
 	}
-	if err := d.uploadJSON(ctx, http.MethodPost, "/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", meta, in.MimeType, in.Body, &f); err != nil {
+	err = d.uploadJSON(ctx, http.MethodPost, "/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", meta, in.MimeType, in.Body, &f)
+	var ae *APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusConflict && d.holds(ctx, id, in.Body) {
+		f.ID, err = id, nil // an earlier try stored the file and only its answer was lost
+	}
+	if err != nil {
 		return Stored{}, err
 	}
 	if f.ID == "" {
 		return Stored{}, errors.New("Drive upload returned no file id")
 	}
 	return Stored{Storage: "drive", Key: f.ID, SizeBytes: int64(len(in.Body))}, nil
+}
+
+// newFileID asks Drive for the id of a file to create, so that a repeated create cannot make a
+// second file. "" when Drive refuses to give one: the upload then goes without.
+func (d *Drive) newFileID(ctx context.Context) (string, error) {
+	var out struct {
+		IDs []string `json:"ids"`
+	}
+	err := d.callJSON(ctx, http.MethodGet, "/drive/v3/files/generateIds?count=1&space=drive&type=files", nil, &out)
+	var ae *APIError
+	if errors.As(err, &ae) && !ae.retryable() {
+		return "", nil
+	}
+	if err != nil || len(out.IDs) == 0 {
+		return "", err
+	}
+	return out.IDs[0], nil
+}
+
+// holds reports whether Drive confirms that file id has these bytes.
+func (d *Drive) holds(ctx context.Context, id string, body []byte) bool {
+	var f struct {
+		SHA256 string `json:"sha256Checksum"`
+	}
+	err := d.callJSON(ctx, http.MethodGet, "/drive/v3/files/"+url.PathEscape(id)+"?fields=sha256Checksum&supportsAllDrives=true", nil, &f)
+	return err == nil && f.SHA256 == fmt.Sprintf("%x", sha256.Sum256(body))
 }
 
 // RootInfo describes the configured root folder.

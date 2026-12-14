@@ -3,6 +3,7 @@ package files
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -605,5 +606,69 @@ func TestUploadStreamAcceptsAFinishedUploadFromTheStatusCheck(t *testing.T) {
 	}
 	if n := len(fake.Children(fake.RootID)); n != 1 {
 		t.Fatalf("%d files in Drive, want 1", n)
+	}
+}
+
+func TestPutDoesNotDuplicateAFileWhoseAnswerWasLost(t *testing.T) {
+	d, fake, _ := onDrive(t)
+	uploads := 0
+	d.http = doerFunc(func(r *http.Request) (*http.Response, error) {
+		res, err := fake.Do(r)
+		if isUpload(r) {
+			if uploads++; uploads == 1 {
+				return nil, errors.New("connection reset") // Drive stored the file; its answer is lost
+			}
+		}
+		return res, err
+	})
+	s, err := d.Put(context.Background(), PutInput{Filename: "r.pdf", MimeType: "application/pdf", Body: pdf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files := fake.Children(fake.RootID); len(files) != 1 || files[0].ID != s.Key || uploads != 2 {
+		t.Fatalf("recorded %q after %d uploads; Drive holds %+v", s.Key, uploads, files)
+	}
+}
+
+func TestPutRefusesAFileItCannotConfirm(t *testing.T) {
+	for name, body := range map[string][]byte{"other bytes": bytes.ToUpper(pdf), "no checksum": pdf} {
+		t.Run(name, func(t *testing.T) {
+			d, fake, _ := onDrive(t)
+			d.http = doerFunc(func(r *http.Request) (*http.Response, error) {
+				res, err := fake.Do(r)
+				if name == "no checksum" && strings.Contains(r.URL.RawQuery, "sha256Checksum") {
+					res.Body = io.NopCloser(strings.NewReader(fmt.Sprintf(`{"name":"r.pdf","size":"%d"}`, len(pdf))))
+				}
+				if strings.HasSuffix(r.URL.Path, "/generateIds") {
+					raw, _ := io.ReadAll(res.Body)
+					res.Body = io.NopCloser(bytes.NewReader(raw))
+					var out struct{ IDs []string }
+					if err := json.Unmarshal(raw, &out); err != nil || len(out.IDs) != 1 {
+						t.Errorf("generateIds answered %s", raw)
+						return res, nil
+					}
+					fake.Add(drivefake.File{ID: out.IDs[0], Name: "r.pdf", MimeType: "application/pdf", Body: body})
+				}
+				return res, err
+			})
+			var ae *APIError
+			if s, err := d.Put(context.Background(), PutInput{Filename: "r.pdf", MimeType: "application/pdf", Body: pdf}); !errors.As(err, &ae) || ae.Status != http.StatusConflict {
+				t.Fatalf("an unconfirmed file was recorded as the receipt: %+v, %v", s, err)
+			}
+		})
+	}
+}
+
+func TestPutWorksWhenDriveGivesNoID(t *testing.T) {
+	d, fake, _ := onDrive(t)
+	fake.Fail = func(r *http.Request) *http.Response {
+		if strings.HasSuffix(r.URL.Path, "/generateIds") {
+			return drivefake.Error(http.StatusForbidden, "insufficientPermissions")
+		}
+		return nil
+	}
+	s, err := d.Put(context.Background(), PutInput{Filename: "r.pdf", MimeType: "application/pdf", Body: pdf})
+	if err != nil || fake.Get(s.Key) == nil {
+		t.Fatalf("Put = %+v, %v", s, err)
 	}
 }
