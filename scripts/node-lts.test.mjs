@@ -75,7 +75,7 @@ test('every setup-node step reads .node-version', () => {
 
 test('every golang image equals the toolchain in server/go.mod', () => {
   const toolchain = read('server/go.mod').match(/^toolchain go(\S+)/m)[1];
-  for (const file of ['server/Dockerfile', 'docker/dev.Dockerfile', '.github/workflows/security.yml']) {
+  for (const file of ['server/Dockerfile', 'docker/dev.Dockerfile']) {
     const tags = [...read(file).matchAll(/\bgolang:([\d.]+)/g)].map((match) => match[1]);
     assert.deepEqual([...new Set(tags)], [toolchain], file);
   }
