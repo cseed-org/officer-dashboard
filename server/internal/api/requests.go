@@ -454,10 +454,13 @@ func (c *Ctx) requestAttach() error {
 		return conflict("Request no longer accepts attachments")
 	}
 	c.R.Body = http.MaxBytesReader(c.W, c.R.Body, files.MaxBytes+1<<20)
-	if err := c.R.ParseMultipartForm(8 << 20); err != nil {
+	err = c.R.ParseMultipartForm(8 << 20)
+	if c.R.MultipartForm != nil { // also set when only the query is malformed
+		defer c.R.MultipartForm.RemoveAll() // as in designUpload
+	}
+	if err != nil {
 		return badRequest("Expected multipart/form-data with a file")
 	}
-	defer c.R.MultipartForm.RemoveAll() // as in designUpload
 	rd := validate.FromValues(c.R.MultipartForm.Value)
 	kind := rd.Str("kind", validate.S{Enum: attachmentKinds, HasDef: true, Default: "receipt"})
 	if rd.Issues.Any() {

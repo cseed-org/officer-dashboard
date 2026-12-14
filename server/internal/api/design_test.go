@@ -301,22 +301,24 @@ func TestALargeUploadLeavesNoTempFile(t *testing.T) {
 			p, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="file"; filename="big.png"`}, "Content-Type": {"image/png"}})
 			p.Write(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 9<<20)...))
 			mw.Close()
-			req, _ := http.NewRequest("POST", srv.URL+u.create+"/"+id+u.files, &body)
-			req.Host = "localhost:8090"
-			req.Header.Set("Origin", "http://localhost:8090")
-			req.Header.Set("Content-Type", mw.FormDataContentType())
-			req.AddCookie(priya.cookie)
-			res, err := srv.Client().Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			raw, _ := io.ReadAll(res.Body) // the handler has returned
-			res.Body.Close()
-			if res.StatusCode != 200 {
-				t.Fatalf("upload: %d %s", res.StatusCode, raw)
-			}
-			if left, _ := os.ReadDir(tmp); len(left) != 0 {
-				t.Errorf("%d temp files left behind", len(left))
+			for query, want := range map[string]int{"": 200, "?a=%zz": 400} {
+				req, _ := http.NewRequest("POST", srv.URL+u.create+"/"+id+u.files+query, bytes.NewReader(body.Bytes()))
+				req.Host = "localhost:8090"
+				req.Header.Set("Origin", "http://localhost:8090")
+				req.Header.Set("Content-Type", mw.FormDataContentType())
+				req.AddCookie(priya.cookie)
+				res, err := srv.Client().Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, _ := io.ReadAll(res.Body) // the handler has returned
+				res.Body.Close()
+				if res.StatusCode != want {
+					t.Fatalf("upload%s: %d %s", query, res.StatusCode, raw)
+				}
+				if left, _ := os.ReadDir(tmp); len(left) != 0 {
+					t.Errorf("upload%s: %d temp files left behind", query, len(left))
+				}
 			}
 		})
 	}
