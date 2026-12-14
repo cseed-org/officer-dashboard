@@ -32,7 +32,7 @@ export interface Presence {
   readonly field: string;
   /** Other people in this field. */
   peers(): Peer[];
-  /** The last text someone else saved in this field while it was open here. */
+  /** The last text someone else saved in this field while it was open here; null once this tab saves a newer one. */
   lastSaved(): Saved | null;
   /** The last text this tab saved in this field (its form called `saved`). */
   ownSave(): { text: string; at: number } | null;
@@ -150,6 +150,8 @@ class LiveClient {
   /** This tab saved `text`: tell peers, and let this tab's editors move their baseline. */
   markSaved(record: string, field: string, text: string) {
     this.ownSaves.set(record + '\n' + field, { text, at: Date.now() });
+    // A colleague's save from before this one is out of date; one that arrives later is kept.
+    this.saves.delete(record + '\n' + field);
     this.notify(record);
     this.setMine(record, field, { text, saved: true }, 0);
   }
@@ -356,7 +358,9 @@ class LiveClient {
       for (const [k, p] of r.peers) if (p.conn === e.conn) r.peers.delete(k);
     } else if (type === 'state' && e.conn && e.user && e.field) {
       const key = e.conn + '|' + e.field;
-      if (e.saved && typeof e.text === 'string' && e.user.id !== this.me) this.saves.set(e.record + '\n' + e.field, { user: e.user, text: e.text, at: Date.now() });
+      const saveKey = e.record + '\n' + e.field;
+      // This person's own save from another tab counts only when it replaces a colleague's.
+      if (e.saved && typeof e.text === 'string' && (e.user.id !== this.me || this.saves.has(saveKey))) this.saves.set(saveKey, { user: e.user, text: e.text, at: Date.now() });
       if (!e.editing && !e.saved) r.peers.delete(key);
       else {
         const prev = r.peers.get(key);

@@ -196,6 +196,43 @@ test('two officers see each other type in an event description and in contact no
   }
 });
 
+test('your own newer save stays, in the view and on reopening the editor, after a colleague’s older one', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  try {
+    const save = async (p: Page, text: string) => {
+      const notes = editorIn(openDialog(p), 'General notes');
+      await expect(notes).toHaveAttribute('contenteditable', 'true');
+      await notes.fill(text);
+      await openDialog(p).getByRole('button', { name: 'Save contact' }).click();
+      await expect(p.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    };
+    for (const p of [a.page, b.page]) {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openContactEditor(p);
+    }
+    const bNotes = editorIn(openDialog(b.page), 'General notes');
+    await expect(bNotes).toHaveAttribute('contenteditable', 'true');
+    await save(a.page, 'First version');
+    await expect(bNotes).toHaveText('First version');
+    await save(b.page, 'Second version');
+
+    // Read-only, then the editor again: B's version both times.
+    await b.page.locator('#contact-edit').getByRole('button', { name: 'Close', exact: true }).click();
+    await openDialog(b.page).getByRole('tab', { name: 'Overview', exact: true }).click();
+    await expect(openDialog(b.page).locator('[data-rich-text-view]')).toContainText('Second version');
+    await openContactEditor(b.page);
+    await expect(bNotes).toHaveAttribute('contenteditable', 'true');
+    await expect(bNotes).toHaveText('Second version');
+    await expect(openDialog(b.page).getByText(/Updated with .+ saved changes\./)).toHaveCount(0);
+  } finally {
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
 test('a failed save tells no one; a peer takes the text only once the write succeeds', async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');

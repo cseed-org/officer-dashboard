@@ -69,7 +69,9 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   warning, and its save first asks "Alex changed this while you were editing", with **Keep
   yours** or **Take theirs**. Create-only fields (comments, check-ins, audit notes, outreach
   entries) use `usePresence(record, field, { overwrites: false })`: peers and "typing…" show,
-  but saving one adds an entry, so it never sends `saved` or asks.
+  but saving one adds an entry, so it never sends `saved` or asks. The newest save wins: a tab's
+  own save replaces an older one it took from a colleague, and a colleague's later save
+  replaces its own.
 - **Reconnects.** The client reconnects with backoff (1 s doubling to 30 s, with jitter), when
   the tab becomes visible, and after 70 s with no data; it then rejoins and resends open drafts.
   A lost join response also triggers a reconnect. Save notifications still queued when the

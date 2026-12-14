@@ -372,6 +372,37 @@ test.describe('Live client', () => {
     }
   });
 
+  test('the newest save wins: your own over a colleague’s older one, and a colleague’s over yours', () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(null, { status: 503 })) as typeof fetch;
+    const client = new __test.LiveClient('/test/live');
+    const notes = __test.presenceOn(client, 'contact:1', 'notes', {});
+    // The contact page keeps the record followed while its editor opens and closes.
+    const off = notes.subscribe(() => {});
+    try {
+      client.me = 'me';
+      const saves = (id: string, field: string, text: string) =>
+        client.handle('state', { record: 'contact:1', conn: 'tab-' + id, user: { id, name: id, avatarUrl: null }, field, editing: false, saved: true, text });
+      saves('ada', 'notes', 'v1');
+      saves('ada', 'other', 'kept');
+      expect(notes.lastSaved()?.text).toBe('v1');
+      notes.saved('v2');
+      expect(notes.lastSaved()).toBeNull();
+      expect(notes.ownSave()?.text).toBe('v2');
+      expect(client.lastSaved('contact:1', 'other')?.text).toBe('kept');
+      // What arrives after your save is newer, even within the same millisecond.
+      saves('ada', 'notes', 'v3');
+      expect(notes.lastSaved()).toMatchObject({ text: 'v3', user: { id: 'ada' } });
+      // Your own save from another tab is newer than the colleague's too.
+      saves('me', 'notes', 'v4');
+      expect(notes.lastSaved()?.text).toBe('v4');
+    } finally {
+      off();
+      client.close();
+      globalThis.fetch = realFetch;
+    }
+  });
+
   test('a stalled draft times out and queued saves, refocus and leave still run', async () => {
     const posts: Record<string, unknown>[] = [];
     let aborted = false;
