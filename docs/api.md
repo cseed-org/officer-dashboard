@@ -1307,7 +1307,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   `kind` is `meeting` (default) or `deadline`: a task due on one all-day date (`startsAt`
   YYYY-MM-DD, `endsAt` the next day, `allDay: true`). A deadline with a time, several days, a
   tentative range or an `rrule` is 400. OrgCalendarEvent always has `kind`.
-  An `email` invitee that is not of the form `name@example.org` is 400.
+  An `email` invitee that is not of the form `name@example.org` is 400. So is a typed title
+  starting with `[Tentative] `, which marks a tentative range in Google.
   OrgCalendarEvent has nullable `seriesStartsAt`/`seriesEndsAt` (master DTSTART/DTEND). PATCH
   keeps a recurring series on its original date unless `moveSeriesStart: true`.
 - Officer: GET/POST /api/programs; PATCH/DELETE /api/programs/:id;

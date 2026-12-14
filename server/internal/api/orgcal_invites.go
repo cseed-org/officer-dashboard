@@ -155,7 +155,7 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 	title := e.Title
 	body := orgcal.Event{Description: e.Description, Location: e.Location, Status: "confirmed", Attendees: []orgcal.Attendee{}, Recurrence: []string{}, Reminders: orgcal.Reminders{Overrides: []orgcal.Reminder{}}, GuestsCanModify: &f, GuestsCanInviteOthers: &f}
 	if e.StartsAt == nil {
-		title = "[Tentative] " + title
+		title = orgTentativePrefix + title
 		body.Start = orgcal.Time{Date: *e.TentativeFrom}
 		d, _ := time.Parse("2006-01-02", *e.TentativeTo)
 		body.End = orgcal.Time{Date: d.AddDate(0, 0, 1).Format("2006-01-02")}

@@ -49,7 +49,9 @@ dropped, so RSVP-only changes leave invitees unchanged. The last pulled response
 attendee is sent back on push, so a dashboard edit keeps guests' RSVPs.
 
 A tentative meeting cannot recur: `rrule` with a tentative range is a 400 on POST and PATCH;
-send `rrule:null` to make a recurring meeting tentative.
+send `rrule:null` to make a recurring meeting tentative. A typed title starting with
+`[Tentative] ` is a 400: in Google that prefix marks a tentative range. A repeating Google
+event with such a title is imported as a normal series and keeps its title.
 
 Locked items link to their source: `/events?id=<id>` for Events and
 `/buildspace-launchpad?tab=programs&program=<id>` for programs.

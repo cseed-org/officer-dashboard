@@ -130,7 +130,8 @@ func (c *Ctx) orgEvents() error {
 			if e.Origin == "inbound" {
 				master = e.InboundGoogleID // overrides from the org account's own calendar
 			}
-			if master != nil && e.RRule != nil {
+			// A series an older version stored without a start lists as its date range only.
+			if master != nil && e.RRule != nil && e.StartsAt != nil {
 				overrides, err := c.S.db.Read().OrgOverrides(c.Context(), e.CalendarKey, *master)
 				if err != nil {
 					return err
@@ -243,6 +244,10 @@ func (c *Ctx) mergeOrgJSON(dst any) error {
 	}
 	return nil
 }
+
+// orgTentativePrefix leads the Google title of a tentative date range; a pull reads it back.
+const orgTentativePrefix = "[Tentative] "
+
 func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
 	if e.CalendarKey != "internal" && e.CalendarKey != "external" {
 		return forbidden("Weekly Programs and Events calendars are locked; edit the source program or event")
@@ -481,6 +486,10 @@ func (c *Ctx) orgEventWrite() error {
 			}
 		} else if err := validateOrgEvent(e, checkRule); err != nil {
 			return err
+		}
+		// A title pulled from Google may have it (a repeating event): only typing it is refused.
+		if e.Title != before.Title && strings.HasPrefix(e.Title, orgTentativePrefix) {
+			return badRequest("A title cannot start with \"[Tentative] \": set tentativeFrom/tentativeTo to mark a meeting tentative")
 		}
 		if e.Invitees == nil {
 			e.Invitees = []store.OrgInvitee{}

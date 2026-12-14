@@ -109,8 +109,9 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 			if *e.StartsAt == "" || *e.EndsAt == "" {
 				continue
 			}
-			if e.AllDay && strings.HasPrefix(e.Title, "[Tentative] ") {
-				e.Title = strings.TrimPrefix(e.Title, "[Tentative] ")
+			// A tentative range never repeats: a series with that title keeps its title and start.
+			if e.AllDay && len(g.Recurrence) == 0 && strings.HasPrefix(e.Title, orgTentativePrefix) {
+				e.Title = strings.TrimPrefix(e.Title, orgTentativePrefix)
 				e.TentativeFrom = e.StartsAt
 				end, err := time.Parse("2006-01-02", *e.EndsAt)
 				if err != nil {
