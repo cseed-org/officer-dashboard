@@ -963,6 +963,14 @@ export const FinanceQuery = z.object({
 });
 export type FinanceQuery = z.infer<typeof FinanceQuery>;
 
+const FinanceCategory = z.object({
+  account: AccountOption.pick({ id: true, code: true, name: true }),
+  budgetCents: NonNegCents,
+  spentCents: Cents,
+  committedCents: NonNegCents,
+  remainingCents: Cents,
+});
+
 /** GET /api/finance/summary — what officers see on /finance. */
 export const FinanceSummaryResponse = z.object({
   fiscalYear: FiscalYear,
@@ -973,15 +981,9 @@ export const FinanceSummaryResponse = z.object({
     committedCents: NonNegCents,
     remainingCents: Cents,
   }),
-  byCategory: z.array(
-    z.object({
-      account: AccountOption.pick({ id: true, code: true, name: true }),
-      budgetCents: NonNegCents,
-      spentCents: Cents,
-      committedCents: NonNegCents,
-      remainingCents: Cents,
-    }),
-  ),
+  byCategory: z.array(FinanceCategory),
+  /** With `fundId`: the all-funds budget lines, with every fund's figures, outside `totals` and `byCategory`. Else empty. */
+  allFunds: z.array(FinanceCategory),
   funds: z.array(
     FundOption.extend({ balanceCents: Cents, awardedCents: NonNegCents.nullable(), endDate: IsoDate.nullable() }),
   ),
@@ -1057,6 +1059,7 @@ export const StatementOfFunctionalExpensesReport = ReportMeta.extend({
 
 export const BudgetVsActualReport = ReportMeta.extend({
   report: z.literal('budget-vs-actual'),
+  /** `fund` null is an all-funds line. With `fundId` it comes last, with every fund's figures, outside `totals`. */
   rows: z.array(
     z.object({
       account: AccountRef,
@@ -1131,12 +1134,14 @@ export const BudgetLine = z.object({
   notes: z.string().nullable(),
 });
 export type BudgetLine = z.infer<typeof BudgetLine>;
-export const BudgetsResponse = z.object({ fiscalYear: FiscalYear, lines: z.array(BudgetLine) });
+/** `version` names the year's stored lines, all of them even with `fundId`: send it back with a save. */
+export const BudgetsResponse = z.object({ fiscalYear: FiscalYear, version: z.string(), lines: z.array(BudgetLine) });
 export type BudgetsResponse = z.infer<typeof BudgetsResponse>;
 
-/** PUT /api/finance/budgets (director) — replaces the whole fiscal year's budget. */
+/** PUT /api/finance/budgets (director) — replaces the whole fiscal year's budget: start from GET without `fundId`. */
 export const BudgetsUpsertRequest = z.object({
   fiscalYear: FiscalYear,
+  version: Id.optional().describe('The `version` these lines were edited from (GET budgets). 409 when the budget has changed since; without it, the save overwrites whatever is stored.'),
   lines: z
     .array(
       z.object({

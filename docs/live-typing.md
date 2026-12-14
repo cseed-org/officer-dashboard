@@ -54,7 +54,12 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   permission function (`liveAllow`), which applies the read rule of the record's detail endpoint
   (a draft purchase request: its requester and `approve_purchases` only). Records are
   `event`, `contact`, `member`, `program`, `meeting`, `design`, `request` and `project`, and
-  each must exist. Events only go to tabs that joined the same record.
+  each must exist. Events only go to tabs that joined the same record. Every heartbeat (25 s)
+  checks the session, then the tab's joined records: the stream ends once the person is signed
+  out, expired or deactivated, and a record they may no longer read is dropped from the tab, with
+  its drafts. One pass over the records has five seconds. Records it does not reach go first next
+  time, so if checks are slow, a record waits at most one heartbeat per record the tab has open.
+  A check that fails changes nothing and is asked again.
 - **Stream.** `GET /api/live` sends `hello` (the tab's `conn` id and user), then `state`
   events (`record`, `conn`, `user`, `field`, `editing`, `text`, `saved`, `at`) and `gone` when a
   peer's tab closes. A `: ping` comment every 25 s keeps proxies from closing it; `retry: 3000`.
@@ -64,19 +69,29 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   before leaving or rejoining that record. Each POST has a five-second deadline. Drafts are sent at most
   every ~300 ms. Unknown `conn` is 404 (the client reconnects), too large 413, too fast 429.
 - **Saves.** Once a form's write succeeds, it calls `presence.saved(text)`, which sends the
-  text as `saved`; a failed or cancelled save sends nothing. A tab with no local edits takes it
-  in place ("Updated with Alex's saved changes.", which fades). A tab with edits shows a
-  warning, and its save first asks "Alex changed this while you were editing", with **Keep
-  yours** or **Take theirs**. Create-only fields (comments, check-ins, audit notes, outreach
+  text as `saved`; a failed or cancelled save sends nothing. Peers are told who saved the
+  field, never the text: each tab reads the record through its page's own endpoint (`stored` in
+  `web/src/lib/live.ts`) and takes what it holds. It also reads once after each own save, which
+  stands until that read finds other text. Only the newest read counts, so the record decides
+  which save is newest. A read that fails, other than with a 4xx, is tried again after five
+  seconds. Text found without a save notice is shown as "Someone"'s. A tab with no local edits
+  takes the text in place ("Updated with Alex's saved changes.", which fades). A tab with edits
+  shows a warning, and its save first asks "Alex changed this while you were editing", with
+  **Keep yours** or **Take theirs**. A warning still open when the tab's own save succeeds
+  stays until that read. Create-only fields (comments, check-ins, audit notes, outreach
   entries) use `usePresence(record, field, { overwrites: false })`: peers and "typing…" show,
   but saving one adds an entry, so it never sends `saved` or asks.
 - **Reconnects.** The client reconnects with backoff (1 s doubling to 30 s, with jitter), when
   the tab becomes visible, and after 70 s with no data; it then rejoins and resends open drafts.
-  A lost join response also triggers a reconnect. Save notifications still queued when the
-  stream drops can be missed by peers. Reopening the record loads the persisted text.
+  A lost join response also triggers a reconnect. After rejoining, the tab reads the record again
+  for each field it is typing in or heard another tab in. A save in any other field while the
+  stream was down can be missed; reopening the record loads the persisted text.
   A 404 on the stream means live typing is off, and the client stays quiet.
 - **Limits.** Nothing is persisted. 400 streams, 12 per person, 64 records per tab, 20,000
   characters per draft, 40 ops per 5 s per tab; a tab that falls 64 events behind is dropped.
+  Unsaved text held in memory is capped at 1 MB per person and 32 MB in all; a draft past a cap
+  is 413 and the earlier one stays. Only the fields in `liveFields`
+  (`server/internal/api/live.go`) are accepted, else 400: add a new `usePresence` field there.
   Saved values keep the server's existing field limits.
 
 `LIVE_TYPING=off` turns the channel off (both endpoints answer 404); the editor keeps working.
