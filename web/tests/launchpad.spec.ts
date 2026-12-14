@@ -239,3 +239,17 @@ test('a mentor portal account is disabled, enabled and revoked from the roster',
   await pick('bs-mentor-jordan', 'Revoke invite');
   await expect(page.locator('tr[data-mentor="bs-mentor-jordan"]')).toContainText('No account');
 });
+
+test('a refused archive or delete says why inside the open record', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  await page.route('**/projects/bs-moss/archive', (r) => r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Archive failed' } } }));
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?person=bs-person-02');
+  await page.locator('[data-person-action="lifecycle-delete"]').click();
+  await expect(page.locator('#buildspace-person').getByText('Has activity history: archive instead.')).toBeVisible();
+  await open(page, '/buildspace-launchpad?project=bs-moss');
+  await page.locator('[data-lifecycle="archive"]').click();
+  await expect(page.locator('#buildspace-detail').getByText('Archive failed')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Archive failed')).toHaveCount(0);
+});

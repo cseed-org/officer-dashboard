@@ -294,6 +294,8 @@ function BuildspaceContent({
   const qs = useSearch();
   const personDrawer = usePersonParam();
   const [lifecycleError, setLifecycleError] = useState("");
+  const lifecycleNotice = lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>;
+  useEffect(() => setLifecycleError(""), [qs.get("person"), qs.get("project")]);
   const showArchived = qs.get("archived") === "1";
   const lifecycleOpts = {
     canManageLaunchpad,
@@ -584,7 +586,8 @@ function BuildspaceContent({
         : BUILDSPACE_TRACKS.map((t) => ({ id: t, label: t }));
   return (
     <div class="tidy-list">
-      {lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>}
+      {/* Also in each record below, which is a modal over this one. */}
+      {lifecycleNotice}
       {tab === "invites" ? (
         <div id="bs-panel" role="tabpanel" aria-labelledby="bs-tab-invites" class="tab-panel">
           <InvitesPanel b={b} canManageLaunchpad={canManageLaunchpad} readOnly={readOnly} links={links} addLinks={addLinks} reload={reload} setNotice={setNotice} />
@@ -795,6 +798,8 @@ function BuildspaceContent({
         })() : undefined}
         tabs={["overview", "timeline", "requests", "purchases", "absences", "add entry"].map((section) => ({
           key: section, label: section[0]!.toUpperCase() + section.slice(1), render: () => detailPerson ? (
+            <>
+            {lifecycleNotice}
             <BuildspaceDetail
               key={detailPerson.id}
               b={b}
@@ -806,6 +811,7 @@ function BuildspaceContent({
               section={section}
               readOnly={readOnly}
             />
+            </>
           ) : null,
         }))}
       />
@@ -841,6 +847,7 @@ function BuildspaceContent({
           <PersonForm key={editingPerson?.id ?? "new-person"} readOnly={readOnly} b={b} person={editingPerson} saved={saved} />
         ) : detailProject && !qs.get("person") ? (
           <DrawerBody>
+          {lifecycleNotice}
           <BuildspaceDetail
             key={detailProject.id}
             b={b}
