@@ -715,7 +715,7 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
           </FileDrop>
         </Field>
       )}
-      <p class="tidy-note">Receipts are filed privately in CSEED’s shared Google Drive. The requester and purchase approvers open them here; nobody needs access to the drive.</p>
+      <p class="tidy-note">Receipts are private. The requester and purchase approvers open them here.</p>
     </section>
   );
 }

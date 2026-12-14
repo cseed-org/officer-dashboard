@@ -55,10 +55,11 @@ test('05-finance-010: next year can be picked, and an address past the API’s r
   await expect.poll(() => [...asked]).toEqual([2027, 2028]);
 });
 
-test('05-finance-006: a request promises no message', async ({ page }) => {
+test('05-finance-006 05-finance-009: a request promises no message and names no file store', async ({ page }) => {
   await page.route('**/api/requests/req-1', (r) => json(r, { request }));
   await mount(page, 'Request', { id: 'req-1', meId: officer.id });
   await expect(page.getByText('Waiting for approval.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Receipts are private. The requester and purchase approvers open them here.', { exact: true })).toBeVisible();
 
   for (const [decision, button, said] of [['approve', /^Approve \$/, 'Approved.'], ['deny', 'Deny', 'Denied.']] as const) {
     await page.route('**/api/requests/req-1', (r) => json(r, { request: { ...request, allowedTransitions: ['approved', 'denied'] } }));
