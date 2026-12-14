@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { memo } from 'preact/compat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
-import { timezoneSnapshot } from '../../../lib/timezone';
+import { applyTimezone, timezoneSnapshot } from '../../../lib/timezone';
 import { useUnsavedEdits } from '../../../lib/unsaved';
 import { Icon } from '../../components/Icon';
 import { Loading } from '../../components/states';
@@ -156,7 +156,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
         // Upgrade only legacy storage, once; ordinary loads must not write preferences.
         if (p.widgetLayout.some((w) => w.id === 'kpis' || ['S', 'M', 'L'].includes(w.size))) {
           try {
-            await api('prefsPut', { body: { widgetLayout: l } });
+            applyTimezone(await api('prefsPut', { body: { widgetLayout: l } }));
           } catch (e) {
             if (alive) setError(`Couldn’t save the upgraded layout. Use Edit home and Done to retry. ${(e as Error).message}`);
           }
@@ -373,6 +373,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     setBusy(true); setError('');
     try {
       const p = await api('prefsPut', { body: { widgetLayout: layout! } });
+      applyTimezone(p); // a remount starts from this snapshot
       const l = migrateLayout(p.widgetLayout).layout;
       setSaved(l); setLayout(l); setEditing(false); setLive('Layout saved');
     } catch (e) { setError((e as Error).message); }
