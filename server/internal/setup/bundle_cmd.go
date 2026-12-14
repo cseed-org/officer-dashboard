@@ -268,9 +268,9 @@ func runExport(args []string, deps Deps) int {
 	} else {
 		fmt.Fprintln(deps.Stderr, "It is encrypted to the age key you gave; import needs that key's identity (--identity FILE, or typed at the terminal).")
 	}
-	if google := googleEntry(b); google != "" {
-		fmt.Fprintf(deps.Stderr, "\nThe bundle carries the Google client secret (%s). It also seals the Google tokens the dashboard stores:\n"+
-			"keep it as it is on the new host. Changing it breaks every Google connection.\n", google)
+	if what, file := tokenSeal(b); file != "" {
+		fmt.Fprintf(deps.Stderr, "\nThe bundle carries the %s (%s). It seals the Google tokens the dashboard stores:\n"+
+			"keep it as it is on the new host. Changing it breaks every Google connection.\n", what, file)
 	}
 	fmt.Fprintf(deps.Stderr, "\nNot in the bundle: the database, which moves by backup and restore (docs/deploy/upgrade-existing.md, \"Move to another machine\");\n"+
 		"registry credentials (docker login on the new host); the backup age private key, which stays offline;\n"+
@@ -283,13 +283,15 @@ func runExport(args []string, deps Deps) int {
 	return 0
 }
 
-func googleEntry(b *bundle.Bundle) string {
+// tokenSeal is the file that seals the stored Google tokens: the token sealing key, or the
+// Google client secret on an install without one.
+func tokenSeal(b *bundle.Bundle) (what, file string) {
 	for _, e := range b.Files() {
-		if e.Role == "Google client secret" {
-			return e.Path
+		if e.Role == "token sealing key" || e.Role == "Google client secret" && file == "" {
+			what, file = e.Role, e.Path
 		}
 	}
-	return ""
+	return what, file
 }
 
 // imageFlag is the --image the new host's launcher needs before prod-image.env exists:
@@ -407,9 +409,9 @@ func runImport(args []string, deps Deps) int {
 		return fail("%v", err)
 	}
 	fmt.Fprintf(deps.Stdout, "Wrote %d files and directories.\n", p.Changes())
-	if google := googleEntry(b); google != "" {
-		fmt.Fprintf(deps.Stdout, "The Google client secret (%s) came across unchanged. It also seals the stored Google tokens:\n"+
-			"keep it as it is. Changing it breaks every Google connection.\n", google)
+	if what, file := tokenSeal(b); file != "" {
+		fmt.Fprintf(deps.Stdout, "The %s (%s) came across unchanged. It seals the stored Google tokens:\n"+
+			"keep it as it is. Changing it breaks every Google connection.\n", what, file)
 	}
 	nextSteps(deps.Stdout, m.Hostname, p.ActiveTunnel, len(p.TunnelTokens) > 0)
 	return 0

@@ -46,7 +46,7 @@ const SealingKeyKey = "TOKEN_SEALING_KEY_FILE"
 // mustCarry are the dashboard.env keys whose files a bundle cannot leave out, with the
 // path inside secrets/app each belongs at.
 var mustCarry = []struct{ key, file, what string }{
-	{GoogleSecretKey, "google-oauth-client-secret", "The Google client secret also seals the stored Google tokens"},
+	{GoogleSecretKey, "google-oauth-client-secret", "Without a token sealing key, the Google client secret seals the stored Google tokens"},
 	{SealingKeyKey, "token-sealing-key", "The token sealing key seals the stored Google tokens"},
 }
 

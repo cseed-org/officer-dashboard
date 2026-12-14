@@ -51,12 +51,13 @@ func installedDeployDir(t *testing.T, o *memOwner) string {
 	}
 	files := map[string]exportFile{
 		".env":                                        {"APP_URL=https://dash.club.example\nTUNNEL_TOKEN_FILE=./secrets/tunnel-token\n", 0o600, hostfiles.Root},
-		"dashboard.env":                               {"APP_URL=https://dash.club.example\nDISCORD_CLIENT_SECRET_FILE=/run/secrets/app/discord-client-secret\nGOOGLE_OAUTH_CLIENT_SECRET_FILE=/run/secrets/app/google-oauth-client-secret\n", 0o600, hostfiles.Root},
+		"dashboard.env":                               {"APP_URL=https://dash.club.example\nDISCORD_CLIENT_SECRET_FILE=/run/secrets/app/discord-client-secret\nGOOGLE_OAUTH_CLIENT_SECRET_FILE=/run/secrets/app/google-oauth-client-secret\nTOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key\n", 0o600, hostfiles.Root},
 		"backup.env":                                  {"BACKUP_SINK_URL=https://backups.club.example\nBACKUP_BEARER_SECRET_FILE=/run/secrets/backup/bearer\n", 0o600, hostfiles.Root},
 		"prod-image.env":                              {"DASHBOARD_IMAGE=registry.example.org/club/dashboard@sha256:" + strings.Repeat("c", 64) + "\n", 0o600, hostfiles.Root},
 		"secrets/tunnel-token":                        {tunnelTokenValue(), 0o400, hostfiles.TunnelIDs},
 		"secrets/app/discord-client-secret":           {sentinel("discord"), 0o400, hostfiles.AppIDs},
 		"secrets/app/google-oauth-client-secret":      {sentinel("google"), 0o400, hostfiles.AppIDs},
+		"secrets/app/token-sealing-key":               {sentinel("sealing-key"), 0o400, hostfiles.AppIDs},
 		"secrets/backup/bearer":                       {sentinel("bearer"), 0o400, hostfiles.AppIDs},
 		"secrets/admin/services-access-client-secret": {sentinel("services"), 0o400, hostfiles.Root},
 	}
@@ -185,7 +186,7 @@ func TestExportThenImportMovesTheInstall(t *testing.T) {
 	if strings.Contains(string(raw), "SENTINEL") || bytes.Contains(raw, []byte("dash.club.example")) {
 		t.Fatal("the bundle file holds plaintext")
 	}
-	for _, want := range []string{"secrets/tunnel-token", "Google", "breaks every Google connection", "database", "scripts/setup import"} {
+	for _, want := range []string{"secrets/tunnel-token", "the token sealing key (secrets/app/token-sealing-key). It seals", "breaks every Google connection", "database", "scripts/setup import"} {
 		if !strings.Contains(ex.err, want) {
 			t.Errorf("export output does not mention %q:\n%s", want, ex.err)
 		}
@@ -200,8 +201,8 @@ func TestExportThenImportMovesTheInstall(t *testing.T) {
 	if strings.Contains(im.out+im.err, pass) {
 		t.Fatal("import printed the passphrase")
 	}
-	if !strings.Contains(im.out, "breaks every Google connection") {
-		t.Errorf("import does not warn against changing the Google client secret:\n%s", im.out)
+	if !strings.Contains(im.out, "The token sealing key (secrets/app/token-sealing-key) came across unchanged") || !strings.Contains(im.out, "breaks every Google connection") {
+		t.Errorf("import does not warn against changing the token sealing key:\n%s", im.out)
 	}
 	for rel := range map[string]bool{".env": true, "secrets/tunnel-token": true, "secrets/app/google-oauth-client-secret": true, "secrets/admin/services-access-client-secret": true} {
 		a, _ := os.ReadFile(filepath.Join(src, rel))
@@ -228,6 +229,28 @@ func TestExportThenImportMovesTheInstall(t *testing.T) {
 	for _, never := range []string{"migrate up", "Starting"} {
 		if strings.Contains(im.out, never) {
 			t.Errorf("import output suggests it ran %q", never)
+		}
+	}
+}
+
+// An install without a token sealing key still seals the stored tokens with the Google
+// client secret, so that is the file to keep.
+func TestWithoutASealingKeyTheClientSecretIsTheOneToKeep(t *testing.T) {
+	so := &memOwner{}
+	src := installedDeployDir(t, so)
+	env := "APP_URL=https://dash.club.example\nGOOGLE_OAUTH_CLIENT_SECRET_FILE=/run/secrets/app/google-oauth-client-secret\n"
+	if err := os.WriteFile(filepath.Join(src, "dashboard.env"), []byte(env), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(filepath.Join(src, "secrets/app/token-sealing-key"), 0o600)
+	if err := os.Remove(filepath.Join(src, "secrets/app/token-sealing-key")); err != nil {
+		t.Fatal(err)
+	}
+	file, pass, ex := export(t, src, so)
+	im := (&bundleRun{terminal: true, password: pass, stdin: "stopped dash.club.example\n"}).run(t, "import", "--deploy-dir", freshCheckout(t), file)
+	for _, out := range []string{ex.err, im.out} {
+		if !strings.Contains(out, "Google client secret (secrets/app/google-oauth-client-secret)") || !strings.Contains(out, "breaks every Google connection") {
+			t.Errorf("no warning against changing the Google client secret:\n%s", out)
 		}
 	}
 }
