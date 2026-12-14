@@ -245,7 +245,21 @@ func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) er
 	if enqueue {
 		return q.EnqueueOrgEvent(ctx, e.ID)
 	}
-	return nil
+	return q.MatchOrgJob(ctx, e.ID)
+}
+
+// MatchOrgJob moves a waiting push, if there is one, to the event's current revision. Its
+// attempts, retry time and error stay: there is nothing new to send, only the same work for
+// a newer row.
+func (q *Queries) MatchOrgJob(ctx context.Context, id string) error {
+	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_outbox SET revision=(SELECT revision FROM org_cal_events WHERE id=event_id) WHERE event_id=?`, id)
+	return err
+}
+
+// DropOrgJob forgets a waiting push that has nothing left to send.
+func (q *Queries) DropOrgJob(ctx context.Context, id string) error {
+	_, err := q.q.ExecContext(ctx, `DELETE FROM org_cal_outbox WHERE event_id=?`, id)
+	return err
 }
 func (q *Queries) EnqueueOrgEvent(ctx context.Context, id string) error {
 	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0,last_error=NULL`, id)

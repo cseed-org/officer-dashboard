@@ -90,7 +90,8 @@ guests, an address Google refuses) holds back only itself: other meetings, pulls
 copies and push channels carry on. Only a token, network or shutdown error ends the pass, and
 the whole sync then backs off. Startup/hourly retry resumes jobs;
 deterministic Google IDs prevent duplicate inserts. ID/etag metadata identifies later
-patches. Revision checks preserve edits committed during an in-flight send.
+patches. Revision checks preserve edits committed during an in-flight send. A save that sends
+nothing (filing an invitation) moves a waiting push to the new revision and keeps its retry time.
 
 Every five minutes, paginated incremental pulls use stored sync tokens. HTTP 410 performs
 a full resync. Internal/External edits/deletes update local records; pending dashboard
@@ -111,7 +112,8 @@ the meeting is theirs; everyone else is an email invitee. Their answers are stor
 other meeting's.
 
 The organizer owns it. Their changes (time, place, description, guests) overwrite the row;
-cancelling it, or taking the org account off the guest list, removes it. On the dashboard,
+cancelling it, or taking the org account off the guest list, removes it, with any guest add
+still waiting to be sent. On the dashboard,
 `PATCH /api/orgcal/events/{id}` accepts only `calendarKey` (`internal` or `external`: filed
 there locally, nothing changes in Google) and `invitees` that add people. Adding officers
 adds them to the organizer's event the way a guest does in Google (a PATCH of the guest list

@@ -71,6 +71,11 @@ func (s *Server) orgPullInbox(ctx context.Context, client orgcal.Client, token s
 					if err := q.SaveOrgEvent(ctx, *e, false); err != nil {
 						return err
 					}
+					// A guest add still waiting has no meeting to go to. Left queued, it would also
+					// make this import skip the invitation if the organizer restores it.
+					if err := q.DropOrgJob(ctx, e.ID); err != nil {
+						return err
+					}
 				}
 				continue
 			}
@@ -259,6 +264,9 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 				orgFillInbound(cur, g, people, account) // back to the organizer's guest list
 				cur.GuestsCanInvite = false
 				if err := q.SaveOrgEvent(ctx, *cur, false); err != nil {
+					return err
+				}
+				if err := q.DropOrgJob(ctx, e.ID); err != nil { // the add is refused, not retried
 					return err
 				}
 				s.log.Warn("org calendar: the organizer doesn't let guests add people; the added guests were not sent", "event", e.ID)

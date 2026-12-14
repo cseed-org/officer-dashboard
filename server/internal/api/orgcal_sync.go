@@ -345,6 +345,11 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 				return err
 			}
 			if e.Revision != job.Revision {
+				// Edited since the list was read (the row already matches again), or left out of
+				// step by an older version. Either way the next read sends the latest revision.
+				if err = s.db.Write(ctx, func(q *store.Queries) error { return q.MatchOrgJob(ctx, job.EventID) }); err != nil {
+					return err
+				}
 				continue
 			}
 			gkey := e.CalendarKey
