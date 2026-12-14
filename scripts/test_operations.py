@@ -64,6 +64,7 @@ class UpdateTests(unittest.TestCase):
         self.failure = None
         self.rollback_failure = False
         self.alerts = []
+        self.delivered = True  # what notify says about each alert
         self.new_version = '0.18.0'
         self.revision = '86b8600' + 'a' * 33
         self.safe_checkpoint = {OLD: '1', NEW: '1', NEWER: '1'}  # the image label, '' on 1.0.0 and older
@@ -183,7 +184,7 @@ class UpdateTests(unittest.TestCase):
     def poll(self, *options, image=NEW):
         cwd = Path.cwd()
         try:
-            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg)), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', image, *options]):
+            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg) or self.delivered), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', image, *options]):
                 update.main()
         finally:
             os.chdir(cwd)
@@ -330,6 +331,45 @@ class UpdateTests(unittest.TestCase):
             else:
                 self.poll(*options, image=image)
         return len(self.calls) > calls
+
+    def alerted(self, minutes):
+        """The minutes at which a poll that ends in an error sent an alert."""
+        sent = []
+        for minute in minutes:
+            count = len(self.alerts)
+            with patch.object(update, 'time', types.SimpleNamespace(time=lambda: 1_800_000_000 + minute * 60)), self.assertRaises(Exception):
+                self.poll()
+            sent += [minute] * (len(self.alerts) - count)
+        return sent
+
+    def test_recovery_alert_is_repeated_daily_and_sent_at_once_for_another_update(self):
+        marker = self.deploy / 'update-recovery-required.json'
+        marker.write_text('{"transaction": "one"}')
+        os.utime(marker, (1, 1))
+        self.assertEqual(self.alerted(range(0, 48 * 60, 5)), [0, 24 * 60])
+        marker.write_text('{"transaction": "two"}')
+        os.utime(marker, (2, 2))
+        self.assertEqual(self.alerted(range(48 * 60 - 5, 49 * 60, 5)), [48 * 60 - 5])
+
+    def test_refusal_that_stops_nothing_is_not_sent_on_every_poll(self):
+        self.managed_source = 'relative/managed'
+        self.assertEqual(self.alerted(range(0, 13 * 60, 5)), [0, 6 * 60, 12 * 60])
+        self.managed_source = None
+        self.safe_checkpoint = {OLD: '', NEW: ''}  # another reason is sent at once
+        self.assertEqual(self.alerted(range(13 * 60, 20 * 60, 5)), [13 * 60, 19 * 60])
+
+    def test_repeated_alert_is_never_lost(self):
+        self.managed_source = 'relative/managed'
+        for delivered in (None, 'muted'):  # not delivered: the next poll sends it
+            self.delivered = delivered
+            self.assertEqual(self.alerted([0, 5]), [0, 5])
+        self.delivered = True
+        with patch.object(Path, 'write_text', side_effect=OSError('disk full')):
+            self.assertEqual(self.alerted([10, 15]), [10, 15])
+        for contents in ['', '[]', '[' * 100_000, 'null', '{"%s": "x"}' % 'x']:
+            (self.deploy / '.update.lock').write_text(contents)
+            self.assertEqual(self.alerted([20, 25]), [20], contents[:20])
+        self.assertEqual(self.alerted([0]), [0])  # the clock was set back
 
     def test_each_new_try_after_a_lasting_failure_waits_longer(self):
         # The timer polls every five minutes; the cause lasts all day.
