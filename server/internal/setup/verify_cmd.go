@@ -115,10 +115,10 @@ func runVerify(ctx context.Context, args []string, deps Deps) int {
 	defer cancel()
 	v.dashboard(ctx, app)
 	v.backups(ctx)
-	v.backupReach(ctx)
 	v.tokens()
 	v.discord(ctx)
 	v.accessSettings(ctx)
+	v.backupReach(ctx) // optional, so it gets what the other checks leave of the time
 	v.accessSync()
 	if err := v.report.Write(deps.Stdout, v.hide...); err != nil {
 		fmt.Fprintln(deps.Stderr, "setup verify:", err)
@@ -509,6 +509,12 @@ func (v *verifyRun) backupReach(ctx context.Context) {
 	if rel, ok := hostfiles.HostPath("dashboard.env", get(envAnalyticsFile)); ok {
 		token = v.rawSecret(rel)
 	}
+	c := verify.Check{Section: verify.SectionBackups, Name: "app token and backups"}
+	if token == "" && get(envAnalyticsFile) != "" {
+		c.Status, c.Found = verify.Info, "could not be checked: verify cannot read the file in "+envAnalyticsFile
+		v.add(c)
+		return
+	}
 	if token == "" || account == "" {
 		return
 	}
@@ -519,7 +525,7 @@ func (v *verifyRun) backupReach(ctx context.Context) {
 		Name string `json:"name"`
 	}
 	all, err := cfapi.ListAll[database](ctx, v.deps.NewReader(token), "/accounts/"+url.PathEscape(account)+"/d1/database", url.Values{"name": {name}})
-	c := verify.Check{Section: verify.SectionBackups, Name: "app token and backups", Status: verify.OK, Found: "the dashboard's Cloudflare token does not reach " + name}
+	c.Status, c.Found = verify.OK, "the dashboard's Cloudflare token does not reach "+name
 	switch {
 	case cfapi.IsForbidden(err):
 	case err != nil:

@@ -340,6 +340,11 @@ func TestVerifyWarnsWhenTheAppTokenReachesTheBackups(t *testing.T) {
 			}
 		})
 	}
+	v := newVerifyInstall(t)
+	v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_API_TOKEN_FILE=/elsewhere/token\nCLOUDFLARE_ACCOUNT_ID="+cffake.AccountID+"\nAPP_URL=")
+	if r := v.run(); !strings.Contains(r.stdout, "info             app token and backups") {
+		t.Errorf("no line about a token file verify cannot read:\n%s", r.stdout)
+	}
 }
 
 func TestVerifyInviteBotMembership(t *testing.T) {

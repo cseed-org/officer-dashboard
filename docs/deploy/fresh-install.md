@@ -743,7 +743,7 @@ start again signed in to the right account.
 ### H. Check the whole install (`verify`)
 
 Tests the finished install from the outside and the inside. It changes nothing and
-needs no Cloudflare token.
+asks for no Cloudflare token.
 
 ```sh
 <install-dir>/scripts/setup verify
