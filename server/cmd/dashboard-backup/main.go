@@ -619,6 +619,9 @@ func verifyCheckpoint(path string) error {
 	return nil
 }
 
+// linkCheckpoint is replaced in tests, to let another file take the name first.
+var linkCheckpoint = os.Link
+
 // publishCheckpoint copies the stopped database to .update-before.db. That name only ever
 // holds a verified copy that is on disk, and an existing checkpoint is never replaced. Call
 // it with the backup lock held: the temporary name is fixed.
@@ -655,7 +658,7 @@ func publishCheckpoint(transaction string) error {
 		return err
 	}
 	// A hard link publishes the verified inode atomically without replacing a destination.
-	if err = os.Link(partial, checkpoint); err != nil {
+	if err = linkCheckpoint(partial, checkpoint); err != nil {
 		return err
 	}
 	return syncPath(filepath.Dir(checkpoint))
