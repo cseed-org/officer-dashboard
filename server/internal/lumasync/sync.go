@@ -169,9 +169,15 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		return errors.Join(err, werr)
 	}
 	return s.d.DB.Write(ctx, func(w *store.Queries) error {
-		db := w.Conn()
-		if _, err := db.ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = 0, pushed_at = ?, sync_error = NULL WHERE event_id = ? AND pushed_at = ?`,
-			out.LumaEventID, out.URL, now, eventID, claim); err != nil {
+		cur, err := w.EventByID(ctx, eventID)
+		if err != nil {
+			return err
+		}
+		if deref(cur.LumaURL) != deref(e.LumaURL) || deref(cur.LumaID) != deref(e.LumaID) {
+			return nil // linked elsewhere or unlinked meanwhile: the next push goes by that
+		}
+		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = (pushed_at IS NOT ?), sync_error = NULL WHERE event_id = ?`,
+			out.LumaEventID, out.URL, claim, eventID); err != nil {
 			return err
 		}
 		return checkSoon(ctx, w, eventID, now)

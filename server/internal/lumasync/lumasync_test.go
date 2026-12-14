@@ -636,19 +636,30 @@ func TestPlusKeepsTheNewLumaIDWhateverHappensMeanwhile(t *testing.T) {
 			t.Fatalf("created %d Luma events", n)
 		}
 	})
-	t.Run("another Luma event is linked", func(t *testing.T) {
-		e, _, err := during(t, func(e *env, _ context.CancelFunc) error {
-			return e.db.Write(e.ctx, func(w *store.Queries) error {
-				return w.Exec(e.ctx, `UPDATE luma_links SET luma_event_id = 'evt-other' WHERE event_id = 'ev-m'`)
-			})
-		})
-		if err == nil || !strings.Contains(err.Error(), "evt-mock") {
-			t.Fatalf("push error %v", err)
-		}
-		if v := e.view("ev-m"); v.LumaEventID == nil || *v.LumaEventID != "evt-other" {
-			t.Fatalf("link %+v", v)
-		}
+}
+
+// A stop while the cover uploads creates nothing: the event would be made without its cover.
+func TestPlusStopDuringTheCoverCreatesNothing(t *testing.T) {
+	e, mock := plusEnv(t)
+	e.plan(PlanPlus)
+	e.event("ev-c", "published", "", e.now.Add(96*time.Hour))
+	e.write(func(w *store.Queries) error {
+		return w.PutEventCover(e.ctx, store.Cover{EventID: "ev-c", MimeType: "image/png", Bytes: []byte("png"), Filename: "c.png", UpdatedAt: 1})
 	})
+	e.saved("ev-c", nil)
+	ctx, stop := context.WithCancel(e.ctx)
+	mock.After = func(op string) int {
+		if op == "POST /v1/images/create-upload-url" {
+			stop()
+		}
+		return 0
+	}
+	if err := e.s.push(ctx, "ev-c"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("push error %v", err)
+	}
+	if n := mock.Called("POST /v1/events/create"); n != 0 {
+		t.Fatalf("created %d Luma events", n)
+	}
 }
 
 // The webhook needs a valid signature, applies Luma's change unless the dashboard's is
@@ -933,6 +944,7 @@ func TestPlusSaveDuringAPushIsKept(t *testing.T) {
 		{"an edit during the create", "", create, edit, 1, ""},
 		{"an edit during the read", "", get, edit, 1, ""},
 		{"a link during the create", "", create, link("https://lu.ma/second"), 1, "evt-second"},
+		{"an edit while adopting", "https://lu.ma/first", get, edit, 0, "evt-first"},
 		{"another link while adopting", "https://lu.ma/first", get, link("https://lu.ma/second"), 0, "evt-second"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -967,7 +979,7 @@ func TestPlusSaveDuringAPushIsKept(t *testing.T) {
 			if v.LumaEventID == nil || c.linked != "" && *v.LumaEventID != c.linked || v.URL == nil || v.SyncError != nil || mock.Called(create) != c.creates {
 				t.Fatalf("link %+v, created %d", v, mock.Called(create))
 			}
-			if b := mock.Last(update); c.linked == "" && (b == nil || b["event_id"] != *v.LumaEventID || b["name"] != "Edited meanwhile") {
+			if b := mock.Last(update); c.patch.Name.Set && (b == nil || b["event_id"] != *v.LumaEventID || b["name"] != "Edited meanwhile") {
 				t.Fatalf("the edit was not sent: %v", b)
 			}
 			if e.scalar(`SELECT push_pending FROM luma_links WHERE event_id = 'ev-d'`) != int64(0) {
