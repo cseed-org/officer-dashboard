@@ -421,7 +421,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			if cur == nil || cur.Status == "cancelled" {
 				return orgPushResult{}, nil
 			}
-			if e.GoogleETag == nil || *e.GoogleETag != cur.ETag {
+			if e.GoogleETag != nil && *e.GoogleETag != cur.ETag {
 				return orgPushResult{}, s.db.Write(ctx, func(q *store.Queries) error {
 					return q.DelayOrgRefresh(ctx, e.ID, e.Revision, s.now().Add(orgRSVPRefreshDelay).UnixMilli())
 				})
@@ -563,7 +563,12 @@ func (s *Server) orgRequeueRoster(ctx context.Context, cals map[string]store.Org
 		if e.PushedHash != nil && *e.PushedHash == want.Owned {
 			continue
 		}
-		if err = s.db.Write(ctx, func(q *store.Queries) error { return q.EnqueueOrgEvent(ctx, id) }); err != nil {
+		if err = s.db.Write(ctx, func(q *store.Queries) error {
+			if refresh, err := q.OrgRefreshQueued(ctx, id); err != nil || refresh {
+				return err // it sends the same guest list, after an edit made in Google
+			}
+			return q.EnqueueOrgEvent(ctx, id)
+		}); err != nil {
 			return err
 		}
 	}
