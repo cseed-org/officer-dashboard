@@ -25,8 +25,7 @@ runtime, same origin, with the session cookie. The Go backend serves `web/dist`.
 - Styles: `src/styles/{tokens,base,components}.css` and `design/` belong to the designer.
   Markup uses the class contract in `design/spec.md`.
 
-Paths in this guide are relative to `web/` unless stated otherwise. Keep the local contract
-copy synchronized with the canonical root schemas and preserve web-specific additions.
+Paths in this guide are relative to `web/` unless stated otherwise.
 
 ## Develop
 
@@ -142,7 +141,7 @@ behind it needs seed data; the lifecycle tests create new requests titled `agent
 ## Layout
 
 ```
-src/lib/          contract copy, API client + useApi, routes, same-page router, session, prefs
+src/lib/          contract re-export, API client + useApi, routes, same-page router, session, prefs
 src/layouts/      AppLayout.astro: pre-paint script, sidebar / top bar, palette
 src/pages/        page routes + login + 404 (each mounts one island)
 src/ui/pages/     page islands (auth gate + view)
