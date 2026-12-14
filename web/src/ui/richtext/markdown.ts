@@ -129,7 +129,8 @@ function tokenizer(): MarkdownIt {
   // CommonMark, no raw HTML, single line breaks kept, bare links found.
   const md = markdownit('commonmark', { html: false, breaks: true, linkify: true });
   md.enable(['linkify']);
-  md.disable(['image']);
+  // "Priya <priya@uw.edu>" keeps its brackets; linkify links what is inside.
+  md.disable(['image', 'autolink']);
   md.linkify.set({ fuzzyEmail: true, fuzzyLink: true });
   // Anything but http(s) and mailto stays text.
   md.validateLink = (url: string) => safeHref(url) !== null || /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(url);
@@ -180,11 +181,13 @@ const URLISH = /(?:https?:\/\/|mailto:|www\.)[^\s<>]*[^\s<>.,;:!?'")\]]/gi;
 function escText(state: MarkdownSerializerState, text: string, lineStart: boolean) {
   let out = '';
   let last = 0;
+  const esc = (to?: number) =>
+    state.esc(text.slice(last, to), lineStart && last === 0).replace(/&[#\w]+;/g, (m) => (parser.tokenizer.utils.unescapeAll(m) === m ? m : '\\' + m));
   for (const m of text.matchAll(URLISH)) {
-    out += state.esc(text.slice(last, m.index), lineStart && last === 0) + m[0];
+    out += esc(m.index) + m[0];
     last = m.index + m[0].length;
   }
-  return out + state.esc(text.slice(last), lineStart && last === 0);
+  return out + esc();
 }
 
 /** A link written as its own text (a bare URL or email) is stored bare, as old text had it. */
@@ -267,7 +270,17 @@ export const serializer = new MarkdownSerializer(
       if (s.bare) return state.text(node.text ?? '', false);
       const afterBreak = index > 0 && parent.child(index - 1).type.name === 'hard_break';
       const atStart = index === 0 && parent.isTextblock && parent.type.name !== 'heading';
-      state.text(escText(state, node.text ?? '', afterBreak || atStart), false);
+      let out = escText(state, node.text ?? '', afterBreak || atStart);
+      // What `state.esc` misses. A line after a break starts a list only with text after "1)".
+      if (!node.marks.length) {
+        if (atStart)
+          out = out
+            .replace(/^ {0,3}(?:\d{1,9}(?=[.)](?:\s|$))|(?=[->]|\+(?:\s|$)))/, '$&\\')
+            .replace(/^(?: (?= {3}| {0,2}\t)|\t)/, (c) => `&#${c.charCodeAt(0)};`);
+        else if (afterBreak) out = out.replace(/^ {0,3}(?:1(?=[.)]\s)|(?=[->]|\+\s|=+\s*$))/, '$&\\');
+        else if (parent.type.name === 'heading' && index === parent.childCount - 1) out = out.replace(/(^|\s)(?=#+\s*$)/, '$1\\');
+      }
+      state.text(out, false);
     },
   },
   {

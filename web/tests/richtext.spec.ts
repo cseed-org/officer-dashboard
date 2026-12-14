@@ -5,6 +5,7 @@ import { __test } from '../src/lib/live';
 import { lengthCap } from '../src/ui/richtext/editor';
 import { deleteLine, duplicateLine, lineCount, moveLine, stepLine, turnLine } from '../src/ui/richtext/lines';
 import { parseMarkdown, safeHref, schema, toMarkdown } from '../src/ui/richtext/markdown';
+import { plainText } from '../src/ui/richtext/plain';
 import { renderMarkdown } from '../src/ui/richtext/render';
 import { typeInto } from '../src/ui/richtext/shortcuts';
 import { filterSlash, runSlash, SLASH_ITEMS, slashKey, slashPlugin } from '../src/ui/richtext/slash';
@@ -664,5 +665,37 @@ test.describe('Lines (the tidy handle)', () => {
     // A ticked task is not a plain bullet, and the other way round.
     expect(after(turnLine(fresh('- [x] done'), 0, into('bullet')))).toBe('- done');
     expect(after(turnLine(fresh('- a'), 0, into('todo')))).toBe('- [ ] a');
+  });
+});
+
+test.describe('typed text reads back as it was typed', () => {
+  const { heading, paragraph, hard_break } = schema.nodes;
+  const lines = (text: string) => text.split('\n').flatMap((l, i) => [...(i ? [hard_break!.create()] : []), schema.text(l)]);
+  for (const [what, block, md] of [
+    ['an entity', paragraph!.create(null, lines('Use &copy; and &amp; here, not &foo; or AT&T;')), 'Use \\&copy; and \\&amp; here, not &foo; or AT&T;'],
+    ['a # at the end of a heading', heading!.create({ level: 2 }, lines('Learn C #')), '## Learn C \\#'],
+    ['a number and )', paragraph!.create(null, lines('1) first')), '1\\) first'],
+    ['a number and ) after a line break', paragraph!.create(null, lines('Notes\n1) Doors')), 'Notes\n1\\) Doors'],
+    ['a number that starts no list after a line break', paragraph!.create(null, lines('Notes\n2) Doors')), 'Notes\n2) Doors'],
+    ['a line of =', paragraph!.create(null, lines('Title\n===')), 'Title\n\\==='],
+    ['four spaces', paragraph!.create(null, lines('    indented')), '&#32;   indented'],
+    ['a tab', paragraph!.create(null, lines('\tindented')), '&#9;indented'],
+    ['a lone list marker', paragraph!.create(null, lines('+')), '\\+'],
+  ] as const)
+    test(what, () => {
+      const doc = schema.nodes.doc!.create(null, block);
+      expect(toMarkdown(doc)).toBe(md);
+      expect(parseMarkdown(md).toJSON()).toEqual(doc.toJSON());
+    });
+
+  test('card previews drop the escapes', () => {
+    expect(plainText('&#32;   R\\&amp;D\n\\===')).toBe('R&amp;D ===');
+  });
+
+  test('an address in angle brackets keeps them, and links', () => {
+    const doc = parseMarkdown('Priya <priya@example.org>');
+    expect(doc.textContent).toBe('Priya <priya@example.org>');
+    expect(doc.firstChild!.child(1).marks[0]!.attrs.href).toBe('mailto:priya@example.org');
+    expect(toMarkdown(doc)).toBe('Priya <priya@example.org>');
   });
 });
