@@ -323,7 +323,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
     await And('the People register lists both builders with active portal accounts', async () => {
       await page.goto(`/buildspace-launchpad?cohort=${S.cohortId}`);
       await settle(page);
-      for (const n of [A.name, B.name]) await expect(page.locator('.bs-table').getByRole('row', { name: new RegExp(`^${n}`) })).toContainText('Portal active');
+      for (const n of [A.name, B.name]) await expect(page.locator('.tt').getByRole('row', { name: new RegExp(`^${n}`) })).toContainText('Portal active');
       const reg = await register(page);
       for (const id of [S.personA, S.personB]) {
         const p = reg.people.find((x: { id: string }) => x.id === id);

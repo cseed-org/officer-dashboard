@@ -41,6 +41,8 @@
 .tools .tools-filter-toggle {display:none;}
 .tools-filter-n {min-width:18px;padding:0 5px;border-radius:9px;background:var(--text);color:var(--bg);font-size:var(--fs-12);line-height:18px;text-align:center;font-variant-numeric:tabular-nums;}
 .tools-clear {font-size:var(--fs-13);}
+.tools-check {display:inline-flex;align-items:center;gap:8px;min-height:var(--ctl-tool);font-size:var(--fs-13);white-space:nowrap;cursor:pointer;}
+.tools-check input {width:16px;height:16px;margin:0;accent-color:var(--accent);}
 .tools .select[data-filter-set] {font-weight:500;border-color:var(--text);}
 /* The heading for what a month or week shows; the list's own count sits under the table. */
 .tools-title {margin:0 0 0 8px;font-size:var(--fs-16);font-weight:500;outline:none;}
@@ -69,6 +71,7 @@
 .tt .tt-group-empty td {white-space:normal;color:var(--muted);}
 .tt :is(th,td).num {padding-right:16px;text-align:right;font-variant-numeric:tabular-nums;}
 .tt .cell-title {display:inline-block;max-width:100%;padding:4px 0;overflow:hidden;font-weight:500;color:var(--text);text-decoration:none;text-overflow:ellipsis;vertical-align:middle;}
+.tt button.cell-title {border:0;background:none;font:inherit;font-weight:500;text-align:left;cursor:pointer;}
 .tt .cell-title:hover {text-decoration:underline;text-underline-offset:3px;}
 .tt .badge {display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
 .tt .tt-quiet, .tt .tt-quiet a {color:var(--muted);}

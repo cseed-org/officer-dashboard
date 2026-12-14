@@ -7,9 +7,13 @@ import type {
 } from "../../../lib/contracts";
 import { api, fieldErrors } from "../../../lib/api/client";
 import type { Member } from "../../../lib/contracts";
-import { errorMessage, Notice } from "../../components/states";
+import { DrawerBody, DrawerFoot } from "../../components/Drawer";
+import { FootError } from "../../components/FormNote";
+import { describe, Field } from "../../components/kit";
+import { errorMessage } from "../../components/states";
 import { usePresence } from "../../../lib/live";
 import { RichText } from "../../richtext/RichText";
+import { useTyped } from "./typed";
 export function ProjectForm({
   b,
   project,
@@ -25,11 +29,13 @@ export function ProjectForm({
   const descLive = usePresence(project ? `project:${project.id}` : null, "description");
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const typed = useTyped(busy);
   const [track, setTrack] = useState(project?.track || "Software");
   const [stage, setStage] = useState(project?.stage || "Ideating");
   return (
     <form
-      class="bs-form motion-list"
+      ref={typed.form}
+      class="drawer-form"
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy || readOnly) return;
@@ -54,6 +60,7 @@ export function ProjectForm({
             },
           });
           descLive?.saved(String(f.get("description")));
+          typed.saved();
           saved();
         } catch (err) {
           setError(errorMessage(err));
@@ -62,90 +69,86 @@ export function ProjectForm({
         }
       }}
     >
-      <label>
-        Project name
-        <input
-          class="input"
-          name="name"
-          required
-          maxLength={200}
-          defaultValue={project?.name}
-        />
-      </label>
-      <label>
-        Description
-        <RichText
-          name="description"
-          maxLength={10000}
-          defaultValue={project?.description ?? ""}
-          disabled={readOnly}
-          presence={descLive}
-        />
-      </label>
-      <label>
-        Track
-        <select
-          class="select"
-          aria-label="Track"
-          name="track"
-          value={track}
-          onChange={(e) => setTrack(e.currentTarget.value as typeof track)}
-        >
-          {BUILDSPACE_TRACKS.map((t) => (
-            <option>{t}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Stage
-        <select
-          class="select"
-          aria-label="Stage"
-          name="stage"
-          value={stage}
-          onChange={(e) => setStage(e.currentTarget.value as typeof stage)}
-        >
-          {BUILDSPACE_STAGES.map((t) => (
-            <option>{t}</option>
-          ))}
-        </select>
-      </label>
-      <fieldset>
-        <legend>Mentors · choose up to two</legend>
-        {b.mentors.length ? (
-          b.mentors.map((m) => (
-            <label class="bs-check">
-              <input
-                type="checkbox"
-                name="mentors"
-                value={m.id}
-                defaultChecked={project?.mentorIds.includes(m.id)}
-              />
-              {m.name} · {m.org}
-              {!m.available && <span class="bs-muted"> · unavailable</span>}
-              {m.maxProjects !== null && <span class="bs-muted"> · {m.load}/{m.maxProjects} projects</span>}
-            </label>
-          ))
-        ) : (
-          <p>
-            Add a mentor in <a href="/contacts">External Contacts</a> first.
-          </p>
-        )}
-      </fieldset>
-      <label>
-        Links · one per line
-        <textarea
-          class="textarea"
-          name="links"
-          rows={3}
-          defaultValue={project?.links.join("\n")}
-          placeholder="https://github.com/your-team/project"
-        />
-      </label>
-      {error && <Notice tone="negative">{error}</Notice>}
-      <button class="btn btn--primary" disabled={busy || readOnly}>
-        {busy ? "Saving…" : "Save project"}
-      </button>
+      <DrawerBody inert={busy}>
+        <div class="fields motion-list">
+          <Field id="bs-project-name" label="Project name">
+            <input class="input" name="name" required maxLength={200} defaultValue={project?.name} {...describe("bs-project-name")} />
+          </Field>
+          <Field id="bs-project-description" label="Description">
+            <RichText
+              name="description"
+              maxLength={10000}
+              defaultValue={project?.description ?? ""}
+              disabled={readOnly}
+              presence={descLive}
+              {...describe("bs-project-description")}
+            />
+          </Field>
+          <div class="fields-2">
+            <Field id="bs-project-track" label="Track">
+              <select
+                class="select"
+                name="track"
+                value={track}
+                onChange={(e) => setTrack(e.currentTarget.value as typeof track)}
+                {...describe("bs-project-track")}
+              >
+                {BUILDSPACE_TRACKS.map((t) => (
+                  <option>{t}</option>
+                ))}
+              </select>
+            </Field>
+            <Field id="bs-project-stage" label="Stage">
+              <select
+                class="select"
+                name="stage"
+                value={stage}
+                onChange={(e) => setStage(e.currentTarget.value as typeof stage)}
+                {...describe("bs-project-stage")}
+              >
+                {BUILDSPACE_STAGES.map((t) => (
+                  <option>{t}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <fieldset class="field bs-mentor-pick">
+            <legend class="field-label">Mentors, up to two</legend>
+            {b.mentors.length ? (
+              b.mentors.map((m) => (
+                <label class="check">
+                  <input type="checkbox" name="mentors" value={m.id} defaultChecked={project?.mentorIds.includes(m.id)} />
+                  <span>
+                    {[m.name, m.org].filter(Boolean).join(" · ")}
+                    {!m.available && <span class="muted"> · unavailable</span>}
+                    {m.maxProjects !== null && <span class="muted"> · {m.load}/{m.maxProjects} projects</span>}
+                  </span>
+                </label>
+              ))
+            ) : (
+              <p class="flush">
+                Add a mentor in <a href="/contacts">External Contacts</a> first.
+              </p>
+            )}
+          </fieldset>
+          <Field id="bs-project-links" label="Links" hint="One per line.">
+            <textarea
+              class="textarea"
+              name="links"
+              rows={3}
+              defaultValue={project?.links.join("\n")}
+              placeholder="https://github.com/your-team/project"
+              {...describe("bs-project-links", undefined, true)}
+            />
+          </Field>
+        </div>
+      </DrawerBody>
+      <DrawerFoot>
+        {error ? <FootError>{error}</FootError> : <span class="drawer-foot-note" />}
+        <button class="btn btn--primary" disabled={busy || readOnly}>
+          {busy ? "Saving…" : "Save project"}
+        </button>
+      </DrawerFoot>
     </form>
   );
 }
@@ -163,12 +166,14 @@ export function PersonForm({
   const newId = useRef(person?.id || crypto.randomUUID()).current;
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const typed = useTyped(busy);
   const [projectId, setProjectId] = useState(person?.projectId || "");
   const [fields, setFields] = useState<Record<string, string>>({});
   const projects = b.projects.filter((p) => !p.archivedAt || p.id === person?.projectId);
   return (
     <form
-      class="bs-form motion-list"
+      ref={typed.form}
+      class="drawer-form"
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy || readOnly) return;
@@ -191,6 +196,7 @@ export function PersonForm({
               email: String(f.get("email") || "").trim() || null,
             },
           });
+          typed.saved();
           saved();
         } catch (err) {
           setFields(fieldErrors(err));
@@ -200,88 +206,68 @@ export function PersonForm({
         }
       }}
     >
-      <label>
-        Builder name
-        <input
-          class="input"
-          name="name"
-          required
-          maxLength={200}
-          defaultValue={person?.name}
-        />
-      </label>
-      <label>
-        Project
-        <select
-          class="select"
-          aria-label="Project"
-          name="projectId"
-          required
-          value={projectId}
-          onChange={(e) => setProjectId(e.currentTarget.value)}
-        >
-          <option value="" disabled>
-            Choose a project
-          </option>
-          {projects.map((p) => (
-            <option value={p.id}>{p.name}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Joined on
-        <input
-          class="input"
-          type="date"
-          required
-          name="joinedOn"
-          defaultValue={person?.joinedOn || b.today}
-        />
-      </label>
-      <label>
-        Designation · optional
-        <input
-          class="input"
-          name="designation"
-          maxLength={80}
-          placeholder="Hardware lead, Designer, Founder…"
-          defaultValue={person?.designation || ""}
-        />
-      </label>
-      <label>
-        Pronouns · optional
-        <input class="input" name="pronouns" maxLength={40} defaultValue={person?.pronouns || ""} />
-      </label>
-      <label>
-        Email · optional
-        <input
-          class="input"
-          type="email"
-          name="email"
-          maxLength={254}
-          aria-invalid={fields.email ? true : undefined}
-          defaultValue={person?.email || ""}
-        />
-      </label>
-      <label>
-        Short bio · optional
-        <textarea class="textarea" name="bio" rows={3} maxLength={500} defaultValue={person?.bio || ""} />
-      </label>
-      <MemberPicker initial={person?.memberId ?? null} />
-      <label>
-        Discord user ID · optional
-        <input
-          class="input"
-          name="discordId"
-          inputMode="numeric"
-          pattern="[0-9]{17,20}"
-          defaultValue={person?.discordId || ""}
-        />
-      </label>
-      {error && <Notice tone="negative">{error}</Notice>}
-      <button class="btn btn--primary" disabled={busy || readOnly || !projects.length}>
-        {busy ? "Saving…" : "Save builder"}
-      </button>
+      <DrawerBody inert={busy}>
+        <div class="fields motion-list">
+          <Field id="bs-person-name" label="Builder name" error={fields.name}>
+            <input class="input" name="name" required maxLength={200} defaultValue={person?.name} {...describe("bs-person-name", fields.name)} />
+          </Field>
+          <div class="fields-2">
+            <Field id="bs-person-project" label="Project" error={fields.projectId}>
+              <select
+                class="select"
+                name="projectId"
+                required
+                value={projectId}
+                onChange={(e) => setProjectId(e.currentTarget.value)}
+                {...describe("bs-person-project", fields.projectId)}
+              >
+                <option value="" disabled>
+                  Choose a project
+                </option>
+                {projects.map((p) => (
+                  <option value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field id="bs-person-joined" label="Joined on" error={fields.joinedOn}>
+              <input class="input" type="date" required name="joinedOn" defaultValue={person?.joinedOn || b.today} {...describe("bs-person-joined", fields.joinedOn)} />
+            </Field>
+          </div>
+          <div class="fields-2">
+            <Field id="bs-person-role" label="Designation" error={fields.designation}>
+              <input
+                class="input"
+                name="designation"
+                maxLength={80}
+                placeholder="Hardware lead, Designer, Founder…"
+                defaultValue={person?.designation || ""}
+                {...describe("bs-person-role", fields.designation)}
+              />
+            </Field>
+            <Field id="bs-person-pronouns" label="Pronouns" error={fields.pronouns}>
+              <input class="input" name="pronouns" maxLength={40} defaultValue={person?.pronouns || ""} {...describe("bs-person-pronouns", fields.pronouns)} />
+            </Field>
+          </div>
+          <div class="fields-2">
+            <Field id="bs-person-email" label="Email" error={fields.email}>
+              <input class="input" type="email" name="email" maxLength={254} defaultValue={person?.email || ""} {...describe("bs-person-email", fields.email)} />
+            </Field>
+            <Field id="bs-person-discord" label="Discord user ID" error={fields.discordId}>
+              <input class="input" name="discordId" inputMode="numeric" pattern="[0-9]{17,20}" defaultValue={person?.discordId || ""} {...describe("bs-person-discord", fields.discordId)} />
+            </Field>
+          </div>
+          <MemberPicker initial={person?.memberId ?? null} />
+          <Field id="bs-person-bio" label="Short bio" error={fields.bio}>
+            <textarea class="textarea" name="bio" rows={3} maxLength={500} defaultValue={person?.bio || ""} {...describe("bs-person-bio", fields.bio)} />
+          </Field>
+        </div>
+      </DrawerBody>
+      <DrawerFoot>
+        {error ? <FootError>{error}</FootError> : <span class="drawer-foot-note" />}
+        <button class="btn btn--primary" disabled={busy || readOnly || !projects.length}>
+          {busy ? "Saving…" : "Save builder"}
+        </button>
+      </DrawerFoot>
     </form>
   );
 }
@@ -350,8 +336,10 @@ export function MemberPicker({ initial }: { initial: string | null }) {
           </button>
         </div>
       ) : (
-        <label>
-          Member record · optional
+        <label class="field">
+          <span class="field-label">
+            Member record
+          </span>
           <input
             class="input"
             type="search"
@@ -386,11 +374,11 @@ export function MemberPicker({ initial }: { initial: string | null }) {
                 onMouseDown={(e) => { e.preventDefault(); pick(m); }}
               >
                 <strong>{memberName(m)}</strong>
-                <span class="bs-muted">{[m.uw_email, m.major, m.grad_year].filter(Boolean).join(" · ")}</span>
+                <span class="muted small">{[m.uw_email, m.major, m.grad_year].filter(Boolean).join(" · ")}</span>
               </li>
             ))
           ) : (
-            <li class="bs-muted" role="option" aria-disabled="true" aria-selected={false}>No members match.</li>
+            <li class="muted small" role="option" aria-disabled="true" aria-selected={false}>No members match.</li>
           )}
         </ul>
       )}

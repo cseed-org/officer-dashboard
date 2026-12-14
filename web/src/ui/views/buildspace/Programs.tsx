@@ -4,13 +4,16 @@ import { can } from "../../../lib/session";
 import { useApi } from "../../../lib/api/useApi";
 import { HUES, type Hue } from "../../../lib/colors";
 import type { CurrentUser, Program, ProgramTrack } from "../../../lib/contracts";
-import { fmtDate, fmtShort } from "../../../lib/format";
+import { fmtDate, fmtShort, plural } from "../../../lib/format";
 import { setParams, useSearch } from "../../../lib/nav";
-import { Drawer } from "../../components/Drawer";
-import { Badge, DataTable, Field, describe, type Column } from "../../components/kit";
+import { Drawer, DrawerBody, DrawerFoot } from "../../components/Drawer";
+import { FootError } from "../../components/FormNote";
+import { Badge, DataTable, Field, PageActions, describe, type Column } from "../../components/kit";
 import { PeopleChip } from "../../components/PeopleTable";
+import { Toolbar, ToolbarSelect } from "../../components/Toolbar";
 import { Empty, ErrorState, Loading, Notice, errorMessage } from "../../components/states";
 import { leaveEntry, pushEntry } from "./history";
+import { useTyped } from "./typed";
 import { usePresence } from "../../../lib/live";
 import { RichText } from "../../richtext/RichText";
 import { RichTextView } from "../../richtext/RichTextView";
@@ -47,9 +50,23 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
   const [notice, setNotice] = useState("");
   const [managing, setManaging] = useState(false);
   const canEditPrograms = can(me, 'organization_settings');
-  if (programs.status === "loading" || tracks.status === "loading") return <Loading rows={6} label="Loading programs" />;
-  if (programs.status === "error") return <ErrorState error={programs.error} onRetry={programs.reload} />;
-  if (tracks.status === "error") return <ErrorState error={tracks.error} onRetry={tracks.reload} />;
+  const loaded = programs.status === "ready" && tracks.status === "ready";
+  // In the header with the first paint, like the other tabs' actions.
+  const actions = (
+    <PageActions>
+      {canEditPrograms && (
+        <button type="button" class="btn" data-manage-tracks disabled={!loaded} onClick={() => setManaging(true)}>
+          Manage tracks
+        </button>
+      )}
+      <button type="button" class="btn btn--primary" data-new-program disabled={!loaded} onClick={() => pushEntry({ pnew: "1" })}>
+        New program
+      </button>
+    </PageActions>
+  );
+  if (programs.status === "loading" || tracks.status === "loading") return <>{actions}<Loading rows={6} label="Loading programs" /></>;
+  if (programs.status === "error") return <>{actions}<ErrorState error={programs.error} onRetry={programs.reload} /></>;
+  if (tracks.status === "error") return <>{actions}<ErrorState error={tracks.error} onRetry={tracks.reload} /></>;
   const reload = () => {
     programs.reload();
     tracks.reload();
@@ -71,47 +88,42 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
   // Buildspace's history convention (buildspace/history.ts): opening pushes one entry and
   // closing steps back over it, so Back never reopens a closed drawer.
   const close = () => leaveEntry(CLOSED);
+  const when = (p: Program) => `${WEEKDAYS[p.weekday]}s · ${clock(p.startTime)}–${clock(addMinutes(p.startTime, p.durationMin))}`;
+  const dash = <span class="tt-quiet">—</span>;
   const columns: Column<Program>[] = [
     {
       key: "name",
       label: "Program",
       primary: true,
+      width: "20%",
+      title: (p) => p.name,
       render: (p) => (
-        <>
-          <button class="cell-title bs-title" data-program-open={p.id} onClick={() => pushEntry({ program: p.id })}>
-            {p.name}
-          </button>
-          {p.description && <span class="cell-sub">{plainText(p.description)}</span>}
-        </>
+        <button type="button" class="cell-title" data-program-open={p.id} onClick={() => pushEntry({ program: p.id })}>
+          {p.name}
+        </button>
       ),
     },
     {
-      key: "when",
-      label: "When",
-      render: (p) => (
-        <span class="bs-nowrap">
-          {WEEKDAYS[p.weekday]}s · {clock(p.startTime)}–{clock(addMinutes(p.startTime, p.durationMin))}
-        </span>
-      ),
+      key: "about",
+      label: "About",
+      width: "18%",
+      hideUnder: 1000,
+      title: (p) => plainText(p.description) || undefined,
+      render: (p) => (p.description ? <span class="tt-quiet">{plainText(p.description)}</span> : dash),
     },
-    { key: "location", label: "Location", render: (p) => p.location || <span class="muted">—</span> },
-    {
-      key: "dates",
-      label: "Dates",
-      render: (p) => (
-        <span class="bs-nowrap">
-          {fmtShort(p.startsOn)} – {fmtShort(p.endsOn)}
-        </span>
-      ),
-    },
+    { key: "when", label: "When", width: "22%", title: when, render: when },
+    { key: "location", label: "Location", width: "14%", hideUnder: 760, title: (p) => p.location || undefined, render: (p) => p.location || dash },
+    { key: "dates", label: "Dates", width: "13%", hideUnder: 1000, render: (p) => `${fmtShort(p.startsOn)} – ${fmtShort(p.endsOn)}` },
     {
       key: "next",
       label: "Next session",
+      width: "20%",
+      phone: "status",
       render: (p) => {
         const next = nextSession(p, now);
-        if (!next) return <span class="muted">—</span>;
+        if (!next) return dash;
         return (
-          <span class="bs-nowrap" data-next-session={next.on}>
+          <span data-next-session={next.on}>
             {fmtDate(next.on)} · {clock(next.start)}
             {next.exception?.kind === "move" && <> <Badge tone="info">Moved</Badge></>}
           </span>
@@ -120,32 +132,17 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
     },
   ];
   return (
-    <div class="stack" data-programs-panel>
+    <div class="tidy-list" data-programs-panel>
+      {actions}
       {notice && <Notice tone="positive">{notice}</Notice>}
-      <Notice tone="info">
-        Programs sync to the Weekly Programs Google calendar automatically; that calendar is read-only — make changes here.
-      </Notice>
-      <div class="bs-filters">
-        <label>
-          <span>Track</span>
-          <select class="select" aria-label="Filter by track" value={filter} onChange={(e) => setParams({ ptrack: e.currentTarget.value }, { replace: true })}>
-            <option value="">All tracks</option>
-            {trackList.map((t) => (
-              <option value={t.id}>{t.name}</option>
-            ))}
-          </select>
-        </label>
-        <div class="action-row">
-          {canEditPrograms && (
-            <button type="button" class="btn" data-manage-tracks onClick={() => setManaging(true)}>
-              Manage tracks
-            </button>
-          )}
-          <button type="button" class="btn btn--primary" data-new-program onClick={() => pushEntry({ pnew: "1" })}>
-            New program
-          </button>
-        </div>
-      </div>
+      <Toolbar>
+        <ToolbarSelect aria-label="Filter by track" data-filter-set={filter ? "" : undefined} value={filter} onChange={(e) => setParams({ ptrack: e.currentTarget.value }, { replace: true })}>
+          <option value="">All tracks</option>
+          {trackList.map((t) => (
+            <option value={t.id}>{t.name}</option>
+          ))}
+        </ToolbarSelect>
+      </Toolbar>
       {groups.length === 0 ? (
         <Empty title="No programs yet">
           {filter ? "No programs in this track. Clear the filter or add one." : "Add the first weekly program; it will sync to the Weekly Programs calendar."}
@@ -156,11 +153,15 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
             <h3 class="subhead">
               <PeopleChip hue={asHue(g.track.hue)}>{g.track.name}</PeopleChip>
             </h3>
-            <DataTable rows={g.programs} columns={columns} rowKey={(p) => p.id} caption={`${g.track.name} programs`} bs />
+            <DataTable compact rows={g.programs} columns={columns} rowKey={(p) => p.id} caption={`${g.track.name} programs`} phoneLine={when} onOpen={(p) => pushEntry({ program: p.id })} />
           </section>
         ))
       )}
-      <Drawer id="program-form" open={creating} onClose={close} title="New program" eyebrow="Programs">
+      <div class="list-foot">
+        <span role="status">{plural(shown.length, "program")}</span>
+        <span>Programs sync to the Weekly Programs Google calendar. That calendar is read-only: make changes here.</span>
+      </div>
+      <Drawer id="program-form" popup flush open={creating} onClose={close} title="New program">
         {creating && (
           <ProgramForm
             tracks={trackList}
@@ -172,7 +173,7 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
           />
         )}
       </Drawer>
-      <Drawer id="program-detail" record="program" open={!!openProgram} onClose={close} title={openProgram?.name ?? "Program"} eyebrow="Program" size="lg">
+      <Drawer id="program-detail" popup flush record="program" open={!!openProgram} onClose={close} title={openProgram?.name ?? "Program"} size="lg">
         {openProgram && (
           <ProgramDetail
             key={`${openProgram.id}:${openProgram.updatedAt}`}
@@ -198,6 +199,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
   const [error, setError] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const typed = useTyped(busy);
   const descLive = usePresence(program ? `program:${program.id}` : null, "description");
   // Changing the weekday or shortening the dates drops skips and moves that no longer fall on a
   // session (the server prunes them on save), so say so before saving.
@@ -205,7 +207,8 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
   const stranded = program && schedule.startsOn && schedule.endsOn ? strandedExceptions(program, schedule) : [];
   return (
     <form
-      class="stack"
+      ref={typed.form}
+      class="drawer-form"
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
@@ -234,6 +237,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
           if (program) await api("programUpdate", { params: { id: program.id }, body });
           else await api("programCreate", { body });
           descLive?.saved(body.description);
+          typed.saved();
           saved();
         } catch (err) {
           setFields(fieldErrors(err));
@@ -243,10 +247,12 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
         }
       }}
     >
+      <DrawerBody inert={busy}>
+      <div class="fields">
       <Field id="pg-name" label="Program name" error={fields.name}>
         <input class="input" name="name" required maxLength={200} defaultValue={program?.name} {...describe("pg-name", fields.name)} />
       </Field>
-      <div class="grid-fields">
+      <div class="fields-2">
         <Field id="pg-track" label="Track" error={fields.trackId}>
           <select class="select" name="trackId" defaultValue={program?.trackId ?? tracks[0]?.id} {...describe("pg-track", fields.trackId)}>
             {tracks.map((t) => (
@@ -268,7 +274,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
           </select>
         </Field>
       </div>
-      <div class="grid-fields">
+      <div class="fields-2">
         <Field id="pg-start" label="Start time · PT" error={fields.startTime}>
           <input class="input" type="time" name="startTime" required defaultValue={program?.startTime ?? "18:00"} {...describe("pg-start", fields.startTime)} />
         </Field>
@@ -276,10 +282,10 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
           <input class="input" type="number" name="durationMin" required min={1} max={1440} step={1} defaultValue={program?.durationMin ?? 60} {...describe("pg-duration", fields.durationMin)} />
         </Field>
       </div>
-      <Field id="pg-location" label="Location" error={fields.location} optional>
+      <Field id="pg-location" label="Location" error={fields.location}>
         <input class="input" name="location" maxLength={500} defaultValue={program?.location} {...describe("pg-location", fields.location)} />
       </Field>
-      <div class="grid-fields">
+      <div class="fields-2">
         <Field id="pg-starts" label="First date" error={fields.startsOn}>
           <input
             class="input"
@@ -303,7 +309,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
           />
         </Field>
       </div>
-      <Field id="pg-description" label="Description" error={fields.description} optional>
+      <Field id="pg-description" label="Description" error={fields.description}>
         <RichText name="description" maxLength={10000} defaultValue={program?.description ?? ""} presence={descLive} {...describe("pg-description", fields.description, true)} />
       </Field>
       {stranded.length > 0 && (
@@ -314,17 +320,19 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
           </span>
         </Notice>
       )}
-      {error && <Notice tone="negative">{error}</Notice>}
-      <div class="action-row">
-        <button class="btn btn--primary" disabled={busy || !tracks.length}>
-          {busy ? "Saving…" : "Save program"}
-        </button>
+      </div>
+      </DrawerBody>
+      <DrawerFoot>
+        {error ? <FootError>{error}</FootError> : <span class="drawer-foot-note" />}
         {cancel && (
-          <button type="button" class="btn" onClick={cancel}>
+          <button type="button" class="btn" disabled={busy} onClick={() => typed.leave(cancel)}>
             Cancel
           </button>
         )}
-      </div>
+        <button class="btn btn--primary" disabled={busy || !tracks.length}>
+          {busy ? "Saving…" : "Save program"}
+        </button>
+      </DrawerFoot>
     </form>
   );
 }
@@ -384,6 +392,7 @@ function ProgramDetail({
     }
   };
   return (
+    <DrawerBody>
     <div class="stack" data-program-detail={program.id}>
       <p class="page-sub">
         {track && <PeopleChip hue={asHue(track.hue)}>{track.name}</PeopleChip>} {WEEKDAYS[program.weekday]}s · {clock(program.startTime)}–
@@ -430,6 +439,7 @@ function ProgramDetail({
         )}
       </section>
     </div>
+    </DrawerBody>
   );
 }
 
@@ -585,7 +595,7 @@ function MoveForm({
       <Field id={`${id}-end`} label="End · PT" hint="Before the start means the next morning.">
         <input class="input" type="time" name="end" required defaultValue={session.end} {...describe(`${id}-end`, undefined, true)} />
       </Field>
-      <Field id={`${id}-location`} label="Location" optional>
+      <Field id={`${id}-location`} label="Location">
         <input class="input" name="location" maxLength={500} defaultValue={session.location} id={`${id}-location`} />
       </Field>
       <div class="action-row">

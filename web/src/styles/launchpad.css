@@ -2,21 +2,18 @@
    (docs/launchpad-cohorts.md). Built from the existing tokens; no new colours. */
 
 .lp-cohort-bar {display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;}
-.lp-cohort-select .select {width: auto; min-width: 180px; max-width: 100%; font-weight: 600;}
+.lp-cohort-select .select {width: auto; min-width: 180px; max-width: 100%; height: var(--ctl-tool); min-height: var(--ctl-tool); padding-block: 0; border-color: var(--line); font-size: var(--fs-13); font-weight: 600;}
+.lp-cohort-bar :is(.btn, .row-menu-btn) {min-height: var(--ctl-tool); height: var(--ctl-tool);}
 .lp-cohort-dates {font-size: 12px;}
 
 /* Archived and unavailable rows stay readable but step back. */
-.bs-table tr.lp-muted-row > td {color: var(--muted);}
-.bs-table tr.lp-muted-row .bs-title {color: var(--muted);}
-.bs-table td .badge {margin-top: 4px;}
+.tt tr.lp-muted-row > td, .tt tr.lp-muted-row :is(.cell-title, .person-name, .bs-link) {color: var(--muted);}
 
-.lp-archived-toggle {display: flex !important; align-items: center; gap: 8px; align-self: end; min-height: 36px; font-size: 12px; cursor: pointer;}
-.lp-archived-toggle input, .lp-switch input {width: 16px; height: 16px; accent-color: var(--accent); margin: 0;}
-
-.lp-account-chip {display: block; margin-top: 4px;}
 .lp-switch {display: inline-flex; align-items: center; gap: 8px; cursor: pointer;}
-.lp-cap {width: 76px; min-height: 30px; padding: 3px 8px; font-variant-numeric: tabular-nums;}
-.lp-copy {display: block; margin-top: 4px; font-size: 12px;}
+.lp-switch input {width: 16px; height: 16px; accent-color: var(--accent); margin: 0;}
+.lp-portal {display: inline-flex; align-items: center; gap: 8px;}
+.lp-cap {width: 64px; height: var(--ctl-tool); min-height: 0; padding: 3px 8px; font-size: var(--fs-13); font-variant-numeric: tabular-nums;}
+.lp-invite-name {overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap;}
 
 .lp-visibility {font-size: var(--fs-12); color: var(--muted); border: 1px solid var(--line); border-radius: var(--radius-control, 4px); padding: 1px 6px; white-space: nowrap;}
 .lp-visibility[data-visibility="team"] {border-color: color-mix(in srgb, var(--c-green) 45%, var(--line));}
@@ -47,7 +44,16 @@
 @media (prefers-reduced-motion: reduce) {
   .lp-picker-list {animation: none;}
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
+  /* On a phone the chip and what to do about it share the end of the row. */
+  .tt .lp-portal {flex-direction: column; align-items: flex-end; gap: 4px;}
+  /* An invite's row ends in its status, over what can be done about it. */
+  .tidy-people [data-invites-table] > .tt-wrap .tt td.tt-phone-status {grid-row: 1; align-self: end;}
+  [data-invites-table] .tt td.tt-phone-figure {grid-row: 2;}
+  /* Under the name, past the avatar. It wraps: an error is read whole. */
+  [data-invites-table] .tt .tt-line {padding-left: 46px; white-space: normal; overflow-wrap: anywhere;}
+  /* The mentor, and that they have no account yet, is read whole before it is applied. */
+  [data-auto-assign-table] .tt .tt-line {white-space: normal; overflow-wrap: anywhere;}
   .lp-cohort-bar {width: 100%;}
   .lp-cohort-select {flex: 1 1 auto;}
   .lp-cohort-select .select {width: 100%;}

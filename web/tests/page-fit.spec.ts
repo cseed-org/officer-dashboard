@@ -70,8 +70,9 @@ test('no page scrolls sideways on a wide screen, whatever the sidebar, and no co
   test.setTimeout(240_000);
   await devSignIn(page, { as: 'coordinator' }, '/');
   const WIDTHS = [1280, 1440, 1600, 1920, 1960, 2048, 2200, 2360, 2560, 2920, 3840];
-  const tables = ['/events', '/members', '/analytics?tab=events', '/officers', '/contacts', '/finance', '/finance?tab=periods', '/finance?tab=budgets', '/finance?tab=reports', '/design?view=list', '/design?view=mine'];
-  for (const path of [...tables, '/analytics', '/design', '/buildspace-launchpad']) {
+  const tables = ['/events', '/members', '/analytics?tab=events', '/officers', '/contacts', '/finance', '/finance?tab=periods', '/finance?tab=budgets', '/finance?tab=reports', '/design?view=list', '/design?view=mine',
+    '/buildspace-launchpad', '/buildspace-launchpad?tab=projects', '/buildspace-launchpad?tab=mentors', '/buildspace-launchpad?tab=invites'];
+  for (const path of [...tables, '/analytics', '/design', '/buildspace-launchpad?view=cards', '/buildspace-launchpad?tab=projects&view=cards', '/buildspace-launchpad?tab=projects&view=board', '/buildspace-launchpad?tab=programs']) {
     await page.goto(path);
     await settle(page);
     if (tables.includes(path)) await expect(page.locator('#main :is(.tt, .fin-table):visible').first(), path).toBeVisible();
@@ -145,36 +146,32 @@ test('names in the officers and contacts lists have the room they need at every 
 });
 
 test('the headings of the Buildspace roster stay at the top of the window', async ({ page }, info) => {
-  test.skip(info.project.name !== 'desktop', 'on smaller screens the table scrolls sideways in its box');
+  test.skip(info.project.name !== 'desktop', 'a wide screen is enough');
   await page.setViewportSize({ width: 1440, height: 600 });
   await devSignIn(page, { as: 'coordinator' }, '/buildspace-launchpad?tab=people');
   await settle(page);
-  const heading = page.getByRole('columnheader', { name: 'Builder / project' });
+  const heading = page.getByRole('columnheader', { name: 'Builder', exact: true });
   await expect(heading).toBeVisible();
-  await page.locator('.bs-table tbody tr').nth(8).evaluate((row) => row.scrollIntoView());
+  await page.locator('.tt tbody tr').nth(8).evaluate((row) => row.scrollIntoView());
   await expect.poll(async () => Math.round((await heading.boundingBox())!.y)).toBe(0);
 });
 
-test('a Buildspace table that is too wide for its box scrolls in it', async ({ page }, info) => {
-  test.skip(info.project.name !== 'desktop', 'smaller screens always scroll it');
+test('long names in a Buildspace table are cut short, and the table stays in its box', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one browser covers it');
   await page.setViewportSize({ width: 1280, height: 800 });
   await devSignIn(page, { as: 'coordinator' }, '/buildspace-launchpad?tab=people');
   await settle(page);
-  const box = page.locator('.bs-wrap').first();
-  const state = () => box.evaluate((el) => [getComputedStyle(el).overflowX, el.scrollWidth > el.clientWidth + 1]);
-  await expect.poll(state).toEqual(['clip', false]);
+  const table = page.locator('#bs-panel .tt');
   // Long names, in the widest sidebar.
   await page.evaluate(() => {
     document.documentElement.dataset.sidebar = 'wide';
     document.documentElement.style.setProperty('--sidebar', '320px');
-    for (const el of document.querySelectorAll('.bs-table tbody tr:first-child :is(.bs-title, .bs-partner)')) el.textContent = 'Wolfeschlegelsteinhausen Featherstonehaugh';
-    for (const el of document.querySelectorAll<HTMLElement>('.bs-table tbody tr:first-child td')) el.style.whiteSpace = 'nowrap';
+    for (const el of document.querySelectorAll('#bs-panel .tt tbody tr:first-child td:nth-child(-n+5):not(:first-child)')) el.textContent = 'Wolfeschlegelsteinhausen Featherstonehaugh';
   });
-  await expect.poll(state).toEqual(['auto', true]);
-  await box.evaluate((el) => el.scrollTo(el.scrollWidth, 0));
-  const edge = (await box.boundingBox())!;
-  const last = (await page.getByRole('columnheader', { name: 'Activity' }).boundingBox())!;
-  expect(last.x + last.width).toBeLessThanOrEqual(edge.x + edge.width + 1);
+  await expect.poll(() => table.evaluate((el) => {
+    const box = el.parentElement!;
+    return { past: box.scrollWidth - box.clientWidth, cut: el.querySelector('tbody td:nth-child(2)')!.scrollWidth > el.querySelector('tbody td:nth-child(2)')!.clientWidth };
+  })).toEqual({ past: 0, cut: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
 

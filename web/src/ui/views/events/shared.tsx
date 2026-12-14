@@ -74,12 +74,12 @@ export const tentativeRange = (e: Pick<EventListItem, 'tentativeFrom' | 'tentati
 export function EventWhen({ e }: { e: Pick<EventListItem, 'startsAt' | 'endsAt' | 'tentativeFrom' | 'tentativeTo'> }) {
   if (isTentative(e)) {
     return (
-      <span class="bs-nowrap" data-tentative-range>
+      <span data-tentative-range>
         {tentativeRange(e)} <Badge tone="attention">Tentative</Badge>
       </span>
     );
   }
-  return <span class="bs-nowrap">{whenShort(e.startsAt, e.endsAt)}</span>;
+  return <span>{whenShort(e.startsAt, e.endsAt)}</span>;
 }
 
 /** Sort for the list: upcoming soonest first, then past most recent first. A tentative event is upcoming until its range ends. */

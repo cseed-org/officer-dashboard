@@ -149,7 +149,7 @@ function ScheduleDetails({
               </select>
             </label>
             <label>
-              Due time · optional
+              Due time
               <input
                 class="input"
                 type="time"

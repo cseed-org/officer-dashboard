@@ -152,7 +152,7 @@ function CohortForm({ cohort, saved }: { cohort?: LaunchpadCohort; saved: (c: La
         <input class="input" type="date" name="startsOn" required defaultValue={cohort?.startsOn ?? pacificToday()} />
       </label>
       <label>
-        Ends on · optional
+        Ends on
         <input class="input" type="date" name="endsOn" defaultValue={cohort?.endsOn ?? ""} />
       </label>
       {error && <Notice tone="negative">{error}</Notice>}
