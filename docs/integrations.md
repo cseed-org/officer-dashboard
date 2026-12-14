@@ -415,8 +415,8 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   makes Luma post `event.updated`, `event.canceled`, `guest.registered` and `guest.updated` to
   `POST /api/hooks/luma`, signed with a secret saved as `luma-webhook-secret`; deliveries are
   verified, deduplicated by `Webhook-Id`, and older than 5 minutes refused. A change made on
-  Luma applies unless the dashboard's edit is newer (last writer wins); both cases are in the
-  event's history. The event page lists the guests with approve and decline; guests are
+  Luma applies unless the dashboard's edit is newer or still waits to be sent (last writer wins);
+  both cases are in the event's history. The event page lists the guests with approve and decline; guests are
   matched to members by email and copied into the event's attendance. Switching from Free to
   Plus adopts upcoming published events that already link to Luma, by their Luma id, without
   changing them. A link Luma cannot resolve is shown as an error on the event until an officer

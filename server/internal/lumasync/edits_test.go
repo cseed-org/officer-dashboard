@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -118,5 +119,60 @@ func TestAQueuedPushStopsWhenTheEventNoLongerQualifies(t *testing.T) {
 	e.s.Pass(e.ctx)
 	if updates != 1 {
 		t.Fatalf("published again: %d updates", updates)
+	}
+}
+
+// Luma's echo of an earlier push does not undo an edit that waits to be sent.
+func TestAnEchoDoesNotUndoAnEditWaitingToBeSent(t *testing.T) {
+	e, mock := plusEnv(t)
+	e.plan(PlanPlus)
+	e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+	e.saved("ev-1", nil)
+	e.s.Pass(e.ctx)
+	echo := mock.EventJSON(*e.view("ev-1").LumaEventID)
+	e.now = e.now.Add(time.Minute)
+	e.edit("ev-1", store.EventPatch{Name: text("Edit B")})
+	if got := e.apply("echo", "event.updated", echo, e.now.Add(2*time.Second)); got != "dashboard newer" || e.get("ev-1").Name != "Edit B" {
+		t.Fatalf("%s: name %q", got, e.get("ev-1").Name)
+	}
+	e.s.Pass(e.ctx)
+	if b := mock.Last("POST /v1/events/update"); b == nil || b["name"] != "Edit B" {
+		t.Fatalf("sent %v", b)
+	}
+}
+
+// A webhook that finds a push waiting or running records the conflict and leaves the push alone:
+// it is not repeated, and a failed one keeps its wait.
+func TestAWebhookLeavesAWaitingPushAlone(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		e, h := hookedEnv(t)
+		e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+		e.saved("ev-1", nil)
+		e.s.Pass(e.ctx)
+		updates, hooks := 0, 0
+		hook := func() {
+			hooks++
+			e.apply(fmt.Sprint("hook-", hooks), "event.updated", map[string]any{"id": "evt-ev-1", "name": "On Luma"}, e.now)
+		}
+		h.update = func(Event) error {
+			updates++
+			hook()
+			if fails {
+				return errors.New("Luma is down")
+			}
+			return nil
+		}
+		e.edit("ev-1", store.EventPatch{Name: text("Edited")})
+		e.s.Pass(e.ctx)
+		if fails {
+			hook()
+		}
+		e.s.Pass(e.ctx)
+		if updates != 1 || e.get("ev-1").Name != "Edited" {
+			t.Errorf("push fails %v: sent %d times, name %q", fails, updates, e.get("ev-1").Name)
+		}
+		if got := e.scalar(`SELECT count(*) FROM audit_log WHERE action = 'event.luma_conflict'`); got != int64(hooks) {
+			t.Errorf("push fails %v: %v conflicts in the history, want %d", fails, got, hooks)
+		}
 	}
 }
