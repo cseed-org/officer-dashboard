@@ -284,3 +284,31 @@ func TestSessionsSlideWhenHalfExpired(t *testing.T) {
 		t.Error("stale cookie should be cleared")
 	}
 }
+
+// A session that cannot be read is a server fault, not a sign-out; what needs no officer session goes on.
+func TestSessionLookupFailureIsAServerError(t *testing.T) {
+	e := discordEnv(t, `{"id":"100000000000000002","username":"priya"}`, nil)
+	e.cfg.Static = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	e.srv = New(e.cfg)
+	e.h = e.srv.Handler()
+	who := e.officer()
+	e.exec(`ALTER TABLE team_permissions RENAME TO team_permissions_away`)
+	for _, path := range []string{"/api/me", "/api//events"} {
+		r := e.get(path, who)
+		expectStatus(t, path, r, 500)
+		if len(setCookies(r)) != 0 {
+			t.Errorf("%s changed the session cookie", path)
+		}
+	}
+	for path, want := range map[string]int{"/api/health": 200, "/": 200, "/login": 200, "/auth/login": 302, "/api/portal/me": 401, "/api/agent/jobs": 401} {
+		expectStatus(t, path, e.get(path, who), want)
+	}
+	expectStatus(t, "no session at all", e.get("/api/me", anon), 401)
+	cs, state := startLogin(t, e, "/")
+	cb := e.get("/auth/callback?code=good-code&state="+state, actor{cookie: who.cookie, cookies: cs})
+	if cookieNamed(setCookies(cb), e.srv.sessionCookieName()) == nil {
+		t.Errorf("callback → %d %s, no session", cb.Status, cb.Header.Get("Location"))
+	}
+	e.exec(`ALTER TABLE team_permissions_away RENAME TO team_permissions`)
+	expectStatus(t, "the session outlives the failure", e.get("/api/me", who), 200)
+}
