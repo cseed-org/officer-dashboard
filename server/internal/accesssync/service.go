@@ -112,7 +112,9 @@ func (s *Service) Start(ctx context.Context) {
 		defer hourly.Stop()
 		defer poll.Stop()
 		var seen int64 = -1
+		var began time.Time
 		run := func() {
+			began = time.Now()
 			if g, err := s.DB.Read().AccessSyncGeneration(ctx); err == nil {
 				seen = g
 			}
@@ -132,8 +134,9 @@ func (s *Service) Start(ctx context.Context) {
 			}
 			wait := time.Hour
 			for _, at := range ends {
-				if d := time.Until(at); d > 0 {
-					wait = min(wait, d)
+				// One that ended while the last run was busy is due now; an older one, that run saw.
+				if at.After(began) {
+					wait = min(wait, time.Until(at))
 				}
 			}
 			if !retry.Stop() {
