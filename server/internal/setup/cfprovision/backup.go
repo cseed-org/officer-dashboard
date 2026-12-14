@@ -342,7 +342,7 @@ func secretWriteFailure(err error) error {
 	if errors.As(err, &ce) {
 		messages := make([]string, len(ce.Codes))
 		for i := range messages {
-			messages[i] = "Worker secret request failed"
+			messages[i] = "message withheld: it may echo a secret"
 		}
 		return &cfapi.Error{Method: ce.Method, Path: ce.Path, Status: ce.Status, Codes: ce.Codes, Messages: messages}
 	}

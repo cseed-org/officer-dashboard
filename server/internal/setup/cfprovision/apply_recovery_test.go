@@ -346,7 +346,7 @@ func TestUploadErrorNeverEchoesTheBearer(t *testing.T) {
 		Status: 400, Code: 10021, Message: strings.Repeat("x", 280) + testBearer})
 	_, err := r.apply(context.Background())
 	var rej *RejectedError
-	if !errors.As(err, &rej) || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "10021") {
+	if !errors.As(err, &rej) || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "10021") || !strings.Contains(err.Error(), "message withheld") {
 		t.Fatalf("err = %v", err)
 	}
 	if strings.Contains(errText(err)+r.out.String(), testBearer[:8]) {
