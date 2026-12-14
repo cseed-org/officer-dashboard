@@ -287,12 +287,15 @@ func (q *Queries) prepared(ctx context.Context, query string) (*sql.Stmt, error)
 		return nil, err
 	}
 	q.cache.mu.Lock()
-	defer q.cache.mu.Unlock()
-	if first := q.cache.stmts[query]; first != nil {
-		_ = stmt.Close()
+	first := q.cache.stmts[query]
+	if first == nil {
+		q.cache.stmts[query] = stmt
+	}
+	q.cache.mu.Unlock()
+	if first != nil {
+		_ = stmt.Close() // can wait for a busy connection too
 		return first, nil
 	}
-	q.cache.stmts[query] = stmt
 	return stmt, nil
 }
 
