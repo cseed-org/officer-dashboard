@@ -182,6 +182,7 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/admin/audit` | `audit_log_and_tokens` | `AuditLogQuery` | — | `AuditLogResponse` |
 | GET | `/api/admin/access-sync` | `approve_sign_in_changes` | — | — | `AccessSyncStatus` |
 | POST | `/api/admin/access-sync/approve` | `approve_sign_in_changes` | — | `AccessSyncApproveRequest` | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/drift-checked` | `approve_sign_in_changes` | — | `AccessSyncDriftCheckedRequest` | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/pause` | `approve_sign_in_changes` | — | — | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/resume` | `approve_sign_in_changes` | — | — | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/restore` | `approve_sign_in_changes` | — | `AccessSyncRestoreRequest` | `AccessSyncOkResponse` |
@@ -745,6 +746,10 @@ call is made.
   the plan changes first, the approval is spent (`access.approval_expired`). Taking the group past
   900 rules, and a preview on a group named `Officers` or `Launchpad` or already holding rules
   that aren't plain emails, can't be approved.
+- **Checked by hand:** after the group changed outside the dashboard (`drift`) with nothing held,
+  POST `/drift-checked` names the group the person saw (`plan.groupFingerprint`) and takes it as the
+  dashboard's own last state; 409 if it changed since. It is audited as `access.drift_checked`, and
+  a later hand edit sets `drift` again. With changes held, approving them settles it instead.
 - **Take over** (owners only, in the browser: never anyone else, an agent or a service token). The
   one exception to "only emails it added": after a restore an owner may record emails that are in
   the group with no record as the dashboard's own. `takeOver` in the status lists the candidates
@@ -822,7 +827,7 @@ call is made.
 - **Audit** (`entity_type` `access_sync`, readable on `/api/admin/audit`): `access.added`,
   `access.removed`, `access.revoked`, `access.revoke_skipped`, `access.revoke_failed`,
   `access.revoke_cancelled`, `access.held`, `access.approved`, `access.paused`,
-  `access.resumed`, `access.drift`, `access.readded_by_hand`, `access.restore_requested`,
+  `access.resumed`, `access.drift`, `access.drift_checked`, `access.readded_by_hand`, `access.restore_requested`,
   `access.unmanaged`, `access.grant_extended`, `access.approval_expired`, `access.taken_over`,
   `access.released`,
   `access.failing` and `access.recovered` (on change only). Alerts go through the failure

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/accesssync/accessfake"
+	"officerdashboard/internal/store"
 )
 
 var jsonUnmarshal = json.Unmarshal
@@ -776,5 +777,59 @@ func TestChipsSayHeldOnlyForWhatTheHoldStops(t *testing.T) {
 		if got := x.For(&c.email, c.wanted).State; got != c.want {
 			t.Errorf("%s: %s, want %s", c.email, got, c.want)
 		}
+	}
+}
+
+// "I have checked it" takes the group as that person saw it for the dashboard's baseline.
+func TestDriftChecked(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	drift := func() bool {
+		st := e.state()
+		return Summarize(true, st, testGroup, nil, "", e.clock).State == SummaryDrift
+	}
+	allow := func(*store.Queries) (string, error) { return "user-leadership", nil }
+	check := func(fp string) error { return e.svc.DriftChecked(context.Background(), fp, allow) }
+	seen := func() string { p, _ := e.svc.LastPlan(); return p.GroupFingerprint }
+
+	if err := check(seen()); err == nil {
+		t.Fatal("nothing to check, yet accepted")
+	}
+	e.fake.HandAdd(`{"email":{"email":"stranger@example.org"}}`)
+	e.setEmail("user-marcus", "marcus@example.org") // the pass that finds the edit also writes
+	if _ = e.pass(); !drift() {
+		t.Fatal("setup: no drift")
+	}
+	before := seen()
+	e.fake.HandRemove("stranger@example.org")
+	_ = e.pass()
+	if err := check(before); err == nil || !drift() {
+		t.Fatalf("accepted a group that has changed since: %v", err)
+	}
+	denied := errors.New("denied")
+	if err := e.svc.DriftChecked(context.Background(), seen(), func(*store.Queries) (string, error) { return "", denied }); !errors.Is(err, denied) || !drift() {
+		t.Fatalf("not authorized, yet: %v", err)
+	}
+	if err := check(seen()); err != nil {
+		t.Fatal(err)
+	}
+	if _ = e.pass(); drift() || len(e.audits("access.drift_checked")) != 1 {
+		t.Fatalf("still drift, or not audited: %+v", e.state())
+	}
+	// A removal goes through again, and a later hand edit warns again.
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	if _ = e.pass(); has(e.fake.Emails(), "priya@example.org") {
+		t.Fatalf("group = %v, held %v", e.fake.Emails(), e.heldGuards())
+	}
+	e.fake.HandAdd(`{"email":{"email":"other@example.org"}}`)
+	if _ = e.pass(); !drift() {
+		t.Fatal("a later hand edit raised nothing")
+	}
+	// Removals held for the edit wait for Approve, not for this.
+	e.later(25 * time.Hour)
+	e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`)
+	_ = e.pass()
+	if err := check(seen()); err == nil || !sameSet(e.heldGuards(), "G5") {
+		t.Fatalf("accepted with removals held: %v", e.heldGuards())
 	}
 }

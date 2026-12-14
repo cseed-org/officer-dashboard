@@ -1348,6 +1348,8 @@ export const AccessSyncStatus = z.object({
 export type AccessSyncStatus = z.infer<typeof AccessSyncStatus>;
 /** POST /api/admin/access-sync/approve — Approve sign-in changes; names the held plan they reviewed (409 if it changed). */
 export const AccessSyncApproveRequest = z.object({ fingerprint: z.string().min(1).max(128) });
+/** POST /api/admin/access-sync/drift-checked — Approve sign-in changes; names the group they checked, plan.groupFingerprint (409 if it changed). */
+export const AccessSyncDriftCheckedRequest = z.object({ fingerprint: z.string().min(1).max(128) });
 /** POST /api/admin/access-sync/restore — put back an email someone removed in Cloudflare by hand. */
 export const AccessSyncRestoreRequest = z.object({ accessEmail: AccessEmail });
 export const AccessSyncOkResponse = z.object({ ok: z.literal(true), paused: z.boolean().optional() });
@@ -2680,6 +2682,7 @@ export const ENDPOINTS = {
   adminAudit: { method: 'GET', path: '/api/admin/audit', auth: 'audit_log_and_tokens', query: AuditLogQuery, response: AuditLogResponse },
   accessSyncStatus: { method: 'GET', path: '/api/admin/access-sync', auth: 'approve_sign_in_changes', response: AccessSyncStatus },
   accessSyncApprove: { method: 'POST', path: '/api/admin/access-sync/approve', auth: 'approve_sign_in_changes', body: AccessSyncApproveRequest, response: AccessSyncOkResponse },
+  accessSyncDriftChecked: { method: 'POST', path: '/api/admin/access-sync/drift-checked', auth: 'approve_sign_in_changes', body: AccessSyncDriftCheckedRequest, response: AccessSyncOkResponse },
   accessSyncPause: { method: 'POST', path: '/api/admin/access-sync/pause', auth: 'approve_sign_in_changes', response: AccessSyncOkResponse },
   accessSyncResume: { method: 'POST', path: '/api/admin/access-sync/resume', auth: 'approve_sign_in_changes', response: AccessSyncOkResponse },
   accessSyncRestore: { method: 'POST', path: '/api/admin/access-sync/restore', auth: 'approve_sign_in_changes', body: AccessSyncRestoreRequest, response: AccessSyncOkResponse },

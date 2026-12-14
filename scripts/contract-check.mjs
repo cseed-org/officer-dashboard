@@ -829,6 +829,8 @@ must((await call('officersList', { who: officer })).json.officers.every((o) => o
 await call('accessSyncStatus', { who: officer, expect: 403 });
 await call('accessSyncApprove', { who: officer, body: { fingerprint: 'x' }, expect: 403 });
 await call('accessSyncApprove', { who: syncOwner, body: { fingerprint: 'x' }, expect: 409 });
+await call('accessSyncDriftChecked', { who: officer, body: { fingerprint: 'x' }, expect: 403 });
+await call('accessSyncDriftChecked', { who: syncOwner, body: { fingerprint: 'x' }, expect: 409 });
 await call('accessSyncPause', { who: officer, expect: 403 });
 await call('accessSyncPause', { who: syncOwner, expect: 409 });
 await call('accessSyncResume', { who: syncOwner, expect: 409 });
@@ -1125,7 +1127,7 @@ const exceptions = {
   // Called here for the error only.
   errorOnly: {
     memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1,
-    accessSyncApprove: SYNC, accessSyncPause: SYNC, accessSyncResume: SYNC, accessSyncRestore: SYNC,
+    accessSyncApprove: SYNC, accessSyncDriftChecked: SYNC, accessSyncPause: SYNC, accessSyncResume: SYNC, accessSyncRestore: SYNC,
     accessSyncTakeOverPreview: SYNC, accessSyncTakeOver: SYNC, accessSyncRelease: SYNC,
     eventLumaRefresh: 'reads the event from Luma over the network: luma_test.go',
     eventLumaGuestSet: 'changes the guest on Luma, with a real API key: luma_test.go',

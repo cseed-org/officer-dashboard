@@ -337,3 +337,30 @@ func TestInviteChipUsesTheWorkersExpiryRule(t *testing.T) {
 		t.Fatalf("an eight-day-old invite with no expiry: %s", raw)
 	}
 }
+
+// "I have checked it": for Approve sign-in changes only, and only for the group that person saw.
+func TestAccessSyncDriftCheckedThroughTheAPI(t *testing.T) {
+	s := newSyncEnv(t)
+	d, owner := s.director(), s.as("user-leadership")
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	s.pass()
+	s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": s.mustOK(s.get("/api/admin/access-sync", owner)).str("held", "fingerprint")}, owner))
+	s.pass()
+	s.fake.HandAdd(`{"email":{"email":"stranger@example.org"}}`)
+	s.pass()
+	st := s.mustOK(s.get("/api/admin/access-sync", d))
+	if st.at("drift") != true || st.at("held") != nil {
+		t.Fatalf("setup: %s", st.Raw)
+	}
+	seen := map[string]any{"fingerprint": st.str("plan", "groupFingerprint")}
+	refused(t, "officer", s.post("/api/admin/access-sync/drift-checked", seen, s.officer()), "approve_sign_in_changes")
+	expectStatus(t, "another group", s.post("/api/admin/access-sync/drift-checked", map[string]any{"fingerprint": "stale"}, d), 409)
+	s.mustOK(s.post("/api/admin/access-sync/drift-checked", seen, d))
+	if st := s.mustOK(s.get("/api/admin/access-sync", d)); st.at("drift") != false {
+		t.Fatalf("after the check: %s", st.Raw)
+	}
+	if n := s.scalar(`SELECT count(*) FROM audit_log WHERE action='access.drift_checked' AND actor_user_id='user-director'`); n != int64(1) {
+		t.Fatalf("%v audit rows", n)
+	}
+	expectStatus(t, "twice", s.post("/api/admin/access-sync/drift-checked", seen, d), 409)
+}

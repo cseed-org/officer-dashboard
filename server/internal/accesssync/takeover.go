@@ -558,6 +558,36 @@ func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize A
 	})
 }
 
+// DriftChecked takes the group as a person saw it (its fingerprint) for the dashboard's own last
+// state, so a hand edit they checked stops needing attention. It calls nothing: the next read
+// still finds a later edit. While changes are held, approving them settles the edit instead.
+func (s *Service) DriftChecked(ctx context.Context, fingerprint string, authorize Authorize) error {
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	plan, _ := s.LastPlan()
+	err := s.DB.Write(ctx, func(w *store.Queries) error {
+		actor, err := authorize(w)
+		if err != nil {
+			return err
+		}
+		st, err := w.AccessSyncState(ctx)
+		if err != nil {
+			return err
+		}
+		if st.DriftAt == nil || st.HeldPlan != nil || plan == nil || plan.GroupFingerprint != fingerprint {
+			return refuse(409, "list_changed", "The group isn't as you saw it any more. Look again.")
+		}
+		if err := w.PatchAccessSyncState(ctx, store.AccessStatePatch{DriftAt: store.Clear[int64](), GroupFingerprint: store.Set(fingerprint)}); err != nil {
+			return err
+		}
+		return s.auditBy(ctx, w, actor, "access.drift_checked", "group", map[string]any{"group": fingerprint}, s.now().UnixMilli())
+	})
+	if err == nil {
+		s.Kick()
+	}
+	return err
+}
+
 // releasableRow is the taken-over row a release may forget, or the refusal its state calls for.
 func (s *Service) releasableRow(ctx context.Context, q *store.Queries, email string) (*store.AccessMember, error) {
 	members, err := q.AccessMembers(ctx)

@@ -387,6 +387,35 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   expect(errors).toEqual([]);
 });
 
+test('a group changed by hand needs attention until someone with Approve sign-in changes has checked it', async ({ page }) => {
+  const errors = watchErrors(page);
+  const seen = 'd'.repeat(64);
+  const changed = (canManage: boolean) => base({ drift: true, canManage, plan: emptyPlan({ drift: true, groupFingerprint: seen, unrecorded: ['stranger@example.org'] }) });
+  let current = changed(false);
+  const sent = await mockSync(page, () => current);
+  await devLogin(page, 'coordinator');
+  await page.goto('/officers');
+  await settle(page);
+  await expect(line(page)).toContainText('changed in Cloudflare by hand');
+  await page.goto(PANEL);
+  await settle(page);
+  const panel = settingsPanel(page, 'sign-in-list').locator('[data-access-sync]');
+  await expect(panel.locator('[data-access-drift]')).toBeVisible();
+  await expect(panel.locator('[data-access-drift-checked]')).toHaveCount(0);
+
+  current = changed(true);
+  await page.reload();
+  await settle(page);
+  await expect(panel.locator('[data-access-sync-summary]')).toHaveText('Changed by hand');
+  expect(await overflow(page)).toEqual([]);
+  current = base({ canManage: true });
+  await panel.getByRole('button', { name: 'I have checked it' }).click();
+  await expect(panel.locator('[data-access-sync-summary]')).toHaveText('On');
+  await expect(panel.locator('[data-access-drift]')).toHaveCount(0);
+  expect(sent).toEqual([{ path: '/api/admin/access-sync/drift-checked', body: { fingerprint: seen } }]);
+  expect(errors).toEqual([]);
+});
+
 test('after switch-on, emails the dashboard can’t remove stay visible, and invite grants show their age', async ({ page }) => {
   const errors = watchErrors(page);
   const plan = emptyPlan({ unrecorded: ['marcus@example.org', 'stranger@example.org'], byHand: ['riley.old@example.org'] });

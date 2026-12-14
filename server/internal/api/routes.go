@@ -239,6 +239,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /api/admin/audit", (*Ctx).adminAudit)
 	h("GET /api/admin/access-sync", (*Ctx).accessSyncStatus)
 	h("POST /api/admin/access-sync/approve", (*Ctx).accessSyncApprove)
+	h("POST /api/admin/access-sync/drift-checked", (*Ctx).accessSyncDriftChecked)
 	h("POST /api/admin/access-sync/pause", (*Ctx).accessSyncPause)
 	h("POST /api/admin/access-sync/resume", (*Ctx).accessSyncResume)
 	h("POST /api/admin/access-sync/restore", (*Ctx).accessSyncRestore)

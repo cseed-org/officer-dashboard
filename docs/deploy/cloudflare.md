@@ -428,6 +428,9 @@ How it stays safe:
   [take it over](#take-over-emails-after-a-restore).
 - Every write is read back. Anything unexpected **pauses** the sync and sends an alert; it never
   writes a second time to fix a surprise.
+- After you edit the group by hand, the **Cloudflare access** panel and the Officers page say so until
+  someone with **Approve sign-in changes** presses **I have checked it** (or approves the changes that
+  wait on it). Another edit raises it again.
 - Someone you remove from the group by hand stays removed and is flagged on the Officers page.
   Someone with **Approve sign-in changes** can press **Restore access** (an owner's email needs an owner).
 

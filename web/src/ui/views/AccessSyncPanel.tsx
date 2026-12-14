@@ -38,26 +38,28 @@ const PAUSED_REASON: Record<string, string> = {
 /**
  * The sync's state in one word and colour, the same in the panel's summary, the "Access sign-in
  * sync" row of Cloudflare connectors and the Access sync install step. Red for what the attention
- * rules count (paused, waiting for approval, failing, token expiring within 30 days); green when
+ * rules count (paused, waiting for approval, failing, changed by hand, token expiring within 30 days); green when
  * it runs; grey "To do" when the sync is not configured.
  */
-export type SyncState = { key: 'off' | 'paused' | 'waiting' | 'failing' | 'token' | 'on'; word: string; badge: string; attention: boolean };
+export type SyncState = { key: 'off' | 'paused' | 'waiting' | 'failing' | 'drift' | 'token' | 'on'; word: string; badge: string; attention: boolean };
 export function accessSyncState(s: AccessSyncStatus): SyncState {
   if (!s.configured) return { key: 'off', word: 'To do', badge: 'badge--neutral', attention: false };
   if (s.paused) return { key: 'paused', word: 'Paused', badge: 'badge--negative', attention: true };
   if (s.held || !s.started) return { key: 'waiting', word: 'Waiting for approval', badge: 'badge--negative', attention: true };
   if (s.failing) return { key: 'failing', word: 'Failing', badge: 'badge--negative', attention: true };
+  if (s.drift) return { key: 'drift', word: 'Changed by hand', badge: 'badge--negative', attention: true };
   if (s.token?.expiringSoon) return { key: 'token', word: 'Token expiring', badge: 'badge--negative', attention: true };
   return { key: 'on', word: 'On', badge: 'badge--positive', attention: false };
 }
 
-/** Why the sync needs someone, in a few words each: paused, changes held, failing, token expiring. Empty when it does not. */
+/** Why the sync needs someone, in a few words each: paused, changes held, failing, changed by hand, token expiring. Empty when it does not. */
 export function accessSyncAttention(s: AccessSyncStatus | null | undefined): string[] {
   if (!s?.configured) return [];
   const why: string[] = [];
   if (s.paused) why.push('paused');
   if (s.held) why.push(s.held.plan.preview ? 'ready to start, waiting for approval' : 'changes waiting for approval');
   if (s.failing) why.push(`failing since ${fmtDateTime(s.failingSince!)}`);
+  if (s.drift && !s.held) why.push('its group was changed in Cloudflare by hand');
   if (s.token?.expiringSoon) why.push('its token expires within 30 days');
   return why;
 }
@@ -231,6 +233,18 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
       )}
     </section>
   );
+  // Approving held changes settles the hand edit too, so this waits for nothing held.
+  const plan = s.plan;
+  const drift = s.drift && !held && (
+    <div class="notice notice--negative" role="status" data-access-drift>
+      <p>Someone changed this group in Cloudflare by hand. Check who is in it; until then the sync holds any removal.</p>
+      {s.canManage && plan && (
+        <button class="btn" disabled={busy} data-access-drift-checked onClick={() => run(() => api('accessSyncDriftChecked', { body: { fingerprint: plan.groupFingerprint } }))}>
+          I have checked it
+        </button>
+      )}
+    </div>
+  );
   const nextPass = s.plan && !held && (
     <section class="stack" data-access-plan>
       <Hn level={level}>Next pass</Hn>
@@ -314,6 +328,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
             {control}
           </SettingRow>
           {failed}
+          {drift}
           {heldReview}
           {nextPass}
           {missing}
@@ -341,6 +356,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
         </summary>
         <div class="stack">
           {facts}
+          {drift}
           {heldReview}
           {nextPass}
           {missing}
