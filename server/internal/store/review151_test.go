@@ -54,7 +54,7 @@ func TestReview151MigrationValidatesAndKeepsRejectedValues(t *testing.T) {
 // Finding 3: every way an owner's sign-in address changes is remembered for the sync's
 // owner protection, not only admin edits with a user.updated before-image.
 func TestReview151OwnerAddressesAreRememberedHoweverTheyChange(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "owner.db"))
+	db, err := OpenReady(filepath.Join(t.TempDir(), "owner.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

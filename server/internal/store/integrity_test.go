@@ -19,7 +19,7 @@ type tdb struct {
 
 func newTDB(t *testing.T) *tdb {
 	t.Helper()
-	d, err := Open(t.TempDir() + "/test.db")
+	d, err := OpenReady(t.TempDir() + "/test.db")
 	if err != nil {
 		t.Fatal(err)
 	}

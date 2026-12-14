@@ -6,7 +6,7 @@ import (
 )
 
 func TestBootstrapOwnerIsIdempotentAndIgnoredAfterTransfer(t *testing.T) {
-	db, err := Open(t.TempDir() + "/owner.db")
+	db, err := OpenReady(t.TempDir() + "/owner.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestBootstrapOwnerIsIdempotentAndIgnoredAfterTransfer(t *testing.T) {
 	}
 }
 func TestBootstrapOwnerUpsertsInactiveExistingAccount(t *testing.T) {
-	db, err := Open(t.TempDir() + "/owner.db")
+	db, err := OpenReady(t.TempDir() + "/owner.db")
 	if err != nil {
 		t.Fatal(err)
 	}

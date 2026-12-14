@@ -136,7 +136,7 @@ func TestOnlyOneFunctionWritesAccessEmail(t *testing.T) {
 
 // Every write of an input recomputes the result in the same transaction.
 func TestAccessEmailFollowsItsInputs(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "derive.db"))
+	db, err := OpenReady(filepath.Join(t.TempDir(), "derive.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

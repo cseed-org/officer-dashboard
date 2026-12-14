@@ -10,7 +10,7 @@ import (
 
 func teamsDB(t *testing.T) (*DB, context.Context) {
 	t.Helper()
-	db, err := Open(t.TempDir() + "/teams.db")
+	db, err := OpenReady(t.TempDir() + "/teams.db")
 	if err != nil {
 		t.Fatal(err)
 	}

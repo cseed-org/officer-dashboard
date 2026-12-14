@@ -41,7 +41,7 @@ func TestAccessSyncTakeOverMigrationIsAdditive(t *testing.T) {
 // Release forgets only a taken-over row that is still only recorded: never one a pass is
 // removing, one marked removed by hand, or one that wasn't taken over.
 func TestReleaseForgetsOnlyARecordedTakeOver(t *testing.T) {
-	db, err := Open(t.TempDir() + "/release.db")
+	db, err := OpenReady(t.TempDir() + "/release.db")
 	if err != nil {
 		t.Fatal(err)
 	}

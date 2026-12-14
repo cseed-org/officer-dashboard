@@ -8,7 +8,7 @@ import (
 )
 
 func TestOAuthRefreshHistoryLifecycle(t *testing.T) {
-	db, err := Open(t.TempDir() + "/oauth.db")
+	db, err := OpenReady(t.TempDir() + "/oauth.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestOAuthRefreshHistoryLifecycle(t *testing.T) {
 }
 
 func TestOAuthUnusedClientRowCap(t *testing.T) {
-	db, err := Open(t.TempDir() + "/oauth-clients.db")
+	db, err := OpenReady(t.TempDir() + "/oauth-clients.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestOAuthUnusedClientRowCap(t *testing.T) {
 }
 
 func TestRegistrationRetainsYoungClientsWhenFull(t *testing.T) {
-	db, err := Open(t.TempDir() + "/cap.db")
+	db, err := OpenReady(t.TempDir() + "/cap.db")
 	if err != nil {
 		t.Fatal(err)
 	}

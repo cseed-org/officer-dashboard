@@ -18,7 +18,7 @@ func cachedStatementCount(d *DB) int {
 // retains every distinct statement until the database closes.
 func TestBuildspaceStatementCacheConstantAcrossRosterGrowth(t *testing.T) {
 	ctx := context.Background()
-	d, err := Open(filepath.Join(t.TempDir(), "cache.db"))
+	d, err := OpenReady(filepath.Join(t.TempDir(), "cache.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestBuildspaceStatementCacheConstantAcrossRosterGrowth(t *testing.T) {
 // statement for each cursor shape instead of adding another permanent cache entry.
 func TestDesignDeliveredStatementCacheConstantAcrossPageSizes(t *testing.T) {
 	ctx := context.Background()
-	d, err := Open(filepath.Join(t.TempDir(), "cache.db"))
+	d, err := OpenReady(filepath.Join(t.TempDir(), "cache.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

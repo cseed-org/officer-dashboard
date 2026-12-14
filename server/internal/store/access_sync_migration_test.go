@@ -70,7 +70,7 @@ func TestAccessSyncMigrationAddsOnlyStateAndTriggers(t *testing.T) {
 
 // F-9: the snapshot's expired-invite check uses the audit index, not a scan of the audit log.
 func TestAccessPeopleQueryUsesTheAuditIndex(t *testing.T) {
-	db, err := Open(t.TempDir() + "/plan.db")
+	db, err := OpenReady(t.TempDir() + "/plan.db")
 	if err != nil {
 		t.Fatal(err)
 	}

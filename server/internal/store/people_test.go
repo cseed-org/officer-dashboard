@@ -21,7 +21,7 @@ type peopleEnv struct {
 
 func newPeopleEnv(t *testing.T) *peopleEnv {
 	t.Helper()
-	db, err := Open(t.TempDir() + "/people.db")
+	db, err := OpenReady(t.TempDir() + "/people.db")
 	if err != nil {
 		t.Fatal(err)
 	}

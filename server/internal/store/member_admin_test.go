@@ -10,7 +10,7 @@ import (
 
 func openMemberAdminDB(t *testing.T) *DB {
 	t.Helper()
-	db, err := Open(t.TempDir() + "/member-admin.db")
+	db, err := OpenReady(t.TempDir() + "/member-admin.db")
 	if err != nil {
 		t.Fatal(err)
 	}

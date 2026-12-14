@@ -55,7 +55,7 @@ func TestOrgSetupMigrationMarksOnlyInstallsInUseComplete(t *testing.T) {
 
 // Setup completes exactly once: a second call changes nothing, including the time.
 func TestCompleteOrgSetupHappensOnce(t *testing.T) {
-	db, err := Open(t.TempDir() + "/org.db")
+	db, err := OpenReady(t.TempDir() + "/org.db")
 	if err != nil {
 		t.Fatal(err)
 	}
