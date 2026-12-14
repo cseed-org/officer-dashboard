@@ -334,3 +334,29 @@ func TestLeadershipSetsAMissingSignInEmailByHand(t *testing.T) {
 		t.Fatalf("attention list after setting three by hand: %s", raw)
 	}
 }
+
+// An address someone else held is used at the next sign-in once it is free, with no restart.
+// Until the roster changes, further requests don't try again.
+func TestCaptureUsesAnAddressOnceItIsFree(t *testing.T) {
+	a := newAccessSigner(t)
+	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
+	director := through(e.director(), a.sign(captureAud, map[string]any{"sub": "s"}))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"accessEmail": "shared@example.org"}, director))
+	signIn := func() { e.mustOK(e.get("/api/me", through(e.officer(), a.person("shared@example.org")))) }
+	signIn()
+	if n := auditActions(e, "access_email.conflict", "user-priya"); n != 1 {
+		t.Fatalf("setup: %d conflicts", n)
+	}
+	gen := e.scalar(`SELECT generation FROM access_sync_state`)
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"accessEmail": "marcus@example.org"}, director))
+	e.exec(`UPDATE access_sync_state SET generation=?`, gen) // as if nothing had changed
+	signIn()
+	if got := accessEmailOf(e, "user-priya"); got != nil {
+		t.Fatalf("tried again with an unchanged roster: %v", got)
+	}
+	e.exec(`UPDATE access_sync_state SET generation=generation+1`)
+	signIn()
+	if got := accessEmailOf(e, "user-priya"); got != "shared@example.org" {
+		t.Fatalf("sign-in email = %v", got)
+	}
+}
