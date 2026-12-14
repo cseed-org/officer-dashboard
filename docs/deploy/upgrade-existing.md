@@ -187,7 +187,9 @@ it, it stays rejected: no poll tries it again, and the alert asks for another `-
 failed rollback
 retains the checkpoint for operator recovery. While a poll keeps finding the same problem,
 its alert is repeated every 6 hours, and the one about a required recovery once a day. The
-journal has it for every poll. A host
+journal has it for every poll. When systemd stops the updater, at its time limit or because
+the host shuts down, the running step ends and the previous version is brought back; a stop
+during the rollback or after the image pin changed is ignored. A host
 crash halfway through an update needs operator inspection before restarting the timer:
 follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an
 exclusive host lock to prevent overlap.

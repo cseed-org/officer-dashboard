@@ -161,6 +161,15 @@ means the installed unit differs from the new one; it is left alone and the line
 what to do. Your settings and secrets in `server/deploy` are not tracked by git and
 are not touched.
 
+The service file of 1.1.1 and older gives an update 15 minutes and the rollback after that
+only 90 seconds. If `officer-dashboard-update.service` shows `conflict` and you never changed it
+yourself, remove it and run `install-units` again:
+
+```sh
+rm /etc/systemd/system/officer-dashboard-update.service
+<install-dir>/scripts/setup install-units --no-enable-updates
+```
+
 Installed from a release package instead of git? See
 [Install from a release package](fresh-install.md#install-from-a-release-package-instead-of-git-clone).
 
@@ -180,7 +189,8 @@ The updater is built to leave you where you were:
   is not retried every five minutes.
 - **If the version is not to blame,** because the backup or the new backup service failed,
   it tries the same version again: at the next check, then after 1 hour, then every
-  6 hours. Discord says when the next try is.
+  6 hours. Discord says when the next try is. The same happens when the update takes longer
+  than 30 minutes or the host shuts down meanwhile.
 
 What to do:
 
