@@ -806,3 +806,90 @@ test('on phones a project without a mentor, or with open requests, says so in it
   await expect(row('Moss').locator('.tt-line')).not.toContainText(/No mentor|open request/);
   expect(await overflow(page)).toEqual([]);
 });
+
+test('the project, builder and program forms ask before they lose what was typed', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ask = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  for (const [path, label] of [
+    ['?tab=projects&new=project', 'Project name'],
+    ['?tab=projects&project=bs-moss&edit=project', 'Project name'],
+    ['?new=person', 'Builder name'],
+    ['?person=bs-person-01&edit=person', 'Builder name'],
+    ['?tab=programs&pnew=1', 'Program name'],
+  ] as const) {
+    await page.goto(`/buildspace-launchpad${path}`);
+    await settle(page);
+    const form = page.locator('dialog.is-popup[open]');
+    const field = form.getByLabel(label, { exact: true });
+    const before = await field.inputValue();
+    await field.fill('Half a thought');
+    await page.keyboard.press('Escape');
+    await expect(ask, path).toBeVisible();
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(field, path).toHaveValue('Half a thought');
+    await form.getByRole('button', { name: 'Close' }).click();
+    await expect(ask, path).toBeVisible();
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    // Put back as it was, there is nothing to lose.
+    await field.fill(before);
+    await page.keyboard.press('Escape');
+    await expect(field, path).toHaveCount(0);
+    await expect(ask).toHaveCount(0);
+    // Discard leaves.
+    await page.goto(`/buildspace-launchpad${path}`);
+    await settle(page);
+    await field.fill('Half a thought');
+    await page.keyboard.press('Escape');
+    await ask.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(field, path).toHaveCount(0);
+    await expect(ask).toHaveCount(0);
+  }
+});
+
+test('the form guard sees rich text and the mentors picked, not only the plain fields', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ask = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  const form = page.locator('#buildspace-detail[open]');
+  for (const change of [
+    () => form.getByRole('textbox', { name: 'Description' }).pressSequentially('Typed '),
+    () => form.getByRole('checkbox', { name: /Amara Okafor/ }).click(),
+  ]) {
+    await page.goto('/buildspace-launchpad?tab=projects&project=bs-moss&edit=project');
+    await settle(page);
+    await change();
+    await form.getByRole('button', { name: 'Close' }).click();
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(form).toHaveCount(0);
+  }
+});
+
+test('Back from a changed form asks, and saving afterwards leaves no dead history entry', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await open(page, '/events');
+  await open(page, '/buildspace-launchpad?tab=projects');
+  await page.locator('#bs-panel').getByRole('button', { name: 'Moss', exact: true }).click();
+  const form = page.locator('#buildspace-detail[open]');
+  await form.getByRole('button', { name: 'Edit project' }).click();
+  const links = form.getByLabel('Links');
+  const before = await links.inputValue();
+  const ask = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  try {
+    await links.fill('https://example.org/moss');
+    await page.goBack();
+    await expect(ask).toBeVisible();
+    await expect(page).toHaveURL(/edit=project/);
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    await form.getByRole('button', { name: 'Save project' }).click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/buildspace-launchpad\?tab=projects$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/events$/);
+  } finally {
+    await page.goto('/buildspace-launchpad?tab=projects&project=bs-moss&edit=project');
+    await settle(page);
+    await form.getByLabel('Links').fill(before);
+    await form.getByRole('button', { name: 'Save project' }).click();
+    await expect(form).toHaveCount(0);
+  }
+});

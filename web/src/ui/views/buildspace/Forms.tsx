@@ -13,6 +13,7 @@ import { describe, Field } from "../../components/kit";
 import { errorMessage } from "../../components/states";
 import { usePresence } from "../../../lib/live";
 import { RichText } from "../../richtext/RichText";
+import { useTyped } from "./typed";
 export function ProjectForm({
   b,
   project,
@@ -28,10 +29,12 @@ export function ProjectForm({
   const descLive = usePresence(project ? `project:${project.id}` : null, "description");
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const typed = useTyped(busy);
   const [track, setTrack] = useState(project?.track || "Software");
   const [stage, setStage] = useState(project?.stage || "Ideating");
   return (
     <form
+      ref={typed.form}
       class="drawer-form"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -57,6 +60,7 @@ export function ProjectForm({
             },
           });
           descLive?.saved(String(f.get("description")));
+          typed.saved();
           saved();
         } catch (err) {
           setError(errorMessage(err));
@@ -65,7 +69,7 @@ export function ProjectForm({
         }
       }}
     >
-      <DrawerBody>
+      <DrawerBody inert={busy}>
         <div class="fields motion-list">
           <Field id="bs-project-name" label="Project name">
             <input class="input" name="name" required maxLength={200} defaultValue={project?.name} {...describe("bs-project-name")} />
@@ -162,11 +166,13 @@ export function PersonForm({
   const newId = useRef(person?.id || crypto.randomUUID()).current;
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const typed = useTyped(busy);
   const [projectId, setProjectId] = useState(person?.projectId || "");
   const [fields, setFields] = useState<Record<string, string>>({});
   const projects = b.projects.filter((p) => !p.archivedAt || p.id === person?.projectId);
   return (
     <form
+      ref={typed.form}
       class="drawer-form"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -190,6 +196,7 @@ export function PersonForm({
               email: String(f.get("email") || "").trim() || null,
             },
           });
+          typed.saved();
           saved();
         } catch (err) {
           setFields(fieldErrors(err));
@@ -199,7 +206,7 @@ export function PersonForm({
         }
       }}
     >
-      <DrawerBody>
+      <DrawerBody inert={busy}>
         <div class="fields motion-list">
           <Field id="bs-person-name" label="Builder name" error={fields.name}>
             <input class="input" name="name" required maxLength={200} defaultValue={person?.name} {...describe("bs-person-name", fields.name)} />

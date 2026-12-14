@@ -13,6 +13,7 @@ import { PeopleChip } from "../../components/PeopleTable";
 import { Toolbar, ToolbarSelect } from "../../components/Toolbar";
 import { Empty, ErrorState, Loading, Notice, errorMessage } from "../../components/states";
 import { leaveEntry, pushEntry } from "./history";
+import { useTyped } from "./typed";
 import { usePresence } from "../../../lib/live";
 import { RichText } from "../../richtext/RichText";
 import { RichTextView } from "../../richtext/RichTextView";
@@ -198,6 +199,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
   const [error, setError] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const typed = useTyped(busy);
   const descLive = usePresence(program ? `program:${program.id}` : null, "description");
   // Changing the weekday or shortening the dates drops skips and moves that no longer fall on a
   // session (the server prunes them on save), so say so before saving.
@@ -205,6 +207,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
   const stranded = program && schedule.startsOn && schedule.endsOn ? strandedExceptions(program, schedule) : [];
   return (
     <form
+      ref={typed.form}
       class="drawer-form"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -234,6 +237,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
           if (program) await api("programUpdate", { params: { id: program.id }, body });
           else await api("programCreate", { body });
           descLive?.saved(body.description);
+          typed.saved();
           saved();
         } catch (err) {
           setFields(fieldErrors(err));
@@ -243,7 +247,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
         }
       }}
     >
-      <DrawerBody>
+      <DrawerBody inert={busy}>
       <div class="fields">
       <Field id="pg-name" label="Program name" error={fields.name}>
         <input class="input" name="name" required maxLength={200} defaultValue={program?.name} {...describe("pg-name", fields.name)} />
@@ -321,7 +325,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
       <DrawerFoot>
         {error ? <FootError>{error}</FootError> : <span class="drawer-foot-note" />}
         {cancel && (
-          <button type="button" class="btn" onClick={cancel}>
+          <button type="button" class="btn" disabled={busy} onClick={() => typed.leave(cancel)}>
             Cancel
           </button>
         )}

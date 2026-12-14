@@ -331,10 +331,12 @@ export function Drawer({
       if (dirty.current) e.preventDefault();
     };
     const here = location.href;
+    // What a page keeps with the entry, such as how many of its own are under it (buildspace/history.ts).
+    const entry = history.state;
     const release = holdHistory(() => {
       // Back from a panel opened over the form lands on the form's own address: nothing is left.
       if (!(dirty.current || saving.current) || location.href === here) return false;
-      history.pushState(null, '', here);
+      history.pushState(entry, '', here);
       close();
       return true;
     }, (to, go) => {
