@@ -31,3 +31,15 @@ test("every file in web/public is used by the app", { skip }, () => {
   const source = git("ls-files", "--", "web/src").map(read).join("\n");
   assert.deepEqual(served.filter((file) => !source.includes(file.slice("web/public".length))), []);
 });
+
+test("no image build gets the deployment secrets", () => {
+  const secrets = ["secrets/key", ".env", "dashboard.env", "backup.env", "prod-image.env", "dashboard.env.bak", ".dashboard.env.tmp-1", "..env.tmp-1", "backup-sink/.dev.vars"];
+  const examples = [".env.example", "backup.env.example", "dashboard.env.example"];
+  const pattern = (line) => new RegExp(`^${line.replace(/^!/, "").replaceAll(".", "\\.").replace(/\*\*\/|\*/g, (m) => (m === "*" ? "[^/]*" : "(.*/)?"))}(/|$)`);
+  for (const dockerfile of ["server/Dockerfile", "docker/dev.Dockerfile"]) {
+    const lines = read(`${dockerfile}.dockerignore`).split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
+    // As in BuildKit, the last line that matches decides.
+    const sent = (name) => lines.findLast((line) => pattern(line).test(`server/deploy/${name}`))?.startsWith("!") ?? true;
+    assert.deepEqual([...secrets, ...examples].filter(sent), examples, dockerfile);
+  }
+});
