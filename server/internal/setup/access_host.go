@@ -69,9 +69,13 @@ func readSyncToken(deps Deps, path, setupToken string) (string, error) {
 	return tok, nil
 }
 
-// sameAsAnalyticsToken reports whether tok is the token in the dashboard's
-// CLOUDFLARE_API_TOKEN_FILE (analytics), which the dashboard refuses to share with the sync.
+// sameAsAnalyticsToken reports whether tok is the dashboard's analytics token (the file
+// CLOUDFLARE_API_TOKEN_FILE names, or CLOUDFLARE_API_TOKEN itself), which the dashboard
+// refuses to share with the sync.
 func sameAsAnalyticsToken(dir, tok string) bool {
+	if v := strings.TrimSpace(realValue(dir, "dashboard.env", "CLOUDFLARE_API_TOKEN")); v != "" && v == tok {
+		return true
+	}
 	rel, ok := hostfiles.HostPath("dashboard.env", realValue(dir, "dashboard.env", envAnalyticsFile))
 	if !ok {
 		return false
