@@ -605,3 +605,143 @@ test('an invite says how it went out, when it ends and why it failed, on phones 
   await expect(page.getByText('Email failed: The mailbox is full').filter({ visible: true })).toHaveCount(1);
   await expect(page.getByText(/^Link only, expires May 6/).filter({ visible: true })).toHaveCount(1);
 });
+
+/** Change what the register's API answers, for states the sample data doesn't have. */
+async function patchRegister(page: Page, change: (body: any) => void) {
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    change(body);
+    await route.fulfill({ response, json: body });
+  });
+}
+
+test('Auto-assign mentors: no two texts of a row overlap, at any width', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one browser covers the widths');
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?tab=projects');
+  await page.getByRole('button', { name: 'Auto-assign mentors' }).click();
+  const row = page.locator('[data-auto-assign-table] tbody tr').first();
+  await expect(row).toContainText('→');
+  for (const width of [320, 390, 600, 767, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const overlaps = () => row.evaluate((tr) => {
+      const texts = [...tr.children].filter((td) => (td as HTMLElement).offsetWidth).map((td) => {
+        const r = document.createRange();
+        r.selectNodeContents(td);
+        return { text: td.textContent, rects: [...r.getClientRects()] };
+      });
+      return texts.flatMap((a, i) => texts.slice(i + 1).filter((b) => a.rects.some((p) => b.rects.some((q) =>
+        p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1))).map((b) => `${a.text} / ${b.text}`));
+    });
+    await expect.poll(overlaps, `at ${width}`).toEqual([]);
+    await expect(row.getByText(/^\d+ → \d+$/), `at ${width}`).toBeVisible();
+  }
+});
+
+/** The cells of these table columns whose content does not fit (the table ends it in "…"). */
+const cutOff = (page: Page, columns: string[]) => page.locator('#bs-panel .tt').evaluate((table, names) => {
+  const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent!.trim());
+  return [...table.querySelectorAll('tbody tr')].flatMap((tr) => names.map((name) => tr.children[heads.indexOf(name)] as HTMLElement)
+    .filter((td) => {
+      if (!td.offsetWidth) return false;
+      // Each part of the cell, not what is in it: the counts hold hidden words for screen readers.
+      const right = Math.max(...[...td.childNodes].map((node) => {
+        if (node instanceof Element) return node.getBoundingClientRect().right;
+        const text = document.createRange();
+        text.selectNodeContents(node);
+        return text.getBoundingClientRect().right;
+      }));
+      return right > td.getBoundingClientRect().right - parseFloat(getComputedStyle(td).paddingRight) + 0.5;
+    }).map((td) => td.textContent));
+}, columns);
+
+test("a mentor's error or update shows on no other mentor, and never both at once", async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?tab=mentors');
+  const before = (await page.request.get('/api/buildspace-launchpad').then((r) => r.json())).mentors.find((m: any) => m.name === 'Amara Okafor');
+  const panel = page.locator('#buildspace-mentor[open]');
+  const show = async (name: string) => {
+    await page.locator('[data-mentor-roster]').getByRole('button', { name, exact: true }).click();
+    await expect(panel.getByRole('heading', { name })).toBeVisible();
+  };
+  const cap = (name: string) => panel.getByRole('spinbutton', { name: `${name} maximum projects` });
+  const notices = panel.locator('.notice');
+  try {
+    // A refused value, then the next mentor.
+    await show('Maya Chen');
+    await cap('Maya Chen').fill('99');
+    await page.keyboard.press('Tab');
+    await expect(notices).toHaveText([/A cap is a whole number/]);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await show('Amara Okafor');
+    await expect(notices).toHaveCount(0);
+    // Saved, then refused: only the error is left, here and on the page behind.
+    const free = before.maxProjects === 7 ? '8' : '7';
+    await cap('Amara Okafor').fill(free);
+    await page.keyboard.press('Tab');
+    await expect(notices).toHaveText([/Amara Okafor updated/]);
+    await cap('Amara Okafor').fill('99');
+    await page.keyboard.press('Tab');
+    await expect(notices).toHaveText([/A cap is a whole number/]);
+    await expect(page.getByText('Amara Okafor updated.')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    // A save that fails once another mentor is open.
+    let fail!: () => void;
+    const held = new Promise<void>((resolve) => { fail = resolve; });
+    await page.route(/\/api\/buildspace-launchpad\/mentors\//, async (route) => {
+      await held;
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The cap was not saved.' } }) });
+    });
+    await show('Maya Chen');
+    await cap('Maya Chen').fill('9');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await show('Amara Okafor');
+    const answered = page.waitForResponse(/\/api\/buildspace-launchpad\/mentors\//);
+    fail();
+    await answered;
+    await settle(page);
+    await expect(notices).toHaveCount(0);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.request.put(`/api/buildspace-launchpad/mentors/${before.id}`, { data: { available: before.available, maxProjects: before.maxProjects } });
+  }
+});
+
+test('saving a cap keeps the keyboard in its box', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const before = (await page.request.get('/api/buildspace-launchpad').then((r) => r.json())).mentors.find((m: any) => m.name === 'Amara Okafor');
+  await open(page, `/buildspace-launchpad?tab=mentors&contact=${before.id}`);
+  const panel = page.locator('#buildspace-mentor[open]');
+  const cap = panel.getByRole('spinbutton', { name: 'Amara Okafor maximum projects' });
+  try {
+    const next = before.maxProjects === 7 ? '8' : '7';
+    await cap.fill(next);
+    await page.keyboard.press('Enter');
+    await expect(panel.getByText('Amara Okafor updated.')).toBeVisible();
+    await expect(panel.getByText(new RegExp(`/ ${next}\\b`))).toBeVisible();
+    await expect(cap).toBeFocused();
+    await expect(cap).toHaveValue(next);
+  } finally {
+    await page.request.put(`/api/buildspace-launchpad/mentors/${before.id}`, { data: { available: before.available, maxProjects: before.maxProjects } });
+  }
+});
+
+test('mentor rows are read whole: Resend beside an expired invite, the cap and the load', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one browser covers the widths');
+  await patchRegister(page, (b) => {
+    const m = b.mentors.find((x: any) => x.account);
+    m.account = { ...m.account, status: 'invited', inviteExpired: true };
+  });
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?tab=mentors');
+  await expect(page.locator('[data-mentor-roster]').getByRole('button', { name: 'Resend' })).toBeVisible();
+  for (const width of [820, 1100, 1280, 1360, 1440, 1536, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => cutOff(page, ['Portal', 'Available', 'Cap', 'Load']), `cut off at ${width}`).toEqual([]);
+  }
+});

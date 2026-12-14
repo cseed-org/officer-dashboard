@@ -4,7 +4,7 @@
  * invites for mentors are restricted to Manage Launchpad. Auto-assign previews a random, even
  * spread and applies exactly the pairs shown, all or none.
  */
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { BuildspaceData, BuildspaceProject, LaunchpadMentor } from "../../../lib/contracts";
 import { api, ApiCallError, type ResponseOf } from "../../../lib/api/client";
 import { Drawer } from "../../components/Drawer";
@@ -32,37 +32,48 @@ interface Actions {
 
 /** What officers can change about a mentor, the same in the roster and in the mentor's pop-up. */
 function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions) {
-  const [error, setError] = useState("");
+  // One message, and whose it is: an answer may come once another mentor is open.
+  const [said, setSaid] = useState<{ id: string; tone: "positive" | "negative"; text: string } | null>(null);
   const [inviting, setInviting] = useState<LaunchpadMentor | null>(null);
+  const start = () => {
+    setSaid(null);
+    setNotice("");
+  };
+  const done = (m: LaunchpadMentor, text: string) => {
+    reload();
+    setSaid({ id: m.id, tone: "positive", text });
+    setNotice(text);
+  };
+  const fail = (m: LaunchpadMentor, text: string) => setSaid({ id: m.id, tone: "negative", text });
   const save = async (m: LaunchpadMentor, patch: Partial<{ available: boolean; maxProjects: number | null }>) => {
-    setError("");
+    start();
     try {
       await api("launchpadMentorSettings", {
         params: { contactId: m.id },
         body: { available: patch.available ?? m.available, maxProjects: patch.maxProjects !== undefined ? patch.maxProjects : m.maxProjects },
       });
-      reload();
-      setNotice(`${m.name} updated.`);
+      done(m, `${m.name} updated.`);
     } catch (e) {
-      setError(errorMessage(e));
+      fail(m, errorMessage(e));
     }
   };
   const resend = async (m: LaunchpadMentor) => {
     if (!m.account) return;
-    setError("");
+    start();
     try {
       const res = await api("launchpadAccountResend", { params: { id: m.account.id } });
-      reload();
       if (res.link) {
         const ok = await copyText(res.link.url);
-        setNotice(`New portal invite link for ${m.name}${ok ? " copied to your clipboard" : `: ${res.link.url}`}.`);
-      } else setNotice(`A new portal invite is on its way to ${m.name}.`);
+        done(m, `New portal invite link for ${m.name}${ok ? " copied to your clipboard" : `: ${res.link.url}`}.`);
+      } else done(m, `A new portal invite is on its way to ${m.name}.`);
     } catch (e) {
-      setError(errorMessage(e));
+      fail(m, errorMessage(e));
     }
   };
   return {
-    error,
+    said,
+    /** The pop-up of this mentor closes: what it said goes with it. */
+    forget: (id: string) => setSaid((s) => (s?.id === id ? null : s)),
     account: (m: LaunchpadMentor) => (
       <span class="lp-portal">
         {m.account ? (
@@ -91,25 +102,15 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
       </label>
     ),
     cap: (m: LaunchpadMentor) => (
-      <input
-        class="input lp-cap"
-        type="number"
-        min={1}
-        max={50}
-        inputMode="numeric"
-        placeholder="None"
+      <CapBox
+        key={m.id}
+        m={m}
         disabled={readOnly}
-        aria-label={`${m.name} maximum projects`}
-        defaultValue={m.maxProjects === null ? "" : String(m.maxProjects)}
-        key={`${m.id}-${m.maxProjects}`}
-        onChange={(e) => {
-          const v = e.currentTarget.value.trim();
+        change={(v) => {
+          start();
           const n = v === "" ? null : Math.round(Number(v));
-          if (n !== null && (!Number.isFinite(n) || n < 1 || n > 50)) {
-            setError("A cap is a whole number from 1 to 50, or blank for none.");
-            return;
-          }
-          if (n !== m.maxProjects) void save(m, { maxProjects: n });
+          if (n !== null && (!Number.isFinite(n) || n < 1 || n > 50)) fail(m, "A cap is a whole number from 1 to 50, or blank for none.");
+          else if (n !== m.maxProjects) void save(m, { maxProjects: n });
         }}
       />
     ),
@@ -127,8 +128,7 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
             m={inviting}
             done={(message) => {
               setInviting(null);
-              reload();
-              setNotice(message);
+              done(inviting, message);
             }}
           />
         )}
@@ -137,8 +137,32 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
   };
 }
 
+/** The cap follows the saved one in place: drawn anew, the box would lose the keyboard on every save. */
+function CapBox({ m, disabled, change }: { m: LaunchpadMentor; disabled: boolean; change: (value: string) => void }) {
+  const box = useRef<HTMLInputElement>(null);
+  const value = m.maxProjects === null ? "" : String(m.maxProjects);
+  useEffect(() => {
+    box.current!.value = value;
+  }, [value]);
+  return (
+    <input
+      ref={box}
+      class="input lp-cap"
+      type="number"
+      min={1}
+      max={50}
+      inputMode="numeric"
+      placeholder="None"
+      disabled={disabled}
+      aria-label={`${m.name} maximum projects`}
+      defaultValue={value}
+      onChange={(e) => change(e.currentTarget.value.trim())}
+    />
+  );
+}
+
 export function MentorRoster({ b, mentors, ...actions }: { b: BuildspaceData; mentors: LaunchpadMentor[] } & Actions) {
-  const { error, account, available, cap, load, dialog } = useMentor(actions);
+  const { said, account, available, cap, load, dialog } = useMentor(actions);
   const open = (m: LaunchpadMentor) => pushEntry({ contact: m.id });
   const columns: Column<LaunchpadMentor>[] = [
     {
@@ -151,10 +175,10 @@ export function MentorRoster({ b, mentors, ...actions }: { b: BuildspaceData; me
     },
     { key: "org", label: "Organization", width: "12%", hideUnder: 1000, title: (m) => m.org || undefined, render: (m) => m.org || <span class="muted">—</span> },
     { key: "focus", label: "Focus", width: "16%", hideUnder: 1000, title: (m) => m.topics.join(" · ") || undefined, render: (m) => m.topics.join(" · ") || <span class="muted">—</span> },
-    { key: "portal", label: "Portal", width: "14%", phone: "status", render: account },
+    { key: "portal", label: "Portal", width: "170px", phone: "status", render: account },
     { key: "available", label: "Available", width: "8%", hideUnder: 620, render: available },
-    { key: "cap", label: "Cap", width: "8%", hideUnder: 620, render: cap },
-    { key: "load", label: "Load", width: "10%", hideUnder: 760, render: load },
+    { key: "cap", label: "Cap", width: "92px", hideUnder: 620, render: cap },
+    { key: "load", label: "Load", width: "104px", hideUnder: 760, render: load },
     {
       key: "projects",
       label: "Projects this cohort",
@@ -166,7 +190,7 @@ export function MentorRoster({ b, mentors, ...actions }: { b: BuildspaceData; me
   ];
   return (
     <div data-mentor-roster>
-      {error && <Notice tone="negative">{error}</Notice>}
+      {said?.tone === "negative" && <Notice tone="negative">{said.text}</Notice>}
       <DataTable
         compact="people"
         caption="Mentor roster"
@@ -182,11 +206,9 @@ export function MentorRoster({ b, mentors, ...actions }: { b: BuildspaceData; me
 }
 
 /** A mentor's record: what the roster shows, whole, with the same controls. Phones reach them here. */
-export function MentorDrawer({ b, id, open, setNotice, ...rest }: { b: BuildspaceData; id: string; open: boolean } & Actions) {
-  const [said, setSaid] = useState("");
-  useEffect(() => setSaid(""), [id, open]);
-  // The page's own notice is behind this pop-up, so it says it too.
-  const { error, account, available, cap, load, dialog } = useMentor({ ...rest, setNotice: (s) => { setSaid(s); setNotice(s); } });
+export function MentorDrawer({ b, id, open, ...actions }: { b: BuildspaceData; id: string; open: boolean } & Actions) {
+  const { said, forget, account, available, cap, load, dialog } = useMentor(actions);
+  useEffect(() => () => forget(id), [id, open]);
   const m = b.mentors.find((x) => x.id === id);
   const projects = m ? projectsOf(m, b) : [];
   return (
@@ -213,8 +235,8 @@ export function MentorDrawer({ b, id, open, setNotice, ...rest }: { b: Buildspac
             label: "Overview",
             render: () => m && (
               <>
-                {error && <Notice tone="negative">{error}</Notice>}
-                {said && <Notice tone="positive">{said}</Notice>}
+                {/* The page's own notice is behind this pop-up. */}
+                {said?.id === id && <Notice tone={said.tone}>{said.text}</Notice>}
                 <PersonFacts
                   facts={[
                     ["Email", m.email && <a href={`mailto:${m.email}`}>{m.email}</a>],
@@ -362,6 +384,15 @@ export function AutoAssignDialog({
   const mentor = (id: string) => b.mentors.find((m) => m.id === id);
   const stats = (id: string) => preview?.mentors.find((m) => m.id === id);
   const projectName = (a: Preview["assignments"][number]) => project(a.projectId)?.name ?? a.projectId;
+  const mentorOf = (a: Preview["assignments"][number]) => {
+    const s = stats(a.mentorId);
+    return (
+      <>
+        {mentor(a.mentorId)?.name ?? a.mentorId}
+        {s && !s.hasAccount && <span class="tt-warn"> · no portal account yet</span>}
+      </>
+    );
+  };
   const assignmentColumns: Column<Preview["assignments"][number]>[] = [
     { key: "project", label: "Project", primary: true, width: "27%", title: projectName, render: (a) => <span class="cell-title">{projectName(a)}</span> },
     {
@@ -373,21 +404,7 @@ export function AutoAssignDialog({
         return p && <span class="bs-track" data-track={p.track}>{trackShort(p.track)}</span>;
       },
     },
-    {
-      key: "mentor",
-      label: "Mentor",
-      width: "41%",
-      phone: "figure",
-      render: (a) => {
-        const s = stats(a.mentorId);
-        return (
-          <>
-            {mentor(a.mentorId)?.name ?? a.mentorId}
-            {s && !s.hasAccount && <span class="tt-warn"> · no portal account yet</span>}
-          </>
-        );
-      },
-    },
+    { key: "mentor", label: "Mentor", width: "41%", render: mentorOf },
     {
       key: "load",
       label: "Their projects",
@@ -425,6 +442,7 @@ export function AutoAssignDialog({
                   rows={preview.assignments}
                   columns={assignmentColumns}
                   rowKey={(a) => a.projectId}
+                  phoneLine={mentorOf}
                   rowData={(a) => ({ "data-assignment": a.projectId })}
                 />
               </div>

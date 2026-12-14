@@ -52,6 +52,8 @@
   [data-invites-table] .tt td.tt-phone-figure {grid-row: 2;}
   /* Under the name, past the avatar. It wraps: an error is read whole. */
   [data-invites-table] .tt .tt-line {padding-left: 46px; white-space: normal; overflow-wrap: anywhere;}
+  /* The mentor, and that they have no account yet, is read whole before it is applied. */
+  [data-auto-assign-table] .tt .tt-line {white-space: normal; overflow-wrap: anywhere;}
   .lp-cohort-bar {width: 100%;}
   .lp-cohort-select {flex: 1 1 auto;}
   .lp-cohort-select .select {width: 100%;}
