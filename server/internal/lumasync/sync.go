@@ -127,23 +127,28 @@ func (s *Service) eventOf(e *store.Event) Event {
 // pushed_at: a save that queues more sets it to NULL, and that work then stays queued.
 func (s *Service) push(ctx context.Context, eventID string) error {
 	claim := s.ms()
+	var e *store.Event
+	var l link
+	due := false
 	if err := s.d.DB.Write(ctx, func(w *store.Queries) error {
-		_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET pushed_at = ? WHERE event_id = ?`, claim, eventID)
+		var err error
+		if e, err = w.EventByID(ctx, eventID); err != nil {
+			return err
+		}
+		if l, err = linkOf(ctx, w, eventID); err != nil {
+			return err
+		}
+		if due = wantsPush(e, l); !due {
+			return unqueue(ctx, w, eventID)
+		}
+		_, err = w.Conn().ExecContext(ctx, `UPDATE luma_links SET pushed_at = ? WHERE event_id = ?`, claim, eventID)
 		return err
-	}); err != nil {
+	}); err != nil || !due || l.noLuma {
 		return err
 	}
 	q := s.d.DB.Read()
 	plan, err := s.planOf(ctx, q)
 	if err != nil || plan != PlanPlus {
-		return err
-	}
-	e, err := q.EventByID(ctx, eventID)
-	if err != nil {
-		return err
-	}
-	l, err := linkOf(ctx, q, eventID)
-	if err != nil || l.noLuma {
 		return err
 	}
 	p := s.provider(plan)
@@ -163,7 +168,7 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		// Keep the failure (the event shows it) and the attempt time, so the next try waits
 		// retryPush. The write commits; the send error is still returned.
 		werr := s.d.DB.Write(ctx, func(w *store.Queries) error {
-			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ? AND pushed_at = ?`, short(err), now, eventID, claim)
+			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ? AND pushed_at = ? AND push_pending = 1`, short(err), now, eventID, claim)
 			return e
 		})
 		return errors.Join(err, werr)

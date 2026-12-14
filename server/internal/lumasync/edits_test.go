@@ -1,0 +1,122 @@
+package lumasync
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"officerdashboard/internal/store"
+)
+
+// hooked is a Plus provider whose calls a test can watch, fail or act inside of.
+type hooked struct {
+	publish func(Event) (Link, error)
+	update  func(Event) error
+	status  func() (*Snapshot, error)
+	guests  func() ([]Guest, error)
+	set     int
+}
+
+func (h *hooked) Publish(_ context.Context, e Event) (Link, error) { return h.publish(e) }
+func (h *hooked) Update(_ context.Context, _ Link, e Event) error  { return h.update(e) }
+func (h *hooked) Status(context.Context, Link) (*Snapshot, error)  { return h.status() }
+func (h *hooked) Guests(context.Context, Link) ([]Guest, error)    { return h.guests() }
+func (h *hooked) SetGuest(context.Context, Link, string, string) error {
+	h.set++
+	return nil
+}
+
+func hookedEnv(t *testing.T) (*env, *hooked) {
+	h := &hooked{
+		publish: func(e Event) (Link, error) {
+			return Link{EventID: e.ID, LumaEventID: "evt-" + e.ID, URL: "https://luma.com/" + e.ID}, nil
+		},
+		update: func(Event) error { return nil },
+		status: func() (*Snapshot, error) { return &Snapshot{Registration: RegOpen}, nil },
+		guests: func() ([]Guest, error) { return nil, nil },
+	}
+	e := newEnv(t, Deps{Provider: func(string) Provider { return h }, Host: func(string) string { return "secret-key" }})
+	e.plan(PlanPlus)
+	return e, h
+}
+
+// edit saves a change the way the events code does.
+func (e *env) edit(id string, p store.EventPatch) {
+	e.t.Helper()
+	e.write(func(w *store.Queries) error {
+		if err := w.UpdateEvent(e.ctx, id, p, e.now.UnixMilli()); err != nil {
+			return err
+		}
+		return e.s.Saved(e.ctx, w, id, nil)
+	})
+}
+
+func text(v string) store.Opt[string] { return store.Opt[string]{Set: true, V: v} }
+
+var none = store.Opt[string]{Set: true, Null: true}
+
+func (e *env) get(id string) *store.Event {
+	e.t.Helper()
+	ev, err := e.db.Read().EventByID(e.ctx, id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return ev
+}
+
+func (e *env) apply(delivery, typ string, data any, signed time.Time) string {
+	e.t.Helper()
+	raw, _ := json.Marshal(data)
+	out, err := e.s.Apply(e.ctx, delivery, typ, raw, signed)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return out
+}
+
+// A queued push publishes nothing once the event is a draft, cancelled or undated, and a
+// cancelled event that is on Luma gets no more changes.
+func TestAQueuedPushStopsWhenTheEventNoLongerQualifies(t *testing.T) {
+	undated := store.EventPatch{StartsAt: none, EndsAt: none, TentativeFrom: text("2027-01-10"), TentativeTo: text("2027-01-12")}
+	for name, patch := range map[string]store.EventPatch{"draft": {Status: text("draft")}, "cancelled": {Status: text("cancelled")}, "undated": undated} {
+		for _, saved := range []bool{true, false} { // false: changed by a path that does not call Saved
+			e, h := hookedEnv(t)
+			tries := 0
+			h.publish = func(Event) (Link, error) { tries++; return Link{}, errors.New("Luma answered 500") }
+			e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+			e.saved("ev-1", nil)
+			e.s.Pass(e.ctx)
+			if saved {
+				e.edit("ev-1", patch)
+			} else {
+				e.write(func(w *store.Queries) error { return w.UpdateEvent(e.ctx, "ev-1", patch, e.now.UnixMilli()) })
+			}
+			e.now = e.now.Add(time.Hour)
+			e.s.Pass(e.ctx)
+			if tries != 1 {
+				t.Errorf("%s (saved %v): published after the change", name, saved)
+			}
+			if l := e.scalar(`SELECT push_pending || coalesce(sync_error, '') FROM luma_links WHERE event_id = 'ev-1'`); l != "0" {
+				t.Errorf("%s (saved %v): still queued or failing: %v", name, saved, l)
+			}
+		}
+	}
+	e, h := hookedEnv(t)
+	updates := 0
+	h.update = func(Event) error { updates++; return nil }
+	e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+	e.saved("ev-1", nil)
+	e.s.Pass(e.ctx)
+	e.edit("ev-1", store.EventPatch{Status: text("cancelled")})
+	e.s.Pass(e.ctx)
+	if v := e.view("ev-1"); updates != 0 || v.LumaEventID == nil {
+		t.Fatalf("cancelled on Luma: %d updates, link %v", updates, v.LumaEventID)
+	}
+	e.edit("ev-1", store.EventPatch{Status: text("published")})
+	e.s.Pass(e.ctx)
+	if updates != 1 {
+		t.Fatalf("published again: %d updates", updates)
+	}
+}

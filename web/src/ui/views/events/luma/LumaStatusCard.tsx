@@ -20,16 +20,22 @@ const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOStrin
  * The event page's Luma status: registered (guests holding a spot) of capacity, state,
  * approval, phase and last checked. The Plus breakdown by status is in the guest panel.
  */
-export function LumaStatusCard({ eventId, view }: { eventId: string; view: LumaView }) {
+export function LumaStatusCard({ eventId, view, cancelled }: { eventId: string; view: LumaView; cancelled: boolean }) {
   const [v, setV] = useState(view);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   if (v.plan === 'none') return null;
   const link = safeUrl(v.url);
+  const cancelNotice = cancelled && v.plan === 'plus' && v.lumaEventId && v.phase !== 'ended' && (
+    <p class="notice notice--attention" data-luma-cancelled>
+      This event is cancelled here, and changes no longer go to Luma. If its Luma page is still up, cancel it in Luma too.
+    </p>
+  );
   if (v.noLuma)
     return (
       <section class="luma-card" data-luma-card="none" aria-label="Luma">
         <p class="small muted">No Luma for this event.</p>
+        {cancelNotice}
       </section>
     );
 
@@ -93,6 +99,7 @@ export function LumaStatusCard({ eventId, view }: { eventId: string; view: LumaV
           )}
         </>
       )}
+      {cancelNotice}
       {v.syncError && (
         <p class="notice notice--negative" role="alert">
           Luma did not take the last change: {v.syncError}

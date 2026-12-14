@@ -303,8 +303,9 @@ function EditorForm({
     setClean(d);
     // The event is saved from here on: a cover failure is reported on its own, and the next
     // Save edits this event instead of creating another draft.
+    const onLuma = plan !== 'none' && !!(event?.luma.lumaEventId || event?.lumaUrl);
     const done: Note = event
-      ? { text: 'Changes saved.' }
+      ? { text: onLuma && d.status === 'cancelled' && event.status !== 'cancelled' ? 'Changes saved. It is still on Luma: cancel it there too.' : 'Changes saved.' }
       : d.noLuma
         ? { text: 'Draft saved. Set its status to publish it.', go: 'status' }
         : plan === 'plus'
