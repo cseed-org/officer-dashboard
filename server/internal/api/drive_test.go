@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -494,5 +495,52 @@ func TestDesignFilesOfAnEarlierStorageDownloadWhileItIsSetUp(t *testing.T) {
 	expectStatus(t, "local storage no longer set up", e.get(url, priya), 503)
 	if n := len(fake.Calls()) - calls; n != 0 {
 		t.Errorf("Drive was asked %d times for a local file", n)
+	}
+}
+
+func TestARefusedDesignUploadIsRemovedFromTheStorageThatTookIt(t *testing.T) {
+	e, fake, _ := driveEnv(t)
+	root := t.TempDir()
+	e.srv.cfg.Files.(*storeSwitch).setFallback(files.Local{Root: root})
+	priya := e.officer()
+	id := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")
+	connectDrive(t, e)
+	ctx := context.Background()
+	revoke := func(at any) {
+		if err := e.db.Write(ctx, func(q *store.Queries) error { return q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=?`, at) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke(1) // uploads go to local disk
+	calls := len(fake.Calls())
+	stored := func() int { l, _ := os.ReadDir(root); return len(l) }
+	up := make(chan reply)
+	// The writer is held until the file is on disk; then Drive is back and the uploader is off.
+	err := e.db.Write(ctx, func(q *store.Queries) error {
+		go func() {
+			up <- e.post("/api/design-requests/"+id+"/files", formBody{files: []formFile{{"file", "ref.png", "image/png", "\x89PNG\r\n\x1a\nsynthetic"}}}, priya)
+		}()
+		for i := 0; stored() < 2 && i < 500; i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if stored() < 2 {
+			t.Error("the upload never reached local disk")
+		}
+		if err := q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=NULL`); err != nil {
+			return err
+		}
+		return q.Exec(ctx, `UPDATE users SET active=0 WHERE id='user-priya'`)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "upload by an inactive officer", <-up, 403)
+	if n := stored(); n != 0 {
+		t.Errorf("%d files left on local disk", n)
+	}
+	for _, c := range fake.Calls()[calls:] {
+		if c.Method == "DELETE" || c.Method == "PATCH" {
+			t.Errorf("Drive got the local file's key: %s %s", c.Method, c.URL.Path)
+		}
 	}
 }

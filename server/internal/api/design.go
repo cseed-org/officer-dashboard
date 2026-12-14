@@ -864,9 +864,7 @@ func (c *Ctx) designUpload() error {
 		return c.designRespond(ctx, w, dc, id, &out)
 	})
 	if err != nil {
-		if derr := c.S.cfg.Files.Delete(context.WithoutCancel(ctx), stored.Key); derr != nil {
-			c.S.log.Error("could not remove an orphaned upload", "key", stored.Key, "error", derr)
-		}
+		c.removeDesignFiles(context.WithoutCancel(ctx), id, []store.DesignFile{{Filename: name, Storage: stored.Storage, StorageKey: stored.Key}})
 		return err
 	}
 	writeDesign(c, 200, out, dc.designerSummaries())
@@ -1011,7 +1009,7 @@ func eventStartMs(ev *store.Event) *int64 {
 	return &ms
 }
 
-// removeDesignFiles removes a deleted request's files from the backend each was stored in
+// removeDesignFiles removes a deleted request's files (or an upload that was not recorded) from the backend each was stored in
 // (local files are removed, Drive files trashed), even when that is no longer the current
 // backend. A file that cannot be removed (no store of its kind, or the call failed) is
 // logged and audited as orphaned, so nothing is lost silently.
