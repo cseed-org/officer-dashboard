@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -44,4 +44,11 @@ test('020: bundled npm packages get their licence text, and one without fails th
   assert.equal(readFileSync(join(work, 'out/@s/b@2.0.0/LICENSE'), 'utf8'), 'b text');
   assert.throws(() => build('node_modules/bare/x.js'), /bare@3\.0\.0 has no licence text/);
   assert.throws(() => build('node_modules/empty/x.js'), /empty@4\.0\.0 has no licence text/);
+});
+
+test('021: every font file is in the list with its licence', () => {
+  const fonts = readdirSync(new URL('../web/public/fonts/', import.meta.url), { recursive: true }).filter((file) => file.endsWith('.woff2'));
+  const list = read('web/public/fonts/LICENSES.txt');
+  assert.match(list, /SIL OPEN FONT LICENSE Version 1\.1[^]*PERMISSION & CONDITIONS[^]*DISCLAIMER\r?\nTHE FONT SOFTWARE IS PROVIDED "AS IS"/);
+  assert.deepEqual(list.match(/\S+\.woff2/g).sort(), fonts.map((file) => file.replaceAll('\\', '/')).sort());
 });

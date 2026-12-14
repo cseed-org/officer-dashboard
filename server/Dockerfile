@@ -118,6 +118,7 @@ COPY --from=backup-test /out/backup-test /app/backup-test
 # The licence texts of the third-party software above. One that is missing fails the build.
 FROM build AS licences
 COPY LICENSE NOTICE scripts/third-party-licenses /licenses/
+COPY web/public/fonts/LICENSES.txt /licenses/fonts/
 COPY web/public/link-icons/LICENSES.txt /licenses/link-icons/
 COPY --from=web /licenses/npm /licenses/npm
 COPY --from=rootfs /usr/share/doc/ca-certificates/copyright /usr/share/common-licenses/MPL-2.0 /licenses/ca-certificates/
@@ -141,7 +142,7 @@ RUN mkdir /licenses/go /licenses/glibc /licenses/libgcc \
  && cd /licenses \
  && sed -i "s/@GLIBC@/$glibc/; s/@BUSYBOX@/$busybox/" README.txt \
  && for text in LICENSE NOTICE README.txt busybox/LICENSE musl/COPYRIGHT getconf/LICENSE \
-      link-icons/LICENSES.txt link-icons/CC0-1.0 go/LICENSE glibc/copyright glibc/LGPL-2.1 \
+      fonts/LICENSES.txt link-icons/LICENSES.txt link-icons/CC0-1.0 go/LICENSE glibc/copyright glibc/LGPL-2.1 \
       libgcc/copyright libgcc/GPL-3 ca-certificates/copyright ca-certificates/MPL-2.0; do \
       test -s "$text" || { echo "no licence text: $text" >&2; exit 1; }; \
     done

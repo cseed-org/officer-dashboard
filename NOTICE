@@ -10,6 +10,9 @@ Dashboard Icons (Apache License 2.0), Google and Canva (their own logos, no open
 licence) and this project; LICENSES.txt there lists each one. The brands they
 show belong to their owners.
 
+The fonts in web/public/fonts/ are under the SIL Open Font License 1.1;
+LICENSES.txt there has its text and each font's copyright line.
+
 The release image also holds third-party software: the Go standard library and
 modules, the GNU C Library (LGPL-2.1), npm packages, BusyBox (GPL-2.0), musl and
 Mozilla's CA certificates. /licenses/README.txt in the image lists them, with

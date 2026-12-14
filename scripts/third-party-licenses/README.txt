@@ -12,7 +12,7 @@ In /app/dashboard and /app/dashboard-backup
   libgcc/                       GCC 12 runtime library, statically linked, GPL-3 with the GCC Runtime
                                 Library Exception   https://packages.debian.org/source/bookworm/gcc-12
   npm/<name>@<version>/         npm packages          https://www.npmjs.com/package/<name>/v/<version>
-  link-icons/                   icons; the list names its sources
+  fonts/, link-icons/           fonts and icons; each list names its sources
 
 In /bin, from the Docker official image busybox:stable-musl
   busybox/                      BusyBox @BUSYBOX@, GPL-2.0
