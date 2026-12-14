@@ -231,9 +231,12 @@ func (c *Ctx) authLogout() error {
 	if formErr != nil {
 		return badRequest("Invalid logout form")
 	}
-	if c.SessionID != "" {
+	// From the cookie, not c.SessionID, which is empty when the session could not be read.
+	if token := c.cookie(c.S.sessionCookieName()); token != "" {
 		ctx := context.WithoutCancel(c.Context())
-		_ = c.S.db.Write(ctx, func(w *store.Queries) error { return w.DeleteSession(ctx, c.SessionID) })
+		if err := c.S.db.Write(ctx, func(w *store.Queries) error { return w.DeleteSession(ctx, auth.SHA256Hex(token)) }); err != nil {
+			return err
+		}
 	}
 	c.S.clearCookie(c.W, c.S.sessionCookieName())
 	target := "/login"

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -311,4 +312,34 @@ func TestSessionLookupFailureIsAServerError(t *testing.T) {
 	}
 	e.exec(`ALTER TABLE team_permissions_away RENAME TO team_permissions`)
 	expectStatus(t, "the session outlives the failure", e.get("/api/me", who), 200)
+}
+
+func TestLogoutReportsASessionItCouldNotDelete(t *testing.T) {
+	for name, c := range map[string]struct{ fail, mend string }{
+		"delete fails":           {`CREATE TRIGGER keep BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT,'kept'); END`, `DROP TRIGGER keep`},
+		"lookup and delete fail": {`ALTER TABLE sessions RENAME TO sessions_away`, `ALTER TABLE sessions_away RENAME TO sessions`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			who := e.officer()
+			e.exec(c.fail)
+			r := e.post("/auth/logout", nil, who)
+			cleared := slices.ContainsFunc(setCookies(r), func(c *http.Cookie) bool { return c.MaxAge < 0 })
+			if r.Status < 400 || cleared {
+				t.Errorf("failed logout → %d, cookie cleared: %v", r.Status, cleared)
+			}
+			e.exec(c.mend)
+			expectStatus(t, "still signed in", e.get("/api/me", who), 200)
+			expectStatus(t, "logout", e.post("/auth/logout", nil, who), 303)
+			expectStatus(t, "signed out", e.get("/api/me", who), 401)
+		})
+	}
+	// The session goes even when it could not be read first.
+	e := newEnv(t)
+	who := e.officer()
+	e.exec(`ALTER TABLE team_permissions RENAME TO team_permissions_away`)
+	expectStatus(t, "logout", e.post("/auth/logout", nil, who), 303)
+	if n := e.scalar(`SELECT count(*) FROM sessions WHERE id = ?`, auth.SHA256Hex(who.cookie.Value)); n != int64(0) {
+		t.Error("the session was left behind")
+	}
 }
