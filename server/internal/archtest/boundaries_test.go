@@ -99,8 +99,8 @@ func TestBasePackagesImportNothingInternal(t *testing.T) {
 func TestOnlySQLOwnersWriteSQL(t *testing.T) {
 	for _, s := range sources(t) {
 		file := s.pkg + "/" + filepath.Base(fset.Position(s.file.Pos()).Filename)
-		// Commands open databases themselves. The development sign-in resets the sample data.
-		if slices.Contains(sqlOwners, s.pkg) || strings.HasPrefix(s.pkg, "cmd/") || file == "internal/api/devauth_on.go" {
+		// The development sign-in resets the sample data.
+		if slices.Contains(sqlOwners, s.pkg) || file == "internal/api/devauth_on.go" {
 			continue
 		}
 		ast.Inspect(s.file, func(n ast.Node) bool {
@@ -114,8 +114,10 @@ func TestOnlySQLOwnersWriteSQL(t *testing.T) {
 			}
 			var raw bool
 			switch sel.Sel.Name {
-			case "Exec", "ExecContext", "QueryContext", "QueryRow", "QueryRowContext":
+			case "Exec", "ExecContext", "QueryContext", "QueryRowContext":
 				raw = true
+			case "QueryRow":
+				raw = s.pkg != "cmd/dashboard" && s.pkg != "cmd/dashboard-backup"
 			case "Conn": // sql.DB.Conn takes a context, Queries.Conn nothing
 				raw = len(call.Args) == 0
 			case "Query": // url.URL.Query takes nothing, the D1 client a context
