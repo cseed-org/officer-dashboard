@@ -79,7 +79,7 @@ agent bypass rules must not expose it.
 | `Backup operation failed` from `backup.py` or `scripts/restore-from-d1` | Read the `Reason:` line below it. HTTP 401 or 403 means the sink refused the Access credentials or the bearer. An error without a `Reason:` line shows only its type, because its text could hold an address or a credential. |
 | Restore cannot decrypt | On the recovery workstation, use the offline age identity matching the configured public recipient. Never copy the identity to production. |
 | Restore integrity or hash check fails | Keep the failed artifact for investigation; select another verified snapshot and repeat the [restore drill](upgrade-existing.md#monthly-restore-drill). Do not install an unverified database. |
-| Drive copy is missing | Check the owner's Drive connection, root folder, quota, and backup alerts. See [Drive backups](../deployment.md#a-second-independent-copy-in-google-drive). |
+| Drive copy is missing | Check the owner's Drive connection, root folder, quota, and backup alerts. See [Drive backups](../deployment.md#a-second-copy-in-google-drive). |
 
 ## Google calendar
 

@@ -366,7 +366,7 @@ code{font-size:.85em;word-break:break-all;text-transform:none;letter-spacing:0}
 <p><strong>Authorization destination (unverified): <code>{{.Redirect}}</code></strong></p><p>Check this destination belongs to the app you intend to connect. Anyone can register an app name.</p>
 <form method="post" action="/oauth/authorize">
 {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
-{{end}}<div class="row"><button type="submit" name="decision" value="deny">Cancel</button><button class="primary" type="submit" name="decision" value="allow" autofocus>Allow</button></div>
+{{end}}<div class="row"><button type="submit" name="decision" value="deny">Cancel</button><button class="primary" type="submit" name="decision" value="allow">Allow</button></div>
 </form>{{end}}
 </main></body></html>
 `))
