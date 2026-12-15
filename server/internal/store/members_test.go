@@ -8,7 +8,8 @@ import (
 )
 
 func TestMemberSignupISOCountsAndSearch(t *testing.T) {
-	db, err := Open(t.TempDir() + "/members.db")
+	t.Parallel()
+	db, err := OpenReady(t.TempDir() + "/members.db")
 	if err != nil {
 		t.Fatal(err)
 	}

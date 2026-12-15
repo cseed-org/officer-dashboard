@@ -63,6 +63,7 @@ func (e *peopleEnv) survey(event string, emails ...string) {
 }
 
 func TestASharedEmailGoesToTheStrongerClaimOrNobody(t *testing.T) {
+	t.Parallel()
 	const viewOwner = `SELECT person_kind, CASE person_kind WHEN 'member' THEN person_id END FROM person_events WHERE hosted`
 	for _, c := range []struct {
 		what                         string
@@ -97,6 +98,7 @@ func TestASharedEmailGoesToTheStrongerClaimOrNobody(t *testing.T) {
 
 // Someone signs up later with Ava's UW address as their personal email.
 func TestALaterSignupCannotTakeAMembersAttendance(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.memberCS("m-ava", "Ava", "Romero", "ava@uw.example", "", "", "2025-01-01")
 	g := guest("ava@uw.example", "Ava Romero", "g1", 5)
@@ -109,6 +111,7 @@ func TestALaterSignupCannotTakeAMembersAttendance(t *testing.T) {
 
 // An officer can still settle an address two records claim.
 func TestAnOfficersAnswerSettlesASharedEmail(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.memberCS("m-ava", "Ava", "Romero", "", "", "shared@mail.example", "2025-01-01")
 	e.memberCS("m-bo", "Bo", "Romero", "", "", "shared@mail.example", "2025-01-01")
@@ -143,6 +146,7 @@ func wrongYes(t *testing.T) *peopleEnv {
 }
 
 func TestTheMergeAuditHoldsBothRowsAsTheyWere(t *testing.T) {
+	t.Parallel()
 	e := wrongYes(t)
 	var raw string
 	if err := e.db.R.QueryRow(`SELECT after_json FROM audit_log WHERE action = 'attendee.merged'`).Scan(&raw); err != nil {
@@ -184,6 +188,7 @@ func TestTheMergeAuditHoldsBothRowsAsTheyWere(t *testing.T) {
 // The real owner of the address joins: their events come back to them and Jordan's row says
 // declined again.
 func TestAWrongYesHealsWhenTheRealOwnerJoins(t *testing.T) {
+	t.Parallel()
 	e := wrongYes(t)
 	e.memberCS("m-jo2", "Jordan", "Lee", "", "", "jlee@mail.example", "2026-12-01")
 	for range 2 {
@@ -196,6 +201,7 @@ func TestAWrongYesHealsWhenTheRealOwnerJoins(t *testing.T) {
 }
 
 func TestCorrectingAnEmailMovesTheHistory(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.memberCS("m-x", "Xan", "Wong", "xan@uw.example", "", "shared@mail.example", "2025-01-01")
 	// ev-1: only the mistaken address. ev-2: Xan came as well, so the two are combined.
@@ -212,6 +218,7 @@ func TestCorrectingAnEmailMovesTheHistory(t *testing.T) {
 }
 
 func TestRegisteringAgainUnderANewIDKeepsTheHistory(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	uw := "xan@uw.example"
 	e.memberCS("m-old", "Xan", "Wong", uw, "", "", "2025-01-01")
@@ -225,6 +232,7 @@ func TestRegisteringAgainUnderANewIDKeepsTheHistory(t *testing.T) {
 }
 
 func TestAQuestionClosesWhenTheNameNoLongerFits(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.memberCS("m-jo", "Jordan", "Lee", "jordan@uw.example", "", "", "2025-01-01")
 	e.attach("ev-1", guest("jlee@mail.example", "Jordan Lee", "g1", 50))
@@ -252,6 +260,7 @@ func TestAQuestionClosesWhenTheNameNoLongerFits(t *testing.T) {
 }
 
 func TestASavedEmailIsIgnoredWhileItsMemberIsGone(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.exec(`INSERT INTO member_emails VALUES('old@mail.example','m-gone',NULL,1)`)
 	if res := e.attach("ev-1", guest("old@mail.example", "Old Member", "g1", 50)); res.Members != 0 || res.AttendeesNew != 1 {
@@ -264,6 +273,7 @@ func TestASavedEmailIsIgnoredWhileItsMemberIsGone(t *testing.T) {
 }
 
 func TestDeletingAnEventForgetsItsAttendees(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.memberCS("m-jo", "Jordan", "Lee", "jordan@uw.example", "", "", "2025-01-01")
 	e.memberCS("m-ada", "Ada", "Osei", "ada@uw.example", "", "", "2025-01-01")
@@ -287,6 +297,7 @@ func TestDeletingAnEventForgetsItsAttendees(t *testing.T) {
 }
 
 func TestASurveyMatchesAnyAddressTheGuestUsed(t *testing.T) {
+	t.Parallel()
 	for _, order := range []string{"survey last", "survey first"} {
 		t.Run(order, func(t *testing.T) {
 			e := newPeopleEnv(t)
@@ -316,6 +327,7 @@ func TestASurveyMatchesAnyAddressTheGuestUsed(t *testing.T) {
 }
 
 func TestTheRegisteredAddressWinsInAnyOrder(t *testing.T) {
+	t.Parallel()
 	declined, approved := guest("ada@uw.example", "Ada", "g1", 0), guest("ada@home.example", "Ada", "g2", 0)
 	status := "declined"
 	declined.ApprovalStatus = &status
@@ -336,6 +348,7 @@ func TestTheRegisteredAddressWinsInAnyOrder(t *testing.T) {
 
 // One of a member's two registrations moves to another member's address, and back.
 func TestACombinedRowSplitsWhenOneAddressChanges(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.memberCS("m-ada", "Ada", "Osei", "ada@uw.example", "", "ada@home.example", "2025-01-01")
 	e.memberCS("m-fr", "Fr", "Iend", "", "", "friend@mail.example", "2025-01-01")
@@ -348,6 +361,7 @@ func TestACombinedRowSplitsWhenOneAddressChanges(t *testing.T) {
 }
 
 func TestHostingCountsTheSameFromBothSources(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"dashboard", "Luma", "both"} {
 		t.Run(source, func(t *testing.T) {
 			e := newPeopleEnv(t)
@@ -404,6 +418,7 @@ func before0058(t *testing.T) (*sql.DB, func(string, ...any)) {
 }
 
 func TestMigrationFollowsTheSameRules(t *testing.T) {
+	t.Parallel()
 	db, must := before0058(t)
 	must(`INSERT INTO events(id,name,starts_at) VALUES('e','E','2026-12-01T19:00:00Z'),('f','F','2026-12-02T19:00:00Z')`)
 	must(`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES

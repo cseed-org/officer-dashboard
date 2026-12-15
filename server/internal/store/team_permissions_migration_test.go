@@ -9,6 +9,7 @@ import (
 )
 
 func TestTeamPermissionsUpgradePreservesDesignAndStartsWithOwnerAdministration(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0048")
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active) VALUES
 		('owner','100000000000000001','Owner','leadership',1,1),

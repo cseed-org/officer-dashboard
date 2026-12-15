@@ -41,6 +41,7 @@ func upgradeFrom(t *testing.T, before string) (*sql.DB, func(string, ...any)) {
 }
 
 func TestAccessEmailUpgradeKeepsPeopleAndFillsNothingIn(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0039")
 	// An install in use: an owner, a director, a turned-off officer with a calendar email,
 	// a profile with personal and school emails, and pending, expired and accepted invites.
@@ -97,6 +98,7 @@ func TestAccessEmailUpgradeKeepsPeopleAndFillsNothingIn(t *testing.T) {
 }
 
 func TestAccessEmailRulesInTheSchema(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0039")
 	must(`INSERT INTO subteams VALUES('team-events','Events')`)
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active) VALUES
@@ -154,6 +156,7 @@ func TestAccessEmailRulesInTheSchema(t *testing.T) {
 // The database stops before 0044: that migration drops invites.subteam_id, which those
 // statements name, so no image older than 0044 runs against a database it has upgraded.
 func TestAccessEmailRollbackToPreviousImage(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0044")
 	must(`INSERT INTO subteams VALUES('team-events','Events')`)
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active) VALUES('u-owner','100000000000000005','Sam Rivera','leadership',1,1)`)

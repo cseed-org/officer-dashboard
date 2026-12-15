@@ -421,7 +421,7 @@ func TestMCPUploadTool(t *testing.T) {
 	}
 	var id string
 	if err := e.db.R.QueryRow(`SELECT id FROM purchase_requests WHERE requester_id = 'user-priya' AND status NOT IN ('closed','cancelled','denied') LIMIT 1`).Scan(&id); err != nil {
-		t.Skip("no open request for user-priya in seed data")
+		t.Fatal("no open request for user-priya in seed data:", err)
 	}
 	pdf := base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"))
 	text, isErr = toolCall(e, tok.str("access_token"), "attach_receipt", map[string]any{"id": id, "filename": "receipt.pdf", "mimeType": "application/pdf", "contentBase64": pdf})

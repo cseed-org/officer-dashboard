@@ -10,6 +10,7 @@ import (
 // Existing Buildspace rows move into a generated "Cohort 1"; history stays private except
 // builders' own weekly updates and absences; the cohort triggers guard new rows.
 func TestLaunchpadCohortMigrationBackfillsAndGuards(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/upgrade.db"
 	db, err := sql.Open(driverName, "file:"+path+"?_foreign_keys=on")
 	if err != nil {
@@ -85,6 +86,7 @@ func TestLaunchpadCohortMigrationBackfillsAndGuards(t *testing.T) {
 
 // A fresh database (no Buildspace rows) gets no backfilled cohort.
 func TestLaunchpadMigrationOnEmptyDatabaseCreatesNoCohort(t *testing.T) {
+	t.Parallel()
 	db, err := Open(t.TempDir() + "/fresh.db")
 	if err != nil {
 		t.Fatal(err)

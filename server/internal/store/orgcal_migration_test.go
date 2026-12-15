@@ -8,6 +8,7 @@ import (
 )
 
 func TestOrgCalendarUpgradePreservesEventsAndReferences(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/upgrade.db"
 	db, err := sql.Open(driverName, "file:"+path)
 	if err != nil {
