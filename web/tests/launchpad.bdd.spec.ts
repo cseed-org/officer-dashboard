@@ -595,8 +595,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
     });
     const anon = await portalPage(browser, 'anon');
     await When('a signed-out visitor opens the portal', async () => {
-      await anon.goto('/launchpad');
-      return anon;
+      await anon.goto('/launchpad'); // no picture: the page is on its way to the sign-in page
     });
     await Then('they are sent to the portal sign-in page', async () => {
       await expect(anon).toHaveURL(/\/launchpad\/login$/);

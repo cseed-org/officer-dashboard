@@ -13,6 +13,7 @@ const reset = async (page: Page, path = '/') => {
   await page.goto(path);
 };
 const setRail = async (page: Page) => {
+  await page.waitForLoadState('networkidle'); // this page's own preferences, arriving late, would replace the width below
   await page.request.put('/api/me/prefs', { data: { sidebarWidth: 64 } });
   await page.evaluate(() => { try { localStorage.setItem('cseed-sidebar', '64'); } catch { /* */ } });
   await page.reload();

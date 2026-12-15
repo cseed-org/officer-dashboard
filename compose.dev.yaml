@@ -73,10 +73,10 @@ services:
     ipc: host
     environment:
       WEB_ORIGIN: http://dashboard:4340
+      GITHUB_ACTIONS: ${GITHUB_ACTIONS:-}
       E2E_DEV_AUTH_KEY: ${DOCKER_DEV_AUTH_KEY:-local-docker-development-only}
     volumes:
       - ./web/src:/app/web/src:ro
-      # link-icons.spec compares the built-in icons with their files.
       - ./web/public:/app/web/public:ro
       # unit.spec imports the canonical contract outside web/; use the same zod install.
       - ./src:/app/src:ro

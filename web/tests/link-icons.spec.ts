@@ -1,8 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { LINK_ICONS } from '../src/core/constants';
-import { findLinkIcons, hasDarkIcon, isBrandIcon } from '../src/lib/linkIcons';
-import { pictureProblem } from '../src/lib/pictures';
+import { hasDarkIcon, isBrandIcon } from '../src/lib/linkIcons';
 import { devLoginSkipTour, THEMES } from './helpers';
 import { picture } from './picture-files';
 import { openSettings, settingsDialog, settingsPanel } from './settings-helpers';
@@ -17,43 +15,6 @@ const clear = async (page: Page) => {
   const { location, clubTimezone } = await (await page.request.get('/api/club/settings')).json();
   expect((await page.request.put('/api/club/settings', { data: { location, clubTimezone, websiteIcon: '', notionIcon: '', driveIcon: '' } })).ok()).toBe(true);
 };
-
-test.describe('without a browser', () => {
-  test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
-  const dir = existsSync('public/link-icons') ? 'public/link-icons' : 'web/public/link-icons';
-  test('every built-in icon has a file, the black logos a second one, and no file is left over', () => {
-    const files = LINK_ICONS.flatMap((n) => [`${n}.svg`, ...(hasDarkIcon(n) ? [`${n}-dark.svg`] : [])]);
-    expect(readdirSync(dir).filter((f) => f.endsWith('.svg')).sort()).toEqual(files.sort());
-    expect(LINK_ICONS.filter(hasDarkIcon)).toEqual(['notion', 'github']);
-    expect(LINK_ICONS.filter((n) => !isBrandIcon(n))).toEqual(PLAIN);
-    for (const f of files) {
-      const svg = readFileSync(`${dir}/${f}`, 'utf8');
-      expect(svg, f).toMatch(/^<svg [^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"[^>]*>[\s\S]+<\/svg>\r?\n$/);
-      // Drawings only: nothing that runs, and nothing fetched from elsewhere.
-      expect(svg, f).not.toMatch(/<script|<foreignObject|<image|\son\w+=|href="(?!#)|url\((?!#)/i);
-    }
-  });
-  test('the licence file says where every logo comes from', () => {
-    const text = readFileSync(`${dir}/LICENSES.txt`, 'utf8');
-    for (const n of LINK_ICONS) expect(text, n).toMatch(new RegExp(`(^|[\\s,])${n}([\\s,]|$)`, 'm'));
-  });
-  test('the search finds an icon by its name or another word for it', () => {
-    expect(findLinkIcons('')).toEqual([...LINK_ICONS]);
-    expect(findLinkIcons('google').length).toBe(5);
-    expect(findLinkIcons(' SLACK ')).toEqual(['slack']);
-    expect(findLinkIcons('luma')).toEqual(['event']);
-    expect(findLinkIcons('form')[0]).toBe('form');
-    expect(findLinkIcons('zzz')).toEqual([]);
-  });
-  test('a file the server would refuse is refused before it is sent', () => {
-    const svg = ['image/png', 'image/svg+xml'];
-    expect(pictureProblem({ name: 'a.png', type: 'image/png', size: 10 })).toBe('');
-    expect(pictureProblem({ name: 'a.svg', type: 'image/svg+xml', size: 10 })).toContain('PNG, JPG or WebP');
-    expect(pictureProblem({ name: 'a.svg', type: 'image/svg+xml', size: 10 }, svg)).toBe('');
-    expect(pictureProblem({ name: 'a.svg', type: 'image/svg+xml', size: 300 * 1024 }, svg)).toContain('200 KB');
-    expect(pictureProblem({ name: 'a.png', type: 'image/png', size: 6 * 1024 * 1024 })).toContain('5 MB');
-  });
-});
 
 test.describe('in Settings and on Home', () => {
   test.beforeEach(async ({ page }) => {

@@ -39,7 +39,7 @@ jobs:
       - name: Browser-independent unit tests
         run: |
           npm ci --prefix ..
-          WEB_ORIGIN=http://127.0.0.1:4340 npx playwright test tests/unit.spec.ts tests/security-links.spec.ts tests/richtext.spec.ts --project=desktop
+          WEB_ORIGIN=http://127.0.0.1:4340 npx playwright test tests/unit.spec.ts tests/security-links.spec.ts tests/richtext.spec.ts tests/audit-sentence.spec.ts tests/buildspace-model.spec.ts tests/nav-hold.spec.ts tests/onboarding-plan.spec.ts tests/programs-schedule.spec.ts tests/settings-panels.spec.ts --project=desktop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-dist
@@ -141,16 +141,23 @@ jobs:
         run: docker compose -p ci-e2e -f compose.dev.yaml up -d --build --wait
       - name: Discover the full suite with stock e2e mounts
         run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps e2e npx playwright test --list
-      - name: Exercise shared-contract imports
-        run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps e2e npx playwright test tests/unit.spec.ts --project=desktop
       - name: Exercise integrations against the built site
         run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps -e WEB_ORIGIN=http://dashboard:8090 e2e npx playwright test tests/home-speed.spec.ts --project=desktop
-      - name: Officer calendar delivery modes with ORG_CALENDAR_PERSONAL_MODE=1
+      - name: No officer calendar settings without ORG_CALENDAR_PERSONAL_MODE
+        # The tests skip on a server that has the mode, so two must have passed.
+        shell: bash
+        run: |
+          docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps -e WEB_ORIGIN=http://dashboard:8090 e2e npx playwright test tests/calendar-mode.spec.ts --grep "hidden while off" --project=desktop | tee mode-off.log
+          grep -q "2 passed" mode-off.log
+      - name: Content security policy, and officer calendar delivery modes with ORG_CALENDAR_PERSONAL_MODE=1
         # Recreates only the app (about 10s) with the flag on; the tests use the Go-served site.
+        # Only the two mode-off tests may skip: more do when the flag or the owner sign-in is gone.
+        shell: bash
         run: |
           docker compose -p ci-e2e -f compose.dev.yaml stop web
           docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml up -d --no-deps --wait app
-          docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts --project=desktop
+          docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts tests/csp.spec.ts --project=desktop | tee mode-on.log
+          grep -q " 2 skipped" mode-on.log
       - name: The dashboard tour finds all six of its stops
         # A renamed or moved control would otherwise drop its stop without a sound. Same app as
         # above: on its loopback the many sign-ins here are not rate limited.
@@ -163,6 +170,13 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: docker compose -p ci-e2e -f compose.dev.yaml logs --tail 100
+      # Traces hold pages and cookies of the seeded development server only.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: compose-e2e-traces
+          path: test-results/docker
+          retention-days: 5
       - name: Clean up
         if: always()
         run: docker compose -p ci-e2e -f compose.dev.yaml down -v

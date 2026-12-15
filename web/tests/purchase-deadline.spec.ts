@@ -54,8 +54,11 @@ test('Finance lists due hints, sorts by deadline, and the requester edits a draf
     await openFilters(page);
     await page.getByLabel('sort').selectOption('deadline');
     await expect(page).toHaveURL(/sort=deadline/);
-    const numbers = await page.locator('[data-request-link]').evaluateAll((els) => els.map((e) => e.getAttribute('data-request-link')));
-    expect(numbers.indexOf(soon.number)).toBeLessThan(numbers.indexOf(later.number));
+    // The address changes before the sorted list is in.
+    await expect.poll(async () => {
+      const numbers = await page.locator('[data-request-link]').evaluateAll((els) => els.map((e) => e.getAttribute('data-request-link')));
+      return numbers.includes(soon.number) && numbers.indexOf(soon.number) < numbers.indexOf(later.number);
+    }).toBe(true);
 
     await page.goto(`/finance?id=${soon.id}`);
     await page.getByRole('button', { name: 'change' }).click();
