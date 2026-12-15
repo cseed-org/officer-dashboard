@@ -70,7 +70,7 @@ func TestBuildspaceScheduleMidWeekChange(t *testing.T) {
 		t.Fatal(string(in.Raw))
 	}
 
-	// Calendar: due Nov 1 (old Sunday), none on Nov 8, the Nov 11 item suppressed by the
+	// Calendar: due Nov 1 (old Sunday), none on Nov 8, the Nov 11 item completed by the
 	// ingested check-in, then the normal Wednesday week due Nov 18.
 	e.mustOK(e.do("PUT", "/api/me/calendar-widget", map[string]any{"view": "month", "colourBy": "source", "showWeekends": true, "sources": []string{"buildspace-weekly"}}, who))
 	feed := e.mustOK(e.get("/api/calendar/feed?start=2026-10-26&end=2026-11-20&sources=buildspace-weekly", who))
@@ -78,11 +78,14 @@ func TestBuildspaceScheduleMidWeekChange(t *testing.T) {
 	for _, v := range feed.list("items") {
 		item := v.(map[string]any)
 		if strings.Contains(item["id"].(string), "schedule-person") {
-			dates = append(dates, item["date"].(string))
+			date := item["date"].(string)
+			if completed := date == "2026-11-01" || date == "2026-11-11"; (item["done"] == true) != completed {
+				t.Fatal(item)
+			}
+			dates = append(dates, date)
 		}
 	}
-	// Nov 1 is suppressed by the Oct 27 check-in.
-	if strings.Join(dates, ",") != "2026-11-18" {
+	if strings.Join(dates, ",") != "2026-11-01,2026-11-11,2026-11-18" {
 		t.Fatalf("due dates %v: %s", dates, feed.Raw)
 	}
 

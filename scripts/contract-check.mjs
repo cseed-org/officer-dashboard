@@ -304,6 +304,12 @@ await call('driveStatus', {who: leadership, query: {refresh: '1'}});
 await call('driveRootPut', {who: leadership, body: {folderId: 'contractRootFolder01'}, expect: 409});
 await call('driveDisconnect', {who: leadership});
 await call('googleCallback', {expect: 302});
+const deadline = (await call('orgEventCreate', {who: officer, body: {calendarKey:'internal',kind:'deadline',title:'Contract deadline',startsAt:'2026-11-24',endsAt:'2026-11-25',allDay:true}})).json.event;
+const mine = await call('orgEvents', {who: officer,query:{from:'2026-11-24',to:'2026-11-25',mine:'1'}});
+must(mine.json.events.some(e => e.id === deadline.id), 'unassigned deadline under My meetings only');
+const home = await call('calendarFeed', {who: officer,query:{start:'2026-11-24',end:'2026-11-25'}});
+must(home.json.items.some(i => i.source === 'org-deadlines' && i.id === deadline.id), 'deadline on Home');
+await call('orgEventDelete', {who: officer,params:{id:deadline.id}});
 const orgMeeting = await call('orgEventCreate', {who: officer, body: {calendarKey:'internal',title:'Contract meeting',invitees:[{kind:'all',ref:''}],startsAt:'2026-11-24T18:00:00Z',endsAt:'2026-11-24T19:00:00Z'}});
 const orgId = orgMeeting.json.event.id;
 await call('orgRSVP', {who: officer,params:{id:orgId},body:{status:'accepted'}});
@@ -1075,7 +1081,7 @@ await call('portalBuilderOnboarding', {who: lpNew, body: {name: 'Dev Patel', pro
 await call('portalLogout', {who: lpNew});
 await call('portalBuilder', {who: lpNew, expect: 401});
 
-// Buildspace + Launchpad calendar sources are opt-in and use the same registry/settings contract.
+// Only Buildspace absences are opt-in. All three sources share the registry and settings contract.
 const purchaseFeed = await call('calendarFeed', {who: officer, query: {start: '2026-11-01', end: '2026-12-01', sources: 'purchase-deadlines'}});
 must(purchaseFeed.json.items.some(i => i.source === 'purchase-deadlines' && i.detail), 'purchase deadlines carry an amount/status detail');
 for (const source of ['buildspace-absences', 'buildspace-weekly', 'buildspace-mentor']) {

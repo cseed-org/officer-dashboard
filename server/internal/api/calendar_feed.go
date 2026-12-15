@@ -18,8 +18,8 @@ type calendarWidgetOptions struct {
 	ShowWeekends bool     `json:"showWeekends"`
 }
 
-func defaultCalendarOptions(purchaseApprover bool) calendarWidgetOptions {
-	return calendarWidgetOptions{"auto", store.DefaultCalendarSourceIDs(purchaseApprover), "source", true}
+func defaultCalendarOptions() calendarWidgetOptions {
+	return calendarWidgetOptions{"auto", store.DefaultCalendarSourceIDs(), "source", true}
 }
 func (c *Ctx) calendarWidgetGet() error {
 	u, err := c.officer()
@@ -30,7 +30,7 @@ func (c *Ctx) calendarWidgetGet() error {
 	if err != nil {
 		return err
 	}
-	out := defaultCalendarOptions(c.has(auth.ApprovePurchases))
+	out := defaultCalendarOptions()
 	if raw != "" {
 		if err := json.Unmarshal([]byte(raw), &out); err != nil {
 			return err
@@ -44,7 +44,7 @@ func (c *Ctx) calendarWidgetPut() error {
 	if err != nil {
 		return err
 	}
-	out := defaultCalendarOptions(c.has(auth.ApprovePurchases))
+	out := defaultCalendarOptions()
 	if err := c.jsonBody(func(r *validate.Reader) {
 		out.View = r.Str("view", validate.S{Req: true, Enum: []string{"auto", "agenda", "week", "month"}}).V
 		out.ColourBy = r.Str("colourBy", validate.S{Req: true, Enum: []string{"source", "type"}}).V
@@ -118,7 +118,7 @@ func (c *Ctx) calendarFeed() error {
 		known[source.ID] = true
 	}
 	if !query.Has("sources") {
-		for _, id := range store.DefaultCalendarSourceIDs(c.has(auth.ApprovePurchases)) {
+		for _, id := range store.DefaultCalendarSourceIDs() {
 			selected[id] = true
 		}
 	} else if sources != "" && sources != "none" {
@@ -160,16 +160,9 @@ func (c *Ctx) calendarFeed() error {
 		if a != "" && b != "" {
 			ta, _ := time.Parse(time.RFC3339, a)
 			tb, _ := time.Parse(time.RFC3339, b)
-			if !ta.Equal(tb) {
-				return ta.Before(tb)
-			}
-		} else if a != b {
-			return a < b
+			return ta.Before(tb)
 		}
-		if items[i].Source != items[j].Source {
-			return items[i].Source < items[j].Source
-		}
-		return items[i].ID < items[j].ID
+		return a < b // Stable ties keep deadlines ahead of check-ins.
 	})
 	c.W.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(c.W, 200, map[string]any{"items": items, "timezone": zone.String(), "sources": store.CalendarSources})

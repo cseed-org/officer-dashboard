@@ -197,9 +197,9 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   }, [openId, openAt, events.status, !!opened]);
   // Only manual meetings open in the editor; Weekly Programs and Events items are read-only.
   const manual = (e: OrgCalendarEvent | null) => (e && e.sourceKind === 'manual' && !calOf(e.calendarKey).locked ? e : null);
-  const editTarget = byOccurrence(editId, openAt);
+  const editTarget = byOccurrence(editId, openAt) ?? (found?.id === editId ? found : null);
   const editing = manual(editTarget);
-  const deleting = manual(byOccurrence(deleteId, null));
+  const deleting = manual(byOccurrence(deleteId, null) ?? (found?.id === deleteId ? found : null));
   const creating = newParam !== null && !editing;
   const selectedId = openId ? (openId.startsWith('feed~') ? openId : (openAt ?? null)) : editing ? openAt : null;
 
@@ -235,8 +235,10 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   // The days the grid draws: the month's own days, or the week. The read has a day of margin.
   const inPeriod = (d: string) => (period === 'week' ? d >= monday && d < addDays(monday, 7) : monthOf(d) === month);
   const defaultKey = toggles.internal || !toggles.external ? 'internal' : 'external';
-  // The phone's month has no cells to tap for a new item, so Create starts on the day picked.
-  const create = (kind: ItemKind) => setParams({ ...PANELS, new: narrow && view === 'month' ? monthDay : 1, kind: kind === 'deadline' ? kind : null });
+  const create = (kind: ItemKind) => {
+    const date = narrow && view === 'month' ? monthDay : inPeriod(today) ? (kind === 'deadline' ? today : 1) : period === 'week' ? monday : `${month}-01`;
+    setParams({ ...PANELS, new: date, kind: kind === 'deadline' ? kind : null });
+  };
   const pickDay = (d: string) => {
     go({ m: monthOf(d), w: mondayOf(d) });
     setDay(d);
@@ -401,6 +403,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             onEdit={(e) => setParams({ ...PANELS, edit: e.id, at: occurrenceKey(e) })}
             onDelete={(e) => setParams({ ...PANELS, delete: e.id })}
             onChanged={(e) => {
+              setFound(e);
               setFlash(`“${e.title}” saved. Google sends any new invitations shortly.`);
               reload();
             }}
@@ -437,6 +440,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             onCancel={() => setParams({ new: null, kind: null, edit: null, at: null })}
             onDelete={(e) => setParams({ ...PANELS, delete: e.id })}
             onSaved={(e, created) => {
+              setFound(e);
               setParams({ ...PANELS }, { replace: true });
               setFlash(created ? `“${e.title}” added to ${calOf(e.calendarKey).name}.` : `“${e.title}” saved.`);
               reload();
@@ -452,6 +456,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             inGoogle={!!sync?.connected}
             onCancel={() => setParams({ delete: null })}
             onDone={() => {
+              setFound(null);
               setParams({ ...PANELS }, { replace: true });
               setFlash(`“${deleting.title}” deleted.`);
               reload();

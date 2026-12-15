@@ -33,6 +33,11 @@ func TestCalendarFeedRangesSourcesAndTimezones(t *testing.T) {
 	if counts["boundary-0"] != 1 || counts["boundary-1"] != 1 || counts["boundary-2"] != 0 || counts["boundary-3"] != 0 || counts["overnight"] != 1 || counts["calendar-deadline"] != 1 {
 		t.Fatal(counts)
 	}
+	e.exec(`UPDATE design_requests SET stage='delivered' WHERE title='calendar-deadline'`)
+	delivered := e.mustOK(e.get(path+"&sources=design", officer))
+	if delivered.at("items", 0, "done") != true {
+		t.Errorf("delivered: %s", delivered.Raw)
+	}
 	for _, source := range []string{"events", "design"} {
 		r := e.mustOK(e.get(path+"&sources="+source, officer))
 		for _, v := range r.list("items") {
@@ -85,9 +90,9 @@ func TestCalendarWidgetSettingsArePrivateAndValidated(t *testing.T) {
 	if got.str("view") != "month" || got.at("showWeekends") != false || len(got.list("sources")) != 1 {
 		t.Fatal(string(got.Raw))
 	}
-	// Directors also get purchase deadlines by default.
+	// Another account still sees the default sources.
 	other := e.mustOK(e.get("/api/me/calendar-widget", e.director()))
-	if other.str("view") != "auto" || len(other.list("sources")) != 3 {
+	if other.str("view") != "auto" || len(other.list("sources")) != 6 {
 		t.Fatal(string(other.Raw))
 	}
 	body["view"] = "bad"

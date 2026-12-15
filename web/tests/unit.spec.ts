@@ -559,6 +559,9 @@ test('org calendar: same-day overlay items group per source', () => {
   expect(groups.map((g) => g.map((i) => i.id))).toEqual([['1', '2'], ['3'], ['4'], ['5']]);
   expect(overlayTitle(groups[0]!)).toBe('Weekly check-in due (2)');
   expect(overlayTitle(groups[1]!)).toBe('Weekly check-in due · Alex');
+  const done = { ...groups[0]![1]!, title: 'Weekly check-in due · Sam · Project', done: true };
+  expect(overlayTitle([done])).toBe('Done · Weekly check-in due · Sam · Project');
+  expect(overlayTitle([groups[0]![0]!, done])).toBe('Weekly check-in due (2, 1 done)');
   // Overlays take their toggle's colour (none a calendar uses), not the feed source's.
   expect(overlayEntry(groups[0]!, { id: 'buildspace-weekly', label: 'x', icon: 'x', hue: 'teal' })).toMatchObject({ hue: 'ink', overlay: true, locked: true });
   expect(overlayEntry(groups[2]!, undefined).hue).toBe('amber');
@@ -638,17 +641,18 @@ test('org calendar: an edit sends calendarKey only when the meeting moves calend
   expect(readToggles(null).mine).toBe(false);
 });
 
-test('org calendar: a deadline is one all-day date with no reminder and no invites by default', () => {
+test('org calendar: a deadline starts without guests or reminders and emails added guests by default', () => {
   const fresh = draftOf(null, '2027-03-12', 'internal', 'deadline');
-  expect(fresh).toMatchObject({ kind: 'deadline', allDay: true, date: '2027-03-12', reminders: [], sendInvites: false });
+  expect(fresh).toMatchObject({ kind: 'deadline', allDay: true, date: '2027-03-12', reminders: [], invitees: [], sendInvites: true });
   expect(check({ ...fresh, title: '' })).toEqual({ title: 'Say what is due.' });
   expect(meetingBody({ ...fresh, title: 'Grant report' }, null, null)).toMatchObject({ kind: 'deadline', startsAt: '2027-03-12', endsAt: '2027-03-13', allDay: true, rrule: null });
   // A meeting's body never names its kind, so the server's default holds.
   expect(meetingBody({ ...draftOf(null, '1', 'internal'), title: 'Sync' }, null, null)).not.toHaveProperty('kind');
   // Editing one moves its single day and keeps the kind out of the patch.
-  const due = orgEvent({ kind: 'deadline', startsAt: '2027-03-12', endsAt: '2027-03-13', allDay: true });
+  const due = orgEvent({ kind: 'deadline', sendInvites: false, startsAt: '2027-03-12', endsAt: '2027-03-13', allDay: true });
   const base = draftOf(due, '1', 'internal');
   expect(base.kind).toBe('deadline');
+  expect(base.sendInvites).toBe(false);
   expect(meetingBody({ ...base, date: '2027-03-15' }, due, base)).toEqual({ startsAt: '2027-03-15', endsAt: '2027-03-16', allDay: true, tentativeFrom: null, tentativeTo: null });
   // On the grid it is a day item with a flag and a "Due" line.
   expect(orgEntry(due, 'blue', 'Internal Meetings')).toMatchObject({ deadline: true, from: '2027-03-12', to: '2027-03-12', agendaWhen: 'Due · Mar 12' });
