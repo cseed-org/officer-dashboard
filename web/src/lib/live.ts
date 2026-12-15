@@ -7,6 +7,8 @@
  * read-only view take it as their `presence` prop and work the same without it.
  */
 import { useEffect, useMemo, useState } from 'preact/hooks';
+import { api, ApiCallError } from './api/client';
+import { addDays } from './calendar';
 
 export interface LiveUser {
   id: string;
@@ -21,7 +23,7 @@ export interface Peer {
   editing: boolean;
   /** Their draft, once they typed. */
   text: string | null;
-  /** They just saved `text`. */
+  /** They just saved the field. */
   saved: boolean;
   /** When their text last changed (ms), for "typing…". */
   typedAt: number;
@@ -32,10 +34,10 @@ export interface Presence {
   readonly field: string;
   /** Other people in this field. */
   peers(): Peer[];
-  /** The last text someone else saved in this field while it was open here. */
+  /** Text the record was found to hold that this tab did not save. Null after its own save. */
   lastSaved(): Saved | null;
   /** The last text this tab saved in this field (its form called `saved`). */
-  ownSave(): { text: string; at: number } | null;
+  ownSave(): Omit<Saved, 'user'> | null;
   /** Follow the record (joins it); returns the unsubscribe. */
   subscribe(cb: () => void): () => void;
   /** The cursor entered or left the field. */
@@ -56,12 +58,17 @@ export interface PresenceOptions {
    * or ask about. Peers and "typing…" still show.
    */
   overwrites?: boolean;
+  /** What the page's list endpoint needs to find the record: a project's cohort, a meeting's day. */
+  within?: string | null;
 }
 
 export interface Saved {
   user: LiveUser;
   text: string;
+  /** Order among this tab's reads and own saves, not a time. */
   at: number;
+  /** The overwrite question an editor has open about it. */
+  asks?: { name: string; text: string } | null;
 }
 
 type Wire = { record?: string; conn?: string; user?: LiveUser; field?: string; editing?: boolean; text?: string; saved?: boolean };
@@ -70,6 +77,18 @@ export const TYPING_MS = 300;
 const HEARTBEAT_GRACE = 70_000;
 const POST_TIMEOUT = 5_000;
 const IDLE_CLOSE = 10_000;
+const READ_RETRY = 5_000;
+
+const byId = <T extends { id: string }>(rows: T[], id: string) => rows.find((r) => r.id === id);
+/** A record as its page reads it, so the endpoint's access rules apply. */
+const stored: Record<string, (id: string, within: string) => Promise<object | undefined>> = {
+  event: async (id) => (await api('eventDetail', { params: { id } })).event,
+  contact: async (id) => (await api('contactDetail', { params: { id } })).contact,
+  design: async (id) => (await api('designRequestDetail', { params: { id } })).request,
+  program: async (id) => byId((await api('programsList')).programs, id),
+  project: async (id, cohort) => byId((await api('buildspaceList', { query: { cohort, archived: '1' } })).projects, id),
+  meeting: async (id, day) => byId((await api('orgEvents', { query: { from: addDays(day, -182), to: addDays(day, 183) } })).events, id),
+};
 
 interface Mine {
   record: string;
@@ -89,11 +108,15 @@ class LiveClient {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private lastSeen = 0;
-  private records = new Map<string, { refs: number; membership: { joined: boolean } | null; peers: Map<string, Peer & { field: string }>; subs: Set<() => void> }>();
+  private records = new Map<string, { refs: number; within: string; membership: { joined: boolean } | null; peers: Map<string, Peer & { field: string }>; subs: Set<() => void> }>();
   private pending = new Map<string, Promise<void>>();
   private mine = new Map<string, Mine>();
   private saves = new Map<string, Saved>();
-  private ownSaves = new Map<string, { text: string; at: number }>();
+  private ownSaves = new Map<string, Omit<Saved, 'user'>>();
+  /** Fields someone may save while the stream is down: read again after a reconnect. */
+  private seen = new Set<string>();
+  private reads = new Map<string, number>();
+  private clock = 0;
   private sendTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly base = '/api/live') {
@@ -103,13 +126,14 @@ class LiveClient {
       });
   }
 
-  subscribe(record: string, cb: () => void): () => void {
+  subscribe(record: string, cb: () => void, within = ''): () => void {
     let r = this.records.get(record);
     if (!r) {
-      r = { refs: 0, membership: null, peers: new Map(), subs: new Set() };
+      r = { refs: 0, within: '', membership: null, peers: new Map(), subs: new Set() };
       this.records.set(record, r);
     }
     r.refs++;
+    r.within ||= within;
     r.subs.add(cb);
     if (this.idleTimer) clearTimeout(this.idleTimer), (this.idleTimer = null);
     if (this.conn && !r.membership) this.join(record);
@@ -120,7 +144,7 @@ class LiveClient {
       cur.subs.delete(cb);
       if (--cur.refs > 0) return;
       this.records.delete(record);
-      for (const m of [this.mine, this.saves, this.ownSaves]) for (const k of [...m.keys()]) if (k.startsWith(record + '\n')) m.delete(k);
+      for (const m of [this.mine, this.saves, this.ownSaves, this.seen, this.reads]) for (const k of [...m.keys()]) if (k.startsWith(record + '\n')) m.delete(k);
       if (cur.membership) this.send(record, cur.membership, { op: 'leave', record });
       if (!this.records.size) this.idleTimer = setTimeout(() => this.close(), IDLE_CLOSE);
     };
@@ -149,9 +173,39 @@ class LiveClient {
 
   /** This tab saved `text`: tell peers, and let this tab's editors move their baseline. */
   markSaved(record: string, field: string, text: string) {
-    this.ownSaves.set(record + '\n' + field, { text, at: Date.now() });
+    const key = record + '\n' + field;
+    // A question still open came during this save: which is newer is not known until the read.
+    this.ownSaves.set(key, { text, at: ++this.clock, asks: this.saves.get(key)?.asks });
+    this.saves.delete(key);
     this.notify(record);
     this.setMine(record, field, { text, saved: true }, 0);
+    // Someone may have saved since, heard of or not: the record tells.
+    if (this.records.has(record)) void this.reload(record, field);
+  }
+
+  /** Take what the record holds now. Only the newest read of a field counts. */
+  private async reload(record: string, field: string, user: LiveUser = { id: '', name: 'Someone', avatarUrl: null }) {
+    const key = record + '\n' + field;
+    const at = ++this.clock;
+    this.reads.set(key, at);
+    const [kind = '', id = ''] = record.split(':');
+    let text: unknown;
+    try {
+      text = ((await stored[kind]?.(id, this.records.get(record)?.within ?? '')) as Record<string, unknown> | undefined)?.[field];
+    } catch (err) {
+      if (!(err instanceof ApiCallError && err.status >= 400 && err.status < 500))
+        setTimeout(() => this.reads.get(key) === at && void this.reload(record, field, user), READ_RETRY);
+      return;
+    }
+    if (this.reads.get(key) !== at || (typeof text !== 'string' && text !== null)) return;
+    // Nobody saved over this tab's own text: the page may load newer text later, so keep none.
+    if (!user.id && text === this.ownSaves.get(key)?.text) {
+      this.ownSaves.set(key, { text, at });
+      return this.notify(record);
+    }
+    this.saves.set(key, { user, text: text ?? '', at });
+    this.ownSaves.delete(key);
+    this.notify(record);
   }
 
   setMine(record: string, field: string, patch: Partial<Mine>, delay: number) {
@@ -211,6 +265,7 @@ class LiveClient {
     this.enqueue(record, async () => {
       membership.joined = await this.post({ op: 'join', record });
       if (!membership.joined && r.membership === membership) r.membership = null;
+      if (membership.joined) for (const key of this.seen) if (key.startsWith(record + '\n')) void this.reload(record, key.slice(record.length + 1));
     });
     // Snapshot open drafts now so edits during the join follow them in order.
     for (const m of this.mine.values())
@@ -252,12 +307,15 @@ class LiveClient {
 
   /**
    * Forget the stream's state: peers are gone until the next hello, and saves seen before the
-   * drop may be stale (the rejoin replays open drafts, not saves).
+   * drop may be stale (the rejoin replays open drafts, not saves), except one an editor still
+   * asks about.
    */
   private drop() {
     this.conn = null;
-    this.saves.clear();
+    for (const [key, s] of this.saves) if (!s.asks) this.saves.delete(key);
     this.pending.clear();
+    // Anyone may save over an open draft while the stream is down.
+    for (const key of this.mine.keys()) this.seen.add(key);
     for (const [rec, r] of this.records) {
       r.membership = null;
       if (r.peers.size) {
@@ -356,7 +414,8 @@ class LiveClient {
       for (const [k, p] of r.peers) if (p.conn === e.conn) r.peers.delete(k);
     } else if (type === 'state' && e.conn && e.user && e.field) {
       const key = e.conn + '|' + e.field;
-      if (e.saved && typeof e.text === 'string' && e.user.id !== this.me) this.saves.set(e.record + '\n' + e.field, { user: e.user, text: e.text, at: Date.now() });
+      this.seen.add(e.record + '\n' + e.field);
+      if (e.saved) void this.reload(e.record, e.field, e.user);
       if (!e.editing && !e.saved) r.peers.delete(key);
       else {
         const prev = r.peers.get(key);
@@ -394,7 +453,7 @@ function presenceOn(c: LiveClient, record: string, field: string, opts: Presence
     peers: () => c.peers(record, field),
     lastSaved: () => (overwrites ? c.lastSaved(record, field) : null),
     ownSave: () => (overwrites ? c.ownSave(record, field) : null),
-    subscribe: (cb) => c.subscribe(record, cb),
+    subscribe: (cb) => c.subscribe(record, cb, opts.within ?? ''),
     editing: (on, text) => c.setMine(record, field, { editing: on, ...(text !== undefined ? { text } : {}), saved: false }, 0),
     typing: (text) => c.setMine(record, field, { editing: true, text, saved: false }, TYPING_MS),
     saved: (text) => {
@@ -406,7 +465,7 @@ function presenceOn(c: LiveClient, record: string, field: string, opts: Presence
 /** Presence for a field, or null while the record has no id yet (a new draft). */
 export function usePresence(record: string | null | undefined, field: string, opts: PresenceOptions = {}): Presence | null {
   const overwrites = opts.overwrites !== false;
-  return useMemo(() => (record ? presence(record, field, { overwrites }) : null), [record, field, overwrites]);
+  return useMemo(() => (record ? presence(record, field, { overwrites, within: opts.within }) : null), [record, field, overwrites]);
 }
 
 /** The peers in a field, kept current; re-renders on every change and as "typing…" fades. */

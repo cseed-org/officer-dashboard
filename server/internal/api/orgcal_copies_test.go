@@ -286,8 +286,8 @@ func TestCalendarCopyOffboarding(t *testing.T) {
 func TestCalendarCopyInboundAddresses(t *testing.T) {
 	e, _ := orgGoogleEnv(t, personalOn)
 	calendarOfficer(t, e)
-	got, err := e.srv.inboundAddresses(t.Context(), []string{"user-priya@officer-calendar.invalid", "ghost@officer-calendar.invalid", "guest@example.org"})
-	if err != nil || strings.Join(got, ",") != "priya@example.org,,guest@example.org" {
+	got := []store.OrgAttendee{{Email: "user-priya@officer-calendar.invalid"}, {Email: "ghost@officer-calendar.invalid"}, {Email: "guest@example.org"}}
+	if err := e.srv.inboundAddresses(t.Context(), got); err != nil || got[0].Email != "priya@example.org" || got[1].Email != "" || got[2].Email != "guest@example.org" {
 		t.Fatal(got, err)
 	}
 }

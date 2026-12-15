@@ -156,6 +156,7 @@ export function RichText(props: RichTextProps) {
   };
   const setConflictBoth = (c: { name: string; text: string } | null) => {
     conflictRef.current = c;
+    if (saved) saved.asks = c;
     setConflict(c);
     if (!c) setAsking(false);
   };
@@ -268,7 +269,9 @@ export function RichText(props: RichTextProps) {
   useEffect(() => {
     if (!saved || saved.at === handledSave.current) return;
     handledSave.current = saved.at;
-    if (saved.text === latest.current) return;
+    setConflictBoth(null);
+    if (saved.text === latest.current) baseline.current = saved.text;
+    if (saved.text === baseline.current) return;
     if (latest.current === baseline.current) {
       // Nothing changed here: take their version, so saving this form keeps it.
       baseline.current = saved.text;
@@ -281,7 +284,9 @@ export function RichText(props: RichTextProps) {
   // This tab's form saved the field (it calls presence.saved after the write succeeds).
   const mySave = presence?.ownSave();
   useEffect(() => {
-    if (mySave) baseline.current = mySave.text;
+    if (!mySave || mySave.at < handledSave.current) return;
+    baseline.current = mySave.text;
+    setConflictBoth(mySave.asks ?? null);
   }, [mySave?.at]);
 
   // "Updated with …" fades after a while (a local edit clears it at once).

@@ -69,7 +69,8 @@ func TestEnvUpdateKeepsModeAndOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := newFakeOwner()
-	admin := IDs{1000, 1000}
+	// Not the test process: a file that has the process's own ids needs no chown.
+	admin := IDs{os.Geteuid() + 1, os.Getegid() + 1}
 	if err := o.Chown(path, admin); err != nil {
 		t.Fatal(err)
 	}

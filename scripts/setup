@@ -1030,7 +1030,7 @@ def parser():
                    epilog='Run it once the stack is up and `discord connect` is done. It reads the host files, the '
                           "stack's state (docker compose ps), the dashboard and Cloudflare Access through the public "
                           "hostname, the backup store and the last backup, the service tokens' expiry dates and the "
-                          'Discord credentials, and prints what needs your attention. It needs no Cloudflare token. '
+                          'Discord credentials, and prints what needs your attention. It asks for no Cloudflare token. '
                           'Exit codes: 0 all ok, 1 a problem, 3 no problem but something could not be checked.')
     u = sub.add_parser('install-units', allow_abbrev=False, help='install the systemd updater units')
     u.add_argument('--unit-dir', default='/etc/systemd/system')

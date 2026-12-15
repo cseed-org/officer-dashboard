@@ -252,3 +252,33 @@ func TestOrgInboundOrganizerChangesWhileAGuestAddWaits(t *testing.T) {
 		t.Error("the organizer's new time did not arrive:", got)
 	}
 }
+
+func TestOrgInboundMissingAfter410WithWaitingGuestAdd(t *testing.T) {
+	e, f, _, id := waitingGuestAdd(t)
+	f.mu.Lock()
+	f.failWith, f.failWithReason = 503, "backendError"
+	f.mu.Unlock()
+	own := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"})
+	reserved := e.orgGoogleID(own)
+	e.exec(`UPDATE org_cal_outbox SET next_attempt_at=?`, e.clock.Add(time.Hour).UnixMilli())
+	e.exec(`DELETE FROM org_cal_sync_state`) // Only the inbox sends a token and gets the 410.
+	f.clear()
+	f.mu.Lock()
+	f.events["primary"], f.gone = nil, true
+	f.mu.Unlock()
+	if err := e.passAfter(6 * time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.writes("GET", "/calendars/primary/events")) != 2 {
+		t.Fatal("expected an expired token and a full inbox read")
+	}
+	if e.scalar(`SELECT count(*) FROM org_cal_events WHERE id=? AND deleted_at IS NULL`, id) != int64(0) {
+		t.Error("missing invitation is still live")
+	}
+	if e.scalar(`SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id) != int64(0) {
+		t.Error("guest add still queued for a missing invitation")
+	}
+	if e.scalar(`SELECT count(*) FROM org_cal_events WHERE id=? AND deleted_at IS NULL AND google_event_id=? AND google_etag IS NULL`, own, reserved) != int64(1) || !e.inStep(own) {
+		t.Error("lost our own meeting waiting for its first push")
+	}
+}

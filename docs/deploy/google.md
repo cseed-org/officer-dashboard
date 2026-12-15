@@ -149,7 +149,11 @@ Signed in as the org Gmail, open Google Calendar → **Settings** → **Event se
 **Add invitations to my calendar** and choose **From everyone**. Invitations partners send to
 the org account then land on its calendar, where the dashboard imports them.
 
-Disconnect stops synchronization and keeps meetings and calendars. Reconnecting the same account
+Disconnect stops synchronization, keeps meetings and calendars, and asks Google to remove the
+dashboard's access (best effort). Google removes it for every connection of that account at once,
+so it isn't asked while Drive uses the same account. Settings says when the access may remain:
+once Drive no longer uses the account, check
+[myaccount.google.com/connections](https://myaccount.google.com/connections). Reconnecting the same account
 reuses its four calendars; a different account gets new calendars. See [Organization calendar](../org-calendar.md)
 for sync semantics and [MCP agents](../mcp.md#connecting) for officer-agent access.
 Agents use `orgcal_list`, `orgcal_create`, `orgcal_update`, `orgcal_delete` and `programs_list`,
@@ -193,7 +197,7 @@ The app's hourly Drive uploader calls `Server.Drive`, which selects this same st
 (or the service-account fallback). Access tokens refresh automatically from the sealed refresh
 token. The backup container stages encrypted snapshots in `drive-outbox`; it does not receive
 the Google OAuth secret. The uploader puts copies under the chosen root's `Backups/weekly` or
-`Backups/monthly`, retaining the newest 12 copies per folder. See [Drive backup details](../deployment.md#a-second-independent-copy-in-google-drive).
+`Backups/monthly`, retaining the newest 12 copies per folder. See [Drive backup details](../deployment.md#a-second-copy-in-google-drive).
 
 Each pass tries the upload before sending `drive-backup-stuck`. That alert applies only
 to snapshots older than 36 hours that remain queued because Drive is disconnected or

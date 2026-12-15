@@ -243,7 +243,9 @@ is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is 
 `GET /api/live` is a tab's Server-Sent Events stream and `POST /api/live` joins a record, sends
 a draft or leaves; officers' browser sessions only, nothing stored. Protocol, permission scoping
 and limits: [Rich text and live typing](live-typing.md#live-typing). With `LIVE_TYPING=off` both
-answer 404. Long text fields are Markdown under their existing names and limits.
+answer 404. A draft for a field the record kind does not have is 400, and one past the limits on
+held text is 413. The stream ends when its session does. Long text fields are Markdown under
+their existing names and limits.
 
 ## Rules the backend enforces
 
@@ -1274,7 +1276,9 @@ Automatic mode detects the browser zone on load, focus, and visibility return, p
 
 `ClubSettings` also has `websiteIcon`, `notionIcon` and `driveIcon`: `''` for none, a built-in name (`LINK_ICONS` in `src/core/constants.ts`), or `upload:<when>` for a picture of the link's own. `PUT /api/club/settings` takes the first two; an icon left out, or sent back as `upload:…`, stays as it is. `PUT /api/club/link-icons/:link` (`website`, `notion` or `drive`) uploads one: PNG, JPG or WebP up to 5 MB, made into a PNG that fits 128 px, or an SVG up to 200 KB.
 
-`/api/club/welcome-pictures` is the set behind the words on the hello screen: at most 12, PNG, JPG or WebP up to 5 MB each, made into a JPG that fits 1920 px, each with `alt` (1 to 200 characters). `POST` adds one at the end. `PUT` takes `pictures` (`{id, alt}` in order) and `removed` (ids), which together must name every picture there is; otherwise someone else changed them and it is a 409 with nothing saved. Invitees can read them before they finish onboarding.
+`/api/club/welcome-pictures` holds up to 12 pictures behind the words on the hello screen. Each PNG, JPG or WebP can be up to 5 MB and is converted to a JPG that fits 1920 px. Each picture needs `alt` (1 to 200 characters after trimming). `POST` adds one at the end. Invitees can read them before they finish onboarding.
+
+`PUT` requires `base` (the original `{id, alt}` list in the order loaded) and `pictures` (the `{id, alt}` list to keep in the desired order). Together, `pictures` and the optional `removed` IDs must name each current picture exactly once. Edits to different pictures are merged. The server returns 409 and saves nothing if the IDs or original order no longer match, two editors chose different new words for the same picture, or someone changed the words on a picture being removed.
 
 Pictures are kept in the database (migration 0061) and only as the server made them (`server/internal/pictures`): a photo loses its metadata, and an SVG is rebuilt from a short list of drawing elements and attributes, without scripts, event handlers, style sheets, links, fonts, embedded images or anything from outside. They are served with `nosniff` and a policy that lets them load and run nothing. One is made at a time: an upload waits for its turn before any of its file is read (429 after 20 seconds), and the memory one took is given back before the next. One with a side over 16,384 pixels, or that could take more than about 200 MB of memory to read, is refused before its pixels are read. That is over 52 megapixels for a PNG, 26 for an interlaced or 16-bit PNG, a JPG or a WebP, and 14 for a progressive JPG (fewer still for an interlaced 16-bit PNG or a progressive JPG in CMYK or RGB).
 
@@ -1323,7 +1327,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
 - Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks.
 - `manage_connections`, in the browser (agents and service tokens refused): GET
   /api/settings/org-google/status, navigation GET /api/settings/org-google/connect, OAuth
-  callback /auth/org-google/callback, DELETE /api/settings/org-google. These recheck the
+  callback /auth/org-google/callback, DELETE /api/settings/org-google (revokes the grant;
+  `grantKept: true` when it may remain). These recheck the
   permission from the DB; callback and disconnect recheck inside the write transaction.
   Others receive 403. The sign-ins are managed in **Settings** → **Google accounts** (`/settings#google-accounts`).
 - `manage_connections`, in the browser (Drive file storage, [Integrations](integrations.md#files-in-a-google-shared-drive)):

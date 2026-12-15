@@ -77,6 +77,15 @@ func TestEveryEntryIsBalancedAndTheBooksBalance(t *testing.T) {
 	}
 }
 
+// The seed's clock stands still, so an expiry counted from it passes.
+func TestDemoInvitesOutliveTheSeedClock(t *testing.T) {
+	db := seeded(t)
+	limit := SeedClock().AddDate(50, 0, 0).UnixMilli()
+	if got := one(t, db, fmt.Sprintf(`SELECT count(*) FROM buildspace_launchpad_accounts WHERE status = 'invited' AND invite_expires_at > %d`, limit)); got != 2 {
+		t.Errorf("%d of the 2 demo invites last 50 years", got)
+	}
+}
+
 func TestRequestNumbersMatchTheAPIScheme(t *testing.T) {
 	db := seeded(t)
 	rows, err := db.R.Query(`SELECT number, submitted_at, created_at FROM purchase_requests ORDER BY number`)

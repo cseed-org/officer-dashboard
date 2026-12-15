@@ -1580,11 +1580,9 @@ export type ClubSettingsUpdate = z.infer<typeof ClubSettingsUpdate>;
 export const WelcomePicture = z.object({ id: Id, alt: z.string().min(1).max(200), url: z.string(), width: z.number().int().positive(), height: z.number().int().positive() });
 export type WelcomePicture = z.infer<typeof WelcomePicture>;
 export const WelcomePicturesResponse = z.object({ pictures: z.array(WelcomePicture).max(MAX_WELCOME_PICTURES) });
-/**
- * PUT /api/club/welcome-pictures: the order and words of the pictures, and the ones to remove. The two
- * lists name every picture there is; otherwise someone else changed them, and it is a 409.
- */
+/** The order and words the editor saw, the pictures to keep in their new order, and any removals. */
 export const WelcomePicturesPut = z.object({
+  base: z.array(z.object({ id: Id, alt: z.string().trim().min(1).max(200) })).max(MAX_WELCOME_PICTURES),
   pictures: z.array(z.object({ id: Id, alt: z.string().trim().min(1).max(200) })).max(MAX_WELCOME_PICTURES),
   removed: z.array(Id).max(MAX_WELCOME_PICTURES).optional(),
 });
@@ -2428,7 +2426,9 @@ export const OrgGooglePush = z.object({
 export const OrgGoogleStatus = z.object({redirectUri: z.url(), configured: z.boolean(), connected: z.boolean(), email: z.string().nullable(), needsReconnect: z.boolean(), lastSyncError: z.string().nullable(),
   push: OrgGooglePush, inbox: z.object({ lastImportAt: z.number().int().nullable() }),
   /** Until when Google's calendar usage limits hold back writes (Unix ms), else null. */
-  quotaLimitedUntil: z.number().int().nullable()});
+  quotaLimitedUntil: z.number().int().nullable(),
+  /** True only in a disconnect's answer: the grant may remain at Google (Drive uses or may use the account, or Google didn't confirm). */
+  grantKept: z.boolean().optional()});
 export type OrgGoogleStatus = z.infer<typeof OrgGoogleStatus>;
 /** Owners' view of file storage (server/internal/api/drive.go). Never carries tokens. */
 export const DriveStatus = z.object({

@@ -196,6 +196,216 @@ test('two officers see each other type in an event description and in contact no
   }
 });
 
+test('your own newer save stays, in the view and on reopening the editor, after a colleague’s older one', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  let fail!: () => void;
+  const held = new Promise<void>((resolve) => { fail = resolve; });
+  try {
+    const save = async (p: Page, text: string) => {
+      const notes = editorIn(openDialog(p), 'General notes');
+      await expect(notes).toHaveAttribute('contenteditable', 'true');
+      await notes.fill(text);
+      await openDialog(p).getByRole('button', { name: 'Save contact' }).click();
+      await expect(p.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    };
+    for (const p of [a.page, b.page]) {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openContactEditor(p);
+    }
+    const bNotes = editorIn(openDialog(b.page), 'General notes');
+    await expect(bNotes).toHaveAttribute('contenteditable', 'true');
+    await save(a.page, 'First version');
+    await expect(bNotes).toHaveText('First version');
+    // What the record holds stays unknown to B: the read after the save hangs, then fails.
+    await b.page.route(`**/api/contacts/${c.id}`, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      await held;
+      await route.fulfill({ status: 503, json: { error: { code: 'internal', message: 'Down' } } });
+    });
+    await save(b.page, 'Second version');
+
+    // Read-only, then the editor again: B's version both times.
+    await b.page.locator('#contact-edit').getByRole('button', { name: 'Close', exact: true }).click();
+    await openDialog(b.page).getByRole('tab', { name: 'Overview', exact: true }).click();
+    await expect(openDialog(b.page).locator('[data-rich-text-view]')).toContainText('Second version');
+    await openContactEditor(b.page);
+    await expect(bNotes).toHaveAttribute('contenteditable', 'true');
+    await expect(bNotes).toHaveText('Second version');
+    const failed = b.page.waitForResponse((r) => r.url().endsWith(`/api/contacts/${c.id}`) && r.status() === 503);
+    fail();
+    await failed;
+    await expect(openDialog(b.page).getByText(/Updated with .+ saved changes\./)).toHaveCount(0);
+    await expect(bNotes).toHaveText('Second version');
+  } finally {
+    fail();
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('a colleague who saves the same text as yours and then restores the old one is not overwritten silently', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  try {
+    expect((await a.page.request.patch(`/api/contacts/${c.id}`, { data: { notes: 'Old text' } })).ok()).toBe(true);
+    for (const p of [a.page, b.page]) {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openContactEditor(p);
+      await expect(editorIn(openDialog(p), 'General notes')).toHaveAttribute('contenteditable', 'true');
+    }
+    const aNotes = editorIn(openDialog(a.page), 'General notes');
+    const bSaves = async (text: string) => {
+      const read = a.page.waitForResponse((r) => r.url().endsWith(`/api/contacts/${c.id}`) && r.request().method() === 'GET');
+      await editorIn(openDialog(b.page), 'General notes').fill(text);
+      await openDialog(b.page).getByRole('button', { name: 'Save contact' }).click();
+      await (await read).finished();
+      // A match shows nothing to wait for.
+      await a.page.waitForTimeout(200);
+    };
+    await aNotes.fill('New text');
+    await bSaves('New text');
+    await bSaves('Old text');
+    // A's text was the saved one, so the form follows the record.
+    await expect(aNotes).toHaveText('Old text');
+    await expect(openDialog(a.page)).toContainText(/Updated with .+ saved changes\./);
+
+    // Typed on since the match: A's text stays, and saving will ask.
+    await aNotes.fill('New text');
+    await bSaves('New text');
+    await aNotes.fill('Newer text');
+    await bSaves('Old text');
+    await expect(aNotes).toHaveText('Newer text');
+    await expect(openDialog(a.page)).toContainText('saved a newer version while you were editing');
+  } finally {
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('a colleague’s newer save that arrives before your own write is answered is there on reopening the editor', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    for (const p of [a.page, b.page]) {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openContactEditor(p);
+      await expect(editorIn(openDialog(p), 'General notes')).toHaveAttribute('contenteditable', 'true');
+    }
+    // A's write is stored at once; its answer waits.
+    let stored!: () => void;
+    const written = new Promise<void>((resolve) => { stored = resolve; });
+    await a.page.route(`**/api/contacts/${c.id}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue();
+      const response = await route.fetch();
+      stored();
+      await gate;
+      await route.fulfill({ response });
+    });
+    const aNotes = editorIn(openDialog(a.page), 'General notes');
+    await aNotes.fill('First version');
+    await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
+    await written;
+    await editorIn(openDialog(b.page), 'General notes').fill('Second version');
+    await openDialog(b.page).getByRole('button', { name: 'Save contact' }).click();
+    await expect(b.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    await expect(openDialog(a.page)).toContainText('saved a newer version while you were editing');
+
+    release();
+    await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    // B's text replaces A's in the open form, with nothing left to ask about.
+    await expect(aNotes).toHaveText('Second version');
+    await expect(openDialog(a.page)).not.toContainText('saved a newer version');
+    await a.page.locator('#contact-edit').getByRole('button', { name: 'Close', exact: true }).click();
+    await openDialog(a.page).getByRole('tab', { name: 'Overview', exact: true }).click();
+    await expect(openDialog(a.page).locator('[data-rich-text-view]')).toContainText('Second version');
+    await openContactEditor(a.page);
+    await expect(aNotes).toHaveText('Second version');
+  } finally {
+    release();
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+for (const newest of ['yours', 'theirs'])
+  test(`a save that crosses a colleague’s asks before the next one until the record tells: ${newest} is newest`, async ({ browser }) => {
+    const a = await officer(browser, 'coordinator');
+    const b = await officer(browser, 'officer');
+    const c = await newContact(a.page);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let fail!: () => void;
+    const held = new Promise<void>((resolve) => { fail = resolve; });
+    try {
+      for (const p of [a.page, b.page]) {
+        await p.goto(`/contacts?person=${c.id}`);
+        await openContactEditor(p);
+        await expect(editorIn(openDialog(p), 'General notes')).toHaveAttribute('contenteditable', 'true');
+      }
+      let sent!: () => void;
+      const written = new Promise<void>((resolve) => { sent = resolve; });
+      let down = false;
+      await a.page.route(`**/api/contacts/${c.id}`, async (route) => {
+        if (route.request().method() === 'PATCH') {
+          // Theirs is newest: A's write is stored before B's and only its answer waits.
+          const response = newest === 'theirs' ? await route.fetch() : undefined;
+          sent();
+          await gate;
+          return response ? route.fulfill({ response }) : route.continue();
+        }
+        if (!down) return route.continue();
+        await held;
+        await route.fulfill({ status: 503, json: { error: { code: 'internal', message: 'Down' } } });
+      });
+      const aNotes = editorIn(openDialog(a.page), 'General notes');
+      const save = openDialog(a.page).getByRole('button', { name: 'Save contact' });
+      const ask = openDialog(a.page).getByRole('alertdialog');
+      await aNotes.fill('First version');
+      await save.click();
+      await written;
+      await editorIn(openDialog(b.page), 'General notes').fill('Second version');
+      await openDialog(b.page).getByRole('button', { name: 'Save contact' }).click();
+      await expect(openDialog(a.page)).toContainText('saved a newer version while you were editing');
+
+      down = true;
+      release();
+      await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+      await save.click();
+      await expect(ask).toContainText('changed this while you were editing');
+      await expect(aNotes).toHaveText('First version');
+
+      // The read fails: the same on reopening the editor, with A's own text in the view.
+      fail();
+      await a.page.locator('#contact-edit').getByRole('button', { name: 'Close', exact: true }).click();
+      await openDialog(a.page).getByRole('tab', { name: 'Overview', exact: true }).click();
+      await expect(openDialog(a.page).locator('[data-rich-text-view]')).toContainText('First version');
+      await openContactEditor(a.page);
+      await expect(aNotes).toHaveAttribute('contenteditable', 'true');
+      await save.click();
+      await expect(ask).toBeVisible();
+
+      down = false;
+      await expect(ask).toHaveCount(0);
+      await expect(aNotes).toHaveText(newest === 'yours' ? 'First version' : 'Second version');
+      await expect(openDialog(a.page)).not.toContainText('saved a newer version');
+    } finally {
+      release();
+      fail();
+      await a.page.request.delete(`/api/contacts/${c.id}`);
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
 test('a failed save tells no one; a peer takes the text only once the write succeeds', async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');

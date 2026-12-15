@@ -89,7 +89,7 @@ This resets sample data on every app start; stop with
 
 For a local build, install Go matching [server/go.mod](server/go.mod) (minimum 1.26;
 its `toolchain` directive selects the build toolchain), a C compiler for SQLite/cgo,
-GNU Make, a POSIX shell, and Node 24 LTS (matching `package.json` and CI). Use WSL on Windows;
+GNU Make, a POSIX shell, and Node 26 LTS (matching [.node-version](.node-version), `package.json` and CI). Use WSL on Windows;
 the commands below use POSIX environment assignments. From the repository root:
 
 ```sh

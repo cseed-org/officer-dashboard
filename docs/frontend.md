@@ -130,6 +130,7 @@ confirms **Manage connections** (`<html data-manage-connections>`).
 ## Check and test
 
 ```sh
+npm run lint           # hooks rules and import boundaries
 npm run check          # astro check, 0 errors
 npx playwright test    # phone 390×844, tablet 820×1180, desktop 1440×900; light + dark
 SHOTS=1 npx playwright test shots --project=desktop --project=phone   # tmp/shots/*.png

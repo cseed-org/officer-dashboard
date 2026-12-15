@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -43,6 +44,7 @@ func memberChaos(t *testing.T, rng *rand.Rand, onlyLate, linked bool) {
 	owner := e.owner()
 	pending, trace := []string{}, []string{}
 	deleted, again := false, false
+	var mu sync.Mutex // guards rng, pending and trace: the test holds it except while it sends a request
 	flush := func() {
 		for _, b := range pending {
 			d1.later(b)
@@ -50,6 +52,8 @@ func memberChaos(t *testing.T, rng *rand.Rand, onlyLate, linked bool) {
 		pending = nil
 	}
 	p.on(func(w http.ResponseWriter, body string, pass func()) bool {
+		mu.Lock()
+		defer mu.Unlock()
 		write, limit := strings.Contains(body, "DELETE FROM") || strings.Contains(body, "INSERT INTO"), 12
 		if onlyLate {
 			limit = 0
@@ -110,12 +114,16 @@ func memberChaos(t *testing.T, rng *rand.Rand, onlyLate, linked bool) {
 			t.Fatalf("lost the person: %s", strings.Join(trace, " "))
 		}
 	}
+	mu.Lock()
 	for step := 0; step < 10 && !deleted; step++ {
 		op := ops[rng.Intn(len(ops))]
 		trace = append(trace, op)
 		switch op {
 		case "remove", "restore", "delete":
-			r := e.post("/api/members/m-priya/"+op, map[string]any{"confirmName": "Priya Member", "registeredAgain": rng.Intn(2) == 0}, owner)
+			body := map[string]any{"confirmName": "Priya Member", "registeredAgain": rng.Intn(2) == 0}
+			mu.Unlock()
+			r := e.post("/api/members/m-priya/"+op, body, owner)
+			mu.Lock()
 			trace = append(trace, fmt.Sprint(r.Status))
 			if r.Status == 200 && (op == "restore") != (d1.person("m-priya") == 1) {
 				t.Fatalf("%s said it worked and D1 disagrees: %s", op, strings.Join(trace, " "))
@@ -125,7 +133,9 @@ func memberChaos(t *testing.T, rng *rand.Rand, onlyLate, linked bool) {
 				t.Fatalf("Delete left linked rows: %s", strings.Join(trace, " "))
 			}
 		case "sync":
+			mu.Unlock()
 			_ = e.srv.cfg.Cloudflare.Run(context.Background(), nil)
+			mu.Lock()
 		case "wait":
 			flush()
 			e.clock = e.clock.Add(16 * time.Minute)
@@ -141,4 +151,5 @@ func memberChaos(t *testing.T, rng *rand.Rand, onlyLate, linked bool) {
 	}
 	flush()
 	check()
+	mu.Unlock()
 }

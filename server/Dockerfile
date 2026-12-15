@@ -10,8 +10,9 @@
 # The front end and static Go/C cross compilation run on the build machine. The final
 # musl BusyBox runtime has /bin/sh, CA certificates and static app/backup binaries only.
 
-# The front end (web/dist): static files, embedded into the server binary below. Node 24, as in
-# CI's web job; a literal tag (no ARG) so Dependabot's docker updates see it.
+# The front end (web/dist): static files, embedded into the server binary below. The Node
+# major in .node-version (scripts/node-lts.test.mjs checks it); a literal tag (no ARG) so
+# Dependabot's docker updates see it.
 FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./

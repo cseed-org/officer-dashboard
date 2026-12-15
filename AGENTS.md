@@ -1,0 +1,43 @@
+# Working in this repository
+
+What the code expects of a change. Branches, pull requests and every check are in
+[CONTRIBUTING.md](CONTRIBUTING.md), the packages in [docs/architecture.md](docs/architecture.md). Go
+code also follows [server/AGENTS.md](server/AGENTS.md), the front end [web/AGENTS.md](web/AGENTS.md).
+
+| Where | What |
+| --- | --- |
+| `server/` | Go: the JSON API, background jobs and the static site, over one SQLite file |
+| `src/core/contracts.ts` | the API contract: zod schemas and `ENDPOINTS` |
+| `web/` | Astro pages with Preact islands; no server code |
+| `scripts/` | generators, contract check, release, setup and update tools |
+
+## Rules
+
+- Never edit, rename or renumber a migration that is on `main`: installed databases have run it.
+- Pin Node in `.node-version` and Go in `server/go.mod`; every other pin must match.
+- On Windows `server/internal/managed/` does not build, nor does what imports it (the API, the
+  commands). Use WSL or Docker ([docs/development.md](docs/development.md)), or let CI run it.
+
+## Generated files
+
+Commit them with their source. CI fails when one is stale.
+
+| File | Refresh |
+| --- | --- |
+| `server/internal/store/schema.sql` | in `server/`: `go test ./internal/store -run TestSchemaSnapshot -update` |
+| `server/internal/api/mcp_tools.json` | `npm run mcp-tools` |
+| `web/src/lib/endpoints.generated.ts` | `npm run build` in `web/` |
+
+## Add an endpoint
+
+1. `server/internal/api/routes.go`: its line.
+2. The handler, in its feature's file in `server/internal/api/`.
+3. New SQL: a typed method in `server/internal/store/`, and a migration if the schema changes.
+4. `src/core/contracts.ts`: the schemas and the `ENDPOINTS` entry. Scripts read the entry by line:
+   keep `name: { method: 'GET', path: '/api/things/:id'` on one.
+   `web/src/lib/contracts.ts` re-exports both.
+5. `scripts/contract-check.mjs`: call it, refusals included.
+6. Go tests: who may call it, who may not.
+7. `docs/api.md` or the feature's guide, and its row in `docs/security/route-authorization.md`.
+8. For agents: `scripts/gen-mcp-tools.mjs`, and the tool count in `docs/mcp.md`.
+9. Refresh the generated files.

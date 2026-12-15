@@ -78,7 +78,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   const merge = job.steps.find((step) => step.run?.includes('gh pr merge'));
   assert.equal(merge.env.GH_TOKEN, '${{ steps.app.outputs.token }}', 'auto-merge is queued with the App token');
   assert.match(merge.run, /^gh pr merge --auto --squash --match-head-commit "\$HEAD" "\$PR_URL"$/, 'still queued behind required checks, and only if the head is still the inspected commit when it is queued');
-  assert.equal(merge.if, "contains(fromJSON('[\"version-update:semver-minor\",\"version-update:semver-patch\"]'), steps.update.outputs.highest)", 'only minor and patch updates');
+  assert.equal(merge.if, "contains(fromJSON('[\"version-update:semver-minor\",\"version-update:semver-patch\"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/') && !startsWith(github.head_ref, 'dependabot/docker_compose/')", 'only minor and patch updates, and never of the actions that workflows run or of Compose images');
 
   // Dependabot-triggered pull_request runs get no Actions secrets, and they
   // run the pull request's copy of this file. pull_request_target runs the
@@ -89,6 +89,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   assert.deepEqual(automerge.on.pull_request_target, { types: ['opened', 'reopened', 'synchronize'], branches: ['main'] });
   assert.equal(job.if, "github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'", 'only Dependabot-authored, Dependabot-pushed pull requests');
   assert.deepEqual(Object.keys(automerge.jobs), ['dependabot-automerge']);
+  for (const reader of [job, release.jobs['release-please']]) assert.equal(reader.environment, 'release', 'the App key is stored in the main-only environment');
 
   // The pull request's own code never runs here. The whole list of steps is
   // pinned (each action and its inputs, each script's environment), so a
@@ -100,7 +101,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
     : { run: step.id ?? step.name, env: Object.keys(step.env ?? {}) }));
   assert.deepEqual(shape, [
     { uses: 'actions/checkout', with: { 'persist-credentials': false, ref: '${{ github.event.pull_request.base.sha }}' } },
-    { uses: 'actions/setup-node', with: { 'node-version': 24 } },
+    { uses: 'actions/setup-node', with: { 'node-version-file': '.node-version' } },
     { run: 'update', env: ['GH_TOKEN', 'PR_NUMBER'] },
     { uses: 'actions/create-github-app-token', with: {
       'app-id': '${{ secrets.RELEASE_APP_ID }}',
@@ -126,7 +127,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   // be minor or patch, and its token is narrowed to what queuing a merge needs.
   const app = job.steps.find((step) => step.id === 'app');
   assert.equal(app.uses, release.jobs['release-please'].steps.find((step) => step.id === 'app').uses, 'the same pinned action release-please uses');
-  assert.equal(app.if, merge.if, 'no token for major or unrecognized updates');
+  assert.equal(app.if, merge.if, 'no token for major, unrecognized, GitHub Actions or Compose image updates');
   assert.deepEqual(app.with, {
     'app-id': '${{ secrets.RELEASE_APP_ID }}',
     'private-key': '${{ secrets.RELEASE_APP_PRIVATE_KEY }}',
@@ -141,6 +142,11 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   // GITHUB_TOKEN keeps reading the pull request and labelling major updates;
   // it no longer merges, so it no longer needs to write contents.
   assert.deepEqual(automerge.permissions, { contents: 'read', 'pull-requests': 'write', issues: 'write' });
+});
+
+test('Dependabot waits a week before it proposes a new version', () => {
+  const { updates } = parse(readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8'));
+  for (const update of updates) assert.deepEqual(update.cooldown, { 'default-days': 7 }, `${update['package-ecosystem']} ${update.directory}`);
 });
 
 test('release packages attach on publish or a manual tag, with least permissions and pinned actions', () => {

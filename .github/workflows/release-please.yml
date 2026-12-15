@@ -15,6 +15,7 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: release
     env:
       REPO: ${{ github.repository }}
     steps:
@@ -24,7 +25,7 @@ jobs:
           APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
         run: |
           if [[ -z "$APP_ID" || -z "$APP_PRIVATE_KEY" ]]; then
-            echo '::error::Configure RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY for a repository-installed GitHub App with contents and pull requests write permissions and v* tag-creation bypass. See scripts/setup-release-app.mjs.'
+            echo '::error::Configure RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY in the release environment for a repository-installed GitHub App with contents and pull requests write permissions and v* tag-creation bypass. See scripts/setup-release-app.mjs.'
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,8 +43,8 @@ jobs:
           permission-pull-requests: write
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # release-please 17 requires Node 22; ubuntu-latest defaults to Node 20.
-          node-version: '22'
+          # release-please 17 requires Node 22 or later.
+          node-version-file: .node-version
       - name: Skip release pull requests without a release-worthy commit
         id: gate
         shell: bash
