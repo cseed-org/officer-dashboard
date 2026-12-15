@@ -87,9 +87,10 @@ all-day event. If someone moves its Google copy to a time or across several days
 repeat, the next pull makes it a meeting.
 
 Choose **Mark as done** or **Mark as not done** on the deadline card. A completed deadline
-stays on its date with **Done ·** before its title on Calendar and Home. A PATCH with only
-`done` changes the dashboard, preserves `sendInvites` and leaves pending Google updates in
-place. Other edits and Google pulls preserve completion until the item becomes a meeting.
+stays on its date with **Done ·** before its title on Calendar and Home. Send `done` alone in a
+PATCH. Combining it with other fields returns 400. Completion preserves `sendInvites` and
+leaves pending Google updates in place. Other edits and Google pulls preserve completion
+until the item becomes a meeting.
 
 Writes save their projection and outbox in one SQLite transaction. Failures retain jobs with
 exponential backoff from one minute to one hour. When Google or the dashboard refuses one

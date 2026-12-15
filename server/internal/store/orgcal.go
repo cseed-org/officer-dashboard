@@ -117,6 +117,9 @@ func scanOrgEvent(s interface{ Scan(...any) error }) (*OrgEvent, error) {
 	if err != nil {
 		return nil, notFound(err)
 	}
+	if e.Kind != "deadline" {
+		e.Done = false
+	}
 	if err = json.Unmarshal([]byte(rec), &e.Recurrence); err != nil {
 		return nil, err
 	}
@@ -195,6 +198,12 @@ func (q *Queries) OrgEvents(ctx context.Context) ([]OrgEvent, error) {
 	}
 	return out, nil
 }
+
+// Completion is local. Changing revision would replay a Google push already in flight.
+func (q *Queries) SetOrgEventDone(ctx context.Context, e OrgEvent) error {
+	return q.Exec(ctx, `UPDATE org_cal_events SET done=?,updated_by=?,updated_at=? WHERE id=?`, e.Done, e.UpdatedBy, e.UpdatedAt, e.ID)
+}
+
 func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) error {
 	if e.Reminders == nil {
 		e.Reminders = []OrgReminder{}

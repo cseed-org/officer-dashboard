@@ -305,6 +305,7 @@ await call('driveRootPut', {who: leadership, body: {folderId: 'contractRootFolde
 await call('driveDisconnect', {who: leadership});
 await call('googleCallback', {expect: 302});
 const deadline = (await call('orgEventCreate', {who: officer, body: {calendarKey:'internal',kind:'deadline',title:'Contract deadline',startsAt:'2026-11-24',endsAt:'2026-11-25',allDay:true}})).json.event;
+await call('orgEventUpdate', {who: officer,params:{id:deadline.id},body:{done:true,title:'Changed'},expect:400});
 const marked = await call('orgEventUpdate', {who: officer,params:{id:deadline.id},body:{done:true}});
 must(marked.json.event.done, 'marked deadline done');
 const mine = await call('orgEvents', {who: officer,query:{from:'2026-11-24',to:'2026-11-25',mine:'1'}});

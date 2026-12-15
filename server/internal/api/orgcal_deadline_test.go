@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -241,5 +242,62 @@ func TestDeadlineDoneLocal(t *testing.T) {
 	e.syncOrg(6 * time.Minute)
 	if got := lastWrite(t, f, "PATCH", "/calendars/internal/events/").Body["summary"]; got != "[Internal] Revised" {
 		t.Fatalf("queued title: %v", got)
+	}
+}
+
+func TestDeadlineDoneDuringPush(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	pause, entered := make(chan struct{}), make(chan struct{})
+	f.pauseWrite, f.enteredWrite = pause, entered
+	r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true}, e.officer()))
+	id := r.str("event", "id")
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		close(pause)
+		t.Fatal("push did not start")
+	}
+	r = e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"done": true}, e.officer())
+	close(pause)
+	e.mustOK(r)
+	e.srv.WaitBackground()
+	if len(f.writes("POST", "/events")) != 1 || len(f.writes("PATCH", "/events")) != 0 || e.scalar("SELECT count(*) FROM org_cal_outbox WHERE event_id=?", id) != int64(0) {
+		t.Fatal("completion replayed or retained the push")
+	}
+}
+
+func TestDeadlineDonePulledTitle(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true})
+	title := strings.Repeat("x", 201)
+	f.edit("internal", e.orgGoogleID(id), func(g *orgcal.Event) { g.Summary = title })
+	e.syncOrg(6 * time.Minute)
+	r := e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"done": true}, e.officer()))
+	if r.str("event", "title") != title || r.at("event", "done") != true {
+		t.Fatal(string(r.Raw))
+	}
+}
+
+func TestDeadlineDoneAlone(t *testing.T) {
+	e := newEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true})
+	for _, body := range []map[string]any{{"done": true, "title": "Changed"}, {"done": nil}, {"done": "true"}} {
+		if r := e.do("PATCH", "/api/orgcal/events/"+id, body, e.officer()); r.Status != 400 {
+			t.Fatalf("invalid completion: %d", r.Status)
+		}
+	}
+}
+
+func TestDeadlineDoneAfterRollback(t *testing.T) {
+	e := newEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true})
+	e.exec("UPDATE org_cal_events SET done=1 WHERE id=?", id)
+	r := e.mustOK(e.get("/api/orgcal/events?from=2026-11-25&to=2026-11-26&cal=internal", e.officer()))
+	if r.str("events", 0, "id") != id || r.at("events", 0, "done") != false {
+		t.Error("meeting retained stale completion")
+	}
+	r = e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"kind": "deadline"}, e.officer()))
+	if r.at("event", "done") != false {
+		t.Error("completion returned after conversion")
 	}
 }

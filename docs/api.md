@@ -1319,9 +1319,10 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   `kind` is `meeting` (default) or `deadline`: a task due on one all-day date (`startsAt`
   YYYY-MM-DD, `endsAt` the next day, `allDay: true`). A deadline with a time, several days, a
   tentative range or an `rrule` is 400. OrgCalendarEvent always has `kind` and boolean `done`.
-  PATCH accepts `done` only for deadlines (400 on meetings). It defaults to false and resets
-  when a deadline becomes a meeting. Sending only `done` preserves `sendInvites` for all callers,
-  including tokens and agents, and sends no Google update or email.
+  PATCH accepts `done` alone on deadlines. Meetings and mixed fields return 400.
+  Completion defaults to false and resets when a deadline becomes a meeting. Sending `done`
+  preserves `sendInvites` for all callers, including tokens and agents, and sends no Google
+  update or email.
   Deadlines accept the same `invitees` and `sendInvites` as meetings. The default calendar
   feed includes them as `org-deadlines` alongside club events, design and purchase deadlines,
   and Buildspace weekly and mentor check-ins for every officer. Absences are opt-in.

@@ -2381,7 +2381,7 @@ export const OrgEventWriteRequest = z.object({
 });
 export type OrgEventWriteRequest = z.infer<typeof OrgEventWriteRequest>;
 /** PATCH keeps a recurring series on its original date (new times of day apply there) unless moveSeriesStart is true. */
-export const OrgEventPatchRequest = OrgEventWriteRequest.partial().extend({ moveSeriesStart: z.boolean().optional(), done: z.boolean().optional() });
+export const OrgEventPatchRequest = OrgEventWriteRequest.partial().extend({ moveSeriesStart: z.boolean().optional(), done: z.boolean().optional().describe('Deadline only. Send alone, without other fields.') });
 export const OrgCalendarEvent = z.object({
  id: Id, calendarKey: OrgCalendarKey, title: z.string(), description: z.string(), location: z.string(),
  startsAt: z.string().nullable(), endsAt: z.string().nullable(), allDay: z.boolean(), tentativeFrom: IsoDate.nullable(), tentativeTo: IsoDate.nullable(),
