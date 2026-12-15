@@ -107,7 +107,7 @@ Tests create records, so run them only against disposable data.
 
 Install:
 
-- Node 24 and npm, matching the root and web package manifests.
+- Node 26 and npm, matching [.node-version](../.node-version) and the root and web package manifests.
 - Go matching [server/go.mod](../server/go.mod): minimum 1.26, with toolchain
   `go1.27.5` selected by the module. Go may download that toolchain automatically.
 - A C compiler for SQLite's cgo bindings, GNU Make, and a POSIX shell.

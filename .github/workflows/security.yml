@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
       - run: npm ci
         working-directory: server/deploy/backup-sink
       - run: npm audit --audit-level=high
@@ -93,7 +93,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=low
       # The rest runs here because npm-audit (.) is a required check: a failure blocks the
