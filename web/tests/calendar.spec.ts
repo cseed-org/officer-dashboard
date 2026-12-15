@@ -714,9 +714,24 @@ test('calendar: mark a deadline as done and undo from Home', async ({ page }, in
     const card = page.locator('#orgcal-item');
     const heading = card.getByRole('heading', { level: 2 });
     await expect(heading).toHaveText(saved.title);
-    await card.getByRole('button', { name: 'Mark as done' }).click();
     const done = `Done · ${saved.title}`;
-    await expect(heading).toHaveText(done);
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const list = '**/api/orgcal/events?*';
+    await page.route(list, async (route) => {
+      await hold;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      const reload = page.waitForRequest(list);
+      await card.getByRole('button', { name: 'Mark as done' }).click();
+      await reload;
+      await expect(heading).toHaveText(done);
+      await expect(card.getByRole('button', { name: 'Mark as not done' })).toBeEnabled();
+      await expect(item).toContainText(done);
+    } finally {
+      release();
+    }
     await card.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(item).toContainText(done);
     if (phone(info.project.name)) {
