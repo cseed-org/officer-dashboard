@@ -1325,7 +1325,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
 - Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks.
 - `manage_connections`, in the browser (agents and service tokens refused): GET
   /api/settings/org-google/status, navigation GET /api/settings/org-google/connect, OAuth
-  callback /auth/org-google/callback, DELETE /api/settings/org-google. These recheck the
+  callback /auth/org-google/callback, DELETE /api/settings/org-google (revokes the grant;
+  `grantKept: true` when it may remain). These recheck the
   permission from the DB; callback and disconnect recheck inside the write transaction.
   Others receive 403. The sign-ins are managed in **Settings** → **Google accounts** (`/settings#google-accounts`).
 - `manage_connections`, in the browser (Drive file storage, [Integrations](integrations.md#files-in-a-google-shared-drive)):

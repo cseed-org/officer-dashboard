@@ -50,7 +50,7 @@ test('no more is said than the server knows', () => {
   expect(says('member.restore_failed', { entityType: 'member' })).toBe('could not bring back a removed member');
   // A removal that settles by itself is one that Cloudflare never did.
   expect(says('member.remove_settled', { entityType: 'member' })).toBe('kept a member whose removal was never confirmed, because Cloudflare still has them');
-  expect(says('event.luma_guest', { after: { guestId: 'g1', status: 'declined' } })).toBe('approved or declined a guest on Luma');
+  expect(says('event.luma_guest', { after: { guestId: 'g1', requested: 'declined' } })).toBe('asked Luma to approve or decline a guest');
 });
 
 test('the Action filter’s words are the line’s, without the names', () => {
@@ -119,7 +119,7 @@ test('entries of different people, targets or actions are never one line, even i
   const portal = (accountId: string) => entry('buildspace_launchpad.portal.project_saved', { actor: null, entityType: 'buildspace_launchpad_project', after: { accountId, value: {} } });
   expect(lines(portal('a1'), portal('a2'))).toBe(2);
   expect(lines(portal('a1'), portal('a1'))).toBe(1);
-  const guest = (guestId: string) => entry('event.luma_guest', { entityType: 'event', after: { guestId, status: 'approved' } });
+  const guest = (guestId: string) => entry('event.luma_guest', { entityType: 'event', after: { guestId, requested: 'approved' } });
   expect(lines(guest('g1'), guest('g2'))).toBe(2);
 });
 

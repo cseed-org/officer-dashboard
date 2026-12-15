@@ -106,7 +106,7 @@ func (g *Google) Refresh(ctx context.Context, refreshToken string) (*Token, erro
 	return g.token(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}})
 }
 
-// Revoke withdraws a grant. Disconnects call it best effort and ignore the result; the
+// Revoke withdraws a grant. Disconnects call it best effort, once; the
 // personal-sync retire job retries until it succeeds. A token Google no longer knows
 // (400 invalid_token) is already revoked, so it counts as success.
 func (g *Google) Revoke(ctx context.Context, token string) error {

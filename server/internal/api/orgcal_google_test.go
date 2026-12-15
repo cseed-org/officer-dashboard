@@ -139,6 +139,7 @@ type orgFake struct {
 	failWrites               bool
 	failACLInsert            bool
 	revoked                  bool
+	refuseRevoke             bool
 	gone                     bool
 	instances                []orgcal.Event
 	pauseWrite, enteredWrite chan struct{}
@@ -266,6 +267,12 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/token" && f.revoked {
 		w.WriteHeader(400)
 		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+		return
+	}
+	if r.URL.Path == "/revoke" {
+		if f.refuseRevoke {
+			w.WriteHeader(503)
+		}
 		return
 	}
 	if r.URL.Path == "/token" {
@@ -603,6 +610,7 @@ func orgGoogleEnv(t *testing.T, opts ...func(*Config)) (*testEnv, *orgFake) {
 	g.APIBase = httpSrv.URL
 	g.TokenURL = httpSrv.URL + "/token"
 	g.AuthURL = httpSrv.URL + "/consent"
+	g.RevokeURL = httpSrv.URL + "/revoke"
 	e := newEnv(t, append([]func(*Config){func(c *Config) { c.Google = g }}, opts...)...)
 	f.clock = func() time.Time { return e.clock }
 	ctx := context.Background()
