@@ -205,8 +205,8 @@ commit once the checks pass. Pushing to a queued Dependabot branch is
 therefore approving what you pushed. GitHub Actions updates (branches under
 `dependabot/github_actions/`) are never queued, because actions run inside the
 workflows: a person reviews and merges them. Compose image updates (branches
-under `dependabot/docker_compose/`) are never queued either, because CI doesn't
-run those images. Major updates receive the
+under `dependabot/docker_compose/`) are never queued either: a person reviews
+and merges them. Major updates receive the
 `major-update` label — created on the fly if missing — and require manual review
 and merging. PRs with missing, incomplete or unrecognized metadata are left alone. Node upgrades stay on LTS majors; odd-numbered Node majors are excluded from automatic dependency updates.
 

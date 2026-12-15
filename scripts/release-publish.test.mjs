@@ -78,7 +78,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
   const merge = job.steps.find((step) => step.run?.includes('gh pr merge'));
   assert.equal(merge.env.GH_TOKEN, '${{ steps.app.outputs.token }}', 'auto-merge is queued with the App token');
   assert.match(merge.run, /^gh pr merge --auto --squash --match-head-commit "\$HEAD" "\$PR_URL"$/, 'still queued behind required checks, and only if the head is still the inspected commit when it is queued');
-  assert.equal(merge.if, "contains(fromJSON('[\"version-update:semver-minor\",\"version-update:semver-patch\"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/') && !startsWith(github.head_ref, 'dependabot/docker_compose/')", 'only minor and patch updates, and never of the actions that workflows run or the Compose images CI does not run');
+  assert.equal(merge.if, "contains(fromJSON('[\"version-update:semver-minor\",\"version-update:semver-patch\"]'), steps.update.outputs.highest) && !startsWith(github.head_ref, 'dependabot/github_actions/') && !startsWith(github.head_ref, 'dependabot/docker_compose/')", 'only minor and patch updates, and never of the actions that workflows run or of Compose images');
 
   // Dependabot-triggered pull_request runs get no Actions secrets, and they
   // run the pull request's copy of this file. pull_request_target runs the
