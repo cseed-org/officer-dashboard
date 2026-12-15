@@ -385,13 +385,19 @@ func (c *Ctx) orgEventWrite() error {
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
 		return badRequest("Expected JSON object")
 	}
-	allowed := map[string]bool{}
+	allowed := map[string]bool{"done": !create}
 	for _, k := range []string{"calendarKey", "title", "description", "location", "startsAt", "endsAt", "allDay", "tentativeFrom", "tentativeTo", "rrule", "reminders", "sendInvites", "invitees", "kind", "moveSeriesStart"} {
 		allowed[k] = true
 	}
 	for k := range fields {
 		if !allowed[k] {
 			return badRequest("Unknown field: " + k)
+		}
+	}
+	var done *bool
+	if raw := fields["done"]; raw != nil {
+		if len(fields) != 1 || json.Unmarshal(raw, &done) != nil || done == nil {
+			return badRequest("Send done alone as a boolean")
 		}
 	}
 	moveSeries := false
@@ -444,6 +450,29 @@ func (c *Ctx) orgEventWrite() error {
 				}
 			}
 		}
+		if c.Token != nil {
+			if _, err := c.serviceTokenIn(q, "calendar:write"); err != nil {
+				return err
+			}
+			if err := q.TouchToken(ctx, c.Token.ID, c.S.nowMs()); err != nil {
+				return err
+			}
+		}
+		if done != nil {
+			if e.CalendarKey != "internal" && e.CalendarKey != "external" {
+				return forbidden("This calendar is locked")
+			}
+			if e.Kind != "deadline" {
+				return badRequest("Only deadlines can be marked done")
+			}
+			before := *e
+			e.Done, e.UpdatedBy, e.UpdatedAt = *done, &c.User.ID, c.S.nowMs()
+			if err := c.audit(ctx, q, "orgcal.saved", "org_cal_event", id, before, e); err != nil {
+				return err
+			}
+			out = e
+			return q.SetOrgEventDone(ctx, *e)
+		}
 		// Unmarshal writes through existing pointers, so the audit snapshot needs its own copies.
 		before := *e
 		before.StartsAt, before.EndsAt, before.RRule = clonePtr(e.StartsAt), clonePtr(e.EndsAt), clonePtr(e.RRule)
@@ -454,6 +483,9 @@ func (c *Ctx) orgEventWrite() error {
 		}
 		if err := json.Unmarshal(raw, e); err != nil {
 			return badRequest("Invalid field type")
+		}
+		if e.Kind != "deadline" {
+			e.Done = false
 		}
 		if fields["rrule"] != nil {
 			e.Recurrence = nil
@@ -499,14 +531,6 @@ func (c *Ctx) orgEventWrite() error {
 		}
 		e.UpdatedBy = &c.User.ID
 		e.UpdatedAt = c.S.nowMs()
-		if c.Token != nil {
-			if _, err := c.serviceTokenIn(q, "calendar:write"); err != nil {
-				return err
-			}
-			if err := q.TouchToken(ctx, c.Token.ID, c.S.nowMs()); err != nil {
-				return err
-			}
-		}
 		if err := q.SaveOrgEvent(ctx, *e, true); err != nil {
 			return err
 		}
@@ -525,7 +549,9 @@ func (c *Ctx) orgEventWrite() error {
 		return err
 	}
 	out = &one[0]
-	c.S.kickOrgCalendar()
+	if done == nil {
+		c.S.kickOrgCalendar()
+	}
 	writeJSON(c.W, 200, map[string]any{"event": out})
 	return nil
 }

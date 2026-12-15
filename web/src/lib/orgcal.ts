@@ -187,7 +187,7 @@ const isDateOnly = (s: string | null | undefined) => !!s && /^\d{4}-\d{2}-\d{2}$
 export function orgEntry(e: OrgCalendarEvent, hue: string, calendarName: string): CalEntry {
   const base = {
     id: occurrenceKey(e),
-    title: e.title,
+    title: e.done ? `Done · ${e.title}` : e.title,
     hue,
     locked: e.sourceKind !== 'manual',
     draft: /^\[draft\]/i.test(e.title),

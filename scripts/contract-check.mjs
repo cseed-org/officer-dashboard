@@ -305,13 +305,17 @@ await call('driveRootPut', {who: leadership, body: {folderId: 'contractRootFolde
 await call('driveDisconnect', {who: leadership});
 await call('googleCallback', {expect: 302});
 const deadline = (await call('orgEventCreate', {who: officer, body: {calendarKey:'internal',kind:'deadline',title:'Contract deadline',startsAt:'2026-11-24',endsAt:'2026-11-25',allDay:true}})).json.event;
+await call('orgEventUpdate', {who: officer,params:{id:deadline.id},body:{done:true,title:'Changed'},expect:400});
+const marked = await call('orgEventUpdate', {who: officer,params:{id:deadline.id},body:{done:true}});
+must(marked.json.event.done, 'marked deadline done');
 const mine = await call('orgEvents', {who: officer,query:{from:'2026-11-24',to:'2026-11-25',mine:'1'}});
 must(mine.json.events.some(e => e.id === deadline.id), 'unassigned deadline under My meetings only');
 const home = await call('calendarFeed', {who: officer,query:{start:'2026-11-24',end:'2026-11-25'}});
-must(home.json.items.some(i => i.source === 'org-deadlines' && i.id === deadline.id), 'deadline on Home');
+must(home.json.items.some(i => i.source === 'org-deadlines' && i.id === deadline.id && i.done), 'done deadline on Home');
 await call('orgEventDelete', {who: officer,params:{id:deadline.id}});
 const orgMeeting = await call('orgEventCreate', {who: officer, body: {calendarKey:'internal',title:'Contract meeting',invitees:[{kind:'all',ref:''}],startsAt:'2026-11-24T18:00:00Z',endsAt:'2026-11-24T19:00:00Z'}});
 const orgId = orgMeeting.json.event.id;
+await call('orgEventUpdate', {who: officer,params:{id:orgId},body:{done:true},expect:400});
 await call('orgRSVP', {who: officer,params:{id:orgId},body:{status:'accepted'}});
 await call('officerCalendars', {who: leadership});
 await call('repairOfficerCalendar', {who: leadership,params:{id:orgMeeting.json.event.createdBy}});

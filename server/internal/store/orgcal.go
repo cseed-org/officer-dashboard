@@ -73,6 +73,7 @@ type OrgEvent struct {
 	GuestsCanInvite bool `json:"guestsCanInvite"`
 	// Kind is "meeting", or "deadline" for a task due on one all-day date.
 	Kind string `json:"kind"`
+	Done bool   `json:"done"`
 	// Attendees and MyStatus are response-only: who the invitees expand to, with RSVPs.
 	Attendees []OrgAttendee `json:"attendees"`
 	MyStatus  *string       `json:"myStatus"`
@@ -107,14 +108,17 @@ func (q *Queries) OrgCalendars(ctx context.Context) ([]OrgCalendar, error) {
 	return out, rows.Err()
 }
 
-const orgEventCols = `id,calendar_key,title,description,location,starts_at,ends_at,all_day,tentative_from,tentative_to,rrule,reminders,send_invites,source_kind,source_id,google_event_id,google_etag,created_by,updated_by,created_at,updated_at,deleted_at,revision,recurrence,timezone,google_calendar_key,pushed_hash,invite_hash,origin,inbound_google_id,organizer_email,guests_can_invite,kind`
+const orgEventCols = `id,calendar_key,title,description,location,starts_at,ends_at,all_day,tentative_from,tentative_to,rrule,reminders,send_invites,source_kind,source_id,google_event_id,google_etag,created_by,updated_by,created_at,updated_at,deleted_at,revision,recurrence,timezone,google_calendar_key,pushed_hash,invite_hash,origin,inbound_google_id,organizer_email,guests_can_invite,kind,done`
 
 func scanOrgEvent(s interface{ Scan(...any) error }) (*OrgEvent, error) {
 	var e OrgEvent
 	var rem, rec string
-	err := s.Scan(&e.ID, &e.CalendarKey, &e.Title, &e.Description, &e.Location, &e.StartsAt, &e.EndsAt, &e.AllDay, &e.TentativeFrom, &e.TentativeTo, &e.RRule, &rem, &e.SendInvites, &e.SourceKind, &e.SourceID, &e.GoogleEventID, &e.GoogleETag, &e.CreatedBy, &e.UpdatedBy, &e.CreatedAt, &e.UpdatedAt, &e.DeletedAt, &e.Revision, &rec, &e.TimeZone, &e.GoogleCalendarKey, &e.PushedHash, &e.InviteHash, &e.Origin, &e.InboundGoogleID, &e.OrganizerEmail, &e.GuestsCanInvite, &e.Kind)
+	err := s.Scan(&e.ID, &e.CalendarKey, &e.Title, &e.Description, &e.Location, &e.StartsAt, &e.EndsAt, &e.AllDay, &e.TentativeFrom, &e.TentativeTo, &e.RRule, &rem, &e.SendInvites, &e.SourceKind, &e.SourceID, &e.GoogleEventID, &e.GoogleETag, &e.CreatedBy, &e.UpdatedBy, &e.CreatedAt, &e.UpdatedAt, &e.DeletedAt, &e.Revision, &rec, &e.TimeZone, &e.GoogleCalendarKey, &e.PushedHash, &e.InviteHash, &e.Origin, &e.InboundGoogleID, &e.OrganizerEmail, &e.GuestsCanInvite, &e.Kind, &e.Done)
 	if err != nil {
 		return nil, notFound(err)
+	}
+	if e.Kind != "deadline" {
+		e.Done = false
 	}
 	if err = json.Unmarshal([]byte(rec), &e.Recurrence); err != nil {
 		return nil, err
@@ -194,6 +198,12 @@ func (q *Queries) OrgEvents(ctx context.Context) ([]OrgEvent, error) {
 	}
 	return out, nil
 }
+
+// Completion is local. Changing revision would replay a Google push already in flight.
+func (q *Queries) SetOrgEventDone(ctx context.Context, e OrgEvent) error {
+	return q.Exec(ctx, `UPDATE org_cal_events SET done=?,updated_by=?,updated_at=? WHERE id=?`, e.Done, e.UpdatedBy, e.UpdatedAt, e.ID)
+}
+
 func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) error {
 	if e.Reminders == nil {
 		e.Reminders = []OrgReminder{}
@@ -217,11 +227,11 @@ func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) er
 	}
 	// google_calendar_key, pushed_hash and invite_hash belong to the sync (FinishOrgJob): a
 	// save keeps them, except that a row with no Google copy has no Google calendar either.
-	_, err = q.q.ExecContext(ctx, `INSERT INTO org_cal_events (`+orgEventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,NULL,NULL,?,?,?,?,?)
+	_, err = q.q.ExecContext(ctx, `INSERT INTO org_cal_events (`+orgEventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,NULL,NULL,?,?,?,?,?,?)
  ON CONFLICT(id) DO UPDATE SET calendar_key=excluded.calendar_key,title=excluded.title,description=excluded.description,location=excluded.location,starts_at=excluded.starts_at,ends_at=excluded.ends_at,all_day=excluded.all_day,tentative_from=excluded.tentative_from,tentative_to=excluded.tentative_to,rrule=excluded.rrule,reminders=excluded.reminders,send_invites=excluded.send_invites,source_kind=excluded.source_kind,source_id=excluded.source_id,google_event_id=excluded.google_event_id,google_etag=excluded.google_etag,updated_by=excluded.updated_by,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,revision=org_cal_events.revision+1,recurrence=excluded.recurrence,timezone=excluded.timezone,
  google_calendar_key=CASE WHEN excluded.google_event_id IS NULL THEN NULL ELSE coalesce(excluded.google_calendar_key,org_cal_events.google_calendar_key,excluded.calendar_key) END,
- origin=excluded.origin,inbound_google_id=excluded.inbound_google_id,organizer_email=excluded.organizer_email,guests_can_invite=excluded.guests_can_invite,kind=excluded.kind`,
-		e.ID, e.CalendarKey, e.Title, e.Description, e.Location, e.StartsAt, e.EndsAt, e.AllDay, e.TentativeFrom, e.TentativeTo, e.RRule, string(raw), e.SendInvites, e.SourceKind, e.SourceID, e.GoogleEventID, e.GoogleETag, e.CreatedBy, e.UpdatedBy, e.CreatedAt, e.UpdatedAt, e.DeletedAt, string(rec), e.TimeZone, e.GoogleCalendarKey, e.Origin, e.InboundGoogleID, e.OrganizerEmail, e.GuestsCanInvite, e.Kind)
+ origin=excluded.origin,inbound_google_id=excluded.inbound_google_id,organizer_email=excluded.organizer_email,guests_can_invite=excluded.guests_can_invite,kind=excluded.kind,done=excluded.done`,
+		e.ID, e.CalendarKey, e.Title, e.Description, e.Location, e.StartsAt, e.EndsAt, e.AllDay, e.TentativeFrom, e.TentativeTo, e.RRule, string(raw), e.SendInvites, e.SourceKind, e.SourceID, e.GoogleEventID, e.GoogleETag, e.CreatedBy, e.UpdatedBy, e.CreatedAt, e.UpdatedAt, e.DeletedAt, string(rec), e.TimeZone, e.GoogleCalendarKey, e.Origin, e.InboundGoogleID, e.OrganizerEmail, e.GuestsCanInvite, e.Kind, e.Done)
 	if err != nil {
 		return err
 	}
