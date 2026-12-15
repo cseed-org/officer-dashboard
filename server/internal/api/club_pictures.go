@@ -345,9 +345,6 @@ func (c *Ctx) welcomePicturesPut() error {
 			}
 		}
 		for i, p := range want {
-			if p.ID == before[i].ID && p.Alt == before[i].Alt {
-				continue
-			}
 			if err := q.ArrangeWelcomePicture(ctx, p.ID, i+1, p.Alt); err != nil {
 				return err
 			}

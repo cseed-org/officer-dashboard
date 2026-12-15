@@ -112,6 +112,23 @@ test.describe('Settings', () => {
       expect(await names(page)).toEqual(['Theirs', 'Two']);
     });
 
+    test('merged words survive a failed upload and retry', async ({ page }) => {
+      await rows(page).first().locator('.input').fill('Mine');
+      await choose(page, picture('later.png', GOLD));
+      await rows(page).nth(2).locator('.input').fill('Later');
+      const base = await stored(page);
+      const pictures = base.map((p, i) => i === 1 ? { ...p, alt: 'Theirs' } : p);
+      expect((await page.request.put(PATH, { data: { base, pictures } })).ok()).toBe(true);
+      let sent = 0;
+      await page.route(`**${PATH}`, (r) => (r.request().method() === 'POST' && ++sent === 1 ? r.abort() : r.continue()));
+      await save(page);
+      await expect(settingsPanel(page, 'welcome-pictures').getByRole('alert')).toContainText('later.png wasn’t saved.');
+      expect(await alts(page)).toEqual(['Mine', 'Theirs', 'Later']);
+      await save(page);
+      await expect(bar(page)).toHaveCount(0);
+      expect(await names(page)).toEqual(['Mine', 'Theirs', 'Later']);
+    });
+
     test('theirs stays when a picture is added here, also after a save that failed half way', async ({ page }) => {
       await choose(page, picture('mine.png', GOLD), picture('later.png', GOLD));
       await rows(page).nth(2).locator('.input').fill('Mine');

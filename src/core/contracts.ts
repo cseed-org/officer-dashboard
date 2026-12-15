@@ -1581,7 +1581,7 @@ export type WelcomePicture = z.infer<typeof WelcomePicture>;
 export const WelcomePicturesResponse = z.object({ pictures: z.array(WelcomePicture).max(MAX_WELCOME_PICTURES) });
 /** The order and words the editor saw, the pictures to keep in their new order, and any removals. */
 export const WelcomePicturesPut = z.object({
-  base: z.array(WelcomePicture.pick({ id: true, alt: true })).max(MAX_WELCOME_PICTURES),
+  base: z.array(z.object({ id: Id, alt: z.string().trim().min(1).max(200) })).max(MAX_WELCOME_PICTURES),
   pictures: z.array(z.object({ id: Id, alt: z.string().trim().min(1).max(200) })).max(MAX_WELCOME_PICTURES),
   removed: z.array(Id).max(MAX_WELCOME_PICTURES).optional(),
 });
