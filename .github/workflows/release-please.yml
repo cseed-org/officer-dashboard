@@ -43,8 +43,8 @@ jobs:
           permission-pull-requests: write
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # release-please 17 requires Node 22; ubuntu-latest defaults to Node 20.
-          node-version: '22'
+          # release-please 17 requires Node 22 or later.
+          node-version-file: .node-version
       - name: Skip release pull requests without a release-worthy commit
         id: gate
         shell: bash
