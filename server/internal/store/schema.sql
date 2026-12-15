@@ -1320,7 +1320,7 @@ CREATE TABLE org_cal_events (
  source_id TEXT, google_event_id TEXT, google_etag TEXT,
  created_by TEXT REFERENCES users(id), updated_by TEXT REFERENCES users(id),
  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER,
- revision INTEGER NOT NULL DEFAULT 1, recurrence TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(recurrence)), timezone TEXT NOT NULL DEFAULT 'America/Los_Angeles', attendee_status TEXT NOT NULL DEFAULT '{}', google_calendar_key TEXT REFERENCES org_calendars(key), pushed_hash TEXT, invite_hash TEXT, origin TEXT NOT NULL DEFAULT 'dashboard' CHECK(origin IN ('dashboard','inbound')), inbound_google_id TEXT, organizer_email TEXT, guests_can_invite INTEGER NOT NULL DEFAULT 0 CHECK(guests_can_invite IN (0,1)), kind TEXT NOT NULL DEFAULT 'meeting' CHECK(kind IN ('meeting','deadline')),
+ revision INTEGER NOT NULL DEFAULT 1, recurrence TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(recurrence)), timezone TEXT NOT NULL DEFAULT 'America/Los_Angeles', attendee_status TEXT NOT NULL DEFAULT '{}', google_calendar_key TEXT REFERENCES org_calendars(key), pushed_hash TEXT, invite_hash TEXT, origin TEXT NOT NULL DEFAULT 'dashboard' CHECK(origin IN ('dashboard','inbound')), inbound_google_id TEXT, organizer_email TEXT, guests_can_invite INTEGER NOT NULL DEFAULT 0 CHECK(guests_can_invite IN (0,1)), kind TEXT NOT NULL DEFAULT 'meeting' CHECK(kind IN ('meeting','deadline')), done INTEGER NOT NULL DEFAULT 0 CHECK(done IN (0,1)),
  CHECK((starts_at IS NOT NULL AND ends_at IS NOT NULL) OR (tentative_from IS NOT NULL AND tentative_to >= tentative_from)),
  UNIQUE(source_kind,source_id), UNIQUE(calendar_key,google_event_id)
 );

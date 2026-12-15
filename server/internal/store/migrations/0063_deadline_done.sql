@@ -1,0 +1,1 @@
+ALTER TABLE org_cal_events ADD COLUMN done INTEGER NOT NULL DEFAULT 0 CHECK(done IN (0,1));
