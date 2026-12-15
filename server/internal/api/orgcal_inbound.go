@@ -223,6 +223,10 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 	if want, err = s.inboundAddresses(ctx, want); err != nil {
 		return err
 	}
+	people, err := s.db.Read().OfficerEmailIndex(ctx)
+	if err != nil {
+		return err
+	}
 	for attempt := 0; ; attempt++ {
 		g, err := client.Get(ctx, token, orgInbox, *e.InboundGoogleID)
 		if orgcal.IsStatus(err, 404) || orgcal.IsStatus(err, 410) {
@@ -232,14 +236,26 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 			return err
 		}
 		have := map[string]bool{}
+		invited := map[string]bool{}
 		for _, a := range g.Attendees {
-			have[strings.ToLower(a.Email)] = true
+			email := strings.ToLower(strings.TrimSpace(a.Email))
+			have[email] = true
+			if p, ok := people[email]; ok {
+				invited[p.UserID] = true
+			}
 		}
 		attendees := append([]orgcal.Attendee{}, g.Attendees...)
 		for _, email := range want {
-			if email != "" && !have[email] {
-				attendees = append(attendees, orgcal.Attendee{Email: email, ResponseStatus: "needsAction"})
+			email = strings.ToLower(strings.TrimSpace(email))
+			uid := people[email].UserID
+			if email == "" || have[email] || invited[uid] {
+				continue
 			}
+			if uid != "" {
+				invited[uid] = true
+			}
+			have[email] = true
+			attendees = append(attendees, orgcal.Attendee{Email: email, ResponseStatus: "needsAction"})
 		}
 		if len(attendees) == len(g.Attendees) {
 			return nil
@@ -252,10 +268,6 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 			continue // someone answered in between: read again
 		}
 		if orgcal.IsStatus(err, 403) {
-			people, err := s.db.Read().OfficerEmailIndex(ctx)
-			if err != nil {
-				return err
-			}
 			account := ""
 			if a, err := s.db.Read().OrgGoogleAccount(ctx); err == nil {
 				account = strings.ToLower(a.Email)

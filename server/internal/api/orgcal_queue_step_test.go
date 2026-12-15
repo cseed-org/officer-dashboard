@@ -192,3 +192,30 @@ func TestOrgInboundRefusedAddEndsWithAnotherOfficerAddress(t *testing.T) {
 func (e *testEnv) saveOrgEvent(ev store.OrgEvent, enqueue bool) error {
 	return e.db.Write(context.Background(), func(q *store.Queries) error { return q.SaveOrgEvent(context.Background(), ev, enqueue) })
 }
+
+func TestOrgInboundGuestAlreadyAtSchoolAddress(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
+	gid := f.invite("partner@acme.com", "priya@uw.edu")
+	f.edit("primary", gid, func(g *orgcal.Event) {
+		g.Attendees[2].ResponseStatus = "accepted"
+	})
+	e.syncOrg(0)
+	id := e.inboundRow(gid)
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{
+		map[string]any{"kind": "email", "ref": "partner@acme.com"},
+		map[string]any{"kind": "user", "ref": "user-priya"},
+		map[string]any{"kind": "user", "ref": "user-director"},
+	}}, e.officer()))
+	e.srv.WaitBackground()
+	if f.invited("primary", gid, "priya@example.org") {
+		t.Error("invited the same officer again at a second address")
+	}
+	g, _ := f.event("primary", gid)
+	if len(g.Attendees) != 4 || !f.invited("primary", gid, "jordan@example.org") || g.Attendees[2].Email != "priya@uw.edu" || g.Attendees[2].ResponseStatus != "accepted" {
+		t.Error("expected only the new guest and the original answer", g.Attendees)
+	}
+	if e.scalar(`SELECT count(*) FROM org_cal_outbox`) != int64(0) {
+		t.Error("guest add still queued")
+	}
+}
