@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 
 	"officerdashboard/internal/auth"
@@ -208,20 +209,49 @@ func orgFillInbound(e *store.OrgEvent, g orgcal.Event, people map[string]store.O
 	return true
 }
 
+// orgInboundAnswers is status with each officer's answer under the address the dashboard shows
+// them by, when the organizer invited another of their addresses.
+func orgInboundAnswers(status map[string]string, people []store.OrgAttendee, index map[string]store.OfficerRef) map[string]string {
+	out := maps.Clone(status)
+	for _, p := range people {
+		if have := status[p.Email]; p.UserID == nil || have != "" && have != "needsAction" {
+			continue
+		}
+		for address, answer := range status {
+			// The first by name when two of their addresses answered, so it never flickers.
+			if have := out[p.Email]; index[address].UserID == *p.UserID && answer != "needsAction" && (have == "" || have == "needsAction" || answer < have) {
+				out[p.Email] = answer
+			}
+		}
+	}
+	return out
+}
+
 // orgPushInbound adds the officers someone added on the dashboard to the organizer's event
 // (a guest adding people, which the organizer allows). The organizer's own guests are never
-// removed. When Google refuses (the organizer turned "guests can invite" off), the row
-// says so and goes back to the organizer's list.
+// removed, and people they already invited are not sent again. When Google refuses (the
+// organizer turned "guests can invite" off), the row says so and goes back to the organizer's
+// list.
 func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token string, e store.OrgEvent) error {
 	if e.DeletedAt != nil || e.InboundGoogleID == nil {
 		return nil
 	}
-	want, err := s.db.Read().OrgInviteeEmails(ctx, e.ID)
+	people, err := s.db.Read().OrgInviteePeople(ctx, e.ID)
 	if err != nil {
 		return err
 	}
-	if want, err = s.inboundAddresses(ctx, want); err != nil {
+	index, err := s.db.Read().OfficerEmailIndex(ctx)
+	if err != nil {
 		return err
+	}
+	// Only newly added people are sent. A guest is known by address and, for an officer, by
+	// user, since the organizer may have invited them at another of their addresses.
+	known := func(have map[string]bool, email string) {
+		email = strings.ToLower(strings.TrimSpace(email))
+		have[email] = true
+		if o, ok := index[email]; ok {
+			have[o.UserID] = true
+		}
 	}
 	for attempt := 0; ; attempt++ {
 		g, err := client.Get(ctx, token, orgInbox, *e.InboundGoogleID)
@@ -232,14 +262,23 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 			return err
 		}
 		have := map[string]bool{}
+		for email := range e.AttendeeStatus { // the organizer's guests at the last import
+			known(have, email)
+		}
 		for _, a := range g.Attendees {
-			have[strings.ToLower(a.Email)] = true
+			known(have, a.Email)
 		}
 		attendees := append([]orgcal.Attendee{}, g.Attendees...)
-		for _, email := range want {
-			if email != "" && !have[email] {
-				attendees = append(attendees, orgcal.Attendee{Email: email, ResponseStatus: "needsAction"})
+		for _, p := range people {
+			email := p.Email
+			if !personalGuest.Attends(email) {
+				email = p.RealEmail // copies are of club meetings only; "" for an unknown address
 			}
+			if email == "" || have[email] || (p.UserID != nil && have[*p.UserID]) {
+				continue
+			}
+			known(have, email)
+			attendees = append(attendees, orgcal.Attendee{Email: email, ResponseStatus: "needsAction"})
 		}
 		if len(attendees) == len(g.Attendees) {
 			return nil
@@ -251,11 +290,7 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 		if orgcal.IsStatus(err, 412) && attempt == 0 {
 			continue // someone answered in between: read again
 		}
-		if orgcal.IsStatus(err, 403) {
-			people, err := s.db.Read().OfficerEmailIndex(ctx)
-			if err != nil {
-				return err
-			}
+		if orgcal.IsStatus(err, 403) && !quotaError(err) { // usage limits are 403 too: those retry
 			account := ""
 			if a, err := s.db.Read().OrgGoogleAccount(ctx); err == nil {
 				account = strings.ToLower(a.Email)
@@ -265,7 +300,7 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 				if err != nil {
 					return err
 				}
-				orgFillInbound(cur, g, people, account) // back to the organizer's guest list
+				orgFillInbound(cur, g, index, account) // back to the organizer's guest list
 				cur.GuestsCanInvite = false
 				if err := q.SaveOrgEvent(ctx, *cur, false); err != nil {
 					return err
@@ -332,27 +367,4 @@ func (c *Ctx) orgInboundWrite(ctx context.Context, q *store.Queries, e *store.Or
 		e.Invitees = list
 	}
 	return enqueue, nil
-}
-
-// inboundAddresses swaps a CSEED calendar officer's dashboard-only address for their email:
-// copies are of club meetings only, so someone else's meeting invites the email. An
-// officer who is gone, or has no email, is left out ("").
-func (s *Server) inboundAddresses(ctx context.Context, want []string) ([]string, error) {
-	for i, email := range want {
-		if personalGuest.Attends(email) {
-			continue
-		}
-		want[i] = ""
-		pc, err := s.db.Read().OfficerCalendar(ctx, strings.TrimSuffix(email, store.OfficerCopyDomain))
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if pc.Email != nil {
-			want[i] = *pc.Email
-		}
-	}
-	return want, nil
 }

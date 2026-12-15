@@ -134,10 +134,13 @@ func (q *Queries) OrgInboxLastImport(ctx context.Context) (*int64, error) {
 func (q *Queries) OrgInboxSyncToken(ctx context.Context) (string, error) {
 	var token *string
 	err := q.q.QueryRowContext(ctx, `SELECT sync_token FROM org_cal_inbox_state WHERE id=1`).Scan(&token)
-	if errors.Is(err, sql.ErrNoRows) || token == nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
-	return *token, err
+	if err != nil || token == nil {
+		return "", err
+	}
+	return *token, nil
 }
 
 // SetOrgInboxState records a finished read of the org account's own calendar.
@@ -169,9 +172,10 @@ func (q *Queries) MoveOrgInboundOverrides(ctx context.Context, master, key strin
 	return err
 }
 
-// OrgInboxFullResync removes imported rows the org account's calendar no longer has.
+// OrgInboxFullResync removes imported rows the org account's calendar no longer has, also when
+// a guest add still waits: it has no invitation to go to.
 func (q *Queries) OrgInboxFullResync(ctx context.Context, seen []string, now int64) error {
 	raw, _ := json.Marshal(seen)
-	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE origin='inbound' AND deleted_at IS NULL AND inbound_google_id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT event_id FROM org_cal_outbox)`, now, now, string(raw))
+	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE origin='inbound' AND deleted_at IS NULL AND inbound_google_id NOT IN (SELECT value FROM json_each(?))`, now, now, string(raw))
 	return err
 }

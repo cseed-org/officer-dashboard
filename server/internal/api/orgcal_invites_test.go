@@ -289,3 +289,154 @@ func TestOrgInvitesGuestCap(t *testing.T) {
 		t.Fatal("no clear error:", msg)
 	}
 }
+
+// Turning invitations on for a meeting Google already has announces it once: to guests added
+// while they were off, and to the guests of a meeting imported from Google.
+func TestOrgInvitesTurnedOnLaterAnnounceOnce(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	who := e.officer()
+	query := func(id string, body map[string]any) string {
+		t.Helper()
+		f.clear()
+		e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, body, who))
+		e.srv.WaitBackground()
+		return lastWrite(t, f, "PATCH", "/calendars/internal/events/").Query
+	}
+	guest := []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}
+	made := e.meeting(map[string]any{"calendarKey": "internal", "title": "Made quietly", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": false, "invitees": guest})
+	f.mu.Lock()
+	f.events["internal"] = append(f.events["internal"], orgcal.Event{ID: "g-import", ETag: "v1", Summary: "Made in Google", Status: "confirmed", Start: orgcal.Time{DateTime: "2026-11-25T18:00:00Z"}, End: orgcal.Time{DateTime: "2026-11-25T19:00:00Z"}, Attendees: []orgcal.Attendee{{Email: "guest@example.org", ResponseStatus: "needsAction"}}})
+	f.mu.Unlock()
+	e.syncOrg(6 * time.Minute)
+	imported := e.scalar(`SELECT id FROM org_cal_events WHERE google_event_id='g-import'`).(string)
+	for name, id := range map[string]string{"made here": made, "imported": imported} {
+		if got := query(id, map[string]any{"sendInvites": true}); got != "sendUpdates=all" {
+			t.Errorf("%s, turned on: %s", name, got)
+		}
+		if got := query(id, map[string]any{"description": "Notes"}); got != "sendUpdates=none" {
+			t.Errorf("%s, next quiet edit: %s", name, got)
+		}
+		// Off and on again with nothing new: the guests already know.
+		query(id, map[string]any{"sendInvites": false})
+		if got := query(id, map[string]any{"sendInvites": true}); got != "sendUpdates=none" {
+			t.Errorf("%s, off and on again: %s", name, got)
+		}
+	}
+	// A row pushed before invites were tracked has neither fingerprint: its next push is silent.
+	legacy := e.meeting(map[string]any{"calendarKey": "internal", "title": "Before tracking", "startsAt": "2026-11-26T18:00:00Z", "endsAt": "2026-11-26T19:00:00Z", "sendInvites": true, "invitees": guest})
+	e.exec(`UPDATE org_cal_events SET pushed_hash=NULL,invite_hash=NULL WHERE id=?`, legacy)
+	if got := query(legacy, map[string]any{"description": "Notes"}); got != "sendUpdates=none" {
+		t.Error("a row from before tracking emailed everybody:", got)
+	}
+}
+
+// An answer or a delivery change waiting with a real edit doesn't silence the edit.
+func TestOrgInvitesPendingAnswerKeepsTheAnnouncement(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	priya := e.as("user-priya")
+	guests := []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": guests})
+	gid := e.orgGoogleID(id)
+	// held queues everything, then sends it in one pass.
+	held := func(queue func()) []orgRequest {
+		t.Helper()
+		e.srv.WaitBackground()
+		f.clear()
+		e.srv.orgMu.Lock()
+		queue()
+		e.srv.WaitBackground()
+		e.srv.orgMu.Unlock()
+		e.syncOrg(0)
+		return append(f.writes("PATCH", gid), f.writes("POST", "/calendars/internal/events")...)
+	}
+	answer := func(status string) {
+		e.mustOK(e.post("/api/orgcal/events/"+id+"/rsvp", map[string]any{"status": status}, priya))
+	}
+	edit := func(body map[string]any) { e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, body, priya)) }
+	mode := func(m string) { e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": m}, priya)) }
+	for _, c := range []struct {
+		name  string
+		queue func()
+		want  string
+	}{
+		{"answer alone", func() { answer("accepted") }, "sendUpdates=none"},
+		{"answer, then a new time", func() {
+			answer("tentative")
+			edit(map[string]any{"startsAt": "2026-11-24T20:00:00Z", "endsAt": "2026-11-24T21:00:00Z"})
+		}, "sendUpdates=all"},
+		{"a quiet edit, then an answer", func() { edit(map[string]any{"description": "Notes"}); answer("accepted") }, "sendUpdates=none"},
+		{"a new guest, then an answer", func() {
+			edit(map[string]any{"invitees": append(guests, map[string]any{"kind": "email", "ref": "new@example.org"})})
+			answer("accepted")
+		}, "sendUpdates=all"},
+		{"delivery change alone", func() { mode("calendar") }, "sendUpdates=none"},
+		{"delivery change and a new place", func() { mode("invites"); edit(map[string]any{"location": "Room 4"}) }, "sendUpdates=all"},
+	} {
+		w := held(c.queue)
+		if len(w) != 1 || w[0].Query != c.want {
+			t.Errorf("%s: %d writes %+v, want one %s", c.name, len(w), w, c.want)
+		}
+		e.syncOrg(0)
+		if got := f.writes("PATCH", gid); len(got) != 1 {
+			t.Errorf("%s: sent again: %d", c.name, len(got))
+		}
+	}
+	// The first push of a new meeting is an invitation, whoever already answered here.
+	w := held(func() {
+		r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "New", "startsAt": "2026-11-25T18:00:00Z", "endsAt": "2026-11-25T19:00:00Z", "sendInvites": true, "invitees": guests}, priya))
+		id = r.str("event", "id")
+		answer("accepted")
+	})
+	if len(w) != 1 || w[0].Method != "POST" || w[0].Query != "sendUpdates=all" {
+		t.Errorf("new meeting with an answer: %+v", w)
+	}
+}
+
+// Switching delivery is no news to the guests, also for an officer invited twice: by name and
+// by address.
+func TestOrgInvitesDeliverySwitchOfADoubleInvite(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true,
+		"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "Priya@example.org"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
+	gid := e.orgGoogleID(id)
+	for _, mode := range []string{"calendar", "invites"} {
+		f.clear()
+		e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": mode}, e.as("user-priya")))
+		e.srv.WaitBackground()
+		e.syncOrg(0)
+		w := f.writes("PATCH", gid)
+		if len(w) == 0 {
+			t.Errorf("to %s: nothing sent", mode)
+		}
+		for _, r := range w {
+			if r.Query != "sendUpdates=none" {
+				t.Errorf("to %s: %s", mode, r.Query)
+			}
+		}
+	}
+}
+
+// A meeting from before invites were tracked stays silent, except for a new guest, also when an
+// answer waits with it.
+func TestOrgInvitesBeforeTrackingAnnounceANewGuest(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	guests := []any{map[string]any{"kind": "user", "ref": "user-priya"}}
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": guests})
+	for _, c := range []struct {
+		invitees []any
+		want     string
+	}{{guests, "sendUpdates=none"}, {append(guests, map[string]any{"kind": "email", "ref": "new@example.org"}), "sendUpdates=all"}} {
+		e.srv.WaitBackground()
+		e.exec(`UPDATE org_cal_events SET pushed_hash=NULL,invite_hash=NULL WHERE id=?`, id)
+		f.clear()
+		e.srv.orgMu.Lock()
+		e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": c.invitees, "description": c.want}, e.officer()))
+		e.mustOK(e.post("/api/orgcal/events/"+id+"/rsvp", map[string]any{"status": "accepted"}, e.as("user-priya")))
+		e.srv.WaitBackground()
+		e.srv.orgMu.Unlock()
+		e.syncOrg(0)
+		if got := lastWrite(t, f, "PATCH", "/calendars/internal/events/").Query; got != c.want {
+			t.Errorf("%d invitees: %s, want %s", len(c.invitees), got, c.want)
+		}
+	}
+}

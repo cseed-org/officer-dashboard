@@ -117,7 +117,7 @@ func (q *Queries) FinishOrgJob(ctx context.Context, j OrgCalendarJob, r OrgPushR
 	return err
 }
 func (q *Queries) FailOrgJob(ctx context.Context, j OrgCalendarJob, next int64, message string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_outbox SET attempts=attempts+1,next_attempt_at=?,last_error=? WHERE event_id=? AND revision=?`, next, message, j.EventID, j.Revision)
+	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_outbox SET attempts=attempts+1,next_attempt_at=?,last_error=CASE WHEN `+orgIsRefresh+` THEN '`+orgRefreshMark+`: ' ELSE '' END||? WHERE event_id=? AND revision=?`, next, message, j.EventID, j.Revision)
 	return err
 }
 func (q *Queries) OrgSyncToken(ctx context.Context, key string) (string, error) {
@@ -150,9 +150,11 @@ func (q *Queries) OrgEventByGoogle(ctx context.Context, key, id string) (*OrgEve
 	}
 	return q.OrgEvent(ctx, local)
 }
+
+// OrgEventPending reports whether a dashboard edit waits to be sent; a guest list refresh isn't one.
 func (q *Queries) OrgEventPending(ctx context.Context, id string) (bool, error) {
 	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id).Scan(&n)
+	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM org_cal_outbox WHERE event_id=? AND NOT `+orgIsRefresh, id).Scan(&n)
 	return n > 0, err
 }
 func (q *Queries) OrgACLGeneration(ctx context.Context) (int64, error) {
@@ -281,6 +283,16 @@ func (q *Queries) OfficerEmailIndex(ctx context.Context) (map[string]OfficerRef,
 	return out, rows.Err()
 }
 
+// CalendarEmailTaken reports whether email is another active user's account or calendar email:
+// two officers sharing an invite address are one guest, so one of them loses their answer. The
+// user's own account email is never taken.
+func (q *Queries) CalendarEmailTaken(ctx context.Context, id, email string) (bool, error) {
+	var taken bool
+	err := q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id<>? AND active=1 AND (lower(trim(email))=? OR calendar_email=?))
+	 AND NOT EXISTS(SELECT 1 FROM users WHERE id=? AND lower(trim(email))=?)`, id, email, email, id, email).Scan(&taken)
+	return taken, err
+}
+
 // OrgInviteGeneration moves whenever an invitee could expand to different people or
 // addresses: a user's email, calendar email or active flag, a team membership, a profile.
 func (q *Queries) OrgInviteGeneration(ctx context.Context) (int64, error) {
@@ -309,11 +321,14 @@ func (q *Queries) OrgRosterInviteRows(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-// Full resync removes only Google-origin rows absent remotely. Locally pending writes win.
+// Full resync removes only Google-origin rows absent remotely. Locally pending writes win; a
+// queued guest-list refresh isn't one.
 func (q *Queries) OrgFullResync(ctx context.Context, key string, ids []string, now int64) error {
 	raw, _ := json.Marshal(ids)
-	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE calendar_key=? AND source_kind='manual' AND google_event_id IS NOT NULL AND google_event_id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT event_id FROM org_cal_outbox)`, now, now, key, string(raw))
-	return err
+	if err := q.Exec(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE calendar_key=? AND source_kind='manual' AND google_event_id IS NOT NULL AND google_event_id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT event_id FROM org_cal_outbox WHERE NOT `+orgIsRefresh+`)`, now, now, key, string(raw)); err != nil {
+		return err
+	}
+	return q.Exec(ctx, `DELETE FROM org_cal_outbox WHERE `+orgIsRefresh+` AND event_id IN (SELECT id FROM org_cal_events WHERE calendar_key=? AND deleted_at IS NOT NULL)`, key)
 }
 
 // OrgInviteeExpansion maps each user/subteam/all invitee ("kind:ref") to the active officer

@@ -12,7 +12,7 @@ import {
   timeRange,
 } from '../../../lib/calendar';
 import type { CalEntry } from './layout';
-import { byDay, entryClass, hueStyle } from './layout';
+import { byDay, entryClass, hueStyle, startsOn } from './layout';
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const PER_DAY = 3;
@@ -106,7 +106,7 @@ export function MonthView({
                   style={hueStyle(e.hue)}
                   onClick={() => onOpen(e)}
                 >
-                  {e.startsAt && <span class="cal-event-time">{timeRange(e.startsAt)}</span>}
+                  {startsOn(e, date) && <span class="cal-event-time">{timeRange(e.startsAt!)}</span>}
                   <span class="cal-event-title">{e.title}</span>
                   <span class="visually-hidden">
                     {e.note ?? ''}

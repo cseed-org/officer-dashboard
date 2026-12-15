@@ -216,12 +216,13 @@ func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) er
 		e.Kind = "meeting"
 	}
 	// google_calendar_key, pushed_hash and invite_hash belong to the sync (FinishOrgJob): a
-	// save keeps them, except that a row with no Google copy has no Google calendar either.
-	_, err = q.q.ExecContext(ctx, `INSERT INTO org_cal_events (`+orgEventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,NULL,NULL,?,?,?,?,?)
+	// save keeps them, except that a row with no Google copy has no Google calendar either. Only
+	// a new row imported from Google brings its pushed_hash.
+	_, err = q.q.ExecContext(ctx, `INSERT INTO org_cal_events (`+orgEventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,NULL,?,?,?,?,?)
  ON CONFLICT(id) DO UPDATE SET calendar_key=excluded.calendar_key,title=excluded.title,description=excluded.description,location=excluded.location,starts_at=excluded.starts_at,ends_at=excluded.ends_at,all_day=excluded.all_day,tentative_from=excluded.tentative_from,tentative_to=excluded.tentative_to,rrule=excluded.rrule,reminders=excluded.reminders,send_invites=excluded.send_invites,source_kind=excluded.source_kind,source_id=excluded.source_id,google_event_id=excluded.google_event_id,google_etag=excluded.google_etag,updated_by=excluded.updated_by,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,revision=org_cal_events.revision+1,recurrence=excluded.recurrence,timezone=excluded.timezone,
  google_calendar_key=CASE WHEN excluded.google_event_id IS NULL THEN NULL ELSE coalesce(excluded.google_calendar_key,org_cal_events.google_calendar_key,excluded.calendar_key) END,
  origin=excluded.origin,inbound_google_id=excluded.inbound_google_id,organizer_email=excluded.organizer_email,guests_can_invite=excluded.guests_can_invite,kind=excluded.kind`,
-		e.ID, e.CalendarKey, e.Title, e.Description, e.Location, e.StartsAt, e.EndsAt, e.AllDay, e.TentativeFrom, e.TentativeTo, e.RRule, string(raw), e.SendInvites, e.SourceKind, e.SourceID, e.GoogleEventID, e.GoogleETag, e.CreatedBy, e.UpdatedBy, e.CreatedAt, e.UpdatedAt, e.DeletedAt, string(rec), e.TimeZone, e.GoogleCalendarKey, e.Origin, e.InboundGoogleID, e.OrganizerEmail, e.GuestsCanInvite, e.Kind)
+		e.ID, e.CalendarKey, e.Title, e.Description, e.Location, e.StartsAt, e.EndsAt, e.AllDay, e.TentativeFrom, e.TentativeTo, e.RRule, string(raw), e.SendInvites, e.SourceKind, e.SourceID, e.GoogleEventID, e.GoogleETag, e.CreatedBy, e.UpdatedBy, e.CreatedAt, e.UpdatedAt, e.DeletedAt, string(rec), e.TimeZone, e.GoogleCalendarKey, e.PushedHash, e.Origin, e.InboundGoogleID, e.OrganizerEmail, e.GuestsCanInvite, e.Kind)
 	if err != nil {
 		return err
 	}
@@ -266,17 +267,38 @@ func (q *Queries) EnqueueOrgEvent(ctx context.Context, id string) error {
 	return err
 }
 
+// orgRefreshMark starts last_error of a job that only refreshes the guest list: nothing on the
+// dashboard waits to be sent, so an edit made in Google meanwhile wins. EnqueueOrgEvent clears it.
+const orgRefreshMark = "guest list refresh"
+
+// orgIsRefresh matches the outbox rows that carry orgRefreshMark.
+const orgIsRefresh = `coalesce(org_cal_outbox.last_error,'') LIKE '` + orgRefreshMark + `%'`
+
+// OrgRefreshQueued reports whether the event's queued job only refreshes the guest list.
+func (q *Queries) OrgRefreshQueued(ctx context.Context, id string) (bool, error) {
+	var n int
+	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM org_cal_outbox WHERE event_id=? AND `+orgIsRefresh, id).Scan(&n)
+	return n > 0, err
+}
+
+// DelayOrgRefresh puts a running guest list refresh off until at (ms). Out of step with its
+// event, it outlives FinishOrgJob; MatchOrgJob brings it back.
+func (q *Queries) DelayOrgRefresh(ctx context.Context, id string, revision, at int64) error {
+	return q.Exec(ctx, `UPDATE org_cal_outbox SET revision=revision+1,next_attempt_at=? WHERE event_id=? AND revision=?`, at, id, revision)
+}
+
 // EnqueueOrgEventAt queues a delayed guest-list refresh no sooner than at (ms); it only
 // follows new answers. An entry already due earlier keeps its time, so a refresh never
 // postpones a real change. An entry in failure backoff (attempts > 0) for the same
 // revision keeps its schedule, attempts and error, so a stream of answers during an
 // outage or the quota holdback can't re-arm it every few minutes (the refresh rides that
-// retry). Only a changed revision resets the schedule and attempts.
+// retry). Only a changed revision resets the schedule and attempts. At 0 it is a repair of a
+// locked calendar's Google copy, not a refresh.
 func (q *Queries) EnqueueOrgEventAt(ctx context.Context, id string, at int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at) SELECT id,revision,? FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET
+	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at,last_error) SELECT id,revision,?1,CASE WHEN ?1>0 THEN '`+orgRefreshMark+`' END FROM org_cal_events WHERE id=?2 ON CONFLICT(event_id) DO UPDATE SET
 		next_attempt_at=CASE WHEN org_cal_outbox.attempts=0 THEN min(org_cal_outbox.next_attempt_at,excluded.next_attempt_at) WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.next_attempt_at ELSE excluded.next_attempt_at END,
 		attempts=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.attempts ELSE 0 END,
-		last_error=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.last_error END,
+		last_error=CASE WHEN org_cal_outbox.revision=excluded.revision AND NOT (?1=0 AND `+orgIsRefresh+`) THEN org_cal_outbox.last_error END,
 		revision=excluded.revision`, at, id)
 	return err
 }
