@@ -240,10 +240,13 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   Esc or a stray click never loses what was typed. Slot
   clicks and drags are pointer only; keyboard users press **Create** or a month day's number (a
   button named "New meeting on <date>"). `?new=` carries the draft (`2027-03-10T14:00-15:30`).
-- **Deadline / task:** **Create** → **Deadline / task** (`?new=1&kind=deadline`) opens a smaller
+- **Create** starts on today within the displayed week or month, otherwise on its first day.
+  The phone month uses the selected day.
+- **Deadline / task:** **Create** → **Deadline / task** (`?new=YYYY-MM-DD&kind=deadline`) opens a smaller
   card: what is due, one **Due** date, the calendar and notes, with reminders under **More
-  options**. It has no guests or emails; a deadline given people through the API or Google lists
-  them, so they can be removed. It shows on its day with a flag in place of the dot, reads
+  options**. Add officers, subteams or email addresses when creating or editing a deadline.
+  Invitations default on for new deadlines with guests. Edits keep the saved setting.
+  A deadline without guests sends no invitations. It shows on its day with a flag in place of the dot, reads
   "Due" in the agenda and its card, and has no answer buttons.
 - **Open an item:** a compact card beside it (Google Calendar style), or a bottom sheet on a
   phone. No side drawer. It shows the title, time and repeat, calendar, location, the start of the

@@ -155,3 +155,29 @@ func TestOrgDeadlineGoogleRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestDeadlineGuestsSync(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+	if lastWrite(t, f, "POST", "/calendars/internal/events").Query != "sendUpdates=all" {
+		t.Fatal("invitation not sent")
+	}
+	f.mu.Lock()
+	g := &f.events["internal"][0]
+	g.ETag = f.nextETag()
+	g.Summary = "Report updated"
+	f.mu.Unlock()
+	e.syncOrg(6 * time.Minute)
+	path := "/api/orgcal/events?from=2026-11-01&to=2026-12-01&mine=1"
+	r := e.mustOK(e.get(path, e.officer()))
+	if r.str("events", 0, "id") != id || r.str("events", 0, "kind") != "deadline" || len(r.list("events", 0, "attendees")) != 1 {
+		t.Fatal(string(r.Raw))
+	}
+	if len(e.mustOK(e.get(path, e.as("user-marcus"))).list("events")) != 0 {
+		t.Fatal("uninvited officer sees deadline under mine")
+	}
+	e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Public deadline", "startsAt": "2026-11-26", "endsAt": "2026-11-27", "allDay": true})
+	if lastWrite(t, f, "POST", "/calendars/internal/events").Query != "sendUpdates=none" {
+		t.Fatal("email enabled without guests")
+	}
+}

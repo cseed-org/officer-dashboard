@@ -684,6 +684,8 @@ test('calendar: save a deadline in another week with My meetings only and open i
 
 test('calendar: Create offers an event or a deadline; a deadline is a flagged day item', async ({ page }, info) => {
   const errors = watchErrors(page);
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
   const title = `E2E deadline ${info.project.name} ${stamp()}`;
   await page.goto(`/calendar?view=${phone(info.project.name) ? 'agenda' : 'month'}&w=${WEEK}&m=2027-03`);
   await settle(page);
@@ -705,15 +707,19 @@ test('calendar: Create offers an event or a deadline; a deadline is a flagged da
   await expect(editor.getByLabel(/^Starts/)).toHaveCount(0);
   await expect(editor.getByLabel('Location')).toHaveCount(0);
   await expect(editor.getByLabel('Repeat')).toHaveCount(0);
-  // Nor anything about inviting people: a deadline is a date for everyone.
   await expect(editor.locator('[data-send-invites]')).toHaveCount(0);
-  await expect(editor.getByRole('button', { name: /^Add (guests|someone)/ })).toHaveCount(0);
+  await editor.getByRole('button', { name: /^Add someone/ }).click();
+  await editor.getByLabel('Add a subteam').selectOption({ index: 1 });
+  await editor.getByLabel('Add an officer').selectOption('user-priya');
+  await expect(editor.locator('[data-send-invites]')).toBeChecked();
   await editor.getByPlaceholder('What is due?').fill(title);
   await editor.getByLabel('Due', { exact: true }).fill('2027-03-11');
   await editor.getByRole('button', { name: 'Save' }).click();
   await expect(editor).toHaveCount(0);
-  const saved = (await eventsIn(page, '2027-03-08', '2027-03-15')).find((e) => e.title === title) as { id: string; kind?: string; startsAt: string | null } | undefined;
+  const saved = (await eventsIn(page, '2027-03-08', '2027-03-15')).find((e) => e.title === title) as { id: string; kind?: string; startsAt: string | null; invitees: { kind: string }[]; sendInvites: boolean } | undefined;
   expect(saved?.kind).toBe('deadline');
+  expect(saved?.invitees.map((i) => i.kind).sort()).toEqual(['subteam', 'user']);
+  expect(saved?.sendInvites).toBe(true);
   expect(saved?.startsAt).toBe('2027-03-11');
   try {
     const item = page.locator(`[data-cal-event^="${saved!.id}"]`).first();
@@ -723,6 +729,7 @@ test('calendar: Create offers an event or a deadline; a deadline is a flagged da
     const card = page.locator('#orgcal-item');
     await expect(card.locator('[data-item-kind="deadline"]')).toBeVisible();
     await expect(card).toContainText('Due March 11, 2027');
+    await expect(card.locator('[data-rsvp-buttons]')).toHaveCount(0);
     // Google isn't connected here, so deleting doesn't claim to touch it.
     await card.getByRole('button', { name: 'Delete' }).click();
     const confirm = page.locator('dialog#orgcal-delete');

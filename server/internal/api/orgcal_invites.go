@@ -313,7 +313,7 @@ func orgEmailSet(attendees []orgcal.Attendee) string {
 // removed), "none" for the RSVP block, reminders, the description and moves. A meeting
 // whose sendInvites is off never emails anyone. cur is the live Google copy (nil on insert).
 func orgSendUpdates(e store.OrgEvent, want orgPush, cur *orgcal.Event) string {
-	if !e.SendInvites {
+	if !e.SendInvites || (e.Kind == "deadline" && len(want.Body.Attendees) == 0) {
 		return orgcal.SendNone
 	}
 	if cur == nil {
