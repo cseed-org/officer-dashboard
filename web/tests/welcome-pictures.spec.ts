@@ -190,7 +190,15 @@ test.describe('the hello screen', () => {
       // Every in-between opacity the first picture is drawn with: it fades in, also with reduced motion.
       await page.addInitScript(() => {
         const seen = ((window as unknown as { __fade: number[] }).__fade = []) as number[];
+        // The first greeting can finish while the picture loads and fades in.
+        const langs = ((window as unknown as { __langs: string[] }).__langs = []) as string[];
+        let previous = '';
         const tick = () => {
+          const lang = document.querySelector<HTMLElement>('.wi-slot[data-front]')?.dataset.lang;
+          if (lang && lang !== previous) {
+            if (previous) langs.push(previous);
+            previous = lang;
+          }
           const layer = document.querySelector('.wi-pictures:not([data-settled])');
           if (layer) seen.push(+getComputedStyle(layer).opacity);
           requestAnimationFrame(tick);
@@ -207,12 +215,12 @@ test.describe('the hello screen', () => {
       expect(await top(page).boundingBox()).toEqual({ x: 0, y: 0, width, height });
       const words = await front(page).evaluate((e) => { const b = e.parentElement!.getBoundingClientRect(); return b.top + b.height / 2; });
       expect(Math.abs(words - height / 2)).toBeLessThan(1);
-      const langs: string[] = [];
+      let langs: string[] = [];
       while ((await top(page).getAttribute('alt')) === 'Demo night' && langs.length < 5) {
         const lang = (await front(page).getAttribute('data-lang'))!;
-        langs.push(lang);
         await expect(front(page)).not.toHaveAttribute('data-lang', lang, { timeout: 6000 });
         await page.waitForTimeout(300);
+        langs = await page.evaluate(() => (window as unknown as { __langs: string[] }).__langs);
       }
       expect(langs).toHaveLength(3);
       await expect(top(page)).toHaveAttribute('alt', 'Build day');
