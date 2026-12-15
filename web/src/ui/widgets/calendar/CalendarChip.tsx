@@ -10,6 +10,9 @@ export const safeHue = (hue?: string) => (HUES.includes(hue ?? '') ? hue! : 'tea
 const SOURCE_ICONS = ['pen', 'user', 'check', 'wallet'] as const;
 export const sourceIcon = (source?: CalendarFeedSource) => SOURCE_ICONS.find((icon) => icon === source?.icon) ?? 'calendar';
 
+/** A club event that isn't published: shown as a draft, and left out of counts. */
+export const isDraft = (item: CalendarFeedItem) => item.source === 'events' && item.type === 'draft';
+
 /** "6:30p", "12p", or "All day". */
 export function shortTime(iso: string | null) {
   if (!iso) return 'All day';
@@ -30,6 +33,7 @@ export function CalendarChip({ item, source, index, twoLine }: { item: CalendarF
   const id = useId();
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hue = safeHue(source?.hue);
+  const title = isDraft(item) ? `Draft: ${item.title}` : item.title;
   const cancelClose = () => { if (closeTimer.current) clearTimeout(closeTimer.current); };
   useEffect(() => () => cancelClose(), []);
   const contains = (node: Node | null) => !!node && (!!wrapper.current?.contains(node) || !!card.current?.contains(node));
@@ -60,7 +64,7 @@ export function CalendarChip({ item, source, index, twoLine }: { item: CalendarF
     }}>
     <a ref={trigger} href={safeUrl(item.href) ?? undefined} class={`cal-chip${twoLine ? ' cal-chip--2' : ''}`} data-hue={hue} style={{ '--c': index }} aria-describedby={position ? id : undefined}>
       <time dateTime={item.startsAt ?? item.date}>{shortTime(item.startsAt)}</time>
-      <span>{item.title}</span>
+      <span>{title}</span>
     </a>
     {position && createPortal(<div ref={card} id={id} class="cw-item-popover" data-hue={hue} onMouseEnter={cancelClose} onMouseLeave={leave} onFocusIn={cancelClose} onFocusOut={blur} onKeyDown={(e) => {
       const links = card.current?.querySelectorAll('a');
@@ -71,8 +75,8 @@ export function CalendarChip({ item, source, index, twoLine }: { item: CalendarF
         if (next) { e.preventDefault(); next.focus(); setPosition(null); }
       } else escape(e);
     }}
-    style={{ top: `${position.top}px`, left: `${position.left}px` }} role="group" aria-label={`${item.title} details`}>
-      <strong>{item.title}</strong>
+    style={{ top: `${position.top}px`, left: `${position.left}px` }} role="group" aria-label={`${title} details`}>
+      <strong>{title}</strong>
       <span>{item.startsAt ? timeRange(item.startsAt, item.endsAt) : 'All day'} · {shortDay(item.date)}</span>
       <span>{item.location || (item.startsAt ? 'Location not set' : 'Deadline')}</span>
       {item.detail && <span class="cw-popover-detail">{item.detail}</span>}

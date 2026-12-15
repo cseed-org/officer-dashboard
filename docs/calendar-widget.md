@@ -31,7 +31,8 @@ The widget keeps its own layout and feed; the organization calendar's meetings l
 
 Date-only deadlines stay on their calendar date. Events follow the effective time
 zone in Settings, including events spanning midnight and daylight-saving changes.
-Cancelled events are hidden by the widget; completed design requests are omitted
+Cancelled events are hidden by the widget. Draft events stay on it, marked **Draft** before the
+title, but not in its count or "next:"; phone month cells give them no dot. Completed design requests are omitted
 from the feed.
 
 ## API

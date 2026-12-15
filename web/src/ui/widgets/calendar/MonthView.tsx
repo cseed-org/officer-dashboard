@@ -1,7 +1,7 @@
 import type { CalendarFeedItem, CalendarFeedSource } from '../../../lib/contracts';
 import { dayNumber, monthOf, shortDay, weekdayIndex, weekdayShort } from '../../../lib/calendar';
 import { useBox } from '../shell/fit';
-import { CalendarChip, safeHue } from './CalendarChip';
+import { CalendarChip, isDraft, safeHue } from './CalendarChip';
 
 /** Month cell metrics (calendar.css): 14px date line, 15px chips with 2px gaps, 2+2px padding. */
 const DOW = 16;
@@ -35,7 +35,8 @@ export function MonthView({ dates, month, today, itemsOn, sources, label }: {
           class={`calm-day${weekdayIndex(date) > 4 ? ' is-weekend' : ''}${monthOf(date) !== month ? ' is-outside' : ''}${date === today ? ' is-today' : ''}`}
           aria-label={`${weekdayShort(date)}, ${shortDay(date)}${date === today ? ', today' : ''}: ${list.length ? `${list.length} ${list.length === 1 ? 'item' : 'items'}` : 'nothing scheduled'}`}>
           <span class="calm-dh" aria-hidden="true"><b>{dayNumber(date)}</b>
-            {list.map((item) => <i key={item.source + item.id} class="cal-dot" data-hue={safeHue(sources.get(item.source)?.hue)} />)}
+            {/* A dot can't say "draft", so phones leave drafts out. */}
+            {list.filter((item) => !isDraft(item)).map((item) => <i key={item.source + item.id} class="cal-dot" data-hue={safeHue(sources.get(item.source)?.hue)} />)}
             {more > 0 && <span class="hcal-more">+{more}</span>}
           </span>
           {shown.map((item) => <CalendarChip key={item.source + item.id} item={item} source={sources.get(item.source)} index={index++} />)}

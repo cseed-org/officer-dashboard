@@ -2,7 +2,8 @@ import type { ComponentChildren } from 'preact';
 import { memo } from 'preact/compat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
-import { timezoneSnapshot } from '../../../lib/timezone';
+import { applyTimezone, timezoneSnapshot } from '../../../lib/timezone';
+import { useUnsavedEdits } from '../../../lib/unsaved';
 import { Icon } from '../../components/Icon';
 import { Loading } from '../../components/states';
 import { addSlot, blocks, fitsAt, gridColumns, migrateLayout, moveInOrder, pack, settle, sizeLabel, sizeName, trackAt, type GridCell, type Pin, type Placement } from './layout';
@@ -40,13 +41,15 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   });
   const [saved, setSaved] = useState<Placement[]>([]);
   const [editing, setEditing] = useState(false);
+  useUnsavedEdits(editing);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [tick, setTick] = useState(0);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [resizing, setResizing] = useState<Resize | null>(null);
-  const [removed, setRemoved] = useState<Placement[] | null>(null);
+  /** The last removal, undoable until the next change to the layout. */
+  const [removed, setRemoved] = useState<{ id: string; before: Placement[]; after: Placement[] } | null>(null);
   const previewSize = useGridResize();
   const pendingDrag = useRef<Drag | null>(null);
   const captured = useRef<{ element: HTMLElement; id: number } | null>(null);
@@ -130,9 +133,10 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     document.documentElement.classList.remove('is-dragging');
   }
   function cancelPointer() {
+    const active = drag ?? resizing;
+    if (!active) return releasePointer(); // a touch that became a scroll, or a press that never moved
     settleFrom.current = null;
-    const snapshot = drag?.snapshot ?? resizing?.snapshot ?? pendingDrag.current?.snapshot;
-    if (snapshot) setLayout(snapshot);
+    setLayout(active.snapshot);
     releasePointer();
     setDrag(null); setResizing(null);
     setLive(resizing ? 'Resize cancelled' : 'Move cancelled');
@@ -152,7 +156,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
         // Upgrade only legacy storage, once; ordinary loads must not write preferences.
         if (p.widgetLayout.some((w) => w.id === 'kpis' || ['S', 'M', 'L'].includes(w.size))) {
           try {
-            await api('prefsPut', { body: { widgetLayout: l } });
+            applyTimezone(await api('prefsPut', { body: { widgetLayout: l } }));
           } catch (e) {
             if (alive) setError(`Couldn’t save the upgraded layout. Use Edit home and Done to retry. ${(e as Error).message}`);
           }
@@ -344,11 +348,10 @@ export default function WidgetGrid({ children, entering = false }: { children: (
       document.body.appendChild(ghost);
       ghost.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.94)' }], { duration: 160 }).finished.finally(() => ghost.remove());
     }
-    setRemoved(layout);
     // Widgets below rise, and a later widget that fits the freed spot fills it.
     const kept = layout!.filter((p) => p.id !== id);
     const next = gridWidth ? settle(kept, gridWidth) : kept;
-    setLayout(next);
+    setLayout(next); setRemoved({ id, before: layout!, after: next });
     setLive(`Removed ${title(id)}`);
     const neighbour = next[Math.min(i, next.length - 1)];
     focusAfter.current = neighbour ? `[data-widget="${CSS.escape(neighbour.id)}"] .blk-handle` : '.blk-add';
@@ -370,6 +373,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     setBusy(true); setError('');
     try {
       const p = await api('prefsPut', { body: { widgetLayout: layout! } });
+      applyTimezone(p); // a remount starts from this snapshot
       const l = migrateLayout(p.widgetLayout).layout;
       setSaved(l); setLayout(l); setEditing(false); setLive('Layout saved');
     } catch (e) { setError((e as Error).message); }
@@ -390,7 +394,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
       </>}
       {error && <p class="small" role="alert">{error} {!loaded && <>Showing the default home. <button class="btn btn--small" onClick={() => setTick(tick + 1)}>Retry preferences</button></>}</p>}
     </div>
-    {editing && removed && <p role="status">Widget removed. <button class="btn btn--small" onClick={() => { setLayout(removed); setRemoved(null); }}>Undo</button></p>}
+    {editing && removed?.after === ((drag ?? resizing)?.snapshot ?? layout) && <p role="status">Widget removed. <button class="btn btn--small" onClick={() => { setLayout(removed.before); focusAfter.current = `[data-widget="${CSS.escape(removed.id)}"] .blk-handle`; }}>Undo</button></p>}
     <div class="blocks-wrap">
       <ul ref={grid} style={gridWidth ? { '--cols': gridColumns(gridWidth) } : undefined} data-layout-revision={layoutCommit.current.count} class={`blocks${editing ? ' is-editing' : ''}${entering ? ' is-entering' : ''}`} aria-label="Home widgets" onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={cancelPointer}>
         {/* First in the list so tiles paint over them: outlines show only in the grid's empty space. */}
