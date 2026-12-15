@@ -1,6 +1,6 @@
 # Home calendar
 
-The Calendar widget combines club events (including Luma-linked events) and open
+The Calendar widget combines club events (including Luma-linked events) with calendar and
 design-request deadlines. It appears in the default Home layout and can be added
 to existing layouts through **Edit home → Add widget**. The default keeps Links,
 Recent events and every other dashboard widget. Calendar starts at 4×2 between
@@ -40,8 +40,9 @@ from the feed.
   returns items tagged by source and type, their local detail href and optional
   location/Luma URL, plus the effective time zone and source registry metadata.
   The end date is exclusive; the range must be 1–93 calendar days.
-  Omitting sources selects the defaults: events and design for every officer, plus purchase deadlines for holders of **Approve purchases** (and owners). Buildspace sources stay off. An empty sources value (or `none`) selects none. The current Home widget omits `sources`, and neither it nor this default selection applies the saved options below.
+  Omitting sources selects the defaults: events, design and calendar deadlines for every officer, plus purchase deadlines for holders of **Approve purchases** (and owners). Buildspace sources stay off. An empty sources value (or `none`) selects none. The current Home widget omits `sources`, and neither it nor this default selection applies the saved options below.
 - `GET /api/me/calendar-widget` returns the user's saved options for API clients.
+  Older settings include `org-deadlines` until the user saves an explicit source list.
 - `PUT /api/me/calendar-widget` replaces options with
   `{view, colourBy, showWeekends, sources: string[]}`. The original
   `events`/`design` boolean request format remains accepted for older clients.
@@ -79,9 +80,16 @@ holders of **Approve purchases** (`DefaultCalendarSourceIDs`). Saved options do 
 feed; API clients opt into other sources with `sources=`. Optional `Detail` text on an item
 appears in the popover (for example an amount and status).
 Register entries once during startup; do not mutate the registry while serving
-requests. **Purchase deadlines** (`purchase-deadlines`, wallet icon, green) shows open
-purchase requests with a `needed by` date: submitted, approved and buying, plus the
-viewer's own drafts. Denied, cancelled, bought, paid-out and closed requests are hidden.
+requests.
+
+The **Calendar deadlines** source (`org-deadlines`) links each deadline to its item on Calendar.
+Calendar loads these through the organization calendar, so they appear once.
+Delivered design requests and completed check-ins stay visible with a **Done** label.
+Manual calendar deadlines have no completion state.
+
+**Purchase deadlines** (`purchase-deadlines`, wallet icon, green) shows requests with a
+`needed by` date. Only the requester and purchase approvers see drafts. Denied and
+cancelled requests stay hidden. Bought, reimbursed and closed requests show **Done**.
 Each item shows the title, request number, amount and status and links to the request
 detail. It is on by default for holders of **Approve purchases** (who approve and buy) and off
 for officers; any officer can select it explicitly through the feed API. See

@@ -668,6 +668,7 @@ test('calendar: save a deadline in another week with My meetings only and open i
   await editor.getByRole('button', { name: 'Save' }).click();
   await expect(editor).toHaveCount(0);
   const saved = (await eventsIn(page, WEEK, '2027-03-15')).find((e) => e.title === title)!;
+  const { widgetLayout } = await (await page.request.get('/api/me/prefs')).json();
   try {
     await expect(page.locator(`[data-cal-event^="${saved.id}"]`)).toHaveCount(1);
     await page.request.put('/api/me/prefs', { data: { widgetLayout: [{ id: 'calendar', size: '2x2' }] } });
@@ -676,8 +677,12 @@ test('calendar: save a deadline in another week with My meetings only and open i
     const chip = page.locator('.cal-chip', { hasText: title });
     await expect(chip).toHaveAttribute('href', `/calendar?id=${saved.id}&m=2027-03`);
     await chip.click();
-    await expect(page.locator('#orgcal-item')).toContainText(title);
+    const card = page.locator('#orgcal-item');
+    await expect(card).toContainText(title);
+    await card.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(editor.getByRole('button', { name: /^Add someone/ })).toBeVisible();
   } finally {
+    await page.request.put('/api/me/prefs', { data: { widgetLayout } });
     await removeMeeting(page, saved.id);
   }
 });

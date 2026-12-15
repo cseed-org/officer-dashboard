@@ -159,10 +159,16 @@ func TestPurchaseDeadlineCalendarSource(t *testing.T) {
 			t.Fatalf("missing %q in %v", title, got)
 		}
 	}
-	for _, title := range []string{"after-range", "marcus-draft", "denied", "cancelled", "bought"} {
+	for _, title := range []string{"after-range", "marcus-draft", "denied", "cancelled"} {
 		if got[title] != nil {
 			t.Fatalf("unexpected %q", title)
 		}
+	}
+	if got["bought"]["done"] != true {
+		t.Error("bought deadline missing or unfinished")
+	}
+	if titles(director, "")["marcus-draft"] == nil {
+		t.Error("director missing draft")
 	}
 	first := got["first-day"]
 	if first["date"] != "2026-11-01" || first["startsAt"] != nil || first["type"] != "submitted" ||

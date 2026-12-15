@@ -38,11 +38,11 @@ so it doesn't rely on colour: amber for due within 7 days, red for due today or 
 ([calendar widget](calendar-widget.md#adding-a-feed-source)). It shows:
 
 - submitted, approved and fulfilling requests with a deadline in the range, plus
-  the viewer's **own** drafts. Other officers' drafts are left out to avoid clutter.
+  the viewer's **own** drafts. Purchase approvers see all drafts.
 - the title, plus `#number · amount · status` in the popover, and a link to the request
   detail (`/finance?id=…`).
 
-Denied, cancelled, fulfilled (bought), reimbursed (paid out) and closed requests are hidden.
+Denied and cancelled requests stay hidden. Fulfilled (bought), reimbursed (paid out) and closed requests stay visible as **Done**.
 
 **Default visibility:** on for holders of **Approve purchases**, off for other officers. They approve
 and buy, so deadlines are part of their work. Officers mostly care about their own requests,

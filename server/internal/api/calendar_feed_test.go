@@ -33,6 +33,11 @@ func TestCalendarFeedRangesSourcesAndTimezones(t *testing.T) {
 	if counts["boundary-0"] != 1 || counts["boundary-1"] != 1 || counts["boundary-2"] != 0 || counts["boundary-3"] != 0 || counts["overnight"] != 1 || counts["calendar-deadline"] != 1 {
 		t.Fatal(counts)
 	}
+	e.exec(`UPDATE design_requests SET stage='delivered' WHERE title='calendar-deadline'`)
+	delivered := e.mustOK(e.get(path+"&sources=design", officer))
+	if delivered.at("items", 0, "done") != true {
+		t.Errorf("delivered: %s", delivered.Raw)
+	}
 	for _, source := range []string{"events", "design"} {
 		r := e.mustOK(e.get(path+"&sources="+source, officer))
 		for _, v := range r.list("items") {

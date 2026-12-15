@@ -66,10 +66,14 @@ func TestBuildspaceCalendarOptInDatesAndNotes(t *testing.T) {
 	}
 	e.mustOK(e.post("/api/buildspace-launchpad/activity", map[string]any{"projectId": "calendar-project", "personId": "calendar-person", "kind": "weekly", "date": "2027-03-08", "body": "Weekly progress", "status": "on-track"}, who))
 	got := e.mustOK(e.get(path+"&sources=buildspace-weekly", who))
+	completed := false
 	for _, v := range got.list("items") {
 		if strings.Contains(v.(map[string]any)["id"].(string), "calendar-person") {
-			t.Fatal("received weekly check-in still due")
+			completed = v.(map[string]any)["done"] == true
 		}
+	}
+	if !completed {
+		t.Error("completed check-in missing or still due")
 	}
 	// The following week still needs an update, until the project ships.
 	next := "/api/calendar/feed?start=2027-03-15&end=2027-03-22&sources=buildspace-weekly"

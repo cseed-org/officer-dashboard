@@ -21,6 +21,7 @@ type CalendarItem struct {
 	LumaURL  *string `json:"lumaUrl"`
 	// Detail is an optional one-line summary for the item's popover (for example
 	// "$45.00 · approved"). Loaders must only put viewer-visible data here.
+	Done   bool    `json:"done,omitempty"`
 	Detail *string `json:"detail"`
 }
 
@@ -132,7 +133,7 @@ func loadCalendarDeadlines(ctx context.Context, q *Queries, window CalendarRange
 }
 
 func loadCalendarDesign(ctx context.Context, q *Queries, window CalendarRange) ([]CalendarItem, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,title,due_date,type FROM design_requests WHERE due_date>=? AND due_date<? AND stage<>'delivered'
+	rows, err := q.q.QueryContext(ctx, `SELECT id,title,due_date,type,stage='delivered' FROM design_requests WHERE due_date>=? AND due_date<?
 		AND (event_id IS NULL OR event_id NOT IN (SELECT id FROM events WHERE status='cancelled')) ORDER BY due_date,id`, window.FirstDate, window.EndDate)
 	if err != nil {
 		return nil, err
@@ -141,7 +142,7 @@ func loadCalendarDesign(ctx context.Context, q *Queries, window CalendarRange) (
 	out := []CalendarItem{}
 	for rows.Next() {
 		var v CalendarItem
-		if err := rows.Scan(&v.ID, &v.Title, &v.Date, &v.Type); err != nil {
+		if err := rows.Scan(&v.ID, &v.Title, &v.Date, &v.Type, &v.Done); err != nil {
 			return nil, err
 		}
 		v.Href = "/design?id=" + url.QueryEscape(v.ID)

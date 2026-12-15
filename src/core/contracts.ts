@@ -1680,6 +1680,7 @@ export const CalendarWidgetUpdate = z.union([CalendarWidgetOptions, CalendarWidg
 export const CalendarFeedItem = z.object({
   id: Id, source: Id, type: z.string(), title: z.string(),
   date: z.string(), startsAt: IsoDateTime.nullable(), endsAt: IsoDateTime.nullable(), lumaUrl: z.string().nullable(), location: z.string().nullable(), href: z.string().startsWith('/'),
+  done: z.boolean().optional(),
   /** Optional one-line summary for the popover, e.g. "#2027-0004 · $45.00 · approved". */
   detail: z.string().nullable().optional(),
 });

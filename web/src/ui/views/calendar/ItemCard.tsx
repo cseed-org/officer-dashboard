@@ -177,7 +177,8 @@ export function ItemCard({
           <ul class="orgcal-overlay-list">
             {item.items.map((it) => {
               const l = internalPath(it.href);
-              return <li key={it.id}>{l ? <a href={l}>{it.title}</a> : it.title}</li>;
+              const title = overlayTitle([it]);
+              return <li key={it.id}>{l ? <a href={l}>{title}</a> : title}</li>;
             })}
           </ul>
         ) : (
