@@ -254,6 +254,7 @@ export type LookupsResponse = z.infer<typeof LookupsResponse>;
 // ───────────────────────────── Search ─────────────────────────────
 
 export const SearchKind = z.enum(SEARCH_KINDS);
+export type SearchKind = z.infer<typeof SearchKind>;
 
 /**
  * GET /api/search?q=<text>&limit=<1..50, default 20> — the sidebar search. Matches
@@ -2045,7 +2046,7 @@ export const ConnectionSaved = z.object({connection: Connection, test: Connectio
 export const ConnectionCleared = z.object({connection: Connection, reconnectRequired: z.number().int().min(0)});
 
 type Auth = 'owner' | Permission | 'public' | 'officer' | 'portal' | 'portal:builder' | 'portal:mentor' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;
-interface EndpointSpec {
+export interface EndpointSpec {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   path: string;
   auth: Auth;
