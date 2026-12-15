@@ -46,7 +46,7 @@ const TOOLS = {
   search: { name: 'search', title: 'Search the dashboard', hint: 'read', description: 'Full-text search across events, purchase requests, officers/users, accounts and external contacts. Use it to turn a name into an id before calling other tools.' },
   overview: { name: 'dashboard_overview', title: 'Dashboard overview', hint: 'read', description: 'Home-page overview: upcoming events, counts and items needing attention.' },
   lookups: { name: 'lookups', title: 'Lookup lists', hint: 'read', description: 'Reference lists the other tools take ids from: subteams, chart-of-accounts options, funds and similar. Call before creating purchase requests or events if you need an account, fund or subteam id.' },
-  calendarFeed: { name: 'calendar_feed', title: 'Calendar feed', hint: 'read', description: 'Club events, calendar deadlines (org-deadlines), design and purchase deadlines, and optional Buildspace dates. Completed items carry done: true. start and end are YYYY-MM-DD.' },
+  calendarFeed: { name: 'calendar_feed', title: 'Calendar feed', hint: 'read', description: 'Club events, calendar deadlines (org-deadlines), design and purchase deadlines, and Buildspace check-ins; absences only with sources=. Completed items carry done: true. start and end are YYYY-MM-DD.' },
   clubSettingsGet: { name: 'club_settings', title: 'Club settings', hint: 'read', description: 'Club-wide settings: default time zone, location and club links.' },
 
   // ── events ──

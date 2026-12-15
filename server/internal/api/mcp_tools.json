@@ -646,7 +646,7 @@
     {
       "name": "calendar_feed",
       "title": "Calendar feed",
-      "description": "Club events, calendar deadlines (org-deadlines), design and purchase deadlines, and optional Buildspace dates. Completed items carry done: true. start and end are YYYY-MM-DD.",
+      "description": "Club events, calendar deadlines (org-deadlines), design and purchase deadlines, and Buildspace check-ins; absences only with sources=. Completed items carry done: true. start and end are YYYY-MM-DD.",
       "endpoint": "calendarFeed",
       "method": "GET",
       "path": "/api/calendar/feed",

@@ -197,9 +197,9 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   }, [openId, openAt, events.status, !!opened]);
   // Only manual meetings open in the editor; Weekly Programs and Events items are read-only.
   const manual = (e: OrgCalendarEvent | null) => (e && e.sourceKind === 'manual' && !calOf(e.calendarKey).locked ? e : null);
-  const editTarget = byOccurrence(editId, openAt);
+  const editTarget = byOccurrence(editId, openAt) ?? (found?.id === editId ? found : null);
   const editing = manual(editTarget);
-  const deleting = manual(byOccurrence(deleteId, null));
+  const deleting = manual(byOccurrence(deleteId, null) ?? (found?.id === deleteId ? found : null));
   const creating = newParam !== null && !editing;
   const selectedId = openId ? (openId.startsWith('feed~') ? openId : (openAt ?? null)) : editing ? openAt : null;
 
@@ -236,7 +236,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const inPeriod = (d: string) => (period === 'week' ? d >= monday && d < addDays(monday, 7) : monthOf(d) === month);
   const defaultKey = toggles.internal || !toggles.external ? 'internal' : 'external';
   const create = (kind: ItemKind) => {
-    const date = narrow && view === 'month' ? monthDay : inPeriod(today) ? 1 : period === 'week' ? monday : `${month}-01`;
+    const date = narrow && view === 'month' ? monthDay : inPeriod(today) ? (kind === 'deadline' ? today : 1) : period === 'week' ? monday : `${month}-01`;
     setParams({ ...PANELS, new: date, kind: kind === 'deadline' ? kind : null });
   };
   const pickDay = (d: string) => {

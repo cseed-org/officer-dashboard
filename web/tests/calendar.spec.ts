@@ -664,6 +664,34 @@ test('calendar: Create Event in the current week starts at the next hour', async
   await expect(page.locator('dialog#orgcal-editor').getByLabel(/^Starts/)).toHaveValue('15:00');
 });
 
+test('calendar: Create Deadline late on Sunday keeps Sunday', async ({ page }, info) => {
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await page.clock.setFixedTime(new Date('2027-03-14T23:30:00-07:00'));
+  await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);
+  await settle(page);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Deadline/ }).click();
+  await expect(page.locator('dialog#orgcal-editor').getByLabel('Due', { exact: true })).toHaveValue('2027-03-14');
+});
+
+test('calendar: edit another officer’s deadline from its link with My meetings only', async ({ page }) => {
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  const saved = await meeting(page, {
+    kind: 'deadline', title: `Report ${stamp()}`, startsAt: WEEK, endsAt: '2027-03-09', allDay: true,
+    invitees: [{ kind: 'user', ref: 'user-marcus' }], sendInvites: false,
+  });
+  try {
+    await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
+    await page.goto(`/calendar?id=${saved.id}&m=2027-03`);
+    const card = page.locator('#orgcal-item');
+    await expect(card).toContainText(saved.title);
+    await card.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.locator('dialog#orgcal-editor').getByRole('heading', { name: 'Edit deadline' })).toBeVisible();
+  } finally {
+    await removeMeeting(page, saved.id);
+  }
+});
+
 test('calendar: save a deadline in another week with My meetings only and open it from Home', async ({ page }, info) => {
   const title = `Report ${stamp()}`;
   await page.clock.setFixedTime(new Date('2027-03-02T12:00:00-08:00'));

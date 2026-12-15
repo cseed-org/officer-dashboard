@@ -135,13 +135,11 @@ func loadBuildspaceWeeklyDue(ctx context.Context, q *Queries, window CalendarRan
 			}
 			g.count++
 			complete := done[b.id+"|"+w.Due]
-			title := label
 			if complete {
 				g.completed++
-				title = "Weekly check-in"
 			}
 			if g.count <= 20 {
-				g.items = append(g.items, CalendarItem{ID: weeklyItemID(b.id, w.Due), Date: w.Due, Type: "weekly-check-in", Done: complete, Title: title + " · " + b.name + " · " + b.project, Href: "/buildspace-launchpad?person=" + url.QueryEscape(b.id)})
+				g.items = append(g.items, CalendarItem{ID: weeklyItemID(b.id, w.Due), Date: w.Due, Type: "weekly-check-in", Done: complete, Title: label + " · " + b.name + " · " + b.project, Href: "/buildspace-launchpad?person=" + url.QueryEscape(b.id)})
 			}
 		}
 		cohorts := make([]string, 0, len(groups))

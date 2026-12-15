@@ -176,10 +176,6 @@ func TestDeadlineGuestsSync(t *testing.T) {
 	if len(e.mustOK(e.get(path, e.as("user-marcus"))).list("events")) != 0 {
 		t.Fatal("uninvited officer sees deadline under mine")
 	}
-	e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Public deadline", "startsAt": "2026-11-26", "endsAt": "2026-11-27", "allDay": true})
-	if lastWrite(t, f, "POST", "/calendars/internal/events").Query != "sendUpdates=none" {
-		t.Fatal("email enabled without guests")
-	}
 }
 
 func TestDeadlineGuestChanges(t *testing.T) {

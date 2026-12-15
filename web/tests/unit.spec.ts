@@ -556,6 +556,9 @@ test('org calendar: same-day overlay items group per source', () => {
   expect(groups.map((g) => g.map((i) => i.id))).toEqual([['1', '2'], ['3'], ['4'], ['5']]);
   expect(overlayTitle(groups[0]!)).toBe('Weekly check-in due (2)');
   expect(overlayTitle(groups[1]!)).toBe('Weekly check-in due · Alex');
+  const done = { ...groups[0]![1]!, title: 'Weekly check-in due · Sam · Project', done: true };
+  expect(overlayTitle([done])).toBe('Done · Weekly check-in due · Sam · Project');
+  expect(overlayTitle([groups[0]![0]!, done])).toBe('Weekly check-in due (2, 1 done)');
   // Overlays take their toggle's colour (none a calendar uses), not the feed source's.
   expect(overlayEntry(groups[0]!, { id: 'buildspace-weekly', label: 'x', icon: 'x', hue: 'teal' })).toMatchObject({ hue: 'ink', overlay: true, locked: true });
   expect(overlayEntry(groups[2]!, undefined).hue).toBe('amber');

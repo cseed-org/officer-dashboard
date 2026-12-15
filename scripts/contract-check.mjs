@@ -1086,7 +1086,7 @@ await call('portalBuilderOnboarding', {who: lpNew, body: {name: 'Dev Patel', pro
 await call('portalLogout', {who: lpNew});
 await call('portalBuilder', {who: lpNew, expect: 401});
 
-// Buildspace + Launchpad calendar sources are opt-in and use the same registry/settings contract.
+// Only Buildspace absences are opt-in. All three sources share the registry and settings contract.
 const purchaseFeed = await call('calendarFeed', {who: officer, query: {start: '2026-11-01', end: '2026-12-01', sources: 'purchase-deadlines'}});
 must(purchaseFeed.json.items.some(i => i.source === 'purchase-deadlines' && i.detail), 'purchase deadlines carry an amount/status detail');
 for (const source of ['buildspace-absences', 'buildspace-weekly', 'buildspace-mentor']) {
