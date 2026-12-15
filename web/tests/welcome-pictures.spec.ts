@@ -11,8 +11,9 @@ const GOLD = [240, 200, 60] as const;
 const WHITE = [255, 255, 255] as const;
 const stored = async (page: Page) => (await (await page.request.get(PATH)).json()).pictures as { id: string; alt: string }[];
 const clear = async (page: Page) => {
-  const removed = (await stored(page)).map((p) => p.id);
-  if (removed.length) expect((await page.request.put(PATH, { data: { pictures: [], removed } })).ok()).toBe(true);
+  const base = await stored(page);
+  const removed = base.map((p) => p.id);
+  if (removed.length) expect((await page.request.put(PATH, { data: { base, pictures: [], removed } })).ok()).toBe(true);
 };
 const add = async (page: Page, alt: string, colour: readonly [number, number, number]) =>
   expect((await page.request.post(PATH, { multipart: { alt, file: picture(`${alt}.png`, colour, 1600, 1000) } })).ok()).toBe(true);
@@ -88,7 +89,7 @@ test.describe('Settings', () => {
     expect((await stored(page)).map((p) => p.alt)).toEqual(['One', 'Two']);
   });
 
-  test.describe('while someone else adds one too', () => {
+  test.describe('while someone else changes the pictures', () => {
     const names = async (page: Page) => (await stored(page)).map((p) => p.alt);
     const save = (page: Page) => bar(page).getByRole('button', { name: 'Save' }).click();
     const refused = (page: Page) => expect(settingsPanel(page, 'welcome-pictures').getByRole('alert')).toContainText('Someone else changed the pictures');
@@ -98,6 +99,34 @@ test.describe('Settings', () => {
       await page.goto('/');
       await openSettings(page, 'welcome-pictures');
       await expect(rows(page)).toHaveCount(2);
+    });
+
+    test('conflicting words stay in the field until discarded', async ({ page }) => {
+      await rows(page).first().locator('.input').fill('Mine');
+      const base = await stored(page);
+      const pictures = base.map((p, i) => i === 0 ? { ...p, alt: 'Theirs' } : p);
+      expect((await page.request.put(PATH, { data: { base, pictures } })).ok()).toBe(true);
+      await save(page);
+      await refused(page);
+      expect(await alts(page)).toEqual(['Mine', 'Two']);
+      expect(await names(page)).toEqual(['Theirs', 'Two']);
+    });
+
+    test('merged words survive a failed upload and retry', async ({ page }) => {
+      await rows(page).first().locator('.input').fill('Mine');
+      await choose(page, picture('later.png', GOLD));
+      await rows(page).nth(2).locator('.input').fill('Later');
+      const base = await stored(page);
+      const pictures = base.map((p, i) => i === 1 ? { ...p, alt: 'Theirs' } : p);
+      expect((await page.request.put(PATH, { data: { base, pictures } })).ok()).toBe(true);
+      let sent = 0;
+      await page.route(`**${PATH}`, (r) => (r.request().method() === 'POST' && ++sent === 1 ? r.abort() : r.continue()));
+      await save(page);
+      await expect(settingsPanel(page, 'welcome-pictures').getByRole('alert')).toContainText('later.png wasn’t saved.');
+      expect(await alts(page)).toEqual(['Mine', 'Theirs', 'Later']);
+      await save(page);
+      await expect(bar(page)).toHaveCount(0);
+      expect(await names(page)).toEqual(['Mine', 'Theirs', 'Later']);
     });
 
     test('theirs stays when a picture is added here, also after a save that failed half way', async ({ page }) => {
@@ -161,7 +190,15 @@ test.describe('the hello screen', () => {
       // Every in-between opacity the first picture is drawn with: it fades in, also with reduced motion.
       await page.addInitScript(() => {
         const seen = ((window as unknown as { __fade: number[] }).__fade = []) as number[];
+        // The first greeting can finish while the picture loads and fades in.
+        const langs = ((window as unknown as { __langs: string[] }).__langs = []) as string[];
+        let previous = '';
         const tick = () => {
+          const lang = document.querySelector<HTMLElement>('.wi-slot[data-front]')?.dataset.lang;
+          if (lang && lang !== previous) {
+            if (previous) langs.push(previous);
+            previous = lang;
+          }
           const layer = document.querySelector('.wi-pictures:not([data-settled])');
           if (layer) seen.push(+getComputedStyle(layer).opacity);
           requestAnimationFrame(tick);
@@ -178,12 +215,12 @@ test.describe('the hello screen', () => {
       expect(await top(page).boundingBox()).toEqual({ x: 0, y: 0, width, height });
       const words = await front(page).evaluate((e) => { const b = e.parentElement!.getBoundingClientRect(); return b.top + b.height / 2; });
       expect(Math.abs(words - height / 2)).toBeLessThan(1);
-      const langs: string[] = [];
+      let langs: string[] = [];
       while ((await top(page).getAttribute('alt')) === 'Demo night' && langs.length < 5) {
         const lang = (await front(page).getAttribute('data-lang'))!;
-        langs.push(lang);
         await expect(front(page)).not.toHaveAttribute('data-lang', lang, { timeout: 6000 });
         await page.waitForTimeout(300);
+        langs = await page.evaluate(() => (window as unknown as { __langs: string[] }).__langs);
       }
       expect(langs).toHaveLength(3);
       await expect(top(page)).toHaveAttribute('alt', 'Build day');

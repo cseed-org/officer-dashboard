@@ -284,16 +284,17 @@ func (c *Ctx) welcomePictureAdd() error {
 	return nil
 }
 
-// welcomePicturesPut sets the order and words of the pictures, and removes the ones named. Between
-// them the two lists name every picture there is: otherwise someone else changed them meanwhile, and
-// nothing is saved.
+// welcomePicturesPut merges edits to different pictures while checking the order the editor saw.
 func (c *Ctx) welcomePicturesPut() error {
 	if _, err := c.can(auth.OrganizationSettings); err != nil {
 		return err
 	}
-	var want []store.WelcomePicture
+	var base, want []store.WelcomePicture
 	var removed []string
 	if err := c.jsonBody(func(r *validate.Reader) {
+		r.Objects("base", true, maxWelcomePictures, func(_ int, sub *validate.Reader) {
+			base = append(base, store.WelcomePicture{ID: sub.Str("id", validate.S{Req: true, Min: 1, Max: 64}).V, Alt: sub.Str("alt", altRule).V})
+		})
 		r.Objects("pictures", true, maxWelcomePictures, func(_ int, sub *validate.Reader) {
 			want = append(want, store.WelcomePicture{ID: sub.Str("id", validate.S{Req: true, Min: 1, Max: 64}).V, Alt: sub.Str("alt", altRule).V})
 		})
@@ -311,18 +312,32 @@ func (c *Ctx) welcomePicturesPut() error {
 		if err != nil {
 			return err
 		}
+		stale := conflict("Someone else changed the pictures. Discard your changes to see theirs")
+		if len(base) != len(before) {
+			return stale
+		}
 		named := slices.Clone(removed)
 		for _, p := range want {
 			named = append(named, p.ID)
 		}
 		have := make([]string, 0, len(before))
-		for _, p := range before {
+		for i, p := range before {
+			if base[i].ID != p.ID {
+				return stale
+			}
+			if base[i].Alt != p.Alt {
+				j := slices.IndexFunc(want, func(w store.WelcomePicture) bool { return w.ID == p.ID })
+				if j < 0 || (want[j].Alt != base[i].Alt && want[j].Alt != p.Alt) {
+					return stale
+				}
+				want[j].Alt = p.Alt
+			}
 			have = append(have, p.ID)
 		}
 		slices.Sort(named)
 		slices.Sort(have)
 		if !slices.Equal(named, have) {
-			return conflict("Someone else changed the pictures. Discard your changes to see theirs")
+			return stale
 		}
 		for _, id := range removed {
 			if err := q.DeleteWelcomePicture(ctx, id); err != nil {
