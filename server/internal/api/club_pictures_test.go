@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"io"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -282,6 +283,18 @@ func TestWelcomePicturesTwoEditors(t *testing.T) {
 		t.Fatalf("expected both edits, got %q and %q", got.str("pictures", 0, "alt"), got.str("pictures", 1, "alt"))
 	}
 	expectStatus(t, "same picture", save(b, "Other words", "Second"), 409)
+	remove := e.do("PUT", path, map[string]any{
+		"base":     b.list("pictures"),
+		"removed":  []string{b.str("pictures", 0, "id")},
+		"pictures": []any{b.at("pictures", 1)},
+	}, admin)
+	expectStatus(t, "remove edited picture", remove, 409)
+	if msg := remove.str("error", "message"); msg != "Someone else changed the pictures. Discard your changes to see theirs" {
+		t.Fatalf("unexpected removal conflict message: %q", msg)
+	}
+	if after := e.mustOK(e.get(path, admin)).list("pictures"); !reflect.DeepEqual(after, got.list("pictures")) {
+		t.Fatalf("pictures changed after rejected removal: got %v, want %v", after, got.list("pictures"))
+	}
 	expectStatus(t, "old order", e.do("PUT", path, map[string]any{
 		"base": []any{got.at("pictures", 1), got.at("pictures", 0)}, "pictures": got.list("pictures"),
 	}, admin), 409)
