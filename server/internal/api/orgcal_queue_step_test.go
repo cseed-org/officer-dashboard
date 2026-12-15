@@ -192,3 +192,65 @@ func TestOrgInboundRefusedAddEndsWithAnotherOfficerAddress(t *testing.T) {
 func (e *testEnv) saveOrgEvent(ev store.OrgEvent, enqueue bool) error {
 	return e.db.Write(context.Background(), func(q *store.Queries) error { return q.SaveOrgEvent(context.Background(), ev, enqueue) })
 }
+
+func TestOrgInboundGuestAlreadyAtSchoolAddress(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
+	gid := f.invite("partner@acme.com", "priya@uw.edu")
+	f.edit("primary", gid, func(g *orgcal.Event) {
+		g.Attendees[2].ResponseStatus = "accepted"
+	})
+	e.syncOrg(0)
+	id := e.inboundRow(gid)
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{
+		map[string]any{"kind": "email", "ref": "partner@acme.com"},
+		map[string]any{"kind": "user", "ref": "user-priya"},
+		map[string]any{"kind": "user", "ref": "user-director"},
+	}}, e.officer()))
+	e.srv.WaitBackground()
+	if f.invited("primary", gid, "priya@example.org") {
+		t.Error("invited the same officer again at a second address")
+	}
+	g, _ := f.event("primary", gid)
+	if len(g.Attendees) != 4 || !f.invited("primary", gid, "jordan@example.org") || g.Attendees[2].Email != "priya@uw.edu" || g.Attendees[2].ResponseStatus != "accepted" {
+		t.Error("expected only the new guest and the original answer", g.Attendees)
+	}
+	if e.scalar(`SELECT count(*) FROM org_cal_outbox`) != int64(0) {
+		t.Error("guest add still queued")
+	}
+}
+
+func TestOrgInboundGuestSharesAnAddress(t *testing.T) {
+	for _, kind := range []string{"other officer", "self", "account", "room"} {
+		t.Run(kind, func(t *testing.T) {
+			e, f := orgGoogleEnv(t)
+			gid := f.invite("partner@acme.com", "priya@example.org")
+			switch kind {
+			case "other officer":
+				e.exec(`UPDATE users SET school_email='jordan@example.org' WHERE id='user-priya'`)
+			case "self":
+				e.exec(`UPDATE users SET school_email='alias@example.org' WHERE id='user-director'`)
+				f.edit("primary", gid, func(g *orgcal.Event) { g.Attendees[1].Email = "alias@example.org" })
+			case "account":
+				e.exec(`UPDATE users SET school_email='org@example.org' WHERE id='user-director'`)
+				f.edit("primary", gid, func(g *orgcal.Event) { g.Attendees[1].Self = false })
+			case "room":
+				e.exec(`UPDATE users SET school_email='room@example.org' WHERE id='user-director'`)
+				f.edit("primary", gid, func(g *orgcal.Event) {
+					g.Attendees = append(g.Attendees, orgcal.Attendee{Email: "room@example.org", Resource: true})
+				})
+			}
+			e.syncOrg(0)
+			id := e.inboundRow(gid)
+			e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{
+				map[string]any{"kind": "email", "ref": "partner@acme.com"},
+				map[string]any{"kind": "user", "ref": "user-priya"},
+				map[string]any{"kind": "user", "ref": "user-director"},
+			}}, e.officer()))
+			e.srv.WaitBackground()
+			if !f.invited("primary", gid, "jordan@example.org") || e.scalar(`SELECT count(*) FROM org_cal_outbox`) != int64(0) {
+				t.Error("the new officer's invitation did not complete")
+			}
+		})
+	}
+}
