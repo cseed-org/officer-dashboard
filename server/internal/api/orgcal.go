@@ -459,7 +459,7 @@ func (c *Ctx) orgEventWrite() error {
 			}
 		}
 		if done != nil {
-			if e.Origin != "dashboard" || e.SourceKind != "manual" || (e.CalendarKey != "internal" && e.CalendarKey != "external") {
+			if e.CalendarKey != "internal" && e.CalendarKey != "external" {
 				return forbidden("This calendar is locked")
 			}
 			if e.Kind != "deadline" {

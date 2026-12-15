@@ -261,6 +261,9 @@ func TestDeadlineDoneDuringPush(t *testing.T) {
 	close(pause)
 	e.mustOK(r)
 	e.srv.WaitBackground()
+	if e.scalar("SELECT done FROM org_cal_events WHERE id=?", id) != int64(1) {
+		t.Fatal("push cleared deadline completion")
+	}
 	if len(f.writes("POST", "/events")) != 1 || len(f.writes("PATCH", "/events")) != 0 || e.scalar("SELECT count(*) FROM org_cal_outbox WHERE event_id=?", id) != int64(0) {
 		t.Fatal("completion replayed or retained the push")
 	}
