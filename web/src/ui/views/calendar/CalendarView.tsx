@@ -235,8 +235,10 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   // The days the grid draws: the month's own days, or the week. The read has a day of margin.
   const inPeriod = (d: string) => (period === 'week' ? d >= monday && d < addDays(monday, 7) : monthOf(d) === month);
   const defaultKey = toggles.internal || !toggles.external ? 'internal' : 'external';
-  // The phone's month has no cells to tap for a new item, so Create starts on the day picked.
-  const create = (kind: ItemKind) => setParams({ ...PANELS, new: narrow && view === 'month' ? monthDay : 1, kind: kind === 'deadline' ? kind : null });
+  const create = (kind: ItemKind) => {
+    const date = narrow && view === 'month' ? monthDay : inPeriod(today) ? today : period === 'week' ? monday : `${month}-01`;
+    setParams({ ...PANELS, new: date, kind: kind === 'deadline' ? kind : null });
+  };
   const pickDay = (d: string) => {
     go({ m: monthOf(d), w: mondayOf(d) });
     setDay(d);

@@ -654,6 +654,34 @@ test('calendar: drag down a day to draft a meeting of that length', async ({ pag
   expect(errors).toEqual([]);
 });
 
+test('calendar: save a deadline in another week with My meetings only and open it from Home', async ({ page }, info) => {
+  const title = `Report ${stamp()}`;
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
+  await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);
+  await settle(page);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Deadline/ }).click();
+  const editor = page.locator('dialog#orgcal-editor');
+  await expect(editor.getByLabel('Due', { exact: true })).toHaveValue(WEEK);
+  await editor.getByPlaceholder('What is due?').fill(title);
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toHaveCount(0);
+  const saved = (await eventsIn(page, WEEK, '2027-03-15')).find((e) => e.title === title)!;
+  try {
+    await expect(page.locator(`[data-cal-event^="${saved.id}"]`)).toHaveCount(1);
+    await page.request.put('/api/me/prefs', { data: { widgetLayout: [{ id: 'calendar', size: '2x2' }] } });
+    await page.clock.setFixedTime(new Date('2027-03-09T12:00:00-08:00'));
+    await page.goto('/');
+    const chip = page.locator('.cal-chip', { hasText: title });
+    await expect(chip).toHaveAttribute('href', `/calendar?id=${saved.id}&m=2027-03`);
+    await chip.click();
+    await expect(page.locator('#orgcal-item')).toContainText(title);
+  } finally {
+    await removeMeeting(page, saved.id);
+  }
+});
+
 test('calendar: Create offers an event or a deadline; a deadline is a flagged day item', async ({ page }, info) => {
   const errors = watchErrors(page);
   const title = `E2E deadline ${info.project.name} ${stamp()}`;
