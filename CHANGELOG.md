@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.1.3](https://github.com/cseed-org/officer-dashboard/compare/v1.1.2...v1.1.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **auth:** re-check permissions when connections change ([#329](https://github.com/cseed-org/officer-dashboard/issues/329)) ([eb2334d](https://github.com/cseed-org/officer-dashboard/commit/eb2334db01623e817aaa70f518894f0c593af6c6))
+* **notes:** keep the newest saved text and bound live typing ([#310](https://github.com/cseed-org/officer-dashboard/issues/310)) ([3232e63](https://github.com/cseed-org/officer-dashboard/commit/3232e63b03f88f0f583f004b804d0c6f7be9878a))
+
+
+### Dependencies
+
+* bump cloudflare/cloudflared in /server/deploy ([#344](https://github.com/cseed-org/officer-dashboard/issues/344)) ([51669a6](https://github.com/cseed-org/officer-dashboard/commit/51669a6dad9a1f1303f3d156120f8a6c31d9cc83))
+
 ## [1.1.2](https://github.com/cseed-org/officer-dashboard/compare/v1.1.1...v1.1.2) (2026-12-14)
 
 
