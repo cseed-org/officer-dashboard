@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -107,6 +108,12 @@ func TestPurchaseRequestListSortsByDeadline(t *testing.T) {
 	if strings.Join(dates, ",") != strings.Join(want, ",") {
 		t.Fatalf("deadline order %v", dates)
 	}
+	// The order is no filter: the counts behind the stat tiles and chips stay the same.
+	byNewest := e.mustOK(e.get("/api/requests?scope=all", e.director()))
+	byDeadline := e.mustOK(e.get("/api/requests?scope=all&sort=deadline", e.director()))
+	if a, b := fmt.Sprint(byNewest.at("counts")), fmt.Sprint(byDeadline.at("counts")); a != b {
+		t.Errorf("counts by newest %s, by deadline %s", a, b)
+	}
 	expectStatus(t, "bad deadline cursor", e.get("/api/requests?sort=deadline&cursor=2026-13-01|x", who), 400)
 	expectStatus(t, "bad sort", e.get("/api/requests?sort=amount", who), 400)
 }
@@ -152,10 +159,16 @@ func TestPurchaseDeadlineCalendarSource(t *testing.T) {
 			t.Fatalf("missing %q in %v", title, got)
 		}
 	}
-	for _, title := range []string{"after-range", "marcus-draft", "denied", "cancelled", "bought"} {
+	for _, title := range []string{"after-range", "marcus-draft", "denied", "cancelled"} {
 		if got[title] != nil {
 			t.Fatalf("unexpected %q", title)
 		}
+	}
+	if got["bought"]["done"] != true {
+		t.Error("bought deadline missing or unfinished")
+	}
+	if titles(director, "")["marcus-draft"] == nil {
+		t.Error("director missing draft")
 	}
 	first := got["first-day"]
 	if first["date"] != "2026-11-01" || first["startsAt"] != nil || first["type"] != "submitted" ||
@@ -177,24 +190,24 @@ func TestPurchaseDeadlineCalendarSource(t *testing.T) {
 		t.Fatal(string(one.Raw))
 	}
 
-	// Default visibility: on for directors and leadership, off for officers.
-	if titles(priya, "")["first-day"] != nil {
-		t.Fatal("officer default should exclude purchase deadlines")
+	// The default feed has the same draft restrictions as an explicit selection.
+	if feed := titles(priya, ""); feed["first-day"] == nil || feed["priya-draft"] == nil || feed["marcus-draft"] != nil {
+		t.Fatal("officer default missing purchases or exposing another draft")
 	}
 	if titles(director, "")["first-day"] == nil || titles(e.as("user-leadership"), "")["first-day"] == nil {
 		t.Fatal("director/leadership default should include purchase deadlines")
 	}
-	for who, want := range map[string]bool{"user-priya": false, "user-director": true, "user-leadership": true} {
+	for _, who := range []string{"user-priya", "user-director", "user-leadership"} {
 		opts := e.mustOK(e.get("/api/me/calendar-widget", e.as(who)))
 		has := false
 		for _, s := range opts.list("sources") {
 			has = has || s == "purchase-deadlines"
 		}
-		if has != want {
+		if !has {
 			t.Fatalf("%s default sources %s", who, opts.Raw)
 		}
 	}
-	// Officers can opt in through saved options.
+	// Saved source selections do not change Home.
 	e.mustOK(e.do("PUT", "/api/me/calendar-widget", map[string]any{"view": "auto", "colourBy": "source", "showWeekends": true, "sources": []string{"purchase-deadlines"}}, priya))
 	feed := e.mustOK(e.get("/api/calendar/feed?start=2026-11-01&end=2026-11-02", priya))
 	found := false

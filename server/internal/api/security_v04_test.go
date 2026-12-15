@@ -341,7 +341,7 @@ func TestAuthAndUploadRoutesAreRateLimitedPerIP(t *testing.T) {
 	admin.remote = "198.51.100.20:1"
 	expectStatus(t, "a link icon", e.do("PUT", "/api/club/link-icons/notion", upload("image/png", "x", nil), admin), 429)
 	expectStatus(t, "a welcome picture", e.do("POST", "/api/club/welcome-pictures", upload("image/png", "x", nil), admin), 429)
-	expectStatus(t, "their order", e.do("PUT", "/api/club/welcome-pictures", map[string]any{"pictures": []any{}}, admin), 200)
+	expectStatus(t, "their order", e.do("PUT", "/api/club/welcome-pictures", map[string]any{"base": []any{}, "pictures": []any{}}, admin), 200)
 	// Ordinary API reads are not limited.
 	for i := 0; i < 5; i++ {
 		expectStatus(t, "reads", e.get("/api/requests/"+id, actor{cookie: e.login("user-priya"), remote: "198.51.100.20:1"}), 200)
@@ -501,6 +501,14 @@ func TestAgentTokenCannotFulfilTheCreatorsOwnRequest(t *testing.T) {
 	}
 	if s := e.scalar(`SELECT status FROM purchase_requests WHERE id = ?`, id); s != "fulfilling" {
 		t.Errorf("request after refused completion: %v", s)
+	}
+	if used := e.scalar(`SELECT last_used_at FROM service_tokens WHERE name = 'mine'`); used != e.clock.UnixMilli() {
+		t.Errorf("token last used %v after a held completion", used)
+	}
+	// Over the ceiling too, only an owner can settle it.
+	e.exec(`UPDATE fulfillment_jobs SET status='claimed', claimed_by_token_id=? WHERE id=?`, ownID, job)
+	if r := e.post("/api/agent/jobs/"+job+"/complete", map[string]any{"outcome": "done", "actualTotalCents": 900000}, bearer(own)); r.Status != 409 || !strings.Contains(r.str("error", "message"), "Held for an owner to settle") {
+		t.Errorf("own token, over the ceiling → %d %s", r.Status, r.Raw)
 	}
 	// Another director settles it.
 	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilled", "actualTotalCents": 9000}, lead))

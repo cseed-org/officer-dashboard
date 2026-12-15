@@ -9,6 +9,7 @@ import (
 // 0043 decides, once, whether an install still needs organization setup. Only an install
 // nobody uses yet does: an empty database, or one holding nothing but the bootstrap owner.
 func TestOrgSetupMigrationMarksOnlyInstallsInUseComplete(t *testing.T) {
+	t.Parallel()
 	const owner = `INSERT INTO users(id,discord_id,name,role,is_owner,active,created_at,updated_at) VALUES('u-owner','100000000000000001','Owner','leadership',1,1,1,1)`
 	const second = `INSERT INTO users(id,discord_id,name,role,active,created_at,updated_at) VALUES('u-two','100000000000000002','Two','officer',1,1,1)`
 	cases := []struct {
@@ -55,7 +56,8 @@ func TestOrgSetupMigrationMarksOnlyInstallsInUseComplete(t *testing.T) {
 
 // Setup completes exactly once: a second call changes nothing, including the time.
 func TestCompleteOrgSetupHappensOnce(t *testing.T) {
-	db, err := Open(t.TempDir() + "/org.db")
+	t.Parallel()
+	db, err := OpenReady(t.TempDir() + "/org.db")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -145,7 +145,8 @@ export function ItemCard({
   onClose: () => void;
 }) {
   const [audience, setAudience] = useState(false);
-  const descLive = usePresence(item.kind !== 'feed' && item.event.origin !== 'inbound' ? `meeting:${item.event.id}` : null, 'description');
+  const meeting = item.kind !== 'feed' && item.event.origin !== 'inbound' ? item.event : null;
+  const descLive = usePresence(meeting ? `meeting:${meeting.id}` : null, 'description', { within: meeting?.startsAt?.slice(0, 10) ?? meeting?.tentativeFrom });
   if (item.kind === 'feed') {
     const first = item.items[0]!;
     const when = first.startsAt ? `${longDay(pacificParts(first.startsAt).date)} · ${timeRange(first.startsAt, first.endsAt)}` : longDay(first.date);
@@ -176,7 +177,8 @@ export function ItemCard({
           <ul class="orgcal-overlay-list">
             {item.items.map((it) => {
               const l = internalPath(it.href);
-              return <li key={it.id}>{l ? <a href={l}>{it.title}</a> : it.title}</li>;
+              const title = overlayTitle([it]);
+              return <li key={it.id}>{l ? <a href={l}>{title}</a> : title}</li>;
             })}
           </ul>
         ) : (

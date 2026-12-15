@@ -15,13 +15,14 @@ separate user-bound state cookies and the full Calendar scope. Register
 disconnect (**Manage connections** only) retain local data and calendar IDs. Reconnecting the same account reuses
 its calendars; changing accounts creates four new calendars without deleting the old ones.
 The status response adds `needsReconnect` (the org refresh token was revoked: connect again)
-and `lastSyncError` (the last failed sync pass, null when healthy). Connect and disconnect
+and `lastSyncError` (the last pass failed, or a meeting is waiting to be sent again; null when healthy). Connect and disconnect
 cancel a running sync pass instead of waiting for it.
 
 `GET /api/orgcal/calendars` gives every officer (and calendar:read/write tokens) two booleans,
 because calendar IDs stay set after a disconnect and so cannot show whether sync is live:
 `googleConnected` is true while an org account is connected and Google has not revoked it;
-`syncProblem` is true when it needs reconnecting or the last sync pass recorded an error.
+`syncProblem` is true when it needs reconnecting, the last sync pass recorded an error, or a
+meeting is waiting to be sent again after a failure.
 The account email and error text stay on the status endpoint (**Manage connections**). While
 `googleConnected` is false, meetings save locally and no invites go out until someone
 connects again. The error flags are kept in memory, so after a restart the next pass sets them again.
@@ -33,7 +34,8 @@ is best effort with its own backoff: an address Google rejects is logged and ski
 delivery and pulls continue.
 
 Meetings support title, description, location, start/end, all-day, recurrence, reminders,
-invitees and send-invites. Invitees use `{kind,ref}` with kind user/subteam/email. User and
+invitees and send-invites. Invitees use `{kind,ref}` with kind user/subteam/email; an email
+that is not of the form `name@example.org` is a 400. User and
 subteam references expand against active officer emails when sent. For people, External
 defaults to sending invites and Internal to off; the flag controls Google sendUpdates all/none,
 including cancellation. Requests from a calendar:write service token or an MCP agent default
@@ -47,7 +49,9 @@ dropped, so RSVP-only changes leave invitees unchanged. The last pulled response
 attendee is sent back on push, so a dashboard edit keeps guests' RSVPs.
 
 A tentative meeting cannot recur: `rrule` with a tentative range is a 400 on POST and PATCH;
-send `rrule:null` to make a recurring meeting tentative.
+send `rrule:null` to make a recurring meeting tentative. A typed title starting with
+`[Tentative] ` is a 400: in Google that prefix marks a tentative range. A repeating Google
+event with such a title is imported as a normal series and keeps its title.
 
 Locked items link to their source: `/events?id=<id>` for Events and
 `/buildspace-launchpad?tab=programs&program=<id>` for programs.
@@ -83,14 +87,21 @@ all-day event. If someone moves its Google copy to a time or across several days
 repeat, the next pull makes it a meeting.
 
 Writes save their projection and outbox in one SQLite transaction. Failures retain jobs with
-exponential backoff from one minute to one hour. Startup/hourly retry resumes jobs;
-deterministic Google IDs prevent duplicate inserts. ID/etag metadata identifies later
-patches. Revision checks preserve edits committed during an in-flight send.
+exponential backoff from one minute to one hour. When Google or the dashboard refuses one
+meeting (too many guests, an address Google rejects), only that meeting waits, and the pass goes
+on to the other meetings, the pulls, the officer copies and the push channels. Other failures
+still end the pass and back off the whole sync: the token, the network (an answer cut off
+halfway included), reading or saving the queue, or a calendar that can't be read or cleared. Startup/hourly retry resumes jobs;
+deterministic Google IDs prevent duplicate inserts, and a push after an unconfirmed insert or
+move first looks for the copy on all four calendars. ID/etag metadata identifies later
+patches. Revision checks preserve edits committed during an in-flight send. A save that sends
+nothing (filing an invitation) moves a waiting push to the new revision and keeps its retry time.
 
 Every five minutes, paginated incremental pulls use stored sync tokens. HTTP 410 performs
 a full resync. Internal/External edits/deletes update local records; pending dashboard
-writes win. Locked calendars never import source changes: drift queues a re-push and extra
-Google events are removed. The loop uses TryLock, backoff and the server shutdown context.
+writes win. Locked calendars never import source changes: drift queues a re-push (a push that
+already failed keeps its retry time) and extra Google events are removed. Pulls leave the Google
+copy of a waiting push to that push, whichever calendar it is on. The loop uses TryLock, backoff and the server shutdown context.
 Disconnected or unconfigured servers make no Google calls.
 
 ## Invitations sent to the org account
@@ -105,8 +116,10 @@ knows (by account, calendar, school, personal or sign-in email) become officer i
 the meeting is theirs; everyone else is an email invitee. Their answers are stored like any
 other meeting's.
 
-The organizer owns it. Their changes (time, place, description, guests) overwrite the row;
-cancelling it, or taking the org account off the guest list, removes it. On the dashboard,
+The organizer owns it. Their changes (time, place, description, guests) overwrite the row (while
+a guest add waits to be sent, they arrive after it);
+cancelling it, or taking the org account off the guest list, removes it, with any guest add
+still waiting to be sent. On the dashboard,
 `PATCH /api/orgcal/events/{id}` accepts only `calendarKey` (`internal` or `external`: filed
 there locally, nothing changes in Google) and `invitees` that add people. Adding officers
 adds them to the organizer's event the way a guest does in Google (a PATCH of the guest list
@@ -157,8 +170,8 @@ Each item carries `attendees` (everyone it invites, expanded from officers, team
 and addresses: `{email, userId, name, status}`, where `status` is the last answer Google
 reported: `needsAction`, `accepted`, `tentative` or `declined`), `myStatus` (the caller's own
 answer, or null when the meeting doesn't invite them), `origin` (`dashboard`, or `inbound`
-for an invitation someone else sent) and `organizerEmail` (inbound only). `mine=1` lists only
-items whose `myStatus` isn't null: the Calendar page's **My meetings only**.
+for an invitation someone else sent) and `organizerEmail` (inbound only). **My meetings only** (`mine=1`) lists
+items that invite the caller and deadlines without invitees. Those deadlines are for everyone.
 
 ## Moving a meeting between Internal and External
 
@@ -227,10 +240,13 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   Esc or a stray click never loses what was typed. Slot
   clicks and drags are pointer only; keyboard users press **Create** or a month day's number (a
   button named "New meeting on <date>"). `?new=` carries the draft (`2027-03-10T14:00-15:30`).
-- **Deadline / task:** **Create** → **Deadline / task** (`?new=1&kind=deadline`) opens a smaller
+- **Create** starts on today within the displayed week or month, otherwise on its first day.
+  The phone month uses the selected day.
+- **Deadline / task:** **Create** → **Deadline / task** (`?new=YYYY-MM-DD&kind=deadline`) opens a smaller
   card: what is due, one **Due** date, the calendar and notes, with reminders under **More
-  options**. It has no guests or emails; a deadline given people through the API or Google lists
-  them, so they can be removed. It shows on its day with a flag in place of the dot, reads
+  options**. Add officers, subteams or email addresses when creating or editing a deadline.
+  Invitations default on for new deadlines with guests. Edits keep the saved setting.
+  A deadline without guests sends no invitations. It shows on its day with a flag in place of the dot, reads
   "Due" in the agenda and its card, and has no answer buttons.
 - **Open an item:** a compact card beside it (Google Calendar style), or a bottom sheet on a
   phone. No side drawer. It shows the title, time and repeat, calendar, location, the start of the
@@ -270,7 +286,9 @@ Someone with **Manage connections** connects the dedicated org Gmail once, from 
   `/settings?orgGoogle=connected|failed|scope_required|not_configured`, which opens this
   panel, and it says once what happened.
 - **Connected:** the account email and **Disconnect**, behind a confirmation dialog
-  (`DELETE /api/settings/org-google`; local meetings and the Google calendars are kept).
+  (`DELETE /api/settings/org-google`; local meetings and the Google calendars are kept). The
+  grant is revoked at Google, best effort, unless Drive uses the same account;
+  `grantKept: true` in the answer means it may remain, and the panel says where to check.
 - **Needs attention** (`needsReconnect` or `lastSyncError`): a warning with the error text and
   **Reconnect** (the same consent link), with Disconnect still available.
 

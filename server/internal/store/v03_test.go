@@ -9,6 +9,7 @@ import (
 )
 
 func TestV03CalendarDatabaseGuards(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	for i := 0; i < 5; i++ {
 		x.must(`INSERT INTO calendar_emails(id,user_id,email,active) VALUES(?,'u1',?,?)`, fmt.Sprint(i), fmt.Sprintf("email%d@example.org", i), i == 0)
@@ -22,6 +23,7 @@ func TestV03CalendarDatabaseGuards(t *testing.T) {
 }
 
 func TestV03UpgradePreservesReferencesAndIntegrityTriggers(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/upgrade.db"
 	db, err := sql.Open(driverName, "file:"+path+"?_foreign_keys=on")
 	if err != nil {

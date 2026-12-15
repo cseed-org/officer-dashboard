@@ -138,6 +138,13 @@ test('existing secrets stop setup; partial secrets require intentional recovery'
   }), /Only one release App secret exists/);
 });
 
+test('a missing release environment stops setup and says to create it first', async () => {
+  await assert.rejects(main(['--org', 'org', '--repo', 'repo', '--port', '0'], {
+    runGh: async () => { throw new Error('gh secret list failed (exit 1).'); },
+    request: () => assert.fail('No App may be created before its secrets have a place'),
+  }), /gh secret list failed.*create the release environment first.*docs\/releases\.md/i);
+});
+
 test('installation polling accepts only the one intended repository and revokes its lookup token', async () => {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const app = { id: 456, pem: privateKey };
@@ -194,6 +201,7 @@ test('mocked setup sends secrets only on stdin and modifies only the creation ru
     runGh: async (args, input) => {
       calls.push({ args, input });
       assert.ok(!args.some((arg) => arg.includes(marker)));
+      if (args[0] === 'secret') assert.equal(args[args.indexOf('--env') + 1], 'release');
       if (args[0] === 'secret' && args[1] === 'list') return JSON.stringify([{ name: 'RELEASE_APP_ID' }, { name: 'RELEASE_APP_PRIVATE_KEY' }]);
       if (args[0] === 'secret') return '';
       if (args.includes('--slurp')) return JSON.stringify([[{ ...owners, source_type: 'Repository' }], [{ id: 987, name: 'Version tags - immutable', source_type: 'Repository' }]]);

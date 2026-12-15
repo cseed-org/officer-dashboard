@@ -1,0 +1,116 @@
+name: Browser suite
+
+# Every spec in web/tests, at three screen sizes, each night; run it on a branch with
+# `gh workflow run e2e-nightly.yml --ref <branch>`. A failing test runs once more; one that then
+# passes is listed as flaky. A failing test in web/tests/quarantine.json is reported but does not
+# fail the run. Do not make this a required check: it does not report on
+# other pull requests.
+on:
+  schedule:
+    - cron: '41 9 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/e2e-nightly.yml
+      - web/tests/quarantine.json
+      - web/tests/nightly-summary.mjs
+      - web/tests/setups.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-nightly-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  browser:
+    name: ${{ matrix.project }} ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [phone, tablet, desktop]
+        shard: [1, 2, 3, 4]
+    env:
+      # Each job has its own project, so its own database. Every set-up starts from fresh seed data.
+      COMPOSE_PROJECT_NAME: e2e-${{ matrix.project }}-${{ matrix.shard }}
+      COMPOSE_FILE: compose.dev.yaml:compose.e2e-personal.yaml
+      RUN: docker compose run --rm --no-deps
+      REPORTS: test-results/docker/nightly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the stack
+        run: |
+          docker compose up -d --build --wait
+          docker compose stop web
+      # A failing test does not fail its job: the summary job knows the quarantine list and decides.
+      - name: The built site
+        run: $RUN -e E2E_SETUP=app e2e npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4 || test -s $REPORTS/app.json
+      # The small set-ups take one shard each.
+      - name: The Astro dev server
+        if: matrix.shard == 1
+        run: |
+          docker compose up -d --wait --force-recreate app web
+          $RUN -e E2E_SETUP=astro -e WEB_ORIGIN=http://localhost:4340 e2e npx playwright test --project=${{ matrix.project }} || test -s $REPORTS/astro.json
+      - name: Dev sign-in with a key
+        if: matrix.shard == 2
+        env:
+          COMPOSE_FILE: compose.dev.yaml
+        run: |
+          docker compose up -d --no-deps --wait --force-recreate app
+          $RUN -e E2E_SETUP=keyed -e WEB_ORIGIN=http://dashboard:8090 e2e npx playwright test --project=${{ matrix.project }} || test -s $REPORTS/keyed.json
+      - name: A stand-in for Cloudflare D1
+        if: matrix.shard == 3
+        env:
+          COMPOSE_FILE: compose.dev.yaml:compose.e2e-d1.yaml
+        run: |
+          docker compose up -d --no-deps --wait --force-recreate app
+          $RUN -e E2E_SETUP=d1 e2e npx playwright test --project=${{ matrix.project }} || test -s $REPORTS/d1.json
+      - name: Server log on failure
+        if: failure()
+        run: docker compose logs --tail 100
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: results-${{ matrix.project }}-${{ matrix.shard }}
+          path: ${{ env.REPORTS }}
+          if-no-files-found: error
+          retention-days: 7
+      # Traces hold pages and cookies of the seeded development server only.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: traces-${{ matrix.project }}-${{ matrix.shard }}
+          path: test-results/docker/traces
+          if-no-files-found: ignore
+          retention-days: 5
+      - name: Clean up
+        if: always()
+        run: docker compose down -v
+
+  summary:
+    needs: browser
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-*
+          path: nightly
+      - name: Failed, quarantined and skipped tests
+        # A shard job fails only when some of its results are missing.
+        shell: bash
+        run: |
+          node web/tests/nightly-summary.mjs nightly | tee "$GITHUB_STEP_SUMMARY"
+          test "${{ needs.browser.result }}" = success

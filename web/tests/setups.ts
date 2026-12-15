@@ -1,0 +1,13 @@
+/**
+ * The spec files that the nightly run (.github/workflows/e2e-nightly.yml) gives a server of their own,
+ * because they skip or fail on the usual one. Every other file runs in `app`: the built site from the
+ * Go server, dev sign-in without a key, personal calendars on.
+ */
+export const SETUPS: Record<string, string[]> = {
+  /** The Astro dev server: these import modules from /src or /tests in the page. */
+  astro: ['cloudflare.spec.ts', 'home-grid.spec.ts', 'timezone.spec.ts', 'web-bugs.spec.ts'],
+  /** Dev sign-in with a key. */
+  keyed: ['devmode.spec.ts'],
+  /** A stand-in for Cloudflare D1. */
+  d1: ['member-delete-d1.spec.ts', 'member-profile-d1.spec.ts'],
+};

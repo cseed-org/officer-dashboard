@@ -26,7 +26,7 @@ const SHOTS = !!process.env.MCP_SHOTS;
 const ROOT = process.env.MCP_REPO_ROOT ?? resolve(process.cwd(), '..');
 const shotDir = `${ROOT}/docs/evidence/mcp-agents`;
 if (SHOTS) mkdirSync(shotDir, { recursive: true });
-const REDIRECT = 'http://127.0.0.1:53682/callback';
+const REDIRECT = 'http://127.0.0.1:23682/callback';
 
 // ───────────────────────────── helpers ─────────────────────────────
 
@@ -177,9 +177,9 @@ test.beforeAll(async () => {
     // Echoed into HTML: escape it, as any real callback page must.
     const safe = got.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" });
-    res.end(`<!doctype html><body style="font:16px system-ui;padding:2rem"><p style="color:#666">Agent's local callback (127.0.0.1:53682)</p><h1>Connected?</h1><p>The agent received: <strong data-callback>${safe}</strong></p></body>`);
+    res.end(`<!doctype html><body style="font:16px system-ui;padding:2rem"><p style="color:#666">Agent's local callback (${new URL(REDIRECT).host})</p><h1>Connected?</h1><p>The agent received: <strong data-callback>${safe}</strong></p></body>`);
   });
-  await new Promise<void>((ok) => callback!.listen(53682, '127.0.0.1', ok));
+  await new Promise<void>((ok) => callback!.listen(Number(new URL(REDIRECT).port), '127.0.0.1', ok));
 });
 test.afterAll(() => new Promise<void>((ok) => (callback ? callback.close(() => ok()) : ok())));
 
@@ -899,7 +899,7 @@ for (const name of GO_TESTS) {
 
 // ───────────────────────────── real clients (optional) ─────────────────────────────
 
-/** The official MCP TypeScript SDK client (scripts/mcp-sdk-e2e.mjs). MCP_SDK_E2E=1 after `npm i --no-save @modelcontextprotocol/sdk` at the root. */
+/** The official MCP TypeScript SDK client (scripts/mcp-sdk-e2e.mjs). MCP_SDK_E2E=1 after `npm i --no-save @modelcontextprotocol/sdk@1.32.2` at the root. */
 for (const [role, userId] of [['officer', 'user-priya'], ['coordinator', 'user-director']] as const) {
   test(`official MCP SDK client, end to end, as ${role}`, async ({ page, baseURL }) => {
     desktopOnly();

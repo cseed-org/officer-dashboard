@@ -531,7 +531,8 @@ test('calendar: the event popover opens beside its item and closes on Close, Esc
     await expect(card).toContainText('Room 12');
     await expect(card).toContainText('Bring the poster drafts.');
     for (const name of ['Edit', 'Delete', 'Copy link', 'Close']) await expect(card.getByRole('button', { name, exact: true })).toBeVisible();
-    // No side drawer: a card beside the item, or a bottom sheet on a phone.
+    // No side drawer: a card beside the item, or a bottom sheet on a phone. It slides in first.
+    await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const c = (await card.boundingBox())!;
     const vp = page.viewportSize()!;
     if (phone(info.project.name)) {
@@ -654,8 +655,88 @@ test('calendar: drag down a day to draft a meeting of that length', async ({ pag
   expect(errors).toEqual([]);
 });
 
+test('calendar: Create Event in the current week starts at the next hour', async ({ page }, info) => {
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await page.clock.setFixedTime(new Date('2027-03-10T14:40:00-08:00'));
+  await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);
+  await settle(page);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Event/ }).click();
+  await expect(page.locator('dialog#orgcal-editor').getByLabel(/^Starts/)).toHaveValue('15:00');
+});
+
+test('calendar: Create Deadline late on Sunday keeps Sunday', async ({ page }, info) => {
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await page.clock.setFixedTime(new Date('2027-03-14T23:30:00-07:00'));
+  await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);
+  await settle(page);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Deadline/ }).click();
+  await expect(page.locator('dialog#orgcal-editor').getByLabel('Due', { exact: true })).toHaveValue('2027-03-14');
+});
+
+test('calendar: edit another officer’s deadline from its link with My meetings only', async ({ page }) => {
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  const saved = await meeting(page, {
+    kind: 'deadline', title: `Report ${stamp()}`, startsAt: WEEK, endsAt: '2027-03-09', allDay: true,
+    invitees: [{ kind: 'user', ref: 'user-marcus' }], sendInvites: false,
+  });
+  try {
+    await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
+    await page.goto(`/calendar?id=${saved.id}&m=2027-03`);
+    const card = page.locator('#orgcal-item');
+    await expect(card).toContainText(saved.title);
+    await card.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.locator('dialog#orgcal-editor').getByRole('heading', { name: 'Edit deadline' })).toBeVisible();
+    const editor = page.locator('dialog#orgcal-editor');
+    await editor.getByPlaceholder('What is due?').fill(`${saved.title} new`);
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toHaveCount(0);
+    await page.goBack();
+    await expect(page.locator('#orgcal-item')).toContainText(`${saved.title} new`);
+  } finally {
+    await removeMeeting(page, saved.id);
+  }
+});
+
+test('calendar: save a deadline in another week with My meetings only and open it from Home', async ({ page }, info) => {
+  const title = `Report ${stamp()}`;
+  await page.clock.setFixedTime(new Date('2027-03-02T12:00:00-08:00'));
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
+  await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);
+  await settle(page);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Deadline/ }).click();
+  const editor = page.locator('dialog#orgcal-editor');
+  await expect(editor.getByLabel('Due', { exact: true })).toHaveValue(WEEK);
+  await editor.getByPlaceholder('What is due?').fill(title);
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toHaveCount(0);
+  const saved = (await eventsIn(page, WEEK, '2027-03-15')).find((e) => e.title === title)!;
+  const { widgetLayout } = await (await page.request.get('/api/me/prefs')).json();
+  try {
+    await expect(page.locator(`[data-cal-event^="${saved.id}"]`)).toHaveCount(1);
+    await page.request.put('/api/me/prefs', { data: { widgetLayout: [{ id: 'calendar', size: '2x2' }] } });
+    await page.clock.setFixedTime(new Date('2027-03-09T12:00:00-08:00'));
+    await page.goto('/');
+    const chip = page.locator('.cal-chip', { hasText: title });
+    await expect(chip).toHaveAttribute('href', `/calendar?id=${saved.id}&m=2027-03`);
+    await chip.click();
+    const card = page.locator('#orgcal-item');
+    await expect(card).toContainText(title);
+    await card.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(editor.getByRole('button', { name: /^Add someone/ })).toBeVisible();
+  } finally {
+    await page.request.put('/api/me/prefs', { data: { widgetLayout } });
+    await removeMeeting(page, saved.id);
+  }
+});
+
 test('calendar: Create offers an event or a deadline; a deadline is a flagged day item', async ({ page }, info) => {
   const errors = watchErrors(page);
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
   const title = `E2E deadline ${info.project.name} ${stamp()}`;
   await page.goto(`/calendar?view=${phone(info.project.name) ? 'agenda' : 'month'}&w=${WEEK}&m=2027-03`);
   await settle(page);
@@ -664,7 +745,8 @@ test('calendar: Create offers an event or a deadline; a deadline is a flagged da
   await create.click();
   const menu = page.getByRole('menu', { name: 'Create' });
   await expect(menu.getByRole('menuitem')).toHaveText([/^Event/, /^Deadline \/ task/]);
-  // Escape closes the menu and returns to the button.
+  // Escape closes the menu and returns to the button. The menu hears it once it has the focus.
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(create).toBeFocused();
@@ -677,15 +759,19 @@ test('calendar: Create offers an event or a deadline; a deadline is a flagged da
   await expect(editor.getByLabel(/^Starts/)).toHaveCount(0);
   await expect(editor.getByLabel('Location')).toHaveCount(0);
   await expect(editor.getByLabel('Repeat')).toHaveCount(0);
-  // Nor anything about inviting people: a deadline is a date for everyone.
   await expect(editor.locator('[data-send-invites]')).toHaveCount(0);
-  await expect(editor.getByRole('button', { name: /^Add (guests|someone)/ })).toHaveCount(0);
+  await editor.getByRole('button', { name: /^Add someone/ }).click();
+  await editor.getByLabel('Add a subteam').selectOption({ index: 1 });
+  await editor.getByLabel('Add an officer').selectOption('user-priya');
+  await expect(editor.locator('[data-send-invites]')).toBeChecked();
   await editor.getByPlaceholder('What is due?').fill(title);
   await editor.getByLabel('Due', { exact: true }).fill('2027-03-11');
   await editor.getByRole('button', { name: 'Save' }).click();
   await expect(editor).toHaveCount(0);
-  const saved = (await eventsIn(page, '2027-03-08', '2027-03-15')).find((e) => e.title === title) as { id: string; kind?: string; startsAt: string | null } | undefined;
+  const saved = (await eventsIn(page, '2027-03-08', '2027-03-15')).find((e) => e.title === title) as { id: string; kind?: string; startsAt: string | null; invitees: { kind: string }[]; sendInvites: boolean } | undefined;
   expect(saved?.kind).toBe('deadline');
+  expect(saved?.invitees.map((i) => i.kind).sort()).toEqual(['subteam', 'user']);
+  expect(saved?.sendInvites).toBe(true);
   expect(saved?.startsAt).toBe('2027-03-11');
   try {
     const item = page.locator(`[data-cal-event^="${saved!.id}"]`).first();
@@ -695,6 +781,7 @@ test('calendar: Create offers an event or a deadline; a deadline is a flagged da
     const card = page.locator('#orgcal-item');
     await expect(card.locator('[data-item-kind="deadline"]')).toBeVisible();
     await expect(card).toContainText('Due March 11, 2027');
+    await expect(card.locator('[data-rsvp-buttons]')).toHaveCount(0);
     // Google isn't connected here, so deleting doesn't claim to touch it.
     await card.getByRole('button', { name: 'Delete' }).click();
     const confirm = page.locator('dialog#orgcal-delete');
@@ -803,7 +890,7 @@ test('calendar: phones switch between agenda, a three-day week and a month of do
     const listed = month.locator('.oc-ag-i', { hasText: m.title });
     await expect(listed).toBeVisible();
     await listed.click();
-    await expect(page.locator('dialog#orgcal-item').getByRole('heading', { name: m.title })).toBeVisible();
+    await expect(page.locator('dialog#orgcal-item').getByRole('heading', { name: m.title })).toBeFocused();
     await page.keyboard.press('Escape');
     expect(await overflow(page)).toEqual([]);
     // Create starts on the picked day.

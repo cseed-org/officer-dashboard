@@ -9,6 +9,7 @@ import (
 
 // Upgrading a populated board must preserve both kinds of dependent records.
 func TestDesignStaffMoveMigration(t *testing.T) {
+	t.Parallel()
 	db, err := sql.Open(driverName, "file:"+t.TempDir()+"/upgrade.db?_foreign_keys=on")
 	if err != nil {
 		t.Fatal(err)

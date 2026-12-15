@@ -10,6 +10,7 @@ import (
 // roster triggers bump the invite generation; External's Google prefix is the neutral
 // [CSEED] (Q-3).
 func TestOrgCalendarInvitesUpgrade(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0051")
 	must(`INSERT INTO users(id,discord_id,name,email,role,is_owner,active) VALUES
  ('u-diff','100000000000000001','Ana','ana@uw.edu','officer',0,1),
@@ -90,6 +91,7 @@ func TestOrgCalendarInvitesUpgrade(t *testing.T) {
 // Migration 0052 (Q-1): upcoming Events invite every officer; past Events, Programs and
 // meetings keep their invitees; Events and Programs send invitations.
 func TestOrgCalendarAudienceBackfill(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0052")
 	must(`INSERT INTO org_cal_events(id,calendar_key,title,starts_at,ends_at,tentative_from,tentative_to,all_day,source_kind,created_at,updated_at) VALUES
  ('event-next','events','Next','2099-01-01T18:00:00Z','2099-01-01T19:00:00Z',NULL,NULL,0,'event',1,1),

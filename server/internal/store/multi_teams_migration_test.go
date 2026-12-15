@@ -29,6 +29,7 @@ func column(t *testing.T, db *sql.DB, query string, args ...any) string {
 }
 
 func TestMultiTeamsMigrationRemovesOnlyAnUnusedPresetTeam(t *testing.T) {
+	t.Parallel()
 	const owner = `INSERT INTO users(id,discord_id,name,role,is_owner,active,created_at,updated_at) VALUES('u-owner','100000000000000001','Owner','leadership',1,1,1,1)`
 	const done = `UPDATE club_settings SET org_name='Club', org_setup_completed_at=5 WHERE id=1`
 	const event = `INSERT INTO events(id,name,starts_at,created_at,updated_at,host_subteam_id) VALUES('e1','Demo night','2026-12-01T02:00:00Z',1,1,'team-design')`
@@ -71,6 +72,7 @@ func TestMultiTeamsMigrationRemovesOnlyAnUnusedPresetTeam(t *testing.T) {
 }
 
 func TestMultiTeamsMigrationKeepsEveryTeamAsAMembership(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0044")
 	must(`INSERT INTO subteams(id,name) VALUES('team-events','Events'),('team-build','Build')`)
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active,created_at,updated_at) VALUES

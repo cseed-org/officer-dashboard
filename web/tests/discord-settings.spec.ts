@@ -32,10 +32,14 @@ test('Discord settings save a message switch and confirm sensitive host alerts b
     const confirm = page.getByRole('dialog', {name: 'Turn off Backup blocked?'});
     await expect(confirm).toBeVisible();
     await expect(confirm).toContainText('restore backup capacity');
+    // The dialog's close event comes a moment after it is gone, and closes one opened before it.
+    const closed = await confirm.evaluateHandle((d) => ({ event: new Promise<void>((done) => d.addEventListener('close', () => done(), { once: true })) }));
     await confirm.getByRole('button', {name: 'Keep on'}).click();
-    await expect(confirm).not.toBeVisible(); // gone before the switch is pressed again
+    await closed.evaluate((c) => c.event);
+    await expect(confirm).not.toBeVisible();
     await expect(blocked).toBeChecked();
     await blocked.press('Space');
+    await expect(confirm).toBeVisible();
     await confirm.getByRole('button', {name: 'Turn off alert', exact:true}).click();
     await expect(blocked).not.toBeChecked();
     await expect(confirm).not.toBeVisible();

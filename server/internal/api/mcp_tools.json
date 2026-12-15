@@ -4,7 +4,7 @@
     {
       "name": "orgcal_list",
       "title": "Organization calendar",
-      "description": "List meetings, weekly programs and dashboard events. from/to are dates (to exclusive); cal optionally filters calendar keys.",
+      "description": "List meetings, deadlines, weekly programs and dashboard events. mine=1 includes invitations to you and deadlines without invitees. from/to are dates (to exclusive); cal optionally filters calendar keys.",
       "endpoint": "orgEvents",
       "method": "GET",
       "path": "/api/orgcal/events",
@@ -646,7 +646,7 @@
     {
       "name": "calendar_feed",
       "title": "Calendar feed",
-      "description": "Everything on the club calendar between two dates (events, purchase deadlines, Buildspace dates). start and end are YYYY-MM-DD.",
+      "description": "Club events, calendar deadlines (org-deadlines), design and purchase deadlines, and Buildspace check-ins; absences only with sources=. Completed items carry done: true. start and end are YYYY-MM-DD.",
       "endpoint": "calendarFeed",
       "method": "GET",
       "path": "/api/calendar/feed",
@@ -2527,7 +2527,7 @@
     {
       "name": "set_budgets",
       "title": "Set budgets",
-      "description": "Replace budget lines for a fiscal year. Confirm with the officer first. Requires the approve_purchases permission.",
+      "description": "Replace all budget lines of a fiscal year: start from get_budgets without fundId, or other funds lose theirs. Confirm with the officer first. Requires the approve_purchases permission.",
       "endpoint": "budgetsPut",
       "method": "PUT",
       "path": "/api/finance/budgets",
@@ -2553,6 +2553,12 @@
                 "type": "integer",
                 "minimum": 2000,
                 "maximum": 2100
+              },
+              "version": {
+                "description": "The `version` these lines were edited from (GET budgets). 409 when the budget has changed since; without it, the save overwrites whatever is stored.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
               },
               "lines": {
                 "maxItems": 500,

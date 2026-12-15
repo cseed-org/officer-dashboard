@@ -102,7 +102,7 @@ export default function CalendarWidget({ me, size }: WidgetProps) {
   const range = monthView ? dates.filter((d) => monthOf(d) === month) : Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const inRange = items.filter((item) => item.date >= range[0]! && item.date <= range[range.length - 1]!);
   const nowIso = new Date().toISOString();
-  const next = inRange.filter((item) => (item.startsAt ? item.startsAt > nowIso : item.date >= today)).sort((a, b) => (a.startsAt ?? a.date).localeCompare(b.startsAt ?? b.date))[0];
+  const next = inRange.filter((item) => !item.done && (item.startsAt ? item.startsAt > nowIso : item.date >= today)).sort((a, b) => (a.startsAt ?? a.date).localeCompare(b.startsAt ?? b.date))[0];
   const period = monthView ? 'this month' : 'this week';
   const noun = inRange.every((item) => item.source === 'events') ? (inRange.length === 1 ? 'event' : 'events') : inRange.length === 1 ? 'item' : 'items';
   // A one-line summary when the calendar is sparse (a few items) or empty.

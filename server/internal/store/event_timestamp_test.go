@@ -12,6 +12,7 @@ import (
 )
 
 func TestEventTimestampMigrationBackfillsExactInstants(t *testing.T) {
+	t.Parallel()
 	db, err := sql.Open(driverName, "file:"+t.TempDir()+"/upgrade.db")
 	if err != nil {
 		t.Fatal(err)
@@ -68,6 +69,7 @@ func TestEventTimestampMigrationBackfillsExactInstants(t *testing.T) {
 }
 
 func TestEventTimestampWritersAndPagePlan(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	q := On(x.db)
 	ctx := context.Background()
@@ -115,6 +117,7 @@ func TestEventTimestampWritersAndPagePlan(t *testing.T) {
 }
 
 func TestEventTimestampColumnPreservesExactTimeBounds(t *testing.T) {
+	t.Parallel()
 	for _, instant := range []string{"1500-01-01T00:00:00.0000005Z", "1969-12-31T23:59:59.9999995Z", "2026-11-01T01:30:00.123456789-07:00", "2026-11-01T01:30:00.123-08:00"} {
 		t.Run(instant, func(t *testing.T) {
 			x := newTDB(t)

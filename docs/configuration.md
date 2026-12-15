@@ -68,7 +68,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | `SMTP_HOST`, `SMTP_FROM` | – | email delivery of Launchpad invites. Both are needed; without them invites are copyable links. The org calendar doesn't need SMTP: Google sends its invites |
 | `SMTP_PORT` | `587` | SMTP port (STARTTLS) |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | – | SMTP sign-in |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | – | the membership mirror and analytics widgets, from Cloudflare's API. Only for these widgets: backups don't use them |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | – | the membership mirror and analytics widgets, from Cloudflare's API. Only for these widgets: backups don't use them. A token with D1 Edit reaches **every** D1 database in its account, the encrypted backups included: whoever holds it can change or delete them, though not read them. The fix is to keep the backup database and Worker in a Cloudflare account of their own; `scripts/setup verify` warns while this token reaches the backup database |
 | `CLOUDFLARE_ZONE_ID` | – | limits analytics to one domain |
 | `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` | – | the officer Cloudflare Access sync: the dashboard keeps its own Access group (by ID) in step with officers' Cloudflare sign-in emails ([setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers)). `scripts/setup apply --access-sync-token-file FILE` creates the group, installs the token as `secrets/app/cloudflare-access-sync-token` and writes both with `CLOUDFLARE_ACCOUNT_ID`, all three together. Needs both plus `CLOUDFLARE_ACCOUNT_ID`; setting only some of them stops startup, and `CLOUDFLARE_ACCOUNT_ID` alone never turns it on. The token (Access: Groups Edit, plus a permission that can revoke sessions if you want them ended) is accepted **only** as a file, never shared with `CLOUDFLARE_API_TOKEN`, never logged, and not in backups (they hold the database only) |
 | `D1_DATABASE_ID` | – | the existing membership D1 database, separate from backups. Sync reads it; member edits by officers with **Edit officers** update its `People` rows, and removing a member deletes their `People` and `Membership_submissions` rows. The dashboard does not create this database. Use a token with D1 Edit permission when enabling member edits |
@@ -1074,19 +1074,22 @@ file's content. The one exception is the passphrase, shown once by export.
 
 ## Check the install (`scripts/setup verify`)
 
-`scripts/setup verify` checks a finished install and changes nothing. It needs no
+`scripts/setup verify` checks a finished install and changes nothing. It asks for no
 Cloudflare token. The launcher reads the stack's state (`docker compose ps`) and the
 access sync's saved state (`dashboard access-sync status`, run in the dashboard
 container: the database, read-only) and hands both to `dashboard setup verify`, which
 runs with the deploy directory mounted read-only.
 
-- **Writes:** nothing. It sends GET requests to the dashboard and the backup store,
+- **Writes:** nothing. It sends GET requests to the dashboard and the backup store, one to
+  Cloudflare with the dashboard's own token when `CLOUDFLARE_API_TOKEN` is set (to list D1
+  databases),
   plus the four requests `mcp-check` sends that the dashboard refuses (a call to
   `/mcp` without a token, its preflight, a token request with a bad code, and a
   service call without a dashboard token).
 - **Checks:** the host files (owners, modes, lines setup cannot read), the services,
   the dashboard through its hostname with Access in front, the backup store and when
-  the last backup succeeded, `BACKUP_AGE_RECIPIENT`, the service tokens' expiry
+  the last backup succeeded, `BACKUP_AGE_RECIPIENT`, whether `CLOUDFLARE_API_TOKEN`
+  reaches the backup database (a warning, `pending`, never a problem), the service tokens' expiry
   dates in `setup-state.json`, the Discord credentials and first-owner setting, the
   two sets of Access settings in `dashboard.env` (each whole or absent; the sync's
   token file present, not the analytics token, with its owner and mode in the host
@@ -1094,7 +1097,7 @@ runs with the deploy directory mounted read-only.
   the access sync when it is configured (paused, held, failing, a group changed by
   hand, or its token; the token's expiry date is shown on the Officers page).
   Whether the sign-in group and its place in the allow policy still exist in
-  Cloudflare is what `scripts/setup preview` shows: verify carries no Cloudflare token.
+  Cloudflare is what `scripts/setup preview` shows: verify has no token that can read them.
 - **Never changes:** anything, on the host, in Cloudflare or in Discord.
 - **Exit codes:** 0 no problem (every check ok, pending or for information); 1 a
   problem; 2 usage; 3 no problem, but something could not be checked. Each item under

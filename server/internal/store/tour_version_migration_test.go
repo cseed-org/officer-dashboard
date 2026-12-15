@@ -9,6 +9,7 @@ import (
 
 // Migration 0062 shows the new tour once to everyone, whoever finished the older one included.
 func TestTourVersionMigrationResetsFinishedTours(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open(driverName, "file:"+t.TempDir()+"/upgrade.db")
 	if err != nil {

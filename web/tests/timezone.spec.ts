@@ -1,13 +1,25 @@
 import { expect, test, type Page } from '@playwright/test';
 import { devSignIn, fillWhen, overflow, settle } from './helpers';
 import { openSettings, settingsDialog } from './settings-helpers';
-import { mkdirSync } from 'node:fs';
 
 const save = (page: Page) => page.locator('[data-settings-bar]').getByRole('button', { name: 'Save', exact: true }).click();
 /** Settings stays on a panel until its save is done. */
 const saved = (page: Page) => expect(page.locator('[data-settings-bar]')).toHaveCount(0);
 /** The radio sits under its picture, so press the name as a person does. */
 const pickTheme = (page: Page, theme: 'light' | 'dark') => page.locator('label', { has: page.locator(`input[name=theme][value=${theme}]`) }).click();
+
+/** Other specs share these two people and the club: put their zones back, also after a failure. */
+test.afterEach(async ({ page, request }) => {
+  await page.close(); // in Automatic, an open page saves its zone again
+  for (const as of ['officer', 'coordinator']) {
+    const key = process.env.E2E_DEV_AUTH_KEY;
+    expect((await request.post('/auth/dev', { form: { as, ...(key ? { key } : {}) }, maxRedirects: 0 })).status()).toBe(303);
+    expect((await request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } })).ok()).toBe(true);
+  }
+  // Officers may not change the club's zone, so the coordinator goes last.
+  const settings = await (await request.get('/api/club/settings')).json();
+  expect((await request.put('/api/club/settings', { data: { ...settings, clubTimezone: 'America/Los_Angeles' } })).ok()).toBe(true);
+});
 
 // Exercise the real preference API and browser detection; no mocked API responses.
 test('automatic follows device on focus; manual and club persist independently of widgets', async ({ page }) => {
@@ -71,11 +83,9 @@ test('an officer with Organization settings manages club location; settings fit 
   await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
   if (info.project.name === 'tablet') return;
   await openSettings(page, 'appearance');
-  mkdirSync('design/shots/v04', { recursive: true });
   for (const theme of ['light', 'dark'] as const) {
     await pickTheme(page, theme);
     expect(await overflow(page)).toEqual([]);
-    await page.screenshot({ path: `design/shots/v04/timezone-${info.project.name === 'phone' ? '390' : '1440'}-${theme}.png`, fullPage: true });
   }
   await pickTheme(page, 'light');
 });
@@ -164,7 +174,6 @@ test('automatic zone changes preserve an unsaved event and apply after saving', 
   const saved = await (await page.request.get(`/api/events/${id}`)).json();
   expect(new Date(saved.event.startsAt).toISOString()).toBe('2026-11-21T02:00:00.000Z');
   await page.request.delete(`/api/events/${id}`);
-  await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
 });
 
 test('a failed save retains edits and the pending zone applies when the drawer closes', async ({ page }) => {
@@ -198,7 +207,6 @@ test('a failed save retains edits and the pending zone applies when the drawer c
   await expect(page.getByText('Your time zone changed', { exact: false })).toHaveCount(0);
   const zone = await page.evaluate(async () => { const path = '/src/lib/timezone.ts'; return (await import(path)).effectiveTimezone(); });
   expect(zone).toBe('America/New_York');
-  await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
 });
 
 test('a time zone change keeps a dirty profile form intact until it is saved', async ({ page }) => {
@@ -225,7 +233,6 @@ test('a time zone change keeps a dirty profile form intact until it is saved', a
   await phone.fill(before);
   await save(page);
   await expect(page.locator('[data-settings-saved]')).toBeVisible();
-  await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
 });
 
 test('a dirty budget editor (not a native form) keeps edits until discarded', async ({ page }) => {
@@ -247,5 +254,4 @@ test('a dirty budget editor (not a native form) keeps edits until discarded', as
   await page.getByRole('button', { name: 'Undo changes', exact: true }).click();
   await expect(notice).toHaveCount(0);
   await expect(page.locator('#bl-n-0')).toHaveValue(before);
-  await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
 });

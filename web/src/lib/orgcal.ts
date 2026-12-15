@@ -40,7 +40,7 @@ export const hueColor = (hue: string) => (hue === 'ink' ? 'var(--muted)' : `var(
 export type OverlayKey = (typeof OVERLAYS)[number]['key'];
 export const OVERLAY_SOURCES = OVERLAYS.flatMap((o) => o.sources as readonly string[]);
 
-/** `mine`: only what invites me (My meetings). */
+/** `mine`: invitations to me and deadlines without invitees. */
 export type Toggles = Record<OrgCalendarKey | OverlayKey | 'mine', boolean>;
 export const DEFAULT_TOGGLES: Toggles = { internal: true, external: true, programs: true, events: true, design: true, purchase: true, buildspace: true, mine: false };
 const TOGGLES_KEY = 'cseed-orgcal-toggles';
@@ -228,9 +228,10 @@ export function overlayGroups(items: CalendarFeedItem[]): CalendarFeedItem[][] {
 
 /** The text a group of overlay items shares before " · " (their kind), with the count. */
 export function overlayTitle(group: CalendarFeedItem[]): string {
-  if (group.length === 1) return group[0]!.title;
+  if (group.length === 1) return group[0]!.done ? `Done · ${group[0]!.title}` : group[0]!.title;
+  const done = group.filter((i) => i.done).length;
   const heads = new Set(group.map((i) => i.title.split(' · ')[0]));
-  return `${heads.size === 1 ? [...heads][0] : 'Items'} (${group.length})`;
+  return `${heads.size === 1 ? [...heads][0] : 'Items'} (${group.length}${done ? `, ${done} done` : ''})`;
 }
 
 export function overlayEntry(group: CalendarFeedItem[], source: CalendarFeedSource | undefined): CalEntry {

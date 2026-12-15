@@ -35,7 +35,7 @@ const out = join(root, 'server/internal/api/mcp_tools.json');
  * (/api/settings/connections: a key is pasted by a person; the handlers refuse agents too).
  */
 const TOOLS = {
-  orgEvents: { name: 'orgcal_list', title: 'Organization calendar', hint: 'read', description: 'List meetings, weekly programs and dashboard events. from/to are dates (to exclusive); cal optionally filters calendar keys.' },
+  orgEvents: { name: 'orgcal_list', title: 'Organization calendar', hint: 'read', description: 'List meetings, deadlines, weekly programs and dashboard events. mine=1 includes invitations to you and deadlines without invitees. from/to are dates (to exclusive); cal optionally filters calendar keys.' },
   orgEventCreate: { name: 'orgcal_create', title: 'Create meeting or deadline', description: 'Create an Internal or External meeting, or a deadline / task: kind "deadline" is due on one all-day date (startsAt YYYY-MM-DD, endsAt the next day, allDay true) and cannot have a time, a tentative range or an rrule. Weekly Programs and Events calendars are locked. Agents send no invitation emails unless body.sendInvites is true. Optional `rrule`: "RRULE:FREQ=DAILY|WEEKLY|MONTHLY" with optional INTERVAL=1..52, BYDAY (weekly only, e.g. MO,WE, must include the start day) and one of UNTIL=YYYYMMDD or COUNT=1..500; biweekly is FREQ=WEEKLY;INTERVAL=2, monthly repeats on the start day of month.' },
   orgEventUpdate: { name: 'orgcal_update', title: 'Update meeting or deadline', hint: 'idempotent', description: 'Edit any Internal or External meeting or deadline by id. A deadline stays on one all-day date (send startsAt and endsAt, the next day, together); to give it a time or a repeat, also send kind "meeting". Locked items must be changed through their source workflow. A changed `rrule` follows the same rules as orgcal_create; tentative meetings cannot recur. An update that omits sendInvites turns invitation emails off. For a recurring meeting, new startsAt/endsAt times apply on the original series date (orgcal_list gives it as seriesStartsAt/seriesEndsAt); pass moveSeriesStart: true only to move the whole series to a new first date, which drops earlier occurrences.' },
   orgEventDelete: { name: 'orgcal_delete', title: 'Delete meeting or deadline', hint: 'destructive', description: 'Delete an Internal or External meeting or deadline. Locked calendars cannot be changed here.' },
@@ -46,7 +46,7 @@ const TOOLS = {
   search: { name: 'search', title: 'Search the dashboard', hint: 'read', description: 'Full-text search across events, purchase requests, officers/users, accounts and external contacts. Use it to turn a name into an id before calling other tools.' },
   overview: { name: 'dashboard_overview', title: 'Dashboard overview', hint: 'read', description: 'Home-page overview: upcoming events, counts and items needing attention.' },
   lookups: { name: 'lookups', title: 'Lookup lists', hint: 'read', description: 'Reference lists the other tools take ids from: subteams, chart-of-accounts options, funds and similar. Call before creating purchase requests or events if you need an account, fund or subteam id.' },
-  calendarFeed: { name: 'calendar_feed', title: 'Calendar feed', hint: 'read', description: 'Everything on the club calendar between two dates (events, purchase deadlines, Buildspace dates). start and end are YYYY-MM-DD.' },
+  calendarFeed: { name: 'calendar_feed', title: 'Calendar feed', hint: 'read', description: 'Club events, calendar deadlines (org-deadlines), design and purchase deadlines, and Buildspace check-ins; absences only with sources=. Completed items carry done: true. start and end are YYYY-MM-DD.' },
   clubSettingsGet: { name: 'club_settings', title: 'Club settings', hint: 'read', description: 'Club-wide settings: default time zone, location and club links.' },
 
   // ── events ──
@@ -78,7 +78,7 @@ const TOOLS = {
   financeSummary: { name: 'finance_summary', title: 'Finance summary', hint: 'read', description: 'Club finance summary for a fiscal year: balances, spending by budget, pending requests.' },
   financeReport: { name: 'finance_report', title: 'Finance report', hint: 'read', description: 'A financial report by name. Officers may read budget-vs-actual and fund-balances; the others require permission to approve purchases.' },
   budgetsGet: { name: 'get_budgets', title: 'Get budgets', hint: 'read', description: 'Budget lines for a fiscal year.' },
-  budgetsPut: { name: 'set_budgets', title: 'Set budgets', hint: 'idempotent', description: 'Replace budget lines for a fiscal year. Confirm with the officer first.' },
+  budgetsPut: { name: 'set_budgets', title: 'Set budgets', hint: 'idempotent', description: 'Replace all budget lines of a fiscal year: start from get_budgets without fundId, or other funds lose theirs. Confirm with the officer first.' },
   periods: { name: 'list_fiscal_periods', title: 'List fiscal periods', hint: 'read', description: 'Fiscal periods and whether each is closed.' },
   periodsCreate: { name: 'create_fiscal_periods', title: 'Create fiscal periods', description: "Create a fiscal year's periods." },
   periodClose: { name: 'close_fiscal_period', title: 'Close fiscal period', hint: 'destructive', description: 'Close a fiscal period so no more entries post to it. Cannot be undone here; confirm first.' },

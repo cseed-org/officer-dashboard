@@ -743,7 +743,7 @@ start again signed in to the right account.
 ### H. Check the whole install (`verify`)
 
 Tests the finished install from the outside and the inside. It changes nothing and
-needs no Cloudflare token.
+asks for no Cloudflare token.
 
 ```sh
 <install-dir>/scripts/setup verify
@@ -1131,7 +1131,7 @@ only while no owner exists. For problems, see
 Open **Settings** → **Connections** as the owner to see integration status, and **Google accounts** to connect Google services.
 Follow [Google setup](google.md) and
 [Google Shared Drive setup](../deployment.md#file-storage-the-google-shared-drive-person-only-setup)
-for invites, file uploads, and the independent Drive backup copy. Optional
+for invites, file uploads, and the second backup copy in Drive. Optional
 notifications, invitation DMs, membership sync, and analytics are listed in
 [Configuration](../configuration.md).
 
@@ -1172,8 +1172,8 @@ administrator bypass where available.
 In Actions → **Approve production image**, run on `main` with the full commit SHA
 whose main CI publication passed. A maintainer reviews that SHA and approves the
 pending `production` deployment. The workflow checks ancestry, CI, and image
-revision, then publishes its digest as `:prod`. Release version tags alone do
-not approve a production image.
+revision, then publishes the digest that CI run recorded as `:prod`. Release
+version tags alone do not approve a production image.
 
 Once installation, backups, and recovery checks pass, install the updater units.
 `<install-dir>/scripts/setup install-units` renders the service for this

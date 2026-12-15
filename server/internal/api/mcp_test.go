@@ -231,6 +231,10 @@ func TestOAuthAuthorizeFlowAndConsent(t *testing.T) {
 	if csp := r.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "script-src") {
 		t.Fatalf("consent CSP: %q", csp)
 	}
+	// No button has focus, so a key already held down answers nothing.
+	if strings.Contains(page, "autofocus") {
+		t.Fatal("a consent button has focus")
+	}
 	// Browsers send Origin: null from a no-referrer page, and the Allow post would be refused.
 	if rp := r.Header.Get("Referrer-Policy"); rp != "same-origin" {
 		t.Fatalf("consent Referrer-Policy: %q", rp)
@@ -417,7 +421,7 @@ func TestMCPUploadTool(t *testing.T) {
 	}
 	var id string
 	if err := e.db.R.QueryRow(`SELECT id FROM purchase_requests WHERE requester_id = 'user-priya' AND status NOT IN ('closed','cancelled','denied') LIMIT 1`).Scan(&id); err != nil {
-		t.Skip("no open request for user-priya in seed data")
+		t.Fatal("no open request for user-priya in seed data:", err)
 	}
 	pdf := base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"))
 	text, isErr = toolCall(e, tok.str("access_token"), "attach_receipt", map[string]any{"id": id, "filename": "receipt.pdf", "mimeType": "application/pdf", "contentBase64": pdf})

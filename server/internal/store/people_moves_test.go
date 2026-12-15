@@ -28,6 +28,7 @@ func numbered(guests []GuestIn) []GuestIn {
 
 // Two records hold each other's personal email, and an officer or a sync puts them right.
 func TestCorrectingSwappedEmailsKeepsEveryVisit(t *testing.T) {
+	t.Parallel()
 	const ann, bob = "ann@uw.example", "bob@uw.example"
 	one, two, third := guest("e1@mail.example", "One", "g1", 11), guest("e2@mail.example", "Two", "g2", 22), guest(ann, "Ann", "g3", 0)
 	for _, edits := range []string{"one sync", "two edits"} {
@@ -60,6 +61,7 @@ func TestCorrectingSwappedEmailsKeepsEveryVisit(t *testing.T) {
 
 // Ann's address becomes Bob's and Bob's becomes Cat's. All three came.
 func TestAChainOfEmailChangesKeepsEveryVisit(t *testing.T) {
+	t.Parallel()
 	came := []GuestIn{guest("e1@mail.example", "One", "g1", 11), guest("e2@mail.example", "Two", "g2", 22), guest("c@uw.example", "Cat", "g3", 33)}
 	for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
 		e := newPeopleEnv(t)
@@ -79,6 +81,7 @@ func TestAChainOfEmailChangesKeepsEveryVisit(t *testing.T) {
 // event, which give one person two guest ids. What was registered is the truth: nothing is
 // lost, who came has come, and an address with an owner is the owner's.
 func TestRandomChangesLoseNoVisit(t *testing.T) {
+	t.Parallel()
 	const events, addresses = 2, 6
 	for seed := range int64(60) {
 		r := rand.New(rand.NewSource(seed))
@@ -225,6 +228,7 @@ func (e *peopleEnv) movedEntries(from string) []movedEntry {
 // Ann's Luma guest gets an address no member has: Luma says it is the same guest, so the
 // visit stays hers.
 func TestAnAddressChangeOnLumaKeepsTheMembersVisit(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) *peopleEnv {
 		e := newPeopleEnv(t)
 		e.memberCS("m-ann", "Ann", "Lee", "ann@uw.example", "", "", "2025-01-01")
@@ -264,6 +268,7 @@ func TestAnAddressChangeOnLumaKeepsTheMembersVisit(t *testing.T) {
 
 // The new address is Bob's: the visit becomes his, and the audit log says whose it was.
 func TestAnAddressChangeOnLumaToAnotherMemberIsAudited(t *testing.T) {
+	t.Parallel()
 	for _, bobCame := range []bool{false, true} {
 		for _, second := range []bool{false, true} {
 			t.Run(fmt.Sprintf("Bob came %v, Ann registered twice %v", bobCame, second), func(t *testing.T) {
@@ -300,6 +305,7 @@ func TestAnAddressChangeOnLumaToAnotherMemberIsAudited(t *testing.T) {
 // Quin gives up an address on Luma and Pat takes it. Only Quin came. One guest list that shows
 // both is certain about that, in any order.
 func TestAReusedAddressBringsNoCheckIn(t *testing.T) {
+	t.Parallel()
 	quin, pat := guest("q@mail.example", "Quin", "g2", 11), guest("p@mail.example", "Pat", "g1", 0)
 	quinNow, patNow := guest("r@mail.example", "Quin", "g2", 0), guest("q@mail.example", "Pat", "g1", 0)
 	want := []string{"ev-1|q@mail.example|-|-", "ev-1|r@mail.example|-|11"}
@@ -338,6 +344,7 @@ func TestAReusedAddressBringsNoCheckIn(t *testing.T) {
 // A second Luma listing of the same event gives the same person another guest id. What it says
 // about who came adds to what is stored, and never takes a check-in away.
 func TestASecondListingKeepsTheCheckIn(t *testing.T) {
+	t.Parallel()
 	first, second := guest("maya@uw.example", "Maya Osei", "first-1", 11), guest("maya@uw.example", "Maya Osei", "second-1", 0)
 	for name, imports := range map[string][]GuestIn{
 		"first listing, then second": {first, second}, "second, then first": {second, first}, "first again": {first, second, guest("maya@uw.example", "Maya Osei", "first-1", 0)},
@@ -368,6 +375,7 @@ func rsvp(g GuestIn, status string) GuestIn {
 // Sam is approved on one listing and only waitlisted on the other: the registration stands
 // until the listing that approved Sam takes it back.
 func TestAnotherListingsWaitlistKeepsTheRegistration(t *testing.T) {
+	t.Parallel()
 	first, second := guest("sam@uw.example", "Sam Kim", "first-1", 0), rsvp(guest("sam@uw.example", "Sam Kim", "second-1", 0), "waitlist")
 	for name, imports := range map[string][]GuestIn{"approved, then waitlisted": {first, second}, "waitlisted, then approved": {second, first}, "twice": {first, second, second}} {
 		e := newPeopleEnv(t)
@@ -386,6 +394,7 @@ func TestAnotherListingsWaitlistKeepsTheRegistration(t *testing.T) {
 // registered or came by either list. Left out: a guest both listings approved and one declines,
 // because only one listing's guest id is stored.
 func TestTwoListingsNeverLowerEachOther(t *testing.T) {
+	t.Parallel()
 	type said struct {
 		status  string
 		checked int64

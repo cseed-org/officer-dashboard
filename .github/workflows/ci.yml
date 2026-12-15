@@ -28,10 +28,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm run build
       - run: npx astro check
       - name: Development proxy regression test
@@ -39,7 +40,7 @@ jobs:
       - name: Browser-independent unit tests
         run: |
           npm ci --prefix ..
-          WEB_ORIGIN=http://127.0.0.1:4340 npx playwright test tests/unit.spec.ts tests/security-links.spec.ts tests/richtext.spec.ts --project=desktop
+          WEB_ORIGIN=http://127.0.0.1:4340 npx playwright test tests/unit.spec.ts tests/security-links.spec.ts tests/richtext.spec.ts tests/audit-sentence.spec.ts tests/buildspace-model.spec.ts tests/nav-hold.spec.ts tests/onboarding-plan.spec.ts tests/programs-schedule.spec.ts tests/settings-panels.spec.ts --project=desktop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-dist
@@ -49,13 +50,14 @@ jobs:
 
   go:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: server
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2 # golangci-lint compares with HEAD^
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -66,13 +68,27 @@ jobs:
       - run: go vet ./...
       - name: go vet (dev build tag)
         run: go vet -tags dev ./...
+      - name: golangci-lint (changed lines only)
+        # HEAD^ is the base branch on a pull request's merge commit, the previous commit on main.
+        env:
+          GOLANGCI_VERSION: 2.16.0
+        run: |
+          name="golangci-lint-${GOLANGCI_VERSION}-linux-amd64"
+          curl --fail --silent --show-error --location "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_VERSION}/$name.tar.gz" -o "$RUNNER_TEMP/$name.tar.gz"
+          echo "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758  $RUNNER_TEMP/$name.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$name/golangci-lint" run --new-from-rev=HEAD^
       - name: Install the age CLI that the recovery kit's tests compare with (the version in go.mod)
         run: |
           go install "filippo.io/age/cmd/age@$(go list -m -f '{{.Version}}' filippo.io/age)"
           echo "AGE_CLI=$(go env GOPATH)/bin/age" >> "$GITHUB_ENV"
       - run: go test ./...
       - name: go test (dev build tag, where /auth/dev exists)
-        run: go test -tags dev ./internal/api ./cmd/...
+        # The rest of ./internal/api ran above: only these tests need the dev build.
+        # TestCIRunsEveryDevBuildTest fails when the pattern misses a dev-build test.
+        run: |
+          go test -tags dev -run '^(TestDev|TestCalendarCopyLiveCheck|TestP2AnonymousRouteMatrix|TestRouteAuthorizationMatrix)' ./internal/api
+          go test -tags dev ./cmd/...
       - name: build (release flags)
         run: CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_SHA::7}" -o /tmp/dashboard ./cmd/dashboard
 
@@ -85,7 +101,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: npm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -116,7 +132,7 @@ jobs:
           cache-dependency-path: server/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: web-dist
@@ -137,16 +153,23 @@ jobs:
         run: docker compose -p ci-e2e -f compose.dev.yaml up -d --build --wait
       - name: Discover the full suite with stock e2e mounts
         run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps e2e npx playwright test --list
-      - name: Exercise shared-contract imports
-        run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps e2e npx playwright test tests/unit.spec.ts --project=desktop
       - name: Exercise integrations against the built site
         run: docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps -e WEB_ORIGIN=http://dashboard:8090 e2e npx playwright test tests/home-speed.spec.ts --project=desktop
-      - name: Officer calendar delivery modes with ORG_CALENDAR_PERSONAL_MODE=1
+      - name: No officer calendar settings without ORG_CALENDAR_PERSONAL_MODE
+        # The tests skip on a server that has the mode, so two must have passed.
+        shell: bash
+        run: |
+          docker compose -p ci-e2e -f compose.dev.yaml run --rm --no-deps -e WEB_ORIGIN=http://dashboard:8090 e2e npx playwright test tests/calendar-mode.spec.ts --grep "hidden while off" --project=desktop | tee mode-off.log
+          grep -q "2 passed" mode-off.log
+      - name: Content security policy, and officer calendar delivery modes with ORG_CALENDAR_PERSONAL_MODE=1
         # Recreates only the app (about 10s) with the flag on; the tests use the Go-served site.
+        # Only the two mode-off tests may skip: more do when the flag or the owner sign-in is gone.
+        shell: bash
         run: |
           docker compose -p ci-e2e -f compose.dev.yaml stop web
           docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml up -d --no-deps --wait app
-          docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts --project=desktop
+          docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts tests/csp.spec.ts --project=desktop | tee mode-on.log
+          grep -q " 2 skipped" mode-on.log
       - name: The dashboard tour finds all six of its stops
         # A renamed or moved control would otherwise drop its stop without a sound. Same app as
         # above: on its loopback the many sign-ins here are not rate limited.
@@ -159,6 +182,13 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: docker compose -p ci-e2e -f compose.dev.yaml logs --tail 100
+      # Traces hold pages and cookies of the seeded development server only.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: compose-e2e-traces
+          path: test-results/docker
+          retention-days: 5
       - name: Clean up
         if: always()
         run: docker compose -p ci-e2e -f compose.dev.yaml down -v

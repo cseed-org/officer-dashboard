@@ -164,6 +164,7 @@ for(const theme of ['light','dark'] as const) {
         // The seeded coordinator lacks Manage connections; the owner has it (unkeyed loopback servers only).
         const form:Record<string,string>={as:'owner',next:'/'};
         if(process.env.E2E_DEV_AUTH_KEY) form.key=process.env.E2E_DEV_AUTH_KEY;
+        await page.goto('about:blank'); // as devSignIn does: a late 401 would send the open page to /login
         const owner=await page.request.post('/auth/dev',{form,maxRedirects:0});
         test.skip(owner.status()!==303,'Needs Manage connections: the coordinator lacks it and owner sign-in needs an unkeyed loopback server.');
       }

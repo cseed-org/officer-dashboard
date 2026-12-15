@@ -121,7 +121,7 @@ func seedLaunchpad(ctx context.Context, q *store.Queries) error {
 		return err
 	}
 	fall := "cohort-fall-2026"
-	expires := now + 365*24*3600*1000 // demo invites stay usable for local development
+	expires := time.Date(2099, 12, 31, 12, 0, 0, 0, time.UTC).UnixMilli() // demo invites stay usable for local development
 	accounts := []store.LaunchpadAccount{
 		{ID: "lp-account-alex", Kind: "builder", Email: "alex.kim@example.org", Name: "Alex Kim", Status: "active", CohortID: &fall, PersonID: ptr("bs-person-01"),
 			DiscordID: ptr("100000000000000001"), AcceptedAt: &now, OnboardedAt: &now, CreatedAt: now, UpdatedAt: now},

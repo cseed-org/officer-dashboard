@@ -42,6 +42,7 @@ const rowOwners = `SELECT event_id, email, coalesce(member_id, 'attendee'), appr
 
 // The visits go back as they were, the address is forgotten, and nobody is asked again.
 func TestUndoMergePutsEverythingBack(t *testing.T) {
+	t.Parallel()
 	e := wrongYes(t)
 	e.exec(`INSERT INTO luma_guests(event_id,guest_id,email,status,member_id,updated_at) VALUES('ev-2','g3','jlee@mail.example','approved','m-jo',1)`)
 	var attendee string
@@ -79,6 +80,7 @@ func TestUndoMergePutsEverythingBack(t *testing.T) {
 
 // Imports after the yes: a check-in on a moved visit, and an event nobody had then.
 func TestUndoMergeKeepsWhatArrivedSince(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-jo", "Jordan", "Lee", "jordan@uw.example", "")
 	e.attach("ev-1", guest("jlee@mail.example", "Jordan Lee", "g1", 0))
@@ -100,6 +102,7 @@ func TestUndoMergeKeepsWhatArrivedSince(t *testing.T) {
 }
 
 func TestUndoMergeSaysWhyItCannot(t *testing.T) {
+	t.Parallel()
 	t.Run("the address is on their record", func(t *testing.T) {
 		e := wrongYes(t)
 		e.memberCS("m-jo", "Jordan", "Lee", "jordan@uw.example", "", "jlee@mail.example", "2025-01-01")
@@ -160,6 +163,7 @@ func TestUndoMergeSaysWhyItCannot(t *testing.T) {
 
 // The address is another member's by now, and no sync has moved the visits yet.
 func TestUndoMergeGivesVisitsToTheNewOwner(t *testing.T) {
+	t.Parallel()
 	e := wrongYes(t)
 	e.memberCS("m-jo2", "Jordan", "Lee", "", "", "jlee@mail.example", "2026-12-01")
 	res := e.mustUndo("m-jo")
@@ -174,6 +178,7 @@ func TestUndoMergeGivesVisitsToTheNewOwner(t *testing.T) {
 
 // Someone who had left held the address before the yes took it over.
 func TestUndoMergeReturnsTheAddressToItsHolder(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-jo", "Jordan", "Lee", "jordan@uw.example", "")
 	e.exec(`INSERT INTO member_emails(email,person_id,confirmed_by,confirmed_at) VALUES('jlee@mail.example','m-old','u-priya',77)`)
@@ -186,6 +191,7 @@ func TestUndoMergeReturnsTheAddressToItsHolder(t *testing.T) {
 }
 
 func TestPersonEventsAreOnePersonsTimeline(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-jo", "Jordan", "Lee", "jordan@uw.example", "")
 	e.exec(`UPDATE users SET email = 'jordan@uw.example' WHERE id = 'u-priya'`)
@@ -235,6 +241,7 @@ func TestPersonEventsAreOnePersonsTimeline(t *testing.T) {
 }
 
 func TestMergedAttendeesForwardToTheirMember(t *testing.T) {
+	t.Parallel()
 	e := wrongYes(t)
 	var attendee string
 	if err := e.db.R.QueryRow(`SELECT entity_id FROM audit_log WHERE action = 'attendee.merged'`).Scan(&attendee); err != nil {
@@ -251,6 +258,7 @@ func TestMergedAttendeesForwardToTheirMember(t *testing.T) {
 // After an Undo the guest is somebody else, with the member's name: Delete leaves them alone, as
 // after a plain "Not them".
 func TestDeleteAfterUndoLeavesTheGuest(t *testing.T) {
+	t.Parallel()
 	guests := []string{"ev-1|jlee@mail.example|Jordan Lee|50", "ev-2|jlee@mail.example|Jordan Lee|60"}
 	const theirs = `SELECT event_id, email, name, checked_in_at FROM event_guests WHERE attendee_id IS NOT NULL ORDER BY event_id`
 	former := func(e *peopleEnv) []string {

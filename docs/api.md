@@ -209,6 +209,9 @@ documented in those guides.
 ¹ `?format=csv` returns `text/csv`. `:report` is one of `FINANCE_REPORTS` (`src/core/domain.ts`).
 Officers may read `budget-vs-actual` and `fund-balances` (`OFFICER_FINANCE_REPORTS`); the
 other reports need `approve_purchases` (403 otherwise).
+With `fundId`, `totals` in the summary and in `budget-vs-actual` hold that fund's own budget lines and
+all its spending. All-funds budget lines stay visible outside them, with every fund's figures: in the
+summary's `allFunds`, and as the report's last rows (`fund` null, "All funds" in the CSV).
 
 ² Any officer may set `needed` or `unknown`; `not_needed` needs **Handles design requests** (`handles_design`) or the event's host.
 
@@ -240,7 +243,9 @@ is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is 
 `GET /api/live` is a tab's Server-Sent Events stream and `POST /api/live` joins a record, sends
 a draft or leaves; officers' browser sessions only, nothing stored. Protocol, permission scoping
 and limits: [Rich text and live typing](live-typing.md#live-typing). With `LIVE_TYPING=off` both
-answer 404. Long text fields are Markdown under their existing names and limits.
+answer 404. A draft for a field the record kind does not have is 400, and one past the limits on
+held text is 413. The stream ends when its session does. Long text fields are Markdown under
+their existing names and limits.
 
 ## Rules the backend enforces
 
@@ -256,7 +261,7 @@ answer 404. Long text fields are Markdown under their existing names and limits.
   unchanged deadline that has since passed may stay. Edits follow the draft rule above and
   are audited in `request.updated`. `GET /api/requests?sort=deadline` lists only requests
   with a deadline, soonest first (cursor `YYYY-MM-DD|id`); the default `sort=newest` is
-  unchanged. See [Purchase deadlines](purchase-deadlines.md).
+  unchanged. `counts` ignores the order, so it includes requests without a deadline. See [Purchase deadlines](purchase-deadlines.md).
 - **No self-payout.** The requester never settles (`fulfilled`, `reimbursed`) or closes their
   own request, whatever their permissions (403); another holder of `approve_purchases` does. `allowedTransitions` leaves
   those moves out for the requester. The same holds for the purchasing agent: a token never
@@ -285,8 +290,8 @@ answer 404. Long text fields are Markdown under their existing names and limits.
   notification; submit / deny / fulfilled also notify.
 - **Back to approved.** A holder of `approve_purchases` other than the requester can send a request being bought
   (`fulfilling`) back with `POST /api/requests/:id/transition {"to":"approved"}` (the purchase fell
-  through, or an agent claim went stale). Its held or claimed job is cancelled, never re-queued, so
-  nothing is bought twice. `to: "approved"` on any other status is 409; decisions use `/approve`.
+  through, or an agent claim went stale). Its queued, held or claimed job is cancelled, never re-queued, so
+  nothing is bought twice: an approver buys it by hand, or cancels it. `to: "approved"` on any other status is 409; decisions use `/approve`.
   The agent's queue (`GET /api/agent/jobs`) lists a queued job only while its request is `approved`.
   Settlement amounts are capped at $1,000,000,000.00 (`actualTotalCents` ≤ 100000000000).
 - **Design requests.** Every officer sees the whole board (`GET /api/design-requests`) and
@@ -422,6 +427,9 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   imports preserve prior fields.
 - `GET /api/admin/audit` and other lists use opaque date/id cursors in descending date
   order. List adapters currently load their filtered datasets in memory (v1 scale).
+- Budgets: `GET /api/finance/budgets` answers with a `version` of the year's stored lines. Send it
+  back with `PUT /api/finance/budgets`, which replaces the whole year, so start from a `GET` without
+  `fundId`: 409 when the budget has changed since, and nothing is saved. Without `version` the save overwrites whatever is stored.
 - Fiscal periods: `POST /api/finance/periods` creates the 12 monthly periods of a fiscal
   year that has none (409 otherwise). `POST /api/finance/periods/:id/close` moves
   open → closed/locked or closed → locked; nothing reopens (409). A period whose
@@ -430,14 +438,15 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   "periods" tab (`approve_purchases`) drives both. Manual/contribution postings remain core-only.
 - Agent settlements above max(estimate × 1.10, estimate + $25) return 409 and move the
   job to `held` (terminal for the agent: claim cleared, never re-queued). The request
-  detail's `settlementHold` carries the attempted and approved amounts until an approver
-  settles it; a `request.held` notification fires (see README, "Agent settlement tolerance").
+  detail's `settlementHold` carries the attempted and approved amounts until an owner settles it
+  (an approver shares the same ceiling); a `request.held` notification fires (see README, "Agent settlement tolerance").
 - Request numbers (`<FY>-<NNNN>`) come from a per-fiscal-year counter (migration 0004 in the Go
   server), so deleting a draft never frees its number. Journal entries are dated by the
   organisation's Pacific calendar day, not UTC.
 - Receipt uploads must carry the magic bytes of their declared type (PDF, PNG, JPEG, WebP, HEIC).
 - Known v1 parity: an approver may move `approved → fulfilling` through `/transition` without the
-  agent claiming a job; no purchasing job exists for that request, so an approver settles it by hand.
+  agent claiming the job, then settles it by hand. The job stays queued, hidden from agents, until the
+  request is sent back, cancelled or fulfilled.
 
 ## V0.3 foundation
 
@@ -1267,7 +1276,9 @@ Automatic mode detects the browser zone on load, focus, and visibility return, p
 
 `ClubSettings` also has `websiteIcon`, `notionIcon` and `driveIcon`: `''` for none, a built-in name (`LINK_ICONS` in `src/core/constants.ts`), or `upload:<when>` for a picture of the link's own. `PUT /api/club/settings` takes the first two; an icon left out, or sent back as `upload:…`, stays as it is. `PUT /api/club/link-icons/:link` (`website`, `notion` or `drive`) uploads one: PNG, JPG or WebP up to 5 MB, made into a PNG that fits 128 px, or an SVG up to 200 KB.
 
-`/api/club/welcome-pictures` is the set behind the words on the hello screen: at most 12, PNG, JPG or WebP up to 5 MB each, made into a JPG that fits 1920 px, each with `alt` (1 to 200 characters). `POST` adds one at the end. `PUT` takes `pictures` (`{id, alt}` in order) and `removed` (ids), which together must name every picture there is; otherwise someone else changed them and it is a 409 with nothing saved. Invitees can read them before they finish onboarding.
+`/api/club/welcome-pictures` holds up to 12 pictures behind the words on the hello screen. Each PNG, JPG or WebP can be up to 5 MB and is converted to a JPG that fits 1920 px. Each picture needs `alt` (1 to 200 characters after trimming). `POST` adds one at the end. Invitees can read them before they finish onboarding.
+
+`PUT` requires `base` (the original `{id, alt}` list in the order loaded) and `pictures` (the `{id, alt}` list to keep in the desired order). Together, `pictures` and the optional `removed` IDs must name each current picture exactly once. Edits to different pictures are merged. The server returns 409 and saves nothing if the IDs or original order no longer match, two editors chose different new words for the same picture, or someone changed the words on a picture being removed.
 
 Pictures are kept in the database (migration 0061) and only as the server made them (`server/internal/pictures`): a photo loses its metadata, and an SVG is rebuilt from a short list of drawing elements and attributes, without scripts, event handlers, style sheets, links, fonts, embedded images or anything from outside. They are served with `nosniff` and a policy that lets them load and run nothing. One is made at a time: an upload waits for its turn before any of its file is read (429 after 20 seconds), and the memory one took is given back before the next. One with a side over 16,384 pixels, or that could take more than about 200 MB of memory to read, is refused before its pixels are read. That is over 52 megapixels for a PNG, 26 for an interlaced or 16-bit PNG, a JPG or a WebP, and 14 for a progressive JPG (fewer still for an interlaced 16-bit PNG or a progressive JPG in CMYK or RGB).
 
@@ -1296,9 +1307,11 @@ See [org-calendar.md](org-calendar.md) and [programs.md](programs.md). Shared co
 OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
 
 - Officer or calendar:read/calendar:write service token: GET /api/orgcal/calendars;
-  GET /api/orgcal/events?from&to&cal (date range, to exclusive, maximum 366 days).
+  GET /api/orgcal/events?from&to&cal&mine (date range, to exclusive, maximum 366 days).
+  `mine=1` includes invitations to the caller and deadlines without invitees.
   OrgCalendarsResponse has `googleConnected` (org account connected and not revoked) and
-  `syncProblem` (needs reconnect or last pass failed); no email or error text.
+  `syncProblem` (needs reconnect, last pass failed, or a meeting is waiting to be sent again
+  after a failure); no email or error text.
 - Officer or calendar:write token: POST /api/orgcal/events; PATCH/DELETE /api/orgcal/events/:id.
   Internal/External only; locked Programs/Events return 403. Responses are {event} or {ok:true}.
   `rrule` accepts `RRULE:FREQ=DAILY|WEEKLY|MONTHLY` with optional INTERVAL=1..52, BYDAY
@@ -1306,6 +1319,14 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   `kind` is `meeting` (default) or `deadline`: a task due on one all-day date (`startsAt`
   YYYY-MM-DD, `endsAt` the next day, `allDay: true`). A deadline with a time, several days, a
   tentative range or an `rrule` is 400. OrgCalendarEvent always has `kind`.
+  Deadlines accept the same `invitees` and `sendInvites` as meetings. The default calendar
+  feed includes them as `org-deadlines` alongside club events, design and purchase deadlines,
+  and Buildspace weekly and mentor check-ins for every officer. Absences are opt-in.
+  Purchase drafts remain visible only to the requester and purchase approvers.
+  The feed marks delivered designs, bought,
+  reimbursed or closed purchases and completed check-ins with `done: true`.
+  An `email` invitee that is not of the form `name@example.org` is 400. So is a typed title
+  starting with `[Tentative] `, which marks a tentative range in Google.
   OrgCalendarEvent has nullable `seriesStartsAt`/`seriesEndsAt` (master DTSTART/DTEND). PATCH
   keeps a recurring series on its original date unless `moveSeriesStart: true`.
 - Officer: GET/POST /api/programs; PATCH/DELETE /api/programs/:id;
@@ -1313,7 +1334,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
 - Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks.
 - `manage_connections`, in the browser (agents and service tokens refused): GET
   /api/settings/org-google/status, navigation GET /api/settings/org-google/connect, OAuth
-  callback /auth/org-google/callback, DELETE /api/settings/org-google. These recheck the
+  callback /auth/org-google/callback, DELETE /api/settings/org-google (revokes the grant;
+  `grantKept: true` when it may remain). These recheck the
   permission from the DB; callback and disconnect recheck inside the write transaction.
   Others receive 403. The sign-ins are managed in **Settings** → **Google accounts** (`/settings#google-accounts`).
 - `manage_connections`, in the browser (Drive file storage, [Integrations](integrations.md#files-in-a-google-shared-drive)):

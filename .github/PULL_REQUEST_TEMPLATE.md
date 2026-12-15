@@ -18,11 +18,11 @@ Closes #<!-- issue number, or explain why no issue applies -->
 Run the commands in [CONTRIBUTING.md](https://github.com/cseed-org/officer-dashboard/blob/main/CONTRIBUTING.md). Mark items that apply and explain skipped checks.
 
 - [ ] Go formatting (`gofmt`) is clean.
-- [ ] `go vet ./...` and `go vet -tags dev ./...` pass.
+- [ ] `go vet ./...`, `go vet -tags dev ./...` and `golangci-lint` pass.
 - [ ] `go test ./...` and `go test -tags dev ./internal/api` pass.
 - [ ] Go release build with cgo and CI flags passes.
 - [ ] Root contract check passes (`npm run contract-check`; CI uses `node scripts/contract-check.mjs`).
-- [ ] Web `npm ci`, `npm run build` and `npx astro check` pass.
+- [ ] Web `npm ci`, `npm run lint`, `npm run build` and `npx astro check` pass.
 - [ ] Shared zod contracts and domain types are synchronized where changed.
 - [ ] New migrations use the next numbered SQL filename; tests use `store.MigrationCount()`.
 - [ ] Relevant local Playwright tests pass for UI changes.

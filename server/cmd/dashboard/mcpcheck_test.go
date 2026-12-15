@@ -10,14 +10,14 @@ import (
 	"testing"
 
 	"officerdashboard/internal/api"
-	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 func TestMCPCheckCommand(t *testing.T) {
 	var h http.Handler
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	defer ts.Close()
-	db, err := store.Open(t.TempDir() + "/d.db")
+	db, err := storetest.Open(t.TempDir() + "/d.db")
 	if err != nil {
 		t.Fatal(err)
 	}

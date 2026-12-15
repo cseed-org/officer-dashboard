@@ -992,6 +992,14 @@ export const FinanceQuery = z.object({
 });
 export type FinanceQuery = z.infer<typeof FinanceQuery>;
 
+const FinanceCategory = z.object({
+  account: AccountOption.pick({ id: true, code: true, name: true }),
+  budgetCents: NonNegCents,
+  spentCents: Cents,
+  committedCents: NonNegCents,
+  remainingCents: Cents,
+});
+
 /** GET /api/finance/summary — what officers see on /finance. */
 export const FinanceSummaryResponse = z.object({
   fiscalYear: FiscalYear,
@@ -1002,15 +1010,9 @@ export const FinanceSummaryResponse = z.object({
     committedCents: NonNegCents,
     remainingCents: Cents,
   }),
-  byCategory: z.array(
-    z.object({
-      account: AccountOption.pick({ id: true, code: true, name: true }),
-      budgetCents: NonNegCents,
-      spentCents: Cents,
-      committedCents: NonNegCents,
-      remainingCents: Cents,
-    }),
-  ),
+  byCategory: z.array(FinanceCategory),
+  /** With `fundId`: the all-funds budget lines, with every fund's figures, outside `totals` and `byCategory`. Else empty. */
+  allFunds: z.array(FinanceCategory),
   funds: z.array(
     FundOption.extend({ balanceCents: Cents, awardedCents: NonNegCents.nullable(), endDate: IsoDate.nullable() }),
   ),
@@ -1086,6 +1088,7 @@ export const StatementOfFunctionalExpensesReport = ReportMeta.extend({
 
 export const BudgetVsActualReport = ReportMeta.extend({
   report: z.literal('budget-vs-actual'),
+  /** `fund` null is an all-funds line. With `fundId` it comes last, with every fund's figures, outside `totals`. */
   rows: z.array(
     z.object({
       account: AccountRef,
@@ -1160,12 +1163,14 @@ export const BudgetLine = z.object({
   notes: z.string().nullable(),
 });
 export type BudgetLine = z.infer<typeof BudgetLine>;
-export const BudgetsResponse = z.object({ fiscalYear: FiscalYear, lines: z.array(BudgetLine) });
+/** `version` names the year's stored lines, all of them even with `fundId`: send it back with a save. */
+export const BudgetsResponse = z.object({ fiscalYear: FiscalYear, version: z.string(), lines: z.array(BudgetLine) });
 export type BudgetsResponse = z.infer<typeof BudgetsResponse>;
 
-/** PUT /api/finance/budgets (director) — replaces the whole fiscal year's budget. */
+/** PUT /api/finance/budgets (director) — replaces the whole fiscal year's budget: start from GET without `fundId`. */
 export const BudgetsUpsertRequest = z.object({
   fiscalYear: FiscalYear,
+  version: Id.optional().describe('The `version` these lines were edited from (GET budgets). 409 when the budget has changed since; without it, the save overwrites whatever is stored.'),
   lines: z
     .array(
       z.object({
@@ -1574,11 +1579,9 @@ export type ClubSettingsUpdate = z.infer<typeof ClubSettingsUpdate>;
 export const WelcomePicture = z.object({ id: Id, alt: z.string().min(1).max(200), url: z.string(), width: z.number().int().positive(), height: z.number().int().positive() });
 export type WelcomePicture = z.infer<typeof WelcomePicture>;
 export const WelcomePicturesResponse = z.object({ pictures: z.array(WelcomePicture).max(MAX_WELCOME_PICTURES) });
-/**
- * PUT /api/club/welcome-pictures: the order and words of the pictures, and the ones to remove. The two
- * lists name every picture there is; otherwise someone else changed them, and it is a 409.
- */
+/** The order and words the editor saw, the pictures to keep in their new order, and any removals. */
 export const WelcomePicturesPut = z.object({
+  base: z.array(z.object({ id: Id, alt: z.string().trim().min(1).max(200) })).max(MAX_WELCOME_PICTURES),
   pictures: z.array(z.object({ id: Id, alt: z.string().trim().min(1).max(200) })).max(MAX_WELCOME_PICTURES),
   removed: z.array(Id).max(MAX_WELCOME_PICTURES).optional(),
 });
@@ -1677,6 +1680,7 @@ export const CalendarWidgetUpdate = z.union([CalendarWidgetOptions, CalendarWidg
 export const CalendarFeedItem = z.object({
   id: Id, source: Id, type: z.string(), title: z.string(),
   date: z.string(), startsAt: IsoDateTime.nullable(), endsAt: IsoDateTime.nullable(), lumaUrl: z.string().nullable(), location: z.string().nullable(), href: z.string().startsWith('/'),
+  done: z.boolean().optional(),
   /** Optional one-line summary for the popover, e.g. "#2027-0004 · $45.00 · approved". */
   detail: z.string().nullable().optional(),
 });
@@ -2393,7 +2397,7 @@ export const OrgCalendarEvent = z.object({
 });
 export type OrgCalendarEvent = z.infer<typeof OrgCalendarEvent>;
 export const OrgCalendarsResponse = z.object({calendars: z.array(OrgCalendar), timezone: z.literal('America/Los_Angeles'), googleConnected: z.boolean(), syncProblem: z.boolean()});
-/** mine=1: only items that invite the caller (as themselves, a team or everyone). */
+/** mine=1 includes invitations to the caller and deadlines without invitees. */
 export const OrgEventsQuery = z.object({from: IsoDate, to: IsoDate, cal: z.string().optional(), mine: z.literal('1').optional()});
 export const OrgEventsResponse = z.object({events: z.array(OrgCalendarEvent), timezone: z.literal('America/Los_Angeles')});
 export const OrgEventResponse = z.object({event: OrgCalendarEvent});
@@ -2411,7 +2415,7 @@ export type Program = z.infer<typeof Program>;
 export const ProgramsResponse = z.object({programs: z.array(Program)});
 export const ProgramResponse = z.object({program: Program});
 export const ProgramTracksResponse = z.object({tracks: z.array(ProgramTrack)});
-/** needsReconnect: the org refresh token was revoked, or was issued by an OAuth client the dashboard no longer uses. lastSyncError: the last failed pass (null when healthy). */
+/** needsReconnect: the org refresh token was revoked, or was issued by an OAuth client the dashboard no longer uses. lastSyncError: the last pass failed, or a meeting is waiting to be sent again (null when healthy). */
 export const OrgGooglePush = z.object({
   /** Push is on: APP_URL is a public https origin and ORG_CALENDAR_PUSH isn't off. */
   enabled: z.boolean(),
@@ -2422,7 +2426,9 @@ export const OrgGooglePush = z.object({
 export const OrgGoogleStatus = z.object({redirectUri: z.url(), configured: z.boolean(), connected: z.boolean(), email: z.string().nullable(), needsReconnect: z.boolean(), lastSyncError: z.string().nullable(),
   push: OrgGooglePush, inbox: z.object({ lastImportAt: z.number().int().nullable() }),
   /** Until when Google's calendar usage limits hold back writes (Unix ms), else null. */
-  quotaLimitedUntil: z.number().int().nullable()});
+  quotaLimitedUntil: z.number().int().nullable(),
+  /** True only in a disconnect's answer: the grant may remain at Google (Drive uses or may use the account, or Google didn't confirm). */
+  grantKept: z.boolean().optional()});
 export type OrgGoogleStatus = z.infer<typeof OrgGoogleStatus>;
 /** Owners' view of file storage (server/internal/api/drive.go). Never carries tokens. */
 export const DriveStatus = z.object({
