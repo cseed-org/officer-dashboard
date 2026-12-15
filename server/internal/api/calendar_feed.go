@@ -18,6 +18,12 @@ type calendarWidgetOptions struct {
 	ShowWeekends bool     `json:"showWeekends"`
 }
 
+// Older settings predate the option to turn calendar deadlines off.
+type savedCalendarOptions struct {
+	calendarWidgetOptions
+	HasDeadlinesOption bool `json:"hasDeadlinesOption"`
+}
+
 func defaultCalendarOptions(purchaseApprover bool) calendarWidgetOptions {
 	return calendarWidgetOptions{"auto", store.DefaultCalendarSourceIDs(purchaseApprover), "source", true}
 }
@@ -32,8 +38,13 @@ func (c *Ctx) calendarWidgetGet() error {
 	}
 	out := defaultCalendarOptions(c.has(auth.ApprovePurchases))
 	if raw != "" {
-		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		saved := savedCalendarOptions{calendarWidgetOptions: out}
+		if err := json.Unmarshal([]byte(raw), &saved); err != nil {
 			return err
+		}
+		out = saved.calendarWidgetOptions
+		if !saved.HasDeadlinesOption {
+			out.Sources = append(out.Sources, "org-deadlines")
 		}
 	}
 	writeJSON(c.W, 200, out)
@@ -76,7 +87,7 @@ func (c *Ctx) calendarWidgetPut() error {
 	}); err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(out)
+	raw, _ := json.Marshal(savedCalendarOptions{out, true})
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		before, err := q.CalendarWidgetSettings(c.Context(), u.ID)
 		if err != nil {

@@ -34,6 +34,18 @@ func TestOrgCalendarDeadlines(t *testing.T) {
 		t.Fatal("deadline not listed as one:", string(listed.Raw))
 	}
 
+	feed := e.mustOK(e.get("/api/calendar/feed?start=2026-11-24&end=2026-11-26", who))
+	found = false
+	for _, v := range feed.list("items") {
+		item := v.(map[string]any)
+		if item["source"] == "org-deadlines" && item["date"] == "2026-11-25" && item["href"] == "/calendar?id="+id+"&m=2026-11" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Error("deadline missing from Home")
+	}
 	// Moving it keeps it a deadline; a title-only edit keeps the kind.
 	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"startsAt": "2026-11-27", "endsAt": "2026-11-28"}, who))
 	r = e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"title": "Grant report (final)"}, who))

@@ -22,7 +22,7 @@ func TestBuildspaceCalendarOptInDatesAndNotes(t *testing.T) {
 	}
 	path := "/api/calendar/feed?start=2027-03-08&end=2027-03-15"
 	defaults := e.mustOK(e.get("/api/me/calendar-widget", who))
-	if len(defaults.list("sources")) != 2 {
+	if len(defaults.list("sources")) != 3 {
 		t.Fatal(string(defaults.Raw))
 	}
 	feed := e.mustOK(e.get(path, who))

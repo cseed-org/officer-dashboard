@@ -48,6 +48,7 @@ type CalendarSource struct {
 
 var CalendarSources = []CalendarSource{
 	{ID: "events", Label: "Club events", Icon: "calendar", Hue: "blue", Load: loadCalendarEvents},
+	{ID: "org-deadlines", Label: "Calendar deadlines", Icon: "calendar", Hue: "coral", Load: loadCalendarDeadlines},
 	{ID: "design", Label: "Design deadlines", Icon: "pen", Hue: "amber", Load: loadCalendarDesign},
 	{ID: "purchase-deadlines", Label: "Purchase deadlines", Icon: "wallet", Hue: "green", PurchaseApproversByDefault: true, Load: loadPurchaseDeadlines},
 	{ID: "buildspace-absences", Label: "Buildspace + Launchpad absences", Icon: "user", Hue: "coral", DisabledByDefault: true, Load: loadBuildspaceAbsences},
@@ -111,6 +112,25 @@ func loadCalendarEvents(ctx context.Context, q *Queries, window CalendarRange) (
 	}
 	return out, rows.Err()
 }
+func loadCalendarDeadlines(ctx context.Context, q *Queries, window CalendarRange) ([]CalendarItem, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT id,title,starts_at,kind FROM org_cal_events
+ WHERE kind='deadline' AND deleted_at IS NULL AND starts_at>=? AND starts_at<? ORDER BY starts_at,id`, window.FirstDate, window.EndDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []CalendarItem{}
+	for rows.Next() {
+		var v CalendarItem
+		if err := rows.Scan(&v.ID, &v.Title, &v.Date, &v.Type); err != nil {
+			return nil, err
+		}
+		v.Href = "/calendar?id=" + url.QueryEscape(v.ID) + "&m=" + v.Date[:7]
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
 func loadCalendarDesign(ctx context.Context, q *Queries, window CalendarRange) ([]CalendarItem, error) {
 	rows, err := q.q.QueryContext(ctx, `SELECT id,title,due_date,type FROM design_requests WHERE due_date>=? AND due_date<? AND stage<>'delivered'
 		AND (event_id IS NULL OR event_id NOT IN (SELECT id FROM events WHERE status='cancelled')) ORDER BY due_date,id`, window.FirstDate, window.EndDate)
