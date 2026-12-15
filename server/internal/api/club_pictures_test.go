@@ -164,7 +164,7 @@ func TestWelcomePictures(t *testing.T) {
 
 	item := func(i int, alt string) map[string]any { return map[string]any{"id": id(i), "alt": alt} }
 	put := func(removed []string, items ...map[string]any) reply {
-		body := map[string]any{"pictures": items}
+		body := map[string]any{"base": list.list("pictures"), "pictures": items}
 		if removed != nil {
 			body["removed"] = removed
 		}
@@ -255,4 +255,34 @@ func TestAPictureIsNotReadBeforeItsTurn(t *testing.T) {
 			t.Errorf("%s: %d after its turn", c.path, code)
 		}
 	}
+}
+
+func TestWelcomePicturesTwoEditors(t *testing.T) {
+	e := newEnv(t)
+	admin := e.as("user-leadership")
+	const path = "/api/club/welcome-pictures"
+	for _, alt := range []string{"First", "Second"} {
+		e.mustOK(e.do("POST", path, upload("image/png", pictureFile(t, 20, 10), map[string]string{"alt": alt}), admin))
+	}
+	a := e.mustOK(e.get(path, admin))
+	b := e.mustOK(e.get(path, admin))
+	save := func(base reply, first, second string) reply {
+		return e.do("PUT", path, map[string]any{
+			"base": base.list("pictures"),
+			"pictures": []any{
+				map[string]string{"id": base.str("pictures", 0, "id"), "alt": first},
+				map[string]string{"id": base.str("pictures", 1, "id"), "alt": second},
+			},
+		}, admin)
+	}
+	e.mustOK(save(a, "A's words", "Second"))
+	e.mustOK(save(b, "First", "B's words"))
+	got := e.mustOK(e.get(path, admin))
+	if got.str("pictures", 0, "alt") != "A's words" || got.str("pictures", 1, "alt") != "B's words" {
+		t.Fatalf("expected both edits, got %q and %q", got.str("pictures", 0, "alt"), got.str("pictures", 1, "alt"))
+	}
+	expectStatus(t, "same picture", save(b, "Other words", "Second"), 409)
+	expectStatus(t, "old order", e.do("PUT", path, map[string]any{
+		"base": []any{got.at("pictures", 1), got.at("pictures", 0)}, "pictures": got.list("pictures"),
+	}, admin), 409)
 }

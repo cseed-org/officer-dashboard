@@ -341,7 +341,7 @@ func TestAuthAndUploadRoutesAreRateLimitedPerIP(t *testing.T) {
 	admin.remote = "198.51.100.20:1"
 	expectStatus(t, "a link icon", e.do("PUT", "/api/club/link-icons/notion", upload("image/png", "x", nil), admin), 429)
 	expectStatus(t, "a welcome picture", e.do("POST", "/api/club/welcome-pictures", upload("image/png", "x", nil), admin), 429)
-	expectStatus(t, "their order", e.do("PUT", "/api/club/welcome-pictures", map[string]any{"pictures": []any{}}, admin), 200)
+	expectStatus(t, "their order", e.do("PUT", "/api/club/welcome-pictures", map[string]any{"base": []any{}, "pictures": []any{}}, admin), 200)
 	// Ordinary API reads are not limited.
 	for i := 0; i < 5; i++ {
 		expectStatus(t, "reads", e.get("/api/requests/"+id, actor{cookie: e.login("user-priya"), remote: "198.51.100.20:1"}), 200)
