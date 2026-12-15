@@ -81,8 +81,8 @@ requests.
 
 The **Calendar deadlines** source (`org-deadlines`) links each deadline to its item on Calendar.
 Calendar loads these through the organization calendar, so they appear once.
-Delivered design requests and completed check-ins stay visible with a **Done** label.
-Manual calendar deadlines have no completion state.
+Completed calendar deadlines, delivered design requests and completed check-ins stay visible
+with a **Done ·** label. Open a calendar deadline to mark it done or reopen it.
 
 **Purchase deadlines** (`purchase-deadlines`, wallet icon, green) shows requests with a
 `needed by` date. Only the requester and purchase approvers see drafts. Denied and

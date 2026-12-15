@@ -437,7 +437,7 @@ const orgEvent = (over: Partial<OrgCalendarEvent>): OrgCalendarEvent => ({
   id: 'm1', calendarKey: 'internal', title: 'Sync', description: '', location: '', startsAt: '2027-03-10T10:00:00-08:00', endsAt: '2027-03-10T11:00:00-08:00',
   allDay: false, tentativeFrom: null, tentativeTo: null, rrule: null, seriesStartsAt: null, seriesEndsAt: null, reminders: [], sendInvites: false, invitees: [], sourceKind: 'manual', sourceId: null, sourceHref: null,
   googleEventId: null, googleEtag: null, createdBy: null, updatedBy: null, createdAt: 0, updatedAt: 0,
-  origin: 'dashboard', organizerEmail: null, guestsCanInvite: false, attendees: [], myStatus: null, kind: 'meeting', ...over,
+  origin: 'dashboard', organizerEmail: null, guestsCanInvite: false, attendees: [], myStatus: null, kind: 'meeting', done: false, ...over,
 });
 
 test('org calendar: RSVP buttons only where the server accepts an answer', () => {

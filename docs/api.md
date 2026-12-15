@@ -1318,12 +1318,15 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   (weekly only) and one of UNTIL/COUNT=1..500; anything else is 400 (see org-calendar.md).
   `kind` is `meeting` (default) or `deadline`: a task due on one all-day date (`startsAt`
   YYYY-MM-DD, `endsAt` the next day, `allDay: true`). A deadline with a time, several days, a
-  tentative range or an `rrule` is 400. OrgCalendarEvent always has `kind`.
+  tentative range or an `rrule` is 400. OrgCalendarEvent always has `kind` and boolean `done`.
+  PATCH accepts `done` only for deadlines (400 on meetings). It defaults to false and resets
+  when a deadline becomes a meeting. Sending only `done` preserves `sendInvites` for all callers,
+  including tokens and agents, and sends no Google update or email.
   Deadlines accept the same `invitees` and `sendInvites` as meetings. The default calendar
   feed includes them as `org-deadlines` alongside club events, design and purchase deadlines,
   and Buildspace weekly and mentor check-ins for every officer. Absences are opt-in.
   Purchase drafts remain visible only to the requester and purchase approvers.
-  The feed marks delivered designs, bought,
+  The feed marks completed calendar deadlines, delivered designs, bought,
   reimbursed or closed purchases and completed check-ins with `done: true`.
   An `email` invitee that is not of the form `name@example.org` is 400. So is a typed title
   starting with `[Tentative] `, which marks a tentative range in Google.
