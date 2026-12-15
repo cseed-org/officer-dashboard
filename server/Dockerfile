@@ -18,6 +18,7 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
+COPY src/core /src/src/core
 COPY scripts/third-party-licenses.mjs scripts/third-party-licenses.astro.mjs /src/scripts/
 RUN npm run build -- --config ../scripts/third-party-licenses.astro.mjs
 

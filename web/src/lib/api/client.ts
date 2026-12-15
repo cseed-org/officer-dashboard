@@ -1,7 +1,7 @@
 import { savingForm } from '../unsaved';
 /**
  * The UI's only way to reach the backend. Every call is named by an ENDPOINTS key from
- * web/src/lib/contracts.ts (the hand-synced copy of the canonical src/core/contracts.ts),
+ * src/core/contracts.ts (web/src/lib/contracts.ts re-exports it),
  * so the path, method, body and response types all come from the contract, and responses
  * are validated with the contract's zod schema (contract drift
  * shows up as a ContractError instead of a blank page).

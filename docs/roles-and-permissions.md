@@ -71,7 +71,7 @@ officer **team/committee** (`profile.team`), chosen from the list in `web/src/li
 ## Permissions
 
 The list is fixed in `server/internal/auth/permissions.go` and mirrored as `Permission`
-in both `contracts.ts` files. Every signed-in, active officer can read the dashboard and do
+in `src/core/contracts.ts`. Every signed-in, active officer can read the dashboard and do
 the everyday work (events, contacts, programs, Launchpad register, design requests, their
 own purchase requests, profile and calendar); the permissions add the rest.
 

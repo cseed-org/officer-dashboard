@@ -34,8 +34,8 @@ Commit them with their source. CI fails when one is stale.
 2. The handler, in its feature's file in `server/internal/api/`.
 3. New SQL: a typed method in `server/internal/store/`, and a migration if the schema changes.
 4. `src/core/contracts.ts`: the schemas and the `ENDPOINTS` entry. Scripts read the entry by line:
-   keep `name: { method: 'GET', path: '/api/things/:id'` on one. Copy both to
-   `web/src/lib/contracts.ts`, which has web-only additions to keep.
+   keep `name: { method: 'GET', path: '/api/things/:id'` on one.
+   `web/src/lib/contracts.ts` re-exports both.
 5. `scripts/contract-check.mjs`: call it, refusals included.
 6. Go tests: who may call it, who may not.
 7. `docs/api.md` or the feature's guide, and its row in `docs/security/route-authorization.md`.
