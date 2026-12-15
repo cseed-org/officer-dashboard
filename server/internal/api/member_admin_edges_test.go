@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -271,11 +272,11 @@ func TestMemberDeleteNamesAnEarlierRemoval(t *testing.T) {
 // The daily sync alone could take a day to notice a late delete or to drop the copy.
 func TestMemberUpkeepSyncsOnceAfterAnUndoThatKeptItsCopy(t *testing.T) {
 	e, _, p, owner := undoneEarly(t)
-	pulls := 0
+	var pulls atomic.Int32
 	count := func(answer bool) {
 		p.on(func(w http.ResponseWriter, b string, pass func()) bool {
 			if strings.Contains(b, "FROM People") {
-				pulls++
+				pulls.Add(1)
 				if !answer {
 					panic(http.ErrAbortHandler)
 				}
@@ -286,31 +287,31 @@ func TestMemberUpkeepSyncsOnceAfterAnUndoThatKeptItsCopy(t *testing.T) {
 	count(true)
 	e.clock = e.clock.Add(14 * time.Minute)
 	e.srv.MemberUpkeep(context.Background())
-	if pulls != 0 {
+	if pulls.Load() != 0 {
 		t.Fatal("synced while the delete can still run")
 	}
 	e.clock = e.clock.Add(2 * time.Minute)
 	e.srv.MemberUpkeep(context.Background())
-	if pulls == 0 || savedCopies(e) != "none" || e.mustOK(e.get("/api/members/m-priya", owner)).at("removal") != nil {
-		t.Fatalf("not settled after %d reads: %s", pulls, savedCopies(e))
+	if pulls.Load() == 0 || savedCopies(e) != "none" || e.mustOK(e.get("/api/members/m-priya", owner)).at("removal") != nil {
+		t.Fatalf("not settled after %d reads: %s", pulls.Load(), savedCopies(e))
 	}
-	pulls = 0
+	pulls.Store(0)
 	e.srv.MemberUpkeep(context.Background())
-	if pulls != 0 {
+	if pulls.Load() != 0 {
 		t.Error("synced again with nothing to settle")
 	}
 
 	// When Cloudflare doesn't answer, the daily sync takes over: no retry every few minutes.
 	e, _, p, _ = undoneEarly(t)
-	pulls = 0
+	pulls.Store(0)
 	count(false)
 	e.clock = e.clock.Add(16 * time.Minute)
 	e.srv.MemberUpkeep(context.Background())
-	first := pulls
+	first := pulls.Load()
 	e.clock = e.clock.Add(5 * time.Minute)
 	e.srv.MemberUpkeep(context.Background())
-	if first == 0 || pulls != first {
-		t.Errorf("%d reads, then %d", first, pulls-first)
+	if first == 0 || pulls.Load() != first {
+		t.Errorf("%d reads, then %d", first, pulls.Load()-first)
 	}
 }
 
@@ -328,10 +329,10 @@ func TestMemberDeleteWaitsForALostUndo(t *testing.T) {
 	if r.Status != 502 || !strings.Contains(r.str("error", "message"), "could not be read") {
 		t.Errorf("unread: %d %s", r.Status, r.Raw)
 	}
-	late := ""
+	var late atomic.Value
 	p.on(func(w http.ResponseWriter, b string, pass func()) bool {
 		if strings.Contains(b, "INSERT INTO People") {
-			late = b
+			late.Store(b)
 			panic(http.ErrAbortHandler)
 		}
 		return false
@@ -345,7 +346,7 @@ func TestMemberDeleteWaitsForALostUndo(t *testing.T) {
 	if r.Status != 409 || !strings.Contains(r.str("error", "message"), "11:16 AM") || savedCopies(e) == "none" {
 		t.Fatalf("%d %s", r.Status, r.Raw)
 	}
-	d1.later(late)
+	d1.later(late.Load().(string))
 	e.clock = e.clock.Add(15 * time.Minute)
 	e.mustOK(e.deleteMember("m-priya", body, owner))
 	if d1.person("m-priya") != 0 {

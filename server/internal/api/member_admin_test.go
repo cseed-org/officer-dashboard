@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +23,9 @@ type fakeD1 struct {
 	*httptest.Server
 	t  *testing.T
 	db *sql.DB
+	// mu is held while a request is served. A test needs it to change a field after a request that
+	// nothing answered; an answer already orders the two.
+	mu sync.Mutex
 	// refuse answers a statement containing this text with HTTP 400 and reason, as D1 does.
 	refuse, reason string
 	// lose runs a request containing this text and then drops the connection without an answer.
@@ -76,6 +80,8 @@ func (f *fakeD1) serve(w http.ResponseWriter, r *http.Request) {
 	if statements == nil {
 		statements = []cloudflare.Statement{body.Statement}
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	lose := f.deaf
 	atomic := f.atomic && len(statements) > 1 && !f.deaf
 	if atomic {
@@ -446,7 +452,9 @@ func TestMemberRemoveWhenD1Fails(t *testing.T) {
 	// D1 can't be reached at all.
 	d1.deaf = true
 	expectStatus(t, "unreachable", e.post("/api/members/m-priya/remove", map[string]any{}, owner), 502)
+	d1.mu.Lock()
 	d1.deaf = false
+	d1.mu.Unlock()
 	unchanged("unreachable")
 
 	// The delete ran but its answer was lost: the read-back confirms it.
