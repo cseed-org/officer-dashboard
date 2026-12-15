@@ -256,6 +256,7 @@ test('a fresh link keeps the invite’s emails; Edit invite details refuses to r
   await page.locator('#invite-details [data-invite-edit]').click();
   const edit = openDialog(page);
   await expect(edit.locator('#inv-edit-school-hint')).toContainText('It can be changed, not removed');
+  await expect(edit.locator('[data-invite-edit-school-email]')).toHaveValue(email);
   await edit.locator('[data-invite-edit-school-email]').fill('');
   let patched = 0;
   page.on('request', (r) => {

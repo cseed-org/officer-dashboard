@@ -120,6 +120,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(openDialog(page).getByRole('tab', { name: 'Manage', exact: true })).toHaveCount(0);
   await expect(openDialog(page).getByRole('button', { name: 'Deactivate officer' })).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/person=/); // closing goes Back: not once the page has been left
   await page.goto('about:blank'); // leave first: a late 401 would send the next page to sign-in
   await page.context().clearCookies();
   await devLogin(page, 'officer');

@@ -112,6 +112,7 @@ test.afterEach(async ({ page }) => {
 test('with the sync not configured, a coordinator sees it off and nothing claims to change Cloudflare', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
+  await page.goto('about:blank'); // Home asks for the same address, and its answer goes when the page does
   // Read at once: the browser drops a response's text when the page moves on.
   const status = page.waitForResponse((r) => r.url().endsWith('/api/admin/access-sync')).then((r) => r.json());
   await page.goto('/officers');

@@ -17,8 +17,9 @@ func cachedStatementCount(d *DB) int {
 // Roster-derived scopes must have fixed SQL text: the cache is keyed by that text and
 // retains every distinct statement until the database closes.
 func TestBuildspaceStatementCacheConstantAcrossRosterGrowth(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	d, err := Open(filepath.Join(t.TempDir(), "cache.db"))
+	d, err := OpenReady(filepath.Join(t.TempDir(), "cache.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,8 +55,9 @@ func TestBuildspaceStatementCacheConstantAcrossRosterGrowth(t *testing.T) {
 // The delivered-page limit is a bound argument too, so alternate page sizes share one
 // statement for each cursor shape instead of adding another permanent cache entry.
 func TestDesignDeliveredStatementCacheConstantAcrossPageSizes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	d, err := Open(filepath.Join(t.TempDir(), "cache.db"))
+	d, err := OpenReady(filepath.Join(t.TempDir(), "cache.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +77,7 @@ func TestDesignDeliveredStatementCacheConstantAcrossPageSizes(t *testing.T) {
 }
 
 func TestActivityIDScopeQueryPlansUseIndexes(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	for _, tc := range []struct {
 		column string

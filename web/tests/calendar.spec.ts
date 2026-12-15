@@ -531,7 +531,8 @@ test('calendar: the event popover opens beside its item and closes on Close, Esc
     await expect(card).toContainText('Room 12');
     await expect(card).toContainText('Bring the poster drafts.');
     for (const name of ['Edit', 'Delete', 'Copy link', 'Close']) await expect(card.getByRole('button', { name, exact: true })).toBeVisible();
-    // No side drawer: a card beside the item, or a bottom sheet on a phone.
+    // No side drawer: a card beside the item, or a bottom sheet on a phone. It slides in first.
+    await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const c = (await card.boundingBox())!;
     const vp = page.viewportSize()!;
     if (phone(info.project.name)) {
@@ -744,7 +745,8 @@ test('calendar: Create offers an event or a deadline; a deadline is a flagged da
   await create.click();
   const menu = page.getByRole('menu', { name: 'Create' });
   await expect(menu.getByRole('menuitem')).toHaveText([/^Event/, /^Deadline \/ task/]);
-  // Escape closes the menu and returns to the button.
+  // Escape closes the menu and returns to the button. The menu hears it once it has the focus.
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(create).toBeFocused();
@@ -888,7 +890,7 @@ test('calendar: phones switch between agenda, a three-day week and a month of do
     const listed = month.locator('.oc-ag-i', { hasText: m.title });
     await expect(listed).toBeVisible();
     await listed.click();
-    await expect(page.locator('dialog#orgcal-item').getByRole('heading', { name: m.title })).toBeVisible();
+    await expect(page.locator('dialog#orgcal-item').getByRole('heading', { name: m.title })).toBeFocused();
     await page.keyboard.press('Escape');
     expect(await overflow(page)).toEqual([]);
     // Create starts on the picked day.

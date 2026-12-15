@@ -419,6 +419,7 @@ test.describe('Live client', () => {
       client.handle('hello', { conn: 'c1', user: { id: 'me', name: 'Me', avatarUrl: null } });
     });
     test.afterEach(async () => {
+      if (!off) return;
       off();
       await new Promise((r) => setTimeout(r, 20));
       client.close();

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 // Plan §7, worked through: a backup is restored under a live group. The restored database
@@ -76,7 +77,7 @@ func TestRestoredOlderDatabaseNeitherRemovesNorRegrants(t *testing.T) {
 func TestEmptyDatabaseAgainstALiveGroupRemovesNobody(t *testing.T) {
 	e := newEnv(t)
 	e.started(five)
-	fresh, err := store.Open(t.TempDir() + "/empty.db")
+	fresh, err := storetest.Open(t.TempDir() + "/empty.db")
 	if err != nil {
 		t.Fatal(err)
 	}

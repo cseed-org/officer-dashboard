@@ -10,6 +10,7 @@ import (
 // held, every person untouched; then each roster change that can change who belongs in the
 // Access group bumps the generation, and other edits don't.
 func TestAccessSyncMigrationAddsOnlyStateAndTriggers(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0040")
 	must(`INSERT INTO subteams VALUES('team-events','Events')`)
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active,access_email) VALUES
@@ -70,7 +71,8 @@ func TestAccessSyncMigrationAddsOnlyStateAndTriggers(t *testing.T) {
 
 // F-9: the snapshot's expired-invite check uses the audit index, not a scan of the audit log.
 func TestAccessPeopleQueryUsesTheAuditIndex(t *testing.T) {
-	db, err := Open(t.TempDir() + "/plan.db")
+	t.Parallel()
+	db, err := OpenReady(t.TempDir() + "/plan.db")
 	if err != nil {
 		t.Fatal(err)
 	}

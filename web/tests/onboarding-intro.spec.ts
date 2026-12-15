@@ -192,7 +192,8 @@ test('Escape during the glide freezes the word and takes a short fade', async ({
   const held = await page.locator('[data-wi-word]').boundingBox();
   await page.clock.runFor(200);
   expect(await page.locator('[data-wi-word]').boundingBox()).toEqual(held);
-  await page.clock.runFor(310);
+  // The fade is 500 ms; the frame that reaches its end and the one after it take up to 16 ms each.
+  await page.clock.runFor(312);
   await expect(overlay(page)).toHaveCount(0);
 });
 
@@ -264,8 +265,9 @@ test('all 15 languages render in the glass, with no mark clipped', async ({ page
   await page.waitForFunction(() => (window as { __wiReady?: boolean }).__wiReady === true);
   // The installed clock still runs in real time: stop it, so each language stays until the next step.
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 50);
-  // Hold the stand-in still so the two screenshots of each language differ only in the type.
-  await page.addStyleTag({ content: '.wi-standin {animation-play-state: paused !important;}' });
+  // Keep the stand-in at one place and the moving light off, so the two screenshots of each language
+  // differ only in the type: on a slow machine the light is drawn beside its letters.
+  await page.addStyleTag({ content: '.wi-standin {animation: none !important;} .wi-sheen {display: none !important;}' });
   const band = page.locator('[data-wi-greeting]');
   const seen: string[] = [];
   const bandH = await band.evaluate((e) => e.getBoundingClientRect().height);

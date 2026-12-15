@@ -37,6 +37,7 @@ const anonymous = `CASE WHEN email LIKE 'removed-%@removed.invalid' THEN 'erased
 
 // A row can hold several registrations of more than one person: only the member's go.
 func TestEraseSplitsARowOfTwoPeople(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-ada", "Ada", "Lovell", "ada@uw.example", "house@home.example")
 	e.attach("ev-1", guest("ada@uw.example", "Ada Lovell", "g-1", 50), guest("house@home.example", "Ada Lovell", "g-2", 0))
@@ -65,6 +66,7 @@ func TestEraseSplitsARowOfTwoPeople(t *testing.T) {
 
 // A guest with their name whom nobody asked about, or said no to, is somebody else.
 func TestEraseLeavesARejectedGuest(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-ada", "Ada", "Lovell", "ada@uw.example", "")
 	e.attach("ev-1", guest("al@mail.example", "Ada Lovell", "g-1", 50))
@@ -86,6 +88,7 @@ func TestEraseLeavesARejectedGuest(t *testing.T) {
 // An attendee who was the member goes, also one without visits; one who is somebody else too only
 // loses the member's name.
 func TestEraseCleansUpAttendees(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.attach("ev-1", guest("desk@home.example", "Grace Okafor", "g-1", 50))
 	e.attach("ev-2", guest("desk@home.example", "Ada Lovell", "g-2", 50))
@@ -101,6 +104,7 @@ func TestEraseCleansUpAttendees(t *testing.T) {
 
 // Every answer of an erased guest stays an answer from someone who came, once.
 func TestEraseKeepsSurveyMatches(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-ada", "Ada", "Lovell", "ada@uw.example", "ada@home.example")
 	e.attach("ev-1", guest("ada@uw.example", "Ada Lovell", "g-1", 50), guest("ada@home.example", "Ada Lovell", "g-2", 0), guest("bo@mail.example", "Bo", "g-3", 50))
@@ -123,6 +127,7 @@ func TestEraseKeepsSurveyMatches(t *testing.T) {
 
 // An address that D1 gave them for a while is in no edit, only where visits changed hands.
 func TestMemberAuditEmailsFollowTheVisits(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-ida", "Ida", "Moss", "shared@uw.example", "")
 	e.attach("ev-1", guest("old@home.example", "Ada Lovell", "g-1", 50), guest("shared@uw.example", "Ada Lovell", "g-2", 50), guest("bo@mail.example", "Bo", "g-3", 50))
@@ -144,6 +149,7 @@ func TestMemberAuditEmailsFollowTheVisits(t *testing.T) {
 }
 
 func TestErasedGuestsAndHostsStayAway(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.exec(`INSERT INTO erased_guests(luma_guest_id) VALUES('g-1')`)
 	e.exec(`INSERT INTO erased_hosts(event_id,host_id) VALUES('ev-1','h-1')`)
@@ -162,6 +168,7 @@ func TestErasedGuestsAndHostsStayAway(t *testing.T) {
 
 // While a removal can be undone its history waits; once it can't, the address decides.
 func TestMoveMisplacedWaitsForUndo(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-ada", "Ada", "Lovell", "ada@uw.example", "")
 	e.attach("ev-1", guest("ada@uw.example", "Ada Lovell", "g-1", 50))
@@ -181,6 +188,7 @@ func TestMoveMisplacedWaitsForUndo(t *testing.T) {
 
 // The plan only reads, and Erase changes nothing that isn't in it.
 func TestErasePlanNamesSomeoneElsesRemovedMember(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-ada", "Ada", "Lovell", "ada@uw.example", "")
 	e.attach("ev-1", guest("ada@uw.example", "", "g-1", 50))
@@ -200,6 +208,7 @@ func TestErasePlanNamesSomeoneElsesRemovedMember(t *testing.T) {
 // order, Delete loses nobody else's registration without showing it, and leaves nothing of the
 // deleted member that it doesn't name.
 func TestEraseRandomHistories(t *testing.T) {
+	t.Parallel()
 	type reg struct{ event, email, name string }
 	for seed := range uint64(25) {
 		rnd := rand.New(rand.NewPCG(seed, 7))

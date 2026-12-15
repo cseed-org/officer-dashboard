@@ -13,6 +13,7 @@ import (
 	"officerdashboard/internal/accesssync/accessfake"
 	"officerdashboard/internal/seed"
 	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 const syncGroup = "3f2c1a9e-0000-4000-8000-00000000abcd"
@@ -106,7 +107,7 @@ func TestServeRefusesAPartialAccessSyncConfiguration(t *testing.T) {
 
 func syncDB(t *testing.T) string {
 	path := filepath.Join(t.TempDir(), "plan.db")
-	db, err := store.Open(path)
+	db, err := storetest.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

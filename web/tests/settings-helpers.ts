@@ -34,6 +34,8 @@ export async function openSection(page: Page, name: string | RegExp) {
   const button = settingsDialog(page).locator('.fold-btn').filter({ has: page.locator('.fold-title', { hasText: name }) }).first();
   if ((await button.getAttribute('aria-expanded')) === 'false') await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
+  // It slides open: a press on what is in it could land beside it.
+  await button.evaluate((el) => Promise.all(el.closest('.fold')!.querySelector('.fold-wrap')!.getAnimations().map((a) => a.finished)));
   return button;
 }
 

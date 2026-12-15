@@ -22,7 +22,8 @@ go vet ./...
 go vet -tags dev ./...
 golangci-lint run --new-from-rev=origin/main # v2.16.0; CI runs it on Linux
 go test ./...
-go test -tags dev ./internal/api ./cmd/...
+go test -tags dev -run '^(TestDev|TestCalendarCopyLiveCheck|TestP2AnonymousRouteMatrix|TestRouteAuthorizationMatrix)' ./internal/api
+go test -tags dev ./cmd/...
 CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_SHA::7}" -o /tmp/dashboard ./cmd/dashboard
 ```
 
@@ -66,7 +67,11 @@ python3 -m unittest discover -s scripts -p "test_*.py" -v
 
 Follow the [design specification](web/design/spec.md). Include screenshots at desktop 1440px and phone 390px in both light and dark themes.
 
-Playwright lives in `web/tests/`. CI runs browser-independent unit/security-link tests and selected Compose tests (shared contracts, Home speed, officer calendars, the dashboard tour, Member Delete and profiles); run the full suite locally. After following the development guide to start a seeded backend and configure the frontend proxy, run from `web/`:
+Playwright lives in `web/tests/`. Pull requests run the tests that need no page and a few Compose tests (Home speed, the content security policy, officer calendars, the dashboard tour, Member Delete and profiles). `e2e-nightly.yml` runs every spec each night on phone, tablet and desktop; to run it on your branch: `gh workflow run e2e-nightly.yml --ref <branch>`. A test that fails runs once more, and is listed as flaky if it then passes. It is not a required check.
+
+A new spec file runs there by itself. If it needs another server than the built site with an unkeyed dev sign-in, name it in `web/tests/setups.ts`. Tests in `web/tests/quarantine.json` run and are reported, but do not fail the run. That list only gets shorter: fix a failing test instead of adding it.
+
+Locally, run the files you changed. After following the development guide to start a seeded backend and configure the frontend proxy, run from `web/`:
 
 ```sh
 npm ci --prefix ..

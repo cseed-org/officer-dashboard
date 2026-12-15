@@ -1,9 +1,17 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { ApiError as BrowserApiError } from '../src/lib/contracts';
 import { ApiError as CanonicalApiError } from '../../src/core/contracts';
 import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesSearch, thisWeek } from '../src/lib/design';
 import type { CalendarFeedItem, DesignRequestItem } from '../src/lib/contracts';
-import { isGradMonth, isLinkedIn } from '../src/lib/profileRules';
+import { isEmail, isGradMonth, isLinkedIn } from '../src/lib/profileRules';
+import { LINK_ICONS } from '../src/core/constants';
+import { findLinkIcons, hasDarkIcon, isBrandIcon } from '../src/lib/linkIcons';
+import { pictureProblem } from '../src/lib/pictures';
+import { weekSlot } from '../src/lib/calendar';
+import { dollars } from '../src/lib/format';
+import { parseInvites } from '../src/ui/views/buildspace/launchpad';
+import { auditHref } from '../src/ui/widgets/activity/audit';
 import { normalizeHref } from '../src/lib/routes';
 import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../src/lib/records';
 import { sanitizeResults } from '../src/lib/search';
@@ -24,9 +32,10 @@ const O = 'http://localhost:4340';
 
 test('M-012: API failures including oversized MCP bodies match both contracts', () => {
   for (const code of ['bad_request', 'unauthenticated', 'forbidden', 'not_found', 'conflict', 'invalid_transition', 'import_failed', 'internal', 'onboarding_required', 'over_tolerance', 'archived', 'rate_limited', 'not_configured', 'too_large']) {
-    const body = { error: { code, message: 'Server failure' } };
-    expect(BrowserApiError.safeParse(body).success, code).toBe(true);
-    expect(CanonicalApiError.safeParse(body).success, code).toBe(true);
+    for (const error of [{ code, message: 'Server failure' }, { code, message: 'Server failure', details: {} }]) {
+      expect(BrowserApiError.safeParse({ error }).success, code).toBe(true);
+      expect(CanonicalApiError.safeParse({ error }).success, code).toBe(true);
+    }
   }
 });
 
@@ -715,4 +724,64 @@ test('an event form’s date and times: same day, past midnight, or an end date 
   expect(startsOf({ ...blankWhen, starts: '18:00' })).toBe('');
   expect(endsOf({ ...blankWhen, ends: '20:00' })).toBe('');
   expect(endsOf({ ...blankWhen, date: '2027-03-12', starts: '18:00', ends: '20:00', long: true })).toBe('');
+});
+
+test('M-099: whole dollars round negative magnitudes symmetrically without negative zero', () => {
+  expect(dollars(-40)).toBe('$0'); expect(dollars(-150)).toBe('-$2'); expect(dollars(150)).toBe('$2');
+});
+test('M-126: week slots cover both rows at partial half-hour boundaries and clip', () => {
+  const slot = (a: string, b: string) => weekSlot('2026-11-18T' + a + ':00-08:00', '2026-11-18T' + b + ':00-08:00', 9, 21);
+  expect(slot('09:45', '10:15')).toEqual({ start: 1, len: 2 }); expect(slot('09:55', '10:05')).toEqual({ start: 1, len: 2 });
+  expect(slot('08:45', '09:15')).toEqual({ start: 0, len: 1 }); expect(slot('20:45', '21:15')).toEqual({ start: 23, len: 1 });
+  expect(slot('09:00', '10:00')).toEqual({ start: 0, len: 2 });
+});
+test('M-115: address-book lists preserve display names and quoted commas', () => {
+  expect(parseInvites('Ada Lovelace <ada@uw.example>\nA <a@uw.example>; B <b@uw.example>\n"Lovelace, Ada" <other@uw.example>').map((r) => [r.email, r.name, r.state])).toEqual([
+    ['ada@uw.example', 'Ada Lovelace', 'valid'], ['a@uw.example', 'A', 'valid'], ['b@uw.example', 'B', 'valid'], ['other@uw.example', 'Lovelace, Ada', 'valid'],
+  ]);
+});
+test('M-120: profile email validation mirrors the Go email vocabulary', () => {
+  for (const email of ['ada@uw.example', 'first.last+tag@sub.uni.ac.uk', "o'neil@x.org", 'a_b@x.org']) expect(isEmail(email), email).toBe(true);
+  for (const email of ['jo!e@x.com', 'ana@uni.ac.k1', 'é@x.org', '.a@x.org', 'a..b@x.org', "a'@x.org"]) expect(isEmail(email), email).toBe(false);
+});
+test('M-072: audit links distinguish purchase, design and child records', () => {
+  expect(auditHref({ entityType: 'purchase_request', entityId: 'p' })).toBe('/finance?id=p');
+  expect(auditHref({ entityType: 'design_request', entityId: 'd' })).toBe('/design?id=d');
+  expect(auditHref({ entityType: 'design_request_comment', entityId: 'c' })).toBeNull();
+  expect(auditHref({ entityType: 'design_request_file', entityId: 'f' })).toBeNull();
+});
+
+/** The icons of the club links (Settings > Club links). */
+const iconDir = existsSync('public/link-icons') ? 'public/link-icons' : 'web/public/link-icons';
+test('every built-in icon has a file, the black logos a second one, and no file is left over', () => {
+  const files = LINK_ICONS.flatMap((n) => [`${n}.svg`, ...(hasDarkIcon(n) ? [`${n}-dark.svg`] : [])]);
+  expect(readdirSync(iconDir).filter((f) => f.endsWith('.svg')).sort()).toEqual(files.sort());
+  expect(LINK_ICONS.filter(hasDarkIcon)).toEqual(['notion', 'github']);
+  expect(LINK_ICONS.filter((n) => !isBrandIcon(n))).toEqual(['link', 'website', 'folder', 'document', 'form', 'calendar', 'event', 'people', 'video']);
+  for (const f of files) {
+    const svg = readFileSync(`${iconDir}/${f}`, 'utf8');
+    expect(svg, f).toMatch(/^<svg [^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"[^>]*>[\s\S]+<\/svg>\r?\n$/);
+    // Drawings only: nothing that runs, and nothing fetched from elsewhere.
+    expect(svg, f).not.toMatch(/<script|<foreignObject|<image|\son\w+=|href="(?!#)|url\((?!#)/i);
+  }
+});
+test('the licence file says where every logo comes from', () => {
+  const text = readFileSync(`${iconDir}/LICENSES.txt`, 'utf8');
+  for (const n of LINK_ICONS) expect(text, n).toMatch(new RegExp(`(^|[\\s,])${n}([\\s,]|$)`, 'm'));
+});
+test('the search finds an icon by its name or another word for it', () => {
+  expect(findLinkIcons('')).toEqual([...LINK_ICONS]);
+  expect(findLinkIcons('google').length).toBe(5);
+  expect(findLinkIcons(' SLACK ')).toEqual(['slack']);
+  expect(findLinkIcons('luma')).toEqual(['event']);
+  expect(findLinkIcons('form')[0]).toBe('form');
+  expect(findLinkIcons('zzz')).toEqual([]);
+});
+test('a file the server would refuse is refused before it is sent', () => {
+  const svg = ['image/png', 'image/svg+xml'];
+  expect(pictureProblem({ name: 'a.png', type: 'image/png', size: 10 })).toBe('');
+  expect(pictureProblem({ name: 'a.svg', type: 'image/svg+xml', size: 10 })).toContain('PNG, JPG or WebP');
+  expect(pictureProblem({ name: 'a.svg', type: 'image/svg+xml', size: 10 }, svg)).toBe('');
+  expect(pictureProblem({ name: 'a.svg', type: 'image/svg+xml', size: 300 * 1024 }, svg)).toContain('200 KB');
+  expect(pictureProblem({ name: 'a.png', type: 'image/png', size: 6 * 1024 * 1024 })).toContain('5 MB');
 });
