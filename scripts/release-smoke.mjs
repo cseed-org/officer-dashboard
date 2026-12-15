@@ -39,6 +39,7 @@ try {
   assert.equal(page.status, 200, 'embedded login page');
   const html = await page.text();
   assert.equal(html, readFileSync(join(root, 'web/dist/login/index.html'), 'utf8'));
+  assert.ok(!html.includes('/auth/dev'), 'the login page leaves out dev sign-in');
   const asset = html.match(/(?:src|href)="(\/_astro\/[^"?#]+\.(?:js|css))"/)?.[1];
   assert.ok(asset, 'login references a built JS or CSS asset');
   const response = await fetch(origin + asset);

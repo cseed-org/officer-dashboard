@@ -121,7 +121,7 @@ Build the frontend:
 ```sh
 cd web
 npm ci
-npm run build
+npm run build -- --mode development
 cd ..
 ```
 
@@ -204,7 +204,7 @@ This is an advanced option for a shared test server with disposable data.
 Developer login requires both a `-tags dev` build and `DEV_AUTH=1`.
 Production builds have no developer-login route.
 
-From `server/`, build and run with a secret key:
+Build the login panel with `npm run build -- --mode development` in `web/`. From `server/`, build and run with a secret key:
 
 ```sh
 make build-dev

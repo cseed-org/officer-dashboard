@@ -93,7 +93,7 @@ GNU Make, a POSIX shell, and Node 26 LTS (matching [.node-version](.node-version
 the commands below use POSIX environment assignments. From the repository root:
 
 ```sh
-(cd web && npm ci && npm run build)
+(cd web && npm ci && npm run build -- --mode development)
 cd server
 make dev
 ```
