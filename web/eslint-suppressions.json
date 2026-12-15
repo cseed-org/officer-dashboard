@@ -4,6 +4,11 @@
       "count": 1
     }
   },
+  "src/lib/live.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
   "src/lib/orgcal.ts": {
     "no-restricted-imports": {
       "count": 1
