@@ -112,7 +112,7 @@ func loadCalendarEvents(ctx context.Context, q *Queries, window CalendarRange) (
 	return out, rows.Err()
 }
 func loadCalendarDeadlines(ctx context.Context, q *Queries, window CalendarRange) ([]CalendarItem, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,title,starts_at,kind FROM org_cal_events
+	rows, err := q.q.QueryContext(ctx, `SELECT id,title,starts_at,kind,done FROM org_cal_events
  WHERE kind='deadline' AND deleted_at IS NULL AND starts_at>=? AND starts_at<? ORDER BY starts_at,id`, window.FirstDate, window.EndDate)
 	if err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ func loadCalendarDeadlines(ctx context.Context, q *Queries, window CalendarRange
 	out := []CalendarItem{}
 	for rows.Next() {
 		var v CalendarItem
-		if err := rows.Scan(&v.ID, &v.Title, &v.Date, &v.Type); err != nil {
+		if err := rows.Scan(&v.ID, &v.Title, &v.Date, &v.Type, &v.Done); err != nil {
 			return nil, err
 		}
 		v.Href = "/calendar?id=" + url.QueryEscape(v.ID) + "&m=" + v.Date[:7]

@@ -23,11 +23,20 @@ func TestOrgCalendarDeadlines(t *testing.T) {
 	if r.str("event", "kind") != "deadline" || r.str("event", "startsAt") != "2026-11-25" {
 		t.Fatal(string(r.Raw))
 	}
+	if r.at("event", "done") != false {
+		t.Fatal("new deadline already done")
+	}
+	for _, done := range []bool{true, false, true} {
+		r = e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"done": done}, who))
+		if r.at("event", "done") != done {
+			t.Fatal(string(r.Raw))
+		}
+	}
 	listed := e.mustOK(e.get("/api/orgcal/events?from=2026-11-01&to=2026-12-01", who))
 	found := false
 	for _, v := range listed.list("events") {
 		if item := v.(map[string]any); item["id"] == id {
-			found = item["kind"] == "deadline"
+			found = item["kind"] == "deadline" && item["done"] == true
 		}
 	}
 	if !found {
@@ -39,7 +48,7 @@ func TestOrgCalendarDeadlines(t *testing.T) {
 	for _, v := range feed.list("items") {
 		item := v.(map[string]any)
 		if item["source"] == "org-deadlines" && item["date"] == "2026-11-25" && item["href"] == "/calendar?id="+id+"&m=2026-11" {
-			found = true
+			found = item["done"] == true
 			break
 		}
 	}
@@ -56,7 +65,7 @@ func TestOrgCalendarDeadlines(t *testing.T) {
 	// Moving it keeps it a deadline; a title-only edit keeps the kind.
 	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"startsAt": "2026-11-27", "endsAt": "2026-11-28"}, who))
 	r = e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"title": "Grant report (final)"}, who))
-	if r.str("event", "kind") != "deadline" || r.str("event", "startsAt") != "2026-11-27" {
+	if r.at("event", "done") != true || r.str("event", "kind") != "deadline" || r.str("event", "startsAt") != "2026-11-27" {
 		t.Fatal(string(r.Raw))
 	}
 
@@ -84,8 +93,11 @@ func TestOrgCalendarDeadlines(t *testing.T) {
 		t.Fatalf("timed deadline: %d %s", got.Status, got.Raw)
 	}
 	r = e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"kind": "meeting", "startsAt": "2026-11-27T18:00:00Z", "endsAt": "2026-11-27T19:00:00Z"}, who))
-	if r.str("event", "kind") != "meeting" {
+	if r.str("event", "kind") != "meeting" || r.at("event", "done") != false {
 		t.Fatal(string(r.Raw))
+	}
+	if got := e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"done": true}, who); got.Status != 400 {
+		t.Fatalf("completed meeting: %d %s", got.Status, got.Raw)
 	}
 }
 
@@ -124,6 +136,8 @@ func TestOrgDeadlineGoogleRoundTrip(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e, f := orgGoogleEnv(t)
 			id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Grant report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "sendInvites": false})
+			e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"done": true}, e.officer()))
+			e.srv.WaitBackground()
 			f.mu.Lock()
 			if len(f.events["internal"]) != 1 {
 				f.mu.Unlock()
@@ -145,7 +159,7 @@ func TestOrgDeadlineGoogleRoundTrip(t *testing.T) {
 				if item["id"] != id {
 					t.Fatal("unexpected item:", string(r.Raw))
 				}
-				if item["kind"] != c.kind {
+				if item["kind"] != c.kind || item["done"] != (c.kind == "deadline") {
 					t.Fatalf("kind %v, want %s: %s", item["kind"], c.kind, r.Raw)
 				}
 			}

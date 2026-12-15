@@ -385,7 +385,7 @@ func (c *Ctx) orgEventWrite() error {
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
 		return badRequest("Expected JSON object")
 	}
-	allowed := map[string]bool{}
+	allowed := map[string]bool{"done": !create}
 	for _, k := range []string{"calendarKey", "title", "description", "location", "startsAt", "endsAt", "allDay", "tentativeFrom", "tentativeTo", "rrule", "reminders", "sendInvites", "invitees", "kind", "moveSeriesStart"} {
 		allowed[k] = true
 	}
@@ -454,6 +454,12 @@ func (c *Ctx) orgEventWrite() error {
 		}
 		if err := json.Unmarshal(raw, e); err != nil {
 			return badRequest("Invalid field type")
+		}
+		if fields["done"] != nil && (e.Kind != "deadline" || string(fields["done"]) == "null") {
+			return badRequest("done must be a boolean on a deadline")
+		}
+		if e.Kind != "deadline" {
+			e.Done = false
 		}
 		if fields["rrule"] != nil {
 			e.Recurrence = nil
