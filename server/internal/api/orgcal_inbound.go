@@ -216,16 +216,20 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 	if e.DeletedAt != nil || e.InboundGoogleID == nil {
 		return nil
 	}
-	want, err := s.db.Read().OrgInviteeEmails(ctx, e.ID)
+	want, err := s.db.Read().OrgInviteePeople(ctx, e.ID)
 	if err != nil {
 		return err
 	}
-	if want, err = s.inboundAddresses(ctx, want); err != nil {
+	if err = s.inboundAddresses(ctx, want); err != nil {
 		return err
 	}
 	people, err := s.db.Read().OfficerEmailIndex(ctx)
 	if err != nil {
 		return err
+	}
+	account := ""
+	if a, err := s.db.Read().OrgGoogleAccount(ctx); err == nil {
+		account = strings.ToLower(a.Email)
 	}
 	for attempt := 0; ; attempt++ {
 		g, err := client.Get(ctx, token, orgInbox, *e.InboundGoogleID)
@@ -240,19 +244,18 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 		for _, a := range g.Attendees {
 			email := strings.ToLower(strings.TrimSpace(a.Email))
 			have[email] = true
-			if p, ok := people[email]; ok {
+			if p, ok := people[email]; ok && !a.Self && email != account && !a.Resource {
 				invited[p.UserID] = true
 			}
 		}
 		attendees := append([]orgcal.Attendee{}, g.Attendees...)
-		for _, email := range want {
-			email = strings.ToLower(strings.TrimSpace(email))
-			uid := people[email].UserID
-			if email == "" || have[email] || invited[uid] {
+		for _, guest := range want {
+			email := strings.ToLower(strings.TrimSpace(guest.Email))
+			if email == "" || have[email] || (guest.UserID != nil && invited[*guest.UserID]) {
 				continue
 			}
-			if uid != "" {
-				invited[uid] = true
+			if guest.UserID != nil {
+				invited[*guest.UserID] = true
 			}
 			have[email] = true
 			attendees = append(attendees, orgcal.Attendee{Email: email, ResponseStatus: "needsAction"})
@@ -268,10 +271,6 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 			continue // someone answered in between: read again
 		}
 		if orgcal.IsStatus(err, 403) {
-			account := ""
-			if a, err := s.db.Read().OrgGoogleAccount(ctx); err == nil {
-				account = strings.ToLower(a.Email)
-			}
 			return s.db.Write(ctx, func(q *store.Queries) error {
 				cur, err := q.OrgEvent(ctx, e.ID)
 				if err != nil {
@@ -349,22 +348,23 @@ func (c *Ctx) orgInboundWrite(ctx context.Context, q *store.Queries, e *store.Or
 // inboundAddresses swaps a CSEED calendar officer's dashboard-only address for their email:
 // copies are of club meetings only, so someone else's meeting invites the email. An
 // officer who is gone, or has no email, is left out ("").
-func (s *Server) inboundAddresses(ctx context.Context, want []string) ([]string, error) {
-	for i, email := range want {
+func (s *Server) inboundAddresses(ctx context.Context, want []store.OrgAttendee) error {
+	for i, guest := range want {
+		email := guest.Email
 		if personalGuest.Attends(email) {
 			continue
 		}
-		want[i] = ""
+		want[i].Email = ""
 		pc, err := s.db.Read().OfficerCalendar(ctx, strings.TrimSuffix(email, store.OfficerCopyDomain))
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if pc.Email != nil {
-			want[i] = *pc.Email
+			want[i].Email = *pc.Email
 		}
 	}
-	return want, nil
+	return nil
 }

@@ -219,3 +219,38 @@ func TestOrgInboundGuestAlreadyAtSchoolAddress(t *testing.T) {
 		t.Error("guest add still queued")
 	}
 }
+
+func TestOrgInboundGuestSharesAnAddress(t *testing.T) {
+	for _, kind := range []string{"other officer", "self", "account", "room"} {
+		t.Run(kind, func(t *testing.T) {
+			e, f := orgGoogleEnv(t)
+			gid := f.invite("partner@acme.com", "priya@example.org")
+			switch kind {
+			case "other officer":
+				e.exec(`UPDATE users SET school_email='jordan@example.org' WHERE id='user-priya'`)
+			case "self":
+				e.exec(`UPDATE users SET school_email='alias@example.org' WHERE id='user-director'`)
+				f.edit("primary", gid, func(g *orgcal.Event) { g.Attendees[1].Email = "alias@example.org" })
+			case "account":
+				e.exec(`UPDATE users SET school_email='org@example.org' WHERE id='user-director'`)
+				f.edit("primary", gid, func(g *orgcal.Event) { g.Attendees[1].Self = false })
+			case "room":
+				e.exec(`UPDATE users SET school_email='room@example.org' WHERE id='user-director'`)
+				f.edit("primary", gid, func(g *orgcal.Event) {
+					g.Attendees = append(g.Attendees, orgcal.Attendee{Email: "room@example.org", Resource: true})
+				})
+			}
+			e.syncOrg(0)
+			id := e.inboundRow(gid)
+			e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{
+				map[string]any{"kind": "email", "ref": "partner@acme.com"},
+				map[string]any{"kind": "user", "ref": "user-priya"},
+				map[string]any{"kind": "user", "ref": "user-director"},
+			}}, e.officer()))
+			e.srv.WaitBackground()
+			if !f.invited("primary", gid, "jordan@example.org") || e.scalar(`SELECT count(*) FROM org_cal_outbox`) != int64(0) {
+				t.Error("the new officer's invitation did not complete")
+			}
+		})
+	}
+}
