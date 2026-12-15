@@ -6,6 +6,7 @@ import (
 )
 
 func TestClubPicturesUpgrade(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0061")
 	must(`UPDATE club_settings SET website_url='https://example.org', notion_url='https://notion.example'`)
 	if err := migrate(context.Background(), db); err != nil {

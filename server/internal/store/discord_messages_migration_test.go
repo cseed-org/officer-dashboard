@@ -6,6 +6,7 @@ import (
 )
 
 func TestDiscordSettingsUpgradePreservesDefaultsAndStoresOverrides(t *testing.T) {
+	t.Parallel()
 	db, _ := upgradeFrom(t, "0050")
 	ctx := context.Background()
 	if err := migrate(ctx, db); err != nil {

@@ -14,6 +14,7 @@ import (
 	"officerdashboard/internal/accesssync/accessfake"
 	"officerdashboard/internal/seed"
 	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 const testGroup = "3f2c1a9e-0000-4000-8000-00000000abcd"
@@ -86,7 +87,7 @@ type env struct {
 // Cloudflare holding an empty group, with a worker pointed at it.
 func newEnv(t testing.TB) *env {
 	t.Helper()
-	db, err := store.Open(t.TempDir() + "/sync.db")
+	db, err := storetest.Open(t.TempDir() + "/sync.db")
 	if err != nil {
 		t.Fatal(err)
 	}

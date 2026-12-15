@@ -11,11 +11,12 @@ import (
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 func TestOperatorOwnerProvisioningIsExplicitAuditedAndIdempotent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "upgrade.db")
-	db, err := store.Open(path)
+	db, err := storetest.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestStartupProvisionsOwnerBeforeLoginAndUsesLegacyAlias(t *testing.T) {
 
 func TestLeadershipCommandOwnerFlag(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "recover.db")
-	db, err := store.Open(path)
+	db, err := storetest.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

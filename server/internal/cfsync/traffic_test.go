@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"officerdashboard/internal/cloudflare"
-	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 	"strings"
 	"testing"
 )
@@ -38,7 +38,7 @@ func TestTrafficSecurityOptional(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			db, err := store.Open(t.TempDir() + "/traffic.db")
+			db, err := storetest.Open(t.TempDir() + "/traffic.db")
 			if err != nil {
 				t.Fatal(err)
 			}

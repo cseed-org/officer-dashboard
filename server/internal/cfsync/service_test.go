@@ -8,13 +8,14 @@ import (
 	"net/http/httptest"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 	"strings"
 	"testing"
 )
 
 func TestPullIdempotentAndFailureRetainsMirror(t *testing.T) {
 	ctx := context.Background()
-	db, err := store.Open(t.TempDir() + "/sync.db")
+	db, err := storetest.Open(t.TempDir() + "/sync.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ func (t handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestMissingConfigDoesNotCallHTTP(t *testing.T) {
-	db, err := store.Open(t.TempDir() + "/skip.db")
+	db, err := storetest.Open(t.TempDir() + "/skip.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func TestMissingConfigDoesNotCallHTTP(t *testing.T) {
 // same transaction as the new member list.
 func TestSyncMovesAttendeeHistoryToNewMembers(t *testing.T) {
 	ctx := context.Background()
-	db, err := store.Open(t.TempDir() + "/join.db")
+	db, err := storetest.Open(t.TempDir() + "/join.db")
 	if err != nil {
 		t.Fatal(err)
 	}

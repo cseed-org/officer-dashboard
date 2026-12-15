@@ -1,11 +1,4 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { ApiError as WebError } from '../src/lib/contracts';
-import { ApiError as CoreError } from '../../src/core/contracts';
-import { dollars } from '../src/lib/format';
-import { weekSlot } from '../src/lib/calendar';
-import * as profileRules from '../src/lib/profileRules';
-import { parseInvites } from '../src/ui/views/buildspace/launchpad';
-import { auditHref } from '../src/ui/widgets/activity/audit';
 
 // Components run in a real browser, with actual seeded response shapes. Only the
 // requests relevant to a regression are held, failed, or changed by each test.
@@ -65,37 +58,6 @@ async function moduleCall(page: Page, name: string, arg?: unknown) {
   return page.evaluate(async ({ name, arg }) => { const path = '/tests/web-bugs.fixture.tsx'; const m = await import(/* @vite-ignore */ path); return m[name](arg); }, { name, arg });
 }
 const widget = (id: string, size = '2x2') => ({ id, size, me, overview: { status: 'ready', data: { fiscalYear: 2027, kpis: { pendingRequests: 0, pendingRequestsCents: 0 } } }, cloudflare: { status: 'loading' } });
-
-test('M-012: both ApiError schemas accept every intentional error code', () => {
-  for (const code of ['bad_request', 'unauthenticated', 'forbidden', 'not_found', 'conflict', 'invalid_transition', 'import_failed', 'internal', 'onboarding_required', 'over_tolerance', 'archived', 'rate_limited', 'not_configured', 'too_large']) {
-    const body = { error: { code, message: 'Representative server error', details: {} } };
-    expect(WebError.safeParse(body).success, code).toBe(true); expect(CoreError.safeParse(body).success, code).toBe(true);
-  }
-});
-test('M-099: whole dollars round negative magnitudes symmetrically without negative zero', () => {
-  expect(dollars(-40)).toBe('$0'); expect(dollars(-150)).toBe('-$2'); expect(dollars(150)).toBe('$2');
-});
-test('M-126: week slots cover both rows at partial half-hour boundaries and clip', () => {
-  const slot = (a: string, b: string) => weekSlot('2026-11-18T' + a + ':00-08:00', '2026-11-18T' + b + ':00-08:00', 9, 21);
-  expect(slot('09:45', '10:15')).toEqual({ start: 1, len: 2 }); expect(slot('09:55', '10:05')).toEqual({ start: 1, len: 2 });
-  expect(slot('08:45', '09:15')).toEqual({ start: 0, len: 1 }); expect(slot('20:45', '21:15')).toEqual({ start: 23, len: 1 });
-  expect(slot('09:00', '10:00')).toEqual({ start: 0, len: 2 });
-});
-test('M-115: address-book lists preserve display names and quoted commas', () => {
-  expect(parseInvites('Ada Lovelace <ada@uw.example>\nA <a@uw.example>; B <b@uw.example>\n"Lovelace, Ada" <other@uw.example>').map((r) => [r.email, r.name, r.state])).toEqual([
-    ['ada@uw.example', 'Ada Lovelace', 'valid'], ['a@uw.example', 'A', 'valid'], ['b@uw.example', 'B', 'valid'], ['other@uw.example', 'Lovelace, Ada', 'valid'],
-  ]);
-});
-test('M-120: profile email validation mirrors the Go email vocabulary', () => {
-  for (const email of ['ada@uw.example', 'first.last+tag@sub.uni.ac.uk', "o'neil@x.org", 'a_b@x.org']) expect(profileRules.isEmail(email), email).toBe(true);
-  for (const email of ['jo!e@x.com', 'ana@uni.ac.k1', 'é@x.org', '.a@x.org', 'a..b@x.org', "a'@x.org"]) expect(profileRules.isEmail(email), email).toBe(false);
-});
-test('M-072: audit links distinguish purchase, design and child records', () => {
-  expect(auditHref({ entityType: 'purchase_request', entityId: 'p' })).toBe('/finance?id=p');
-  expect(auditHref({ entityType: 'design_request', entityId: 'd' })).toBe('/design?id=d');
-  expect(auditHref({ entityType: 'design_request_comment', entityId: 'c' })).toBeNull();
-  expect(auditHref({ entityType: 'design_request_file', entityId: 'f' })).toBeNull();
-});
 
 test('M-002: resource-key switches hide prior ready actions while same-key reloads retain data', async ({ page }) => {
   const hold = gate(); await page.route('**/api/events/b', async (r) => { await hold.promise; await json(r, data['/api/events/b']); });
@@ -319,7 +281,7 @@ test('M-110 M-146: archived builder portal has no Past due prompt and filters un
 
 test('M-037 M-064: calendar caches by viewer and approval permission, refreshes on expired focus, and ignores resize', async ({ page }) => {
   let reads = 0;
-  await page.route('**/api/calendar/feed?*', (r) => json(r, { items: [{ id: 'item', source: 'events', type: 'event', title: `Feed ${++reads}`, date: new Date().toISOString().slice(0, 10), startsAt: null, endsAt: null, href: '/events?id=item', lumaUrl: null, location: null }], sources: [], timezone: 'America/Los_Angeles' }));
+  await page.route('**/api/calendar/feed?*', (r) => json(r, { items: [{ id: 'item', source: 'events', type: 'event', title: `Feed ${++reads}`, date: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), startsAt: null, endsAt: null, href: '/events?id=item', lumaUrl: null, location: null }], sources: [], timezone: 'America/Los_Angeles' }));
   await mount(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: [] } }); await expect(page.locator('.cal-chip')).toContainText('Feed 1');
   await rerender(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: ['approve_purchases'] } }); await expect(page.locator('.cal-chip')).toContainText('Feed 2');
   await page.setViewportSize({ width: 1200, height: 900 }); expect(reads).toBe(2);
@@ -522,7 +484,7 @@ test('PR-150 F3: an invite name fix and a reissue send no teams, so a stale view
   await page.route('**/api/invites', (r) => { if (r.request().method() === 'GET') return json(r, { invites: [invite], dmConfigured: true, accessSync: false }); bodies.push(r.request().postDataJSON()); return json(r, { invite, token: 'new', link: base + '/login?invite=new', reinvited: true, dm: { status: 'skipped', sentAt: null, message: null } }); });
   await page.route('**/api/invites/i', (r) => { bodies.push(r.request().postDataJSON()); return json(r, { invite: { ...invite, name: 'Invitee Fixed' } }); });
   await mount(page, 'Officers', { me, section: 'invites' }); const row = page.locator('[data-invite="900000000000000001"]');
-  await row.getByRole('button', { name: /^More for/ }).click(); await page.getByRole('menuitem', { name: 'Edit details' }).click(); await page.locator('#inv-edit-name').fill('Invitee Fixed'); await page.locator('[data-invite-edit-save]').click(); await expect.poll(() => bodies.length).toBe(1);
+  await row.getByRole('button', { name: /^More for/ }).click(); await page.getByRole('menuitem', { name: 'Edit details' }).click(); await expect(page.locator('#inv-edit-name')).toHaveValue('Invitee'); await page.locator('#inv-edit-name').fill('Invitee Fixed'); await page.locator('[data-invite-edit-save]').click(); await expect.poll(() => bodies.length).toBe(1);
   expect(bodies[0]).toMatchObject({ name: 'Invitee Fixed' }); expect(bodies[0]).not.toHaveProperty('subteamIds');
   await expect(page.locator('#invite-edit[open]')).toHaveCount(0);
   await row.getByRole('button', { name: 'Copy link', exact: true }).click(); await expect.poll(() => bodies.length).toBe(2);

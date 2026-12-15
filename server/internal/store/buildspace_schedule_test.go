@@ -6,6 +6,7 @@ import (
 )
 
 func TestBuildspaceWeekOfDueDays(t *testing.T) {
+	t.Parallel()
 	// 2026-11-04 is a Wednesday.
 	cases := []struct {
 		weekday     int
@@ -31,6 +32,7 @@ func TestBuildspaceWeekOfDueDays(t *testing.T) {
 }
 
 func TestBuildspaceWeekTransition(t *testing.T) {
+	t.Parallel()
 	// The current Sunday week (Nov 2–8) keeps its deadline; Wednesday takes over on Nov 9.
 	// The first Wednesday week runs Nov 9–18 (10 days), then normal Thursday–Wednesday weeks.
 	rules := []BuildspaceWeekRule{DefaultBuildspaceRule, {EffectiveFrom: "2026-11-09", DueWeekday: 3}}
@@ -64,6 +66,7 @@ func TestBuildspaceWeekTransition(t *testing.T) {
 }
 
 func TestBuildspaceDueMomentDST(t *testing.T) {
+	t.Parallel()
 	la, _ := time.LoadLocation("America/Los_Angeles")
 	// End of day on fall-back Sunday (Nov 1 2026, 25 hours long) is Nov 2 00:00 PST = 08:00 UTC.
 	if got := BuildspaceDueMoment("2026-11-01", nil, la).UTC(); !got.Equal(time.Date(2026, 11, 2, 8, 0, 0, 0, time.UTC)) {
@@ -106,6 +109,7 @@ func TestBuildspaceDueMomentDST(t *testing.T) {
 }
 
 func TestBuildspaceScheduleClockAndPastDue(t *testing.T) {
+	t.Parallel()
 	la, _ := time.LoadLocation("America/Los_Angeles")
 	rules := []BuildspaceWeekRule{DefaultBuildspaceRule}
 	// 07:30 UTC on Nov 2 is still Sunday Nov 1 (23:30 PST) in the club zone, the night

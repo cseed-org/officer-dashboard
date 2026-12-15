@@ -43,6 +43,7 @@ func explain(t *testing.T, db *sql.DB, query string, args ...any) string {
 }
 
 func TestPerformanceQueryPlans(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	ctx := context.Background()
 	rec := &recordingQ{Q: x.db}
@@ -78,6 +79,7 @@ func TestPerformanceQueryPlans(t *testing.T) {
 }
 
 func TestAuditCursorParityAndFinanceHistory(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	ctx := context.Background()
 	q := On(x.db)
@@ -142,6 +144,7 @@ func TestAuditCursorParityAndFinanceHistory(t *testing.T) {
 }
 
 func TestRequestCursorParityAndPlan(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	ctx := context.Background()
 	q := On(x.db)

@@ -18,6 +18,7 @@ import (
 
 	"officerdashboard/internal/api"
 	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -404,7 +405,7 @@ func TestVerifyDiscordFromProductionFileSettings(t *testing.T) {
 
 func TestDiscordDeliveryChecksRespectBothHostSwitches(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "dashboard.db")
-	db, err := store.Open(path)
+	db, err := storetest.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

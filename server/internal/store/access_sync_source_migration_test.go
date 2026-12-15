@@ -9,6 +9,7 @@ import (
 // its state survive with source NULL (counted as an account's, the cautious side), a rerun is a
 // no-op, and the previous image's statements still work against the new schema (rollback).
 func TestAccessSyncSourceMigrationIsAdditive(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0041")
 	must(`INSERT INTO access_sync_members(email,state,added_at,changed_at,note) VALUES
 	 ('a@example.org','added',1,1,NULL),('b@example.org','removing',1,2,NULL),('c@example.org','missing',1,3,'removed in Cloudflare by hand')`)

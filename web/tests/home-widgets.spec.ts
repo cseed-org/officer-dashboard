@@ -8,6 +8,11 @@ test.beforeEach(async ({ page }) => {
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, widgetLayout: defaultWidgetLayout } });
 });
 
+/** Other specs sign in as this person and look at Home. */
+test.afterEach(async ({ page }) => {
+  await page.request.put('/api/me/prefs', { data: { widgetLayout: defaultWidgetLayout } });
+});
+
 for (const theme of THEMES) {
   test(`every widget has an icon chip and a sentence-case title; nothing overflows · ${theme}`, async ({ page }) => {
     const errors = watchErrors(page);

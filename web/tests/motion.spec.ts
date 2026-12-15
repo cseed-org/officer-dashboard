@@ -164,7 +164,8 @@ test('Members commits connection notices with the initial directory', async ({ p
   const boxes = page.getByRole('region', { name: 'Members summary' });
   await expect(boxes.locator('.stat-tile')).toHaveCount(4);
   await expect(boxes.locator('[aria-busy="true"]')).toHaveCount(1);
-  // To the pixel: the page's entrance may still be ending.
+  // The page's entrance moves them; the loading shimmer never ends.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime)).map((a) => a.finished.catch(() => undefined))));
   const place = async () => Object.values((await boxes.boundingBox())!).map(Math.round);
   const before = await place();
   release();

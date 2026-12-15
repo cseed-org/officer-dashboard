@@ -19,13 +19,14 @@ import (
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/files/drivefake"
 	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 const testClientSecret = "synthetic-test-client-secret"
 
 func testDB(t *testing.T) *store.DB {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "dashboard.db"))
+	db, err := storetest.Open(filepath.Join(t.TempDir(), "dashboard.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

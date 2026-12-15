@@ -21,7 +21,7 @@ type peopleEnv struct {
 
 func newPeopleEnv(t *testing.T) *peopleEnv {
 	t.Helper()
-	db, err := Open(t.TempDir() + "/people.db")
+	db, err := OpenReady(t.TempDir() + "/people.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +136,7 @@ func guest(email, name, gid string, checkedIn int64) GuestIn {
 const guestOwners = `SELECT email, member_id, attendee_id IS NOT NULL, match FROM event_guests WHERE event_id = ? ORDER BY email`
 
 func TestMatchKeyIgnoresCaseAccentsAndPunctuation(t *testing.T) {
+	t.Parallel()
 	for _, group := range [][]string{
 		{"Zoë Müller", "ZOE MULLER", " zoe  muller ", "Zoe\u0308 Mu\u0308ller"},
 		{"Nguyễn Văn Đức", "nguyen van duc"},
@@ -154,6 +155,7 @@ func TestMatchKeyIgnoresCaseAccentsAndPunctuation(t *testing.T) {
 }
 
 func TestAttachGuestsDecidesWhoEachGuestIs(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-ada", "Ada", "Osei", "Ada@UW.example", "ada@home.example")
 	e.member("m-jo", "Jordan", "Lee", "jordan@uw.example", "")
@@ -189,6 +191,7 @@ func TestAttachGuestsDecidesWhoEachGuestIs(t *testing.T) {
 }
 
 func TestAttachGuestsTwiceChangesNothing(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-ada", "Ada", "Osei", "ada@uw.example", "ada@home.example")
 	guests := []GuestIn{
@@ -211,6 +214,7 @@ func TestAttachGuestsTwiceChangesNothing(t *testing.T) {
 }
 
 func TestAttachGuestsFollowsAGuestWhoChangesAddress(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-ada", "Ada", "Osei", "ada@uw.example", "")
 	e.attach("ev-1", guest("typo@mail.example", "Ada Osei", "g1", 5))
@@ -227,6 +231,7 @@ func TestAttachGuestsFollowsAGuestWhoChangesAddress(t *testing.T) {
 }
 
 func TestMemberWhoLeftKeepsTheirRows(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-ada", "Ada", "Osei", "ada@uw.example", "")
 	e.attach("ev-1", guest("ada@uw.example", "Ada Osei", "g1", 5))
@@ -237,6 +242,7 @@ func TestMemberWhoLeftKeepsTheirRows(t *testing.T) {
 }
 
 func TestMergeMovesAttendeeHistoryToTheMember(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.attach("ev-1", guest("lena@mail.example", "Lena Torres", "g1", 50))
 	e.attach("ev-2", guest("lena@mail.example", "Lena Torres", "g2", 60), guest("lena@uw.example", "Lena Torres", "g3", 0), guest("other@mail.example", "Other Person", "g4", 0))
@@ -269,6 +275,7 @@ func TestMergeMovesAttendeeHistoryToTheMember(t *testing.T) {
 }
 
 func TestMergeRollsBackAsOne(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.attach("ev-1", guest("lena@mail.example", "Lena Torres", "g1", 50))
 	e.exec(`CREATE TRIGGER refuse BEFORE DELETE ON attendees BEGIN SELECT RAISE(ABORT, 'refused'); END`)
@@ -288,6 +295,7 @@ func TestMergeRollsBackAsOne(t *testing.T) {
 }
 
 func TestNameMatchAnswers(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	officer := "u-priya"
 	who := AuditEntry{ActorUserID: &officer, CreatedAt: 3000}
@@ -334,6 +342,7 @@ func TestNameMatchAnswers(t *testing.T) {
 }
 
 func TestNameIsAskedAboutWhenAnAttendeeJoinsWithAnotherAddress(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.attach("ev-1", guest("lena@mail.example", "Lena Torres", "g1", 5))
 	e.member("m-lena", "Lena", "Torres", "ltorres@uw.example", "")
@@ -350,6 +359,7 @@ func TestNameIsAskedAboutWhenAnAttendeeJoinsWithAnotherAddress(t *testing.T) {
 }
 
 func TestPersonEventsCountsHostingOnce(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.member("m-priya", "Priya", "Shah", "priya@uw.example", "")
 	e.exec(`INSERT INTO event_host_officers(event_id,user_id) VALUES('ev-1','u-priya'),('ev-2','u-priya')`)
@@ -369,6 +379,7 @@ func TestPersonEventsCountsHostingOnce(t *testing.T) {
 
 // The view's SQL and luma.IsRegistered are two spellings of one rule.
 func TestPersonEventsRSVPFollowsIsRegistered(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	statuses := []string{"approved", "Approved", "going", "", "declined", "Rejected", "waitlist", "waitlisted", "pending", "pending_approval", "Pending Approval", "pending-approval",
 		"pending - approval", " invited ", "cancelled", "canceled", "session"}
@@ -390,6 +401,7 @@ func TestPersonEventsRSVPFollowsIsRegistered(t *testing.T) {
 }
 
 func TestLikelyDuplicateComparesTitleAndClubDay(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	la, err := time.LoadLocation("America/Los_Angeles")
 	if err != nil {
@@ -416,6 +428,7 @@ func TestLikelyDuplicateComparesTitleAndClubDay(t *testing.T) {
 }
 
 func TestEveryLikelyDuplicateIsListedButNotCancelledOnes(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	la, err := time.LoadLocation("America/Los_Angeles")
 	if err != nil {
@@ -433,6 +446,7 @@ func TestEveryLikelyDuplicateIsListedButNotCancelledOnes(t *testing.T) {
 }
 
 func TestEventGuestsRefusesTwoOwnersAndRepeatedLumaGuests(t *testing.T) {
+	t.Parallel()
 	e := newPeopleEnv(t)
 	e.attach("ev-1", guest("a@mail.example", "", "g1", 0))
 	for what, query := range map[string]string{
@@ -450,6 +464,7 @@ func TestEventGuestsRefusesTwoOwnersAndRepeatedLumaGuests(t *testing.T) {
 
 // Migration 0058 sorts the guests a dashboard already has.
 func TestPeopleMigrationSortsStoredGuests(t *testing.T) {
+	t.Parallel()
 	db, must := before0058(t)
 	must(`INSERT INTO events(id,name,starts_at) VALUES('ev-1','One','2026-12-01T19:00:00Z'),('ev-2','Two','2026-12-02T19:00:00Z')`)
 	must(`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES

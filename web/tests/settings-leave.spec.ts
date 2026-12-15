@@ -395,6 +395,7 @@ test('permissions changed while typing: after Save the panel is checked again', 
   await bar(page).getByRole('button', { name: 'Save' }).click();
   await expect(settingsPanel(page, 'organization')).toHaveCount(0);
   await expect(notice).toContainText('Settings now shows what you can use');
+  await page.unrouteAll({ behavior: 'wait' }); // the page may be asking for /api/me once more
 });
 
 test('after a click outside the focus is back on the gear', async ({ page }) => {

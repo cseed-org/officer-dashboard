@@ -36,7 +36,7 @@ func subteamWithMembers(t *testing.T, e *testEnv, n int) (string, []string) {
 			return team, by[team]
 		}
 	}
-	t.Skipf("no seeded subteam with %d members", n)
+	t.Fatalf("no seeded subteam with %d members", n)
 	return "", nil
 }
 
@@ -83,7 +83,7 @@ func TestOrgCalendarPushExpandsSubteamAndHonoursSendInvites(t *testing.T) {
 		}
 	}
 	if gone < 0 {
-		t.Skip("no member can be deactivated")
+		t.Fatal("no member can be deactivated")
 	}
 	active := members[(gone+1)%len(members)]
 	e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "external", "title": "Team sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": false,

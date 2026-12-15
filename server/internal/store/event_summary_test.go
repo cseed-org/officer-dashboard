@@ -8,6 +8,7 @@ import (
 )
 
 func TestEventSummaryIncludesHistoryBeyondPage(t *testing.T) {
+	t.Parallel()
 	x := newTDB(t)
 	ctx := context.Background()
 	q := On(x.db)

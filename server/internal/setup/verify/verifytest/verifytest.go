@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/api"
-	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 // Random is a value made at run time, so no secret-looking literal is in the repository.
@@ -101,7 +101,7 @@ type sent struct{ host, value string }
 // New starts the world with appHost serving the dashboard and sinkHost the Worker.
 func New(t *testing.T, appHost, sinkHost string) *World {
 	t.Helper()
-	db, err := store.Open(t.TempDir() + "/d.db")
+	db, err := storetest.Open(t.TempDir() + "/d.db")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/files/drivefake"
 	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 var (
@@ -65,7 +66,7 @@ func TestDriveBackupRefusesAMismatchedSealingKey(t *testing.T) {
 func TestAcceptSealingKeyNeedsYesCountsAndAudits(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "app.db")
-	db, err := store.Open(dbPath)
+	db, err := storetest.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}

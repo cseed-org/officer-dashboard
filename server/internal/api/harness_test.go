@@ -21,6 +21,7 @@ import (
 	"officerdashboard/internal/purchases"
 	"officerdashboard/internal/seed"
 	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 // testNow is the fixed clock of the integration tests: a Saturday inside the open October
@@ -74,7 +75,7 @@ func newBareEnv(t testing.TB, mutate ...func(*Config)) (e *testEnv, owner string
 
 func openEnv(t testing.TB, prepare func(*store.DB) error, mutate ...func(*Config)) *testEnv {
 	t.Helper()
-	db, err := store.Open(t.TempDir() + "/api.db")
+	db, err := storetest.Open(t.TempDir() + "/api.db")
 	if err != nil {
 		t.Fatal(err)
 	}

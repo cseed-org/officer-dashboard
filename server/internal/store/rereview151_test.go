@@ -14,6 +14,7 @@ import (
 // keep it exactly; inactive accounts get nothing either; a legacy sign-in address that fails
 // the application's email rule is not copied into the school email.
 func TestRereview151MigrationDoesNotEnrolSelfTypedEmails(t *testing.T) {
+	t.Parallel()
 	db, must := upgradeFrom(t, "0046")
 	ins := func(id, discord string, active int, access any) {
 		t.Helper()
@@ -65,6 +66,7 @@ func ownerTriggersMissing(t *testing.T, db *sql.DB) []string {
 }
 
 func TestRereview151OwnerTriggersSurviveEveryMigration(t *testing.T) {
+	t.Parallel()
 	d, err := Open(filepath.Join(t.TempDir(), "triggers.db"))
 	if err != nil {
 		t.Fatal(err)
