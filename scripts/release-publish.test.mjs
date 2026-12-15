@@ -101,7 +101,7 @@ test('dependabot auto-merge is queued by the release App, so the merge starts ma
     : { run: step.id ?? step.name, env: Object.keys(step.env ?? {}) }));
   assert.deepEqual(shape, [
     { uses: 'actions/checkout', with: { 'persist-credentials': false, ref: '${{ github.event.pull_request.base.sha }}' } },
-    { uses: 'actions/setup-node', with: { 'node-version': 24 } },
+    { uses: 'actions/setup-node', with: { 'node-version-file': '.node-version' } },
     { run: 'update', env: ['GH_TOKEN', 'PR_NUMBER'] },
     { uses: 'actions/create-github-app-token', with: {
       'app-id': '${{ secrets.RELEASE_APP_ID }}',
