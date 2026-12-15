@@ -13,11 +13,10 @@ for (const raw of ['/.//evil.example', '/%2e//evil.example', '/x/..//evil.exampl
   assert.equal(internalPath(raw, 'https://dashboard.example'), null);
   assert.equal(safeUrl(raw, 'https://dashboard.example'), null);
  });
- for (const devPanel of [false, true]) test(`login rejects ${raw} (devPanel=${devPanel})`, () => {
+ test(`login rejects ${raw}`, () => {
   const page = readFileSync(new URL('../web/src/pages/login.astro', import.meta.url), 'utf8');
-  const source = page.match(/const DEV_SCRIPT = .*?const SCRIPT = `[^`]+`;/s)[0];
-  const script = vm.runInNewContext(source + '\nSCRIPT', { MESSAGES: {}, devPanel });
-  assert.equal(script.includes('/auth/dev/info'), devPanel);
+  const literal = page.match(/const SCRIPT = (`[^`]+`);/s)[1];
+  const script = vm.runInNewContext(literal, { MESSAGES: {} });
   let destination;
   vm.runInNewContext(script, {
    URL, URLSearchParams,

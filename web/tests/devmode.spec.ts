@@ -3,7 +3,7 @@ import { settle, watchErrors } from './helpers';
 
 /**
  * Developer mode on a test deployment: a dev build (`-tags dev`) with DEV_AUTH=1 and
- * DEV_AUTH_KEY set. Run against the Go server serving the site built with npm run build -- --mode development, e.g.
+ * DEV_AUTH_KEY set. Run against the Go server serving the built site, e.g.
  *   DEV_AUTH=1 DEV_AUTH_KEY=$KEY STATIC_DIR=../web/dist ./bin/dashboard-dev serve
  *   E2E_DEV_AUTH_KEY=$KEY WEB_ORIGIN=http://127.0.0.1:<port> npx playwright test devmode
  * Skipped unless E2E_DEV_AUTH_KEY is set (the key must match the server's).
