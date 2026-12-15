@@ -204,7 +204,7 @@ pull requests that change the update, backup or deploy files
 (`.github/workflows/update-rehearsal.yml`).
 
 Use a development machine, not the production host: the updater's container gets the Docker
-socket. You need Docker with Compose, Node 24, and ports 5003 and 8791 free. From the
+socket. You need Docker with Compose, Node 26, and ports 5003 and 8791 free. From the
 repository root, build the two images it needs and install the backup Worker's tools:
 
 ```sh

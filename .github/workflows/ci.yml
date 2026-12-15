@@ -28,10 +28,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm run build
       - run: npx astro check
       - name: Development proxy regression test
@@ -49,13 +50,14 @@ jobs:
 
   go:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: server
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2 # golangci-lint compares with HEAD^
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -66,6 +68,16 @@ jobs:
       - run: go vet ./...
       - name: go vet (dev build tag)
         run: go vet -tags dev ./...
+      - name: golangci-lint (changed lines only)
+        # HEAD^ is the base branch on a pull request's merge commit, the previous commit on main.
+        env:
+          GOLANGCI_VERSION: 2.16.0
+        run: |
+          name="golangci-lint-${GOLANGCI_VERSION}-linux-amd64"
+          curl --fail --silent --show-error --location "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_VERSION}/$name.tar.gz" -o "$RUNNER_TEMP/$name.tar.gz"
+          echo "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758  $RUNNER_TEMP/$name.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$name/golangci-lint" run --new-from-rev=HEAD^
       - name: Install the age CLI that the recovery kit's tests compare with (the version in go.mod)
         run: |
           go install "filippo.io/age/cmd/age@$(go list -m -f '{{.Version}}' filippo.io/age)"
@@ -85,7 +97,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: npm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -116,7 +128,7 @@ jobs:
           cache-dependency-path: server/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: web-dist

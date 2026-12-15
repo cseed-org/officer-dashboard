@@ -3,9 +3,12 @@
 server/scripts/backup text eol=lf
 scripts/restore-from-d1 text eol=lf
 scripts/update text eol=lf
+# Setup copies these to a Linux host.
+server/deploy/*.example text eol=lf
 # Generators emit LF; keep their committed output stable in Windows checkouts.
 server/internal/api/mcp_tools.json text eol=lf
 web/src/lib/endpoints.generated.ts text eol=lf
+server/internal/store/schema.sql text eol=lf
 # Screenshots stay in the repository but out of release packages and GitHub's
 # "Source code" archives (scripts/release-package.mjs, docs/releases.md).
 docs/evidence export-ignore

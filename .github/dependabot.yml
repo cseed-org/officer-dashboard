@@ -18,6 +18,7 @@ updates:
     #    any pinned Node major in the repo is odd, and when these ranges stop
     #    covering odd majors up to the highest pinned major + 10. A red test
     #    means: extend the lists here.
+    # semver-major: a person moves .node-version and every other pin together.
     ignore:
       - dependency-name: node
         versions:
@@ -27,6 +28,8 @@ updates:
           - ">= 31, < 32"
           - ">= 33, < 34"
           - ">= 35, < 36"
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /docker
     commit-message:
@@ -36,8 +39,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    # Same two layers as /server: skip non-LTS (odd) Node majors, keep proposing
-    # even ones; scripts/node-lts.test.mjs fails CI when this list falls behind.
+    # Same rules as /server; scripts/node-lts.test.mjs fails CI when this list falls behind.
     ignore:
       - dependency-name: node
         versions:
@@ -47,6 +49,8 @@ updates:
           - ">= 31, < 32"
           - ">= 33, < 34"
           - ">= 35, < 36"
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   # compose.dev.yaml's Playwright image: CI stays red until a person moves @playwright/test
   # in web/package.json in the same pull request (scripts/playwright-version.test.mjs).
   - package-ecosystem: docker-compose
@@ -100,11 +104,13 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    # @types/node majors track the Node runtime; skip non-LTS (odd) majors too.
+    # @types/node majors track the Node runtime (.node-version): same rules as the images.
     # Same fail-closed backstop: scripts/node-lts.test.mjs enforces coverage.
     ignore:
       - dependency-name: "@types/node"
         versions: ["25.x", "27.x", "29.x", "31.x", "33.x", "35.x"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       minor-and-patch:
         update-types: [minor, patch]
