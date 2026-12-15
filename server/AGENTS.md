@@ -1,5 +1,7 @@
 # The Go server
 
+Follow the [Go import rules](../docs/architecture.md#database).
+
 ## A handler that writes
 
 `launchpadCohortCreate` in `server/internal/api/launchpad.go` is a plain example.
@@ -17,10 +19,10 @@
 
 ## SQL and migrations
 
-SQL goes in `server/internal/store/`. A package that keeps its own tables, as
+SQL for the dashboard SQLite database goes in `server/internal/store/`. A package that keeps its own tables, as
 `server/internal/lumasync/` does, uses `Queries.Conn` and is named in
-`server/internal/archtest/boundaries_test.go`. Exempt: `server/cmd/`, the sample data and the
-development sign-in.
+`server/internal/archtest/boundaries_test.go`. The sample data and the development sign-in are exempt.
+`server/cmd/dashboard` and `server/cmd/dashboard-backup` may call `QueryRow` directly.
 
 - Read the schema in `server/internal/store/schema.sql`.
 - Separate a migration's statements with `--> statement-breakpoint`.
