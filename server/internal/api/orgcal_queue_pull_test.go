@@ -252,3 +252,27 @@ func TestOrgInboundOrganizerChangesWhileAGuestAddWaits(t *testing.T) {
 		t.Error("the organizer's new time did not arrive:", got)
 	}
 }
+
+func TestOrgInboundOrganizerMoveBeforeGuestRetry(t *testing.T) {
+	e, f, gid, id := waitingGuestAdd(t)
+	e.exec(`UPDATE org_cal_outbox SET next_attempt_at=?`, e.clock.Add(time.Hour).UnixMilli())
+	f.mu.Lock()
+	f.incremental = true
+	f.mu.Unlock()
+	f.edit("primary", gid, func(g *orgcal.Event) { g.Location = "Room B" })
+	f.clear()
+	for _, d := range []time.Duration{6 * time.Minute, 2 * time.Hour} {
+		if err := e.passAfter(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(f.writes("PATCH", "/calendars/primary")) != 1 || !f.invited("primary", gid, "priya@example.org") || e.scalar(`SELECT count(*) FROM org_cal_outbox`) != int64(0) {
+		t.Error("expected one completed guest add")
+	}
+	if got := e.scalar(`SELECT location FROM org_cal_events WHERE id=?`, id); got != "Room B" {
+		t.Error("missed the organizer's new location", got)
+	}
+	if e.scalar(`SELECT count(*) FROM org_cal_events WHERE inbound_google_id=? AND deleted_at IS NULL`, gid) != int64(1) {
+		t.Error("expected one live invitation")
+	}
+}
