@@ -3,7 +3,7 @@
 Start with [Fresh install](deploy/fresh-install.md) or
 [Updates and recovery](deploy/upgrade-existing.md). This reference covers image
 verification, backup capacity, and Google Drive storage. Production uses encrypted
-D1 snapshots and an independent daily/monthly encrypted copy in Google Drive.
+D1 snapshots and a second encrypted copy in Google Drive.
 
 ## Release images and verification
 
@@ -117,10 +117,15 @@ Storage alerts start at 350 MB (70% of 500 MB). Write alerts conservatively incl
 ceiling. Unauthorized floods are controlled by Access; the planned request/read bounds
 assume only the supplied trusted client, not an attacker who holds both credentials.
 
-## A second, independent copy in Google Drive
+## A second copy in Google Drive
 
-The D1 snapshots above are one off-box copy; the shared Google Drive holds another, on a
-separate path with no shared credential. On the Drive schedule (`monthly` by default,
+The D1 snapshots above are one off-box copy; the shared Google Drive holds another, with
+another provider and its own credential. The two are not independent of the dashboard: it
+holds the Drive sign-in, and if its `CLOUDFLARE_API_TOKEN` has D1 Edit in the account that
+holds the backup database, it can delete the D1 snapshots too
+([configuration](configuration.md#optional-features)). Keep the backup database and Worker in
+a Cloudflare account of their own to separate them. Neither credential can read a backup:
+the age key stays offline. On the Drive schedule (`monthly` by default,
 or `weekly`; `off` stops it, see [backup schedule](configuration.md#backup-schedule)) the
 backup sidecar also hands the period's first scheduled backup (the same age-over-gzip
 bytes, not a second database copy) to the dashboard through `/data/drive-outbox/`:

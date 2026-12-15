@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"officerdashboard/internal/live"
 	"officerdashboard/internal/store"
 )
 
@@ -47,10 +48,25 @@ func TestLiveJoinUsesEachRecordsReadRule(t *testing.T) {
 		{"user-nobody", "event:event-hack-night", false},
 	}
 	for _, c := range cases {
-		if got := e.srv.liveAllow(ctx, c.user, c.record); got != c.want {
-			t.Errorf("%s reading %s: %v, want %v", c.user, c.record, got, c.want)
+		if got, err := e.srv.liveAllow(ctx, c.user, c.record); err != nil || got != c.want {
+			t.Errorf("%s reading %s: %v %v, want %v", c.user, c.record, got, err, c.want)
 		}
 	}
+}
+
+// A meeting follows the calendar page, which lists only meetings that still stand.
+func TestLiveMeetingsAreTheOnesTheCalendarLists(t *testing.T) {
+	e := newEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "allDay": true, "startsAt": "2026-11-24", "endsAt": "2026-11-25"})
+	readable := func(want bool) {
+		t.Helper()
+		if got, err := e.srv.liveAllow(context.Background(), "user-priya", "meeting:"+id); err != nil || got != want {
+			t.Fatalf("meeting: %v %v, want %v", got, err, want)
+		}
+	}
+	readable(true)
+	e.mustOK(e.do("DELETE", "/api/orgcal/events/"+id, nil, e.officer()))
+	readable(false)
 }
 
 // Two officers on a real HTTP server: one types, the other sees it, through the full
@@ -152,5 +168,242 @@ func TestLiveTypingEndToEnd(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != 403 {
 		t.Fatalf("cross-origin post: %d", res.StatusCode)
+	}
+}
+
+// liveTab is one browser tab on a real HTTP server: its event stream, and posts with its
+// session cookie.
+type liveTab struct {
+	t      *testing.T
+	srv    *httptest.Server
+	who    actor
+	conn   string
+	events chan liveEvent // closed when the stream ends
+}
+
+type liveEvent struct {
+	Type, Record, Conn, Field string
+	User                      struct{ ID string }
+	Editing, Saved            bool
+	Text                      *string
+}
+
+func liveServer(e *testEnv) *httptest.Server {
+	srv := httptest.NewServer(e.h)
+	e.t.Cleanup(srv.Close)
+	e.t.Cleanup(e.srv.CloseLive)
+	return srv
+}
+
+func openLive(t *testing.T, srv *httptest.Server, who actor) *liveTab {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/live", nil)
+	req.AddCookie(who.cookie)
+	res, err := srv.Client().Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("stream: %v %v", res, err)
+	}
+	l := &liveTab{t: t, srv: srv, who: who, events: make(chan liveEvent, 256)}
+	go func() {
+		defer close(l.events)
+		defer res.Body.Close()
+		sc := bufio.NewScanner(res.Body)
+		sc.Buffer(nil, 1<<20)
+		typ := ""
+		for sc.Scan() {
+			if v, ok := strings.CutPrefix(sc.Text(), "event: "); ok {
+				typ = v
+			} else if v, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				ev := liveEvent{Type: typ}
+				_ = json.Unmarshal([]byte(v), &ev)
+				ev.Type = typ
+				l.events <- ev
+			}
+		}
+	}()
+	l.conn = l.next("hello").Conn
+	return l
+}
+
+func (l *liveTab) send(body map[string]any) int {
+	l.t.Helper()
+	body["conn"] = l.conn
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", l.srv.URL+"/api/live", strings.NewReader(string(raw)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://localhost:8090")
+	req.AddCookie(l.who.cookie)
+	res, err := l.srv.Client().Do(req)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	res.Body.Close()
+	return res.StatusCode
+}
+
+func (l *liveTab) must(body map[string]any) {
+	l.t.Helper()
+	if code := l.send(body); code != 204 {
+		l.t.Fatalf("%v: %d", body, code)
+	}
+}
+
+func (l *liveTab) next(want string) liveEvent {
+	l.t.Helper()
+	select {
+	case ev, ok := <-l.events:
+		if !ok {
+			l.t.Fatalf("stream ended waiting for %s", want)
+		}
+		if ev.Type != want {
+			l.t.Fatalf("got %+v, want %s", ev, want)
+		}
+		return ev
+	case <-time.After(3 * time.Second):
+		l.t.Fatalf("timed out waiting for %s", want)
+	}
+	return liveEvent{}
+}
+
+// Peers hear that a field was saved, never with what text: they read that from the record.
+func TestLiveSavedNoticeCarriesNoText(t *testing.T) {
+	e := newEnv(t)
+	srv := liveServer(e)
+	priya, marcus := openLive(t, srv, e.officer()), openLive(t, srv, e.as("user-marcus"))
+	const rec = "event:event-hack-night"
+	for _, l := range []*liveTab{priya, marcus} {
+		l.must(map[string]any{"op": "join", "record": rec})
+	}
+	priya.must(map[string]any{"op": "typing", "record": rec, "field": "description", "editing": false, "saved": true, "text": "Never saved"})
+	if ev := marcus.next("state"); !ev.Saved || ev.Text != nil || ev.User.ID != "user-priya" {
+		t.Fatalf("peer heard %+v", ev)
+	}
+}
+
+// The fields of the usePresence calls in web/src; anything else is refused.
+func TestLiveAcceptsOnlyTheFieldsOfTheRecord(t *testing.T) {
+	e := newEnv(t)
+	srv := liveServer(e)
+	tab := openLive(t, srv, e.officer())
+	for rec, fields := range map[string][]string{
+		"event:event-hack-night":    {"description"},
+		"design:design-hack-poster": {"brief", "references", "comment"},
+		"request:req-0004":          {"justification", "comment"},
+	} {
+		tab.must(map[string]any{"op": "join", "record": rec})
+		for _, f := range fields {
+			tab.must(map[string]any{"op": "typing", "record": rec, "field": f, "editing": true, "text": "x"})
+		}
+		if code := tab.send(map[string]any{"op": "typing", "record": rec, "field": "title", "editing": true, "text": "x"}); code != 400 {
+			t.Errorf("%s title: %d, want 400", rec, code)
+		}
+	}
+}
+
+func TestLiveDraftsOfOneTabAreBounded(t *testing.T) {
+	e := newEnv(t)
+	srv := liveServer(e)
+	tab := openLive(t, srv, e.officer())
+	draft := strings.Repeat("😀", 20000) // the longest draft: 80 KB
+	held := 0
+	for i := range 16 {
+		id := "live-" + string(rune('a'+i))
+		if err := e.db.Write(context.Background(), func(q *store.Queries) error {
+			return q.SaveContact(context.Background(), store.Contact{ID: id, Name: id, Type: "speaker", Topics: []string{}})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		tab.must(map[string]any{"op": "join", "record": "contact:" + id})
+		if tab.send(map[string]any{"op": "typing", "record": "contact:" + id, "field": "notes", "editing": true, "text": draft}) == 204 {
+			held += len(draft)
+		}
+	}
+	if held > 1<<20 {
+		t.Fatalf("one tab holds %d bytes of drafts, want at most 1 MB", held)
+	}
+	if held < 900<<10 {
+		t.Fatalf("drafts refused at %d bytes, well under the cap", held)
+	}
+}
+
+// Access is checked again on the heartbeat: the stream of a person who may no longer sign in
+// ends, and their draft leaves the record.
+func TestLiveStreamEndsWithTheSession(t *testing.T) {
+	old := live.Heartbeat
+	live.Heartbeat = 50 * time.Millisecond
+	t.Cleanup(func() { live.Heartbeat = old })
+	const rec = "event:event-hack-night"
+	for name, revoke := range map[string]func(e *testEnv, who actor){
+		"deactivated": func(e *testEnv, _ actor) {
+			e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, e.director()))
+		},
+		"signed out": func(e *testEnv, who actor) { e.do("POST", "/auth/logout", nil, who) },
+		"session expired": func(e *testEnv, _ actor) {
+			e.exec(`UPDATE sessions SET expires_at = ? WHERE user_id = 'user-priya'`, testNow.UnixMilli())
+		},
+		"past the longest session": func(e *testEnv, _ actor) {
+			e.exec(`UPDATE sessions SET created_at = ? WHERE user_id = 'user-priya'`, testNow.Add(-sessionMaxAge).UnixMilli())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			srv := liveServer(e)
+			priya, marcus := openLive(t, srv, e.officer()), openLive(t, srv, e.as("user-marcus"))
+			for _, l := range []*liveTab{priya, marcus} {
+				l.must(map[string]any{"op": "join", "record": rec})
+			}
+			priya.must(map[string]any{"op": "typing", "record": rec, "field": "description", "editing": true, "text": "Held draft"})
+			marcus.next("state")
+			time.Sleep(4 * live.Heartbeat) // checks that find nothing wrong
+			marcus.must(map[string]any{"op": "typing", "record": rec, "field": "description", "editing": true, "text": "Still here"})
+			priya.next("state")
+
+			revoke(e, priya.who)
+			if ev := marcus.next("gone"); ev.Conn != priya.conn {
+				t.Fatalf("gone: %+v", ev)
+			}
+			select {
+			case ev, ok := <-priya.events:
+				if ok {
+					t.Fatalf("still delivered %+v", ev)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("stream still open")
+			}
+			marcus.must(map[string]any{"op": "leave", "record": rec}) // everyone else stays connected
+		})
+	}
+}
+
+func TestLiveRecordDropsWithItsPermission(t *testing.T) {
+	old := live.Heartbeat
+	live.Heartbeat = 50 * time.Millisecond
+	t.Cleanup(func() { live.Heartbeat = old })
+	e := newEnv(t)
+	srv := liveServer(e)
+	director, marcus := openLive(t, srv, e.director()), openLive(t, srv, e.as("user-marcus"))
+	const draft, open = "request:req-0006", "event:event-hack-night" // a draft: its requester (Marcus) and approvers
+	for _, rec := range []string{draft, open} {
+		for _, l := range []*liveTab{director, marcus} {
+			l.must(map[string]any{"op": "join", "record": rec})
+		}
+	}
+	marcus.must(map[string]any{"op": "typing", "record": draft, "field": "justification", "editing": true, "text": "Why"})
+	director.next("state")
+
+	e.exec(`DELETE FROM team_permissions WHERE permission = 'approve_purchases'`)
+	if ev := marcus.next("gone"); ev.Conn != director.conn || ev.Record != draft {
+		t.Fatalf("marcus: %+v", ev)
+	}
+	// The tab that lost access forgets the draft it was showing.
+	if ev := director.next("gone"); ev.Conn != marcus.conn || ev.Record != draft {
+		t.Fatalf("director: %+v", ev)
+	}
+	marcus.must(map[string]any{"op": "typing", "record": draft, "field": "justification", "editing": true, "text": "Why not"})
+	marcus.must(map[string]any{"op": "typing", "record": open, "field": "description", "editing": true, "text": "Agenda"})
+	if ev := director.next("state"); ev.Record != open {
+		t.Fatalf("after losing access the director got %+v", ev)
 	}
 }

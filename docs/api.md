@@ -243,7 +243,9 @@ is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is 
 `GET /api/live` is a tab's Server-Sent Events stream and `POST /api/live` joins a record, sends
 a draft or leaves; officers' browser sessions only, nothing stored. Protocol, permission scoping
 and limits: [Rich text and live typing](live-typing.md#live-typing). With `LIVE_TYPING=off` both
-answer 404. Long text fields are Markdown under their existing names and limits.
+answer 404. A draft for a field the record kind does not have is 400, and one past the limits on
+held text is 413. The stream ends when its session does. Long text fields are Markdown under
+their existing names and limits.
 
 ## Rules the backend enforces
 
@@ -1323,7 +1325,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
 - Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks.
 - `manage_connections`, in the browser (agents and service tokens refused): GET
   /api/settings/org-google/status, navigation GET /api/settings/org-google/connect, OAuth
-  callback /auth/org-google/callback, DELETE /api/settings/org-google. These recheck the
+  callback /auth/org-google/callback, DELETE /api/settings/org-google (revokes the grant;
+  `grantKept: true` when it may remain). These recheck the
   permission from the DB; callback and disconnect recheck inside the write transaction.
   Others receive 403. The sign-ins are managed in **Settings** → **Google accounts** (`/settings#google-accounts`).
 - `manage_connections`, in the browser (Drive file storage, [Integrations](integrations.md#files-in-a-google-shared-drive)):
