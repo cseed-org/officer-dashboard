@@ -42,6 +42,7 @@ func loadBuildspaceCalendarActivity(ctx context.Context, q *Queries, window Cale
 		}
 		v.ID = "buildspace-" + kind + "-" + v.ID
 		v.Type = kind
+		v.Done = kind == "mentor"
 		v.Title = label + " · " + projectName
 		if personName != "" {
 			v.Title = label + " · " + personName + " · " + projectName
@@ -61,7 +62,7 @@ func loadBuildspaceCalendarActivity(ctx context.Context, q *Queries, window Cale
 
 // Weekly due items follow the configurable due-day rules (buildspace_schedule.go): one
 // item per builder for each week whose due date falls in the window. A dated weekly entry
-// in that week suppresses it; builders not yet joined, shipped or archived projects, archived
+// in that week marks it done; builders not yet joined, shipped or archived projects, archived
 // builders and archived cohorts are excluded.
 // Titles carry the due time when one is set. This is independent of the People
 // directory's in-progress “awaiting” signal.
@@ -114,8 +115,8 @@ func loadBuildspaceWeeklyDue(ctx context.Context, q *Queries, window CalendarRan
 	}
 	for _, w := range weeks {
 		type group struct {
-			count int
-			items []CalendarItem
+			count, completed int
+			items            []CalendarItem
 		}
 		groups := map[string]*group{}
 
@@ -124,7 +125,7 @@ func loadBuildspaceWeeklyDue(ctx context.Context, q *Queries, window CalendarRan
 			label += " " + *t
 		}
 		for _, b := range builders {
-			if b.joined > w.Due || done[b.id+"|"+w.Due] {
+			if b.joined > w.Due {
 				continue
 			}
 			g := groups[b.cohort]
@@ -133,8 +134,12 @@ func loadBuildspaceWeeklyDue(ctx context.Context, q *Queries, window CalendarRan
 				groups[b.cohort] = g
 			}
 			g.count++
+			complete := done[b.id+"|"+w.Due]
+			if complete {
+				g.completed++
+			}
 			if g.count <= 20 {
-				g.items = append(g.items, CalendarItem{ID: weeklyItemID(b.id, w.Due), Date: w.Due, Type: "weekly-check-in", Title: label + " · " + b.name + " · " + b.project, Href: "/buildspace-launchpad?person=" + url.QueryEscape(b.id)})
+				g.items = append(g.items, CalendarItem{ID: weeklyItemID(b.id, w.Due), Date: w.Due, Type: "weekly-check-in", Done: complete, Title: label + " · " + b.name + " · " + b.project, Href: "/buildspace-launchpad?person=" + url.QueryEscape(b.id)})
 			}
 		}
 		cohorts := make([]string, 0, len(groups))
@@ -148,8 +153,14 @@ func loadBuildspaceWeeklyDue(ctx context.Context, q *Queries, window CalendarRan
 				out = append(out, g.items...)
 				continue
 			}
+			title := fmt.Sprintf("%d weekly check-ins due", g.count)
+			if g.completed == g.count {
+				title = fmt.Sprintf("%d weekly check-ins", g.count)
+			} else if g.completed > 0 {
+				title = fmt.Sprintf("%d weekly check-ins, %d done", g.count, g.completed)
+			}
 			detail := fmt.Sprintf("Open this cohort to view all %d builders' check-ins.", g.count)
-			out = append(out, CalendarItem{ID: calendarGroupID("weekly", id, w.Due), Date: w.Due, Type: "weekly-check-in", Title: fmt.Sprintf("%d weekly check-ins due", g.count), Href: "/buildspace-launchpad?cohort=" + url.QueryEscape(id), Detail: &detail})
+			out = append(out, CalendarItem{ID: calendarGroupID("weekly", id, w.Due), Date: w.Due, Type: "weekly-check-in", Title: title, Done: g.completed == g.count, Href: "/buildspace-launchpad?cohort=" + url.QueryEscape(id), Detail: &detail})
 		}
 	}
 

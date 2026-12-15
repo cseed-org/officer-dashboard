@@ -70,11 +70,11 @@ Manual check-ins use the Add entry tab of a builder or project and share the sam
 
 ## Home calendar sources
 
-The Home calendar registry includes `buildspace-absences`, `buildspace-weekly` and `buildspace-mentor`. All three are **off by default**, including for new accounts and feed requests without an explicit source list. The current Home widget has no source controls and does not apply saved calendar-widget options; API clients can select these sources explicitly with the feed's `sources=` parameter.
+The Home calendar registry includes `buildspace-absences`, `buildspace-weekly` and `buildspace-mentor`. Home shows weekly and mentor check-ins for every officer. Absences require an explicit `sources=buildspace-absences` request. Home uses the feed defaults regardless of saved widget options.
 
 Absence and mentor check-in entries appear on their reported date, linking to their project. Titles show the event kind, project, and builder when present; note bodies and absence reasons are omitted. All existing officers already have access to the full Buildspace + Launchpad register, and these sources follow that same cohort visibility policy.
 
-Weekly due items follow the check-in schedule: one per builder on each week's due date (titles include the due time when set), including the longer transition week after a change. A dated weekly entry for that builder in the same week removes the due item. Builders not yet joined, projects marked Shipped, archived projects and builders, and archived cohorts are excluded. Due items link to the builder drawer, remain date-only across viewer time zones, and send no reminders.
+Weekly due items follow the check-in schedule: one per builder on each week's due date (titles include the due time when set), including the longer transition week after a change. A dated weekly entry for that builder in the same week marks the item **Done** on its due date. Builders not yet joined, projects marked Shipped, archived projects and builders, and archived cohorts are excluded. Due items link to the builder drawer, remain date-only across viewer time zones, and send no reminders.
 
 The loaders filter the requested exclusive date range in SQL; the registry controls metadata, validation and item presentation without another frontend source switch. Migration `0017_buildspace.sql` follows dashboard `0015` and calendar `0016`.
 

@@ -34,6 +34,25 @@ func TestOrgCalendarDeadlines(t *testing.T) {
 		t.Fatal("deadline not listed as one:", string(listed.Raw))
 	}
 
+	feed := e.mustOK(e.get("/api/calendar/feed?start=2026-11-24&end=2026-11-26", who))
+	found = false
+	for _, v := range feed.list("items") {
+		item := v.(map[string]any)
+		if item["source"] == "org-deadlines" && item["date"] == "2026-11-25" && item["href"] == "/calendar?id="+id+"&m=2026-11" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Error("deadline missing from Home")
+	}
+	mine := "/api/orgcal/events?from=2026-11-01&to=2026-12-01&mine=1"
+	for _, viewer := range []actor{who, e.as("user-marcus")} {
+		r := e.mustOK(e.get(mine, viewer))
+		if len(r.list("events")) != 1 || r.str("events", 0, "id") != id {
+			t.Errorf("mine without guests: %s", r.Raw)
+		}
+	}
 	// Moving it keeps it a deadline; a title-only edit keeps the kind.
 	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"startsAt": "2026-11-27", "endsAt": "2026-11-28"}, who))
 	r = e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"title": "Grant report (final)"}, who))
@@ -134,5 +153,55 @@ func TestOrgDeadlineGoogleRoundTrip(t *testing.T) {
 				t.Fatal(string(r.Raw))
 			}
 		})
+	}
+}
+
+func TestDeadlineGuestsSync(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+	if lastWrite(t, f, "POST", "/calendars/internal/events").Query != "sendUpdates=all" {
+		t.Fatal("invitation not sent")
+	}
+	f.mu.Lock()
+	g := &f.events["internal"][0]
+	g.ETag = f.nextETag()
+	g.Summary = "Report updated"
+	f.mu.Unlock()
+	e.syncOrg(6 * time.Minute)
+	path := "/api/orgcal/events?from=2026-11-01&to=2026-12-01&mine=1"
+	r := e.mustOK(e.get(path, e.officer()))
+	if r.str("events", 0, "id") != id || r.str("events", 0, "kind") != "deadline" || len(r.list("events", 0, "attendees")) != 1 {
+		t.Fatal(string(r.Raw))
+	}
+	if len(e.mustOK(e.get(path, e.as("user-marcus"))).list("events")) != 0 {
+		t.Fatal("uninvited officer sees deadline under mine")
+	}
+}
+
+func TestDeadlineGuestChanges(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	team := e.scalar(`SELECT subteam_id FROM officer_subteams WHERE user_id='user-priya' LIMIT 1`).(string)
+	for _, tc := range []struct {
+		kind, ref string
+		send      bool
+		want      string
+	}{
+		{"user", "user-priya", true, "sendUpdates=all"},
+		{"user", "user-priya", false, "sendUpdates=none"},
+		{"subteam", team, true, "sendUpdates=all"},
+	} {
+		guests := []any{map[string]any{"kind": tc.kind, "ref": tc.ref}}
+		id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "invitees": guests, "sendInvites": tc.send})
+		if got := lastWrite(t, f, "POST", "/calendars/internal/events").Query; got != tc.want {
+			t.Errorf("%s invite: %s, want %s", tc.kind, got, tc.want)
+		}
+		for i, list := range [][]any{{}, guests} {
+			f.clear()
+			e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": list}, e.officer()))
+			e.srv.WaitBackground()
+			if got := lastWrite(t, f, "PATCH", "/calendars/internal/events/").Query; got != tc.want {
+				t.Errorf("%s step %d: %s, want %s", tc.kind, i, got, tc.want)
+			}
+		}
 	}
 }

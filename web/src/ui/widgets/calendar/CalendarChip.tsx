@@ -29,6 +29,7 @@ export function CalendarChip({ item, source, index, twoLine }: { item: CalendarF
   const card = useRef<HTMLDivElement>(null);
   const id = useId();
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const title = item.done ? `Done · ${item.title}` : item.title;
   const hue = safeHue(source?.hue);
   const cancelClose = () => { if (closeTimer.current) clearTimeout(closeTimer.current); };
   useEffect(() => () => cancelClose(), []);
@@ -60,7 +61,7 @@ export function CalendarChip({ item, source, index, twoLine }: { item: CalendarF
     }}>
     <a ref={trigger} href={safeUrl(item.href) ?? undefined} class={`cal-chip${twoLine ? ' cal-chip--2' : ''}`} data-hue={hue} style={{ '--c': index }} aria-describedby={position ? id : undefined}>
       <time dateTime={item.startsAt ?? item.date}>{shortTime(item.startsAt)}</time>
-      <span>{item.title}</span>
+      <span>{title}</span>
     </a>
     {position && createPortal(<div ref={card} id={id} class="cw-item-popover" data-hue={hue} onMouseEnter={cancelClose} onMouseLeave={leave} onFocusIn={cancelClose} onFocusOut={blur} onKeyDown={(e) => {
       const links = card.current?.querySelectorAll('a');
@@ -71,8 +72,8 @@ export function CalendarChip({ item, source, index, twoLine }: { item: CalendarF
         if (next) { e.preventDefault(); next.focus(); setPosition(null); }
       } else escape(e);
     }}
-    style={{ top: `${position.top}px`, left: `${position.left}px` }} role="group" aria-label={`${item.title} details`}>
-      <strong>{item.title}</strong>
+    style={{ top: `${position.top}px`, left: `${position.left}px` }} role="group" aria-label={`${title} details`}>
+      <strong>{title}</strong>
       <span>{item.startsAt ? timeRange(item.startsAt, item.endsAt) : 'All day'} · {shortDay(item.date)}</span>
       <span>{item.location || (item.startsAt ? 'Location not set' : 'Deadline')}</span>
       {item.detail && <span class="cw-popover-detail">{item.detail}</span>}

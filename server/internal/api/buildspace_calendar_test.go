@@ -7,7 +7,7 @@ import (
 	"officerdashboard/internal/store"
 )
 
-func TestBuildspaceCalendarOptInDatesAndNotes(t *testing.T) {
+func TestBuildspaceCalendarDefaultsDatesAndNotes(t *testing.T) {
 	e := newEnv(t)
 	who := e.officer()
 	project := map[string]any{"name": "Calendar prototype", "description": "", "track": "Software", "stage": "Building", "links": []string{}, "mentorIds": []string{"bs-mentor-maya"}}
@@ -22,17 +22,24 @@ func TestBuildspaceCalendarOptInDatesAndNotes(t *testing.T) {
 	}
 	path := "/api/calendar/feed?start=2027-03-08&end=2027-03-15"
 	defaults := e.mustOK(e.get("/api/me/calendar-widget", who))
-	if len(defaults.list("sources")) != 2 {
-		t.Fatal(string(defaults.Raw))
+	if len(defaults.list("sources")) != 6 {
+		t.Error(string(defaults.Raw))
 	}
 	feed := e.mustOK(e.get(path, who))
 	if len(feed.list("sources")) != len(store.CalendarSources) {
 		t.Fatal("missing source metadata")
 	}
+	seen := map[string]bool{}
 	for _, v := range feed.list("items") {
-		if strings.HasPrefix(v.(map[string]any)["source"].(string), "buildspace-") {
-			t.Fatal("Buildspace + Launchpad enabled by default")
-		}
+		seen[v.(map[string]any)["source"].(string)] = true
+	}
+	if seen["buildspace-absences"] || !seen["buildspace-weekly"] || !seen["buildspace-mentor"] {
+		t.Errorf("default sources %v", seen)
+	}
+	e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2027-03-14", "endsAt": "2027-03-15", "allDay": true})
+	day := e.mustOK(e.get("/api/calendar/feed?start=2027-03-14&end=2027-03-15", who))
+	if day.str("items", 0, "source") != "org-deadlines" {
+		t.Error("check-ins precede deadlines")
 	}
 	ids := []string{"buildspace-absences", "buildspace-weekly", "buildspace-mentor"}
 	e.mustOK(e.do("PUT", "/api/me/calendar-widget", map[string]any{"view": "month", "colourBy": "source", "showWeekends": true, "sources": ids}, who))
@@ -66,10 +73,14 @@ func TestBuildspaceCalendarOptInDatesAndNotes(t *testing.T) {
 	}
 	e.mustOK(e.post("/api/buildspace-launchpad/activity", map[string]any{"projectId": "calendar-project", "personId": "calendar-person", "kind": "weekly", "date": "2027-03-08", "body": "Weekly progress", "status": "on-track"}, who))
 	got := e.mustOK(e.get(path+"&sources=buildspace-weekly", who))
+	completed := false
 	for _, v := range got.list("items") {
 		if strings.Contains(v.(map[string]any)["id"].(string), "calendar-person") {
-			t.Fatal("received weekly check-in still due")
+			completed = v.(map[string]any)["done"] == true
 		}
+	}
+	if !completed {
+		t.Error("completed check-in missing or still due")
 	}
 	// The following week still needs an update, until the project ships.
 	next := "/api/calendar/feed?start=2027-03-15&end=2027-03-22&sources=buildspace-weekly"

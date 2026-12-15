@@ -19,6 +19,7 @@ type CalendarItem struct {
 	Location *string `json:"location"`
 	Href     string  `json:"href"`
 	LumaURL  *string `json:"lumaUrl"`
+	Done     bool    `json:"done,omitempty"`
 	// Detail is an optional one-line summary for the item's popover (for example
 	// "$45.00 · approved"). Loaders must only put viewer-visible data here.
 	Detail *string `json:"detail"`
@@ -36,30 +37,29 @@ type CalendarRange struct {
 // CalendarSource is the extension point for new dated sources. Register loaders here
 // at startup; metadata drives the widget's source controls without a UI source switch.
 type CalendarSource struct {
-	DisabledByDefault bool `json:"-"`
-	// PurchaseApproversByDefault makes the source opt-in for other officers.
-	PurchaseApproversByDefault bool                                                                   `json:"-"`
-	ID                         string                                                                 `json:"id"`
-	Label                      string                                                                 `json:"label"`
-	Icon                       string                                                                 `json:"icon"`
-	Hue                        string                                                                 `json:"hue"`
-	Load                       func(context.Context, *Queries, CalendarRange) ([]CalendarItem, error) `json:"-"`
+	DisabledByDefault bool                                                                   `json:"-"`
+	ID                string                                                                 `json:"id"`
+	Label             string                                                                 `json:"label"`
+	Icon              string                                                                 `json:"icon"`
+	Hue               string                                                                 `json:"hue"`
+	Load              func(context.Context, *Queries, CalendarRange) ([]CalendarItem, error) `json:"-"`
 }
 
 var CalendarSources = []CalendarSource{
 	{ID: "events", Label: "Club events", Icon: "calendar", Hue: "blue", Load: loadCalendarEvents},
+	{ID: "org-deadlines", Label: "Calendar deadlines", Icon: "calendar", Hue: "coral", Load: loadCalendarDeadlines},
 	{ID: "design", Label: "Design deadlines", Icon: "pen", Hue: "amber", Load: loadCalendarDesign},
-	{ID: "purchase-deadlines", Label: "Purchase deadlines", Icon: "wallet", Hue: "green", PurchaseApproversByDefault: true, Load: loadPurchaseDeadlines},
+	{ID: "purchase-deadlines", Label: "Purchase deadlines", Icon: "wallet", Hue: "green", Load: loadPurchaseDeadlines},
 	{ID: "buildspace-absences", Label: "Buildspace + Launchpad absences", Icon: "user", Hue: "coral", DisabledByDefault: true, Load: loadBuildspaceAbsences},
-	{ID: "buildspace-weekly", Label: "Buildspace + Launchpad weekly check-ins", Icon: "check", Hue: "teal", DisabledByDefault: true, Load: loadBuildspaceWeeklyDue},
-	{ID: "buildspace-mentor", Label: "Buildspace + Launchpad mentor check-ins", Icon: "user", Hue: "violet", DisabledByDefault: true, Load: loadBuildspaceMentorCheckIns},
+	{ID: "buildspace-weekly", Label: "Buildspace + Launchpad weekly check-ins", Icon: "check", Hue: "teal", Load: loadBuildspaceWeeklyDue},
+	{ID: "buildspace-mentor", Label: "Buildspace + Launchpad mentor check-ins", Icon: "user", Hue: "violet", Load: loadBuildspaceMentorCheckIns},
 }
 
-// DefaultCalendarSourceIDs lists the sources a new account with this role sees.
-func DefaultCalendarSourceIDs(approvePurchases bool) []string {
+// DefaultCalendarSourceIDs lists the sources every officer sees by default.
+func DefaultCalendarSourceIDs() []string {
 	ids := []string{}
 	for _, source := range CalendarSources {
-		if !source.DisabledByDefault && (!source.PurchaseApproversByDefault || approvePurchases) {
+		if !source.DisabledByDefault {
 			ids = append(ids, source.ID)
 		}
 	}
@@ -111,9 +111,9 @@ func loadCalendarEvents(ctx context.Context, q *Queries, window CalendarRange) (
 	}
 	return out, rows.Err()
 }
-func loadCalendarDesign(ctx context.Context, q *Queries, window CalendarRange) ([]CalendarItem, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,title,due_date,type FROM design_requests WHERE due_date>=? AND due_date<? AND stage<>'delivered'
-		AND (event_id IS NULL OR event_id NOT IN (SELECT id FROM events WHERE status='cancelled')) ORDER BY due_date,id`, window.FirstDate, window.EndDate)
+func loadCalendarDeadlines(ctx context.Context, q *Queries, window CalendarRange) ([]CalendarItem, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT id,title,starts_at,kind FROM org_cal_events
+ WHERE kind='deadline' AND deleted_at IS NULL AND starts_at>=? AND starts_at<? ORDER BY starts_at,id`, window.FirstDate, window.EndDate)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +122,25 @@ func loadCalendarDesign(ctx context.Context, q *Queries, window CalendarRange) (
 	for rows.Next() {
 		var v CalendarItem
 		if err := rows.Scan(&v.ID, &v.Title, &v.Date, &v.Type); err != nil {
+			return nil, err
+		}
+		v.Href = "/calendar?id=" + url.QueryEscape(v.ID) + "&m=" + v.Date[:7]
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func loadCalendarDesign(ctx context.Context, q *Queries, window CalendarRange) ([]CalendarItem, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT id,title,due_date,type,stage='delivered' FROM design_requests WHERE due_date>=? AND due_date<?
+		AND (event_id IS NULL OR event_id NOT IN (SELECT id FROM events WHERE status='cancelled')) ORDER BY due_date,id`, window.FirstDate, window.EndDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []CalendarItem{}
+	for rows.Next() {
+		var v CalendarItem
+		if err := rows.Scan(&v.ID, &v.Title, &v.Date, &v.Type, &v.Done); err != nil {
 			return nil, err
 		}
 		v.Href = "/design?id=" + url.QueryEscape(v.ID)

@@ -58,10 +58,9 @@ export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaul
       tentTo: addDays(p.date, 6),
       repeat: 'none',
       until: '',
-      // A deadline is a date on the calendar: no reminder, and nobody is emailed unless asked.
       reminders: deadline ? [] : [{ method: 'popup', minutes: 10 }],
       invitees: [],
-      sendInvites: !deadline,
+      sendInvites: true,
       location: '',
       description: '',
     };
