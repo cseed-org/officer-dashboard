@@ -250,7 +250,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
 
   const syncLine = sync && (!sync.connected || sync.problem)
     ? {
-        text: !sync.connected ? (sync.problem ? 'Google Calendar sync stopped' : 'Google Calendar isn’t connected') : 'The last Google Calendar sync failed',
+        text: !sync.connected ? (sync.problem ? 'Google Calendar sync stopped' : 'Google Calendar isn’t connected') : 'Google Calendar isn’t fully in sync',
         node: (
           <p class="orgcal-google" role="status" data-google={!sync.connected ? (sync.problem ? 'revoked' : 'not-connected') : 'sync-problem'}>
             <i class="oc-sdot" aria-hidden="true" />
@@ -259,7 +259,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
                 ? sync.problem
                   ? 'Google Calendar sync stopped: reconnect the org account. Meetings are saved, but no invites go out until then.'
                   : 'Google Calendar isn’t connected. Meetings are saved, but no invites go out until it is.'
-                : 'The last Google Calendar sync failed, so recent changes may not have reached invitees.'}{' '}
+                : 'Google Calendar isn’t fully in sync, so recent changes may not have reached invitees.'}{' '}
               {can(me, 'manage_connections') ? (
                 <a href="/settings#org-calendar" data-google-settings>
                   {sync.connected ? 'Check it in Google accounts →' : 'Connect it in Google accounts →'}

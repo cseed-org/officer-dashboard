@@ -170,10 +170,10 @@ test('R-01: Finance query changes clear pagination errors and release only their
 
 test('M-063 M-080 M-114: budget overlap validation, canonical saved drafts and refreshed summary', async ({ page }) => {
   const budget = clone(data['/api/finance/budgets']); budget.lines = budget.lines.slice(0, 1);
-  let summaryReads = 0, writes = 0; let saved = false;
+  let summaryReads = 0, writes = 0; let saved = false; const versions: string[] = [];
   await page.route('**/api/finance/summary?*', (r) => { summaryReads++; const d = clone(data['/api/finance/summary']); if (saved) d.totals.budgetCents = 60000; return json(r, d); });
   await page.route('**/api/finance/budgets*', (r) => {
-    if (r.request().method() === 'PUT') { writes++; saved = true; const body = r.request().postDataJSON(); return json(r, { ...budget, lines: [{ ...budget.lines[0], amountCents: body.lines[0].amountCents, notes: body.lines[0].notes }] }); }
+    if (r.request().method() === 'PUT') { writes++; saved = true; const body = r.request().postDataJSON(); versions.push(body.version); return json(r, { ...budget, version: `after-save-${writes}`, lines: [{ ...budget.lines[0], amountCents: body.lines[0].amountCents, notes: body.lines[0].notes }] }); }
     return json(r, budget);
   });
   await mount(page, 'Finance', { me }, '?tab=budgets&edit=budget'); await page.getByLabel('Amount, line 1', { exact: true }).fill('600');
@@ -182,6 +182,8 @@ test('M-063 M-080 M-114: budget overlap validation, canonical saved drafts and r
   await page.getByRole('button', { name: 'add line', exact: false }).click(); await page.getByLabel('Category, line 2', { exact: true }).selectOption(budget.lines[0].account.id);
   await page.getByLabel('Fund, line 1', { exact: true }).selectOption(''); await page.getByLabel('Fund, line 2', { exact: true }).selectOption(lookups.funds[0].id);
   await page.getByRole('button', { name: 'Save budget', exact: true }).click(); await expect(page.locator('.field-error').first()).toContainText('all-funds'); expect(writes).toBe(1);
+  await page.getByRole('button', { name: 'Remove line 2', exact: true }).click(); await page.getByRole('button', { name: 'Save budget', exact: true }).click();
+  await expect.poll(() => versions).toEqual([budget.version, 'after-save-1']);
 });
 test('M-002: changing fiscal year removes the previous budget editor until new data arrives', async ({ page }) => {
   const hold = gate(); await page.route('**/api/finance/budgets?fiscalYear=2026', async (r) => { await hold.promise; await json(r, { ...data['/api/finance/budgets'], fiscalYear: 2026 }); });

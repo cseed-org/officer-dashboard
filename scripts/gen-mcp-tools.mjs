@@ -7,7 +7,7 @@
  * which endpoints become tools and how they are named and described for an AI agent.
  *
  *   node scripts/gen-mcp-tools.mjs          # write the file
- *   node scripts/gen-mcp-tools.mjs --check  # fail if the file is out of date (CI)
+ *   node scripts/gen-mcp-tools.mjs --check [file]  # fail if the file is out of date (CI)
  *
  * Needs `npm ci` (zod, esbuild).
  */
@@ -78,7 +78,7 @@ const TOOLS = {
   financeSummary: { name: 'finance_summary', title: 'Finance summary', hint: 'read', description: 'Club finance summary for a fiscal year: balances, spending by budget, pending requests.' },
   financeReport: { name: 'finance_report', title: 'Finance report', hint: 'read', description: 'A financial report by name. Officers may read budget-vs-actual and fund-balances; the others require permission to approve purchases.' },
   budgetsGet: { name: 'get_budgets', title: 'Get budgets', hint: 'read', description: 'Budget lines for a fiscal year.' },
-  budgetsPut: { name: 'set_budgets', title: 'Set budgets', hint: 'idempotent', description: 'Replace budget lines for a fiscal year. Confirm with the officer first.' },
+  budgetsPut: { name: 'set_budgets', title: 'Set budgets', hint: 'idempotent', description: 'Replace all budget lines of a fiscal year: start from get_budgets without fundId, or other funds lose theirs. Confirm with the officer first.' },
   periods: { name: 'list_fiscal_periods', title: 'List fiscal periods', hint: 'read', description: 'Fiscal periods and whether each is closed.' },
   periodsCreate: { name: 'create_fiscal_periods', title: 'Create fiscal periods', description: "Create a fiscal year's periods." },
   periodClose: { name: 'close_fiscal_period', title: 'Close fiscal period', hint: 'destructive', description: 'Close a fiscal period so no more entries post to it. Cannot be undone here; confirm first.' },
@@ -102,7 +102,7 @@ const TOOLS = {
   contactCreate: { name: 'create_contact', title: 'Create contact', description: 'Add an external contact.' },
   contactUpdate: { name: 'update_contact', title: 'Update contact', description: 'Edit an external contact (partial update).' },
   contactOutreachCreate: { name: 'log_outreach', title: 'Log outreach', description: 'Record outreach to a contact (channel, outcome, notes).' },
-  contactDelete: { name: 'delete_contact', title: 'Delete contact', hint: 'destructive', description: 'Delete an external contact. Ask the officer to confirm first.' },
+  contactDelete: { name: 'delete_contact', title: 'Delete contact', hint: 'destructive', description: 'Delete an external contact and any linked Launchpad portal account (that needs manage_launchpad). Ask the officer to confirm first.' },
 
   // ── members ──
   membersList: { name: 'list_members', title: 'List members', hint: 'read', omit: ['removed'], description: 'Search club members (the D1 mirror).' },
@@ -251,9 +251,10 @@ async function main() {
     const contracts = await import(pathToFileURL(bundle).href);
     const { z } = contracts;
     const json = JSON.stringify(generate(contracts, z), null, 2) + '\n';
-    if (process.argv.includes('--check')) {
+    const check = process.argv.indexOf('--check');
+    if (check > 0) {
       let current = '';
-      try { current = readFileSync(out, 'utf8'); } catch {}
+      try { current = readFileSync(process.argv[check + 1] ?? out, 'utf8'); } catch {}
       if (current.replace(/\r\n/g, '\n') !== json) {
         console.error('server/internal/api/mcp_tools.json is out of date: run `node scripts/gen-mcp-tools.mjs`');
         process.exit(1);

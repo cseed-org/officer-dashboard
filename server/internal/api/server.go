@@ -155,7 +155,7 @@ type Server struct {
 	clientChanging          atomic.Bool
 	connMu                  sync.Mutex // one connection change at a time
 	connLimit               *rateLimiter
-	bg                      sync.WaitGroup // background calendar work
+	bg                      sync.WaitGroup // background calendar and Luma work
 	retireMu                sync.Mutex     // one personal-Google retire run at a time
 	orgMu                   sync.Mutex
 	orgRunMu                sync.Mutex
@@ -223,7 +223,7 @@ func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, db: cfg.DB, log: cfg.Log, mcpInFlight: make(chan struct{}, mcpGlobalInFlight), mcpGrantInFlight: map[string]int{}}
 	s.startedAt = cfg.Now()
 	if !cfg.LiveTypingOff {
-		s.typing = live.New(s.liveAllow)
+		s.typing = live.New(s.liveAllow, liveFields)
 	}
 	cfg.Alerts.DiscordEnabled = s.discordEnabled
 	s.trustedProxies = cfg.TrustedProxies

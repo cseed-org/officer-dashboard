@@ -245,8 +245,8 @@ estimate + $25 (set by `AGENT_SETTLEMENT_TOLERANCE_PERCENT` / `_CENTS`). Above t
 gets a 409 and the job becomes `held`: its claim is cleared, so later complete, failed or
 claim calls from the agent return 409 and can never re-queue it (no second purchase).
 A `request.held` notification carries the attempted vs approved amount, and
-the request page shows a "Held for review" banner (`settlementHold`). An approver other
-than the requester settles it with `POST /api/requests/:id/transition` (`to: 'fulfilled'`), which
+the request page shows a "Held for review" banner (`settlementHold`). An owner other
+than the requester settles that amount with `POST /api/requests/:id/transition` (`to: 'fulfilled'`), which
 clears the hold; sending it back to `approved` cancels the held job instead. Approvers
 share the estimate-plus-tolerance settlement ceiling; only an owner can settle above it.
 
@@ -416,7 +416,11 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   event's history. The event page lists the guests with approve and decline; guests are
   matched to members by email and copied into the event's attendance. Switching from Free to
   Plus adopts upcoming published events that already link to Luma, by their Luma id, without
-  changing them.
+  changing them. A link Luma cannot resolve is shown as an error on the event until an officer
+  fixes it in the handoff kit; a new Luma event is made only for an event with no link. The new
+  event's id is saved as soon as Luma answers, and later tries go to that Luma event. When the id
+  is never saved (Luma's answer does not arrive, or the write fails), the next try makes another
+  one: check the Luma calendar.
 - **Alerts.** Half full, sold out and waitlist opened post to the dashboard Discord channel,
   once per event each; each has its own switch in **Settings** → **Discord messages**.
 - **Cloudflare Access.** `/api/hooks/luma` must bypass Access, like

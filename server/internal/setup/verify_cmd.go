@@ -9,15 +9,18 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/managed"
+	"officerdashboard/internal/setup/cfapi"
 	"officerdashboard/internal/setup/discord"
 	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/kit"
@@ -28,12 +31,14 @@ import (
 const verifyUsage = `usage: dashboard setup verify [--deploy-dir DIR] [--services-stdin]
 
 Checks that a finished install works, and changes nothing: it writes no file and sends
-nothing to Cloudflare or Discord that changes them. It needs no Cloudflare API token.
+nothing to Cloudflare or Discord that changes them. It asks for no Cloudflare API token;
+with the dashboard's own, if it has one, it only lists databases.
 
 It checks the host files setup writes (owners, modes, lines setup cannot read), the
 stack's services (from ` + "`docker compose ps`" + `, which scripts/setup verify passes on standard
 input), the dashboard through its public hostname and Cloudflare Access in front of it
-(the checks of mcp-check), the backup store and the last backup, the service tokens'
+(the checks of mcp-check), the backup store and the last backup, whether the dashboard's
+own Cloudflare token reaches the backup database (a warning), the service tokens'
 expiry dates recorded in setup-state.json, and the Discord client credentials.
 
 Each check is ok, a problem, could not be checked, pending (a step still to take, such
@@ -113,6 +118,7 @@ func runVerify(ctx context.Context, args []string, deps Deps) int {
 	v.tokens()
 	v.discord(ctx)
 	v.accessSettings(ctx)
+	v.backupReach(ctx) // optional, so it gets what the other checks leave of the time
 	v.accessSync()
 	if err := v.report.Write(deps.Stdout, v.hide...); err != nil {
 		fmt.Fprintln(deps.Stderr, "setup verify:", err)
@@ -494,6 +500,51 @@ func (v *verifyRun) backups(ctx context.Context) {
 	v.add(verify.BackupStore(ctx, v.deps.HTTPClient, b)...)
 }
 
+// backupReach warns when the dashboard's own Cloudflare token reaches the backup database: a
+// D1 permission covers every database of the account. It is a warning at most, because the
+// install works and setup itself makes the backup database in that account.
+func (v *verifyRun) backupReach(ctx context.Context) {
+	get := func(key string) string { return realValue(v.dir, "dashboard.env", key) }
+	token, account := get("CLOUDFLARE_API_TOKEN"), get(envSyncAccount)
+	if rel, ok := hostfiles.HostPath("dashboard.env", get(envAnalyticsFile)); ok {
+		token = v.rawSecret(rel)
+	}
+	c := verify.Check{Section: verify.SectionBackups, Name: "app token and backups"}
+	if token == "" && get(envAnalyticsFile) != "" {
+		c.Status, c.Found = verify.Info, "could not be checked: verify cannot read the file in "+envAnalyticsFile
+		v.add(c)
+		return
+	}
+	if token == "" || account == "" {
+		return
+	}
+	v.hide = append(v.hide, token)
+	state, _ := v.readState()
+	prefix, ok := state[kit.StateNamePrefix].(string) // "" without a prefix; setup always writes it
+	if !ok {
+		c.Status, c.Found = verify.Info, "could not be checked: "+kit.StateFile+", which names the backup database, is missing, unreadable or incomplete"
+		v.add(c)
+		return
+	}
+	name := prefix + "dashboard-backups"
+	type database struct {
+		Name string `json:"name"`
+	}
+	all, err := cfapi.ListAll[database](ctx, v.deps.NewReader(token), "/accounts/"+url.PathEscape(account)+"/d1/database", url.Values{"name": {name}})
+	c.Status, c.Found = verify.OK, "the dashboard's Cloudflare token does not reach "+name
+	switch {
+	case cfapi.IsForbidden(err):
+	case err != nil:
+		c.Status, c.Found = verify.Info, "could not be checked: "+err.Error()
+	case slices.Contains(all, database{name}):
+		c.Status, c.Found = verify.Pending, "the dashboard's Cloudflare token reaches "+name+": with D1 Edit, whoever holds it can change or delete the backups"
+		c.Expected = "a token that does not reach the backup database"
+		c.Do = []string{"keep the backup database and Worker in a Cloudflare account of their own (docs/configuration.md, CLOUDFLARE_API_TOKEN)",
+			"if nobody edits members in the dashboard, give its token D1 Read instead of D1 Edit"}
+	}
+	v.add(c)
+}
+
 // tokens checks the service tokens' expiry dates that `setup apply` recorded.
 func (v *verifyRun) tokens() {
 	state, err := v.readState()
@@ -706,7 +757,7 @@ func (v *verifyRun) accessMode(sec, raw string, mode cloudflare.AccessMode, err 
 // token file is the app user's, mode 0400, and is neither the analytics token nor missing
 // while the settings name it, and the group is the one setup recorded. Whether the group
 // and its place in the policy still exist in Cloudflare is the preview's to say: verify
-// carries no Cloudflare token.
+// carries no Cloudflare token that can read them.
 func (v *verifyRun) accessSettings(ctx context.Context) {
 	sec := verify.SectionSync
 	get := func(key string) string { return realValue(v.dir, "dashboard.env", key) }

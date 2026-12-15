@@ -231,6 +231,10 @@ func TestOAuthAuthorizeFlowAndConsent(t *testing.T) {
 	if csp := r.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "script-src") {
 		t.Fatalf("consent CSP: %q", csp)
 	}
+	// No button has focus, so a key already held down answers nothing.
+	if strings.Contains(page, "autofocus") {
+		t.Fatal("a consent button has focus")
+	}
 	// Browsers send Origin: null from a no-referrer page, and the Allow post would be refused.
 	if rp := r.Header.Get("Referrer-Policy"); rp != "same-origin" {
 		t.Fatalf("consent Referrer-Policy: %q", rp)

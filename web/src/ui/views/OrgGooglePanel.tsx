@@ -49,9 +49,17 @@ export function OrgGooglePanel({ onStatus }: { onStatus: (st: OrgGoogleStatus) =
   const disconnect = async () => {
     setBusy(true);
     try {
-      setSt(await api('orgGoogleDisconnect'));
+      const after = await api('orgGoogleDisconnect');
+      setSt(after);
       setConfirming(false);
-      setNote({ tone: 'info', text: 'Org Google account disconnected. Meetings stay on the dashboard; nothing syncs until it is connected again.' });
+      setNote({
+        tone: 'info',
+        text:
+          'Org Google account disconnected. Meetings stay on the dashboard; nothing syncs until it is connected again.' +
+          (after.grantKept
+            ? ' This dashboard’s access may remain at Google, because Drive uses the same account or Google didn’t confirm the removal. Once Drive no longer uses that account, check myaccount.google.com/connections.'
+            : ''),
+      });
     } catch (e) {
       setNote({ tone: 'negative', text: errorMessage(e) });
       setConfirming(false);
@@ -111,7 +119,7 @@ export function OrgGooglePanel({ onStatus }: { onStatus: (st: OrgGoogleStatus) =
         )}
         {st.configured && trouble && (
           <p class="notice notice--attention" role="status" data-org-google-warning>
-            {st.needsReconnect ? 'Google revoked access to the account. Reconnect to resume syncing.' : 'The last sync with Google failed.'}
+            {st.needsReconnect ? 'Google revoked access to the account. Reconnect to resume syncing.' : 'Some changes may not have reached Google.'}
             {st.lastSyncError && (
               <>
                 {' '}

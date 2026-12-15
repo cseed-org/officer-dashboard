@@ -20,6 +20,7 @@ test('plain sentences, with the name the entry recorded', () => {
   expect(says('token.revoked', { before: { name: 'Luma scraper' }, after: { revoked: true } })).toBe('revoked the service token “Luma scraper”');
   expect(says('access.added', { entityId: 'a@example.org' })).toBe('added a@example.org to the sign-in list');
   expect(says('club_settings.link_icon_uploaded', { after: { link: 'drive', icon: 'upload:1' } })).toBe('gave Google Drive a new icon');
+  expect(says('buildspace_launchpad.account.deleted', { before: { kind: 'mentor', email: 'mira@example.org' } })).toBe('deleted the Launchpad portal account of mira@example.org');
   // Nothing recorded to name it by.
   expect(says('event.deleted')).toBe('deleted an event');
 });
@@ -49,7 +50,7 @@ test('no more is said than the server knows', () => {
   expect(says('member.restore_failed', { entityType: 'member' })).toBe('could not bring back a removed member');
   // A removal that settles by itself is one that Cloudflare never did.
   expect(says('member.remove_settled', { entityType: 'member' })).toBe('kept a member whose removal was never confirmed, because Cloudflare still has them');
-  expect(says('event.luma_guest', { after: { guestId: 'g1', status: 'declined' } })).toBe('approved or declined a guest on Luma');
+  expect(says('event.luma_guest', { after: { guestId: 'g1', requested: 'declined' } })).toBe('asked Luma to approve or decline a guest');
 });
 
 test('the Action filter’s words are the line’s, without the names', () => {
@@ -118,7 +119,7 @@ test('entries of different people, targets or actions are never one line, even i
   const portal = (accountId: string) => entry('buildspace_launchpad.portal.project_saved', { actor: null, entityType: 'buildspace_launchpad_project', after: { accountId, value: {} } });
   expect(lines(portal('a1'), portal('a2'))).toBe(2);
   expect(lines(portal('a1'), portal('a1'))).toBe(1);
-  const guest = (guestId: string) => entry('event.luma_guest', { entityType: 'event', after: { guestId, status: 'approved' } });
+  const guest = (guestId: string) => entry('event.luma_guest', { entityType: 'event', after: { guestId, requested: 'approved' } });
   expect(lines(guest('g1'), guest('g2'))).toBe(2);
 });
 
@@ -145,7 +146,11 @@ test('the words follow what the entry says happened', () => {
   expect(says('invite.dm', { after: { status: 'sent' } })).toBe('sent an invite on Discord');
   expect(says('invite.dm', { after: { status: 'failed' } })).toBe('could not send an invite on Discord');
   expect(says('request.approved', { before: { title: 'Lanyards', status: 'fulfilling' }, after: { title: 'Lanyards', status: 'approved' } })).toBe('stopped buying Lanyards');
+  expect(says('fiscal_period.closed', { before: { name: 'October 2026' } })).toBe('closed October 2026');
+  expect(says('fiscal_period.locked', { before: { name: 'October 2026' } })).toBe('locked October 2026');
+  // Entries from before the keys were camelCase: the log is append-only, so they stay.
   expect(says('fiscal_period.closed', { before: { Name: 'October 2026' } })).toBe('closed October 2026');
+  expect(says('fiscal_period.locked', { before: { Name: 'October 2026' } })).toBe('locked October 2026');
   expect(says('event.import_held', { after: { name: 'Pitch night' } })).toBe('held the import of Pitch night for review');
   expect(says('attendee.merged', { before: { name: 'Sam Rivera' } })).toBe('matched guest Sam Rivera to a member');
   expect(says('agent.revoked', { before: { client: 'Claude Code', userName: 'Sam Rivera' } })).toBe('revoked agent Claude Code for Sam Rivera');

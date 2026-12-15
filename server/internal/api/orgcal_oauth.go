@@ -57,7 +57,10 @@ func (c *Ctx) orgGoogleState() (email *string, reconnect bool, lastErr string, e
 	defer c.S.orgRunMu.Unlock()
 	return email, c.S.orgNeedsReauth || stale, c.S.orgLastError, nil
 }
-func (c *Ctx) orgGoogleStatus() error {
+func (c *Ctx) orgGoogleStatus() error { return c.orgGoogleAnswer(false) }
+
+// orgGoogleAnswer writes the status. grantKept is for a disconnect whose grant may remain at Google.
+func (c *Ctx) orgGoogleAnswer(grantKept bool) error {
 	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
 		return err
 	}
@@ -67,7 +70,7 @@ func (c *Ctx) orgGoogleStatus() error {
 	}
 	var lastErr any
 	if last != "" {
-		lastErr = "Calendar sync failed. Retry or reconnect the calendar account."
+		lastErr = last
 	}
 	push, err := c.S.orgPushStatus(c.Context())
 	if err != nil {
@@ -84,7 +87,7 @@ func (c *Ctx) orgGoogleStatus() error {
 	}
 	c.S.orgRunMu.Unlock()
 	writeJSON(c.W, 200, map[string]any{"configured": c.S.google() != nil, "connected": email != nil, "email": email, "needsReconnect": reconnect, "lastSyncError": lastErr, "redirectUri": googleRedirectURI(c.baseURL(), orgGoogleCallback),
-		"push": push, "inbox": map[string]any{"lastImportAt": lastImport}, "quotaLimitedUntil": quota})
+		"push": push, "inbox": map[string]any{"lastImportAt": lastImport}, "quotaLimitedUntil": quota, "grantKept": grantKept})
 	return nil
 }
 func (c *Ctx) orgGoogleConnect() error {
@@ -191,8 +194,13 @@ func (c *Ctx) orgGoogleDisconnect() error {
 	c.S.cancelOrgPass()
 	c.S.orgMu.Lock()
 	c.S.orgStopChannels(c.Context()) // only the connected account can stop its channels
+	var a *store.OrgGoogleAccount
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		if _, err := c.canManageConnections(q); err != nil {
+			return err
+		}
+		var err error
+		if a, err = q.OrgGoogleAccount(c.Context()); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		if err := q.DisconnectOrgGoogle(c.Context()); err != nil {
@@ -205,7 +213,23 @@ func (c *Ctx) orgGoogleDisconnect() error {
 		return err
 	}
 	c.S.recordOrgSync(nil)
-	return c.orgGoogleStatus()
+	return c.orgGoogleAnswer(a.SealedRefresh != "" && !c.S.revokeOrgGrant(c.Context(), a))
+}
+
+// revokeOrgGrant asks Google to forget the grant of a disconnected org account and reports
+// whether it did. Revoking ends every grant that Google account gave this OAuth project, so
+// nothing is revoked while Drive uses the same account, or when that can't be read.
+func (s *Server) revokeOrgGrant(ctx context.Context, a *store.OrgGoogleAccount) bool {
+	drive, err := s.driveAccount(ctx)
+	if err != nil || drive != nil && drive.Subject == a.Subject {
+		return false
+	}
+	g := s.google()
+	if g == nil {
+		return false
+	}
+	refresh, err := s.sealer().Open(a.SealedRefresh)
+	return err == nil && g.Revoke(context.WithoutCancel(ctx), refresh) == nil
 }
 
 // orgMu serializes token refresh with account replacement/disconnect. The OAuth client

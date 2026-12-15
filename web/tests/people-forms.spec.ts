@@ -580,6 +580,7 @@ test('the Edit tab opens the editor, which can delete a contact with changes typ
     const form = page.locator('#contact-edit');
     await form.getByLabel('Organization').fill('Never saved');
     await form.getByRole('button', { name: 'Delete contact' }).click();
+    await expect(form).toContainText('If this contact has a Launchpad portal account, it is deleted too.');
     await form.getByRole('button', { name: 'Keep contact' }).click();
     await form.getByRole('button', { name: 'Delete contact' }).click();
     await form.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();

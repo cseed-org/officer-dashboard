@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"officerdashboard/internal/setup/cfapi"
+	"officerdashboard/internal/setup/cffake"
 	"officerdashboard/internal/setup/discord"
 	"officerdashboard/internal/setup/discord/discordfake"
 	"officerdashboard/internal/setup/hostfiles"
@@ -77,6 +79,8 @@ type verifyInstall struct {
 	secrets  []string
 	services struct{ id, secret string }
 	bearer   string
+	cf       *cffake.Server            // the Cloudflare API, for the app's own token
+	reader   func(string) cfapi.Reader // reads cf
 }
 
 func healthyServices() string {
@@ -90,6 +94,9 @@ func newVerifyInstall(t *testing.T) *verifyInstall {
 	v := &verifyInstall{t: t, dir: deployDir(t), owner: &memOwner{}, ps: healthyServices()}
 	v.discord = discordfake.New()
 	t.Cleanup(v.discord.Close)
+	v.cf = cffake.Start(map[string]cffake.Response{})
+	t.Cleanup(v.cf.Close)
+	v.reader = func(tok string) cfapi.Reader { return cfapi.New(tok, cfapi.WithBaseURL(v.cf.URL), cfapi.WithRetry()) }
 	secrets, _ := json.Marshal(map[string]string{
 		"discord-client-secret": v.discord.ClientSecret, "tunnel-token": tunnelToken,
 		"backup-access-client-id": accessID, "backup-access-client-secret": accessSecret,
@@ -192,7 +199,7 @@ func (v *verifyInstall) run() verifyResult {
 	code := Run(context.Background(), args, Deps{
 		Getenv: func(string) string { return "" }, Stdout: &out, Stderr: &errb, ReadFile: os.ReadFile,
 		IsTerminal: func(int) bool { return false }, Stdin: strings.NewReader(stdin), Owner: v.owner,
-		Discord: c, Now: func() time.Time { return verifyNow }, HTTPClient: withFakeSigningKeys(v.t, v.world.Client(), 0),
+		Discord: c, Now: func() time.Time { return verifyNow }, HTTPClient: withFakeSigningKeys(v.t, v.world.Client(), 0), NewReader: v.reader,
 	})
 	r := verifyResult{code, out.String(), errb.String()}
 	for _, s := range v.secrets {
@@ -285,6 +292,76 @@ func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(v.discord.Requests(), " "), "webhook") {
 		t.Error("verify did more than check the client credentials with Discord")
+	}
+}
+
+// Verify warns, and never fails, when the dashboard's own Cloudflare token reaches the
+// account that holds the backup database. It finds out with GET requests only.
+func TestVerifyWarnsWhenTheAppTokenReachesTheBackups(t *testing.T) {
+	const list = "/accounts/" + cffake.AccountID + "/d1/database"
+	db := func(name string) cffake.Response {
+		return cffake.Response{Result: []any{map[string]any{"uuid": "d1", "name": name}}}
+	}
+	appToken := func(v *verifyInstall) string {
+		token := verifytest.Random(20)
+		v.secrets = append(v.secrets, token)
+		v.write("secrets/app/cloudflare-api-token", token, 0o400)
+		v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_API_TOKEN_FILE=/run/secrets/app/cloudflare-api-token\nCLOUDFLARE_ACCOUNT_ID="+cffake.AccountID+"\nAPP_URL=")
+		return token
+	}
+	for _, c := range []struct {
+		name, want string
+		prefix     string
+		answer     cffake.Response
+	}{
+		{"same account", "pending          app token and backups", "", db("dashboard-backups")},
+		{"same account, named install", "pending          app token and backups", "staging-", db("staging-dashboard-backups")},
+		{"another account", "ok               app token and backups", "", db("membership")},
+		{"no D1 permission", "ok               app token and backups", "", cffake.Response{Status: 403, Code: 10000, Message: "Authentication error"}},
+		{"no answer", "info             app token and backups", "", cffake.Response{Status: 500, Code: 1, Message: "down"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := newVerifyInstall(t)
+			v.cf.Set(list, c.answer)
+			token := appToken(v)
+			read := v.reader
+			v.reader = func(tok string) cfapi.Reader {
+				if tok != token {
+					t.Error("not the dashboard's own token")
+				}
+				return read(tok)
+			}
+			v.state(map[string]any{
+				kit.StateNamePrefix: c.prefix, kit.StateServicesExpiry: verifyNow.AddDate(0, 0, 300).Format(time.RFC3339), kit.StateBackupsExpiry: verifyNow.AddDate(0, 0, 301).Format(time.RFC3339),
+			})
+			r := v.run()
+			if r.code != 0 || !strings.Contains(r.stdout, c.want) {
+				t.Errorf("exit %d, want 0 and %q:\n%s", r.code, c.want, r.stdout)
+			}
+			for _, req := range v.cf.Requests() {
+				if req.Method != "GET" || req.Path != list {
+					t.Errorf("sent %s %s", req.Method, req.Path)
+				}
+			}
+		})
+	}
+	v := newVerifyInstall(t)
+	v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_API_TOKEN_FILE=/elsewhere/token\nCLOUDFLARE_ACCOUNT_ID="+cffake.AccountID+"\nAPP_URL=")
+	if r := v.run(); !strings.Contains(r.stdout, "info             app token and backups") {
+		t.Errorf("no line about a token file verify cannot read:\n%s", r.stdout)
+	}
+	// Without setup-state.json, or its name_prefix, the backup database's name is not known.
+	for name, lose := range map[string]func(*verifyInstall){
+		"state":  func(v *verifyInstall) { _ = os.Remove(filepath.Join(v.dir, kit.StateFile)) },
+		"prefix": func(v *verifyInstall) { v.state(map[string]any{}) },
+	} {
+		v := newVerifyInstall(t)
+		v.cf.Set(list, db("staging-dashboard-backups"))
+		appToken(v)
+		lose(v)
+		if r := v.run(); !strings.Contains(r.stdout, "info             app token and backups") {
+			t.Errorf("a named install without its %s:\n%s", name, r.stdout)
+		}
 	}
 }
 

@@ -24,7 +24,7 @@ try {
  }
  assert.ok(ready,'Wrangler must start');
  // The offline recovery driver is a test-only image, never a release layer.
- writeFileSync(resolve(work,'Dockerfile.offbox'),'FROM python:3.14-alpine\nRUN apk add --no-cache age sqlite\n');
+ writeFileSync(resolve(work,'Dockerfile.offbox'),'FROM python:3.14-alpine@sha256:fc403c2c50f4565c87acd31ec1c134cd3bbd7819a35f3018307515d7ed1f6c86\nRUN apk add --no-cache age sqlite\n');
  execFileSync('docker',['build','-f',resolve(work,'Dockerfile.offbox'),'-t','dashboard-offbox-test',work],{stdio:'pipe'});
  const keygen=execFileSync('docker',['run','--rm','--user','10001:10001','--entrypoint','sh','-v',`${volume}:/data`,'dashboard-offbox-test','-c','age-keygen -pq=false -o /data/test.agekey 2>/dev/null && age-keygen -y /data/test.agekey'],{encoding:'utf8'}).trim();
  const env=['-e',`BACKUP_SINK_URL=http://host.docker.internal:${port}`,'-e','BACKUP_BEARER_SECRET=roundtrip-test-secret-at-least-32-bytes','-e','DB_PATH=/data/source.db'];

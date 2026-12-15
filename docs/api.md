@@ -209,6 +209,9 @@ documented in those guides.
 ¹ `?format=csv` returns `text/csv`. `:report` is one of `FINANCE_REPORTS` (`src/core/domain.ts`).
 Officers may read `budget-vs-actual` and `fund-balances` (`OFFICER_FINANCE_REPORTS`); the
 other reports need `approve_purchases` (403 otherwise).
+With `fundId`, `totals` in the summary and in `budget-vs-actual` hold that fund's own budget lines and
+all its spending. All-funds budget lines stay visible outside them, with every fund's figures: in the
+summary's `allFunds`, and as the report's last rows (`fund` null, "All funds" in the CSV).
 
 ² Any officer may set `needed` or `unknown`; `not_needed` needs **Handles design requests** (`handles_design`) or the event's host.
 
@@ -240,7 +243,9 @@ is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is 
 `GET /api/live` is a tab's Server-Sent Events stream and `POST /api/live` joins a record, sends
 a draft or leaves; officers' browser sessions only, nothing stored. Protocol, permission scoping
 and limits: [Rich text and live typing](live-typing.md#live-typing). With `LIVE_TYPING=off` both
-answer 404. Long text fields are Markdown under their existing names and limits.
+answer 404. A draft for a field the record kind does not have is 400, and one past the limits on
+held text is 413. The stream ends when its session does. Long text fields are Markdown under
+their existing names and limits.
 
 ## Rules the backend enforces
 
@@ -256,7 +261,7 @@ answer 404. Long text fields are Markdown under their existing names and limits.
   unchanged deadline that has since passed may stay. Edits follow the draft rule above and
   are audited in `request.updated`. `GET /api/requests?sort=deadline` lists only requests
   with a deadline, soonest first (cursor `YYYY-MM-DD|id`); the default `sort=newest` is
-  unchanged. See [Purchase deadlines](purchase-deadlines.md).
+  unchanged. `counts` ignores the order, so it includes requests without a deadline. See [Purchase deadlines](purchase-deadlines.md).
 - **No self-payout.** The requester never settles (`fulfilled`, `reimbursed`) or closes their
   own request, whatever their permissions (403); another holder of `approve_purchases` does. `allowedTransitions` leaves
   those moves out for the requester. The same holds for the purchasing agent: a token never
@@ -285,8 +290,8 @@ answer 404. Long text fields are Markdown under their existing names and limits.
   notification; submit / deny / fulfilled also notify.
 - **Back to approved.** A holder of `approve_purchases` other than the requester can send a request being bought
   (`fulfilling`) back with `POST /api/requests/:id/transition {"to":"approved"}` (the purchase fell
-  through, or an agent claim went stale). Its held or claimed job is cancelled, never re-queued, so
-  nothing is bought twice. `to: "approved"` on any other status is 409; decisions use `/approve`.
+  through, or an agent claim went stale). Its queued, held or claimed job is cancelled, never re-queued, so
+  nothing is bought twice: an approver buys it by hand, or cancels it. `to: "approved"` on any other status is 409; decisions use `/approve`.
   The agent's queue (`GET /api/agent/jobs`) lists a queued job only while its request is `approved`.
   Settlement amounts are capped at $1,000,000,000.00 (`actualTotalCents` ≤ 100000000000).
 - **Design requests.** Every officer sees the whole board (`GET /api/design-requests`) and
@@ -422,6 +427,9 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   imports preserve prior fields.
 - `GET /api/admin/audit` and other lists use opaque date/id cursors in descending date
   order. List adapters currently load their filtered datasets in memory (v1 scale).
+- Budgets: `GET /api/finance/budgets` answers with a `version` of the year's stored lines. Send it
+  back with `PUT /api/finance/budgets`, which replaces the whole year, so start from a `GET` without
+  `fundId`: 409 when the budget has changed since, and nothing is saved. Without `version` the save overwrites whatever is stored.
 - Fiscal periods: `POST /api/finance/periods` creates the 12 monthly periods of a fiscal
   year that has none (409 otherwise). `POST /api/finance/periods/:id/close` moves
   open → closed/locked or closed → locked; nothing reopens (409). A period whose
@@ -430,14 +438,15 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   "periods" tab (`approve_purchases`) drives both. Manual/contribution postings remain core-only.
 - Agent settlements above max(estimate × 1.10, estimate + $25) return 409 and move the
   job to `held` (terminal for the agent: claim cleared, never re-queued). The request
-  detail's `settlementHold` carries the attempted and approved amounts until an approver
-  settles it; a `request.held` notification fires (see README, "Agent settlement tolerance").
+  detail's `settlementHold` carries the attempted and approved amounts until an owner settles it
+  (an approver shares the same ceiling); a `request.held` notification fires (see README, "Agent settlement tolerance").
 - Request numbers (`<FY>-<NNNN>`) come from a per-fiscal-year counter (migration 0004 in the Go
   server), so deleting a draft never frees its number. Journal entries are dated by the
   organisation's Pacific calendar day, not UTC.
 - Receipt uploads must carry the magic bytes of their declared type (PDF, PNG, JPEG, WebP, HEIC).
 - Known v1 parity: an approver may move `approved → fulfilling` through `/transition` without the
-  agent claiming a job; no purchasing job exists for that request, so an approver settles it by hand.
+  agent claiming the job, then settles it by hand. The job stays queued, hidden from agents, until the
+  request is sent back, cancelled or fulfilled.
 
 ## V0.3 foundation
 
@@ -1234,7 +1243,7 @@ Service tokens cannot use these session-authenticated endpoints.
 | POST | `/api/contacts` | Create; requires `name`, `type`. Returns `{contact}`. |
 | GET | `/api/contacts/:id` | `{contact}` or 404. |
 | PATCH | `/api/contacts/:id` | Partial update; omitted fields are preserved. Returns `{contact}`. |
-| DELETE | `/api/contacts/:id` | Delete contact, event links and outreach; returns `{ok:true}`. Audit retains the complete prior record. |
+| DELETE | `/api/contacts/:id` | Delete contact, event links and outreach; returns `{ok:true}`. Audit retains the complete prior record. 409 for a mentor with a project or check-ins. A contact with a Launchpad portal account also needs `manage_launchpad` (403 otherwise, nothing deleted): the account and its sessions go too, with their own audit entry. |
 | POST | `/api/contacts/:id/outreach` | Append outreach; requires `date` (ISO datetime with offset), `channel`, `outcome`; optional `note`. Returns `{contact}`. Officer comes from the session. |
 
 Contact fields: `id`, `name` (1–200), `org`, `role` (up to 200), `type`
@@ -1298,7 +1307,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
 - Officer or calendar:read/calendar:write service token: GET /api/orgcal/calendars;
   GET /api/orgcal/events?from&to&cal (date range, to exclusive, maximum 366 days).
   OrgCalendarsResponse has `googleConnected` (org account connected and not revoked) and
-  `syncProblem` (needs reconnect or last pass failed); no email or error text.
+  `syncProblem` (needs reconnect, last pass failed, or a meeting is waiting to be sent again
+  after a failure); no email or error text.
 - Officer or calendar:write token: POST /api/orgcal/events; PATCH/DELETE /api/orgcal/events/:id.
   Internal/External only; locked Programs/Events return 403. Responses are {event} or {ok:true}.
   `rrule` accepts `RRULE:FREQ=DAILY|WEEKLY|MONTHLY` with optional INTERVAL=1..52, BYDAY
@@ -1306,6 +1316,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   `kind` is `meeting` (default) or `deadline`: a task due on one all-day date (`startsAt`
   YYYY-MM-DD, `endsAt` the next day, `allDay: true`). A deadline with a time, several days, a
   tentative range or an `rrule` is 400. OrgCalendarEvent always has `kind`.
+  An `email` invitee that is not of the form `name@example.org` is 400. So is a typed title
+  starting with `[Tentative] `, which marks a tentative range in Google.
   OrgCalendarEvent has nullable `seriesStartsAt`/`seriesEndsAt` (master DTSTART/DTEND). PATCH
   keeps a recurring series on its original date unless `moveSeriesStart: true`.
 - Officer: GET/POST /api/programs; PATCH/DELETE /api/programs/:id;
@@ -1313,7 +1325,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
 - Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks.
 - `manage_connections`, in the browser (agents and service tokens refused): GET
   /api/settings/org-google/status, navigation GET /api/settings/org-google/connect, OAuth
-  callback /auth/org-google/callback, DELETE /api/settings/org-google. These recheck the
+  callback /auth/org-google/callback, DELETE /api/settings/org-google (revokes the grant;
+  `grantKept: true` when it may remain). These recheck the
   permission from the DB; callback and disconnect recheck inside the write transaction.
   Others receive 403. The sign-ins are managed in **Settings** → **Google accounts** (`/settings#google-accounts`).
 - `manage_connections`, in the browser (Drive file storage, [Integrations](integrations.md#files-in-a-google-shared-drive)):

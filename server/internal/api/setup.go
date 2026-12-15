@@ -120,7 +120,7 @@ func (c *Ctx) setupStatus() error {
 		state, detail = "connected", "Connected as "+accountEmail
 	}
 	if reconnect || last != "" {
-		state, detail = "error", "Calendar sync needs attention. Reconnect or retry below."
+		state, detail = "error", "Calendar sync needs attention. Check it below."
 	}
 	if s.google() == nil {
 		if email != nil || reconnect || last != "" {

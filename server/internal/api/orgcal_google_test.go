@@ -139,6 +139,7 @@ type orgFake struct {
 	failWrites               bool
 	failACLInsert            bool
 	revoked                  bool
+	refuseRevoke             bool
 	gone                     bool
 	instances                []orgcal.Event
 	pauseWrite, enteredWrite chan struct{}
@@ -163,11 +164,32 @@ type orgFake struct {
 	refuseCopyGuest  string
 	// failImports answers every import 400, guests or not (a body bad for another reason).
 	failImports bool
+	// lostInsert applies the next insert but loses its answer: "cut" ends the connection
+	// halfway through a 200, "error" answers 503.
+	lostInsert string
+	// lostMove applies the next move but answers 503.
+	lostMove bool
+	// incremental answers a sync token with only what changed since it was issued, as Google does.
+	incremental bool
 }
 
 type orgWatch struct{ Cal, Resource, Token, Address string }
 
 func (f *orgFake) nextETag() string { f.etags++; return fmt.Sprintf("etag-%d", f.etags) }
+
+func (f *orgFake) list(cal, token string) []orgcal.Event {
+	var since, n int
+	if _, err := fmt.Sscanf(token, "sync-%d", &since); err != nil || !f.incremental {
+		return f.events[cal]
+	}
+	out := []orgcal.Event{}
+	for _, e := range f.events[cal] {
+		if _, err := fmt.Sscanf(e.ETag, "etag-%d", &n); err != nil || n > since {
+			out = append(out, e)
+		}
+	}
+	return out
+}
 
 // find returns the index of event id on cal, or -1.
 func (f *orgFake) find(cal, id string) int {
@@ -245,6 +267,12 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/token" && f.revoked {
 		w.WriteHeader(400)
 		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+		return
+	}
+	if r.URL.Path == "/revoke" {
+		if f.refuseRevoke {
+			w.WriteHeader(503)
+		}
 		return
 	}
 	if r.URL.Path == "/token" {
@@ -399,7 +427,7 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(410)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"items": f.events[key], "nextSyncToken": "sync-next"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": f.list(key, r.URL.Query().Get("syncToken")), "nextSyncToken": fmt.Sprintf("sync-%d", f.etags)})
 		return
 	}
 	if r.Method == "GET" {
@@ -443,6 +471,11 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		to := r.URL.Query().Get("destination")
 		ev.ETag = f.nextETag()
 		f.events[to] = append(f.events[to], ev)
+		if f.lostMove {
+			f.lostMove = false
+			w.WriteHeader(503)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(ev)
 		return
 	}
@@ -523,6 +556,16 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	f.events[key] = append(items, event)
+	if lost := f.lostInsert; lost != "" && r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/events") {
+		f.lostInsert = ""
+		if lost == "error" {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Length", "4096")
+		_, _ = w.Write([]byte(`{"id":"`))
+		return
+	}
 	_ = json.NewEncoder(w).Encode(event)
 }
 
@@ -567,6 +610,7 @@ func orgGoogleEnv(t *testing.T, opts ...func(*Config)) (*testEnv, *orgFake) {
 	g.APIBase = httpSrv.URL
 	g.TokenURL = httpSrv.URL + "/token"
 	g.AuthURL = httpSrv.URL + "/consent"
+	g.RevokeURL = httpSrv.URL + "/revoke"
 	e := newEnv(t, append([]func(*Config){func(c *Config) { c.Google = g }}, opts...)...)
 	f.clock = func() time.Time { return e.clock }
 	ctx := context.Background()
