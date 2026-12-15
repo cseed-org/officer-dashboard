@@ -9,4 +9,4 @@ export async function create(page: Page, title: string, data: Record<string, unk
   expect(res.ok(), await res.text()).toBe(true);
   return (await res.json()).request.id as string;
 }
-export const remove = (page: Page, id: string) => page.request.delete(`/api/design-requests/${id}`).catch(() => {});
+export const remove = (page: Page, id: string) => page.request.delete(`/api/design-requests/${id}`);
