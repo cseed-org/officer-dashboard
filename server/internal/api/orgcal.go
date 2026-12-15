@@ -394,6 +394,7 @@ func (c *Ctx) orgEventWrite() error {
 			return badRequest("Unknown field: " + k)
 		}
 	}
+	doneOnly := len(fields) == 1 && fields["done"] != nil
 	moveSeries := false
 	if raw := fields["moveSeriesStart"]; raw != nil {
 		if create || json.Unmarshal(raw, &moveSeries) != nil {
@@ -475,7 +476,7 @@ func (c *Ctx) orgEventWrite() error {
 		if agent := c.Token != nil || c.Agent != ""; fields["sendInvites"] == nil {
 			if create {
 				e.SendInvites = !agent
-			} else if agent && e.SourceKind == "manual" {
+			} else if agent && !doneOnly && e.SourceKind == "manual" {
 				e.SendInvites = false
 			}
 		}
@@ -513,7 +514,7 @@ func (c *Ctx) orgEventWrite() error {
 				return err
 			}
 		}
-		if err := q.SaveOrgEvent(ctx, *e, true); err != nil {
+		if err := q.SaveOrgEvent(ctx, *e, !doneOnly); err != nil {
 			return err
 		}
 		if err := c.audit(ctx, q, "orgcal.saved", "org_cal_event", id, before, e); err != nil {
@@ -531,7 +532,9 @@ func (c *Ctx) orgEventWrite() error {
 		return err
 	}
 	out = &one[0]
-	c.S.kickOrgCalendar()
+	if !doneOnly {
+		c.S.kickOrgCalendar()
+	}
 	writeJSON(c.W, 200, map[string]any{"event": out})
 	return nil
 }

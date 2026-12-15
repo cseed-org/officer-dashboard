@@ -219,3 +219,27 @@ func TestDeadlineGuestChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestDeadlineDoneLocal(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "calendar", "scopes": []string{"calendar:write"}}, e.director())).str("plaintext")
+	id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+	f.clear()
+	for i, who := range []actor{e.officer(), bearer(token)} {
+		r := e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"done": i == 0}, who))
+		e.srv.WaitBackground()
+		if r.at("event", "sendInvites") != true || r.at("event", "done") != (i == 0) {
+			t.Fatal(string(r.Raw))
+		}
+		if len(f.writes("PATCH", "/events"))+len(f.writes("POST", "/events")) != 0 || e.scalar("SELECT count(*) FROM org_cal_outbox WHERE event_id=?", id) != int64(0) {
+			t.Fatal("completion sent or queued a Google write")
+		}
+	}
+	e.exec("UPDATE org_cal_events SET title='Revised' WHERE id=?", id)
+	e.queue(id)
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"done": true}, e.officer()))
+	e.syncOrg(6 * time.Minute)
+	if got := lastWrite(t, f, "PATCH", "/calendars/internal/events/").Body["summary"]; got != "[Internal] Revised" {
+		t.Fatalf("queued title: %v", got)
+	}
+}
