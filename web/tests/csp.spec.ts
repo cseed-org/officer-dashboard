@@ -75,7 +75,9 @@ test('an invitee on /onboarding plays the hello intro to the end without violati
   await expect(page.locator('.wi')).toBeVisible();
   // The inline early-input script ran (its hash is in the policy).
   expect(await page.evaluate(() => Array.isArray((window as { __wiEarly?: unknown[] }).__wiEarly))).toBe(true);
-  await page.waitForTimeout(800);
+  // The intro listens, and the policy has judged the font of every greeting, before a press ends it.
+  await page.waitForFunction(() => (window as { __wiReady?: boolean }).__wiReady);
+  await page.evaluate(async () => { await document.fonts.ready; });
   await page.keyboard.press('Enter');
   await expect(page.locator('.wi')).toHaveCount(0, { timeout: 15_000 });
   await expect(page.locator('#step-title')).toBeVisible();

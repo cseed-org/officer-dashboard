@@ -83,6 +83,8 @@ const weekItem = (page: Page, isPhone: boolean, date: string, text: string | Reg
   isPhone ? page.locator('.oc-ag-list .oc-ag-i', { hasText: text }) : page.locator(`.oc-col[data-date="${date}"] .oc-ev`, { hasText: text });
 
 test.beforeEach(async ({ page }) => {
+  // Outside every week used below. A linked item is looked up half a year either way.
+  await page.clock.setFixedTime(new Date('2026-12-14T10:00:00-08:00'));
   await freshToggles(page);
   await devLogin(page, 'officer');
 });
@@ -1252,9 +1254,12 @@ test('calendar: the phone agenda has a swipeable day strip and bottom sheets wit
     const answer = card.getByRole('group', { name: 'Your answer' });
     const buttons = answer.getByRole('button');
     await expect(buttons).toHaveCount(3);
-    const boxes = await Promise.all((await buttons.all()).map((b) => b.boundingBox()));
-    for (const b of boxes) expect(b!.height).toBeGreaterThanOrEqual(44);
-    expect(new Set(boxes.map((b) => Math.round(b!.y))).size).toBe(1);
+    const boxes = await buttons.evaluateAll((elements) => elements.map((button) => {
+      const { height, y } = button.getBoundingClientRect();
+      return { height, y };
+    }));
+    for (const b of boxes) expect(b.height).toBeGreaterThanOrEqual(44);
+    expect(new Set(boxes.map((b) => Math.round(b.y))).size).toBe(1);
     await answer.getByRole('button', { name: 'Going', exact: true }).click();
     await expect(answer.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => (await eventsIn(page, '2027-04-21', '2027-04-22')).find((e) => e.id === m.id) as unknown as { myStatus: string } | undefined).toMatchObject({ myStatus: 'accepted' });
