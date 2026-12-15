@@ -262,8 +262,10 @@ test.describe('the hello screen', () => {
     await page.waitForLoadState('networkidle');
     await expect(overlay(page).locator('.wi-pictures')).toHaveCount(0);
     await withPictures(page, ['Demo night', BLUE]);
+    const failed = page.waitForEvent('requestfailed', (r) => r.resourceType() === 'image' && r.url().includes(`${PATH}/`));
     await openIntro(page, { before: (p) => p.route(`**${PATH}/*`, (r) => r.abort()) });
-    await page.waitForTimeout(1500);
+    await failed;
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await expect(overlay(page).locator('.wi-pictures')).toHaveCount(0);
     await expect(front(page)).toBeVisible();
   });

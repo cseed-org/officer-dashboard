@@ -212,11 +212,14 @@ test.describe('resizable sidebar', () => {
       await new Promise((r) => setTimeout(r, 1000)); // well past the 300ms new-device reveal cap
       await route.continue();
     });
+    const prefs = page.waitForResponse((r) => r.url().endsWith('/api/me/prefs') && r.request().method() === 'GET');
     await page.goto('/events');
     await expect(page.locator('.app')).toBeVisible();
     const revealed = await width(page);
     expect(revealed).toBe(150); // the cached width, shown at the timeout
-    await page.waitForTimeout(2500); // the response lands now
+    await prefs;
+    await page.waitForFunction(() => localStorage.getItem('cseed-sidebar') === '300');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     expect(await width(page), 'not resized under the user').toBe(150);
     const frames: number[] = await page.evaluate(() => (window as any).__frames);
     expect([...new Set(frames)]).toEqual([150]);
