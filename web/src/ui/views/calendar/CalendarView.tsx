@@ -404,7 +404,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             onDelete={(e) => setParams({ ...PANELS, delete: e.id })}
             onChanged={(e) => {
               setFound(e);
-              setFlash(`“${e.title}” saved. Google sends any new invitations shortly.`);
+              setFlash(e.kind === 'deadline' ? null : `“${e.title}” saved. Google sends any new invitations shortly.`);
               reload();
             }}
             onAnswered={reload}
