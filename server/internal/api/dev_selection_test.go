@@ -57,7 +57,7 @@ func TestCIRunsEveryDevBuildTest(t *testing.T) {
 			if inAPI {
 				tests = append(tests, string(test[1]))
 			}
-			if !inNormal && !(inAPI && selected.Match(test[1])) {
+			if !inNormal && (!inAPI || !selected.Match(test[1])) {
 				t.Errorf("%s: ci.yml does not run %s, which only the dev build has", path, test[1])
 			}
 		}
