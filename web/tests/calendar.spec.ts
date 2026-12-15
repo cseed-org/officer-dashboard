@@ -687,6 +687,12 @@ test('calendar: edit another officer’s deadline from its link with My meetings
     await expect(card).toContainText(saved.title);
     await card.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page.locator('dialog#orgcal-editor').getByRole('heading', { name: 'Edit deadline' })).toBeVisible();
+    const editor = page.locator('dialog#orgcal-editor');
+    await editor.getByPlaceholder('What is due?').fill(`${saved.title} new`);
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toHaveCount(0);
+    await page.goBack();
+    await expect(page.locator('#orgcal-item')).toContainText(`${saved.title} new`);
   } finally {
     await removeMeeting(page, saved.id);
   }

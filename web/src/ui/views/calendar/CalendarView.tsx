@@ -403,6 +403,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             onEdit={(e) => setParams({ ...PANELS, edit: e.id, at: occurrenceKey(e) })}
             onDelete={(e) => setParams({ ...PANELS, delete: e.id })}
             onChanged={(e) => {
+              setFound(e);
               setFlash(`“${e.title}” saved. Google sends any new invitations shortly.`);
               reload();
             }}
@@ -439,6 +440,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             onCancel={() => setParams({ new: null, kind: null, edit: null, at: null })}
             onDelete={(e) => setParams({ ...PANELS, delete: e.id })}
             onSaved={(e, created) => {
+              setFound(e);
               setParams({ ...PANELS }, { replace: true });
               setFlash(created ? `“${e.title}” added to ${calOf(e.calendarKey).name}.` : `“${e.title}” saved.`);
               reload();
@@ -454,6 +456,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             inGoogle={!!sync?.connected}
             onCancel={() => setParams({ delete: null })}
             onDone={() => {
+              setFound(null);
               setParams({ ...PANELS }, { replace: true });
               setFlash(`“${deleting.title}” deleted.`);
               reload();
