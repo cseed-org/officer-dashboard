@@ -78,9 +78,10 @@ test('M-041: Events makes one unfiltered read and never renders an idle placehol
   await expect(page.locator('#period')).not.toContainText('matching'); hold.resolve();
 });
 test('M-014: Events summary follows a second page for attendance and current-month counters', async ({ page }) => {
-  const first = Array.from({ length: 200 }, (_, i) => ({ ...data['/api/events'].items[0], id: `future-${i}`, startsAt: new Date(Date.now() + 400 * 86_400_000).toISOString(), status: 'published', metrics: { ...data['/api/events'].items[0].metrics, checkedIn: 1 } }));
-  const last = { ...first[0], id: 'last', startsAt: new Date().toISOString(), metrics: { ...first[0].metrics, checkedIn: 7 } };
+  const first = Array.from({ length: 200 }, (_, i) => ({ ...data['/api/events'].items[0], id: `future-${i}`, startsAt: '2030-01-01T10:00:00Z', status: 'published', metrics: { ...data['/api/events'].items[0].metrics, checkedIn: 1 } }));
+  const last = { ...first[0], id: 'last', startsAt: '2026-12-15T18:00:00Z', metrics: { ...first[0].metrics, checkedIn: 7 } };
   await page.route('**/api/events?*', (r) => json(r, new URL(r.request().url()).searchParams.has('cursor') ? { items: [last], nextCursor: null } : { items: first, nextCursor: 'second' }));
+  await page.clock.setFixedTime(new Date(last.startsAt));
   await mount(page, 'Events'); const summary = page.getByRole('region', { name: 'Events summary' });
   await expect(summary).toContainText('207'); await expect(summary).toContainText('This month');
   await expect(summary.locator('[data-stat="this-month"] .stat-tile-value')).toHaveText('1');

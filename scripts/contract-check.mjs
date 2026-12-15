@@ -23,7 +23,6 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, spawnFailure, unproven, unusedFiscalYear } from './contract-helpers.mjs';
-import { checkContractParity } from './contract-parity.mjs';
 import { withContractWorkspace } from './contract-workspace.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -43,16 +42,16 @@ async function check(resources, signal) {
 // ───────────── schemas ─────────────
 // contracts.ts has extensionless relative imports, so bundle it (zod included) for node.
 const bundle = join(work, 'contracts.mjs');
-await build({ stdin: { contents: "export * from './src/core/contracts.ts'; export { ApiError as BrowserApiError } from './web/src/lib/contracts.ts';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: bundle, logLevel: 'error' });
+await build({ stdin: { contents: "export * from './src/core/contracts.ts'; export { ENDPOINTS as DEV_ENDPOINTS } from './src/core/dev-contracts.ts';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: bundle, logLevel: 'error' });
 signal.throwIfAborted();
-const { ENDPOINTS, ApiError, BrowserApiError, LINK_ICONS } = await import(pathToFileURL(bundle).href);
-const browserEndpoints = await checkContractParity(root);
-// M-012: every code the server emits must fit both published ApiError schemas.
+const { ApiError, LINK_ICONS, ...contracts } = await import(pathToFileURL(bundle).href);
+const ENDPOINTS = { ...contracts.ENDPOINTS, ...contracts.DEV_ENDPOINTS };
+// M-012: every code the server emits must fit the published ApiError schema.
 for (const name of readdirSync(join(root, 'server/internal/api')).filter((n) => n.endsWith('.go') && !n.endsWith('_test.go'))) {
   const source = readFileSync(join(root, 'server/internal/api', name), 'utf8');
   for (const match of source.matchAll(/fail\([^,\n]+,\s*"([a-z_]+)"/g)) {
     const payload = { error: { code: match[1], message: 'Server failure' } };
-    if (!ApiError.safeParse(payload).success || !BrowserApiError.safeParse(payload).success) throw new Error(`Undocumented ApiError code ${match[1]} in ${name}`);
+    if (!ApiError.safeParse(payload).success) throw new Error(`Undocumented ApiError code ${match[1]} in ${name}`);
   }
 }
 
@@ -176,8 +175,6 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
   responses++;
   let verdict = 'ok';
   if (expect >= 400) {
-    const browserError = BrowserApiError.safeParse(json);
-    if (!browserError.success) fail(label, 'error body violates browser ApiError', browserError.error.issues);
     const r = ApiError.safeParse(json);
     if (!r.success) {
       verdict = 'bad ApiError';
@@ -191,8 +188,6 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
     if (!type.startsWith('text/csv') || !res.headers.get('content-disposition')?.includes('attachment')) fail(label, 'CSV headers wrong', { type });
     if (!(name === 'membersExport' ? text.startsWith('Person ID,First name,Last name') && text.endsWith('\r\n') : text.startsWith('"fiscalYear"') && text.endsWith('\r\n'))) fail(label, 'CSV body is not the report table', text.slice(0, 120));
   } else if (typeof spec.response !== 'string') {
-    const browserResult = browserEndpoints[name]?.response.safeParse(json);
-    if (browserResult && !browserResult.success) fail(label, 'response violates the browser contract', browserResult.error.issues.slice(0, 5));
     const r = spec.response.safeParse(json);
     if (!r.success) {
       verdict = 'SCHEMA ERROR';

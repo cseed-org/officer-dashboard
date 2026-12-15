@@ -21,7 +21,7 @@ const DevBuild = true
 // Refusals (dev login off, missing or wrong key) are answered by the front-end handler, so
 // they look exactly like the release build, where these routes do not exist.
 
-// devInfo is the DevInfoResponse of src/core/contracts.ts.
+// devInfo is the DevInfoResponse of src/core/dev-contracts.ts.
 type devInfo struct {
 	Enabled     bool `json:"enabled"`
 	KeyRequired bool `json:"keyRequired"`

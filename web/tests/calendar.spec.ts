@@ -1258,8 +1258,8 @@ test('calendar: the phone agenda has a swipeable day strip and bottom sheets wit
       const { height, y } = button.getBoundingClientRect();
       return { height, y };
     }));
-    for (const b of boxes) expect(b!.height).toBeGreaterThanOrEqual(44);
-    expect(new Set(boxes.map((b) => Math.round(b!.y))).size).toBe(1);
+    for (const b of boxes) expect(b.height).toBeGreaterThanOrEqual(44);
+    expect(new Set(boxes.map((b) => Math.round(b.y))).size).toBe(1);
     await answer.getByRole('button', { name: 'Going', exact: true }).click();
     await expect(answer.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => (await eventsIn(page, '2027-04-21', '2027-04-22')).find((e) => e.id === m.id) as unknown as { myStatus: string } | undefined).toMatchObject({ myStatus: 'accepted' });
