@@ -693,9 +693,10 @@ await call('welcomePictureAdd', { who: officer, form: pictureForm({ alt: 'Founde
 await call('welcomePictureAdd', { who: syncOwner, form: pictureForm(), expect: 400 });
 const { pictures } = (await call('welcomePictureAdd', { who: syncOwner, form: pictureForm({ alt: 'Founders' }) })).json;
 must((await call('welcomePictureGet', { who: officer, params: { id: pictures[0].id } })).raw?.[0] === 0xff, 'a welcome picture is served as a JPG');
-await call('welcomePicturesPut', { who: syncOwner, body: { pictures: [] }, expect: 409 });
-must((await call('welcomePicturesPut', { who: syncOwner, body: { pictures: [{ id: pictures[0].id, alt: 'Demo night' }] } })).json.pictures[0].alt === 'Demo night', 'its words save');
-await call('welcomePicturesPut', { who: syncOwner, body: { pictures: [], removed: [pictures[0].id] } });
+await call('welcomePicturesPut', { who: syncOwner, body: { base: pictures, pictures: [] }, expect: 409 });
+const editedPictures = (await call('welcomePicturesPut', { who: syncOwner, body: { base: pictures, pictures: [{ id: pictures[0].id, alt: 'Demo night' }] } })).json.pictures;
+must(editedPictures[0].alt === 'Demo night', 'its words save');
+await call('welcomePicturesPut', { who: syncOwner, body: { base: editedPictures, pictures: [], removed: [pictures[0].id] } });
 must((await call('welcomePicturesList', { who: officer })).json.pictures.length === 0, 'a removed picture is gone');
 const teamsBefore = (await call('subteamsList', { who: officer })).json.subteams;
 must(teamsBefore.some((t) => t.name === 'Design') && teamsBefore.some((t) => t.members > 0), 'teams list with member counts');

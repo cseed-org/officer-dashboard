@@ -1568,11 +1568,9 @@ export type ClubSettingsUpdate = z.infer<typeof ClubSettingsUpdate>;
 export const WelcomePicture = z.object({ id: Id, alt: z.string().min(1).max(200), url: z.string(), width: z.number().int().positive(), height: z.number().int().positive() });
 export type WelcomePicture = z.infer<typeof WelcomePicture>;
 export const WelcomePicturesResponse = z.object({ pictures: z.array(WelcomePicture).max(MAX_WELCOME_PICTURES) });
-/**
- * PUT /api/club/welcome-pictures: the order and words of the pictures, and the ones to remove. The two
- * lists name every picture there is; otherwise someone else changed them, and it is a 409.
- */
+/** The order and words the editor saw, the pictures to keep in their new order, and any removals. */
 export const WelcomePicturesPut = z.object({
+  base: z.array(WelcomePicture.pick({ id: true, alt: true })).max(MAX_WELCOME_PICTURES),
   pictures: z.array(z.object({ id: Id, alt: z.string().trim().min(1).max(200) })).max(MAX_WELCOME_PICTURES),
   removed: z.array(Id).max(MAX_WELCOME_PICTURES).optional(),
 });

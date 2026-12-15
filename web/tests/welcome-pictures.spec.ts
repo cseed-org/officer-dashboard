@@ -11,8 +11,9 @@ const GOLD = [240, 200, 60] as const;
 const WHITE = [255, 255, 255] as const;
 const stored = async (page: Page) => (await (await page.request.get(PATH)).json()).pictures as { id: string; alt: string }[];
 const clear = async (page: Page) => {
-  const removed = (await stored(page)).map((p) => p.id);
-  if (removed.length) expect((await page.request.put(PATH, { data: { pictures: [], removed } })).ok()).toBe(true);
+  const base = await stored(page);
+  const removed = base.map((p) => p.id);
+  if (removed.length) expect((await page.request.put(PATH, { data: { base, pictures: [], removed } })).ok()).toBe(true);
 };
 const add = async (page: Page, alt: string, colour: readonly [number, number, number]) =>
   expect((await page.request.post(PATH, { multipart: { alt, file: picture(`${alt}.png`, colour, 1600, 1000) } })).ok()).toBe(true);
@@ -88,7 +89,7 @@ test.describe('Settings', () => {
     expect((await stored(page)).map((p) => p.alt)).toEqual(['One', 'Two']);
   });
 
-  test.describe('while someone else adds one too', () => {
+  test.describe('while someone else changes the pictures', () => {
     const names = async (page: Page) => (await stored(page)).map((p) => p.alt);
     const save = (page: Page) => bar(page).getByRole('button', { name: 'Save' }).click();
     const refused = (page: Page) => expect(settingsPanel(page, 'welcome-pictures').getByRole('alert')).toContainText('Someone else changed the pictures');
@@ -98,6 +99,17 @@ test.describe('Settings', () => {
       await page.goto('/');
       await openSettings(page, 'welcome-pictures');
       await expect(rows(page)).toHaveCount(2);
+    });
+
+    test('conflicting words stay in the field until discarded', async ({ page }) => {
+      await rows(page).first().locator('.input').fill('Mine');
+      const base = await stored(page);
+      const pictures = base.map((p, i) => i === 0 ? { ...p, alt: 'Theirs' } : p);
+      expect((await page.request.put(PATH, { data: { base, pictures } })).ok()).toBe(true);
+      await save(page);
+      await refused(page);
+      expect(await alts(page)).toEqual(['Mine', 'Two']);
+      expect(await names(page)).toEqual(['Theirs', 'Two']);
     });
 
     test('theirs stays when a picture is added here, also after a save that failed half way', async ({ page }) => {

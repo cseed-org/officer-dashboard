@@ -88,7 +88,11 @@ export function WelcomePicturesPanel() {
       const keep = want.filter((x) => !x.file);
       const removed = have.filter((x) => !keep.some((k) => k.key === x.key)).map((x) => x.key);
       if (same(keep, have)) return;
-      have = items((await api('welcomePicturesPut', { body: { pictures: keep.map(({ key, alt }) => ({ id: key, alt: alt.trim() })), removed } })).pictures);
+      const base = have.map(({ key, alt }) => ({ id: key, alt }));
+      const pictures = keep.map(({ key, alt }) => ({ id: key, alt: alt.trim() }));
+      have = items((await api('welcomePicturesPut', { body: { base, pictures, removed } })).pictures);
+      want = want.map((x) => x.file ? x : have.find((p) => p.key === x.key)!);
+      setDraft(want);
       setSaved(have);
     };
     let at = '';
