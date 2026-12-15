@@ -283,7 +283,9 @@ Someone with **Manage connections** connects the dedicated org Gmail once, from 
   `/settings?orgGoogle=connected|failed|scope_required|not_configured`, which opens this
   panel, and it says once what happened.
 - **Connected:** the account email and **Disconnect**, behind a confirmation dialog
-  (`DELETE /api/settings/org-google`; local meetings and the Google calendars are kept).
+  (`DELETE /api/settings/org-google`; local meetings and the Google calendars are kept). The
+  grant is revoked at Google, best effort, unless Drive uses the same account;
+  `grantKept: true` in the answer means it may remain, and the panel says where to check.
 - **Needs attention** (`needsReconnect` or `lastSyncError`): a warning with the error text and
   **Reconnect** (the same consent link), with Disconnect still available.
 

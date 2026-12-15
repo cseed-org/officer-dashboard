@@ -26,7 +26,7 @@ export function ProjectForm({
   readOnly?: boolean;
 }) {
   const newId = useRef(project?.id || crypto.randomUUID()).current;
-  const descLive = usePresence(project ? `project:${project.id}` : null, "description");
+  const descLive = usePresence(project ? `project:${project.id}` : null, "description", { within: project?.cohortId });
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const typed = useTyped(busy);

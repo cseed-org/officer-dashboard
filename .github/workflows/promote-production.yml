@@ -17,6 +17,9 @@ jobs:
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash # adds pipefail, so a gh call that fails midway stops the step
     permissions:
       contents: read
       actions: read
@@ -31,7 +34,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
       - name: Require main ancestry and a successful CI publish
+        id: ci
         run: |
           # A missing/unprotected Environment can otherwise start without human approval.
           # Require a required_reviewers rule with at least one reviewer and
@@ -53,8 +60,23 @@ jobs:
           fi
           [[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
           git merge-base --is-ancestor "$COMMIT" origin/main
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&status=success" \
-            --jq '.workflow_runs | any(.head_branch == "main" and .conclusion == "success")' | grep -qx true
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100")
+          run=$(node scripts/release-image.mjs ci-run <<<"$runs")
+          if [[ ! "$run" =~ ^[0-9]+\ [0-9]+$ ]]; then
+            echo '::error::Main CI has not finished for this commit, or never ran; refusing promotion.'
+            exit 1
+          fi
+          read -r run_id run_attempt <<<"$run"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/attempts/$run_attempt/jobs?per_page=100" \
+            | node scripts/release-image.mjs publish-job
+          artifacts=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")
+          if ! artifact_id=$(node scripts/release-image.mjs digest-artifact "$run_attempt" <<<"$artifacts"); then
+            echo '::error::To build this commit again, see step 2 of docs/deploy/updating.md.'
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > image-digest.zip
+          digest=$(unzip -p image-digest.zip image-digest.txt | node scripts/release-image.mjs digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -62,9 +84,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Retag the approved immutable source as prod
+        env:
+          DIGEST: ${{ steps.ci.outputs.digest }}
         run: |
-          source="$IMAGE:sha-${COMMIT:0:7}"
-          digest=$(docker buildx imagetools inspect "$source" --format '{{json .Manifest}}' | jq -r .digest)
-          revision=$(docker buildx imagetools inspect "$IMAGE@$digest" --format '{{json .Manifest}}' | jq -r '.annotations["org.opencontainers.image.revision"]')
+          revision=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Manifest}}' | jq -r '.annotations["org.opencontainers.image.revision"]')
           test "$revision" = "$COMMIT"
-          docker buildx imagetools create --tag "$IMAGE:prod" "$IMAGE@$digest"
+          docker buildx imagetools create --tag "$IMAGE:prod" "$IMAGE@$DIGEST"

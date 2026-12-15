@@ -9,7 +9,7 @@ import { setParams } from '../../../lib/nav';
 import { CategoryDot } from '../../components/kit';
 import { Async, Empty, Loading } from '../../components/states';
 import { Toolbar, ToolbarSelect } from '../../components/Toolbar';
-import { BudgetFigures, cap, Head, money, type MoneyColumn, MoneyTable, type MoneyTotal, type Q, yearFund } from './pieces';
+import { AllFundsNote, BudgetFigures, cap, Head, money, type MoneyColumn, MoneyTable, type MoneyTotal, type Q, yearFund } from './pieces';
 
 const ORDER: FinanceReport[] = ['budget-vs-actual', 'fund-balances', 'statement-of-activities', 'statement-of-financial-position', 'statement-of-functional-expenses', 'form-990', 'trial-balance'];
 
@@ -167,29 +167,32 @@ function ReportBody({ r }: { r: FinanceReportResponse }) {
     case 'budget-vs-actual':
       if (!r.rows.length) return <Empty title="No budget lines">There is no budget for this year or fund yet.</Empty>;
       return (
-        <MoneyTable
-          caption="Budget vs actual"
-          rows={r.rows}
-          rowKey={(x) => `${x.account.id}-${x.fund?.id ?? 'all'}`}
-          lead="v"
-          name={account('Category', true)}
-          columns={[
-            { key: 'fd', label: 'Fund', text: true, line: true, width: '29%', render: (x) => <span title={x.fund?.name}>{x.fund?.name ?? 'All funds'}</span> },
-            { key: 'b', label: 'Budget', width: '9.5%', render: (x) => formatCents(x.budgetCents) },
-            { key: 'ac', label: 'Actual', width: '9.5%', render: (x) => money(x.actualCents) },
-            { key: 'c', label: 'Committed', width: '9.5%', render: (x) => formatCents(x.committedCents) },
-            { key: 'v', label: 'Variance', width: '9.5%', render: (x) => money(x.varianceCents) },
-            { key: 'u', label: 'Used', width: '7%', render: (x) => <span class={x.usedRate !== null && x.usedRate > 1 ? 'check-bad' : undefined}>{pct(x.usedRate)}</span> },
-          ]}
-          totals={[
-            {
-              key: 't',
-              label: 'Total',
-              strong: true,
-              cells: [null, formatCents(r.totals.budgetCents), money(r.totals.actualCents), formatCents(r.totals.committedCents), money(r.totals.varianceCents), pct(r.totals.budgetCents ? r.totals.actualCents / r.totals.budgetCents : null)],
-            },
-          ]}
-        />
+        <>
+          <MoneyTable
+            caption="Budget vs actual"
+            rows={r.rows}
+            rowKey={(x) => `${x.account.id}-${x.fund?.id ?? 'all'}`}
+            lead="v"
+            name={account('Category', true)}
+            columns={[
+              { key: 'fd', label: 'Fund', text: true, line: true, width: '29%', render: (x) => <span title={x.fund?.name}>{x.fund?.name ?? 'All funds'}</span> },
+              { key: 'b', label: 'Budget', width: '9.5%', render: (x) => formatCents(x.budgetCents) },
+              { key: 'ac', label: 'Actual', width: '9.5%', render: (x) => money(x.actualCents) },
+              { key: 'c', label: 'Committed', width: '9.5%', render: (x) => formatCents(x.committedCents) },
+              { key: 'v', label: 'Variance', width: '9.5%', render: (x) => money(x.varianceCents) },
+              { key: 'u', label: 'Used', width: '7%', render: (x) => <span class={x.usedRate !== null && x.usedRate > 1 ? 'check-bad' : undefined}>{pct(x.usedRate)}</span> },
+            ]}
+            totals={[
+              {
+                key: 't',
+                label: r.fundId ? 'Total, this fund' : 'Total',
+                strong: true,
+                cells: [null, formatCents(r.totals.budgetCents), money(r.totals.actualCents), formatCents(r.totals.committedCents), money(r.totals.varianceCents), pct(r.totals.budgetCents ? r.totals.actualCents / r.totals.budgetCents : null)],
+              },
+            ]}
+          />
+          {r.fundId && r.rows.some((x) => !x.fund) && <AllFundsNote />}
+        </>
       );
     case 'fund-balances':
       if (!r.rows.length) return <Empty title="No funds">Nothing to show for this selection.</Empty>;

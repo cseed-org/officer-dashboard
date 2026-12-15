@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.1.3](https://github.com/cseed-org/officer-dashboard/compare/v1.1.2...v1.1.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **auth:** re-check permissions when connections change ([#329](https://github.com/cseed-org/officer-dashboard/issues/329)) ([eb2334d](https://github.com/cseed-org/officer-dashboard/commit/eb2334db01623e817aaa70f518894f0c593af6c6))
+* **notes:** keep the newest saved text and bound live typing ([#310](https://github.com/cseed-org/officer-dashboard/issues/310)) ([3232e63](https://github.com/cseed-org/officer-dashboard/commit/3232e63b03f88f0f583f004b804d0c6f7be9878a))
+
+
+### Dependencies
+
+* bump cloudflare/cloudflared in /server/deploy ([#344](https://github.com/cseed-org/officer-dashboard/issues/344)) ([51669a6](https://github.com/cseed-org/officer-dashboard/commit/51669a6dad9a1f1303f3d156120f8a6c31d9cc83))
+
+## [1.1.2](https://github.com/cseed-org/officer-dashboard/compare/v1.1.1...v1.1.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **calendar:** keep the shared calendar syncing past a failing meeting ([#309](https://github.com/cseed-org/officer-dashboard/issues/309)) ([9fd592e](https://github.com/cseed-org/officer-dashboard/commit/9fd592eb5a1f77ca52d5d02fc24db24aad978ba3))
+* **events:** never create a second Luma event on retry ([#306](https://github.com/cseed-org/officer-dashboard/issues/306)) ([520f3b6](https://github.com/cseed-org/officer-dashboard/commit/520f3b6dd1e8ef7293e570ef91e1764609beb338))
+* **finance:** stop double buying, lost budget edits and wrong fund totals ([09f88f4](https://github.com/cseed-org/officer-dashboard/commit/09f88f482bd928843c2b3d5ebdfb9b26003c0a7e))
+* **finance:** with a fund chosen, budget totals leave out all-funds lines, so Remaining can go negative (tell the treasurer) ([09f88f4](https://github.com/cseed-org/officer-dashboard/commit/09f88f482bd928843c2b3d5ebdfb9b26003c0a7e))
+* **people:** don't delete accounts or pictures as a side effect ([#308](https://github.com/cseed-org/officer-dashboard/issues/308)) ([7e91f7c](https://github.com/cseed-org/officer-dashboard/commit/7e91f7cb1cfd581a22ce3795c2bb44dcc0a47825))
+* ship third-party licence texts and update dependencies ([#314](https://github.com/cseed-org/officer-dashboard/issues/314)) ([b6f5a5a](https://github.com/cseed-org/officer-dashboard/commit/b6f5a5a37a1c9074c3480d589fc2a0d05b20c556))
+
 ## [1.1.1](https://github.com/cseed-org/officer-dashboard/compare/v1.1.0...v1.1.1) (2026-12-14)
 
 

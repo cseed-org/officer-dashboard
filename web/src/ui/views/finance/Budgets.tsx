@@ -11,7 +11,7 @@ import { Icon } from '../../components/Icon';
 import { CategoryDot } from '../../components/kit';
 import { Async, Empty, errorMessage, ErrorState, Loading, Notice } from '../../components/states';
 import { Toolbar } from '../../components/Toolbar';
-import { BudgetFigures, cap, Head, money, MoneyTable, type Q, yearFund } from './pieces';
+import { AllFundsNote, BudgetFigures, cap, Head, money, MoneyTable, type Q, yearFund } from './pieces';
 
 type Category = FinanceSummaryResponse['byCategory'][number];
 
@@ -64,19 +64,28 @@ export function Budgets({ query, canApprove, lookups, tick }: { query: Q; canApp
           {(d) => (
             <div class="tidy">
               <section class="fin-section" aria-labelledby="by-category">
-                <Head id="by-category" title="By category" note={d.byCategory.length > 0 && <Legend />}>
+                <Head id="by-category" title="By category" note={d.byCategory.length + d.allFunds.length > 0 && <Legend />}>
                   <a class="data-link" href={href.finance('reports', { report: 'budget-vs-actual' })} onClick={(e) => openReport(e, 'budget-vs-actual')}>
                     Full report
                   </a>
                 </Head>
-                {d.byCategory.length === 0 ? (
+                {d.byCategory.length + d.allFunds.length === 0 ? (
                   <Empty title="No budget set">Spending will appear against the annual budget once it is set.</Empty>
                 ) : (
                   <MoneyTable
                     caption="Budget by category"
-                    rows={d.byCategory}
-                    rowKey={(c) => c.account.id}
-                    name={{ label: 'Category', title: (c) => `${c.account.code} ${c.account.name}`, render: (c) => <Account {...c.account} /> }}
+                    rows={[...d.byCategory.map((c) => ({ ...c, all: false })), ...d.allFunds.map((c) => ({ ...c, all: true }))]}
+                    rowKey={(c) => `${c.account.id}${c.all ? '-all' : ''}`}
+                    name={{
+                      label: 'Category',
+                      title: (c) => `${c.account.code} ${c.account.name}${c.all ? ', all funds' : ''}`,
+                      render: (c) => (
+                        <>
+                          <Account {...c.account} />
+                          {c.all && <span class="fin-kind"> All funds</span>}
+                        </>
+                      ),
+                    }}
                     columns={[
                       { key: 'u', label: 'Used', text: true, width: '20%', render: (c) => <Used c={c} /> },
                       { key: 'b', label: 'Budget', width: '12%', render: (c) => formatCents(c.budgetCents) },
@@ -86,6 +95,7 @@ export function Budgets({ query, canApprove, lookups, tick }: { query: Q; canApp
                     ]}
                   />
                 )}
+                {d.allFunds.length > 0 && <AllFundsNote />}
               </section>
               <section class="fin-section" aria-labelledby="funds">
                 <Head id="funds" title="Funds">
@@ -189,6 +199,7 @@ function check(rows: Draft[]): Record<string, string> {
 function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; lookups: LookupsResponse; onSaved: () => void }) {
   const [saved, setSaved] = useState<Draft[]>(() => data.lines.map(toDraft));
   const [rows, setRows] = useState<Draft[]>(saved);
+  const [version, setVersion] = useState(data.version);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string } | null>(null);
@@ -220,11 +231,13 @@ function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; looku
       const next = await api('budgetsPut', {
         body: {
           fiscalYear: data.fiscalYear,
+          version,
           lines: rows.map((r) => ({ accountId: r.accountId, fundId: r.fundId || null, amountCents: dollarsToCents(r.amount)!, notes: r.notes.trim() || null })),
         },
       });
       const drafts = next.lines.map(toDraft);
       setSaved(drafts);
+      setVersion(next.version);
       setRows(drafts);
       setNotice({ tone: 'positive', text: `FY${data.fiscalYear} budget saved.` });
       onSaved();

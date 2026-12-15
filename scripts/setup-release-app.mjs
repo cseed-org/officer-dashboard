@@ -166,10 +166,10 @@ export async function main(args = process.argv.slice(2), { runGh = gh, request =
   if (values['dry-run']) {
     log(JSON.stringify(buildManifest({ org, repo, name, port: requestedPort }), null, 2));
     log(`Planned only (no server, API calls or writes; port 0 becomes a free port on a real run):
-gh secret list --repo ${repository} --json name
+gh secret list --env release --repo ${repository} --json name
 POST https://api.github.com/app-manifests/<code>/conversions
-gh secret set RELEASE_APP_ID --repo ${repository} < stdin
-gh secret set RELEASE_APP_PRIVATE_KEY --repo ${repository} < stdin (memory only)
+gh secret set RELEASE_APP_ID --env release --repo ${repository} < stdin
+gh secret set RELEASE_APP_PRIVATE_KEY --env release --repo ${repository} < stdin (memory only)
 Open https://github.com/apps/<slug>/installations/new; select only ${repository}
 GET /app/installations using an in-memory RS256 App JWT; verify selected repositories
 gh api --paginate repos/${repository}/rulesets
@@ -178,9 +178,11 @@ gh api --method PUT repos/${repository}/rulesets/<creation-ruleset-id> --input -
 Only merge the App bypass into '${creationRulesetName}'; preserve all other actors and the immutable ruleset.`);
     return;
   }
-  const secrets = JSON.parse(await runGh(['secret', 'list', '--repo', repository, '--json', 'name']));
+  const secrets = JSON.parse(await runGh(['secret', 'list', '--env', 'release', '--repo', repository, '--json', 'name']).catch((error) => {
+    throw new Error(`${error.message} Create the release environment first if it does not exist: see "One-time release App setup" in docs/releases.md.`);
+  }));
   if (!values.force && ['RELEASE_APP_ID', 'RELEASE_APP_PRIVATE_KEY'].every((key) => secrets.some((secret) => secret.name === key))) {
-    log(`Both release App secrets already exist in ${repository}; no changes made. Use --force only to replace the App and its secrets intentionally.`);
+    log(`Both release App secrets already exist in the release environment of ${repository}; no changes made. Use --force only to replace the App and its secrets intentionally.`);
     return;
   }
   if (secrets.some((secret) => ['RELEASE_APP_ID', 'RELEASE_APP_PRIVATE_KEY'].includes(secret.name)) && !values.force) {
@@ -197,8 +199,8 @@ Only merge the App bypass into '${creationRulesetName}'; preserve all other acto
       try {
         const app = await request(`/app-manifests/${encodeURIComponent(code)}/conversions`, { method: 'POST' });
         if (!Number.isSafeInteger(app.id) || !/^[\w-]+$/.test(app.slug ?? '') || typeof app.pem !== 'string') throw new Error('GitHub returned an incomplete App configuration.');
-        await runGh(['secret', 'set', 'RELEASE_APP_ID', '--repo', repository], String(app.id));
-        await runGh(['secret', 'set', 'RELEASE_APP_PRIVATE_KEY', '--repo', repository], app.pem);
+        await runGh(['secret', 'set', 'RELEASE_APP_ID', '--env', 'release', '--repo', repository], String(app.id));
+        await runGh(['secret', 'set', 'RELEASE_APP_PRIVATE_KEY', '--env', 'release', '--repo', repository], app.pem);
         const install = `https://github.com/apps/${app.slug}/installations/new`;
         log(`Secrets saved. Install the App on ONLY ${repository}:\n${install}`);
         statusText = `<p>Secrets saved. <a href="${html(install)}">Install the App on only ${html(repository)}</a>. Select “Only select repositories”. Waiting up to 10 minutes for installation.</p>`;
