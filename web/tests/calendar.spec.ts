@@ -1254,7 +1254,10 @@ test('calendar: the phone agenda has a swipeable day strip and bottom sheets wit
     const answer = card.getByRole('group', { name: 'Your answer' });
     const buttons = answer.getByRole('button');
     await expect(buttons).toHaveCount(3);
-    const boxes = await Promise.all((await buttons.all()).map((b) => b.boundingBox()));
+    const boxes = await buttons.evaluateAll((elements) => elements.map((button) => {
+      const { height, y } = button.getBoundingClientRect();
+      return { height, y };
+    }));
     for (const b of boxes) expect(b!.height).toBeGreaterThanOrEqual(44);
     expect(new Set(boxes.map((b) => Math.round(b!.y))).size).toBe(1);
     await answer.getByRole('button', { name: 'Going', exact: true }).click();
