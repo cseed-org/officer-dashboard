@@ -45,6 +45,11 @@ import {
 } from './domain';
 export * from './constants';
 
+// Zod's JIT probes `Function('')`, which the pages' Content-Security-Policy (no 'unsafe-eval')
+// refuses and reports as a violation; the interpreter is fast enough for these payloads.
+// Set here, not by the importer: it has to run before the first schema below.
+z.config({ jitless: true });
+
 // ───────────────────────────── Primitives ─────────────────────────────
 
 export const Id = z.string().min(1).max(64);
@@ -120,10 +125,6 @@ export type ApiError = z.infer<typeof ApiError>;
 
 export const OkResponse = z.object({ ok: z.literal(true) });
 export type OkResponse = z.infer<typeof OkResponse>;
-
-/** GET /auth/dev/info (dev builds with DEV_AUTH=1 only; 404 everywhere else). */
-export const DevInfoResponse = z.object({ enabled: z.literal(true), keyRequired: z.boolean(), authorized: z.boolean() });
-export type DevInfoResponse = z.infer<typeof DevInfoResponse>;
 
 // ───────────────────────────── Shared shapes ─────────────────────────────
 
@@ -252,7 +253,8 @@ export type LookupsResponse = z.infer<typeof LookupsResponse>;
 
 // ───────────────────────────── Search ─────────────────────────────
 
-export const SearchKind = z.enum(['event', 'request', 'user', 'account', 'contact']);
+export const SearchKind = z.enum(SEARCH_KINDS);
+export type SearchKind = z.infer<typeof SearchKind>;
 
 /**
  * GET /api/search?q=<text>&limit=<1..50, default 20> — the sidebar search. Matches
@@ -1335,7 +1337,7 @@ export const AccessSyncStatus = z.object({
   takeOver: AccessTakeOver.nullable(),
 });
 export type AccessSyncStatus = z.infer<typeof AccessSyncStatus>;
-/** POST /api/admin/access-sync/approve — owners; names the held plan they reviewed (409 if it changed). */
+/** POST /api/admin/access-sync/approve — Approve sign-in changes; names the held plan they reviewed (409 if it changed). */
 export const AccessSyncApproveRequest = z.object({ fingerprint: z.string().min(1).max(128) });
 /** POST /api/admin/access-sync/restore — put back an email someone removed in Cloudflare by hand. */
 export const AccessSyncRestoreRequest = z.object({ accessEmail: AccessEmail });
@@ -1344,7 +1346,7 @@ export const AccessSyncOkResponse = z.object({ ok: z.literal(true), paused: z.bo
 export const AccessTakeOverPreviewRequest = z.object({ emails: z.array(z.string().min(1).max(254)).min(1).max(10), fingerprint: z.string().min(1).max(128) });
 export const AccessTakeOverPreview = z.object({
   stays: z.array(AccessTakeOverCandidate), removed: z.array(AccessTakeOverCandidate), kept: z.array(AccessTakeOverCandidate),
-  /** The next pass will hold these removals for an owner's approval. */
+  /** The next pass will hold these removals for approval by someone with Approve sign-in changes. */
   held: z.boolean(), holds: z.array(AccessSyncHold),
   confirmPhrase: z.string(),
   /** Names what this preview said; the take-over quotes it and is refused (preview_changed) if it would now differ. */
@@ -2045,7 +2047,7 @@ export const ConnectionSaved = z.object({connection: Connection, test: Connectio
 export const ConnectionCleared = z.object({connection: Connection, reconnectRequired: z.number().int().min(0)});
 
 type Auth = 'owner' | Permission | 'public' | 'officer' | 'portal' | 'portal:builder' | 'portal:mentor' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;
-interface EndpointSpec {
+export interface EndpointSpec {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   path: string;
   auth: Auth;
@@ -2687,8 +2689,5 @@ export const ENDPOINTS = {
   authLogin: { method: 'GET', path: '/auth/login', auth: 'public', response: 'redirect' },
   authCallback: { method: 'GET', path: '/auth/callback', auth: 'public', response: 'redirect' },
   authLogout: { method: 'POST', path: '/auth/logout', auth: 'officer', response: 'redirect' },
-  /** Dev builds: GET shows a confirmation page; the form POSTs (as|user|discord, next, key) and redirects. */
-  authDev: { method: 'POST', path: '/auth/dev', auth: 'public', response: 'redirect' },
-  authDevInfo: { method: 'GET', path: '/auth/dev/info', auth: 'public', response: DevInfoResponse },
 } as const satisfies Record<string, EndpointSpec>;
 export type EndpointName = keyof typeof ENDPOINTS;

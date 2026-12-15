@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -45,6 +45,10 @@ try {
   assert.equal(response.status, 200, `embedded asset ${asset}`);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(join(root, 'web/dist', asset)));
   assert.equal((await fetch(`${origin}/auth/dev`, { redirect: 'manual' })).status, 404, 'release excludes dev login');
+  const bundle = join(root, 'web/dist/_astro');
+  const scripts = readdirSync(bundle).filter((name) => name.endsWith('.js')).map((name) => readFileSync(join(bundle, name), 'utf8')).join('\n');
+  assert.ok(scripts.includes('/api/search'), 'the browser bundle holds the endpoint paths');
+  assert.ok(!scripts.includes('/auth/dev'), 'the browser bundle leaves out the dev sign-in (src/core/dev-contracts.ts)');
   console.log(`Embedded release serves /login/ and ${asset} without STATIC_DIR or dev auth.`);
 } finally {
   if (server.pid && server.exitCode === null) {

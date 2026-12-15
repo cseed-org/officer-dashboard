@@ -1,6 +1,6 @@
 /**
  * Writes src/lib/endpoints.generated.ts: the method and path of every ENDPOINTS entry in
- * src/lib/contracts.ts, without the zod schemas.
+ * src/core/contracts.ts (repository root), without the zod schemas.
  *
  * `api()` needs only the method and path to send a request. Importing ENDPOINTS for those would
  * put zod and all ~350 schemas (about half of Home's JavaScript) in front of the first fetch.
@@ -13,7 +13,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const CONTRACTS = fileURLToPath(new URL('../src/lib/contracts.ts', import.meta.url));
+export const CONTRACTS = fileURLToPath(new URL('../../src/core/contracts.ts', import.meta.url));
 export const GENERATED = fileURLToPath(new URL('../src/lib/endpoints.generated.ts', import.meta.url));
 const ENTRY = /^\s*(\w+):\s*\{\s*method:\s*'(\w+)',\s*path:\s*'([^']+)'/;
 
