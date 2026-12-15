@@ -170,8 +170,8 @@ Each item carries `attendees` (everyone it invites, expanded from officers, team
 and addresses: `{email, userId, name, status}`, where `status` is the last answer Google
 reported: `needsAction`, `accepted`, `tentative` or `declined`), `myStatus` (the caller's own
 answer, or null when the meeting doesn't invite them), `origin` (`dashboard`, or `inbound`
-for an invitation someone else sent) and `organizerEmail` (inbound only). `mine=1` lists only
-items whose `myStatus` isn't null: the Calendar page's **My meetings only**.
+for an invitation someone else sent) and `organizerEmail` (inbound only). **My meetings only** (`mine=1`) lists
+items that invite the caller and deadlines without invitees. Those deadlines are for everyone.
 
 ## Moving a meeting between Internal and External
 

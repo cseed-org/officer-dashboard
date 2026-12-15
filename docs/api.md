@@ -1307,7 +1307,8 @@ See [org-calendar.md](org-calendar.md) and [programs.md](programs.md). Shared co
 OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
 
 - Officer or calendar:read/calendar:write service token: GET /api/orgcal/calendars;
-  GET /api/orgcal/events?from&to&cal (date range, to exclusive, maximum 366 days).
+  GET /api/orgcal/events?from&to&cal&mine (date range, to exclusive, maximum 366 days).
+  `mine=1` includes invitations to the caller and deadlines without invitees.
   OrgCalendarsResponse has `googleConnected` (org account connected and not revoked) and
   `syncProblem` (needs reconnect, last pass failed, or a meeting is waiting to be sent again
   after a failure); no email or error text.

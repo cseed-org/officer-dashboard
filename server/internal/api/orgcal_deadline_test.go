@@ -46,6 +46,13 @@ func TestOrgCalendarDeadlines(t *testing.T) {
 	if !found {
 		t.Error("deadline missing from Home")
 	}
+	mine := "/api/orgcal/events?from=2026-11-01&to=2026-12-01&mine=1"
+	for _, viewer := range []actor{who, e.as("user-marcus")} {
+		r := e.mustOK(e.get(mine, viewer))
+		if len(r.list("events")) != 1 || r.str("events", 0, "id") != id {
+			t.Errorf("mine without guests: %s", r.Raw)
+		}
+	}
 	// Moving it keeps it a deadline; a title-only edit keeps the kind.
 	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"startsAt": "2026-11-27", "endsAt": "2026-11-28"}, who))
 	r = e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"title": "Grant report (final)"}, who))

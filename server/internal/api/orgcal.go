@@ -182,7 +182,7 @@ func (c *Ctx) orgEvents() error {
 	if v.Get("mine") == "1" {
 		mine := out[:0]
 		for _, e := range out {
-			if e.MyStatus != nil {
+			if e.MyStatus != nil || (e.Kind == "deadline" && len(e.Invitees) == 0 && len(e.Attendees) == 0) {
 				mine = append(mine, e)
 			}
 		}

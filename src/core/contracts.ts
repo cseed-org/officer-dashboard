@@ -2396,7 +2396,7 @@ export const OrgCalendarEvent = z.object({
 });
 export type OrgCalendarEvent = z.infer<typeof OrgCalendarEvent>;
 export const OrgCalendarsResponse = z.object({calendars: z.array(OrgCalendar), timezone: z.literal('America/Los_Angeles'), googleConnected: z.boolean(), syncProblem: z.boolean()});
-/** mine=1: only items that invite the caller (as themselves, a team or everyone). */
+/** mine=1 includes invitations to the caller and deadlines without invitees. */
 export const OrgEventsQuery = z.object({from: IsoDate, to: IsoDate, cal: z.string().optional(), mine: z.literal('1').optional()});
 export const OrgEventsResponse = z.object({events: z.array(OrgCalendarEvent), timezone: z.literal('America/Los_Angeles')});
 export const OrgEventResponse = z.object({event: OrgCalendarEvent});

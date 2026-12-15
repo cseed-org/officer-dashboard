@@ -4,7 +4,7 @@
     {
       "name": "orgcal_list",
       "title": "Organization calendar",
-      "description": "List meetings, weekly programs and dashboard events. from/to are dates (to exclusive); cal optionally filters calendar keys.",
+      "description": "List meetings, deadlines, weekly programs and dashboard events. mine=1 includes invitations to you and deadlines without invitees. from/to are dates (to exclusive); cal optionally filters calendar keys.",
       "endpoint": "orgEvents",
       "method": "GET",
       "path": "/api/orgcal/events",
