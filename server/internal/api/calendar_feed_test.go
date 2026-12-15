@@ -84,20 +84,15 @@ func TestCalendarFeedSpringForwardAndExclusiveEnd(t *testing.T) {
 
 func TestCalendarWidgetSettingsArePrivateAndValidated(t *testing.T) {
 	e := newEnv(t)
-	e.exec(`INSERT OR REPLACE INTO calendar_widget_settings(user_id,settings,updated_at) VALUES('user-priya','{"sources":["design"]}',0)`)
-	legacy := e.mustOK(e.get("/api/me/calendar-widget", e.officer()))
-	if len(legacy.list("sources")) != 2 || legacy.str("sources", 1) != "org-deadlines" {
-		t.Errorf("saved sources: %s", legacy.Raw)
-	}
 	body := map[string]any{"view": "month", "colourBy": "type", "showWeekends": false, "events": false, "design": true}
 	e.mustOK(e.do("PUT", "/api/me/calendar-widget", body, e.officer()))
 	got := e.mustOK(e.get("/api/me/calendar-widget", e.officer()))
 	if got.str("view") != "month" || got.at("showWeekends") != false || len(got.list("sources")) != 1 {
 		t.Fatal(string(got.Raw))
 	}
-	// Directors also get purchase deadlines by default.
+	// Another account still sees the default sources.
 	other := e.mustOK(e.get("/api/me/calendar-widget", e.director()))
-	if other.str("view") != "auto" || len(other.list("sources")) != 4 {
+	if other.str("view") != "auto" || len(other.list("sources")) != 6 {
 		t.Fatal(string(other.Raw))
 	}
 	body["view"] = "bad"

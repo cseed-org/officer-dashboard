@@ -181,3 +181,31 @@ func TestDeadlineGuestsSync(t *testing.T) {
 		t.Fatal("email enabled without guests")
 	}
 }
+
+func TestDeadlineGuestChanges(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	team := e.scalar(`SELECT subteam_id FROM officer_subteams WHERE user_id='user-priya' LIMIT 1`).(string)
+	for _, tc := range []struct {
+		kind, ref string
+		send      bool
+		want      string
+	}{
+		{"user", "user-priya", true, "sendUpdates=all"},
+		{"user", "user-priya", false, "sendUpdates=none"},
+		{"subteam", team, true, "sendUpdates=all"},
+	} {
+		guests := []any{map[string]any{"kind": tc.kind, "ref": tc.ref}}
+		id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "invitees": guests, "sendInvites": tc.send})
+		if got := lastWrite(t, f, "POST", "/calendars/internal/events").Query; got != tc.want {
+			t.Errorf("%s invite: %s, want %s", tc.kind, got, tc.want)
+		}
+		for i, list := range [][]any{{}, guests} {
+			f.clear()
+			e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": list}, e.officer()))
+			e.srv.WaitBackground()
+			if got := lastWrite(t, f, "PATCH", "/calendars/internal/events/").Query; got != tc.want {
+				t.Errorf("%s step %d: %s, want %s", tc.kind, i, got, tc.want)
+			}
+		}
+	}
+}

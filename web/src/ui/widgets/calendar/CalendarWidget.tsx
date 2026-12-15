@@ -26,7 +26,6 @@ async function loadFeed(start: string, end: string, zone: string, viewer: string
 // Mirrors store.CalendarSources so chip hues are right before the feed's registry arrives.
 const fallbackSources: CalendarFeedSource[] = [
   { id: 'events', label: 'Club events', icon: 'calendar', hue: 'blue' },
-  { id: 'org-deadlines', label: 'Calendar deadlines', icon: 'calendar', hue: 'coral' },
   { id: 'design', label: 'Design deadlines', icon: 'pen', hue: 'amber' },
   { id: 'purchase-deadlines', label: 'Purchase deadlines', icon: 'wallet', hue: 'green' },
   { id: 'buildspace-absences', label: 'Buildspace + Launchpad absences', icon: 'user', hue: 'coral' },

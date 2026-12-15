@@ -236,7 +236,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const inPeriod = (d: string) => (period === 'week' ? d >= monday && d < addDays(monday, 7) : monthOf(d) === month);
   const defaultKey = toggles.internal || !toggles.external ? 'internal' : 'external';
   const create = (kind: ItemKind) => {
-    const date = narrow && view === 'month' ? monthDay : inPeriod(today) ? today : period === 'week' ? monday : `${month}-01`;
+    const date = narrow && view === 'month' ? monthDay : inPeriod(today) ? 1 : period === 'week' ? monday : `${month}-01`;
     setParams({ ...PANELS, new: date, kind: kind === 'deadline' ? kind : null });
   };
   const pickDay = (d: string) => {

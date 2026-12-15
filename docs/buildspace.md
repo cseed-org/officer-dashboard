@@ -70,7 +70,7 @@ Manual check-ins use the Add entry tab of a builder or project and share the sam
 
 ## Home calendar sources
 
-The Home calendar registry includes `buildspace-absences`, `buildspace-weekly` and `buildspace-mentor`. All three are **off by default**, including for new accounts and feed requests without an explicit source list. The current Home widget has no source controls and does not apply saved calendar-widget options; API clients can select these sources explicitly with the feed's `sources=` parameter.
+The Home calendar registry includes `buildspace-absences`, `buildspace-weekly` and `buildspace-mentor`. Home shows weekly and mentor check-ins for every officer. Absences require an explicit `sources=buildspace-absences` request. Home uses the feed defaults regardless of saved widget options.
 
 Absence and mentor check-in entries appear on their reported date, linking to their project. Titles show the event kind, project, and builder when present; note bodies and absence reasons are omitted. All existing officers already have access to the full Buildspace + Launchpad register, and these sources follow that same cohort visibility policy.
 

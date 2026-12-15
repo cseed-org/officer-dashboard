@@ -654,8 +654,19 @@ test('calendar: drag down a day to draft a meeting of that length', async ({ pag
   expect(errors).toEqual([]);
 });
 
+test('calendar: Create Event in the current week starts at the next hour', async ({ page }, info) => {
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await page.clock.setFixedTime(new Date('2027-03-10T14:40:00-08:00'));
+  await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);
+  await settle(page);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Event/ }).click();
+  await expect(page.locator('dialog#orgcal-editor').getByLabel(/^Starts/)).toHaveValue('15:00');
+});
+
 test('calendar: save a deadline in another week with My meetings only and open it from Home', async ({ page }, info) => {
   const title = `Report ${stamp()}`;
+  await page.clock.setFixedTime(new Date('2027-03-02T12:00:00-08:00'));
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
   await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
   await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);

@@ -1,7 +1,7 @@
 # Home calendar
 
-The Calendar widget combines club events (including Luma-linked events) with calendar and
-design-request deadlines. It appears in the default Home layout and can be added
+The Calendar widget shows club events, calendar deadlines, design and purchase deadlines,
+and Buildspace weekly and mentor check-ins. It appears in the default Home layout and can be added
 to existing layouts through **Edit home → Add widget**. The default keeps Links,
 Recent events and every other dashboard widget. Calendar starts at 4×2 between
 the stat tiles and Recent events/Budget, adding two full-width rows so the desktop
@@ -31,8 +31,7 @@ The widget keeps its own layout and feed; the organization calendar's meetings l
 
 Date-only deadlines stay on their calendar date. Events follow the effective time
 zone in Settings, including events spanning midnight and daylight-saving changes.
-Cancelled events are hidden by the widget; completed design requests are omitted
-from the feed.
+The widget hides cancelled events.
 
 ## API
 
@@ -40,9 +39,8 @@ from the feed.
   returns items tagged by source and type, their local detail href and optional
   location/Luma URL, plus the effective time zone and source registry metadata.
   The end date is exclusive; the range must be 1–93 calendar days.
-  Omitting sources selects the defaults: events, design and calendar deadlines for every officer, plus purchase deadlines for holders of **Approve purchases** (and owners). Buildspace sources stay off. An empty sources value (or `none`) selects none. The current Home widget omits `sources`, and neither it nor this default selection applies the saved options below.
+  Every officer gets events, calendar deadlines, design and purchase deadlines, and Buildspace weekly and mentor check-ins by default. Absences stay off. An empty sources value (or `none`) selects none. The current Home widget omits `sources`, and neither it nor this default selection applies the saved options below.
 - `GET /api/me/calendar-widget` returns the user's saved options for API clients.
-  Older settings include `org-deadlines` until the user saves an explicit source list.
 - `PUT /api/me/calendar-widget` replaces options with
   `{view, colourBy, showWeekends, sources: string[]}`. The original
   `events`/`design` boolean request format remains accepted for older clients.
@@ -75,8 +73,7 @@ Registry metadata is returned even when every source is hidden. It drives source
 validation, item colours/icons and popover source labels. Current icon hints are calendar,
 pen, wallet, user and check; other values use a calendar fallback. Hues use the existing
 blue/amber/teal/coral/violet/green tokens. Default feeds include entries without
-`DisabledByDefault`; a source with `PurchaseApproversByDefault` is included only for
-holders of **Approve purchases** (`DefaultCalendarSourceIDs`). Saved options do not change the current Home widget's
+`DisabledByDefault`. Saved options do not change the current Home widget's
 feed; API clients opt into other sources with `sources=`. Optional `Detail` text on an item
 appears in the popover (for example an amount and status).
 Register entries once during startup; do not mutate the registry while serving
@@ -91,9 +88,7 @@ Manual calendar deadlines have no completion state.
 `needed by` date. Only the requester and purchase approvers see drafts. Denied and
 cancelled requests stay hidden. Bought, reimbursed and closed requests show **Done**.
 Each item shows the title, request number, amount and status and links to the request
-detail. It is on by default for holders of **Approve purchases** (who approve and buy) and off
-for officers; any officer can select it explicitly through the feed API. See
-[Purchase deadlines](purchase-deadlines.md). Buildspace registers three optional sources: absences, weekly check-in due dates and mentor check-ins. All are off by default and require an explicit API `sources=` request under the current UI. See [Buildspace calendar policy](buildspace.md#home-calendar-sources) for dates, visibility and note redaction.
+detail. See [Purchase deadlines](purchase-deadlines.md). Buildspace absences require an explicit `sources=` request. See [Buildspace calendar policy](buildspace.md#home-calendar-sources) for dates, visibility and note redaction.
 
 Calendar settings and date indexes use migration **0016_calendar_widget.sql**,
 after dashboard-ux’s **0015_dashboard.sql**. The purchase-deadline index is

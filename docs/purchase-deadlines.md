@@ -44,12 +44,8 @@ so it doesn't rely on colour: amber for due within 7 days, red for due today or 
 
 Denied and cancelled requests stay hidden. Fulfilled (bought), reimbursed (paid out) and closed requests stay visible as **Done**.
 
-**Default visibility:** on for holders of **Approve purchases**, off for other officers. They approve
-and buy, so deadlines are part of their work. Officers mostly care about their own requests,
-which already appear in My actions. The current Home widget has no source controls and does
-not apply saved calendar-widget options; any officer can still request this source explicitly
-with `GET /api/calendar/feed?...&sources=purchase-deadlines`. The `PurchaseApproversByDefault` field on a
-calendar source controls the default feed and is available to other sources.
+Home includes purchase deadlines for every officer. API clients can request only this source
+with `GET /api/calendar/feed?...&sources=purchase-deadlines`.
 
 Every officer can already read every request (Finance → everyone), so the calendar shows
 nothing new to anyone.
@@ -73,7 +69,7 @@ range query and the deadline sort.
   datetimes rejected, draft-only/requester-only editing, audit before/after, unchanged past
   dates allowed, deadline sort and cursor paging, calendar range boundaries (exclusive end,
   single day), status filtering, draft privacy, date stability across time zones, and
-  permission-based defaults.
+  default visibility for every officer.
 - Playwright (`web/tests/purchase-deadline.spec.ts`, phone/tablet/desktop, light and dark):
   form validation and `min`, list hints and sort, approver calendar chips and popovers, no
   calendar controls at 4×2/2×2/2×1, no layout shift on load, no overflow, phone month dots,
