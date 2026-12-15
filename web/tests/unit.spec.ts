@@ -30,7 +30,7 @@ test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit t
 const O = 'http://localhost:4340';
 
 test('M-012: API failures including oversized MCP bodies match the contract', () => {
-  for (const code of ['bad_request', 'unauthenticated', 'forbidden', 'not_found', 'conflict', 'invalid_transition', 'import_failed', 'internal', 'onboarding_required', 'over_tolerance', 'archived', 'rate_limited', 'not_configured', 'too_large']) {
+  for (const code of ['bad_request', 'unauthenticated', 'forbidden', 'not_found', 'conflict', 'invalid_transition', 'import_failed', 'internal', 'onboarding_required', 'over_tolerance', 'archived', 'rate_limited', 'not_configured', 'too_large', 'storage_quota', 'org_setup_required', 'org_setup_incomplete', 'team_name_taken', 'design_team_protected', 'team_in_use', 'last_team']) {
     for (const error of [{ code, message: 'Server failure' }, { code, message: 'Server failure', details: {} }]) {
       expect(ApiError.safeParse({ error }).success, code).toBe(true);
     }

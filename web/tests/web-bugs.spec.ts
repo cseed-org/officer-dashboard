@@ -34,6 +34,9 @@ test.beforeAll(async ({ playwright }) => {
   await api.dispose();
 });
 
+/** Tests whose answer depends on the window size or on touch carry @size and run in every project. */
+test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop' && !info.tags.includes('@size'), 'one viewport is enough'));
+
 test.beforeEach(async ({ page }) => {
   await page.route(/^https?:\/\/[^/]+\/api\//, (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -76,11 +79,12 @@ test('M-041: Events makes one unfiltered read and never renders an idle placehol
 });
 test('M-014: Events summary follows a second page for attendance and current-month counters', async ({ page }) => {
   const first = Array.from({ length: 200 }, (_, i) => ({ ...data['/api/events'].items[0], id: `future-${i}`, startsAt: '2030-01-01T10:00:00Z', status: 'published', metrics: { ...data['/api/events'].items[0].metrics, checkedIn: 1 } }));
-  const last = { ...first[0], id: 'last', startsAt: new Date().toISOString(), metrics: { ...first[0].metrics, checkedIn: 7 } };
+  const last = { ...first[0], id: 'last', startsAt: '2026-12-15T18:00:00Z', metrics: { ...first[0].metrics, checkedIn: 7 } };
   await page.route('**/api/events?*', (r) => json(r, new URL(r.request().url()).searchParams.has('cursor') ? { items: [last], nextCursor: null } : { items: first, nextCursor: 'second' }));
+  await page.clock.setFixedTime(new Date(last.startsAt));
   await mount(page, 'Events'); const summary = page.getByRole('region', { name: 'Events summary' });
   await expect(summary).toContainText('207'); await expect(summary).toContainText('This month');
-  await expect(summary.locator('a, div').filter({ hasText: /^This month/ }).first()).toContainText('1');
+  await expect(summary.locator('[data-stat="this-month"] .stat-tile-value')).toHaveText('1');
 });
 test('M-011: My profile recovers after a failed load, close and reopen', async ({ page }) => {
   let n = 0; await page.route('**/api/me/profile', (r) => ++n === 1 ? json(r, error, 503) : json(r, data['/api/me/profile']));
@@ -186,9 +190,10 @@ test('M-063 M-080 M-114: budget overlap validation, canonical saved drafts and r
   await expect.poll(() => versions).toEqual([budget.version, 'after-save-1']);
 });
 test('M-002: changing fiscal year removes the previous budget editor until new data arrives', async ({ page }) => {
-  const hold = gate(); await page.route('**/api/finance/budgets?fiscalYear=2026', async (r) => { await hold.promise; await json(r, { ...data['/api/finance/budgets'], fiscalYear: 2026 }); });
+  const last = lookups.currentFiscalYear - 1;
+  const hold = gate(); await page.route(`**/api/finance/budgets?fiscalYear=${last}`, async (r) => { await hold.promise; await json(r, { ...data['/api/finance/budgets'], fiscalYear: last }); });
   await mount(page, 'Finance', { me }, '?tab=budgets&edit=budget'); await expect(page.locator('[data-budget-editor]')).toBeVisible();
-  await page.locator('#fin-fy').selectOption('2026'); await expect(page.locator('[data-budget-editor]')).toHaveCount(0); hold.resolve(); await expect(page.locator('[data-budget-editor]')).toBeVisible();
+  await page.locator('#fin-fy').selectOption(String(last)); await expect(page.locator('[data-budget-editor]')).toHaveCount(0); hold.resolve(); await expect(page.locator('[data-budget-editor]')).toBeVisible();
 });
 test('M-010 M-035 M-119: uploads preserve a newer approval, reject overlapping batches, and settle at most 20 receipts', async ({ page }) => {
   const r = clone(request); r.status = 'submitted'; r.allowedTransitions = ['approved', 'denied']; r.attachments = [];
@@ -269,7 +274,7 @@ test('M-062: archived cards and direct edit forms have no enabled edit path', as
   await mount(page, 'ProjectForm', { b, project: b.projects[0], readOnly: true }); await expect(page.getByRole('button', { name: 'Save project', exact: true })).toBeDisabled();
   await mount(page, 'PersonForm', { b, person: b.people[0], readOnly: true }); await expect(page.getByRole('button', { name: 'Save builder', exact: true })).toBeDisabled();
 });
-test('M-146: calendar popovers refuse unsafe server hrefs', async ({ page }) => {
+test('M-146: calendar popovers refuse unsafe server hrefs', { tag: '@size' }, async ({ page }) => {
   await mount(page, 'CalendarChip', { item: { id: 'unsafe', source: 'events', type: 'event', title: 'Unsafe link', date: '2026-11-18', startsAt: null, endsAt: null, location: null, href: 'javascript:alert(1)', lumaUrl: 'javascript:alert(1)' }, index: 0 });
   await page.locator('.cal-chip').hover(); await expect(page.locator('.cw-item-popover')).toBeVisible(); await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
 });
@@ -279,7 +284,7 @@ test('M-110 M-146: archived builder portal has no Past due prompt and filters un
   await expect(page.locator('[data-builder-dashboard]')).toBeVisible(); await expect(page.getByText('Past due', { exact: true })).toHaveCount(0); await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0); await expect(page.locator('a[href="https://example.com/"]')).toBeVisible();
 });
 
-test('M-037 M-064: calendar caches by viewer and approval permission, refreshes on expired focus, and ignores resize', async ({ page }) => {
+test('M-037 M-064: calendar caches by viewer and approval permission, refreshes on expired focus, and ignores resize', { tag: '@size' }, async ({ page }) => {
   let reads = 0;
   await page.route('**/api/calendar/feed?*', (r) => json(r, { items: [{ id: 'item', source: 'events', type: 'event', title: `Feed ${++reads}`, date: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), startsAt: null, endsAt: null, href: '/events?id=item', lumaUrl: null, location: null }], sources: [], timezone: 'America/Los_Angeles' }));
   await mount(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: [] } }); await expect(page.locator('.cal-chip')).toContainText('Feed 1');
