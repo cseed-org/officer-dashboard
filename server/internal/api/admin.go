@@ -430,7 +430,7 @@ func (c *Ctx) adminAudit() error {
 	if err := c.query(func(r *validate.Reader) {
 		cursor, limit = pageQuery(r)
 		entityType = r.Str("entityType", validate.S{})
-		entityID = r.Str("entityId", validate.S{Min: 1, Max: 64})
+		entityID = r.Str("entityId", validate.S{Min: 1})
 	}); err != nil {
 		return err
 	}

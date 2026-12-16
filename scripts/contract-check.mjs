@@ -514,7 +514,11 @@ must(dry.json.dryRun === true && dry.json.metrics.matchedReflections === 1, 'dry
 const real = await call('eventsImport', { who: officer, form: csv('reflections', 'Email,Timestamp\nann@example.org,2026-12-06T09:00:00Z\n', { eventId: ingest.json.eventId }) });
 must(real.json.created === 1, 'import writes the reflection');
 // People: a member found by email, a name match, an attendee; the same file again; a likely duplicate event.
-db.prepare('INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES (?,?,?,?,?,0,?)').run('contract-guest-member', 'Zed', 'Alvarez', 'zed@example.org', '2026-01-01', '{}');
+const guestMemberId = 'b'.repeat(71);
+db.prepare('INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES (?,?,?,?,?,0,?)').run(guestMemberId, 'Zed', 'Alvarez', 'zed@example.org', '2026-01-01', '{}');
+db.prepare('INSERT INTO audit_log(id,action,entity_type,entity_id) VALUES (?,?,?,?)').run('guest-audit', 'member.updated', 'member', guestMemberId);
+const memberAudit = await call('adminAudit', { who: directorA, query: { entityType: 'member', entityId: guestMemberId } });
+must(memberAudit.json.items[0]?.entityId === guestMemberId, 'the audit filter accepts a long directory ID', memberAudit.json);
 const guestFile = 'Name,Email\nZed,zed@example.org\nZed Alvarez,zed.home@example.org\nYan,yan@example.org\nBad,not-an-email\n';
 const csvEvent = { lumaEventId: 'contract-csv', eventName: 'CSV event', eventStartsAt: '2026-12-10T18:00:00-08:00' };
 const guestPreview = await call('eventsImport', { who: officer, form: csv('luma_guests', guestFile, { ...csvEvent, dryRun: 'true' }) });
