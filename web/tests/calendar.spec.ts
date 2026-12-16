@@ -147,6 +147,7 @@ test('calendar: month, week and agenda show meetings; toggles hide calendars and
 });
 
 test('calendar: create, edit and delete an internal meeting with invitees', async ({ page }, info) => {
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
   const errors = watchErrors(page);
   const title = `E2E planning ${info.project.name} ${stamp()}`;
   await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);
@@ -154,7 +155,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
   const editor = page.locator('dialog#orgcal-editor');
   if (phone(info.project.name)) {
     await page.getByRole('button', { name: 'Create', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^Event/ }).click();
+    await page.getByRole('menuitem', { name: /^Meeting/ }).click();
     await expect(editor).toBeVisible();
     await editor.getByLabel('Date', { exact: true }).fill('2027-03-10');
     await editor.getByLabel(/^Starts/).fill('14:00');
@@ -623,6 +624,7 @@ test('calendar: "n more" opens that week without changing the remembered view', 
 
 test('calendar: drag down a day to draft a meeting of that length', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'mouse drag on the desktop week');
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
   const errors = watchErrors(page);
   await page.goto('/calendar?view=week&w=2027-04-05');
   await settle(page);
@@ -648,22 +650,22 @@ test('calendar: drag down a day to draft a meeting of that length', async ({ pag
   // The small draft card: guests and reminders wait behind a disclosure.
   await expect(editor.getByLabel('Add a subteam')).toBeHidden();
   await expect(page.locator('[data-draft]')).toBeVisible();
-  // Create → Event opens the same card.
+  // Create → Meeting opens the same card.
   await editor.getByRole('button', { name: 'Cancel' }).click();
   await expect(editor).toHaveCount(0);
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Event/ }).click();
+  await page.getByRole('menuitem', { name: /^Meeting/ }).click();
   await expect(editor.getByRole('heading', { name: 'New meeting' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test('calendar: Create Event in the current week starts at the next hour', async ({ page }, info) => {
+test('calendar: Create Meeting in the current week starts at the next hour', async ({ page }, info) => {
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
   await page.clock.setFixedTime(new Date('2027-03-10T14:40:00-08:00'));
   await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);
   await settle(page);
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Event/ }).click();
+  await page.getByRole('menuitem', { name: /^Meeting/ }).click();
   await expect(page.locator('dialog#orgcal-editor').getByLabel(/^Starts/)).toHaveValue('15:00');
 });
 
@@ -790,7 +792,7 @@ test('calendar: save a deadline in another week with My meetings only and open i
   }
 });
 
-test('calendar: Create offers an event or a deadline; a deadline is a flagged day item', async ({ page }, info) => {
+test('calendar: Create offers a meeting or a deadline; a deadline is a flagged day item', async ({ page }, info) => {
   const errors = watchErrors(page);
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
   await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
@@ -801,7 +803,7 @@ test('calendar: Create offers an event or a deadline; a deadline is a flagged da
   await expect(create).toHaveAttribute('aria-haspopup', 'menu');
   await create.click();
   const menu = page.getByRole('menu', { name: 'Create' });
-  await expect(menu.getByRole('menuitem')).toHaveText([/^Event/, /^Deadline \/ task/]);
+  await expect(menu.getByRole('menuitem')).toHaveText([/^Meeting/, /^Deadline \/ task/]);
   // Escape closes the menu and returns to the button. The menu hears it once it has the focus.
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');

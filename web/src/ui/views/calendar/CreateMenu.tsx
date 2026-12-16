@@ -3,7 +3,7 @@ import { Icon, type IconName } from '../../components/Icon';
 import type { ItemKind } from './meeting';
 
 const ITEMS: { kind: ItemKind; label: string; hint: string; icon: IconName }[] = [
-  { kind: 'meeting', label: 'Event', hint: 'A meeting with a time and guests', icon: 'calendar' },
+  { kind: 'meeting', label: 'Meeting', hint: 'A meeting with a time and guests', icon: 'calendar' },
   { kind: 'deadline', label: 'Deadline / task', hint: 'Something due on a day', icon: 'flag' },
 ];
 
