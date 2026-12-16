@@ -1,5 +1,6 @@
 import type { CalendarFeedItem, CalendarFeedSource } from '../../../lib/contracts';
-import { dayNumber, weekdayIndex, weekdayShort, weekDays, shortDay } from '../../../lib/calendar';
+import { weekdayIndex, weekdayShort, weekDays, shortDay } from '../../../lib/calendar';
+import { DayHeading } from './DayHeading';
 import { useBox } from '../shell/fit';
 import { CalendarChip } from './CalendarChip';
 
@@ -20,7 +21,7 @@ export function WeekView({ monday, today, tall, itemsOn, sources, label }: {
 }) {
   const [ref, box] = useBox();
   const chip = tall ? CHIP.tall : CHIP.short;
-  const fit = box.height ? Math.max(1, Math.floor((box.height - PAD - DAY_HEAD + GAP) / (chip + GAP))) : tall ? 4 : 2;
+  const fit = box.height ? Math.max(1, Math.floor((box.height - PAD - DAY_HEAD) / (chip + GAP))) : tall ? 4 : 2;
   let index = 0;
   return (
     <div class={`hcal${tall ? ' hcal--tall' : ''}`} ref={ref} role="group" aria-label={label}>
@@ -30,7 +31,7 @@ export function WeekView({ monday, today, tall, itemsOn, sources, label }: {
         const more = list.length - shown.length;
         return <div key={date} class={`hcal-day${weekdayIndex(date) > 4 ? ' is-weekend' : ''}${date === today ? ' is-today' : ''}`}
           aria-label={`${weekdayShort(date)}, ${shortDay(date)}${date === today ? ', today' : ''}: ${list.length ? `${list.length} ${list.length === 1 ? 'item' : 'items'}` : 'nothing scheduled'}`} role="group">
-          <span class="cal-dh" aria-hidden="true">{weekdayShort(date)} <b>{dayNumber(date)}</b>{more > 0 && <span class="hcal-more">+{more}</span>}</span>
+          <DayHeading date={date} list={list} more={more} sources={sources} />
           {shown.map((item) => <CalendarChip key={item.source + item.id} item={item} source={sources.get(item.source)} index={index++} twoLine={!tall} />)}
         </div>;
       })}

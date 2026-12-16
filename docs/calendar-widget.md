@@ -1,6 +1,7 @@
 # Home calendar
 
-The Calendar widget shows club events, calendar deadlines, design and purchase deadlines,
+The Calendar widget shows your invitations from [Calendar](org-calendar.md#calendar-page-web),
+club events, calendar deadlines, design and purchase deadlines,
 and Buildspace weekly and mentor check-ins. It appears in the default Home layout and can be added
 to existing layouts through **Edit home → Add widget**. The default keeps Links,
 Recent events and every other dashboard widget. Calendar starts at 4×2 between
@@ -19,15 +20,18 @@ and 4×2 sizes.
 
 The current widget has a fixed display for each size: there are no view, source, colour,
 weekend, subscribe or add-event controls. Phone month cells use dots instead of item chips.
-Each day shows as many chips as fit, followed by a non-interactive **+n** count. Hover or
+Each day shows as many chips as fit. Select **+n** or a dotted phone date to open
+a scrollable list of every item that day. Select an item to open its details. Hover or
 focus a chip to see its time, location or deadline, optional detail, source, detail link and
 Luma link; Escape closes the details card. Timed chips include a compact start time (for
 example, **6p Hack Night**). Event, design, purchase and Buildspace links open their existing
 detail pages. Existing ICS email delivery and Google Calendar settings remain under Settings;
 they are invitation delivery rather than a public ICS subscription URL, and no such feed exists.
 
-The widget keeps its own layout and feed; the organization calendar's meetings live on
-[`/calendar`](org-calendar.md#calendar-page-web).
+Home uses Calendar’s **My meetings only** filter for organization items, including
+invitations you haven’t answered and deadlines without invitees. Shared feed items
+remain visible. A club event or deadline in both sources appears once, with its
+original feed link. Recurring meetings link to the selected occurrence.
 
 Date-only deadlines stay on their calendar date. Events follow the effective time
 zone in Settings, including events spanning midnight and daylight-saving changes.
@@ -40,6 +44,9 @@ The widget hides cancelled events.
   location/Luma URL, plus the effective time zone and source registry metadata.
   The end date is exclusive; the range must be 1–93 calendar days.
   Every officer gets events, calendar deadlines, design and purchase deadlines, and Buildspace weekly and mentor check-ins by default. Absences stay off. An empty sources value (or `none`) selects none. The current Home widget omits `sources`, and neither it nor this default selection applies the saved options below.
+- `GET /api/orgcal/events?from=2026-11-01&to=2026-12-01&mine=1` supplies personal
+  calendar items. Home requests the six displayed weeks plus one day on each side
+  for Pacific time boundaries, then clips each span to the visible dates.
 - `GET /api/me/calendar-widget` returns the user's saved options for API clients.
 - `PUT /api/me/calendar-widget` replaces options with
   `{view, colourBy, showWeekends, sources: string[]}`. The original
@@ -47,8 +54,9 @@ The widget hides cancelled events.
   Writes are audited and do not replace Home layout preferences.
 
 SQLite filters before returning data. Expression and date indexes support the range
-queries. The widget caches a bounded set of ranges for 60 seconds, keyed by range and
-time zone; errors offer Retry.
+queries. The widget caches a bounded set of ranges for 60 seconds, keyed by viewer, purchase
+approval permission, range and time zone. If one source fails, the other stays visible
+and Retry reloads both.
 
 ## Adding a feed source
 

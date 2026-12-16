@@ -366,7 +366,7 @@ test('Calendar resize grips reach every supported footprint and persist', async 
   const calendar = widget(page, 'calendar');
   await expect(calendar.locator('.cw--week')).toBeVisible();
   await expect(calendar.locator('.hcal > .hcal-day')).toHaveCount(7);
-  await expect(calendar.getByRole('button')).toHaveCount(0);
+  await expect(calendar.getByRole('button').and(calendar.locator(':not([aria-haspopup=dialog])'))).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit home' }).click();
   const grip = calendar.locator('.blk-resize--both');
   await grip.focus();
