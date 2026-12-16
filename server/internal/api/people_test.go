@@ -208,14 +208,15 @@ func TestOtherTitlesAndDaysAreNotHeld(t *testing.T) {
 
 func TestNameMatchesWaitForAnOfficer(t *testing.T) {
 	e := newEnv(t)
-	e.member("m-jordan", "Jordan", "Lee", "jordan@uw.example")
+	memberID := strings.Repeat("b", 71)
+	e.member(memberID, "Jordan", "Lee", "jordan@uw.example")
 	id := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
 	review := func() string {
 		r := e.mustOK(e.get("/api/people/reviews", e.officer()))
 		if len(r.list("matches")) == 0 {
 			return ""
 		}
-		if len(r.list("matches")) != 1 || r.str("matches", 0, "member", "id") != "m-jordan" || r.num("matches", 0, "events") != 1 {
+		if len(r.list("matches")) != 1 || r.str("matches", 0, "member", "id") != memberID || r.num("matches", 0, "events") != 1 {
 			t.Fatalf("matches %s", r.Raw)
 		}
 		return r.str("matches", 0, "id")
@@ -238,7 +239,7 @@ func TestNameMatchesWaitForAnOfficer(t *testing.T) {
 	}
 	e.mustOK(e.post("/api/people/reviews/"+rid, map[string]any{"decision": "confirm"}, e.director()))
 	expectStatus(t, "twice", e.post("/api/people/reviews/"+rid, map[string]any{"decision": "reject"}, e.officer()), 409)
-	if owner() != "m-jordan alias" || review() != "" {
+	if owner() != memberID+" alias" || review() != "" {
 		t.Fatalf("after the answer %v", owner())
 	}
 	if n := e.scalar(`SELECT count(*) FROM attendees WHERE email = 'jlee.dev@mail.example'`); n != int64(0) {

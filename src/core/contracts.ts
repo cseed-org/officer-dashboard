@@ -53,6 +53,8 @@ z.config({ jitless: true });
 // ───────────────────────────── Primitives ─────────────────────────────
 
 export const Id = z.string().min(1).max(64);
+/** Directory IDs are opaque and can exceed the local ID limit. */
+const MemberId = z.string().min(1);
 export const IsoDate = z.iso.date();
 export const IsoDateTime = z.iso.datetime({ offset: true });
 export const Cents = z.number().int();
@@ -435,7 +437,7 @@ export const LumaRefreshResponse = z.object({ luma: LumaView });
 /** A Plus guest. memberId is the matched member, by email. */
 export const LumaGuest = z.object({
   id: z.string(), email: z.string(), name: z.string().nullable(), status: z.string(),
-  registeredAt: z.string().nullable(), checkedInAt: z.string().nullable(), memberId: z.string().nullable(),
+  registeredAt: z.string().nullable(), checkedInAt: z.string().nullable(), memberId: MemberId.nullable(),
 });
 export type LumaGuest = z.infer<typeof LumaGuest>;
 /** GET /api/events/:id/luma/guests and the answer to approving or declining one. */
@@ -535,7 +537,7 @@ export const MatchReview = z.object({
   guestName: z.string(),
   /** Events in the attendee's history, which move to the member on a yes. */
   events: z.number().int().nonnegative(),
-  member: z.object({ id: Id, name: z.string(), email: z.string().nullable(), joinDate: z.string() }),
+  member: z.object({ id: MemberId, name: z.string(), email: z.string().nullable(), joinDate: z.string() }),
   /** Opens the guest's own page; null in a preview. */
   attendeeId: Id.nullable().default(null),
 });
@@ -670,10 +672,13 @@ export const AnalyticsScope = z.object({
 export type AnalyticsScope = z.infer<typeof AnalyticsScope>;
 
 export const AnalyticsPersonKind = z.enum(['member', 'attendee']);
+function validAnalyticsId({ kind, id }: { kind: string | null; id: string | null }) {
+  return kind === 'member' || id === null || Id.safeParse(id).success;
+}
 export const AnalyticsPerson = z.object({
   /** Today: what their record is. */
   kind: AnalyticsPersonKind,
-  id: Id,
+  id: MemberId,
   name: z.string(),
   /** All their check-ins, and those in the list's own period or term. */
   visits: Count,
@@ -683,7 +688,7 @@ export const AnalyticsPerson = z.object({
   mayBeMember: z.boolean(),
   /** Null for people without Admin, and for attendees. */
   potentialAlum: z.boolean().nullable(),
-});
+}).refine(validAnalyticsId, { path: ['id'] });
 export type AnalyticsPerson = z.infer<typeof AnalyticsPerson>;
 
 const AnalyticsVisits = z.enum(['1', '2', '3-5', '6+']);
@@ -737,7 +742,9 @@ export const AnalyticsEvent = z.object({
   members: AnalyticsShare.nullable(),
   /** The checked-in guests who answered the survey; null without an answer. */
   reflected: AnalyticsShare.nullable(),
-  hosts: z.array(z.object({ name: z.string(), kind: AnalyticsPersonKind.nullable(), id: Id.nullable() })),
+  hosts: z.array(z.object({
+    name: z.string(), kind: AnalyticsPersonKind.nullable(), id: MemberId.nullable(),
+  }).refine(validAnalyticsId, { path: ['id'] })),
 });
 export type AnalyticsEvent = z.infer<typeof AnalyticsEvent>;
 /** GET /api/analytics/events — the period's past events, newest first. */
@@ -2057,7 +2064,7 @@ export interface EndpointSpec {
 }
 
 export const Member = z.object({
-  person_id: z.string(), first_name: z.string(), last_name: z.string(),
+  person_id: MemberId, first_name: z.string(), last_name: z.string(),
   preferred_name: z.string().nullable(), uw_email: z.string().nullable(), cs_email: z.string().nullable(), personal_email: z.string().nullable(),
   major: z.string().nullable(), grad_year: z.string().nullable(), campus: z.string().nullable(), pronouns: z.string().nullable(), demographics: z.string().nullable(),
   join_date: z.string(), agreed_to_membership_agreement: z.number().int().min(0).max(1), has_been_cseed_officer: z.number().int().min(0).max(1),
@@ -2067,23 +2074,23 @@ export const MembersExportQuery = z.object({q:z.string().max(200).optional(),cam
 /** `removed=yes`: the members removed in the last 30 days instead of the directory (Edit officers or Admin; never an agent). */
 export const MembersQuery = MembersExportQuery.extend({removed:z.enum(['yes']).optional()});
 /** An active officer listed with the members. memberId is the existing member row sharing one of their emails, if any. */
-export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:z.string().nullable()});
+export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:MemberId.nullable()});
 /** Where revoking a removed member's Cloudflare Access stands; `message` is the sentence to show. by_hand: the dashboard can't do it (no Access sync, a pending invite, or an email it didn't add). kept: their officer account stays on, so nothing is revoked. */
 export const MemberAccess = z.object({state:z.enum(['none','removed','queued','held','by_hand','kept']),message:z.string()});
 /** An officer account with one of a member's emails. on: Remove and Delete turn it off. shared: it stays on, because another member record uses the same email. off: this removal turned it off. `access`: it has Cloudflare access that the dashboard ends with it. */
 export const MemberAccount = z.object({id:Id,name:z.string(),email:z.string(),state:z.enum(['on','shared','off']),access:z.boolean().default(false)});
 export type MemberAccount = z.infer<typeof MemberAccount>;
 /** A removed member. `removing`: Cloudflare never confirmed it; remove them again or undo it to finish. `restored`: undone, but Cloudflare doesn't hold all of it. `mismatch`: `back`, Cloudflare has a removed member again as they were; `gone`, it lacks rows of a restored one. After `undoUntil` the kept record is erased. `registeredAgainOn`: the join date of a different record Cloudflare has under the same ID since, so Undo, Remove and Delete need `registeredAgain`. */
-export const MemberRemoval = z.object({personId:z.string(),mismatch:z.enum(['back','gone']).nullable().default(null),state:z.enum(['removing','removed','restored']),removedAt:IsoDateTime,removedBy:z.string().nullable(),undoUntil:IsoDateTime,access:MemberAccess,accounts:z.array(MemberAccount).default([]),registeredAgainOn:z.string().nullable().default(null)});
+export const MemberRemoval = z.object({personId:MemberId,mismatch:z.enum(['back','gone']).nullable().default(null),state:z.enum(['removing','removed','restored']),removedAt:IsoDateTime,removedBy:z.string().nullable(),undoUntil:IsoDateTime,access:MemberAccess,accounts:z.array(MemberAccount).default([]),registeredAgainOn:z.string().nullable().default(null)});
 /** A removal whose 30 days are over: the saved copy is erased and only Delete is left. `name` is known only for a potential alum, and only to Admin. */
-export const PastRemoval = z.object({personId:z.string(),name:z.string().nullable(),removedAt:IsoDateTime,undoEndedAt:IsoDateTime,potentialAlum:z.boolean()});
+export const PastRemoval = z.object({personId:MemberId,name:z.string().nullable(),removedAt:IsoDateTime,undoEndedAt:IsoDateTime,potentialAlum:z.boolean()});
 export type PastRemoval = z.infer<typeof PastRemoval>;
 export type MemberRemoval = z.infer<typeof MemberRemoval>;
 /** A potential alum mark: someone to keep in touch with after they leave. Only Admin sees it. */
 export const MemberAlum = z.object({markedAt:IsoDateTime,markedBy:z.string().nullable(),note:z.string().nullable()});
 export type MemberAlum = z.infer<typeof MemberAlum>;
 /** `removals` describes `items` when `removed=yes` was asked for, else it is empty; so is `pastRemovals`. `unfinishedRemovals` counts the removals and undos that won't finish by themselves, for the people who can finish them. `potentialAlums` are person ids, empty without Admin. */
-export const MembersResponse = z.object({removals:z.array(MemberRemoval).default([]),pastRemovals:z.array(PastRemoval).default([]),unfinishedRemovals:z.number().int().default(0),potentialAlums:z.array(z.string()).default([]),officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
+export const MembersResponse = z.object({removals:z.array(MemberRemoval).default([]),pastRemovals:z.array(PastRemoval).default([]),unfinishedRemovals:z.number().int().default(0),potentialAlums:z.array(MemberId).default([]),officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
 export const MemberResponse = z.object({member:Member});
 /** `accounts`: the officer accounts Remove or Delete would touch, empty for people who can do neither. */
 export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null),accounts:z.array(MemberAccount).default([])});
@@ -2126,7 +2133,7 @@ export type PersonMerge = z.infer<typeof PersonMerge>;
  * `past`: a removal whose 30 days are over, with a name only a potential alum mark kept (Admin).
  */
 export const PersonProfile = z.object({
-  id: z.string(), kind: z.enum(['member', 'removed', 'attendee']), name: z.string(),
+  id: MemberId, kind: z.enum(['member', 'removed', 'attendee']), name: z.string(),
   member: Member.nullable(), joinedTerm: z.string().nullable(), firstSeenAt: IsoDateTime.nullable(),
   removal: MemberRemoval.nullable(), past: PastRemoval.nullable(), potentialAlum: MemberAlum.nullable(), accounts: z.array(MemberAccount),
   officer: PersonOfficer.nullable(),
@@ -2135,7 +2142,7 @@ export const PersonProfile = z.object({
 });
 export type PersonProfile = z.infer<typeof PersonProfile>;
 /** POST /api/people/merges/:id/undo. `events` moved to `personId`: the guest again, or the member named in `member` who has the email by now. 409 says why it can't be done. */
-export const MergeUndoneResponse = z.object({ ok: z.literal(true), events: z.number().int().nonnegative(), personId: z.string().nullable(), member: z.string().nullable() });
+export const MergeUndoneResponse = z.object({ ok: z.literal(true), events: z.number().int().nonnegative(), personId: MemberId.nullable(), member: z.string().nullable() });
 export const CloudflareSyncResponse = z.object({ok:z.literal(true),connected:z.boolean()});
 /** Traffic security: available counts, confirmed dataset unavailable, or optional-query error. Older snapshots omit the flag. */
 export const CloudflareWidget = z.object({id:z.string(),connected:z.boolean(),lastSync:z.number().nullable(),error:z.string(),data:z.object({securityEvents:z.enum(['available','unavailable','error']).optional()}).passthrough().nullable()});
@@ -2175,12 +2182,12 @@ export const BuildspaceProjectBody = z.object({
 export const BuildspaceProject = BuildspaceProjectBody.extend({id: Id, updatedAt: z.number().int(), cohortId: Id, archivedAt: z.number().int().nullable(), lastActivityDate: IsoDate.nullable()});
 export type BuildspaceProject = z.infer<typeof BuildspaceProject>;
 export const BuildspacePersonBody = z.object({
- name: z.string().trim().min(1).max(200), memberId: Id.nullable().optional(), discordId: DiscordId.nullable().optional(), projectId: Id, joinedOn: IsoDate,
+ name: z.string().trim().min(1).max(200), memberId: MemberId.nullable().optional(), discordId: DiscordId.nullable().optional(), projectId: Id, joinedOn: IsoDate,
  designation: z.string().trim().max(80).optional(), pronouns: z.string().trim().max(40).optional(), bio: z.string().trim().max(500).optional(),
  email: z.string().trim().toLowerCase().max(254).email().nullable().optional(),
 });
 export const BuildspacePerson = BuildspacePersonBody.extend({
- id: Id, memberId: Id.nullable(), discordId: DiscordId.nullable(), cohortId: Id, archivedAt: z.number().int().nullable(),
+ id: Id, memberId: MemberId.nullable(), discordId: DiscordId.nullable(), cohortId: Id, archivedAt: z.number().int().nullable(),
  designation: z.string(), pronouns: z.string(), bio: z.string(), email: z.string().nullable(),
  /** The builder's portal account, when one exists. */
  accountId: Id.nullable(), accountStatus: z.enum(['invited', 'active', 'disabled']).nullable(),

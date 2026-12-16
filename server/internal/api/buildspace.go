@@ -280,7 +280,7 @@ func (c *Ctx) buildspacePersonSave() error {
 		f = r.Str("bio", validate.S{Trim: true, Max: 500})
 		p.Bio, has.bio = f.V, f.Set
 		has.email = r.Has("email")
-		m := r.Str("memberId", validate.S{Max: 64, Null: true}).V
+		m := r.Str("memberId", validate.S{Min: 1, Null: true}).V
 		if m != "" {
 			p.MemberID = &m
 		}
