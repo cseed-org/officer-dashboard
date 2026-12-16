@@ -36,11 +36,11 @@ delivery and pulls continue.
 Meetings support title, description, location, start/end, all-day, recurrence, reminders,
 invitees and send-invites. Invitees use `{kind,ref}` with kind user/subteam/email; an email
 that is not of the form `name@example.org` is a 400. User and
-subteam references expand against active officer emails when sent. For people, External
-defaults to sending invites and Internal to off; the flag controls Google sendUpdates all/none,
+subteam references expand against active officer emails when sent. For people, both calendars default to sending invitations.
+The flag controls Google sendUpdates all/none,
 including cancellation. Requests from a calendar:write service token or an MCP agent default
-to sendInvites:false on create, and an agent update that omits sendInvites turns it off; set
-`sendInvites:true` explicitly to email guests. Events created directly in Google import with
+to sendInvites:false on create, and an agent update that omits sendInvites turns it off
+unless it changes only `done`. Set `sendInvites:true` explicitly to email guests. Events created directly in Google import with
 sendInvites:false. No Meet link is created.
 
 Pulls merge Google's attendees into the local invitees: a subteam/user row stays while all of
@@ -85,6 +85,12 @@ A deadline is a single all-day date (`startsAt` YYYY-MM-DD, `endsAt` the next da
 tentative range and never an `rrule`); anything else is a 400. Google receives it as an ordinary
 all-day event. If someone moves its Google copy to a time or across several days, or makes it
 repeat, the next pull makes it a meeting.
+
+Choose **Mark as done** or **Mark as not done** on the deadline card. A completed deadline
+stays on its date with **Done ·** before its title on Calendar and Home. Send `done` alone in a
+PATCH. Combining it with other fields returns 400. Completion preserves `sendInvites` and
+leaves pending Google updates in place. Other edits and Google pulls preserve completion
+until the item becomes a meeting.
 
 Writes save their projection and outbox in one SQLite transaction. Failures retain jobs with
 exponential backoff from one minute to one hour. When Google or the dashboard refuses one

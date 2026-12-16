@@ -701,6 +701,61 @@ test('calendar: edit another officer’s deadline from its link with My meetings
   }
 });
 
+test('calendar: mark a deadline as done and undo from Home', async ({ page }, info) => {
+  await page.clock.setFixedTime(new Date('2027-03-09T12:00:00-08:00'));
+  const { widgetLayout } = await (await page.request.get('/api/me/prefs')).json();
+  const saved = await meeting(page, {
+    kind: 'deadline', title: `Grant report ${stamp()}`, startsAt: WEEK, endsAt: '2027-03-09', allDay: true,
+    invitees: [{ kind: 'user', ref: 'user-marcus' }], sendInvites: false,
+  });
+  try {
+    await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, widgetLayout: [{ id: 'calendar', size: '2x2' }] } });
+    await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);
+    const item = page.locator(`[data-cal-event^="${saved.id}"]`).first();
+    await item.click();
+    const card = page.locator('#orgcal-item');
+    const heading = card.getByRole('heading', { level: 2 });
+    await expect(heading).toHaveText(saved.title);
+    const done = `Done · ${saved.title}`;
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const list = '**/api/orgcal/events?*';
+    await page.route(list, async (route) => {
+      await hold;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      const reload = page.waitForRequest(list);
+      await card.getByRole('button', { name: 'Mark as done' }).click();
+      await reload;
+      await expect(heading).toHaveText(done);
+      await expect(card.getByRole('button', { name: 'Mark as not done' })).toBeEnabled();
+      await expect(item).toContainText(done);
+    } finally {
+      release();
+    }
+    await card.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(item).toContainText(done);
+    if (phone(info.project.name)) {
+      await page.goto(`/calendar?view=week&w=${WEEK}`);
+      await expect(item).toContainText(done);
+    }
+    await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
+    await page.goto('/');
+    const chip = page.locator('.cal-chip', { hasText: saved.title });
+    await expect(chip).toContainText(done);
+    await chip.click();
+    await expect(heading).toHaveText(done);
+    await card.getByRole('button', { name: 'Mark as not done' }).click();
+    await expect(heading).toHaveText(saved.title);
+    await page.goto('/');
+    await expect(chip.locator('span')).toHaveText(saved.title);
+  } finally {
+    await page.request.put('/api/me/prefs', { data: { widgetLayout } });
+    await removeMeeting(page, saved.id);
+  }
+});
+
 test('calendar: save a deadline in another week with My meetings only and open it from Home', async ({ page }, info) => {
   const title = `Report ${stamp()}`;
   await page.clock.setFixedTime(new Date('2027-03-02T12:00:00-08:00'));

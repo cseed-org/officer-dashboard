@@ -137,6 +137,7 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 			// A deadline Google moved to a time or several days, or made repeat, is a meeting now.
 			if e.Kind == "deadline" && (len(e.Recurrence) > 0 || validateOrgKind(e) != nil) {
 				e.Kind = "meeting"
+				e.Done = false
 			}
 			e.Reminders = []store.OrgReminder{}
 			for _, r := range g.Reminders.Overrides {

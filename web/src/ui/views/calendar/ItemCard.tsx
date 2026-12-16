@@ -145,6 +145,8 @@ export function ItemCard({
   onClose: () => void;
 }) {
   const [audience, setAudience] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const meeting = item.kind !== 'feed' && item.event.origin !== 'inbound' ? item.event : null;
   const descLive = usePresence(meeting ? `meeting:${meeting.id}` : null, 'description', { within: meeting?.startsAt?.slice(0, 10) ?? meeting?.tentativeFrom });
   if (item.kind === 'feed') {
@@ -197,13 +199,25 @@ export function ItemCard({
   const hue = hueColor(item.calendar.hue);
   const google = googleLink(e.googleEventId, item.calendar.googleCalendarId);
   if (e.origin === 'inbound') return <InboundCard event={e} hue={hue} calendar={item.calendar} google={google} audience={audience} setAudience={setAudience} onChanged={onChanged} onClose={onClose} meId={meId} />;
+  const toggleDone = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await api('orgEventUpdate', { params: { id: e.id }, body: { done: !e.done } });
+      onChanged?.(saved.event);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
   const locked = e.sourceKind !== 'manual' || item.calendar.locked;
   const source = e.sourceHref ? internalPath(e.sourceHref) : null;
   return (
     <div class="oc-det" data-item-kind={locked ? 'locked' : e.kind === 'deadline' ? 'deadline' : 'meeting'}>
       <Actions onEdit={locked ? undefined : () => onEdit(e)} onDelete={locked ? undefined : () => onDelete(e)} google={google} onClose={onClose} />
       <Title hue={hue} flag={e.kind === 'deadline'}>
-        {e.title}
+        {e.done ? `Done · ${e.title}` : e.title}
       </Title>
       {e.startsAt === null && <span class="orgcal-tentative-tag">Tentative · no set date yet</span>}
       <Facts event={e} calendar={item.calendar} meId={meId} descLive={descLive} />
@@ -231,6 +245,14 @@ export function ItemCard({
           )}
         </>
       ) : null}
+      {!locked && e.kind === 'deadline' && (
+        <div class="oc-det-foot">
+          <button type="button" class="btn btn--small" onClick={toggleDone} disabled={busy} aria-busy={busy}>
+            {busy ? 'Saving…' : e.done ? 'Mark as not done' : 'Mark as done'}
+          </button>
+          {error && <Notice tone="negative">{error}</Notice>}
+        </div>
+      )}
       {e.kind !== 'deadline' && <Rsvp event={e} onAnswered={onAnswered} />}
     </div>
   );
