@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { create, lane, remove } from './design-helpers';
 import { devSignIn, ownerLoginAvailable, settle } from './helpers';
 
 /**
@@ -7,12 +8,6 @@ import { devSignIn, ownerLoginAvailable, settle } from './helpers';
  * tiles above the board, a card low in a busy column was dragged sideways into empty space
  * below (or, once scrolled, entirely below) the short target column, so the drop did nothing.
  */
-const lane = (page: Page, l: 'todo' | 'doing' | 'review' | 'done') => page.locator(`.lane[data-lane="${l}"]`);
-async function create(page: Page, title: string) {
-  const res = await page.request.post('/api/design-requests', { data: { title, type: 'poster', brief: 'Drag regression brief.' } });
-  expect(res.ok()).toBe(true);
-  return (await res.json()).request.id as string;
-}
 const serverStage = async (page: Page, id: string) =>
   (await (await page.request.get(`/api/design-requests/${id}`)).json()).request.stage as string;
 
@@ -49,7 +44,7 @@ test('dragging a design card straight across into another stage moves it on the 
       if (await serverStage(page, id) !== 'new') {
         await page.request.post(`/api/design-requests/${id}/move`, { data: { stage: 'new' } });
       }
-      await page.request.delete(`/api/design-requests/${id}`);
+      await remove(page, id);
     }
   }
 });
@@ -95,7 +90,7 @@ test('at 820 and 1280 all four lanes are on screen and a mouse drag into Done wo
     await expect.poll(() => serverStage(page, id)).toBe('delivered');
     await expect(lane(page, 'done').locator(`[data-request="${id}"]`)).toBeVisible();
   } finally {
-    await page.request.delete(`/api/design-requests/${id}`);
+    await remove(page, id);
   }
 });
 

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { devLogin, overflow, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, markTourSeen, overflow, THEMES, useTheme, watchErrors } from './helpers';
 import { defaultWidgetLayout } from '../src/ui/widgets/catalog';
 
 /**
@@ -57,7 +57,7 @@ async function dragOver(page: Page, id: string) {
 }
 const hint = (page: Page) => grid(page).locator('li.is-dragging.is-placeholder');
 async function openHome(page: Page, layout: P[] = defaultWidgetLayout) {
-  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await markTourSeen(page);
   await putLayout(page, layout);
   await page.goto('/');
   await expect(grid(page).locator(':scope > li[data-widget]').first()).toBeVisible();

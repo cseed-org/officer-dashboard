@@ -1,12 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
-import { devLogin, devLoginSkipTour, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devLoginSkipTour, isPhone, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /** The dashboard tour: six stops on their own pages, once for everyone, again from Settings (ui/tour/). */
 
 const tour = (page: Page) => page.locator('[data-tour-dialog]');
 const card = (page: Page) => tour(page).locator('.tour-card');
 const button = (page: Page, name: string) => tour(page).getByRole('button', { name, exact: true });
-const phone = (page: Page) => page.viewportSize()!.width < 768;
 const seen = async (page: Page) => (await (await page.request.get('/api/me/prefs')).json()).dashboardTutorialSeen as boolean;
 const setSeen = async (page: Page, value: boolean) => expect((await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: value } })).ok()).toBe(true);
 
@@ -17,7 +16,7 @@ const stops = (page: Page): Stop[] => [
   { title: 'Events', path: '/events', target: '[data-new-event]' },
   { title: 'People', path: '/members', target: '.tools-search' },
   { title: 'Requests & Finance', path: '/finance', target: '[data-new-request]' },
-  { title: 'Settings', path: '/', target: phone(page) ? '[data-nav-toggle]' : '.nav-gear' },
+  { title: 'Settings', path: '/', target: isPhone(page) ? '[data-nav-toggle]' : '.nav-gear' },
 ];
 /** The stop is up, on its page, with its control in the hole and the card beside it. */
 async function atStop(page: Page, n: number) {
@@ -101,7 +100,7 @@ test('the words fit what the viewer may do', async ({ page }) => {
     await atStop(page, 6);
     if (as === 'coordinator') await expect(text).toContainText('Club links, their icons and the welcome pictures');
     else await expect(text).not.toContainText('Club links');
-    if (phone(page)) await expect(text).toContainText('Open the menu');
+    if (isPhone(page)) await expect(text).toContainText('Open the menu');
     await button(page, 'Finish').click();
     await expect.poll(() => seen(page)).toBe(true);
   }
@@ -264,7 +263,7 @@ test('it waits for pop-ups, the menu, editing and typed text', async ({ page }) 
   await stillNothing(page);
   await page.keyboard.press('Escape');
   await expect(page.locator('.palette[open]')).toHaveCount(0);
-  if (phone(page)) {
+  if (isPhone(page)) {
     await page.locator('[data-nav-toggle]').click({ timeout: 5000 });
     await stillNothing(page);
     await page.keyboard.press('Escape');

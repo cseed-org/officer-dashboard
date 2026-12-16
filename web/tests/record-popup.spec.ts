@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { devLogin, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
+import { devLogin, isPhone, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
 
 /**
  * The record pop-up (Drawer `popup`): centred by default, moved to the side with a toggle this
@@ -7,7 +7,6 @@ import { devLogin, openDialog, openFold, overflow, settle, watchErrors } from '.
  */
 const popup = (page: Page) => page.locator('dialog#editor');
 const ask = (page: Page) => page.getByRole('alertdialog', { name: 'Leave without saving?' });
-const phone = () => test.info().project.name === 'phone';
 
 async function openNew(page: Page) {
   await page.goto('/events');
@@ -24,7 +23,7 @@ test('a record opens in the centre; At the side is remembered; switching keeps w
   await devLogin(page, 'coordinator');
   await openNew(page);
   const view = page.viewportSize()!;
-  if (phone()) {
+  if (isPhone(page)) {
     expect(await box(page)).toMatchObject({ x: 0, y: 0, width: view.width, height: view.height });
     await expect(popup(page).getByRole('button', { name: 'At the side' })).toBeHidden();
     return;
@@ -73,7 +72,7 @@ test('Close, Escape, Cancel, a click outside and Back all ask before losing chan
     Cancel: () => popup(page).getByRole('button', { name: 'Cancel', exact: true }).click(),
     Escape: () => page.keyboard.press('Escape'),
     Back: () => page.goBack(),
-    ...(phone() ? {} : { outside: () => page.mouse.click(4, 4) }),
+    ...(isPhone(page) ? {} : { outside: () => page.mouse.click(4, 4) }),
   };
   for (const [way, go] of Object.entries(ways)) {
     await go();
@@ -330,7 +329,7 @@ test('focus stays inside, the buttons stay in view while the form scrolls', asyn
 });
 
 test('an event opens in the centre too, and still opens as a full page', async ({ page }) => {
-  test.skip(phone(), 'Phones have one sheet.');
+  test.skip(isPhone(page), 'Phones have one sheet.');
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
   await page.goto('/events');
@@ -353,7 +352,7 @@ test('the pop-up moves in, and appears without moving under reduced motion', asy
   await openNew(page);
   const moving = await motion();
   // Phones have a full sheet, which does not move (tidy-spec § 7).
-  if (phone()) expect(moving.name).toBe('none');
+  if (isPhone(page)) expect(moving.name).toBe('none');
   else {
     expect(moving.name).toBe('popup-in');
     expect(moving.ms).toBeGreaterThan(50);

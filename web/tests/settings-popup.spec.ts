@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, devLoginSkipTour, devSignIn, ownerLoginAvailable, settle, useTheme, watchErrors } from './helpers';
+import { devLogin, devLoginSkipTour, devSignIn, isPhone, markTourSeen, ownerLoginAvailable, settle, useTheme, watchErrors } from './helpers';
 import { openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
 /**
@@ -7,13 +7,12 @@ import { openSettings, settingsDialog, settingsPanel } from './settings-helpers'
  * is in it for whom, search, unsaved changes, Escape, and links to it. What each panel does is in
  * that panel's own spec.
  */
-const phone = (page: Page) => page.viewportSize()!.width < 768;
 const list = (page: Page) => settingsDialog(page).getByRole('navigation', { name: 'Settings' });
 const item = (page: Page, id: string) => list(page).locator(`[data-panel="${id}"]`);
 const search = (page: Page) => settingsDialog(page).getByLabel('Search settings');
 /** The gear, in the side menu (on a phone, behind the menu button). */
 async function gear(page: Page) {
-  if (phone(page)) await page.locator('[data-nav-toggle]').click();
+  if (isPhone(page)) await page.locator('[data-nav-toggle]').click();
   return page.locator('[data-nav="settings"]');
 }
 
@@ -27,7 +26,7 @@ test('the gear opens Settings over the page, which stays where it was', async ({
   await expect(settingsDialog(page)).toBeVisible();
   expect(page.url()).toBe(before);
   // A phone starts on the list; wider screens show a panel beside it.
-  if (phone(page)) await expect(settingsPanel(page, 'profile')).toBeHidden();
+  if (isPhone(page)) await expect(settingsPanel(page, 'profile')).toBeHidden();
   else await expect(settingsPanel(page, 'profile')).toBeVisible();
   await settingsDialog(page).getByRole('button', { name: 'Close settings' }).first().click();
   await expect(settingsDialog(page)).toHaveCount(0);
@@ -40,14 +39,14 @@ test('the profile name opens Profile; the last panel reopens from the gear', asy
   await page.goto('/members');
   await openSettings(page, 'time-zone');
   await page.locator('dialog[data-settings]').press('Escape');
-  if (phone(page)) await page.locator('dialog[data-settings]').press('Escape');
+  if (isPhone(page)) await page.locator('dialog[data-settings]').press('Escape');
   await expect(settingsDialog(page)).toHaveCount(0);
 
   await (await gear(page)).click();
-  if (!phone(page)) await expect(settingsPanel(page, 'time-zone')).toBeVisible();
+  if (!isPhone(page)) await expect(settingsPanel(page, 'time-zone')).toBeVisible();
   await settingsDialog(page).getByRole('button', { name: 'Close settings' }).first().click();
 
-  if (phone(page)) await page.locator('[data-nav-toggle]').click();
+  if (isPhone(page)) await page.locator('[data-nav-toggle]').click();
   await page.locator('[data-user-chip]').click();
   await expect(settingsPanel(page, 'profile')).toBeVisible();
 });
@@ -112,7 +111,7 @@ test.describe('who has what', () => {
       const refused: string[] = [];
       page.on('response', (r) => r.status() === 403 && refused.push(r.url()));
       await devSignIn(page, sign, '/settings');
-      await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+      await markTourSeen(page);
       await expect(settingsDialog(page)).toBeVisible();
       await settle(page);
       // Officer calendars is there only on a server that offers them.
@@ -137,7 +136,7 @@ test('search finds a setting inside a panel and goes to it', async ({ page }) =>
   await devLoginSkipTour(page, 'coordinator');
   await page.goto('/settings');
   await expect(settingsDialog(page)).toBeVisible();
-  if (phone(page) && (await settingsDialog(page).getAttribute('data-at')) === 'panel') await settingsDialog(page).getByRole('button', { name: 'All settings' }).click();
+  if (isPhone(page) && (await settingsDialog(page).getAttribute('data-at')) === 'panel') await settingsDialog(page).getByRole('button', { name: 'All settings' }).click();
   await search(page).fill('notion');
   await expect(list(page).locator('[data-panel]')).toHaveCount(1);
   await expect(item(page, 'club-links')).toContainText('Notion');
@@ -145,7 +144,7 @@ test('search finds a setting inside a panel and goes to it', async ({ page }) =>
   await expect(settingsPanel(page, 'club-links')).toBeVisible();
   await expect(settingsDialog(page).locator('[data-found]')).toContainText('Notion');
 
-  if (phone(page)) await settingsDialog(page).getByRole('button', { name: 'All settings' }).click();
+  if (isPhone(page)) await settingsDialog(page).getByRole('button', { name: 'All settings' }).click();
   await search(page).fill('zzzz');
   await expect(list(page).getByText('No setting called “zzzz”.')).toBeVisible();
   // What the person can't use isn't offered.
@@ -157,7 +156,7 @@ test('Escape closes an open menu, then the search, then (phone) the panel, then 
   await devLoginSkipTour(page, 'coordinator');
   await page.goto('/members');
   await openSettings(page, 'accounts');
-  if (!phone(page)) await search(page).fill('acc');
+  if (!isPhone(page)) await search(page).fill('acc');
   const row = settingsDialog(page).locator('[data-officer]').filter({ hasNotText: 'You' }).filter({ has: page.locator('.row-menu') }).first();
   await row.getByRole('button', { name: /^Actions for/ }).click();
   await expect(settingsDialog(page).getByRole('menu')).toBeVisible();
@@ -165,7 +164,7 @@ test('Escape closes an open menu, then the search, then (phone) the panel, then 
   await expect(settingsDialog(page).getByRole('menu')).toHaveCount(0);
   await expect(settingsDialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
-  if (phone(page)) await expect(item(page, 'accounts')).toBeFocused();
+  if (isPhone(page)) await expect(item(page, 'accounts')).toBeFocused();
   else await expect(search(page)).toHaveValue('');
   await expect(settingsDialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -185,7 +184,7 @@ test('unsaved changes: one bar, leaving points at it, Discard and Save', async (
     await location.fill('Somewhere else');
     await expect(bar).toContainText('You have unsaved changes');
     // Nothing leaves the panel: not the list, not Escape, not the close button.
-    if (phone(page)) await dialog.getByRole('button', { name: 'All settings' }).click();
+    if (isPhone(page)) await dialog.getByRole('button', { name: 'All settings' }).click();
     else await item(page, 'profile').click();
     await expect(bar).toContainText('Save or discard these first');
     await expect(bar.getByRole('button', { name: 'Save' })).toBeFocused();
