@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { create, lane, remove } from './design-helpers';
 import { openFilters, overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors, devSignIn, ownerLoginAvailable } from './helpers';
 
 async function login(page: Page, account: string) {
@@ -6,13 +7,6 @@ async function login(page: Page, account: string) {
   await devSignIn(page, account === 'owner' ? { as: 'owner' } : { user: account }, '/design');
   await settle(page);
 }
-async function create(page: Page, title: string) {
-  const response = await page.request.post('/api/design-requests', { data: { title, type: 'poster', brief: 'A clear brief for the design team.' } });
-  expect(response.ok()).toBe(true);
-  return (await response.json()).request.id as string;
-}
-
-const lane = (page: Page, l: 'todo' | 'doing' | 'review' | 'done') => page.locator(`.lane[data-lane="${l}"]`);
 /** On phones only the chosen lane shows: open its tab first. */
 async function showLane(page: Page, l: 'todo' | 'doing' | 'review' | 'done') {
   const tab = page.locator(`.board-tab[data-lane="${l}"]`);
@@ -111,7 +105,7 @@ test('a failed optimistic move rolls back with a visible error', async ({ page }
   await page.getByRole('menuitem', { name: 'Move to Accepted', exact: true }).click();
   await expect(page.locator('.toast')).toContainText('Permission changed');
   await expect(page.locator(`.lane[data-lane="todo"] [data-request="${id}"]`)).toContainText('Rollback');
-  await page.request.delete(`/api/design-requests/${id}`);
+  await remove(page, id);
 });
 
 for (const theme of THEMES) {
@@ -203,7 +197,7 @@ for (const theme of THEMES) {
       await railMore(page, tile, 'Request another');
       await expect(form.getByLabel('Event or program')).toHaveValue(eventId);
       await page.keyboard.press('Escape');
-      await page.request.delete(`/api/design-requests/${linkedId}`);
+      await remove(page, linkedId!);
       await page.request.delete(`/api/events/${eventId}`);
       if (who === 'user-ava') {
         await page.locator('.kanban-card:visible').first().getByRole('button', { name: /^Actions for / }).click();

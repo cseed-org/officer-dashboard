@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, isPhone, markTourSeen, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 // V0.6: Buildspace + Launchpad motion parity and the configurable check-in due day.
 const SHOTS = 'tmp/verify/launchpad';
@@ -39,7 +39,7 @@ async function open(page: Page, path = '/buildspace-launchpad') {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } }).catch(() => undefined);
+  await markTourSeen(page).catch(() => undefined);
 });
 
 test('tabs slide one indicator and views crossfade without resizing the page', async ({ page }, info) => {
@@ -540,7 +540,7 @@ test('closing drawers and saving forms leave no dead history entry (F-2)', async
 // The sizes every list page shares (web/design/spec.md, Tidy).
 test('tables, toolbar, tabs and cards have the sizes of the other pages', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const phone = page.viewportSize()!.width < 768;
+  const phone = isPhone(page);
   const height = (selector: string) => page.locator(selector).first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
   await open(page, '/buildspace-launchpad');
   if (!phone) {

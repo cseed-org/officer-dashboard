@@ -37,7 +37,7 @@ server/
   internal/money       integer-cent parsing/formatting
   internal/validate    request validation with zod-shaped error details
   internal/seed        the FY2027 sample books for development
-  internal/archtest    tests of the import and SQL rules below
+  internal/archtest    tests of the import and SQL rules below, and of function length
   internal/web         static file server: directory (dev) or go:embed (release)
   deploy/              Dockerfile support, backup helper/updater, systemd units
   scripts/backup       online SQLite backup

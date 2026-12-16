@@ -1,8 +1,5 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
-import { devLoginSkipTour, devSignIn, useTheme, type Theme } from './helpers';
-
-/** Shared by the hello-intro specs (onboarding-intro.spec.ts, onboarding-intro-frames.spec.ts). */
-export const discordId = () => `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
+import { devLoginSkipTour, devSignIn, discordId, useTheme, type Theme } from './helpers';
 
 /** The real app shell's logo (sidebar wordmark, the rail's sapling mark, or the phone top bar), measured on Home. */
 export const shellLogo = (page: Page) =>

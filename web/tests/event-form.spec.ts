@@ -1,9 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, fillWhen, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
+import { devLogin, fillWhen, isPhone, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
 
 /** The event form (Tidy): the essentials first, the rest folded away, and the line handle. */
 const editor = (page: Page) => page.locator('dialog#editor');
-const phone = () => test.info().project.name === 'phone';
 
 async function make(page: Page, data: Record<string, unknown> = {}) {
   const r = await page.request.post('/api/events', {
@@ -277,7 +276,7 @@ test('the line menu follows its handle when the form scrolls or the window chang
 });
 
 test('dragging the handle moves a line, and a list item keeps its list', async ({ page }) => {
-  test.skip(phone(), 'Dragging is checked with a mouse.');
+  test.skip(isPhone(page), 'Dragging is checked with a mouse.');
   await devLogin(page, 'coordinator');
   const ev = await make(page, { description: 'Intro\n\n- one\n- two\n- three\n\nOutro' });
   try {
@@ -343,7 +342,7 @@ test('the status is named on the closed Details line, and the footer leads to it
     await expect(details).toContainText('Draft, 80 people');
     await expect(details).toHaveAttribute('aria-expanded', 'false');
     const lead = editor(page).locator('#ev-saved').getByRole('button', { name: 'Show status' });
-    if (phone()) {
+    if (isPhone(page)) {
       // Phones have no note beside the buttons; the line above says it.
       await expect(lead).toBeHidden();
       await details.click();
@@ -360,7 +359,7 @@ test('the status is named on the closed Details line, and the footer leads to it
 });
 
 test('a draft that goes to Luma leads from the footer to its handoff kit, not to the status', async ({ page }) => {
-  test.skip(phone(), 'Phones have no note beside the buttons; the menu has the kit.');
+  test.skip(isPhone(page), 'Phones have no note beside the buttons; the menu has the kit.');
   await devLogin(page, 'coordinator');
   const ev = await make(page);
   try {
@@ -444,7 +443,7 @@ test('a pasted table becomes a line per row, with its cells apart', async ({ pag
 });
 
 test('on a phone the whole line menu shows without scrolling', async ({ page }) => {
-  test.skip(!phone(), 'Phones only.');
+  test.skip(!isPhone(page), 'Phones only.');
   await devLogin(page, 'coordinator');
   const ev = await make(page, { description: 'One\n\nTwo\n\nThree' });
   try {

@@ -1,14 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devSignIn, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
+import { create, lane, remove, type Lane } from './design-helpers';
+import { devSignIn, isPhone, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
 
 /**
  * The Tidy Design page (web/design/tidy-spec.md § 14): search and filters, compact cards, the
  * request form in the record pop-up, and the panel's next step. Moving cards is covered in
  * design-actions.spec.ts, design-drag.spec.ts and design-done.spec.ts.
  */
-type Lane = 'todo' | 'doing' | 'review' | 'done';
-const phone = () => test.info().project.name === 'phone';
-const lane = (page: Page, l: Lane) => page.locator(`.lane[data-lane="${l}"]`);
 const form = (page: Page) => openDialog(page).locator('[data-design-form]');
 const leaving = (page: Page) => page.getByRole('alertdialog', { name: 'Leave without saving?' });
 
@@ -16,12 +14,6 @@ async function open(page: Page, user: string, path = '/design') {
   await devSignIn(page, { user }, path);
   await settle(page);
 }
-async function create(page: Page, title: string, data: Record<string, unknown> = {}) {
-  const res = await page.request.post('/api/design-requests', { data: { title, type: 'poster', brief: 'Tidy page brief.', ...data } });
-  expect(res.ok(), await res.text()).toBe(true);
-  return (await res.json()).request.id as string;
-}
-const remove = (page: Page, id: string) => page.request.delete(`/api/design-requests/${id}`).catch(() => {});
 
 test('search, type and designer narrow the requests, and Clear filters brings them back', async ({ page }) => {
   const errors = watchErrors(page);
@@ -50,12 +42,12 @@ test('search, type and designer narrow the requests, and Clear filters brings th
     expect(await overflow(page)).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
-    for (const id of ids) await remove(page, id);
+    for (const id of ids) await remove(page, id).catch(() => {});
   }
 });
 
 test('phones fold the filters and what is due, so a card shows without scrolling', async ({ page }) => {
-  test.skip(!phone(), 'Wider screens show them all.');
+  test.skip(!isPhone(page), 'Wider screens show them all.');
   await open(page, 'user-riley');
   const card = page.locator('[data-board] .kanban-card:visible').first();
   expect((await card.boundingBox())!.y).toBeLessThan(page.viewportSize()!.height * 0.65);
@@ -103,7 +95,7 @@ test('a card says its type, what it is for, who asked, the date, the stage and t
     await settle(page);
     const card = page.locator(`[data-request="${id}"]`);
     for (const said of ['Poster', title, 'Mentorship', 'from Riley', 'Jun 1', 'High', 'New', 'No designer yet', '1 comment']) await expect(card).toContainText(said);
-    if (!phone()) expect((await card.boundingBox())!.height).toBeLessThanOrEqual(100);
+    if (!isPhone(page)) expect((await card.boundingBox())!.height).toBeLessThanOrEqual(100);
     // Anywhere on the card opens it, and closing it keeps the view it was opened from.
     await card.locator('.kanban-card-foot').click({ position: { x: 4, y: 4 } });
     await expect(openDialog(page).locator(`[data-design-detail="${id}"]`)).toBeVisible();
@@ -111,12 +103,12 @@ test('a card says its type, what it is for, who asked, the date, the stage and t
     await expect(openDialog(page)).toHaveCount(0);
     await expect(card).toBeVisible();
   } finally {
-    await remove(page, id);
+    await remove(page, id).catch(() => {});
   }
 });
 
 test('on a phone the lane switch stays under the top bar while the board scrolls', async ({ page }) => {
-  test.skip(!phone(), 'Only phones show one lane at a time.');
+  test.skip(!isPhone(page), 'Only phones show one lane at a time.');
   await open(page, 'user-riley');
   const stamp = Date.now();
   const ids: string[] = [];
@@ -134,7 +126,7 @@ test('on a phone the lane switch stays under the top bar while the board scrolls
       expect(reachable, `the ${l} tab is not covered`).toBe(true);
     }
   } finally {
-    for (const id of ids) await remove(page, id);
+    for (const id of ids) await remove(page, id).catch(() => {});
   }
 });
 
@@ -200,7 +192,7 @@ test('a new request opens in the pop-up, names what is missing, and never loses 
     for (const said of ['High', 'One clear line of text.', 'Last year’s card.']) await expect(detail).toContainText(said);
     expect(errors).toEqual([]);
   } finally {
-    await remove(page, id);
+    await remove(page, id).catch(() => {});
   }
 });
 
@@ -224,7 +216,7 @@ test('while a new request is being sent, the form stays open and takes no typing
   release();
   const detail = openDialog(page).locator('[data-design-detail]');
   await expect(detail).toBeVisible();
-  await remove(page, (await detail.getAttribute('data-design-detail'))!);
+  await remove(page, (await detail.getAttribute('data-design-detail'))!).catch(() => {});
 });
 
 test('editing a request has its own address, so Back asks before dropping a change', async ({ page }) => {
@@ -251,7 +243,7 @@ test('editing a request has its own address, so Back asks before dropping a chan
     await page.keyboard.press('Escape');
     await expect(form(page)).toHaveCount(0);
   } finally {
-    await remove(page, id);
+    await remove(page, id).catch(() => {});
   }
 });
 
@@ -278,7 +270,7 @@ test('the panel puts the next step first and takes a new due date with the desig
     expect(await lane(page, 'todo').count()).toBe(1);
   } finally {
     await page.request.post(`/api/design-requests/${id}/move`, { data: { stage: 'new' } });
-    await remove(page, id);
+    await remove(page, id).catch(() => {});
   }
 });
 
@@ -316,7 +308,7 @@ test('while an edit is being saved, the form stays open and takes no typing', as
     release();
     await expect(openDialog(page).locator('[data-design-detail]')).toContainText('A3 print PDF');
   } finally {
-    await remove(page, id);
+    await remove(page, id).catch(() => {});
   }
 });
 
@@ -377,7 +369,7 @@ test('a reload while files upload does not bring a sent request back', async ({ 
   release();
   const detail = openDialog(page).locator('[data-design-detail]');
   await expect(detail).toContainText('logo.png');
-  await remove(page, (await detail.getAttribute('data-design-detail'))!);
+  await remove(page, (await detail.getAttribute('data-design-detail'))!).catch(() => {});
 });
 
 test('a date chosen in the panel is not dropped unasked', async ({ page }) => {
@@ -405,7 +397,7 @@ test('a date chosen in the panel is not dropped unasked', async ({ page }) => {
     await page.keyboard.press('Escape');
     await expect(openDialog(page)).toHaveCount(0);
   } finally {
-    await remove(page, id);
+    await remove(page, id).catch(() => {});
   }
 });
 
@@ -426,7 +418,7 @@ test('the panel names a designer who has left the design team', async ({ page })
     await expect(designer).toHaveValue('user-left');
     await expect(designer.locator('option:checked')).toHaveText('Sam Left');
   } finally {
-    await remove(page, id);
+    await remove(page, id).catch(() => {});
   }
 });
 
@@ -468,7 +460,7 @@ test('a search that hides everything says so, in My work and on the board', asyn
     await expect(page.getByRole('button', { name: 'Load more delivered work' })).toBeVisible();
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await remove(page, id);
+    await remove(page, id).catch(() => {});
   }
 });
 
@@ -521,7 +513,7 @@ test('a failed save in the panel is said where it was pressed, in view', async (
     await expect(panel.getByLabel('Add a comment')).toBeFocused();
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await remove(page, id);
+    await remove(page, id).catch(() => {});
   }
 });
 
@@ -544,6 +536,6 @@ test('while a comment posts, its box takes no typing and the panel stays', async
     await expect(box).toHaveAttribute('contenteditable', 'true');
     await expect(box).not.toContainText('First thought.');
   } finally {
-    await remove(page, id);
+    await remove(page, id).catch(() => {});
   }
 });
