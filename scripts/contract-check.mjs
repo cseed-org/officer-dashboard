@@ -686,7 +686,8 @@ must(club.websiteIcon === '' && club.notionIcon === '' && club.driveIcon === '',
 for (const icon of LINK_ICONS) must((await call('clubSettingsPut', { who: syncOwner, body: { ...clubSave, driveIcon: icon } })).json.driveIcon === icon, `the icon ${icon} saves`);
 await call('clubSettingsPut', { who: syncOwner, body: { ...clubSave, driveIcon: '' } });
 await call('clubSettingsPut', { who: syncOwner, body: { ...clubSave, driveIcon: 'not-an-icon' }, expect: 400 });
-const pictureForm = (fields = {}, type = 'image/png', body = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')) => {
+const picturePNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const pictureForm = (fields = {}, type = 'image/png', body = picturePNG) => {
   const f = new FormData();
   f.set('file', new Blob([body], { type }), 'picture');
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
@@ -700,7 +701,10 @@ await call('linkIconGet', { who: officer, params: { link: 'notion' }, expect: 40
 await call('clubSettingsPut', { who: syncOwner, body: { ...clubSave, driveIcon: '' } });
 await call('welcomePictureAdd', { who: officer, form: pictureForm({ alt: 'Founders' }), expect: 403 });
 await call('welcomePictureAdd', { who: syncOwner, form: pictureForm(), expect: 400 });
-const { pictures } = (await call('welcomePictureAdd', { who: syncOwner, form: pictureForm({ alt: 'Founders' }) })).json;
+const paddedPNG = Buffer.alloc((10 << 20) + 1);
+picturePNG.copy(paddedPNG);
+await call('welcomePictureAdd', { who: syncOwner, form: pictureForm({ alt: 'Too large' }, 'image/png', paddedPNG), expect: 400 });
+const { pictures } = (await call('welcomePictureAdd', { who: syncOwner, form: pictureForm({ alt: 'Founders' }, 'image/png', paddedPNG.subarray(0, -1)) })).json;
 must((await call('welcomePictureGet', { who: officer, params: { id: pictures[0].id } })).raw?.[0] === 0xff, 'a welcome picture is served as a JPG');
 await call('welcomePicturesPut', { who: syncOwner, body: { base: pictures, pictures: [] }, expect: 409 });
 const editedPictures = (await call('welcomePicturesPut', { who: syncOwner, body: { base: pictures, pictures: [{ id: pictures[0].id, alt: 'Demo night' }] } })).json.pictures;
