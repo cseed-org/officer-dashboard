@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.2.0](https://github.com/cseed-org/officer-dashboard/compare/v1.1.3...v1.2.0) (2026-12-16)
+
+
+### Features
+
+* **calendar:** mark a deadline as done ([#352](https://github.com/cseed-org/officer-dashboard/issues/352)) ([aff4bbf](https://github.com/cseed-org/officer-dashboard/commit/aff4bbf7f98f7b30aaa2151db8565ac9d3731fa1))
+
+
+### Bug Fixes
+
+* **calendar:** avoid duplicate officer invites and remove missing invitations after a full sync ([#348](https://github.com/cseed-org/officer-dashboard/issues/348)) ([8988d23](https://github.com/cseed-org/officer-dashboard/commit/8988d23e3fd1befdbf52a3c09e490222e2e41642))
+* **calendar:** show every deadline and let people be added ([#350](https://github.com/cseed-org/officer-dashboard/issues/350)) ([7ac63c7](https://github.com/cseed-org/officer-dashboard/commit/7ac63c7ce14196679bf923eced0c4392fb821ddb))
+* **people:** keep both people's edits to the welcome pictures ([#349](https://github.com/cseed-org/officer-dashboard/issues/349)) ([244aee6](https://github.com/cseed-org/officer-dashboard/commit/244aee68f827b1a9f4bf6e30b7b90463aed17830))
+
+
+### Dependencies
+
+* bump prosemirror-view ([#345](https://github.com/cseed-org/officer-dashboard/issues/345)) ([ccbb9ad](https://github.com/cseed-org/officer-dashboard/commit/ccbb9adcac2d7dbf073799d17b080fd9d097816d))
+* update semver in /web ([#355](https://github.com/cseed-org/officer-dashboard/issues/355)) ([3f5e0bb](https://github.com/cseed-org/officer-dashboard/commit/3f5e0bba742fceb6ce2628bf0f0d51d37551bbc7))
+
 ## [1.1.3](https://github.com/cseed-org/officer-dashboard/compare/v1.1.2...v1.1.3) (2026-12-15)
 
 
