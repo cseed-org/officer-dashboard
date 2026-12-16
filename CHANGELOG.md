@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/cseed-org/officer-dashboard/compare/v1.2.0...v1.2.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **people:** accept member directory IDs longer than 64 characters ([#357](https://github.com/cseed-org/officer-dashboard/issues/357)) ([d69781f](https://github.com/cseed-org/officer-dashboard/commit/d69781fbc03bc4f8e1cf1636be72c316985dc785))
+
 ## [1.2.0](https://github.com/cseed-org/officer-dashboard/compare/v1.1.3...v1.2.0) (2026-12-16)
 
 
