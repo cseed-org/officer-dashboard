@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"officerdashboard/internal/store"
+	"strings"
 	"testing"
 )
 
@@ -35,7 +36,13 @@ func TestBuildspaceMembershipActivityAndValidation(t *testing.T) {
 	e.mustOK(e.do("PUT", "/api/buildspace-launchpad/people/test-person", person, officer))
 	person["memberId"] = "missing"
 	expectStatus(t, "invalid member", e.do("PUT", "/api/buildspace-launchpad/people/test-person", person, officer), 400)
-	person["memberId"] = nil
+	memberID := strings.Repeat("b", 71)
+	e.member(memberID, "Pax", "Example", "pax@example.org")
+	person["memberId"] = memberID
+	saved := e.mustOK(e.do("PUT", "/api/buildspace-launchpad/people/test-person", person, officer))
+	if got := saved.str("person", "memberId"); got != memberID {
+		t.Fatalf("saved memberId = %q, want %q", got, memberID)
+	}
 	a := map[string]any{"projectId": "test-project", "personId": "test-person", "mentorId": nil, "purchaseId": nil, "kind": "weekly", "date": "2026-10-31", "body": "Prototype works", "status": "on-track"}
 	e.mustOK(e.post("/api/buildspace-launchpad/activity", a, officer))
 	a["personId"] = "bs-person-01"
