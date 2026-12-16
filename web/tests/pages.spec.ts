@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, openDialog, overflow, pastEdge, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 const PAGES: { path: string; heading: string | RegExp }[] = [
   // Home's h1 is the greeting since V0.7 ("Home" only when it is not shown).
@@ -32,6 +32,7 @@ for (const theme of THEMES) {
         if (p.path === '/') await expect(page.locator('h1.home-heading')).toBeVisible();
         await expect(page.locator(':is(main, dialog[data-settings]) [data-state="error"]'), `${p.path} shows an error`).toHaveCount(0);
         expect(await overflow(page), `${p.path} overflows`).toEqual([]);
+        expect.soft(await pastEdge(page), `${p.path}: elements past the right edge`).toEqual([]);
       }
       expect(errors).toEqual([]);
     });

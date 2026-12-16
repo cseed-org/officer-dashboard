@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, devSignIn } from './helpers';
+import { devLogin, devSignIn, discordId } from './helpers';
 
 /**
  * V0.9 first-login flow: welcome intro → five-stage intake (basics, about you, your role,
@@ -7,7 +7,6 @@ import { devLogin, devSignIn } from './helpers';
  * officer seeing it once, the start term (automatic; only admins edit it), the tour's skip and
  * replay, and the reduced-motion path. Needs the Go server with DEV_AUTH=1.
  */
-const discordId = () => `8${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
 const TERM = /^(Spring|Summer|Fall) \d{4}$/;
 
 /** Invites a fresh officer as a director, then signs in as them. Lands on /onboarding. */

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { devLogin, openDialog, settle } from './helpers';
+import { devLogin, discordId, openDialog, settle } from './helpers';
 
 /**
  * The forms on Officers and External Contacts never lose typed text unasked: not to a search
@@ -237,7 +237,7 @@ test('an officer invite asks before a search result takes it, and waits while it
     await page.getByRole('button', { name: 'Keep editing' }).click();
     await expect(form.getByLabel('Full name')).toHaveValue('Robin Sample');
   }
-  const id = `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
+  const id = discordId();
   await form.getByLabel('Discord user ID').fill(id);
   await form.getByLabel('School email').fill(`robin.${id}@example.org`);
   await form.locator('#inv-team input[type=checkbox]').first().check();

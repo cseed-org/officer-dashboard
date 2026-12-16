@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, settle } from './helpers';
+import { devLogin, markTourSeen, settle } from './helpers';
 import { openSignOut } from './settings-helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-11T10:00:00-08:00'));
   await page.addInitScript(() => { Math.random = () => 0.5; });
   await page.request.post('/auth/dev', { form: { as: 'coordinator', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
-  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  await markTourSeen(page);
 });
 
 test('first visit greets once, reload shows Home, next local day greets again', async ({ page }) => {

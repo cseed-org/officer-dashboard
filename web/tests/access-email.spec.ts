@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, devLoginOwner, devSignIn, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devLoginOwner, devSignIn, discordId, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
  * The sign-in email: where a person's one-time code goes. Nobody types it as such: it is the
@@ -11,7 +11,6 @@ import { devLogin, devLoginOwner, devSignIn, openDialog, overflow, ownerLoginAva
  */
 
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1e4)}`;
-const inviteeId = () => `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
 const NOT_YET = 'isn’t managing the Cloudflare sign-in list';
 const HELP = 'They will receive a one-time code at this address each time they sign in.';
 const TICK_HELP = 'Cloudflare sends this person’s one-time code to their school email. Tick to send it to their personal email instead.';
@@ -29,7 +28,7 @@ async function openManage(page: Page, id: string) {
 
 test('the invite dialog refuses an empty school email; the personal email is optional; edit details has the tick box', async ({ page }) => {
   const errors = watchErrors(page);
-  const id = inviteeId();
+  const id = discordId();
   const school = `robin.${stamp()}@school.example`;
   const personal = `robin.${stamp()}@home.example`;
   await devLogin(page, 'coordinator');
@@ -230,7 +229,7 @@ test('add account asks for a school email (required) and a personal email (optio
 });
 
 test('a fresh link keeps the invite’s emails; Edit invite details refuses to remove the school email', async ({ page }) => {
-  const id = inviteeId();
+  const id = discordId();
   const email = `kept.${stamp()}@school.example`;
   await devLogin(page, 'coordinator');
   await page.goto('/officers');

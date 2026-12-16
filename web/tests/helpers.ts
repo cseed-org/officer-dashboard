@@ -52,13 +52,21 @@ export async function devLogin(page: Page, as: 'coordinator' | 'officer' | 'owne
   await expect(page).toHaveURL(/\/$/);
 }
 
+export const isPhone = (page: Page) => page.viewportSize()!.width < 768;
+
+/** A fresh 18-digit Discord user id. */
+export const discordId = () => `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
+
+/** The dashboard tour won't start for whoever is signed in. */
+export const markTourSeen = (page: Page) => page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+
 /**
  * devLogin, with the dashboard tour marked seen. It starts by itself on Home and covers the
  * page, so tests that use Home, the menu or the search button sign in with this.
  */
 export async function devLoginSkipTour(page: Page, as: 'coordinator' | 'officer' | 'owner') {
   await devLogin(page, as);
-  const r = await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true }, timeout: 15_000 });
+  const r = await markTourSeen(page);
   expect(r.ok(), `PUT /api/me/prefs → ${r.status()}`).toBe(true);
   await page.reload();
 }
@@ -99,6 +107,29 @@ export async function overflow(page: Page) {
     const out: string[] = [];
     if (document.documentElement.scrollWidth > vw + 1) out.push(`document scrollWidth ${document.documentElement.scrollWidth} > ${vw}`);
     return out;
+  });
+}
+
+/** Elements in the page's own flow that stick out of the right edge (scroll containers clip their own overflow). */
+export async function pastEdge(page: Page) {
+  return page.evaluate(() => {
+    const inner = document.documentElement.clientWidth;
+    const out: string[] = [];
+    const scrolls = (el: Element | null) => {
+      for (; el && el !== document.body; el = el.parentElement) {
+        const o = getComputedStyle(el).overflowX;
+        if (o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip') return true;
+      }
+      return false;
+    };
+    for (const el of document.querySelectorAll('main *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || r.right <= inner + 1) continue;
+      const cs = getComputedStyle(el);
+      if (cs.position === 'fixed' || cs.visibility === 'hidden') continue;
+      if (!scrolls(el.parentElement)) out.push(`${el.tagName.toLowerCase()}.${String((el as HTMLElement).className).split(' ')[0]} right=${Math.round(r.right)}`);
+    }
+    return out.slice(0, 5);
   });
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLoginSkipTour, devSignIn, settle } from './helpers';
+import { devLoginSkipTour, devSignIn, markTourSeen, settle } from './helpers';
 
 // Optional review artifacts stay outside the repository during local runs.
 test.afterEach(async ({ page }, info) => {
@@ -135,7 +135,7 @@ test('Buildspace cards use retained last-activity dates when history is not load
 test('delivered history does not overwrite a newer board reload', async ({ page }) => {
   // Only designers and owners can move a card; Riley is a designer.
   await devSignIn(page, { as: 'officer', user: 'user-riley' });
-  const prefs = await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  const prefs = await markTourSeen(page);
   expect(prefs.ok()).toBe(true);
   const response = await page.request.get('/api/design-requests');
   expect(response.ok()).toBe(true);

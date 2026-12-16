@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { lane, remove } from './design-helpers';
 import { devSignIn, openDialog, openFilters, openFold, overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
@@ -12,8 +13,6 @@ async function signIn(page: Page, user: 'user-priya' | 'user-riley' | 'user-dire
 }
 
 const card = (page: Page, title: string) => page.locator('.kanban-card', { hasText: title });
-/** A board lane (To do / Doing / Review / Done); the phone tab with the same data-lane is a button. */
-const lane = (page: Page, l: 'todo' | 'doing' | 'review' | 'done') => page.locator(`.lane[data-lane="${l}"]`);
 
 for (const theme of THEMES) test(`a design request moves across the board (${theme})`, async ({ page }, info) => {
   await useTheme(page, theme);
@@ -172,7 +171,7 @@ test('upcoming events show their design needs on the Design page', async ({ page
     await expect(form.getByLabel('Title')).toHaveValue(`${name} promo`);
     await expect(form.getByLabel('Event or program')).toHaveValue(eventId);
     await page.keyboard.press('Escape');
-    await page.request.delete(`/api/design-requests/${requestId}`);
+    await remove(page, requestId!);
 
     // The editor carries the same switch.
     await page.goto(`/events?edit=${eventId}`);
