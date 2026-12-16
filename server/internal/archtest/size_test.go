@@ -27,7 +27,8 @@ func TestFunctionSizes(t *testing.T) {
 				}
 			}
 			if lines := fset.Position(f.End()).Line - fset.Position(f.Pos()).Line + 1; lines > 150 {
-				long[s.pkg+" "+name] = lines
+				key := s.pkg + " " + name
+				long[key] = max(long[key], lines)
 			}
 		}
 	}

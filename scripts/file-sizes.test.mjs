@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 // Not a Go test: Go reuses a cached pass when only files outside server/ changed.
-const SOURCE = /^(server|scripts|src|web\/(src|integrations|scripts))\/.*\.(go|tsx?|m?js|astro|css|py|sh)$|^scripts\/[^./]+$/;
-const TEST = /_test\.go$|\.test\.\w+$|\/test_\w+\.py$|\/contract-check\.mjs$/;
+const SOURCE = /^(server|scripts|src|web\/(src|integrations|scripts))\/.*\.(go|tsx?|m?js|astro|css|py|sh)$|^(server\/)?scripts\/[^./]+$/;
+const TEST = /_test\.go$|\.test\.\w+$|\/test_\w+\.py$|^scripts\/contract-check\.mjs$/;
 
 test('no source file has over 800 lines, and the older ones in file-sizes.json only get shorter', () => {
   const root = new URL('../', import.meta.url);
