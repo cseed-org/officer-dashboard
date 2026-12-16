@@ -54,8 +54,8 @@ The widget hides cancelled events.
   Writes are audited and do not replace Home layout preferences.
 
 SQLite filters before returning data. Expression and date indexes support the range
-queries. The widget caches a bounded set of ranges for 60 seconds, keyed by viewer, purchase
-approval permission, range and time zone. If one source fails, the other stays visible
+queries. The widget caches a bounded set of ranges for 60 seconds, keyed by range and time zone
+for each viewer and purchase approval permission level. If one source fails, the other stays visible
 and Retry reloads both.
 
 ## Adding a feed source
