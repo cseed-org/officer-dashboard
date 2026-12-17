@@ -1,0 +1,11 @@
+{
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs", "src/core/contracts.ts"]
+    },
+    "web": {
+      "entry": ["{design,scripts}/*.{js,mjs}", "integrations/*.test.mjs", "tests/*.fixture.tsx"]
+    }
+  }
+}

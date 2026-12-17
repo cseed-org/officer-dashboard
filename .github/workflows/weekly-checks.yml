@@ -1,0 +1,71 @@
+name: Weekly checks
+
+# Too slow or too noisy for pull requests. Not a required check.
+on:
+  schedule:
+    - cron: '3 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Install the age CLI that the recovery kit's tests compare with (the version in go.mod)
+        run: |
+          go install "filippo.io/age/cmd/age@$(go list -m -f '{{.Version}}' filippo.io/age)"
+          echo "AGE_CLI=$(go env GOPATH)/bin/age" >> "$GITHUB_ENV"
+      - run: go test -race -timeout 15m ./...
+
+  # Report only: what it finds goes to the job summary. A tool that can't run fails the job.
+  unused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash # pipefail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Go (staticcheck U1000, without and with the dev build tag)
+        working-directory: server
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+          for tags in '' dev; do
+            {
+              echo "## Unused Go code (build tags: ${tags:-none})"
+              echo '```'
+              golangci-lint run --no-config --enable-only unused --build-tags "$tags" --issues-exit-code 0 \
+                --max-issues-per-linter 0 --max-same-issues 0 \
+                --output.text.print-issued-lines=false
+              echo '```'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          # Type-check errors count as issues, so they exit 0 too. Keep this line last: set -e ignores "!".
+          ! grep -qF '(typecheck)' "$GITHUB_STEP_SUMMARY"
+      - name: JavaScript and TypeScript (knip)
+        run: |
+          npm ci --ignore-scripts
+          npm ci --ignore-scripts --prefix web
+          npx --yes --ignore-scripts knip@6.56.0 --exclude unlisted,binaries --reporter markdown --no-exit-code | tee -a "$GITHUB_STEP_SUMMARY"
