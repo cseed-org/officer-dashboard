@@ -1,4 +1,4 @@
-/* Home calendar: week (2×1, 2×2) and month (4×2). No buttons, menus or source chips (notes § Calendar). */
+/* Home calendar: week (2×1, 2×2) and month (4×2). No menus or source chips (notes § Calendar). */
 .hcal {flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; overflow: hidden;}
 .hcal-day {min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 3px; padding: 4px; border-radius: 8px; background: var(--sunken); overflow: hidden;}
 .hcal-day.is-weekend, .calm-day.is-weekend {background: color-mix(in srgb, var(--sunken) 50%, var(--surface));}
@@ -29,13 +29,26 @@ a.cal-chip:focus-visible {outline: 2px solid var(--text); outline-offset: 1px;}
 .cal-dot {display: none; width: 5px; height: 5px; border-radius: 50%; background: var(--hue); flex: none;}
 .cal-summary {display: inline-flex; align-items: center; gap: 6px; font-size: 12px;}
 .cw .wc-foot {font-size: 12px;}
+button.cal-dh, button.calm-dh {background: transparent; border: 0; cursor: pointer; font-family: inherit; padding: 0; color: inherit;}
+button.cal-dh span:first-child {min-width: 0; overflow: hidden;}
+button.cal-dh:focus-visible, button.calm-dh:focus-visible {outline: 2px solid var(--accent); outline-offset: -2px;}
+button.cal-dh:hover, button.calm-dh:hover {text-decoration: underline;}
+.cal-phone-date {display: none;}
+.cal-day-list {width: min(380px, 92vw); max-height: 80dvh; overflow: auto; padding: 16px; border-radius: var(--radius-overlay); border: 1px solid var(--control); background: var(--surface); color: var(--text); box-shadow: var(--overlay-shadow);}
+.cal-day-list::backdrop {background: rgb(0 0 0 / .35);}
+.cal-day-list header {display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;}
+.cal-day-list a {display: grid; gap: 3px; padding: 9px 2px; border-top: 1px solid var(--line); color: inherit; font-size: 14px; overflow-wrap: anywhere; text-decoration: none;}
+.cal-day-list a:hover strong {text-decoration: underline;}
+.cal-day-list a span {font-size: 12px; color: var(--muted);}
+
 /* Phone-width Home: chip times hide; month cells become a date plus dots. */
 @container blocks (max-width: 599px) {
   .cal-chip time {display: none;}
   .cal-chip--2 {height: auto;}
   .calm .cal-chip-wrap, .calm .hcal-more {display: none;}
   .calm-day .cal-dot {display: inline-block;}
-  .calm-dh {flex-wrap: wrap; height: auto;}
+  .calm-dh {display: flex; flex-wrap: wrap; height: auto; gap: 2px;}
+  .calm-dh.cal-desktop-date {display: none;}
 }
 
 /* Details card on chip hover or focus (portalled to <body>). */

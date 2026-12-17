@@ -75,7 +75,7 @@ export function CalendarChip({ item, source, index, twoLine }: { item: CalendarF
     style={{ top: `${position.top}px`, left: `${position.left}px` }} role="group" aria-label={`${title} details`}>
       <strong>{title}</strong>
       <span>{item.startsAt ? timeRange(item.startsAt, item.endsAt) : 'All day'} · {shortDay(item.date)}</span>
-      <span>{item.location || (item.startsAt ? 'Location not set' : 'Deadline')}</span>
+      <span>{item.location || (item.startsAt || item.type === 'meeting' ? 'Location not set' : 'Deadline')}</span>
       {item.detail && <span class="cw-popover-detail">{item.detail}</span>}
       <span class="cw-popover-source"><Icon name={sourceIcon(source)} size={13} />{source?.label ?? item.source}</span>
       <a href={safeUrl(item.href) ?? undefined}>Open details →</a>

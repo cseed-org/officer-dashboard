@@ -440,6 +440,36 @@ const orgEvent = (over: Partial<OrgCalendarEvent>): OrgCalendarEvent => ({
   origin: 'dashboard', organizerEmail: null, guestsCanInvite: false, attendees: [], myStatus: null, kind: 'meeting', done: false, ...over,
 });
 
+test('Home keeps invitations by occurrence, skips other meetings and preserves feed originals and cancellations', async () => {
+  const { homeItems } = await import('../src/ui/widgets/calendar/items');
+  const saved = calendarItem('club', '2027-03-10');
+  const deadline = { ...calendarItem('due', saved.date), source: 'org-deadlines' };
+  const mine = orgEvent({ myStatus: 'needsAction' });
+  const items = homeItems([saved, deadline, { ...saved, id: 'gone', type: 'cancelled' }], [
+    mine, mine, orgEvent({ id: 'other' }),
+    { ...mine, startsAt: '2027-03-17T17:00:00Z', endsAt: '2027-03-17T18:00:00Z' },
+    { ...mine, id: 'projected', sourceKind: 'event', sourceId: 'club' },
+    { ...mine, id: 'cancelled', sourceKind: 'event', sourceId: 'gone' },
+    orgEvent({ id: 'due', kind: 'deadline', startsAt: saved.date }),
+  ]);
+  expect(items.map((i) => i.id)).toEqual(['club', 'due', occurrenceKey(mine), 'm1~2027-03-17T17:00:00Z']);
+  expect(items[0]).toEqual(saved);
+  expect(new URL(items[2]!.href, O).searchParams.get('at')).toBe(occurrenceKey(mine));
+});
+
+test('Home clips tentative and all-day meetings and respects Pacific midnight across DST', async () => {
+  const { homeItems } = await import('../src/ui/widgets/calendar/items');
+  const { bucketCalendarItems } = await import('../src/ui/widgets/calendar/CalendarWidget');
+  const mine = orgEvent({ myStatus: 'accepted', allDay: true });
+  const items = homeItems([], [
+    { ...mine, title: 'Fixed', startsAt: '2026-10-31', endsAt: '2026-11-02' },
+    { ...mine, title: 'Maybe', startsAt: null, endsAt: null, tentativeFrom: '2026-11-01', tentativeTo: '2026-11-02' },
+    { ...mine, title: 'Late', allDay: false, startsAt: '2026-11-02T07:00:00Z', endsAt: '2026-11-02T08:00:00Z' },
+  ]);
+  const days = bucketCalendarItems(items, '2026-11-01', '2026-11-03');
+  expect([...days.values()].map((day) => day.map((i) => i.title))).toEqual([['Fixed', 'Maybe', 'Late'], ['Maybe']]);
+});
+
 test('org calendar: RSVP buttons only where the server accepts an answer', () => {
   expect(canRSVP(orgEvent({ myStatus: 'needsAction' }))).toBe(true);
   expect(canRSVP(orgEvent({ myStatus: null }))).toBe(false);
