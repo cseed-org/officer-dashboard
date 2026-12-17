@@ -403,7 +403,7 @@ func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision
 	var left leftover
 	var b strings.Builder
 	b.WriteString("\nCreated in Cloudflare:\n")
-	if len(out.Done) == 0 {
+	if len(out.Done) == 0 && out.Unconfirmed == nil {
 		b.WriteString("  nothing\n")
 	}
 	for _, d := range out.Done {
@@ -412,6 +412,9 @@ func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision
 			fmt.Fprintf(&b, "  [%s]", d.ID)
 		}
 		b.WriteByte('\n')
+	}
+	if u := out.Unconfirmed; u != nil {
+		fmt.Fprintf(&b, "  - %s  [%s] (created, but not confirmed: the run stopped there)\n", u.Step, u.ID)
 	}
 	b.WriteString("\nSecrets kept on the host (paths only):\n")
 	if len(sink.kept) == 0 {

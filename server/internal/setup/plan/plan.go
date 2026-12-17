@@ -119,6 +119,13 @@ type Tunnel struct {
 
 type Ingress struct{ Hostname, Path, Service string }
 
+// WildcardCovers reports whether the rule's hostname is a wildcard that takes every request
+// to host. cloudflared's "*." matches any number of labels.
+func (in Ingress) WildcardCovers(host string) bool {
+	return strings.HasPrefix(in.Hostname, "*.") && strings.Trim(in.Path, "/") == "" &&
+		strings.HasSuffix(strings.ToLower(host), strings.ToLower(in.Hostname[1:]))
+}
+
 type DNS struct {
 	Unknown string
 	Records []DNSRecord
@@ -401,10 +408,17 @@ func Diff(d Desired, o Observed) []Action {
 		route.unknownf("%s", o.Tunnel.IngressUnknown)
 		route.todof("check that the setup token has the permissions `dashboard setup -h` lists, then run setup again")
 	default:
-		found := false
+		found, wildcard := false, Ingress{}
 		for _, r := range o.Tunnel.Ingress {
+			if wildcard.Hostname == "" && r.WildcardCovers(d.Hostname) {
+				wildcard = r
+			}
 			if strings.EqualFold(r.Hostname, d.Hostname) && strings.Trim(r.Path, "/") == "" {
 				found = true
+				if wildcard.Hostname != "" && wildcard.Service != d.Tunnel.Service {
+					route.driftf("the route of %s comes after %s, which sends its requests to %s: cloudflared uses the first route that matches", d.Hostname, wildcard.Hostname, wildcard.Service)
+					route.todof("delete the route of %s (Zero Trust → Networking → Tunnels → the tunnel → Routes) and run setup again, which adds it before %s. Do it only after the Access application lines above read ok (run `scripts/setup apply` first if they say create): this makes the hostname reach the dashboard", d.Hostname, wildcard.Hostname)
+				}
 				if r.Service != d.Tunnel.Service {
 					route.driftf("routes %s to %s; docs ask for %s, the dashboard container on the tunnel network. Setup keeps every route as it is",
 						d.Hostname, r.Service, d.Tunnel.Service)
@@ -1073,7 +1087,7 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 			fromOthers = len(c.drift)
 			return finish()
 		}
-		if spec.Key == AppSite && app.Unknown == "" && routed(o) {
+		if spec.Key == AppSite && app.Unknown == "" && routed(o, d.Tunnel.Service) {
 			c.notef("WARNING: the tunnel already routes this hostname and no Access application covers it; when cloudflared connects, the dashboard is public without the Access sign-in")
 			if !o.Groups[GroupOfficers].Found && o.Groups[GroupOfficers].Unknown == "" {
 				// Review F-7 of #134: on a live install, the new group decides who still gets in.
@@ -1523,13 +1537,14 @@ func reportOthers(c *check, spec AppSpec, others []App) {
 	}
 }
 
-// routed reports whether the tunnel's routes send the dashboard hostname anywhere.
-func routed(o Observed) bool {
+// routed reports whether the tunnel routes the dashboard hostname: by its own route to any
+// service, or by a wildcard to the dashboard's.
+func routed(o Observed, service string) bool {
 	if !o.Tunnel.Found {
 		return false
 	}
 	for _, in := range o.Tunnel.Ingress {
-		if in.Hostname != "" && strings.Trim(in.Path, "/") == "" && strings.EqualFold(in.Hostname, o.hostname) {
+		if in.WildcardCovers(o.hostname) && in.Service == service || in.Hostname != "" && strings.Trim(in.Path, "/") == "" && strings.EqualFold(in.Hostname, o.hostname) {
 			return true
 		}
 	}

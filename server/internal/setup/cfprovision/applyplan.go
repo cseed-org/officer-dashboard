@@ -32,11 +32,12 @@ type Options struct {
 	// no write to it has been tried on real Cloudflare, so by default setup prints the
 	// dashboard step instead.
 	AllowOrgSessionWrite bool
-	// StateDir is where setup keeps restore records: the old values of any setting a
-	// write changed that it should not have. It is required for every apply, so that a
+	// StateDir is where setup keeps restore records: the old values saved before a write
+	// that replaces existing settings, kept when the write did damage or could not be
+	// checked. It is required for every apply, so that a
 	// record left by any earlier run is always found: the command must always pass the
-	// same directory (the install's deploy directory). Every run refuses to start while
-	// a record is there.
+	// same directory (the install's deploy directory). A run removes a record
+	// whose write did no damage and refuses to start while any other is there.
 	StateDir string
 	// Bundle is the backup Worker the image carries (sinkbundle.Embedded). Without it the
 	// Worker and its migration are never created: a run that needs them is blocked.
@@ -171,14 +172,17 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		case a.Kind != plan.OK:
 			p.Blockers = append(p.Blockers, fmt.Sprintf("%s is %s%s; setup needs it ok before it changes anything. Its line above says what to do", a.Resource, a.Kind, firstDetail(a)))
 		}
+		if id == "zone" && a.Kind != plan.OK {
+			return p // nothing else was read
+		}
 	}
 
 	add := func(s Step) { p.Steps = append(p.Steps, s) }
 	creating := func(id string) bool { return kind(id) == plan.Create }
 
 	for _, file := range f.PendingRestores {
-		p.Blockers = append(p.Blockers, "an earlier run changed Cloudflare settings it should not have; their old values are in "+file+
-			". Restore them in the dashboard, then delete that file and run setup again")
+		p.Blockers = append(p.Blockers, "an earlier run changed Cloudflare settings it should not have, or could not check its write; their old values are in "+file+
+			". Compare them in the dashboard and restore what differs, then delete that file and run setup again")
 	}
 	if opt.StateDir == "" {
 		p.Blockers = append(p.Blockers, "Options.StateDir is required: it is where setup finds the restore records of earlier runs")
@@ -444,7 +448,9 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 	// the zone has them; setup's rule does not, so that stays a manual step.
 	const rateLimitStep = "docs/deploy/cloudflare.md step 6.2 says the skip rule should also tick \"All rate limiting rules\" if you have them. " +
 		"In the domain: Security → Security rules → Agents and services: skip bot checks → Edit → tick All rate limiting rules → Save"
+	phases, _ := o.Rules[plan.RuleSkip].Params["phases"].([]any)
 	switch {
+	case slices.Contains(phases, any("http_ratelimit")): // ticked already
 	case f.RateLimitUnknown != "":
 		p.Manual = append(p.Manual, "setup could not read the zone's rate limiting rules ("+f.RateLimitUnknown+"). If it has any: "+rateLimitStep)
 	case f.RateLimitRules > 0:
