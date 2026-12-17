@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.2](https://github.com/cseed-org/officer-dashboard/compare/v1.2.1...v1.2.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **calendar:** rename Event to Meeting in the Create menu ([#360](https://github.com/cseed-org/officer-dashboard/issues/360)) ([859bdc2](https://github.com/cseed-org/officer-dashboard/commit/859bdc23929e20144d11ef07a7a9ba5910a6ea68))
+* **home:** include personal meetings and show every entry on busy calendar days ([#362](https://github.com/cseed-org/officer-dashboard/issues/362)) ([30ad7c2](https://github.com/cseed-org/officer-dashboard/commit/30ad7c222998ab3a3264c50d2d2dc45f29eb716e))
+* **intro:** accept 10 MiB photos and refract the backdrop through welcome lettering ([#361](https://github.com/cseed-org/officer-dashboard/issues/361)) ([045d131](https://github.com/cseed-org/officer-dashboard/commit/045d13193611e7871f5f29a9657ea18b870e2070)), refs [#359](https://github.com/cseed-org/officer-dashboard/issues/359)
+
 ## [1.2.1](https://github.com/cseed-org/officer-dashboard/compare/v1.2.0...v1.2.1) (2026-12-16)
 
 
