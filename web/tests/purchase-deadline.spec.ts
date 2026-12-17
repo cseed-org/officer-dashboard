@@ -162,7 +162,7 @@ for (const theme of THEMES) {
 
 for (const theme of THEMES) {
   for (const size of ['4x2', '2x2', '2x1'] as const) {
-    test(`calendar at ${size}: no controls, no overflow, no layout shift when the feed loads · ${theme}`, async ({ page }, info) => {
+    test(`calendar at ${size}: no source controls, no overflow, no layout shift when the feed loads · ${theme}`, async ({ page }, info) => {
       const errors = watchErrors(page);
       await page.clock.setFixedTime(FIXED);
       await useTheme(page, theme);
@@ -187,7 +187,7 @@ for (const theme of THEMES) {
       await settle(page);
       const after = (await widget.boundingBox())!;
       for (const k of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(after[k] - before![k]), `the tile keeps its ${k} once items load`).toBeLessThan(1);
-      await expect(widget.getByRole('button')).toHaveCount(0);
+      await expect(widget.locator('button:not([aria-haspopup=dialog])')).toHaveCount(0);
       await expect(widget.locator('select, details, summary')).toHaveCount(0);
       expect(await overflow(page)).toEqual([]);
       if (SHOTS && info.project.name !== 'tablet') await widget.screenshot({ path: `${shotDir}/calendar-${size}-${info.project.name}-${theme}.png` });

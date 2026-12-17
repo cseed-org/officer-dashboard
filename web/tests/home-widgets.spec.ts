@@ -32,11 +32,13 @@ for (const theme of THEMES) {
   });
 }
 
-test('calendar defaults to this week with no buttons, and loads one feed range', async ({ page }) => {
+test('calendar defaults to this week and loads one feed range and only my meetings', async ({ page }) => {
   const feeds: string[] = [];
+  const meetings: string[] = [];
   let optionReads = 0;
   page.on('request', (r) => {
     const path = new URL(r.url()).pathname;
+    if (path === '/api/orgcal/events') meetings.push(r.url());
     if (path === '/api/calendar/feed') feeds.push(r.url());
     if (path === '/api/me/calendar-widget') optionReads++;
   });
@@ -49,7 +51,7 @@ test('calendar defaults to this week with no buttons, and loads one feed range',
   await expect(calendar.locator('.hcal-day').first()).toContainText('Mon');
   await expect(calendar.locator('.hcal-day').last()).toContainText('Sun');
   await expect(calendar.locator('.hcal-day.is-today')).toHaveCount(1);
-  await expect(calendar.getByRole('button')).toHaveCount(0);
+  await expect(calendar.locator('button:not([aria-haspopup=dialog])')).toHaveCount(0);
   await expect(calendar.locator('select, details, summary')).toHaveCount(0);
   await page.waitForLoadState('networkidle');
   expect(feeds).toHaveLength(1);
@@ -57,6 +59,11 @@ test('calendar defaults to this week with no buttons, and loads one feed range',
   const q = new URL(feeds[0]!).searchParams;
   expect(q.has('sources')).toBe(false);
   expect((Date.parse(q.get('end')!) - Date.parse(q.get('start')!)) / 86_400_000).toBe(42);
+  expect(meetings).toHaveLength(1);
+  const org = new URL(meetings[0]!).searchParams;
+  expect(org.get('mine')).toBe('1');
+  expect(Date.parse(org.get('from')!)).toBe(Date.parse(q.get('start')!) - 86_400_000);
+  expect(Date.parse(org.get('to')!)).toBe(Date.parse(q.get('end')!) + 86_400_000);
   expect(optionReads).toBe(0);
 });
 

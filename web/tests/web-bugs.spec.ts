@@ -286,6 +286,7 @@ test('M-110 M-146: archived builder portal has no Past due prompt and filters un
 
 test('M-037 M-064: calendar caches by viewer and approval permission, refreshes on expired focus, and ignores resize', { tag: '@size' }, async ({ page }) => {
   let reads = 0;
+  await page.route('**/api/orgcal/events?*', (r) => json(r, { events: [], timezone: 'America/Los_Angeles' }));
   await page.route('**/api/calendar/feed?*', (r) => json(r, { items: [{ id: 'item', source: 'events', type: 'event', title: `Feed ${++reads}`, date: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), startsAt: null, endsAt: null, href: '/events?id=item', lumaUrl: null, location: null }], sources: [], timezone: 'America/Los_Angeles' }));
   await mount(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: [] } }); await expect(page.locator('.cal-chip')).toContainText('Feed 1');
   await rerender(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: ['approve_purchases'] } }); await expect(page.locator('.cal-chip')).toContainText('Feed 2');
@@ -293,6 +294,41 @@ test('M-037 M-064: calendar caches by viewer and approval permission, refreshes 
   await page.clock.install(); await page.clock.fastForward(61_000); await page.evaluate(() => dispatchEvent(new Event('focus'))); await expect(page.locator('.cal-chip')).toContainText('Feed 3');
   await rerender(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: [] } }); await expect.poll(() => reads).toBe(4);
 });
+
+test('Home calendar opens every busy day item and clears the list immediately on viewer change', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-03-10T18:00:00Z'));
+  const timezone = 'America/Los_Angeles';
+  const items = Array.from({ length: 20 }, (_, i) => ({
+    id: String(i), source: 'events', type: 'event', title: 'Club ' + i, date: '2027-03-10',
+    startsAt: null, endsAt: null, href: '/events?id=' + i, lumaUrl: null, location: null,
+  }));
+  const hold = gate();
+  let reads = 0;
+  await page.route('**/api/calendar/feed?*', async (r) => {
+    if (++reads > 1) await hold.promise;
+    await json(r, { items: reads === 1 ? items : [], sources: [], timezone });
+  });
+  await page.route('**/api/orgcal/events?*', (r) => json(r, { events: [], timezone }));
+  await mount(page, 'Calendar', widget('calendar', '2x1'));
+  for (const size of ['2x1', '2x2', '4x2']) {
+    await rerender(page, 'Calendar', widget('calendar', size));
+    const button = page.getByRole('button', { name: /Show all 20 items/ });
+    await button.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('link')).toHaveCount(20);
+    await expect(dialog.getByRole('link').last()).toHaveAttribute('href', '/events?id=19');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(button).toBeFocused();
+  }
+  expect(reads).toBe(1);
+  await page.getByRole('button', { name: /Show all 20 items/ }).click();
+  await rerender(page, 'Calendar', { ...widget('calendar', '4x2'), me: { ...me, id: 'another' } });
+  await expect(page.locator('dialog, .cal-chip')).toHaveCount(0);
+  hold.resolve();
+  await expect(page.locator('.wc-aside')).toContainText('nothing scheduled');
+});
+
 test('M-045: Budget observers attach after full to compact to full and compact initial mount', async ({ page }) => {
   await page.addInitScript(() => {
     const Native = ResizeObserver; (window as any).observed = new WeakSet();
