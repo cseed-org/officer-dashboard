@@ -213,6 +213,7 @@ This stack is for development with sample data and developer sign-in. The option
 - **Behind another proxy** (Caddy, or `cloudflared` you run yourself): set `APP_URL` to the public
   `https` address and `TRUSTED_PROXIES` to the proxy's address or network, so rate limits see each
   visitor instead of the proxy. `compose.cloudflare.yml` does this for you.
+  Allow at least 11 MiB per request for a 10 MiB welcome picture plus multipart headers and fields.
 - **Security build details:** both Go binaries are statically linked with SQLite extension
   loading disabled. Base images are digest-pinned. See the comments in
   `server/Dockerfile`.

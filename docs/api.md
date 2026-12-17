@@ -1276,7 +1276,7 @@ Automatic mode detects the browser zone on load, focus, and visibility return, p
 
 `ClubSettings` also has `websiteIcon`, `notionIcon` and `driveIcon`: `''` for none, a built-in name (`LINK_ICONS` in `src/core/constants.ts`), or `upload:<when>` for a picture of the link's own. `PUT /api/club/settings` takes the first two; an icon left out, or sent back as `upload:…`, stays as it is. `PUT /api/club/link-icons/:link` (`website`, `notion` or `drive`) uploads one: PNG, JPG or WebP up to 5 MB, made into a PNG that fits 128 px, or an SVG up to 200 KB.
 
-`/api/club/welcome-pictures` holds up to 12 pictures behind the words on the hello screen. Each PNG, JPG or WebP can be up to 5 MB and is converted to a JPG that fits 1920 px. Each picture needs `alt` (1 to 200 characters after trimming). `POST` adds one at the end. Invitees can read them before they finish onboarding.
+`/api/club/welcome-pictures` holds up to 12 pictures behind the words on the hello screen. Each PNG, JPG or WebP can be up to 10 MiB (10,485,760 bytes) and is converted to a JPG that fits 1920 px. Each picture needs `alt` (1 to 200 characters after trimming). `POST` adds one at the end. Invitees can read them before they finish onboarding.
 
 `PUT` requires `base` (the original `{id, alt}` list in the order loaded) and `pictures` (the `{id, alt}` list to keep in the desired order). Together, `pictures` and the optional `removed` IDs must name each current picture exactly once. Edits to different pictures are merged. The server returns 409 and saves nothing if the IDs or original order no longer match, two editors chose different new words for the same picture, or someone changed the words on a picture being removed.
 

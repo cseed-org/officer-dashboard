@@ -67,30 +67,23 @@
   letter-spacing:-.02em;text-wrap:balance;}
 .wi-slot:is([lang="ar"], [lang="hi"], [lang="ja"], [lang="ko"], [lang="zh-Hans"]) .wi-text {letter-spacing:0;}
 
-/* ── Liquid glass (O-1). The face is a slab of glass in the shape of the letters:
-   - its fill is translucent and carries the backdrop's own colours, flipped and magnified as through a
-     lens (the stand-in's greens, blues and violet; with a poster, the poster itself, --wi-refract);
-   - a bright specular line under the top edge and a lit caustic near the baseline give it thickness;
-   - a rim of light on the upper edges and a darker lower edge (the slab's thickness) lift it off the backdrop.
-   No backdrop-filter, no SVG lighting and no large blurred shadow (L-7: in software rendering a lighting
-   filter stalled raster for 200–400 ms at each language change, and a 26px shadow blur under the moving
-   light band cost 20–45 ms frames); two crisp drop-shadows, painted once per phrase. ── */
-.wi-face {display:block;
-  filter:drop-shadow(0 -1px 0 rgb(255 255 255 / .7)) drop-shadow(0 2.5px 1px rgb(4 18 14 / .55));}
-.wi-glass {color:transparent;padding:.3em .04em;
+/* Neutral glass. A bright upper lip and a reflected lower edge frame a clear centre.
+   Sample the decoded backdrop at a different scale and offset inside the letters. With no
+   still image the centre simply transmits the moving background. Keep the two small shadows
+   on the whole face, avoiding live backdrop filters or per-frame lighting during the glide. */
+.wi-face, .wi-word-glass {
+  filter:drop-shadow(-.5px -1px 0 rgb(255 255 255 / .9)) drop-shadow(.5px 2px 1px rgb(0 0 0 / .54)) opacity(.9);}
+.wi-face {display:block;}
+.wi-glass, .wi-face .wi-cs, .wi-word-glass {
   background-image:
-    linear-gradient(180deg, rgb(255 255 255 / 0) 25%, rgb(255 255 255 / 1) 29.5%, rgb(255 255 255 / .3) 36%, rgb(255 255 255 / 0) 46%,
-      rgb(255 255 255 / 0) 62%, rgb(255 255 255 / .55) 70%, rgb(255 255 255 / 0) 76%),
-    linear-gradient(112deg, rgb(255 255 255 / 0) 38%, rgb(255 255 255 / .5) 44%, rgb(255 255 255 / 0) 47%, rgb(255 255 255 / 0) 52%, rgb(255 255 255 / .28) 55%, rgb(255 255 255 / 0) 58%),
-    var(--wi-refract, linear-gradient(transparent, transparent)),
-    radial-gradient(42% 70% at 72% 64%, rgb(80 220 165 / .72), rgb(80 220 165 / 0) 72%),
-    radial-gradient(46% 66% at 28% 40%, rgb(104 150 255 / .7), rgb(104 150 255 / 0) 72%),
-    radial-gradient(34% 60% at 40% 74%, rgb(180 132 255 / .6), rgb(180 132 255 / 0) 72%),
-    radial-gradient(40% 64% at 80% 30%, rgb(124 224 112 / .5), rgb(124 224 112 / 0) 72%),
-    linear-gradient(180deg, rgb(255 255 255 / .66) 24%, rgb(255 255 255 / .36) 44%, rgb(255 255 255 / .3) 58%, rgb(255 255 255 / .56) 76%);
-  background-size:100% 100%, 100% 100%, 260% auto, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
-  background-position:0 0, 0 0, 62% 38%, 0 0, 0 0, 0 0, 0 0, 0 0;
-  background-repeat:no-repeat;
+    linear-gradient(168deg, transparent 31%, rgb(255 255 255 / .48) 43%, transparent 46%, transparent 63%, rgb(255 255 255 / .28) 72%, transparent 76%),
+    linear-gradient(180deg, white 24%, rgb(255 255 255 / .64) 32%, rgb(255 255 255 / .39) 50%,
+      rgb(255 255 255 / .44) 62%, rgb(255 255 255 / .92) 71%, rgb(255 255 255 / .35) 79%),
+    var(--wi-refract, none);
+  background-size:100% 100%, 100% 100%, cover;
+  background-position:center, center, 50% 57%;
+  background-repeat:no-repeat;}
+.wi-glass {color:transparent;padding:.3em .04em;-webkit-text-stroke:.6px rgb(255 255 255 / .68);
   -webkit-background-clip:text;background-clip:text;-webkit-box-decoration-break:clone;box-decoration-break:clone;}
 /* ── The word cseed (rev2): in every language it is drawn in the wordmark's own letter shapes, as glass.
    It is a box with the lettering's proportions (x 0–471 of the 640×147 cseed-logo artwork, the same
@@ -102,20 +95,7 @@
   height:var(--wi-cs-h);width:calc(var(--wi-cs-h) * 471 / 147);margin:0 calc(var(--wi-fs, 64px) * .03);font-size:0;line-height:0;letter-spacing:0;
   color:transparent;-webkit-background-clip:border-box;background-clip:border-box;
   -webkit-mask:url('/images/cseed-logo.png') 0 0 / 135.881% 100% no-repeat;mask:url('/images/cseed-logo.png') 0 0 / 135.881% 100% no-repeat alpha;}
-/* The glass, as in the sentence (the lens colours fall across the word's own box). */
-.wi-face .wi-cs, .wi-word-glass {
-  background-image:
-    linear-gradient(180deg, rgb(255 255 255 / 0) 20%, rgb(255 255 255 / 1) 25%, rgb(255 255 255 / .3) 34%, rgb(255 255 255 / 0) 45%,
-      rgb(255 255 255 / 0) 64%, rgb(255 255 255 / .55) 76%, rgb(255 255 255 / 0) 84%),
-    linear-gradient(112deg, rgb(255 255 255 / 0) 30%, rgb(255 255 255 / .55) 38%, rgb(255 255 255 / 0) 42%, rgb(255 255 255 / 0) 60%, rgb(255 255 255 / .3) 64%, rgb(255 255 255 / 0) 68%),
-    var(--wi-refract, linear-gradient(transparent, transparent)),
-    radial-gradient(42% 70% at 72% 64%, rgb(80 220 165 / .72), rgb(80 220 165 / 0) 72%),
-    radial-gradient(46% 66% at 28% 40%, rgb(104 150 255 / .7), rgb(104 150 255 / 0) 72%),
-    radial-gradient(34% 60% at 40% 74%, rgb(180 132 255 / .6), rgb(180 132 255 / 0) 72%),
-    radial-gradient(40% 64% at 80% 30%, rgb(124 224 112 / .5), rgb(124 224 112 / 0) 72%),
-    linear-gradient(180deg, rgb(255 255 255 / .66) 18%, rgb(255 255 255 / .36) 42%, rgb(255 255 255 / .3) 60%, rgb(255 255 255 / .58) 86%);
-  background-size:100% 100%, 100% 100%, 260% auto, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
-  background-position:0 0, 0 0, 62% 38%, 0 0, 0 0, 0 0, 0 0, 0 0;background-repeat:no-repeat;}
+.wi-face .wi-cs, .wi-word-glass {background-size:100% 100%, 100% 155%, 175% auto;}
 .wi-shine .wi-cs {background-image:linear-gradient(180deg, rgb(255 255 255 / 1) 20%, rgb(255 255 255 / .75) 50%, rgb(255 255 255 / .95) 80%);}
 /* Lifted into its own layer at the press: the sentence no longer draws it. */
 .wi-slot[data-lifted] .wi-cs {visibility:hidden;}
@@ -127,7 +107,6 @@
 .wi-word {position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;isolation:isolate;will-change:transform, opacity;}
 /* Each copy is its own layer (rasterised once with its mask and filter), so fading one never repaints the word. */
 .wi-word > .wi-cs {position:absolute;inset:0;width:100%;height:100%;margin:0;will-change:opacity;}
-.wi-word-glass {filter:drop-shadow(0 -1px 0 rgb(255 255 255 / .7)) drop-shadow(0 2px 1px rgb(4 18 14 / .55));}
 /* The ink sits above the glass and fades in over it (the glass stays at full strength underneath), so the
    word's coverage never dips while it turns from glass to ink: the same masks, one over the other. */
 .wi-word-ink {background:var(--wi-ink);z-index:1;}
@@ -169,18 +148,18 @@
 
 /* ── No glass where it would hurt: high contrast, reduced transparency and forced colours get solid type. ── */
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
-  .wi-glass {color:#fff;background:none;-webkit-background-clip:border-box;background-clip:border-box;}
+  .wi-glass {-webkit-text-stroke:0;color:#fff;background:none;-webkit-background-clip:border-box;background-clip:border-box;}
   .wi-face .wi-cs, .wi-word-glass {background:#fff;}
-  .wi-face {filter:drop-shadow(0 2px 3px rgb(0 0 0 / .8));}
+  .wi-face, .wi-word-glass {filter:drop-shadow(0 2px 3px rgb(0 0 0 / .8));}
   .wi-sheen {display:none;}
   .wi-scrim {background:rgb(0 0 0 / .55);}
 }
 @media (forced-colors: active) {
   .wi-backdrop {display:none;}
   .wi-paper {background:Canvas;}
-  .wi-glass {color:CanvasText;background:none;-webkit-background-clip:border-box;background-clip:border-box;}
-  .wi-cs, .wi-word-glass, .wi-word-ink {forced-color-adjust:none;background:CanvasText;}
-  .wi-face {filter:none;}
+  .wi-glass {-webkit-text-stroke:0;color:CanvasText;background:none;-webkit-background-clip:border-box;background-clip:border-box;}
+  .wi-face .wi-cs, .wi-word-glass, .wi-word-ink {forced-color-adjust:none;background:CanvasText;}
+  .wi-face, .wi-word-glass {filter:none;}
   .wi-sheen {display:none;}
 }
 @media (prefers-reduced-motion: reduce) {

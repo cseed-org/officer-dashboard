@@ -428,7 +428,7 @@ export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media
     el?.focus({ preventScroll: true });
     // Shown only once the account had loaded (someone else saw it in this browser, R-4): fade it in.
     if (late) el?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
-    // With a poster, the glass bends the poster's colours (the video's first frame) instead of the stand-in's.
+    // With a poster, the glass bends the poster's colours (the video's first frame) until a club picture settles.
     if (media.poster) el?.style.setProperty('--wi-refract', `url("${media.poster}")`);
     // Start the fonts for every greeting now, while English shows, so no language swaps fonts mid-fade.
     document.fonts?.load?.('500 1em "cseed Hello"', GREETINGS.map((g) => g.text).join('')).catch(() => {});
@@ -516,7 +516,11 @@ export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media
           />
         )}
         {/* Over the video, which then needn't play on. */}
-        <WelcomePictures languages={slots.n} onShown={() => setVideoOn(false)} />
+        <WelcomePictures languages={slots.n} onShown={(url) => {
+          // Reuse the decoded still, updating the lens only once per completed fade.
+          if (phaseRef.current === 'greeting') root.current?.style.setProperty('--wi-refract', `url("${url}")`);
+          setVideoOn(false);
+        }} />
         <div class="wi-scrim" aria-hidden="true" />
       </div>
       <p class="visually-hidden">{ACCESSIBLE_GREETING}</p>

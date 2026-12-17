@@ -132,6 +132,33 @@ func TestLinkIconUpload(t *testing.T) {
 	}
 }
 
+func TestClubPictureUploadLimits(t *testing.T) {
+	e := newEnv(t)
+	admin := e.as("user-leadership")
+	png := pictureFile(t, 2, 2)
+	for _, tc := range []struct {
+		method, path string
+		limit        int
+	}{
+		{"PUT", "/api/club/link-icons/notion", 5 << 20},
+		{"POST", "/api/club/welcome-pictures", 10 << 20},
+	} {
+		// Padding after IEND keeps the same decodable image at each byte boundary.
+		data := png + strings.Repeat("x", tc.limit+(64<<10)+1-len(png))
+		send := func(size int) reply {
+			return e.do(tc.method, tc.path, upload("image/png", data[:size], map[string]string{"alt": "A line"}), admin)
+		}
+		e.mustOK(send(tc.limit))
+		for _, size := range []int{tc.limit + 1, len(data)} {
+			r := send(size)
+			expectStatus(t, tc.path, r, 400)
+			if !strings.Contains(r.str("error", "message"), fmt.Sprintf("%d MB", tc.limit>>20)) {
+				t.Errorf("%s at %d bytes: %s", tc.path, size, r.Raw)
+			}
+		}
+	}
+}
+
 func TestWelcomePictures(t *testing.T) {
 	e := newEnv(t)
 	admin := e.as("user-leadership")
