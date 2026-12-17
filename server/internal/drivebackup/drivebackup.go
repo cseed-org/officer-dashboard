@@ -47,6 +47,7 @@ type Manifest struct {
 // Store is the part of *files.Drive the uploader and restore need.
 type Store interface {
 	EnsureFolder(ctx context.Context, path []string) (string, error)
+	FindFolder(ctx context.Context, path []string) (string, error)
 	List(ctx context.Context, folderID string) ([]files.Entry, error)
 	UploadStream(ctx context.Context, folder []string, name, mimeType string, r io.Reader, size int64, appProps map[string]string) (files.Entry, error)
 	Download(ctx context.Context, id string) (io.ReadCloser, error)
@@ -113,7 +114,6 @@ func (s *Service) alert(ctx context.Context, key, message string) {
 var (
 	dayNameRE  = regexp.MustCompile(`^dashboard-(\d{4}-\d{2}-\d{2})\.db\.gz\.age$`)
 	manifestRE = regexp.MustCompile(`^dashboard-\d{4}-(?:W\d{2}|\d{2}(?:-\d{2})?)\.json$`)
-	shaRE      = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	backupMIME = "application/octet-stream"
 )
 
@@ -130,8 +130,9 @@ func (p pending) manifestPath() string {
 }
 
 // scan lists the upload-ready outbox files (oldest first) and drops manifests whose
-// ciphertext is gone, which a finished upload can leave behind.
-func (s *Service) scan(schedule backupcadence.Drive) ([]pending, error) {
+// ciphertext is gone, which a finished upload can leave behind. A manifest it cannot use
+// alerts and never holds up the other files.
+func (s *Service) scan(ctx context.Context, schedule backupcadence.Drive) ([]pending, error) {
 	entries, err := os.ReadDir(s.Outbox)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -157,20 +158,24 @@ func (s *Service) scan(schedule backupcadence.Drive) ([]pending, error) {
 			continue // mid-publish: the sidecar writes the manifest last
 		}
 		if err != nil {
-			return nil, err
+			// The read may work next time, so this says nothing about the pair.
+			s.alert(ctx, "drive-backup-scan", "Google Drive backups: cannot read the manifest of "+name+"; trying again at the next pass: "+err.Error())
+			continue
 		}
-		var m Manifest
-		if err := json.Unmarshal(raw, &m); err != nil {
-			return nil, fmt.Errorf("outbox manifest for %s: %w", name, err)
+		p := pending{name: name, path: filepath.Join(s.Outbox, name)}
+		if err := json.Unmarshal(raw, &p.manifest); err != nil {
+			s.alert(ctx, "drive-backup-upload", "Google Drive backups: the manifest of "+name+" is damaged; the snapshot was set aside: "+err.Error())
+			s.reject(p)
+			continue
 		}
-		created, err := time.Parse(time.RFC3339, m.Created)
+		p.created, err = time.Parse(time.RFC3339, p.manifest.Created)
 		if err != nil {
-			created = time.Time{}
+			p.created = time.Time{}
 			if info, statErr := e.Info(); statErr == nil {
-				created = info.ModTime()
+				p.created = info.ModTime()
 			}
 		}
-		out = append(out, pending{name: name, path: filepath.Join(s.Outbox, name), manifest: m, created: created})
+		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out, nil
@@ -193,7 +198,7 @@ func (s *Service) RunOnce(ctx context.Context) error {
 	if schedule == backupcadence.DriveOff {
 		return nil
 	}
-	waiting, err := s.scan(schedule)
+	waiting, err := s.scan(ctx, schedule)
 	if err != nil {
 		s.alert(ctx, "drive-backup-scan", "Google Drive backups: cannot read the outbox: "+err.Error())
 		return err
@@ -257,17 +262,20 @@ func (s *Service) RunOnce(ctx context.Context) error {
 	return nil
 }
 
-// errPermanent marks upload failures that can never succeed on retry (a corrupt outbox
-// pair, or a different file already in Drive under the same name).
+// errPermanent marks upload failures that can never succeed on retry (a corrupt outbox pair).
 var errPermanent = errors.New("will not succeed on retry")
 
 // reject sets a permanently failed pair aside (<name>.rejected) so later passes and the
-// operator no longer trip over it. The bytes stay on disk for inspection.
+// operator no longer trip over it. The ciphertext goes last: the sidecar replaces the pair
+// when it sees that file.
 func (s *Service) reject(p pending) {
-	for _, path := range []string{p.path, p.manifestPath()} {
-		if err := os.Rename(path, path+".rejected"); err != nil && !errors.Is(err, os.ErrNotExist) {
-			s.log().Warn("could not set aside the rejected outbox file", "path", path, "error", err)
-		}
+	if err := os.Rename(p.manifestPath(), p.manifestPath()+".rejected"); err != nil {
+		s.log().Warn("could not set aside the rejected outbox file", "path", p.manifestPath(), "error", err)
+		return
+	}
+	if err := os.Rename(p.path, p.path+".rejected"); err != nil {
+		s.log().Warn("could not set aside the rejected outbox file", "path", p.path, "error", err)
+		_ = os.Rename(p.manifestPath()+".rejected", p.manifestPath()) // the next pass tries again
 	}
 }
 
@@ -347,20 +355,46 @@ func (s *Service) uploadCopy(ctx context.Context, store Store, p pending, kind s
 	}
 	sha, size := p.manifest.SHA256, p.manifest.Size
 	if existing != nil {
-		if existing.Size > 0 && shaRE.MatchString(existing.AppProperties["sha256"]) && existing.AppProperties["sha256"] != sha {
-			// Preserve the first copy of this period, including older monthly backups.
-			return nil
-		}
-		if existing.AppProperties["sha256"] != sha || existing.Size != size {
-			return fmt.Errorf("Drive already holds a different %s: %w", p.name, errPermanent)
-		}
-		return nil
+		// Preserve the first copy of this period, including older monthly backups.
+		return checkExistingCopy(ctx, store, *existing)
 	}
 	props := map[string]string{"sha256": sha, "size": strconv.FormatInt(size, 10), "kind": kind}
 	if err := s.uploadStream(ctx, store, folder, p, size, props); err != nil {
 		return err
 	}
-	return verify(ctx, store, id, p.name, size, sha)
+	if err := verify(ctx, store, id, p.name, size, sha); err != nil {
+		return err
+	}
+	// A rejected pair may still hold good bytes, so it stays until a newer snapshot is in Drive.
+	if uploaded, err := os.Stat(p.path); err == nil {
+		rejected, _ := filepath.Glob(filepath.Join(s.Outbox, "dashboard-*.db.gz.age.rejected"))
+		for _, path := range rejected {
+			if info, err := os.Stat(path); err == nil && info.ModTime().Before(uploaded.ModTime()) {
+				_ = os.Remove(path)
+				_ = os.Remove(strings.TrimSuffix(path, ".db.gz.age.rejected") + ".json.rejected")
+			}
+		}
+	}
+	return nil
+}
+
+// checkExistingCopy returns nil only for a copy that Restore would accept, because the queued
+// pair is then deleted. With a broken one the pair stays queued until someone deletes that copy.
+func checkExistingCopy(ctx context.Context, store Store, e files.Entry) error {
+	rc, err := store.Download(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	hash := sha256.New()
+	n, err := io.Copy(hash, rc)
+	if err != nil {
+		return err
+	}
+	if n != e.Size || hex.EncodeToString(hash.Sum(nil)) != e.AppProperties["sha256"] {
+		return fmt.Errorf("the %s already in Drive is damaged; delete it in Drive and the waiting snapshot replaces it", e.Name)
+	}
+	return nil
 }
 
 func (s *Service) uploadStream(ctx context.Context, store Store, folder []string, p pending, size int64, props map[string]string) error {
