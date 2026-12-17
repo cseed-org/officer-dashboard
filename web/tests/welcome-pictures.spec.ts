@@ -38,6 +38,21 @@ test.describe('Settings', () => {
   });
   const choose = (page: Page, ...files: Parameters<ReturnType<Page['locator']>['setInputFiles']>[0][]) => settingsPanel(page, 'welcome-pictures').locator('input[type=file]').setInputFiles(files.flat() as ReturnType<typeof picture>[]);
 
+  test('welcome pictures accept exactly 10 MiB and flag the extra byte before saving', async ({ page }) => {
+    const panel = settingsPanel(page, 'welcome-pictures');
+    await expect(panel).toContainText('up to 10 MB each');
+    const file = picture('exact.png', BLUE);
+    const padded = Buffer.alloc((10 << 20) + 1);
+    file.buffer.copy(padded);
+    await choose(page, { ...file, buffer: padded.subarray(0, -1) }, { ...file, name: 'large.png', buffer: padded });
+    await expect(panel.getByRole('alert')).toContainText('large.png is over 10 MB');
+    await expect(rows(page)).toHaveCount(1);
+    await rows(page).locator('.input').fill('At the limit');
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    await expect(bar(page)).toHaveCount(0);
+    expect((await stored(page)).map((p) => p.alt)).toEqual(['At the limit']);
+  });
+
   test('add, describe, reorder and remove, all in one save', async ({ page }) => {
     const panel = settingsPanel(page, 'welcome-pictures');
     await expect(panel).toContainText('The hello screen shows its usual background.');
@@ -184,6 +199,13 @@ test.describe('the hello screen', () => {
     for (const [alt, colour] of pictures) await add(page, alt, colour);
   };
 
+  const expectRefraction = async (page: Page) => {
+    const url = await top(page).evaluate((img: HTMLImageElement) => img.src);
+    for (const selector of ['.wi-glass', '.wi-face .wi-cs']) {
+      expect(await front(page).locator(selector).evaluate((el) => getComputedStyle(el).backgroundImage)).toContain(url);
+    }
+  };
+
   for (const reduced of [false, true]) {
     test(`a picture shows behind the words and the next comes after three languages${reduced ? ' (reduced motion)' : ''}`, async ({ page }) => {
       await withPictures(page, ['Demo night', BLUE], ['Build day', GOLD]);
@@ -209,6 +231,7 @@ test.describe('the hello screen', () => {
       await expect(top(page)).toHaveAttribute('alt', 'Demo night');
       await expect(overlay(page).getByRole('img', { name: 'Demo night' })).toBeVisible();
       await expect(page.locator('.wi-pictures')).toHaveAttribute('data-settled', '');
+      await expectRefraction(page);
       expect((await page.evaluate(() => (window as unknown as { __fade: number[] }).__fade)).filter((o) => o > 0.05 && o < 0.95).length).toBeGreaterThan(5);
       // It fills the screen and moves nothing: the words are where they always are.
       const { width, height } = page.viewportSize()!;
@@ -226,6 +249,7 @@ test.describe('the hello screen', () => {
       await expect(top(page)).toHaveAttribute('alt', 'Build day');
       // Once it has faded in it is all there is to draw: what was under it cost frames when the screen leaves.
       await expect(page.locator('.wi-pictures')).toHaveAttribute('data-settled', '');
+      await expectRefraction(page);
       await expect(page.locator('.wi-picture')).toHaveCount(1);
       await expect(page.locator('[data-wi-standin]')).toBeHidden();
       // Only the one on top is described, and only opacity changes.

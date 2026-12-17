@@ -17,9 +17,6 @@ import (
 	"golang.org/x/image/webp"
 )
 
-// MaxBytes is the largest file taken. What is stored is far smaller.
-const MaxBytes = 5 * 1024 * 1024
-
 // maxDecoded is about the most memory one picture may take while it is read. The dashboard may have
 // 512 MB in all, and a file of a few kilobytes can claim to be any size. A 24-megapixel photo fits.
 const maxDecoded = 200 << 20

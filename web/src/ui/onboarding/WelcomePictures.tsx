@@ -19,7 +19,7 @@ async function ready(p: WelcomePicture) {
  * read leaves what is there, so with none the screen is as it always was. `languages` counts the
  * language changes so far. They only fade, so reduced motion keeps them.
  */
-export function WelcomePictures({ languages, onShown }: { languages: number; onShown: () => void }) {
+export function WelcomePictures({ languages, onShown }: { languages: number; onShown: (url: string) => void }) {
   const [pictures, setPictures] = useState<WelcomePicture[]>([]);
   /** The picture on top, and the one under it that it fades in over. */
   const [shown, setShown] = useState<WelcomePicture[]>([]);
@@ -60,7 +60,7 @@ export function WelcomePictures({ languages, onShown }: { languages: number; onS
     fade?.finished.then(() => {
       setShown([top]);
       setSettled(true);
-      onShown();
+      onShown(top.url);
     }, () => {});
     return () => fade?.cancel();
   }, [top?.id]);

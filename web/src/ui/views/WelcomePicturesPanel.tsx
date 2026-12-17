@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { MAX_WELCOME_PICTURES } from '../../core/constants';
 import { api } from '../../lib/api/client';
 import type { WelcomePicture } from '../../lib/contracts';
-import { PICTURE_TYPES, pictureProblem, unreadable } from '../../lib/pictures';
+import { PICTURE_TYPES, WELCOME_PICTURE_MB, welcomePictureProblem, unreadable } from '../../lib/pictures';
 import { Icon } from '../components/Icon';
 import { errorMessage, ErrorState, Loading } from '../components/states';
 import { useSettingsForm } from '../settings/form';
@@ -44,10 +44,10 @@ export function WelcomePicturesPanel() {
   const add = (e: { currentTarget: HTMLInputElement }) => {
     const files = Array.from(e.currentTarget.files ?? []);
     e.currentTarget.value = '';
-    const good = files.filter((f) => !pictureProblem(f));
+    const good = files.filter((f) => !welcomePictureProblem(f));
     const room = MAX_WELCOME_PICTURES - draft.length;
     const fresh = good.slice(0, room).map((f) => ({ key: `new-${++added}`, alt: '', file: f }));
-    setErrors([...files.map((f) => pictureProblem(f)).filter(Boolean), ...(good.length > room ? [`The hello screen has room for ${MAX_WELCOME_PICTURES} pictures, so not all were added.`] : [])]);
+    setErrors([...files.map((f) => welcomePictureProblem(f)).filter(Boolean), ...(good.length > room ? [`The hello screen has room for ${MAX_WELCOME_PICTURES} pictures, so not all were added.`] : [])]);
     if (!fresh.length) return;
     focus.current = `[data-picture="${fresh[0]!.key}"] .input`;
     setDraft([...draft, ...fresh]);
@@ -155,7 +155,7 @@ export function WelcomePicturesPanel() {
           <input ref={file} type="file" form="" multiple accept={PICTURE_TYPES.join(',')} disabled={full || busy} onChange={add} aria-describedby="welcome-pictures-hint" />
         </label>
         <p class="field-hint" id="welcome-pictures-hint">
-          {full ? `That is all ${MAX_WELCOME_PICTURES}. Remove one to add another.` : 'PNG, JPG or WebP, up to 5 MB each. Wide ones fit best; a phone shows the middle.'}
+          {full ? `That is all ${MAX_WELCOME_PICTURES}. Remove one to add another.` : `PNG, JPG or WebP, up to ${WELCOME_PICTURE_MB} MB each. Wide ones fit best; a phone shows the middle.`}
         </p>
       </div>
       {errors.length > 0 && <div class="notice notice--negative" role="alert" ref={failed}>{errors.map((m) => <p key={m}>{m}</p>)}</div>}

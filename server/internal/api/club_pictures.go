@@ -34,9 +34,11 @@ var linkIconNames = []string{
 
 const (
 	// linkIconSize is three times the largest an icon is shown.
-	linkIconSize       = 128
-	welcomePictureSize = 1920
-	maxWelcomePictures = 12
+	linkIconSize           = 128
+	linkIconMaxBytes       = 5 << 20
+	welcomePictureMaxBytes = 10 << 20
+	welcomePictureSize     = 1920
+	maxWelcomePictures     = 12
 )
 
 var errLinkUnknown = notFoundErr("Record not found")
@@ -57,16 +59,16 @@ func (c *Ctx) pictureTurn() (done func(), err error) {
 }
 
 // pictureUpload reads the "file" of a multipart request, and checks that it is what it says it is.
-func (c *Ctx) pictureUpload(svg bool) (mime string, body []byte, err error) {
+func (c *Ctx) pictureUpload(maxBytes int64, svg bool) (mime string, body []byte, err error) {
 	kinds := "Choose a PNG, JPG or WebP file"
 	if svg {
 		kinds = "Choose a PNG, JPG, WebP or SVG file"
 	}
-	c.R.Body = http.MaxBytesReader(c.W, c.R.Body, pictures.MaxBytes+64<<10)
-	if err := c.R.ParseMultipartForm(pictures.MaxBytes + 64<<10); err != nil {
+	c.R.Body = http.MaxBytesReader(c.W, c.R.Body, maxBytes+64<<10)
+	if err := c.R.ParseMultipartForm(maxBytes + 64<<10); err != nil {
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
-			return "", nil, badRequest("Choose a file up to 5 MB")
+			return "", nil, badRequest(fmt.Sprintf("Choose a file up to %d MB", maxBytes>>20))
 		}
 		return "", nil, badRequest(kinds)
 	}
@@ -79,8 +81,8 @@ func (c *Ctx) pictureUpload(svg bool) (mime string, body []byte, err error) {
 	if _, raster := coverMIME[mime]; !raster && !(svg && isSVG) {
 		return "", nil, badRequest(kinds)
 	}
-	if sent[0].Size > pictures.MaxBytes {
-		return "", nil, badRequest("Choose a file up to 5 MB")
+	if sent[0].Size > maxBytes {
+		return "", nil, badRequest(fmt.Sprintf("Choose a file up to %d MB", maxBytes>>20))
 	}
 	f, err := sent[0].Open()
 	if err != nil {
@@ -146,7 +148,7 @@ func (c *Ctx) linkIconPut() error {
 		return err
 	}
 	defer done()
-	mime, body, err := c.pictureUpload(true)
+	mime, body, err := c.pictureUpload(linkIconMaxBytes, true)
 	if err != nil {
 		return err
 	}
@@ -238,7 +240,7 @@ func (c *Ctx) welcomePictureAdd() error {
 		return err
 	}
 	defer done()
-	mime, body, err := c.pictureUpload(false)
+	mime, body, err := c.pictureUpload(welcomePictureMaxBytes, false)
 	if err != nil {
 		return err
 	}

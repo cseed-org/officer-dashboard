@@ -2560,12 +2560,12 @@ export const ENDPOINTS = {
   clubSettingsPut: { method: 'PUT', path: '/api/club/settings', auth: 'organization_settings', body: ClubSettingsUpdate, response: ClubSettings },
   /** A link's uploaded icon (PNG, or an SVG the server has cleaned). `link`: website, notion or drive. */
   linkIconGet: { method: 'GET', path: '/api/club/link-icons/:link', auth: 'officer', response: 'binary' },
-  /** Field `file`: PNG, JPG, WebP or SVG, up to 5 MB. */
+  /** Field `file`: PNG, JPG, WebP up to 5 MB, or SVG up to 200 KB. */
   linkIconPut: { method: 'PUT', path: '/api/club/link-icons/:link', auth: 'organization_settings', body: 'multipart', response: ClubSettings },
   /** Open during onboarding, as is each picture: the hello screen comes first. */
   welcomePicturesList: { method: 'GET', path: '/api/club/welcome-pictures', auth: 'officer', response: WelcomePicturesResponse },
   welcomePictureGet: { method: 'GET', path: '/api/club/welcome-pictures/:id', auth: 'officer', response: 'binary' },
-  /** Fields `file` (PNG, JPG or WebP, up to 5 MB) and `alt`. It goes last. */
+  /** Fields `file` (PNG, JPG or WebP, up to 10 MiB) and `alt`. It goes last. */
   welcomePictureAdd: { method: 'POST', path: '/api/club/welcome-pictures', auth: 'organization_settings', body: 'multipart', response: WelcomePicturesResponse },
   welcomePicturesPut: { method: 'PUT', path: '/api/club/welcome-pictures', auth: 'organization_settings', body: WelcomePicturesPut, response: WelcomePicturesResponse },
   subteamsList: { method: 'GET', path: '/api/subteams', auth: 'officer', response: TeamsResponse },
