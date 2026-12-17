@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -282,5 +283,94 @@ func TestSessionsSlideWhenHalfExpired(t *testing.T) {
 	}
 	if !cleared {
 		t.Error("stale cookie should be cleared")
+	}
+}
+
+// A session that cannot be read is a server fault, not a sign-out; what needs no officer session goes on.
+func TestSessionLookupFailureIsAServerError(t *testing.T) {
+	e := discordEnv(t, `{"id":"100000000000000002","username":"priya"}`, nil)
+	e.cfg.Static = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	e.srv = New(e.cfg)
+	e.h = e.srv.Handler()
+	who := e.officer()
+	e.exec(`ALTER TABLE team_permissions RENAME TO team_permissions_away`)
+	for _, path := range []string{"/api/me", "/api//events"} {
+		r := e.get(path, who)
+		expectStatus(t, path, r, 500)
+		if len(setCookies(r)) != 0 {
+			t.Errorf("%s changed the session cookie", path)
+		}
+	}
+	for path, want := range map[string]int{"/api/health": 200, "/": 200, "/login": 200, "/auth/login": 302, "/api/portal/me": 401, "/api/agent/jobs": 401} {
+		expectStatus(t, path, e.get(path, who), want)
+	}
+	expectStatus(t, "no session at all", e.get("/api/me", anon), 401)
+	cs, state := startLogin(t, e, "/")
+	cb := e.get("/auth/callback?code=good-code&state="+state, actor{cookie: who.cookie, cookies: cs})
+	if cookieNamed(setCookies(cb), e.srv.sessionCookieName()) == nil {
+		t.Errorf("callback → %d %s, no session", cb.Status, cb.Header.Get("Location"))
+	}
+	e.exec(`ALTER TABLE team_permissions_away RENAME TO team_permissions`)
+	expectStatus(t, "the session outlives the failure", e.get("/api/me", who), 200)
+}
+
+func TestLogoutReportsASessionItCouldNotDelete(t *testing.T) {
+	for name, c := range map[string]struct{ fail, mend string }{
+		"delete fails":           {`CREATE TRIGGER keep BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT,'kept'); END`, `DROP TRIGGER keep`},
+		"lookup and delete fail": {`ALTER TABLE sessions RENAME TO sessions_away`, `ALTER TABLE sessions_away RENAME TO sessions`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			who := e.officer()
+			e.exec(c.fail)
+			r := e.post("/auth/logout", nil, who)
+			cleared := slices.ContainsFunc(setCookies(r), func(c *http.Cookie) bool { return c.MaxAge < 0 })
+			if r.Status < 400 || cleared {
+				t.Errorf("failed logout → %d, cookie cleared: %v", r.Status, cleared)
+			}
+			e.exec(c.mend)
+			expectStatus(t, "still signed in", e.get("/api/me", who), 200)
+			expectStatus(t, "logout", e.post("/auth/logout", nil, who), 303)
+			expectStatus(t, "signed out", e.get("/api/me", who), 401)
+		})
+	}
+	// The session goes even when it could not be read first.
+	e := newEnv(t)
+	who := e.officer()
+	e.exec(`ALTER TABLE team_permissions RENAME TO team_permissions_away`)
+	expectStatus(t, "logout", e.post("/auth/logout", nil, who), 303)
+	if n := e.scalar(`SELECT count(*) FROM sessions WHERE id = ?`, auth.SHA256Hex(who.cookie.Value)); n != int64(0) {
+		t.Error("the session was left behind")
+	}
+}
+
+// An invite sign-in is completed only with the token from the link.
+func TestInviteSignInNeedsTheLinkToken(t *testing.T) {
+	signIn := func(e *testEnv, query, cookie, value string) string {
+		r := e.get("/auth/login?"+query, anon)
+		loc, _ := url.Parse(r.Header.Get("Location"))
+		cs := setCookies(r)
+		for _, c := range cs {
+			if c.Name == cookie {
+				c.Value = value
+			}
+		}
+		return e.get("/auth/callback?code=good-code&state="+loc.Query().Get("state"), actor{cookies: cs}).Header.Get("Location")
+	}
+	e := discordEnv(t, `{"id":"300000000000000001","username":"newbie"}`, nil)
+	token := linkInvite(t, e, "cohort-fall-2026", "newbie@uw.example")
+	if to := signIn(e, "launchpad="+token, lpInviteCookieName, auth.SHA256Hex(token)); to != "/launchpad/join?error=invalid" {
+		t.Errorf("Launchpad, another value → %s", to)
+	}
+	if to := signIn(e, "launchpad="+token, lpInviteCookieName, token); to != "/launchpad" {
+		t.Errorf("Launchpad, the token → %s", to)
+	}
+	e = discordEnv(t, `{"id":"`+inviteeID+`","username":"alex"}`, nil)
+	token = e.mustOK(e.post("/api/invites", inviteBody("link"), e.director())).str("token")
+	if to := signIn(e, "invite="+token, inviteCookieName, auth.SHA256Hex(token)); to != "/onboarding?unavailable=1" {
+		t.Errorf("officer, another value → %s", to)
+	}
+	if to := signIn(e, "invite="+token, inviteCookieName, token); to != "/onboarding" {
+		t.Errorf("officer, the token → %s", to)
 	}
 }

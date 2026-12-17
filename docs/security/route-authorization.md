@@ -283,7 +283,7 @@ A callback can be publicly routable but still require the session/state shown in
 | `DELETE /mcp` | `mcpNoStream` ([mcp.go](../../server/internal/api/mcp.go)) | [routes.go](../../server/internal/api/routes.go) | Public | none | Always 405 (no SSE/session data or side effects); bearer not required for rejection. |
 | `GET /auth/login` | `authLogin` ([authroutes.go](../../server/internal/api/authroutes.go)) | [routes.go](../../server/internal/api/routes.go) | Public | none | Starts Discord state/PKCE; invite/portal markers select login flow, not officer authority. |
 | `GET /auth/callback` | `authCallback` ([authroutes.go](../../server/internal/api/authroutes.go)) | [routes.go](../../server/internal/api/routes.go) | OAuth state/code | none before login | Discord identity verified with PKCE; existing active officer/valid ID-bound invite OR independent portal invitation/account; creates corresponding session. |
-| `POST /auth/logout` | `authLogout` ([authroutes.go](../../server/internal/api/authroutes.go)) | [routes.go](../../server/internal/api/routes.go) | Public (optional S) | none | Deletes only current officer session hash; clears cookie; constrained local redirect. |
+| `POST /auth/logout` | `authLogout` ([authroutes.go](../../server/internal/api/authroutes.go)) | [routes.go](../../server/internal/api/routes.go) | Public (optional S) | none | Deletes only current officer session hash, else an error; then clears cookie; constrained local redirect. |
 
 ### Dynamic OPTIONS registrations
 
