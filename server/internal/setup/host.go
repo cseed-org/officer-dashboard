@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -290,11 +291,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		}
 	}
 
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
-	pl := hostfiles.NewPlanner(dir, owner)
+	pl := hostfiles.NewPlanner(dir, cmp.Or(deps.Owner, hostfiles.SystemOwner()))
 	for _, d := range append(append([]hostfiles.DirSpec{}, hostfiles.Dirs...), hostfiles.ManagedDir) {
 		pl.Dir(d.Path, d.Mode, d.Owner)
 	}
@@ -367,6 +364,10 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 			}
 		}
 	}
+	steps := map[string]string{
+		"discord-client-secret": "run scripts/setup discord, or ", "tunnel-token": "run scripts/setup apply, or ",
+		"backup-access-client-id": "run scripts/setup apply, or ", "backup-access-client-secret": "run scripts/setup apply, or ",
+	}
 	var planned []hostfiles.Secret
 	for _, s := range hostfiles.Secrets {
 		path := filepath.Join(dir, s.Path)
@@ -383,7 +384,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		}
 		planned = append(planned, hostfiles.Secret{
 			Path: s.Path, Value: value, Owner: s.Owner, Rotate: rotate[s.Name], Optional: optional,
-			Hint: hostSecretHint(s.Name),
+			Hint: steps[s.Name] + fmt.Sprintf("give %s with `scripts/setup host --secret %s=FILE`", s.Name, s.Name),
 		})
 	}
 	// The sign-in sync's token (hostfiles.AccessSyncToken): only its file is checked here,
@@ -457,17 +458,6 @@ func realValue(dir, file, key string) string {
 
 // sealingKeyName is the token sealing key's secret (hostfiles.Secrets).
 const sealingKeyName = "token-sealing-key"
-
-func hostSecretHint(name string) string {
-	hint := fmt.Sprintf("give %s with `scripts/setup host --secret %s=FILE`", name, name)
-	switch name {
-	case "discord-client-secret":
-		hint = "run scripts/setup discord, or " + hint
-	case "tunnel-token", "backup-access-client-id", "backup-access-client-secret":
-		hint = "run scripts/setup apply, or " + hint
-	}
-	return hint
-}
 
 func exists(path string) bool {
 	_, err := os.Lstat(path)

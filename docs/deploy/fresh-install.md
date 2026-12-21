@@ -275,11 +275,8 @@ approved image, and stores the Discord values. Each command is run twice: first 
 *You should see* a list of `create` lines for `.env`, `dashboard.env`, `backup.env`,
 `prod-image.env` and the `secrets/` folders, then several lines marked `missing`.
 
-**The `missing` lines are expected. Do nothing about them here.** Each comes with
-advice such as "pass --discord-client-id" or "give tunnel-token with `scripts/setup
-host --secret …`", and after writing it says to run `npx wrangler secret put
-BACKUP_BEARER_SECRET`. That advice is for the manual route. On this route, later steps
-fill each one:
+**The `missing` lines are expected.** The host command names the steps that fill
+them. Continue with the guided setup below.
 
 | `missing` line | Filled by |
 | --- | --- |
