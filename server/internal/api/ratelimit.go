@@ -266,9 +266,9 @@ func (s *Server) withRateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ok, wait := s.allowRoute(limitedRoute(r), r); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(retryAfter(wait)))
-			if p := cleanPath(r.URL.Path); p == "/oauth/token" || p == "/oauth/register" {
-				// The agent endpoints' 429 is no-store and readable by browser-based clients,
-				// like every other answer there.
+			if p := cleanPath(r.URL.Path); p == "/oauth/register" {
+				// Registration's 429 is no-store and readable by browser-based clients, like
+				// every other answer there. /oauth/token answers its own 429.
 				allowCORS(w)
 				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Too many requests; try again later"})
 				return
