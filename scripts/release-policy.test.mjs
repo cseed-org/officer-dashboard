@@ -54,7 +54,7 @@ test('every main push runs to the end, and an older one cannot take the main tag
   assert.notEqual(group({ ...main, sha: 'a' }), group({ ...main, sha: 'b' }), 'main runs never wait for or cancel each other');
   assert.deepEqual(ci.jobs.publish.concurrency, { group: 'publish-main', queue: 'max' }, 'one publish at a time, none dropped');
   const steps = ci.jobs.publish.steps;
-  assert.match(steps.find((step) => step.id === 'version').run, /git ls-remote --exit-code origin refs\/heads\/main/);
+  assert.match(steps.find((step) => step.id === 'version').run, /^head=\$\(git ls-remote --exit-code origin refs\/heads\/main\)\necho "newest=\$\(\[\[ "\$head" == "\$GITHUB_SHA"\* \]\] && echo true \|\| echo false\)"/m);
   assert.match(steps.find((step) => step.id === 'meta').with.tags, /type=raw,value=main,enable=\$\{\{ steps\.version\.outputs\.newest \}\}/);
 });
 
