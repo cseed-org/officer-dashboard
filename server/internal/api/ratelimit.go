@@ -270,6 +270,8 @@ func (s *Server) withRateLimit(next http.Handler) http.Handler {
 				// The agent endpoints' 429 is no-store and readable by browser-based clients,
 				// like every other answer there.
 				allowCORS(w)
+				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Too many requests; try again in a minute"})
+				return
 			} else if strings.HasPrefix(p, "/oauth/") {
 				w.Header().Set("Cache-Control", "no-store")
 			}
