@@ -1,5 +1,5 @@
 {
-  "internal/accesssync Service.pass": 249,
+  "internal/accesssync Service.pass": 232,
   "internal/api Ctx.eventsImport": 193,
   "internal/api Ctx.ingestLuma": 152,
   "internal/api Ctx.inviteCreate": 155,

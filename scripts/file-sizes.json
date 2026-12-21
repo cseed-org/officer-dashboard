@@ -2,7 +2,6 @@
   "scripts/setup": 1087,
   "server/cmd/dashboard-backup/main.go": 1617,
   "server/cmd/dashboard/main.go": 854,
-  "server/internal/accesssync/service.go": 846,
   "server/internal/accounting/reports.go": 1003,
   "server/internal/api/connections.go": 811,
   "server/internal/api/design.go": 1042,
