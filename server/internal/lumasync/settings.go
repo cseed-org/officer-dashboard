@@ -81,9 +81,9 @@ func (s *Service) entered(ctx context.Context, w *store.Queries, before string) 
 	case PlanPlus:
 		_, err = w.Conn().ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending)
 			SELECT e.id, 1 FROM events e LEFT JOIN luma_links l ON l.event_id = e.id
-			WHERE e.status = 'published' AND e.starts_at >= ? AND (e.luma_url IS NOT NULL OR e.luma_id IS NOT NULL)
+			WHERE e.status = 'published' AND e.starts_at IS NOT NULL AND e.starts_at_ms >= ? AND (e.luma_url IS NOT NULL OR e.luma_id IS NOT NULL)
 			  AND coalesce(l.no_luma, 0) = 0 AND l.luma_event_id IS NULL
-			ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL`, now.UTC().Format(time.RFC3339))
+			ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL`, now.UnixMilli())
 	}
 	return err
 }
@@ -91,14 +91,16 @@ func (s *Service) entered(ctx context.Context, w *store.Queries, before string) 
 // queueFree schedules a status read now of every recent event with a link: all of them, or
 // only those never read.
 func queueFree(ctx context.Context, w *store.Queries, now time.Time, all bool) error {
+	cutoff := now.Add(-afterFor).UnixMilli()
 	conflict := "DO NOTHING"
 	if all {
 		conflict = "DO UPDATE SET next_check_at = excluded.next_check_at"
 	}
 	_, err := w.Conn().ExecContext(ctx, `INSERT INTO luma_status(event_id, next_check_at)
 		SELECT e.id, ? FROM events e LEFT JOIN luma_links l ON l.event_id = e.id
-		WHERE e.luma_url IS NOT NULL AND coalesce(l.no_luma, 0) = 0 AND e.starts_at >= ?
-		ON CONFLICT(event_id) `+conflict, now.UnixMilli(), now.Add(-afterFor).UTC().Format(time.RFC3339))
+		WHERE e.luma_url IS NOT NULL AND coalesce(l.no_luma, 0) = 0
+		  AND ((e.starts_at IS NOT NULL AND e.starts_at_ms >= ?) OR (e.starts_at IS NULL AND e.updated_at > ?))
+		ON CONFLICT(event_id) `+conflict, now.UnixMilli(), cutoff, cutoff)
 	return err
 }
 
