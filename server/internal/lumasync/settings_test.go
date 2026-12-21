@@ -1,9 +1,12 @@
 package lumasync
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"officerdashboard/internal/managed"
 	"officerdashboard/internal/store"
 )
 
@@ -27,5 +30,24 @@ func TestPlanSwitchQueuesLinkedEvents(t *testing.T) {
 		if e.scalar(`SELECT count(*) FROM luma_status WHERE event_id=? AND next_check_at IS NOT NULL`, id) != int64(1) {
 			t.Errorf("Free skipped %s event", id)
 		}
+	}
+}
+
+func TestWebhookCleanupFailureClearsRegistration(t *testing.T) {
+	e, mock := plusEnv(t)
+	e.s.d.Dir = managed.Dir{Path: t.TempDir()}
+	if err := e.s.RegisterWebhook(e.ctx, "", allowed, allowed); err != nil {
+		t.Fatal(err)
+	}
+	// The secret directory becomes inaccessible before replacement.
+	if err := os.WriteFile(filepath.Join(e.s.d.Dir.Path, "file"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	e.s.d.Dir.Path = filepath.Join(e.s.d.Dir.Path, "file")
+	if err := e.s.RegisterWebhook(e.ctx, "", allowed, allowed); err == nil || len(mock.Webhooks) != 0 {
+		t.Fatalf("expected cleanup failure after deletion, got %v with %d hooks", err, len(mock.Webhooks))
+	}
+	if e.scalar(`SELECT webhook_id FROM luma_settings`) != nil {
+		t.Error("deleted webhook still marked registered")
 	}
 }
