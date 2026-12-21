@@ -715,6 +715,20 @@ func (d *Drive) EnsureFolder(ctx context.Context, path []string) (string, error)
 	return parent, nil
 }
 
+// FindFolder returns the id EnsureFolder would for path, or "" when one of the folders is
+// missing. It creates nothing.
+func (d *Drive) FindFolder(ctx context.Context, path []string) (string, error) {
+	parent := d.rootID
+	for _, part := range path {
+		ids, err := d.findFolders(ctx, part, parent)
+		if err != nil || len(ids) == 0 {
+			return "", err
+		}
+		parent = ids[0]
+	}
+	return parent, nil
+}
+
 // FindChild returns the oldest untrashed item (file or folder) called name directly under
 // parentID, or nil when there is none.
 func (d *Drive) FindChild(ctx context.Context, parentID, name string) (*Entry, error) {
@@ -780,20 +794,56 @@ func (d *Drive) Put(ctx context.Context, in PutInput) (Stored, error) {
 	if err != nil {
 		return Stored{}, err
 	}
+	id, err := d.newFileID(ctx)
+	if err != nil {
+		return Stored{}, err
+	}
 	meta := struct {
+		ID      string   `json:"id,omitempty"`
 		Name    string   `json:"name"`
 		Parents []string `json:"parents"`
-	}{in.Filename, []string{parent}}
+	}{id, in.Filename, []string{parent}}
 	var f struct {
 		ID string `json:"id"`
 	}
-	if err := d.uploadJSON(ctx, http.MethodPost, "/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", meta, in.MimeType, in.Body, &f); err != nil {
+	err = d.uploadJSON(ctx, http.MethodPost, "/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id", meta, in.MimeType, in.Body, &f)
+	var ae *APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusConflict && d.holds(ctx, id, in.Body) {
+		f.ID, err = id, nil // an earlier try stored the file and only its answer was lost
+	}
+	if err != nil {
 		return Stored{}, err
 	}
 	if f.ID == "" {
 		return Stored{}, errors.New("Drive upload returned no file id")
 	}
 	return Stored{Storage: "drive", Key: f.ID, SizeBytes: int64(len(in.Body))}, nil
+}
+
+// newFileID asks Drive for the id of a file to create, so that a repeated create cannot make a
+// second file. "" when Drive refuses to give one: the upload then goes without.
+func (d *Drive) newFileID(ctx context.Context) (string, error) {
+	var out struct {
+		IDs []string `json:"ids"`
+	}
+	err := d.callJSON(ctx, http.MethodGet, "/drive/v3/files/generateIds?count=1&space=drive&type=files", nil, &out)
+	var ae *APIError
+	if errors.As(err, &ae) && !ae.retryable() {
+		return "", nil
+	}
+	if err != nil || len(out.IDs) == 0 {
+		return "", err
+	}
+	return out.IDs[0], nil
+}
+
+// holds reports whether Drive confirms that file id has these bytes.
+func (d *Drive) holds(ctx context.Context, id string, body []byte) bool {
+	var f struct {
+		SHA256 string `json:"sha256Checksum"`
+	}
+	err := d.callJSON(ctx, http.MethodGet, "/drive/v3/files/"+url.PathEscape(id)+"?fields=sha256Checksum&supportsAllDrives=true", nil, &f)
+	return err == nil && f.SHA256 == fmt.Sprintf("%x", sha256.Sum256(body))
 }
 
 // RootInfo describes the configured root folder.
@@ -949,15 +999,7 @@ func (d *Drive) UploadStream(ctx context.Context, folder []string, name, mimeTyp
 			if err == nil {
 				switch {
 				case res.StatusCode == http.StatusOK || res.StatusCode == http.StatusCreated:
-					defer res.Body.Close()
-					var w wireEntry
-					if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&w); err != nil {
-						return Entry{}, err
-					}
-					if offset+int64(len(part)) != size {
-						return Entry{}, errors.New("Drive finished the upload early")
-					}
-					return w.entry(), nil
+					return finished(res, start+n == size)
 				case res.StatusCode == http.StatusPermanentRedirect:
 					got, perr := committed(res)
 					if perr != nil {
@@ -966,10 +1008,18 @@ func (d *Drive) UploadStream(ctx context.Context, folder []string, name, mimeTyp
 					if got < offset {
 						return Entry{}, errors.New("Drive lost part of the upload")
 					}
-					offset = got
-					continue
+					if got > offset+int64(len(part)) {
+						return Entry{}, errors.New("Drive confirmed more of the upload than was sent")
+					}
+					if got > offset {
+						offset = got
+						continue
+					}
+					// Nothing new was kept: a failed try, or this would repeat without end.
+					err = netError{errors.New("no part of the chunk was kept")}
+				default:
+					err = apiError(res)
 				}
-				err = apiError(res)
 			}
 			if ctx.Err() != nil {
 				return Entry{}, ctx.Err()
@@ -988,12 +1038,28 @@ func (d *Drive) UploadStream(ctx context.Context, folder []string, name, mimeTyp
 				if got, perr := committed(res); perr == nil && got >= start && got <= start+n {
 					offset = got
 				}
+			} else if err == nil && (res.StatusCode == http.StatusOK || res.StatusCode == http.StatusCreated) {
+				return finished(res, start+n == size) // Drive had it all; only its answer was lost
 			} else if err == nil {
 				_ = apiError(res)
 			}
 		}
 	}
 	return Entry{}, errors.New("Drive did not confirm the upload")
+}
+
+// finished reads the file from Drive's answer to a completed resumable upload, which can only
+// follow the last chunk.
+func finished(res *http.Response, lastChunk bool) (Entry, error) {
+	defer res.Body.Close()
+	var w wireEntry
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&w); err != nil {
+		return Entry{}, err
+	}
+	if !lastChunk {
+		return Entry{}, errors.New("Drive finished the upload early")
+	}
+	return w.entry(), nil
 }
 
 // committed reads the byte count Drive confirms in a 308 answer to a resumable upload.

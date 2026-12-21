@@ -268,3 +268,62 @@ func TestSIGTERMCleansPlaintextAndRestartReclaimsAbandonedWork(t *testing.T) {
 		}
 	}
 }
+
+func TestKilledPublishAndStatusFilesAreReclaimed(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
+	outbox := driveOutboxDir()
+	if err := os.Mkdir(outbox, 0750); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path string) string {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("left behind"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	abandoned := []string{write(filepath.Join(dir, ".publish-1234")), write(filepath.Join(dir, ".backup-status-5678")), write(filepath.Join(outbox, ".publish-91011"))}
+	kept := []string{write(filepath.Join(dir, ".publish-notes")), write(filepath.Join(outbox, ".publish-notes")),
+		write(filepath.Join(outbox, "dashboard-2026-12.db.gz.age"))}
+	for _, path := range []string{filepath.Join(dir, ".publish-1415"), filepath.Join(outbox, ".publish-1415"), filepath.Join(outbox, "backup-1415")} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		kept = append(kept, path)
+	}
+	link := filepath.Join(outbox, ".publish-1213")
+	if err := os.Symlink(kept[0], link); err != nil {
+		t.Fatal(err)
+	}
+	if err := locked(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range abandoned {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("%s was not reclaimed", filepath.Base(path))
+		}
+	}
+	for _, path := range append(kept, link) {
+		if _, err := os.Lstat(path); err != nil {
+			t.Errorf("%s was removed", filepath.Base(path))
+		}
+	}
+	// An unusable outbox never stops the backup itself.
+	if err := os.RemoveAll(outbox); err != nil {
+		t.Fatal(err)
+	}
+	write(outbox)
+	if err := locked(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// Nor does a temporary file that cannot be removed (root can always remove it).
+	write(filepath.Join(dir, ".publish-1617"))
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(dir, 0700) }()
+	if err := locked(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+}

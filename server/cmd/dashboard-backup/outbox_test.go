@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -172,10 +173,11 @@ type fakeSink struct {
 	chunks    map[string][][]byte
 	kinds     map[string]string
 	promoted  []string
+	now       func() time.Time
 }
 
 func newFakeSink() *fakeSink {
-	return &fakeSink{chunks: map[string][][]byte{}, kinds: map[string]string{}}
+	return &fakeSink{chunks: map[string][][]byte{}, kinds: map[string]string{}, now: time.Now}
 }
 
 func (f *fakeSink) handler() http.Handler {
@@ -201,7 +203,7 @@ func (f *fakeSink) handler() http.Handler {
 		case r.Method == http.MethodPost && r.URL.Path == "/snapshots":
 			var m snapshot
 			json.NewDecoder(r.Body).Decode(&m)
-			m.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+			m.CreatedAt = f.now().UTC().Format(time.RFC3339)
 			f.snapshots = append(f.snapshots, m)
 			f.kinds[m.ID] = m.Kind
 			fmt.Fprint(w, "{}")
@@ -495,5 +497,200 @@ func TestScheduledLeavesABackupStatusNote(t *testing.T) {
 	raw, _ := os.ReadFile(filepath.Join(dir, backupstatus.File))
 	if strings.Contains(string(raw), "synthetic-test-bearer") || strings.Contains(string(raw), identity.Recipient().String()) || strings.Contains(string(raw), dir) {
 		t.Fatalf("the note holds more than times: %s", raw)
+	}
+}
+
+// rejectOutboxPair sets a published pair aside, as the dashboard's uploader does with a
+// damaged one.
+func rejectOutboxPair(t *testing.T, period string) {
+	t.Helper()
+	for _, suffix := range []string{".db.gz.age", ".json"} {
+		path := filepath.Join(driveOutboxDir(), "dashboard-"+period+suffix)
+		if err := os.Rename(path, path+".rejected"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRejectedDriveSnapshotIsReplacedOncePerPeriod(t *testing.T) { //nolint:gocognit // one story per schedule, step by step
+	for _, schedule := range []backupcadence.Drive{backupcadence.DriveWeekly, backupcadence.DriveMonthly} {
+		t.Run(string(schedule), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
+			source := filepath.Join(dir, "snapshot.age")
+			if err := os.WriteFile(source, []byte("ciphertext"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+			if err := driveOutboxPublisher(schedule, now)(source); err != nil {
+				t.Fatal(err)
+			}
+			next := now.AddDate(0, 0, 1)
+			pair := filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now))
+			for _, suffix := range []string{".db.gz.age", ".json"} {
+				if err := os.Rename(pair+suffix, pair+suffix+".rejected"); err != nil {
+					t.Fatal(err)
+				}
+				if driveOutboxPublisher(schedule, next) != nil {
+					t.Fatalf("only the %s is set aside: nothing would be published, and the one replacement used up", suffix)
+				}
+				if err := os.Rename(pair+suffix+".rejected", pair+suffix); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rejectOutboxPair(t, schedule.Period(now))
+			replace := driveOutboxPublisher(schedule, next)
+			if replace == nil {
+				t.Fatal("the rejected snapshot is not replaced in this period")
+			}
+			if err := replace(source); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now)+".json")); err != nil {
+				t.Fatal(err)
+			}
+			if driveOutboxPublisher(schedule, next) != nil {
+				t.Fatal("replaced again while the replacement waits")
+			}
+			rejectOutboxPair(t, schedule.Period(now))
+			if driveOutboxPublisher(schedule, next) != nil {
+				t.Fatal("a cause that repeats must not be published at every backup")
+			}
+			later := now.AddDate(0, 1, 0)
+			if err := driveOutboxPublisher(schedule, later)(source); err != nil {
+				t.Fatal(err)
+			}
+			rejectOutboxPair(t, schedule.Period(later))
+			replace = driveOutboxPublisher(schedule, later)
+			if replace == nil {
+				t.Fatal("the next period has no replacement of its own")
+			}
+			if err := replace(source); err != nil {
+				t.Fatal(err)
+			}
+			if err := evictInactiveDriveOutbox(backupcadence.DriveOff); err != nil {
+				t.Fatal(err)
+			}
+			if driveOutboxPublisher(schedule, later) == nil {
+				t.Fatal("evicting the waiting replacement must allow publishing again")
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A backup that reached D1 but whose promotion or membership export failed: only the failed
+// work is tried again, at the next hour.
+func TestFailedFollowUpIsRetriedHourlyWithoutAnotherSnapshot(t *testing.T) { //nolint:gocognit // the whole backup loop, faked end to end
+	for _, tc := range []struct {
+		mode  backupcadence.D1Mode
+		fail  string // what fails the first two times
+		moved bool   // after the recovery, the daily backup moves to a later hour of the same day
+	}{
+		{backupcadence.D1Daily, "export", false},
+		{backupcadence.D1Daily, "export", true},
+		{backupcadence.D1SixHours, "export", false},
+		{backupcadence.D1SixHours, "promote", false},
+	} {
+		t.Run(fmt.Sprintf("%s %s moved=%v", tc.mode, tc.fail, tc.moved), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
+			db, err := openDB(dbPath(), "rwc")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("CREATE TABLE proof(value)"); err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
+			identity, err := age.GenerateX25519Identity() //nolint:staticcheck // backups refuse post-quantum recipients
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("BACKUP_AGE_RECIPIENT", identity.Recipient().String())
+			t.Setenv("BACKUP_BEARER_SECRET", "synthetic-test-bearer")
+			t.Setenv("BACKUP_MEMBERSHIP_API_TOKEN", "synthetic-membership-token")
+			t.Setenv("BACKUP_MEMBERSHIP_ACCOUNT_ID", "account")
+			t.Setenv("BACKUP_MEMBERSHIP_DATABASE_ID", "database")
+
+			start := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+			now := start
+			sink := newFakeSink()
+			sink.now = func() time.Time { return now }
+			var tries []time.Time
+			failing := func() bool {
+				tries = append(tries, now)
+				return len(tries) <= 2
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.fail == "promote" && strings.HasSuffix(r.URL.Path, "/promote") && failing() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				sink.handler().ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			t.Setenv("BACKUP_SINK_URL", server.URL)
+			transport := http.DefaultTransport
+			defer func() { http.DefaultTransport = transport }()
+			http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				body := "CREATE TABLE members(id);"
+				switch r.URL.Host {
+				case "api.cloudflare.com":
+					body = `{"success":true,"result":{"status":"complete","result":{"signed_url":"https://export.example.test/membership.sql"}}}`
+					if tc.fail == "export" && failing() {
+						body = `{"success":false}`
+					}
+				case "export.example.test":
+				default:
+					return transport.RoundTrip(r)
+				}
+				return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+			})
+
+			settings := backupcadence.Settings{D1Schedule: tc.mode, D1UTCHour: 12, DriveSchedule: backupcadence.DriveOff}
+			stop := errors.New("test finished")
+			end := start.Add(settings.D1().Interval())
+			last, daily := start, 1
+			if tc.moved {
+				last, daily = start.Add(3*time.Hour), 2
+			}
+			var alerts []string
+			err = runBackupLoop(func() (backupcadence.Settings, bool, error) {
+				if tc.moved && !now.Before(last) {
+					settings.D1UTCHour = 13
+				}
+				return settings, true, nil
+			},
+				func() time.Time { return now },
+				func(delay time.Duration) error {
+					if now = now.Add(delay); !now.Before(end) {
+						return stop
+					}
+					return nil
+				}, func(message string) { alerts = append(alerts, message) })
+			if !errors.Is(err, stop) {
+				t.Fatal(err)
+			}
+			if got, want := fmt.Sprint(tries), fmt.Sprint([]time.Time{start, start.Add(time.Hour), start.Add(2 * time.Hour)}); got != want {
+				t.Errorf("tries at %s, want %s", got, want)
+			}
+			kinds := map[string]int{}
+			for _, kind := range sink.kinds {
+				kinds[kind]++
+			}
+			if kinds["daily"] != daily || kinds["d1-weekly"] != 1 || len(sink.kinds) != daily+1 {
+				t.Errorf("stored %v, want %d daily and one membership export", kinds, daily)
+			}
+			if note, err := backupstatus.Read(dir); err != nil || note == nil || !note.LastSuccess.Equal(last) || !note.LastAttempt.Equal(last) {
+				t.Errorf("the status note is %+v, %v; want the backup at %v", note, err, last)
+			}
+			if len(alerts) != 1 {
+				t.Errorf("alerts %v, want one for the slot", alerts)
+			}
+		})
 	}
 }

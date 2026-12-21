@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -207,4 +208,27 @@ func TestRestoreSelectionAndNoOverwrite(t *testing.T) {
 	if err != nil || string(body) != "monthly copy" {
 		t.Fatalf("monthly content: %q, %v", body, err)
 	}
+}
+
+func TestListAndRestoreDoNotCreateFolders(t *testing.T) {
+	fake := drivefake.New()
+	drive := testDrive(fake)
+	ctx := context.Background()
+	check := func() {
+		t.Helper()
+		for _, kind := range []string{"daily", "weekly", "monthly"} {
+			if copies, err := List(ctx, drive, kind); err != nil || len(copies) != 0 {
+				t.Fatalf("list %s = %v, %v; want no copies", kind, copies, err)
+			}
+		}
+		if _, err := Restore(ctx, drive, RestoreOptions{Latest: true, Output: filepath.Join(t.TempDir(), "out.age")}); err == nil {
+			t.Fatal("restore without a copy succeeded")
+		}
+		if n := fake.Count(http.MethodPost, "/drive/v3/files"); n != 0 {
+			t.Fatalf("reading created %d folders", n)
+		}
+	}
+	check()
+	fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME})
+	check()
 }

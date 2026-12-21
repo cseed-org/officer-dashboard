@@ -35,14 +35,15 @@ func kindFolder(kind string) ([]string, func(string) bool, error) {
 	return nil, nil, fmt.Errorf("unknown backup kind %q (daily, weekly or monthly)", kind)
 }
 
-// List returns the backup copies of one kind, oldest first.
+// List returns the backup copies of one kind, oldest first. It only reads: a folder that does
+// not exist holds no copies.
 func List(ctx context.Context, store Store, kind string) ([]Backup, error) {
 	folder, match, err := kindFolder(kind)
 	if err != nil {
 		return nil, err
 	}
-	id, err := store.EnsureFolder(ctx, folder)
-	if err != nil {
+	id, err := store.FindFolder(ctx, folder)
+	if err != nil || id == "" {
 		return nil, err
 	}
 	entries, err := store.List(ctx, id)
