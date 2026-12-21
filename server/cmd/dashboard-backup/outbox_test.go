@@ -401,30 +401,8 @@ func TestDriveOutboxFailureKeepsD1(t *testing.T) {
 // The setup page reads when backups last succeeded from the note scheduled leaves beside
 // the database (PR 9): a success records it; a failure keeps it and records the attempt.
 func TestScheduledLeavesABackupStatusNote(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
-	db, err := sql.Open("sqlite3", dbPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("CREATE TABLE proof(value); INSERT INTO proof VALUES('present')"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	identity, err := age.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("BACKUP_AGE_RECIPIENT", identity.Recipient().String())
-	t.Setenv("BACKUP_BEARER_SECRET", "synthetic-test-bearer")
-	sink := newFakeSink()
-	server := httptest.NewServer(sink.handler())
-	defer server.Close()
-	t.Setenv("BACKUP_SINK_URL", server.URL)
-	discord := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	defer discord.Close()
-	t.Setenv("DISCORD_WEBHOOK_URL", discord.URL)
-
+	backupRig(t)
+	dir, recipient := filepath.Dir(dbPath()), os.Getenv("BACKUP_AGE_RECIPIENT")
 	before := time.Now().Add(-time.Second)
 	if err := scheduled(backupcadence.DefaultSettings().D1(), backupcadence.DriveMonthly, time.Now()); err != nil {
 		t.Fatal(err)
@@ -445,7 +423,7 @@ func TestScheduledLeavesABackupStatusNote(t *testing.T) {
 		t.Fatalf("after a failure: %+v %v", s, err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(dir, backupstatus.File))
-	if strings.Contains(string(raw), "synthetic-test-bearer") || strings.Contains(string(raw), identity.Recipient().String()) || strings.Contains(string(raw), dir) {
+	if strings.Contains(string(raw), "synthetic-test-bearer") || strings.Contains(string(raw), recipient) || strings.Contains(string(raw), dir) {
 		t.Fatalf("the note holds more than times: %s", raw)
 	}
 }
