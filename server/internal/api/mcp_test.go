@@ -530,6 +530,9 @@ func TestMCPArgumentChecks(t *testing.T) {
 	if _, isErr = toolCall(e, at, "list_events", map[string]any{}); isErr {
 		t.Fatal("list_events without arguments")
 	}
+	if text, isErr = toolCall(e, at, "list_events", map[string]any{"limit": nil, "when": nil}); isErr {
+		t.Fatalf("null optional arguments: %s", text)
+	}
 	// Files over the limit are refused with their size, before reaching the handler.
 	big := base64.StdEncoding.EncodeToString(make([]byte, 10*1024*1024+1))
 	if text, isErr = toolCall(e, at, "attach_receipt", map[string]any{"id": "req-0005", "filename": "x.pdf", "mimeType": "application/pdf", "contentBase64": big}); !isErr || !strings.Contains(text, "maximum is 10 MB") {

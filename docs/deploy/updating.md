@@ -252,7 +252,8 @@ That path is the tested one.
 Going back by approving an older commit (step 2 with an older SHA, then step 3) is
 possible but **has not been tested**, and it is only safe when no database change
 was made between the two versions. Database changes only go forward: an older version
-may not understand a database a newer one has changed. If you must go back across a
+may not understand a database a newer one has changed. It starts anyway and logs a warning
+that names the changes it does not know (`unknown_migrations`). If you must go back across a
 database change, the safe route is a restore from a backup taken before the update
 ([Updates and recovery](upgrade-existing.md)), which loses what was entered since.
 

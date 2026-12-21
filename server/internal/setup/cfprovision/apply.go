@@ -65,6 +65,8 @@ type Outputs struct {
 	UploadedWorker bool `json:"uploaded_worker,omitempty"`
 	// Done lists each completed step and the ID it created or fetched for.
 	Done []Done `json:"done"`
+	// Unconfirmed is the resource the run created but stopped before reading back as ok.
+	Unconfirmed *Done `json:"unconfirmed,omitempty"`
 	// Writes lists every write sent, with the API reference page its body follows.
 	Writes []Write `json:"writes"`
 	// Final is the plan after the run (empty if the run stopped before it).
@@ -141,7 +143,7 @@ type Reviewed struct {
 }
 
 // Preview reads the account and the host's secret files and returns what Apply would do
-// now, blockers included. It writes nothing and prints nothing.
+// now, blockers included. It changes nothing in Cloudflare and prints nothing.
 func (e *Engine) Preview(ctx context.Context) (Reviewed, error) {
 	e.tables = map[string]plan.Tables{}
 	if err := e.discover(ctx); err != nil {
@@ -193,8 +195,18 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 	}
 	for i, s := range ap.Steps {
 		fmt.Fprintf(e.out, "\n[%d/%d] %s\n", i+1, len(ap.Steps), s.Title)
+		// The read-back of the step before may have failed on something this one uses.
+		for _, a := range plan.Diff(e.d, e.o) {
+			if slices.Contains(s.Needs, a.ID) && a.Kind != plan.OK {
+				return e.outputs, fmt.Errorf("%s: not started, because %s %q is %s now%s; run setup again", s.Title, a.Resource, a.Name, a.Kind, firstDetail(a))
+			}
+		}
 		id, err := e.run(ctx, s)
 		if err != nil {
+			// These two steps name a resource that was there before.
+			if id != "" && s.Kind != StepPolicyInclude && s.Kind != StepTunnelToken {
+				e.outputs.Unconfirmed = &Done{Step: s.Title, ID: id}
+			}
 			return e.outputs, err
 		}
 		e.outputs.Done = append(e.outputs.Done, Done{Step: s.Title, ID: id})
@@ -341,7 +353,13 @@ func (e *Engine) facts(ctx context.Context, actions []plan.Action) (Facts, error
 	if f.PendingRestores, err = pendingRestores(e.opt.StateDir); err != nil {
 		return f, err
 	}
-	f.RateLimitRules, f.RateLimitUnknown = e.rateLimitRules(ctx)
+	// The record of an unchecked write that turns out to have done no damage is done with.
+	f.PendingRestores = slices.DeleteFunc(f.PendingRestores, func(file string) bool {
+		return e.undamaged(ctx, file) && os.Remove(file) == nil
+	})
+	if e.o.Zone.ID != "" {
+		f.RateLimitRules, f.RateLimitUnknown = e.rateLimitRules(ctx)
+	}
 	for _, a := range actions {
 		if a.ID == plan.SignInPolicyID && a.Kind == plan.Create {
 			if f.SignInPolicyShared, err = e.signInShared(ctx); err != nil {
@@ -529,7 +547,11 @@ func (e *Engine) readErr(perm, method, path string, err error) error {
 // actions the same step fulfils) must be ok too.
 func (e *Engine) verify(ctx context.Context, s Step, createdID string, also ...string) error {
 	if err := e.discover(ctx); err != nil {
-		return fmt.Errorf("%s: the write succeeded, but reading it back failed: %w", s.Title, err)
+		what := ""
+		if createdID != "" {
+			what = " of " + createdID
+		}
+		return fmt.Errorf("%s: the write%s succeeded, but reading it back failed: %w", s.Title, what, err)
 	}
 	actions := plan.Diff(e.d, e.o)
 	for _, a := range actions {
@@ -590,8 +612,9 @@ func (e *Engine) keepSecret(ctx context.Context, sec Secret, recovery string) er
 // are optional; session_duration "Must be in the format `300ms` or `2h45m`.")
 // The reference does not say whether a PUT resets the fields it omits, so the body is a
 // read-modify-write: every documented writable field the organization has now, with
-// session_duration set. Every field is compared before and after; a difference is saved
-// with its old value to a restore record, which stops later runs until it is dealt with.
+// session_duration set. The old values are saved to a restore record before the write,
+// and every field is compared after it; a difference keeps a record, which stops later
+// runs until it is dealt with.
 func (e *Engine) session(ctx context.Context, s Step) error {
 	path := e.accountPath("/access/organizations")
 	before, err := e.rawObject(ctx, "Access: Organizations Read", path)
@@ -638,26 +661,37 @@ func writable(obj map[string]json.RawMessage, fields []string) map[string]json.R
 // readModifyWrite PUTs body to path, reads the object back and compares it with before,
 // ignoring the keys this write is meant to change (skip; the first is the one it sets).
 // Any other change is printed with its old value and saved to a restore record; every
-// later run refuses to start while that record exists.
+// later run refuses to start while that record exists. A write that could not be checked
+// leaves its record too, which the next run compares with Cloudflare first (undamaged).
 func (e *Engine) readModifyWrite(ctx context.Context, s Step, path, readPerm, writePerm, ref, record string,
 	before, body map[string]json.RawMessage, skip ...string) error {
 	read := func() (map[string]json.RawMessage, error) { return e.rawObject(ctx, readPerm, path) }
-	if _, err := e.modifyAndCompare(ctx, s, path, read, writePerm, ref, record, before, body, skip...); err != nil {
+	after, saved, err := e.modifyAndCompare(ctx, s, path, read, writePerm, ref, record, before, body, skip...)
+	if err != nil {
+		return err
+	}
+	if k := skip[0]; jsonEqual(after[k], before[k]) && !jsonEqual(body[k], before[k]) {
+		return &VerifyError{Step: s.Title, Expected: k + " set to " + string(body[k]), Got: []string{
+			fmt.Sprintf("%s: still %s", k, orMissing(after[k])), "old values saved to " + saved + "; the next run compares them with Cloudflare and stops if anything is still wrong"}}
+	}
+	if err := os.Remove(saved); err != nil {
 		return err
 	}
 	return e.verify(ctx, s, "")
 }
 
 // modifyAndCompare is readModifyWrite without the plan check at its end: it PUTs body,
-// reads the object back with read and returns it once nothing but the skip keys changed.
+// reads the object back with read and returns it once nothing but the skip keys changed,
+// with the record of the old values for the caller to remove.
 func (e *Engine) modifyAndCompare(ctx context.Context, s Step, path string, read func() (map[string]json.RawMessage, error), writePerm, ref, record string,
-	before, body map[string]json.RawMessage, skip ...string) (map[string]json.RawMessage, error) {
-	if err := e.send(ctx, s, "PUT", path, ref, writePerm, body, nil); err != nil {
-		return nil, err
+	before, body map[string]json.RawMessage, skip ...string) (map[string]json.RawMessage, string, error) {
+	saved, err := e.savedPut(ctx, s, path, ref, writePerm, record, before, body, skip[0], body)
+	if err != nil {
+		return nil, "", err
 	}
 	after, err := read()
 	if err != nil {
-		return nil, fmt.Errorf("%s: the write succeeded, but reading it back failed: %w", s.Title, err)
+		return nil, "", fmt.Errorf("%s: the write succeeded, but reading it back failed (old values saved to %s): %w", s.Title, saved, err)
 	}
 	changed, added := changedKeys(before, after, skip...)
 	for _, k := range added {
@@ -670,13 +704,35 @@ func (e *Engine) modifyAndCompare(ctx context.Context, s Step, path string, read
 			got = append(got, fmt.Sprintf("  %s: was %s, now %s", k, orMissing(before[k]), orMissing(after[k])))
 		}
 		if ferr != nil {
-			got = append(got, "the restore record could not be saved ("+ferr.Error()+"); copy the old values above")
+			got = append(got, "the list of changes could not be saved ("+ferr.Error()+"); the old values are in "+saved)
 		} else {
 			got = append(got, "old values saved to "+file+"; setup will not run again until you restore them and delete that file")
+			_ = os.Remove(saved)
 		}
-		return nil, &VerifyError{Step: s.Title, Expected: "only " + skip[0] + " to change", Got: got}
+		return nil, "", &VerifyError{Step: s.Title, Expected: "only " + skip[0] + " to change", Got: got}
 	}
-	return after, nil
+	return after, saved, nil
+}
+
+// savedPut saves before to a restore record, then PUTs body, which changes key to its value
+// in want. It returns the record for the caller to remove once the read-back is clean. A
+// refused write changed nothing, so its record is removed here; one without a clear answer
+// keeps it.
+func (e *Engine) savedPut(ctx context.Context, s Step, path, ref, perm, record string, before, want map[string]json.RawMessage, key string, body any) (string, error) {
+	file, err := e.saveRestore(record+unchecked, path, before, want, []string{key})
+	if err != nil {
+		return "", fmt.Errorf("%s: the old values could not be saved first, so nothing was sent: %w", s.Title, err)
+	}
+	err = e.send(ctx, s, "PUT", path, ref, perm, body, nil)
+	var uncertain *UncertainError
+	switch {
+	case err == nil:
+		return file, nil
+	case errors.As(err, &uncertain):
+		return "", fmt.Errorf("old values saved to %s: %w", file, err)
+	}
+	_ = os.Remove(file)
+	return "", err
 }
 
 func orMissing(v json.RawMessage) string {
@@ -689,26 +745,33 @@ func orMissing(v json.RawMessage) string {
 // restorePrefix names restore records in Options.StateDir.
 const restorePrefix = "cloudflare-restore-"
 
+// unchecked ends the resource name of a record saved before a write: its changed keys are
+// the ones setup meant to change, not damage.
+const unchecked = "-unchecked"
+
+type restoreChange struct {
+	Before json.RawMessage `json:"before"`
+	After  json.RawMessage `json:"after"`
+}
+
+type restoreRecord struct {
+	Resource string                     `json:"resource"`
+	Path     string                     `json:"path"`
+	SavedAt  string                     `json:"saved_at"`
+	Changed  map[string]restoreChange   `json:"changed"`
+	Before   map[string]json.RawMessage `json:"before"`
+}
+
 // saveRestore writes the old values of the changed keys, and the whole object as it was,
 // to a restore record in the state directory (mode 0600; settings only, no secret).
 func (e *Engine) saveRestore(record, path string, before, after map[string]json.RawMessage, changed []string) (string, error) {
 	if e.opt.StateDir == "" {
 		return "", errors.New("no state directory")
 	}
-	type change struct {
-		Before json.RawMessage `json:"before"`
-		After  json.RawMessage `json:"after"`
-	}
 	now := time.Now().UTC()
-	rec := struct {
-		Resource string                     `json:"resource"`
-		Path     string                     `json:"path"`
-		SavedAt  string                     `json:"saved_at"`
-		Changed  map[string]change          `json:"changed"`
-		Before   map[string]json.RawMessage `json:"before"`
-	}{Resource: record, Path: path, SavedAt: now.Format(time.RFC3339), Changed: map[string]change{}, Before: before}
+	rec := restoreRecord{Resource: record, Path: path, SavedAt: now.Format(time.RFC3339), Changed: map[string]restoreChange{}, Before: before}
 	for _, k := range changed {
-		rec.Changed[k] = change{Before: before[k], After: after[k]}
+		rec.Changed[k] = restoreChange{Before: before[k], After: after[k]}
 	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
@@ -732,6 +795,38 @@ func pendingRestores(dir string) ([]string, error) {
 	}
 	sort.Strings(files)
 	return files, nil
+}
+
+// undamaged reports whether file is the record of an unchecked write and Cloudflare now
+// shows the object as it was before that write, or with only the change setup meant.
+func (e *Engine) undamaged(ctx context.Context, file string) bool {
+	raw, err := os.ReadFile(file)
+	var rec restoreRecord
+	if err != nil || json.Unmarshal(raw, &rec) != nil || !strings.HasSuffix(rec.Resource, unchecked) {
+		return false
+	}
+	var live map[string]json.RawMessage
+	i := strings.LastIndex(rec.Path, "/")
+	switch {
+	case i > 0 && strings.HasSuffix(rec.Path[:i], "/policies"):
+		live, err = e.rawPolicy(ctx, signInTarget{listPath: rec.Path[:i], pol: plan.Policy{ID: stringField(rec.Before, "id")}})
+	case rec.Path == e.tunnelConfigPath():
+		live, err = e.tunnelConfig(ctx)
+	default:
+		live, err = e.rawObject(ctx, "", rec.Path)
+	}
+	if err != nil {
+		return false
+	}
+	meant := []string{"updated_at"}
+	for k, c := range rec.Changed {
+		if !jsonEqual(live[k], c.Before) && !jsonEqual(live[k], c.After) {
+			return false
+		}
+		meant = append(meant, k)
+	}
+	changed, _ := changedKeys(rec.Before, live, meant...)
+	return len(changed) == 0
 }
 
 // idp: POST /accounts/{account_id}/access/identity_providers
@@ -934,6 +1029,8 @@ func (e *Engine) createApp(ctx context.Context, s Step) (string, error) {
 			return "", &ShapeError{Step: s.Title, Missing: "the policy id", Recovery: "Run setup again: it reuses an unused policy with this name"}
 		}
 		polID = r.ID
+		// The policy exists from here: until the application does too, a failure names it.
+		e.outputs.Unconfirmed = &Done{Step: "create reusable policy " + spec.Policy.Name, ID: polID}
 		// Read the policy back before an application depends on it.
 		id, problem, err := e.reusablePolicy(ctx, spec)
 		if err != nil {
@@ -975,6 +1072,7 @@ func (e *Engine) createApp(ctx context.Context, s Step) (string, error) {
 		"Access: Apps Edit", body, &r); err != nil {
 		return "", err
 	}
+	e.outputs.Unconfirmed = nil
 	// From here the application exists. A bypass application that is not exactly what
 	// setup asked for may open the dashboard, and setup cannot delete it, so any failure
 	// now leads with what the person must check.
@@ -1129,6 +1227,10 @@ func (e *Engine) fetchTunnelToken(ctx context.Context, s Step, id string) error 
 	return e.keepSecret(ctx, Secret{Name: SecretTunnelToken, ResourceID: id, Value: tok}, tunnelRecovery(e.d.Tunnel.Name))
 }
 
+func (e *Engine) tunnelConfigPath() string {
+	return e.accountPath("/cfd_tunnel/" + url.PathEscape(e.o.Tunnel.ID) + "/configurations")
+}
+
 // tunnelConfig reads the tunnel's whole remote configuration, keeping every field.
 // GET /accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations
 // https://developers.cloudflare.com/api/resources/zero_trust/subresources/tunnels/subresources/cloudflared/subresources/configurations/methods/get/
@@ -1137,7 +1239,7 @@ func (e *Engine) fetchTunnelToken(ctx context.Context, s Step, id string) error 
 // the doc name that has never had a connection (one left by an interrupted run).
 func (e *Engine) tunnelConfig(ctx context.Context) (map[string]json.RawMessage, error) {
 	id := e.o.Tunnel.ID
-	path := e.accountPath("/cfd_tunnel/" + url.PathEscape(id) + "/configurations")
+	path := e.tunnelConfigPath()
 	var res struct {
 		Config map[string]json.RawMessage `json:"config"`
 	}
@@ -1184,7 +1286,8 @@ func (e *Engine) neverConnected(ctx context.Context, id string) (bool, error) {
 }
 
 // route adds the dashboard's ingress rule, keeping every other rule, every other config
-// field and the catch-all last.
+// field and the catch-all last. It goes before a wildcard that covers the hostname:
+// cloudflared uses the first rule that matches.
 // PUT /accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations {"config": {…}}
 // https://developers.cloudflare.com/api/resources/zero_trust/subresources/tunnels/subresources/cloudflared/subresources/configurations/methods/update/
 // ("Replaces the configuration for a remotely managed Cloudflare Tunnel, including its
@@ -1192,7 +1295,7 @@ func (e *Engine) neverConnected(ctx context.Context, id string) (bool, error) {
 // originRequest}). The catch-all {"service":"http_status:404"} is the API guide's
 // https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel-api/
 func (e *Engine) route(ctx context.Context, s Step) error {
-	path := e.accountPath("/cfd_tunnel/" + url.PathEscape(e.o.Tunnel.ID) + "/configurations")
+	path := e.tunnelConfigPath()
 	cfg, err := e.tunnelConfig(ctx)
 	if err != nil {
 		return err
@@ -1210,7 +1313,13 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 	case len(ingress) == 0:
 		next = []map[string]json.RawMessage{ours, catchAll}
 	case isCatchAll(ingress[len(ingress)-1]):
-		next = append(append(append(next, ingress[:len(ingress)-1]...), ours), ingress[len(ingress)-1])
+		at := slices.IndexFunc(ingress, func(r map[string]json.RawMessage) bool {
+			return plan.Ingress{Hostname: stringField(r, "hostname")}.WildcardCovers(e.d.Hostname) // whatever its path
+		})
+		if at < 0 {
+			at = len(ingress) - 1
+		}
+		next = slices.Insert(slices.Clone(ingress), at, ours)
 	default:
 		return &RejectedError{Step: s.Title, Method: "PUT", Path: path, Cause: "the tunnel's last ingress rule is not a catch-all; setup will not edit routes it does not understand"}
 	}
@@ -1224,22 +1333,23 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 		newCfg[k] = v
 	}
 	newCfg["ingress"] = next
+	wantIngress, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
 	// The GET and this PUT are milliseconds apart and the PUT carries no version
 	// precondition (none is documented), so an edit made in the dashboard in between
 	// would be lost. That risk is accepted; the read-back below catches it for every key
 	// the GET returned.
-	if err := e.send(ctx, s, "PUT", path,
+	saved, err := e.savedPut(ctx, s, path,
 		"https://developers.cloudflare.com/api/resources/zero_trust/subresources/tunnels/subresources/cloudflared/subresources/configurations/methods/update/",
-		"Cloudflare Tunnel Edit", map[string]any{"config": newCfg}, nil); err != nil {
+		"Cloudflare Tunnel Edit", "tunnel-configuration", cfg, map[string]json.RawMessage{"ingress": wantIngress}, "ingress", map[string]any{"config": newCfg})
+	if err != nil {
 		return err
 	}
 	after, err := e.tunnelConfig(ctx)
 	if err != nil {
-		return fmt.Errorf("%s: the write succeeded, but reading it back failed: %w", s.Title, err)
-	}
-	if !jsonEqual(after["ingress"], next) {
-		return &VerifyError{Step: s.Title, ResourceID: e.o.Tunnel.ID, Expected: "the previous routes in order, with " + e.d.Hostname + " added before the catch-all",
-			Got: []string{"ingress " + string(after["ingress"])}}
+		return fmt.Errorf("%s: the write succeeded, but reading it back failed (old values saved to %s): %w", s.Title, saved, err)
 	}
 	// A key Cloudflare adds on its own (a fresh tunnel's warp-routing default, say) is
 	// reported, not failed; a key that was there before must be unchanged.
@@ -1247,12 +1357,19 @@ func (e *Engine) route(ctx context.Context, s Step) error {
 	for _, k := range added {
 		fmt.Fprintf(e.out, "  note: Cloudflare now also returns config.%s = %s\n", k, after[k])
 	}
+	if !jsonEqual(after["ingress"], next) {
+		changed = append(changed, "ingress")
+	}
 	if len(changed) > 0 {
 		got := []string{}
 		for _, k := range changed {
 			got = append(got, fmt.Sprintf("config.%s: was %s, now %s", k, orMissing(cfg[k]), orMissing(after[k])))
 		}
-		return &VerifyError{Step: s.Title, ResourceID: e.o.Tunnel.ID, Expected: "only the ingress rules to change", Got: got}
+		got = append(got, "old values saved to "+saved+"; the next run compares them with Cloudflare and stops if anything is still wrong")
+		return &VerifyError{Step: s.Title, ResourceID: e.o.Tunnel.ID, Expected: "the previous routes in order, with " + e.d.Hostname + " added before the catch-all or the wildcard that covers it, and nothing else to change", Got: got}
+	}
+	if err := os.Remove(saved); err != nil {
+		return err
 	}
 	return e.verify(ctx, s, "")
 }
