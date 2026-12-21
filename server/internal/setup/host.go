@@ -1,7 +1,6 @@
 package setup
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -200,6 +199,12 @@ func (e usageError) Error() string { return e.msg }
 
 func usagef(format string, a ...any) error { return usageError{fmt.Sprintf(format, a...)} }
 
+// hostSecretSteps names the setup step that writes a secret, ahead of its --secret hint.
+var hostSecretSteps = map[string]string{
+	"discord-client-secret": "run scripts/setup discord, or ", "tunnel-token": "run scripts/setup apply, or ",
+	"backup-access-client-id": "run scripts/setup apply, or ", "backup-access-client-secret": "run scripts/setup apply, or ",
+}
+
 // planHost plans the host files from in. It reads the deploy directory and writes
 // nothing; generatedBearer says the plan holds a backup bearer made now.
 func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool, err error) {
@@ -291,7 +296,11 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		}
 	}
 
-	pl := hostfiles.NewPlanner(dir, cmp.Or(deps.Owner, hostfiles.SystemOwner()))
+	owner := deps.Owner
+	if owner == nil {
+		owner = hostfiles.SystemOwner()
+	}
+	pl := hostfiles.NewPlanner(dir, owner)
 	for _, d := range append(append([]hostfiles.DirSpec{}, hostfiles.Dirs...), hostfiles.ManagedDir) {
 		pl.Dir(d.Path, d.Mode, d.Owner)
 	}
@@ -364,10 +373,6 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 			}
 		}
 	}
-	steps := map[string]string{
-		"discord-client-secret": "run scripts/setup discord, or ", "tunnel-token": "run scripts/setup apply, or ",
-		"backup-access-client-id": "run scripts/setup apply, or ", "backup-access-client-secret": "run scripts/setup apply, or ",
-	}
 	var planned []hostfiles.Secret
 	for _, s := range hostfiles.Secrets {
 		path := filepath.Join(dir, s.Path)
@@ -384,7 +389,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		}
 		planned = append(planned, hostfiles.Secret{
 			Path: s.Path, Value: value, Owner: s.Owner, Rotate: rotate[s.Name], Optional: optional,
-			Hint: steps[s.Name] + fmt.Sprintf("give %s with `scripts/setup host --secret %s=FILE`", s.Name, s.Name),
+			Hint: hostSecretSteps[s.Name] + fmt.Sprintf("give %s with `scripts/setup host --secret %s=FILE`", s.Name, s.Name),
 		})
 	}
 	// The sign-in sync's token (hostfiles.AccessSyncToken): only its file is checked here,
