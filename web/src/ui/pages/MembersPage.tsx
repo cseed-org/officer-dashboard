@@ -322,11 +322,10 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
       setStatus(
         d.connected ? "Sync complete." : "Server credentials are not set.",
       );
-      setTick((t) => t + 1);
     } catch (e) {
       setSyncFailure((e as Error).message);
-      setTick((t) => t + 1);
     } finally {
+      setTick((t) => t + 1);
       setSyncing(false);
     }
   }
@@ -359,16 +358,8 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
       <div class="members-page tidy tidy-people">
       <Figures officers={data ? data.officers.length : waiting ? undefined : null} version={tick} />
       {waiting ? <Loading rows={6} label="Loading members" /> : <>
-      {status && (
-        <p role="status" class="notice members-notice">
-          {status}
-        </p>
-      )}
-      {syncFailure && (
-        <p role="alert" class="notice notice--negative members-notice">
-          {syncFailure}
-        </p>
-      )}
+      {status && <p role="status" class="notice members-notice">{status}</p>}
+      {syncFailure && <p role="alert" class="notice notice--negative members-notice">{syncFailure}</p>}
       {admin.notice}
       {!!data?.unfinishedRemovals && !admin.notice && (
         <div class="notice notice--attention members-notice members-outcome" data-unfinished-removals>

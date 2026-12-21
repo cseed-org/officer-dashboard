@@ -563,18 +563,7 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 		return res, err
 	}
 	index := &guestIndex{map[string]*guestRow{}, map[string]*guestRow{}, map[string]*guestRow{}}
-	for _, g := range stored {
-		index.put(g)
-	}
-	for _, g := range stored {
-		for _, r := range g.all() {
-			// An earlier release kept the spaces around an id. Two rows can't have the same one.
-			if id := strings.TrimSpace(deref(r.GuestID)); id != "" && index.guest[id] == nil {
-				delete(index.guest, *r.GuestID)
-				r.GuestID, index.guest[id] = &id, g
-			}
-		}
-	}
+	index.load(stored)
 	guests, res.Erased, err = q.withoutErased(ctx, guests)
 	if err != nil {
 		return res, err
