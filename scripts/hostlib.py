@@ -44,20 +44,6 @@ def dotenv(path):
     return result
 
 
-def logical(path):
-    """path made absolute as the shell names it: a relative one joins $PWD when that names the
-    current directory, since getcwd() resolves symbolic links (cd /opt/dash/server/deploy with
-    /opt/dash -> /srv/dash gives /srv/dash/... there); else os.path.abspath."""
-    path = os.fspath(path)
-    pwd = os.environ.get('PWD', '')
-    try:
-        if not os.path.isabs(path) and os.path.isabs(pwd) and os.path.samefile(pwd, '.'):
-            return os.path.normpath(os.path.join(pwd, path))
-    except OSError:
-        pass
-    return os.path.abspath(path)
-
-
 def persist(path, value, mode=None):
     """Atomically replace path with value; mode=None keeps the process umask's default."""
     temporary = path.with_name(path.name + '.next')
