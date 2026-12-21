@@ -421,8 +421,8 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   while it stands. **Register webhook**
   makes Luma post `event.updated`, `event.canceled`, `guest.registered` and `guest.updated` to
   `POST /api/hooks/luma`, signed with a secret saved as `luma-webhook-secret`; deliveries are
-  verified, deduplicated by `Webhook-Id` and by signed time and content, and older than 5 minutes
-  refused; off Plus (or without a key) they change nothing. An update made on
+  verified, deduplicated by `Webhook-Id` and by signed time and content (remembered for 7 days),
+  and older than 5 minutes refused; off Plus (or without a key) they change nothing. An update made on
   Luma applies unless the dashboard's edit is newer or still waits to be sent. A cancellation on
   Luma goes by its time alone: it applies unless an edit here is newer. Every case is in the
   event's history. The event page lists the guests with approve and decline; guests are

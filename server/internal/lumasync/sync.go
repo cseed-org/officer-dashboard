@@ -24,6 +24,9 @@ const (
 	retryPush  = 10 * time.Minute
 	passEvery  = time.Minute
 	perPass    = 20
+	// keepHooks is how long a webhook delivery is remembered: far past the 5 minutes a signature
+	// is good for, as Luma may send a delivery again with a new signature.
+	keepHooks = 7 * 24 * time.Hour
 )
 
 // NextCheck is when to read an event again, or zero to stop.
@@ -60,8 +63,13 @@ func (s *Service) run(ctx context.Context) {
 	}
 }
 
-// Pass sends pending Plus changes and reads the statuses that are due.
+// Pass sends pending Plus changes, reads the statuses that are due and forgets old deliveries.
 func (s *Service) Pass(ctx context.Context) {
+	if err := s.d.DB.Write(ctx, func(w *store.Queries) error {
+		return w.Exec(ctx, `DELETE FROM luma_webhook_events WHERE received_at < ?`, s.ms()-keepHooks.Milliseconds())
+	}); err != nil {
+		s.d.Log.Warn("luma: deleting old webhook deliveries failed", "error", err)
+	}
 	plan, err := s.Plan(ctx)
 	if err != nil || plan == PlanNone {
 		return

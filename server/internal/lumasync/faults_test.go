@@ -139,3 +139,16 @@ func TestAReplayUnderAnotherDeliveryIDIsSkipped(t *testing.T) {
 		t.Fatalf("status %v", got)
 	}
 }
+
+// Delivery records older than a week are deleted.
+func TestOldWebhookDeliveriesAreDeleted(t *testing.T) {
+	e := newEnv(t, Deps{})
+	e.write(func(w *store.Queries) error {
+		return w.Exec(e.ctx, `INSERT INTO luma_webhook_events(id, type, received_at, outcome) VALUES('old', 'guest.updated', ?, 'guest saved'), ('new', 'guest.updated', ?, 'guest saved')`,
+			e.now.Add(-8*24*time.Hour).UnixMilli(), e.now.Add(-time.Hour).UnixMilli())
+	})
+	e.s.Pass(e.ctx)
+	if got := e.scalar(`SELECT group_concat(id) FROM luma_webhook_events`); got != "new" {
+		t.Fatalf("kept %v", got)
+	}
+}
