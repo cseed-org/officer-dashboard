@@ -209,7 +209,7 @@ func (c *Ctx) eventLumaRefresh() error {
 		return err
 	}
 	ctx := c.Context()
-	if err := c.S.luma.Refresh(ctx, e.ID); errors.Is(err, lumasync.ErrOff) || errors.Is(err, lumasync.ErrTooSoon) {
+	if err := c.S.luma.Refresh(ctx, e.ID); err != nil && !errors.Is(err, lumasync.ErrUnavailable) {
 		return lumaFail(err)
 	}
 	q := c.S.db.Read()
