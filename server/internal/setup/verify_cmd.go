@@ -548,9 +548,9 @@ func (v *verifyRun) backupReach(ctx context.Context) {
 // tokens checks the service tokens' expiry dates that `setup apply` recorded.
 func (v *verifyRun) tokens() {
 	state, err := v.readState()
-	for _, t := range []struct{ label, nameKey, expiryKey, def string }{
-		{"services token", kit.StateServicesName, kit.StateServicesExpiry, "officer-dashboard services"},
-		{"backups token", kit.StateBackupsName, kit.StateBackupsExpiry, "officer-dashboard backups"},
+	for _, t := range []struct{ nameKey, expiryKey, def string }{
+		{kit.StateServicesName, kit.StateServicesExpiry, kit.ServicesTokenName},
+		{kit.StateBackupsName, kit.StateBackupsExpiry, kit.BackupsTokenName},
 	} {
 		name := t.def
 		if s, ok := state[t.nameKey].(string); ok && s != "" {
