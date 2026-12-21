@@ -33,6 +33,9 @@ func TestMyHostingStats(t *testing.T) {
 			if err := q.InsertEvent(ctx, e); err != nil {
 				return err
 			}
+			if err := q.SetEventHostOfficers(ctx, e.ID, []string{*e.HostUserID}); err != nil {
+				return err
+			}
 		}
 		at := int64(1)
 		n := 0
@@ -79,5 +82,45 @@ func TestMyHostingStats(t *testing.T) {
 	}
 	if z.EventsHosted != 0 || z.Attendees != 0 || z.LastEvent != nil {
 		t.Fatalf("zero case %+v", z)
+	}
+}
+
+func TestCoHostCountsAsHost(t *testing.T) {
+	t.Parallel()
+	db, err := OpenReady(t.TempDir() + "/cohost.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	lead, co := "u-lead", "u-co"
+	err = db.Write(ctx, func(q *Queries) error {
+		for _, id := range []string{lead, co} {
+			if err := q.InsertUser(ctx, User{ID: id, DiscordID: "d" + id, Name: id, Role: "officer", Active: true}); err != nil {
+				return err
+			}
+		}
+		if err := q.InsertEvent(ctx, Event{ID: "shared", Name: "Shared", StartsAt: "2026-12-01T18:00:00-07:00", HostUserID: &lead, Status: "completed"}); err != nil {
+			return err
+		}
+		return q.SetEventHostOfficers(ctx, "shared", []string{lead, co})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const now = int64(1_800_000_000_000)
+	s, err := db.Read().MyHostingStats(ctx, co, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.EventsHosted != 1 || s.LastEvent == nil || s.LastEvent.ID != "shared" {
+		t.Errorf("my stats %+v", s)
+	}
+	p, items, err := db.Read().PersonActivity(ctx, co, now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.EventsHosted != 1 || len(items) != 1 || items[0].ID != "shared" {
+		t.Errorf("activity %+v %+v", p, items)
 	}
 }
