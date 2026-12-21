@@ -120,4 +120,11 @@ func TestCoHostCountsAsHost(t *testing.T) {
 	if p.EventsHosted != 1 || len(items) != 1 || items[0].ID != "shared" {
 		t.Errorf("activity %+v %+v", p, items)
 	}
+	// The lead is also a host officer: counted once.
+	if s, err := db.Read().MyHostingStats(ctx, lead, now); err != nil || s.EventsHosted != 1 {
+		t.Errorf("lead stats %+v %v", s, err)
+	}
+	if p, items, err := db.Read().PersonActivity(ctx, lead, now, 10); err != nil || p.EventsHosted != 1 || len(items) != 1 {
+		t.Errorf("lead activity %+v %+v %v", p, items, err)
+	}
 }

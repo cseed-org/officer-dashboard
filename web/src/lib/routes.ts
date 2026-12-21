@@ -72,11 +72,11 @@ export function normalizeHref(raw: string): string {
   if (u.host !== 'x') return raw;
   const p = u.pathname.replace(/\/+$/, '') || '/';
   let m: RegExpExecArray | null;
-  if (p === '/requests/new') return href.newRequest(u.searchParams.get('eventId') ?? undefined);
-  if (p === '/requests') return `/finance${u.search}`;
-  if (p === '/events/import') return href.eventImport();
   try {
+    if (p === '/requests/new') return href.newRequest(u.searchParams.get('eventId') ?? undefined);
     if ((m = /^\/requests\/([^/]+)$/.exec(p))) return href.request(decodeURIComponent(m[1]!));
+    if (p === '/requests') return `/finance${u.search}`;
+    if (p === '/events/import') return href.eventImport();
     if ((m = /^\/events\/([^/]+)$/.exec(p))) return href.event(decodeURIComponent(m[1]!));
   } catch {
     return raw;

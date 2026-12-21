@@ -6,16 +6,17 @@ import (
 	"time"
 )
 
-// statusWriter records the first final status a handler sends, or 200 on a flush. It only
-// observes WriteHeader and Flush: response bytes go straight to the underlying writer (the
-// embedded Write), never through this code.
+// statusWriter records the first status a handler sends, or 200 on a flush. It only observes
+// WriteHeader and Flush: response bytes go straight to the underlying writer (the embedded
+// Write), never through this code. So a body written without WriteHeader (an implicit 200)
+// leaves status 0.
 type statusWriter struct {
 	http.ResponseWriter
 	status int
 }
 
 func (w *statusWriter) WriteHeader(code int) {
-	if w.status == 0 && (code >= 200 || code == http.StatusSwitchingProtocols) {
+	if w.status == 0 {
 		w.status = code
 	}
 	w.ResponseWriter.WriteHeader(code)

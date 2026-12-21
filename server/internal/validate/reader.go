@@ -326,7 +326,7 @@ func (r *Reader) Strings(key string, req bool, min, max int, enum []string, item
 	return out
 }
 
-// Objects reads an array of objects; fn receives a sub-reader per object.
+// Objects reads an array of objects; fn receives a sub-reader per element.
 func (r *Reader) Objects(key string, req bool, max int, fn func(i int, sub *Reader)) bool {
 	raw, ok, isNull := r.lookup(key)
 	if !ok {

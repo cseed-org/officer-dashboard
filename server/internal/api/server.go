@@ -334,6 +334,9 @@ func (s *Server) wrap(fn handlerFunc) http.HandlerFunc {
 	}
 }
 
+// withRecover logs a handler's panic with its stack and answers 500, unless the response has
+// started with WriteHeader or a flush. A handler that panics after an implicit-200 Write still
+// gets the error JSON appended to its body.
 func (s *Server) withRecover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sw, ok := w.(*statusWriter)
