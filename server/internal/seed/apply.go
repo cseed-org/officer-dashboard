@@ -187,6 +187,9 @@ func apply(ctx context.Context, w *store.Queries) error {
 		if err := w.Exec(ctx, `INSERT INTO event_host_teams(event_id, subteam_id, position) SELECT ?, 'team-events', 0 WHERE NOT EXISTS (SELECT 1 FROM event_host_teams WHERE event_id = ?)`, e.ID, e.ID); err != nil {
 			return err
 		}
+		if err := w.Exec(ctx, `INSERT INTO event_host_officers(event_id, user_id, position) SELECT ?, ?, 0 WHERE NOT EXISTS (SELECT 1 FROM event_host_officers WHERE event_id = ?)`, e.ID, e.Host, e.ID); err != nil {
+			return err
+		}
 		rand := mulberry32(uint32(ei + 1))
 		start := ms(e.StartsAt)
 		checkedIn := int(math.Round(float64(e.Registered) * e.CheckInPct))

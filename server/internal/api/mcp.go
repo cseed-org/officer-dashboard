@@ -253,9 +253,9 @@ func (c *Ctx) mcpPostLarge(g *store.OAuthGrant, u *store.User) error {
 }
 
 func (c *Ctx) mcpPostBody(g *store.OAuthGrant, u *store.User, smallBody bool) error {
-	raw, err := io.ReadAll(http.MaxBytesReader(c.W, c.R.Body, mcpMaxBody))
+	raw, err := readBody(c, mcpMaxBody)
 	if err != nil {
-		return fail(http.StatusRequestEntityTooLarge, "too_large", "Request too large")
+		return err
 	}
 	raw = bytes.TrimSpace(raw)
 	p := principal{user: u, agentID: g.ID}
@@ -437,6 +437,9 @@ func toolText(text string, isError bool) map[string]any {
 
 // argString renders a JSON argument as a query/form/path value.
 func argString(raw json.RawMessage) ([]string, bool) {
+	if string(raw) == "null" {
+		return nil, true
+	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return []string{s}, true
@@ -462,9 +465,6 @@ func argString(raw json.RawMessage) ([]string, bool) {
 			out = append(out, v...)
 		}
 		return out, true
-	}
-	if string(raw) == "null" {
-		return nil, true
 	}
 	return nil, false
 }
