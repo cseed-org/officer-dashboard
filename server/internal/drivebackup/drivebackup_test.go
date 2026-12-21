@@ -309,6 +309,7 @@ func TestRunOnceStuckAlertsAfterUpload(t *testing.T) {
 	}{
 		{name: "old uploaded", age: 60 * time.Hour},
 		{name: "old disconnected resolver", age: 60 * time.Hour, failure: "disconnected", wantStuck: 1, wantLeft: 2},
+		{name: "fresh missing resolver", age: 24 * time.Hour, failure: "no resolver", wantLeft: 2},
 		{name: "old missing resolver", age: 60 * time.Hour, failure: "no resolver", wantStuck: 1, wantLeft: 2},
 		{name: "old missing store", age: 60 * time.Hour, failure: "no store", wantStuck: 1, wantLeft: 2},
 		{name: "old upload failed", age: 60 * time.Hour, failure: "upload", wantStuck: 1, wantAlert: "drive-backup-upload", wantLeft: 2},
@@ -338,7 +339,10 @@ func TestRunOnceStuckAlertsAfterUpload(t *testing.T) {
 			}
 			alerts := map[string]int{}
 			svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now },
-				Alert: func(_ context.Context, key, _ string) {
+				Alert: func(_ context.Context, key, message string) {
+					if key == "drive-backup-stuck" && !strings.Contains(message, "stuck") {
+						t.Error(message)
+					}
 					if key == "drive-backup-stuck" && tc.failure == "upload" && fake.Count(http.MethodPost, "/upload/") == 0 {
 						t.Error("stuck alert fired before the upload attempt")
 					}
@@ -378,44 +382,6 @@ func TestRunOnceStuckAlertsAfterUpload(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestStuckOutboxAlerts(t *testing.T) {
-	dir := t.TempDir()
-	outbox := filepath.Join(dir, "drive-outbox")
-	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
-	// An actual pending monthly snapshot older than the stuck threshold should alert.
-	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("ciphertext"), now.Add(-60*time.Hour))
-	var alerts []string
-	svc := &Service{
-		Outbox: outbox, Now: func() time.Time { return now },
-		Alert: func(_ context.Context, _, message string) { alerts = append(alerts, message) },
-	}
-	// The alert also fires when Drive is disconnected.
-	if err := svc.RunOnce(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(alerts) != 1 || !strings.Contains(alerts[0], "stuck") {
-		t.Fatalf("alerts: %v", alerts)
-	}
-}
-
-func TestFreshOutboxDoesNotAlert(t *testing.T) {
-	dir := t.TempDir()
-	outbox := filepath.Join(dir, "drive-outbox")
-	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
-	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("ciphertext"), now.Add(-24*time.Hour))
-	var alerts []string
-	svc := &Service{
-		Outbox: outbox, Now: func() time.Time { return now },
-		Alert: func(_ context.Context, _, message string) { alerts = append(alerts, message) },
-	}
-	if err := svc.RunOnce(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(alerts) != 0 {
-		t.Fatalf("fresh outbox alerted: %v", alerts)
 	}
 }
 
