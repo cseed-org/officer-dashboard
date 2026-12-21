@@ -131,6 +131,12 @@ class LauncherCase(unittest.TestCase):
 
 
 class SetupTests(LauncherCase):
+    def test_bad_pin_quote(self):
+        self.pin('"SENTINEL')
+        self.assertEqual(self.launch('check'), 1)
+        self.assertIn('prod-image.env:1', self.err)
+        self.assertNotIn('SENTINEL', self.err)
+
     # ── prerequisites ──────────────────────────────────────────────────────────────
 
     def assert_stops(self, *fragments):

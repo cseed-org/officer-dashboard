@@ -39,7 +39,7 @@ import time
 
 sys.dont_write_bytecode = True  # never leave __pycache__ in the deploy checkout
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hostlib import PINNED, dotenv, persist, repository, run  # noqa: E402  (shared with scripts/update)
+from hostlib import PINNED, DotenvError, dotenv, persist, repository, run  # noqa: E402  (shared with scripts/update)
 
 SELINUX_ENFORCE = Path('/sys/fs/selinux/enforce')
 DEFAULT_PROJECT = 'officer-dashboard'  # compose.cloudflare.yml: name: ${COMPOSE_PROJECT_NAME:-officer-dashboard}
@@ -211,8 +211,7 @@ def sealing_key_note(deploy):
 
 
 def image_pin(deploy, image):
-    """The image to run and, when prod-image.env does not exist yet, the pin to write once
-    setup has succeeded: (image, new_pin or None). An existing pin is never replaced."""
+    """Return (image, new_pin or None). Never replace an existing prod-image.env pin."""
     state = deploy / 'prod-image.env'
     if state.exists():
         current = dotenv(state).get('DASHBOARD_IMAGE', '')
@@ -1074,8 +1073,9 @@ def main(argv=None):
         if opts.command == 'verify':
             return cmd_verify(deploy, opts)
         return cmd_install_units(deploy, opts)
-    except SetupError as error:
-        print('setup: ' + str(error), file=sys.stderr)
+    except (SetupError, DotenvError, UnicodeDecodeError) as error:
+        message = 'check that settings and value files are UTF-8' if isinstance(error, UnicodeDecodeError) else str(error)
+        print('setup: ' + message, file=sys.stderr)
         return 1
     except (subprocess.CalledProcessError, OSError) as error:
         # Neither carries a secret: commands never hold one, and paths are not secret.
