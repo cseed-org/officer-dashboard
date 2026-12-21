@@ -19,8 +19,8 @@ sys.dont_write_bytecode = True  # never leave __pycache__ in the production chec
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hostlib import PINNED, dotenv, persist, repository, sync_directory  # noqa: E402  (shared with scripts/setup)
 
-stop_requested = []  # time.monotonic() of each stop request (signal)
-protected = []  # set for the commit and the recovery: a stop request ends them only at RECOVERY_LIMIT
+stop_requested_at = None  # time.monotonic() of the first stop request (signal)
+protected = False  # in the commit and the recovery: a stop request ends them only at RECOVERY_LIMIT
 STEP_GRACE = 60  # seconds a command has to end after SIGTERM
 RECOVERY_LIMIT = 11 * 60  # after the stop request; with STEP_GRACE and the alert, within TimeoutStopSec=15min
 REGISTRY_LIMIT = 4 * 60  # for reading :prod, below the poll interval
@@ -28,14 +28,14 @@ REGISTRY_LIMIT = 4 * 60  # for reading :prod, below the poll interval
 
 def stop_due():
     """When the running command is to be ended because a stop was requested, or None."""
-    if stop_requested:
-        return stop_requested[0] + (RECOVERY_LIMIT if protected else 0)
+    if stop_requested_at is not None:
+        return stop_requested_at + (RECOVERY_LIMIT if protected else 0)
 
 
 def run(args, env=None, limit=None):
     """hostlib.run for a command that a stop request ends. docker gets SIGTERM and passes it on to
     the container. The command is away from the terminal: Ctrl-C must not end one of the recovery.
-    One that takes longer than limit seconds is killed."""
+    One with a limit is killed after that many seconds instead."""
     with subprocess.Popen(args, text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env=env, start_new_session=True) as child:
         kill_at, began = None, time.monotonic()
@@ -44,7 +44,7 @@ def run(args, env=None, limit=None):
                 output, errors = child.communicate(timeout=1)
                 break
             except subprocess.TimeoutExpired:
-                now, due = time.monotonic(), stop_due()
+                now, due = time.monotonic(), None if limit else stop_due()
                 if kill_at is None and due is not None and now >= due:
                     kill_at = now + STEP_GRACE
                     os.killpg(child.pid, signal.SIGTERM)
@@ -404,8 +404,8 @@ def clear_transaction(marker):
 
 
 def main():
-    stop_requested.clear()
-    protected.clear()
+    global protected, stop_requested_at
+    stop_requested_at, protected = None, False
     parser = argparse.ArgumentParser()
     parser.add_argument('--deploy-dir', default=str(Path(__file__).resolve().parents[1] / 'server/deploy'))
     parser.add_argument('--image', help='explicit immutable image for isolated rehearsal')
@@ -504,11 +504,13 @@ def main():
         # with it the update; the recovery follows if something was stopped. The commit and the
         # recovery are ended only at RECOVERY_LIMIT, so that the alert is still sent.
         def received(*_):
+            global stop_requested_at
             try:
                 os.write(2, b'Stop requested. The updater ends safely first; do not kill it.\n')  # print is not reentrant
             except OSError:
                 pass
-            stop_requested.append(time.monotonic())
+            if stop_requested_at is None:  # a repeated signal does not move the deadline
+                stop_requested_at = time.monotonic()
         def check_stop_request():
             due = stop_due()
             if due is not None and time.monotonic() >= due:
@@ -519,6 +521,18 @@ def main():
             return run(base + list(arguments), env)
         def backup_tool(*command, image=None):
             return compose('run', '--rm', '--no-deps', '--label', label, '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
+        def stop_containers():
+            """Stops the one-off containers of this update that outlived their killed docker command:
+            they can hold the backup lock. Returns what the alert says if one may still run."""
+            find = ['docker', 'ps', '-q', '--filter', 'label=' + label]
+            try:
+                for container in run(find, limit=60).split():
+                    run(['docker', 'stop', container], limit=60)
+                if not run(find, limit=60):
+                    return ''
+            except Exception:
+                pass
+            return f' A container of this update may still run and hold the backup lock: docker ps --filter label={label}'
         def next_try():
             if was_rejected:  # it still is: every poll returns above
                 return ' This version was rejected before, so it is not tried again automatically. Fix the cause, then run scripts/update --retry again.'
@@ -587,7 +601,7 @@ def main():
             try:
                 compose('run', '--rm', '--no-deps', '--label', label, '-e', 'DB_PATH=/data/.migration-check.db', '--entrypoint', '/app/dashboard', 'dashboard', 'migrate', image=candidate)
             except Exception:
-                candidate_owned = not stop_requested
+                candidate_owned = stop_requested_at is None
                 raise
             enter('candidate-started')
             swapped = True  # app startup can migrate even when compose up fails
@@ -595,19 +609,14 @@ def main():
                 compose('up', '-d', '--no-deps', 'dashboard', image=candidate)
                 health(candidate)
             except Exception:
-                candidate_owned = not stop_requested
+                candidate_owned = stop_requested_at is None
                 raise
             compose('up', '-d', '--no-deps', 'backup', image=candidate)
-            protected.append(True)
+            protected = True
             persist(state, 'DASHBOARD_IMAGE=' + candidate + '\n')
         except Exception as error:
-            protected.append(True)
-            # A container whose docker command was killed goes on, and can hold the backup lock.
-            try:
-                for container in run(['docker', 'ps', '-q', '--filter', 'label=' + label]).split():
-                    run(['docker', 'stop', container])
-            except Exception:
-                notify(f'A container of the failed update may still run and hold the backup lock: docker ps --filter label={label}', settings)
+            protected = True
+            survivors = stop_containers()  # the recovery needs the backup lock
             if stopped:
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
@@ -632,22 +641,23 @@ def main():
                         clear_transaction(marker)
                     # The previous version is back. When the image is not to blame it is tried again,
                     # but not on every poll.
-                    retry_note = '' if candidate_owned else next_try()
+                    retry_note = '' if candidate_owned else next_try() or ''
+                    survivors = stop_containers()
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
-                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{files_note}{retry_note}', settings, 'host.update.reverted')
+                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{files_note}{retry_note}{survivors}', settings, 'host.update.reverted')
                 except Exception:
-                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings, 'host.update.rollback-failed')
+                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.{stop_containers()}', settings, 'host.update.rollback-failed')
                     raise
             elif isinstance(error, NoSafeCheckpointError):
                 # A refused preflight costs production nothing and names its fix, so it does not wait.
-                notify_again(alerts, 'Production update not started: ' + str(error), settings, 'host.update.preflight')
+                notify_again(alerts, 'Production update not started: ' + str(error) + survivors, settings, 'host.update.preflight')
             else:
                 kept = ''
                 if UNOWNED_CHECKPOINT in str(getattr(error, 'stderr', '')):
                     kept = (' /data/.update-before.db is a copy of the database of unknown origin and was kept. '
                             'See "A checkpoint of unknown origin" in the update recovery runbook.')
-                notify(f'Production update to {candidate_version} failed before stopping the application.{kept}{next_try()}', settings, 'host.update.failed')
+                notify(f'Production update to {candidate_version} failed before stopping the application.{kept}{survivors}{next_try()}', settings, 'host.update.failed')
             raise
         # The update is committed. Cleanup failure must not initiate a rollback after
         # its checkpoint may already have been removed.
@@ -658,7 +668,7 @@ def main():
         except Exception:
             notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
         forget_failures(waiting)
-        notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
+        notify('Production update succeeded: ' + candidate_version + stop_containers(), settings, 'host.update.success')
 
 if __name__ == '__main__':
     try:

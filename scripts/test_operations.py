@@ -163,6 +163,7 @@ class UpdateTests(unittest.TestCase):
         if args[:2] == ['docker', 'stop']:
             if self.stop_fails:
                 raise subprocess.CalledProcessError(1, args)
+            self.containers = ''
             self.stopped_containers.append((args[2], len(self.calls)))
             return ''
         if args[:3] == ['docker', 'image', 'inspect']:
@@ -422,6 +423,7 @@ class UpdateTests(unittest.TestCase):
         (self.deploy / '.update.lock').unlink()
         with patch.object(Path, 'write_text', side_effect=OSError('disk full')):
             self.assertEqual(self.alerted([24 * 60, 24 * 60 + 5], image=None), [24 * 60, 24 * 60 + 5])
+
 
     def test_registry_answer_without_a_digest_counts_as_an_outage(self):
         real = self.run_command
@@ -709,7 +711,7 @@ class UpdateTests(unittest.TestCase):
         self.assertIsNone(self.checkpoint)
 
     def test_failed_leftover_cleanup_stops_nothing(self):
-        def command(args, env=None):
+        def command(args, env=None, limit=None):
             if 'cleanup' in args:
                 raise RuntimeError('data volume is read-only')
             return self.run_command(args, env)
@@ -726,7 +728,7 @@ class UpdateTests(unittest.TestCase):
 
     def stop_at(self, step, image, number):
         """An update that gets that signal during that step."""
-        def command(args, env=None):
+        def command(args, env=None, limit=None):
             result = self.run_command(args, env)
             if args[:2] == ['docker', 'compose'] and (self.step(args[8:]), env['DASHBOARD_IMAGE']) == (step, image):
                 signal.raise_signal(number)
@@ -809,12 +811,41 @@ class UpdateTests(unittest.TestCase):
                 ended = next(i for i, (args, _) in enumerate(self.calls) if self.step(args) == step)
                 self.assertEqual(self.stopped_containers, [('one-off', ended + 1)])
                 labels = {args[args.index('--label') + 1] for args, _ in self.calls if '--label' in args}
-                self.assertEqual(self.container_filters, ['label=' + label for label in labels])
+                self.assertEqual(set(self.container_filters), {'label=' + label for label in labels})
 
-    def test_container_of_the_update_that_cannot_be_stopped_is_reported(self):
-        self.containers, self.stop_fails = 'one-off', True
-        self.poll_at(0, failure='sink')
-        self.assertTrue(any('docker ps --filter label=officerdashboard.update=' in alert for alert in self.alerts), self.alerts)
+    def test_container_left_by_the_rollback_or_the_last_clean_up_is_stopped(self):
+        for failure, step in (('startup', 'rollback'), (None, 'cleanup')):
+            with self.subTest(step=step):
+                self.failure, self.stopped_containers = failure, []
+                def command(args, env=None, limit=None):
+                    result = self.run_command(args, env)
+                    if args[:2] == ['docker', 'compose'] and self.step(args[8:]) == step and '--leftover' not in args:
+                        self.containers = 'one-off'  # its docker command was killed, it goes on
+                    return result
+                with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                        self.deploy), contextlib.suppress(RuntimeError):
+                    update.main()
+                last = max(i for i, (args, _) in enumerate(self.calls) if self.step(args) == step)
+                self.assertEqual([at for _, at in self.stopped_containers], [len(self.calls)])
+                self.assertGreater(len(self.calls), last)
+                self.assertNotIn('may still run', notify.call_args.args[0])
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+
+    def test_container_of_the_update_that_cannot_be_stopped_is_reported_in_the_outcome(self):
+        for failure, alert in (('sink', 'host.update.failed'), ('startup', 'host.update.reverted')):
+            with self.subTest(failure=failure):
+                self.containers, self.stop_fails, sent = 'one-off', True, []
+                def notify(message, settings, message_id='host.update.failed'):
+                    sent.append((message_id, message, len(self.calls)))
+                with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', notify), patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                        self.deploy), contextlib.suppress(RuntimeError):
+                    self.failure = failure
+                    update.main()
+                self.assertEqual([message_id for message_id, _, _ in sent], [alert])
+                self.assertIn('may still run and hold the backup lock: docker ps --filter label=officerdashboard.update=', sent[0][1])
+                self.assertEqual(sent[0][2], len(self.calls), 'sent after the recovery')
 
     def test_hung_recovery_ends_at_its_limit_and_keeps_the_marker(self):
         self.failure = 'startup'
@@ -864,7 +895,7 @@ class UpdateTests(unittest.TestCase):
         def notify(*args):
             signal.raise_signal(signal.SIGINT)
             sent.append(args[2])
-        def command(args, env=None):
+        def command(args, env=None, limit=None):
             if args[8:9] == ['pull']:
                 signal.raise_signal(signal.SIGINT)
             return self.run_command(args, env)
@@ -910,7 +941,7 @@ class UpdateTests(unittest.TestCase):
             with self.subTest(signal=number, step=step):
                 self.calls.clear()
                 self.failure = 'startup'
-                def command(args, env=None):
+                def command(args, env=None, limit=None):
                     result = self.run_command(args, env)
                     if self.db == 'migrated' or any(call[0][0] == 'up' for call in self.calls):
                         if args[:2] == ['docker', 'compose'] and self.step(args[8:]) == step:
@@ -925,7 +956,7 @@ class UpdateTests(unittest.TestCase):
                 self.assert_previous_is_back()
 
     def test_stop_request_at_the_commit_does_not_undo_it(self):
-        def command(args, env=None):
+        def command(args, env=None, limit=None):
             result = self.run_command(args, env)
             if args[-1] == 'backup' and args[8] == 'up' or args[-1].startswith('--transaction=') and 'cleanup' in args:
                 for number in STOP_SIGNALS:
@@ -948,7 +979,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_checkpoint_and_rollback_belong_to_the_transaction_in_the_marker(self):
         seen = []
-        def command(args, env=None):
+        def command(args, env=None, limit=None):
             for name in ('checkpoint', 'rollback'):
                 if name in args[8:]:
                     option = [arg for arg in args if arg.startswith('--transaction=')]
@@ -1017,7 +1048,7 @@ class UpdateTests(unittest.TestCase):
         self.assertIn('const checkpointVersion = "' + update.CHECKPOINT_VERSION + '"', tool)
 
     def lose_power(self, at):
-        def command(args, env=None):
+        def command(args, env=None, limit=None):
             if at(args[8:], env):
                 raise KeyboardInterrupt  # not an Exception: the script gets no chance to recover
             return self.run_command(args, env)
@@ -1053,7 +1084,7 @@ class UpdateTests(unittest.TestCase):
     def test_checkpoint_lost_after_the_candidate_ran_is_a_failed_recovery(self):
         # Something removed the checkpoint between two commands of this update.
         self.failure = 'startup'
-        def command(args, env=None):
+        def command(args, env=None, limit=None):
             if args[8:9] == ['up'] and env['DASHBOARD_IMAGE'] == NEW:
                 self.checkpoint = None
             return self.run_command(args, env)
