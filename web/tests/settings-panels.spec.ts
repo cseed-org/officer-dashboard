@@ -121,6 +121,11 @@ test('a sign-in return names its panel, and a fragment wins over it', () => {
   expect(at('/settings?google=retired#install-steps')).toBe('install-steps');
 });
 
+test('malformed legacy record links pass through unchanged', () => {
+  expect(normalizeHref('/requests/%zz')).toBe('/requests/%zz');
+  expect(normalizeHref('/events/%FF')).toBe('/events/%FF');
+});
+
 test('old Admin and Officers addresses lead to the Settings panels that replaced them', () => {
   expect(normalizeHref('/admin')).toBe('/settings#accounts');
   expect(normalizeHref('/admin#users')).toBe('/settings#accounts');
