@@ -309,13 +309,6 @@ func (s *Server) storeFile(ctx context.Context, in files.PutInput) (files.Stored
 	return stored, st, err
 }
 
-// removeForm removes an upload's temp files, also those kept when only the query was malformed.
-func removeForm(r *http.Request) {
-	if r.MultipartForm != nil {
-		_ = r.MultipartForm.RemoveAll()
-	}
-}
-
 // storageKind names the backend files are stored in now, as the storage column records it.
 func (s *Server) storageKind(ctx context.Context) string {
 	st := s.cfg.Files

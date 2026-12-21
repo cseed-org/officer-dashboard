@@ -787,8 +787,7 @@ func (c *Ctx) designUpload() error {
 		return forbidden("You cannot add files to this request")
 	}
 	c.R.Body = http.MaxBytesReader(c.W, c.R.Body, files.MaxBytes+1<<20)
-	defer removeForm(c.R) // net/http cleans up only its own request; withAuth passes a copy
-	if err := c.R.ParseMultipartForm(8 << 20); err != nil {
+	if err := c.R.ParseMultipartForm(files.MaxBytes + 2<<20); err != nil { // above the body's limit: no temp file
 		return badRequest("Expected multipart/form-data with a file")
 	}
 	rd := validate.FromValues(c.R.MultipartForm.Value)
