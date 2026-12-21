@@ -137,6 +137,14 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(err.getvalue().splitlines(), ['dashboard: ' + unread] + reported)
                 self.assertNotIn('muted checks were skipped', out.getvalue())
 
+    def test_discord_check_claims_nothing_it_did_not_see(self):
+        out = io.StringIO()
+        with contextlib.chdir(self.deploy), patch.object(update, 'notify', return_value=True), patch.object(
+                subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')), patch('sys.argv', [
+                'update', '--deploy-dir', str(self.deploy), '--verify-discord']), contextlib.redirect_stdout(out):
+            update.main()
+        self.assertEqual(out.getvalue(), 'Discord delivery checks completed.\n')
+
     def compose_config(self):
         """What `docker compose config --format json` prints for the deploy directory: the
         read-only secrets bind and, when set, the writable managed directory's."""

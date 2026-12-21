@@ -408,7 +408,7 @@ def main():
     os.umask(0o077)
     settings = dotenv(deploy / 'dashboard.env')
     if args.verify_discord:
-        failed, skipped = [], '; muted checks were skipped'
+        failed = []
         if not notify('TEST: Host updater alert delivery test.', settings, 'host.test.update'):
             failed.append('host updater')
         compose = ['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env', '-f', 'compose.cloudflare.yml', 'exec', '-T']
@@ -417,7 +417,6 @@ def main():
                                     text=True, errors='replace')
             if SETTINGS_UNREAD in result.stderr.splitlines():
                 print(f'{service}: {SETTINGS_UNREAD}', file=sys.stderr)
-                skipped = ''
             if result.returncode:
                 failed.append(service)
                 reasons = [line for line in result.stderr.splitlines() if DELIVERY_FAILURES[service].fullmatch(line)]
@@ -426,7 +425,7 @@ def main():
         if failed:
             print('Discord delivery check failed for ' + ', '.join(failed), file=sys.stderr)
             raise SystemExit(1)
-        print(f'Discord delivery checks completed{skipped}.')
+        print('Discord delivery checks completed.')
         return
     import fcntl
     alerts = deploy / '.update.lock'
