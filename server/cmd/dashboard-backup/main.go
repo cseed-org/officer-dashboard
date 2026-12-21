@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -1228,8 +1229,10 @@ func initialBackupSettings() (backupcadence.Settings, error) {
 
 func loop() error {
 	ctx, cancel := context.WithCancel(operationContext)
+	var relay sync.WaitGroup
+	relay.Go(func() { relayDiscordSettings(ctx) })
+	defer relay.Wait()
 	defer cancel()
-	go relayDiscordSettings(ctx)
 	return runBackupLoop(func() (backupcadence.Settings, bool, error) {
 		return currentBackupSettings(true)
 	}, time.Now, pause, notify)

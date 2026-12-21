@@ -116,6 +116,9 @@ func TestLoopRejectsInvalidScheduleAtStartup(t *testing.T) {
 	for _, key := range []string{"BACKUP_D1_SCHEDULE", "BACKUP_D1_UTC_HOUR", "BACKUP_DRIVE_SCHEDULE"} {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv(key, "invalid-value")
+			// Restoring stderr must be safe once loop returns, even on startup failure.
+			stderr := os.Stderr
+			defer func() { os.Stderr = stderr }()
 			if err := run([]string{"loop"}); err == nil || !strings.Contains(err.Error(), key) || strings.Contains(err.Error(), "invalid-value") {
 				t.Fatalf("invalid schedule returned %v", err)
 			}
