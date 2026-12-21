@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -130,8 +129,8 @@ func TestOrgRSVPRefreshKeepsAnEditMadeInGoogle(t *testing.T) {
 				f.mu.Lock()
 				f.failWith, f.failWithReason = 503, "backendError"
 				f.mu.Unlock()
-				e.clock = e.clock.Add(3 * time.Minute)
-				if e.srv.syncOrgCalendar(context.Background()) == nil {
+				e.syncOrg(3 * time.Minute) // a failed job backs off alone: the pass goes on
+				if e.scalar(`SELECT attempts||' '||(last_error LIKE 'guest list refresh%') FROM org_cal_outbox WHERE event_id=?`, id) != "1 1" {
 					t.Fatal("the refresh didn't fail")
 				}
 			}
@@ -301,5 +300,57 @@ func TestOrgRepairIsNoRefresh(t *testing.T) {
 		if refresh != (at > 0) {
 			t.Errorf("step %d: refresh = %v", i, refresh)
 		}
+	}
+}
+
+// Someone who joins the team while a refresh waits is invited, and the team stays invited.
+func TestOrgRSVPRefreshDoesNotHoldBackTheRoster(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	team := e.scalar(`SELECT subteam_id FROM officer_subteams WHERE user_id='user-priya' LIMIT 1`).(string)
+	e.exec(`DELETE FROM officer_subteams WHERE subteam_id=? AND user_id<>'user-priya'`, team)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Team sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
+		"invitees": []any{map[string]any{"kind": "subteam", "ref": team}}})
+	gid := e.orgGoogleID(id)
+	f.rsvp("internal", gid, "priya@example.org", "accepted")
+	e.syncOrg(6 * time.Minute)
+	if e.scalar(`SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id) != int64(1) {
+		t.Fatal("no refresh queued")
+	}
+	e.exec(`INSERT INTO officer_subteams(user_id,subteam_id) VALUES('user-director',?)`, team)
+	f.rsvp("internal", gid, "priya@example.org", "declined")
+	e.srv.orgNextPull = time.Time{}
+	e.syncOrg(0)
+	e.syncOrg(3 * time.Minute)
+	if !f.invited("internal", gid, userEmail(t, e, "user-director")) {
+		t.Error("the new member was not invited")
+	}
+	if e.scalar(`SELECT count(*) FROM org_cal_invitees WHERE event_id=? AND kind='subteam'`, id) != int64(1) {
+		t.Error("the team is no longer invited")
+	}
+}
+
+// Another Google account gets every meeting anew: one that had a refresh queued is no refresh
+// any more, so a failed insert keeps it.
+func TestOrgRSVPRefreshOverAnAccountChange(t *testing.T) {
+	e, f, id, _ := refreshQueued(t)
+	if err := e.db.Write(t.Context(), func(q *store.Queries) error { return q.ResetOrgGoogle(t.Context()) }); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE org_calendars SET google_calendar_id=key`)
+	f.mu.Lock()
+	f.events["internal"] = nil
+	f.failWith, f.failWithReason = 403, "rateLimitExceeded"
+	f.mu.Unlock()
+	e.srv.orgNextPull = time.Time{}
+	e.syncOrg(0)
+	if f.failWith != 0 || len(f.writes("GET", "/calendars/internal/events")) == 0 {
+		t.Fatal("no failed insert or no pull")
+	}
+	if e.scalar(`SELECT deleted_at IS NULL FROM org_cal_events WHERE id=?`, id) != int64(1) {
+		t.Fatal("the meeting was deleted")
+	}
+	e.syncOrg(2 * time.Hour)
+	if _, ok := f.event("internal", e.orgGoogleID(id)); !ok {
+		t.Fatal("not inserted on the retry")
 	}
 }

@@ -565,9 +565,15 @@ func (s *Server) orgRequeueRoster(ctx context.Context, cals map[string]store.Org
 		if e.PushedHash != nil && *e.PushedHash == want.Owned {
 			continue
 		}
+		inGoogle := []string{}
+		for email := range e.AttendeeStatus {
+			if personalGuest.Attends(email) {
+				inGoogle = append(inGoogle, email)
+			}
+		}
 		if err = s.db.Write(ctx, func(q *store.Queries) error {
-			if refresh, err := q.OrgRefreshQueued(ctx, id); err != nil || refresh {
-				return err // it sends the same guest list, after an edit made in Google
+			if refresh, err := q.OrgRefreshQueued(ctx, id); err != nil || refresh && orgSortedLower(inGoogle) == orgEmailSet(want.Body.Attendees) {
+				return err // same guests: the refresh does it, after an edit made in Google
 			}
 			return q.EnqueueOrgEvent(ctx, id)
 		}); err != nil {

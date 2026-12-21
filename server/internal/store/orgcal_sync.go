@@ -31,7 +31,7 @@ func (q *Queries) ResetOrgGoogle(ctx context.Context) error {
 	if err := q.Exec(ctx, `UPDATE officer_calendars SET next_attempt_at=0`); err != nil {
 		return err
 	}
-	_, err := q.q.ExecContext(ctx, `UPDATE org_calendars SET google_calendar_id=NULL; DELETE FROM org_cal_sync_state; DELETE FROM org_cal_overrides; UPDATE org_cal_events SET google_event_id=NULL,google_etag=NULL,google_calendar_key=NULL,pushed_hash=NULL,invite_hash=NULL WHERE origin='dashboard'; UPDATE org_cal_events SET deleted_at=coalesce(deleted_at,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE origin='inbound'; DELETE FROM org_cal_channels; DELETE FROM org_cal_old_channels; UPDATE org_cal_inbox_state SET sync_token=NULL; INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE deleted_at IS NULL AND origin='dashboard' ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0;`)
+	_, err := q.q.ExecContext(ctx, `UPDATE org_calendars SET google_calendar_id=NULL; DELETE FROM org_cal_sync_state; DELETE FROM org_cal_overrides; UPDATE org_cal_events SET google_event_id=NULL,google_etag=NULL,google_calendar_key=NULL,pushed_hash=NULL,invite_hash=NULL WHERE origin='dashboard'; UPDATE org_cal_events SET deleted_at=coalesce(deleted_at,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE origin='inbound'; DELETE FROM org_cal_channels; DELETE FROM org_cal_old_channels; UPDATE org_cal_inbox_state SET sync_token=NULL; INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE deleted_at IS NULL AND origin='dashboard' ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0,last_error=NULL;`)
 	return err
 }
 
