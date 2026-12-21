@@ -404,6 +404,8 @@ def clear_transaction(marker):
 
 
 def main():
+    stop_requested.clear()
+    protected.clear()
     parser = argparse.ArgumentParser()
     parser.add_argument('--deploy-dir', default=str(Path(__file__).resolve().parents[1] / 'server/deploy'))
     parser.add_argument('--image', help='explicit immutable image for isolated rehearsal')
@@ -559,8 +561,6 @@ def main():
             notify_again(alerts, 'Production update not started: ' + str(error), settings, 'host.update.preflight')
             raise
         try:
-            stop_requested.clear()
-            protected.clear()
             for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
                 if signal.getsignal(number) != signal.SIG_IGN:  # nohup
                     signal.signal(number, received)
@@ -614,14 +614,8 @@ def main():
                     if checkpoint and swapped:
                         enter('rolling-back')
                         backup_tool('rollback', owner, image=maintenance)
+                    # From here the marker forbids restoring again, so the checkpoint can wait for the restart.
                     enter('original-ready')
-                    if saving and not swapped:
-                        # The candidate never opened the live database, so its checkpoint has no
-                        # use left. The cleanup below reports a failure; do not delay the restart.
-                        try:
-                            backup_tool('cleanup', owner, image=maintenance)
-                        except Exception:
-                            pass
                     compose('up', '-d', '--no-deps', 'dashboard', 'backup')
                     health(previous)
                     persist(state, 'DASHBOARD_IMAGE=' + previous + '\n')
@@ -631,11 +625,11 @@ def main():
                     if saving:
                         try:
                             backup_tool('cleanup', owner, image=maintenance)
-                        except Exception as error:  # the next update removes or reports them before it stops anything
-                            if any(refusal in str(getattr(error, 'stderr', '')) for refusal in ('nothing was removed', UNOWNED_CHECKPOINT)):
-                                raise  # it may be another update's: keep the marker
-                            files_note = ' Temporary update files could not be removed; the next update tries again.'
-                    clear_transaction(marker)
+                        except Exception:  # unless it ran, the checkpoint may be another update's: keep the marker
+                            files_note = (' Temporary update files could not be removed, so updates wait: follow the update'
+                                          ' recovery runbook, phase original-ready.')
+                    if not files_note:
+                        clear_transaction(marker)
                     # The previous version is back. When the image is not to blame it is tried again,
                     # but not on every poll.
                     retry_note = '' if candidate_owned else next_try()

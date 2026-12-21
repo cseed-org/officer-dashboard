@@ -602,7 +602,7 @@ class UpdateTests(unittest.TestCase):
     def test_tool_that_trusts_any_checkpoint_is_not_used(self):
         # Both images save a checkpoint safely, but only one refuses to remove a copy that this
         # update did not save. Such a copy appears after the leftovers were removed.
-        def command(args, env=None):
+        def command(args, env=None, limit=None):
             result = self.run_command(args, env)
             if args[-1] == 'backup' and args[8] == 'run':
                 self.checkpoint, self.foreign = 'theirs', True
@@ -614,37 +614,49 @@ class UpdateTests(unittest.TestCase):
                 self.calls.clear()
                 with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
                         'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
-                        self.deploy), self.assertRaises(subprocess.CalledProcessError):
+                        self.deploy), self.assertRaisesRegex(RuntimeError, 'a checkpoint already exists'):
                     update.main()
                 self.assertEqual(self.checkpoint, 'theirs')
                 self.assertEqual({image for name, image in self.maintenance_images() if name != 'backup'}, {tool})
                 self.assertIn((['up', '-d', '--no-deps', 'dashboard', 'backup'], OLD), self.calls)
                 self.assertEqual(self.db, 'before')
-                self.assertIn('Retain /data/.update-before.db', notify.call_args.args[0])
+                self.assertIn('follow the update recovery runbook, phase original-ready', notify.call_args.args[0])
                 marker = self.recovery_marker()
                 self.assertEqual((marker['phase'], marker['maintenance']), ('original-ready', tool))
                 (self.deploy / 'update-recovery-required.json').unlink()
 
-    def test_failed_cleanup_after_a_good_rollback_does_not_block_updates(self):
+    def test_failed_cleanup_after_a_good_rollback_keeps_the_marker_and_is_no_failed_rollback(self):
+        # Unless the clean-up ran, nothing says whose the checkpoint is: the next update could remove another's.
         for failure in ('migrate', 'startup', 'sidecar'):
             with self.subTest(failure=failure):
                 self.failure, self.checkpoint, self.db = failure, None, 'before'
-                def command(args, env=None):
+                def command(args, env=None, limit=None):
                     if any(arg.startswith('--transaction=') for arg in args) and 'cleanup' in args:
-                        raise RuntimeError('data volume is full')
+                        raise RuntimeError('could not start the container')
                     return self.run_command(args, env)
                 with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
                         'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
                         self.deploy), self.assertRaisesRegex(RuntimeError, 'failed'):
                     update.main()
                 self.assertEqual(self.db, 'before')
-                self.assert_previous_is_back()
+                self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], OLD)
+                self.assertEqual(self.recovery_marker()['phase'], 'original-ready')
                 notify.assert_called_once()
                 self.assertEqual(notify.call_args.args[2], 'host.update.reverted')
-                self.assertIn('Temporary update files could not be removed', notify.call_args.args[0])
-        self.failure = None
-        self.poll('--retry')  # removes what was left behind
-        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+                self.assertIn('Temporary update files could not be removed, so updates wait', notify.call_args.args[0])
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def test_hung_cleanup_does_not_delay_the_restart(self):
+        self.failure = 'migrate'
+        with patch.object(update, 'STEP_GRACE', 1, create=True), patch.object(update, 'RECOVERY_LIMIT', 2, create=True):
+            alerts, took = self.stop_while_running('cleanup', OLD, 'pass', after='checkpoint')
+        self.assertLess(took, 10)
+        self.assertEqual(self.db, 'before')
+        restart = next(i for i, (args, _) in enumerate(self.calls) if args[0] == 'up')
+        cleanup = next(i for i, (args, _) in enumerate(self.calls) if 'cleanup' in args and '--leftover' not in args)
+        self.assertLess(restart, cleanup, 'the previous version starts before the clean-up')
+        self.assertEqual(self.recovery_marker()['phase'], 'original-ready')
+        self.assertEqual(alerts, ['host.update.reverted'])
 
     def test_update_stops_nothing_when_no_tool_tells_checkpoints_apart(self):
         for label, answer, reason in (('', '1', 'Nothing was stopped'), ('1', None, 'does not match its label')):
@@ -740,7 +752,7 @@ class UpdateTests(unittest.TestCase):
                 after = self.calls[next(i for i, (args, used) in enumerate(self.calls) if (self.step(args), used) == (step, image)) + 1]
                 self.assertEqual(after[0], ['stop', 'dashboard', 'backup'], 'the update went on')
 
-    def stop_while_running(self, step, image, on_sigterm, seconds=20, signals=1):
+    def stop_while_running(self, step, image, on_sigterm, seconds=20, signals=1, after=None):
         """An update that is asked to stop while a real command, which ends by itself after that many
         seconds, still runs as that step. Returns the alerts and how long it took."""
         ready, ended = self.deploy / 'ready', self.deploy / 'ended'
@@ -757,9 +769,10 @@ class UpdateTests(unittest.TestCase):
             for _ in range(signals if ready.exists() else 0):
                 signal.raise_signal(signal.SIGTERM)
         real = update.run
-        def command(args, env=None):
+        def command(args, env=None, limit=None):
             result = self.run_command(args, env)
-            if args[:2] == ['docker', 'compose'] and (self.step(args[8:]), env['DASHBOARD_IMAGE']) == (step, image) and not ready.exists():
+            if args[:2] == ['docker', 'compose'] and (self.step(args[8:]), env['DASHBOARD_IMAGE']) == (step, image) and not ready.exists() and (
+                    after is None or any(self.step(earlier) == after for earlier, _ in self.calls)):
                 threading.Thread(target=interrupt, daemon=True).start()
                 real([sys.executable, '-c', child], env)
             return result
@@ -1021,8 +1034,6 @@ class UpdateTests(unittest.TestCase):
                 self.lose_power(lambda args, env: args[:1] == ['up'] and env['DASHBOARD_IMAGE'] == OLD)
                 self.assertEqual(self.db, 'before')
                 self.assertEqual(self.recovery_marker()['phase'], 'original-ready')
-                if failure != 'startup':
-                    self.assertIsNone(self.checkpoint, 'a checkpoint nobody needs can still be restored')
                 (self.deploy / 'update-recovery-required.json').unlink()
 
     def test_marker_does_not_claim_the_original_database_before_it_is_restored(self):
