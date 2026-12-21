@@ -20,6 +20,9 @@ host, restore drills and moving machines, see
 3. The updater backs up, tests the new version, switches to it, and goes back by
    itself if the new version is unhealthy.
 
+**Host scripts from 1.2.2 or older?** Do [step 5](#5-refresh-the-scripts-on-the-host) once,
+before the next approval or manual start: their update service gives the rollback too little time.
+
 **Updating to 0.19.0?** One step has to happen *before* the update:
 [choose the backup schedule](#1-before-updating-choose-the-backup-schedule), or an install
 that backs up every hour backs up once a day afterwards. With automatic updates on, do it
@@ -161,11 +164,16 @@ mention the scripts or the updater, or twice a year. No update may run meanwhile
 new script would run under the old unit file.
 
 ```sh
+timer=$(systemctl is-active officer-dashboard-update.timer)
 systemctl stop officer-dashboard-update.timer
-systemctl is-active officer-dashboard-update.service   # until it prints inactive
+until systemctl show -p ActiveState --value officer-dashboard-update.service | grep -qxE 'inactive|failed'; do sleep 5; done
+systemctl is-failed officer-dashboard-update.service && journalctl -u officer-dashboard-update.service -n 20 --no-pager
 git -C <install-dir> pull
 <install-dir>/scripts/setup install-units --no-enable-updates
 ```
+
+The loop waits for an update that is still running. If the service ended `failed`, the
+journal lines say why: see [step 6](#6-when-an-update-fails) before you go on.
 
 *You should see* `exists` for both unit files when nothing changed. A `conflict` line
 means the installed unit differs from the new one; it is left alone and the line says
@@ -193,10 +201,14 @@ systemctl show -p KillMode -p TimeoutStartUSec -p TimeoutStopUSec officer-dashbo
 ```
 
 *You should see* `KillMode=mixed`, `TimeoutStartUSec=30min` and `TimeoutStopUSec=15min`. A
-service file you changed yourself needs these three settings too.
+service file you changed yourself needs these three settings too; run `systemctl daemon-reload`
+after you edit it, then the `systemctl show` line again.
 
-Last, if `systemctl is-enabled officer-dashboard-update.timer` prints `enabled`, start the
-timer again: `systemctl start officer-dashboard-update.timer`.
+Last, in the same shell, start the timer again if it was running:
+
+```sh
+[ "$timer" = active ] && systemctl start officer-dashboard-update.timer
+```
 
 Installed from a release package instead of git? See
 [Install from a release package](fresh-install.md#install-from-a-release-package-instead-of-git-clone).
