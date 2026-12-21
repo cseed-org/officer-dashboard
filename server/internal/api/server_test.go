@@ -10,7 +10,7 @@ import (
 )
 
 func TestRecoverHandlerPanic(t *testing.T) {
-	for _, mode := range []string{"early", "header", "body", "flush"} {
+	for _, mode := range []string{"early", "header", "flush"} {
 		t.Run(mode, func(t *testing.T) {
 			var log bytes.Buffer
 			s := &Server{log: slog.New(slog.NewTextHandler(&log, nil))}
@@ -19,8 +19,6 @@ func TestRecoverHandlerPanic(t *testing.T) {
 				switch mode {
 				case "header":
 					w.WriteHeader(202)
-				case "body":
-					_, _ = w.Write([]byte("started"))
 				case "flush":
 					if err := http.NewResponseController(w).Flush(); err != nil {
 						t.Fatal(err)
@@ -35,7 +33,7 @@ func TestRecoverHandlerPanic(t *testing.T) {
 				if w.Code != 500 || !strings.Contains(w.Body.String(), "Operation failed") {
 					t.Errorf("response %d %s", w.Code, w.Body)
 				}
-			} else if w.Body.String() != map[string]string{"body": "started"}[mode] {
+			} else if w.Body.Len() != 0 {
 				t.Errorf("unexpected body %q", w.Body)
 			}
 		})

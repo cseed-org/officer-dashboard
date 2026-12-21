@@ -6,7 +6,9 @@ import (
 	"time"
 )
 
-// statusWriter records the first final status, including implicit success.
+// statusWriter records the first final status a handler sends, or 200 on a flush. It only
+// observes WriteHeader and Flush: response bytes go straight to the underlying writer (the
+// embedded Write), never through this code.
 type statusWriter struct {
 	http.ResponseWriter
 	status int
@@ -17,13 +19,6 @@ func (w *statusWriter) WriteHeader(code int) {
 		w.status = code
 	}
 	w.ResponseWriter.WriteHeader(code)
-}
-
-func (w *statusWriter) Write(p []byte) (int, error) {
-	if w.status == 0 {
-		w.status = http.StatusOK
-	}
-	return w.ResponseWriter.Write(p)
 }
 
 func (w *statusWriter) FlushError() error {
@@ -50,7 +45,7 @@ func AccessLog(next http.Handler, log *slog.Logger) http.Handler {
 		next.ServeHTTP(sw, r)
 		status := sw.status
 		if status == 0 {
-			status = http.StatusOK
+			status = http.StatusOK // the handler wrote a body without calling WriteHeader
 		}
 		log.Info("request", "method", r.Method, "path", r.URL.Path, "status", status, "ms", float64(time.Since(start).Microseconds())/1000)
 	})
