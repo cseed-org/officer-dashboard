@@ -118,7 +118,8 @@ class LauncherCase(unittest.TestCase):
             stack.enter_context(patch.object(setup, 'stdin_is_tty', lambda: tty))
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            code = setup.main(['--deploy-dir', str(self.deploy)] + list(argv))
+            args = ['--deploy-dir', str(self.deploy)] if self.deploy else []
+            code = setup.main(args + list(argv))
         self.out, self.err = out.getvalue(), err.getvalue()
         return code
 
@@ -1133,6 +1134,17 @@ class BundleTests(LauncherCase):
         self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'b.age')), 0, self.err)
         _, _, go = docker_flags(self.container()[0])
         self.assertNotIn('--exclude', go)
+
+    def test_export_default_through_symlink(self):
+        self.pin()
+        link = self.install.parent / 'shortcut'
+        link.symlink_to(self.install)
+        self.deploy = None
+        with patch.object(setup, '__file__', str(link / 'scripts/setup')):
+            self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'a.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertIn(str(link / 'server/deploy'), go)
+        self.assertIn(str(self.install.resolve() / 'server/deploy'), go)
 
     def test_export_through_symlink(self):
         self.pin()
