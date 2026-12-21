@@ -221,9 +221,7 @@ class UpdateTests(unittest.TestCase):
             self.db = self.checkpoint
         if command == 'cleanup':
             if self.foreign and self.update_tool[env['DASHBOARD_IMAGE']] == '1':
-                if args[-1] == '--leftover':
-                    raise subprocess.CalledProcessError(1, args, stderr='Backup cleanup failed: ' + UNOWNED + '\n')
-                raise RuntimeError('the checkpoint was not saved by this update')
+                raise subprocess.CalledProcessError(1, args, stderr='Backup cleanup failed: ' + UNOWNED + '\n')
             self.checkpoint = None
         return ''
 
@@ -593,14 +591,16 @@ class UpdateTests(unittest.TestCase):
                 self.calls.clear()
                 with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
                         'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
-                        self.deploy), self.assertRaisesRegex(RuntimeError, 'a checkpoint already exists'):
+                        self.deploy), self.assertRaises(subprocess.CalledProcessError):
                     update.main()
                 self.assertEqual(self.checkpoint, 'theirs')
                 self.assertEqual({image for name, image in self.maintenance_images() if name != 'backup'}, {tool})
                 self.assertIn((['up', '-d', '--no-deps', 'dashboard', 'backup'], OLD), self.calls)
                 self.assertEqual(self.db, 'before')
-                self.assertIn('Temporary update files could not be removed', notify.call_args.args[0])
-                self.assert_previous_is_back()
+                self.assertIn('Retain /data/.update-before.db', notify.call_args.args[0])
+                marker = self.recovery_marker()
+                self.assertEqual((marker['phase'], marker['maintenance']), ('original-ready', tool))
+                (self.deploy / 'update-recovery-required.json').unlink()
 
     def test_failed_cleanup_after_a_good_rollback_does_not_block_updates(self):
         for failure in ('migrate', 'startup', 'sidecar'):

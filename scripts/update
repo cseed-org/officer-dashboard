@@ -630,7 +630,9 @@ def main():
                     if saving:
                         try:
                             backup_tool('cleanup', owner, image=maintenance)
-                        except Exception:  # the next update removes or reports them before it stops anything
+                        except Exception as error:  # the next update removes or reports them before it stops anything
+                            if any(refusal in str(getattr(error, 'stderr', '')) for refusal in ('nothing was removed', UNOWNED_CHECKPOINT)):
+                                raise  # it may be another update's: keep the marker
                             files_note = ' Temporary update files could not be removed; the next update tries again.'
                     clear_transaction(marker)
                     # The previous version is back. When the image is not to blame it is tried again,
