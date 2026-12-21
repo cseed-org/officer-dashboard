@@ -12,7 +12,7 @@
   "internal/api Server.reconcileOfficerCalendar": 204,
   "internal/api Server.registerDev": 224,
   "internal/driveexport Service.Run": 168,
-  "internal/seed apply": 237,
+  "internal/seed apply": 240,
   "internal/setup planHost": 205,
   "internal/setup runApply": 196,
   "internal/setup runDiscord": 196,

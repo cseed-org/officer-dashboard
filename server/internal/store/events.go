@@ -53,6 +53,9 @@ func scanEvent(s interface{ Scan(...any) error }) (*Event, error) {
 		&e.HostSubteamID, &e.LumaURL, &e.NotionURL, &e.DesignNeed, &e.CreatedAt, &e.UpdatedAt, &e.CoverUpdatedAt, &e.TentativeFrom, &e.TentativeTo); err != nil {
 		return nil, err
 	}
+	if e.StartsAt != "" { // the date counts; rows saved before UpdateEvent ended the range can have both
+		e.TentativeFrom, e.TentativeTo = nil, nil
+	}
 	return &e, nil
 }
 
@@ -159,8 +162,11 @@ type EventPatch struct {
 	DesignNeed    Opt[string]
 }
 
-// UpdateEvent applies a patch and stamps updated_at.
+// UpdateEvent applies a patch and stamps updated_at. Setting the date ends the tentative range.
 func (q *Queries) UpdateEvent(ctx context.Context, id string, p EventPatch, now int64) error {
+	if p.StartsAt.Set && !p.StartsAt.Null {
+		p.TentativeFrom, p.TentativeTo = Opt[string]{Set: true, Null: true}, Opt[string]{Set: true, Null: true}
+	}
 	var sets []string
 	var args []any
 	add := func(col string, set bool, v any) {
@@ -208,6 +214,11 @@ func (q *Queries) UpdateEvent(ctx context.Context, id string, p EventPatch, now 
 	args = append(args, now, id)
 	_, err := q.q.ExecContext(ctx, `UPDATE events SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
 	return err
+}
+
+// EventDesignRequests lists every design request of the event, newest change first.
+func (q *Queries) EventDesignRequests(ctx context.Context, id string) ([]DesignRequest, error) {
+	return q.designRows(ctx, `WHERE event_id = ? ORDER BY updated_at DESC, id`, id)
 }
 
 // EventRequestCount counts purchase requests that point at the event (they block a delete).

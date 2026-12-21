@@ -260,3 +260,24 @@ func TestAnEventLeavesAFormerHostUnnamed(t *testing.T) {
 	}
 	check("after a save", "A former officer")
 }
+
+// hostSubteam is the first of hostTeams, also when a change names both and they disagree.
+func TestHostTeamFieldsStayTogether(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Team night", "startsAt": "2026-12-05T02:00:00Z", "hostTeamIds": []string{"team-build", "team-coordination"}}, e.officer())).str("event", "id")
+	same := []string{"team-build", "team-coordination"}
+	check := func(why string, body map[string]any) {
+		t.Helper()
+		got := e.mustOK(e.do("PATCH", "/api/events/"+id, body, e.officer()))
+		if ids(got, "hostTeams") != "team-build,team-coordination" || got.str("event", "hostSubteam", "id") != "team-build" {
+			t.Errorf("%s: %s", why, got.Raw)
+		}
+	}
+	check("another team", map[string]any{"hostTeamIds": same, "hostSubteamId": "team-events"})
+	check("no team", map[string]any{"hostTeamIds": same, "hostSubteamId": nil})
+	e.exec(`UPDATE events SET host_subteam_id = 'team-events' WHERE id = ?`, id)
+	check("an event whose fields disagree already", map[string]any{"hostTeamIds": same})
+	if got := e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostSubteamId": "team-coordination"}, e.officer())); ids(got, "hostTeams") != "team-coordination,team-build" || got.str("event", "hostSubteam", "id") != "team-coordination" {
+		t.Errorf("hostSubteamId alone: %s", got.Raw)
+	}
+}
