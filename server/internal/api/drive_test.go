@@ -581,61 +581,69 @@ func TestARefusedUploadIsRemovedFromTheStorageThatTookIt(t *testing.T) {
 	for _, u := range uploads {
 		for _, storage := range []string{"local disk", "service account"} {
 			t.Run(u.create+" "+storage, func(t *testing.T) {
-				e, fake, _ := driveEnv(t)
-				root := t.TempDir()
-				fallback := files.Store(files.Local{Root: root})
-				stored := func() int { l, _ := os.ReadDir(root); return len(l) / 2 } // the file and its type
-				if storage == "service account" {
-					old := drivefake.New()
-					sa, err := files.NewDrive(acct, old.RootID, old)
-					if err != nil {
-						t.Fatal(err)
-					}
-					fallback = sa
-					stored = func() int { return old.Count("POST", "/upload/") - old.Count("PATCH", "/drive/v3/files/") }
-				}
-				e.srv.cfg.Files.(*storeSwitch).setFallback(fallback)
-				priya := e.officer()
-				id := e.mustOK(e.post(u.create, u.body, priya)).str("request", "id")
-				connectDrive(t, e)
-				ctx := context.Background()
-				revoke := func(at any) {
-					if err := e.db.Write(ctx, func(q *store.Queries) error { return q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=?`, at) }); err != nil {
-						t.Fatal(err)
-					}
-				}
-				revoke(1) // uploads go to the fallback
-				calls := len(fake.Calls())
-				up := make(chan reply)
-				// The writer is held until the file is stored; then the account is back and the uploader is off.
-				err := e.db.Write(ctx, func(q *store.Queries) error {
-					go func() {
-						up <- e.post(u.create+"/"+id+u.files, formBody{files: []formFile{{"file", "ref.png", "image/png", "\x89PNG\r\n\x1a\nsynthetic"}}}, priya)
-					}()
-					for i := 0; stored() < 1 && i < 500; i++ {
-						time.Sleep(10 * time.Millisecond)
-					}
-					if stored() < 1 {
-						t.Error("the upload never reached the fallback")
-					}
-					if err := q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=NULL`); err != nil {
-						return err
-					}
-					return q.Exec(ctx, `UPDATE users SET active=0 WHERE id='user-priya'`)
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				expectStatus(t, "upload by an inactive officer", <-up, 403)
-				if n := stored(); n != 0 {
-					t.Errorf("%d files left", n)
-				}
-				for _, c := range fake.Calls()[calls:] {
-					if c.Method == "DELETE" || c.Method == "PATCH" {
-						t.Errorf("the account's Drive got the key: %s %s", c.Method, c.URL.Path)
-					}
-				}
+				fallback, stored := uploadFallback(t, acct, storage)
+				refuseUpload(t, u.create, u.files, u.body, fallback, stored)
 			})
+		}
+	}
+}
+
+// uploadFallback is local disk or a service-account Drive, and how many files it holds.
+func uploadFallback(t *testing.T, acct, storage string) (files.Store, func() int) {
+	root := t.TempDir()
+	if storage == "local disk" {
+		return files.Local{Root: root}, func() int { l, _ := os.ReadDir(root); return len(l) / 2 } // the file and its type
+	}
+	old := drivefake.New()
+	sa, err := files.NewDrive(acct, old.RootID, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sa, func() int { return old.Count("POST", "/upload/") - old.Count("PATCH", "/drive/v3/files/") }
+}
+
+// refuseUpload stores an upload in the fallback, then connects an account and refuses the upload.
+func refuseUpload(t *testing.T, create, path string, req map[string]any, fallback files.Store, stored func() int) {
+	e, fake, _ := driveEnv(t)
+	e.srv.cfg.Files.(*storeSwitch).setFallback(fallback)
+	priya := e.officer()
+	id := e.mustOK(e.post(create, req, priya)).str("request", "id")
+	connectDrive(t, e)
+	ctx := context.Background()
+	revoke := func(at any) {
+		if err := e.db.Write(ctx, func(q *store.Queries) error { return q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=?`, at) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke(1) // uploads go to the fallback
+	calls := len(fake.Calls())
+	up := make(chan reply)
+	// The writer is held until the file is stored; then the account is back and the uploader is off.
+	err := e.db.Write(ctx, func(q *store.Queries) error {
+		go func() {
+			up <- e.post(create+"/"+id+path, formBody{files: []formFile{{"file", "ref.png", "image/png", "\x89PNG\r\n\x1a\nsynthetic"}}}, priya)
+		}()
+		for i := 0; stored() < 1 && i < 500; i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if stored() < 1 {
+			t.Error("the upload never reached the fallback")
+		}
+		if err := q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=NULL`); err != nil {
+			return err
+		}
+		return q.Exec(ctx, `UPDATE users SET active=0 WHERE id='user-priya'`)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "upload by an inactive officer", <-up, 403)
+	if n := stored(); n != 0 {
+		t.Errorf("%d files left", n)
+	}
+	for _, c := range fake.Calls()[calls:] {
+		if c.Method == "DELETE" || c.Method == "PATCH" {
+			t.Errorf("the account's Drive got the key: %s %s", c.Method, c.URL.Path)
 		}
 	}
 }

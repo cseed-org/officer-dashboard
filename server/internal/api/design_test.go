@@ -299,7 +299,9 @@ func TestALargeUploadLeavesNoTempFile(t *testing.T) {
 			var body bytes.Buffer
 			mw := multipart.NewWriter(&body)
 			p, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="file"; filename="big.png"`}, "Content-Type": {"image/png"}})
-			p.Write(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 9<<20)...))
+			if _, err := p.Write(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 9<<20)...)); err != nil {
+				t.Fatal(err)
+			}
 			mw.Close()
 			for query, want := range map[string]int{"": 200, "?a=%zz": 400} {
 				req, _ := http.NewRequest("POST", srv.URL+u.create+"/"+id+u.files+query, bytes.NewReader(body.Bytes()))

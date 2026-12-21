@@ -312,7 +312,7 @@ func (s *Server) storeFile(ctx context.Context, in files.PutInput) (files.Stored
 // removeForm removes an upload's temp files, also those kept when only the query was malformed.
 func removeForm(r *http.Request) {
 	if r.MultipartForm != nil {
-		r.MultipartForm.RemoveAll()
+		_ = r.MultipartForm.RemoveAll()
 	}
 }
 
