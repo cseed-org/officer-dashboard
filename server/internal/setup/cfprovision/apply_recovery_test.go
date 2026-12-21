@@ -290,6 +290,25 @@ func TestAStepWaitsForReadableNeeds(t *testing.T) {
 	requireAllOK(t, r.preview())
 }
 
+// The token is fetched by the ID of the latest reading, so that reading must have the tunnel.
+func TestTheTunnelTokenWaitsForAReadableTunnel(t *testing.T) {
+	routes := cffake.Fresh()
+	usedTunnel(routes, nil)
+	r := newRig(t, routes)
+	r.acct.OnWrite(func(cffake.Request) {
+		r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: acctPath + "/cfd_tunnel", Status: 503})
+	})
+	_, err := r.apply(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "fetch the token of tunnel") || !strings.Contains(err.Error(), "not started") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, q := range r.acct.Requests() {
+		if strings.Contains(q.Path, "/cfd_tunnel//") {
+			t.Errorf("requested %s", q.Path)
+		}
+	}
+}
+
 func TestRateLimitStepGoesAwayOnceTheSkipRuleCoversThem(t *testing.T) {
 	r := newRig(t, cffake.Live())
 	if _, err := r.apply(context.Background()); err != nil {

@@ -357,7 +357,7 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 				"Check that the setup token is for the account that holds tunnel %s. If that tunnel is gone and nothing uses the record, delete it (your domain → DNS → Records; the hostname does not answer until setup finishes), then run setup again", o.Tunnel.CNAMEID, o.Tunnel.CNAMEID))
 		}
 	} else if kind("tunnel") == plan.OK && !f.TunnelTokenKept {
-		add(Step{Kind: StepTunnelToken, ActionID: "tunnel", Title: "fetch the token of tunnel " + by["tunnel"].ExistingID + " (the host has none)"})
+		add(Step{Kind: StepTunnelToken, ActionID: "tunnel", Needs: []string{"tunnel"}, Title: "fetch the token of tunnel " + by["tunnel"].ExistingID + " (the host has none)"})
 	}
 	if creating("tunnel.route") {
 		add(Step{Kind: StepRoute, ActionID: "tunnel.route", Title: "route " + d.Hostname + " to " + d.Tunnel.Service + " in the tunnel, keeping every other route", Needs: publishNeeds})
