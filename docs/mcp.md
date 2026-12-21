@@ -102,8 +102,9 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
 files, 10 MB max), finance reports and budgets, the design board, external contacts, members,
 officers, Buildspace Launchpad (cohorts, builder and mentor invites, mentor roster and
 availability, mentor auto-assign preview and apply, archive/restore/delete of projects and
-people, activity with its portal visibility) and the officer's own profile. Deletes and
-period closes are marked `destructiveHint` so clients ask before running them. A tool
+people, activity with its portal visibility) and the officer's own profile. Deletes, period
+closes, replacements of a full year's budgets or the Buildspace schedule, and purchase
+request transitions are marked `destructiveHint` so clients ask before running them. A tool
 whose endpoint needs a permission the officer lacks (cohort changes, account disable/enable,
 mentor invites and deletes need **Manage Launchpad**, finance administration **Approve
 purchases**, and so on) is left out of `tools/list` and refused if called.

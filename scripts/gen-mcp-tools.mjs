@@ -21,7 +21,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'server/internal/api/mcp_tools.json');
 /**
  * The tools. Key = ENDPOINTS name. `hint`: 'read' (read-only), 'destructive' (deletes or
- * cannot be undone; clients confirm first) or 'idempotent' (safe to repeat). Writes default
+ * cannot be undone; clients confirm first) or 'idempotent' (safe to repeat).
+ * `idempotent: true` marks a destructive tool safe to repeat. Writes default
  * to plain (not read-only, not destructive). `omit`: query parameters agents may not use.
  *
  * Not exposed: sign-in, onboarding and Google Calendar connection (browser flows), file
