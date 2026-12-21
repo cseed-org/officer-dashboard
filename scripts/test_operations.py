@@ -424,6 +424,30 @@ class UpdateTests(unittest.TestCase):
         with patch.object(Path, 'write_text', side_effect=OSError('disk full')):
             self.assertEqual(self.alerted([24 * 60, 24 * 60 + 5], image=None), [24 * 60, 24 * 60 + 5])
 
+    def test_failed_pull_is_alerted_per_try_or_every_6_hours_when_no_wait_can_be_saved(self):
+        real, persist = self.run_command, update.persist
+        def command(args, env=None, limit=None):
+            if args[8:9] == ['pull']:
+                raise subprocess.CalledProcessError(1, args)
+            return real(args, env)
+        def unsaved(path, value, mode=None):
+            if path.name == 'update-retry.json':
+                raise OSError('read-only')
+            persist(path, value, mode)
+        def alerted(minutes):
+            sent = []
+            for minute in minutes:
+                count = len(self.alerts)
+                with patch.object(update, 'time', types.SimpleNamespace(time=lambda: 1_800_000_000 + minute * 60)), contextlib.suppress(
+                        subprocess.CalledProcessError):
+                    self.poll()
+                sent += [minute] * (len(self.alerts) - count)
+            return sent
+        with patch.object(self, 'run_command', command):
+            self.assertEqual(alerted(range(0, 8 * 60, 5)), [0, 5, 65, 65 + 6 * 60])
+            (self.deploy / 'update-retry.json').unlink()
+            with patch.object(update, 'persist', unsaved):
+                self.assertEqual(alerted(range(12 * 60, 20 * 60, 5)), [12 * 60, 18 * 60])
 
     def test_registry_answer_without_a_digest_counts_as_an_outage(self):
         real = self.run_command

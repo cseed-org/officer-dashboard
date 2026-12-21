@@ -242,13 +242,13 @@ def earlier_failures(path, candidate):
 
 def record_failure(path, candidate, failures):
     """Saves that this candidate failed that often in a row. Returns what the alert says about
-    the next try."""
+    the next try, or None when it could not be saved."""
     failures = min(failures, MAX_FAILURES)
     try:
         persist(path, json.dumps({'candidate': candidate, 'failures': failures, 'failed_at': time.time()}) + '\n')
     except Exception:
         print('Cannot record the failed try; the next poll tries again', file=sys.stderr)
-        return ''
+        return None
     hours = retry_wait(failures) // 3600
     return f' Next try in {hours} h at the earliest; scripts/update --retry tries at once.' if hours else ''
 
@@ -657,7 +657,11 @@ def main():
                 if UNOWNED_CHECKPOINT in str(getattr(error, 'stderr', '')):
                     kept = (' /data/.update-before.db is a copy of the database of unknown origin and was kept. '
                             'See "A checkpoint of unknown origin" in the update recovery runbook.')
-                notify(f'Production update to {candidate_version} failed before stopping the application.{kept}{survivors}{next_try()}', settings, 'host.update.failed')
+                message, retry_note = f'Production update to {candidate_version} failed before stopping the application.{kept}{survivors}', next_try()
+                if retry_note is None:  # every poll tries again, but does not repeat the alert
+                    notify_again(alerts, message, settings, 'host.update.failed')
+                else:
+                    notify(message + retry_note, settings, 'host.update.failed')
             raise
         # The update is committed. Cleanup failure must not initiate a rollback after
         # its checkpoint may already have been removed.
