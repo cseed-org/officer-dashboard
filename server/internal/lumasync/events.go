@@ -89,7 +89,7 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 		} else {
 			// Linking keeps Luma's details, so an edit saved while the event waits for its link has to
 			// follow: an empty url says so to push.
-			edit := l.pending && l.lumaID == "" && (e.LumaURL != nil || e.LumaID != nil)
+			edit := (l.pending || l.syncError != nil) && l.lumaID == "" && (e.LumaURL != nil || e.LumaID != nil)
 			_, err = db.ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending) VALUES(?, 1)
 				ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL, url = iif(?, '', url)`, eventID, edit)
 		}

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"officerdashboard/internal/lumasync/free"
 	"officerdashboard/internal/lumasync/plus"
@@ -133,15 +132,17 @@ func (p plusProvider) Update(ctx context.Context, l Link, e Event) error {
 	}
 	in := p.input(ctx, e)
 	// A description Luma has over the limit is kept here cut (and trimmed by the editor): Luma keeps
-	// its whole one.
-	if utf8.RuneCountInString(e.DescriptionMD) > 4900 {
+	// its whole one. Older versions cut at 5,000 bytes.
+	if len(e.DescriptionMD) > 4900 {
 		ev, err := p.c.GetEvent(ctx, l.LumaEventID)
 		if err != nil {
 			return err
 		}
 		whole := deref(ev.DescriptionMD)
-		if cut := clipChars(whole, 5000); cut != whole && strings.TrimSpace(cut) == strings.TrimSpace(e.DescriptionMD) {
-			in.DescriptionMD = nil
+		for _, cut := range []string{clipChars(whole, 5000), clip(whole, 5000)} {
+			if cut != whole && strings.TrimSpace(cut) == strings.TrimSpace(e.DescriptionMD) {
+				in.DescriptionMD = nil
+			}
 		}
 	}
 	return p.c.UpdateEvent(ctx, l.LumaEventID, in)

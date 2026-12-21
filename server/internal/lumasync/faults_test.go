@@ -48,6 +48,14 @@ func TestALongDescriptionFromLumaIsCutOnceAndNotSentBack(t *testing.T) {
 	if body := mock.Last("POST /v1/events/update"); body == nil || body["description_md"] != nil {
 		t.Fatalf("the cut description went back to Luma: %v", body != nil)
 	}
+	// A row an older version cut at 5,000 bytes.
+	long = strings.Repeat("é", 4000)
+	mock.Events[data["id"].(string)].DescriptionMD = long
+	e.edit("ev-d", store.EventPatch{Description: text(clip(long, 5000))})
+	e.s.Pass(e.ctx)
+	if body := mock.Last("POST /v1/events/update"); body["description_md"] != nil {
+		t.Fatal("the description cut by bytes went back to Luma")
+	}
 	own := strings.Repeat("o", 5000)
 	e.edit("ev-d", store.EventPatch{Description: text(own)})
 	e.s.Pass(e.ctx)

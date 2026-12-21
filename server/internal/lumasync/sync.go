@@ -328,7 +328,7 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 		if dropped = err != nil || planNow != plan || lkNow != lk; dropped {
 			return nil
 		}
-		// A cancelled event is read on Refresh only and sends no alerts; reopening it queues a read.
+		// A cancelled event is not read on a schedule and sends no alerts; reopening it queues a read.
 		cancelled := cur.Status == "cancelled"
 		if cancelled {
 			next = nil

@@ -462,15 +462,18 @@ func TestACapacityOnlyLumaHasIsLeftAlone(t *testing.T) {
 // try that links. A changed link drops it: the other Luma event keeps its details.
 func TestAnEditBeforeTheLinkIsSentAfterIt(t *testing.T) {
 	edit, link := &store.EventPatch{Name: text("Edited")}, &store.EventPatch{LumaURL: text("https://lu.ma/second")}
+	down := errors.New("Luma is down")
 	for _, c := range []struct {
 		name            string
 		during, between *store.EventPatch // the first try; the first and the second
+		first           error             // the first try's
 		sent            int
 	}{
-		{"an edit during a try", edit, nil, 1},
-		{"an edit between two tries", nil, edit, 1},
-		{"another link during a try", link, nil, 0},
-		{"an edit, then another link", edit, link, 0},
+		{"an edit during a try", edit, nil, down, 1},
+		{"an edit between two tries", nil, edit, down, 1},
+		{"an edit after a refused link", nil, edit, errBadLink, 1},
+		{"another link during a try", link, nil, down, 0},
+		{"an edit, then another link", edit, link, down, 0},
 	} {
 		e, h := hookedEnv(t)
 		e.event("ev-1", "published", "https://lu.ma/first", e.now.Add(96*time.Hour))
@@ -480,8 +483,11 @@ func TestAnEditBeforeTheLinkIsSentAfterIt(t *testing.T) {
 			if tries++; tries == 1 && c.during != nil {
 				e.edit("ev-1", *c.during)
 			}
-			if tries <= 2 {
-				return Link{}, errors.New("Luma is down")
+			if tries == 1 {
+				return Link{}, c.first
+			}
+			if tries == 2 {
+				return Link{}, down
 			}
 			adopted = ev.LumaURL
 			return adopt(ev)
