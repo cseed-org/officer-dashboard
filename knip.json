@@ -2,7 +2,7 @@
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {
-      "entry": ["scripts/mcp-sdk-e2e.mjs", "src/core/contracts.ts"]
+      "entry": ["scripts/{mcp-sdk-e2e,third-party-licenses.astro}.mjs", "src/core/dev-contracts.ts"]
     },
     "web": {
       "entry": [
