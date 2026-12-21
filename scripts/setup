@@ -667,19 +667,19 @@ def plain_file(flag, value):
     return path
 
 
-def export_paths(deploy):
+def export_paths(deploy, original):
     """What export needs from the host's side, since it runs at /deploy: the deploy
     directory as the host's absolute paths name it, and CLOUDFLARE_SETUP_TOKEN_FILE resolved
     here (symlinks included) to the file it is, when that lies in the deploy directory, so
     the setup token is left out whatever .env calls it."""
     flags = []
-    for spelling in dict.fromkeys([str(deploy.resolve()), str(deploy.absolute())]):
+    for spelling in dict.fromkeys([str(deploy), str(Path(original).absolute())]):
         flags += ['--host-deploy-dir', spelling]
     value = dotenv(deploy / '.env').get('CLOUDFLARE_SETUP_TOKEN_FILE', '').strip()
     if value:
         real = Path(os.path.realpath(deploy / value))
-        if inside(real, deploy) and real != deploy.resolve():
-            flags += ['--exclude', real.relative_to(deploy.resolve()).as_posix()]
+        if inside(real, deploy) and real != deploy:
+            flags += ['--exclude', real.relative_to(deploy).as_posix()]
     return flags
 
 
@@ -707,7 +707,7 @@ def cmd_export(deploy, opts):
         raise SetupError(f'{out} already exists; export never replaces a file. Choose a new name with --out.')
     go = ['export', '--deploy-dir', CONTAINER_DEPLOY, '--out', '-']
     go += ['--to-recipient', opts.to_recipient] if opts.to_recipient else ['--launcher-checked-stderr-tty']
-    go += export_paths(deploy)
+    go += export_paths(deploy, opts.deploy_dir)
     fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     kept = False
     try:
@@ -716,17 +716,17 @@ def cmd_export(deploy, opts):
                              mounts=[(deploy, CONTAINER_DEPLOY, True)], stdout=bundle, limits=BUNDLE_LIMITS)
             bundle.flush()
             os.fsync(bundle.fileno())
-        if code != 0:
-            print('setup: export failed; no bundle was kept.', file=sys.stderr)
-            return code
-        if out.stat().st_size == 0:
-            raise SetupError('the container wrote no bundle; nothing was kept')
-        kept = True
-        print(f'Saved the bundle as {out} (mode 0600). Copy it to the new host, then delete it here.', file=sys.stderr)
-        return 0
+        if code == 0 and out.stat().st_size == 0:
+            raise SetupError('the container wrote no bundle')
+        kept = code == 0
     finally:
         if not kept:
             out.unlink(missing_ok=True)
+    if kept:
+        print(f'Saved the bundle as {out} (mode 0600). Copy it to the new host, then delete it here.', file=sys.stderr)
+    else:
+        print('setup: export failed; no bundle was kept.', file=sys.stderr)
+    return code
 
 
 def cmd_import(deploy, opts):

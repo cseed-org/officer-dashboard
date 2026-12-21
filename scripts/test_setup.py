@@ -1129,6 +1129,16 @@ class BundleTests(LauncherCase):
         _, _, go = docker_flags(self.container()[0])
         self.assertNotIn('--exclude', go)
 
+    def test_export_through_symlink(self):
+        self.pin()
+        link = self.install / 'link'
+        link.symlink_to(self.deploy)
+        self.deploy = link
+        self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'a.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertIn(str(link), go)
+        self.assertIn(str(link.resolve()), go)
+
     def test_export_never_replaces_a_file(self):
         self.pin()
         out = self.out_dir / 'existing.age'
@@ -1151,6 +1161,14 @@ class BundleTests(LauncherCase):
         self.assertEqual(self.launch('export', '--out', str(self.deploy / 'secrets.age')), 1)
         self.assertIn('inside the deploy directory', self.err)
         self.assertFalse((self.deploy / 'secrets.age').exists())
+
+    def test_export_cleanup_failure(self):
+        self.pin()
+        self.docker.exit = 1
+        with patch.object(Path, 'unlink', side_effect=PermissionError('cannot remove')):
+            self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'club.age')), 1)
+        self.assertNotIn('no bundle was kept', self.err)
+        self.assertIn('cannot remove', self.err)
 
     def test_failed_export_keeps_no_file(self):
         self.pin()
