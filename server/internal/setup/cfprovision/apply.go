@@ -1029,6 +1029,8 @@ func (e *Engine) createApp(ctx context.Context, s Step) (string, error) {
 			return "", &ShapeError{Step: s.Title, Missing: "the policy id", Recovery: "Run setup again: it reuses an unused policy with this name"}
 		}
 		polID = r.ID
+		// The policy exists from here: until the application does too, a failure names it.
+		e.outputs.Unconfirmed = &Done{Step: "create reusable policy " + spec.Policy.Name, ID: polID}
 		// Read the policy back before an application depends on it.
 		id, problem, err := e.reusablePolicy(ctx, spec)
 		if err != nil {
@@ -1070,6 +1072,7 @@ func (e *Engine) createApp(ctx context.Context, s Step) (string, error) {
 		"Access: Apps Edit", body, &r); err != nil {
 		return "", err
 	}
+	e.outputs.Unconfirmed = nil
 	// From here the application exists. A bypass application that is not exactly what
 	// setup asked for may open the dashboard, and setup cannot delete it, so any failure
 	// now leads with what the person must check.

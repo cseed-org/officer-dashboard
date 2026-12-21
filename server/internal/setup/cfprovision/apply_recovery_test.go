@@ -406,6 +406,17 @@ func TestACreatedButUnconfirmedResourceIsReported(t *testing.T) {
 	}
 }
 
+func TestAPolicyMadeForAFailedApplicationIsReported(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	r.acct.Inject(cffake.Injection{Method: http.MethodPost, Path: acctPath + "/access/apps", Status: 400, Code: 12130, Message: "invalid"})
+	out, err := r.apply(context.Background())
+	res, _ := r.acct.Route(acctPolicies)
+	list := res.Result.([]any)
+	if err == nil || len(list) == 0 || out.Unconfirmed == nil || out.Unconfirmed.ID != list[len(list)-1].(map[string]any)["id"] || !strings.Contains(out.Unconfirmed.Step, "policy") {
+		t.Errorf("err = %v, unconfirmed = %+v", err, out.Unconfirmed)
+	}
+}
+
 func TestUploadErrorNeverEchoesTheBearer(t *testing.T) {
 	r := newRig(t, cffake.Fresh())
 	r.acct.Inject(cffake.Injection{Method: http.MethodPut, Path: acctPath + "/workers/scripts/" + r.d.Worker.Script,
