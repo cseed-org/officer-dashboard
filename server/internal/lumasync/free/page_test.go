@@ -88,8 +88,11 @@ func TestReaderSendsAPlainUserAgentAndSpacesFetches(t *testing.T) {
 func TestReaderWaitsForBody(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		body, writer := io.Pipe()
-		defer writer.Close()
+		page := string(fixture(t, "open.html"))
 		r := &Reader{MinGap: time.Second, HTTP: &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Path == "/third" {
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(page))}, nil
+			}
 			if req.URL.Path != "/first" {
 				t.Error("second fetch started while first body was open")
 				return nil, errors.New("overlap")
@@ -102,6 +105,12 @@ func TestReaderWaitsForBody(t *testing.T) {
 		defer cancel()
 		if _, err := r.Read(ctx, "https://lu.ma/second"); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("waiting for first fetch: %v", err)
+		}
+		writer.Close()
+		next, stop := context.WithTimeout(t.Context(), 2*time.Second)
+		defer stop()
+		if _, err := r.Read(next, "https://lu.ma/third"); err != nil {
+			t.Errorf("fetch after cancellation and body close: %v", err)
 		}
 	})
 }
