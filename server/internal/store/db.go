@@ -293,7 +293,7 @@ func (q *Queries) prepared(ctx context.Context, query string) (*sql.Stmt, error)
 	}
 	q.cache.mu.Unlock()
 	if first != nil {
-		_ = stmt.Close() // can wait for a busy connection too
+		defer stmt.Close() // can wait for a busy connection too
 		return first, nil
 	}
 	return stmt, nil
@@ -305,7 +305,7 @@ func (q *Queries) query(ctx context.Context, query string, args ...any) (*sql.Ro
 	if q.cache == nil {
 		return q.q.QueryContext(ctx, query, args...)
 	}
-	stmt, err := q.prepared(ctx, query)
+	stmt, err := q.prepared(ctx, query) //nolint:sqlclosecheck // cached; DB.Close closes it
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func (q *Queries) queryRow(ctx context.Context, query string, args ...any) *sql.
 	if q.cache == nil {
 		return q.q.QueryRowContext(ctx, query, args...)
 	}
-	stmt, err := q.prepared(ctx, query)
+	stmt, err := q.prepared(ctx, query) //nolint:sqlclosecheck // cached; DB.Close closes it
 	if err != nil {
 		return q.q.QueryRowContext(ctx, query, args...)
 	}
