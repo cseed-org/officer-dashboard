@@ -386,12 +386,12 @@ func TestAboutSumsTheSharedDriveOrReadsTheAccountQuota(t *testing.T) {
 	}
 	u, err := d.About(context.Background())
 	if err != nil || !u.SharedDrive || u.UsedBytes != 150 {
-		t.Errorf("shared drive About = %+v, %v; want 150 bytes in 2 files", u, err)
+		t.Errorf("shared drive About = %+v, %v; want 150 bytes", u, err)
 	}
 
 	d, fake, _ = onDrive(t)
 	fake.DriveID = ""
-	fake.QuotaLimit, fake.QuotaUsage = 1000, 420
+	fake.QuotaUsage = 420
 	u, err = d.About(context.Background())
 	if err != nil || u.SharedDrive || u.UsedBytes != 420 {
 		t.Errorf("My Drive About = %+v, %v", u, err)

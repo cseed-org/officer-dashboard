@@ -285,7 +285,7 @@ func (s *Service) Hourly(ctx context.Context) {
 	}
 }
 
-// Digest returns the ciphertext SHA-256 and size in bytes.
+// Digest returns a file's SHA-256 (hex) and size.
 func Digest(path string) (string, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -329,7 +329,6 @@ func (s *Service) upload(ctx context.Context, store Store, p pending, schedule b
 	if err != nil {
 		return err
 	}
-
 	if existing != nil {
 		// Preserve the first copy of this period, including older monthly backups.
 		return checkExistingCopy(ctx, store, *existing)

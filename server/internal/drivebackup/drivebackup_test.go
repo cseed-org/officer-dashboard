@@ -187,7 +187,6 @@ func TestRetentionKeepsNewest(t *testing.T) {
 			keep := Keep
 			previous := func(n int) time.Time { return now.AddDate(0, -n, 0) }
 			if schedule == backupcadence.DriveWeekly {
-
 				previous = func(n int) time.Time { return now.AddDate(0, 0, -7*n) }
 			}
 			name := func(n int) string { return "dashboard-" + schedule.Period(previous(n)) + ".db.gz.age" }
