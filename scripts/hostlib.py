@@ -21,7 +21,11 @@ def dotenv(path):
     if not path.exists():
         return {}
     result = {}
-    for number, line in enumerate(path.read_text().splitlines(), 1):
+    try:
+        lines = path.read_text(encoding='utf-8').splitlines()
+    except UnicodeDecodeError:
+        raise DotenvError(f'{path}: not UTF-8') from None
+    for number, line in enumerate(lines, 1):
         line = line.strip()
         if line.startswith('export '):
             line = line[7:].lstrip()

@@ -131,6 +131,11 @@ class LauncherCase(unittest.TestCase):
 
 
 class SetupTests(LauncherCase):
+    def test_bad_pin_encoding(self):
+        (self.deploy / 'prod-image.env').write_bytes(b'X=\xff')
+        self.assertEqual(self.launch('check'), 1)
+        self.assertIn('prod-image.env: not UTF-8', self.err)
+
     def test_bad_pin_quote(self):
         self.pin('"SENTINEL')
         self.assertEqual(self.launch('check'), 1)
