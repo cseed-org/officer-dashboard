@@ -17,6 +17,7 @@ import (
 func (s *Server) newLuma() *lumasync.Service {
 	d := lumasync.Deps{DB: s.db, Alerts: s.cfg.Alerts, Log: s.log, Now: s.cfg.Now, AppURL: s.cfg.AppURL,
 		Provider: s.cfg.LumaProvider, PlusBase: s.cfg.LumaPlusBase, PlusHTTP: s.cfg.LumaHTTP, FreeHTTP: s.cfg.LumaHTTP,
+		TimeZone: func(ctx context.Context) string { return s.clubZone(ctx).String() },
 		Changed: func(ctx context.Context, w *store.Queries, id string) error {
 			if err := s.projectOrgEvent(ctx, w, id); err != nil {
 				return err
