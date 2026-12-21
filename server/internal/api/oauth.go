@@ -197,6 +197,10 @@ func (c *Ctx) oauthRegister() error {
 			return c.oauthError(400, "invalid_redirect_uri", "Unsupported redirect URI: use https, http on localhost, or an app scheme")
 		}
 	}
+	// Measured as stored: JSON escapes can make a URI several times longer.
+	if stored, _ := json.Marshal(body.RedirectURIs); len(stored) > 2048 {
+		return c.oauthError(400, "invalid_redirect_uri", "Give at most 2 KB of redirect_uris")
+	}
 	if body.AuthMethod != "" && body.AuthMethod != "none" {
 		return c.oauthError(400, "invalid_client_metadata", "Only public clients (token_endpoint_auth_method none) are supported")
 	}

@@ -78,7 +78,8 @@ extend that deadline. Reconnect the agent to start a new connection.
   no-op. Ids `.`/`..` and API redirects are errors.
 - **Redirect URIs.** https, http on a loopback host (any port, RFC 8252), or an app scheme
   such as `cursor://`. Never `javascript:`, `data:` or `file:`. A request with an
-  unregistered redirect URI gets an error page, never a redirect.
+  unregistered redirect URI gets an error page, never a redirect. One registration may list 1 to
+  10 URIs, 2 KB in total.
 - **Transport.** Streamable HTTP, stateless: each POST carries a JSON-RPC message or batch
   (at most 20 messages) and gets a JSON reply. An unsupported `MCP-Protocol-Version` header is
   a 400. `/mcp/` works too. No SSE stream, no sessions (`GET /mcp` is 405). CORS is open on the
@@ -89,7 +90,8 @@ extend that deadline. Reconnect the agent to start a new connection.
   one per request in the message, ids echoed) whose message says when to try again; nothing in
   the message runs. One agent's budget never touches another's, the same officer's or not.
   Requests without a valid token get the usual 401 challenge before any budget is counted.
-  POSTs to `/oauth/*` share the sign-in budget per IP; upload and import tools also draw on
+  POSTs to `/oauth/*` share the sign-in budget per IP, except registration (its own 5 a minute)
+  and token refreshes (their own 120); upload and import tools also draw on
   the same per-IP upload budget as the API routes.
 - **Calls at once.** One connection may have 4 calls running, all of them together 16. One more
   gets 429 at once, with `Retry-After: 1` and an error that says "Too many calls at once" (same

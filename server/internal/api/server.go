@@ -132,6 +132,7 @@ type Server struct {
 	authLimit, uploadLimit      *rateLimiter
 	hookLimit                   *rateLimiter
 	refreshLimit, registerLimit *rateLimiter
+	registerIPLimit             *rateLimiter
 	mcpLimit                    *rateLimiter  // keyed by OAuth grant id
 	mcpInFlight                 chan struct{} // global upload/body memory budget
 	mcpGrantMu                  sync.Mutex
@@ -233,6 +234,7 @@ func New(cfg Config) *Server {
 	s.authLimit = newRateLimiter(orDefault(cfg.AuthRateLimit, defaultAuthRateLimit), cfg.Now)
 	s.refreshLimit = newRateLimiter(120, cfg.Now)
 	s.registerLimit = newRateLimiter(60, cfg.Now)
+	s.registerIPLimit = newRateLimiter(5, cfg.Now)
 	s.uploadLimit = newRateLimiter(orDefault(cfg.UploadRateLimit, defaultUploadRateLimit), cfg.Now)
 	s.hookLimit = newRateLimiter(120, cfg.Now)
 	s.orgHookDebounce = 3 * time.Second

@@ -353,8 +353,9 @@ their existing names and limits.
   (`offset > 0`) writes a `members.paged` audit row (offset, limit, rows returned, filters). It
   and `members.exported` say that there was a search, never its text: usually a name or email.
 - **Health.** `GET /api/health` returns `version` only to signed-in callers.
-- **Rate limits.** Per client IP, `/auth/*`, `GET /api/portal/invite` and every `POST /oauth/*`
-  share a 30-requests-a-minute sign-in budget. `POST /api/hooks/google-calendar` and `POST /api/hooks/luma` have their own budget of
+- **Rate limits.** Per client IP, `/auth/*`, `GET /api/portal/invite` and `POST /oauth/*`
+  share a 30-requests-a-minute sign-in budget, except `POST /oauth/register` (its own 5 a minute, and
+  60 a minute from all addresses together) and refreshes at `/oauth/token` (their own 120). `POST /api/hooks/google-calendar` and `POST /api/hooks/luma` have their own budget of
   120 a minute. The upload/import routes
   (`POST /api/requests/:id/attachments`, `POST /api/design-requests/:id/files`,
   `PUT /api/events/:id/cover`, `PUT /api/club/link-icons/:link`, `POST /api/club/welcome-pictures`,

@@ -8,14 +8,31 @@ import (
 )
 
 func TestRegistrationRetryResponse(t *testing.T) {
-	e := newEnv(t, func(c *Config) { c.AuthRateLimit = 1 })
+	e := newEnv(t)
 	a := actor{remote: "203.0.113.1:4000"}
 	body := map[string]any{"redirect_uris": []string{testRedirect}}
-	expectStatus(t, "register", e.post("/oauth/register", body, a), 201)
+	for range 5 {
+		expectStatus(t, "register", e.post("/oauth/register", body, a), 201)
+	}
 	r := e.post("/oauth/register", body, a)
 	expectStatus(t, "limited", r, 429)
 	if r.str("error") != "temporarily_unavailable" || r.Header.Get("Retry-After") == "" || !strings.Contains(r.Header.Get("Access-Control-Expose-Headers"), "Retry-After") {
 		t.Fatalf("retry response: %s %s", r.Raw, r.Header.Get("Access-Control-Expose-Headers"))
+	}
+	expectStatus(t, "another address", e.post("/oauth/register", body, actor{remote: "203.0.113.2:4000"}), 201)
+	expectStatus(t, "sign-in keeps its own budget", e.post("/oauth/token", url.Values{"grant_type": {"authorization_code"}}, a), 400)
+}
+
+func TestRegistrationSize(t *testing.T) {
+	e := newEnv(t)
+	for name, uris := range map[string][]string{
+		"total":   {"https://a.example/" + strings.Repeat("x", 1100), "https://b.example/" + strings.Repeat("x", 1100)},
+		"escaped": {"https://a.example/?" + strings.Repeat("&", 400)}, // stored as \u0026
+	} {
+		r := e.post("/oauth/register", map[string]any{"redirect_uris": uris}, loopback(anon))
+		if r.Status != 400 || r.str("error") != "invalid_redirect_uri" {
+			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
+		}
 	}
 }
 
