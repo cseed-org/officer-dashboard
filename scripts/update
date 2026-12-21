@@ -21,14 +21,16 @@ from hostlib import PINNED, dotenv, persist, repository, sync_directory  # noqa:
 
 stop_requested = []  # filled by a signal while an update can still be given up
 STEP_GRACE = 60  # seconds a command has to end after that; the recovery needs the rest of TimeoutStopSec
+REGISTRY_LIMIT = 4 * 60  # for reading :prod, below the poll interval
 
 
-def run(args, env=None):
+def run(args, env=None, limit=None):
     """hostlib.run for a command that a stop request ends. docker gets SIGTERM and passes it on to
-    the container. The command is away from the terminal: Ctrl-C must not end one of the recovery."""
+    the container. The command is away from the terminal: Ctrl-C must not end one of the recovery.
+    One that takes longer than limit seconds is killed."""
     with subprocess.Popen(args, text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env=env, start_new_session=True) as child:
-        kill_at = None
+        kill_at, began = None, time.monotonic()
         while True:
             try:
                 output, errors = child.communicate(timeout=1)
@@ -37,7 +39,7 @@ def run(args, env=None):
                 if stop_requested and kill_at is None:
                     kill_at = time.monotonic() + STEP_GRACE
                     os.killpg(child.pid, signal.SIGTERM)
-                elif kill_at and time.monotonic() > kill_at:
+                elif (kill_at and time.monotonic() > kill_at) or (limit and time.monotonic() - began > limit):
                     os.killpg(child.pid, signal.SIGKILL)
             except BaseException:
                 child.kill()
@@ -456,8 +458,11 @@ def main():
             times = alert_times(alerts)
             message = 'Production updates are paused: the approved image cannot be read from the registry. Check `docker login` and the network on the host.'
             try:
-                inspection = json.loads(run(['docker', 'buildx', 'imagetools', 'inspect', image_name + ':prod', '--format', '{{json .Manifest}}']))
+                inspection = json.loads(run(['docker', 'buildx', 'imagetools', 'inspect', image_name + ':prod', '--format', '{{json .Manifest}}'],
+                                            limit=REGISTRY_LIMIT))
                 candidate = image_name + '@' + inspection['digest']
+                if not re.fullmatch(r'sha256:[a-f0-9]{64}', inspection['digest']):
+                    raise ValueError('the registry named no digest')
             except Exception:
                 failing_since = times.setdefault('registry', time.time())
                 if time.time() - failing_since < REGISTRY_GRACE and save_alert_times(alerts, times):

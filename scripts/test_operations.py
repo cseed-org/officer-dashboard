@@ -153,7 +153,7 @@ class UpdateTests(unittest.TestCase):
             volumes.append({'type': 'bind', 'source': str(self.managed_source), 'target': '/run/secrets/app-managed'})
         return json.dumps({'services': {'dashboard': {'volumes': volumes}}})
 
-    def run_command(self, args, env=None):
+    def run_command(self, args, env=None, limit=None):
         if args[:3] == ['docker', 'buildx', 'imagetools']:
             if not self.registry:
                 raise subprocess.CalledProcessError(1, args, stderr='401 Unauthorized: private-detail')
@@ -270,7 +270,7 @@ class UpdateTests(unittest.TestCase):
     def test_poll_uses_pinned_repository_and_project_env_file(self):
         self.state.write_text('DASHBOARD_IMAGE=registry.example.org/club/dashboard@sha256:' + 'a' * 64 + '\n')
         self.deploy.joinpath('.env').write_text('COMPOSE_PROJECT_NAME=another-club\nTUNNEL_NET=10.250.90\n')
-        def command(args, env=None):
+        def command(args, env=None, limit=None):
             if args[:3] == ['docker', 'buildx', 'imagetools']:
                 self.assertEqual(args[4], 'registry.example.org/club/dashboard:prod')
                 return '{"digest":"sha256:' + 'b' * 64 + '"}'
@@ -314,7 +314,7 @@ class UpdateTests(unittest.TestCase):
         ]:
             with self.subTest(pin=pin):
                 self.state.write_text('DASHBOARD_IMAGE=' + pin + '\n')
-                def command(args, env=None):
+                def command(args, env=None, limit=None):
                     if args[:3] == ['docker', 'buildx', 'imagetools']:
                         self.assertEqual(args[4], repository + ':prod')
                         return '{"digest":"sha256:' + 'b' * 64 + '"}'
@@ -421,6 +421,28 @@ class UpdateTests(unittest.TestCase):
         (self.deploy / '.update.lock').unlink()
         with patch.object(Path, 'write_text', side_effect=OSError('disk full')):
             self.assertEqual(self.alerted([24 * 60, 24 * 60 + 5], image=None), [24 * 60, 24 * 60 + 5])
+
+    def test_registry_answer_without_a_digest_counts_as_an_outage(self):
+        real = self.run_command
+        def command(args, env=None, limit=None):
+            if args[:3] == ['docker', 'buildx', 'imagetools']:
+                return '{"digest": ""}'
+            return real(args, env)
+        with patch.object(self, 'run_command', command):
+            self.assertEqual(self.alerted(range(0, 30, 5), image=None), [10])
+
+    def test_hung_registry_lookup_is_ended(self):
+        began = time.monotonic()
+        with self.assertRaises(subprocess.CalledProcessError):
+            update.run([sys.executable, '-c', 'import time; time.sleep(30)'], limit=1)
+        self.assertLess(time.monotonic() - began, 10)
+        limits, real = [], self.run_command
+        def command(args, env=None, limit=None):
+            limits.append(limit)
+            return real(args, env)
+        with patch.object(self, 'run_command', command):
+            self.poll(image=None)
+        self.assertTrue(0 < limits[0] < 5 * 60, limits[0])
 
     def test_repeated_alert_is_never_lost(self):
         self.managed_source = 'relative/managed'
