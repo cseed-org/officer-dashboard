@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -303,13 +304,12 @@ func (v *verifyRun) stateFile() {
 		c.Status, c.Found = verify.OK, "not there: `scripts/setup apply` writes it (an install made by hand has none)"
 	default:
 		path := filepath.Join(v.dir, kit.StateFile)
-		info, _ := os.Lstat(path)
-		owner := v.deps.Owner
-		if owner == nil {
-			owner = hostfiles.SystemOwner()
-		}
-		ids, err := owner.Owner(path)
-		if err == nil && info.Mode().Perm() == 0o600 && ids == hostfiles.Root {
+		info, err := os.Lstat(path)
+		if err != nil {
+			c.Status, c.Found = verify.Problem, "stat failed: "+unwrapPath(err).Error()
+		} else if ids, err := cmp.Or(v.deps.Owner, hostfiles.SystemOwner()).Owner(path); err != nil {
+			c.Status, c.Found = verify.Problem, "owner lookup failed: "+unwrapPath(err).Error()
+		} else if info.Mode().Perm() == 0o600 && ids == hostfiles.Root {
 			c.Status, c.Found = verify.OK, "mode 0600, owner root"
 		} else {
 			c.Status = verify.Problem
@@ -842,7 +842,7 @@ func (v *verifyRun) accessSettings(ctx context.Context) {
 			t.Status, t.Found = verify.Problem, "missing or empty, though dashboard.env names it: the dashboard does not start"
 			t.Do = []string{"run `scripts/setup apply --access-sync-token-file <file>` with the sync's token"}
 		case sameAsAnalyticsToken(v.dir, tok):
-			t.Status, t.Found = verify.Problem, "holds the same token as "+envAnalyticsFile+": the dashboard refuses to start that way"
+			t.Status, t.Found = verify.Problem, "holds the same token as "+envAnalyticsFile+" (CLOUDFLARE_API_TOKEN): the dashboard refuses to start that way"
 			t.Do = []string{"create a token for the sync alone, with only " + syncTokenPermission + ", and replace this file's content with it (docs/deploy/cloudflare.md step 11)"}
 		default:
 			// Its owner and mode are in the Host files section, with every other secret's.
