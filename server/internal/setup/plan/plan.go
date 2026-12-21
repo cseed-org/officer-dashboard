@@ -417,7 +417,7 @@ func Diff(d Desired, o Observed) []Action {
 				found = true
 				if wildcard.Hostname != "" && wildcard.Service != d.Tunnel.Service {
 					route.driftf("the route of %s comes after %s, which sends its requests to %s: cloudflared uses the first route that matches", d.Hostname, wildcard.Hostname, wildcard.Service)
-					route.todof("delete the route of %s (Zero Trust → Networking → Tunnels → the tunnel → Routes) and run setup again, which adds it before %s. Do it only after the Access application lines above read ok (run `scripts/setup apply` first if they say create): this makes the hostname reach the dashboard", d.Hostname, wildcard.Hostname)
+					route.todof("delete the route of %s (Zero Trust → Networking → Tunnels → the tunnel → Routes) and run setup again: it creates the Access applications first, then adds the route before %s. Deleting it changes nothing for visitors, as %s takes those requests now", d.Hostname, wildcard.Hostname, wildcard.Hostname)
 				}
 				if r.Service != d.Tunnel.Service {
 					route.driftf("routes %s to %s; docs ask for %s, the dashboard container on the tunnel network. Setup keeps every route as it is",
@@ -1544,7 +1544,10 @@ func routed(o Observed, service string) bool {
 		return false
 	}
 	for _, in := range o.Tunnel.Ingress {
-		if in.WildcardCovers(o.hostname) && in.Service == service || in.Hostname != "" && strings.Trim(in.Path, "/") == "" && strings.EqualFold(in.Hostname, o.hostname) {
+		if in.WildcardCovers(o.hostname) {
+			return in.Service == service // cloudflared uses the first route that matches
+		}
+		if in.Hostname != "" && strings.Trim(in.Path, "/") == "" && strings.EqualFold(in.Hostname, o.hostname) {
 			return true
 		}
 	}

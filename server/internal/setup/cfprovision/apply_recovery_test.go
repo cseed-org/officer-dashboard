@@ -269,6 +269,34 @@ func TestRouteGoesBeforeAWildcardThatCoversTheHost(t *testing.T) {
 	requireAllOK(t, r.preview())
 }
 
+// With no Access applications yet, a route behind a wildcard is fixed as its advice says.
+func TestARouteBehindAWildcardIsFixedByItsAdvice(t *testing.T) {
+	routes := cffake.Fresh()
+	usedTunnel(routes, map[string]any{"ingress": []any{
+		map[string]any{"hostname": "*.example.org", "service": "http://wiki:80"},
+		map[string]any{"hostname": cffake.Host, "service": "http://dashboard:8090"},
+		map[string]any{"service": "http_status:404"}}})
+	r := newRig(t, routes)
+	route := byID(r.preview())["tunnel.route"]
+	advice := strings.Join(route.Detail, " ")
+	if route.Kind != plan.Drift || !strings.Contains(advice, "delete the route of "+cffake.Host) || strings.Contains(advice, "apply` first") {
+		t.Fatalf("route: %s %v", route.Kind, route.Detail)
+	}
+	if _, err := r.apply(context.Background()); err == nil {
+		t.Fatal("applied over a route that goes nowhere")
+	}
+	setConfig(r, func(cfg map[string]any) {
+		in := cfg["ingress"].([]any)
+		cfg["ingress"] = []any{in[0], in[2]}
+	})()
+	if _, err := r.apply(context.Background()); err != nil {
+		t.Fatalf("%v\n%s", err, r.out.String())
+	}
+	if got, want := ingressHosts(t, r), []string{cffake.Host, "*.example.org", ""}; !slices.Equal(got, want) {
+		t.Errorf("ingress %q, want %q", got, want)
+	}
+}
+
 // A group list that stops answering mid-run must not turn into an empty group ID.
 func TestAStepWaitsForReadableNeeds(t *testing.T) {
 	r := newRig(t, cffake.Fresh())
