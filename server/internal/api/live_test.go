@@ -364,13 +364,21 @@ func TestLiveStreamEndsWithTheSession(t *testing.T) {
 			if ev := marcus.next("gone"); ev.Conn != priya.conn {
 				t.Fatalf("gone: %+v", ev)
 			}
-			select {
-			case ev, ok := <-priya.events:
-				if ok {
-					t.Fatalf("still delivered %+v", ev)
+			marcus.must(map[string]any{"op": "typing", "record": rec, "field": "description", "editing": true, "text": "Not for Priya"})
+			// Deactivated between a heartbeat's session check and its record check, the tab is first
+			// told, once, to forget its peer; the next heartbeat ends the stream.
+			mayForget := name == "deactivated"
+			timeout := time.After(3 * time.Second)
+			for open := true; open; {
+				select {
+				case ev, ok := <-priya.events:
+					if ok && (!mayForget || ev.Type != "gone" || ev.Record != rec || ev.Conn != marcus.conn) {
+						t.Fatalf("still delivered %+v", ev)
+					}
+					open, mayForget = ok, false
+				case <-timeout:
+					t.Fatal("stream still open")
 				}
-			case <-time.After(3 * time.Second):
-				t.Fatal("stream still open")
 			}
 			marcus.must(map[string]any{"op": "leave", "record": rec}) // everyone else stays connected
 		})
