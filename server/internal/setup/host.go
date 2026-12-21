@@ -165,8 +165,8 @@ func runHost(_ context.Context, args []string, deps Deps) int {
 		}
 		fmt.Fprintf(deps.Stdout, "Wrote %d changes.\n", p.Changes())
 		if generatedBearer && wrote(p, "secrets/backup/bearer") {
-			fmt.Fprintln(deps.Stdout, "The backup bearer secret is new: give the backup Worker the same value from secrets/backup/bearer\n"+
-				"(npx wrangler secret put BACKUP_BEARER_SECRET, fresh-install.md step 4.5), or it refuses the backups.")
+			fmt.Fprintln(deps.Stdout, "The backup bearer is new. scripts/setup apply gives it to the new backup Worker.\n"+
+				"For an existing Worker, set it from secrets/backup/bearer with npx wrangler secret put BACKUP_BEARER_SECRET.")
 		}
 	}
 	return 0
@@ -300,9 +300,9 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 	}
 	pl.Hint("APP_URL", "pass --app-url https://<dashboard hostname>")
 	pl.Hint("BACKUP_SINK_URL", "pass --app-url or --backup-hostname")
-	pl.Hint("DISCORD_CLIENT_ID", "pass --discord-client-id (Discord Developer Portal → your app → OAuth2)")
-	pl.Hint("BOOTSTRAP_OWNER_DISCORD_ID", "pass --owner-discord-id (fresh-install.md step 3)")
-	pl.Hint("BACKUP_AGE_RECIPIENT", "pass --age-recipient age1… (age-keygen -pq=false on the recovery workstation, fresh-install.md step 4)")
+	pl.Hint("DISCORD_CLIENT_ID", "run scripts/setup discord, or pass --discord-client-id (Discord Developer Portal → your app → OAuth2)")
+	pl.Hint("BOOTSTRAP_OWNER_DISCORD_ID", "run scripts/setup discord connect, or pass --owner-discord-id (fresh-install.md step 3)")
+	pl.Hint("BACKUP_AGE_RECIPIENT", "run scripts/setup kit, or pass --age-recipient age1… (age-keygen -pq=false on the recovery workstation, fresh-install.md step 4)")
 
 	// BACKUP_AGE_RECIPIENT is read the strict way the recovery kit reads it (review F-2 of
 	// #133): a recipient already there, in any spelling, is never planned over, and a line
@@ -383,7 +383,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		}
 		planned = append(planned, hostfiles.Secret{
 			Path: s.Path, Value: value, Owner: s.Owner, Rotate: rotate[s.Name], Optional: optional,
-			Hint: fmt.Sprintf("give %s with `scripts/setup host --secret %s=FILE`", s.Name, s.Name),
+			Hint: hostSecretHint(s.Name),
 		})
 	}
 	// The sign-in sync's token (hostfiles.AccessSyncToken): only its file is checked here,
@@ -457,6 +457,17 @@ func realValue(dir, file, key string) string {
 
 // sealingKeyName is the token sealing key's secret (hostfiles.Secrets).
 const sealingKeyName = "token-sealing-key"
+
+func hostSecretHint(name string) string {
+	hint := fmt.Sprintf("give %s with `scripts/setup host --secret %s=FILE`", name, name)
+	switch name {
+	case "discord-client-secret":
+		hint = "run scripts/setup discord, or " + hint
+	case "tunnel-token", "backup-access-client-id", "backup-access-client-secret":
+		hint = "run scripts/setup apply, or " + hint
+	}
+	return hint
+}
 
 func exists(path string) bool {
 	_, err := os.Lstat(path)
