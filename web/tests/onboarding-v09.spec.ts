@@ -92,7 +92,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await expect(page.locator('#pf-title')).toHaveValue('Outreach lead');
   await next(page);
   await stage(page, 4); // Calendar delivery is a field alongside Home widgets.
-  await expect(page.locator('.onb')).toContainText('Chess Club meetings');
+  await expect(page.locator('.onb')).toContainText('Choose how you get meetings from Chess Club');
   const calendar = page.locator('[data-calendar-invites]');
   await expect(calendar).toBeVisible();
   await expect(calendar).not.toContainText('CSEED');

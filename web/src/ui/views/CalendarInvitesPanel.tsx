@@ -18,13 +18,13 @@ function dismissed(at: string): boolean {
  * Calendar invites: the address the org calendar invites this officer at (the account email
  * unless they choose another). Replaces the personal Google sync and .ics delivery (0.21).
  */
-export function CalendarInvitesPanel({ orgName = 'CSEED', onState, onTyped }: {
-  orgName?: string;
+export function CalendarInvitesPanel({ onState, onTyped }: {
   onState?: (s: CalendarSettings) => void;
   /** Whether an address is typed here and not saved, for a panel that asks before it closes. */
   onTyped?: (typed: boolean) => void;
 }) {
-  const name = orgName || 'organization';
+  const [orgName, setOrgName] = useState('');
+  const team = orgName || 'your organization';
   const [st, setSt] = useState<CalendarSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -55,7 +55,13 @@ export function CalendarInvitesPanel({ orgName = 'CSEED', onState, onTyped }: {
     setSt(s);
     onState?.(s);
   };
-  const load = () => api('calendarGet').then(apply, (e) => setError(e instanceof Error ? e.message : 'Could not load calendar settings.'));
+  const load = () => Promise.all([api('calendarGet'), api('clubSettingsGet').catch(() => null)]).then(
+    ([settings, club]) => {
+      setOrgName(club?.orgName.trim() ?? '');
+      apply(settings);
+    },
+    (e) => setError(e instanceof Error ? e.message : 'Could not load calendar settings.'),
+  );
   useEffect(() => {
     load();
   }, []);
@@ -110,18 +116,18 @@ export function CalendarInvitesPanel({ orgName = 'CSEED', onState, onTyped }: {
   return (
     <div class="stack" data-calendar-invites>
       {(st.calendarModeAvailable || st.mode === 'calendar') && <fieldset class="fieldset" disabled={busy}>
-        <legend>How you get {name} meetings</legend>
+        <legend>How you get meetings from {team}</legend>
         <div class="choice-row">
           {([
             ['invites', 'Email invites', 'Get email invitations and RSVP in Gmail or your calendar.'],
-            ['calendar', `Your own ${name} calendar`, `A calendar ${orgName || 'your organization'} keeps for you, shared with your address. It shows in Google Calendar under Other calendars. No invite emails; answer in the dashboard.`],
+            ['calendar', orgName ? `Your own ${team} calendar` : `Your own calendar for ${team}`, `A calendar ${team} keeps for you, shared with your address. It shows in Google Calendar under Other calendars. No invite emails; answer in the dashboard.`],
           ] as const).map(([mode,title,sub]) => <label class="choice" key={mode}>
             <input type="radio" name="calendar-mode" value={mode} checked={st.mode === mode} onChange={() => void setMode(mode)} />
             <span class="choice-title">{title}</span><span class="choice-sub">{sub}</span>
           </label>)}
         </div>
       </fieldset>}
-      {st.mode === 'calendar' && <p role="status">{orgName || 'Organization'} calendar: <strong>{st.calendarState === 'ready' ? 'Ready' : st.calendarState === 'creating' ? 'Creating' : 'Problem'}</strong>. Sharing address: {st.effectiveEmail ?? 'no address yet'}. Access: See all event details. <button type="button" class="linkish" onClick={() => void load()} disabled={busy}>Refresh status</button></p>}
+      {st.mode === 'calendar' && <p role="status">Calendar for {team}: <strong>{st.calendarState === 'ready' ? 'Ready' : st.calendarState === 'creating' ? 'Creating' : 'Problem'}</strong>. Sharing address: {st.effectiveEmail ?? 'no address yet'}. Access: See all event details. <button type="button" class="linkish" onClick={() => void load()} disabled={busy}>Refresh status</button></p>}
       {(retired || (retiredLink && !st.retiredGoogle)) && (
         <div class="notice notice--info" role="status" data-calendar-retired>
           <p>
@@ -139,7 +145,7 @@ export function CalendarInvitesPanel({ orgName = 'CSEED', onState, onTyped }: {
         </div>
       )}
       <p id="invitation-address" data-calendar-effective>
-        {st.mode === 'calendar' ? `Your calendar is managed by ${orgName || 'your organization'}. Choose Going, Maybe or Not going on a meeting in the dashboard.` : st.effectiveEmail ? (
+        {st.mode === 'calendar' ? `Your calendar is managed by ${team}. Choose Going, Maybe or Not going on a meeting in the dashboard.` : st.effectiveEmail ? (
           <>
             Meetings and events come as Google Calendar invitations to <strong>{st.effectiveEmail}</strong>. Answer them in your calendar; the dashboard
             shows who’s going.
