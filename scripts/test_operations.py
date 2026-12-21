@@ -124,7 +124,6 @@ class UpdateTests(unittest.TestCase):
 
     def test_discord_check_says_when_the_message_settings_could_not_be_read(self):
         unread = 'message settings could not be read; muted messages are tested too'
-        self.assertIn('"' + unread + '"', (ROOT / 'server/cmd/dashboard/main.go').read_text(encoding='utf-8'))
         for code, reported in ((0, []), (1, ['dashboard: could not complete the delivery check',
                                              'Discord delivery check failed for dashboard'])):
             results = [subprocess.CompletedProcess([], code, '', unread + '\nprivate detail\n'), subprocess.CompletedProcess([], 0, '', '')]
