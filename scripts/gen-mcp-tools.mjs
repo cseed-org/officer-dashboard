@@ -257,7 +257,8 @@ async function main() {
       try { current = readFileSync(process.argv[check + 1] ?? out, 'utf8'); } catch {}
       if (current.replace(/\r\n/g, '\n') !== json) {
         console.error('server/internal/api/mcp_tools.json is out of date: run `node scripts/gen-mcp-tools.mjs`');
-        process.exit(1);
+        process.exitCode = 1;
+        return;
       }
       console.log('mcp_tools.json is up to date');
     } else {
