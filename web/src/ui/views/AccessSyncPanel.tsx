@@ -183,7 +183,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
     if (!syncing) return;
     const again = setTimeout(onChanged, 3000);
     return () => clearTimeout(again);
-  }, [syncing, s]);
+  }, [syncing, s, onChanged]);
   const state = accessSyncState(s);
   const held = s.held;
   const takeOverHint = isOwner ? 'Remove them by hand, or take them over below.' : 'Remove them by hand; only an owner can take them over.';

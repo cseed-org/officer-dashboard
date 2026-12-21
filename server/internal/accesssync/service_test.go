@@ -726,7 +726,30 @@ func TestAnApprovalLastsUntilItsWriteIsVerified(t *testing.T) {
 			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
 		}
 	})
-	// An approval given while a pass replaces the plan it names is never left for a later pass.
+	t.Run("starting", func(t *testing.T) {
+		e := newEnv(t)
+		e.setEmail("user-leadership", "owner@example.org")
+		for i := range HoldAdditions + 1 {
+			e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ VALUES(?,'New',?,'user-director','link',?,?,?,?)`, "inv-"+itoa(i), "10000000000000090"+itoa(i), "hash-"+itoa(i), e.clock.Add(24*time.Hour).UnixMilli(), "new"+itoa(i)+"@example.org", e.clock.UnixMilli())
+		}
+		_ = e.pass()
+		e.approve()
+		e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+		_ = e.pass()
+		e.later(2 * time.Minute)
+		if err := e.pass(); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(e.fake.Emails()); n != HoldAdditions+2 || e.state().HeldPlan != nil {
+			t.Fatalf("%d emails in the group, held %v", n, e.heldGuards())
+		}
+		spent(t, e)
+	})
+}
+
+// An approval given while a pass replaces the plan it names is never left for a later pass.
+func TestAnApprovalGivenDuringAPassIsNotKeptForAnotherPlan(t *testing.T) {
 	during := func(e *env, change string) {
 		e.exec(change)
 		e.svc.hook = func(step string) error {
@@ -775,26 +798,6 @@ func TestAnApprovalLastsUntilItsWriteIsVerified(t *testing.T) {
 		if !has(e.fake.Emails(), "ava@example.org") || !has(e.heldGuards(), "G3") {
 			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
 		}
-	})
-	t.Run("starting", func(t *testing.T) {
-		e := newEnv(t)
-		e.setEmail("user-leadership", "owner@example.org")
-		for i := range HoldAdditions + 1 {
-			e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- VALUES(?,'New',?,'user-director','link',?,?,?,?)`, "inv-"+itoa(i), "10000000000000090"+itoa(i), "hash-"+itoa(i), e.clock.Add(24*time.Hour).UnixMilli(), "new"+itoa(i)+"@example.org", e.clock.UnixMilli())
-		}
-		_ = e.pass()
-		e.approve()
-		e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
-		_ = e.pass()
-		e.later(2 * time.Minute)
-		if err := e.pass(); err != nil {
-			t.Fatal(err)
-		}
-		if n := len(e.fake.Emails()); n != HoldAdditions+2 || e.state().HeldPlan != nil {
-			t.Fatalf("%d emails in the group, held %v", n, e.heldGuards())
-		}
-		spent(t, e)
 	})
 }
 
