@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"unicode/utf8"
 
 	"officerdashboard/internal/luma"
+	"officerdashboard/internal/lumasync/plus"
 	"officerdashboard/internal/store"
 )
 
@@ -188,9 +190,13 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 	now := s.ms()
 	if err != nil {
 		// Keep the failure (the event shows it) and the attempt time, so the next try waits
-		// retryPush. The write commits; the send error is still returned.
+		// retryPush. A change Luma refuses for good is not tried again: the next save queues it.
+		// The write commits; the send error is still returned.
+		var refused *plus.Error
+		final := errors.Is(err, errBadLink) || errors.As(err, &refused) && refused.Status/100 == 4 && !slices.Contains([]int{401, 403, 408, 429}, refused.Status)
 		werr := s.d.DB.Write(ctx, func(w *store.Queries) error {
-			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ? AND pushed_at = ? AND push_pending = 1`, short(err), now, eventID, claim)
+			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ?, push_pending = ? WHERE event_id = ? AND pushed_at = ? AND push_pending = 1`,
+				short(err), now, boolInt(!final), eventID, claim)
 			return e
 		})
 		return errors.Join(err, werr)

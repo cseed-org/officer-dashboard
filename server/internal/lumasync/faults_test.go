@@ -104,3 +104,19 @@ func TestACancelledEventIsNotReadAndSendsNoAlerts(t *testing.T) {
 		t.Fatalf("reopened, next read %v", next)
 	}
 }
+
+// A change Luma refuses for good (the event is gone there) is not sent again until the next save.
+func TestAPushLumaRefusesIsNotRetried(t *testing.T) {
+	e, mock := plusEnv(t)
+	delete(mock.Events, e.plusEvent("ev-x"))
+	e.edit("ev-x", store.EventPatch{Name: text("Renamed")})
+	e.s.Pass(e.ctx)
+	if v := e.view("ev-x"); v.SyncError == nil || e.scalar(`SELECT push_pending FROM luma_links WHERE event_id = 'ev-x'`) != int64(0) {
+		t.Fatalf("still queued: %+v", v)
+	}
+	e.now = e.now.Add(time.Hour)
+	e.s.Pass(e.ctx)
+	if got := mock.Called("POST /v1/events/update"); got != 1 {
+		t.Fatalf("sent %d times", got)
+	}
+}
