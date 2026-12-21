@@ -157,9 +157,12 @@ host, so you know the updater can reach the image registry unattended.
 The scripts in `<install-dir>` (`scripts/setup`, `scripts/update`, the unit files and
 this documentation) are a copy of the repository, separate from the image. Refresh
 them when the [release notes](https://github.com/cseed-org/officer-dashboard/releases)
-mention the scripts or the updater, or twice a year:
+mention the scripts or the updater, or twice a year. No update may run meanwhile: the
+new script would run under the old unit file.
 
 ```sh
+systemctl stop officer-dashboard-update.timer
+systemctl is-active officer-dashboard-update.service   # until it prints inactive
 git -C <install-dir> pull
 <install-dir>/scripts/setup install-units --no-enable-updates
 ```
@@ -180,13 +183,20 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 ```
 
 The service file of 1.2.2 and older gives an update 15 minutes and the rollback after that
-only 90 seconds. If `officer-dashboard-update.service` shows `conflict` and you never changed it
-yourself, remove it and run `install-units` again:
+only the host's default stop time, usually 90 seconds. If `officer-dashboard-update.service`
+shows `conflict` and you never changed it yourself, remove it and run `install-units` again:
 
 ```sh
 rm /etc/systemd/system/officer-dashboard-update.service
 <install-dir>/scripts/setup install-units --no-enable-updates
+systemctl show -p KillMode -p TimeoutStartUSec -p TimeoutStopUSec officer-dashboard-update.service
 ```
+
+*You should see* `KillMode=mixed`, `TimeoutStartUSec=30min` and `TimeoutStopUSec=15min`. A
+service file you changed yourself needs these three settings too.
+
+Last, if `systemctl is-enabled officer-dashboard-update.timer` prints `enabled`, start the
+timer again: `systemctl start officer-dashboard-update.timer`.
 
 Installed from a release package instead of git? See
 [Install from a release package](fresh-install.md#install-from-a-release-package-instead-of-git-clone).
