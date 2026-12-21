@@ -116,8 +116,13 @@ publishes a Google Drive copy once a month. `hourly` backs up at the start of ev
 UTC hour and `6h` at 00:00, 06:00, 12:00 and 18:00 UTC; `BACKUP_D1_UTC_HOUR` moves
 the daily run. `weekly` publishes the Drive copy once per ISO week, and `off` stops
 new Drive copies. A failed backup is retried at the start of the next hour, whatever
-the schedule. A backup service that starts (or is recreated) after missing its
-current slot backs up at once.
+the schedule. When the backup is stored but the work after it fails (the daily promotion
+or the weekly membership export), only that work is retried, every hour until the next
+backup. A restart in between drops that retry and leaves the work to the next scheduled
+backup. A change from `hourly` or `6h` to `daily` in between drops the daily promotion for
+good: that UTC day can end without a daily snapshot, and its hourly ones are deleted after
+48 hours. A backup service that starts (or is recreated) after missing its current slot
+backs up at once.
 
 The schedule lives in the dashboard database (table `backup_settings`, created empty
 by migration 0049). The three variables above only **seed** it: the first time the
@@ -197,7 +202,8 @@ on failed uploads. `drive-backup-stuck` fires only for snapshots older than 36 h
 that remain queued because Drive is disconnected or the current pass's upload failed.
 An old snapshot that uploads successfully does not trigger it, even if retention fails
 and the pair stays in the outbox for retry; retention failures have their own alert.
-Permanent upload failures are alerted and set aside, rather than reported as stuck.
+A snapshot damaged in the outbox is alerted and set aside as `.rejected`, rather than
+reported as stuck; the next scheduled backup publishes a replacement, once per month (or week).
 Retention looks only at the folder of the current schedule:
 copies in `Backups/daily` (written before 0.19.0) and in the folder of a schedule no
 longer chosen are never deleted; remove them by hand in Drive when you no longer want
@@ -512,8 +518,11 @@ There is one exception to "never changes what exists". On an install whose
 allow policy lacks that group, and `apply` adds it: one more include, beside the
 groups already there. It does that only when the policy is exactly the one the guide
 describes (Allow, including Officers and Launchpad and nothing else), sends every
-other field back as it read it, compares the policy before and after, and saves a
-restore record if anything else changed. It never removes an include. A reusable
+other field back as it read it, and compares the policy before and after. It saves
+the old values to a `cloudflare-restore-*.json` record in the deploy directory before
+the write, and removes it when nothing else changed. If the write could not be
+checked, the next run compares the record with Cloudflare: it goes on when nothing
+else changed, and stops with the record's path otherwise. It never removes an include. A reusable
 policy that other Access applications also use is not edited (the group would be let
 into those too): the plan prints the step to do by hand instead. Any other policy
 shows as `drift` with what to add yourself.
@@ -538,6 +547,13 @@ How it runs:
   Start the stack only after `apply` reports that every step read back `ok`: it
   creates the Access applications before anything that publishes the hostname,
   but cloudflared must not run before they exist.
+- **Old settings.** The tunnel route is added by replacing the tunnel's whole
+  configuration, so `apply` saves the old one to a `cloudflare-restore-*.json` record
+  first, in the same way as for the allow policy above. If another route or setting
+  changed, it prints the old values and later runs stop while anything is still
+  wrong. A later run that finds the configuration in order removes the record.
+  Only one `apply` runs at a time in a deploy directory: a second one stops
+  before it reads or changes anything.
 - **Confirmation.** It reads the account, prints the plan and the numbered
   steps, and asks you to type the dashboard hostname. `--yes` skips the question
   (the plan is still printed). Without a terminal and without `--yes` it changes
@@ -825,7 +841,7 @@ application, and registering its redirect `<APP_URL>/auth/callback` under
 | --- | --- |
 | `scripts/setup discord --dry-run` | checks the values with Discord and prints the plan. The deploy directory is mounted read-only |
 | `scripts/setup discord [--yes]` | the same checks, then, with `--yes`, writes `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET_FILE` and `DISCORD_BOT_TOKEN_FILE` (only with a bot token) to `dashboard.env`, and the two secret files. Without `--yes` it writes nothing |
-| `scripts/setup discord connect [--dry-run]` | once the dashboard runs: prints one Discord link and reads back the setup code the dashboard shows. Then writes `BOOTSTRAP_OWNER_DISCORD_ID`, `BOOTSTRAP_OWNER_NAME` (when unset) and the webhook. `--dry-run` only says what it would ask for |
+| `scripts/setup discord connect [--dry-run]` | once the dashboard runs: prints one Discord link and reads back the setup code the dashboard shows. Then writes `BOOTSTRAP_OWNER_DISCORD_ID`, `BOOTSTRAP_OWNER_NAME` (when unset, and only a name an env file can hold) and the webhook. `--dry-run` only says what it would ask for |
 
 **Values.** The client ID, client secret and bot token come from
 `--client-id-file`, `--client-secret-file` and `--bot-token-file`, which are files on

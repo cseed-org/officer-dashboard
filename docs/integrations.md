@@ -389,7 +389,8 @@ and do not fail the traffic sync.
 ## Luma
 
 **Settings** → **Luma** (Manage connections) sets the club's plan. There is one CSEED Luma
-calendar. Every event can still choose **No Luma** in its editor. All Luma code is in
+calendar. Every event can still choose **No Luma** in its editor; the link it had is kept, and its
+guest list and the decisions on guests are closed until Luma is back on. All Luma code is in
 `server/internal/lumasync` and `web/src/ui/views/events/luma/`; Luma state is kept in its own
 `luma_*` tables, so switching the plan or turning Luma off leaves events as they are.
 Until an owner chooses a plan, the club is on Luma Free ("no plan has been chosen yet"; **Save
@@ -408,16 +409,23 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
 - **Luma Plus.** The API key is pasted in Settings and saved as the managed secret file
   `luma-api-key` (never shown again, never logged, not in backups); **Test** calls
   `GET /v1/api-keys/get-self`. Publishing an event creates the Luma event (name, time and
-  zone, location, Markdown description, cover); later edits update it. **Register webhook**
+  zone, location, Markdown description, cover); later edits update it. A draft, cancelled or
+  undated event is never published, also when an earlier try still waits to be repeated. An event
+  cancelled here that is on Luma gets no more changes and stays up there; its page here says to
+  cancel it in Luma too. Clearing the capacity here takes the limit off on Luma; a limit the event
+  has not had here since its link last changed stays. Luma's API cannot remove a place, so one cleared
+  here stays on Luma and is not copied back. **Register webhook**
   makes Luma post `event.updated`, `event.canceled`, `guest.registered` and `guest.updated` to
   `POST /api/hooks/luma`, signed with a secret saved as `luma-webhook-secret`; deliveries are
-  verified, deduplicated by `Webhook-Id`, and older than 5 minutes refused. A change made on
-  Luma applies unless the dashboard's edit is newer (last writer wins); both cases are in the
+  verified, deduplicated by `Webhook-Id`, and older than 5 minutes refused. An update made on
+  Luma applies unless the dashboard's edit is newer or still waits to be sent. A cancellation on
+  Luma goes by its time alone: it applies unless an edit here is newer. Every case is in the
   event's history. The event page lists the guests with approve and decline; guests are
-  matched to members by email and copied into the event's attendance. Switching from Free to
+  matched to members by email and copied into the event's attendance. A check-in taken back on
+  Luma is taken back there too, unless a CSV has given it another time since. Switching from Free to
   Plus adopts upcoming published events that already link to Luma, by their Luma id, without
-  changing them. A link Luma cannot resolve is shown as an error on the event until an officer
-  fixes it in the handoff kit; a new Luma event is made only for an event with no link. The new
+  changing them; an edit saved while an event waits for that is sent after it. A link Luma cannot
+  resolve is shown as an error on the event until an officer fixes it in the handoff kit; a new Luma event is made only for an event with no link. The new
   event's id is saved as soon as Luma answers, and later tries go to that Luma event. When the id
   is never saved (Luma's answer does not arrive, or the write fails), the next try makes another
   one: check the Luma calendar.

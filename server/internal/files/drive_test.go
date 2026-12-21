@@ -124,6 +124,8 @@ func (f *fakeDrive) Do(req *http.Request) (*http.Response, error) {
 			return js(map[string]string{"id": "root", "driveId": f.driveID})
 		}
 		return js(map[string]string{"id": "root"})
+	case req.Method == "GET" && u.Path == "/drive/v3/files/generateIds":
+		return js(map[string]any{"ids": []string{"file"}})
 	case req.Method == "GET" && u.Path == "/drive/v3/files":
 		if f.list != nil {
 			return js(map[string]any{"files": f.list()})
@@ -206,6 +208,9 @@ func TestUploadsThroughSharedDriveFolders(t *testing.T) {
 		t.Errorf("stored %+v", s)
 	}
 	for _, c := range f.calls[1:] {
+		if strings.HasSuffix(c.url.Path, "/generateIds") {
+			continue // it creates and reads no file, and has no such parameter
+		}
 		if c.url.Query().Get("supportsAllDrives") != "true" {
 			t.Errorf("%s %s lacks supportsAllDrives=true", c.method, c.url)
 		}

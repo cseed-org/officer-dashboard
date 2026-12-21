@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,9 @@ func writeOutbox(t *testing.T, dir, name string, body []byte, created time.Time)
 	sum := sha256.Sum256(body)
 	sha := hex.EncodeToString(sum[:])
 	if err := os.WriteFile(filepath.Join(dir, name), body, 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(dir, name), created, created); err != nil {
 		t.Fatal(err)
 	}
 	kind := "daily"
@@ -282,11 +286,9 @@ func TestFailingFileDoesNotBlockNewer(t *testing.T) {
 	if len(alerts) != 1 || !strings.Contains(alerts[0], "dashboard-2026-10") {
 		t.Fatalf("alerts: %v", alerts)
 	}
-	// The rejected pair is set aside and no longer scanned.
-	for _, name := range []string{"dashboard-2026-10.db.gz.age.rejected", "dashboard-2026-10.json.rejected"} {
-		if _, err := os.Stat(filepath.Join(outbox, name)); err != nil {
-			t.Fatalf("rejected pair not set aside: %v", err)
-		}
+	// The rejected pair is older than the uploaded one, so it goes with it.
+	if left := outboxFiles(t, outbox); len(left) != 0 {
+		t.Fatalf("left in the outbox: %v", left)
 	}
 	if err := svc.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
@@ -473,6 +475,7 @@ type stubStore struct {
 }
 
 func (s *stubStore) EnsureFolder(context.Context, []string) (string, error) { return "folder", nil }
+func (s *stubStore) FindFolder(context.Context, []string) (string, error)   { return "folder", nil }
 func (s *stubStore) List(context.Context, string) ([]files.Entry, error) {
 	if s.listErr != nil {
 		return nil, s.listErr
@@ -516,4 +519,206 @@ func TestRetentionIgnoresForeignFiles(t *testing.T) {
 	if len(st.deleted) != 1 || st.deleted[0] != "f01" {
 		t.Fatalf("retention deleted %v, want just the oldest copy f01", st.deleted)
 	}
+}
+
+// listedSize lists every file with the same size, whatever Drive holds.
+type listedSize struct {
+	Store
+	size int64
+}
+
+func (l listedSize) List(ctx context.Context, id string) ([]files.Entry, error) {
+	entries, err := l.Store.List(ctx, id)
+	for i := range entries {
+		entries[i].Size = l.size
+	}
+	return entries, err
+}
+
+// The queued pair is dropped only when the copy Drive already holds for the period can be
+// restored; a broken one is never touched and the pair waits until it is gone.
+func TestQueuedPairIsKeptUnlessTheEarlierCopyIsWhole(t *testing.T) {
+	const earlier, queued = "first ciphertext", "queued ciphertext, longer"
+	sha := func(s string) string { sum := sha256.Sum256([]byte(s)); return hex.EncodeToString(sum[:]) }
+	for _, tc := range []struct {
+		name, body string
+		props      map[string]string
+		whole      bool
+	}{
+		{"whole", earlier, map[string]string{"sha256": sha(earlier), "size": "16"}, true},
+		{"whole, no stored size", earlier, map[string]string{"sha256": sha(earlier)}, true},
+		{"same size, other bytes", "FIRST ciphertext", map[string]string{"sha256": sha(earlier), "size": "16"}, false},
+		{"truncated", earlier[:5], map[string]string{"sha256": sha(earlier), "size": "16"}, false},
+		{"the queued snapshot", queued, map[string]string{"sha256": sha(queued), "size": "25"}, true},
+		{"the queued snapshot's sha256 and size, other bytes", strings.ToUpper(queued), map[string]string{"sha256": sha(queued), "size": "25"}, false},
+		{"truncated copy of the queued snapshot", queued[:5], map[string]string{"sha256": sha(queued), "size": "25"}, false},
+		{"no sha256", earlier, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outbox := t.TempDir()
+			now := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
+			name := "dashboard-2026-11.db.gz.age"
+			fake := drivefake.New()
+			backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME})
+			folder := fake.Add(drivefake.File{Name: "monthly", MimeType: drivefake.FolderMIME, Parent: backups})
+			id := fake.Add(drivefake.File{Name: name, Parent: folder, Body: []byte(tc.body), AppProperties: tc.props})
+			writeOutbox(t, outbox, name, []byte(queued), now.Add(-time.Hour))
+			var alerts []string
+			svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now },
+				Alert: func(_ context.Context, _, message string) { alerts = append(alerts, message) }}
+			if err := svc.RunOnce(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if f := fake.Get(id); f.Trashed || string(f.Body) != tc.body || fake.Count(http.MethodPost, "/upload/") != 0 {
+				t.Fatal("the copy in Drive was changed")
+			}
+			left := strings.Join(outboxFiles(t, outbox), " ")
+			if tc.whole {
+				if left != "" || len(alerts) != 0 {
+					t.Fatalf("outbox %q, alerts %v", left, alerts)
+				}
+				return
+			}
+			if left != name+" dashboard-2026-11.json" || len(alerts) != 1 || !strings.Contains(alerts[0], name) {
+				t.Fatalf("outbox %q, alerts %v", left, alerts)
+			}
+			// An officer deletes the broken copy: the next pass uploads the kept pair.
+			if err := testDrive(fake).DeleteByID(context.Background(), id); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.RunOnce(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if f := fake.Path("Backups", "monthly", name); f == nil || string(f.Body) != queued || len(outboxFiles(t, outbox)) != 0 {
+				t.Fatal("the kept pair was not uploaded")
+			}
+		})
+	}
+}
+
+func TestQueuedPairIsKeptWhenDriveListsAnotherSize(t *testing.T) {
+	outbox := t.TempDir()
+	now := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
+	body := []byte("ciphertext")
+	sum := sha256.Sum256(body)
+	fake := drivefake.New()
+	backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME})
+	folder := fake.Add(drivefake.File{Name: "monthly", MimeType: drivefake.FolderMIME, Parent: backups})
+	fake.Add(drivefake.File{Name: "dashboard-2026-11.db.gz.age", Parent: folder, Body: body, AppProperties: map[string]string{"sha256": hex.EncodeToString(sum[:])}})
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("queued"), now)
+	svc := &Service{Drive: staticDrive(listedSize{testDrive(fake), 99}), Outbox: outbox, Now: func() time.Time { return now }}
+	if err := svc.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if left := strings.Join(outboxFiles(t, outbox), " "); left != "dashboard-2026-11.db.gz.age dashboard-2026-11.json" {
+		t.Fatalf("outbox %q: restore refuses this copy, so the queued pair must stay", left)
+	}
+}
+
+func TestUnreadableManifestDoesNotBlockOtherUploads(t *testing.T) {
+	outbox := t.TempDir()
+	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	for _, month := range []string{"09", "10", "11"} {
+		writeOutbox(t, outbox, "dashboard-2026-"+month+".db.gz.age", []byte("ciphertext "+month), now.Add(-time.Hour))
+	}
+	// October's manifest is not JSON. September's cannot be read for now (a directory stands in
+	// for a failing read), which says nothing about the pair.
+	if err := os.WriteFile(filepath.Join(outbox, "dashboard-2026-10.json"), []byte(`{"sha256":`), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(outbox, "dashboard-2026-09.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(outbox, "dashboard-2026-09.json"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	fake := drivefake.New()
+	var alerts []string
+	svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now },
+		Alert: func(_ context.Context, _, message string) { alerts = append(alerts, message) }}
+	if err := svc.RunOnce(context.Background()); err != nil {
+		t.Fatalf("one unreadable manifest failed the pass: %v", err)
+	}
+	if fake.Path("Backups", "monthly", "dashboard-2026-11.db.gz.age") == nil {
+		t.Fatal("the readable snapshot was not uploaded")
+	}
+	want := "dashboard-2026-09.db.gz.age dashboard-2026-09.json dashboard-2026-10.db.gz.age.rejected dashboard-2026-10.json.rejected"
+	if left := strings.Join(outboxFiles(t, outbox), " "); left != want {
+		t.Fatalf("outbox %s\nwant   %s", left, want)
+	}
+	if all := strings.Join(alerts, "\n"); len(alerts) != 2 || !strings.Contains(all, "2026-09") || !strings.Contains(all, "2026-10") {
+		t.Fatalf("alerts: %v", alerts)
+	}
+}
+
+func TestRejectedPairsStayUntilANewerUpload(t *testing.T) {
+	outbox := t.TempDir()
+	day := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+	schedule := backupcadence.DriveMonthly
+	svc := &Service{Drive: staticDrive(testDrive(drivefake.New())), Outbox: outbox, Now: func() time.Time { return day },
+		Schedule: func(context.Context) (backupcadence.Drive, error) { return schedule, nil }}
+	reject := func(period string, published time.Time) {
+		writeOutbox(t, outbox, "dashboard-"+period+".db.gz.age", []byte("good bytes"), published)
+		if err := os.WriteFile(filepath.Join(outbox, "dashboard-"+period+".json"), []byte("damaged"), 0640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass := func(when string, kept ...string) {
+		t.Helper()
+		if err := svc.RunOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		for _, period := range kept {
+			want = append(want, "dashboard-"+period+".db.gz.age.rejected", "dashboard-"+period+".json.rejected")
+		}
+		if left := outboxFiles(t, outbox); !slices.Equal(left, want) {
+			t.Fatalf("%s: outbox %v, want %v", when, left, want)
+		}
+	}
+	reject("2026-10", day.AddDate(0, -2, 0))
+	reject("2026-12", day)
+	pass("two rejected in one pass", "2026-10", "2026-12")
+	schedule = backupcadence.DriveWeekly
+	reject("2026-W48", day.AddDate(0, 0, -5))
+	pass("nothing uploaded yet", "2026-10", "2026-12", "2026-W48")
+	schedule = backupcadence.DriveMonthly
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("november"), day.AddDate(0, -1, 0))
+	pass("an older waiting pair uploaded", "2026-12", "2026-W48")
+	writeOutbox(t, outbox, "dashboard-2026-12.db.gz.age", []byte("replacement"), day.AddDate(0, 0, 1))
+	pass("the replacement uploaded")
+	schedule = backupcadence.DriveWeekly
+	reject("2026-W50", day.AddDate(0, 0, 7))
+	pass("a newer one rejected", "2026-W50")
+	schedule = backupcadence.DriveMonthly
+	writeOutbox(t, outbox, "dashboard-2026-12.db.gz.age", []byte("second in december"), day.AddDate(0, 0, 9))
+	pass("Drive kept its older copy of the month", "2026-W50")
+}
+
+func TestFailedSetAsideChangesNothing(t *testing.T) {
+	outbox := t.TempDir()
+	now := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+	svc := &Service{Drive: staticDrive(testDrive(drivefake.New())), Outbox: outbox, Now: func() time.Time { return now }}
+	pass := func(want string) {
+		t.Helper()
+		if err := svc.RunOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if left := strings.Join(outboxFiles(t, outbox), " "); left != want {
+			t.Fatalf("outbox %s\nwant   %s", left, want)
+		}
+	}
+	writeOutbox(t, outbox, "dashboard-2026-12.db.gz.age", []byte("ciphertext"), now)
+	if err := os.WriteFile(filepath.Join(outbox, "dashboard-2026-12.db.gz.age"), []byte("damaged"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	inTheWay := filepath.Join(outbox, "dashboard-2026-12.db.gz.age.rejected")
+	if err := os.Mkdir(inTheWay, 0750); err != nil {
+		t.Fatal(err)
+	}
+	pass("dashboard-2026-12.db.gz.age dashboard-2026-12.db.gz.age.rejected dashboard-2026-12.json")
+	if err := os.Remove(inTheWay); err != nil {
+		t.Fatal(err)
+	}
+	pass("dashboard-2026-12.db.gz.age.rejected dashboard-2026-12.json.rejected")
 }
