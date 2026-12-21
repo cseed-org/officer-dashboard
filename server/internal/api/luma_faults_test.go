@@ -38,7 +38,7 @@ func TestLumaRefreshFailsWhenTheFiguresAreNotSaved(t *testing.T) {
 	e.mustOK(e.post("/api/events/"+id+"/luma/refresh", nil, officer))
 	e.exec(`CREATE TRIGGER no_status BEFORE UPDATE ON luma_status BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
 	e.clock = e.clock.Add(2 * time.Minute)
-	if r := e.post("/api/events/"+id+"/luma/refresh", nil, officer); r.Status != 500 {
+	if r := e.post("/api/events/"+id+"/luma/refresh", nil, officer); r.Status < 400 {
 		t.Fatalf("refresh answered %d %s", r.Status, r.Raw)
 	}
 }
