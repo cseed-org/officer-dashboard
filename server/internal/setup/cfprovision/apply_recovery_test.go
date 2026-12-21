@@ -212,6 +212,25 @@ func TestStalePolicyReadBackClearsItself(t *testing.T) {
 	requireStaleReadClears(t, r)
 }
 
+// A read-back that still shows the old setting keeps the record for the next run.
+func TestStaleSettingReadBackClearsItself(t *testing.T) {
+	for path, allow := range map[string]func(*Options){
+		acctPath + "/access/organizations": func(o *Options) { o.AllowOrgSessionWrite = true },
+		zonePath + "/bot_management":       func(o *Options) { o.AllowBotFightModeOff = true },
+	} {
+		t.Run(path, func(t *testing.T) {
+			routes := cffake.Fresh()
+			if strings.HasSuffix(path, "bot_management") {
+				routes = cffake.Live()
+			}
+			r := newRig(t, routes)
+			allow(&r.opt)
+			staleRead(t, r, path, path)
+			requireStaleReadClears(t, r)
+		})
+	}
+}
+
 func ingressHosts(t *testing.T, r *rig) []string {
 	t.Helper()
 	res, _ := r.acct.Route(acctPath + "/cfd_tunnel/" + cffake.TunnelID + "/configurations")

@@ -666,9 +666,13 @@ func writable(obj map[string]json.RawMessage, fields []string) map[string]json.R
 func (e *Engine) readModifyWrite(ctx context.Context, s Step, path, readPerm, writePerm, ref, record string,
 	before, body map[string]json.RawMessage, skip ...string) error {
 	read := func() (map[string]json.RawMessage, error) { return e.rawObject(ctx, readPerm, path) }
-	_, saved, err := e.modifyAndCompare(ctx, s, path, read, writePerm, ref, record, before, body, skip...)
+	after, saved, err := e.modifyAndCompare(ctx, s, path, read, writePerm, ref, record, before, body, skip...)
 	if err != nil {
 		return err
+	}
+	if k := skip[0]; jsonEqual(after[k], before[k]) && !jsonEqual(body[k], before[k]) {
+		return &VerifyError{Step: s.Title, Expected: k + " set to " + string(body[k]), Got: []string{
+			fmt.Sprintf("%s: still %s", k, orMissing(after[k])), "old values saved to " + saved + "; the next run compares them with Cloudflare and stops if anything is still wrong"}}
 	}
 	if err := os.Remove(saved); err != nil {
 		return err
@@ -700,7 +704,7 @@ func (e *Engine) modifyAndCompare(ctx context.Context, s Step, path string, read
 			got = append(got, fmt.Sprintf("  %s: was %s, now %s", k, orMissing(before[k]), orMissing(after[k])))
 		}
 		if ferr != nil {
-			got = append(got, "the restore record could not be saved ("+ferr.Error()+"); copy the old values above")
+			got = append(got, "the list of changes could not be saved ("+ferr.Error()+"); the old values are in "+saved)
 		} else {
 			got = append(got, "old values saved to "+file+"; setup will not run again until you restore them and delete that file")
 			_ = os.Remove(saved)
