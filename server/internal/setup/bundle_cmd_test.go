@@ -242,7 +242,9 @@ func TestWithoutASealingKeyTheClientSecretIsTheOneToKeep(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "dashboard.env"), []byte(env), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	os.Chmod(filepath.Join(src, "secrets/app/token-sealing-key"), 0o600)
+	if err := os.Chmod(filepath.Join(src, "secrets/app/token-sealing-key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(filepath.Join(src, "secrets/app/token-sealing-key")); err != nil {
 		t.Fatal(err)
 	}
