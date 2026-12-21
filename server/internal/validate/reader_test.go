@@ -83,3 +83,11 @@ func TestObjectsInvalidItem(t *testing.T) {
 		}
 	}
 }
+
+func TestStrTrimsURL(t *testing.T) {
+	r := FromJSON([]byte(`{"link":" https://example.org/path "}`))
+	got := r.Str("link", S{Format: "url"})
+	if got.V != "https://example.org/path" || r.Issues.Any() {
+		t.Fatalf("got %q, issues %v", got.V, r.Issues)
+	}
+}

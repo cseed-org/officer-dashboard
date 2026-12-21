@@ -149,7 +149,7 @@ func (r *Reader) Str(key string, s S) Field[string] {
 			return f
 		}
 	}
-	if s.Trim {
+	if s.Trim || s.Format == "url" {
 		val = strings.TrimSpace(val)
 	}
 	f.V = val
