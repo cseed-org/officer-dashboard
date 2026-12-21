@@ -146,7 +146,7 @@ func TestSetupStatusBackupOutbox(t *testing.T) {
 				i := v.(map[string]any)
 				if i["key"] == "drive" {
 					detail := i["detail"].(string)
-					if !strings.Contains(detail, want) || !strings.Contains(detail, "Last verified backup upload: managed by the backup container") {
+					if !strings.Contains(detail, want) || strings.Contains(detail, "Last verified backup upload") {
 						t.Fatalf("backup status: %s", detail)
 					}
 					// Nothing waiting is nothing to say.
@@ -307,9 +307,6 @@ func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
 		found := false
 		for _, v := range r.list("integrations") {
 			entry := v.(map[string]any)
-			if entry["key"] == "drive" && strings.Contains(entry["detail"].(string), "managed by the backup container") {
-				t.Fatal(entry)
-			}
 			if entry["key"] == "d1-backups" {
 				found = true
 				if entry["detail"] != out["backups"]["detail"] || (entry["state"] == "configured") != (out["backups"]["state"] == "done") {

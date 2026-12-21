@@ -40,7 +40,10 @@ func TestDriveOutboxPublishManifestAndCap(t *testing.T) {
 		var body struct {
 			Content string `json:"content"`
 		}
-		json.NewDecoder(r.Body).Decode(&body)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
 		alertsMu.Lock()
 		alerts = append(alerts, body.Content)
 		alertsMu.Unlock()
