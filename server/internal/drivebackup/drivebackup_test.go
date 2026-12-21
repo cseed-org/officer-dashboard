@@ -184,10 +184,10 @@ func TestRetentionKeepsNewest(t *testing.T) {
 			folder := fake.Add(drivefake.File{Name: string(schedule), MimeType: drivefake.FolderMIME, Parent: backups})
 			legacy := fake.Add(drivefake.File{Name: "daily", MimeType: drivefake.FolderMIME, Parent: backups})
 			fake.Add(drivefake.File{Name: "dashboard-2025-01-01.db.gz.age", Parent: legacy, Body: []byte("legacy")})
-			keep := MonthlyKeep
+			keep := Keep
 			previous := func(n int) time.Time { return now.AddDate(0, -n, 0) }
 			if schedule == backupcadence.DriveWeekly {
-				keep = WeeklyKeep
+
 				previous = func(n int) time.Time { return now.AddDate(0, 0, -7*n) }
 			}
 			name := func(n int) string { return "dashboard-" + schedule.Period(previous(n)) + ".db.gz.age" }
@@ -326,7 +326,7 @@ func TestRunOnceStuckAlertsAfterUpload(t *testing.T) {
 			if tc.failure == "retention" {
 				backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME})
 				folder := fake.Add(drivefake.File{Name: "monthly", MimeType: drivefake.FolderMIME, Parent: backups})
-				for n := 1; n <= MonthlyKeep; n++ {
+				for n := 1; n <= Keep; n++ {
 					fake.Add(drivefake.File{Name: "dashboard-" + now.AddDate(0, -n, 0).Format("2006-01") + ".db.gz.age", Parent: folder, Body: []byte("old")})
 				}
 			}
@@ -474,7 +474,7 @@ func TestRetentionIgnoresForeignFiles(t *testing.T) {
 	// dashboard-notes.txt is not a backup copy: it must not count toward the cap, and a
 	// real copy must not be trashed early because of it.
 	entries := []files.Entry{{ID: "notes", Name: "dashboard-notes.txt"}}
-	for day := 1; day <= WeeklyKeep+1; day++ {
+	for day := 1; day <= Keep+1; day++ {
 		entries = append(entries, files.Entry{ID: fmt.Sprintf("f%02d", day), Name: fmt.Sprintf("dashboard-2026-W%02d.db.gz.age", day)})
 	}
 	st := &stubStore{entries: entries}
