@@ -18,7 +18,7 @@ func (*disappearingOwner) Owner(path string) (hostfiles.IDs, error) {
 	return hostfiles.IDs{}, os.ErrNotExist
 }
 
-func TestVerifyStateDisappears(t *testing.T) {
+func TestVerifyStateOwnerLookupFailure(t *testing.T) {
 	v := newVerifyInstall(t)
 	run := verifyRun{dir: v.dir, deps: Deps{Owner: &disappearingOwner{}}}
 	run.stateFile()
