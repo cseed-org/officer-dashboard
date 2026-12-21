@@ -72,7 +72,7 @@ class UpdateTests(unittest.TestCase):
         self.alerts = []
         self.delivered = True  # what notify says about each alert
         self.containers = ''  # one-off containers of this update that still run
-        self.container_filters, self.stopped_containers = [], []
+        self.container_filters, self.stopped_containers, self.stop_fails = [], [], False
         self.registry = True  # :prod can be read; it names NEW
         self.new_version = '0.18.0'
         self.revision = '86b8600' + 'a' * 33
@@ -162,6 +162,8 @@ class UpdateTests(unittest.TestCase):
             self.container_filters.append(args[-1])
             return self.containers
         if args[:2] == ['docker', 'stop']:
+            if self.stop_fails:
+                raise subprocess.CalledProcessError(1, args)
             self.stopped_containers.append((args[2], len(self.calls)))
             return ''
         if args[:3] == ['docker', 'image', 'inspect']:
@@ -739,7 +741,7 @@ class UpdateTests(unittest.TestCase):
                 after = self.calls[next(i for i, (args, used) in enumerate(self.calls) if (self.step(args), used) == (step, image)) + 1]
                 self.assertEqual(after[0], ['stop', 'dashboard', 'backup'], 'the update went on')
 
-    def stop_while_running(self, step, image, on_sigterm, seconds=20):
+    def stop_while_running(self, step, image, on_sigterm, seconds=20, signals=1):
         """An update that is asked to stop while a real command, which ends by itself after that many
         seconds, still runs as that step. Returns the alerts and how long it took."""
         ready, ended = self.deploy / 'ready', self.deploy / 'ended'
@@ -750,14 +752,16 @@ class UpdateTests(unittest.TestCase):
                  f'signal.signal(signal.SIGTERM, end)\npathlib.Path({str(ready)!r}).touch()\n'
                  f'until = time.monotonic() + {seconds}\nwhile time.monotonic() < until: time.sleep(0.05)\n')
         def interrupt():
-            while not ready.exists():
+            until = time.monotonic() + 10
+            while not ready.exists() and time.monotonic() < until:
                 time.sleep(0.05)
-            signal.raise_signal(signal.SIGTERM)
+            for _ in range(signals if ready.exists() else 0):
+                signal.raise_signal(signal.SIGTERM)
         real = update.run
         def command(args, env=None):
             result = self.run_command(args, env)
             if args[:2] == ['docker', 'compose'] and (self.step(args[8:]), env['DASHBOARD_IMAGE']) == (step, image) and not ready.exists():
-                threading.Thread(target=interrupt).start()
+                threading.Thread(target=interrupt, daemon=True).start()
                 real([sys.executable, '-c', child], env)
             return result
         self.calls.clear()
@@ -782,16 +786,31 @@ class UpdateTests(unittest.TestCase):
                     self.assert_previous_is_back()
 
     def test_step_that_ignores_a_stop_request_and_its_container_are_ended(self):
-        self.containers = 'one-off'
-        with patch.object(update, 'STEP_GRACE', 1):
-            alerts, took = self.stop_while_running('backup', OLD, 'pass')
+        for step, alert in (('cleanup', 'host.update.failed'), ('backup', 'host.update.reverted')):
+            with self.subTest(step=step):
+                self.containers, self.container_filters, self.stopped_containers = 'one-off', [], []
+                with patch.object(update, 'STEP_GRACE', 1, create=True):
+                    alerts, took = self.stop_while_running(step, OLD, 'pass')
+                self.assertLess(took, 10)
+                self.assertEqual(alerts, [alert])
+                # Before the recovery, which waits for the lock that the container holds.
+                ended = next(i for i, (args, _) in enumerate(self.calls) if self.step(args) == step)
+                self.assertEqual(self.stopped_containers, [('one-off', ended + 1)])
+                labels = {args[args.index('--label') + 1] for args, _ in self.calls if '--label' in args}
+                self.assertEqual(self.container_filters, ['label=' + label for label in labels])
+
+    def test_container_of_the_update_that_cannot_be_stopped_is_reported(self):
+        self.containers, self.stop_fails = 'one-off', True
+        self.poll_at(0, failure='sink')
+        self.assertTrue(any('docker ps --filter label=officerdashboard.update=' in alert for alert in self.alerts), self.alerts)
+
+    def test_hung_recovery_ends_at_its_limit_and_keeps_the_marker(self):
+        self.failure = 'startup'
+        with patch.object(update, 'STEP_GRACE', 1, create=True), patch.object(update, 'RECOVERY_LIMIT', 2, create=True):
+            alerts, took = self.stop_while_running('rollback', OLD, 'pass', signals=2)
         self.assertLess(took, 10)
-        self.assertEqual(alerts, ['host.update.reverted'])
-        # Before the recovery, which waits for the lock that the container holds.
-        backup = next(i for i, (args, _) in enumerate(self.calls) if args[-1] == 'backup' and args[0] == 'run')
-        self.assertEqual(self.stopped_containers, [('one-off', backup + 1)])
-        labels = {args[args.index('--label') + 1] for args, _ in self.calls if args[0] == 'run' and '--leftover' not in args}
-        self.assertEqual(self.container_filters, ['label=' + label for label in labels])
+        self.assertEqual(alerts, ['host.update.rollback-failed'])
+        self.assertEqual(self.recovery_marker()['phase'], 'rolling-back')
 
     def test_stop_request_does_not_end_a_running_command_of_the_recovery(self):
         self.failure = 'startup'

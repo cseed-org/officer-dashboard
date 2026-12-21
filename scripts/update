@@ -19,9 +19,17 @@ sys.dont_write_bytecode = True  # never leave __pycache__ in the production chec
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hostlib import PINNED, dotenv, persist, repository, sync_directory  # noqa: E402  (shared with scripts/setup)
 
-stop_requested = []  # filled by a signal while an update can still be given up
-STEP_GRACE = 60  # seconds a command has to end after that; the recovery needs the rest of TimeoutStopSec
+stop_requested = []  # time.monotonic() of each stop request (signal)
+protected = []  # set for the commit and the recovery: a stop request ends them only at RECOVERY_LIMIT
+STEP_GRACE = 60  # seconds a command has to end after SIGTERM
+RECOVERY_LIMIT = 11 * 60  # after the stop request; with STEP_GRACE and the alert, within TimeoutStopSec=15min
 REGISTRY_LIMIT = 4 * 60  # for reading :prod, below the poll interval
+
+
+def stop_due():
+    """When the running command is to be ended because a stop was requested, or None."""
+    if stop_requested:
+        return stop_requested[0] + (RECOVERY_LIMIT if protected else 0)
 
 
 def run(args, env=None, limit=None):
@@ -36,10 +44,11 @@ def run(args, env=None, limit=None):
                 output, errors = child.communicate(timeout=1)
                 break
             except subprocess.TimeoutExpired:
-                if stop_requested and kill_at is None:
-                    kill_at = time.monotonic() + STEP_GRACE
+                now, due = time.monotonic(), stop_due()
+                if kill_at is None and due is not None and now >= due:
+                    kill_at = now + STEP_GRACE
                     os.killpg(child.pid, signal.SIGTERM)
-                elif (kill_at and time.monotonic() > kill_at) or (limit and time.monotonic() - began > limit):
+                elif (kill_at and now > kill_at) or (limit and now - began > limit):
                     os.killpg(child.pid, signal.SIGKILL)
             except BaseException:
                 child.kill()
@@ -491,23 +500,16 @@ def main():
         # A stop request: SIGTERM from systemd, at the time limit of the service or when the host
         # shuts down, SIGHUP from a lost SSH connection, or Ctrl-C. It ends the running step, and
         # with it the update; the recovery follows if something was stopped. The commit and the
-        # recovery ignore it.
-        stop_signals = [number for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
-                        if signal.getsignal(number) != signal.SIG_IGN]  # nohup
-        def on_stop_request(act):
-            def received(*_):
-                try:
-                    os.write(2, b'Stop requested. The updater ends safely first; do not kill it.\n')  # print is not reentrant
-                except OSError:
-                    pass
-                act()
-            for number in stop_signals:
-                signal.signal(number, received)
-        def ignore_stop_requests():
-            on_stop_request(lambda: None)
-            stop_requested.clear()
+        # recovery are ended only at RECOVERY_LIMIT, so that the alert is still sent.
+        def received(*_):
+            try:
+                os.write(2, b'Stop requested. The updater ends safely first; do not kill it.\n')  # print is not reentrant
+            except OSError:
+                pass
+            stop_requested.append(time.monotonic())
         def check_stop_request():
-            if stop_requested:
+            due = stop_due()
+            if due is not None and time.monotonic() >= due:
                 raise RuntimeError('a stop was requested')
         def compose(*arguments, image=None):
             check_stop_request()
@@ -557,7 +559,11 @@ def main():
             notify_again(alerts, 'Production update not started: ' + str(error), settings, 'host.update.preflight')
             raise
         try:
-            on_stop_request(lambda: stop_requested.append(True))
+            stop_requested.clear()
+            protected.clear()
+            for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+                if signal.getsignal(number) != signal.SIG_IGN:  # nohup
+                    signal.signal(number, received)
             compose('pull', 'dashboard', image=candidate)
             candidate_version = image_version(candidate)
             maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
@@ -592,7 +598,7 @@ def main():
                 candidate_owned = not stop_requested
                 raise
             compose('up', '-d', '--no-deps', 'backup', image=candidate)
-            ignore_stop_requests()
+            protected.append(True)
             persist(state, 'DASHBOARD_IMAGE=' + candidate + '\n')
             # The update is committed. Cleanup failure must not initiate a rollback after
             # its checkpoint may already have been removed.
@@ -605,14 +611,14 @@ def main():
             forget_failures(waiting)
             notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
         except Exception as error:
-            ignore_stop_requests()
+            protected.append(True)
+            # A container whose docker command was killed goes on, and can hold the backup lock.
+            try:
+                for container in run(['docker', 'ps', '-q', '--filter', 'label=' + label]).split():
+                    run(['docker', 'stop', container])
+            except Exception:
+                notify(f'A container of the failed update may still run and hold the backup lock: docker ps --filter label={label}', settings)
             if stopped:
-                # A container whose docker command was killed goes on, and can hold the backup lock.
-                try:
-                    for container in run(['docker', 'ps', '-q', '--filter', 'label=' + label]).split():
-                        run(['docker', 'stop', container])
-                except Exception:
-                    pass
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
                     if checkpoint and swapped:
