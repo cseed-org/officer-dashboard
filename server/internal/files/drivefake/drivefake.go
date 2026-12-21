@@ -1,12 +1,13 @@
 // Package drivefake is an in-memory Google Drive v3 REST server for tests. It implements
 // files.Doer, so a *files.Drive built with files.NewDrive(acct, fake.RootID, fake) talks to it.
 // It understands the requests files.Drive sends: folder and file lists (with pagination),
-// multipart create and update, resumable uploads, media download, metadata patches (trash,
+// generated ids, multipart create and update, resumable uploads, media download, metadata patches (trash,
 // rename, appProperties) and about.storageQuota. Errors are injected with Fail.
 package drivefake
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -236,7 +237,7 @@ func js(status int, v any) *http.Response {
 }
 
 func (f *Fake) meta(x *File) map[string]any {
-	m := map[string]any{"id": x.ID, "name": x.Name, "mimeType": x.MimeType, "parents": []string{x.Parent},
+	m := map[string]any{"id": x.ID, "name": x.Name, "sha256Checksum": fmt.Sprintf("%x", sha256.Sum256(x.Body)), "mimeType": x.MimeType, "parents": []string{x.Parent},
 		"createdTime": x.Created.Format(time.RFC3339Nano), "modifiedTime": x.Modified.Format(time.RFC3339Nano),
 		"trashed": x.Trashed, "appProperties": x.AppProperties}
 	if x.MimeType != FolderMIME {
@@ -284,6 +285,9 @@ func (f *Fake) route(req *http.Request, body []byte) *http.Response {
 		return js(200, map[string]any{"storageQuota": map[string]string{"limit": strconv.FormatInt(f.QuotaLimit, 10), "usage": strconv.FormatInt(f.QuotaUsage, 10)}})
 	case req.Method == http.MethodGet && u.Path == "/drive/v3/files":
 		return f.list(q)
+	case req.Method == http.MethodGet && u.Path == "/drive/v3/files/generateIds":
+		f.seq++
+		return js(200, map[string]any{"ids": []string{fmt.Sprintf("id-%d", f.seq)}})
 	case req.Method == http.MethodPost && u.Path == "/drive/v3/files":
 		var m File
 		if err := json.Unmarshal(body, &metaIn{&m}); err != nil {
@@ -295,6 +299,9 @@ func (f *Fake) route(req *http.Request, body []byte) *http.Response {
 		m, media, ok := parseMultipart(req.Header.Get("Content-Type"), body)
 		if !ok {
 			return Error(400, "badMultipart")
+		}
+		if f.files[m.ID] != nil {
+			return Error(409, "fileIdInUse")
 		}
 		m.Body = media
 		id := f.add(m)
@@ -422,6 +429,7 @@ type metaIn struct{ f *File }
 
 func (m *metaIn) UnmarshalJSON(raw []byte) error {
 	var v struct {
+		ID            string            `json:"id"`
 		Name          string            `json:"name"`
 		MimeType      string            `json:"mimeType"`
 		Parents       []string          `json:"parents"`
@@ -430,7 +438,7 @@ func (m *metaIn) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return err
 	}
-	m.f.Name, m.f.MimeType, m.f.AppProperties = v.Name, v.MimeType, v.AppProperties
+	m.f.ID, m.f.Name, m.f.MimeType, m.f.AppProperties = v.ID, v.Name, v.MimeType, v.AppProperties
 	if len(v.Parents) > 0 {
 		m.f.Parent = v.Parents[0]
 	}

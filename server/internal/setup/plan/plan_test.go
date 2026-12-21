@@ -561,3 +561,45 @@ func TestSignInGroupIsNeverOfficersOrLaunchpad(t *testing.T) {
 		t.Errorf("the placeholder must be a lower-case address under .invalid, which cannot receive mail: %s", SignInPlaceholderEmail)
 	}
 }
+
+// cloudflared uses the first route that matches, so a wildcard decides for what follows it.
+func TestAWildcardRouteCountsForTheHostname(t *testing.T) {
+	d := desired(t)
+	ours := Ingress{Hostname: d.Hostname, Service: d.Tunnel.Service}
+	wiki := Ingress{Hostname: "*.Example.org", Service: "http://wiki:80"}
+	for name, tc := range map[string]struct {
+		ingress []Ingress
+		want    Kind
+	}{
+		"wildcard alone":             {[]Ingress{wiki}, Create},
+		"behind a wildcard":          {[]Ingress{wiki, ours}, Drift},
+		"before a wildcard":          {[]Ingress{ours, wiki}, OK},
+		"wildcard to the dashboard":  {[]Ingress{{Hostname: "*.example.org", Service: d.Tunnel.Service}, ours}, OK},
+		"wildcard for one path":      {[]Ingress{{Hostname: "*.example.org", Path: "/wiki", Service: "http://wiki:80"}, ours}, OK},
+		"wildcard of another domain": {[]Ingress{{Hostname: "*.test.org", Service: "http://wiki:80"}, ours}, OK},
+	} {
+		o := complete(d)
+		o.Tunnel.Ingress = append(tc.ingress, Ingress{Service: "http_status:404"})
+		if a := byID(Diff(d, o))["tunnel.route"]; a.Kind != tc.want {
+			t.Errorf("%s: %s %v, want %s", name, a.Kind, a.Detail, tc.want)
+		}
+	}
+	// Without the site application, a wildcard to the dashboard already makes it public.
+	toDashboard := Ingress{Hostname: "*.example.org", Service: d.Tunnel.Service}
+	for name, tc := range map[string]struct {
+		ingress []Ingress
+		want    bool
+	}{
+		"wildcard to the dashboard": {[]Ingress{toDashboard}, true},
+		"wildcard to another":       {[]Ingress{wiki}, false},
+		"route behind it":           {[]Ingress{wiki, ours}, false},
+	} {
+		o := complete(d)
+		o.Tunnel.Ingress = append(tc.ingress, Ingress{Service: "http_status:404"})
+		delete(o.Apps, AppSite)
+		a := byID(Diff(d, o))["access.app."+AppSite]
+		if got := strings.Contains(strings.Join(a.Detail, " "), "public without the Access sign-in"); got != tc.want {
+			t.Errorf("%s: warned %v, want %v: %v", name, got, tc.want, a.Detail)
+		}
+	}
+}

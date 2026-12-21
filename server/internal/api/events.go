@@ -390,6 +390,10 @@ func (c *Ctx) eventUpdate() error {
 		if err := hostsOK(cat, teams, officers, curHosts); err != nil {
 			return err
 		}
+		if (in.Hosts.TeamsSet || in.HostSubteamID.Set) && len(teams) > 0 {
+			// hostSubteamId is the first host team, whatever a body that names both says.
+			in.HostSubteamID = validate.Field[string]{Set: true, V: teams[0]}
+		}
 		startsAt, endsAt := e.StartsAt, e.EndsAt
 		if in.StartsAt.Has() {
 			startsAt = in.StartsAt.V
@@ -424,15 +428,17 @@ func (c *Ctx) eventUpdate() error {
 		if startsAt == "" && (tf == nil || tt == nil || *tt < *tf) {
 			return badRequest("Set startsAt or an inclusive tentative range")
 		}
-		if in.StartsAt.Has() {
-			in.TentativeFrom = validate.Field[string]{Set: true, Null: true}
-			in.TentativeTo = validate.Field[string]{Set: true, Null: true}
+		if startsAt != "" && !in.StartsAt.Has() && (in.TentativeFrom.Has() || in.TentativeTo.Has()) {
+			return badRequest("This event has a date. Send startsAt null with the tentative range to replace it")
 		}
 		before := hostSnapshot(eventSnapshot(e), curHosts)
 		patch := store.EventPatch{TentativeFrom: optOf(in.TentativeFrom), TentativeTo: optOf(in.TentativeTo), Name: optOf(in.Name), StartsAt: optOf(in.StartsAt), EndsAt: optOf(in.EndsAt), Location: optOf(in.Location),
 			URL: optOf(in.URL), LumaID: optOf(in.LumaID), HostUserID: optOf(in.HostUserID), Status: optOf(in.Status), Description: optOf(in.Description),
 			Capacity: optOf(in.Capacity), HostSubteamID: optOf(in.HostSubteamID), LumaURL: optOf(in.LumaURL), DesignNeed: optOf(in.DesignNeed)}
 		if err := w.UpdateEvent(ctx, id, patch, c.S.nowMs()); err != nil {
+			return err
+		}
+		if err := c.S.luma.Relinked(ctx, w, e); err != nil {
 			return err
 		}
 		hosts := curHosts
@@ -505,6 +511,13 @@ func (c *Ctx) eventDelete() error {
 	return nil
 }
 
+// eventDesignRequest is a design request as its event's detail names it.
+type eventDesignRequest struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Stage string `json:"stage"`
+}
+
 func (c *Ctx) eventDetail() error {
 	u, err := c.officer()
 	if err != nil {
@@ -552,11 +565,20 @@ func (c *Ctx) eventDetail() error {
 			spent += *reqs[i].ActualTotalCents
 		}
 	}
+	rows, err := q.EventDesignRequests(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	designs := []eventDesignRequest{}
+	for _, d := range rows {
+		designs = append(designs, eventDesignRequest{d.ID, d.Title, d.Stage})
+	}
 	writeJSON(c.W, 200, map[string]any{
 		"event": EventDetail{EventListItem: items[0], URL: e.URL, Description: e.Description, UpdatedAt: isoMs(int64(e.UpdatedAt)),
 			Notion: NotionLink{URL: e.NotionURL, Placeholder: e.NotionURL == nil || notion.IsPlaceholder(*e.NotionURL)}, HostProfiles: profiles, Luma: lumaView},
-		"requests":   list,
-		"spentCents": spent,
+		"requests":       list,
+		"spentCents":     spent,
+		"designRequests": designs,
 	})
 	return nil
 }

@@ -211,8 +211,7 @@ function EditorForm({
   // takes no typing: neither could be honoured.
   const creating = busy && !event;
   const { close, leave } = useDrawerForm(dirty, creating);
-  const design = useApi('designRequestsList', {}, undefined, !!event);
-  const requests = design.status === 'ready' ? design.data.items.filter((r) => r.event?.id === event?.id) : [];
+  const requests = detail?.designRequests ?? [];
 
   // After a refused save the first field with a mistake takes the focus (its section opens).
   const form = useRef<HTMLFormElement>(null);
@@ -303,8 +302,9 @@ function EditorForm({
     setClean(d);
     // The event is saved from here on: a cover failure is reported on its own, and the next
     // Save edits this event instead of creating another draft.
+    const onLuma = plan !== 'none' && !!(event?.luma.lumaEventId || event?.lumaUrl);
     const done: Note = event
-      ? { text: 'Changes saved.' }
+      ? { text: onLuma && d.status === 'cancelled' && event.status !== 'cancelled' ? 'Changes saved. It is still on Luma: cancel it there too.' : 'Changes saved.' }
       : d.noLuma
         ? { text: 'Draft saved. Set its status to publish it.', go: 'status' }
         : plan === 'plus'

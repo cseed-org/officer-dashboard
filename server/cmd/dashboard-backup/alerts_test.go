@@ -199,3 +199,36 @@ func TestVerifyDiscordUsesBothBackupSenders(t *testing.T) {
 		t.Fatal("expected one request from each sender")
 	}
 }
+
+func TestBadSecretFileStillAlertsThroughTheWebhookFile(t *testing.T) {
+	for name, bad := range map[string]string{
+		"missing secret file": "BACKUP_BEARER_SECRET_FILE=/nonexistent/bearer",
+		"unpinned image":      "DEPLOY_IMAGE=example.test/dashboard:latest",
+	} {
+		t.Run(name, func(t *testing.T) {
+			alerts := make(chan string, 4)
+			server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				var body struct{ Content string }
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				alerts <- body.Content
+			}))
+			defer server.Close()
+			dir := t.TempDir()
+			webhook := filepath.Join(dir, "discord-webhook-url")
+			if err := os.WriteFile(webhook, []byte(server.URL+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			proc := exec.Command(os.Args[0], "-test.run=^TestBackupSignalHelper$")
+			proc.Env = append(os.Environ(), "BACKUP_SIGNAL_HELPER=1", "BACKUP_SIGNAL_COMMAND=loop",
+				"DB_PATH="+filepath.Join(dir, "dashboard.db"), "BACKUP_BEARER_SECRET=",
+				"DISCORD_WEBHOOK_URL=", "DISCORD_WEBHOOK_URL_FILE="+webhook, bad)
+			if err := proc.Run(); err == nil {
+				t.Fatal("the service started")
+			}
+			close(alerts)
+			if len(alerts) != 1 || !strings.Contains(<-alerts, "Backup loop failed") {
+				t.Fatal("expected one Discord alert about the failed start")
+			}
+		})
+	}
+}

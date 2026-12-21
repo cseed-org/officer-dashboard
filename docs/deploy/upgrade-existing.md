@@ -185,7 +185,16 @@ directory keeps the count; a newly approved image starts from zero. Use
 the wait, for that one run. If a rejected image then fails for a reason that does not reject
 it, it stays rejected: no poll tries it again, and the alert asks for another `--retry`. A
 failed rollback
-retains the checkpoint for operator recovery. A host
+retains the checkpoint for operator recovery. While a poll keeps finding the same problem,
+its alert is repeated every 6 hours, and the one about a required recovery once a day. A
+clean-up that fails after a good rollback keeps the recovery marker, in phase
+`original-ready`, so updates wait for you: only a clean-up that ran tells whose the copy is. The
+journal has it for every poll. When systemd stops the updater, at its time limit or because
+the host shuts down, the running step is ended, after a minute by force, and the previous
+version is brought back. The rollback, or the clean-up after the image pin changed, gets
+9 more minutes; a step still running then is ended too, and the updater keeps the recovery
+marker and reports a failed rollback. Ctrl-C and a lost SSH connection during `scripts/update --retry` do the same: the
+updater says that it got the request, and you wait for the prompt. A host
 crash halfway through an update needs operator inspection before restarting the timer:
 follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an
 exclusive host lock to prevent overlap.
@@ -238,8 +247,9 @@ removed at the end even when a check fails.
 
 If it prints `Teardown of p3-rehearsal-… did not finish`, check what is left with
 `docker compose ls -a` and `docker volume ls --filter name=p3-rehearsal-`, and remove only
-those names. The images it builds, and its folder under `.pane/scratch`, stay until you
-remove them.
+those names. A run that passed also removes the images it built and its folder under
+`.pane/scratch`; any other run keeps them and prints where they are. The two images you built
+for it stay.
 
 ## What to keep, and where
 
@@ -512,6 +522,9 @@ line before you go on.
 If the host or rollback fails, every later poll refuses to update, including `--retry`.
 Keep this marker, `/data/.update-before.db` and `/data/.update-before.json` until recovery
 is verified. Never delete the marker just to make another poll proceed.
+
+A marker in phase `original-ready` after an alert that the previous image is running and
+the update files could not be removed needs only step 6. Check health first; stop nothing.
 
 1. **Stop.** Disable the update timer and stop both the dashboard and backup services.
    If this host still has the scripts of 1.0.0 or older, refresh them now

@@ -267,6 +267,8 @@ func TestMalformedAnswersAreRefused(t *testing.T) {
 	}
 	if u, err := c.CurrentUser(ctx, tok.AccessToken); err == nil {
 		t.Errorf("user %+v accepted", u)
+	} else if !strings.Contains(err.Error(), "HTTP 200: the answer has no Discord user ID") {
+		t.Errorf("the reason is missing: %v", err)
 	}
 	f.WebhookURLOverride = "https://attacker.example/api/webhooks/1/x"
 	cons = consent(t, f.ClientID, f.ClientSecret, "webhook.incoming")

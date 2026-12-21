@@ -52,7 +52,7 @@ type Event struct {
 	TimeZone      string
 	Location      string
 	DescriptionMD string
-	Capacity      *int64
+	Capacity      *int64 // 0 in an Update: an officer took the limit off
 	LumaURL       string // the link pasted on Free
 	LumaID        string // evt- id from an import, when known
 	Cover         func(ctx context.Context) (mime string, body []byte, err error)
@@ -86,6 +86,7 @@ type Guest struct {
 	Status       string // approved | pending_approval | waitlist | declined | invited | session
 	RegisteredAt string
 	CheckedInAt  string
+	NoTickets    bool // Luma sent no tickets: nothing is known about the check-in
 }
 
 // Provider is one plan's way of talking to Luma.

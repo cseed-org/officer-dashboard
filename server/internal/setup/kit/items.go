@@ -137,10 +137,13 @@ func Read(dir string, values bool) []Item {
 	}
 	items = append(items, url)
 
+	// A lost secret needs Rotate (Refresh only extends the token); the Client ID stays on the token's page.
 	backupToken := "run `scripts/setup apply`, which creates the token and writes both files. If the token already exists, Cloudflare never shows its secret again: " +
-		"Zero Trust → Access controls → Service credentials → Service Tokens → " + backupsName + " → Refresh, then save the new secret to %s (owner 10001:10001, mode 0400)"
+		"Zero Trust → Access controls → Service credentials → Service Tokens → " + backupsName + " → Rotate, then save the new secret to %s (owner 10001:10001, mode 0400)"
 	servicesToken := "run `scripts/setup apply`, which creates the token and writes both files. If the token already exists, Cloudflare never shows its secret again: " +
-		"Zero Trust → Access controls → Service credentials → Service Tokens → " + servicesName + " → Refresh, then save the new secret to %s (owner root, mode 0400) and give it to the bots and agents that use it"
+		"Zero Trust → Access controls → Service credentials → Service Tokens → " + servicesName + " → Rotate, then save the new secret to %s (owner root, mode 0400) and give it to the bots and agents that use it"
+	clientID := "run `scripts/setup apply`, which creates the token and writes both files. If the token already exists, copy its Client ID from " +
+		"Zero Trust → Access controls → Service credentials → Service Tokens → %s and save it to %%s (owner %s, mode 0400)"
 	for _, f := range []struct {
 		name, title, purpose, fix string
 	}{
@@ -149,9 +152,9 @@ func Read(dir string, values bool) []Item {
 		{"token-sealing-key", "Token sealing key", "seals the Google accounts the dashboard stores (officers' calendars, the organization calendar, Drive). Database backups hold those only in sealed form: " +
 			"a restore without this key keeps them only until each is connected again. It is never rotated",
 			"run `scripts/setup host --yes`, which generates it. After a restore on a new machine, bring the old one instead so restored Google accounts stay connected: `scripts/setup export`/`import`, or move the new key aside (mv secrets/app/token-sealing-key secrets/app/token-sealing-key.replaced) and run `scripts/setup host --yes --secrets-stdin` with {\"token-sealing-key\": \"…\"}"},
-		{"backup-access-client-id", "Backup Access client ID (" + backupsName + ")", "with the client secret, lets the backup service and a restore past Cloudflare Access on the backup hostname", backupToken},
+		{"backup-access-client-id", "Backup Access client ID (" + backupsName + ")", "with the client secret, lets the backup service and a restore past Cloudflare Access on the backup hostname", fmt.Sprintf(clientID, backupsName, "10001:10001")},
 		{"backup-access-client-secret", "Backup Access client secret (" + backupsName + ")", "with the client ID, lets the backup service and a restore past Cloudflare Access on the backup hostname", backupToken},
-		{"services-access-client-id", "Services token client ID (" + servicesName + ")", "with the client secret, lets bots and agents past Cloudflare Access to the dashboard; no container reads it, so this file is its only copy on the host", servicesToken},
+		{"services-access-client-id", "Services token client ID (" + servicesName + ")", "with the client secret, lets bots and agents past Cloudflare Access to the dashboard; no container reads it, so this file is its only copy on the host", fmt.Sprintf(clientID, servicesName, "root")},
 		{"services-access-client-secret", "Services token client secret (" + servicesName + ")", "with the client ID, lets bots and agents past Cloudflare Access to the dashboard; no container reads it, so this file is its only copy on the host", servicesToken},
 	} {
 		items = append(items, secretItem(dir, f.name, f.title, f.purpose, f.fix, values))

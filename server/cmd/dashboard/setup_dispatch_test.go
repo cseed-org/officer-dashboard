@@ -19,8 +19,12 @@ func TestSetupRunsBeforeSecretFiles(t *testing.T) {
 	}
 	// Other commands still refuse the missing file.
 	errb.Reset()
-	if code := run([]string{"version"}, func(k string) string { return env[k] }, &out, &errb); code != 1 {
-		t.Fatalf("version with a missing secret file: exit %d", code)
+	if code := run([]string{"migrate"}, func(k string) string { return env[k] }, &out, &errb); code != 1 {
+		t.Fatalf("migrate with a missing secret file: exit %d", code)
+	}
+	out.Reset()
+	if code := run([]string{"version"}, func(k string) string { return env[k] }, &out, &errb); code != 0 || out.String() != version+"\n" {
+		t.Fatalf("version with a missing secret file: exit %d, %q", code, out.String())
 	}
 }
 

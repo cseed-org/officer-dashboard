@@ -27,7 +27,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
   complete register without a cursor.
 - Every JSON API error is an `ApiError` body: `{ error: { code, message, details? } }`, with status
   400 `bad_request` (zod `flatten()` in `details`), 401 `unauthenticated`, 403 `forbidden`,
-  404 `not_found`, 409 `conflict` / `invalid_transition` / `over_tolerance`, 422 `import_failed`,
+  404 `not_found`, 409 `conflict` / `invalid_transition` / `over_tolerance`,
+  413 `too_large` (a JSON body over the size limit), 422 `import_failed`,
   429 `rate_limited` (with `Retry-After`). Rate-limited `/auth/*` and `/oauth/*` responses are
   plain text; `/mcp` rate-limit errors use JSON-RPC.
 - Every response to a signed-in session carries `X-Perm-Version`, a 16-hex fingerprint of the
@@ -915,6 +916,10 @@ no permission adds event powers except changing a host and marking design not ne
   existed before migration 0009). `description` (≤ 5000), `capacity` (1–100000),
   `hostSubteamId` (a `subteams` id; the name comes back as `hostSubteam`), `hostUserId`.
   `GET /api/lookups` lists `subteams`, active `hosts` and the Luma plan in force (`lumaPlan`) for the editor.
+- **Date or range.** An event has `startsAt`, or `tentativeFrom` and `tentativeTo` (dates, both
+  included) while it has no set date. Setting the date ends the range, also when it comes from
+  Luma or an ingest. To go back to a range, send `startsAt: null` with it: a range alone on an event
+  with a date answers 400.
 - **Hosts and lead.** `hostTeamIds` (≤ 20) and `hostOfficerIds` (≤ 50) replace the event's
   host teams and host officers; lists return `hostTeams` and `hostOfficers` (lead first), the
   detail `hostProfiles`. `hostUserId` is the lead: it defaults to the caller on create, is
@@ -924,7 +929,7 @@ no permission adds event powers except changing a host and marking design not ne
   or by a Luma ingest or CSV import, may have no lead or no host team; the UI marks the latter
   "Needs a host team". A `PATCH` to such an event that sends only `status` goes through; any
   other `PATCH` answers 400 on `hostUserId`, then on `hostTeamIds`, unless the body picks them.
-  `hostSubteamId` still works and is the first host team. A host whose account is off and who is no
+  `hostSubteamId` still works and is the first host team; `hostTeamIds` wins when a body has both. A host whose account is off and who is no
   current member is named "A former officer", without a picture, title or teams, here and on the
   Design board; their id stays, so saving the event keeps them.
 - **Luma plan.** `noLuma: true` gives any event No Luma whatever the plan. On Luma Free a new
@@ -969,7 +974,8 @@ no permission adds event powers except changing a host and marking design not ne
   must be removed in Luma separately.
 - **Notion (stub).** On create the server asks `NotionSync` for a page; the stub stores a
   placeholder link and `notion.placeholder` is `true`. See `docs/notion-integration.md`.
-- **Design request.** "Request design" opens the Design board's new-request form for the
+- **Design request.** The detail's `designRequests` are all requests made for the event (id, title,
+  stage), delivered ones too. "Request design" opens the Design board's new-request form for the
   event (`/design?new=1&eventId=<id>`). The board prefills it from the event and keeps the
   link on its own side (`design_requests.event_id`), built in the design-requests Pane.
 
