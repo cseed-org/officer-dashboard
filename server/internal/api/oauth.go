@@ -31,9 +31,10 @@ import (
 )
 
 const (
-	oauthCodeTTL    = 2 * time.Minute
-	oauthAccessTTL  = time.Hour
-	oauthRefreshTTL = 30 * 24 * time.Hour // store.PurgeOAuth forgets rotated tokens after 30 days: raise both together
+	oauthCodeTTL     = 2 * time.Minute
+	oauthAccessTTL   = time.Hour
+	oauthRefreshTTL  = 30 * 24 * time.Hour // store.PurgeOAuth forgets rotated tokens after 30 days: raise both together
+	oauthGrantMaxAge = 180 * 24 * time.Hour
 	// oauthRefreshRaceGrace: replaying the refresh token rotated away less than this long ago
 	// is a concurrent refresh by the same client (it loses with invalid_grant), not a leak.
 	oauthRefreshRaceGrace = 10 * time.Second
@@ -507,13 +508,13 @@ func (s *Server) newTokenPair() (tokenPair, string, string) {
 	return t, auth.SHA256Hex(t.access), auth.SHA256Hex(t.refresh)
 }
 
-func (c *Ctx) writeTokens(t tokenPair) error {
+func (c *Ctx) writeTokens(t tokenPair, expiresIn int64) error {
 	allowCORS(c.W)
 	c.W.Header().Set("Cache-Control", "no-store")
 	writeJSON(c.W, 200, map[string]any{
 		"access_token":  t.access,
 		"token_type":    "Bearer",
-		"expires_in":    int(oauthAccessTTL / time.Second),
+		"expires_in":    expiresIn,
 		"refresh_token": t.refresh,
 		"scope":         mcpScope,
 	})
@@ -617,7 +618,7 @@ func (c *Ctx) oauthToken() error {
 		if invalid {
 			return c.oauthError(400, "invalid_grant", "The code is invalid, expired, already used, or the code_verifier does not match")
 		}
-		return c.writeTokens(tokens)
+		return c.writeTokens(tokens, (accessExp-now)/1000)
 	case "refresh_token":
 		var reused *store.OAuthGrant
 		err := c.S.db.Write(ctx, func(w *store.Queries) error {
@@ -637,8 +638,11 @@ func (c *Ctx) oauthToken() error {
 			if err != nil {
 				return err
 			}
+			deadline := g.CreatedAt + oauthGrantMaxAge.Milliseconds()
+			accessExp = min(accessExp, deadline)
+			refreshExp = min(refreshExp, deadline)
 			// client_id is optional here (the refresh token is bound to its client), but it must match when sent.
-			if cid := f.Get("client_id"); g.RevokedAt != nil || g.RefreshExpiresAt <= now || (cid != "" && cid != g.ClientID) {
+			if cid := f.Get("client_id"); g.RevokedAt != nil || g.RefreshExpiresAt <= now || deadline <= now || (cid != "" && cid != g.ClientID) {
 				return errGrant
 			}
 			u, err := w.UserByID(ctx, g.UserID)
@@ -656,7 +660,7 @@ func (c *Ctx) oauthToken() error {
 		if err != nil {
 			return err
 		}
-		return c.writeTokens(tokens)
+		return c.writeTokens(tokens, (accessExp-now)/1000)
 	default:
 		return c.oauthError(400, "unsupported_grant_type", "Use authorization_code or refresh_token")
 	}

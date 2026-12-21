@@ -33,6 +33,9 @@ agent ── POST /oauth/token ─▶ access token (1 h) + refresh token (30 day
 agent ── POST /mcp  Authorization: Bearer … ─▶ tools
 ```
 
+Each connection ends 180 days after you first authorize it. Refreshing tokens cannot
+extend that deadline. Reconnect the agent to start a new connection.
+
 - **Same permissions as the UI.** A tool call becomes an in-process request to the existing
   API route, run through the normal auth middleware with the officer as the principal. Every
   permission check, validation rule, lifecycle rule (no self-approval, payout tolerance, …) and

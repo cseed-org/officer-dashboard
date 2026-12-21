@@ -1,8 +1,10 @@
 package api
 
 import (
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRegistrationRetryResponse(t *testing.T) {
@@ -21,5 +23,25 @@ func TestIssuerMetadata(t *testing.T) {
 	r := newEnv(t).get("/.well-known/oauth-authorization-server", anon)
 	if r.at("authorization_response_iss_parameter_supported") != true {
 		t.Fatal("issuer support missing")
+	}
+}
+
+func TestAgentLifetime(t *testing.T) {
+	e := newEnv(t)
+	_, tok := connectAgent(t, e, "user-priya", "Agent")
+	e.exec("UPDATE oauth_grants SET created_at = ?", e.clock.Add(-180*24*time.Hour+time.Minute).UnixMilli())
+	refresh := func(r reply) reply {
+		return e.post("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {r.str("refresh_token")}}, loopback(anon))
+	}
+	last := e.mustOK(refresh(tok))
+	if got := last.num("expires_in"); got != 60 {
+		t.Errorf("last token lasts %d seconds", got)
+	}
+	e.clock = e.clock.Add(time.Minute)
+	if got := mcpRPC(e, last.str("access_token"), "ping", nil).Status; got != 401 {
+		t.Errorf("access at deadline: %d", got)
+	}
+	if r := refresh(last); r.Status != 400 || r.str("error") != "invalid_grant" {
+		t.Errorf("refresh at deadline: %d", r.Status)
 	}
 }
