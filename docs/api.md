@@ -29,8 +29,9 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
   400 `bad_request` (zod `flatten()` in `details`), 401 `unauthenticated`, 403 `forbidden`,
   404 `not_found`, 409 `conflict` / `invalid_transition` / `over_tolerance`,
   413 `too_large` (a JSON body over the size limit), 422 `import_failed`,
-  429 `rate_limited` (with `Retry-After`). Rate-limited `/auth/*` and `/oauth/*` responses are
-  plain text; `/mcp` rate-limit errors use JSON-RPC.
+  429 `rate_limited` (with `Retry-After`). On 429, `/oauth/token` and `/oauth/register` return
+  `Retry-After` and an OAuth JSON error (`slow_down` and `temporarily_unavailable`, respectively).
+  Other `/auth/*` and `/oauth/*` rate-limit responses are plain text. `/mcp` uses JSON-RPC.
 - Every response to a signed-in session carries `X-Perm-Version`, a 16-hex fingerprint of the
   user's owner flag, team memberships and every team's permissions, computed on each
   request. The web client compares it with
