@@ -33,12 +33,11 @@ export default function SidebarResizer() {
     el.setPointerCapture(e.pointerId);
     setResizing(true);
     const start = currentWidth();
-    let last = start;
+    let last: number | null = null; // set once it is a drag
     const move = (ev: PointerEvent) => {
       const moved = ev.clientX - e.clientX;
-      const n = Math.abs(moved) < 4 ? start : snapWidth(start + moved); // a click may slip a little
-      if (n === last) return;
-      last = n;
+      if (last === null && Math.abs(moved) < 4) return; // a click may slip a little
+      last = snapWidth(start + moved);
       applySidebarWidth(last);
       setW(last);
     };
@@ -47,7 +46,7 @@ export default function SidebarResizer() {
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
       setResizing(false);
-      if (last !== start) commit(last);
+      if (last !== null) commit(last);
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
