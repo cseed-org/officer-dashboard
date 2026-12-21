@@ -44,3 +44,17 @@ func TestALongDescriptionFromLumaIsCutOnceAndNotSentBack(t *testing.T) {
 		t.Fatalf("the cut description went back to Luma: %v", body != nil)
 	}
 }
+
+// Off Plus, a guest webhook changes nothing, as an event webhook does not.
+func TestGuestWebhooksStopOffPlus(t *testing.T) {
+	e, _ := plusEnv(t)
+	lumaID := e.plusEvent("ev-o")
+	e.plan(PlanFree)
+	guest := map[string]any{"id": "gst-o", "user_email": "late@example.org", "approval_status": "approved", "event_tickets": []any{}, "event": map[string]any{"id": lumaID}}
+	if got := e.apply("g-1", "guest.registered", guest, e.now); got != "plan is not Plus" {
+		t.Fatalf("outcome %q", got)
+	}
+	if e.scalar(`SELECT count(*) FROM luma_guests`) != int64(0) || e.scalar(`SELECT count(*) FROM event_guests WHERE event_id = 'ev-o'`) != int64(0) {
+		t.Fatal("the guest was saved")
+	}
+}

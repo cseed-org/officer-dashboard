@@ -276,6 +276,10 @@ func deref(s *string) string {
 // applyGuest saves one guest's registration or change. Of a guest Delete erased it saves only the
 // status and times.
 func (s *Service) applyGuest(ctx context.Context, w *store.Queries, g plus.Guest, now int64) (string, string, error) {
+	plan, err := s.planOf(ctx, w)
+	if err != nil || plan != PlanPlus {
+		return "", "plan is not Plus", err
+	}
 	if g.Event == nil || g.ID == "" || g.Email == "" {
 		return "", "ignored", nil
 	}
