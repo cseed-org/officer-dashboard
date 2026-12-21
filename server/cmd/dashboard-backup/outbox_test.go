@@ -273,8 +273,8 @@ func (f *fakeSink) ciphertext(t *testing.T, id string) []byte {
 	return all
 }
 
-// The first daily ciphertext of a month also lands in the Drive outbox.
-func TestScheduledPublishesDriveOutbox(t *testing.T) {
+func backupRig(t *testing.T) (*fakeSink, func() []string) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
 	db, err := sql.Open("sqlite3", dbPath())
@@ -293,7 +293,7 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 	t.Setenv("BACKUP_BEARER_SECRET", "synthetic-test-bearer")
 	sink := newFakeSink()
 	server := httptest.NewServer(sink.handler())
-	defer server.Close()
+	t.Cleanup(server.Close)
 	t.Setenv("BACKUP_SINK_URL", server.URL)
 
 	var alertsMu sync.Mutex
@@ -307,9 +307,19 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 		alerts = append(alerts, body.Content)
 		alertsMu.Unlock()
 	}))
-	defer discord.Close()
+	t.Cleanup(discord.Close)
 	t.Setenv("DISCORD_WEBHOOK_URL", discord.URL)
 
+	return sink, func() []string {
+		alertsMu.Lock()
+		defer alertsMu.Unlock()
+		return append([]string(nil), alerts...)
+	}
+}
+
+// The first daily ciphertext of a month also lands in the Drive outbox.
+func TestScheduledPublishesDriveOutbox(t *testing.T) {
+	sink, _ := backupRig(t)
 	now := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
 	schedule := backupcadence.DefaultSettings().D1()
 	if err := scheduled(schedule, backupcadence.DriveMonthly, now); err != nil {
@@ -329,11 +339,9 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	remoteSHA, remoteSize, err := digestBytes(ciphertext)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.SHA256 != sha || m.SHA256 != remoteSHA || m.Size != size || size != remoteSize {
+	sum := sha256.Sum256(ciphertext)
+	remoteSHA := hex.EncodeToString(sum[:])
+	if m.SHA256 != sha || m.SHA256 != remoteSHA || m.Size != size || size != int64(len(ciphertext)) {
 		t.Fatalf("outbox and D1 ciphertext differ: manifest %+v, D1 sha %s", m, remoteSHA)
 	}
 	if got := driveOutboxPeriod(backupcadence.DriveMonthly); got != month {
@@ -361,49 +369,10 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 	}
 }
 
-func digestBytes(body []byte) (string, int64, error) {
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), int64(len(body)), nil
-}
-
 // TestDriveOutboxFailureKeepsD1 proves a broken outbox only alerts: the D1 snapshot is
 // still taken and uploaded.
 func TestDriveOutboxFailureKeepsD1(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
-	db, err := sql.Open("sqlite3", dbPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("CREATE TABLE proof(value)"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	identity, err := age.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("BACKUP_AGE_RECIPIENT", identity.Recipient().String())
-	t.Setenv("BACKUP_BEARER_SECRET", "synthetic-test-bearer")
-	sink := newFakeSink()
-	server := httptest.NewServer(sink.handler())
-	defer server.Close()
-	t.Setenv("BACKUP_SINK_URL", server.URL)
-
-	var alertsMu sync.Mutex
-	var alerts []string
-	discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Content string `json:"content"`
-		}
-		json.NewDecoder(r.Body).Decode(&body)
-		alertsMu.Lock()
-		alerts = append(alerts, body.Content)
-		alertsMu.Unlock()
-	}))
-	defer discord.Close()
-	t.Setenv("DISCORD_WEBHOOK_URL", discord.URL)
-
+	sink, messages := backupRig(t)
 	// A regular file where the outbox directory belongs makes every publish fail.
 	if err := os.WriteFile(drivebackup.OutboxDir(dbPath()), []byte("not a directory"), 0600); err != nil {
 		t.Fatal(err)
@@ -414,8 +383,7 @@ func TestDriveOutboxFailureKeepsD1(t *testing.T) {
 	if len(sink.snapshots) != 1 {
 		t.Fatalf("D1 upload did not happen: %d snapshots", len(sink.snapshots))
 	}
-	alertsMu.Lock()
-	defer alertsMu.Unlock()
+	alerts := messages()
 	found := false
 	for _, a := range alerts {
 		if strings.Contains(a, "outbox") {
