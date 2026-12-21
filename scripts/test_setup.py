@@ -1146,6 +1146,26 @@ class BundleTests(LauncherCase):
         self.assertIn(str(link / 'server/deploy'), go)
         self.assertIn(str(self.install.resolve() / 'server/deploy'), go)
 
+    def test_export_relative_from_symlinked_deploy_dir(self):
+        # upgrade-existing.md: `cd <install>/server/deploy; ../../scripts/setup export`, with the
+        # install reached through a symlink. getcwd() names the resolved path; $PWD the link.
+        self.pin()
+        link = self.install.parent / 'shortcut'
+        link.symlink_to(self.install)
+        cwd = os.getcwd()
+        os.chdir(link / 'server/deploy')
+        self.addCleanup(os.chdir, cwd)
+        self.deploy = None
+        with patch.dict(os.environ, {'PWD': str(link / 'server/deploy')}), \
+                patch.object(setup, '__file__', '../../scripts/setup'):
+            self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'a.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertIn(str(link / 'server/deploy'), go)
+        self.assertIn(str(self.install.resolve() / 'server/deploy'), go)
+        # A stale $PWD that names another directory is ignored.
+        with patch.dict(os.environ, {'PWD': str(self.out_dir)}):
+            self.assertEqual(setup.logical('x'), os.path.join(os.path.abspath('.'), 'x'))
+
     def test_export_through_symlink(self):
         self.pin()
         link = self.install / 'link'

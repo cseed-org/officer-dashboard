@@ -39,7 +39,7 @@ import time
 
 sys.dont_write_bytecode = True  # never leave __pycache__ in the deploy checkout
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hostlib import PINNED, DotenvError, dotenv, persist, repository, run  # noqa: E402  (shared with scripts/update)
+from hostlib import PINNED, DotenvError, dotenv, logical, persist, repository, run  # noqa: E402  (shared with scripts/update)
 
 SELINUX_ENFORCE = Path('/sys/fs/selinux/enforce')
 DEFAULT_PROJECT = 'officer-dashboard'  # compose.cloudflare.yml: name: ${COMPOSE_PROJECT_NAME:-officer-dashboard}
@@ -674,7 +674,7 @@ def export_paths(deploy, original):
     here (symlinks included) to the file it is, when that lies in the deploy directory, so
     the setup token is left out whatever .env calls it."""
     flags = []
-    for spelling in dict.fromkeys([str(deploy), os.path.abspath(original)]):
+    for spelling in dict.fromkeys([str(deploy), logical(original)]):
         flags += ['--host-deploy-dir', spelling]
     value = dotenv(deploy / '.env').get('CLOUDFLARE_SETUP_TOKEN_FILE', '').strip()
     if value:
@@ -941,7 +941,7 @@ def update_timer_state():
 def parser():
     p = argparse.ArgumentParser(prog='scripts/setup', allow_abbrev=False,
                                 description='Set up the officer dashboard on this Linux host (run as root).')
-    p.add_argument('--deploy-dir', default=str(Path(os.path.abspath(__file__)).parents[1] / 'server/deploy'),
+    p.add_argument('--deploy-dir', default=str(Path(logical(__file__)).parents[1] / 'server/deploy'),
                    help='the deployment directory (default: server/deploy beside this script)')
     sub = p.add_subparsers(dest='command', required=True)
     c = sub.add_parser('check', allow_abbrev=False, help='check the host prerequisites and image pin')
