@@ -152,3 +152,27 @@ func TestOldWebhookDeliveriesAreDeleted(t *testing.T) {
 		t.Fatalf("kept %v", got)
 	}
 }
+
+// Approving or declining a guest moves the registered figure with it.
+func TestAGuestDecisionMovesTheRegisteredFigure(t *testing.T) {
+	e, _ := hookedEnv(t)
+	e.event("ev-a", "published", "", e.now.Add(72*time.Hour))
+	for _, q := range []string{
+		`INSERT INTO luma_links(event_id, luma_event_id, url) VALUES('ev-a', 'evt-a', 'https://luma.com/a')`,
+		`INSERT INTO luma_status(event_id, registered) VALUES('ev-a', 5)`,
+		`INSERT INTO luma_guests(event_id, guest_id, email, status, updated_at) VALUES('ev-a', 'gst-a', 'a@example.org', 'pending_approval', 0)`,
+	} {
+		e.write(func(w *store.Queries) error { return w.Exec(e.ctx, q) })
+	}
+	for _, step := range []struct {
+		status string
+		want   int
+	}{{"approved", 6}, {"approved", 6}, {"declined", 5}} {
+		if err := e.s.SetGuest(e.ctx, "ev-a", "gst-a", step.status, allowed); err != nil {
+			t.Fatal(err)
+		}
+		if v := e.view("ev-a"); v.Registered == nil || *v.Registered != step.want {
+			t.Fatalf("%s: registered %v, want %d", step.status, v.Registered, step.want)
+		}
+	}
+}

@@ -406,6 +406,11 @@ func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string,
 	return s.d.DB.Write(ctx, func(w *store.Queries) error {
 		now := s.ms()
 		db := w.Conn()
+		// Registered counts the approved guests: it moves with the decision until the next read.
+		if _, err := db.ExecContext(ctx, `UPDATE luma_status SET registered = registered + ?1 - (SELECT status = 'approved' FROM luma_guests WHERE event_id = ?2 AND guest_id = ?3) WHERE event_id = ?2`,
+			boolInt(status == "approved"), eventID, guestID); err != nil {
+			return err
+		}
 		if _, err := db.ExecContext(ctx, `UPDATE luma_guests SET status = ?, updated_at = ? WHERE event_id = ? AND guest_id = ?`, status, now, eventID, guestID); err != nil {
 			return err
 		}
