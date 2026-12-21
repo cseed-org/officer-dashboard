@@ -319,6 +319,11 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 		if dropped = err != nil || planNow != plan || lkNow != lk; dropped {
 			return nil
 		}
+		// A cancelled event is read on Refresh only and sends no alerts; reopening it queues a read.
+		cancelled := cur.Status == "cancelled"
+		if cancelled {
+			next = nil
+		}
 		db := w.Conn()
 		if serr != nil {
 			_, err := db.ExecContext(ctx, `INSERT INTO luma_status(event_id, checked_at, error, next_check_at) VALUES(?,?,?,?)
@@ -356,7 +361,7 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 				return err
 			}
 		}
-		if !tentative && now.Before(end) {
+		if !tentative && !cancelled && now.Before(end) {
 			var err error
 			fired, err = milestonesHit(ctx, w, eventID, snap, now.UnixMilli())
 			return err

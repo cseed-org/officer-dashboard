@@ -84,3 +84,23 @@ func TestAChangedLinkDropsTheOldPagesFigures(t *testing.T) {
 		t.Fatalf("no link shows the old page: %+v", v)
 	}
 }
+
+// A cancelled event is not read on a schedule and sends no alerts; reopening reads it again.
+func TestACancelledEventIsNotReadAndSendsNoAlerts(t *testing.T) {
+	fake := &fakeProvider{snaps: []*Snapshot{{Registered: n(100), Capacity: n(100), Registration: RegSoldOut}}}
+	e := newEnv(t, Deps{Provider: func(string) Provider { return fake }})
+	e.plan(PlanFree)
+	e.event("ev-c", "published", "https://lu.ma/c", e.now.Add(72*time.Hour))
+	e.edit("ev-c", store.EventPatch{Status: text("cancelled")})
+	e.s.Pass(e.ctx)
+	if len(*e.alerts) != 0 {
+		t.Fatalf("alerts for a cancelled event: %v", *e.alerts)
+	}
+	if next := e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id = 'ev-c'`); next != nil {
+		t.Fatalf("read again at %v", next)
+	}
+	e.edit("ev-c", store.EventPatch{Status: text("published")})
+	if next := e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id = 'ev-c'`); next != e.now.UnixMilli() {
+		t.Fatalf("reopened, next read %v", next)
+	}
+}

@@ -405,7 +405,8 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   shows "Luma status unavailable" with the last good values and when they were checked.
   Reads are one at a time, at least 5 seconds apart, with a plain User-Agent: every 30
   minutes until the event ends, then daily for 30 days. **Refresh** reads now (once a
-  minute). Changing or removing the link clears the figures of the old page. CSV import stays the
+  minute). A cancelled event is read on Refresh only, until it is reopened. Changing or removing
+  the link clears the figures of the old page. CSV import stays the
   source of attendance.
 - **Luma Plus.** An owner pastes the API key in Settings; it is saved as the managed secret file
   `luma-api-key` (never shown again, never logged, not in backups); **Test** calls
@@ -434,7 +435,8 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   is never saved (Luma's answer does not arrive, or the write fails), the next try makes another
   one: check the Luma calendar.
 - **Alerts.** Half full, sold out and waitlist opened post to the dashboard Discord channel,
-  once per event each; each has its own switch in **Settings** → **Discord messages**.
+  once per event each, never for a cancelled event; each has its own switch in **Settings** →
+  **Discord messages**.
 - **Cloudflare Access.** `/api/hooks/luma` must bypass Access, like
   `/api/hooks/google-calendar` ([Cloudflare](deploy/cloudflare.md)).
 - **Checking against Luma.** `dashboard luma-check --live [-event evt-…] [-page https://lu.ma/…]`
