@@ -62,7 +62,7 @@ type OrgEvent struct {
 	// while a move between Internal and External is pending. Written by the sync only.
 	GoogleCalendarKey *string `json:"-"`
 	// PushedHash fingerprints everything the dashboard owns as last pushed (drift and roster
-	// requeue); InviteHash the material fields last sent with sendUpdates=all.
+	// requeue); InviteHash the material fields the guests were last told about.
 	PushedHash *string `json:"-"`
 	InviteHash *string `json:"-"`
 	// Origin is "dashboard", or "inbound" for an invite someone else sent the org account.

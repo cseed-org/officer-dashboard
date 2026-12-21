@@ -440,3 +440,65 @@ func TestOrgInvitesBeforeTrackingAnnounceANewGuest(t *testing.T) {
 		}
 	}
 }
+
+// An edit made in Google is Google's news: an answer or a delivery switch after it emails nobody.
+// What was changed here and not told yet still is.
+func TestOrgInvitesAfterAnEditMadeInGoogle(t *testing.T) {
+	setup := func(t *testing.T) (e *testEnv, f *orgFake, id string, rename func()) {
+		e, f = orgGoogleEnv(t, personalOn)
+		id = e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true,
+			"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
+		gid := e.orgGoogleID(id)
+		return e, f, id, func() {
+			f.edit("internal", gid, func(g *orgcal.Event) { g.Summary = "[Internal] Renamed in Google" })
+			e.srv.orgNextPull = time.Time{}
+			e.syncOrg(0)
+			f.clear()
+		}
+	}
+	sent := func(t *testing.T, e *testEnv, f *orgFake, want string) {
+		t.Helper()
+		e.srv.WaitBackground()
+		e.syncOrg(2 * time.Hour)
+		w := f.writes("PATCH", "/calendars/internal/events/")
+		if len(w) == 0 || w[0].Query != want {
+			t.Errorf("want one %s first: %+v", want, w)
+		}
+		for _, r := range w[min(1, len(w)):] {
+			if r.Query != "sendUpdates=none" {
+				t.Errorf("emailed again: %+v", r)
+			}
+		}
+		f.clear()
+	}
+	t.Run("answer, then delivery switch", func(t *testing.T) {
+		e, f, id, rename := setup(t)
+		rename()
+		if e.scalar(`SELECT title FROM org_cal_events WHERE id=?`, id) != "Renamed in Google" {
+			t.Fatal("not pulled")
+		}
+		e.mustOK(e.post("/api/orgcal/events/"+id+"/rsvp", map[string]any{"status": "accepted"}, e.as("user-priya")))
+		sent(t, e, f, "sendUpdates=none")
+		calendarOfficer(t, e)
+		sent(t, e, f, "sendUpdates=none")
+	})
+	t.Run("unsent edit", func(t *testing.T) {
+		e, f, id, rename := setup(t)
+		f.mu.Lock()
+		f.failWith, f.failWithReason = 503, "backendError"
+		f.mu.Unlock()
+		e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"location": "Room 4"}, e.officer()))
+		e.srv.WaitBackground()
+		e.exec(`UPDATE org_cal_outbox SET next_attempt_at=?`, e.clock.Add(time.Hour).UnixMilli()) // the pull comes first
+		rename()
+		sent(t, e, f, "sendUpdates=all")
+	})
+	t.Run("edit sent quietly", func(t *testing.T) {
+		e, f, id, rename := setup(t)
+		e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"location": "Room 4", "sendInvites": false}, e.officer()))
+		e.srv.WaitBackground()
+		rename()
+		e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"sendInvites": true}, e.officer()))
+		sent(t, e, f, "sendUpdates=all")
+	})
+}

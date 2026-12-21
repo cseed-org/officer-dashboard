@@ -354,6 +354,11 @@ func (q *Queries) OrgInviteeExpansion(ctx context.Context, id string) (map[strin
 	return out, rows.Err()
 }
 
+// SetOrgInviteHash records what the guests know after an edit made in Google.
+func (q *Queries) SetOrgInviteHash(ctx context.Context, id, hash string) error {
+	return q.Exec(ctx, `UPDATE org_cal_events SET invite_hash=? WHERE id=?`, hash, id)
+}
+
 // SetOrgAttendeeStatus stores Google's answers (lower-case address → responseStatus).
 func (q *Queries) SetOrgAttendeeStatus(ctx context.Context, id string, status map[string]string) error {
 	raw, _ := json.Marshal(status)

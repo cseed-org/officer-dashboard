@@ -143,13 +143,11 @@ type orgPush struct {
 	// times, place, repeat rules, status and the guest list. Owned fingerprints everything
 	// the dashboard owns except answers and the generated block (drift, roster requeue).
 	Material, Owned string
-	// Title is the title without the calendar's prefix, as Material has it.
-	Title string
 }
 
 // beforeSwaps is p with the guest list from before delivery changes (swapped: new address to
 // old). An officer also invited by address keeps that one too.
-func (p orgPush) beforeSwaps(swapped map[string]string, invitees []store.OrgInvitee) orgPush {
+func (p orgPush) beforeSwaps(e store.OrgEvent, cals map[string]store.OrgCalendar, swapped map[string]string) orgPush {
 	emails := []string{}
 	p.Body.Attendees = nil
 	add := func(email string) {
@@ -164,13 +162,13 @@ func (p orgPush) beforeSwaps(swapped map[string]string, invitees []store.OrgInvi
 	for _, v := range p.People {
 		old, ok := swapped[v.Email]
 		add(old)
-		if !ok || slices.ContainsFunc(invitees, func(i store.OrgInvitee) bool {
+		if !ok || slices.ContainsFunc(e.Invitees, func(i store.OrgInvitee) bool {
 			return i.Kind == "email" && strings.EqualFold(strings.TrimSpace(i.Ref), v.Email)
 		}) {
 			add(v.Email)
 		}
 	}
-	p.Material = orgMaterialHash(p.Title, p.Body, emails)
+	p.Material = orgMaterialHash(stripOrgTitle(cals, e.CalendarKey, p.Body.Summary), p.Body, emails)
 	return p
 }
 
@@ -251,11 +249,7 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 	for _, r := range e.Reminders {
 		body.Reminders.Overrides = append(body.Reminders.Overrides, orgcal.Reminder{Method: r.Method, Minutes: r.Minutes})
 	}
-	emails := make([]string, 0, len(people))
-	for _, p := range people {
-		emails = append(emails, p.Email)
-	}
-	return orgPush{Body: body, People: people, Material: orgMaterialHash(title, body, emails), Owned: orgOwnedHash(body, cals, e.CalendarKey), Title: title}, nil
+	return orgPush{Body: body, People: people, Material: orgMaterialHash(title, body, orgPeopleEmails(people)), Owned: orgOwnedHash(body, cals, e.CalendarKey)}, nil
 }
 
 // orgInstant normalizes a Google time so the same moment hashes the same however written.
@@ -284,6 +278,14 @@ func orgSortedLower(in []string) string {
 	}
 	sort.Strings(out)
 	return strings.Join(out, "\n")
+}
+
+func orgPeopleEmails(people []store.OrgAttendee) []string {
+	emails := make([]string, 0, len(people))
+	for _, p := range people {
+		emails = append(emails, p.Email)
+	}
+	return emails
 }
 
 func orgMaterialHash(title string, b orgcal.Event, emails []string) string {
@@ -478,7 +480,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		}
 		news := want
 		if len(swapped) > 0 { // a delivery change is no news, but an edit waiting with it is
-			news = want.beforeSwaps(swapped, e.Invitees)
+			news = want.beforeSwaps(e, cals, swapped)
 		}
 		send := orgSendUpdates(e, news, cur)
 		if refresh && orgEmailSet(cur.Attendees) == orgEmailSet(want.Body.Attendees) {

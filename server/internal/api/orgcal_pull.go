@@ -80,6 +80,7 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 				continue
 			}
 			before := map[string]string{}
+			told := false // the guests were told everything up to this edit
 			if e == nil || err != nil {
 				// Imported events never start sending invites: a person turns them on (F-6). What
 				// Google has counts as pushed, so that turning them on reads as a first announcement.
@@ -87,6 +88,13 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 				e = &store.OrgEvent{ID: auth.UUID(), CalendarKey: cal.Key, SourceKind: "manual", CreatedAt: s.nowMs(), PushedHash: &owned}
 			} else {
 				before = e.AttendeeStatus
+				if e.InviteHash != nil {
+					was, err := s.orgGoogleEvent(ctx, *e, cals, nil)
+					if err != nil {
+						return err
+					}
+					told = *e.InviteHash == was.Material
+				}
 			}
 			if g.RecurringEventID != "" {
 				continue
@@ -154,6 +162,16 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 			e.AttendeeStatus = keepCopyAnswers(before, orgAttendeeStatus(g.Attendees))
 			if err = q.SaveOrgEvent(ctx, *e, false); err != nil {
 				return err
+			}
+			if told { // Google tells them about its own edit: only dashboard edits are news
+				people, err := q.OrgInviteePeople(ctx, e.ID)
+				if err != nil {
+					return err
+				}
+				g.Status = "confirmed" // as every push sets it
+				if err = q.SetOrgInviteHash(ctx, e.ID, orgMaterialHash(stripOrgTitle(cals, cal.Key, g.Summary), g, orgPeopleEmails(people))); err != nil {
+					return err
+				}
 			}
 			// New answers: refresh the guest list in the description once the burst settles.
 			if orgShowsRSVPs(cal.Key) && orgStatusChanged(before, e.AttendeeStatus) {
