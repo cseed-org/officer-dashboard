@@ -372,7 +372,7 @@ func TestLiveStreamEndsWithTheSession(t *testing.T) {
 			for open := true; open; {
 				select {
 				case ev, ok := <-priya.events:
-					if ok && (!mayForget || ev.Type != "gone" || ev.Record != rec || ev.Conn != marcus.conn) {
+					if ok && (!mayForget || ev != (liveEvent{Type: "gone", Record: rec, Conn: marcus.conn})) {
 						t.Fatalf("still delivered %+v", ev)
 					}
 					open, mayForget = ok, false
