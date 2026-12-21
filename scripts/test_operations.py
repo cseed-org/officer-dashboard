@@ -812,6 +812,24 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(alerts, ['host.update.rollback-failed'])
         self.assertEqual(self.recovery_marker()['phase'], 'rolling-back')
 
+    def test_failed_success_alert_does_not_undo_the_update(self):
+        def notify(message, *_):
+            if 'succeeded' in message:
+                raise UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'invalid start byte')
+        with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', notify), patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                self.deploy), contextlib.suppress(UnicodeDecodeError):
+            update.main()
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+        self.assertEqual(self.db, 'migrated')
+        self.assertNotIn('rollback', [self.step(args) for args, _ in self.calls])
+
+    def test_webhook_file_that_is_not_text_is_a_failed_delivery(self):
+        (self.deploy / 'secrets/app').mkdir(parents=True, exist_ok=True)
+        (self.deploy / 'secrets/app/webhook').write_bytes(b'\xff\xfe')
+        with contextlib.chdir(self.deploy), patch.object(update, 'discord_enabled', return_value=True):
+            self.assertIsNone(update.notify('x', {'DISCORD_WEBHOOK_URL_FILE': '/run/secrets/app/webhook'}))
+
     def test_stop_request_does_not_end_a_running_command_of_the_recovery(self):
         self.failure = 'startup'
         alerts, took = self.stop_while_running('rollback', OLD, 'sys.exit(1)', seconds=3)

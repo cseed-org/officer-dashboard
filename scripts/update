@@ -88,7 +88,7 @@ def notify(message, settings, message_id='host.update.failed'):
         try:
             name = Path(settings['DISCORD_WEBHOOK_URL_FILE']).name
             url = (Path.cwd() / 'secrets/app' / name).read_text().strip()
-        except OSError:
+        except (OSError, ValueError):
             print('Cannot read host Discord webhook file', file=sys.stderr)
     if url:
         try:
@@ -600,16 +600,6 @@ def main():
             compose('up', '-d', '--no-deps', 'backup', image=candidate)
             protected.append(True)
             persist(state, 'DASHBOARD_IMAGE=' + candidate + '\n')
-            # The update is committed. Cleanup failure must not initiate a rollback after
-            # its checkpoint may already have been removed.
-            try:
-                clear_transaction(marker)
-                rejected.unlink(missing_ok=True)
-                backup_tool('cleanup', owner, image=maintenance)
-            except Exception:
-                notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
-            forget_failures(waiting)
-            notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
         except Exception as error:
             protected.append(True)
             # A container whose docker command was killed goes on, and can hold the backup lock.
@@ -665,6 +655,16 @@ def main():
                             'See "A checkpoint of unknown origin" in the update recovery runbook.')
                 notify(f'Production update to {candidate_version} failed before stopping the application.{kept}{next_try()}', settings, 'host.update.failed')
             raise
+        # The update is committed. Cleanup failure must not initiate a rollback after
+        # its checkpoint may already have been removed.
+        try:
+            clear_transaction(marker)
+            rejected.unlink(missing_ok=True)
+            backup_tool('cleanup', owner, image=maintenance)
+        except Exception:
+            notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
+        forget_failures(waiting)
+        notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
 
 if __name__ == '__main__':
     try:
