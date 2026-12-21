@@ -322,7 +322,7 @@ func TestKilledPublishAndStatusFilesAreReclaimed(t *testing.T) {
 	if err := os.Chmod(dir, 0500); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chmod(dir, 0700)
+	defer func() { _ = os.Chmod(dir, 0700) }()
 	if err := locked(func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}

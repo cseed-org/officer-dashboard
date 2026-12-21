@@ -512,7 +512,7 @@ func rejectOutboxPair(t *testing.T, period string) {
 	}
 }
 
-func TestRejectedDriveSnapshotIsReplacedOncePerPeriod(t *testing.T) {
+func TestRejectedDriveSnapshotIsReplacedOncePerPeriod(t *testing.T) { //nolint:gocognit // one story per schedule, step by step
 	for _, schedule := range []backupcadence.Drive{backupcadence.DriveWeekly, backupcadence.DriveMonthly} {
 		t.Run(string(schedule), func(t *testing.T) {
 			dir := t.TempDir()
@@ -584,7 +584,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 
 // A backup that reached D1 but whose promotion or membership export failed: only the failed
 // work is tried again, at the next hour.
-func TestFailedFollowUpIsRetriedHourlyWithoutAnotherSnapshot(t *testing.T) {
+func TestFailedFollowUpIsRetriedHourlyWithoutAnotherSnapshot(t *testing.T) { //nolint:gocognit // the whole backup loop, faked end to end
 	for _, tc := range []struct {
 		mode  backupcadence.D1Mode
 		fail  string // what fails the first two times
@@ -606,7 +606,7 @@ func TestFailedFollowUpIsRetriedHourlyWithoutAnotherSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			db.Close()
-			identity, err := age.GenerateX25519Identity()
+			identity, err := age.GenerateX25519Identity() //nolint:staticcheck // backups refuse post-quantum recipients
 			if err != nil {
 				t.Fatal(err)
 			}
