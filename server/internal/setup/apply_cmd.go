@@ -2,7 +2,6 @@ package setup
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -164,7 +163,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 		Bundle:               bundle,
 	})
 	stopped := func(err error) int {
-		msg := scrub(scrub(cmp.Or(sink.stored, err).Error(), token), syncToken) // a secret stored whole says so
+		msg := scrub(scrub(err.Error(), token), syncToken)
 		fmt.Fprintln(deps.Stderr, "setup:", msg)
 		if needsPermission(err, msg) {
 			fmt.Fprintf(deps.Stderr, "\nAn apply token needs these permissions:\n%s\n", ApplyPermissions)

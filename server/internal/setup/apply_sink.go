@@ -70,8 +70,8 @@ var tokenLabels = map[cfprovision.SecretName]string{cfprovision.SecretServicesTo
 //     *cfprovision.IncompleteSecretError: the secret is not lost, and the ID is still in
 //     the dashboard.
 //   - A file that was written, and only what follows the write failed (hostfiles.ErrWritten),
-//     does not stop the next one. The run stops once every file is done: the secret is whole,
-//     so stored holds the error to show in place of the engine's "only in part".
+//     does not stop the next one. The run stops once every file is done,
+//     with a *cfprovision.IncompleteSecretError.
 //   - Has reports whether the secret's main file exists, so a re-run fetches a tunnel
 //     token Cloudflare still has. It refuses while a set-aside copy of any of the
 //     secret's files is there, and records any other file of the secret that is missing
@@ -86,9 +86,6 @@ type hostSecretSink struct {
 	missing []string
 	// holds is set for a secret whose main file exists (found by Has, or stored in place).
 	holds map[cfprovision.SecretName]bool
-	// stored is the error for a secret that is whole on the host, though a write reported a
-	// problem after it (see above).
-	stored error
 }
 
 func newHostSecretSink(root string, owner hostfiles.Owner, tokenNames map[cfprovision.SecretName]string) *hostSecretSink {
@@ -211,9 +208,7 @@ func (s *hostSecretSink) Store(_ context.Context, sec cfprovision.Secret) error 
 	}
 	s.hold(sec.Name)
 	if len(unflushed) > 0 {
-		detail := strings.Join(unflushed, ". ")
-		s.stored = fmt.Errorf("the %s for %s is on the host, but a write reported a problem: %s. Setup stopped here, so nothing that depends on it was changed", sec.Name, sec.ResourceID, detail)
-		return &cfprovision.IncompleteSecretError{Detail: detail}
+		return &cfprovision.IncompleteSecretError{Detail: strings.Join(unflushed, ". ")}
 	}
 	return nil
 }
