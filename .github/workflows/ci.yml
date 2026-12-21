@@ -321,7 +321,7 @@ jobs:
           annotations: ${{ steps.meta.outputs.annotations }}
           # Registry publication never imports or exports the PR build cache.
           no-cache: true
-      # Release promotion (release-publish.yml) redeems this exact run attempt's
+      # Promotion (release-publish.yml, promote-production.yml) redeems this exact run attempt's
       # digest instead of rediscovering one through the mutable sha-<7> tag.
       - name: Record the pushed digest for release promotion
         env:
