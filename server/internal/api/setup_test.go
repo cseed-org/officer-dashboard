@@ -312,7 +312,12 @@ func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
 			entry := v.(map[string]any)
 			if entry["key"] == "d1-backups" {
 				found = true
-				if entry["detail"] != out["backups"]["detail"] || (entry["state"] == "configured") != (out["backups"]["state"] == "done") {
+				// No status note yet (unknown) is not an alarm.
+				want := map[string]string{"done": "configured", "todo": "error"}[out["backups"]["state"].(string)]
+				if want == "" {
+					want = "missing"
+				}
+				if entry["detail"] != out["backups"]["detail"] || entry["state"] != want {
 					t.Fatal(entry)
 				}
 			}

@@ -104,7 +104,6 @@ func (c *Ctx) setupStatus() error {
 		lastExport = setupRun(history.LastExport)
 	}
 	detail += " ; Last export: " + lastExport
-	// The uploader verifies uploads but does not persist their timestamps.
 	detail += setupOutbox(drivebackup.OutboxDir(s.db.Path), backupSettings.DriveSchedule)
 	entries = append(entries, setupIntegration{"drive", "Google Drive", state, detail, "connect", docsURL})
 	email, reconnect, last, err := c.orgGoogleState()
@@ -142,9 +141,9 @@ func (c *Ctx) setupStatus() error {
 	}
 	for _, step := range steps {
 		if step.Key == "backups" {
-			state := "error"
-			if step.State == "done" {
-				state = "configured"
+			state := map[string]string{"done": "configured", "todo": "error"}[step.State]
+			if state == "" {
+				state = "missing"
 			}
 			entries = append(entries, setupIntegration{"d1-backups", "D1 backups", state, step.Detail, "none", docsURL})
 		}
