@@ -55,11 +55,11 @@ func ListAll[T any](ctx context.Context, r Reader, path string, query url.Values
 // Error is a request Cloudflare answered with a failure, or an envelope with
 // "success": false. Status is 0 when the failure was in the envelope only.
 type Error struct {
-	Method, Path string
-	Status       int
-	Codes        []int
-	Messages     []string
-	retryAfter   time.Duration
+	Method, Path      string
+	Status            int
+	Codes             []int
+	Messages          []string
+	retryAfterSeconds uint64
 }
 
 func (e *Error) Error() string {
@@ -67,6 +67,9 @@ func (e *Error) Error() string {
 	fmt.Fprintf(&b, "cloudflare: %s %s", e.Method, e.Path)
 	if e.Status != 0 {
 		fmt.Fprintf(&b, ": HTTP %d", e.Status)
+	}
+	if e.retryAfterSeconds > 0 {
+		fmt.Fprintf(&b, ": rate limited, retry after %d seconds", e.retryAfterSeconds)
 	}
 	for i, m := range e.Messages {
 		if i < len(e.Codes) && e.Codes[i] != 0 {
@@ -144,7 +147,7 @@ func WithHTTPClient(h *http.Client) Option {
 
 // WithRetry sets the waits before each retry of a request that failed with a 5xx, a
 // 429 or a transport error. The default is 0.5s, 1s, 2s; no waits means no retry.
-// A longer Retry-After on a 429 takes precedence over the configured wait.
+// A 429 extends the wait to Retry-After unless it exceeds five minutes or reaches the deadline.
 // Retrying is safe because every request is a GET.
 func WithRetry(waits ...time.Duration) Option { return func(c *Client) { c.retries = waits } }
 
@@ -281,8 +284,15 @@ func (c *Client) get(ctx context.Context, path string, query url.Values) (*envel
 			return env, err
 		}
 		wait := c.retries[attempt]
-		if e, ok := err.(*Error); ok {
-			wait = max(wait, e.retryAfter)
+		if e, ok := err.(*Error); ok && e.retryAfterSeconds > 0 {
+			const maxWait = 5 * time.Minute
+			if e.retryAfterSeconds > uint64(maxWait/time.Second) {
+				return nil, err
+			}
+			wait = max(wait, time.Duration(e.retryAfterSeconds)*time.Second)
+			if deadline, set := ctx.Deadline(); set && wait >= time.Until(deadline) {
+				return nil, err
+			}
 		}
 		t := time.NewTimer(wait)
 		select {
@@ -336,10 +346,10 @@ func (c *Client) getOnce(ctx context.Context, path string, query url.Values) (en
 		}
 		if e.Status == http.StatusTooManyRequests {
 			hint := res.Header.Get("Retry-After")
-			if seconds, err := strconv.ParseUint(hint, 10, 32); err == nil {
-				e.retryAfter = time.Duration(seconds) * time.Second
+			if seconds, err := strconv.ParseUint(hint, 10, 64); err == nil {
+				e.retryAfterSeconds = seconds
 			} else if at, err := http.ParseTime(hint); err == nil {
-				e.retryAfter = time.Until(at)
+				e.retryAfterSeconds = uint64(max(0, at.Unix()-time.Now().Unix()))
 			}
 		}
 		if jsonErr == nil {
