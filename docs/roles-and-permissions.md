@@ -73,7 +73,8 @@ officer **team/committee** (`profile.team`), chosen from the list in `web/src/li
 The list is fixed in `server/internal/auth/permissions.go` and mirrored as `Permission`
 in `src/core/contracts.ts`. Every signed-in, active officer can read the dashboard and do
 the everyday work (events, contacts, programs, Launchpad register, design requests, their
-own purchase requests, profile and calendar); the permissions add the rest.
+own purchase requests, profile and calendar); the permissions add the rest. Everyday work
+includes approving and declining the guests of a Luma Plus event; Luma emails each of them.
 
 | Key | Name | Allows |
 | --- | --- | --- |
