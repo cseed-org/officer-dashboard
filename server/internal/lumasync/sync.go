@@ -398,7 +398,7 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 }
 
 // ErrUnavailable is a status read Luma failed, saved as such: the event shows the last good values.
-var ErrUnavailable = errors.New("Luma status unavailable")
+var ErrUnavailable = errors.New("luma status unavailable")
 
 // statusTarget is what an event's status is read with: the plan in force, and the page (Free) or
 // the Luma event (Plus). It is ErrOff when there is nothing to read.
