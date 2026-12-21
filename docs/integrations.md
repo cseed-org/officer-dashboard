@@ -414,7 +414,9 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   cancelled here that is on Luma gets no more changes and stays up there; its page here says to
   cancel it in Luma too. Clearing the capacity here takes the limit off on Luma; a limit the event
   has not had here since its link last changed stays. Luma's API cannot remove a place, so one cleared
-  here stays on Luma and is not copied back. **Register webhook**
+  here stays on Luma and is not copied back. A name or description from Luma over the dashboard's
+  limits (200 and 5,000 characters) is saved cut, and a cut description is not sent back to Luma
+  while it stands. **Register webhook**
   makes Luma post `event.updated`, `event.canceled`, `guest.registered` and `guest.updated` to
   `POST /api/hooks/luma`, signed with a secret saved as `luma-webhook-secret`; deliveries are
   verified, deduplicated by `Webhook-Id`, and older than 5 minutes refused. An update made on

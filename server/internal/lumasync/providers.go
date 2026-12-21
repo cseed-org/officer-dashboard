@@ -111,7 +111,10 @@ func (p plusProvider) input(ctx context.Context, e Event) plus.EventInput {
 		end = e.StartsAt.Add(2 * time.Hour)
 	}
 	endS := end.UTC().Format(time.RFC3339)
-	in := plus.EventInput{Name: &e.Name, StartAt: &start, EndAt: &endS, Timezone: &e.TimeZone, DescriptionMD: &e.DescriptionMD, MaxCapacity: e.Capacity}
+	in := plus.EventInput{Name: &e.Name, StartAt: &start, EndAt: &endS, Timezone: &e.TimeZone, MaxCapacity: e.Capacity}
+	if !e.KeepDescription {
+		in.DescriptionMD = &e.DescriptionMD
+	}
 	if loc := strings.TrimSpace(e.Location); loc != "" {
 		in.Location = &plus.Address{Type: "manual", Address: loc}
 	}

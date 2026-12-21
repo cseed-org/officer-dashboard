@@ -1,0 +1,46 @@
+package lumasync
+
+import (
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"officerdashboard/internal/store"
+)
+
+// plusEvent is a published event that Plus has put on the mock Luma; it returns its Luma id.
+func (e *env) plusEvent(id string) string {
+	e.t.Helper()
+	e.plan(PlanPlus)
+	e.event(id, "published", "", e.now.Add(96*time.Hour))
+	e.saved(id, nil)
+	e.s.Pass(e.ctx)
+	return *e.view(id).LumaEventID
+}
+
+// A description longer than the field is saved cut once, a repeat of it changes nothing, and
+// the cut text never goes back to Luma.
+func TestALongDescriptionFromLumaIsCutOnceAndNotSentBack(t *testing.T) {
+	e, mock := plusEnv(t)
+	data := mock.EventJSON(e.plusEvent("ev-d"))
+	data["description_md"] = strings.Repeat("é", 5001)
+	data["name"] = strings.Repeat("n", 250)
+	e.now = e.now.Add(time.Minute)
+	if got := e.apply("d-1", "event.updated", data, e.now); got != "updated" {
+		t.Fatalf("first delivery %q", got)
+	}
+	e.now = e.now.Add(time.Minute)
+	if got := e.apply("d-2", "event.updated", data, e.now); got != "unchanged" {
+		t.Fatalf("the same text was saved again: %q", got)
+	}
+	if ev := e.get("ev-d"); utf8.RuneCountInString(*ev.Description) != 5000 || utf8.RuneCountInString(ev.Name) != 200 {
+		t.Fatalf("cut to %d and %d characters", utf8.RuneCountInString(*ev.Description), utf8.RuneCountInString(ev.Name))
+	}
+	e.now = e.now.Add(time.Minute)
+	e.edit("ev-d", store.EventPatch{Location: text("Room 202")})
+	e.s.Pass(e.ctx)
+	if body := mock.Last("POST /v1/events/update"); body == nil || body["description_md"] != nil {
+		t.Fatalf("the cut description went back to Luma: %v", body != nil)
+	}
+}

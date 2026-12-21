@@ -223,9 +223,9 @@ func (s *Service) changed(ctx context.Context, w *store.Queries, id string) erro
 func diffEvent(e *store.Event, ev hookEvent) (store.EventPatch, map[string]any, map[string]any) {
 	var p store.EventPatch
 	before, after := map[string]any{}, map[string]any{}
-	if ev.Name != "" && ev.Name != e.Name {
-		p.Name = store.Opt[string]{Set: true, V: ev.Name}
-		before["name"], after["name"] = e.Name, ev.Name
+	if name := clipChars(ev.Name, 200); name != "" && name != e.Name {
+		p.Name = store.Opt[string]{Set: true, V: name}
+		before["name"], after["name"] = e.Name, name
 	}
 	start, end := eventTimes(e)
 	if t, err := time.Parse(time.RFC3339, ev.StartAt); err == nil && !t.Equal(start) {
@@ -238,10 +238,14 @@ func diffEvent(e *store.Event, ev hookEvent) (store.EventPatch, map[string]any, 
 		p.EndsAt = store.Opt[string]{Set: true, V: v}
 		before["endsAt"], after["endsAt"] = e.EndsAt, v
 	}
-	if ev.DescriptionMD != nil && strings.TrimSpace(*ev.DescriptionMD) != strings.TrimSpace(deref(e.Description)) {
-		v := clip(*ev.DescriptionMD, 5000)
-		p.Description = store.Opt[string]{Set: true, V: v}
-		before["description"], after["description"] = e.Description, v
+	if ev.DescriptionMD != nil {
+		if v := clipChars(*ev.DescriptionMD, 5000); strings.TrimSpace(v) != strings.TrimSpace(deref(e.Description)) {
+			p.Description = store.Opt[string]{Set: true, V: v}
+			before["description"], after["description"] = e.Description, v
+			if v != *ev.DescriptionMD {
+				after["descriptionCut"] = true // push leaves Luma's whole text while this one stands
+			}
+		}
 	}
 	if ev.MaxCapacity != nil && *ev.MaxCapacity >= 1 && (e.Capacity == nil || *e.Capacity != int64(*ev.MaxCapacity)) {
 		v := int64(*ev.MaxCapacity)
