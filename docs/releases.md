@@ -248,8 +248,8 @@ Dependabot starts on `pull_request` gets no Actions secrets, and it runs the
 PR's own copy of the workflow. `pull_request_target` runs the copy on `main`,
 so a PR cannot change the steps that handle the key. In exchange the workflow
 must never run the PR's code: it checks out the base commit only, installs
-nothing and restores no cache. The key is read by one step, only when the
-update is known to be minor or patch or a merge is already queued, and the
+nothing and restores no cache. The key is read by one step, only to queue
+an update, or when a bot has already queued a merge or that can't be read, and the
 token it mints goes to the steps that queue and withdraw the merge alone. It runs only for PRs into `main`.
 `scripts/release-publish.test.mjs` pins these properties, including the exact
 list of steps with each action's inputs and the names of each script's environment

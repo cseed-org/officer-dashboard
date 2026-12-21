@@ -53,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           # First, so that a merge queued earlier is withdrawn even if the rest fails.
-          queued_by=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.auto_merge.enabled_by.login // empty') || queued_by=unknown
+          queued_by=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.auto_merge.enabled_by.login // "" | select(endswith("[bot]"))') || queued_by=unknown
           echo "queued_by=$queued_by" >> "$GITHUB_OUTPUT"
           gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid,commits > pr.json
           head=$(jq -r '.headRefOid' pr.json)

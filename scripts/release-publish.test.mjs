@@ -150,7 +150,7 @@ node() { command node "$ROOT/$1"; }
 jq() { if [[ "$*" == *headRefOid* ]]; then echo ${'a'.repeat(40)}; else echo "$BODIES"; fi; }
 gh() {
   case "$1 $2" in
-    'api repos/o/r/pulls/7') if [[ -n "$LOOKUP_FAILS" && "$*" == *empty* ]]; then return 1; fi; echo "$LIVE" ;;
+    'api repos/o/r/pulls/7') if [[ -n "$LOOKUP_FAILS" && "$*" == *//* ]]; then return 1; fi; if [[ "$*" != *'endswith("[bot]")'* || "$LIVE" == *'[bot]' ]]; then echo "$LIVE"; fi ;;
     'pr view') [[ -n "$BODIES" ]] ;;
     'pr merge') [[ "$GH_TOKEN" == app ]] && echo "$*" ;;
   esac
@@ -218,7 +218,7 @@ for (const [label, state, expected] of [
   ['a GitHub Actions update is withdrawn', { type: 'minor', live: APP, branch: 'dependabot/github_actions/minor-and-patch-1' }, WITHDRAW],
   ['a release-please CLI update is never queued', { type: 'minor', branch: 'dependabot/npm_and_yarn/dot-github/release-please/minor-and-patch-1' }, []],
   ['a failed checkout withdraws', { type: 'minor', live: APP, failed: true }, WITHDRAW],
-  ["a person's merge is left queued", { type: 'major', live: 'octocat' }, ['app']],
+  ["a person's merge is left queued", { type: 'major', live: 'octocat' }, []],
   ['a major update with nothing queued reads no App key', { type: 'major' }, []],
 ]) test(`dependabot auto-merge: ${label}`, () => assert.deepEqual(reconcile(state), expected));
 
