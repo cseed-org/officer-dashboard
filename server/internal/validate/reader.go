@@ -326,7 +326,7 @@ func (r *Reader) Strings(key string, req bool, min, max int, enum []string, item
 	return out
 }
 
-// Objects reads an array of objects; fn receives a sub-reader per element.
+// Objects reads an array of objects; fn receives a sub-reader per object.
 func (r *Reader) Objects(key string, req bool, max int, fn func(i int, sub *Reader)) bool {
 	raw, ok, isNull := r.lookup(key)
 	if !ok {
@@ -346,6 +346,10 @@ func (r *Reader) Objects(key string, req bool, max int, fn func(i int, sub *Read
 	}
 	for i, it := range items {
 		sub := FromJSON(it)
+		if sub.Issues.Any() {
+			r.Issues.Add(fmt.Sprintf("%s.%d", r.key(key), i), sub.Issues.Form[0])
+			continue
+		}
 		sub.Issues = r.Issues
 		sub.prefix = fmt.Sprintf("%s%s.%d.", r.prefix, key, i)
 		fn(i, sub)
