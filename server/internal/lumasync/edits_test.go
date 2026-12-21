@@ -157,7 +157,8 @@ func TestAWebhookLeavesAWaitingPushAlone(t *testing.T) {
 		updates, hooks := 0, 0
 		hook := func() {
 			hooks++
-			e.apply(fmt.Sprint("hook-", hooks), "event.updated", map[string]any{"id": "evt-ev-1", "name": "On Luma"}, e.now)
+			// Each delivery has content of its own: the same signed content is applied once.
+			e.apply(fmt.Sprint("hook-", hooks), "event.updated", map[string]any{"id": "evt-ev-1", "name": "On Luma", "delivery": hooks}, e.now)
 		}
 		h.update = func(Event) error {
 			updates++

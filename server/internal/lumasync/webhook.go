@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -87,14 +88,17 @@ type hookEvent struct {
 	} `json:"geo_address_json"`
 }
 
-// Apply handles one verified delivery once: a repeat of the same Webhook-Id is skipped.
+// Apply handles one verified delivery once: a repeat of the same Webhook-Id is skipped, and so is
+// one of the same signed time and content under another id (the id is not signed).
 func (s *Service) Apply(ctx context.Context, deliveryID, typ string, data json.RawMessage, signed time.Time) (string, error) {
 	now := s.ms()
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d.%s.%s", signed.Unix(), typ, data))
+	signedID := "signed-" + hex.EncodeToString(sum[:16])
 	outcome := ""
 	err := s.d.DB.Write(ctx, func(w *store.Queries) error {
 		db := w.Conn()
 		var seen int
-		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM luma_webhook_events WHERE id = ?`, deliveryID).Scan(&seen); err != nil {
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM luma_webhook_events WHERE id IN (?, ?)`, deliveryID, signedID).Scan(&seen); err != nil {
 			return err
 		}
 		if seen > 0 {
@@ -122,7 +126,8 @@ func (s *Service) Apply(ctx context.Context, deliveryID, typ string, data json.R
 		if err != nil {
 			return err
 		}
-		_, err = db.ExecContext(ctx, `INSERT INTO luma_webhook_events(id, type, event_id, received_at, outcome) VALUES(?,?,nullif(?, ''),?,?)`, deliveryID, typ, eventID, now, outcome)
+		_, err = db.ExecContext(ctx, `INSERT INTO luma_webhook_events(id, type, event_id, received_at, outcome) VALUES(?1,?3,nullif(?4, ''),?5,?6), (?2,?3,nullif(?4, ''),?5,?6)`,
+			deliveryID, signedID, typ, eventID, now, outcome)
 		return err
 	})
 	return outcome, err

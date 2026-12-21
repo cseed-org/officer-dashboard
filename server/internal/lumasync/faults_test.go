@@ -120,3 +120,22 @@ func TestAPushLumaRefusesIsNotRetried(t *testing.T) {
 		t.Fatalf("sent %d times", got)
 	}
 }
+
+// A signed delivery sent again under another Webhook-Id is skipped.
+func TestAReplayUnderAnotherDeliveryIDIsSkipped(t *testing.T) {
+	e, _ := plusEnv(t)
+	lumaID := e.plusEvent("ev-r")
+	guest := func(status string) map[string]any {
+		return map[string]any{"id": "gst-r", "user_email": "r@example.org", "approval_status": status, "event_tickets": []any{}, "event": map[string]any{"id": lumaID}}
+	}
+	signed := e.now
+	e.apply("g-1", "guest.updated", guest("approved"), signed)
+	e.now = e.now.Add(time.Minute)
+	e.apply("g-2", "guest.updated", guest("declined"), e.now)
+	if got := e.apply("g-replay", "guest.updated", guest("approved"), signed); got != "duplicate" {
+		t.Fatalf("replay %q", got)
+	}
+	if got := e.scalar(`SELECT status FROM luma_guests WHERE guest_id = 'gst-r'`); got != "declined" {
+		t.Fatalf("status %v", got)
+	}
+}
