@@ -31,7 +31,7 @@ func unflushable(t *testing.T, dir, rel string) {
 	if err := os.Chmod(path, 0o300); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(path, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(path, 0o700) })
 }
 
 // A secret that is in its file but could not be flushed to disk is not reported as lost,

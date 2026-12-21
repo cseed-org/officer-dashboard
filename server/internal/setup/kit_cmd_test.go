@@ -983,7 +983,7 @@ func TestKitKeepsTheKeyWhenOnlyTheFlushFailed(t *testing.T) {
 	if err := os.Chmod(dir, 0o300); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n"), password: pasteBack}, nil)
 	if res.code != 0 || len(res.keys) != 1 || recipientIn(t, dir) != res.keys[0].Recipient() {
 		t.Fatalf("exit %d\n%s", res.code, res.stderr)

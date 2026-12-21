@@ -371,7 +371,7 @@ func TestImportCountsAFileWhoseFlushFailed(t *testing.T) {
 	if err := os.Chmod(dst, 0o300); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(dst, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(dst, 0o700) })
 	if err := p.Apply(); err == nil || !strings.Contains(err.Error(), "(1 of 1 written") {
 		t.Fatalf("got %v", err)
 	}
@@ -402,7 +402,7 @@ func TestThePlaintextArchiveIsNeverOutgrown(t *testing.T) {
 		t.Errorf("archive: %d bytes allocated for %d (%v)", got, len(archive), err)
 	}
 
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
