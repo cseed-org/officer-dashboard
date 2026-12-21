@@ -77,6 +77,9 @@ func (c *Ctx) lumaSettingsGet() error {
 }
 
 func (c *Ctx) lumaSettingsPut() error {
+	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
+		return err
+	}
 	var plan validate.Field[string]
 	if err := c.jsonBody(func(r *validate.Reader) {
 		plan = r.Str("plan", validate.S{Req: true, Enum: lumasync.Plans})

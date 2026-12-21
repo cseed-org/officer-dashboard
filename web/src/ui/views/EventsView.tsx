@@ -1,9 +1,9 @@
 import { effectiveTimezone } from '../../lib/timezone';
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
+import { type Loadable, useApi } from '../../lib/api/useApi';
 import { addDays, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel, whenShort } from '../../lib/calendar';
-import type { EventListItem } from '../../lib/contracts';
+import type { EventListItem, EventsListResponse } from '../../lib/contracts';
 import { dollars, fmtDate, fmtTime, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
 import { navigate, setParams, useSearch } from '../../lib/nav';
 import { href } from '../../lib/routes';
@@ -192,11 +192,9 @@ export default function EventsView() {
   const [title, setTitle] = useState('event');
   useEffect(() => setTitle('event'), [openId]);
 
-  // The list reads every event (tens per year); the calendars ask for their visible range.
   const grid = monthGrid(month);
-  const range = view === 'month' ? { from: grid[0]!.date, to: grid[grid.length - 1]!.date } : view === 'week' ? { from: monday, to: addDays(monday, 6) } : {};
-  const query = { when: 'all' as const, q: view === 'list' ? debounced || undefined : undefined, limit: 200, ...range };
-  // Every event (counts, event health); the unfiltered list view reuses it instead of asking twice.
+  const query = { when: 'all' as const, q: debounced || undefined, limit: 200 };
+  // Every event (counts, event health, calendars); the unfiltered list view reuses it instead of asking twice.
   const all = useApi('eventsList', { query: { when: 'all', limit: 200 } });
   const [summary, setSummary] = useState<{ first: unknown; items: EventListItem[]; error?: unknown } | null>(null);
   const [summaryTick, setSummaryTick] = useState(0);
@@ -215,9 +213,12 @@ export default function EventsView() {
     })().catch((error) => { if (!ctrl.signal.aborted) setSummary({ first, items: [], error }); });
     return () => ctrl.abort();
   }, [first, summaryTick]);
-  const filtered = view !== 'list' || !!debounced;
+  const filtered = view === 'list' && !!debounced;
   const narrow = useApi('eventsList', { query }, query, filtered);
-  const state = filtered ? narrow : all;
+  // A calendar waits for every page, so it never leaves an event out in silence.
+  const calendar: Loadable<EventsListResponse> =
+    all.status === 'error' ? all : !summary ? { status: 'loading' } : summary.error ? { status: 'error', error: summary.error } : { status: 'ready', data: { items: summary.items, nextCursor: null } };
+  const state = view !== 'list' ? calendar : filtered ? narrow : all;
   const reload = () => {
     all.reload();
     if (filtered) narrow.reload();
@@ -225,10 +226,10 @@ export default function EventsView() {
 
   const now = Date.now();
   const ready = state.status === 'ready' ? state.data : null;
-  /** Month/week entries: the range query's dated events plus tentative ones overlapping from–to (drawn as "Tentative" spans). */
+  /** Month/week entries: the events that start from–to plus tentative ones overlapping it (drawn as "Tentative" spans). */
   const gridEvents = (from: string, to: string) => [
-    ...ready!.items.filter((e) => !isTentative(e)),
-    ...tentativeIn(all.status === 'ready' ? all.data.items : ready!.items, from, to),
+    ...ready!.items.filter((e) => !isTentative(e) && pacificParts(e.startsAt).date >= from && pacificParts(e.startsAt).date <= to),
+    ...tentativeIn(ready!.items, from, to),
   ];
   const total = all.status === 'ready' ? all.data.items.length : null;
   // Drafts and cancelled events are not on the calendar: count them as the Upcoming tile does.

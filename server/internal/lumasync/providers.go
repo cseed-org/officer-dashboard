@@ -192,7 +192,7 @@ func (p plusProvider) Guests(ctx context.Context, l Link) ([]Guest, error) {
 }
 
 func guestOf(g plus.Guest) Guest {
-	out := Guest{ID: g.ID, Email: strings.ToLower(strings.TrimSpace(g.Email)), Status: g.ApprovalStatus}
+	out := Guest{ID: g.ID, Email: strings.ToLower(strings.TrimSpace(g.Email)), Status: g.ApprovalStatus, NoTickets: len(g.Tickets) == 0}
 	if g.Name != nil {
 		out.Name = *g.Name
 	}

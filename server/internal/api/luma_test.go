@@ -483,3 +483,26 @@ func TestLumaGuestChangeRechecksTheOfficer(t *testing.T) {
 		t.Errorf("%v requests audited, want 1", n)
 	}
 }
+
+// A link corrected after an edit links the other Luma event and sends it nothing.
+func TestACorrectedLumaLinkSendsNoEdit(t *testing.T) {
+	e, mock, _ := lumaEnv(t)
+	owner, officer := e.owner(), e.officer()
+	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
+	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
+	starts := testNow.Add(72 * time.Hour).UTC()
+	mock.AddEvent(lumamock.Event{ID: "evt-right", Name: "On Luma", StartAt: starts.Format(time.RFC3339), EndAt: starts.Add(time.Hour).Format(time.RFC3339)}, "right")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Here", "startsAt": starts.Format(time.RFC3339), "status": "published", "lumaUrl": "https://lu.ma/wrong"}, officer)).str("event", "id")
+	pass := func() {
+		e.srv.luma.Pass(context.Background())
+		e.clock = e.clock.Add(11 * time.Minute)
+	}
+	pass()
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"name": "Edited here"}, officer))
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"lumaUrl": "https://lu.ma/right"}, officer))
+	pass()
+	pass()
+	if got := e.scalar(`SELECT luma_event_id FROM luma_links WHERE event_id = ?`, id); got != "evt-right" || mock.Called("POST /v1/events/update") != 0 {
+		t.Fatalf("linked to %v, %d updates", got, mock.Called("POST /v1/events/update"))
+	}
+}
