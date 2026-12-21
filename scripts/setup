@@ -717,17 +717,17 @@ def cmd_export(deploy, opts):
                              mounts=[(deploy, CONTAINER_DEPLOY, True)], stdout=bundle, limits=BUNDLE_LIMITS)
             bundle.flush()
             os.fsync(bundle.fileno())
-        if code != 0:
-            print('setup: export failed; no bundle was kept.', file=sys.stderr)
-            return code
-        if out.stat().st_size == 0:
-            raise SetupError('the container wrote no bundle; nothing was kept')
-        kept = True
-        print(f'Saved the bundle as {out} (mode 0600). Copy it to the new host, then delete it here.', file=sys.stderr)
-        return 0
+        if code == 0 and out.stat().st_size == 0:
+            raise SetupError('the container wrote no bundle')
+        kept = code == 0
     finally:
         if not kept:
             out.unlink(missing_ok=True)
+    if kept:
+        print(f'Saved the bundle as {out} (mode 0600). Copy it to the new host, then delete it here.', file=sys.stderr)
+    else:
+        print('setup: export failed; no bundle was kept.', file=sys.stderr)
+    return code
 
 
 def cmd_import(deploy, opts):

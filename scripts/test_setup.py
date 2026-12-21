@@ -1146,6 +1146,14 @@ class BundleTests(LauncherCase):
         self.assertIn('inside the deploy directory', self.err)
         self.assertFalse((self.deploy / 'secrets.age').exists())
 
+    def test_export_cleanup_failure(self):
+        self.pin()
+        self.docker.exit = 1
+        with patch.object(Path, 'unlink', side_effect=PermissionError('cannot remove')):
+            self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'club.age')), 1)
+        self.assertNotIn('no bundle was kept', self.err)
+        self.assertIn('cannot remove', self.err)
+
     def test_failed_export_keeps_no_file(self):
         self.pin()
         self.docker.exit = 1
