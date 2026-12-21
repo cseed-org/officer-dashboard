@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"officerdashboard/internal/setup/cfapi"
@@ -962,6 +963,29 @@ func TestOnlyReachLinesHoldTheStack(t *testing.T) {
 			t.Fatalf("exit %d\n%s", res.code, res.stdout)
 		}
 	})
+}
+
+func TestASecondApplyStopsWhileTheFirstWrites(t *testing.T) {
+	r := newApplyRig(t, cffake.Fresh())
+	writing, resume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	r.acct.OnWrite(func(req cffake.Request) {
+		if req.Method == http.MethodPut && strings.HasSuffix(req.Path, "/configurations") {
+			once.Do(func() { close(writing); <-resume })
+		}
+	})
+	first := make(chan applyResult)
+	go func() { first <- r.run(append([]string{"--yes"}, groupArgs...)...) }()
+	<-writing
+	n := r.writes()
+	second := r.run(append([]string{"--yes"}, groupArgs...)...)
+	close(resume)
+	if second.code != 1 || !strings.Contains(second.stderr, "another `scripts/setup apply` running") || r.writes() != n {
+		t.Errorf("second run: exit %d, %d writes\n%s\n%s", second.code, r.writes()-n, second.stdout, second.stderr)
+	}
+	if res := <-first; res.code != 0 {
+		t.Errorf("first run: exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+	}
 }
 
 func TestTheReportNamesAResourceCreatedButNotConfirmed(t *testing.T) {

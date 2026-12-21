@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"officerdashboard/internal/setup/cfapi"
@@ -168,6 +169,16 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 			fmt.Fprintf(deps.Stderr, "\nAn apply token needs these permissions:\n%s\n", ApplyPermissions)
 		}
 		return 1
+	}
+
+	// One apply per deploy directory: another would take this run's restore records for leftovers.
+	lock, err := os.Open(a.dir)
+	if err == nil {
+		defer lock.Close()
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err != nil {
+		return failf("cannot lock %s, so nothing was changed (%v): is another `scripts/setup apply` running there?", a.dir, err)
 	}
 
 	// 2. The plan the person confirms.

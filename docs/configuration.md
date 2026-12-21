@@ -552,6 +552,8 @@ How it runs:
   first, in the same way as for the allow policy above. If another route or setting
   changed, it prints the old values and later runs stop while anything is still
   wrong. A later run that finds the configuration in order removes the record.
+  Only one `apply` runs at a time in a deploy directory: a second one stops
+  before it reads or changes anything.
 - **Confirmation.** It reads the account, prints the plan and the numbered
   steps, and asks you to type the dashboard hostname. `--yes` skips the question
   (the plan is still printed). Without a terminal and without `--yes` it changes
