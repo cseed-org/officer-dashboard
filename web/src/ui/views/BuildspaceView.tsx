@@ -5,19 +5,17 @@ import { LoadHistory, mergeActivity } from "../components/LoadHistory";
 import type { ComponentChildren, TargetedEvent } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILDSPACE_STAGES, BUILDSPACE_TRACKS } from "../../core/constants";
-import type { BuildspaceData, BuildspaceProject } from "../../lib/contracts";
+import type { BuildspaceData, BuildspaceProject, CurrentUser } from "../../lib/contracts";
 import { useApi } from "../../lib/api/useApi";
-import { fmtDate, fmtShort } from "../../lib/format";
+import { fmtDate, fmtShort, plural } from "../../lib/format";
 import { currentParams, setParams, useSearch } from "../../lib/nav";
 import { Async, Empty, Notice } from "../components/states";
 import { Badge, DataTable, PageActions, Tabs, type Column } from "../components/kit";
-import { plural } from "../../lib/format";
 import { StatRow } from "../components/StatRow";
 import { Icon } from "../components/Icon";
 import { Drawer, DrawerBody } from "../components/Drawer";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
 import { useCrossfade, useFlip } from "../components/motion";
-import type { CurrentUser } from "../../lib/contracts";
 import { ScheduleMenu } from "./buildspace/Schedule";
 import { BuildspaceDetail } from "./buildspace/Detail";
 import { ProjectForm, PersonForm } from "./buildspace/Forms";
@@ -294,8 +292,6 @@ function BuildspaceContent({
   const qs = useSearch();
   const personDrawer = usePersonParam();
   const [lifecycleError, setLifecycleError] = useState("");
-  const lifecycleNotice = lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>;
-  useEffect(() => setLifecycleError(""), [qs.get("person"), qs.get("project")]);
   const showArchived = qs.get("archived") === "1";
   const lifecycleOpts = {
     canManageLaunchpad,
@@ -363,12 +359,12 @@ function BuildspaceContent({
   });
   const detailPerson = b.people.find((p) => p.id === qs.get("person"));
   const detailProject = b.projects.find((p) => p.id === qs.get("project"));
+  useEffect(() => setLifecycleError(""), [detailPerson?.id, detailProject?.id]);
   // Closing steps back over the entries this page pushed (or drops a deep link in place), so
   // Back never reopens a closed form and leaves no dead entry (R-4, review F-2).
-  const close = closeAll;
   const saved = () => {
     reload();
-    close();
+    closeAll();
     setNotice("Saved to Buildspace + Launchpad.");
   };
   const edit = qs.get("edit");
@@ -586,8 +582,7 @@ function BuildspaceContent({
         : BUILDSPACE_TRACKS.map((t) => ({ id: t, label: t }));
   return (
     <div class="tidy-list">
-      {/* Also in each record below, which is a modal over this one. */}
-      {lifecycleNotice}
+      {lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>}
       {tab === "invites" ? (
         <div id="bs-panel" role="tabpanel" aria-labelledby="bs-tab-invites" class="tab-panel">
           <InvitesPanel b={b} canManageLaunchpad={canManageLaunchpad} readOnly={readOnly} links={links} addLinks={addLinks} reload={reload} setNotice={setNotice} />
@@ -798,8 +793,6 @@ function BuildspaceContent({
         })() : undefined}
         tabs={["overview", "timeline", "requests", "purchases", "absences", "add entry"].map((section) => ({
           key: section, label: section[0]!.toUpperCase() + section.slice(1), render: () => detailPerson ? (
-            <>
-            {lifecycleNotice}
             <BuildspaceDetail
               key={detailPerson.id}
               b={b}
@@ -809,9 +802,9 @@ function BuildspaceContent({
               loadOlder={loadOlder}
               onPerson={personDrawer.open}
               section={section}
+              lifecycleError={lifecycleError}
               readOnly={readOnly}
             />
-            </>
           ) : null,
         }))}
       />
@@ -827,7 +820,7 @@ function BuildspaceContent({
           // Leaving a builder form steps back to the profile it came from; everything else
           // (project, project edit, new record) closes back to the list (R-4, F-2).
           if (current.has("edit") && current.has("person")) leaveEntry({ edit: null });
-          else close();
+          else closeAll();
         }}
         id="buildspace-detail"
         popup
@@ -847,7 +840,6 @@ function BuildspaceContent({
           <PersonForm key={editingPerson?.id ?? "new-person"} readOnly={readOnly} b={b} person={editingPerson} saved={saved} />
         ) : detailProject && !qs.get("person") ? (
           <DrawerBody>
-          {lifecycleNotice}
           <BuildspaceDetail
             key={detailProject.id}
             b={b}
@@ -856,6 +848,7 @@ function BuildspaceContent({
             loadOlder={loadOlder}
             onPerson={personDrawer.open}
             readOnly={readOnly}
+            lifecycleError={lifecycleError}
             lifecycle={lifecycleActions({ kind: "project", record: detailProject }, b, lifecycleOpts)}
           />
           </DrawerBody>

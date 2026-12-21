@@ -41,6 +41,7 @@ export function BuildspaceDetail({
   onPerson,
   section,
   lifecycle = [],
+  lifecycleError,
   readOnly = false,
 }: {
   b: BuildspaceData;
@@ -52,6 +53,8 @@ export function BuildspaceDetail({
   section?: string;
   /** Archive / restore / delete for this project (drawer header). */
   lifecycle?: LifecycleAction[];
+  /** Shown in here: the record is a modal over the page. */
+  lifecycleError?: string;
   /** The cohort is archived: no edits, no new entries. */
   readOnly?: boolean;
 }) {
@@ -97,6 +100,7 @@ export function BuildspaceDetail({
   };
   return (
     <div class="bs-detail">
+      {lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>}
       {!section && <div class="bs-detail-meta">
         <span class="bs-track" data-track={project.track}>
           {project.track}

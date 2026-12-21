@@ -461,23 +461,20 @@ func (c *Ctx) launchpadAccountSetStatus(disable bool) error {
 	var out store.LaunchpadAccount
 	err := c.accountAction(func(q *store.Queries, a *store.LaunchpadAccount) error {
 		before := *a
-		if disable {
-			if a.Status == "disabled" {
-				return conflict("Account is already disabled")
-			}
+		switch {
+		case disable && a.Status == "disabled":
+			return conflict("Account is already disabled")
+		case disable:
 			a.Status = "disabled"
-		} else {
-			if a.Status != "disabled" {
-				return conflict("Account is not disabled")
-			}
-			// Someone who never accepted goes back to a pending invite (resend to share a link).
+		case a.Status != "disabled":
+			return conflict("Account is not disabled")
+		case a.DiscordID != nil:
 			a.Status = "active"
-			if a.DiscordID == nil {
-				if a.AcceptedAt != nil {
-					return conflict("This builder moved to a newer cohort, so this account stays disabled")
-				}
-				a.Status = "invited"
-			}
+		case a.AcceptedAt != nil:
+			return conflict("This builder moved to a newer cohort, so this account stays disabled")
+		default:
+			// Someone who never accepted goes back to a pending invite (resend to share a link).
+			a.Status = "invited"
 		}
 		a.UpdatedAt = c.S.nowMs()
 		if err := q.SaveLaunchpadAccount(c.Context(), *a); err != nil {
@@ -871,13 +868,6 @@ func (c *Ctx) registerWrite(requiresManage bool, fn func(q *store.Queries, b *st
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"ok": true})
-	return nil
-}
-
-func activeCohort(b *store.Buildspace, id string) error {
-	if co := b.Cohort(id); co == nil || co.Status != "active" {
-		return conflict("This cohort is archived; restore it first")
-	}
 	return nil
 }
 

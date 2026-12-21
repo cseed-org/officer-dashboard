@@ -102,6 +102,13 @@ func writableProject(b *store.Buildspace, p *store.BuildspaceProject) error {
 	return nil
 }
 
+func activeCohort(b *store.Buildspace, id string) error {
+	if co := b.Cohort(id); co == nil || co.Status != "active" {
+		return conflict("This cohort is archived; restore it first")
+	}
+	return nil
+}
+
 // buildspaceSchedule reads the due-day rules and the club-time-zone clock together.
 func (c *Ctx) buildspaceSchedule(q *store.Queries) (store.BuildspaceSchedule, error) {
 	rules, clock, err := q.BuildspaceScheduleInput(c.Context(), c.S.now())

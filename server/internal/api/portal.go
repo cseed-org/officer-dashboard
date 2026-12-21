@@ -436,8 +436,7 @@ func mentorCard(b *store.Buildspace, id string) portalMentorCard {
 }
 
 // visibleActivity lists a project's entries whose visibility is in allowed, without any
-// Finance fields, with an author name when one is known. A linked purchase is open or resolved
-// as Finance has it.
+// Finance fields, with an author name when known. Finance decides if a linked purchase is open.
 func visibleActivity(b *store.Buildspace, projectID string, allowed ...string) []portalActivity {
 	out := []portalActivity{}
 	for _, a := range b.Activity {
