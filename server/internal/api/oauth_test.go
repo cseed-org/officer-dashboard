@@ -31,3 +31,10 @@ func TestRegistrationRetryResponse(t *testing.T) {
 		t.Fatalf("retry response: %s %s", r.Raw, r.Header.Get("Access-Control-Expose-Headers"))
 	}
 }
+
+func TestIssuerMetadata(t *testing.T) {
+	r := newEnv(t).get("/.well-known/oauth-authorization-server", anon)
+	if r.at("authorization_response_iss_parameter_supported") != true {
+		t.Fatal("issuer support missing")
+	}
+}

@@ -96,6 +96,7 @@ func (c *Ctx) oauthServerMetadata() error {
 	allowCORS(c.W)
 	base := c.baseURL()
 	writeJSON(c.W, 200, map[string]any{
+		"authorization_response_iss_parameter_supported": true,
 		"issuer":                                base,
 		"authorization_endpoint":                base + "/oauth/authorize",
 		"token_endpoint":                        base + "/oauth/token",
