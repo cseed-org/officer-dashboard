@@ -59,6 +59,7 @@ type Error struct {
 	Status       int
 	Codes        []int
 	Messages     []string
+	retryAfter   time.Duration
 }
 
 func (e *Error) Error() string {
@@ -143,6 +144,7 @@ func WithHTTPClient(h *http.Client) Option {
 
 // WithRetry sets the waits before each retry of a request that failed with a 5xx, a
 // 429 or a transport error. The default is 0.5s, 1s, 2s; no waits means no retry.
+// A longer Retry-After on a 429 takes precedence over the configured wait.
 // Retrying is safe because every request is a GET.
 func WithRetry(waits ...time.Duration) Option { return func(c *Client) { c.retries = waits } }
 
@@ -278,7 +280,11 @@ func (c *Client) get(ctx context.Context, path string, query url.Values) (*envel
 		if !retry || attempt >= len(c.retries) {
 			return env, err
 		}
-		t := time.NewTimer(c.retries[attempt])
+		wait := c.retries[attempt]
+		if e, ok := err.(*Error); ok {
+			wait = max(wait, e.retryAfter)
+		}
+		t := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			t.Stop()
@@ -327,6 +333,14 @@ func (c *Client) getOnce(ctx context.Context, path string, query url.Values) (en
 		e := &Error{Method: http.MethodGet, Path: path}
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
 			e.Status = res.StatusCode
+		}
+		if e.Status == http.StatusTooManyRequests {
+			hint := res.Header.Get("Retry-After")
+			if seconds, err := strconv.ParseUint(hint, 10, 32); err == nil {
+				e.retryAfter = time.Duration(seconds) * time.Second
+			} else if at, err := http.ParseTime(hint); err == nil {
+				e.retryAfter = time.Until(at)
+			}
 		}
 		if jsonErr == nil {
 			for _, x := range env.Errors {

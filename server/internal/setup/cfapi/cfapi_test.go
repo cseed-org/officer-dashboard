@@ -3,6 +3,7 @@ package cfapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,23 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
+
+func TestRetryAfter(t *testing.T) {
+	for _, hint := range []string{"60", time.Now().Add(time.Minute).UTC().Format(http.TimeFormat)} {
+		s, _ := server(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", hint)
+			w.WriteHeader(http.StatusTooManyRequests)
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		err := New("test", WithBaseURL(s.URL), WithRetry(0)).Get(ctx, "/test", nil, nil)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Retry-After %s: %v", hint, err)
+		}
+	}
+}
 
 const secretToken = "tok_SUPER-secret-value-123"
 
