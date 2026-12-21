@@ -71,14 +71,14 @@ const TOOLS = {
   requestAttach: { name: 'attach_receipt', title: 'Attach receipt', multipart: 'file', description: 'Attach a receipt or quote (PDF or image, max 10 MB) to a purchase request. Pass the file as base64 in `contentBase64` with its `mimeType` and `filename`.' },
   requestApprove: { name: 'approve_purchase_request', title: 'Approve purchase request', description: 'Approve a submitted purchase request (never your own). Confirm with the officer before approving money.' },
   requestDeny: { name: 'deny_purchase_request', title: 'Deny purchase request', description: 'Deny a submitted purchase request with a reason.' },
-  requestTransition: { name: 'transition_purchase_request', title: 'Advance purchase request', description: 'Move an approved purchase request through fulfilment: ordered, settled (with actual amount), closed, cancelled. Confirm with the officer before settling money.' },
+  requestTransition: { name: 'transition_purchase_request', title: 'Advance purchase request', hint: 'destructive', description: 'Move an approved purchase request through fulfilment: ordered, settled (with actual amount), closed, cancelled. Confirm with the officer before settling money.' },
   requestDelete: { name: 'delete_purchase_request', title: 'Delete purchase request', hint: 'destructive', description: 'Delete a draft purchase request. Ask the officer to confirm first.' },
 
   // ── finance ──
   financeSummary: { name: 'finance_summary', title: 'Finance summary', hint: 'read', description: 'Club finance summary for a fiscal year: balances, spending by budget, pending requests.' },
   financeReport: { name: 'finance_report', title: 'Finance report', hint: 'read', description: 'A financial report by name. Officers may read budget-vs-actual and fund-balances; the others require permission to approve purchases.' },
   budgetsGet: { name: 'get_budgets', title: 'Get budgets', hint: 'read', description: 'Budget lines for a fiscal year.' },
-  budgetsPut: { name: 'set_budgets', title: 'Set budgets', hint: 'idempotent', description: 'Replace all budget lines of a fiscal year: start from get_budgets without fundId, or other funds lose theirs. Confirm with the officer first.' },
+  budgetsPut: { name: 'set_budgets', title: 'Set budgets', hint: 'destructive', idempotent: true, description: 'Replace all budget lines of a fiscal year: start from get_budgets without fundId, or other funds lose theirs. Confirm with the officer first.' },
   periods: { name: 'list_fiscal_periods', title: 'List fiscal periods', hint: 'read', description: 'Fiscal periods and whether each is closed.' },
   periodsCreate: { name: 'create_fiscal_periods', title: 'Create fiscal periods', description: "Create a fiscal year's periods." },
   periodClose: { name: 'close_fiscal_period', title: 'Close fiscal period', hint: 'destructive', description: 'Close a fiscal period so no more entries post to it. Cannot be undone here; confirm first.' },
@@ -123,7 +123,7 @@ const TOOLS = {
   buildspacePersonSave: { name: 'save_buildspace_person', title: 'Save Buildspace person', hint: 'idempotent', description: 'Create or update a Buildspace participant by id.' },
   buildspaceActivityCreate: { name: 'log_buildspace_activity', title: 'Log Buildspace activity', description: "Log a Buildspace weekly check-in, mentor note, request, purchase or absence. `visibility` (\"team\", \"mentors\" or \"officers\", the default) decides who sees it in the builder and mentor portals. Returns the week's summary, not the new entry's id; read buildspace_overview for ids." },
   buildspaceActivityResolve: { name: 'resolve_buildspace_activity', title: 'Resolve Buildspace request', hint: 'idempotent', description: 'Mark an open Buildspace request (activity kind "request") resolved. Find ids in buildspace_overview.' },
-  buildspaceSchedulePut: { name: 'set_buildspace_schedule', title: 'Set Buildspace schedule', hint: 'idempotent', description: 'Replace the Buildspace weekly schedule.' },
+  buildspaceSchedulePut: { name: 'set_buildspace_schedule', title: 'Set Buildspace schedule', hint: 'destructive', idempotent: true, description: 'Replace the Buildspace weekly schedule.' },
 
   // ── Launchpad cohorts, builder/mentor accounts, mentor roster ──
   launchpadCohortCreate: { name: 'create_launchpad_cohort', title: 'Create Launchpad cohort', description: 'Start a new Launchpad cohort (name, start date, optional end date).' },
@@ -214,7 +214,7 @@ function generate(contracts, z) {
       properties.body = { ...bs, description: ep.method === 'PATCH' ? 'The fields to change (only these are updated).' : 'The JSON request body.' };
       required.push('body');
     }
-    const annotations = { title: t.title, readOnlyHint: t.hint === 'read', destructiveHint: t.hint === 'destructive', idempotentHint: t.hint === 'read' || t.hint === 'idempotent', openWorldHint: false };
+    const annotations = { title: t.title, readOnlyHint: t.hint === 'read', destructiveHint: t.hint === 'destructive', idempotentHint: t.hint === 'read' || t.hint === 'idempotent' || t.idempotent === true, openWorldHint: false };
     tools.push({
       name: t.name,
       title: t.title,

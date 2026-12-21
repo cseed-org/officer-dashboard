@@ -2176,7 +2176,7 @@
       "annotations": {
         "title": "Advance purchase request",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false
       },
@@ -2543,7 +2543,7 @@
       "annotations": {
         "title": "Set budgets",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false
       },
@@ -4702,7 +4702,7 @@
       "annotations": {
         "title": "Set Buildspace schedule",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false
       },
