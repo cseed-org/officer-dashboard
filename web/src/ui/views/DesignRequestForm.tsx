@@ -235,10 +235,8 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
       return showErrors(e);
     }
     if (f.link === PROGRAM && !f.program.trim()) return showErrors({ program: 'Name the program, or choose None.' });
-    const edit = changes(clean, parsed.data);
     // "Keep yours" after a colleague's save: the text goes even when it is back to what the form opened with.
-    if ((briefLive?.lastSaved()?.text ?? f.brief) !== f.brief) edit.brief = parsed.data.brief;
-    if ((refsLive?.lastSaved()?.text ?? f.references) !== f.references) edit.references = parsed.data.references;
+    const edit = changes({ ...clean, brief: briefLive?.lastSaved()?.text ?? clean.brief, references: refsLive?.lastSaved()?.text ?? clean.references }, parsed.data);
     setErrors({});
     setBusy(editing ? 'Saving…' : 'Sending…');
     try {

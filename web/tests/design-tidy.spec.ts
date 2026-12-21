@@ -335,11 +335,11 @@ test('"Keep yours" keeps the text the form opened with over a colleague\'s', asy
     await form(other).getByLabel('Brief', { exact: true }).fill('Theirs.');
     await form(other).getByRole('button', { name: 'Save changes' }).click();
     await expect(form(page)).toContainText('saved a newer version while you were editing');
-    await brief.fill('Tidy page brief.');
+    await brief.fill('A clear brief for the design team.');
     await form(page).getByRole('button', { name: 'Save changes' }).click();
     await page.getByRole('button', { name: 'Keep yours' }).click();
     await expect(openDialog(page).locator(`[data-design-detail="${id}"]`)).toContainText('Changes saved.');
-    expect((await (await page.request.get(`/api/design-requests/${id}`)).json()).request.brief).toBe('Tidy page brief.');
+    expect((await (await page.request.get(`/api/design-requests/${id}`)).json()).request.brief).toBe('A clear brief for the design team.');
   } finally {
     await other.close();
     await remove(page, id);
