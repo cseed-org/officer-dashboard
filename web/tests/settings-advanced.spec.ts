@@ -285,7 +285,7 @@ test('what needs attention shows on the nav item, the header, each section and a
 
 /** A configured sync, started, with what is passed in on top. */
 const syncOn = (over: Record<string, unknown> = {}) => ({ ...ACCESS_SYNC, configured: true, started: true, groupId: 'g1', groupName: 'Officers (dashboard)', canManage: true, ...over });
-const heldPlan = { adds: [], removes: [{ email: 'a@example.org', source: 'account' }], kept: [], missing: [], byHand: [], unrecorded: [], holds: [], drift: false, preview: false, rulesBefore: 4, rulesAfter: 3, groupFingerprint: 'g'.repeat(64), fingerprint: 'f'.repeat(32) };
+const heldPlan = { adds: [], removes: [{ email: 'a@example.org', source: 'account' }], kept: [], missing: [], byHand: [], unrecorded: [], holds: [], drift: false, preview: false, rulesBefore: 4, rulesAfter: 3, nonEmailRules: 0, groupFingerprint: 'g'.repeat(64), fingerprint: 'f'.repeat(32) };
 
 test('the whole Cloudflare access panel is in Sign-in list, with headings in order', async ({ page }) => {
   await mockAdvanced(page, 'owner', { overrides: {

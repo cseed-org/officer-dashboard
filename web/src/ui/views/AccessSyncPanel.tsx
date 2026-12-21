@@ -1,5 +1,5 @@
 import { createContext, type ComponentChildren } from 'preact';
-import { useContext, useEffect, useState } from 'preact/hooks';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { AccessState, AccessSyncItem, AccessSyncStatus } from '../../lib/contracts';
@@ -179,11 +179,13 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
   // The status an approval was sent from: until the sync has acted on it, say so instead of offering it again.
   const [approved, setApproved] = useState<AccessSyncStatus | null>(null);
   const syncing = !!approved && !s.paused && s.lastSuccessAt === approved.lastSuccessAt && s.failures === approved.failures && (!s.held || s.held.fingerprint === approved.held?.fingerprint);
+  const latestOnChanged = useRef(onChanged);
+  latestOnChanged.current = onChanged;
   useEffect(() => {
     if (!syncing) return;
-    const again = setTimeout(onChanged, 3000);
+    const again = setTimeout(() => latestOnChanged.current(), 3000);
     return () => clearTimeout(again);
-  }, [syncing, s, onChanged]);
+  }, [syncing, s]);
   const state = accessSyncState(s);
   const held = s.held;
   const takeOverHint = isOwner ? 'Remove them by hand, or take them over below.' : 'Remove them by hand; only an owner can take them over.';
