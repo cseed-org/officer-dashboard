@@ -487,13 +487,13 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 			raw, _ := os.ReadFile(filepath.Join(v.dir, hostfiles.AccessSyncToken.Path))
 			v.write("secrets/app/cloudflare-api-token", string(raw), 0o400)
 			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_API_TOKEN_FILE=/run/secrets/app/cloudflare-api-token\nAPP_URL=")
-		}, []string{"problem: Access sync: secrets/app/cloudflare-access-sync-token", "the same token as CLOUDFLARE_API_TOKEN_FILE", "Account → Access: Groups → Edit"}, 1},
+		}, []string{"problem: Access sync: secrets/app/cloudflare-access-sync-token", "the same token as CLOUDFLARE_API_TOKEN: the dashboard refuses", "Account → Access: Groups → Edit"}, 1},
 		{"the sync shares an analytics token set directly", func(v *verifyInstall) {
 			v.syncOn()
 			v.sync = `{"state":"running","detail":"Running."}`
 			raw, _ := os.ReadFile(filepath.Join(v.dir, hostfiles.AccessSyncToken.Path))
 			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_API_TOKEN="+string(raw)+"\nAPP_URL=")
-		}, []string{"problem: Access sync: secrets/app/cloudflare-access-sync-token", "the same token as CLOUDFLARE_API_TOKEN"}, 1},
+		}, []string{"problem: Access sync: secrets/app/cloudflare-access-sync-token", "the same token as CLOUDFLARE_API_TOKEN: the dashboard refuses"}, 1},
 		{"the sync's token file belongs to root", func(v *verifyInstall) {
 			v.syncOn()
 			v.sync = `{"state":"running","detail":"Running."}`
