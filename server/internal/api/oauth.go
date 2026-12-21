@@ -33,7 +33,7 @@ import (
 const (
 	oauthCodeTTL    = 2 * time.Minute
 	oauthAccessTTL  = time.Hour
-	oauthRefreshTTL = 30 * 24 * time.Hour
+	oauthRefreshTTL = 30 * 24 * time.Hour // store.PurgeOAuth forgets rotated tokens after 30 days: raise both together
 	// oauthRefreshRaceGrace: replaying the refresh token rotated away less than this long ago
 	// is a concurrent refresh by the same client (it loses with invalid_grant), not a leak.
 	oauthRefreshRaceGrace = 10 * time.Second

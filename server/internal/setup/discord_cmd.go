@@ -234,7 +234,11 @@ func runDiscord(ctx context.Context, args []string, deps Deps) int {
 	} else if effBot != "" {
 		a, err := dc.Application(ctx, discord.Secret(effBot))
 		if discord.IsRejected(err) {
-			return fail("Discord refused the bot token: copy it again (Developer Portal → your app → Bot → Reset Token). Nothing was written.")
+			hint := "copy it again (Developer Portal → your app → Bot → Reset Token)"
+			if bot.here {
+				hint = "the stored token (secrets/app/discord-bot-token) is out of date; after Reset Token in the Developer Portal, replace it with `scripts/setup host --yes --rotate discord-bot-token --secret discord-bot-token=FILE`"
+			}
+			return fail("Discord refused the bot token: %s. Nothing was written.", hint)
 		}
 		if err != nil {
 			return fail("%v. Nothing was written.", err)
@@ -492,13 +496,10 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 			return fail("no usable setup code; nothing more was written. Run `scripts/setup discord connect` again for a new link")
 		}
 		var got []string
-		pl := hostfiles.NewPlanner(dir, owner)
-		// Each env file is planned once, after the secret files its keys name, so a key never
-		// points at a file that is not there yet.
-		envKeys := map[string][]hostfiles.KV{}
-		// The webhook first: Discord made it already, so it is written whatever happens to
-		// the owner below.
+		// The webhook first: Discord made it already, so it is on disk before the owner
+		// question, where the admin may stop the run.
 		if contains(scopes, "webhook.incoming") && tok.Webhook != nil {
+			pl := hostfiles.NewPlanner(dir, owner)
 			for _, d := range hostfiles.Dirs {
 				pl.Dir(d.Path, d.Mode, d.Owner)
 			}
@@ -513,7 +514,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 					continue
 				}
 				pl.Secret(hostfiles.Secret{Path: s.spec.Path, Value: value, Owner: s.spec.Owner})
-				envKeys[s.spec.EnvFile] = append(envKeys[s.spec.EnvFile], hostfiles.KV{Key: s.spec.EnvKey, Value: s.spec.EnvValue})
+				pl.Env(s.spec.EnvFile, s.spec.EnvFile+".example", []hostfiles.KV{{Key: s.spec.EnvKey, Value: s.spec.EnvValue}})
 			}
 			got = append(got, "webhook.incoming")
 			where := "channel " + tok.Webhook.ChannelID
@@ -523,6 +524,9 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 			name := printable(tok.Webhook.Name)
 			fmt.Fprintf(deps.Stdout, "Discord made a webhook named %q in %s.\n"+
 				"If you did not mean to make it, delete it in Discord: that channel's settings (Edit Channel) → Integrations → Webhooks → %q → Delete Webhook.\n", name, where, name)
+			if err := apply(pl); err != nil {
+				return fail("%v", err)
+			}
 		}
 		if contains(scopes, "identify") {
 			// Asked once: a declined or failed owner is not asked for again in this run.
@@ -534,25 +538,23 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 				ownerFailed = true
 			case confirmOwner(deps, u):
 				kvs := []hostfiles.KV{{Key: "BOOTSTRAP_OWNER_DISCORD_ID", Value: u.ID}}
-				if realValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_NAME") == "" && printable(u.DisplayName()) != "" {
-					kvs = append(kvs, hostfiles.KV{Key: "BOOTSTRAP_OWNER_NAME", Value: printable(u.DisplayName())})
+				if name := printable(u.DisplayName()); realValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_NAME") == "" && name != "" {
+					if _, err := hostfiles.FormatValue(name); err != nil {
+						fmt.Fprintf(deps.Stdout, "BOOTSTRAP_OWNER_NAME is left out: an env file cannot hold the name %q. The ID is enough.\n", name)
+					} else {
+						kvs = append(kvs, hostfiles.KV{Key: "BOOTSTRAP_OWNER_NAME", Value: name})
+					}
 				}
-				envKeys["dashboard.env"] = append(envKeys["dashboard.env"], kvs...)
+				pl := hostfiles.NewPlanner(dir, owner)
+				pl.Env("dashboard.env", "dashboard.env.example", kvs)
+				if err := apply(pl); err != nil {
+					return fail("%v", err)
+				}
 				ownerWritten = true
 			default:
 				fmt.Fprintln(deps.Stdout, "No owner was written. To choose another account, run `scripts/setup discord connect` again from a browser signed in to that Discord account,\n"+
 					"or set it with `scripts/setup host --yes --owner-discord-id <ID>`.")
 			}
-		}
-		for _, f := range []string{"dashboard.env", "backup.env"} {
-			if len(envKeys[f]) > 0 {
-				pl.Env(f, f+".example", envKeys[f])
-			}
-		}
-		// Write what this consent gave before asking for more, so a webhook Discord made
-		// is never lost to a later failure.
-		if err := apply(pl); err != nil {
-			return fail("%v", err)
 		}
 		var left []string
 		for _, s := range scopes {
