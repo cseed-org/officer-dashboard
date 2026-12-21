@@ -27,7 +27,8 @@ const out = join(root, 'server/internal/api/mcp_tools.json');
  *
  * Not exposed: sign-in, onboarding and Google Calendar connection (browser flows), file
  * downloads (binary), /api/admin/* (owners, roles, accounts, service tokens: an agent must
- * never manage access or credentials), officer invites (an invite link is a sign-up
+ * never manage access or credentials), team changes (teams grant permissions; update_officer
+ * and update_my_profile refuse them), officer invites (an invite link is a sign-up
  * credential), the service-token APIs (/api/ingest, /api/agent), the builder/mentor portal
  * (/api/portal/*: portal accounts, never an officer; refused below),
  * removing, restoring and deleting members and the potential alum mark (a person decides these),
@@ -116,7 +117,7 @@ const TOOLS = {
   officersList: { name: 'list_officers', title: 'List officers', hint: 'read', description: 'The officer directory: names, roles, titles, teams (subteams), contact details.' },
   officerDetail: { name: 'get_officer', title: 'Get officer', hint: 'read', description: 'One officer profile.' },
   officerActivity: { name: 'get_officer_activity', title: 'Officer activity', hint: 'read', description: "An officer's recent activity across the dashboard." },
-  officerUpdate: { name: 'update_officer', title: 'Update officer', description: "Change an officer's title, teams (subteamIds: the whole list of team ids) or start term." },
+  officerUpdate: { name: 'update_officer', title: 'Update officer', description: "Change an officer's title or start term. Teams change only in the dashboard: a different subteamIds list is refused." },
 
   // ── Buildspace Launchpad ──
   buildspaceList: { name: 'buildspace_overview', title: 'Buildspace overview', hint: 'read', description: 'Buildspace Launchpad: cohorts, projects, people, mentors (with availability and load), builder/mentor accounts, activity and weekly schedule. Filter by `cohort` id; `archived` "1" includes archived projects and people.' },
@@ -148,7 +149,7 @@ const TOOLS = {
 
   // ── me ──
   profileGet: { name: 'get_my_profile', title: 'Get my profile', hint: 'read', description: "The officer's own profile." },
-  profilePut: { name: 'update_my_profile', title: 'Update my profile', hint: 'idempotent', description: "Save the officer's own profile (send the full profile)." },
+  profilePut: { name: 'update_my_profile', title: 'Update my profile', hint: 'idempotent', description: "Save the officer's own profile (send the full profile). Teams change only in the dashboard: different teams are refused." },
 };
 
 // Zod spells date formats out as long regexes; `format` already says it, and every byte of

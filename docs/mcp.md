@@ -119,7 +119,8 @@ answer 409 and the officer invites from the dashboard. The dashboard itself is u
 
 Not exposed: sign-in and onboarding, Google Calendar connection, file downloads,
 People analytics (`/api/analytics/*`), `/api/admin/*` (owners, accounts, service tokens and the access sync: an agent never manages those
-or credentials), officer invites (an invite link is a sign-up credential), the
+or credentials), team changes (teams grant permissions, so `update_officer` and
+`update_my_profile` refuse a different team list; titles and start terms stay editable), officer invites (an invite link is a sign-up credential), the
 builder/mentor portal (`/api/portal/*`: portal accounts have their own table, session and
 cookie; a bearer token never authenticates there, and a portal session never reaches `/mcp`
 or the consent page, which needs an officer sign-in), the dev-only `/auth/dev` forms, the

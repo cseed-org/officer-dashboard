@@ -1439,6 +1439,8 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
   own profile, `POST /api/invites`, `POST /api/admin/users`, `PATCH /api/officers/:id`
   (`subteamIds` or the old `subteamId`) and `PATCH /api/invites/:id` (403). Teams the person
   is already on are not rechecked.
+- An MCP agent changes nobody's teams: through one, `PATCH /api/officers/:id` and
+  `PUT /api/me/profile` answer 403 to a team list that differs from the person's teams.
 
 ### Teams on a write
 

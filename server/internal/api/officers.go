@@ -331,7 +331,7 @@ func (c *Ctx) officerUpdate() error {
 			} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
-			if err := q.SetUserSubteams(ctx, before.ID, teams); err != nil {
+			if err := c.setTeams(q, before.ID, teams); err != nil {
 				return err
 			}
 		}
@@ -709,7 +709,7 @@ func (c *Ctx) profilePut() error {
 		if messages, err = c.savedTeamDMs(q, u, p.SubteamIDs); err != nil {
 			return err
 		}
-		if err := q.SetUserSubteams(ctx, u.ID, p.SubteamIDs); err != nil {
+		if err := c.setTeams(q, u.ID, p.SubteamIDs); err != nil {
 			return err
 		}
 		// The profile title is the officer's display title too.
