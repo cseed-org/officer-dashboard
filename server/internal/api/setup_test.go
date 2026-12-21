@@ -73,6 +73,9 @@ func TestSetupStatusConfigurationAndExportHistory(t *testing.T) {
 		c.Mailer = &calendar.SMTP{Host: "smtp.invalid", Sender: "test@example.invalid", Password: "synthetic-smtp-value"}
 		c.Cloudflare = &cfsync.Service{Client: cloudflare.New(cloudflare.Config{Token: "synthetic-cloudflare-value"})}
 	})
+	if err := backupstatus.Record(filepath.Dir(e.db.Path), testNow, true, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.db.Write(context.Background(), func(q *store.Queries) error {
 		return q.Exec(context.Background(), `INSERT INTO drive_export_state(path,sha256,exported_at) VALUES('event.json','synthetic-sha',1795550400000),('older.json','synthetic-sha',1795464000000);
    INSERT INTO cloudflare_sync_state(kind,last_success) VALUES('members',1795550400000);`)
