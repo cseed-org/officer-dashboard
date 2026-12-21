@@ -723,7 +723,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_interrupted_update_never_leaves_an_earlier_checkpoint_to_restore(self):
         self.checkpoint = 'stale'
-        def power_loss(args, env=None):
+        def power_loss(args, env=None, limit=None):
             if args[8:9] == ['stop']:
                 raise KeyboardInterrupt  # not an Exception: the script gets no chance to recover
             return self.run_command(args, env)
@@ -796,7 +796,7 @@ class UpdateTests(unittest.TestCase):
                 signal.raise_signal(signal.SIGTERM)
         real = update.run
         def command(args, env=None, limit=None):
-            result = self.run_command(args, env)
+            result = self.run_command(args, env, limit)
             if args[:2] == ['docker', 'compose'] and (self.step(args[8:]), env['DASHBOARD_IMAGE']) == (step, image) and not ready.exists() and (
                     after is None or any(self.step(earlier) == after for earlier, _ in self.calls)):
                 threading.Thread(target=interrupt, daemon=True).start()
@@ -878,6 +878,17 @@ class UpdateTests(unittest.TestCase):
         self.assertLess(took, 10)
         self.assertEqual(alerts, ['host.update.rollback-failed'])
         self.assertEqual(self.recovery_marker()['phase'], 'rolling-back')
+
+    def test_version_lookup_after_the_recovery_limit_still_reports_the_rollback(self):
+        self.failure = 'migrate'
+        real, fake = update.run, self.run_command
+        def command(args, env=None, limit=None):
+            if args[:3] == ['docker', 'image', 'inspect'] and any(earlier[0] == 'up' for earlier, _ in self.calls):
+                real([sys.executable, '-c', 'import time; time.sleep(2)'], env, limit)  # a slow docker
+            return fake(args, env)
+        with patch.object(self, 'run_command', command), patch.object(update, 'STEP_GRACE', 1), patch.object(update, 'RECOVERY_LIMIT', 2):
+            alerts, _ = self.stop_while_running('cleanup', OLD, 'pass', after='checkpoint')
+        self.assertEqual(alerts, ['host.update.reverted'])
 
     def test_failed_success_alert_does_not_undo_the_update(self):
         def notify(message, *_):

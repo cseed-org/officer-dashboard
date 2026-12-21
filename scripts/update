@@ -22,7 +22,9 @@ from hostlib import PINNED, dotenv, persist, repository, sync_directory  # noqa:
 stop_requested_at = None  # time.monotonic() of the first stop request (signal)
 protected = False  # in the commit and the recovery: a stop request ends them only at RECOVERY_LIMIT
 STEP_GRACE = 60  # seconds a command has to end after SIGTERM
-RECOVERY_LIMIT = 11 * 60  # after the stop request; with STEP_GRACE and the alert, within TimeoutStopSec=15min
+# After the stop request. Then STEP_GRACE, stop_containers (3 min for one container at most), the
+# version lookup (1 min) and the alert (half a minute) stay within TimeoutStopSec=15min.
+RECOVERY_LIMIT = 9 * 60
 REGISTRY_LIMIT = 4 * 60  # for reading :prod, below the poll interval
 
 
@@ -293,7 +295,7 @@ def image_version(image):
     def label(key):
         template = '{{index .Config.Labels "org.opencontainers.image.' + key + '"}}'
         try:
-            return run(['docker', 'image', 'inspect', image, '--format', template])
+            return run(['docker', 'image', 'inspect', image, '--format', template], limit=30)
         except (OSError, subprocess.CalledProcessError):
             return ''
 
