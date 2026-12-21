@@ -405,7 +405,8 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   shows "Luma status unavailable" with the last good values and when they were checked.
   Reads are one at a time, at least 5 seconds apart, with a plain User-Agent: every 30
   minutes until the event ends, then daily for 30 days. **Refresh** reads now (once a
-  minute). CSV import stays the source of attendance.
+  minute). Changing or removing the link clears the figures of the old page. CSV import stays the
+  source of attendance.
 - **Luma Plus.** An owner pastes the API key in Settings; it is saved as the managed secret file
   `luma-api-key` (never shown again, never logged, not in backups); **Test** calls
   `GET /v1/api-keys/get-self`. Publishing an event creates the Luma event (name, time and

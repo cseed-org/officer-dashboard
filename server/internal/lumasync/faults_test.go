@@ -58,3 +58,29 @@ func TestGuestWebhooksStopOffPlus(t *testing.T) {
 		t.Fatal("the guest was saved")
 	}
 }
+
+// A changed or removed link drops the figures read from the old page, and the card links the
+// page that is read.
+func TestAChangedLinkDropsTheOldPagesFigures(t *testing.T) {
+	fake := &fakeProvider{snaps: []*Snapshot{{Registered: n(60), Capacity: n(100), Registration: RegOpen}}}
+	e := newEnv(t, Deps{Provider: func(string) Provider { return fake }})
+	e.plan(PlanFree)
+	e.event("ev-l", "published", "https://lu.ma/old", e.now.Add(72*time.Hour))
+	e.write(func(w *store.Queries) error {
+		return w.Exec(e.ctx, `INSERT INTO luma_links(event_id, url) VALUES('ev-l', 'https://luma.com/from-plus')`)
+	})
+	e.saved("ev-l", nil)
+	e.s.Pass(e.ctx)
+	if v := e.view("ev-l"); v.Registered == nil || *v.URL != "https://lu.ma/old" {
+		t.Fatalf("first read %+v", v)
+	}
+	e.edit("ev-l", store.EventPatch{LumaURL: text("https://lu.ma/new")})
+	if v := e.view("ev-l"); v.Registered != nil || *v.URL != "https://lu.ma/new" {
+		t.Fatalf("new link shows the old page: %+v", v)
+	}
+	e.s.Pass(e.ctx)
+	e.edit("ev-l", store.EventPatch{LumaURL: none})
+	if v := e.view("ev-l"); v.Registered != nil || v.URL != nil {
+		t.Fatalf("no link shows the old page: %+v", v)
+	}
+}

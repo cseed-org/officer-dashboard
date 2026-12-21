@@ -104,10 +104,18 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 }
 
 // Relinked drops what waits for the event's old link when the save changed the link, so no edit
-// goes to the other Luma event. was is the event before the save. Call it before Saved.
+// goes to the other Luma event, and off Plus the figures read from the old page. Milestones stay:
+// each is sent once per event. was is the event before the save. Call it before Saved.
 func (s *Service) Relinked(ctx context.Context, w *store.Queries, was *store.Event) error {
-	_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, url = NULL, sync_error = NULL WHERE event_id = ? AND luma_event_id IS NULL
-		AND EXISTS(SELECT 1 FROM events WHERE id = luma_links.event_id AND (luma_url IS NOT ? OR luma_id IS NOT ?))`, was.ID, was.LumaURL, was.LumaID)
+	if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, url = NULL, sync_error = NULL WHERE event_id = ? AND luma_event_id IS NULL
+		AND EXISTS(SELECT 1 FROM events WHERE id = luma_links.event_id AND (luma_url IS NOT ? OR luma_id IS NOT ?))`, was.ID, was.LumaURL, was.LumaID); err != nil {
+		return err
+	}
+	plan, err := s.planOf(ctx, w)
+	if err != nil || plan == PlanPlus {
+		return err
+	}
+	_, err = w.Conn().ExecContext(ctx, `DELETE FROM luma_status WHERE event_id = ?1 AND EXISTS(SELECT 1 FROM events WHERE id = ?1 AND luma_url IS NOT ?2)`, was.ID, was.LumaURL)
 	return err
 }
 
@@ -200,11 +208,12 @@ func (s *Service) View(ctx context.Context, q *store.Queries, e *store.Event) (*
 		return nil, err
 	}
 	v.NoLuma, v.SyncError = l.noLuma, l.syncError
+	// On Free the card links the pasted page, the one that is read.
 	switch {
-	case l.url != "":
-		v.URL = &l.url
-	case e.LumaURL != nil:
+	case plan == PlanFree && e.LumaURL != nil, l.url == "":
 		v.URL = e.LumaURL
+	default:
+		v.URL = &l.url
 	}
 	if l.lumaID != "" {
 		v.LumaEventID = &l.lumaID
