@@ -92,7 +92,17 @@ test('10-home-V003: a draft event says so, and is neither counted nor next', asy
   await expect(widget.locator('.cal-summary')).toHaveText('1 event this week · next: Social, Thu 6p');
   await render(page, 'Calendar', { id: 'calendar', size: '4x2', me });
   await expect(widget.locator('.wc-aside')).toContainText('1 event');
-  await expect(widget.locator('.cal-dot')).toHaveCount(1);
+  // Phone month cells show only dots: the draft keeps its own, and the day's name says what it is.
+  await expect(widget.locator('.cal-dot')).toHaveCount(2);
+  await expect(widget.getByRole('group', { name: 'Tue, Dec 15: 1 item, includes a draft' })).toBeVisible();
+  await expect(widget.getByRole('group', { name: 'Thu, Dec 17: 1 item', exact: true })).toBeVisible();
+});
+
+test('10-home-V003: a range with only drafts counts 0 events, not "nothing scheduled"', async ({ page }) => {
+  const widget = await calendar(page, [event('Idea', '2026-12-15T18:00:00-08:00', null, 'draft')]);
+  await expect(widget.locator('.cal-summary')).toHaveText('0 events this week');
+  await render(page, 'Calendar', { id: 'calendar', size: '4x2', me });
+  await expect(widget.locator('.wc-aside')).toHaveText('December 2026 · 0 events');
 });
 
 test('10-home-006: a click on the sidebar handle saves no width; a drag does', async ({ page }) => {
