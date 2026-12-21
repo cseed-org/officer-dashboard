@@ -6,18 +6,32 @@ import (
 	"time"
 )
 
-// statusWriter records the status a handler sends. It only observes WriteHeader: response
-// bytes go straight to the underlying writer (the embedded Write), never through this code.
+// statusWriter records the first final status, including implicit success.
 type statusWriter struct {
 	http.ResponseWriter
 	status int
 }
 
 func (w *statusWriter) WriteHeader(code int) {
-	if w.status == 0 {
+	if w.status == 0 && (code >= 200 || code == http.StatusSwitchingProtocols) {
 		w.status = code
 	}
 	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *statusWriter) FlushError() error {
+	err := http.NewResponseController(w.ResponseWriter).Flush()
+	if w.status == 0 && err == nil {
+		w.status = http.StatusOK
+	}
+	return err
 }
 
 // Unwrap lets http.ResponseController reach the underlying writer.
@@ -36,7 +50,7 @@ func AccessLog(next http.Handler, log *slog.Logger) http.Handler {
 		next.ServeHTTP(sw, r)
 		status := sw.status
 		if status == 0 {
-			status = http.StatusOK // the handler wrote a body without calling WriteHeader
+			status = http.StatusOK
 		}
 		log.Info("request", "method", r.Method, "path", r.URL.Path, "status", status, "ms", float64(time.Since(start).Microseconds())/1000)
 	})
