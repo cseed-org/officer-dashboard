@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"officerdashboard/internal/setup/cfapi"
@@ -168,6 +169,16 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 			fmt.Fprintf(deps.Stderr, "\nAn apply token needs these permissions:\n%s\n", ApplyPermissions)
 		}
 		return 1
+	}
+
+	// One apply per deploy directory: another would take this run's restore records for leftovers.
+	lock, err := os.Open(a.dir)
+	if err == nil {
+		defer lock.Close()
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err != nil {
+		return failf("cannot lock %s, so nothing was changed (%v): is another `scripts/setup apply` running there?", a.dir, err)
 	}
 
 	// 2. The plan the person confirms.
@@ -403,7 +414,7 @@ func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision
 	var left leftover
 	var b strings.Builder
 	b.WriteString("\nCreated in Cloudflare:\n")
-	if len(out.Done) == 0 {
+	if len(out.Done) == 0 && out.Unconfirmed == nil {
 		b.WriteString("  nothing\n")
 	}
 	for _, d := range out.Done {
@@ -412,6 +423,9 @@ func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision
 			fmt.Fprintf(&b, "  [%s]", d.ID)
 		}
 		b.WriteByte('\n')
+	}
+	if u := out.Unconfirmed; u != nil {
+		fmt.Fprintf(&b, "  - %s  [%s] (created, but not confirmed: the run stopped there)\n", u.Step, u.ID)
 	}
 	b.WriteString("\nSecrets kept on the host (paths only):\n")
 	if len(sink.kept) == 0 {
