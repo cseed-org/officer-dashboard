@@ -139,6 +139,7 @@ for (const [label, state, reason] of [
   ['no CI run', { runs: [] }, /Main CI has not finished/],
   ['publish skipped', { publish: 'skipped' }, /publish job did not/],
   ['no artifact', { artifacts: [] }, /docs\/deploy\/updating\.md[^]*found 0/],
+  ['an artifact id that is no number', { artifacts: [{ id: '1/zip/../../artifacts/1' }] }, /docs\/deploy\/updating\.md/],
   ['a malformed digest', { recorded: 'latest' }, /digest is malformed/],
   ["another commit's image", { revision: 'd'.repeat(40) }, /^$/],
   ...['merge-base', '/deployment-branch-policies', '/ci.yml/runs', '/jobs', '/artifacts?', '/zip', ' inspect ']
