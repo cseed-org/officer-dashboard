@@ -141,10 +141,7 @@ func (s *Service) Run(ctx context.Context) (err error) {
 			subteams[t.ID] = t.Name
 		}
 		for _, e := range all {
-			r := eventRecord{Schema: 1, ID: e.ID, Name: e.Name, Status: e.Status, StartsAt: e.StartsAt, EndsAt: e.EndsAt, TentativeFrom: e.TentativeFrom, TentativeTo: e.TentativeTo, Location: e.Location, URL: e.URL, LumaURL: e.LumaURL, NotionURL: e.NotionURL, Description: e.Description, Capacity: e.Capacity, DesignNeed: e.DesignNeed, DesignRequests: []designRecord{}, Expenses: map[string]expenseRecord{}}
-			if e.NotionURL != nil && notion.IsPlaceholder(*e.NotionURL) {
-				r.NotionURL = nil
-			}
+			r := eventRecord{Schema: 1, ID: e.ID, Name: e.Name, Status: e.Status, StartsAt: e.StartsAt, EndsAt: e.EndsAt, TentativeFrom: e.TentativeFrom, TentativeTo: e.TentativeTo, Location: e.Location, URL: e.URL, LumaURL: e.LumaURL, NotionURL: realLink(e.NotionURL), Description: e.Description, Capacity: e.Capacity, DesignNeed: e.DesignNeed, DesignRequests: []designRecord{}, Expenses: map[string]expenseRecord{}}
 			if e.HostUserID != nil {
 				r.Host.Name = names[*e.HostUserID]
 			}
@@ -381,4 +378,12 @@ func (s *Service) exportEvent(ctx context.Context, drive *files.Drive, states ma
 
 func stopPass(err error) bool {
 	return disconnected(err) || errors.Is(err, files.ErrQuota) || errors.Is(err, files.ErrRateLimited) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// realLink leaves out the placeholder Notion link.
+func realLink(u *string) *string {
+	if u != nil && notion.IsPlaceholder(*u) {
+		return nil
+	}
+	return u
 }
