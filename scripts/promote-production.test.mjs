@@ -99,7 +99,7 @@ gh() {
 `;
 
 /** Runs the workflow's own scripts; returns the promoted image, or what the step that refused printed. */
-function promote({ runs = [{}], publish = 'success', artifacts = [{}], recorded = CHECKED, revision = COMMIT, breaks = '' }) {
+function promote({ commit = COMMIT, runs = [{}], publish = 'success', artifacts = [{}], recorded = CHECKED, revision = COMMIT, breaks = '' }) {
   const workflow_runs = runs.map((run, i) => ({ id: 70 + i, run_number: i + 1, run_attempt: 1, head_branch: 'main', status: 'completed', conclusion: 'success', ...run }));
   const cwd = mkdtempSync(join(tmpdir(), 'promote-'));
   const output = join(cwd, 'output');
@@ -111,7 +111,7 @@ function promote({ runs = [{}], publish = 'success', artifacts = [{}], recorded 
     for (const step of workflow.jobs.promote.steps.filter((s) => s.run)) {
       const env = Object.entries(step.env ?? {}).map(([key, value]) => [key, value.replace(/^\$\{\{ steps\.\w+\.outputs\.(\S+) \}\}$/, (_, name) => outputs[name])]);
       const result = spawnSync('bash', [...flags, '-c', STUBS + step.run], { cwd, encoding: 'utf8', env: {
-        ...process.env, NODE: process.execPath, ROOT: fileURLToPath(new URL('..', import.meta.url)), COMMIT, IMAGE: 'img', GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', ...Object.fromEntries(env),
+        ...process.env, NODE: process.execPath, ROOT: fileURLToPath(new URL('..', import.meta.url)), COMMIT: commit, IMAGE: 'img', GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: 'output', ...Object.fromEntries(env),
         REVISION: revision, RECORDED: recorded, BREAKS: breaks, RUN_ID: String(workflow_runs.at(-1)?.id), ATTEMPT: String(workflow_runs.at(-1)?.run_attempt),
         RUNS: JSON.stringify({ workflow_runs }),
         JOBS: JSON.stringify({ jobs: [{ name: 'web', conclusion: 'success' }, { name: 'publish', conclusion: publish }] }),
@@ -132,8 +132,14 @@ test('only the digest recorded by the validated CI attempt is promoted', { skip:
   assert.equal(promote({ runs: [{}, { run_attempt: 2 }], artifacts: [{ id: 9 }, { name: 'image-digest-2' }] }), `img@${CHECKED}`, "the newest run and attempt's own artifact");
 });
 
+test('a commit pasted with whitespace around it is promoted', { skip: missing }, () => {
+  for (const commit of [` ${COMMIT}  `, `\t${COMMIT}\n`]) assert.equal(promote({ commit }), `img@${CHECKED}`);
+});
+
 // release-image.test.mjs covers what the script refuses; this, that a refusal stops the workflow.
 for (const [label, state, reason] of [
+  ...[['short', 'c'.repeat(39)], ['uppercase', 'C'.repeat(40)], ['multi-line', `${COMMIT}\n::warning::pasted`]]
+    .map(([kind, commit]) => [`${kind} commit`, { commit }, /^::error::The commit must be 40 lowercase hex characters[^\n]*\n$/]),
   ['a failed rebuild after a good attempt', { runs: [{ run_attempt: 2, conclusion: 'failure' }] }, /Main CI failed/],
   ['a rebuild still running', { runs: [{}, { status: 'in_progress', conclusion: null }] }, /Main CI has not finished/],
   ['no CI run', { runs: [] }, /Main CI has not finished/],
