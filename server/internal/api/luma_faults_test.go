@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -38,5 +40,18 @@ func TestLumaRefreshFailsWhenTheFiguresAreNotSaved(t *testing.T) {
 	e.clock = e.clock.Add(2 * time.Minute)
 	if r := e.post("/api/events/"+id+"/luma/refresh", nil, officer); r.Status != 500 {
 		t.Fatalf("refresh answered %d %s", r.Status, r.Raw)
+	}
+}
+
+// Only an owner pastes or removes the Luma key, as in Settings → Connections.
+func TestLumaKeyIsOwnerOnly(t *testing.T) {
+	e, _, dir := lumaEnv(t)
+	director := connectionsDirector(e)
+	e.mustOK(e.get(lumaSettingsPath, director))
+	expectStatus(t, "key saved by a manager", e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, director), 403)
+	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, e.owner()))
+	expectStatus(t, "key removed by a manager", e.do("DELETE", lumaSettingsPath+"/key", nil, director), 403)
+	if _, err := os.Stat(filepath.Join(dir, "luma-api-key")); err != nil {
+		t.Fatalf("the key was removed: %v", err)
 	}
 }

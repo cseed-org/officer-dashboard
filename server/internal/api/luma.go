@@ -107,7 +107,7 @@ func (c *Ctx) lumaSettingsPut() error {
 
 // lumaKeyPut saves the Plus API key. The answer and the audit log never contain it.
 func (c *Ctx) lumaKeyPut() error {
-	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
+	if err := c.lumaKeyOwner(c.S.db.Read()); err != nil {
 		return err
 	}
 	var key validate.Field[string]
@@ -119,7 +119,7 @@ func (c *Ctx) lumaKeyPut() error {
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install cannot save keys: MANAGED_SECRETS_DIR is not set. Set LUMA_API_KEY_FILE on the host instead")
 	}
-	if err := c.S.luma.SaveKey(c.Context(), key.V, c.lumaCommit("luma.key_saved", nil, map[string]any{"key": "saved"})); err != nil {
+	if err := c.S.luma.SaveKey(c.Context(), key.V, c.lumaKeyCommit("luma.key_saved", nil, map[string]any{"key": "saved"})); err != nil {
 		if strings.HasPrefix(err.Error(), "Paste") {
 			return badRequest(err.Error())
 		}
@@ -140,14 +140,35 @@ func (c *Ctx) lumaCommit(action string, before, after any) func(w *store.Queries
 	}
 }
 
+// lumaKeyOwner admits an owner in a browser session: like the keys in Settings → Connections,
+// the Luma key is pasted and removed by an owner only.
+func (c *Ctx) lumaKeyOwner(q *store.Queries) error {
+	if _, err := c.canManageConnections(q); err != nil {
+		return err
+	}
+	_, err := c.ownerIn(q)
+	return err
+}
+
+// lumaKeyCommit is lumaCommit for the key: the owner check runs again too.
+func (c *Ctx) lumaKeyCommit(action string, before, after any) func(w *store.Queries) error {
+	commit := c.lumaCommit(action, before, after)
+	return func(w *store.Queries) error {
+		if _, err := c.ownerIn(w); err != nil {
+			return err
+		}
+		return commit(w)
+	}
+}
+
 func (c *Ctx) lumaKeyDelete() error {
-	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
+	if err := c.lumaKeyOwner(c.S.db.Read()); err != nil {
 		return err
 	}
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install has no saved keys")
 	}
-	if err := c.S.luma.RemoveKey(c.Context(), c.lumaCommit("luma.key_removed", map[string]any{"key": "saved"}, nil)); err != nil {
+	if err := c.S.luma.RemoveKey(c.Context(), c.lumaKeyCommit("luma.key_removed", map[string]any{"key": "saved"}, nil)); err != nil {
 		return err
 	}
 	c.S.luma.Kick()
