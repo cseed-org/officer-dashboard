@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -163,7 +164,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 		Bundle:               bundle,
 	})
 	stopped := func(err error) int {
-		msg := scrub(scrub(err.Error(), token), syncToken)
+		msg := scrub(scrub(cmp.Or(sink.stored, err).Error(), token), syncToken) // a secret stored whole says so
 		fmt.Fprintln(deps.Stderr, "setup:", msg)
 		if needsPermission(err, msg) {
 			fmt.Fprintf(deps.Stderr, "\nAn apply token needs these permissions:\n%s\n", ApplyPermissions)
@@ -257,9 +258,6 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	out, err := eng.ApplyReviewed(actx, reviewed)
 	left := writeApplyReport(deps.Stdout, out, reviewed, sink, a.dir)
 	if err != nil {
-		if sink.stored != nil {
-			err = sink.stored
-		}
 		writeAttention(deps.Stdout, left.attention)
 		code := stopped(err)
 		fmt.Fprintln(deps.Stderr, "setup: Setup stopped. Do not start cloudflared yet: fix the cause above and run setup again; it reads the account first and continues where it stopped.")

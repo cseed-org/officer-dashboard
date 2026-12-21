@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -246,12 +247,7 @@ func runExport(args []string, deps Deps) int {
 	c := &counter{w: w, h: sha256.New()}
 	err = b.Seal(c, recipient)
 	if file != nil {
-		if err == nil {
-			err = file.Sync()
-		}
-		if cerr := file.Close(); err == nil {
-			err = cerr
-		}
+		err = cmp.Or(err, file.Sync(), file.Close()) // the first that failed
 	}
 	if err != nil {
 		if file == nil {
