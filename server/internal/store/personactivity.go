@@ -50,7 +50,7 @@ func (q *Queries) PersonActivity(ctx context.Context, userID string, nowMs int64
 
 	var items []ActivityItem
 	rows, err := q.q.QueryContext(ctx, `SELECT id, name, coalesce(starts_at, ''), coalesce(julianday(starts_at) <= julianday(?, 'unixepoch'), 0), tentative_from, tentative_to FROM events e
-		WHERE EXISTS (SELECT 1 FROM event_host_officers h WHERE h.event_id = e.id AND h.user_id = ?) AND status IN ('published','completed') ORDER BY starts_at_ms DESC, id LIMIT ?`, nowSec, userID, limit)
+		WHERE ? IN (SELECT e.host_user_id UNION ALL SELECT h.user_id FROM event_host_officers h WHERE h.event_id = e.id) AND status IN ('published','completed') ORDER BY starts_at_ms DESC, id LIMIT ?`, nowSec, userID, limit)
 	if err != nil {
 		return s, nil, err
 	}

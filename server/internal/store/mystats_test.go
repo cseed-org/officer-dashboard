@@ -33,9 +33,6 @@ func TestMyHostingStats(t *testing.T) {
 			if err := q.InsertEvent(ctx, e); err != nil {
 				return err
 			}
-			if err := q.SetEventHostOfficers(ctx, e.ID, []string{*e.HostUserID}); err != nil {
-				return err
-			}
 		}
 		at := int64(1)
 		n := 0
