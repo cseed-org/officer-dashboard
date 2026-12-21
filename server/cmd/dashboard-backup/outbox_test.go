@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"officerdashboard/internal/drivebackup"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +41,7 @@ func TestDriveOutboxPublishManifestAndCap(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	outbox := driveOutboxDir()
+	outbox := drivebackup.OutboxDir(dbPath())
 	matches, err := filepath.Glob(filepath.Join(outbox, "dashboard-*.db.gz.age"))
 	if err != nil {
 		t.Fatal(err)
@@ -58,11 +59,11 @@ func TestDriveOutboxPublishManifestAndCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m outboxManifest
+	var m drivebackup.Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	sha, size, err := digest(source)
+	sha, size, err := drivebackup.Digest(source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func TestEvictInactiveDriveOutboxAllowsPublishingAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	legacy := filepath.Join(driveOutboxDir(), "dashboard-2026-12-01.db.gz.age")
+	legacy := filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-2026-12-01.db.gz.age")
 	if err := os.WriteFile(legacy, []byte("legacy"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +152,7 @@ func TestEvictInactiveDriveOutboxAllowsPublishingAgain(t *testing.T) {
 	}
 	for _, suffix := range []string{".db.gz.age", ".json"} {
 		for _, schedule := range []backupcadence.Drive{monthly, weekly} {
-			_, err := os.Stat(filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now)+suffix))
+			_, err := os.Stat(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+schedule.Period(now)+suffix))
 			if (schedule == monthly && !os.IsNotExist(err)) || (schedule == weekly && err != nil) {
 				t.Fatalf("%s pair after changing to weekly: %v", schedule, err)
 			}
@@ -291,15 +292,15 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 	}
 	month := now.Format("2006-01")
 	ciphertext := sink.ciphertext(t, sink.snapshots[0].ID)
-	sha, size, err := digest(filepath.Join(driveOutboxDir(), "dashboard-"+month+".db.gz.age"))
+	sha, size, err := drivebackup.Digest(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+month+".db.gz.age"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(driveOutboxDir(), "dashboard-"+month+".json"))
+	raw, err := os.ReadFile(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+month+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m outboxManifest
+	var m drivebackup.Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +321,7 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 	if err := scheduled(schedule, backupcadence.DriveMonthly, now.AddDate(0, 0, 1)); err != nil {
 		t.Fatal(err)
 	}
-	matches, err := filepath.Glob(filepath.Join(driveOutboxDir(), "dashboard-*.db.gz.age"))
+	matches, err := filepath.Glob(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-*.db.gz.age"))
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("same-month run republished: %v", matches)
 	}
@@ -379,7 +380,7 @@ func TestDriveOutboxFailureKeepsD1(t *testing.T) {
 	t.Setenv("DISCORD_WEBHOOK_URL", discord.URL)
 
 	// A regular file where the outbox directory belongs makes every publish fail.
-	if err := os.WriteFile(driveOutboxDir(), []byte("not a directory"), 0600); err != nil {
+	if err := os.WriteFile(drivebackup.OutboxDir(dbPath()), []byte("not a directory"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := scheduled(backupcadence.DefaultSettings().D1(), backupcadence.DriveMonthly, time.Now()); err != nil {
@@ -431,7 +432,7 @@ func TestCapDriveOutboxEvictsUnuploadedWithNotice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	matches, err := filepath.Glob(filepath.Join(driveOutboxDir(), "dashboard-*.db.gz.age"))
+	matches, err := filepath.Glob(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-*.db.gz.age"))
 	if err != nil || len(matches) != 3 {
 		t.Fatalf("outbox cap kept %d files, want 3", len(matches))
 	}
@@ -505,7 +506,7 @@ func TestScheduledLeavesABackupStatusNote(t *testing.T) {
 func rejectOutboxPair(t *testing.T, period string) {
 	t.Helper()
 	for _, suffix := range []string{".db.gz.age", ".json"} {
-		path := filepath.Join(driveOutboxDir(), "dashboard-"+period+suffix)
+		path := filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+period+suffix)
 		if err := os.Rename(path, path+".rejected"); err != nil {
 			t.Fatal(err)
 		}
@@ -526,7 +527,7 @@ func TestRejectedDriveSnapshotIsReplacedOncePerPeriod(t *testing.T) { //nolint:g
 				t.Fatal(err)
 			}
 			next := now.AddDate(0, 0, 1)
-			pair := filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now))
+			pair := filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+schedule.Period(now))
 			for _, suffix := range []string{".db.gz.age", ".json"} {
 				if err := os.Rename(pair+suffix, pair+suffix+".rejected"); err != nil {
 					t.Fatal(err)
@@ -546,7 +547,7 @@ func TestRejectedDriveSnapshotIsReplacedOncePerPeriod(t *testing.T) { //nolint:g
 			if err := replace(source); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := os.Stat(filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now)+".json")); err != nil {
+			if _, err := os.Stat(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+schedule.Period(now)+".json")); err != nil {
 				t.Fatal(err)
 			}
 			if driveOutboxPublisher(schedule, next) != nil {

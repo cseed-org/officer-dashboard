@@ -296,7 +296,8 @@ func (s *Service) Hourly(ctx context.Context) {
 	}
 }
 
-func digest(path string) (string, int64, error) {
+// Digest returns the ciphertext SHA-256 and size in bytes.
+func Digest(path string) (string, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", 0, err
@@ -322,7 +323,7 @@ func findByName(ctx context.Context, store Store, folderID, name string) (*files
 
 // upload sends the snapshot to its configured Drive destinations.
 func (s *Service) upload(ctx context.Context, store Store, p pending, schedule backupcadence.Drive) error {
-	sha, size, err := digest(p.path)
+	sha, size, err := Digest(p.path)
 	if err != nil {
 		return err
 	}
