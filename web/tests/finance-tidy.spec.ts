@@ -123,7 +123,7 @@ test('Budgets and Reports clear their year and fund in one press, and keep the r
     await openFilters(page);
     const clear = page.locator('#fin-filters').getByRole('button', { name: 'Clear filters' });
     await expect(clear).toHaveCount(0);
-    await page.getByLabel('Fiscal year').selectOption({ index: 1 });
+    await page.getByLabel('Fiscal year').selectOption({ index: 2 });
     await page.getByLabel('Fund', { exact: true }).selectOption({ index: 1 });
     await expect(page).toHaveURL(/fy=\d+&fund=/);
     await clear.click();
