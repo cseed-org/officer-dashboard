@@ -436,11 +436,7 @@ func (c *Ctx) oauthAuthorizeGet() error {
 		return nil
 	}
 	fields := []formField{{"client_id", a.client.ID}, {"redirect_uri", a.redirectURI}, {"state", a.state}, {"code_challenge", a.challenge}, {"code_challenge_method", a.mode}, {"response_type", "code"}}
-	shown := a.redirectURI
-	if p, err := url.Parse(a.redirectURI); err == nil {
-		shown = p.Scheme + "://" + p.Host + p.Path
-	}
-	return c.renderConsent(200, map[string]any{"Client": a.client.Name, "User": u.Name, "Redirect": shown, "Fields": fields})
+	return c.renderConsent(200, map[string]any{"Client": a.client.Name, "User": u.Name, "Redirect": a.redirectURI, "Fields": fields})
 }
 
 // oauthAuthorizePost records the officer's decision and issues a code on Allow.
