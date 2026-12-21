@@ -137,6 +137,22 @@ func TestConnectDriveServiceAccountFallback(t *testing.T) {
 	if fake.Path("Backups") == nil {
 		t.Fatal("service-account fallback did not reach Drive")
 	}
+	// A stored member account needs the OAuth client: without it, the uploader's account is used.
+	insertDriveAccount(t, db)
+	for _, s := range []settings{{}, {GoogleClientID: "synthetic-client-id"}, {GoogleSecret: testClientSecret}} {
+		s.DriveRoot = fake.RootID
+		if _, err := connectDrive(context.Background(), s, db, fake); !errors.Is(err, files.ErrNotConnected) {
+			t.Fatalf("without a service account: %v, want ErrNotConnected", err)
+		}
+		s.ServiceAccountJSON = string(account)
+		drive, err := connectDrive(context.Background(), s, db, fake)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := drive.EnsureFolder(context.Background(), []string{"Backups"}); err != nil {
+			t.Fatalf("the service account the uploader uses was not chosen: %v", err)
+		}
+	}
 }
 
 func TestConnectDriveNotConnected(t *testing.T) {
