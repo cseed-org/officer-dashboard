@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -82,4 +83,25 @@ func TestReaderSendsAPlainUserAgentAndSpacesFetches(t *testing.T) {
 			t.Errorf("fetched %s", bad)
 		}
 	}
+}
+
+func TestReaderWaitsForBody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		body, writer := io.Pipe()
+		defer writer.Close()
+		r := &Reader{MinGap: time.Second, HTTP: &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Path != "/first" {
+				t.Error("second fetch started while first body was open")
+				return nil, errors.New("overlap")
+			}
+			return &http.Response{StatusCode: 200, Body: body}, nil
+		})}}
+		go func() { _, _ = r.Read(t.Context(), "https://lu.ma/first") }()
+		synctest.Wait()
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		if _, err := r.Read(ctx, "https://lu.ma/second"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("waiting for first fetch: %v", err)
+		}
+	})
 }

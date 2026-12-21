@@ -154,7 +154,8 @@ type Reader struct {
 	UserAgent string
 	MinGap    time.Duration
 
-	mu   sync.Mutex
+	once sync.Once
+	gate chan struct{}
 	last time.Time
 }
 
@@ -175,6 +176,13 @@ func (r *Reader) Read(ctx context.Context, pageURL string) (*Page, error) {
 	u, err := url.Parse(pageURL)
 	if err != nil || !Allowed(u) {
 		return nil, errors.New("not a Luma event page")
+	}
+	r.once.Do(func() { r.gate = make(chan struct{}, 1) })
+	select {
+	case r.gate <- struct{}{}:
+		defer func() { <-r.gate }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 	if err := r.wait(ctx); err != nil {
 		return nil, err
@@ -220,8 +228,6 @@ func (r *Reader) client() *http.Client {
 
 // wait holds the caller until MinGap has passed since the previous fetch.
 func (r *Reader) wait(ctx context.Context) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if d := time.Until(r.last.Add(r.MinGap)); d > 0 {
 		t := time.NewTimer(d)
 		defer t.Stop()
