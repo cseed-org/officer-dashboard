@@ -6,6 +6,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"officerdashboard/internal/lumasync/lumamock"
+	"officerdashboard/internal/managed"
 	"officerdashboard/internal/store"
 )
 
@@ -24,7 +26,9 @@ func (e *env) plusEvent(id string) string {
 func TestALongDescriptionFromLumaIsCutOnceAndNotSentBack(t *testing.T) {
 	e, mock := plusEnv(t)
 	data := mock.EventJSON(e.plusEvent("ev-d"))
-	data["description_md"] = strings.Repeat("é", 5001)
+	long := strings.Repeat("é", 4999) + " end"
+	mock.Events[data["id"].(string)].DescriptionMD = long
+	data["description_md"] = long
 	data["name"] = strings.Repeat("n", 250)
 	e.now = e.now.Add(time.Minute)
 	if got := e.apply("d-1", "event.updated", data, e.now); got != "updated" {
@@ -38,10 +42,17 @@ func TestALongDescriptionFromLumaIsCutOnceAndNotSentBack(t *testing.T) {
 		t.Fatalf("cut to %d and %d characters", utf8.RuneCountInString(*ev.Description), utf8.RuneCountInString(ev.Name))
 	}
 	e.now = e.now.Add(time.Minute)
-	e.edit("ev-d", store.EventPatch{Location: text("Room 202")})
+	// The editor trims what it saves.
+	e.edit("ev-d", store.EventPatch{Location: text("Room 202"), Description: text(strings.TrimSpace(*e.get("ev-d").Description))})
 	e.s.Pass(e.ctx)
 	if body := mock.Last("POST /v1/events/update"); body == nil || body["description_md"] != nil {
 		t.Fatalf("the cut description went back to Luma: %v", body != nil)
+	}
+	own := strings.Repeat("o", 5000)
+	e.edit("ev-d", store.EventPatch{Description: text(own)})
+	e.s.Pass(e.ctx)
+	if body := mock.Last("POST /v1/events/update"); body["description_md"] != own {
+		t.Fatal("an officer's own long description was not sent")
 	}
 }
 
@@ -85,23 +96,54 @@ func TestAChangedLinkDropsTheOldPagesFigures(t *testing.T) {
 	}
 }
 
+// On Plus the same holds while no Luma event is linked yet; once one is, the pasted link is not read.
+func TestAChangedLinkOnPlusDropsFiguresUntilLinked(t *testing.T) {
+	for lumaID, kept := range map[string]bool{"": false, "evt-l": true} {
+		e, _ := hookedEnv(t)
+		e.event("ev-l", "published", "https://lu.ma/old", e.now.Add(72*time.Hour))
+		e.write(func(w *store.Queries) error {
+			if err := w.Exec(e.ctx, `INSERT INTO luma_links(event_id, luma_event_id) VALUES('ev-l', nullif(?, ''))`, lumaID); err != nil {
+				return err
+			}
+			return w.Exec(e.ctx, `INSERT INTO luma_status(event_id, registered) VALUES('ev-l', 60)`)
+		})
+		e.edit("ev-l", store.EventPatch{LumaURL: text("https://lu.ma/new")})
+		if v := e.view("ev-l"); (v.Registered != nil) != kept {
+			t.Errorf("Luma event %q: registered %v", lumaID, v.Registered)
+		}
+	}
+}
+
 // A cancelled event is not read on a schedule and sends no alerts; reopening reads it again.
 func TestACancelledEventIsNotReadAndSendsNoAlerts(t *testing.T) {
 	fake := &fakeProvider{snaps: []*Snapshot{{Registered: n(100), Capacity: n(100), Registration: RegSoldOut}}}
 	e := newEnv(t, Deps{Provider: func(string) Provider { return fake }})
 	e.plan(PlanFree)
 	e.event("ev-c", "published", "https://lu.ma/c", e.now.Add(72*time.Hour))
-	e.edit("ev-c", store.EventPatch{Status: text("cancelled")})
+	e.event("ev-p", "published", "", e.now.Add(72*time.Hour)) // published by Plus before
+	e.write(func(w *store.Queries) error {
+		if err := w.Exec(e.ctx, `INSERT INTO luma_links(event_id, luma_event_id, url) VALUES('ev-p', 'evt-p', 'https://luma.com/p')`); err != nil {
+			return err
+		}
+		return w.Exec(e.ctx, `INSERT INTO luma_status(event_id, next_check_at) VALUES('ev-p', ?)`, e.now.UnixMilli())
+	})
+	for _, id := range []string{"ev-c", "ev-p"} {
+		e.edit(id, store.EventPatch{Status: text("cancelled")})
+	}
 	e.s.Pass(e.ctx)
 	if len(*e.alerts) != 0 {
 		t.Fatalf("alerts for a cancelled event: %v", *e.alerts)
 	}
-	if next := e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id = 'ev-c'`); next != nil {
-		t.Fatalf("read again at %v", next)
+	for _, id := range []string{"ev-c", "ev-p"} {
+		if next := e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id = ?`, id); next != nil {
+			t.Fatalf("%s: read again at %v", id, next)
+		}
 	}
-	e.edit("ev-c", store.EventPatch{Status: text("published")})
-	if next := e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id = 'ev-c'`); next != e.now.UnixMilli() {
-		t.Fatalf("reopened, next read %v", next)
+	for _, id := range []string{"ev-c", "ev-p"} {
+		e.edit(id, store.EventPatch{Status: text("published")})
+		if next := e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id = ?`, id); next != e.now.UnixMilli() {
+			t.Fatalf("%s: reopened, next read %v", id, next)
+		}
 	}
 }
 
@@ -118,6 +160,72 @@ func TestAPushLumaRefusesIsNotRetried(t *testing.T) {
 	e.s.Pass(e.ctx)
 	if got := mock.Called("POST /v1/events/update"); got != 1 {
 		t.Fatalf("sent %d times", got)
+	}
+}
+
+// refusedEdit is a Plus event whose rename Luma refused for good; it returns its Luma id.
+func (e *env) refusedEdit(mock *lumamock.Server, id string) string {
+	e.t.Helper()
+	lumaID := e.plusEvent(id)
+	mock.After = func(op string) int {
+		if op == "POST /v1/events/update" {
+			return 400
+		}
+		return 0
+	}
+	e.now = e.now.Add(time.Minute)
+	e.edit(id, store.EventPatch{Name: text("Renamed")})
+	e.s.Pass(e.ctx)
+	mock.After = nil
+	if e.view(id).SyncError == nil {
+		e.t.Fatal("the change was not refused")
+	}
+	return lumaID
+}
+
+// A later change on Luma does not undo the edit Luma refused: it is sent once more.
+func TestAWebhookKeepsARefusedEdit(t *testing.T) {
+	e, mock := plusEnv(t)
+	data := mock.EventJSON(e.refusedEdit(mock, "ev-w"))
+	data["name"] = "Old name"
+	e.now = e.now.Add(time.Minute)
+	if got := e.apply("w-1", "event.updated", data, e.now); got != "dashboard newer" || e.get("ev-w").Name != "Renamed" {
+		t.Fatalf("%q, name %q", got, e.get("ev-w").Name)
+	}
+	e.s.Pass(e.ctx)
+	if v := e.view("ev-w"); v.SyncError != nil || mock.Called("POST /v1/events/update") != 2 {
+		t.Fatalf("not sent again: %+v", v)
+	}
+}
+
+// Saving a key sends the refused changes again: the old key may have been for another calendar.
+func TestANewKeyRetriesRefusedChanges(t *testing.T) {
+	e, mock := plusEnv(t)
+	e.s.d.Dir = managed.Dir{Path: t.TempDir()}
+	e.refusedEdit(mock, "ev-n")
+	if err := e.s.SaveKey(e.ctx, "secret-key", allowed); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Pass(e.ctx)
+	if v := e.view("ev-n"); v.SyncError != nil || mock.Called("POST /v1/events/update") != 2 {
+		t.Fatalf("not sent again: %+v", v)
+	}
+}
+
+// Cancelling the event, here or on Luma, clears the error of a refused change.
+func TestCancellingClearsARefusedChange(t *testing.T) {
+	for _, onLuma := range []bool{false, true} {
+		e, mock := plusEnv(t)
+		lumaID := e.refusedEdit(mock, "ev-e")
+		e.now = e.now.Add(time.Minute)
+		if onLuma {
+			e.apply("c-1", "event.canceled", mock.EventJSON(lumaID), e.now)
+		} else {
+			e.edit("ev-e", store.EventPatch{Status: text("cancelled")})
+		}
+		if v := e.view("ev-e"); v.SyncError != nil {
+			t.Errorf("on Luma %v: still shows %q", onLuma, *v.SyncError)
+		}
 	}
 }
 

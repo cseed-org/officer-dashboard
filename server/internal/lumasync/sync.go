@@ -184,11 +184,6 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 				ev.Capacity = new(int64)
 			}
 		}
-		// A description Luma sent over the limit is kept here cut: Luma keeps its whole one.
-		if err := q.Conn().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audit_log WHERE entity_type = 'event' AND entity_id = ? AND action = 'event.updated'
-			AND json_extract(after_json, '$.descriptionCut') AND json_extract(after_json, '$.description') = ?)`, eventID, ev.DescriptionMD).Scan(&ev.KeepDescription); err != nil {
-			return err
-		}
 		err = p.Update(ctx, out, ev)
 	}
 	// Without a URL the event has no Luma event yet, or an earlier try could not read its link.

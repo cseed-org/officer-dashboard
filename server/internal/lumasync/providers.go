@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"officerdashboard/internal/lumasync/free"
 	"officerdashboard/internal/lumasync/plus"
@@ -111,10 +112,7 @@ func (p plusProvider) input(ctx context.Context, e Event) plus.EventInput {
 		end = e.StartsAt.Add(2 * time.Hour)
 	}
 	endS := end.UTC().Format(time.RFC3339)
-	in := plus.EventInput{Name: &e.Name, StartAt: &start, EndAt: &endS, Timezone: &e.TimeZone, MaxCapacity: e.Capacity}
-	if !e.KeepDescription {
-		in.DescriptionMD = &e.DescriptionMD
-	}
+	in := plus.EventInput{Name: &e.Name, StartAt: &start, EndAt: &endS, Timezone: &e.TimeZone, DescriptionMD: &e.DescriptionMD, MaxCapacity: e.Capacity}
 	if loc := strings.TrimSpace(e.Location); loc != "" {
 		in.Location = &plus.Address{Type: "manual", Address: loc}
 	}
@@ -133,7 +131,20 @@ func (p plusProvider) Update(ctx context.Context, l Link, e Event) error {
 	if err := p.ready(); err != nil {
 		return err
 	}
-	return p.c.UpdateEvent(ctx, l.LumaEventID, p.input(ctx, e))
+	in := p.input(ctx, e)
+	// A description Luma has over the limit is kept here cut (and trimmed by the editor): Luma keeps
+	// its whole one.
+	if utf8.RuneCountInString(e.DescriptionMD) > 4900 {
+		ev, err := p.c.GetEvent(ctx, l.LumaEventID)
+		if err != nil {
+			return err
+		}
+		whole := deref(ev.DescriptionMD)
+		if cut := clipChars(whole, 5000); cut != whole && strings.TrimSpace(cut) == strings.TrimSpace(e.DescriptionMD) {
+			in.DescriptionMD = nil
+		}
+	}
+	return p.c.UpdateEvent(ctx, l.LumaEventID, in)
 }
 
 func (p plusProvider) Status(ctx context.Context, l Link) (*Snapshot, error) {

@@ -405,7 +405,7 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   shows "Luma status unavailable" with the last good values and when they were checked.
   Reads are one at a time, at least 5 seconds apart, with a plain User-Agent: every 30
   minutes until the event ends, then daily for 30 days. **Refresh** reads now (once a
-  minute). A cancelled event is read on Refresh only, until it is reopened. Changing or removing
+  minute). A cancelled event is no longer read on a schedule, until it is reopened. Changing or removing
   the link clears the figures of the old page. CSV import stays the
   source of attendance.
 - **Luma Plus.** An owner pastes the API key in Settings; it is saved as the managed secret file
@@ -432,7 +432,7 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   changing them; an edit saved while an event waits for that is sent after it. A link Luma cannot
   resolve is shown as an error on the event until an officer fixes it in the handoff kit; a new Luma event is made only for an event with no link. A
   failed send is tried again every 10 minutes, unless Luma refused the change for good (the
-  event is gone there, or Luma refused its details): it then waits for the next save. The new
+  event is gone there, or Luma refused its details): it then waits for the next save, a new key or a change on Luma. The new
   event's id is saved as soon as Luma answers, and later tries go to that Luma event. When the id
   is never saved (Luma's answer does not arrive, or the write fails), the next try makes another
   one: check the Luma calendar.

@@ -97,25 +97,27 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 			return err
 		}
 	}
-	if plan == PlanFree && e.LumaURL != nil || plan == PlanPlus && l.lumaID != "" {
+	if plan == PlanFree && (e.LumaURL != nil || l.url != "") || plan == PlanPlus && l.lumaID != "" {
 		return checkSoon(ctx, w, eventID, now)
 	}
 	return nil
 }
 
 // Relinked drops what waits for the event's old link when the save changed the link, so no edit
-// goes to the other Luma event, and off Plus the figures read from the old page. Milestones stay:
-// each is sent once per event. was is the event before the save. Call it before Saved.
+// goes to the other Luma event, and the figures read from the old page, unless Plus reads a linked
+// Luma event. Milestones stay: each is sent once per event. was is the event before the save. Call
+// it before Saved.
 func (s *Service) Relinked(ctx context.Context, w *store.Queries, was *store.Event) error {
 	if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, url = NULL, sync_error = NULL WHERE event_id = ? AND luma_event_id IS NULL
 		AND EXISTS(SELECT 1 FROM events WHERE id = luma_links.event_id AND (luma_url IS NOT ? OR luma_id IS NOT ?))`, was.ID, was.LumaURL, was.LumaID); err != nil {
 		return err
 	}
 	plan, err := s.planOf(ctx, w)
-	if err != nil || plan == PlanPlus {
+	if err != nil {
 		return err
 	}
-	_, err = w.Conn().ExecContext(ctx, `DELETE FROM luma_status WHERE event_id = ?1 AND EXISTS(SELECT 1 FROM events WHERE id = ?1 AND luma_url IS NOT ?2)`, was.ID, was.LumaURL)
+	_, err = w.Conn().ExecContext(ctx, `DELETE FROM luma_status WHERE event_id = ?1 AND EXISTS(SELECT 1 FROM events WHERE id = ?1 AND luma_url IS NOT ?2)
+		AND NOT (?3 AND EXISTS(SELECT 1 FROM luma_links WHERE event_id = ?1 AND luma_event_id IS NOT NULL))`, was.ID, was.LumaURL, plan == PlanPlus)
 	return err
 }
 
@@ -126,9 +128,9 @@ func wantsPush(e *store.Event, l link) bool {
 	return e.StartsAt != "" && e.Status != "cancelled" && (e.Status == "published" || l.lumaID != "")
 }
 
-// unqueue drops a push that waits, with the error of its last try.
+// unqueue drops a push that waits or was refused, with the error of its last try.
 func unqueue(ctx context.Context, w *store.Queries, eventID string) error {
-	_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, sync_error = NULL WHERE event_id = ? AND push_pending = 1`, eventID)
+	_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, sync_error = NULL WHERE event_id = ?`, eventID)
 	return err
 }
 

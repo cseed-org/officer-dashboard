@@ -107,7 +107,7 @@ func (c *Ctx) lumaSettingsPut() error {
 
 // lumaKeyPut saves the Plus API key. The answer and the audit log never contain it.
 func (c *Ctx) lumaKeyPut() error {
-	if err := c.lumaKeyOwner(c.S.db.Read()); err != nil {
+	if err := c.connectionOwner(); err != nil {
 		return err
 	}
 	var key validate.Field[string]
@@ -119,7 +119,7 @@ func (c *Ctx) lumaKeyPut() error {
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install cannot save keys: MANAGED_SECRETS_DIR is not set. Set LUMA_API_KEY_FILE on the host instead")
 	}
-	if err := c.S.luma.SaveKey(c.Context(), key.V, c.lumaKeyCommit("luma.key_saved", nil, map[string]any{"key": "saved"})); err != nil {
+	if err := c.S.luma.SaveKey(c.Context(), key.V, c.lumaCommit(c.ownerIn, "luma.key_saved", nil, map[string]any{"key": "saved"})); err != nil {
 		if strings.HasPrefix(err.Error(), "Paste") {
 			return badRequest(err.Error())
 		}
@@ -131,44 +131,23 @@ func (c *Ctx) lumaKeyPut() error {
 
 // lumaCommit is what a Luma settings change runs in its write transaction before anything
 // else: the permission check, again, and the audit row.
-func (c *Ctx) lumaCommit(action string, before, after any) func(w *store.Queries) error {
+func (c *Ctx) lumaCommit(check func(*store.Queries) (*store.User, error), action string, before, after any) func(w *store.Queries) error {
 	return func(w *store.Queries) error {
-		if _, err := c.canManageConnections(w); err != nil {
+		if _, err := check(w); err != nil {
 			return err
 		}
 		return c.audit(c.Context(), w, action, "settings", "luma", before, after)
 	}
 }
 
-// lumaKeyOwner admits an owner in a browser session: like the keys in Settings → Connections,
-// the Luma key is pasted and removed by an owner only.
-func (c *Ctx) lumaKeyOwner(q *store.Queries) error {
-	if _, err := c.canManageConnections(q); err != nil {
-		return err
-	}
-	_, err := c.ownerIn(q)
-	return err
-}
-
-// lumaKeyCommit is lumaCommit for the key: the owner check runs again too.
-func (c *Ctx) lumaKeyCommit(action string, before, after any) func(w *store.Queries) error {
-	commit := c.lumaCommit(action, before, after)
-	return func(w *store.Queries) error {
-		if _, err := c.ownerIn(w); err != nil {
-			return err
-		}
-		return commit(w)
-	}
-}
-
 func (c *Ctx) lumaKeyDelete() error {
-	if err := c.lumaKeyOwner(c.S.db.Read()); err != nil {
+	if err := c.connectionOwner(); err != nil {
 		return err
 	}
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install has no saved keys")
 	}
-	if err := c.S.luma.RemoveKey(c.Context(), c.lumaKeyCommit("luma.key_removed", map[string]any{"key": "saved"}, nil)); err != nil {
+	if err := c.S.luma.RemoveKey(c.Context(), c.lumaCommit(c.ownerIn, "luma.key_removed", map[string]any{"key": "saved"}, nil)); err != nil {
 		return err
 	}
 	c.S.luma.Kick()
@@ -204,8 +183,8 @@ func (c *Ctx) lumaWebhook() error {
 		return conflict("This install cannot save the webhook secret: MANAGED_SECRETS_DIR is not set")
 	}
 	if err := c.S.luma.RegisterWebhook(c.Context(), c.User.ID,
-		c.lumaCommit("luma.webhook_replacing", map[string]any{"webhook": "registered"}, map[string]any{"webhook": "replacing"}),
-		c.lumaCommit("luma.webhook", nil, map[string]any{"webhook": "registered"})); err != nil {
+		c.lumaCommit(c.canManageConnections, "luma.webhook_replacing", map[string]any{"webhook": "registered"}, map[string]any{"webhook": "replacing"}),
+		c.lumaCommit(c.canManageConnections, "luma.webhook", nil, map[string]any{"webhook": "registered"})); err != nil {
 		return lumaFail(err)
 	}
 	return c.lumaSettings(c.S.db.Read())

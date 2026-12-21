@@ -124,7 +124,13 @@ func (s *Service) SaveKey(ctx context.Context, key string, commit func(w *store.
 	if key == "" || len(key) > 500 || strings.ContainsAny(key, " \t\r\n") {
 		return errors.New("Paste the API key from Luma (Calendar → Settings → Developer)")
 	}
-	return s.keyChange(ctx, commit, func() (func() error, error) {
+	return s.keyChange(ctx, func(w *store.Queries) error {
+		if err := commit(w); err != nil {
+			return err
+		}
+		// Luma may have refused these for the old key's calendar.
+		return w.Exec(ctx, `UPDATE luma_links SET push_pending = 1, pushed_at = NULL WHERE sync_error IS NOT NULL`)
+	}, func() (func() error, error) {
 		return s.d.Dir.Write(map[string]string{managed.LumaAPIKey: key})
 	})
 }

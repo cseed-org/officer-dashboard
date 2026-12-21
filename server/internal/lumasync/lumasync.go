@@ -59,9 +59,6 @@ type Event struct {
 	// Created saves the id of the Luma event Publish just made. Publish calls it before
 	// anything else can fail, so a later try never makes a second one.
 	Created func(lumaEventID string) error
-
-	// KeepDescription leaves Luma's description as it is: DescriptionMD is Luma's, cut to fit.
-	KeepDescription bool
 }
 
 // Link ties an event to its Luma event.
