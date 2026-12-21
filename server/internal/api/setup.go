@@ -105,7 +105,7 @@ func (c *Ctx) setupStatus() error {
 	}
 	detail += " ; Last export: " + lastExport
 	// The uploader verifies uploads but does not persist their timestamps.
-	detail += " ; Last verified backup upload: managed by the backup container" + setupOutbox(drivebackup.OutboxDir(s.db.Path), backupSettings.DriveSchedule)
+	detail += setupOutbox(drivebackup.OutboxDir(s.db.Path), backupSettings.DriveSchedule)
 	entries = append(entries, setupIntegration{"drive", "Google Drive", state, detail, "connect", docsURL})
 	email, reconnect, last, err := c.orgGoogleState()
 	if err != nil {
@@ -136,7 +136,20 @@ func (c *Ctx) setupStatus() error {
 	add("smtp", "SMTP email", s.cfg.Mailer != nil, "Set SMTP_HOST and SMTP_FROM; use SMTP_USERNAME_FILE and SMTP_PASSWORD_FILE in host secrets.")
 	cf := s.cfg.Cloudflare != nil && s.cfg.Cloudflare.Client != nil && s.cfg.Cloudflare.Client.Config.Token != ""
 	add("cloudflare", "Cloudflare sync", cf, "Set CLOUDFLARE_API_TOKEN_FILE in host secrets and the account/resource IDs. Last sync: "+setupRun(history.LastCloudflare))
-	entries = append(entries, setupIntegration{"d1-backups", "D1 backups", "configured", "Managed by the backup container. Last D1 upload: unavailable in dashboard status.", "none", docsURL})
+	steps, err := c.setupSteps(backupSettings.D1().MaxAge())
+	if err != nil {
+		return err
+	}
+	for _, step := range steps {
+		if step.Key == "backups" {
+			state := "error"
+			if step.State == "done" {
+				state = "configured"
+			}
+			entries = append(entries, setupIntegration{"d1-backups", "D1 backups", state, step.Detail, "none", docsURL})
+		}
+	}
+
 	add("bootstrap-owner", "Bootstrap owner", s.cfg.Setup.BootstrapOwner, "Set BOOTSTRAP_OWNER_DISCORD_ID and BOOTSTRAP_OWNER_NAME in host configuration. Existing ownership survives restarts.")
 	if s.sealingMismatch.Load() {
 		entries = append(entries, setupIntegration{"sealing-key", "Token sealing key", "error",
@@ -144,10 +157,6 @@ func (c *Ctx) setupStatus() error {
 			"env", docsURL})
 	} else {
 		add("sealing-key", "Token sealing key", len(s.cfg.SealingKey) > 0, "Run scripts/setup host --yes on the host, then recreate the dashboard container. Until then the Google OAuth client can't be changed in Settings.")
-	}
-	steps, err := c.setupSteps(backupSettings.D1().MaxAge())
-	if err != nil {
-		return err
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
 	writeJSON(c.W, http.StatusOK, map[string]any{"integrations": entries, "steps": steps})

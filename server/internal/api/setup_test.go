@@ -304,6 +304,22 @@ func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
 		if strings.Join(order, ",") != "settings,owner,notifications,backups,tokens,access-sync" {
 			t.Fatalf("steps %v", order)
 		}
+		found := false
+		for _, v := range r.list("integrations") {
+			entry := v.(map[string]any)
+			if entry["key"] == "drive" && strings.Contains(entry["detail"].(string), "managed by the backup container") {
+				t.Fatal(entry)
+			}
+			if entry["key"] == "d1-backups" {
+				found = true
+				if entry["detail"] != out["backups"]["detail"] || (entry["state"] == "configured") != (out["backups"]["state"] == "done") {
+					t.Fatal(entry)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing D1 backups")
+		}
 		return out
 	}
 	st := steps()
