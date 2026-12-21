@@ -19,6 +19,42 @@ func TestRegistrationRetryResponse(t *testing.T) {
 	}
 }
 
+func TestAgentDatabaseErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, table string
+		call        func(e *testEnv, client, access, refresh, rotated string) reply
+	}{
+		{"access token", "users", func(e *testEnv, _, access, _, _ string) reply {
+			return e.post("/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}, bearer(access))
+		}},
+		{"refresh token", "users", func(e *testEnv, _, _, refresh, _ string) reply {
+			return e.post("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}}, loopback(anon))
+		}},
+		{"rotated token", "oauth_refresh_history", func(e *testEnv, _, _, _, rotated string) reply {
+			return e.post("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rotated}}, loopback(anon))
+		}},
+		{"authorize", "oauth_clients", func(e *testEnv, client, _, _, _ string) reply {
+			return e.get("/oauth/authorize?client_id="+client, e.as("user-priya"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			client, first := connectAgent(t, e, "user-priya", "Agent")
+			next := e.mustOK(e.post("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {first.str("refresh_token")}}, loopback(anon)))
+			e.exec("ALTER TABLE " + tc.table + " RENAME TO unavailable")
+			expectStatus(t, tc.name, tc.call(e, client, next.str("access_token"), next.str("refresh_token"), first.str("refresh_token")), 500)
+		})
+	}
+	e := newEnv(t)
+	_, tok := connectAgent(t, e, "user-priya", "Agent")
+	e.exec("ALTER TABLE team_permissions RENAME TO unavailable")
+	for method, params := range map[string]any{"tools/list": nil, "tools/call": map[string]any{"name": "whoami"}} {
+		if r := mcpRPC(e, tok.str("access_token"), method, params); r.Error["code"] != float64(-32603) {
+			t.Errorf("%s: %d %s", method, r.Status, r.Raw)
+		}
+	}
+}
+
 func TestIssuerMetadata(t *testing.T) {
 	r := newEnv(t).get("/.well-known/oauth-authorization-server", anon)
 	if r.at("authorization_response_iss_parameter_supported") != true {

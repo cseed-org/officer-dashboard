@@ -272,10 +272,13 @@ type authzRequest struct {
 // parseAuthorize validates the request. When the client or redirect URI is bad it returns
 // a message for an error page (never redirect to an unverified URI); other problems are
 // reported to the client by redirect.
-func (c *Ctx) parseAuthorize(v url.Values) (*authzRequest, string, string) {
+func (c *Ctx) parseAuthorize(v url.Values) (*authzRequest, string, string, error) {
 	cl, err := c.S.db.Read().OAuthClientByID(c.Context(), v.Get("client_id"))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, "", "This app is not registered with the dashboard. Reconnect it from your agent and try again.", nil
+	}
 	if err != nil {
-		return nil, "", "This app is not registered with the dashboard. Reconnect it from your agent and try again."
+		return nil, "", "", err
 	}
 	ru := v.Get("redirect_uri")
 	ok := false
@@ -290,22 +293,22 @@ func (c *Ctx) parseAuthorize(v url.Values) (*authzRequest, string, string) {
 		}
 	}
 	if !ok {
-		return nil, "", "The app asked to return to an address it did not register. Reconnect it from your agent and try again."
+		return nil, "", "The app asked to return to an address it did not register. Reconnect it from your agent and try again.", nil
 	}
 	a := &authzRequest{client: cl, redirectURI: ru, state: v.Get("state"), challenge: v.Get("code_challenge"), mode: v.Get("code_challenge_method")}
 	if len(a.state) > 1024 {
 		a.state = ""
-		return a, "invalid_request", ""
+		return a, "invalid_request", "", nil
 	}
 	switch {
 	case v.Get("response_type") != "code":
-		return a, "unsupported_response_type", ""
+		return a, "unsupported_response_type", "", nil
 	case a.challenge == "" || a.mode != "S256" || len(a.challenge) < 43 || len(a.challenge) > 128:
-		return a, "invalid_request", ""
+		return a, "invalid_request", "", nil
 	case !c.resourceOK(v.Get("resource")):
-		return a, "invalid_target", ""
+		return a, "invalid_target", "", nil
 	}
-	return a, "", ""
+	return a, "", "", nil
 }
 
 var authzErrorText = map[string]string{
@@ -411,7 +414,10 @@ func (c *Ctx) authorizeUser() (*store.User, string, error) {
 
 // oauthAuthorizeGet shows the consent page, sending the browser to sign-in first if needed.
 func (c *Ctx) oauthAuthorizeGet() error {
-	a, oerr, page := c.parseAuthorize(c.R.URL.Query())
+	a, oerr, page, err := c.parseAuthorize(c.R.URL.Query())
+	if err != nil {
+		return err
+	}
 	if page != "" {
 		return c.renderConsent(400, map[string]any{"Error": page})
 	}
@@ -452,7 +458,10 @@ func (c *Ctx) oauthAuthorizePost() error {
 	if !c.sameOriginForm() {
 		return forbidden("Cross-origin request blocked")
 	}
-	a, oerr, page := c.parseAuthorize(c.R.PostForm)
+	a, oerr, page, err := c.parseAuthorize(c.R.PostForm)
+	if err != nil {
+		return err
+	}
 	if page != "" {
 		return c.renderConsent(400, map[string]any{"Error": page})
 	}
@@ -629,7 +638,11 @@ func (c *Ctx) oauthToken() error {
 				// else holds a copy. Disconnect the agent (RFC 9700 §4.14.2), unless it was
 				// rotated moments ago: that is the same client refreshing twice at once
 				// (two windows sharing one sign-in), which only loses the race.
-				if old, err := w.GrantByRotatedRefreshHash(ctx, hash); err == nil && old.RevokedAt == nil &&
+				old, err := w.GrantByRotatedRefreshHash(ctx, hash)
+				if err != nil && !errors.Is(err, store.ErrNotFound) {
+					return err
+				}
+				if err == nil && old.RevokedAt == nil &&
 					(old.RotatedAt == nil || now-*old.RotatedAt >= oauthRefreshRaceGrace.Milliseconds()) {
 					reused = old
 				}
@@ -646,8 +659,11 @@ func (c *Ctx) oauthToken() error {
 				return errGrant
 			}
 			u, err := w.UserByID(ctx, g.UserID)
-			if err != nil || !u.Active {
+			if errors.Is(err, store.ErrNotFound) || err == nil && !u.Active {
 				return errGrant
+			}
+			if err != nil {
+				return err
 			}
 			return w.RotateGrant(ctx, g.ID, accessHash, accessExp, refreshHash, refreshExp, now)
 		})
