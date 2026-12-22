@@ -279,7 +279,7 @@ func backupHostValues(deps Deps, dir string, owner hostfiles.Owner, d plan.Desir
 		ok = ok || (a.ID == "worker.domain" && a.Kind == plan.OK)
 	}
 	if !ok {
-		fmt.Fprintln(deps.Stdout, "\nBackup settings: not written to backup.env, because the Worker custom domain line above is not ok.")
+		fmt.Fprintln(deps.Stdout, "\nBackup settings: not written to backup.env, because the backup Worker's custom domain is not confirmed in Cloudflare.")
 		return 0
 	}
 	pl := hostfiles.NewPlanner(dir, owner)

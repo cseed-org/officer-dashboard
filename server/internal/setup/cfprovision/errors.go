@@ -154,7 +154,9 @@ func lastCheck(steps []Step, before, final []plan.Action) error {
 		i := slices.IndexFunc(final, func(f plan.Action) bool { return f.ID == a.ID })
 		switch {
 		case i < 0:
-			unread = append(unread, a.Resource+" "+a.Name)
+			if made { // the plan leaves the sign-in policy line out when it cannot read the applications
+				unread = append(unread, a.Resource+" "+a.Name)
+			}
 		case final[i].Kind == plan.Create:
 			got = append(got, fmt.Sprintf("missing %s %q%s", final[i].Resource, final[i].Name, firstDetail(final[i])))
 		case final[i].Kind != plan.OK && (made || a.ID == "zone"):

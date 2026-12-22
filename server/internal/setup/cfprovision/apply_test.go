@@ -691,22 +691,28 @@ func TestTheLastReadingIsJudged(t *testing.T) {
 			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: path, Status: http.StatusTooManyRequests, Times: 99})
 		}
 	}
+	cache := zonePath + "/rulesets/phases/http_request_cache_settings/entrypoint"
+	noCacheRule := cffake.Complete()
+	noCacheRule[cache] = cffake.Fresh()[cache]
 	for _, c := range []struct {
 		name  string
 		rig   *rig
 		last  string // the path of the run's last write
 		spoil func(*rig)
-		want  string // in the error; "" when the run ends well
+		want  string // in the error, or the lines that are unknowable when the run ends well
+		ok    bool
 	}{
 		{"a step's resource gone", newRig(t, cffake.Fresh()), "/workers/domains",
-			func(r *rig) { r.acct.Set(idps, cffake.Response{Result: []any{}}) }, "missing Identity provider"},
-		{"a step's list unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread(idps), "unknowable Identity provider"},
-		{"zone unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread("/zones"), "unknowable Zone"},
+			func(r *rig) { r.acct.Set(idps, cffake.Response{Result: []any{}}) }, "missing Identity provider", false},
+		{"a step's list unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread(idps), "unknowable Identity provider", false},
+		{"zone unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread("/zones"), "unknowable Zone", false},
 		{"an untouched line gone", existingRig(t, cffake.BeforeSignIn()), acctPolicies + "/pol-site",
 			func(r *rig) {
 				r.deleteNamed(acctPath+"/access/service_tokens", plan.TokenName(r.d, plan.TokenServices))
-			}, "missing Service token"},
-		{"an untouched line unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread(zonePath + "/bot_management"), ""},
+			}, "missing Service token", false},
+		{"an untouched line unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread(zonePath + "/bot_management"), "zone.bot_fight_mode", true},
+		// The plan leaves the sign-in policy line out when it cannot read the applications.
+		{"untouched applications unreadable", existingRig(t, noCacheRule), "/rules", unread(acctPath + "/access/apps"), "access.app.", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			c.rig.acct.OnWrite(func(req cffake.Request) {
@@ -715,9 +721,15 @@ func TestTheLastReadingIsJudged(t *testing.T) {
 				}
 			})
 			out, err := c.rig.apply(context.Background())
-			if c.want == "" {
-				if a := byID(out.Final)["zone.bot_fight_mode"]; err != nil || a.Kind != plan.Unknowable {
-					t.Fatalf("err = %v, line %s", err, a.Kind)
+			if c.ok {
+				n := 0
+				for _, a := range out.Final {
+					if strings.HasPrefix(a.ID, c.want) && a.Kind == plan.Unknowable {
+						n++
+					}
+				}
+				if err != nil || n == 0 || len(out.Done) == 0 {
+					t.Fatalf("err = %v, %d unknowable lines, %d done", err, n, len(out.Done))
 				}
 				return
 			}
