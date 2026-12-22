@@ -183,17 +183,6 @@ func (q *Queries) GoogleTokenFor(ctx context.Context, userID string) (*GoogleTok
 	return &t, nil
 }
 
-func (q *Queries) SaveGoogleToken(ctx context.Context, t GoogleToken) error {
-	return q.Exec(ctx, `INSERT INTO google_calendar_tokens(user_id,account_sub,account_email,sealed_refresh_token,sealed_access_token,access_expires_at,connected_at,oauth_client_id) VALUES(?,?,?,?,?,?,?,?)
-		ON CONFLICT(user_id) DO UPDATE SET account_sub=excluded.account_sub,account_email=excluded.account_email,sealed_refresh_token=excluded.sealed_refresh_token,
-		sealed_access_token=excluded.sealed_access_token,access_expires_at=excluded.access_expires_at,connected_at=excluded.connected_at,oauth_client_id=excluded.oauth_client_id`,
-		t.UserID, t.AccountSub, t.AccountEmail, t.SealedRefresh, t.SealedAccess, t.AccessExpires, t.ConnectedAt, t.ClientID)
-}
-
-func (q *Queries) UpdateGoogleAccess(ctx context.Context, userID, sealedAccess string, expires int64) error {
-	return q.Exec(ctx, `UPDATE google_calendar_tokens SET sealed_access_token=?,access_expires_at=? WHERE user_id=?`, sealedAccess, expires, userID)
-}
-
 func (q *Queries) DeleteGoogleToken(ctx context.Context, userID string) error {
 	return q.Exec(ctx, `DELETE FROM google_calendar_tokens WHERE user_id=?`, userID)
 }
