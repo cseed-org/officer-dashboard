@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto"
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -362,5 +365,60 @@ func TestLocalDeleteRemovesBlobAndIsIdempotent(t *testing.T) {
 	}
 	if err := l.Delete(context.Background(), s.Key); err != nil || l.Delete(context.Background(), "../x") != nil {
 		t.Error("deleting an unknown key must not fail")
+	}
+}
+
+type fixedToken struct{}
+
+func (fixedToken) Token(context.Context) (string, time.Time, error) {
+	return "synthetic", time.Now().Add(time.Hour), nil
+}
+
+func TestDefaultClientAllowsASlowTransferButNotASilentServer(t *testing.T) {
+	for name, test := range map[string]struct {
+		beforeHeaders, beforeBody time.Duration
+		ok                        bool
+	}{
+		"slow body":     {0, 5 * time.Minute, true},
+		"stuck body":    {0, time.Hour, false},
+		"silent server": {5 * time.Minute, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var server sync.WaitGroup
+				defer server.Wait()
+				d := NewDriveWithTokens(fixedToken{}, "root", nil)
+				d.base, d.tries = "http://drive.test", 1
+				client := d.http.(*http.Client)
+				transport, ok := client.Transport.(*http.Transport)
+				if !ok {
+					transport = &http.Transport{}
+					client.Transport = transport
+				}
+				transport.Proxy, transport.DisableKeepAlives = nil, true
+				transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+					near, far := net.Pipe()
+					server.Go(func() {
+						defer far.Close()
+						if _, err := http.ReadRequest(bufio.NewReader(far)); err != nil {
+							return
+						}
+						time.Sleep(test.beforeHeaders)
+						io.WriteString(far, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
+						time.Sleep(test.beforeBody)
+						io.WriteString(far, "ok")
+					})
+					return near, nil
+				}
+				body, err := d.Download(t.Context(), "file-1234567890")
+				if err == nil {
+					_, err = io.ReadAll(body)
+					body.Close()
+				}
+				if (err == nil) != test.ok {
+					t.Fatalf("download error = %v, want success %t", err, test.ok)
+				}
+			})
+		})
 	}
 }

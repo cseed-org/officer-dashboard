@@ -117,9 +117,6 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 // connected) or ErrReconnect (Google refused the grant; an owner must reconnect). client is
 // nil in production (default HTTP).
 func connectDrive(ctx context.Context, s settings, db *store.DB, client files.Doer) (*files.Drive, error) {
-	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
-	}
 	a, err := db.Read().DriveGoogleAccount(ctx)
 	if errors.Is(err, store.ErrNotFound) {
 		a, err = nil, nil
@@ -157,7 +154,11 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client files.Do
 					"nothing was written. Put the original secrets/app/token-sealing-key back, or see docs/configuration.md, Token sealing key")
 			}
 		}
-		src := &cliDriveTokens{db: db, client: client, id: s.GoogleClientID, secret: s.GoogleSecret, key: s.SealingKey, subject: a.Subject, connectedAt: a.ConnectedAt}
+		tokenClient := client
+		if tokenClient == nil {
+			tokenClient = http.DefaultClient
+		}
+		src := &cliDriveTokens{db: db, client: tokenClient, id: s.GoogleClientID, secret: s.GoogleSecret, key: s.SealingKey, subject: a.Subject, connectedAt: a.ConnectedAt}
 		return files.NewDriveWithTokens(src, root, client), nil
 	}
 	if fb, ferr := fallback(); fb != nil || ferr != nil {
