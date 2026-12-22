@@ -60,6 +60,8 @@ type Event struct {
 	// Created saves the id of the Luma event Publish just made. Publish calls it before
 	// anything else can fail, so a later try never makes a second one.
 	Created func(lumaEventID string) error
+	// CoverFailed hears why the cover did not reach Luma. The rest of the event is sent without it.
+	CoverFailed func(error)
 }
 
 // Link ties an event to its Luma event.

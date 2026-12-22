@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -551,6 +552,56 @@ func TestPlusUploadsACoverOnce(t *testing.T) {
 			t.Errorf("WebP sent as %v", mock.Last(upload))
 		}
 		last = url
+	}
+}
+
+// A cover that does not reach Luma never holds the event back or makes it twice. The event says so,
+// and the cover is sent again by itself unless it was refused for good.
+func TestPlusKeepsAFailedCover(t *testing.T) {
+	const upload = "POST /v1/images/create-upload-url"
+	for _, c := range []struct {
+		name, mime     string
+		status         int // Luma's answer to the upload
+		uploads, after int // at first, and once Luma takes covers again
+	}{
+		{"busy", "image/png", 429, 1, 2},
+		{"down", "image/png", 503, 1, 2},
+		{"refused", "image/png", 400, 1, 1},
+		{"unreadable WebP", "image/webp", 0, 0, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, mock := plusEnv(t)
+			e.plan(PlanPlus)
+			e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+			e.write(func(w *store.Queries) error {
+				return w.PutEventCover(e.ctx, store.Cover{EventID: "ev-1", MimeType: c.mime, Bytes: []byte("cover"), Filename: "c", UpdatedAt: e.now.UnixMilli()})
+			})
+			e.saved("ev-1", nil)
+			mock.After = func(op string) int {
+				if op == upload {
+					return c.status
+				}
+				return 0
+			}
+			e.s.Pass(e.ctx)
+			mock.After = nil
+			e.now = e.now.Add(time.Minute)
+			e.s.Pass(e.ctx) // too soon to try again
+			if v := e.view("ev-1"); v.URL == nil || v.SyncError == nil || !strings.Contains(*v.SyncError, "cover") || mock.Called(upload) != c.uploads {
+				t.Fatalf("after the failure: %+v, %d uploads", v, mock.Called(upload))
+			}
+			for range 2 {
+				e.now = e.now.Add(retryPush + time.Minute)
+				e.s.Pass(e.ctx)
+			}
+			sent := mock.Last("POST /v1/events/update")["cover_url"] != nil
+			if v, again := e.view("ev-1"), c.after > c.uploads; sent != again || (v.SyncError == nil) != again || mock.Called(upload) != c.after {
+				t.Errorf("later: cover sent %v, %+v, %d uploads", sent, v, mock.Called(upload))
+			}
+			if n := mock.Called("POST /v1/events/create"); n != 1 {
+				t.Errorf("made %d Luma events", n)
+			}
+		})
 	}
 }
 

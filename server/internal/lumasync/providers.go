@@ -122,13 +122,17 @@ func (p plusProvider) input(ctx context.Context, e Event) plus.EventInput {
 	if sent := p.covers[e.ID]; e.Cover != nil && sent.at == e.CoverAt {
 		in.CoverURL = &sent.url
 	} else if e.Cover != nil {
-		// A cover Luma cannot take is left off; the event still publishes.
-		if mime, body, err := e.Cover(ctx); err == nil && len(body) > 0 {
-			if u, err := p.c.UploadCover(ctx, mime, body); err == nil {
-				in.CoverURL = &u
-				p.covers[e.ID] = sentCover{e.CoverAt, u}
-			}
+		mime, body, err := e.Cover(ctx)
+		var u string
+		if err == nil {
+			u, err = p.c.UploadCover(ctx, mime, body)
 		}
+		if err != nil {
+			e.CoverFailed(err)
+			return in
+		}
+		in.CoverURL = &u
+		p.covers[e.ID] = sentCover{e.CoverAt, u}
 	}
 	return in
 }

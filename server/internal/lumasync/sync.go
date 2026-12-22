@@ -141,9 +141,6 @@ func (s *Service) eventOf(ctx context.Context, e *store.Event) Event {
 			}
 			defer done()
 			p, err := pictures.Photo(c.MimeType, c.Bytes, 1920)
-			if err != nil {
-				s.d.Log.Warn("luma: a WebP cover could not be converted", "event", id, "error", err)
-			}
 			return p.MIME, p.Bytes, err
 		}
 	}
@@ -181,6 +178,12 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 	p := s.provider(plan)
 	ev := s.eventOf(ctx, e)
 	ev.Created = func(lumaID string) error { return s.saveCreated(ctx, eventID, lumaID) }
+	var coverErr error
+	var coverNote any
+	ev.CoverFailed = func(err error) {
+		coverErr = fmt.Errorf("the cover was not sent (%w)", err)
+		coverNote = short(coverErr)
+	}
 	out := Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
 	if l.lumaID != "" {
 		ev.LumaID = l.lumaID
@@ -210,16 +213,15 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		// Keep the failure (the event shows it) and the attempt time, so the next try waits
 		// retryPush. A change Luma refuses for good is not tried again: the next save queues it.
 		// The write commits; the send error is still returned.
-		var refused *plus.Error
-		final := errors.Is(err, errBadLink) || errors.As(err, &refused) && refused.Status/100 == 4 && !slices.Contains([]int{401, 403, 408, 429}, refused.Status)
 		werr := s.d.DB.Write(ctx, func(w *store.Queries) error {
 			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ?, push_pending = ? WHERE event_id = ? AND pushed_at = ? AND push_pending = 1`,
-				short(err), now, boolInt(!final), eventID, claim)
+				short(err), now, boolInt(!final(err)), eventID, claim)
 			return e
 		})
 		return errors.Join(err, werr)
 	}
-	return s.d.DB.Write(ctx, func(w *store.Queries) error {
+	// A cover that failed for now keeps the event queued: it exists on Luma, so the next try updates it.
+	return cmp.Or(s.d.DB.Write(ctx, func(w *store.Queries) error {
 		cur, err := w.EventByID(ctx, eventID)
 		if err != nil {
 			return err
@@ -227,8 +229,8 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		if deref(cur.LumaURL) != deref(e.LumaURL) || deref(cur.LumaID) != deref(e.LumaID) {
 			return nil // linked elsewhere or unlinked meanwhile: the next push goes by that
 		}
-		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = (pushed_at IS NOT ? OR url IS ''), sync_error = NULL WHERE event_id = ?`,
-			out.LumaEventID, out.URL, claim, eventID); err != nil {
+		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = (pushed_at IS NOT ? OR url IS '' OR ?), sync_error = ? WHERE event_id = ?`,
+			out.LumaEventID, out.URL, claim, coverErr != nil && !final(coverErr), coverNote, eventID); err != nil {
 			return err
 		}
 		if err := checkSoon(ctx, w, eventID, now); err != nil || ev.Capacity == nil || l.lumaID == "" && (ev.LumaURL != "" || ev.LumaID != "") {
@@ -237,7 +239,15 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		// The limit sent is what Luma has now (an adoption sends none), also before a status read.
 		_, err = w.Conn().ExecContext(ctx, `UPDATE luma_status SET capacity = nullif(?, 0) WHERE event_id = ?`, *ev.Capacity, eventID)
 		return err
-	})
+	}), coverErr)
+}
+
+// final reports a failure that another try of the same change cannot mend.
+func final(err error) bool {
+	var refused *plus.Error
+	var unusable pictures.Error
+	return errors.Is(err, errBadLink) || errors.As(err, &unusable) ||
+		errors.As(err, &refused) && refused.Status/100 == 4 && !slices.Contains([]int{401, 403, 408, 429}, refused.Status)
 }
 
 // saveCreated links the Luma event just made, on disk and even when ctx has ended, unless the

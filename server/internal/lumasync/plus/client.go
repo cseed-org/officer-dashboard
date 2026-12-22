@@ -313,6 +313,9 @@ func (c *Client) UploadCover(ctx context.Context, mime string, body []byte) (str
 	}
 	res, err := client.Do(req)
 	if err != nil {
+		if at := (*url.Error)(nil); errors.As(err, &at) {
+			err = at.Err // without the address, which is signed
+		}
 		return "", fmt.Errorf("the cover upload failed: %w", err)
 	}
 	res.Body.Close()
