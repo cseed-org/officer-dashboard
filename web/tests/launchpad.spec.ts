@@ -310,6 +310,22 @@ test('links only: the result asks to share them and does not promise email', asy
   await expect(page.locator('[data-invite-result]')).not.toContainText('on their way');
 });
 
+test('a field used as soon as the invite dialog opens keeps the focus and the text', async ({ page }) => {
+  await fakeInvites(page);
+  await page.locator('#lp-invite-dialog').evaluate((d) => {
+    new MutationObserver((_, seen) => {
+      seen.disconnect();
+      d.querySelector<HTMLElement>('[data-invite-input]')!.focus();
+    }).observe(d, { attributes: true, attributeFilter: ['open'] });
+  });
+  await page.locator('[data-invite-builders]').first().click();
+  await expect(page.locator('#lp-invite-dialog')).toBeVisible();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(page.locator('[data-invite-input]')).toBeFocused();
+  await page.keyboard.insertText('new.builder@uw.example');
+  await expect(page.locator('[data-invite-send]')).toHaveText('Invite 1 builder');
+});
+
 test('an invite sent again by email takes the old link off the Invites tab', async ({ page }) => {
   const { send, copy } = await fakeInvites(page);
   await send('Just give me the links to share');

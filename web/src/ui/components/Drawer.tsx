@@ -399,7 +399,8 @@ export function Drawer({
     const d = ref.current;
     if (!d) return;
     const html = document.documentElement;
-    const focusTitle = () => requestAnimationFrame(() => d.querySelector<HTMLElement>(`#${id}-title`)?.focus());
+    // At once: a frame later it would take the focus from a field already in use.
+    const focusTitle = () => d.querySelector<HTMLElement>(`#${id}-title`)?.focus();
     const modal = d.matches(':modal');
     if (open && !page && !modal) {
       if (d.open) {
