@@ -483,7 +483,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			news = want.beforeSwaps(e, cals, swapped)
 		}
 		send := orgSendUpdates(e, news, cur)
-		if refresh && orgEmailSet(cur.Attendees) == orgEmailSet(want.Body.Attendees) {
+		if cur == nil && orgOver(e, s.now()) || refresh && orgEmailSet(cur.Attendees) == orgEmailSet(want.Body.Attendees) {
 			send = orgcal.SendNone
 		}
 		var out orgcal.Event
@@ -612,6 +612,19 @@ func orgEnded(e store.OrgEvent, now time.Time) bool {
 		return t.AddDate(0, 0, 1).Before(now)
 	}
 	return false
+}
+
+// orgOver is orgEnded for a new invitation: a rule with UNTIL or COUNT is over after its last
+// occurrence, wherever single ones were moved.
+func orgOver(e store.OrgEvent, now time.Time) bool {
+	if e.RRule != nil && e.StartsAt != nil && (strings.Contains(*e.RRule, "UNTIL=") || strings.Contains(*e.RRule, "COUNT=")) {
+		if start, err := orgStartInZone(e); err == nil {
+			if all := orgcal.Occurrences(start, *e.RRule, "", "9999"); len(all) > 0 {
+				e.RRule, now = nil, now.Add(start.Sub(all[len(all)-1])) // compare the first one
+			}
+		}
+	}
+	return orgEnded(e, now)
 }
 
 // orgStatusChanged reports whether two answer maps differ.

@@ -13,9 +13,9 @@ This reuses the existing Google OAuth credentials, PKCE and AES-GCM token sealer
 separate user-bound state cookies and the full Calendar scope. Register
 `APP_URL/auth/org-google/callback` as an additional Google redirect URI. Status and
 disconnect (**Manage connections** only) retain local data and calendar IDs. Reconnecting the same account reuses
-its calendars; changing accounts creates four new calendars without deleting the old ones.
+its calendars, except those deleted in Google, which it creates again; changing accounts creates four new calendars without deleting the old ones.
 The status response adds `needsReconnect` (the org refresh token was revoked: connect again)
-and `lastSyncError` (the last pass failed, or a meeting is waiting to be sent again; null when healthy). Connect and disconnect
+and `lastSyncError` (the last pass failed, a calendar is missing in Google, or a meeting is waiting to be sent again; null when healthy). Connect and disconnect
 cancel a running sync pass instead of waiting for it.
 
 `GET /api/orgcal/calendars` gives every officer (and calendar:read/write tokens) two booleans,
@@ -72,7 +72,7 @@ Listed occurrences of a recurring meeting share the series id and carry their ow
 recurring); edit against the series times. A PATCH that changes a recurring master's
 `startsAt`/`endsAt` keeps the series on its original date and applies the new times of day and
 duration there, so editing from a later occurrence never drops earlier ones (locally or in
-Google). Send `"moveSeriesStart": true` to move the series' first date deliberately.
+Google). For a series lasting 24 hours or more, `endsAt` alone is the end of its first occurrence. Send `"moveSeriesStart": true` to move the series' first date deliberately.
 
 Tentative meetings use `startsAt:null` plus inclusive `tentativeFrom`/`tentativeTo` dates.
 Google receives an all-day `[Tentative]` entry, ending the day after tentativeTo. Setting a
@@ -99,14 +99,19 @@ exponential backoff from one minute to one hour. When Google or the dashboard re
 meeting (too many guests, an address Google rejects), only that meeting waits, and the pass goes
 on to the other meetings, the pulls, the officer copies and the push channels. Other failures
 still end the pass and back off the whole sync: the token, the network (an answer cut off
-halfway included), reading or saving the queue, or a calendar that can't be read or cleared. Startup/hourly retry resumes jobs;
+halfway included), reading or saving the queue, or a calendar that can't be read (except a 404, below) or cleared. Startup/hourly retry resumes jobs;
 deterministic Google IDs prevent duplicate inserts, and a push after an unconfirmed insert or
 move first looks for the copy on all four calendars. ID/etag metadata identifies later
 patches. Revision checks preserve edits committed during an in-flight send. A save that sends
 nothing (filing an invitation) moves a waiting push to the new revision and keeps its retry time.
 
 Every five minutes, paginated incremental pulls use stored sync tokens. HTTP 410 performs
-a full resync. Internal/External edits/deletes update local records; pending dashboard
+a full resync. On a 404 for one of the four calendars (deleted in Google), the pass goes on with
+the others, `lastSyncError` names it, and the calendars are read every minute until it is back. A 404 can be temporary, so only a
+person has it created again: after **Reconnect** with the same account, the callback checks the four
+calendars and creates those still missing, with their meetings. Guests of meetings that send
+invites are invited again, unless the meeting (a series: its last regular occurrence) is over. Changes made
+in Google to single occurrences are lost. Internal/External edits/deletes update local records; pending dashboard
 writes win. A queued guest list refresh isn't one: an edit or deletion made in Google meanwhile
 is kept, and the refresh emails nobody about it. Locked calendars never import source changes:
 drift queues a re-push (a push that already failed keeps its retry time) and extra Google events
@@ -131,12 +136,14 @@ a guest add waits to be sent, they arrive after it);
 cancelling it, or taking the org account off the guest list, removes it, with any guest add
 still waiting to be sent. On the dashboard,
 `PATCH /api/orgcal/events/{id}` accepts only `calendarKey` (`internal` or `external`: filed
-there locally, nothing changes in Google) and `invitees` that add people. Adding officers
+there locally, nothing changes in Google), `invitees` that add people, and `sendInvites`. Adding officers
 adds them to the organizer's event the way a guest does in Google (a PATCH of the guest list
 only, with `If-Match` and `sendUpdates=all`; only people who aren't on it yet are added), when the organizer lets guests invite others
 (`guestsCanInvite`). If they don't, the PATCH is `409`; if Google refuses later, the row
 records it and goes back to the organizer's guest list (a usage limit isn't a refusal: the
-add is retried). Removing someone is `400`, any other
+add is retried). A service token or MCP agent that adds people must send `sendInvites: true` too,
+or the PATCH is `400` (`sendInvites: false` with new people is `400` for anyone). The flag isn't
+stored. Removing someone is `400`, any other
 field `403`, and `DELETE` is `403`: decline it in Google, or ask the organizer.
 
 ## Live updates from Google
@@ -305,7 +312,8 @@ Someone with **Manage connections** connects the dedicated org Gmail once, from 
   grant is revoked at Google, best effort, unless Drive uses the same account;
   `grantKept: true` in the answer means it may remain, and the panel says where to check.
 - **Needs attention** (`needsReconnect` or `lastSyncError`): a warning with the error text and
-  **Reconnect** (the same consent link), with Disconnect still available.
+  **Reconnect** (the same consent link), with Disconnect still available. Reconnect also creates
+  a calendar deleted in Google again.
 
 Tests: `web/tests/settings-org-google.spec.ts` mocks the status for each state (a dev server has
 no org account) and checks the real status loads. Screenshots (`settings-org-google-*.png`):
