@@ -514,7 +514,7 @@ func (c *Ctx) orgEventWrite() error {
 		if e.Kind != "deadline" {
 			e.Done = false
 		}
-		if fields["rrule"] != nil && e.RRule == nil {
+		if e.RRule == nil && before.RRule != nil {
 			e.Recurrence = nil
 		}
 		if fields["startsAt"] != nil && fields["allDay"] == nil && e.StartsAt != nil {

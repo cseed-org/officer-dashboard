@@ -670,8 +670,7 @@ func orgRepeats(e store.OrgEvent) bool {
 }
 
 // orgKeepDates keeps the dates added (RDATE) and removed (EXDATE) in Google through an edit of the
-// series. When the series moves they move with its regular dates, in local time: starting a weekly
-// series two weeks later moves none of them, a day later moves all by a day.
+// series; when the series moves they move with it (orgcal.MoveDates).
 func orgKeepDates(e *store.OrgEvent, before store.OrgEvent, ruleSent bool) {
 	if len(e.Recurrence) == 0 || before.StartsAt == nil {
 		return
@@ -701,42 +700,27 @@ func orgKeepDates(e *store.OrgEvent, before store.OrgEvent, ruleSent bool) {
 	if !moved {
 		return
 	}
-	day := func(t time.Time) time.Time {
-		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+	was, now := "", ""
+	if before.RRule != nil {
+		was = *before.RRule
 	}
-	wall := func(t time.Time) time.Time {
-		return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, time.UTC)
+	if e.RRule != nil {
+		now = *e.RRule
 	}
+	added, removed := orgcal.MoveDates(from, to, was, now, orgListedDates(before, "RDATE"), orgListedDates(before, "EXDATE"))
+	name, layout := ";TZID="+to.Location().String(), "20060102T150405"
 	if e.AllDay {
-		wall = day
+		name, layout = ";VALUE=DATE", "20060102"
 	}
-	shift := wall(to).Sub(wall(from))
-	if to.After(from) && before.RRule != nil {
-		if all := orgcal.Occurrences(from, *before.RRule, "", to.AddDate(0, 0, 1).Format("2006-01-02")); len(all) > 0 {
-			shift -= day(all[len(all)-1]).Sub(day(from))
+	for i, dates := range [][]time.Time{added, removed} {
+		if len(dates) == 0 {
+			continue
 		}
-	} else if e.RRule != nil {
-		if all := orgcal.Occurrences(to, *e.RRule, "", from.AddDate(0, 0, 1).Format("2006-01-02")); len(all) > 0 {
-			shift += day(all[len(all)-1]).Sub(day(to))
+		text := []string{}
+		for _, t := range dates {
+			text = append(text, t.Format(layout))
 		}
-	}
-	for _, property := range []string{"RDATE", "EXDATE"} {
-		name, dates := property+";TZID="+to.Location().String(), []string{}
-		if e.AllDay {
-			name = property + ";VALUE=DATE"
-		}
-		for _, t := range orgListedDates(before, property) {
-			t = wall(t.In(from.Location())).Add(shift)
-			if e.AllDay {
-				dates = append(dates, t.Format("20060102"))
-				continue
-			}
-			eve := time.Date(t.Year(), t.Month(), t.Day()-1, t.Hour(), t.Minute(), t.Second(), 0, to.Location())
-			dates = append(dates, orgcal.AddDays(eve, 1).Format("20060102T150405"))
-		}
-		if len(dates) > 0 {
-			e.Recurrence = append(e.Recurrence, name+":"+strings.Join(dates, ","))
-		}
+		e.Recurrence = append(e.Recurrence, []string{"RDATE", "EXDATE"}[i]+name+":"+strings.Join(text, ","))
 	}
 }
 

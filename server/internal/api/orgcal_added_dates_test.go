@@ -25,6 +25,8 @@ func TestOrgCalendarListsAddedDates(t *testing.T) {
 		"in another zone":            {rrule: until, lines: []string{"RDATE;TZID=America/New_York:20261201T130000"}, from: "2026-10-01", want: "2026-12-01T10:00:00-08:00"},
 		"excluded again":             {rrule: until, lines: []string{"RDATE:20261201T180000Z,20261202T180000Z", "EXDATE;TZID=America/Los_Angeles:20261201T100000"}, from: "2026-10-01", want: "2026-12-02T10:00:00-08:00"},
 		"excluded in another zone":   {rrule: until, lines: []string{"RDATE:20261201T180000Z", "EXDATE;TZID=America/New_York:20261201T130000"}, from: "2026-10-01"},
+		"same clock time elsewhere":  {rrule: until, lines: []string{"EXDATE;TZID=America/New_York:20260908T100000"}, from: "2026-09-08", to: "2026-09-09", want: "2026-09-08T10:00:00-07:00"},
+		"excluded by its date":       {rrule: until, lines: []string{"EXDATE;VALUE=DATE:20260908"}, from: "2026-09-08", to: "2026-09-09"},
 		"on a regular date, twice":   {rrule: until, lines: []string{"RDATE:20260908T170000Z,20260908T170000Z"}, from: "2026-09-08", to: "2026-09-09", want: "2026-09-08T10:00:00-07:00"},
 		"without a rule":             {lines: []string{"RDATE:20261201T180000Z"}, want: "2026-09-01T10:00:00-07:00 2026-12-01T10:00:00-08:00"},
 		"without a rule, start out":  {lines: []string{"RDATE:20261201T180000Z", "EXDATE:20260901T170000Z"}, want: "2026-12-01T10:00:00-08:00"},
@@ -118,7 +120,7 @@ func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
 		return m
 	}
 	for name, c := range map[string]struct {
-		lines []string
+		lines []string // the rule first, when it is not weekly
 		patch map[string]any
 		want  []string
 	}{
@@ -135,6 +137,12 @@ func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
 			[]string{weekly, "RDATE;TZID=America/Los_Angeles:20261006T100000,20261201T100000", "EXDATE;TZID=America/Los_Angeles:20260908T100000"}},
 		"starts a week earlier": {timed, at("2026-08-25T17:00:00Z", "2026-08-25T18:00:00Z", "moveSeriesStart", true),
 			[]string{weekly, "RDATE;TZID=America/Los_Angeles:20261006T100000,20261201T100000", "EXDATE;TZID=America/Los_Angeles:20260908T100000"}},
+		"Google's own weekday rule, start on another day": {[]string{"RRULE:FREQ=MONTHLY;BYDAY=1TU", "RDATE:20261211T180000Z", "EXDATE:20261006T170000Z"}, at("2026-09-02T17:00:00Z", "2026-09-02T18:00:00Z", "moveSeriesStart", true),
+			[]string{"RRULE:FREQ=MONTHLY;BYDAY=1TU", "RDATE;TZID=America/Los_Angeles:20261211T100000", "EXDATE;TZID=America/Los_Angeles:20261006T100000"}},
+		"started again after its end": {[]string{weekly + ";UNTIL=20260915T235959Z", "RDATE:20261201T180000Z"}, at("2026-09-29T17:00:00Z", "2026-09-29T18:00:00Z", "moveSeriesStart", true, "rrule", weekly+";UNTIL=20261031T235959Z"),
+			[]string{weekly + ";UNTIL=20261031T235959Z", "RDATE;TZID=America/Los_Angeles:20261201T100000"}},
+		"monthly, into another month": {[]string{"RRULE:FREQ=MONTHLY", "RDATE:20261211T180000Z", "EXDATE:20261201T180000Z"}, at("2026-10-05T17:00:00Z", "2026-10-05T18:00:00Z", "moveSeriesStart", true),
+			[]string{"RRULE:FREQ=MONTHLY", "RDATE;TZID=America/Los_Angeles:20261215T100000", "EXDATE;TZID=America/Los_Angeles:20261205T100000"}},
 		"to all-day": {timed, at("2026-09-01", "2026-09-02", "allDay", true),
 			[]string{weekly, "RDATE;VALUE=DATE:20261006,20261201", "EXDATE;VALUE=DATE:20260908"}},
 		"all-day, repeat changed": {allDay, map[string]any{"rrule": weekly + ";COUNT=5"}, []string{weekly + ";COUNT=5", allDay[0], allDay[1]}},
@@ -146,12 +154,17 @@ func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
 			e, f := orgGoogleEnv(t)
 			body := map[string]any{"calendarKey": "internal", "title": "Weekly", "startsAt": "2026-09-01T17:00:00Z", "endsAt": "2026-09-01T18:00:00Z", "rrule": weekly,
 				"invitees": []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}}
-			if strings.Contains(c.lines[0], "VALUE=DATE") {
+			if strings.HasPrefix(c.lines[0], "RDATE;VALUE=DATE") {
 				body["startsAt"], body["endsAt"], body["allDay"] = "2026-09-01", "2026-09-02", true
 			}
 			id := e.meeting(body)
 			gid := e.orgGoogleID(id)
-			f.edit("internal", gid, func(g *orgcal.Event) { g.Recurrence = append(g.Recurrence, c.lines...) })
+			f.edit("internal", gid, func(g *orgcal.Event) {
+				if strings.HasPrefix(c.lines[0], "RRULE") {
+					g.Recurrence = nil
+				}
+				g.Recurrence = append(g.Recurrence, c.lines...)
+			})
 			e.syncOrg(6 * time.Minute)
 			was, _ := f.event("internal", gid)
 			f.clear()
@@ -173,6 +186,25 @@ func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
 				t.Error("sent again by the next sync:", n)
 			}
 		})
+	}
+}
+
+// An agent that sends back what it read of an event that repeats by added dates alone, rrule null
+// among it, keeps those dates.
+func TestOrgAgentEditKeepsDatesOfASeriesWithoutARule(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Added", "startsAt": "2026-09-01T17:00:00Z", "endsAt": "2026-09-01T18:00:00Z"})
+	gid := e.orgGoogleID(id)
+	f.edit("internal", gid, func(g *orgcal.Event) { g.Recurrence = []string{"RDATE:20270202T180000Z"} })
+	e.syncOrg(6 * time.Minute)
+	_, agent := connectAgent(t, e, "user-priya", "Claude Code")
+	body := map[string]any{"title": "Renamed", "startsAt": "2026-09-01T17:00:00Z", "endsAt": "2026-09-01T18:00:00Z", "rrule": nil}
+	if text, isError := toolCall(e, agent.str("access_token"), "orgcal_update", map[string]any{"id": id, "body": body}); isError {
+		t.Fatal(text)
+	}
+	e.srv.WaitBackground()
+	if g, _ := f.event("internal", gid); !strings.Contains(g.Summary, "Renamed") || !slices.Equal(g.Recurrence, []string{"RDATE:20270202T180000Z"}) {
+		t.Fatal(g.Summary, g.Recurrence)
 	}
 }
 

@@ -108,7 +108,7 @@ func Occurrences(start time.Time, rule, from, to string) []time.Time {
 	result := []time.Time{}
 	n := 0
 	// Each day is derived from start, so a skipped DST hour cannot shift later instances.
-	for t, day := start, 0; day < 366*200 && t.Format("2006-01-02") < to && !t.After(until) && n < count; t, day = AddDays(start, day+1), day+1 {
+	for t, day := start, 0; day < 366*200 && t.Format("2006-01-02") < to && !t.After(until) && n < count; t, day = addDays(start, day+1), day+1 {
 		match := false
 		switch fields["FREQ"] {
 		case "DAILY":
@@ -133,9 +133,9 @@ func Occurrences(start time.Time, rule, from, to string) []time.Time {
 	return result
 }
 
-// AddDays keeps start's wall time n days later. A wall time skipped by DST is read with
+// addDays keeps start's wall time n days later. A wall time skipped by DST is read with
 // the offset before the gap (RFC 5545 3.3.5), so 02:30 becomes 03:30 as in Google.
-func AddDays(start time.Time, n int) time.Time {
+func addDays(start time.Time, n int) time.Time {
 	t := start.AddDate(0, 0, n)
 	if t.Hour() == start.Hour() && t.Minute() == start.Minute() {
 		return t

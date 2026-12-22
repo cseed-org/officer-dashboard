@@ -151,7 +151,7 @@ func expandOrgEvent(e store.OrgEvent, from, to string) []store.OrgEvent {
 				continue
 			}
 			for _, d := range strings.Split(parts[1], ",") {
-				if d == t.Format("20060102T150405") || d == t.UTC().Format("20060102T150405Z") || d == t.Format("20060102") {
+				if d == t.Format("20060102") {
 					excluded = true
 				}
 			}
