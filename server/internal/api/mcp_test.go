@@ -654,9 +654,8 @@ func TestConnectedAgentsListStaysClean(t *testing.T) {
 
 func TestPurgeOAuth(t *testing.T) {
 	e := newEnv(t)
-	used := registerClient(t, e, "used")
+	registerClient(t, e, "used")
 	connectAgent(t, e, "user-priya", "kept")
-	_ = used
 	registerClient(t, e, "abandoned")
 	var before int
 	_ = e.db.R.QueryRow(`SELECT count(*) FROM oauth_clients`).Scan(&before)
