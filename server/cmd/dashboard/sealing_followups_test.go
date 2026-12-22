@@ -40,7 +40,7 @@ func TestDriveBackupRefusesAMismatchedSealingKey(t *testing.T) {
 	if err == nil {
 		_, err = drive.EnsureFolder(ctx, []string{"Backups"})
 	}
-	if err == nil || !strings.Contains(err.Error(), "token sealing key") {
+	if err == nil || !strings.Contains(err.Error(), "drive-backup stopped and wrote nothing: the token sealing key") {
 		t.Fatalf("drive-backup ran under a mismatched key: %v", err)
 	}
 	var after string

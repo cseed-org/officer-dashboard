@@ -120,6 +120,7 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client *http.Cl
 	_, cfg.Alerts = discordSenders(s, slog.Default())
 	if s.GoogleClientID != "" && s.GoogleSecret != "" {
 		cfg.Google = calendar.NewGoogle(s.GoogleClientID, s.GoogleSecret, "")
+		cfg.Google.HTTP.Timeout = time.Minute
 	}
 	if client != nil {
 		cfg.DriveHTTP = client
@@ -135,18 +136,27 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client *http.Cl
 			cfg.Files = d
 		}
 	}
-	srv := api.New(cfg)
-	// As in serve: with a token sealing key the database's tokens are not sealed with, or
-	// a check that cannot complete, no token is read or written.
-	keyErr := srv.StartGoogle(ctx)
-	drive, err := srv.Drive(ctx)
+	drive, err := api.New(cfg).Drive(ctx)
+	var noRoot *api.APIError
 	switch {
 	case err != nil && fallbackErr != nil:
 		return nil, fallbackErr
+	case errors.As(err, &noRoot):
+		return nil, fmt.Errorf("%s Or set DRIVE_ROOT_FOLDER_ID", noRoot.Message)
 	case err != nil:
 		return nil, err
-	case keyErr != nil && cfg.Files != files.Store(drive):
-		return nil, keyErr
+	}
+	// A connected account's refresh seals the new token with this key, so a key the database's
+	// tokens are not sealed with, or a check that cannot complete, stops the command first.
+	if len(s.SealingKey) > 0 && cfg.Files != files.Store(drive) {
+		match, err := db.CheckSealingKey(ctx, calendar.SealingKeyFingerprint(s.SealingKey), time.Now().UnixMilli())
+		if err != nil {
+			return nil, fmt.Errorf("drive-backup stopped and wrote nothing: the token sealing key could not be checked against the database: %w", err)
+		}
+		if !match {
+			return nil, errors.New("drive-backup stopped and wrote nothing: the token sealing key on this host does not match the one the stored Google tokens were sealed with. " +
+				"Put the original secrets/app/token-sealing-key back, or see docs/configuration.md, Token sealing key")
+		}
 	}
 	return drive, nil
 }
