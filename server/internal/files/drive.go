@@ -186,7 +186,7 @@ func NewDrive(serviceAccountJSON, rootFolderID string, client Doer) (*Drive, err
 		return nil, fmt.Errorf("GOOGLE_SERVICE_ACCOUNT_JSON: %w", err)
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+		client = defaultClient()
 	}
 	return NewDriveWithTokens(&ServiceAccountSource{Account: acct, HTTP: client}, rootFolderID, client), nil
 }
@@ -195,7 +195,7 @@ func NewDrive(serviceAccountJSON, rootFolderID string, client Doer) (*Drive, err
 // `client` may be nil for a default http client.
 func NewDriveWithTokens(tokens TokenSource, rootFolderID string, client Doer) *Drive {
 	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+		client = defaultClient()
 	}
 	return &Drive{
 		tokens: tokens, rootID: rootFolderID, http: client, base: "https://www.googleapis.com",

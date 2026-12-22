@@ -151,7 +151,7 @@ func (c *Ctx) eventDesignNeed() error {
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		e, err := w.EventByID(ctx, id)
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		viewer, err := w.UserByID(ctx, u.ID)
 		if err != nil || !viewer.Active {
