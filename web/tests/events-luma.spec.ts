@@ -53,6 +53,12 @@ for (const view of ['month&m=2030-05', 'week&w=2030-05-13']) {
   });
 }
 
+test('Event health passes over a cancelled event with registrations', async ({ page }) => {
+  const past = (id: string, day: string, over = {}) => item(id, { startsAt: `2026-05-${day}T18:00:00.000Z`, endsAt: null, metrics: { ...item('x').metrics, registered: 9 }, ...over });
+  await open(page, '', { '/api/events': () => ({ items: [past('Called off', '20', { status: 'cancelled' }), past('Held', '10')], nextCursor: null }) });
+  await expect(page.locator('#health h2')).toContainText('Held');
+});
+
 test('a calendar that could not load every page says so', async ({ page }) => {
   await open(page, '?view=month&m=2030-05', calendar(500));
   await expect(page.getByText('Events couldn’t load')).toBeVisible();
