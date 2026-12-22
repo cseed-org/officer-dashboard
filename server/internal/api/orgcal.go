@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -483,10 +484,7 @@ func (c *Ctx) orgEventWrite() error {
 			out = e
 			return q.SetOrgEventDone(ctx, *e)
 		}
-		// Unmarshal writes through existing pointers, so the audit snapshot needs its own copies.
-		before := *e
-		before.StartsAt, before.EndsAt, before.RRule = clonePtr(e.StartsAt), clonePtr(e.EndsAt), clonePtr(e.RRule)
-		before.TentativeFrom, before.TentativeTo = clonePtr(e.TentativeFrom), clonePtr(e.TentativeTo)
+		before := orgSnapshot(*e)
 		oldRule := ""
 		if e.RRule != nil {
 			oldRule = *e.RRule
@@ -703,6 +701,14 @@ func withSeries(e store.OrgEvent) store.OrgEvent {
 	if e.RRule != nil && e.StartsAt != nil {
 		e.SeriesStartsAt, e.SeriesEndsAt = clonePtr(e.StartsAt), clonePtr(e.EndsAt)
 	}
+	return e
+}
+
+// orgSnapshot is e with its own copies of what json.Unmarshal writes through: pointers and slices.
+func orgSnapshot(e store.OrgEvent) store.OrgEvent {
+	e.StartsAt, e.EndsAt, e.RRule = clonePtr(e.StartsAt), clonePtr(e.EndsAt), clonePtr(e.RRule)
+	e.TentativeFrom, e.TentativeTo = clonePtr(e.TentativeFrom), clonePtr(e.TentativeTo)
+	e.Invitees, e.Reminders = slices.Clone(e.Invitees), slices.Clone(e.Reminders)
 	return e
 }
 

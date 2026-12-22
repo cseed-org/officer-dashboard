@@ -150,6 +150,20 @@ func TestOrgAudienceCancelledEventTellsGuests(t *testing.T) {
 	}
 }
 
+// The audit entry keeps the old guests and reminders when one is swapped for another.
+func TestOrgAuditKeepsTheGuestsBeforeASwap(t *testing.T) {
+	e := newEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Swap", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "email", "ref": "old@example.org"}}, "reminders": []any{map[string]any{"method": "popup", "minutes": 10}}})
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "new@example.org"}}, "reminders": []any{map[string]any{"method": "email", "minutes": 60}}}, e.officer()))
+	const entry = ` FROM audit_log WHERE entity_id=? AND action='orgcal.saved' ORDER BY rowid DESC LIMIT 1`
+	for column, want := range map[string]string{"before_json": "old@example.org popup 10", "after_json": "new@example.org email 60"} {
+		got := e.scalar(`SELECT json_extract(`+column+`,'$.invitees[0].ref')||' '||json_extract(`+column+`,'$.reminders[0].method')||' '||json_extract(`+column+`,'$.reminders[0].minutes')`+entry, id)
+		if got != want {
+			t.Errorf("%s: %v, want %s", column, got, want)
+		}
+	}
+}
+
 func (e *testEnv) newEvent(name string) string {
 	e.t.Helper()
 	return e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": name, "startsAt": "2026-11-20T18:00:00-08:00", "location": "Room 101"}, e.officer())).str("event", "id")
