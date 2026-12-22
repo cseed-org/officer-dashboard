@@ -18,13 +18,6 @@ import (
 // loopStarted is what scripts/update waits for in the log of the backup service.
 const loopStarted = "Backup loop started."
 
-// sayStarted prints loopStarted when the loop has read its settings for the first time.
-func sayStarted(before bool) {
-	if !before {
-		fmt.Println(loopStarted)
-	}
-}
-
 // versionTimeout bounds the version check, so a hung Worker or Access delays the scheduled
 // backup by at most this (the sink client's own timeout is two minutes).
 var versionTimeout = 10 * time.Second

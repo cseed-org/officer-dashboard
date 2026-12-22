@@ -142,11 +142,13 @@ stops the app and backup service to freeze writes, and requires a fresh
 encrypted D1 snapshot plus download verification. Snapshot failure restarts the old app.
 It keeps a temporary local SQLite checkpoint, applies candidate migrations to a second
 copy, starts the candidate, and checks the real `/api/health` via `dashboard healthcheck`.
-At the first good health check the persistent image pin changes, which commits the update: the
-candidate and what was saved in it stay, whatever fails later. Then the backup service starts
+The first good health check commits the update: the candidate and what was saved in it stay,
+whatever fails later. The persistent image pin changes; if it cannot be written, the updater
+keeps the recovery marker and asks for an operator. Then the backup service starts
 on the candidate, and the updater waits up to a minute until its log says `Backup loop started.`
-(an image without that line must run for that minute without a restart). If it does not start,
-Discord says so and the updater ends with an error. Neither
+and it runs without a restart (an image without that line: for that whole minute). If not,
+Discord says so and the updater ends with an error. When that alert cannot be delivered, or is
+switched off, the marker stays: updates wait and the alert about it is repeated daily. Neither
 the tunnel nor cloudflared is replaced by this command. The site is reachable meanwhile, so what
 somebody saves between the start of the candidate and that health check is lost if the check fails.
 
@@ -554,7 +556,14 @@ is verified. Never delete the marker just to make another poll proceed.
 A marker in phase `original-ready` after an alert that the previous image is running and
 the update files could not be removed needs only step 6. Check health first; stop nothing.
 
-1. **Stop.** Disable the update timer and stop both the dashboard and backup services.
+1. **Stop.** Disable the update timer. Then, from `server/deploy`, note which image the
+   dashboard runs and whether it is `healthy`; step 3 may need it:
+
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps --no-trunc dashboard
+   ```
+
+   Stop both the dashboard and backup services.
    If this host still has the scripts of 1.0.0 or older, refresh them now
    ([step 5 of the update guide](updating.md#5-refresh-the-scripts-on-the-host)): the
    commands below need them. While the marker exists, no update can start.
@@ -570,7 +579,7 @@ the update files could not be removed needs only step 6. Check health first; sto
    | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
    | `phase` is `rolling-back` | The update failed and the restore may not have finished. Run the rollback in step 4, then use the previous image, even if `prod-image.env` pins the candidate |
    | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate. Its backup service may not have been started yet: step 5 does |
-   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have changed the live database. Run the rollback in step 4, then use the previous image |
+   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | If step 1 showed the candidate running and `healthy`, somebody may have saved changes in it, and only the pin is missing: **do not restore**, keep the candidate. Otherwise the candidate may have changed the live database: Run the rollback in step 4, then use the previous image |
    | `phase` is `started` | The candidate never opened the live database. **Do not restore.** Use the previous image |
 
 4. **Restore**, only if step 3 says so. The restore discards whatever was saved in the
@@ -605,8 +614,9 @@ the update files could not be removed needs only step 6. Check health first; sto
    interrupted later, even after the checkpoint is gone, step 3 then says not to restore
    again.
 
-5. **Start** the chosen image's services, check health and data, and make sure
-   `prod-image.env` pins that image.
+5. **Start** the chosen image's services. First make `prod-image.env` pin that image
+   (`DASHBOARD_IMAGE=<image>`; if the disk is full, free space before): Compose starts what it
+   pins. Then start both services and check health, data and the log of the backup service.
 6. **Finish.** Only after recovery is verified, copy `/data/.update-before.db` and
    `/data/.update-before.json`, those that exist, out of `/data` to a place where you keep
    private data. Do this for every marker: the `maintenance` image can be 1.1.0, whose

@@ -294,6 +294,8 @@ class UpdateTests(unittest.TestCase):
                 return '{"digest":"sha256:' + 'b' * 64 + '"}'
             if args[:3] == ['docker', 'image', 'inspect']:
                 return '1' if 'officerdashboard.' in args[5] else '0.18.0'
+            if args[:2] == ['docker', 'inspect']:
+                return 'running 0'
             if args[:2] == ['docker', 'run']:
                 return '1'
             if args[8:9] == ['config']:
@@ -335,6 +337,8 @@ class UpdateTests(unittest.TestCase):
                         return self.compose_config()
                     if 'officerdashboard.' in args[-1] or args[:2] == ['docker', 'run']:
                         return '1'
+                    if args[:2] == ['docker', 'inspect']:
+                        return 'running 0'
                     return LOOP_STARTED if args[8:9] == ['logs'] else ''
                 self.poll(image=None, command=command)
                 self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], repository + '@sha256:' + 'b' * 64)
@@ -388,7 +392,7 @@ class UpdateTests(unittest.TestCase):
         for name in ('update-recovery-required.json', 'rejected-prod-image', 'update-retry.json'):
             self.assertFalse((self.deploy / name).exists(), name)
         message, = self.alerts
-        self.assertIn('0.18.0 is live, but its backup service did not start', message)
+        self.assertIn('0.18.0 is live and stays. Its backup service did not start', message)
 
     def write_after_health(self, args, env=None, limit=None):
         result = self.run_command(args, env, limit)
@@ -408,22 +412,29 @@ class UpdateTests(unittest.TestCase):
 
     def test_backup_loop_that_never_starts_is_no_success(self):
         # `up -d` succeeds each time. An older image cannot say that its loop started.
-        for label, state in (('1', 'running 0'), ('1', 'restarting 3'), ('', 'restarting 3'), ('', 'running 3'), ('', 'exited 0')):
-            with self.subTest(label=label, state=state), patch.object(update.time, 'sleep') as sleep:
+        silent = 'cannot read backup secret file'
+        for label, state, log in (('1', 'running 0', silent), ('1', 'restarting 3', silent), ('', 'restarting 3', silent), ('', 'running 3', silent),
+                                  ('', 'exited 0', silent), ('1', 'restarting 1', LOOP_STARTED), ('1', 'exited 0', LOOP_STARTED)):
+            with self.subTest(label=label, state=state, log=log), patch.object(update.time, 'sleep') as sleep:
                 self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
-                self.db, self.backup_log, self.backup_label, self.backup_state = 'before', 'cannot read backup secret file', label, state
+                self.db, self.backup_log, self.backup_label, self.backup_state = 'before', log, label, state
                 self.alerts.clear()
                 with self.assertRaises(SystemExit):
                     self.poll(command=self.write_after_health)
                 self.assert_live_without_backups()
-                self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 60)
+                self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 60 if log == silent else 0)
 
     def test_backup_loop_that_starts_late_is_a_success(self):
-        self.backup_log = ''
-        def sleep(_):
-            self.backup_log = LOOP_STARTED
-        with patch.object(update.time, 'sleep', sleep):
-            self.poll()
+        logs = iter((subprocess.CalledProcessError(1, 'docker'), '', LOOP_STARTED))
+        def command(args, env=None, limit=None):
+            result = self.run_command(args, env, limit)
+            if args[8:9] != ['logs']:
+                return result
+            if isinstance(log := next(logs), Exception):
+                raise log
+            return log
+        with patch.object(update.time, 'sleep'):
+            self.poll(command=command)
         self.assertEqual(self.alerts, ['Production update succeeded: 0.18.0'])
 
     def test_older_image_whose_backup_container_keeps_running_is_a_success(self):
@@ -437,6 +448,71 @@ class UpdateTests(unittest.TestCase):
         self.assertIn('LABEL ' + update.LOOP_LABEL + '="1"\n', dockerfile[dockerfile.index(' AS runtime\n'):])
         self.assertEqual(update.LOOP_STARTED, LOOP_STARTED)
         self.assertIn('const loopStarted = "' + LOOP_STARTED + '"', (ROOT / 'server/cmd/dashboard-backup/version.go').read_text(encoding='utf-8'))
+
+    def test_alert_about_missing_backups_is_sent_before_the_marker_is_removed(self):
+        self.failure = 'sidecar'
+        def command(args, env=None, limit=None):
+            if 'cleanup' in args and '--leftover' not in args:
+                raise KeyboardInterrupt  # a power cut
+            return self.write_after_health(args, env, limit)
+        with self.assertRaises(KeyboardInterrupt):
+            self.poll(command=command)
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        self.assertIn('backup service did not start', self.alerts[0])
+
+    def assert_waits_for_the_operator(self):
+        """The new version runs with what was saved in it; the marker blocks and reports every later update."""
+        self.assertEqual(self.db, 'migrated + new write')
+        self.assertEqual(self.checkpoint, 'before')
+        self.assertNotIn('rollback', [self.step(args) for args, _ in self.calls])
+        self.assertEqual(self.recovery_marker()['phase'], 'candidate-started')
+        self.assertFalse((self.deploy / 'rejected-prod-image').exists())
+        self.assertIn('keep the candidate', self.recovery_decision('candidate-started', 'previous' if OLD in self.state.read_text() else 'candidate'))
+        calls = len(self.calls)
+        self.alerts.clear()
+        with self.assertRaisesRegex(RuntimeError, 'operator recovery'):
+            self.poll()
+        self.assertEqual(len(self.calls), calls)
+        self.assertIn('recovery required', self.alerts[0])
+
+    def test_undelivered_alert_about_missing_backups_keeps_the_marker(self):
+        webhook = 'DISCORD_WEBHOOK_URL=https://discord.invalid/private\n'
+        for name, contents, enabled in (('refused', webhook, True), ('missing', '', True), ('switched off', webhook, False)):
+            with self.subTest(webhook=name):
+                (self.deploy / 'dashboard.env').write_text(contents)
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.db, self.checkpoint, self.failure = 'before', None, 'sidecar'
+                with patch.object(update, 'run', self.write_after_health), patch.object(update, 'discord_enabled', return_value=enabled), patch.object(
+                        update.urllib.request, 'urlopen', side_effect=OSError('403')), patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                        self.deploy), self.assertRaises(SystemExit):
+                    update.main()
+                self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+                self.assert_waits_for_the_operator()
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def test_healthy_version_whose_pin_cannot_be_written_stays(self):
+        real = update.persist
+        for replaced, failure in ((False, None), (True, None), (False, 'sidecar')):  # replaced: only syncing the directory fails
+            with self.subTest(replaced=replaced, failure=failure):
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.db, self.checkpoint, self.failure = 'before', None, failure
+                self.alerts.clear()
+                self.calls.clear()
+                def persist(path, value, mode=None):
+                    if path != self.state or replaced:
+                        real(path, value, mode)
+                    if path == self.state:
+                        raise OSError('disk full')
+                with patch.object(update, 'persist', persist), self.assertRaises(SystemExit) as stopped:
+                    self.poll(command=self.write_after_health)
+                self.assertEqual(stopped.exception.code, 1)
+                self.assertIn((['up', '-d', '--no-deps', 'backup'], NEW), self.calls)
+                message, = self.alerts
+                self.assertIn('prod-image.env could not be written', message)
+                self.assertEqual('no backups are taken' in message, failure == 'sidecar')
+                self.assert_waits_for_the_operator()
+                (self.deploy / 'update-recovery-required.json').unlink()
 
     def test_power_cut_before_the_backup_service_starts_keeps_the_new_version(self):
         for step in (['up', '-d', '--no-deps', 'backup'], ['logs', '--no-log-prefix', 'backup']):
@@ -1217,22 +1293,6 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.recovery_marker()['phase'], 'rolling-back')
         self.assertNotIn(['up', '-d', '--no-deps', 'dashboard', 'backup'], [args for args, _ in self.calls],
                          'the previous version was started on a migrated database')
-
-    def test_rollback_phase_survives_a_candidate_pin_that_was_not_synced(self):
-        # The pin is replaced, then syncing its directory fails, and power is lost after the
-        # database is restored but before the marker says so.
-        real = update.persist
-        def persist(path, value, mode=None):
-            if 'original-ready' in value:
-                raise KeyboardInterrupt
-            real(path, value, mode)
-            if path == self.state and NEW in value:
-                raise OSError('cannot sync the deploy directory')
-        with patch.object(update, 'persist', persist), self.assertRaises(KeyboardInterrupt):
-            self.poll()
-        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
-        self.assertEqual(self.db, 'before')
-        self.assertEqual(self.recovery_marker()['phase'], 'rolling-back')
 
     def recovery_steps(self):
         steps = (ROOT / 'docs/deploy/upgrade-existing.md').read_text(encoding='utf-8')

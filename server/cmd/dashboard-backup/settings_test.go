@@ -95,7 +95,7 @@ func TestLoopContinuesBackupsWhenSettingsReadFails(t *testing.T) {
 	}
 }
 
-// scripts/update waits for the line: it must not come before the settings were read.
+// scripts/update waits for the line: a loop that ends on its settings must not print it.
 func TestLoopSaysOnceThatItStarted(t *testing.T) {
 	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "dashboard.db"))
 	stdout := os.Stdout
@@ -111,7 +111,8 @@ func TestLoopSaysOnceThatItStarted(t *testing.T) {
 		want string
 	}{
 		{[]error{diagnostic("invalid schedule")}, ""},
-		{[]error{errors.New("busy"), nil, nil}, "Backup loop started.\n"},
+		{[]error{errors.New("busy")}, "Backup loop started.\n"},
+		{[]error{nil, nil}, "Backup loop started.\n"},
 	} {
 		if err := output.Truncate(0); err != nil {
 			t.Fatal(err)

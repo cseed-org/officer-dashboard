@@ -555,16 +555,21 @@ def main():
             raise RuntimeError('health check failed')
         def start_backups():
             """Starts the new version's backup service and waits up to a minute until it says that its
-            loop runs. An older image does not say so: its container must run without a restart then."""
+            loop runs. An older image does not say so. The container must run without a restart."""
             compose('up', '-d', '--no-deps', 'backup', image=candidate)
             for _ in range(30):
-                if LOOP_STARTED in compose('logs', '--no-log-prefix', 'backup', image=candidate).splitlines():
-                    return
+                try:
+                    if LOOP_STARTED in compose('logs', '--no-log-prefix', 'backup', image=candidate).splitlines():
+                        break
+                except subprocess.CalledProcessError:
+                    pass
                 time.sleep(2)
-            says_so = run(['docker', 'image', 'inspect', candidate, '--format', '{{index .Config.Labels "' + LOOP_LABEL + '"}}']) == '1'
+            else:
+                if run(['docker', 'image', 'inspect', candidate, '--format', '{{index .Config.Labels "' + LOOP_LABEL + '"}}']) == '1':
+                    raise RuntimeError('the backup loop did not start')
             container = compose('ps', '-q', 'backup', image=candidate)
-            if says_so or run(['docker', 'inspect', container, '--format', '{{.State.Status}} {{.RestartCount}}']) != 'running 0':
-                raise RuntimeError('the backup loop did not start')
+            if run(['docker', 'inspect', container, '--format', '{{.State.Status}} {{.RestartCount}}']) != 'running 0':
+                raise RuntimeError('the backup service does not keep running')
         # The previous image must include the backup client; bootstrap upgrades are manual.
         stopped = swapped = saving = checkpoint = candidate_owned = False
         # The recovery marker, completed with the maintenance image below. The checkpoint records
@@ -631,8 +636,6 @@ def main():
             except Exception:
                 candidate_owned = stop_requested_at is None
                 raise
-            protected = True
-            persist(state, 'DASHBOARD_IMAGE=' + candidate + '\n')
         except Exception as error:
             protected = True
             survivors = stop_containers()  # the recovery needs the backup lock
@@ -684,13 +687,25 @@ def main():
                 else:
                     notify(message + retry_note, settings, 'host.update.failed')
             raise
-        # The update is committed: a rollback would now discard what was saved in the new version.
-        # The marker stays until the backup loop runs, so that a crash before is reported.
-        backups = True
+        # Healthy, so it stays: a rollback would now discard what was saved in the new version. The
+        # marker stays until the pin is written and the backup loop runs, or an alert was delivered.
+        protected = pinned = backups = True
+        try:
+            persist(state, 'DASHBOARD_IMAGE=' + candidate + '\n')
+        except Exception:
+            pinned = False
         try:
             start_backups()
         except Exception:
             backups = False
+        no_backups = '' if backups else ' Its backup service did not start, so no backups are taken.'
+        if not pinned:
+            notify(f'Production update to {candidate_version} is live and stays, but prod-image.env could not be written.{no_backups} '
+                   'Operator recovery required: follow the update recovery runbook, and do not roll back.', settings, 'host.update.blocked')
+            raise SystemExit(1)
+        if not backups and notify(f'Production update to {candidate_version} is live and stays.{no_backups} See "When an update fails" in the update guide.',
+                                  settings, 'host.backup.failed') is not True:
+            raise SystemExit(1)
         try:
             clear_transaction(marker)
             rejected.unlink(missing_ok=True)
@@ -699,8 +714,7 @@ def main():
             notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
         forget_failures(waiting)
         if not backups:
-            notify(f'Production update to {candidate_version} is live, but its backup service did not start, so no backups are taken. '
-                   'The new version stays. See "When an update fails" in the update guide.' + stop_containers(), settings, 'host.backup.failed')
+            stop_containers()
             raise SystemExit(1)
         notify('Production update succeeded: ' + candidate_version + stop_containers(), settings, 'host.update.success')
 
