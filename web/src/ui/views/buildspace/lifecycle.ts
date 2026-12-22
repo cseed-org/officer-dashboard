@@ -37,7 +37,6 @@ export function lifecycleActions(
   const out: LifecycleAction[] = [];
   if (kind === "project") {
     const builders = b.people.filter((p) => p.projectId === id).length;
-    const history = b.activity.some((a) => a.projectId === id);
     out.push(
       archived
         ? { label: "Restore project", data: "restore", run: () => void run(() => api("launchpadProjectRestore", { params: { id } }), `${record.name} restored with its builders.`) }
@@ -51,7 +50,7 @@ export function lifecycleActions(
           },
     );
     if (opts.canManageLaunchpad) {
-      const reason = builders ? "Has builders: archive it, or delete its builders first." : history ? "Has activity history: archive it instead." : undefined;
+      const reason = builders ? "Has builders: archive it, or delete its builders first." : record.lastActivityDate !== null ? "Has activity history: archive it instead." : undefined;
       out.push({
         label: "Delete project",
         data: "delete",

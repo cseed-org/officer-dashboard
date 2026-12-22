@@ -336,3 +336,15 @@ test('a resend says the new link is emailed too, for builders and mentors', asyn
   await page.locator(`tr[data-mentor="${mentor.id}"] [data-mentor-invite]`).click();
   await expect(page.getByText('If email is set up, it is emailed too.').first()).toBeVisible();
 });
+
+test('Delete project is off when its activity is on an older history page', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const register = await (await page.request.get('/api/buildspace-launchpad')).json();
+  register.people = register.people.filter((p: { projectId: string }) => p.projectId !== 'bs-moss');
+  register.activity = [];
+  register.projects.find((p: { id: string }) => p.id === 'bs-moss').lastActivityDate = '2026-01-05';
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
+  await open(page, '/buildspace-launchpad?project=bs-moss');
+  await expect(page.locator('[data-lifecycle="delete"]')).toBeDisabled();
+  await expect(page.locator('#buildspace-detail').getByText('Has activity history: archive it instead.')).toBeVisible();
+});
