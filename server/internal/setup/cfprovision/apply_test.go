@@ -320,6 +320,7 @@ func TestApplyInterruptedAfterAnyWriteIsSafeToRerun(t *testing.T) {
 		for k := 1; k <= total; k++ {
 			crashed := writes[k-1]
 			t.Run(fmt.Sprintf("%s, write %d", mode.name, k), func(t *testing.T) {
+				t.Parallel()
 				r := newRig(t, cffake.Fresh())
 				r.acct.CrashAfterWrite(k, mode.mode)
 				if _, err := r.apply(context.Background()); err == nil {
