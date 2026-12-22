@@ -1500,7 +1500,7 @@ func (q *Queries) SharedGuests(ctx context.Context, emails []string, startsAt st
 	return best, most, nil
 }
 
-// eventsOnDay lists the events on the same day in the club's zone, cancelled ones aside.
+// eventsOnDay lists the events on the same day (25 hours at most) in the club's zone, cancelled ones aside.
 func (q *Queries) eventsOnDay(ctx context.Context, startsAt string, zone *time.Location) ([]EventRef, error) {
 	start, err := luma.ParseInstant(startsAt)
 	if err != nil {
@@ -1508,7 +1508,7 @@ func (q *Queries) eventsOnDay(ctx context.Context, startsAt string, zone *time.L
 	}
 	day := start.In(zone).Format(time.DateOnly)
 	var out []EventRef
-	err = iter(q.q.QueryContext(ctx, `SELECT id, name, starts_at FROM events WHERE coalesce(starts_at,'') <> '' AND status <> 'cancelled' ORDER BY created_at, id`)).each(func(rows *sql.Rows) error {
+	err = iter(q.q.QueryContext(ctx, `SELECT id, name, starts_at FROM events WHERE coalesce(starts_at,'') <> '' AND status <> 'cancelled' AND starts_at_ms BETWEEN ? AND ? ORDER BY created_at, id`, start.Add(-25*time.Hour).UnixMilli(), start.Add(25*time.Hour).UnixMilli())).each(func(rows *sql.Rows) error {
 		var e EventRef
 		if err := rows.Scan(&e.ID, &e.Name, &e.StartsAt); err != nil {
 			return err

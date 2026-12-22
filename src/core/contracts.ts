@@ -364,7 +364,7 @@ export const OverviewResponse = z.object({
   fiscalYear: FiscalYear,
   kpis: z.object({
     upcomingEvents: z.number().int().nonnegative(),
-    /** Mean over past events in the fiscal year (one vote per event). */
+    /** Mean over past events in the fiscal year (one vote per event), without drafts, cancelled events and unknown rates. */
     avgCheckInRate: Rate,
     avgReflectionRate: Rate,
     budgetCents: NonNegCents,
@@ -376,6 +376,8 @@ export const OverviewResponse = z.object({
     pendingRequests: z.number().int().nonnegative(),
     pendingRequestsCents: NonNegCents,
   }),
+  /** Newest first: the next four events on the calendar, then the latest past ones. A past event
+   *  has no rates as a draft or cancelled, and no check-in rate without a check-in. */
   recentEvents: z.array(EventListItem).max(10),
 });
 export type OverviewResponse = z.infer<typeof OverviewResponse>;

@@ -9,7 +9,7 @@
  * On `/settings` itself opening adds nothing: there Back goes to where the person came from.
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { navigate } from '../../lib/nav';
+import { MOVING, navigate } from '../../lib/nav';
 
 const MARK = 'cseedSettings';
 export type Screen = 'list' | 'panel';
@@ -85,13 +85,13 @@ export function useSettingsHistory(asks: Asks): SettingsHistory {
   };
 
   useEffect(() => {
-    // Caught on its way down, ahead of the pop-up's own hold on the history (lib/nav.ts), which
-    // knows its form's address but not Settings' entries.
-    const onPopFirst = (e: PopStateEvent) => {
+    // Ahead of the pop-up's own hold on the history (lib/nav.ts), which knows its form's address
+    // but not Settings' entries.
+    const onPopFirst = (e: Event) => {
       if (waiting.current || !ask.current.isOpen() || typed()) return;
       const here = ask.current.popup();
       if (!here) return;
-      e.stopImmediatePropagation();
+      e.preventDefault();
       stay(here);
       led.current = location.href;
     };
@@ -132,10 +132,10 @@ export function useSettingsHistory(asks: Asks): SettingsHistory {
       setAt(entry.current.screen);
       ask.current.onMove(true);
     }
-    addEventListener('popstate', onPopFirst, true);
+    addEventListener(MOVING, onPopFirst);
     addEventListener('popstate', onPop);
     return () => {
-      removeEventListener('popstate', onPopFirst, true);
+      removeEventListener(MOVING, onPopFirst);
       removeEventListener('popstate', onPop);
     };
   }, []);

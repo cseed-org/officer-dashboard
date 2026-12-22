@@ -293,6 +293,11 @@ func TestMemberPagingPastTheFirstPageIsAudited(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(after), `"offset":50`) {
 		t.Errorf("audit row %v", after)
 	}
+	// Officers without a member row are listed, so they count as returned too.
+	r := e.mustOK(e.get("/api/members?limit=1&offset=1", e.officer()))
+	if n := e.scalar(`SELECT after_json->>'returned' FROM audit_log WHERE action = 'members.paged' AND after_json->>'offset' = 1`); len(r.list("officerRows")) != 1 || n != int64(1) {
+		t.Errorf("returned %v for %d officer rows", n, len(r.list("officerRows")))
+	}
 }
 
 // Sign-in, dev login and upload/import routes are rate limited per client IP. Behind the

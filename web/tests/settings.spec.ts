@@ -78,7 +78,7 @@ async function expectedHosting(page: Page) {
   return { count: hosted.length, checkIns: hosted.reduce((n, e) => n + e.metrics.checkedIn, 0), last: hosted[0] };
 }
 
-test('settings shows the signed-in officer\'s own hosting stats, a Discord placeholder and the tour entry', async ({ page }) => {
+test('settings shows the signed-in officer\'s own hosting stats and the tour entry', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/settings');
   await settle(page);
@@ -88,8 +88,6 @@ test('settings shows the signed-in officer\'s own hosting stats, a Discord place
   const stats = profile.locator('[data-hosting-stats]');
   await expect(stats).toContainText(`${want.count} ${want.count === 1 ? 'event' : 'events'} hosted`);
   await expect(stats).toContainText(`${want.checkIns} ${want.checkIns === 1 ? 'check-in' : 'check-ins'}`);
-  const discord = stats.getByText('Discord messages');
-  await expect(discord).toHaveText('Discord messages: coming soon');
   await expect(stats.getByRole('link', { name: want.last!.name })).toHaveAttribute('href', `/events?id=${want.last!.id}`);
   await expect(profile.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

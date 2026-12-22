@@ -84,17 +84,13 @@ export interface ProfileFormHandle {
 export function ProfileForm({
   data,
   onSaved,
-  brand = false,
   handle,
-  showSave = true,
   section,
   drawer,
 }: {
   data: ProfileResponse;
   onSaved?: (r: ProfileResponse) => void;
-  brand?: boolean;
   handle?: Ref<ProfileFormHandle>;
-  showSave?: boolean;
   /** Intake only: show one stage of the form. The other stages stay mounted, so nothing typed is lost. */
   section?: ProfileSection;
   /**
@@ -292,7 +288,7 @@ export function ProfileForm({
     <form
       {...formProps}
       id={drawer ? DRAWER_FORM : undefined}
-      class={brand ? 'onb-form' : drawer ? 'fields' : 'stack'}
+      class={section ? 'onb-form' : drawer ? 'fields' : 'stack'}
       noValidate
       data-profile-form
       onSubmit={(e) => {
@@ -421,16 +417,6 @@ export function ProfileForm({
         <p class="notice notice--negative" role="alert">
           {formError}
         </p>
-      )}
-      {showSave && !bar && !drawer && (
-        <div class="action-row">
-          <button class="btn btn--primary" type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save profile'}
-          </button>
-          <span class="small muted" role="status">
-            {saved ? 'Saved ✓' : ''}
-          </span>
-        </div>
       )}
     </form>
   );

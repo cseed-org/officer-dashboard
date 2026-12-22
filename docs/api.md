@@ -1387,7 +1387,7 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   officer activity items have `at:""`, status `tentative` and the range. Search shows a
   "Tentative <from> – <to>" subtitle. Tentative Events sort at tentativeFrom, are left out of the
   calendar feed (they appear on the org Events calendar) and of time-based stats (hosted counts,
-  last event, events summary).
+  last event). A published one counts as upcoming, on Home and Events, until its last day ends.
 
 ### Organization setup and teams
 

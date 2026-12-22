@@ -106,10 +106,8 @@ func TestDiscordMessageSettingsDefaultsAndDelivery(t *testing.T) {
 
 func TestDiscordSettingsRejectMalformedChangesAtomically(t *testing.T) {
 	e := newEnv(t)
-	for _, id := range []string{"unknown-key"} {
-		body := discordSettingsBody(map[string]bool{"request.submitted": false, id: false})
-		expectStatus(t, id, e.do("PUT", discordSettingsPath, body, e.owner()), 400)
-	}
+	body := discordSettingsBody(map[string]bool{"request.submitted": false, "unknown-key": false})
+	expectStatus(t, "unknown-key", e.do("PUT", discordSettingsPath, body, e.owner()), 400)
 	expectStatus(t, "null setting", e.do("PUT", discordSettingsPath, map[string]any{"messages": map[string]any{"request.submitted": nil}}, e.owner()), 400)
 	if n := e.scalar("SELECT count(*) FROM discord_message_settings"); n != int64(0) {
 		t.Fatal("a rejected setting was written")
