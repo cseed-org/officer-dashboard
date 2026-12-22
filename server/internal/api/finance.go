@@ -811,6 +811,9 @@ func (c *Ctx) overview() error {
 				next = append(next, it)
 			}
 		default:
+			if !live || it.Metrics.CheckedIn == 0 { // not known, not 0% (as in Analytics)
+				it.Metrics.CheckInRate, it.Metrics.ReflectionRate = nil, nil
+			}
 			past = append(past, it)
 			if fiscal.PacificDate(at) >= fyStart {
 				checkIn = append(checkIn, it.Metrics.CheckInRate)
