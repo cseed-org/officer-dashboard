@@ -9,6 +9,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,12 +54,20 @@ func insertDriveAccount(t *testing.T, db *store.DB) {
 	}
 }
 
+type fakeTransport struct{ *drivefake.Fake }
+
+func (f fakeTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f.Do(r) }
+
+func fakeHTTP(fake *drivefake.Fake) *http.Client {
+	return &http.Client{Transport: fakeTransport{fake}}
+}
+
 func TestConnectDriveUsesStoredAccount(t *testing.T) {
 	db := testDB(t)
 	insertDriveAccount(t, db)
 	fake := drivefake.New()
 	s := settings{GoogleClientID: "synthetic-client-id", GoogleSecret: testClientSecret, DriveRoot: fake.RootID}
-	drive, err := connectDrive(context.Background(), s, db, fake)
+	drive, err := connectDrive(context.Background(), s, db, fakeHTTP(fake))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +102,14 @@ func TestConnectDriveRevokedMarksDisconnected(t *testing.T) {
 	insertDriveAccount(t, db)
 	fake := drivefake.New()
 	fake.RefreshError = "invalid_grant"
-	s := settings{GoogleClientID: "synthetic-client-id", GoogleSecret: testClientSecret, DriveRoot: fake.RootID}
-	drive, err := connectDrive(context.Background(), s, db, fake)
+	alerts := 0
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		alerts++
+		_, _ = io.WriteString(w, `{"id":"1"}`)
+	}))
+	defer hook.Close()
+	s := settings{WebhookURL: hook.URL, GoogleClientID: "synthetic-client-id", GoogleSecret: testClientSecret, DriveRoot: fake.RootID}
+	drive, err := connectDrive(context.Background(), s, db, fakeHTTP(fake))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +124,9 @@ func TestConnectDriveRevokedMarksDisconnected(t *testing.T) {
 	}
 	if refresh != "" || revoked == nil {
 		t.Fatalf("account not marked disconnected: refresh=%q revoked=%v", refresh, revoked)
+	}
+	if alerts != 1 {
+		t.Fatalf("%d alerts about the revoked grant, want 1", alerts)
 	}
 }
 
@@ -127,7 +146,7 @@ func TestConnectDriveServiceAccountFallback(t *testing.T) {
 	})
 	fake := drivefake.New()
 	s := settings{ServiceAccountJSON: string(account), DriveRoot: fake.RootID}
-	drive, err := connectDrive(context.Background(), s, db, fake)
+	drive, err := connectDrive(context.Background(), s, db, fakeHTTP(fake))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,11 +160,11 @@ func TestConnectDriveServiceAccountFallback(t *testing.T) {
 	insertDriveAccount(t, db)
 	for _, s := range []settings{{}, {GoogleClientID: "synthetic-client-id"}, {GoogleSecret: testClientSecret}} {
 		s.DriveRoot = fake.RootID
-		if _, err := connectDrive(context.Background(), s, db, fake); !errors.Is(err, files.ErrNotConnected) {
+		if _, err := connectDrive(context.Background(), s, db, fakeHTTP(fake)); !errors.Is(err, files.ErrNotConnected) {
 			t.Fatalf("without a service account: %v, want ErrNotConnected", err)
 		}
 		s.ServiceAccountJSON = string(account)
-		drive, err := connectDrive(context.Background(), s, db, fake)
+		drive, err := connectDrive(context.Background(), s, db, fakeHTTP(fake))
 		if err != nil {
 			t.Fatal(err)
 		}

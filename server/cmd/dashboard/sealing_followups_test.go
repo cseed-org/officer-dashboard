@@ -36,7 +36,7 @@ func TestDriveBackupRefusesAMismatchedSealingKey(t *testing.T) {
 	}
 	fake := drivefake.New()
 	s := settings{GoogleClientID: "synthetic-client-id", GoogleSecret: testClientSecret, DriveRoot: fake.RootID, SealingKey: hostKey}
-	drive, err := connectDrive(ctx, s, db, fake)
+	drive, err := connectDrive(ctx, s, db, fakeHTTP(fake))
 	if err == nil {
 		_, err = drive.EnsureFolder(ctx, []string{"Backups"})
 	}
@@ -52,7 +52,7 @@ func TestDriveBackupRefusesAMismatchedSealingKey(t *testing.T) {
 	}
 	// The matching key works.
 	s.SealingKey = otherKey
-	drive, err = connectDrive(ctx, s, db, fake)
+	drive, err = connectDrive(ctx, s, db, fakeHTTP(fake))
 	if err != nil {
 		t.Fatal(err)
 	}
