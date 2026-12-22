@@ -110,10 +110,10 @@ func (c *Ctx) requestsList() error {
 	return nil
 }
 
-// request reads the request in the path. Drafts are private to their requester and purchase
+// request reads a request for the caller. Drafts are private to their requester and purchase
 // approvers; for anyone else one is as good as missing.
-func (c *Ctx) request(q *store.Queries) (*store.Request, error) {
-	r, err := q.RequestByID(c.Context(), c.R.PathValue("id"))
+func (c *Ctx) request(q *store.Queries, id string) (*store.Request, error) {
+	r, err := q.RequestByID(c.Context(), id)
 	if err == nil && r.Status == "draft" && r.RequesterID != c.User.ID && !c.hasIn(q, auth.ApprovePurchases) {
 		return nil, store.ErrNotFound
 	}
@@ -127,7 +127,7 @@ func (c *Ctx) requestDetail() error {
 	}
 	ctx := c.Context()
 	q := c.S.db.Read()
-	r, err := c.request(q)
+	r, err := c.request(q, c.R.PathValue("id"))
 	if err != nil {
 		return err
 	}
@@ -301,7 +301,7 @@ func (c *Ctx) requestUpdate() error {
 	ctx := c.Context()
 	var detail RequestDetail
 	err = c.officerWrite(func(w *store.Queries) error {
-		r, err := c.request(w)
+		r, err := c.request(w, c.R.PathValue("id"))
 		if err != nil {
 			return err
 		}
@@ -408,7 +408,7 @@ func (c *Ctx) requestDelete() error {
 	}
 	ctx := c.Context()
 	err = c.officerWrite(func(w *store.Queries) error {
-		r, err := c.request(w)
+		r, err := c.request(w, c.R.PathValue("id"))
 		if err != nil {
 			return err
 		}
@@ -447,7 +447,7 @@ func (c *Ctx) requestAttach() error {
 	}
 	ctx := c.Context()
 	id := c.R.PathValue("id")
-	r, err := c.request(c.S.db.Read())
+	r, err := c.request(c.S.db.Read(), id)
 	if err != nil {
 		return err
 	}
@@ -892,7 +892,7 @@ func (c *Ctx) lifecycle(action string) error {
 				return err
 			}
 		}
-		r, err := c.request(w)
+		r, err := c.request(w, c.R.PathValue("id"))
 		if err != nil {
 			return err
 		}
