@@ -76,6 +76,9 @@ extend that deadline. Reconnect the agent to start a new connection.
 - **Arguments are checked.** Unknown or missing arguments are refused with the list of valid
   ones, so request fields put next to `body` instead of inside it can never "succeed" as a
   no-op. Ids `.`/`..` and API redirects are errors.
+- **Long answers.** A tool answer over 256 KB is cut and says so. The lists page with `limit` and
+  `cursor` or `offset`. `export_members_csv` pages with `limit` and `offset`; without `limit` it
+  holds every match.
 - **Redirect URIs.** https, http on a loopback host (any port, RFC 8252), or an app scheme
   such as `cursor://`. Never `javascript:`, `data:` or `file:`. A request with an
   unregistered redirect URI gets an error page, never a redirect. One registration may list 1 to

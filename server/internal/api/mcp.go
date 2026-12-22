@@ -560,7 +560,7 @@ func (c *Ctx) mcpCall(p principal, t *mcpTool, args map[string]json.RawMessage) 
 	c.S.inner.ServeHTTP(rec, req)
 	text := rec.buf.String()
 	if rec.truncated {
-		text += "\n…(truncated: narrow the query or use limit/cursor)"
+		text += "\n…(truncated: narrow the query, or page with limit and cursor or offset)"
 	}
 	if rec.status >= 300 && rec.status < 400 {
 		return toolText(fmt.Sprintf("HTTP %d: the API redirected (%s); check the arguments", rec.status, rec.header.Get("Location")), true)

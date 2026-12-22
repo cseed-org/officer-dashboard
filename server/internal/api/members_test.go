@@ -230,6 +230,45 @@ func TestMembersExportUsesTheDirectoryOfficerFilter(t *testing.T) {
 	}
 }
 
+// Pages of an export join up to the whole list, for an agent whose answer was cut.
+func TestMembersExportPages(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.db.Write(ctx, func(q *store.Queries) error {
+		for i := range 60 {
+			if err := q.SaveMember(ctx, cloudflare.Person{ID: fmt.Sprintf("m-%02d", i), FirstName: "Ada", LastName: "X", JoinDate: "2026-01-01"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, tok := connectAgent(t, e, "user-director", "Claude Code")
+	export := func(args map[string]any) []string {
+		t.Helper()
+		text, isErr := toolCall(e, tok.str("access_token"), "export_members_csv", args)
+		if isErr {
+			t.Fatalf("export %v: %s", args, text)
+		}
+		return strings.Split(strings.TrimSuffix(text, "\r\n"), "\r\n")
+	}
+	whole := export(nil)
+	if len(whole) != 61 {
+		t.Fatalf("whole export: %d lines, want a header and 60 members", len(whole))
+	}
+	first, second := export(map[string]any{"limit": 40}), export(map[string]any{"limit": 40, "offset": 40})
+	if !slices.Equal(slices.Concat(first, second[1:]), whole) {
+		t.Errorf("pages of %d and %d lines do not join up to the whole export", len(first), len(second))
+	}
+	if rest := export(map[string]any{"offset": 58}); !slices.Equal(rest[1:], whole[59:]) {
+		t.Errorf("offset alone: %d lines, want a header and 2 members", len(rest))
+	}
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='members.exported' AND json_extract(after_json,'$.count') IN (60,40,20,2)`); n != int64(4) {
+		t.Errorf("audited exports with their row counts: %v, want 4", n)
+	}
+}
+
 // The days of "Joined today" are the club's: this sync ran at 7 pm on Nov 9 in Seattle, already Nov 10 in UTC.
 func TestMemberSignupsCountClubDays(t *testing.T) {
 	e := newEnv(t, func(cfg *Config) {

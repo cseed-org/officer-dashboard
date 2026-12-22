@@ -4055,7 +4055,7 @@
     {
       "name": "export_members_csv",
       "title": "Export members CSV",
-      "description": "Members as CSV text, with the same filters as list_members. Requires the edit_officers permission.",
+      "description": "Members as CSV text, with the same filters as list_members. Without limit it holds every match, and a long answer is cut: to page, send limit and raise offset by it until a page has fewer rows than limit. Requires the edit_officers permission.",
       "endpoint": "membersExport",
       "method": "GET",
       "path": "/api/members/export",
