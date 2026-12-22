@@ -4,7 +4,7 @@
   "internal/api Ctx.ingestLuma": 152,
   "internal/api Ctx.inviteCreate": 155,
   "internal/api Ctx.lifecycle": 177,
-  "internal/api Ctx.memberDelete": 155,
+  "internal/api Ctx.memberDelete": 152,
   "internal/api Ctx.orgEventWrite": 189,
   "internal/api Ctx.profilePut": 212,
   "internal/api Ctx.takeFromD1": 186,
@@ -21,7 +21,7 @@
   "internal/setup/cfprovision PlanApply": 322,
   "internal/setup/plan Diff": 323,
   "internal/setup/plan NewDesired": 218,
-  "internal/store Queries.AttachGuests": 169,
+  "internal/store Queries.AttachGuests": 167,
   "internal/store Queries.Erase": 177,
   "internal/store Queries.PlanErase": 397,
   "internal/store Queries.buildspace": 202

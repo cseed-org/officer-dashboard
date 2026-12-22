@@ -28,7 +28,7 @@ func TestMemberSignupISOCountsAndSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC).UnixMilli()
+	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	counts, err := db.Read().MemberSignupCounts(ctx, at)
 	if err != nil || counts["today"] != 1 || counts["last7Days"] != 1 || counts["last30Days"] != 1 || counts["members"] != 3 {
 		t.Fatalf("counts %v %v", counts, err)

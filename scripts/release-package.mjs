@@ -9,7 +9,7 @@
 //   node scripts/release-package.mjs downloads --tag vX.Y.Z < body.md > new-body.md
 //
 // Before writing anything it checks the release number (checkVersion), that no
-// image sits outside web/public, and that the package stays under the size
+// image but EXTRA_IMAGES sits outside web/public, and that the package stays under the size
 // ceiling. Links into docs/evidence, which the package leaves out, are
 // rewritten in the packaged Markdown to GitHub URLs at the release tag.
 // Node standard library only; runs on Linux, macOS and Windows.
@@ -25,8 +25,9 @@ export const NAME = 'officer-dashboard';
 export const MAX_BYTES = 15 * 1024 * 1024;
 const STABLE_TAG = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const EVIDENCE = 'docs/evidence';
-// Images and recordings may ship only from here: the pictures the app itself serves.
-const IMAGE_ALLOWLIST = ['web/public/'];
+// Images and recordings may ship only from web/public, which the app serves, and these: the README's dark logo
+// and the mock-ups' photos.
+const EXTRA_IMAGES = ['docs/images/cseed-logo-white.png', ...['buildher-tall', 'buildher-wide', 'community-tall'].map((name) => `web/design/images/brand/${name}.webp`)];
 const IMAGE = /\.(png|apng|jpe?g|gif|webp|avif|bmp|tiff?|ico|svg|heic|mp4|webm|mov)$/i;
 const EMBEDDABLE = /\.(png|apng|jpe?g|gif|webp|avif|bmp|svg|mp4|webm|mov)$/i;
 
@@ -293,9 +294,9 @@ export function buildPackage({ cwd = process.cwd(), ref, outDir, repo = DEFAULT_
     throw new Error(`${odd.length} file name(s) outside printable ASCII would be packaged: ${odd.slice(0, 20).join(', ')}${odd.length > 20 ? ', ...' : ''}. `
       + 'Some tar programs (the one built into Windows) misread such names from this package; rename the files, or export-ignore them in .gitattributes.');
   }
-  const images = files.map((file) => file.path).filter((file) => IMAGE.test(file) && !IMAGE_ALLOWLIST.some((allowed) => file.startsWith(allowed)));
+  const images = files.map((file) => file.path).filter((file) => IMAGE.test(file) && !file.startsWith('web/public/') && !EXTRA_IMAGES.includes(file));
   if (images.length) {
-    throw new Error(`${images.length} image file(s) outside ${IMAGE_ALLOWLIST.join(', ')} would be packaged: ${images.slice(0, 20).join(', ')}${images.length > 20 ? ', ...' : ''}. `
+    throw new Error(`${images.length} image file(s) outside web/public would be packaged: ${images.slice(0, 20).join(', ')}${images.length > 20 ? ', ...' : ''}. `
       + 'Add an export-ignore rule for them to .gitattributes, or move the ones the app serves under web/public.');
   }
 
