@@ -71,10 +71,9 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
     start();
     try {
       const res = await api("launchpadAccountResend", { params: { id: m.account.id } });
-      if (res.link) {
-        const ok = await copyText(res.link.url);
-        done(m, `New portal invite link for ${m.name}${ok ? " copied to your clipboard" : `: ${res.link.url}`}.`);
-      } else done(m, `A new portal invite is on its way to ${m.name}.`);
+      const { url } = res.link!;
+      const ok = await copyText(url);
+      done(m, `New portal invite link for ${m.name}${ok ? " copied to your clipboard" : `: ${url}`}.${res.emailConfigured ? " It is being emailed too." : ""}`);
     } catch (e) {
       fail(m, errorMessage(e));
     }

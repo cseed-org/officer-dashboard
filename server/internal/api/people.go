@@ -366,21 +366,13 @@ func (c *Ctx) memberChanged(ctx context.Context, q *store.Queries, before, after
 	if ch.moved, err = q.MergeAttendees(ctx, c.auditActor()); err != nil {
 		return ch, err
 	}
-	emails := func(p cloudflare.Person) (out []string) {
-		for _, e := range []*string{p.UWEmail, p.CSEmail, p.PersonalEmail} {
-			if e != nil && strings.TrimSpace(*e) != "" {
-				out = append(out, strings.ToLower(strings.TrimSpace(*e)))
-			}
-		}
-		return out
-	}
 	without := func(a, b []string) []string {
 		return slices.DeleteFunc(a, func(e string) bool { return slices.Contains(b, e) })
 	}
-	if ch.kept, err = q.EventsLeftUnder(ctx, after.ID, without(emails(before), emails(after))); err != nil {
+	if ch.kept, err = q.EventsLeftUnder(ctx, after.ID, without(personEmails(before), personEmails(after))); err != nil {
 		return ch, err
 	}
-	ch.shared, err = q.EmailsAlsoOn(ctx, after.ID, without(emails(after), emails(before)))
+	ch.shared, err = q.EmailsAlsoOn(ctx, after.ID, without(personEmails(after), personEmails(before)))
 	return ch, err
 }
 

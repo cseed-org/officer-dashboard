@@ -4,6 +4,7 @@ import { api, ApiCallError } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { AccessState, AccessSyncItem, AccessSyncStatus } from '../../lib/contracts';
 import { ACCESS_SOURCE_LABEL, ACCESS_STATE } from '../../lib/accessEmail';
+import { accessSyncAttention, accessSyncState } from '../../lib/advancedAttention';
 import { fmtDateTime } from '../../lib/format';
 import { PeopleChip } from '../components/PeopleTable';
 import { AccessTakeOverSection } from './AccessTakeOver';
@@ -33,36 +34,8 @@ const PAUSED_REASON: Record<string, string> = {
   group_missing: 'Its Access group no longer exists. Check the group ID, then resume.',
   rejected_write: 'Cloudflare refused a write. Check the group, then resume.',
   unexpected_answer: 'Cloudflare sent an unexpected answer. Check the group, then resume.',
+  internal_error: 'It stopped on an internal error. Check the server log, then resume.',
 };
-
-/**
- * The sync's state in one word and colour, the same in the panel's summary, the "Access sign-in
- * sync" row of Cloudflare connectors and the Access sync install step. Red for what the attention
- * rules count (paused, waiting for approval, failing, changed by hand, token expiring within 30 days); green when
- * it runs; grey "To do" when the sync is not configured.
- */
-export type SyncState = { key: 'off' | 'paused' | 'waiting' | 'failing' | 'drift' | 'token' | 'on'; word: string; badge: string; attention: boolean };
-export function accessSyncState(s: AccessSyncStatus): SyncState {
-  if (!s.configured) return { key: 'off', word: 'To do', badge: 'badge--neutral', attention: false };
-  if (s.paused) return { key: 'paused', word: 'Paused', badge: 'badge--negative', attention: true };
-  if (s.held || !s.started) return { key: 'waiting', word: 'Waiting for approval', badge: 'badge--negative', attention: true };
-  if (s.failing) return { key: 'failing', word: 'Failing', badge: 'badge--negative', attention: true };
-  if (s.drift) return { key: 'drift', word: 'Changed by hand', badge: 'badge--negative', attention: true };
-  if (s.token?.expiringSoon) return { key: 'token', word: 'Token expiring', badge: 'badge--negative', attention: true };
-  return { key: 'on', word: 'On', badge: 'badge--positive', attention: false };
-}
-
-/** Why the sync needs someone, in a few words each: paused, changes held, failing, changed by hand, token expiring. Empty when it does not. */
-export function accessSyncAttention(s: AccessSyncStatus | null | undefined): string[] {
-  if (!s?.configured) return [];
-  const why: string[] = [];
-  if (s.paused) why.push('paused');
-  if (s.held) why.push(s.held.plan.preview ? 'ready to start, waiting for approval' : 'changes waiting for approval');
-  if (s.failing) why.push(`failing since ${fmtDateTime(s.failingSince!)}`);
-  if (s.drift && !s.held) why.push('its group was changed in Cloudflare by hand');
-  if (s.token?.expiringSoon) why.push('its token expires within 30 days');
-  return why;
-}
 
 /**
  * The Officers page's one line when the sync needs someone (D-9/D-11): what is wrong and a link
@@ -155,7 +128,7 @@ function EmailList({ emails, label, hint, data }: { emails: string[]; label: str
 }
 
 /**
- * The Cloudflare access sync itself. Approve sign-in changes (`s.canManage`) approves, pauses and
+ * The Cloudflare access sync itself. Whoever can read it (Approve sign-in changes) approves, pauses and
  * resumes; taking over and releasing emails is for owners only, as on the server. `plain` is the
  * Settings panel: the state first, what needs someone next, and the rest in closed sections.
  * Organization setup shows all of it folded into one.
@@ -228,18 +201,14 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
           </p>
         </>
       )}
-      {syncing ? null : s.canManage ? (
-        held.approvable ? (
-          <div class="action-row">
-            <button class="btn btn--primary" disabled={busy} data-access-approve onClick={() => run(async () => { await api('accessSyncApprove', { body: { fingerprint: held.fingerprint } }); setApproved(s); })}>
-              {held.plan.preview ? 'Start syncing' : 'Approve these changes'}
-            </button>
-          </div>
-        ) : (
-          <p class="small muted">This can’t be approved: fix it in Cloudflare first.</p>
-        )
+      {syncing ? null : held.approvable ? (
+        <div class="action-row">
+          <button class="btn btn--primary" disabled={busy} data-access-approve onClick={() => run(async () => { await api('accessSyncApprove', { body: { fingerprint: held.fingerprint } }); setApproved(s); })}>
+            {held.plan.preview ? 'Start syncing' : 'Approve these changes'}
+          </button>
+        </div>
       ) : (
-        <p class="small muted">Only someone with Approve sign-in changes can approve held changes.</p>
+        <p class="small muted">This can’t be approved: fix it in Cloudflare first.</p>
       )}
     </section>
   );
@@ -253,7 +222,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
           Include rules that aren’t plain emails, such as everyone or an email domain: <strong>{plan.nonEmailRules}</strong>. Those, exclude rules, require rules and the group’s name aren’t listed here: check them in Cloudflare.
         </p>
       )}
-      {s.canManage && plan && (
+      {plan && (
         <button class="btn" disabled={busy} data-access-drift-checked onClick={() => run(() => api('accessSyncDriftChecked', { body: { fingerprint: plan.groupFingerprint } }))}>
           I have checked it
         </button>
@@ -314,17 +283,15 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
       </ul>
     </div>
   );
-  const control =
-    s.canManage &&
-    (s.paused ? (
-      <button class="btn" disabled={busy} data-access-resume onClick={() => run(() => api('accessSyncResume', {}))}>
-        Resume sync
-      </button>
-    ) : (
-      <button class="btn" disabled={busy} data-access-pause onClick={() => run(() => api('accessSyncPause', {}))}>
-        Pause sync
-      </button>
-    ));
+  const control = s.paused ? (
+    <button class="btn" disabled={busy} data-access-resume onClick={() => run(() => api('accessSyncResume', {}))}>
+      Resume sync
+    </button>
+  ) : (
+    <button class="btn" disabled={busy} data-access-pause onClick={() => run(() => api('accessSyncPause', {}))}>
+      Pause sync
+    </button>
+  );
   const failed = error ? (
     <p class="notice notice--negative" role="alert">
       {error}
@@ -381,7 +348,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
           {takeOver}
           {grants}
           {revocations}
-          {control && <div class="action-row">{control}</div>}
+          <div class="action-row">{control}</div>
           {failed}
         </div>
       </details>
@@ -407,7 +374,7 @@ function PhaseNote({ s, phase }: { s: AccessSyncStatus; phase: Phase }) {
     return (
       <p class="notice notice--attention" role="status" data-sign-in-list-waiting>
         <strong>The sign-in list is waiting for approval.</strong> New people get no one-time code until the first sync is approved.{' '}
-        {s.held ? (s.canManage ? 'Review who it would add below, then press Start syncing.' : 'Someone with Approve sign-in changes reviews it, then presses Start syncing.') : 'The preview is being prepared: refresh in a few seconds.'}
+        {s.held ? 'Review who it would add below, then press Start syncing.' : 'The preview is being prepared: refresh in a few seconds.'}
       </p>
     );
   if (phase === 'paused')

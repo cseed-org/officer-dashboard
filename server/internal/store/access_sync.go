@@ -28,11 +28,9 @@ type AccessInvite struct {
 
 // AccessMember is an access_sync_members row: an email the dashboard put in its group.
 type AccessMember struct {
-	Email     string
-	State     string // adding | added | removing | missing
-	AddedAt   *int64
-	ChangedAt int64
-	Note      *string
+	Email   string
+	State   string // adding | added | removing | missing
+	AddedAt *int64
 	// Source is where the email came from when the dashboard added it: "account" or "invite";
 	// nil for rows from before it was recorded (treated as an account's).
 	Source *string
@@ -45,7 +43,6 @@ type AccessMember struct {
 // AccessRevocation is a session revoke still to send.
 type AccessRevocation struct {
 	Email         string
-	QueuedAt      int64
 	Attempts      int
 	NextAttemptAt int64
 	LastError     *string
@@ -58,7 +55,6 @@ type AccessSyncState struct {
 	PausedReason        *string
 	GroupID             *string // the group the sync started on (the switch-on preview was approved)
 	GroupName           *string
-	GroupUpdatedAt      *string
 	GroupFingerprint    *string
 	PendingFingerprint  *string
 	DriftAt             *int64
@@ -88,11 +84,11 @@ type AccessSnapshot struct {
 	State             AccessSyncState
 }
 
-const accessStateCols = `generation,paused,paused_reason,group_id,group_name,group_updated_at,group_fingerprint,pending_fingerprint,drift_at,last_success_at,last_error,failures,failing_since,held_plan,held_reason,held_at,approved_fingerprint`
+const accessStateCols = `generation,paused,paused_reason,group_id,group_name,group_fingerprint,pending_fingerprint,drift_at,last_success_at,last_error,failures,failing_since,held_plan,held_reason,held_at,approved_fingerprint`
 
 func scanAccessState(s interface{ Scan(...any) error }) (AccessSyncState, error) {
 	var st AccessSyncState
-	err := s.Scan(&st.Generation, &st.Paused, &st.PausedReason, &st.GroupID, &st.GroupName, &st.GroupUpdatedAt, &st.GroupFingerprint, &st.PendingFingerprint, &st.DriftAt,
+	err := s.Scan(&st.Generation, &st.Paused, &st.PausedReason, &st.GroupID, &st.GroupName, &st.GroupFingerprint, &st.PendingFingerprint, &st.DriftAt,
 		&st.LastSuccessAt, &st.LastError, &st.Failures, &st.FailingSince, &st.HeldPlan, &st.HeldReason, &st.HeldAt, &st.ApprovedFingerprint)
 	return st, err
 }
@@ -189,7 +185,7 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 
 // AccessMembers lists every email the dashboard recorded as its own.
 func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT email,state,added_at,changed_at,note,source,taken_over_at,taken_over_by FROM access_sync_members ORDER BY email`)
+	rows, err := q.q.QueryContext(ctx, `SELECT email,state,added_at,source,taken_over_at,taken_over_by FROM access_sync_members ORDER BY email`)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +193,7 @@ func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
 	out := []AccessMember{}
 	for rows.Next() {
 		var m AccessMember
-		if err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.ChangedAt, &m.Note, &m.Source, &m.TakenOverAt, &m.TakenOverBy); err != nil {
+		if err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.Source, &m.TakenOverAt, &m.TakenOverBy); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -303,7 +299,7 @@ func (q *Queries) QueueAccessRevocation(ctx context.Context, email string, now i
 
 // AccessRevocations lists the queued revokes, oldest first.
 func (q *Queries) AccessRevocations(ctx context.Context) ([]AccessRevocation, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT email,queued_at,attempts,next_attempt_at,last_error FROM access_sync_revocations ORDER BY queued_at, email`)
+	rows, err := q.q.QueryContext(ctx, `SELECT email,attempts,next_attempt_at,last_error FROM access_sync_revocations ORDER BY queued_at, email`)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +307,7 @@ func (q *Queries) AccessRevocations(ctx context.Context) ([]AccessRevocation, er
 	out := []AccessRevocation{}
 	for rows.Next() {
 		var r AccessRevocation
-		if err := rows.Scan(&r.Email, &r.QueuedAt, &r.Attempts, &r.NextAttemptAt, &r.LastError); err != nil {
+		if err := rows.Scan(&r.Email, &r.Attempts, &r.NextAttemptAt, &r.LastError); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -336,7 +332,7 @@ func (q *Queries) AccessRevocationFailed(ctx context.Context, email string, next
 // field is set to NULL.
 type AccessStatePatch struct {
 	Paused                                                    *bool
-	PausedReason, GroupID, GroupName, GroupUpdatedAt          Opt[string]
+	PausedReason, GroupID, GroupName                          Opt[string]
 	GroupFingerprint, PendingFingerprint, LastError, HeldPlan Opt[string]
 	HeldReason, ApprovedFingerprint                           Opt[string]
 	DriftAt, LastSuccessAt, FailingSince, HeldAt              Opt[int64]
@@ -363,7 +359,6 @@ func (q *Queries) PatchAccessSyncState(ctx context.Context, p AccessStatePatch) 
 	add("paused_reason", p.PausedReason.Set, p.PausedReason.val())
 	add("group_id", p.GroupID.Set, p.GroupID.val())
 	add("group_name", p.GroupName.Set, p.GroupName.val())
-	add("group_updated_at", p.GroupUpdatedAt.Set, p.GroupUpdatedAt.val())
 	add("group_fingerprint", p.GroupFingerprint.Set, p.GroupFingerprint.val())
 	add("pending_fingerprint", p.PendingFingerprint.Set, p.PendingFingerprint.val())
 	add("last_error", p.LastError.Set, p.LastError.val())

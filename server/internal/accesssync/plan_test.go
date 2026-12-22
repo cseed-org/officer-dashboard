@@ -387,9 +387,8 @@ var serviceScenarios = map[string]func(t *testing.T) error{
 	},
 }
 
-// G4's "would leave the group empty" check, on its own. In a full plan G3's quarter rule
-// always holds such a pass first (removing every email is more than a quarter of them), so
-// this calls the check directly: it must hold even if the size thresholds change.
+// G4's "would leave the group empty" check, on its own: G3's quarter rule holds most such passes
+// too, so this calls the check directly. It must hold even if the size thresholds change.
 func TestG4HoldsAPassThatWouldEmptyTheGroup(t *testing.T) {
 	in := planInput()
 	p := &Plan{Removes: []Item{{Email: "a@x.org"}}, RulesAfter: 0}
@@ -399,5 +398,52 @@ func TestG4HoldsAPassThatWouldEmptyTheGroup(t *testing.T) {
 	p.RulesAfter = 1
 	if h := g4Empty(in, p); h != nil {
 		t.Fatalf("held a pass that leaves a rule: %+v", h)
+	}
+}
+
+// The setup placeholder lets nobody in, so a group left with only it counts as empty.
+func TestG4HoldsAPassThatWouldLeaveOnlyThePlaceholder(t *testing.T) {
+	build := func(emails ...string) *Plan {
+		in := planInput()
+		g := &Group{Include: []Rule{{Email: SetupPlaceholderEmail}}}
+		for _, e := range emails {
+			g.Include = append(g.Include, Rule{Email: e})
+		}
+		fp := g.Fingerprint()
+		in.Group, in.State.GroupFingerprint = g, &fp
+		delete(in.Wanted, "b@x.org")
+		for e := range in.Members {
+			if !has(emails, e) {
+				delete(in.Members, e)
+				delete(in.Wanted, e)
+			}
+		}
+		return Build(in)
+	}
+	if p := build("b@x.org"); len(p.Removes) != 1 || !has(holdsOf(p), "G4") {
+		t.Fatalf("removing the last person wasn't held: removes %v, holds %v", emailsOf(p.Removes), holdsOf(p))
+	}
+	if p := build("b@x.org", "c@x.org"); len(p.Removes) != 1 || len(p.Holds) != 0 {
+		t.Fatalf("held a pass that leaves a person: removes %v, holds %v", emailsOf(p.Removes), holdsOf(p))
+	}
+}
+
+func TestParseHeldReadsOnlyAUsablePlan(t *testing.T) {
+	str := func(s string) *string { return &s }
+	for _, raw := range []*string{nil, str(""), str("not json"), str("{}"), str(`{"plan":null,"holds":[]}`)} {
+		if h := ParseHeld(raw); h != nil {
+			t.Errorf("read %+v", h)
+		}
+	}
+	if h := ParseHeld(str(`{"plan":{"fingerprint":"f1"},"holds":[{"guard":"G3"}]}`)); h == nil || h.Plan.Fingerprint != "f1" || len(h.Holds) != 1 {
+		t.Errorf("read %+v", h)
+	}
+}
+
+// Held plans and approvals already stored are compared by this value: it must never change.
+func TestPlanFingerprintIsStable(t *testing.T) {
+	p := &Plan{Adds: []Item{{Email: "a@x.org"}, {Email: "b@x.org"}}, GroupFingerprint: "g1", Preview: true}
+	if got := planFingerprint(p); got != "fe22942915638c78095cfdd453de79f4" {
+		t.Fatalf("fingerprint = %s", got)
 	}
 }

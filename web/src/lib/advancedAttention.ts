@@ -1,5 +1,5 @@
 import type { AccessSyncStatus, SetupStatus } from './contracts';
-import { fmtDate } from './format';
+import { fmtDate, fmtDateTime } from './format';
 
 /**
  * What in Settings needs attention, worked out once and shown three ways: the red dot on the
@@ -19,8 +19,35 @@ const HREF: Record<string, string> = { 'discord-bot': '#connection-discord-bot',
 /** Install steps that are red items of their own section, not grey install steps. */
 const RED_STEPS = new Set(['backups', 'access-sync']);
 
-const syncWord = (sync: AccessSyncStatus | null) =>
-  !sync?.configured ? null : sync.paused ? 'Paused' : sync.held ? 'Waiting for approval' : sync.configured && !sync.started ? 'Waiting for approval' : sync.failing ? 'Failing' : sync.drift ? 'Changed by hand' : null;
+type SyncNeed = { key: 'paused' | 'waiting' | 'failing' | 'drift' | 'token'; word: string; why?: string };
+/** What the sync needs someone for, most pressing first. */
+function syncNeeds(s: AccessSyncStatus | null | undefined): SyncNeed[] {
+  if (!s?.configured) return [];
+  const needs: SyncNeed[] = [];
+  if (s.paused) needs.push({ key: 'paused', word: 'Paused', why: 'paused' });
+  // Not started with nothing held: the preview is still being prepared, so there is nothing to act on yet.
+  if (s.held || !s.started) needs.push({ key: 'waiting', word: 'Waiting for approval', why: s.held ? (s.held.plan.preview ? 'ready to start, waiting for approval' : 'changes waiting for approval') : undefined });
+  if (s.failing) needs.push({ key: 'failing', word: 'Failing', why: `failing since ${fmtDateTime(s.failingSince!)}` });
+  if (s.drift && !s.held) needs.push({ key: 'drift', word: 'Changed by hand', why: 'its group was changed in Cloudflare by hand' });
+  if (s.token?.expiringSoon) needs.push({ key: 'token', word: 'Token expiring', why: 'its token expires within 30 days' });
+  return needs;
+}
+
+/**
+ * The sync's state in one word and colour, the same in the panel's summary, the "Access sign-in
+ * sync" row of Cloudflare connectors and the Access sync install step. Red for what the attention
+ * rules count (paused, waiting for approval, failing, changed by hand, token expiring within 30 days); green when
+ * it runs; grey "To do" when the sync is not configured.
+ */
+export type SyncState = { key: 'off' | SyncNeed['key'] | 'on'; word: string; badge: string; attention: boolean };
+export function accessSyncState(s: AccessSyncStatus): SyncState {
+  const need = syncNeeds(s)[0];
+  if (need) return { key: need.key, word: need.word, badge: 'badge--negative', attention: true };
+  return s.configured ? { key: 'on', word: 'On', badge: 'badge--positive', attention: false } : { key: 'off', word: 'To do', badge: 'badge--neutral', attention: false };
+}
+
+/** Why the sync needs someone, in a few words each: paused, changes held, failing, changed by hand, token expiring. Empty when it does not. */
+export const accessSyncAttention = (s: AccessSyncStatus | null | undefined): string[] => syncNeeds(s).flatMap((n) => n.why ?? []);
 
 export function advancedAttention(status: SetupStatus | null | undefined, sync: AccessSyncStatus | null | undefined = null): Attention {
   const items: AttentionItem[] = [];
@@ -39,7 +66,7 @@ export function advancedAttention(status: SetupStatus | null | undefined, sync: 
   // reason is its own item; without it, the step's note stands for whichever it is. Never both.
   const token = sync?.token;
   const tokenSoon = !!(token?.expiringSoon && token.expiresOn);
-  const reason = syncWord(sync ?? null);
+  const reason = syncNeeds(sync).find((n) => n.key !== 'token')?.word;
   const syncTodo = status?.steps.find((s) => s.key === 'access-sync' && s.state === 'todo');
   if (reason || (syncTodo && !tokenSoon)) {
     items.push({ key: 'access-sync', label: 'Access sign-in sync', text: reason ? `${reason}. ${syncTodo?.detail ?? ''}`.trim() : syncTodo!.detail, href: sync ? '#sign-in-list' : '#cloudflare-access-sync' });

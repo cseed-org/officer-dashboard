@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"officerdashboard/internal/lumasync"
 	"officerdashboard/internal/lumasync/plus"
@@ -120,8 +119,8 @@ func (c *Ctx) lumaKeyPut() error {
 		return conflict("This install cannot save keys: MANAGED_SECRETS_DIR is not set. Set LUMA_API_KEY_FILE on the host instead")
 	}
 	if err := c.S.luma.SaveKey(c.Context(), key.V, c.lumaCommit(c.ownerIn, "luma.key_saved", nil, map[string]any{"key": "saved"})); err != nil {
-		if strings.HasPrefix(err.Error(), "Paste") {
-			return badRequest(err.Error())
+		if errors.Is(err, lumasync.ErrBadKey) {
+			return badRequest("Paste the API key from Luma (Calendar → Settings → Developer)")
 		}
 		return err
 	}

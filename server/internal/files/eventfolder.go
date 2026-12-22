@@ -7,18 +7,12 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"officerdashboard/internal/fiscal"
 )
 
 // EventsFolder is the top-level folder holding one folder per event.
 const EventsFolder = "Events"
-
-// eventZone dates event folders in the club's default timezone.
-var eventZone = func() *time.Location {
-	if l, err := time.LoadLocation("America/Los_Angeles"); err == nil {
-		return l
-	}
-	return time.UTC
-}()
 
 // maxEventName caps the event-name part of a folder name, in characters.
 const maxEventName = 80
@@ -36,14 +30,14 @@ func SafeName(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// EventFolderName is "<YYYY-MM-DD> <name> [<id>]", dated in the club timezone, or
+// EventFolderName is "<YYYY-MM-DD> <name> [<id>]", dated in zone (the club's), or
 // "undated <name> [<id>]" for a tentative or undated event (startsAtMs nil). The name is
 // sanitised (SafeName) and capped at 80 characters; the trailing [id] keeps the folder
 // findable when the event is renamed or moved.
-func EventFolderName(startsAtMs *int64, name, id string) string {
+func EventFolderName(startsAtMs *int64, zone *time.Location, name, id string) string {
 	date := "undated"
 	if startsAtMs != nil {
-		date = time.UnixMilli(*startsAtMs).In(eventZone).Format("2006-01-02")
+		date = time.UnixMilli(*startsAtMs).In(zone).Format("2006-01-02")
 	}
 	n := SafeName(name)
 	if r := []rune(n); len(r) > maxEventName {
@@ -57,9 +51,10 @@ func EventFolderName(startsAtMs *int64, name, id string) string {
 
 // EventFolder returns the id of the event's folder under Events/, creating it when missing.
 // The folder is found by its trailing "[<id>]", so when the event's name or date changes
-// the existing folder is renamed in place and keeps its contents.
-func EventFolder(ctx context.Context, d *Drive, startsAtMs *int64, name, id string) (string, error) {
-	want := EventFolderName(startsAtMs, name, id)
+// the existing folder is renamed in place and keeps its contents. Folders were once dated in Pacific
+// time for every club: one still named so keeps its name.
+func EventFolder(ctx context.Context, d *Drive, startsAtMs *int64, zone *time.Location, name, id string) (string, error) {
+	want := EventFolderName(startsAtMs, zone, name, id)
 	events, err := d.EnsureFolder(ctx, []string{EventsFolder})
 	if err != nil {
 		return "", err
@@ -82,6 +77,9 @@ func EventFolder(ctx context.Context, d *Drive, startsAtMs *int64, name, id stri
 	}
 	if match == nil {
 		return d.folder(ctx, want, events)
+	}
+	if match.Name == EventFolderName(startsAtMs, fiscal.Pacific, name, id) {
+		return match.ID, nil
 	}
 	if match.Name != want {
 		if err := d.RenameFolder(ctx, match.ID, want); err != nil {

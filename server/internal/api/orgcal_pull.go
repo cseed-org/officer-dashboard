@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -100,7 +101,7 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 				continue
 			} // persisted separately as occurrence overrides below
 			// The prefix and the guest list block are the dashboard's own additions on Google.
-			e.Title = stripOrgTitle(cals, cal.Key, g.Summary)
+			e.Title = cmp.Or(stripOrgTitle(cals, cal.Key, g.Summary), "(No title)")
 			e.Description = stripOrgBlock(g.Description)
 			e.Location = g.Location
 			e.DeletedAt = nil
@@ -169,7 +170,7 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 					return err
 				}
 				g.Status = "confirmed" // as every push sets it
-				if err = q.SetOrgInviteHash(ctx, e.ID, orgMaterialHash(stripOrgTitle(cals, cal.Key, g.Summary), g, orgPeopleEmails(people))); err != nil {
+				if err = q.SetOrgInviteHash(ctx, e.ID, orgMaterialHash(cmp.Or(stripOrgTitle(cals, cal.Key, g.Summary), "(No title)"), g, orgPeopleEmails(people))); err != nil {
 					return err
 				}
 			}

@@ -122,7 +122,7 @@ func (c *Ctx) orgRSVP() error {
 		return err
 	}
 	id := c.R.PathValue("id")
-	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err = c.officerWrite(func(q *store.Queries) error {
 		e, err := q.OrgEvent(c.Context(), id)
 		if err != nil {
 			return err
@@ -215,10 +215,7 @@ func (s *Server) reconcileOfficerCalendars(ctx context.Context, client orgcal.Cl
 	if !s.cfg.OrgCalendarPersonalMode {
 		return nil // hidden until its live check passes (ORG_CALENDAR_PERSONAL_MODE)
 	}
-	s.orgRunMu.Lock()
-	quota := s.orgQuotaUntil
-	s.orgRunMu.Unlock()
-	if quota.After(s.now()) {
+	if s.orgQuotaHeld() {
 		return nil
 	}
 	all, err := s.db.Read().OfficerCalendars(ctx)
@@ -244,7 +241,7 @@ func (s *Server) reconcileOfficerCalendars(ctx context.Context, client orgcal.Cl
 			c.State = "problem"
 			c.Attempts++
 			c.NextAttempt = s.now().Add(calendarBackoff(c.Attempts)).UnixMilli()
-			if orgcal.IsReason(err, "quotaExceeded") {
+			if quotaError(err) {
 				s.orgRunMu.Lock()
 				s.orgQuotaUntil = s.now().Add(time.Hour)
 				c.NextAttempt = s.orgQuotaUntil.UnixMilli()
@@ -253,7 +250,7 @@ func (s *Server) reconcileOfficerCalendars(ctx context.Context, client orgcal.Cl
 			if save := s.db.Write(ctx, func(q *store.Queries) error { return q.SaveOfficerCalendar(ctx, c) }); save != nil {
 				return save
 			}
-			if orgcal.IsReason(err, "quotaExceeded") || ctx.Err() != nil {
+			if quotaError(err) || ctx.Err() != nil {
 				return err
 			}
 			s.log.Warn("officer calendar reconcile retained for retry", "user", c.UserID)

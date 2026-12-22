@@ -36,6 +36,12 @@ func (q *Queries) recomputeAccessEmail(ctx context.Context, table, id string, en
 	return err
 }
 
+// UserByAccessEmail is the account with this sign-in email (ErrNotFound for none).
+func (q *Queries) UserByAccessEmail(ctx context.Context, email string) (*User, error) {
+	u, err := scanUser(q.q.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE access_email = ?`, email))
+	return u, notFound(err)
+}
+
 // InviteEmails are the three inputs of an invite's sign-in email.
 type InviteEmails struct {
 	SchoolEmail   *string

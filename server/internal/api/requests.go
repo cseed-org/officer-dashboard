@@ -226,7 +226,7 @@ func (c *Ctx) requestCreate() error {
 	now := c.S.now()
 	var detail RequestDetail
 	var created *store.Request
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+	err = c.officerWrite(func(w *store.Queries) error {
 		if in.NeededBy.Has() {
 			if err := c.checkNeededBy(ctx, w, u.ID, in.NeededBy.V); err != nil {
 				return err
@@ -296,7 +296,7 @@ func (c *Ctx) requestUpdate() error {
 	}
 	ctx := c.Context()
 	var detail RequestDetail
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+	err = c.officerWrite(func(w *store.Queries) error {
 		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
 		if err != nil {
 			return err
@@ -403,7 +403,7 @@ func (c *Ctx) requestDelete() error {
 		return err
 	}
 	ctx := c.Context()
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+	err = c.officerWrite(func(w *store.Queries) error {
 		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
 		if err != nil {
 			return err
@@ -872,7 +872,7 @@ func (c *Ctx) lifecycle(action string) error {
 	var detail RequestDetail
 	var after *store.Request
 	var decided bool
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+	err = c.officerWrite(func(w *store.Queries) error {
 		// Body reads may block across a demotion or deactivation. Financial writes,
 		// including leadership-only tolerance overrides, use authority at commit.
 		if action != "submit" {

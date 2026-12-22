@@ -130,8 +130,7 @@ func TestRestoreThenTurnOffEndsWithTheEmailRemovedAfterTakeOverAndApproval(t *te
 	if !has(e.heldGuards(), "G5") {
 		t.Fatalf("held = %v", e.heldGuards())
 	}
-	var h HeldPlan
-	_ = jsonUnmarshal([]byte(*e.state().HeldPlan), &h)
+	h := ParseHeld(e.state().HeldPlan)
 	if len(h.Plan.Removes) != 1 || h.Plan.Removes[0].Email != email || !h.Plan.Removes[0].TakenOver || !h.Plan.Removes[0].Account {
 		t.Fatalf("held removes = %+v", h.Plan.Removes)
 	}

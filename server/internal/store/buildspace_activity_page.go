@@ -190,10 +190,9 @@ func (q *Queries) activityPageWhere(ctx context.Context, scope string, args []an
 		cursorWhere = ` AND (a.date<? OR (a.date=? AND a.created_at<?) OR (a.date=? AND a.created_at=? AND a.id>?))`
 		historyArgs = append(historyArgs, parts[0], parts[0], at, parts[0], at, parts[2])
 	}
-	from := ` FROM buildspace_launchpad_activity a LEFT JOIN purchase_requests p ON p.id=a.purchase_id LEFT JOIN buildspace_launchpad_accounts acc ON acc.id=a.author_account_id`
 	liveArgs := append(append([]any{}, args...), p.WeekStart, p.WeekDue)
-	liveQuery := `SELECT ` + buildspaceActivityCols + `,0` + from + scope + ` AND ` + live
-	historyQuery := `SELECT ` + buildspaceActivityCols + `,1` + from + scope + ` AND NOT ` + live + cursorWhere + ` ORDER BY a.date DESC,a.created_at DESC,a.id LIMIT 201`
+	liveQuery := `SELECT ` + buildspaceActivityCols + `,0` + buildspaceActivityFrom + scope + ` AND ` + live
+	historyQuery := `SELECT ` + buildspaceActivityCols + `,1` + buildspaceActivityFrom + scope + ` AND NOT ` + live + cursorWhere + ` ORDER BY a.date DESC,a.created_at DESC,a.id LIMIT 201`
 	query := `SELECT * FROM (` + liveQuery + `) live UNION ALL SELECT * FROM (` + historyQuery + `) history`
 	queryArgs := append(liveArgs, historyArgs...)
 	var done map[string]bool

@@ -743,7 +743,7 @@ call is made.
   before the source was (no source) counts as an account's. The quarter counts at least four
   emails. Also
   held: a pass that would empty the
-  group or runs on a database with no active owner or account, and removals while the group has
+  group (or leave only the setup placeholder) or runs on a database with no active owner or account, and removals while the group has
   changed outside the dashboard (additions still go through). POST `/approve` names the held
   plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan, and lasts
   until its write to Cloudflare is verified: a failed write is retried without asking again, but if
@@ -973,7 +973,12 @@ no permission adds event powers except changing a host and marking design not ne
   with `reason: luma_import`. Reflection imports and other statuses are left alone.
 - **Cover.** `PUT /api/events/:id/cover` takes one image (content is checked against its
   type). It is stored in the database; `coverUrl` is `/api/events/:id/cover?v=<ms>` and
-  changes when the cover does. The GET answers with `nosniff` and a sandbox CSP.
+  changes when the cover does. The GET answers with `nosniff` and a sandbox CSP. Luma Plus gets a
+  new cover with the next push, a WebP one as a JPG. If the cover does not get there, the rest of
+  the event still does and `syncError` says why; the cover alone is sent again after 10
+  minutes, or only once it changes if Luma refused it or the picture is unusable. This is kept in
+  memory: after a restart it is sent again with the next push. Luma's API cannot take a cover off:
+  one removed here stays on Luma until it is changed there.
 - **Host.** New events in the UI preselect their creator as host. Once an event has a host,
   only that host or `organization_settings` can change `hostUserId` (403 otherwise), so the host's right to
   mark the event as not needing design can't be taken by another officer.
@@ -1333,8 +1338,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   GET /api/orgcal/events?from&to&cal&mine (date range, to exclusive, maximum 366 days).
   `mine=1` includes invitations to the caller and deadlines without invitees.
   OrgCalendarsResponse has `googleConnected` (org account connected and not revoked) and
-  `syncProblem` (needs reconnect, last pass failed, or a meeting is waiting to be sent again
-  after a failure); no email or error text.
+  `syncProblem` (needs reconnect, last pass failed, a calendar is missing in Google, or a
+  meeting is waiting to be sent again after a failure); no email or error text.
 - Officer or calendar:write token: POST /api/orgcal/events; PATCH/DELETE /api/orgcal/events/:id.
   Internal/External only; locked Programs/Events return 403. Responses are {event} or {ok:true}.
   `rrule` accepts `RRULE:FREQ=DAILY|WEEKLY|MONTHLY` with optional INTERVAL=1..52, BYDAY
@@ -1375,8 +1380,11 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   (revokes the grant).
   Both status responses include `redirectUri`, generated from server `APP_URL` even before
   OAuth configuration, for registration in [Google setup](deploy/google.md).
-  OrgGoogleStatus adds `needsReconnect` (revoked refresh token) and nullable `lastSyncError`.
+  OrgGoogleStatus adds `needsReconnect` (revoked refresh token) and nullable `lastSyncError`
+  (the last pass failed, a calendar is missing in Google, or a meeting is waiting to be sent again).
 - Token/MCP agent meeting writes default to sendInvites:false unless the request sets it.
+  Changing `invitees` on Events and Weekly Programs without it is 400 while their invitation emails are on.
+  `false` there also silences later changes and cancellations until somebody turns it on.
 - Event create/update accepts nullable startsAt and inclusive tentativeFrom/tentativeTo dates.
   EventListItem startsAt is an empty string for tentative events and gains nullable range fields.
   Tentative Events follow the same convention wherever an event start is returned: lookups

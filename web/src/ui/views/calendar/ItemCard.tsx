@@ -229,6 +229,7 @@ export function ItemCard({
               ? 'Weekly Programs is locked. Change sessions from the Buildspace Programs tab; who is invited is set here.'
               : 'The Events calendar is locked. Change this from the Events page; who is invited is set here. Drafts and tentative Events invite nobody until they are published with a date.'}
           </p>
+          {e.invitees.length > 0 && !e.sendInvites && <p class="oc-det-note" data-emails-off>Invitation emails are off: guests get no email about changes or a cancellation.</p>}
           {audience ? (
             <AudienceForm event={e} onCancel={() => setAudience(false)} onSaved={(saved) => (setAudience(false), onChanged?.(saved))} />
           ) : (
