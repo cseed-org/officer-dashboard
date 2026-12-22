@@ -815,7 +815,7 @@ func (c *Ctx) overview() error {
 				next = append(next, it)
 			}
 		default:
-			if !live || it.Metrics.CheckedIn == 0 { // not known, not 0% (as in Analytics)
+			if !live || it.Metrics.CheckedIn == 0 { // without check-ins the rate is not known, not 0% (as in Analytics)
 				it.Metrics.CheckInRate, it.Metrics.ReflectionRate = nil, nil
 			}
 			past = append(past, it)

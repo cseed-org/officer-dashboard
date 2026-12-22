@@ -756,6 +756,14 @@ test.describe('home', () => {
     await expect(page.locator('[data-block="kpi-upcoming"]')).toContainText('next: First');
   });
 
+  test('10-home-V001: past events without check-ins are not called missing', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    const past = { id: 'past', name: 'Past', status: 'published', startsAt: '2026-12-01T18:00:00-08:00', metrics: { checkInRate: null, reflectionRate: null } };
+    const overview = { status: 'ready', data: { kpis: { avgCheckInRate: null }, recentEvents: [past] } };
+    await mount(page, 'Kpi', { id: 'kpi-checkin', size: '1x1', me, overview });
+    await expect(page.locator('[data-block="kpi-checkin"]')).toContainText('No check-ins yet');
+  });
+
   test('10-home-V003: a draft event says so, and is neither counted nor next', async ({ page }) => {
     const items = [event('Idea', '2026-12-15T18:00:00-08:00', null, 'draft'), event('Social', '2026-12-17T18:00:00-08:00')];
     const widget = await calendar(page, items);
