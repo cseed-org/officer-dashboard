@@ -102,6 +102,8 @@ test('an event cancelled with No Luma still asks for it to be cancelled in Luma'
   };
   await open(page, '?edit=ev-1', answers);
   await page.getByRole('button', { name: /^Details/ }).click();
+  // Unfolded: until then the section is clipped, and scrolling to the box inside it moves the box mid-click.
+  await expect(page.locator('#fold-details .fold-body')).toHaveCSS('overflow', 'visible');
   await page.locator('#ev-status').selectOption('cancelled');
   await page.getByLabel('No Luma for this event').check();
   await page.getByRole('button', { name: 'Save changes' }).click();
