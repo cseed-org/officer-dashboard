@@ -360,7 +360,7 @@ func (c *Ctx) eventUpdate() error {
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
 		e, err := w.EventByID(ctx, id)
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
 		cat, err := loadCatalog(ctx, w, false)
 		if err != nil {
@@ -535,7 +535,7 @@ func (c *Ctx) eventDetail() error {
 	q := c.S.db.Read()
 	e, err := q.EventByID(ctx, c.R.PathValue("id"))
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	cat, err := loadCatalog(ctx, q, false)
 	if err != nil {
@@ -730,7 +730,7 @@ func (c *Ctx) eventCoverGet() error {
 	}
 	cov, err := c.S.db.Read().EventCover(c.Context(), c.R.PathValue("id"))
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	h := c.W.Header()
 	h.Set("Content-Type", cov.MimeType)
@@ -752,7 +752,7 @@ func (c *Ctx) eventMetrics() error {
 	q := c.S.db.Read()
 	e, err := q.EventByID(ctx, c.R.PathValue("id"))
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	guests, err := q.GuestsForChart(ctx, e.ID)
 	if err != nil {

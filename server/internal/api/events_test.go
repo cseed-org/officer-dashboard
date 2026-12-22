@@ -56,3 +56,26 @@ func TestCoverAfterPublishingGoesToLuma(t *testing.T) {
 		}
 	}
 }
+
+// 03-events-017: only a missing event is a 404.
+func TestEventReadFailureIsNotNotFound(t *testing.T) {
+	e := newEnv(t)
+	calls := []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "", nil},
+		{"PATCH", "", map[string]any{"name": "Renamed"}},
+		{"GET", "/metrics", nil},
+		{"GET", "/cover", nil},
+		{"PUT", "/design-need", map[string]any{"designNeed": "needed"}},
+	}
+	officer := e.officer()
+	for _, c := range calls {
+		expectStatus(t, "missing "+c.method+c.path, e.do(c.method, "/api/events/nope"+c.path, c.body, officer), 404)
+	}
+	e.exec(`ALTER TABLE event_covers RENAME TO event_covers_gone`)
+	for _, c := range calls {
+		expectStatus(t, "broken "+c.method+c.path, e.do(c.method, "/api/events/event-hack-night"+c.path, c.body, officer), 500)
+	}
+}
