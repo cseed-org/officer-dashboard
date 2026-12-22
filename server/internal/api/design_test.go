@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -12,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"officerdashboard/internal/store"
 )
 
 func designBody() map[string]any {
@@ -240,6 +244,16 @@ func TestDesignCommentAnswersWithTheCallersCurrentRole(t *testing.T) {
 	}))
 	if len(r.list("request", "comments")) != 1 || r.at("request", "permissions", "canDelete") != false {
 		t.Fatalf("answered with the old role: %s", r.Raw)
+	}
+}
+
+func TestDesignCallerReadFailureIsNotAnInactiveAccount(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c := &Ctx{S: e.srv, R: httptest.NewRequestWithContext(ctx, "POST", "/", nil), User: &store.User{ID: "user-priya"}}
+	if _, err := c.designCtxNow(e.db.Read()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want the failed read", err)
 	}
 }
 

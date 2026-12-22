@@ -149,7 +149,10 @@ func loadDesignCtx(ctx context.Context, q *store.Queries, viewer *store.User) (*
 // designCtxNow re-reads the caller, so a deactivation, role or team change is honoured.
 func (c *Ctx) designCtxNow(w *store.Queries) (*designCtx, error) {
 	viewer, err := w.UserByID(c.Context(), c.User.ID)
-	if err != nil || !viewer.Active {
+	if err != nil {
+		return nil, err
+	}
+	if !viewer.Active {
 		return nil, forbidden("Account inactive")
 	}
 	return loadDesignCtx(c.Context(), w, viewer)
