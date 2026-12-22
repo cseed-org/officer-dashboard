@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mockAdvanced, type Access } from './advanced-fixtures';
+import { DRIVE, mockAdvanced, type Access } from './advanced-fixtures';
 import { drawn, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
 /**
@@ -256,6 +256,21 @@ for (const query of ['drive=connected', 'orgGoogle=connected']) {
     await expect(settingsPanel(page, 'google-accounts')).toBeVisible();
   });
 }
+
+test('disconnecting Drive says when Google did not confirm it, and what to do', async ({ page }) => {
+  await mockAdvanced(page, 'owner', { overrides: {
+    '/api/settings/drive/status': { ...DRIVE, connected: true, email: 'files@example.org', storage: 'drive' },
+    '/api/settings/drive': { ...DRIVE, error: 'Google didn’t confirm that this dashboard’s access was removed. Remove it at myaccount.google.com/connections.' },
+  } });
+  await page.goto('/settings#drive');
+  const drive = page.locator('[data-drive-panel]');
+  await drive.locator('[data-drive-disconnect]').click();
+  await page.locator('[data-confirm-drive-disconnect]').click();
+  await expect(page.locator('dialog#drive-disconnect')).toBeHidden();
+  await expect(drive.locator('[data-drive="not-connected"]')).toBeVisible();
+  await expect(drive.locator('[data-drive-note]')).toContainText('disconnected');
+  await expect(drive.locator('[data-drive-warning]')).toContainText('myaccount.google.com/connections');
+});
 
 test('the unfinished-setup notice is for the owner only', async ({ page }) => {
   await mockSettings(page, 'manager', true);

@@ -58,6 +58,12 @@ export const ACCESS_SYNC = {
   token: null, noAccessEmail: 2, inviteGrants: [], canManage: true, takeOver: null,
 };
 
+export const DRIVE = {
+  redirectUri: 'https://officers.cseed.co/auth/drive-google/callback',
+  configured: true, connected: false, email: null, needsReconnect: false, rootFolderId: '', rootFromEnv: false, rootReachable: false, rootName: null,
+  sharedDrive: false, canWrite: false, storage: 'local', usage: null, error: null,
+};
+
 export async function mockAdvanced(page: Page, access: Access, { unfinished = false, overrides = {} as Record<string, unknown> } = {}) {
   const requests: string[] = [];
   const permissions = access === 'manager' ? ['manage_connections'] : access === 'approver' ? ['manage_connections', 'approve_sign_in_changes'] : [];
@@ -74,11 +80,7 @@ export async function mockAdvanced(page: Page, access: Access, { unfinished = fa
     '/api/setup/status': { integrations: INTEGRATIONS, steps: STEPS },
     '/api/settings/connections': CONNECTIONS,
     '/api/admin/access-sync': ACCESS_SYNC,
-    '/api/settings/drive/status': {
-      redirectUri: 'https://officers.cseed.co/auth/drive-google/callback',
-      configured: true, connected: false, email: null, needsReconnect: false, rootFolderId: '', rootFromEnv: false, rootReachable: false, rootName: null,
-      sharedDrive: false, canWrite: false, storage: 'local', usage: null, error: null,
-    },
+    '/api/settings/drive/status': DRIVE,
     '/api/settings/org-google/status': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'club@example.org', needsReconnect: false, lastSyncError: null, push: { enabled: true, reason: null, channels: [] }, inbox: { lastImportAt: null }, quotaLimitedUntil: null },
     ...overrides,
   };
