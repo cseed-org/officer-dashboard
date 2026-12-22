@@ -2531,7 +2531,7 @@
     {
       "name": "set_budgets",
       "title": "Set budgets",
-      "description": "Replace all budget lines of a fiscal year: start from get_budgets without fundId, or other funds lose theirs. Confirm with the officer first. Requires the approve_purchases permission.",
+      "description": "Replace all budget lines of a fiscal year. Read the budget first with get_budgets and send its version; without fundId, or other funds lose their lines. Confirm with the officer first. Requires the approve_purchases permission.",
       "endpoint": "budgetsPut",
       "method": "PUT",
       "path": "/api/finance/budgets",
@@ -2559,10 +2559,10 @@
                 "maximum": 2100
               },
               "version": {
-                "description": "The `version` these lines were edited from (GET budgets). 409 when the budget has changed since; without it, the save overwrites whatever is stored.",
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 64
+                "maxLength": 64,
+                "description": "The `version` of the budget these lines were edited from: read the budget first (GET budgets) and send its version. 400 without it, 409 when the budget has changed since; then nothing is saved."
               },
               "lines": {
                 "maxItems": 500,
@@ -2614,6 +2614,7 @@
             },
             "required": [
               "fiscalYear",
+              "version",
               "lines"
             ],
             "description": "The JSON request body."
