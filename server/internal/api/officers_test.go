@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"net/url"
 	"strings"
@@ -198,7 +197,7 @@ func TestOfficersDirectoryPhoneVisibilityAndSubteamEdits(t *testing.T) {
 		t.Error("birthday should be visible to officers")
 	}
 	dirView := e.mustOK(e.get("/api/officers", e.director()))
-	if !strings.Contains(string(dirView.Raw), `"phone":"+1206555`) || dirView.at("canManage") != true || dirView.at("canChangeRoles") != false {
+	if !strings.Contains(string(dirView.Raw), `"phone":"+1206555`) || dirView.at("canManage") != true {
 		t.Fatalf("director view %s", dirView.Raw)
 	}
 	detail := e.mustOK(e.get("/api/officers/user-priya", e.officer()))
@@ -214,8 +213,6 @@ func TestOfficersDirectoryPhoneVisibilityAndSubteamEdits(t *testing.T) {
 	expectStatus(t, "unknown subteam", e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamId": "nope"}, e.director()), 400)
 	expectStatus(t, "own subteam change", e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "01-15", "subteamId": "team-events"}, e.officer()), 403)
 }
-
-func b64(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
 
 func TestReissuedInviteLinkReplacesTheOldOne(t *testing.T) {
 	dm := &fakeDM{}

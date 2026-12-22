@@ -1,11 +1,12 @@
 # Weekly programs
 
 Generic tracks are seeded with buildspace and buildher (display name buildHER). Any officer
-can manage programs, matching Buildspace project editing. **Organization settings** adds tracks.
+can manage programs, matching Buildspace project editing. **Organization settings** adds and edits tracks.
 
 `GET /api/program-tracks` returns `{tracks}`; POST (**Organization settings**) takes `{key,name,hue}` and
 returns `{track}`. A key is 1–64 lowercase letters, digits or dashes and a hue is blue, amber, teal, coral, violet or
-green; anything else is a 400, and a key already in use a 409. `GET /api/programs` returns `{programs}` including exceptions. POST and
+green; anything else is a 400, and a key already in use a 409. PATCH `/api/program-tracks/:id` (**Organization settings**) takes `name`, `hue` or both
+and returns `{track}`; the key never changes, so a body with one is a 400. `GET /api/programs` returns `{programs}` including exceptions. POST and
 PATCH `/api/programs/:id` return `{program}` and accept:
 
 ```json
@@ -61,15 +62,16 @@ summary tiles and builder/project actions.
   (new date from today on, start, end and location, in Pacific time; an end before the start is
   the next morning) write an exception for that session; **Undo** removes it. Exception writes
   answer with the whole program, which replaces the row in place. Errors show inside the drawer.
-- **Tracks.** Officers with **Organization settings** see **Manage tracks**: add a track with a name, key and colour. The API
-  has no rename or colour change yet, and no delete.
+- **Tracks.** Officers with **Organization settings** see **Manage tracks**: add a track with a name, key and colour, or
+  **Edit** the name and colour of one. The key stays, and a track can't be deleted. A save sends only what was
+  changed, so two people can edit the name and the colour of a track at once; for the same field the last save wins.
 - A notice on the tab says programs sync to the Weekly Programs Google calendar, which is
   read-only there: changes are made on this tab.
 
 Tests: `web/tests/programs-schedule.spec.ts` unit-tests session order (moves past the next week,
 past sessions moved later, today until the end time, sessions crossing midnight, DST).
 `web/tests/programs.spec.ts` covers create, filter, skip/undo, move/undo with the new order,
-the prune warning, edit, delete, an error shown in the drawer, and an officer with **Organization settings** adding a track
+the prune warning, edit, delete, an error shown in the drawer, and an officer with **Organization settings** adding and editing a track
 (one fixed track per viewport, since tracks can't be deleted) on phone, tablet and desktop.
 Programs are deleted in `finally`. `SHOTS=programs` writes light and dark screenshots to
 `web/tmp/shots/programs/` (git-ignored); earlier ones are in [the v1.1.1 tree](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/programs).

@@ -6,6 +6,8 @@ import { request } from 'node:http';
 import { test } from 'node:test';
 import { appJwt, buildManifest, jwtClaims, main, mergeRulesetBypass, setupServer, waitForInstallation } from './setup-release-app.mjs';
 
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+
 test('manifest requests only the release permissions and a loopback callback', () => {
   assert.deepEqual(buildManifest({ org: 'cseed-org', repo: 'officer-dashboard', port: 54321 }), {
     name: 'cseed-release', url: 'https://github.com/cseed-org/officer-dashboard', public: false,
@@ -65,7 +67,6 @@ test('JWT claims allow clock skew and expire within GitHub’s ten-minute limit'
 });
 
 test('App JWT has a verifiable RS256 signature, with no private key in its claims', () => {
-  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwt = appJwt(456, privateKey, 1_800_000_000_000);
   const [header, claims, signature] = jwt.split('.');
   assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url')), { alg: 'RS256', typ: 'JWT' });
@@ -146,7 +147,6 @@ test('a missing release environment stops setup and says to create it first', as
 });
 
 test('installation polling accepts only the one intended repository and revokes its lookup token', async () => {
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const app = { id: 456, pem: privateKey };
   let clock = 0, lookups = 0, revocations = 0;
   await waitForInstallation(app, 'cseed-org', 'officer-dashboard', {

@@ -10,6 +10,7 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { copyText } from '../../lib/clipboard';
 import { personHue } from '../../lib/colors';
 import { fmtDate, fmtRange } from '../../lib/format';
 import { currentParams, setParams, useSearch } from '../../lib/nav';
@@ -91,12 +92,8 @@ export function useCopied(): [string | null, (key: string, text: string) => void
   return [
     copied,
     (key, text) => {
-      navigator.clipboard?.writeText(text).then(
-        () => setCopied(key),
-        () => {
-          /* clipboard blocked: the value is still shown in Overview */
-        },
-      );
+      // Where the clipboard is blocked, the value is still shown in Overview.
+      void copyText(text).then((ok) => ok && setCopied(key));
     },
   ];
 }

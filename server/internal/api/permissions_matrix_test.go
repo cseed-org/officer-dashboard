@@ -56,6 +56,7 @@ PUT /api/club/link-icons/notion
 POST /api/club/welcome-pictures
 PUT /api/club/welcome-pictures
 POST /api/program-tracks
+PATCH /api/program-tracks/missing
 PUT /api/buildspace-launchpad/schedule
 PUT /api/buildspace/schedule
 `},

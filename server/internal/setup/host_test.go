@@ -13,40 +13,10 @@ import (
 	"time"
 
 	"officerdashboard/internal/setup/hostfiles"
+	"officerdashboard/internal/setup/hostfiles/hostfilestest"
 )
 
-// memOwner records ownership by file identity, so tests run without root.
-type memOwner struct {
-	owned []struct {
-		info os.FileInfo
-		ids  hostfiles.IDs
-	}
-}
-
-func (o *memOwner) Chown(path string, ids hostfiles.IDs) error {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	o.owned = append(o.owned, struct {
-		info os.FileInfo
-		ids  hostfiles.IDs
-	}{info, ids})
-	return nil
-}
-
-func (o *memOwner) Owner(path string) (hostfiles.IDs, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return hostfiles.IDs{}, err
-	}
-	for i := len(o.owned) - 1; i >= 0; i-- {
-		if os.SameFile(o.owned[i].info, info) {
-			return o.owned[i].ids, nil
-		}
-	}
-	return hostfiles.Root, nil
-}
+type memOwner = hostfilestest.MemOwner
 
 const (
 	clientSecret = "SENTINEL-discord-client-secret"
@@ -248,11 +218,7 @@ func tree(t *testing.T, root string, o *memOwner) map[string]state {
 // TestHostCompleteInstallIsANoOp: run against a complete, correct install, setup reports
 // nothing to do and changes no file's bytes, mode, owner or mtime.
 func TestHostCompleteInstallIsANoOp(t *testing.T) {
-	dir := deployDir(t)
-	o := &memOwner{}
-	if r := hostCmd(t, o, freshSecrets, append([]string{"--yes", "--deploy-dir", dir, "--secrets-stdin", "--age-recipient", "age1" + strings.Repeat("q", 58)}, freshArgs...)...); r.code != 0 {
-		t.Fatalf("first run: %d %s", r.code, r.stderr)
-	}
+	dir, o := fullInstall(t)
 	before := tree(t, dir, o)
 	time.Sleep(20 * time.Millisecond)
 	for _, args := range [][]string{
@@ -363,7 +329,7 @@ func TestHostRejectsBadInput(t *testing.T) {
 	}
 }
 
-// fullInstall makes a complete install, as TestHostCompleteInstallIsANoOp does.
+// fullInstall makes a complete install.
 func fullInstall(t *testing.T) (string, *memOwner) {
 	t.Helper()
 	dir := deployDir(t)
@@ -403,20 +369,18 @@ func TestHostNeverRenamesAnExistingInstall(t *testing.T) {
 // Review F-1: an image pin, or containers and volumes Docker already has for the project
 // (--install-exists, set by scripts/setup), also mark an existing install.
 func TestHostProjectNameOnlyForANewInstall(t *testing.T) {
-	for name, prep := range map[string]func(dir string) []string{
-		"image pin": func(dir string) []string {
+	for name, prep := range map[string]func(dir string){
+		"image pin": func(dir string) {
 			os.WriteFile(filepath.Join(dir, "prod-image.env"), []byte("DASHBOARD_IMAGE=r.example/d@sha256:"+strings.Repeat("a", 64)+"\n"), 0o600)
-			return nil
 		},
-		"an existing .env": func(dir string) []string {
+		"an existing .env": func(dir string) {
 			os.WriteFile(filepath.Join(dir, ".env"), []byte("#COMPOSE_PROJECT_NAME=officer-dashboard\n"), 0o600)
-			return nil
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := deployDir(t)
-			extra := prep(dir)
-			r := hostCmd(t, &memOwner{}, "", append(append([]string{"--yes", "--deploy-dir", dir, "--compose-project-name", "club-two", "--tunnel-net", "10.250.90"}, extra...), freshArgs...)...)
+			prep(dir)
+			r := hostCmd(t, &memOwner{}, "", append([]string{"--yes", "--deploy-dir", dir, "--compose-project-name", "club-two", "--tunnel-net", "10.250.90"}, freshArgs...)...)
 			if r.code != 0 {
 				t.Fatalf("exit %d %s", r.code, r.stderr)
 			}

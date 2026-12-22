@@ -26,7 +26,7 @@ async function fixture(page: Page, { owner = false, held = [] as Permission[] } 
   const profile = { profile: null, subteams: teams, subteamLocked: true, defaultSubteams: [], emails: { schoolEmail: null, personalEmail: null, signInUses: '', locked: 'school' } };
   const responses: Record<string, unknown> = {
     '/api/subteams': { subteams: teams },
-    '/api/officers': { officers: [officer, { ...officer, id: 'owner', name: 'Morgan Hale', isOwner: true }], subteams: teams, canManage: owner || held.includes('edit_officers'), canChangeRoles: false },
+    '/api/officers': { officers: [officer, { ...officer, id: 'owner', name: 'Morgan Hale', isOwner: true }], subteams: teams, canManage: owner || held.includes('edit_officers') },
     '/api/officers/alex/activity': { stats: { eventsHosted: 0, openDesign: 0, openPurchases: 0 }, items: [] },
     '/api/officers/owner/activity': { stats: { eventsHosted: 0, openDesign: 0, openPurchases: 0 }, items: [] },
     '/api/admin/users': { users: [] },

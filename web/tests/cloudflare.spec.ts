@@ -1,9 +1,10 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import { shotsDir } from './shots';
 import { CloudflareWidget } from '../src/lib/contracts';
 
-test('the contract validates security status while preserving legacy and other widget data', () => {
+test('the contract validates security status while preserving legacy and other widget data', ({}, info) => {
+  test.skip(info.project.name !== 'desktop', 'no page: runs once');
   const widget = { id: 'traffic-security', connected: true, lastSync: 123, error: '' };
   for (const data of [null, { members: 12 }, { viewer: {} }, ...['available', 'unavailable', 'error'].map(securityEvents => ({ securityEvents, viewer: {} }))]) {
     expect(CloudflareWidget.parse({ ...widget, data }).data).toEqual(data);
@@ -11,14 +12,15 @@ test('the contract validates security status while preserving legacy and other w
   expect(CloudflareWidget.safeParse({ ...widget, data: { securityEvents: 'unknown' } }).success).toBe(false);
 });
 
-test.beforeEach(async ({ page }) => {
+async function openFixture(page: Page) {
   await page.route('**/__cloudflare', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;padding:24px"><main id="fixture" style="max-width:640px;min-height:240px"></main></body></html>' }));
   await page.goto('/__cloudflare');
-});
+}
 
 const shots = shotsDir('cloudflare');
 for (const theme of ['light', 'dark']) {
   test(`traffic survives unavailable security events (${theme})`, async ({ page }) => {
+    await openFixture(page);
     await page.evaluate(async (theme) => {
       document.documentElement.dataset.theme = theme;
       const path = '/tests/cloudflare.fixture.tsx';
@@ -47,6 +49,7 @@ for (const theme of ['light', 'dark']) {
 }
 
 test('security counts, compact unavailable state, and real failures stay distinct', async ({ page }) => {
+  await openFixture(page);
   const mount = (size: string, security: string, error = '', empty = false) => page.evaluate(async (args) => {
     const path = '/tests/cloudflare.fixture.tsx';
     (await import(/* @vite-ignore */ path)).mount(...args);
@@ -80,6 +83,7 @@ test('security counts, compact unavailable state, and real failures stay distinc
 });
 
 test('Performance at 1×1 never shows another vital as LCP', async ({ page }) => {
+  await openFixture(page);
   await page.evaluate(async () => {
     const path = '/tests/cloudflare.fixture.tsx';
     (await import(/* @vite-ignore */ path)).mount('1x1', '', '', false, 'performance');

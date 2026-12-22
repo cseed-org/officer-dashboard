@@ -12,6 +12,7 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   orgEventDelete: { method: 'DELETE', path: '/api/orgcal/events/:id' },
   programTracks: { method: 'GET', path: '/api/program-tracks' },
   programTrackCreate: { method: 'POST', path: '/api/program-tracks' },
+  programTrackUpdate: { method: 'PATCH', path: '/api/program-tracks/:id' },
   programsList: { method: 'GET', path: '/api/programs' },
   programCreate: { method: 'POST', path: '/api/programs' },
   programUpdate: { method: 'PATCH', path: '/api/programs/:id' },

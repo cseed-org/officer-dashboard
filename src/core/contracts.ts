@@ -1785,7 +1785,7 @@ export const SignInAttention = z.object({
 });
 export type SignInAttention = z.infer<typeof SignInAttention>;
 /** signInAttention is present only for leadership in the browser (never an agent). */
-export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), canChangeRoles: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
+export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
 export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
@@ -2433,6 +2433,8 @@ export const OrgEventResponse = z.object({event: OrgCalendarEvent});
 export const ProgramTrack = z.object({id: Id, key: z.string(), name: z.string(), hue: z.string()});
 export type ProgramTrack = z.infer<typeof ProgramTrack>;
 export const ProgramTrackCreateRequest = z.object({key: z.string().trim().regex(/^[a-z0-9-]{1,64}$/), name: z.string().trim().min(1).max(200), hue: z.enum(['blue','amber','teal','coral','violet','green'])});
+/** The key stays as it was created: a body with one is 400. */
+export const ProgramTrackPatchRequest = ProgramTrackCreateRequest.pick({name: true, hue: true}).partial();
 export const ProgramExceptionWriteRequest = z.object({onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable().optional(), newEndsAt: IsoDateTime.nullable().optional(), newLocation: z.string().max(500).nullable().optional()});
 export const ProgramException = z.object({programId: Id, onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable(), newEndsAt: IsoDateTime.nullable(), newLocation: z.string().nullable()});
 export type ProgramException = z.infer<typeof ProgramException>;
@@ -2487,6 +2489,7 @@ export const ENDPOINTS = {
   orgEventDelete: {method:'DELETE', path:'/api/orgcal/events/:id', auth:'officer', response:OkResponse},
   programTracks: {method:'GET', path:'/api/program-tracks', auth:'officer', response:ProgramTracksResponse},
   programTrackCreate: {method:'POST', path:'/api/program-tracks', auth: 'organization_settings', body:ProgramTrackCreateRequest, response:z.object({track:ProgramTrack})},
+  programTrackUpdate: {method:'PATCH', path:'/api/program-tracks/:id', auth: 'organization_settings', body:ProgramTrackPatchRequest, response:z.object({track:ProgramTrack})},
   programsList: {method:'GET', path:'/api/programs', auth:'officer', response:ProgramsResponse},
   programCreate: {method:'POST', path:'/api/programs', auth:'officer', body:ProgramWriteRequest, response:ProgramResponse},
   programUpdate: {method:'PATCH', path:'/api/programs/:id', auth:'officer', body:ProgramPatchRequest, response:ProgramResponse},

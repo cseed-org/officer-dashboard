@@ -17,7 +17,8 @@ import { currentParams } from "../../../lib/nav";
 import { NameLinks } from "./Cards";
 import { closeAll, pushEntry } from "./history";
 import { accessItems } from "./Invites";
-import { ACCOUNT_HUE, accountLabel, copyText } from "./launchpad";
+import { copyText } from "../../../lib/clipboard";
+import { ACCOUNT_HUE, accountLabel } from "./launchpad";
 import { trackShort } from "./model";
 
 type Preview = ResponseOf<"launchpadAutoAssignPreview">;

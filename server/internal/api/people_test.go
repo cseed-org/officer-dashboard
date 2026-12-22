@@ -2,16 +2,12 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf16"
 
-	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
 )
@@ -255,26 +251,11 @@ func TestNameMatchesWaitForAnOfficer(t *testing.T) {
 // A guest of two events joins the club: the member edit that records their address moves the
 // history and removes the attendee.
 func TestMemberEditMovesAttendeeHistory(t *testing.T) {
-	p := cloudflare.Person{ID: "m-lena", FirstName: "Lena", LastName: "T.", JoinDate: "2026-10-30"}
-	uw := "ltorres@uw.example"
-	p.UWEmail = &uw
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var b struct {
-			Params []any `json:"params"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&b)
-		email := b.Params[0].(string)
-		p.PersonalEmail = &email
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": []any{map[string]any{"success": true, "results": []any{p}}}})
-	}))
-	defer fake.Close()
-	e := newEnv(t, func(cfg *Config) {
-		client := cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
-		client.BaseURL = fake.URL
-		cfg.Cloudflare = &cfsync.Service{Client: client, DB: cfg.DB}
-	})
+	e := newEnv(t)
 	e.mustOK(e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...))
-	e.member(p.ID, p.FirstName, p.LastName, uw)
+	d1 := newFakeD1(t)
+	d1.exec(`INSERT INTO People(person_id,first_name,last_name,uw_email,join_date,agreed_to_membership_agreement) VALUES('m-lena','Lena','T.','ltorres@uw.example','2026-10-30',1)`)
+	connectD1(t, e, d1)
 	demo := e.importCSV(lumaCSV(t, "demo-day.csv"), "lumaEventId", "evt-demo", "eventName", "Demo day", "eventStartsAt", "2026-10-29T18:00:00-07:00").str("eventId")
 	lena := `SELECT count(*) FROM attendees WHERE email = 'lena.torres@mail.example'`
 	if e.scalar(lena) != int64(1) {

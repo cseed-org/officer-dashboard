@@ -93,12 +93,3 @@ export const SKIP_REASON = {
 /** Milliseconds → "Nov 3" style date (account timestamps are epoch ms). */
 export const msDate = (ms: number | null) =>
   ms === null ? "" : new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}

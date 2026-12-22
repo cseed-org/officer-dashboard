@@ -717,11 +717,9 @@ func TestConnectMakesANewLinkWhenTheFirstExpires(t *testing.T) {
 	}
 }
 
-// Review F-8: an install with the app webhook but no backup copy gets the copy, from the
-// app's file, without Discord.
-func TestConnectCopiesTheWebhookForTheBackupService(t *testing.T) {
-	h := connected(t)
-	h.tty = false // no terminal needed: nothing is asked
+// withAppWebhook gives the install an owner and the app webhook, but no backup copy.
+func withAppWebhook(t *testing.T, h *discordHarness) string {
+	t.Helper()
 	if r := hostCmd(t, h.owner, "", "--deploy-dir", h.dir, "--yes", "--owner-discord-id", "123456789012345699"); r.code != 0 {
 		t.Fatal(r.stderr)
 	}
@@ -730,6 +728,15 @@ func TestConnectCopiesTheWebhookForTheBackupService(t *testing.T) {
 		t.Fatal(r.stderr)
 	}
 	h.pasted = append(h.pasted, value)
+	return value
+}
+
+// Review F-8: an install with the app webhook but no backup copy gets the copy, from the
+// app's file, without Discord.
+func TestConnectCopiesTheWebhookForTheBackupService(t *testing.T) {
+	h := connected(t)
+	h.tty = false // no terminal needed: nothing is asked
+	value := withAppWebhook(t, h)
 	requests := len(h.f.Requests())
 	r := h.run("connect", "--deploy-dir", h.dir)
 	if r.code != 0 || !strings.Contains(r.stdout, "copying it from secrets/app/discord-webhook-url") || !strings.Contains(r.stdout, "up -d --force-recreate backup") {
@@ -896,14 +903,7 @@ func TestConnectPrintsANewLinkAfterAFailedPaste(t *testing.T) {
 func TestConnectCopiesNoBackupWebhookKeptElsewhere(t *testing.T) {
 	h := connected(t)
 	h.tty = false
-	if r := hostCmd(t, h.owner, "", "--deploy-dir", h.dir, "--yes", "--owner-discord-id", "123456789012345699"); r.code != 0 {
-		t.Fatal(r.stderr)
-	}
-	value := "https://discord.com/api/webhooks/200000000000000077/" + strings.Repeat("Wh", 20)
-	if r := hostCmd(t, h.owner, `{"discord-webhook-url":"`+value+`"}`, "--deploy-dir", h.dir, "--yes", "--secrets-stdin"); r.code != 0 {
-		t.Fatal(r.stderr)
-	}
-	h.pasted = append(h.pasted, value)
+	withAppWebhook(t, h)
 	raw := h.read("backup.env") + "DISCORD_WEBHOOK_URL_FILE=/run/secrets/backup/my-own-hook\n"
 	if err := os.WriteFile(filepath.Join(h.dir, "backup.env"), []byte(raw), 0o600); err != nil {
 		t.Fatal(err)

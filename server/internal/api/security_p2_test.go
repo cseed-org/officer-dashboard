@@ -13,8 +13,9 @@ import (
 	"officerdashboard/internal/lumasync"
 )
 
-// Exercise registrations through the real middleware stack. New private routes
-// are included automatically, rather than silently missing a static deny-list.
+// Exercise registrations through the real middleware stack. New private routes in
+// routes.go are called automatically; the exact count below is changed by hand with each
+// added or removed one, so a route that goes missing here is noticed.
 func TestP2AnonymousRouteMatrix(t *testing.T) {
 	src, err := parser.ParseFile(token.NewFileSet(), "routes.go", nil, 0)
 	if err != nil {
@@ -70,7 +71,7 @@ func TestP2AnonymousRouteMatrix(t *testing.T) {
 		}
 		return true
 	})
-	if n != 229 { // current inventory of private literal registrations, including aliases
+	if n != 230 { // current inventory of private literal registrations, including aliases
 		t.Fatalf("route enumeration unexpectedly incomplete: %d registrations", n)
 	}
 	// Mounted in server.go, not routes.go: a delivery carries Luma's signature, not a session.

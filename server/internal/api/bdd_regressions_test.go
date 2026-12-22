@@ -154,4 +154,14 @@ func TestDeletingAnAssignedMentorExplainsWhy(t *testing.T) {
 	if !strings.Contains(r.str("error", "message"), "Buildspace") {
 		t.Fatalf("message %s", r.Raw)
 	}
+	e.exec(`DELETE FROM buildspace_launchpad_mentors WHERE contact_id='bs-mentor-maya'`)
+	r = e.do("DELETE", "/api/contacts/bs-mentor-maya", nil, e.officer())
+	expectStatus(t, "mentor with check-ins", r, 409)
+	if !strings.Contains(r.str("error", "message"), "check-ins") {
+		t.Fatalf("message %s", r.Raw)
+	}
+	// Only this contact's check-ins are read: a row that cannot be read stands in for the history.
+	e.exec(`INSERT INTO buildspace_launchpad_activity(id,project_id,person_id,kind,date,body,status,source,created_at) SELECT 'unreadable',project_id,id,'absence','2026-01-01','x','resolved','manual','x' FROM buildspace_launchpad_people WHERE id='bs-person-13'`)
+	id := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "type": "speaker"}, e.officer())).str("contact", "id")
+	expectStatus(t, "contact without check-ins", e.do("DELETE", "/api/contacts/"+id, nil, e.officer()), 200)
 }
