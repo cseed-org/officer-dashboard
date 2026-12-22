@@ -320,13 +320,22 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 }
 
 // orgInboundWrite applies a PATCH to an imported invitation: it can be filed under Internal
-// or External (on the dashboard only) and officers can be added. The rest is the
-// organizer's.
+// or External (on the dashboard only) and officers can be added, which emails them: agents
+// and service tokens must ask for that with sendInvites. The rest is the organizer's.
 func (c *Ctx) orgInboundWrite(ctx context.Context, q *store.Queries, e *store.OrgEvent, fields map[string]json.RawMessage) (enqueue bool, err error) {
+	if c.Token != nil {
+		if err := q.TouchToken(ctx, c.Token.ID, c.S.nowMs()); err != nil {
+			return false, err
+		}
+	}
 	for k := range fields {
-		if k != "calendarKey" && k != "invitees" {
+		if k != "calendarKey" && k != "invitees" && k != "sendInvites" {
 			return false, forbidden("This invitation belongs to its organizer: here you can file it under Internal or External and add officers")
 		}
+	}
+	send := c.Token == nil && c.Agent == ""
+	if raw := fields["sendInvites"]; raw != nil && json.Unmarshal(raw, &send) != nil {
+		return false, badRequest("Invalid field type")
 	}
 	if raw := fields["calendarKey"]; raw != nil {
 		var key string
@@ -364,6 +373,9 @@ func (c *Ctx) orgInboundWrite(ctx context.Context, q *store.Queries, e *store.Or
 		if len(next) > len(e.Invitees) {
 			if !e.GuestsCanInvite {
 				return false, fail(409, "conflict", "The organizer doesn't let guests add people")
+			}
+			if !send {
+				return false, badRequest("Adding people to this invitation emails them: send sendInvites:true to add them")
 			}
 			enqueue = true
 		}

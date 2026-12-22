@@ -131,12 +131,14 @@ a guest add waits to be sent, they arrive after it);
 cancelling it, or taking the org account off the guest list, removes it, with any guest add
 still waiting to be sent. On the dashboard,
 `PATCH /api/orgcal/events/{id}` accepts only `calendarKey` (`internal` or `external`: filed
-there locally, nothing changes in Google) and `invitees` that add people. Adding officers
+there locally, nothing changes in Google), `invitees` that add people, and `sendInvites`. Adding officers
 adds them to the organizer's event the way a guest does in Google (a PATCH of the guest list
 only, with `If-Match` and `sendUpdates=all`; only people who aren't on it yet are added), when the organizer lets guests invite others
 (`guestsCanInvite`). If they don't, the PATCH is `409`; if Google refuses later, the row
 records it and goes back to the organizer's guest list (a usage limit isn't a refusal: the
-add is retried). Removing someone is `400`, any other
+add is retried). A service token or MCP agent that adds people must send `sendInvites: true` too,
+or the PATCH is `400` (`sendInvites: false` with new people is `400` for anyone). The flag isn't
+stored. Removing someone is `400`, any other
 field `403`, and `DELETE` is `403`: decline it in Google, or ask the organizer.
 
 ## Live updates from Google
