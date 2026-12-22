@@ -579,13 +579,15 @@ function InviteEditDialog({ me, invite, subteams, officers, onClose, onSaved }: 
       return;
     }
     // The email can be changed, never removed. An invite from before it was required may
-    // have none: then it has to be given before anything else is saved.
-    if (!emailLocked && (!schoolEmail.trim() || !isEmail(schoolEmail.trim()))) {
-      setErrors({ schoolEmail: schoolEmail.trim() ? 'That isn’t an email address' : SCHOOL_EMAIL_REQUIRED });
+    // have none: then it has to be given before anything else is saved. One kept as it is stands.
+    const school = normalizeAccessEmail(schoolEmail);
+    const personal = normalizeAccessEmail(personalEmail);
+    if (!emailLocked && (!school || (school !== invite.schoolEmail && !isEmail(school)))) {
+      setErrors({ schoolEmail: school ? 'That isn’t an email address' : SCHOOL_EMAIL_REQUIRED });
       document.getElementById('inv-edit-school')?.focus();
       return;
     }
-    if (!emailLocked && personalEmail.trim() && !isEmail(personalEmail.trim())) {
+    if (!emailLocked && personal && personal !== invite.personalEmail && !isEmail(personal)) {
       setErrors({ personalEmail: 'That isn’t an email address' });
       document.getElementById('inv-edit-personal')?.focus();
       return;
@@ -601,8 +603,6 @@ function InviteEditDialog({ me, invite, subteams, officers, onClose, onSaved }: 
     try {
       // Each email is sent only when it changed, so saving a name never puts back an email
       // another editor changed since this list loaded.
-      const school = normalizeAccessEmail(schoolEmail);
-      const personal = normalizeAccessEmail(personalEmail);
       const changes = emailLocked
         ? {}
         : {
@@ -937,11 +937,11 @@ function OfficerDrawer({
   const [copied, copyText] = useCopied();
   /** The fields as last loaded or saved: one that differs was changed here. */
   const [base, setBase] = useState(() => manageValues(null));
-  // The list came again, perhaps while someone types: only fields not changed here take its values.
+  // The list came again, perhaps while someone types: only fields not changed here take its values, and of the teams both changes count.
   useEffect(() => {
     const now = manageValues(officer);
-    const edits = (v: typeof typed) => Object.fromEntries(Object.entries(v).filter(([k, x]) => (k === 'team' ? !sameTeamIds(v.team, base.team) : x !== base[k as keyof typeof v])));
-    setTyped((v) => (base.id === now.id ? { ...now, ...edits(v) } : now));
+    const edits = (v: typeof typed) => Object.fromEntries(Object.entries(v).filter(([k, x]) => x !== base[k as keyof typeof v]));
+    setTyped((v) => (base.id !== now.id ? now : { ...now, ...edits(v), team: [...new Set([...now.team, ...v.team])].filter((id) => !base.team.includes(id) || (now.team.includes(id) && v.team.includes(id))) }));
     setBase(now);
   }, [officer]);
   // Someone without Edit officers gets nobody's phone in the list: their own comes from their profile.
@@ -989,7 +989,7 @@ function OfficerDrawer({
   const emailsChanged = schoolChanged || personalChanged || usePersonal !== base.usePersonal;
   const saveAccess = async () => {
     if (!o) return;
-    if ((nextSchool && !isEmail(nextSchool)) || (nextPersonal && !isEmail(nextPersonal))) {
+    if ((schoolChanged && nextSchool && !isEmail(nextSchool)) || (personalChanged && nextPersonal && !isEmail(nextPersonal))) {
       setAccessNote({ ok: false, text: 'That isn’t an email address.' });
       return;
     }
@@ -1012,7 +1012,7 @@ function OfficerDrawer({
         ...(usePersonal !== base.usePersonal ? { usePersonalEmail: usePersonal } : {}),
       };
       await api('adminUserUpdate', { params: { id: o.id }, body });
-      setBase((b) => ({ ...b, schoolEmail, personalEmail, usePersonal }));
+      setBase((b) => ({ ...b, ...(schoolChanged ? { schoolEmail } : {}), ...(personalChanged ? { personalEmail } : {}), usePersonal: body.usePersonalEmail ?? b.usePersonal }));
       setAccessNote({
         ok: true,
         text: syncOn
@@ -1080,7 +1080,7 @@ function OfficerDrawer({
     setNote(null);
     try {
       await api('officerUpdate', { params: { id: o.id }, body: { ...(teamsChanged ? { subteamIds: team } : {}), ...(titleChanged ? { title: title.trim() || null } : {}), ...(termChanged ? { startTerm: term.trim() || null } : {}) } });
-      setBase((b) => ({ ...b, team, title, term }));
+      setBase((b) => ({ ...b, ...(teamsChanged ? { team } : {}), ...(titleChanged ? { title } : {}), ...(termChanged ? { term } : {}) }));
       setNote({ ok: true, text: 'Saved ✓' });
       onChanged();
     } catch (e) {
