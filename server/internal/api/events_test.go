@@ -101,3 +101,16 @@ func TestDeletedEventAuditNamesItsHosts(t *testing.T) {
 		t.Errorf("host teams and officers in the entry: %v", got)
 	}
 }
+
+// 14-store-027: an event that is not an object gets that message, as a guest does.
+func TestIngestRefusesAnEventThatIsNoObject(t *testing.T) {
+	e := newEnv(t)
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "import", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
+	for _, event := range []string{"null", "5"} {
+		r := e.do("POST", "/api/ingest/luma", `{"event":`+event+`,"guests":[]}`, bearer(token))
+		expectStatus(t, event, r, 400)
+		if !strings.Contains(string(r.Raw), `"event":["Invalid input: expected object"]`) || strings.Contains(string(r.Raw), "lumaId") {
+			t.Errorf("event %s: %s", event, r.Raw)
+		}
+	}
+}

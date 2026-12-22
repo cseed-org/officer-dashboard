@@ -1068,11 +1068,10 @@ func (c *Ctx) ingestLuma() error {
 	var guests []guestIn
 	err = c.jsonBody(func(r *validate.Reader) {
 		// The nested `event` object has its own required fields.
-		raw := r.Raw("event")
-		if raw == nil {
-			r.Issues.Add("event", "Invalid input: expected object, received undefined")
+		sub := validate.FromJSON(r.Raw("event"))
+		if sub.Issues.Any() {
+			r.Issues.Add("event", sub.Issues.Form[0])
 		} else {
-			sub := validate.FromJSON(raw)
 			sub.Issues = r.Issues
 			ev.LumaID = sub.Str("lumaId", validate.S{Req: true, Trim: true, Min: 1, Max: 100})
 			ev.Name = sub.Str("name", validate.S{Req: true, Trim: true, Min: 1, Max: 200})
