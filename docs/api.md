@@ -1442,8 +1442,7 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
   needs `admin` plus `handles_design` like any grant. A person is a designer when any of their
   teams has it. Before 0.17 the powers
   followed the team named "Design", which could not be renamed or removed; that team, where an
-  install has one, is now an ordinary team with the switch on. The
-  `design_team_protected` error is gone.
+  install has one, is now an ordinary team with the switch on.
 - A person may be on several teams (`officer_subteams`), and an invite may give several
   (`invite_subteams`). An event still has one host team, and a calendar team invitee is one
   team; it reaches everyone on that team, once each.

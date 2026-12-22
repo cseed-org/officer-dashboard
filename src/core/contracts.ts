@@ -111,8 +111,6 @@ export const ApiError = z.object({
       'org_setup_incomplete',
       /** 409: another team already has the name, ignoring letter case. */
       'team_name_taken',
-      /** 409: the Design team cannot be renamed or removed, and no other team may take its name. */
-      'design_team_protected',
       /** 409 on deleting a team without reassignTo; details counts what still points at it. */
       'team_in_use',
       /** 409: the only team besides Design cannot be removed. */
