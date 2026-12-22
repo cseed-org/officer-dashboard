@@ -926,4 +926,18 @@ test.describe('home', () => {
       await expect(page.locator('.ana-sort option:checked'), sort).toHaveText('Newest first');
     }
   });
+
+  test('10-home-020: a failed search says so and asks no other list', async ({ page }) => {
+    const asked: string[] = [];
+    page.on('request', (r) => asked.push(new URL(r.url()).pathname));
+    await page.route('**/api/search?*', (r) => json(r, error, 404));
+    await page.route(/\/api\/(requests|events)\?/, (r) => json(r, { items: [], nextCursor: null }));
+    await mount(page, 'Search');
+    await expect.poll(() => asked).toContain('/api/me'); // it listens for the keys by now
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox').fill('robot');
+    await expect(page.getByText('Search failed. Check your connection and try again.')).toBeVisible();
+    expect(asked).toContain('/api/search');
+    expect(asked.filter((p) => p === '/api/requests' || p === '/api/events')).toEqual([]);
+  });
 });
