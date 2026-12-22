@@ -72,11 +72,10 @@ export async function devLoginSkipTour(page: Page, as: 'coordinator' | 'officer'
 }
 
 /**
- * Expected HTTP failures: /api/search is 404 on the v1 backend (the palette then falls back
- * to the list endpoints), /login probes /api/me while signed out, and /login probes
+ * Expected HTTP failures: /login probes /api/me while signed out, and /login probes
  * /auth/dev/info, which only dev builds with DEV_AUTH=1 answer.
  */
-const EXPECTED_FAILURES = [/\/api\/search\b.*→ 404$/, /\/api\/me → 401$/, /\/auth\/dev\/info\b.*→ 404$/];
+const EXPECTED_FAILURES = [/\/api\/me → 401$/, /\/auth\/dev\/info\b.*→ 404$/];
 
 /** Collect console errors, uncaught exceptions and unexpected failed requests. */
 export function watchErrors(page: Page): string[] {
