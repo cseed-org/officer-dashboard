@@ -129,7 +129,8 @@ type OrgPushResult struct {
 	InviteHash                        *string
 }
 
-func (q *Queries) FinishOrgJob(ctx context.Context, j OrgCalendarJob, r OrgPushResult) error {
+// SaveOrgPush records what was sent and keeps the job queued.
+func (q *Queries) SaveOrgPush(ctx context.Context, j OrgCalendarJob, r OrgPushResult) error {
 	if err := q.Exec(ctx, `DELETE FROM org_cal_guest_changes WHERE event_id=? AND revision<=?`, j.EventID, j.Revision); err != nil {
 		return err
 	}
@@ -138,6 +139,13 @@ func (q *Queries) FinishOrgJob(ctx context.Context, j OrgCalendarJob, r OrgPushR
 		if _, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET google_event_id=?,google_etag=?,google_calendar_key=coalesce(nullif(?,''),google_calendar_key,calendar_key),pushed_hash=nullif(?,''),invite_hash=coalesce(?,invite_hash) WHERE id=?`, r.ID, r.ETag, r.CalendarKey, r.PushedHash, r.InviteHash, j.EventID); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (q *Queries) FinishOrgJob(ctx context.Context, j OrgCalendarJob, r OrgPushResult) error {
+	if err := q.SaveOrgPush(ctx, j, r); err != nil {
+		return err
 	}
 	_, err := q.q.ExecContext(ctx, `DELETE FROM org_cal_outbox WHERE event_id=? AND revision=?`, j.EventID, j.Revision)
 	return err
