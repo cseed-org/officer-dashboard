@@ -198,30 +198,21 @@ func (c *Ctx) buildspaceProjectSave() error {
 			return err
 		}
 		seen := map[string]bool{}
+		old := b.Project(p.ID)
 		for _, id := range p.MentorIDs {
-			if b.Mentor(id) == nil || seen[id] {
+			m := b.Mentor(id)
+			if m == nil || seen[id] {
 				return badRequest("Select distinct mentor contacts")
 			}
 			seen[id] = true
 			// The mentor list also carries contacts already assigned somewhere (so a retyped
 			// contact still shows), but a new assignment needs a mentor or both contact.
-			kept := false
-			for _, old := range b.Projects {
-				if old.ID == p.ID {
-					for _, m := range old.MentorIDs {
-						kept = kept || m == id
-					}
-				}
-			}
-			if !kept {
-				ct, err := q.ContactByID(c.Context(), id)
-				if err != nil || (ct.Type != "mentor" && ct.Type != "both") {
-					return badRequest("Mentors must be External Contacts of type mentor or both")
-				}
+			if kept := old != nil && slices.Contains(old.MentorIDs, id); !kept && !m.IsMentorType() {
+				return badRequest("Mentors must be External Contacts of type mentor or both")
 			}
 		}
 		var before any
-		if old := b.Project(p.ID); old != nil {
+		if old != nil {
 			// A project's cohort never changes; cohortId is ignored on update.
 			if err := writableProject(&b, old); err != nil {
 				return err
