@@ -193,7 +193,7 @@ test('an owner reviews the switch-on preview, sees invite grants and aliases, an
 });
 
 test('a sync that paused itself on an internal error says so', async ({ page }) => {
-  await mockSync(page, () => base({ canManage: true, paused: true, pausedReason: 'internal_error' }));
+  await mockSync(page, () => base({ paused: true, pausedReason: 'internal_error' }));
   await devLogin(page, 'coordinator');
   await page.goto(PANEL);
   await settle(page);

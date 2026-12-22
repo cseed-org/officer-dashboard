@@ -743,7 +743,7 @@ call is made.
   before the source was (no source) counts as an account's. The quarter counts at least four
   emails. Also
   held: a pass that would empty the
-  group or runs on a database with no active owner or account, and removals while the group has
+  group (or leave only the setup placeholder) or runs on a database with no active owner or account, and removals while the group has
   changed outside the dashboard (additions still go through). POST `/approve` names the held
   plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan, and lasts
   until its write to Cloudflare is verified: a failed write is retried without asking again, but if
