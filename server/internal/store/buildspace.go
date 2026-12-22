@@ -247,14 +247,12 @@ func (q *Queries) buildspaceActivityWhere(ctx context.Context, where, id string)
 	return a, err
 }
 
-func (q *Queries) BuildspaceProjectHasActivity(ctx context.Context, id string) (has bool, err error) {
-	err = q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM buildspace_launchpad_activity WHERE project_id=?)`, id).Scan(&has)
-	return has, err
+func (q *Queries) BuildspaceProjectHasActivity(ctx context.Context, id string) (bool, error) {
+	return q.exists(ctx, `buildspace_launchpad_activity WHERE project_id=?`, id)
 }
 
-func (q *Queries) BuildspaceMentorHasActivity(ctx context.Context, contactID string) (has bool, err error) {
-	err = q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM buildspace_launchpad_activity WHERE mentor_id=?)`, contactID).Scan(&has)
-	return has, err
+func (q *Queries) BuildspaceMentorHasActivity(ctx context.Context, contactID string) (bool, error) {
+	return q.exists(ctx, `buildspace_launchpad_activity WHERE mentor_id=?`, contactID)
 }
 
 // BuildspacePersonLastActivity is the builder's LastActivityDate, which BuildspaceRoster leaves out.

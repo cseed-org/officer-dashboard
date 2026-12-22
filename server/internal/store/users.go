@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math"
 	"slices"
@@ -73,10 +74,7 @@ func scanUser(s interface{ Scan(...any) error }) (*User, error) {
 	if err := s.Scan(&u.ID, &u.DiscordID, &u.Name, &u.Email, &u.SchoolEmail, &u.PersonalEmail, &u.AccessUsePersonal, &u.AccessEmail, &u.AvatarURL, &u.Role, &u.IsOwner, &u.Active, &u.Title, &last, &u.CreatedAt, &u.UpdatedAt); err != nil {
 		return nil, err
 	}
-	if last != nil {
-		v := int64(*last)
-		u.LastLoginAt = &v
-	}
+	u.LastLoginAt = msPtr(last)
 	return &u, nil
 }
 
@@ -94,20 +92,16 @@ func (q *Queries) UserByDiscordID(ctx context.Context, discordID string) (*User,
 
 // Users lists everyone in insertion order.
 func (q *Queries) Users(ctx context.Context) ([]User, error) {
-	rows, err := q.query(ctx, `SELECT `+userCols+` FROM users ORDER BY rowid`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []User
-	for rows.Next() {
+	err := iter(q.query(ctx, `SELECT `+userCols+` FROM users ORDER BY rowid`)).each(func(rows *sql.Rows) error {
 		u, err := scanUser(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *u)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // InsertUser adds a user. The sign-in email is derived from the school email, the personal
@@ -167,8 +161,7 @@ func (q *Queries) UpdateUser(ctx context.Context, id string, p UserPatch, now in
 
 // SetAvatar refreshes the avatar from Discord on login.
 func (q *Queries) SetAvatar(ctx context.Context, id string, avatar *string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE users SET avatar_url = ? WHERE id = ?`, avatar, id)
-	return err
+	return q.Exec(ctx, `UPDATE users SET avatar_url = ? WHERE id = ?`, avatar, id)
 }
 
 // Session is a sessions row joined to its active user.
@@ -215,14 +208,12 @@ func (q *Queries) SessionByHash(ctx context.Context, idHash string, now int64) (
 
 // ExtendSession slides the expiry.
 func (q *Queries) ExtendSession(ctx context.Context, idHash string, expiresAt int64) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE sessions SET expires_at = ? WHERE id = ?`, expiresAt, idHash)
-	return err
+	return q.Exec(ctx, `UPDATE sessions SET expires_at = ? WHERE id = ?`, expiresAt, idHash)
 }
 
 // DeleteSession signs one session out.
 func (q *Queries) DeleteSession(ctx context.Context, idHash string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, idHash)
-	return err
+	return q.Exec(ctx, `DELETE FROM sessions WHERE id = ?`, idHash)
 }
 
 // DeleteUserSessions ends every session of a user and disconnects their MCP agents, so

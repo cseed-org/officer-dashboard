@@ -1,6 +1,9 @@
 package store
 
-import "context"
+import (
+	"context"
+	"database/sql"
+)
 
 // DriveExportState remembers successful uploads. Path includes the Drive root and stable entity ids rather
 // than display names so renaming an event does not re-upload its unchanged cover.
@@ -10,20 +13,14 @@ type DriveExportState struct {
 }
 
 func (q *Queries) DriveExportStates(ctx context.Context) (map[string]DriveExportState, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT path,coalesce(drive_file_id,''),sha256,exported_at FROM drive_export_state`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]DriveExportState{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT path,coalesce(drive_file_id,''),sha256,exported_at FROM drive_export_state`)).each(func(rows *sql.Rows) error {
 		var v DriveExportState
-		if err := rows.Scan(&v.Path, &v.DriveFileID, &v.SHA256, &v.ExportedAt); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&v.Path, &v.DriveFileID, &v.SHA256, &v.ExportedAt)
 		out[v.Path] = v
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 func (q *Queries) SaveDriveExportState(ctx context.Context, v DriveExportState) error {

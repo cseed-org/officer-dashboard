@@ -29,11 +29,10 @@ func (q *Queries) DriveGoogleAccount(ctx context.Context) (*DriveGoogleAccount, 
 
 // ConnectDriveGoogle stores a fresh grant and clears any revocation; the root folder is kept.
 func (q *Queries) ConnectDriveGoogle(ctx context.Context, a DriveGoogleAccount) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO drive_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at,connected_by,connected_at,revoked_at,oauth_client_id)
+	return q.Exec(ctx, `INSERT INTO drive_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at,connected_by,connected_at,revoked_at,oauth_client_id)
 		VALUES(1,?,?,?,?,?,?,?,NULL,?) ON CONFLICT(id) DO UPDATE SET subject=excluded.subject,email=excluded.email,sealed_refresh=excluded.sealed_refresh,
 		sealed_access=excluded.sealed_access,expires_at=excluded.expires_at,connected_by=excluded.connected_by,connected_at=excluded.connected_at,revoked_at=NULL,oauth_client_id=excluded.oauth_client_id`,
 		a.Subject, a.Email, a.SealedRefresh, a.SealedAccess, a.ExpiresAt, a.ConnectedBy, a.ConnectedAt, a.ClientID)
-	return err
 }
 
 // SaveDriveAccess records a refreshed access token (and a rotated refresh token when Google
@@ -63,12 +62,10 @@ func (q *Queries) MarkDriveGoogleRevoked(ctx context.Context, subject string, co
 
 // DisconnectDriveGoogle forgets the account and its tokens; the root folder is kept.
 func (q *Queries) DisconnectDriveGoogle(ctx context.Context) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE drive_google_account SET subject='',email='',sealed_refresh='',sealed_access='',expires_at=0,connected_by=NULL,connected_at=0,revoked_at=NULL WHERE id=1`)
-	return err
+	return q.Exec(ctx, `UPDATE drive_google_account SET subject='',email='',sealed_refresh='',sealed_access='',expires_at=0,connected_by=NULL,connected_at=0,revoked_at=NULL WHERE id=1`)
 }
 
 // SetDriveRoot stores the root folder chosen in Settings.
 func (q *Queries) SetDriveRoot(ctx context.Context, folderID string) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO drive_google_account(id,root_folder_id) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET root_folder_id=excluded.root_folder_id`, folderID)
-	return err
+	return q.Exec(ctx, `INSERT INTO drive_google_account(id,root_folder_id) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET root_folder_id=excluded.root_folder_id`, folderID)
 }

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -54,12 +55,12 @@ func (q *Queries) teamName(ctx context.Context, name, exceptID string) (string, 
 	if n := utf8.RuneCountInString(name); n < 1 || n > TeamNameMax {
 		return "", ErrTeamName
 	}
-	var taken int
 	// NOCASE folds ASCII letters only.
-	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM subteams WHERE name = ? COLLATE NOCASE AND id <> ?`, name, exceptID).Scan(&taken); err != nil {
+	taken, err := q.exists(ctx, `subteams WHERE name = ? COLLATE NOCASE AND id <> ?`, name, exceptID)
+	if err != nil {
 		return "", err
 	}
-	if taken > 0 {
+	if taken {
 		return "", ErrTeamNameTaken
 	}
 	return name, nil
@@ -126,21 +127,15 @@ func (q *Queries) SubteamUsage(ctx context.Context, id string) (SubteamUse, erro
 // SubteamMembers counts the people on each team, by team id. A person on several teams
 // counts on each.
 func (q *Queries) SubteamMembers(ctx context.Context) (map[string]int, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT subteam_id,count(*) FROM officer_subteams GROUP BY subteam_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]int{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT subteam_id,count(*) FROM officer_subteams GROUP BY subteam_id`)).each(func(rows *sql.Rows) error {
 		var id string
 		var n int
-		if err := rows.Scan(&id, &n); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&id, &n)
 		out[id] = n
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // TeamCount counts the teams.

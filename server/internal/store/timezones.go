@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 	_ "time/tzdata"
@@ -108,7 +109,7 @@ func (q *Queries) AdvanceOrgSetupStep(ctx context.Context, step string) (string,
 func (q *Queries) TimezonePref(ctx context.Context, userID string) (TimezonePref, error) {
 	p := TimezonePref{Mode: "club"}
 	err := q.q.QueryRowContext(ctx, `SELECT timezone_mode,timezone FROM user_prefs WHERE user_id=?`, userID).Scan(&p.Mode, &p.Zone)
-	if errors.Is(notFound(err), ErrNotFound) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return p, nil
 	}
 	return p, err

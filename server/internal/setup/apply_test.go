@@ -503,10 +503,8 @@ func TestInterruptedAfterACreateThenRerunMakesNoDuplicate(t *testing.T) {
 
 func TestApplyFlagsAreUsageErrorsWithDryRun(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
-	for _, args := range [][]string{{"--dry-run", "--yes"}} {
-		if res := r.run(args...); res.code != 2 {
-			t.Errorf("%v: exit %d, want 2", args, res.code)
-		}
+	if res := r.run("--dry-run", "--yes"); res.code != 2 {
+		t.Errorf("exit %d, want 2", res.code)
 	}
 }
 
