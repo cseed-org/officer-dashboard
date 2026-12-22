@@ -30,10 +30,9 @@ func TestSignInEmailFollowsSchoolPersonalAndTheFlag(t *testing.T) {
 	patch("personal email changes, in use", "user-priya", map[string]any{"personalEmail": "p2@home.example"}, "priya@school.edu|p2@home.example|1|p2@home.example")
 	patch("school email changes, personal in use", "user-priya", map[string]any{"schoolEmail": "p2@school.edu"}, "p2@school.edu|p2@home.example|1|p2@home.example")
 	patch("flag off", "user-priya", map[string]any{"usePersonalEmail": false}, "p2@school.edu|p2@home.example|0|p2@school.edu")
-	// accessEmail is still accepted for one release, as the school email.
 	r := e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "P3@school.edu"}, d))
 	if r.str("user", "schoolEmail") != "p3@school.edu" || r.str("user", "accessEmail") != "p3@school.edu" || signInRow(e, "user-priya") != "p3@school.edu|p2@home.example|0|p3@school.edu" {
-		t.Fatalf("alias: %s", r.Raw)
+		t.Fatalf("answer after a new school email: %s", r.Raw)
 	}
 	if a := e.scalar(`SELECT after_json FROM audit_log WHERE action='user.updated' AND entity_id='user-priya' ORDER BY rowid DESC LIMIT 1`).(string); !strings.Contains(a, `"schoolEmail":"p3@school.edu"`) || !strings.Contains(a, `"accessEmail":"p3@school.edu"`) {
 		t.Errorf("audit: %s", a)

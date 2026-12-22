@@ -502,9 +502,9 @@ owner removal keep the target's sessions; the next request reads the new owner f
 
 Startup provisioning uses `BOOTSTRAP_OWNER_DISCORD_ID` and `BOOTSTRAP_OWNER_NAME`.
 If no owner exists, the configured user is upserted as an active owner and audited.
-Name defaults to the existing name, or “Dashboard owner” for a new account when unset. Once any owner
-exists, the environment is ignored; a mismatch logs a warning. Ownership transfer is
-permanent across restarts with the previous bootstrap configuration.
+Name defaults to the existing name, or “Dashboard owner” for a new account when unset.
+Once any owner exists, the environment is ignored; a mismatch logs a warning. Ownership
+transfer is permanent across restarts with the previous bootstrap configuration.
 
 Migration 0048 starts every team with no permissions except **Handles design requests**
 where the team had that switch, so after upgrading only owners can administer until an owner
@@ -535,8 +535,8 @@ SHA-256 is stored. Invites expire after 7 days.
   trigger enforces the same rule.
 - A Discord ID with a pending invite is **re-invited**: same invite id, new token, name,
   teams, inviter and expiry; the old link and DM status are cleared. A re-invite that
-  leaves `subteamIds` out keeps the invite's teams, so resending a link
-  never puts back a team someone removed; a new invite without them is a 400.
+  leaves `subteamIds` out keeps the invite's teams, so resending a link never puts back a
+  team someone removed; a new invite without them is a 400.
 - GET lists the newest 200 invites with `status` pending | expired | accepted |
   onboarded and `dmConfigured`. DELETE revokes a pending invite (409 once accepted).
 - PATCH `/api/invites/:id {name?, subteamIds?}` fixes the details of any invite that is
@@ -570,9 +570,9 @@ the organization calendar shares events with) are separate and are never used fo
 
 - **Inputs.** POST `/api/invites`, PATCH `/api/invites/:id`, POST `/api/admin/users` and
   PATCH `/api/admin/users/:id` take `schoolEmail`, `personalEmail` (both an address, or
-  `null`/empty for none) and `usePersonalEmail` (boolean). The old
-  name `accessEmail` in one of these bodies, or in PUT `/api/org-setup/sign-in-email`, is a 400:
-  send `schoolEmail`.
+  `null`/empty for none) and `usePersonalEmail` (boolean). The old name
+  `accessEmail` in one of these bodies, or in PUT `/api/org-setup/sign-in-email`, is a 400: send
+  `schoolEmail`.
 - **School email required** on POST `/api/invites` and POST `/api/admin/users`, whether or not
   the sync is on: without one the answer is 400 with a field error on `schoolEmail`. Two cases
   may leave it out: a re-invite (same Discord ID) keeps each email and the flag the invite
@@ -1440,9 +1440,9 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 - **Handles design requests** is a permission (`handles_design`) any team may hold; several
   teams may. `handlesDesign` on a team shows it, and setting it grants or removes it, which
   needs `admin` plus `handles_design` like any grant. A person is a designer when any of their
-  teams has it. Before 0.17 the powers
-  followed the team named "Design", which could not be renamed or removed; that team, where an
-  install has one, is now an ordinary team with the switch on.
+  teams has it. Before 0.17 the powers followed the team named "Design", which could not be
+  renamed or removed; that team, where an install has one, is now an ordinary team with the
+  switch on.
 - A person may be on several teams (`officer_subteams`), and an invite may give several
   (`invite_subteams`). An event still has one host team, and a calendar team invitee is one
   team; it reaches everyone on that team, once each.
@@ -1460,8 +1460,7 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 - Nobody puts anyone, themselves included, on a team that carries a permission they do not
   hold; owners hold them all. This holds on every route that writes a person's teams: their
   own profile, `POST /api/invites`, `POST /api/admin/users`, `PATCH /api/officers/:id`
-  and `PATCH /api/invites/:id` (403). Teams the person
-  is already on are not rechecked.
+  and `PATCH /api/invites/:id` (403). Teams the person is already on are not rechecked.
 - An MCP agent changes nobody's teams: through one, `PATCH /api/officers/:id` and
   `PUT /api/me/profile` answer 403 to a team list that differs from the person's teams.
 
@@ -1470,7 +1469,8 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 Invites (`POST`, `PATCH /api/invites`), `POST /api/admin/users`, `PATCH /api/officers/:id` and
 `PUT /api/me/profile` take `subteamIds`: an array of one or more team ids (at most 50, repeats
 ignored), which replaces the whole list. An unknown id is a 400. The single `subteamId` these
-requests took before 0.17 is a 400, also beside `subteamIds`. Responses carry `subteams: [{id, name}]`, ordered by name, where they carried one `subteam`: on officers,
+requests took before 0.17 is a 400, also beside `subteamIds`. Responses carry
+`subteams: [{id, name}]`, ordered by name, where they carried one `subteam`: on officers,
 invites, the own profile and `onboarding`. `GET /api/members` lists each officer's team names
 as `subteams: string[]`.
 
