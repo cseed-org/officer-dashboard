@@ -473,16 +473,16 @@ func (c *Ctx) budgetsPut() error {
 	}
 	// Reject duplicate or overlapping lines: one row per account+fund, and an all-funds
 	// line may not coexist with a fund-specific one for the same account.
-	for i, l := range lines {
-		for j, o := range lines {
-			if i == j || l.AccountID != o.AccountID {
-				continue
-			}
-			sameFund := (l.FundID == nil && o.FundID == nil) || (l.FundID != nil && o.FundID != nil && *l.FundID == *o.FundID)
-			if sameFund || l.FundID == nil || o.FundID == nil {
-				return badRequest("Duplicate or overlapping budget lines")
-			}
+	funds := map[string]map[string]bool{} // by account; "" is every fund
+	for _, l := range lines {
+		fund, seen := deref(l.FundID), funds[l.AccountID]
+		if seen[""] || seen[fund] || (fund == "" && len(seen) > 0) {
+			return badRequest("Duplicate or overlapping budget lines")
 		}
+		if seen == nil {
+			funds[l.AccountID] = map[string]bool{}
+		}
+		funds[l.AccountID][fund] = true
 	}
 	p, err := c.S.resolveFinance(&fy, "", "")
 	if err != nil {

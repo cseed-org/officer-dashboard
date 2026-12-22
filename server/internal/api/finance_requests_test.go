@@ -454,3 +454,26 @@ func TestPostingOutsideAnOpenPeriodIsAConflict(t *testing.T) {
 		e.mustOK(e.post("/api/requests/"+id+"/transition", body, e.director()))
 	}
 }
+
+// 05-finance-040: one line per account and fund, and an all-funds line stands alone, in any order.
+func TestBudgetRefusesOverlappingLines(t *testing.T) {
+	e := newEnv(t)
+	d := e.director()
+	line := func(account string, fund any) any {
+		return map[string]any{"accountId": account, "fundId": fund, "amountCents": 100}
+	}
+	general, buildher, all := line("acct-5100", "fund-general"), line("acct-5100", "fund-buildher"), line("acct-5100", nil)
+	for _, c := range []struct {
+		name  string
+		lines []any
+		want  int
+	}{
+		{"same fund twice", []any{general, buildher, general}, 400},
+		{"all funds twice", []any{all, all}, 400},
+		{"all funds, then a fund", []any{all, general}, 400},
+		{"a fund, then all funds", []any{general, all}, 400},
+		{"two funds, and all funds of another account", []any{general, buildher, line("acct-5200", nil)}, 200},
+	} {
+		expectStatus(t, c.name, e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "version": e.budgetVersion(2027, d), "lines": c.lines}, d), c.want)
+	}
+}
