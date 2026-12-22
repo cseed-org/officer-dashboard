@@ -87,8 +87,9 @@ File storage (receipts and design files) is chosen on every upload, in this orde
 Otherwise uploads answer 503 `not_configured` ("Google Drive is not connected"), and after
 Google revokes the connected account's access, 503 asking an owner to reconnect. A full or
 throttling Drive answers 507 `storage_quota`. A file is always downloaded from the backend
-its row records; one stored in another backend answers 503 rather than being looked up in
-the wrong place.
+its row records, also after new files go to another one; if that backend is no longer set up,
+the download answers 503 rather than being looked up in the wrong place, and
+404 when a Drive that is still set up doesn't have the file.
 
 ### Backups (encrypted D1 snapshots)
 

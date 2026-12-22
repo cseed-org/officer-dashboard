@@ -1,7 +1,15 @@
 package api
 
 import (
+	"bytes"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/textproto"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -255,4 +263,65 @@ func TestLeadershipDesignOverride(t *testing.T) {
 	// Officers outside the design team still cannot reopen delivered work.
 	e.mustOK(e.post(path+"/move", map[string]any{"stage": "delivered", "confirmDeliveryOverride": true}, lead))
 	expectStatus(t, "bystander reopens", e.post(path+"/move", map[string]any{"stage": "accepted"}, e.as("user-ava")), 403)
+}
+
+func TestDesignFileNameLimitCountsCharacters(t *testing.T) {
+	e := newEnv(t)
+	priya := e.officer()
+	id := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")
+	for n, want := range map[int]int{251: 200, 252: 400} { // plus ".png"
+		r := e.post("/api/design-requests/"+id+"/files", formBody{files: []formFile{{"file", strings.Repeat("活", n) + ".png", "image/png", "\x89PNG\r\n\x1a\nrest"}}}, priya)
+		expectStatus(t, strconv.Itoa(n+4)+" characters", r, want)
+	}
+}
+
+// uploads are the two places that take files: design requests and receipts.
+var uploads = []struct {
+	create, files string
+	body          map[string]any
+	url           []any // of the stored file, in the upload's answer
+}{
+	{"/api/design-requests", "/files", designBody(), []any{"request", "files", 0, "url"}},
+	{"/api/requests", "/attachments", with(purchase, "submit", true), []any{"attachment", "url"}},
+}
+
+func TestALargeUploadLeavesNoTempFile(t *testing.T) {
+	for _, u := range uploads {
+		t.Run(u.create, func(t *testing.T) {
+			e := newEnv(t)
+			priya := e.officer()
+			id := e.mustOK(e.post(u.create, u.body, priya)).str("request", "id")
+			// A real server: net/http removes the temp files of its own request when the handler returns.
+			srv := httptest.NewServer(e.h)
+			defer srv.Close()
+			tmp := t.TempDir()
+			t.Setenv("TMPDIR", tmp)
+			var body bytes.Buffer
+			mw := multipart.NewWriter(&body)
+			p, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="file"; filename="big.png"`}, "Content-Type": {"image/png"}})
+			if _, err := p.Write(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 9<<20)...)); err != nil {
+				t.Fatal(err)
+			}
+			mw.Close()
+			for query, want := range map[string]int{"": 200, "?a=%zz": 400} {
+				req, _ := http.NewRequest("POST", srv.URL+u.create+"/"+id+u.files+query, bytes.NewReader(body.Bytes()))
+				req.Host = "localhost:8090"
+				req.Header.Set("Origin", "http://localhost:8090")
+				req.Header.Set("Content-Type", mw.FormDataContentType())
+				req.AddCookie(priya.cookie)
+				res, err := srv.Client().Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, _ := io.ReadAll(res.Body) // the handler has returned
+				res.Body.Close()
+				if res.StatusCode != want {
+					t.Fatalf("upload%s: %d %s", query, res.StatusCode, raw)
+				}
+				if left, _ := os.ReadDir(tmp); len(left) != 0 {
+					t.Errorf("upload%s: %d temp files left behind", query, len(left))
+				}
+			}
+		})
+	}
 }
