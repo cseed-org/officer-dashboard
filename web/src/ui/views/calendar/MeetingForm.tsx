@@ -1,10 +1,10 @@
 import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
-import { diffDays, longDay, shortDay, weekdayShort } from '../../../lib/calendar';
+import { diffDays, isDate, longDay, shortDay, weekdayShort } from '../../../lib/calendar';
 import type { OrgCalendar, OrgCalendarEvent, OrgEventWriteRequest } from '../../../lib/contracts';
 import { InviteesField, useInviteeNames, withPendingEmail } from './InviteesField';
-import { check, draftOf, endDay, isDate, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
+import { check, draftOf, endDay, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
 import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, zoneName, type Repeat } from '../../../lib/orgcal';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { describe } from '../../components/kit';

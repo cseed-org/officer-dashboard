@@ -2,7 +2,7 @@
  * The meeting drawer's pure parts: the draft it edits, how an org calendar item becomes one,
  * validation, and the API body it sends (tests/unit.spec.ts covers meetingBody).
  */
-import { addDays, diffDays, fromLocalInput, pacificParts, weekdayIndex } from '../../../lib/calendar';
+import { addDays, diffDays, fromLocalInput, isDate, pacificParts, pad, weekdayIndex } from '../../../lib/calendar';
 import type { OrgCalendarEvent, OrgEventWriteRequest, OrgInvitee } from '../../../lib/contracts';
 import { pacificIso } from '../../../lib/format';
 import { buildRepeat, parseRepeat, prefill, type Repeat } from '../../../lib/orgcal';
@@ -34,12 +34,10 @@ export interface Draft {
   description: string;
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
 const clockOf = (iso: string) => {
   const m = pacificParts(iso).minutes;
   return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 };
-export const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isTime = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
 export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaultKey: Key, kind: ItemKind = 'meeting'): Draft {

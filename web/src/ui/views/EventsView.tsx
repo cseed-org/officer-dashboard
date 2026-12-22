@@ -2,7 +2,7 @@ import { effectiveTimezone } from '../../lib/timezone';
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import { type Loadable, useApi } from '../../lib/api/useApi';
-import { addDays, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel, whenShort } from '../../lib/calendar';
+import { addDays, isDate, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel, whenShort } from '../../lib/calendar';
 import type { EventListItem, EventsListResponse } from '../../lib/contracts';
 import { dollars, fmtDate, fmtTime, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
 import { navigate, setParams, useSearch } from '../../lib/nav';
@@ -37,7 +37,6 @@ const PANELS = { id: null, edit: null, new: null, kit: null, delete: null, impor
 
 const NEEDS_TEAM = 'Needs a host team';
 const isMonth = (v: string | null) => !!v && /^\d{4}-\d{2}$/.test(v);
-const isDate = (v: string | null) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 function openEvent(e: EventListItem) {
   setParams({ ...PANELS, ...openPatch(e) });

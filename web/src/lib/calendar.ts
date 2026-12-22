@@ -17,7 +17,7 @@ export function pacificParts(iso: string | Date): { date: string; minutes: numbe
   return { date: `${p.year}-${p.month}-${p.day}`, minutes: hour * 60 + Number(p.minute) };
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
+export const pad = (n: number) => String(n).padStart(2, '0');
 const toUtc = (date: string) => {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];
   return Date.UTC(y, m - 1, d);
@@ -27,6 +27,7 @@ const fromUtc = (ms: number) => {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 };
 
+export const isDate = (s: string | null | undefined): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 export const addDays = (date: string, n: number) => fromUtc(toUtc(date) + n * 86_400_000);
 /** Whole days between two YYYY-MM-DD dates (b − a). */
 export const diffDays = (a: string, b: string) => Math.round((toUtc(b) - toUtc(a)) / 86_400_000);
