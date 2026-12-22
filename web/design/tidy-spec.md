@@ -200,8 +200,8 @@ Form length with sample data: 1,625px today, **609px** here with sections closed
 
 - Shows on hover and on keyboard focus. Hover: `--hover` background, `--text`.
 - Drag: the line fades to 35%, a small label follows the pointer, a 2px `--text` line shows where it lands.
-- Click, Enter or Space opens a menu: Add a line below, Move up, Move down, Duplicate, Delete, then Turn into. (Today a click
-  adds a line below; typing Enter already does that.) Alt+↑ and Alt+↓ move the line.
+- Click, Enter or Space opens a menu: Add a line below, Move up, Move down, Duplicate, Delete, then Turn into.
+  Alt+↑ and Alt+↓ move the line.
 
 **Not in the mock-up, keep working**
 

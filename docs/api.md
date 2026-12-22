@@ -843,7 +843,7 @@ an invite link must carry the invite's current token: a re-invite makes older li
 complete, every sign-in lands on `/onboarding`.
 
 **Setup gate.** Until onboarding is complete, the server answers every API call outside
-`/api/me` and `/api/me/*` (profile, prefs, calendar, calendar emails, onboarding),
+`/api/me` and `/api/me/*` (profile, prefs, calendar, onboarding),
 `GET /api/club/settings`, the welcome pictures (`GET /api/club/welcome-pictures` and each
 picture) and `/api/health` with **403 `onboarding_required`**. The web
 client sends the browser to `/onboarding` when it sees that code. Accounts with no invite
