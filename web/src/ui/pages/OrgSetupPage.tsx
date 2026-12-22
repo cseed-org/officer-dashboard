@@ -46,6 +46,9 @@ type Loaded = { user: CurrentUser; onboarding: boolean; club: ClubSettings; sign
 /** An inline, persistent error with one action (Try again, Leave without saving). */
 type StepError = { text: string; action?: { label: string; run: () => void } };
 
+/** The time zone step 1 starts from: a new install has no name yet and only a placeholder zone, so this device's. */
+const startZone = (club: ClubSettings) => (!club.orgName && browserTimezone()) || club.clubTimezone;
+
 /** The step named in the URL, when there is one. */
 function urlStep(): { step: number; back: boolean } {
   const q = new URLSearchParams(location.search);
@@ -147,7 +150,7 @@ export default function OrgSetupPage() {
       const fresh = !club.orgName;
       setOrgName(club.orgName);
       setPlace(fresh ? '' : club.location);
-      setZone(fresh ? browserTimezone() || club.clubTimezone : club.clubTimezone);
+      setZone(startZone(club));
       // Resume at the furthest step reached, never past what is actually saved: a step is
       // only open once the ones before it hold what finishing needs.
       let furthest = progress.completed ? INVITE : Math.max(0, Math.min(indexOf(progress.step), REVIEW));
@@ -237,7 +240,7 @@ export default function OrgSetupPage() {
   // With verified Cloudflare sign-ins the address is already known; without, it is typed.
   const typeEmail = !!data && !(data.signIn.verified && data.signIn.email);
   const organizationDirty = () =>
-    !!data && (orgName.trim() !== data.club.orgName || place.trim() !== (data.club.orgName ? data.club.location : '') || (!!data.club.orgName && zone.trim() !== data.club.clubTimezone) || (typeEmail && signInEmail.trim().toLowerCase() !== (data.signIn.email ?? '')));
+    !!data && (orgName.trim() !== data.club.orgName || place.trim() !== (data.club.orgName ? data.club.location : '') || zone.trim() !== startZone(data.club) || (typeEmail && signInEmail.trim().toLowerCase() !== (data.signIn.email ?? '')));
 
   /** Validates and saves step 1. Resolves true once everything is saved. */
   const saveOrganization = async (): Promise<boolean> => {
@@ -338,10 +341,9 @@ export default function OrgSetupPage() {
   /** Step 1's fields as saved: an Edit left by Back to review shows them again, not the abandoned entries. */
   const resetOrganization = () => {
     if (!data) return;
-    const fresh = !data.club.orgName;
     setOrgName(data.club.orgName);
-    setPlace(fresh ? '' : data.club.location);
-    setZone(fresh ? browserTimezone() || data.club.clubTimezone : data.club.clubTimezone);
+    setPlace(data.club.orgName ? data.club.location : '');
+    setZone(startZone(data.club));
     setSignInEmail(data.signIn.email ?? '');
   };
 
