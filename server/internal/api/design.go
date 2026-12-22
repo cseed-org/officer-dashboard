@@ -594,9 +594,7 @@ func (c *Ctx) designAssign() error {
 		return err
 	}
 	return c.designMutate("design_request.assigned", func(dc *designCtx, r *store.DesignRequest) error {
-		p := dc.permissions(r)
-		self := assignee.Has() && assignee.V == dc.viewer.ID
-		if !p.CanAssign && !(self && p.CanAssignSelf) {
+		if !dc.permissions(r).CanAssign { // CanAssignSelf implies it: designers are always workers
 			if r.Stage == "delivered" {
 				return conflict("Delivered requests can no longer be reassigned")
 			}
@@ -646,10 +644,8 @@ func (c *Ctx) designMove() error {
 			}
 		}
 		if !slices.Contains(dc.permissions(r).MoveTo, to) {
-			if !dc.worker() {
-				return forbidden("Only the design team can move requests")
-			}
-			return conflict("Assign a designer before moving this request")
+			// Never a worker: their MoveTo holds every stage left here.
+			return forbidden("Only the design team can move requests")
 		}
 		if to != "new" && r.AssigneeID == nil && dc.isDesigner(dc.viewer.ID) {
 			id := dc.viewer.ID // a designer moving an unassigned card takes it

@@ -181,7 +181,7 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
   const you = (u: UserSummary) => (u.id === me.id ? `${u.name} (you)` : u.name);
   // The approver's only move on a delivered request is taking the approval back (Undo), not designer work.
   const approverUndoOnly = r.stage === 'delivered' && p.moveTo.length === 1 && p.moveTo[0] === 'in-review' && !p.canAssign;
-  const works = p.canAssign || p.canAssignSelf || (p.moveTo.length > 0 && !p.canRequestChanges && !approverUndoOnly);
+  const works = p.canAssign || (p.moveTo.length > 0 && !p.canRequestChanges && !approverUndoOnly);
   const wrong = trouble(r);
 
   return (
@@ -237,7 +237,7 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
       </div>
 
       {works && <DesignerActions r={r} designers={data.designers} me={me} busy={!!busy} run={run} onStep={onUpdate} onChosen={setChosen} failed={failedAt('worker')} />}
-      {!p.canAssign && !p.canAssignSelf && p.moveTo.length === 0 && <p class="tidy-note">Only designers and owners can move requests. The requester can approve or request changes during review.</p>}
+      {!p.canAssign && p.moveTo.length === 0 && <p class="tidy-note">Only designers and owners can move requests. The requester can approve or request changes during review.</p>}
 
       <dl class="design-facts">
         <div>
@@ -424,7 +424,7 @@ function DesignerActions({
     <section class="design-worker" aria-label="Designer, stage and due date" data-designer-actions>
       <div class="design-worker-fields">
         <Field id="dr-assignee" label="Designer">
-          <select class="select" {...describe('dr-assignee')} aria-describedby={keepsDesigner ? 'dr-worker-hint' : undefined} value={assignee} disabled={busy || (!p.canAssign && !p.canAssignSelf)} onChange={(e) => setAssignee(e.currentTarget.value)}>
+          <select class="select" {...describe('dr-assignee')} aria-describedby={keepsDesigner ? 'dr-worker-hint' : undefined} value={assignee} disabled={busy || !p.canAssign} onChange={(e) => setAssignee(e.currentTarget.value)}>
             <option value="">Nobody yet</option>
             {options.map((d) => (
               <option value={d.id} key={d.id}>
