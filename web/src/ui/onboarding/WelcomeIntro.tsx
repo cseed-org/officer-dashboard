@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ACCESSIBLE_GREETING, GREETINGS, type Greeting } from './greetings';
-import { LogoImages } from './LogoMark';
+import { LogoImages, logoTarget } from './LogoMark';
 import { buildPlan, retargetPlan, sampleAt, skipPlan, type Box, type Input, type Plan, type Sample, type Target } from './introPlan';
 import { startKey, type EarlyInput } from './introEarly';
 import { WelcomePictures } from './WelcomePictures';
@@ -189,9 +189,9 @@ export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media
     const host = document.querySelector<HTMLElement>(targetSelector);
     // The image (or the rail's mark) the page shows, not its wrapper: the box the timeline lands on.
     const el = host && (Array.from(host.querySelectorAll<HTMLElement>('.wordmark-logo, .wordmark-mark')).find((e) => e.getBoundingClientRect().width > 0) ?? host);
-    const r = el?.getBoundingClientRect();
-    if (!host || !el || !r || r.width <= 0 || r.height <= 0) return null;
-    return { x: r.left, y: r.top, w: r.width, h: r.height, kind: host.dataset.kind === 'mark' || el.classList.contains('wordmark-mark') ? 'mark' : 'wordmark' };
+    if (!el) return null;
+    const t = logoTarget(el);
+    return t.w > 0 && t.h > 0 ? { ...t, kind: host.dataset.kind === 'mark' ? 'mark' : t.kind } : null;
   };
   const NOWHERE: Target = { x: 0, y: 0, w: 1, h: 1, kind: 'wordmark' };
   const input = (wordBox: Box, target: Target): Input => {
