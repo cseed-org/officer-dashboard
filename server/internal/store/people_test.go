@@ -52,14 +52,7 @@ func (e *peopleEnv) write(fn func(q *Queries) error) {
 
 func (e *peopleEnv) member(id, first, last, uw, personal string) {
 	e.t.Helper()
-	p := cloudflare.Person{ID: id, FirstName: first, LastName: last, JoinDate: "2026-01-01"}
-	if uw != "" {
-		p.UWEmail = &uw
-	}
-	if personal != "" {
-		p.PersonalEmail = &personal
-	}
-	e.write(func(q *Queries) error { return q.SaveMember(e.ctx, p) })
+	e.memberCS(id, first, last, uw, "", personal, "2026-01-01")
 }
 
 func (e *peopleEnv) attach(event string, guests ...GuestIn) AttachResult {
@@ -297,11 +290,6 @@ func TestMergeRollsBackAsOne(t *testing.T) {
 func TestNameMatchAnswers(t *testing.T) {
 	t.Parallel()
 	e := newPeopleEnv(t)
-	officer := "u-priya"
-	who := AuditEntry{ActorUserID: &officer, CreatedAt: 3000}
-	decide := func(id string, yes bool) error {
-		return e.db.Write(e.ctx, func(q *Queries) error { return q.DecideReview(e.ctx, id, yes, who) })
-	}
 	e.member("m-jo", "Jordan", "Lee", "jordan@uw.example", "")
 	e.member("m-ada", "Ada", "Osei", "ada@uw.example", "")
 	e.attach("ev-1", guest("jlee@mail.example", "Jordan Lee", "g1", 5), guest("ada@mail.example", "Ada Osei", "g2", 5))
@@ -315,7 +303,7 @@ func TestNameMatchAnswers(t *testing.T) {
 	}
 
 	// Not them: an attendee for good, whatever arrives later.
-	if err := decide(ids["m-jo"], false); err != nil {
+	if err := e.decide(ids["m-jo"], false); err != nil {
 		t.Fatal(err)
 	}
 	if res := e.attach("ev-2", guest("jlee@mail.example", "Jordan Lee", "g3", 5)); res.Reviews != 0 || res.AttendeesKnown != 1 {
@@ -326,7 +314,7 @@ func TestNameMatchAnswers(t *testing.T) {
 	e.want("plain attendee", []string{"none", "none"}, `SELECT match FROM event_guests WHERE email = 'jlee@mail.example'`)
 
 	// It's them: the address becomes hers and the visit moves.
-	if err := decide(ids["m-ada"], true); err != nil {
+	if err := e.decide(ids["m-ada"], true); err != nil {
 		t.Fatal(err)
 	}
 	e.want("alias", []string{"ada@mail.example|m-ada|u-priya"}, `SELECT email, person_id, confirmed_by FROM member_emails`)
@@ -335,7 +323,7 @@ func TestNameMatchAnswers(t *testing.T) {
 		t.Fatalf("the next import matches by email: %+v", res)
 	}
 	for id, want := range map[string]error{ids["m-ada"]: ErrDecided, ids["m-jo"]: ErrDecided, "nope": ErrNotFound} {
-		if err := decide(id, true); err != want {
+		if err := e.decide(id, true); err != want {
 			t.Errorf("decide %s again: %v, want %v", id, err, want)
 		}
 	}
