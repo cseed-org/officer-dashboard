@@ -133,3 +133,14 @@ test('the Discord message about a member removal is under Members', async ({ pag
   await page.goto('/settings#discord');
   await expect(page.locator('[data-discord-topic]')).toHaveAttribute('data-discord-topic', 'Members');
 });
+
+test('the Luma key is an owner’s to change; Manage connections still tests it', async ({ page }) => {
+  const settings = { plan: 'plus', effectivePlan: 'plus', planReason: 'chosen', keySaved: true, keySavedAt: 1764612000000, keyFromHost: false, canSaveKey: true, webhookRegistered: false, webhookUrl: 'https://officers.example/api/hooks/luma', updatedAt: null, updatedBy: null };
+  await mockAdvanced(page, 'manager', { overrides: { '/api/settings/luma': { settings } } });
+  await page.goto('/settings#luma');
+  const panel = settingsPanel(page, 'luma');
+  await expect(panel.getByRole('button', { name: 'Test', exact: true })).toBeEnabled();
+  await expect(panel.getByText('Only an owner can change the key.')).toBeVisible();
+  await expect(panel.getByLabel('Luma API key')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Remove key' })).toHaveCount(0);
+});
