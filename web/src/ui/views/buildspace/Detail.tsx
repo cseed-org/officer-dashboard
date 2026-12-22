@@ -12,7 +12,6 @@ import type {
 import { api } from "../../../lib/api/client";
 import { pushEntry } from "./history";
 import { href } from "../../../lib/routes";
-import { fmtDate, fmtShort } from "../../../lib/format";
 import { Badge } from "../../components/kit";
 import { DrawerTabs } from "../../components/PersonDrawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
@@ -111,17 +110,17 @@ export function BuildspaceDetail({
         <Badge tone={project.stage === "At risk" ? "attention" : "neutral"}>
           {project.stage}
         </Badge>
-        {(project.archivedAt !== null || (person && person.archivedAt !== null)) && (
+        {project.archivedAt !== null && (
           <Badge tone="neutral">Archived</Badge>
         )}
         <span class="action-row">
-          {!readOnly && !(person ? person.archivedAt : project.archivedAt) && (
+          {!readOnly && !project.archivedAt && (
             <button
               type="button"
               class="btn btn--small"
-              onClick={() => pushEntry({ edit: person ? "person" : "project" })}
+              onClick={() => pushEntry({ edit: "project" })}
             >
-              Edit {person ? "builder" : "project"}
+              Edit project
             </button>
           )}
           {lifecycle.map((l) => (
@@ -142,36 +141,6 @@ export function BuildspaceDetail({
       {!section && lifecycle.some((l) => l.disabled && l.reason) && (
         <p class="bs-muted small">{lifecycle.find((l) => l.disabled && l.reason)!.reason}</p>
       )}
-      {person && !section && (
-        <p>
-          Building{" "}
-          <button
-            class="bs-title"
-            onClick={() => pushEntry({ person: null, project: project.id })}
-          >
-            {project.name}
-          </button>{" "}
-          · Joined {fmtDate(person.joinedOn)}
-          {person.memberId && (
-            <>
-              {" "}
-              ·{" "}
-              <a href={`/members?id=${encodeURIComponent(person.memberId)}`}>
-                Member record
-              </a>
-            </>
-          )}
-        </p>
-      )}
-      {person && !section && (
-        <Notice tone={missed(person, b) ? "attention" : "positive"}>
-          {missed(person, b)
-            ? b.schedule.pastDue
-              ? `This week’s check-in is past due (due ${fmtShort(b.weekDue)}).`
-              : `Awaiting a weekly check-in this week (due ${fmtShort(b.weekDue)}).`
-            : "Weekly check-in received this week."}
-        </Notice>
-      )}
       {!mentors.length && (
         <Notice tone="attention">
           No mentor assigned. Edit this project to assign one or two mentors.
@@ -180,7 +149,7 @@ export function BuildspaceDetail({
       {!section && (
         <DrawerTabs
           id="bs-record"
-          name={person?.name ?? project.name}
+          name={project.name}
           active={tab}
           onChange={setTab}
           tabs={SECTIONS.map((t) => ({ key: t as string, label: t[0]!.toUpperCase() + t.slice(1) }))}

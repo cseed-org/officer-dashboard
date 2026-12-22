@@ -306,3 +306,14 @@ func TestBuildspaceRegisterKnowsWhatCanBeDeleted(t *testing.T) {
 		expectStatus(t, "builder "+p.ID, e.do("DELETE", root+"/people/"+p.ID, nil, director), status(p.HasActivity))
 	}
 }
+
+// 08-programs-032: only a wrong mentor is a 400; a database error stays a 500.
+func TestBuildspaceProjectSaveKeepsDatabaseErrors(t *testing.T) {
+	e := newEnv(t)
+	project := map[string]any{"name": "New", "description": "", "track": "Software", "stage": "Building", "links": []string{}, "mentorIds": []string{"bs-mentor-maya"}}
+	save := func() reply { return e.do("PUT", "/api/buildspace-launchpad/projects/new", project, e.officer()) }
+	e.exec(`INSERT INTO contact_outreach(id,contact_id,officer_id,date,channel,outcome,created_at) VALUES('unreadable','bs-mentor-maya','user-priya','2026-10-01','email','interested','x')`)
+	expectStatus(t, "mentor with unreadable outreach", save(), 200)
+	e.exec(`UPDATE contacts SET topics='[1]' WHERE id='bs-mentor-maya'`)
+	expectStatus(t, "unreadable mentor", save(), 500)
+}

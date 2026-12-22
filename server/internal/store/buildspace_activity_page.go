@@ -37,41 +37,6 @@ func (q *Queries) BuildspaceMentorPage(ctx context.Context, page BuildspaceActiv
 	return q.buildspace(ctx, nil, &page)
 }
 
-// Check-in completion is visible independently of a note's body visibility. Read
-// only person IDs, keeping hidden notes out of both the payload and history cursor. An entry
-// dated after today does not finish the week early, like the officers' check-in signal.
-func weeklyDoneScope(scope string, args []any, p BuildspaceActivityPage) (string, []any) {
-	args = append(append([]any{}, args...), p.WeekStart, p.Today)
-	scope += ` AND a.kind='weekly' AND a.person_id IS NOT NULL AND a.date>=? AND a.date<=?`
-	if p.PersonID != "" {
-		scope += ` AND a.person_id=?`
-		args = append(args, p.PersonID)
-	}
-	if p.MentorID != "" {
-		scope += ` AND a.project_id IN (SELECT project_id FROM buildspace_launchpad_mentors WHERE contact_id=?)`
-		args = append(args, p.MentorID)
-	}
-	return scope, args
-}
-
-func activityScope(scope string, args []any, p BuildspaceActivityPage) (string, []any) {
-	visibility, visibilityArgs := activityVisibility(p)
-	scope += visibility
-	args = append(args, visibilityArgs...)
-	if p.FilterArchived {
-		scope += ` AND a.project_id IN (SELECT id FROM buildspace_launchpad_projects WHERE archived_at IS NULL) AND (a.person_id IS NULL OR a.person_id IN (SELECT id FROM buildspace_launchpad_people WHERE archived_at IS NULL))`
-	}
-	if p.PersonID != "" {
-		scope += ` AND a.project_id=(SELECT project_id FROM buildspace_launchpad_people WHERE id=?)`
-		args = append(args, p.PersonID)
-	}
-	if p.MentorID != "" {
-		scope += ` AND a.project_id IN (SELECT m.project_id FROM buildspace_launchpad_mentors m JOIN buildspace_launchpad_projects pr ON pr.id=m.project_id JOIN buildspace_launchpad_cohorts co ON co.id=pr.cohort_id WHERE m.contact_id=? AND pr.archived_at IS NULL AND co.status='active')`
-		args = append(args, p.MentorID)
-	}
-	return scope, args
-}
-
 func activityVisibility(p BuildspaceActivityPage) (string, []any) {
 	if len(p.Visibility) == 0 {
 		return "", nil
@@ -198,10 +163,11 @@ func (q *Queries) activityPageWhere(ctx context.Context, scope string, args []an
 	var done map[string]bool
 	if len(p.Visibility) > 0 {
 		// Weekly completion is independent of note visibility. Return only person IDs
-		// in the same round trip, never the hidden note bodies.
-		weeklyScope, weeklyArgs = weeklyDoneScope(weeklyScope, weeklyArgs, p)
+		// in the same round trip, never the hidden note bodies. An entry dated after today
+		// does not finish the week early, like the officers' check-in signal.
+		weeklyScope += ` AND a.kind='weekly' AND a.person_id IS NOT NULL AND a.date>=? AND a.date<=?`
 		query += ` UNION ALL SELECT a.person_id,'',a.person_id,NULL,'weekly','','','',NULL,'','',0,NULL,NULL,NULL,'officers',NULL,NULL,2 FROM buildspace_launchpad_activity a` + weeklyScope
-		queryArgs = append(queryArgs, weeklyArgs...)
+		queryArgs = append(append(queryArgs, weeklyArgs...), p.WeekStart, p.Today)
 		done = map[string]bool{}
 	}
 	query += ` ORDER BY date DESC,created_at DESC,id`

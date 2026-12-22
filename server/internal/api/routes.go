@@ -135,6 +135,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("DELETE /api/orgcal/events/{id}", (*Ctx).orgEventDelete)
 	h("GET /api/program-tracks", (*Ctx).programTracks)
 	h("POST /api/program-tracks", (*Ctx).programTrackCreate)
+	h("PATCH /api/program-tracks/{id}", (*Ctx).programTrackUpdate)
 	h("GET /api/programs", (*Ctx).programsList)
 	h("POST /api/programs", (*Ctx).programWrite)
 	h("PATCH /api/programs/{id}", (*Ctx).programWrite)

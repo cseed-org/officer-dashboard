@@ -128,6 +128,7 @@ const SENTENCES: Record<string, Sentence> = {
     return `put ${session} back as planned`;
   },
   'program_track.created': (a) => `added ${a.name ? `the ${a.name} track` : 'a track'}`,
+  'program_track.updated': (a) => `changed ${a.name ? `the ${a.name} track` : 'a track'}`,
 
   'design_request.created': about('asked for', 'a design'),
   'design_request.updated': about('changed', 'a design request'),

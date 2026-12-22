@@ -1363,7 +1363,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   keeps a recurring series on its original date unless `moveSeriesStart: true`.
 - Officer: GET/POST /api/programs; PATCH/DELETE /api/programs/:id;
   POST/DELETE /api/programs/:id/exceptions (DELETE takes onDate query).
-- Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks.
+- Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks and
+  PATCH /api/program-tracks/:id (name and hue).
 - `manage_connections`, in the browser (agents and service tokens refused): GET
   /api/settings/org-google/status, navigation GET /api/settings/org-google/connect, OAuth
   callback /auth/org-google/callback, DELETE /api/settings/org-google (revokes the grant;

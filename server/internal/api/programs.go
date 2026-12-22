@@ -11,6 +11,7 @@ import (
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
+	"officerdashboard/internal/validate"
 )
 
 func (c *Ctx) programTracks() error {
@@ -30,6 +31,18 @@ var trackKey = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 // trackHues are HUES in web/src/lib/colors.ts.
 var trackHues = []string{"blue", "amber", "teal", "coral", "violet", "green"}
 
+// checkTrack trims the name and checks what a track's creation and its edit share.
+func checkTrack(v *store.ProgramTrack) error {
+	v.Name = strings.TrimSpace(v.Name)
+	if v.Name == "" || utf8.RuneCountInString(v.Name) > 200 {
+		return badRequest("Track name is required (at most 200 characters)")
+	}
+	if !slices.Contains(trackHues, v.Hue) {
+		return badRequest("Track hue must be one of " + strings.Join(trackHues, ", "))
+	}
+	return nil
+}
+
 func (c *Ctx) programTrackCreate() error {
 	if _, err := c.can(auth.OrganizationSettings); err != nil {
 		return err
@@ -38,15 +51,12 @@ func (c *Ctx) programTrackCreate() error {
 	if err := c.mergeOrgJSON(&v); err != nil {
 		return err
 	}
-	v.ID, v.Key, v.Name = auth.UUID(), strings.TrimSpace(v.Key), strings.TrimSpace(v.Name)
-	if v.Name == "" || utf8.RuneCountInString(v.Name) > 200 {
-		return badRequest("Track name is required (at most 200 characters)")
+	v.ID, v.Key = auth.UUID(), strings.TrimSpace(v.Key)
+	if err := checkTrack(&v); err != nil {
+		return err
 	}
 	if !trackKey.MatchString(v.Key) {
 		return badRequest("Track key must be 1 to 64 lowercase letters, digits or dashes")
-	}
-	if !slices.Contains(trackHues, v.Hue) {
-		return badRequest("Track hue must be one of " + strings.Join(trackHues, ", "))
 	}
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		if _, err := c.canIn(q, auth.OrganizationSettings); err != nil {
@@ -58,6 +68,52 @@ func (c *Ctx) programTrackCreate() error {
 			return err
 		}
 		return c.audit(c.Context(), q, "program_track.created", "program_track", v.ID, nil, v)
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.W, 200, map[string]any{"track": v})
+	return nil
+}
+func (c *Ctx) programTrackUpdate() error {
+	if _, err := c.can(auth.OrganizationSettings); err != nil {
+		return err
+	}
+	var name, hue validate.Field[string]
+	if err := c.jsonBody(func(r *validate.Reader) {
+		name, hue = r.Str("name", validate.S{}), r.Str("hue", validate.S{})
+		if r.Has("key") {
+			r.Issues.Add("key", "A track's key cannot be changed")
+		}
+	}); err != nil {
+		return err
+	}
+	var v store.ProgramTrack
+	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+		if _, err := c.canIn(q, auth.OrganizationSettings); err != nil {
+			return err
+		}
+		before, err := q.ProgramTrack(c.Context(), c.R.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		v = before
+		if name.Set {
+			v.Name = name.V
+		}
+		if hue.Set {
+			v.Hue = hue.V
+		}
+		if err := checkTrack(&v); err != nil {
+			return err
+		}
+		if v == before {
+			return nil
+		}
+		if err := q.UpdateProgramTrack(c.Context(), v); err != nil {
+			return err
+		}
+		return c.audit(c.Context(), q, "program_track.updated", "program_track", v.ID, before, v)
 	})
 	if err != nil {
 		return err
@@ -130,7 +186,7 @@ func (c *Ctx) programWrite() error {
 		return badRequest("weekday is required (Sunday=0 to Saturday=6)")
 	}
 	var out *store.Program
-	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err = c.officerWrite(func(q *store.Queries) error {
 		p := &store.Program{ID: id, CreatedAt: c.S.nowMs(), Exceptions: []store.ProgramException{}}
 		var before any
 		if !create {
@@ -193,7 +249,7 @@ func (c *Ctx) programDelete() error {
 		return err
 	}
 	id := c.R.PathValue("id")
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		p, err := q.Program(c.Context(), id)
 		if err != nil {
 			return err
@@ -261,7 +317,7 @@ func (c *Ctx) programExceptionWrite() error {
 		}
 	}
 	var out *store.Program
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		p, err := q.Program(c.Context(), id)
 		if err != nil {
 			return err

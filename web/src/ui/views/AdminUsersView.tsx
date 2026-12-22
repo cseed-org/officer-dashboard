@@ -7,6 +7,7 @@ import { can, type CurrentUser } from '../../lib/session';
 import { teamAssignmentReason } from '../../lib/teamPermissions';
 import { useApi } from '../../lib/api/useApi';
 import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_HELP, SCHOOL_EMAIL_LABEL, normalizeAccessEmail } from '../../lib/accessEmail';
+import { copyText } from '../../lib/clipboard';
 import { fmtDateTime, relative } from '../../lib/format';
 import { Drawer, useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
@@ -55,8 +56,7 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
     const said = (text: string, tone: 'positive' | 'negative') => setNotice({ tone, text, n: Date.now() });
     // No clipboard (an http address, a refused permission): the ID itself, to copy by hand.
     const failed = () => said(`That couldn’t be copied. ${u.name}’s Discord ID is ${u.discordId}.`, 'negative');
-    if (!navigator.clipboard) return failed();
-    navigator.clipboard.writeText(u.discordId).then(() => said(`Copied ${u.name}’s Discord ID.`, 'positive'), failed);
+    void copyText(u.discordId).then((ok) => (ok ? said(`Copied ${u.name}’s Discord ID.`, 'positive') : failed()));
   };
 
   const ownership = async (u: AdminUser, action: 'add' | 'remove' | 'transfer') => {

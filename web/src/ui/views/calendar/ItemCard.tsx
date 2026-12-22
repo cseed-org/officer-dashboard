@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { copyText } from '../../../lib/clipboard';
 import { api } from '../../../lib/api/client';
 import { addDays, longDay, pacificParts, timeRange } from '../../../lib/calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgInvitee } from '../../../lib/contracts';
@@ -76,14 +77,7 @@ function Actions({ onEdit, onDelete, google, onClose }: { onEdit?: () => void; o
         aria-label="Copy link"
         title="Copy link"
         data-copy-link
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(location.href);
-            setCopied('Link copied');
-          } catch {
-            setCopied('Copy the address bar to share it');
-          }
-        }}
+        onClick={async () => setCopied((await copyText(location.href)) ? 'Link copied' : 'Copy the address bar to share it')}
       >
         <Icon name="link" size={16} />
       </button>
