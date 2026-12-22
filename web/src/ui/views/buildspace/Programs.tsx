@@ -614,13 +614,37 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
   const [error, setError] = useState("");
   const [added, setAdded] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState("");
   return (
     <div class="stack">
-      <p class="muted small">Programs are grouped by track. A track's name and colour are set when it is added; renaming is not available yet.</p>
+      <p class="muted small">Programs are grouped by track. A track’s key stays as it was added.</p>
       <ul class="pg-tracks">
         {tracks.map((t) => (
           <li key={t.id}>
-            <PeopleChip hue={asHue(t.hue)}>{t.name}</PeopleChip> <span class="bs-muted">{t.key}</span>
+            <PeopleChip hue={asHue(t.hue)}>{t.name}</PeopleChip> <span class="bs-muted">{t.key}</span>{" "}
+            {editing === t.id ? (
+              <TrackEdit
+                track={t}
+                close={() => setEditing("")}
+                saved={(name) => {
+                  setEditing("");
+                  setAdded(`${name} saved.`);
+                  saved();
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                class="linkish"
+                aria-label={`Edit the ${t.name} track`}
+                onClick={() => {
+                  setAdded("");
+                  setEditing(t.id);
+                }}
+              >
+                Edit
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -657,11 +681,7 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
           </Field>
         </div>
         <Field id="tr-hue" label="Colour">
-          <select class="select" id="tr-hue" name="hue">
-            {HUES.map((h) => (
-              <option value={h}>{h}</option>
-            ))}
-          </select>
+          <HueSelect id="tr-hue" />
         </Field>
         {added && <Notice tone="positive">{added}</Notice>}
         {error && <Notice tone="negative">{error}</Notice>}
@@ -670,5 +690,56 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
         </button>
       </form>
     </div>
+  );
+}
+
+const HueSelect = ({ id, hue }: { id: string; hue?: Hue }) => (
+  <select class="select" id={id} name="hue" defaultValue={hue}>
+    {HUES.map((h) => (
+      <option value={h}>{h}</option>
+    ))}
+  </select>
+);
+
+function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => void; saved: (name: string) => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      class="stack"
+      data-edit-track={track.key}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const f = new FormData(e.currentTarget);
+        setBusy(true);
+        setError("");
+        try {
+          const r = await api("programTrackUpdate", { params: { id: track.id }, body: { name: String(f.get("name")).trim(), hue: String(f.get("hue")) as Hue } });
+          saved(r.track.name);
+        } catch (err) {
+          setError(errorMessage(err));
+          setBusy(false);
+        }
+      }}
+    >
+      <div class="grid-fields">
+        <Field id="te-name" label="Track name">
+          <input class="input" id="te-name" name="name" required maxLength={200} defaultValue={track.name} />
+        </Field>
+        <Field id="te-hue" label="Colour">
+          <HueSelect id="te-hue" hue={asHue(track.hue)} />
+        </Field>
+      </div>
+      {error && <Notice tone="negative">{error}</Notice>}
+      <div class="action-row">
+        <button class="btn btn--small btn--primary" disabled={busy}>
+          {busy ? "Saving…" : "Save track"}
+        </button>
+        <button type="button" class="btn btn--small" disabled={busy} onClick={close}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }

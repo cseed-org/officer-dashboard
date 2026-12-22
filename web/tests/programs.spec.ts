@@ -177,7 +177,7 @@ test('programs: a failed session write shows its error inside the drawer', async
 
 // Tracks can't be deleted, so each viewport reuses one fixed track: the first run on a database
 // adds it through the form; later runs check that a duplicate key is refused in the dialog.
-test('programs: the coordinator adds a track', async ({ page }, info) => {
+test('programs: the coordinator adds a track and edits its name and colour', async ({ page }, info) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
   const key = `e2e-track-${info.project.name}`;
@@ -202,7 +202,33 @@ test('programs: the coordinator adds a track', async ({ page }, info) => {
     errors.length = 0; // the refused POST is the expected failure here
   }
   await expect(dialog.locator('.pg-tracks li', { hasText: key })).toHaveCount(1);
-  await expect(page.getByLabel('Filter by track').locator('option').filter({ hasText: new RegExp(`^${trackName}$`) })).toHaveCount(1);
+  const option = (name: string) => page.getByLabel('Filter by track').locator('option').filter({ hasText: new RegExp(`^${name}$`) });
+  await expect(option(trackName)).toHaveCount(1);
+
+  const row = dialog.locator('.pg-tracks li', { hasText: key });
+  const form = row.locator('[data-edit-track]');
+  const edit = () => row.getByRole('button', { name: /^Edit the .* track$/ }).click();
+  const save = async (name: string, hue: string) => {
+    await form.getByLabel('Track name').fill(name);
+    await form.getByLabel('Colour').selectOption(hue);
+    await form.getByRole('button', { name: 'Save track' }).click();
+    await expect(dialog.getByRole('status').filter({ hasText: `${name} saved.` })).toBeVisible();
+    await expect(form).toHaveCount(0);
+  };
+  await edit();
+  await expect(form.getByLabel('Track name')).toHaveValue(trackName);
+  await expect(form.getByLabel('Colour')).toHaveValue('teal');
+  expect(await overflow(page)).toEqual([]);
+  for (const theme of THEMES) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await info.attach(`track-edit-${info.project.name}-${theme}`, { body: await page.screenshot(), contentType: 'image/png' });
+  }
+  await save(`${trackName} renamed`, 'coral');
+  await expect(row.locator('[data-hue="coral"]')).toHaveText(`${trackName} renamed`);
+  await expect(option(`${trackName} renamed`)).toHaveCount(1);
+  await edit();
+  await save(trackName, 'teal'); // as it was, for the next run
+  await expect(option(trackName)).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
