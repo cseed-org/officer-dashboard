@@ -87,8 +87,9 @@ File storage (receipts and design files) is chosen on every upload, in this orde
 Otherwise uploads answer 503 `not_configured` ("Google Drive is not connected"), and after
 Google revokes the connected account's access, 503 asking an owner to reconnect. A full or
 throttling Drive answers 507 `storage_quota`. A file is always downloaded from the backend
-its row records; one stored in another backend answers 503 rather than being looked up in
-the wrong place.
+its row records, also after new files go to another one; if that backend is no longer set up,
+the download answers 503 rather than being looked up in the wrong place, and
+404 when a Drive that is still set up doesn't have the file.
 
 ### Backups (encrypted D1 snapshots)
 
@@ -292,8 +293,9 @@ Each officer can choose Club default (initial preference), Automatic, or a manua
 
 Event times, calendar/editor inputs, outreach, audit logs and widgets share the effective zone. Date-only deadlines and accounting dates retain their original date. Instants remain stored in UTC; changing a preference never moves an event. Fiscal accounting boundaries retain the established Washington rules. ICS invitations contain UTC instants and display-zone metadata; calendar applications control their own display preferences. Go embeds IANA tzdata so minimal containers can resolve saved zones without system zoneinfo.
 
-Automatic zone changes are saved immediately. If a form has unsaved edits, a notice
-appears and display times update after the form is saved or closed. Guest and reflection
+Automatic zone changes are saved immediately. If a form has unsaved edits
+or Home is being arranged, a notice appears and display times update after the form is saved or
+closed, or the arranging ends. Guest and reflection
 CSV imports interpret offset-less timestamps in the club default zone, with a Pacific
 fallback; personal display preferences do not affect imports.
 

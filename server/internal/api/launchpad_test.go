@@ -600,3 +600,124 @@ func TestLaunchpadArchiveRestoreDeleteAndExclusions(t *testing.T) {
 	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/people/new-b", nil, director))
 	expectStatus(t, "move across cohorts", e.do("PUT", "/api/buildspace-launchpad/people/bs-person-13", map[string]any{"name": "Rowan", "projectId": "bs-moss", "joinedOn": "2026-03-30"}, officer), 409)
 }
+
+// An entry dated later this week does not finish the week before that day, in either portal.
+func TestFutureWeeklyEntryLeavesPortalWeekAwaiting(t *testing.T) {
+	e := newEnv(t)
+	e.exec(`DELETE FROM buildspace_launchpad_activity WHERE person_id='bs-person-01' AND kind='weekly'`)
+	alex := e.portalLogin("lp-account-alex")
+	e.mustOK(e.post("/api/portal/builder/activity", map[string]any{"kind": "weekly", "date": "2026-11-01", "body": "Planned for tomorrow", "status": "on-track"}, alex))
+	week := func() (string, string) {
+		builder := e.mustOK(e.get("/api/portal/builder", alex)).str("thisWeek")
+		for _, p := range e.mustOK(e.get("/api/portal/mentor", e.portalLogin("lp-account-maya"))).list("projects") {
+			for _, v := range p.(map[string]any)["builders"].([]any) {
+				if b := v.(map[string]any); b["id"] == "bs-person-01" {
+					return builder, b["thisWeek"].(string)
+				}
+			}
+		}
+		return builder, ""
+	}
+	if b, m := week(); b != "awaiting" || m != "awaiting" {
+		t.Fatalf("before the entry's date: builder %q mentor %q", b, m)
+	}
+	e.clock = e.clock.Add(23 * time.Hour)
+	if b, m := week(); b != "done" || m != "done" {
+		t.Fatalf("on the entry's date: builder %q mentor %q", b, m)
+	}
+}
+
+// A linked purchase is open in the mentor portal while it is open in Finance, whatever the
+// entry's own status says; the Finance status itself never leaves the officer dashboard.
+func TestPortalPurchaseRequestFollowsFinance(t *testing.T) {
+	e := newEnv(t)
+	e.exec(`UPDATE buildspace_launchpad_activity SET status='open', visibility='mentors' WHERE id='bs-a3'`)
+	for purchase, want := range map[string]struct {
+		open   float64
+		status string
+	}{"req-0002": {0, "resolved"}, "req-0005": {1, "open"}} { // fulfilled, submitted
+		e.exec(`UPDATE buildspace_launchpad_activity SET purchase_id=? WHERE id='bs-a3'`, purchase)
+		r := e.mustOK(e.get("/api/portal/mentor", e.portalLogin("lp-account-maya")))
+		if strings.Contains(string(r.Raw), "fulfilled") || strings.Contains(string(r.Raw), "submitted") {
+			t.Fatal("Finance status sent to the portal")
+		}
+		status := ""
+		var open any
+		for _, v := range r.list("projects") {
+			p := v.(map[string]any)
+			if p["id"] != "bs-sprout" {
+				continue
+			}
+			open = p["flags"].(map[string]any)["openRequests"]
+			for _, a := range p["activity"].([]any) {
+				if a := a.(map[string]any); a["id"] == "bs-a3" {
+					status = a["status"].(string)
+				}
+			}
+		}
+		if open != want.open || status != want.status {
+			t.Errorf("%s: open requests %v status %q, want %v %q", purchase, open, status, want.open, want.status)
+		}
+	}
+}
+
+// A returning builder's old account stays disabled and its link dead, even after the old
+// cohort is restored and an officer tries to enable it.
+func TestLaunchpadDetachedAccountStaysDisabled(t *testing.T) {
+	e := discordEnv(t, `{"id":"300000000000000002","username":"returning"}`, nil)
+	e.exec(`INSERT INTO buildspace_launchpad_accounts(id,kind,email,name,status,cohort_id,person_id,discord_id,invite_token_hash,invite_expires_at,accepted_at,created_at,updated_at) VALUES('old','builder','rowan@uw.example','Rowan','active','cohort-spring-2026','bs-person-13','300000000000000002',?,?,1,1,1)`,
+		auth.SHA256Hex("old-token"), e.clock.Add(24*time.Hour).UnixMilli())
+	if r := oauthPortal(t, e, "launchpad="+linkInvite(t, e, "cohort-fall-2026", "rowan@uw.example")); r.Header.Get("Location") != "/launchpad" {
+		t.Fatalf("→ %s", r.Header.Get("Location"))
+	}
+	e.mustOK(e.do("PATCH", "/api/buildspace-launchpad/cohorts/cohort-spring-2026", map[string]any{"status": "active"}, e.director()))
+	expectStatus(t, "enable a detached account", e.post("/api/buildspace-launchpad/accounts/old/enable", nil, e.director()), 409)
+	if prev := e.mustOK(e.get("/api/portal/invite?token=old-token", anon)); prev.str("reason") != "not_found" {
+		t.Fatalf("old link %s", prev.Raw)
+	}
+	if r := oauthPortal(t, e, "launchpad=old-token"); r.Header.Get("Location") != "/launchpad/join?error=invalid" {
+		t.Fatalf("old link → %s", r.Header.Get("Location"))
+	}
+	if e.scalar(`SELECT status FROM buildspace_launchpad_accounts WHERE id='old'`) != "disabled" {
+		t.Fatal("detached account not disabled")
+	}
+}
+
+func TestLaunchpadArchivedCohortRefusesDeletes(t *testing.T) {
+	e := newEnv(t)
+	director := e.director()
+	e.exec(`INSERT INTO buildspace_launchpad_projects(id,name,description,track,stage,links,updated_at,cohort_id) VALUES('empty','Empty','','Software','Ideating','[]',1,'cohort-fall-2026')`)
+	e.exec(`INSERT INTO buildspace_launchpad_people(id,name,project_id,cohort_id,joined_on) VALUES('no-history','No history','bs-moss','cohort-fall-2026','2026-10-01')`)
+	setCohort := func(status string) {
+		e.mustOK(e.do("PATCH", "/api/buildspace-launchpad/cohorts/cohort-fall-2026", map[string]any{"status": status}, director))
+	}
+	setCohort("archived")
+	for _, path := range []string{"projects/empty", "people/no-history"} {
+		r := e.do("DELETE", "/api/buildspace-launchpad/"+path, nil, director)
+		if r.Status != 409 || !strings.Contains(r.str("error", "message"), "restore it first") {
+			t.Errorf("delete %s in an archived cohort → %d %s", path, r.Status, r.Raw)
+		}
+	}
+	setCohort("active")
+	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/projects/empty", nil, director))
+	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/people/no-history", nil, director))
+}
+
+func TestLaunchpadArchivedCohortStillEndsAccess(t *testing.T) {
+	e := newEnv(t)
+	director := e.director()
+	alex := e.portalLogin("lp-account-alex")
+	e.mustOK(e.do("PATCH", "/api/buildspace-launchpad/cohorts/cohort-fall-2026", map[string]any{"status": "archived"}, director))
+	e.mustOK(e.post("/api/buildspace-launchpad/accounts/lp-account-alex/disable", nil, director))
+	expectStatus(t, "disabled account signed out", e.get("/api/portal/me", alex), 401)
+	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/accounts/lp-invite-sky", nil, director))
+}
+
+// A server error after Discord answered lands on the portal sign-in page, never on raw JSON.
+func TestLaunchpadSignInServerErrorRedirects(t *testing.T) {
+	e := discordEnv(t, `{"id":"100000000000000001","username":"alex"}`, nil)
+	e.exec(`ALTER TABLE buildspace_launchpad_sessions RENAME TO sessions_gone`)
+	if r := oauthPortal(t, e, "portal=1"); r.Status != 302 || r.Header.Get("Location") != "/launchpad/login?error=failed" {
+		t.Fatalf("→ %d %s %s", r.Status, r.Header.Get("Location"), r.Raw)
+	}
+}

@@ -194,6 +194,7 @@ func (c *Ctx) portalAccept(discordID, tokenHash string) error {
 				return nil
 			}
 			other.DiscordID, other.Status, other.UpdatedAt = nil, "disabled", now
+			other.InviteTokenHash, other.InviteExpiresAt = nil, nil
 			if err := q.SaveLaunchpadAccount(ctx, other); err != nil {
 				return err
 			}
@@ -222,8 +223,7 @@ func (c *Ctx) portalAccept(discordID, tokenHash string) error {
 	}
 	if signIn {
 		// Same checks as any returning sign-in (archived builder, disabled account).
-		_, err := c.portalSignIn(discordID)
-		return err
+		return c.portalSignIn(discordID)
 	}
 	if err := c.S.createPortalSession(ctx, c.W, c.R, accountID); err != nil {
 		c.S.log.Error("create portal session failed", "error", err)
@@ -282,18 +282,19 @@ func (s *Server) portalAccountFor(ctx context.Context, discordID string) (string
 }
 
 // portalSignIn starts a portal session for an already-bound account.
-func (c *Ctx) portalSignIn(discordID string) (bool, error) {
+func (c *Ctx) portalSignIn(discordID string) error {
 	id, reason, err := c.S.portalAccountFor(c.Context(), discordID)
+	if err == nil && reason == "" {
+		err = c.S.createPortalSession(c.Context(), c.W, c.R, id)
+	}
 	if err != nil {
-		return false, err
+		c.S.log.Error("portal sign-in failed", "error", err)
+		reason = "failed"
 	}
 	if reason != "" {
-		return false, c.portalRedirect("/launchpad/login?error=" + reason)
+		return c.portalRedirect("/launchpad/login?error=" + reason)
 	}
-	if err := c.S.createPortalSession(c.Context(), c.W, c.R, id); err != nil {
-		return false, err
-	}
-	return true, c.portalRedirect("/launchpad")
+	return c.portalRedirect("/launchpad")
 }
 
 // launchpadID is a short random ID for portal-created rows, so derived IDs (calendar items
@@ -435,7 +436,7 @@ func mentorCard(b *store.Buildspace, id string) portalMentorCard {
 }
 
 // visibleActivity lists a project's entries whose visibility is in allowed, without any
-// Finance fields, with an author name when one is known.
+// Finance fields, with an author name when known. Finance decides if a linked purchase is open.
 func visibleActivity(b *store.Buildspace, projectID string, allowed ...string) []portalActivity {
 	out := []portalActivity{}
 	for _, a := range b.Activity {
@@ -461,6 +462,12 @@ func visibleActivity(b *store.Buildspace, projectID string, allowed ...string) [
 				}
 			}
 		}
+		if a.PurchaseStatus != nil {
+			a.Status = "resolved"
+			if store.PurchaseOpen(*a.PurchaseStatus) {
+				a.Status = "open"
+			}
+		}
 		out = append(out, portalActivity{a.ID, a.ProjectID, a.PersonID, a.MentorID, a.Kind, a.Date, a.Body, a.Status, a.Visibility, author, a.CreatedAt})
 	}
 	return out
@@ -473,13 +480,6 @@ func weekStatus(b *store.Buildspace, sched store.BuildspaceSchedule, p *store.Bu
 	}
 	if b.WeeklyDone[p.ID] {
 		return "done"
-	}
-	for _, a := range b.Activity {
-		// Only entries dated through today count, like the officers' check-in signal; a
-		// future-dated entry does not finish this week early.
-		if a.Kind == "weekly" && a.PersonID != nil && *a.PersonID == p.ID && a.Date >= sched.Week.Start && a.Date <= sched.Week.Due && a.Date <= sched.Today {
-			return "done"
-		}
 	}
 	if sched.PastDue {
 		return "past-due"
@@ -553,7 +553,7 @@ func (c *Ctx) portalBuilder() error {
 		return err
 	}
 	person := deref(s.account.PersonID)
-	register, err := q.BuildspaceCohortPage(c.Context(), deref(s.account.CohortID), store.BuildspaceActivityPage{WeekStart: sched.Week.Start, WeekDue: sched.Week.Due, Cursor: activityCursor, PersonID: person, SkipActivity: s.account.PersonID == nil, Visibility: []string{"team"}})
+	register, err := q.BuildspaceCohortPage(c.Context(), deref(s.account.CohortID), store.BuildspaceActivityPage{WeekStart: sched.Week.Start, WeekDue: sched.Week.Due, Today: sched.Today, Cursor: activityCursor, PersonID: person, SkipActivity: s.account.PersonID == nil, Visibility: []string{"team"}})
 	if err != nil {
 		return err
 	}
@@ -964,7 +964,7 @@ func (c *Ctx) portalMentor() error {
 	if err != nil {
 		return err
 	}
-	b, err := q.BuildspaceMentorPage(c.Context(), store.BuildspaceActivityPage{WeekStart: sched.Week.Start, WeekDue: sched.Week.Due, Cursor: activityCursor, MentorID: deref(s.account.ContactID), Visibility: []string{"team", "mentors"}})
+	b, err := q.BuildspaceMentorPage(c.Context(), store.BuildspaceActivityPage{WeekStart: sched.Week.Start, WeekDue: sched.Week.Due, Today: sched.Today, Cursor: activityCursor, MentorID: deref(s.account.ContactID), Visibility: []string{"team", "mentors"}})
 	if err != nil {
 		return err
 	}

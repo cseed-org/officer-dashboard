@@ -10,6 +10,9 @@ export const safeHue = (hue?: string) => (HUES.includes(hue ?? '') ? hue! : 'tea
 const SOURCE_ICONS = ['pen', 'user', 'check', 'wallet'] as const;
 export const sourceIcon = (source?: CalendarFeedSource) => SOURCE_ICONS.find((icon) => icon === source?.icon) ?? 'calendar';
 
+/** A club event that isn't published: shown as a draft, and left out of counts. */
+export const isDraft = (item: CalendarFeedItem) => item.source === 'events' && item.type === 'draft';
+
 /** "6:30p", "12p", or "All day". */
 export function shortTime(iso: string | null) {
   if (!iso) return 'All day';
@@ -29,7 +32,7 @@ export function CalendarChip({ item, source, index, twoLine }: { item: CalendarF
   const card = useRef<HTMLDivElement>(null);
   const id = useId();
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const title = item.done ? `Done · ${item.title}` : item.title;
+  const title = isDraft(item) ? `Draft: ${item.title}` : item.done ? `Done · ${item.title}` : item.title;
   const hue = safeHue(source?.hue);
   const cancelClose = () => { if (closeTimer.current) clearTimeout(closeTimer.current); };
   useEffect(() => () => cancelClose(), []);

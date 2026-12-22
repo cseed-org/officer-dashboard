@@ -12,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import types
 import unittest
 from unittest.mock import patch
 
@@ -46,11 +45,11 @@ class RecoveryClientTests(unittest.TestCase):
         with patch.dict(backup.os.environ, {'BACKUP_SINK_URL': 'https://example.test'}), patch.object(backup, 'setting', return_value='test'):
             sink = backup.Sink()
         with patch.object(backup.urllib.request, 'build_opener') as opener:
-            for method, data, raw, body in [('GET', None, False, b'[]'), ('POST', {}, False, b'{}'), ('PUT', b'chunk', True, b'chunk')]:
-                with self.subTest(method=method):
+            for raw, body in [(False, b'[]'), (True, b'chunk')]:
+                with self.subTest(raw=raw):
                     send = opener.return_value.open
                     send.return_value = io.BytesIO(body)
-                    sink.request('/test', method, data, raw)
+                    sink.request('/test', raw)
                     self.assertEqual(send.call_args.args[0].get_header('User-agent'), 'dashboard-backup')
 
 
@@ -88,19 +87,12 @@ class RecoveryCommandTests(unittest.TestCase):
                 with contextlib.closing(sqlite3.connect(self.root / name)) as db:
                     self.assertEqual(db.execute('SELECT value FROM proof').fetchone(), ('present',))
 
-    def test_only_the_writers_take_the_lock(self):
-        backup = load_backup()
-        locked = []
-        fcntl = types.SimpleNamespace(LOCK_EX=2, flock=lambda handle, how: locked.append(how))
-        for command, writes in [('restore', 0), ('download', 0), ('backup', 1), ('membership', 1)]:
-            locked.clear()
-            folder = self.root if writes else self.root / 'no-such-folder'
-            with self.subTest(command=command), patch.dict(sys.modules, {'fcntl': fcntl}), \
-                    patch.dict(os.environ, {'DB_PATH': str(folder / 'dashboard.db')}), \
-                    patch.object(backup, 'restore'), patch.object(backup, 'backup'), patch.object(backup, 'membership'), \
-                    patch('sys.argv', ['backup.py', command, '--output', 'new-file']):
-                backup.main()
-                self.assertEqual(len(locked), writes)
+    def test_backups_are_not_made_here(self):
+        for command in ('backup', 'loop', 'membership'):
+            with self.subTest(command=command):
+                result = self.run_client(command)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('invalid choice', result.stderr)
 
     def test_failed_restore_says_why(self):
         (self.root / 'taken.db').write_bytes(b'')

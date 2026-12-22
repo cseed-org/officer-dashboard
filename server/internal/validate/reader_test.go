@@ -2,7 +2,9 @@ package validate
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +91,38 @@ func TestStrTrimsURL(t *testing.T) {
 	got := r.Str("link", S{Format: "url"})
 	if got.V != "https://example.org/path" || r.Issues.Any() {
 		t.Fatalf("got %q, issues %v", got.V, r.Issues)
+	}
+}
+
+func TestReaderBoolsAndStrings(t *testing.T) {
+	boolean := func(r *Reader) any { return r.Bool("k", true) }
+	field := func(r *Reader) any { return r.BoolField("k") }
+	list := func(r *Reader) any { return r.Strings("k", true, 1, 2, []string{"a", "b", "long", ""}, 3) }
+	optional := func(r *Reader) any { return r.Strings("k", false, 0, 0, nil, 0) }
+	for _, c := range []struct {
+		body, want, issue string
+		read              func(*Reader) any
+	}{
+		{`{}`, "true", "", boolean},
+		{`{"k":false}`, "false", "", boolean},
+		{`{"k":null}`, "true", "Invalid input: expected boolean, received null", boolean},
+		{`{}`, "{false false false}", "", field},
+		{`{"k":true}`, "{true true false}", "", field},
+		{`{"k":"yes"}`, "{false true false}", "Invalid input: expected boolean, received string", field},
+		{`{}`, "[]", "", optional},
+		{`{}`, "[]", "Invalid input: expected array, received undefined", list},
+		{`{"k":["a","b"]}`, "[a b]", "", list},
+		{`{"k":[1]}`, "[]", "Invalid input: expected array of strings", list},
+		{`{"k":[]}`, "[]", "Too small: expected array to have >=1 items", list},
+		{`{"k":["a","b","a"]}`, "[a b a]", "Too big: expected array to have <=2 items", list},
+		{`{"k":["c"]}`, "[c]", `Invalid option: expected one of "a"|"b"|"long"|""`, list},
+		{`{"k":["long"]}`, "[long]", "Too big: item too long", list},
+		{`{"k":[""]}`, "[]", "Too small: item is empty", list},
+	} {
+		r := FromJSON([]byte(c.body))
+		got, issue := fmt.Sprint(c.read(r)), strings.Join(r.Issues.Field["k"], "; ")
+		if got != c.want || issue != c.issue {
+			t.Errorf("%s: got %s, issue %q; want %s, %q", c.body, got, issue, c.want, c.issue)
+		}
 	}
 }

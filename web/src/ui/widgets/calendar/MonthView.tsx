@@ -2,7 +2,7 @@ import type { CalendarFeedItem, CalendarFeedSource } from '../../../lib/contract
 import { monthOf, shortDay, weekdayIndex, weekdayShort } from '../../../lib/calendar';
 import { DayHeading } from './DayHeading';
 import { useBox } from '../shell/fit';
-import { CalendarChip } from './CalendarChip';
+import { CalendarChip, isDraft } from './CalendarChip';
 
 /** Month cell metrics (calendar.css): 14px date line, 15px chips with 2px gaps, 2+2px padding. */
 const DOW = 16;
@@ -34,7 +34,7 @@ export function MonthView({ dates, month, today, itemsOn, sources, label }: {
         const more = list.length - shown.length;
         return <div key={date} role="group"
           class={`calm-day${weekdayIndex(date) > 4 ? ' is-weekend' : ''}${monthOf(date) !== month ? ' is-outside' : ''}${date === today ? ' is-today' : ''}`}
-          aria-label={`${weekdayShort(date)}, ${shortDay(date)}${date === today ? ', today' : ''}: ${list.length ? `${list.length} ${list.length === 1 ? 'item' : 'items'}` : 'nothing scheduled'}`}>
+          aria-label={`${weekdayShort(date)}, ${shortDay(date)}${date === today ? ', today' : ''}: ${list.length ? `${list.length} ${list.length === 1 ? 'item' : 'items'}${list.some(isDraft) ? ', includes a draft' : ''}` : 'nothing scheduled'}`}>
           <DayHeading date={date} list={list} more={more} sources={sources} month />
           {shown.map((item) => <CalendarChip key={item.source + item.id} item={item} source={sources.get(item.source)} index={index++} />)}
         </div>;

@@ -63,15 +63,20 @@ func TestFirstProfileSaveKeepsDirectorTitle(t *testing.T) {
 // M-075: a weekly entry dated later this week does not complete today's check-in (the
 // builder's thisWeek and the mentor's awaiting flag both use weekStatus).
 func TestWeekStatusIgnoresFutureDatedEntries(t *testing.T) {
-	pid := "b1"
+	e := newEnv(t)
+	pid := "bs-person-01"
+	cohort := e.scalar(`SELECT r.cohort_id FROM buildspace_launchpad_people p JOIN buildspace_launchpad_projects r ON r.id=p.project_id WHERE p.id=?`, pid).(string)
 	sched := store.BuildspaceSchedule{Today: "2026-11-17", Week: store.BuildspaceWeek{Start: "2026-11-16", Due: "2026-11-22"}}
 	person := &store.BuildspacePerson{ID: pid, JoinedOn: "2026-09-01"}
-	with := func(dates ...string) *store.Buildspace {
-		b := &store.Buildspace{}
-		for _, d := range dates {
-			b.Activity = append(b.Activity, store.BuildspaceActivity{Kind: "weekly", PersonID: &pid, Date: d})
+	with := func(date string) *store.Buildspace {
+		t.Helper()
+		e.exec(`DELETE FROM buildspace_launchpad_activity WHERE person_id=? AND kind='weekly'`, pid)
+		e.exec(`INSERT INTO buildspace_launchpad_activity(id,project_id,person_id,kind,date,body,status,source,created_at) SELECT 'week-status',project_id,id,'weekly',?,'Progress','on-track','manual',1 FROM buildspace_launchpad_people WHERE id=?`, date, pid)
+		b, err := e.db.Read().BuildspaceCohortPage(context.Background(), cohort, store.BuildspaceActivityPage{WeekStart: sched.Week.Start, WeekDue: sched.Week.Due, Today: sched.Today, PersonID: pid, Visibility: []string{"team"}})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return b
+		return &b
 	}
 	if got := weekStatus(with("2026-11-22"), sched, person); got != "awaiting" {
 		t.Errorf("future-only entry: %q, want awaiting", got)
@@ -126,13 +131,17 @@ func TestImportAndIngestValidateEventsAndStoreMatchedLumaID(t *testing.T) {
 		"event": map[string]any{"lumaId": "evt-n", "name": long, "startsAt": "2026-11-01T10:00:00Z"}, "guests": guests}, tok), 400)
 
 	// An officer pasted the lu.ma/event link before any import.
-	linked := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Linked first", "startsAt": "2026-11-05T18:00:00-08:00", "lumaUrl": "https://lu.ma/event/evt-linked1"}, e.officer())).str("event", "id")
-	got := e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": "evt-linked1", "name": "Linked first", "startsAt": "2026-11-06T02:00:00Z"}, "guests": guests}, tok))
+	linked := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Linked first", "startsAt": "2026-11-05T18:00:00-08:00", "lumaUrl": "https://lu.ma/event/evt-Linked1"}, e.officer())).str("event", "id")
+	before := e.scalar(`SELECT count(*) FROM events`)
+	got := e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": "evt-Linked1", "name": "Linked first", "startsAt": "2026-11-06T02:00:00Z"}, "guests": guests}, tok))
 	if got.str("eventId") != linked {
 		t.Fatalf("ingest made a new event %s instead of %s", got.str("eventId"), linked)
 	}
-	if ev, err := e.db.Read().EventByLumaID(context.Background(), "evt-linked1"); err != nil || ev.ID != linked {
-		t.Fatalf("EventByLumaID after ingest: %v %v", ev, err)
+	if after := e.scalar(`SELECT count(*) FROM events`); after != before {
+		t.Fatalf("events %v → %v: ingest created a duplicate", before, after)
+	}
+	if ev, err := e.db.Read().EventByLumaID(context.Background(), "evt-Linked1"); err != nil || ev.ID != linked || ev.Status != "published" {
+		t.Fatalf("EventByLumaID after ingest: %+v %v", ev, err)
 	}
 	// The CSV path stores it too.
 	csvLinked := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "CSV linked", "startsAt": "2026-11-07T18:00:00-08:00", "lumaUrl": "https://lu.ma/event/evt-csv01"}, e.officer())).str("event", "id")

@@ -42,14 +42,14 @@ func TestTeamNamesAreTrimmedBoundedAndUniqueIgnoringCase(t *testing.T) {
 		if _, err := w.CreateSubteam(ctx, "t-events", "Events", false); err != nil {
 			return err
 		}
-		if _, err := w.RenameSubteam(ctx, "t-events", "OPERATIONS"); !errors.Is(err, ErrTeamNameTaken) {
+		if _, err := w.UpdateSubteam(ctx, "t-events", SubteamPatch{Name: new("OPERATIONS")}); !errors.Is(err, ErrTeamNameTaken) {
 			t.Errorf("rename onto another team: %v", err)
 		}
 		// A team may change the letter case of its own name.
-		if team, err := w.RenameSubteam(ctx, "t-events", " EVENTS "); err != nil || team.Name != "EVENTS" {
+		if team, err := w.UpdateSubteam(ctx, "t-events", SubteamPatch{Name: new(" EVENTS ")}); err != nil || team.Name != "EVENTS" {
 			t.Errorf("rename own case: %+v %v", team, err)
 		}
-		if _, err := w.RenameSubteam(ctx, "t-missing", "Anything"); !errors.Is(err, ErrNotFound) {
+		if _, err := w.UpdateSubteam(ctx, "t-missing", SubteamPatch{Name: new("Anything")}); !errors.Is(err, ErrNotFound) {
 			t.Errorf("rename unknown: %v", err)
 		}
 		return nil
@@ -119,16 +119,13 @@ func TestMembershipsAddRemoveAndReplace(t *testing.T) {
 		if got := teamsOf(t, ctx, w, "u4"); got != "" {
 			t.Errorf("no teams = %q", got)
 		}
-		if err := w.AddUserSubteam(ctx, "u1", "t-events"); err != nil {
-			return err
-		}
-		if err := w.AddUserSubteam(ctx, "u1", "t-events"); err != nil { // twice changes nothing
+		if err := w.SetUserSubteams(ctx, "u1", []string{"t-ops", "t-events", "t-events"}); err != nil { // twice counts once
 			return err
 		}
 		if got := teamsOf(t, ctx, w, "u1"); got != "t-events,t-ops" {
 			t.Errorf("after add = %q", got)
 		}
-		if err := w.RemoveUserSubteam(ctx, "u1", "t-ops"); err != nil {
+		if err := w.SetUserSubteams(ctx, "u1", []string{"t-events"}); err != nil {
 			return err
 		}
 		if got := teamsOf(t, ctx, w, "u1"); got != "t-events" {
@@ -139,9 +136,6 @@ func TestMembershipsAddRemoveAndReplace(t *testing.T) {
 		}
 		if got := teamsOf(t, ctx, w, "u1"); got != "t-design,t-ops" {
 			t.Errorf("after replace = %q", got)
-		}
-		if err := w.AddUserSubteam(ctx, "u1", "t-missing"); err == nil {
-			t.Error("a membership on an unknown team was accepted")
 		}
 		p, err := w.ProfileByUser(ctx, "u1")
 		if err != nil || strings.Join(p.SubteamIDs, ",") != "t-design,t-ops" {
@@ -154,6 +148,9 @@ func TestMembershipsAddRemoveAndReplace(t *testing.T) {
 		members, err := w.SubteamMembers(ctx)
 		if err != nil || members["t-ops"] != 2 || members["t-events"] != 1 || members["t-design"] != 2 {
 			t.Errorf("member counts %+v %v", members, err)
+		}
+		if err := w.SetUserSubteams(ctx, "u1", []string{"t-missing"}); err == nil {
+			t.Error("a membership on an unknown team was accepted")
 		}
 		return nil
 	})
@@ -183,7 +180,7 @@ func TestDesignerComesFromAnySwitchedOnTeam(t *testing.T) {
 		if _, err := w.UpdateSubteam(ctx, "t-events", SubteamPatch{HandlesDesign: &on}); err != nil {
 			return err
 		}
-		if err := w.AddUserSubteam(ctx, "u3", "t-events"); err != nil {
+		if err := w.SetUserSubteams(ctx, "u3", []string{"t-design", "t-events"}); err != nil {
 			return err
 		}
 		if got := designers(); got != "u3,u2" { // ordered by name: Three, Two
@@ -195,14 +192,14 @@ func TestDesignerComesFromAnySwitchedOnTeam(t *testing.T) {
 			}
 		}
 		// The former Design team is an ordinary team: renamed, switched off, and removed.
-		if team, err := w.RenameSubteam(ctx, "t-design", "Creative"); err != nil || team.Name != "Creative" || !team.HandlesDesign {
+		if team, err := w.UpdateSubteam(ctx, "t-design", SubteamPatch{Name: new("Creative")}); err != nil || team.Name != "Creative" || !team.HandlesDesign {
 			t.Errorf("rename Design: %+v %v", team, err)
 		}
 		// A team named Design with the switch off gives no powers, and the name is free to take.
 		if _, err := w.CreateSubteam(ctx, "t-d2", "design", false); err != nil {
 			t.Errorf("another team takes the name: %v", err)
 		}
-		if err := w.AddUserSubteam(ctx, "u1", "t-d2"); err != nil {
+		if err := w.SetUserSubteams(ctx, "u1", []string{"t-ops", "t-d2"}); err != nil {
 			return err
 		}
 		if got, _ := w.IsDesigner(ctx, "u1"); got {

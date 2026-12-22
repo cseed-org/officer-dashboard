@@ -461,20 +461,20 @@ func (c *Ctx) launchpadAccountSetStatus(disable bool) error {
 	var out store.LaunchpadAccount
 	err := c.accountAction(func(q *store.Queries, a *store.LaunchpadAccount) error {
 		before := *a
-		if disable {
-			if a.Status == "disabled" {
-				return conflict("Account is already disabled")
-			}
+		switch {
+		case disable && a.Status == "disabled":
+			return conflict("Account is already disabled")
+		case disable:
 			a.Status = "disabled"
-		} else {
-			if a.Status != "disabled" {
-				return conflict("Account is not disabled")
-			}
-			// Someone who never accepted goes back to a pending invite (resend to share a link).
+		case a.Status != "disabled":
+			return conflict("Account is not disabled")
+		case a.DiscordID != nil:
 			a.Status = "active"
-			if a.DiscordID == nil {
-				a.Status = "invited"
-			}
+		case a.AcceptedAt != nil:
+			return conflict("This builder moved to a newer cohort, so this account stays disabled")
+		default:
+			// Someone who never accepted goes back to a pending invite (resend to share a link).
+			a.Status = "invited"
 		}
 		a.UpdatedAt = c.S.nowMs()
 		if err := q.SaveLaunchpadAccount(c.Context(), *a); err != nil {
@@ -871,13 +871,6 @@ func (c *Ctx) registerWrite(requiresManage bool, fn func(q *store.Queries, b *st
 	return nil
 }
 
-func activeCohort(b *store.Buildspace, id string) error {
-	if co := b.Cohort(id); co == nil || co.Status != "active" {
-		return conflict("This cohort is archived")
-	}
-	return nil
-}
-
 func (c *Ctx) launchpadProjectArchive() error {
 	return c.registerWrite(false, func(q *store.Queries, b *store.Buildspace) error {
 		p := b.Project(c.R.PathValue("id"))
@@ -956,6 +949,9 @@ func (c *Ctx) launchpadProjectDelete() error {
 		if p == nil {
 			return notFoundErr("Project not found")
 		}
+		if err := activeCohort(b, p.CohortID); err != nil {
+			return err
+		}
 		for _, v := range b.People {
 			if v.ProjectID == p.ID {
 				return conflict("This project still has builders; delete or archive it instead")
@@ -1025,6 +1021,9 @@ func (c *Ctx) launchpadPersonDelete() error {
 		p := b.Person(c.R.PathValue("id"))
 		if p == nil {
 			return notFoundErr("Builder not found")
+		}
+		if err := activeCohort(b, p.CohortID); err != nil {
+			return err
 		}
 		for _, a := range b.Activity {
 			if a.PersonID != nil && *a.PersonID == p.ID {

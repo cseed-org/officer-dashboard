@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"officerdashboard/internal/auth"
 )
@@ -183,3 +185,11 @@ type Unavailable struct{}
 func (Unavailable) Put(context.Context, PutInput) (Stored, error) { return Stored{}, ErrUnavailable }
 func (Unavailable) Get(context.Context, string) (*File, error)    { return nil, ErrUnavailable }
 func (Unavailable) Delete(context.Context, string) error          { return ErrUnavailable }
+
+// defaultClient gives up on a silent server after a minute, but allows a whole request ten
+// minutes, so a slow link can carry a backup or an 8 MiB upload chunk.
+func defaultClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = time.Minute
+	return &http.Client{Timeout: 10 * time.Minute, Transport: transport}
+}

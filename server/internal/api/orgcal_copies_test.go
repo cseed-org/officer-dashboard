@@ -447,3 +447,38 @@ func TestFakeAllowsFloatingAllDayRecurrence(t *testing.T) {
 		t.Fatalf("timed recurrence without timeZone: got %v, want 400", err)
 	}
 }
+
+// moveOccurrence moves one hour-long occurrence of a series, as someone does in Google.
+func (f *orgFake) moveOccurrence(cal, master, original, start string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := master + "_moved"
+	if i := f.find(cal, id); i >= 0 {
+		f.events[cal] = append(f.events[cal][:i], f.events[cal][i+1:]...)
+	}
+	t, _ := time.Parse(time.RFC3339, start)
+	f.events[cal] = append(f.events[cal], orgcal.Event{ID: id, ETag: f.nextETag(), Status: "confirmed", RecurringEventID: master, OriginalStartTime: &orgcal.Time{DateTime: original},
+		Start: orgcal.Time{DateTime: start}, End: orgcal.Time{DateTime: t.Add(time.Hour).Format(time.RFC3339)}})
+}
+
+// The last session of a series still to come, moved past its original time, reaches the copies
+// when it moves again.
+func TestCalendarCopyLastOccurrenceMovedTwice(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	cal := calendarOfficer(t, e)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly", "startsAt": "2026-10-20T18:00:00Z", "endsAt": "2026-10-20T19:00:00Z", "rrule": "RRULE:FREQ=WEEKLY;COUNT=3", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+	for _, move := range []struct {
+		wait time.Duration
+		to   string
+	}{{6 * time.Minute, "2026-11-10T18:00:00Z"}, {5 * 24 * time.Hour, "2026-11-12T18:00:00Z"}} {
+		f.moveOccurrence("internal", e.orgGoogleID(id), "2026-11-03T18:00:00Z", move.to)
+		e.syncOrg(move.wait)
+		starts := []string{}
+		for _, c := range e.copies(f, cal) {
+			starts = append(starts, c.Start.DateTime)
+		}
+		if len(starts) != 2 || !strings.Contains(strings.Join(starts, " "), move.to) {
+			t.Fatalf("moved to %s, copies start %v", move.to, starts)
+		}
+	}
+}

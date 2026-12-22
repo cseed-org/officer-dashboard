@@ -11,7 +11,7 @@ PATCH `/api/programs/:id` return `{program}` and accept:
 {"trackId":"buildspace","name":"Weekly build session","weekday":2,"startTime":"18:00","durationMin":90,"startsOn":"2026-11-01","endsOn":"2026-12-15","location":"Club room","description":"Bring your project"}
 ```
 
-PATCH fields are optional. Weekdays are Sunday=0 to Saturday=6. Times use HH:MM in
+PATCH fields are optional. Weekdays are Sunday=0 to Saturday=6; POST needs one, and null is a 400. Times use HH:MM in
 America/Los_Angeles. Dates are inclusive (at most five years); duration is 1–1440 minutes.
 The range must include a scheduled weekday. Changing its weekday/range removes exceptions
 that no longer refer to a scheduled session.
@@ -37,8 +37,8 @@ including Pacific DST. Calendar REST cannot bypass the locked source workflow.
 
 Programs live on the **Programs** tab of Buildspace + Launchpad
 (`web/src/ui/views/buildspace/Programs.tsx`, schedule logic in `programSchedule.ts`). The org
-calendar links a locked program item to `/buildspace-launchpad?tab=programs&program=<id>`
-(`href.program(id)` in `web/src/lib/routes.ts`). Programs aren't cohort data: the tab doesn't
+calendar links a locked program item to `/buildspace-launchpad?tab=programs&program=<id>`.
+Programs aren't cohort data: the tab doesn't
 wait for the cohort register, works when there is no cohort, and hides the cohort picker,
 summary tiles and builder/project actions.
 

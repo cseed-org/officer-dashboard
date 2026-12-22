@@ -77,7 +77,7 @@ func TestLoopContinuesBackupsWhenSettingsReadFails(t *testing.T) {
 			return stop
 		}
 		return nil
-	}, func(message string) { alerts = append(alerts, message) })
+	}, func(_, message string) { alerts = append(alerts, message) })
 	if !errors.Is(err, stop) || pass != len(times) {
 		t.Fatalf("loop stopped on pass %d: %v", pass, err)
 	}

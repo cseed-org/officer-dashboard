@@ -334,7 +334,7 @@ func TestReadListsEveryItemWithWhereItLives(t *testing.T) {
 		"Services token client secret (officer-dashboard services)", "secrets/admin/services-access-client-secret",
 		"When the service tokens expire", "Zero Trust → Access controls → Service credentials → Service Tokens",
 		"scripts/restore-from-d1 --snapshot latest", "BACKUP_SINK_URL=https://backups.club.example",
-		"--identity <your age key file> --output ./restored.db",
+		"--identity <your age key file> --output ./restored.db", "not who made it",
 		"scripts/setup export",
 	} {
 		if !strings.Contains(text, want) {
