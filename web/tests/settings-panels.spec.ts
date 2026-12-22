@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
-import type { Permission } from '../src/lib/contracts';
+import { advancedAttention } from '../src/lib/advancedAttention';
+import type { Permission, SetupStatus } from '../src/lib/contracts';
 import { normalizeHref } from '../src/lib/routes';
 import type { CurrentUser } from '../src/lib/session';
 import { PANELS, resolveSettings, searchSettings, settingsTarget, visiblePanels, type PanelId } from '../src/lib/settingsPanels';
+import { INTEGRATIONS, STEPS } from './advanced-fixtures';
 
 /** The Settings pop-up's panels: who sees which, what the search finds, and where old addresses lead. No browser. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
@@ -121,6 +123,11 @@ test('a sign-in return names its panel, and a fragment wins over it', () => {
   expect(at('/settings?google=retired#install-steps')).toBe('install-steps');
 });
 
+test('malformed legacy record links pass through unchanged', () => {
+  expect(normalizeHref('/requests/%zz')).toBe('/requests/%zz');
+  expect(normalizeHref('/events/%FF')).toBe('/events/%FF');
+});
+
 test('old Admin and Officers addresses lead to the Settings panels that replaced them', () => {
   expect(normalizeHref('/admin')).toBe('/settings#accounts');
   expect(normalizeHref('/admin#users')).toBe('/settings#accounts');
@@ -133,4 +140,13 @@ test('old Admin and Officers addresses lead to the Settings panels that replaced
   // The tabs that stayed are left alone.
   expect(normalizeHref('/officers?tab=invites')).toBe('/officers?tab=invites');
   expect(normalizeHref('/officers?person=u1')).toBe('/officers?person=u1');
+});
+
+test('a failing backup needs attention once, not once per place that reports it', () => {
+  const detail = 'The last backup failed.';
+  const status = {
+    integrations: INTEGRATIONS.map((i) => (i.key === 'd1-backups' ? { ...i, state: 'error', detail } : i)),
+    steps: STEPS.map((s) => (s.key === 'backups' ? { ...s, state: 'todo', detail } : s)),
+  } as SetupStatus;
+  expect(advancedAttention(status).items).toEqual([{ key: 'backups', label: 'Backups', text: detail, href: '#backups' }]);
 });

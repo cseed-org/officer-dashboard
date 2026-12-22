@@ -135,8 +135,8 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 			return failf("%v", err)
 		}
 		if sameAsAnalyticsToken(a.dir, syncToken) {
-			return failf("--access-sync-token-file holds the same token as %s in dashboard.env; the dashboard refuses to start that way. The sync needs its own token, with only %s. Nothing was changed",
-				envAnalyticsFile, syncTokenPermission)
+			return failf("--access-sync-token-file holds the same token as CLOUDFLARE_API_TOKEN in dashboard.env; the dashboard refuses to start that way. The sync needs its own token, with only %s. Nothing was changed",
+				syncTokenPermission)
 		}
 	}
 	owner := deps.Owner

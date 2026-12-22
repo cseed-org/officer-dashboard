@@ -2,13 +2,16 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { devLogin, devSignIn, openDialog, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { openSection, openSettings, settingsDialog } from './settings-helpers';
 import { columnOverflow, expectStep, ORG, OWNER_EMAIL, restoreInstall, type ClubBefore } from './org-setup-helpers';
+import { shotsDir } from './shots';
+
+const shots = shotsDir('org-setup');
 
 /**
  * Organization setup (/org-setup): the forced, one-time setup of a new install, in five named
  * steps (Organization, Teams, Connections, Review, Invite officers), then team management in
  * Settings. The dev sign-in resets the install to "needs setup" (as=owner with orgsetup=reset,
  * local servers only), and each test puts it back when it ends, pass or fail.
- * SHOTS=1 also runs the dark theme and saves review screenshots to tmp/shots/.
+ * SHOTS=org-setup also runs the dark theme and saves review screenshots (shots.ts).
  */
 test.skip(!ownerLoginAvailable, 'owner dev sign-in needs a local server without DEV_AUTH_KEY');
 
@@ -43,13 +46,13 @@ async function returnInNewBrowser(browser: Browser, check: (page: Page) => Promi
   }
 }
 
-for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
+for (const theme of shots ? THEMES : (['light'] as const)) {
   test(`organization setup: five steps forward, Back from every step, Edit from Review, finish, invite (${theme})`, async ({ page }, info) => {
     test.setTimeout(240_000);
     const shot = async (name: string) => {
-      if (!process.env.SHOTS) return;
+      if (!shots) return;
       await page.waitForTimeout(400);
-      await page.screenshot({ path: `tmp/shots/org-setup-${info.project.name}-${theme}-${name}.png`, fullPage: !(await openDialog(page).count()) });
+      await page.screenshot({ path: `${shots}/org-setup-${info.project.name}-${theme}-${name}.png`, fullPage: !(await openDialog(page).count()) });
     };
     const discordId = `1000000000000099${{ phone: '01', tablet: '02', desktop: '03' }[info.project.name] ?? '09'}`;
     await useTheme(page, theme);
@@ -190,6 +193,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(org).toContainText('America/Chicago');
       await expect(page.locator('[data-org-summary-sign-in]')).toHaveText(OWNER_EMAIL);
       await expect(page.locator('[data-org-summary="teams"]')).toContainText(TEAM_RENAMED);
+      await expect(page.locator('[data-org-summary-connections]')).toBeVisible();
       await expect(page.locator('[data-org-summary-connections]')).toContainText('Discord bot');
       await expect(page.locator('[data-install-steps]')).toBeVisible();
       await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
@@ -284,10 +288,12 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await dialog.locator('[data-invite-school-email]').fill(`sam.lee.${info.project.name}@example.org`);
       await shot('5-invite-dialog');
       await dialog.locator('[data-send-invite]').click();
+      await expect(dialog.locator('[data-invite-link] code')).toBeVisible();
       await expect(dialog.getByText(/The link expires/)).toBeVisible();
       await dialog.getByRole('button', { name: 'Done' }).click();
       // The invitations sent in this setup are listed.
       await expect(page.locator('[data-org-invited]')).toContainText('1 invitation sent');
+      await expect(page.locator('[data-org-invites] tbody tr')).toHaveCount(1);
       const sent = page.locator(`[data-org-invite-row="${discordId}"]`);
       await expect(sent).toContainText('Sam Lee');
       await expect(sent).toContainText(TEAM_RENAMED);
@@ -318,7 +324,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(panel.getByText(`${TEAM_RENAMED} still has 1 invite.`, { exact: false })).toBeVisible();
       await panel.getByLabel('Move them to').selectOption({ label: 'Operations' });
       expect(await columnOverflow(page)).toEqual([]);
-      if (process.env.SHOTS) await settingsDialog(page).screenshot({ path: `tmp/shots/org-setup-${info.project.name}-${theme}-6-settings-teams.png` });
+      if (shots) await settingsDialog(page).screenshot({ path: `${shots}/org-setup-${info.project.name}-${theme}-6-settings-teams.png` });
       await panel.locator('[data-team-remove-confirm]').click();
       await expect(panel.locator('[data-teams-note]')).toHaveText(`Removed ${TEAM_RENAMED}. Its events, and anyone with no other team, moved to Operations.`);
       await expect(panel.locator(`[data-team="${TEAM_RENAMED}"]`)).toHaveCount(0);
@@ -456,6 +462,78 @@ test('an owner who leaves at any step lands back on it in a new browser, with ev
   } finally {
     await devSignIn(page, { as: 'owner' }).catch(() => {});
     await restoreInstall(page.request, before, { teams: [team] });
+  }
+});
+
+test('organization setup: edits to step 1 are saved when the owner leaves by the stepper or the browser Back button', async ({ page }) => {
+  await devSignIn(page, { as: 'owner' });
+  const before = (await (await page.request.get('/api/club/settings')).json()) as ClubBefore;
+  try {
+    await devSignIn(page, { as: 'owner', orgsetup: 'reset' });
+    await settle(page);
+    await fillOrganization(page);
+    await next(page).click();
+    await expectStep(page, 'Connections', 3);
+    await next(page).click();
+    await expectStep(page, 'Review', 4);
+    const org = page.locator('[data-org-summary="organization"]');
+    const editOrganization = async () => {
+      await page.locator('[data-org-edit="organization"]').click();
+      await expectStep(page, 'Organization', 1);
+    };
+
+    await editOrganization();
+    await page.locator('#org-location').fill('Austin, Texas');
+    await stepItem(page, 'review').getByRole('button').click();
+    await expectStep(page, 'Review', 4);
+    await expect(org).toContainText('Austin, Texas');
+
+    await editOrganization();
+    await page.locator('#org-location').fill('Dallas, Texas');
+    await page.goBack();
+    await expectStep(page, 'Review', 4);
+    await expect(org).toContainText('Dallas, Texas');
+
+    // Entries that cannot be saved keep the owner on the step, with the reason.
+    await editOrganization();
+    await page.locator('#org-orgName').fill('');
+    await page.goBack();
+    await expect(page.locator('#org-orgName-error')).toHaveText('Enter the organization’s name.');
+    await expect(page).toHaveURL(/\?step=organization&return=review$/);
+    await stepItem(page, 'review').getByRole('button').click();
+    await expect(page.locator('#org-orgName')).toBeFocused();
+    await expect(page.locator('#step-title')).toHaveText('Organization');
+    await back(page).click();
+    await expectStep(page, 'Review', 4);
+    await expect(org).toContainText(ORG);
+  } finally {
+    await devSignIn(page, { as: 'owner' }).catch(() => {});
+    await restoreInstall(page.request, before);
+  }
+});
+
+test('organization setup: Save and finish later says why step 1 could not be saved', async ({ page }) => {
+  await devSignIn(page, { as: 'owner' });
+  const before = (await (await page.request.get('/api/club/settings')).json()) as ClubBefore;
+  try {
+    await devSignIn(page, { as: 'owner', orgsetup: 'reset' });
+    await settle(page);
+    await page.locator('#org-orgName').fill(ORG);
+    await page.locator('#org-location').fill('Austin, TX');
+    await page.locator('#org-signInEmail').fill(OWNER_EMAIL);
+    const reason = 'The database is busy. Try again in a minute.';
+    await page.route('**/api/club/settings', (route) =>
+      route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: reason } } }) : route.fallback(),
+    );
+    await page.locator('[data-org-finish-later]').click();
+    const error = page.locator('[data-step-error]');
+    await expect(error).toContainText(reason);
+    await expect(error).not.toContainText('marked fields');
+    await error.getByRole('button', { name: 'Leave without saving' }).click();
+    await expect(page).toHaveURL(/\/login/);
+  } finally {
+    await devSignIn(page, { as: 'owner' }).catch(() => {});
+    await restoreInstall(page.request, before);
   }
 });
 

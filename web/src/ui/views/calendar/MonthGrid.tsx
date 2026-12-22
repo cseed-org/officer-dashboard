@@ -1,5 +1,5 @@
 import { addDays, dayNumber, longDay, monthGrid, monthLabel, mondayOf, pacificToday, timeRange } from '../../../lib/calendar';
-import { byDay, clipSpan, entryDays, hueStyle, type CalEntry } from '../../components/calendar/layout';
+import { byDay, clipSpan, entryDays, hueStyle, startsOn, type CalEntry } from '../../components/calendar/layout';
 import { entryMods, Mark } from './WeekGrid';
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -94,7 +94,7 @@ export function MonthGrid({
                       onClick={() => onOpen(e)}
                     >
                       <Mark entry={e} />
-                      {e.startsAt && <span class="oc-mi-time">{timeRange(e.startsAt)}</span>}
+                      {startsOn(e, date) && <span class="oc-mi-time">{timeRange(e.startsAt!)}</span>}
                       <span class="oc-mi-t">
                         {e.tentative ? 'Tentative · ' : ''}
                         {e.title}

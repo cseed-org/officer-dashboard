@@ -44,7 +44,7 @@ test('club purchase: officer submits, an approver approves, records the purchase
   await form.getByLabel('budget category').selectOption({ label: '5200 · Food & events' });
   await form.getByLabel('Fund', { exact: true }).selectOption({ label: 'General operating' });
   await form.getByLabel('justification').fill('Dinner for about 40 hackers at Hack Night.');
-  await form.getByLabel(/Quote or receipt files/).setInputFiles([{ name: 'quote.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test quote') }]);
+  await form.getByLabel(/Quote files/).setInputFiles([{ name: 'quote.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test quote') }]);
   expect(await overflow(page)).toEqual([]);
   await form.getByRole('button', { name: 'submit for approval' }).click();
 
@@ -73,7 +73,7 @@ test('club purchase: officer submits, an approver approves, records the purchase
   await d.getByLabel(/Comment/).fill('Approved for Hack Night.');
   page.once('dialog', (x) => void x.accept());
   await d.getByRole('button', { name: 'approve $159.30' }).click();
-  await expect(d.getByText('Approved. The requester has been notified.')).toBeVisible();
+  await expect(d.getByText('Approved.', { exact: true })).toBeVisible();
   await expect(badge(page)).toHaveText('Approved');
   await expect(d.locator('.timeline-comment')).toHaveText('Approved for Hack Night.');
 

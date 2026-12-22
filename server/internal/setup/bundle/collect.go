@@ -46,7 +46,7 @@ const SealingKeyKey = "TOKEN_SEALING_KEY_FILE"
 // mustCarry are the dashboard.env keys whose files a bundle cannot leave out, with the
 // path inside secrets/app each belongs at.
 var mustCarry = []struct{ key, file, what string }{
-	{GoogleSecretKey, "google-oauth-client-secret", "The Google client secret also seals the stored Google tokens"},
+	{GoogleSecretKey, "google-oauth-client-secret", "Without a token sealing key, the Google client secret seals the stored Google tokens"},
 	{SealingKeyKey, "token-sealing-key", "The token sealing key seals the stored Google tokens"},
 }
 
@@ -85,7 +85,11 @@ func findIdentities(root string) error {
 			found = append(found, rel)
 			return nil
 		}
-		f, err := os.Open(p)
+		info, err := d.Info()
+		if err != nil {
+			return fmt.Errorf("cannot read %s to check it is not an age identity: %w", rel, pathless(err))
+		}
+		f, err := openChecked(p, info)
 		if err != nil {
 			return fmt.Errorf("cannot read %s to check it is not an age identity: %w", rel, pathless(err))
 		}
@@ -150,13 +154,9 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 			if info.Size() > MaxFileSize {
 				return fmt.Errorf("%s is %d bytes, more than the %d a bundle carries for one file; move it out of %s/ or copy it by hand", rel, info.Size(), MaxFileSize, hostfiles.SecretsDir)
 			}
-			data, err := os.ReadFile(full)
+			data, err := readChecked(full, info)
 			if err != nil {
 				return fmt.Errorf("%s: %w", rel, pathless(err))
-			}
-			if len(data) > MaxFileSize {
-				clear(data)
-				return fmt.Errorf("%s grew past %d bytes while it was read", rel, MaxFileSize)
 			}
 			if total += int64(len(data)); total > MaxArchive {
 				clear(data)
@@ -464,14 +464,17 @@ func references(settings map[string]*hostfiles.EnvFile, hostDirs []string) (map[
 }
 
 // TunnelTokenPath is the host file the bundle's .env names as TUNNEL_TOKEN_FILE (the
-// documented secrets/tunnel-token when it names none inside secrets/).
+// documented secrets/tunnel-token when it is not set), or "" when that is outside secrets/.
 func (b *Bundle) TunnelTokenPath() string {
 	v, _ := envFiles(b.files)[".env"].Get("TUNNEL_TOKEN_FILE")
+	if strings.TrimSpace(v) == "" {
+		spec, _ := hostfiles.LookupSecret("tunnel-token")
+		return spec.Path
+	}
 	if rel, _, ok := hostFile(".env", v, b.Manifest.DeployDirs); ok {
 		return rel
 	}
-	spec, _ := hostfiles.LookupSecret("tunnel-token")
-	return spec.Path
+	return ""
 }
 
 // classify sets each entry's role from the layout: an env file, the image pin, setup's

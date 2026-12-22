@@ -7,8 +7,8 @@ import { fmtDate } from './format';
  * top of Connections.
  *
  * Red is for what is broken or about to break: a Discord, Google or Cloudflare connection in
- * error, backups overdue or failing, the sign-in sync paused, waiting for approval or failing,
- * and the sync token expiring within 30 days. Install steps still to do are counted apart,
+ * error, backups overdue or failing, the sign-in sync paused, waiting for approval, failing or
+ * changed by hand, and the sync token expiring within 30 days. Install steps still to do are counted apart,
  * as a quieter grey count, unless one of them is a red item already (backups, the sync).
  */
 export type AttentionItem = { key: string; label: string; text: string; href: string };
@@ -20,21 +20,22 @@ const HREF: Record<string, string> = { 'discord-bot': '#connection-discord-bot',
 const RED_STEPS = new Set(['backups', 'access-sync']);
 
 const syncWord = (sync: AccessSyncStatus | null) =>
-  !sync?.configured ? null : sync.paused ? 'Paused' : sync.held ? 'Waiting for approval' : sync.configured && !sync.started ? 'Waiting for approval' : sync.failing ? 'Failing' : null;
+  !sync?.configured ? null : sync.paused ? 'Paused' : sync.held ? 'Waiting for approval' : sync.configured && !sync.started ? 'Waiting for approval' : sync.failing ? 'Failing' : sync.drift ? 'Changed by hand' : null;
 
 export function advancedAttention(status: SetupStatus | null | undefined, sync: AccessSyncStatus | null | undefined = null): Attention {
   const items: AttentionItem[] = [];
   // Without the install status (Approve sign-in changes but not Manage connections) only the sync counts.
   for (const i of status?.integrations ?? []) {
-    if (i.state !== 'error') continue;
+    // The backups step below reports a failing D1 backup.
+    if (i.state !== 'error' || i.key === 'd1-backups') continue;
     items.push({ key: i.key, label: i.label, text: i.detail, href: HREF[i.key] ?? `#${i.key}` });
   }
   for (const step of status?.steps ?? []) {
     if (step.state !== 'todo' || !RED_STEPS.has(step.key)) continue;
     if (step.key === 'backups') items.push({ key: 'backups', label: 'Backups', text: step.detail, href: '#backups' });
   }
-  // The sync step is "to do" when the sync is paused, waiting, failing or its token expires within
-  // 30 days (accesssync.Summarize). With the sync's own status (Approve sign-in changes) each
+  // The sync step is "to do" when the sync is paused, waiting, failing, changed by hand or its token
+  // expires within 30 days (accesssync.Summarize). With the sync's own status (Approve sign-in changes) each
   // reason is its own item; without it, the step's note stands for whichever it is. Never both.
   const token = sync?.token;
   const tokenSoon = !!(token?.expiringSoon && token.expiresOn);

@@ -428,8 +428,13 @@ How it stays safe:
   [take it over](#take-over-emails-after-a-restore).
 - Every write is read back. Anything unexpected **pauses** the sync and sends an alert; it never
   writes a second time to fix a surprise.
+- After you edit the group by hand, the **Cloudflare access** panel and the Officers page say so until
+  someone with **Approve sign-in changes** presses **I have checked it** (or approves the changes that
+  wait on it). Another edit raises it again. The panel counts the include rules that aren't plain
+  emails but doesn't list them, the exclude and require rules or the group's name: check those in
+  Cloudflare first.
 - Someone you remove from the group by hand stays removed and is flagged on the Officers page.
-  Someone with **Approve sign-in changes** can press **Restore access** (an owner's email needs an owner).
+  Someone with **Approve sign-in changes** can press **Restore access** on that officer or invite (an owner's email needs an owner).
 
 ### Done by setup
 
@@ -705,7 +710,8 @@ What the take-over does and doesn't do:
 ### Pause, roll the token, turn it off
 
 - **Pause:** someone with **Approve sign-in changes** presses **Pause sync** in the **Cloudflare access** panel (Settings → Sign-in list). Nothing reaches Cloudflare
-  until someone with that permission resumes it, across restarts too.
+  until someone with that permission resumes it, across restarts too. Only a write already on its way
+  is finished, with its read-back.
 - **Roll the token** (a leak, or the expiry warning): **API Tokens** → the token → **Roll**,
   write the new value to the file as above, restart the dashboard.
 - **Turn it off:** remove `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE` and
@@ -716,7 +722,8 @@ What the take-over does and doesn't do:
   in the dashboard**. The dashboard leaves a hand removal removed and flags it, and it reads the
   group again just before each write, but a hand edit made while its write is in flight can
   still be overwritten (Cloudflare offers no way to detect that). Turning them off makes sure the
-  next pass wants them out too.
+  next pass wants them out too, and that pass finishes the removal: it records it and ends their
+  Cloudflare session if the token may. It doesn't count toward the 24-hour hold.
 
 What the token could do if it leaked: add any email to any Access group in the account, or
 empty a group. With the optional session permission, also edit your Zero Trust organization's

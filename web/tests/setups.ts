@@ -5,7 +5,7 @@
  */
 export const SETUPS: Record<string, string[]> = {
   /** The Astro dev server: these import modules from /src or /tests in the page. */
-  astro: ['cloudflare.spec.ts', 'home-grid.spec.ts', 'timezone.spec.ts', 'web-bugs.spec.ts'],
+  astro: ['cloudflare.spec.ts', 'events-luma.spec.ts', 'home-grid.spec.ts', 'timezone.spec.ts', 'web-bugs.spec.ts'],
   /** Dev sign-in with a key. */
   keyed: ['devmode.spec.ts'],
   /** A stand-in for Cloudflare D1. */

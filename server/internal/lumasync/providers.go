@@ -130,7 +130,22 @@ func (p plusProvider) Update(ctx context.Context, l Link, e Event) error {
 	if err := p.ready(); err != nil {
 		return err
 	}
-	return p.c.UpdateEvent(ctx, l.LumaEventID, p.input(ctx, e))
+	in := p.input(ctx, e)
+	// A description Luma has over the limit is kept here cut (and trimmed by the editor): Luma keeps
+	// its whole one. Older versions cut at 5,000 bytes.
+	if len(e.DescriptionMD) > 4900 {
+		ev, err := p.c.GetEvent(ctx, l.LumaEventID)
+		if err != nil {
+			return err
+		}
+		whole := deref(ev.DescriptionMD)
+		for _, cut := range []string{clipChars(whole, 5000), clip(whole, 5000)} {
+			if cut != whole && strings.TrimSpace(cut) == strings.TrimSpace(e.DescriptionMD) {
+				in.DescriptionMD = nil
+			}
+		}
+	}
+	return p.c.UpdateEvent(ctx, l.LumaEventID, in)
 }
 
 func (p plusProvider) Status(ctx context.Context, l Link) (*Snapshot, error) {

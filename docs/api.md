@@ -29,8 +29,9 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
   400 `bad_request` (zod `flatten()` in `details`), 401 `unauthenticated`, 403 `forbidden`,
   404 `not_found`, 409 `conflict` / `invalid_transition` / `over_tolerance`,
   413 `too_large` (a JSON body over the size limit), 422 `import_failed`,
-  429 `rate_limited` (with `Retry-After`). Rate-limited `/auth/*` and `/oauth/*` responses are
-  plain text; `/mcp` rate-limit errors use JSON-RPC.
+  429 `rate_limited` (with `Retry-After`). On 429, `/oauth/token` and `/oauth/register` return
+  `Retry-After` and an OAuth JSON error (`slow_down` and `temporarily_unavailable`, respectively).
+  Other `/auth/*` and `/oauth/*` rate-limit responses are plain text. `/mcp` uses JSON-RPC.
 - Every response to a signed-in session carries `X-Perm-Version`, a 16-hex fingerprint of the
   user's owner flag, team memberships and every team's permissions, computed on each
   request. The web client compares it with
@@ -182,6 +183,7 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/admin/audit` | `audit_log_and_tokens` | `AuditLogQuery` | — | `AuditLogResponse` |
 | GET | `/api/admin/access-sync` | `approve_sign_in_changes` | — | — | `AccessSyncStatus` |
 | POST | `/api/admin/access-sync/approve` | `approve_sign_in_changes` | — | `AccessSyncApproveRequest` | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/drift-checked` | `approve_sign_in_changes` | — | `AccessSyncDriftCheckedRequest` | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/pause` | `approve_sign_in_changes` | — | — | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/resume` | `approve_sign_in_changes` | — | — | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/restore` | `approve_sign_in_changes` | — | `AccessSyncRestoreRequest` | `AccessSyncOkResponse` |
@@ -207,7 +209,7 @@ Buildspace ([buildspace.md](buildspace.md)), Launchpad cohort and portal
 ([launchpad-cohorts.md](launchpad-cohorts.md)), and OAuth/MCP ([mcp.md](mcp.md)) routes are
 documented in those guides.
 
-¹ `?format=csv` returns `text/csv`. `:report` is one of `FINANCE_REPORTS` (`src/core/domain.ts`).
+¹ `?format=csv` returns `text/csv`. `:report` is one of `FINANCE_REPORTS` (`src/core/constants.ts`).
 Officers may read `budget-vs-actual` and `fund-balances` (`OFFICER_FINANCE_REPORTS`); the
 other reports need `approve_purchases` (403 otherwise).
 With `fundId`, `totals` in the summary and in `budget-vs-actual` hold that fund's own budget lines and
@@ -275,7 +277,8 @@ their existing names and limits.
   carries the viewer's ceiling (null when they cannot settle, or for an owner).
 - **Settlement: the actual amount replaces the estimate.** `totalCents` is the approved
   estimate (quantity × unit cost + tax/shipping). While a request is `approved` or
-  `fulfilling`, that estimate counts as *committed* (encumbered) in budget figures. Moving
+  `fulfilling`, that estimate counts as *committed* (encumbered) in budget figures, but not in
+  those of a fiscal year that has not started. Moving
   to `fulfilled` or `reimbursed` (`POST /api/requests/:id/transition` with a
   `PurchaseSettlement` body, or the agent's `POST /api/agent/jobs/:id/complete`) requires
   `actualTotalCents`. The backend then:
@@ -352,8 +355,9 @@ their existing names and limits.
   (`offset > 0`) writes a `members.paged` audit row (offset, limit, rows returned, filters). It
   and `members.exported` say that there was a search, never its text: usually a name or email.
 - **Health.** `GET /api/health` returns `version` only to signed-in callers.
-- **Rate limits.** Per client IP, `/auth/*`, `GET /api/portal/invite` and every `POST /oauth/*`
-  share a 30-requests-a-minute sign-in budget. `POST /api/hooks/google-calendar` and `POST /api/hooks/luma` have their own budget of
+- **Rate limits.** Per client IP, `/auth/*`, `GET /api/portal/invite` and `POST /oauth/*`
+  share a 30-requests-a-minute sign-in budget, except `POST /oauth/register` (its own 5 a minute, and
+  60 a minute from all addresses together) and refreshes at `/oauth/token` (their own 120). `POST /api/hooks/google-calendar` and `POST /api/hooks/luma` have their own budget of
   120 a minute. The upload/import routes
   (`POST /api/requests/:id/attachments`, `POST /api/design-requests/:id/files`,
   `PUT /api/events/:id/cover`, `PUT /api/club/link-icons/:link`, `POST /api/club/welcome-pictures`,
@@ -426,6 +430,7 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
 - Failed purchasing jobs automatically re-queue and clear ownership until the third
   total attempt. After that they remain failed for an approver to handle. Sparse guest
   imports preserve prior fields.
+- `GET /api/admin/audit` takes one `entityType`, or several separated by commas.
 - `GET /api/admin/audit` and other lists use opaque date/id cursors in descending date
   order. List adapters currently load their filtered datasets in memory (v1 scale).
 - Budgets: `GET /api/finance/budgets` answers with a `version` of the year's stored lines. Send it
@@ -740,10 +745,17 @@ call is made.
   held: a pass that would empty the
   group or runs on a database with no active owner or account, and removals while the group has
   changed outside the dashboard (additions still go through). POST `/approve` names the held
-  plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan: if the
-  plan changes before the pass, it is spent (`access.approval_expired`). Taking the group past
+  plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan, and lasts
+  until its write to Cloudflare is verified: a failed write is retried without asking again, but if
+  the plan changes first, the approval is spent (`access.approval_expired`). Taking the group past
   900 rules, and a preview on a group named `Officers` or `Launchpad` or already holding rules
   that aren't plain emails, can't be approved.
+- **Checked by hand:** after the group changed outside the dashboard (`drift`) with nothing held,
+  POST `/drift-checked` names the group the person saw (`plan.groupFingerprint`) and takes it as the
+  dashboard's own last state; 409 if it changed since. That covers the whole group, while the plan
+  lists only plain emails: `plan.nonEmailRules` counts the other include rules, and the exclude and
+  require rules and the name are only in Cloudflare. It is audited as `access.drift_checked`, and
+  a later hand edit sets `drift` again. With changes held, approving them settles it instead.
 - **Take over** (owners only, in the browser: never anyone else, an agent or a service token). The
   one exception to "only emails it added": after a restore an owner may record emails that are in
   the group with no record as the dashboard's own. `takeOver` in the status lists the candidates
@@ -784,10 +796,12 @@ call is made.
   The real responses are recorded by `access_sync_contract_test.go` and parsed with both
   contracts by `scripts/access-sync-contract.test.mjs`. Plan items carry `takenOver`, and `access.removed` rows `takenOver: true`.
 - **Pause:** POST `/pause` and `/resume` (owners) switch every Cloudflare call off and on, and
-  survive restarts. The worker pauses itself when a write doesn't read back as planned, the
+  survive restarts. A pass that is running stops before its next write or session ending; a write
+  already sent is still read back. The worker pauses itself when a write doesn't read back as planned, the
   group is gone (404), Cloudflare refuses a write as malformed (400), or the worker hits an
   internal error (`internal_error`: a panic is caught, the rest of the dashboard keeps running).
-- **Failures:** retried after 1, 5 and 15 minutes, then hourly; a 429 waits for `retry-after`
+- **Failures:** retried after 1, 5 and 15 minutes, then hourly (each queued session ending at its
+  own time); a 429 waits for `retry-after`
   (at most an hour); a
   401 or 403 retries hourly and alerts. A revoke refused with 403 is expected (the sync token
   has Access: Groups Edit only, so it can't end sessions): it is skipped and audited as
@@ -800,7 +814,9 @@ call is made.
   failure and `access-sync-group-changing` alerts. Each Restore access is alerted on its own.
 - **Status:** GET `/api/admin/access-sync` (`approve_sign_in_changes`; `canManage` is true for
   the same permission) shows the last plan, what is held, sessions still to end, failures and
-  the token's expiry. `edit_officers` sees each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
+  the token's expiry. The token is checked daily; a check that fails is retried after 1, 5 and 15
+  minutes, then hourly, and the setup page calls the token refused only for a 401, a 403 or a
+  status other than `active`. `edit_officers` sees each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
   on `Invite`, under the same rule as `accessEmail`; officers and agents never do. The reply to
   POST `/api/invites` carries the new invite's `access` too, so the dialog can say whether the
   invitee gets a code yet: until someone with `approve_sign_in_changes` approves the first sync (`not_started`), while a
@@ -817,7 +833,7 @@ call is made.
 - **Audit** (`entity_type` `access_sync`, readable on `/api/admin/audit`): `access.added`,
   `access.removed`, `access.revoked`, `access.revoke_skipped`, `access.revoke_failed`,
   `access.revoke_cancelled`, `access.held`, `access.approved`, `access.paused`,
-  `access.resumed`, `access.drift`, `access.readded_by_hand`, `access.restore_requested`,
+  `access.resumed`, `access.drift`, `access.drift_checked`, `access.readded_by_hand`, `access.restore_requested`,
   `access.unmanaged`, `access.grant_extended`, `access.approval_expired`, `access.taken_over`,
   `access.released`,
   `access.failing` and `access.recovered` (on change only). Alerts go through the failure
@@ -849,6 +865,7 @@ row (seeded, bootstrap, created before V0.4) are never gated.
 `next=/login?invite=<token>` and returns there; any other value lands on `/login`. The
 sign-in page uses it when an invite link opens in a browser where someone else is
 signed in: it shows "Signed in as X" with a sign-out button instead of continuing as X.
+When the session cannot be deleted, the answer is a 500 with a plain sentence and the cookie stays.
 
 **Onboarding** is the first-login flow (welcome intro, five-stage intake, then the dashboard tour). `/api/me`
 carries `onboarding` (step to resume, the account's name and `subteams`, `hasProfile`, `returning`,
@@ -1182,7 +1199,7 @@ The job runs on startup and every 24 hours, with a four-minute deadline (manual 
 Membership_submissions in a transaction. Analytics queries fail independently per widget;
 last successful data remains available with an error and timestamp. Snapshots upsert by
 widget and UTC date. Account analytics cover the account; traffic/security cover the
-configured zone. Web Analytics reports seven days; other analytics report the prior 24 hours (D1 usage uses the previous UTC date). Demographics stay in the mirror and are never exposed in directory responses. Signup counts include today and 7/30-day windows. If a daily job collides with another operation, it retries in one minute.
+configured zone. Web Analytics reports seven days; other analytics report the prior 24 hours (D1 usage uses the previous UTC date). Demographics stay in the mirror and are never exposed in directory responses. Signup counts include today and 7/30-day windows, up to the last successful sync and by days in the club's time zone. If a daily job collides with another operation, it retries in one minute.
 Last sync timestamps are epoch milliseconds, nullable before the first success.
 
 Traffic requests, cache and bandwidth sync independently of security events. Security
@@ -1274,7 +1291,7 @@ External Contacts lives at `/contacts`; `/speakers` permanently redirects to its
 
 ### Club location and time zone
 
-`GET /api/club/settings` returns `{location, clubTimezone}` for every officer. `PUT` requires `organization_settings`, rechecks it in the transaction, and records `club_settings.updated` with before/after values. Others receive 403. Both fields are required; location is 1–200 characters and clubTimezone is a valid IANA name. Defaults: University of Washington, Seattle / America/Los_Angeles.
+`GET /api/club/settings` returns `{location, clubTimezone}` for every officer. `PUT` requires `organization_settings`, rechecks it in the transaction, and records `club_settings.updated` with before/after values. Others receive 403. A save keeps every field it leaves out; location is 1–200 characters and clubTimezone is a valid IANA name. Defaults: University of Washington, Seattle / America/Los_Angeles.
 
 Automatic mode detects the browser zone on load, focus, and visibility return, persisting changes through `/api/me/prefs` for calendar emails. Until detection is possible it uses the club zone. Date-only deadlines remain calendar dates; timestamps remain UTC instants. Invitations retain UTC DTSTART/DTEND for interoperability and include the recipient’s display zone as `X-CSEED-TIMEZONE` metadata. Email text uses that same zone. Calendar clients choose their own display zone.
 
@@ -1438,6 +1455,8 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
   own profile, `POST /api/invites`, `POST /api/admin/users`, `PATCH /api/officers/:id`
   (`subteamIds` or the old `subteamId`) and `PATCH /api/invites/:id` (403). Teams the person
   is already on are not rechecked.
+- An MCP agent changes nobody's teams: through one, `PATCH /api/officers/:id` and
+  `PUT /api/me/profile` answer 403 to a team list that differs from the person's teams.
 
 ### Teams on a write
 
@@ -1511,7 +1530,7 @@ No route returns a saved secret, and request bodies are not logged or audited. C
 audited as `connection.updated` and `connection.cleared` with the connection name, the
 actor, the source and the non-secret values.
 
-- `GET /api/settings/luma` and `PUT /api/settings/luma` (`{plan}`) read and set the Luma plan; the answer also has `effectivePlan` and `planReason` (`chosen`, `default`, `no_key`); `PUT /api/settings/luma/key` (`{apiKey}`) saves the Plus key as a managed secret file and `DELETE` removes it; `POST /api/settings/luma/test` calls Luma's `GET /v1/api-keys/get-self` and returns `{ok, message}`; `POST /api/settings/luma/webhook` registers the webhook. All need Manage connections in a browser session. The key is never returned or audited.
+- `GET /api/settings/luma` and `PUT /api/settings/luma` (`{plan}`) read and set the Luma plan; the answer also has `effectivePlan` and `planReason` (`chosen`, `default`, `no_key`); `PUT /api/settings/luma/key` (`{apiKey}`) saves the Plus key as a managed secret file and `DELETE` removes it; `POST /api/settings/luma/test` calls Luma's `GET /v1/api-keys/get-self` and returns `{ok, message}`; `POST /api/settings/luma/webhook` registers the webhook. All need Manage connections in a browser session; saving and removing the key also need an owner. The key is never returned or audited.
 - `GET /api/settings/discord-messages` lists Discord message settings for browser sessions with Manage connections.
 - `PUT /api/settings/discord-messages` updates the supplied `{messages: {<id>: boolean}}` entries and audits each change. Locked messages stay on.
 - `POST /api/settings/discord-messages/{id}/test` sends a labeled sample for a dashboard channel message and returns `{ok, message}`.

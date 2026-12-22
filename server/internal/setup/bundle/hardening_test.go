@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -263,6 +265,156 @@ func TestLeftoverTemporaryFiles(t *testing.T) {
 		t.Fatalf("the plan does not show it:\n%s", text.String())
 	}
 	_ = hostfiles.Root
+}
+
+// The dashboard's own temporary files in secrets/app-managed have no name before ".tmp-".
+func TestLeftoverManagedKeyFiles(t *testing.T) {
+	left := []string{"secrets/app-managed/.tmp-123456", "secrets/app-managed/.tmp-writable-123456"}
+	files := installFiles()
+	for _, rel := range left {
+		files[rel] = fakeFile{secretValue("pasted"), 0o400, app}
+	}
+	b, _, err := collectWith(t, files, func(string) Options { return Options{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Wipe()
+	for _, rel := range left {
+		if b.Content(rel) != nil {
+			t.Errorf("export carried %s", rel)
+		}
+	}
+	if len(b.Manifest.Excluded) != len(left) {
+		t.Errorf("left out: %+v", b.Manifest.Excluded)
+	}
+}
+
+// swapOwner runs swap when export asks for the owner of path, which is after it looked at
+// the file and before it reads it.
+type swapOwner struct {
+	*memOwner
+	path string
+	swap func()
+}
+
+func (o swapOwner) Owner(p string) (hostfiles.IDs, error) {
+	ids, err := o.memOwner.Owner(p)
+	if p == o.path {
+		o.swap()
+	}
+	return ids, err
+}
+
+// A file in a directory the dashboard can write, swapped for a symlink or a FIFO while
+// export runs, stops the export: nothing is read through it.
+func TestExportRefusesAFileSwappedWhileItReads(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte(secretValue("outside")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, put := range map[string]func(path string) error{
+		"symlink": func(path string) error { return os.Symlink(outside, path) },
+		"FIFO":    makeFIFO,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, o := checkout(t), &memOwner{}
+			files := installFiles()
+			files["secrets/app-managed/luma-api-key"] = fakeFile{secretValue("luma"), 0o400, app}
+			populate(t, dir, o, files)
+			path := filepath.Join(dir, "secrets", "app-managed", "luma-api-key")
+			done := make(chan error, 1)
+			go func() {
+				_, err := Collect(dir, swapOwner{o, path, func() {
+					if err := errors.Join(os.Remove(path), put(path)); err != nil {
+						t.Error(err)
+					}
+				}}, Options{})
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if !errors.Is(err, errChanged) {
+					t.Fatalf("got %v", err)
+				}
+			case <-timeout(10):
+				t.Fatal("export hung")
+			}
+		})
+	}
+}
+
+// A file import wrote counts as written when only flushing its directory failed.
+func TestImportCountsAFileWhoseFlushFailed(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("needs a directory this user cannot read: not root, not Windows")
+	}
+	src, dst, o := checkout(t), checkout(t), &memOwner{}
+	populate(t, src, o, installFiles())
+	b, err := open(sealed(t, src, o))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := func() *ImportPlan {
+		p, err := PlanImport(dst, b, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if err := plan().Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dst, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	p := plan()
+	if err := os.Chmod(dst, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dst, 0o700) })
+	if err := p.Apply(); err == nil || !strings.Contains(err.Error(), "(1 of 1 written") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// Building and opening an archive allocate its plaintext once: a buffer that grew would
+// leave earlier copies of the secrets that the final clear cannot reach.
+func TestThePlaintextArchiveIsNeverOutgrown(t *testing.T) {
+	files := installFiles()
+	for i := range 14 {
+		files[fmt.Sprintf("secrets/app/%s-%02d", strings.Repeat("long", 50), i)] = fakeFile{strings.Repeat("x", MaxFileSize), 0o400, app}
+	}
+	b, _, err := collectWith(t, files, func(string) Options { return Options{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Wipe()
+	allocated := func(f func()) int {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		f()
+		runtime.ReadMemStats(&after)
+		return int(after.TotalAlloc - before.TotalAlloc)
+	}
+	var archive []byte
+	got := allocated(func() { archive, err = b.archive() })
+	if err != nil || got > len(archive)+1<<20 {
+		t.Errorf("archive: %d bytes allocated for %d (%v)", got, len(archive), err)
+	}
+
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sealed bytes.Buffer
+	if err := b.Seal(&sealed, id.Recipient()); err != nil {
+		t.Fatal(err)
+	}
+	// One buffer of the largest archive, then each file's own copy.
+	got = allocated(func() { _, err = Open(&sealed, id) })
+	if err != nil || got > MaxArchive+len(archive)+4<<20 {
+		t.Errorf("Open: %d bytes allocated for %d (%v)", got, len(archive), err)
+	}
 }
 
 // resealWithTail re-encrypts a bundle's archive with extra bytes after its end.

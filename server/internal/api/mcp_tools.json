@@ -2176,7 +2176,7 @@
       "annotations": {
         "title": "Advance purchase request",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false
       },
@@ -2543,7 +2543,7 @@
       "annotations": {
         "title": "Set budgets",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false
       },
@@ -4211,7 +4211,7 @@
     {
       "name": "update_officer",
       "title": "Update officer",
-      "description": "Change an officer's title, teams (subteamIds: the whole list of team ids) or start term. Requires the edit_officers permission.",
+      "description": "Change an officer's title or start term. Teams change only in the dashboard: a different subteamIds list is refused. Requires the edit_officers permission.",
       "endpoint": "officerUpdate",
       "method": "PATCH",
       "path": "/api/officers/:id",
@@ -4702,7 +4702,7 @@
       "annotations": {
         "title": "Set Buildspace schedule",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false
       },
@@ -5546,7 +5546,7 @@
     {
       "name": "update_my_profile",
       "title": "Update my profile",
-      "description": "Save the officer's own profile (send the full profile).",
+      "description": "Save the officer's own profile (send the full profile). Teams change only in the dashboard: different teams are refused.",
       "endpoint": "profilePut",
       "method": "PUT",
       "path": "/api/me/profile",

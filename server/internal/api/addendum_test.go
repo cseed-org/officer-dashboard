@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"html"
 	"net/url"
 	"strings"
 	"testing"
@@ -45,6 +46,21 @@ func TestConsentLabelsSelfDeclaredNameAndDestination(t *testing.T) {
 	expectStatus(t, "consent", r, 200)
 	if !strings.Contains(string(r.Raw), "self-declared") || !strings.Contains(string(r.Raw), "127.0.0.1") {
 		t.Fatal("consent must label unverified identity and destination")
+	}
+}
+
+func TestConsentFullDestination(t *testing.T) {
+	e := newEnv(t)
+	for _, uri := range []string{"https://example.com/callback?to=app&b=2", "cursor:callback"} {
+		client := registerClient(t, e, "Agent", uri)
+		_, challenge := pkcePair()
+		q := authorizeForm(client, challenge, "allow")
+		q.Set("redirect_uri", uri)
+		r := e.get("/oauth/authorize?"+q.Encode(), e.officer())
+		expectStatus(t, "consent", r, 200)
+		if !strings.Contains(string(r.Raw), "<code>"+html.EscapeString(uri)+"</code>") {
+			t.Errorf("missing destination %s", uri)
+		}
 	}
 }
 

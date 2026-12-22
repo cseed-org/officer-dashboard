@@ -104,6 +104,26 @@ func TestWriteFileAtomicFailureLeavesTheOldFile(t *testing.T) {
 	}
 }
 
+// A creation whose temporary name cannot be removed is complete: the file stays, and the
+// error names the second name left beside it.
+func TestCreateFileReportsALeftoverTemporaryName(t *testing.T) {
+	removeFile = func(string) error { return errors.New("removal refused") }
+	t.Cleanup(func() { removeFile = os.Remove })
+	dir := t.TempDir()
+	path := filepath.Join(dir, "secret")
+	err := CreateFile(path, []byte(sentinel), 0o400, Root, newFakeOwner())
+	names := listDir(t, dir)
+	if len(names) != 2 {
+		t.Fatalf("files: %v", names)
+	}
+	if err == nil || !strings.Contains(err.Error(), "written, but its temporary name "+filepath.Join(dir, names[0])) || strings.Contains(err.Error(), sentinel) {
+		t.Fatalf("got %v", err)
+	}
+	if got := read(t, path); string(got) != sentinel {
+		t.Fatalf("the file holds %q", got)
+	}
+}
+
 func TestRenderFromTemplate(t *testing.T) {
 	f, err := RenderFromTemplate(templatePath(".env.example"), []KV{
 		{"APP_URL", "https://dash.club.example"},

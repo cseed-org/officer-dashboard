@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { ApiError } from '../src/lib/contracts';
+import { h } from 'preact';
+import { render } from 'preact-render-to-string';
 import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesSearch, thisWeek } from '../src/lib/design';
 import type { CalendarFeedItem, DesignRequestItem } from '../src/lib/contracts';
 import { isEmail, isGradMonth, isLinkedIn } from '../src/lib/profileRules';
@@ -19,11 +21,14 @@ import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/layout';
 import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog';
 import { mergeActivity } from '../src/ui/components/LoadHistory';
 import { blankWhen, endsNextDay, endsOf, splitWhen, startsOf } from '../src/lib/eventWhen';
-import { byDay, cascade, clipSpan, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
+import { byDay, cascade, clipSpan, daySlot, dayTime, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
 import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
-import { check, draftOf, meetingBody } from '../src/ui/views/calendar/meeting';
+import { check, draftOf, endDay, meetingBody } from '../src/ui/views/calendar/meeting';
+import { SettlementHoldNotice } from '../src/ui/components/SettlementHoldNotice';
+import { BudgetSection, budgetSummary } from '../src/ui/views/events/BudgetSection';
+import type { EventDetailResponse } from '../src/lib/contracts';
 
 /** Pure-function tests (no browser); run once, in the desktop project. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
@@ -431,6 +436,16 @@ test('M-086: multi-day spans and exclusive-midnight ends keep their dates', asyn
   expect(dates('date-only')).toEqual([]); // clipped before the visible range
 });
 
+test('10-home-004: one day’s calendar items sort by instant across offsets, date-only first', async () => {
+  const { bucketCalendarItems } = await import('../src/ui/widgets/calendar/CalendarWidget');
+  const items = [
+    calendarItem('second', '2026-11-10', '2026-11-10T09:00:00-08:00'),
+    calendarItem('first', '2026-11-10', '2026-11-10T10:00:00-05:00'),
+    calendarItem('deadline', '2026-11-10'),
+  ];
+  expect(bucketCalendarItems(items, '2026-11-09', '2026-11-16').get('2026-11-10')!.map((item) => item.id)).toEqual(['deadline', 'first', 'second']);
+});
+
 // ───────────── Org calendar (V0.15): shared calendar layout and /calendar helpers ─────────────
 
 const orgEvent = (over: Partial<OrgCalendarEvent>): OrgCalendarEvent => ({
@@ -813,4 +828,74 @@ test('a file the server would refuse is refused before it is sent', () => {
   expect(welcomePictureProblem({ ...png, size: 10 << 20 })).toBe('');
   expect(welcomePictureProblem({ ...png, size: (10 << 20) + 1 })).toContain('10 MB');
   expect(welcomePictureProblem({ name: 'a.svg', type: 'image/svg+xml', size: 10 })).toContain('PNG, JPG or WebP');
+});
+test('org calendar: a timed meeting keeps the day it ends on (04-calendar-006)', () => {
+  const fresh = { ...draftOf(null, '2027-03-12', 'internal'), title: 'Late' };
+  // An end earlier than the start is on the next day, midnight included.
+  const late = { ...fresh, start: '22:00', end: '00:00' };
+  expect(check(late)).toEqual({});
+  expect(endDay(late)).toBe('2027-03-13');
+  expect(meetingBody(late, null, null)).toMatchObject({ startsAt: '2027-03-12T22:00:00-08:00', endsAt: '2027-03-13T00:00:00-08:00' });
+  expect(check({ ...fresh, start: '22:00', end: '22:00' })).toEqual({ end: 'The meeting ends before it starts.' });
+  // An imported one opens, saves a title alone, and keeps its days when a time or the date changes.
+  const party = orgEvent({ startsAt: '2027-03-12T22:00:00-08:00', endsAt: '2027-03-13T01:00:00-08:00' });
+  const pb = draftOf(party, '1', 'internal');
+  expect(check(pb)).toEqual({});
+  expect(meetingBody({ ...pb, title: 'Renamed' }, party, pb)).toEqual({ title: 'Renamed' });
+  // Friday 9 AM to Sunday 5 PM.
+  const retreat = orgEvent({ startsAt: '2027-03-19T09:00:00-07:00', endsAt: '2027-03-21T17:00:00-07:00' });
+  const rb = draftOf(retreat, '1', 'internal');
+  expect(endDay(rb)).toBe('2027-03-21');
+  expect(meetingBody({ ...rb, start: '10:00' }, retreat, rb)).toMatchObject({ startsAt: '2027-03-19T10:00:00-07:00', endsAt: '2027-03-21T17:00:00-07:00' });
+  expect(meetingBody({ ...rb, date: '2027-03-26' }, retreat, rb)).toMatchObject({ startsAt: '2027-03-26T09:00:00-07:00', endsAt: '2027-03-28T17:00:00-07:00' });
+  // Exactly a day long, and an end date picked before the start.
+  const day = orgEvent({ startsAt: '2027-03-19T09:00:00-07:00', endsAt: '2027-03-20T09:00:00-07:00' });
+  expect(endDay(draftOf(day, '1', 'internal'))).toBe('2027-03-20');
+  expect(check({ ...rb, endDays: -1 })).toEqual({ end: 'The meeting ends before it starts.' });
+  // The hour clocks skip is refused on the day the meeting ends (March 14).
+  expect(check({ ...fresh, date: '2027-03-13', start: '22:00', end: '02:30' }).end).toContain("doesn't exist");
+});
+
+test('calendar layout: a timed item is on every day it touches (04-calendar-007)', () => {
+  const night: CalEntry = { id: 'n', title: 'Night', startsAt: '2027-03-10T22:00:00-08:00', endsAt: '2027-03-11T02:00:00-08:00' };
+  const midnight: CalEntry = { id: 'm', title: 'Until midnight', startsAt: '2027-03-10T22:00:00-08:00', endsAt: '2027-03-11T00:00:00-08:00' };
+  const trip: CalEntry = { id: 't', title: 'Trip', startsAt: '2027-03-05T09:00:00-08:00', endsAt: '2027-03-09T17:00:00-08:00' };
+  expect(entryDays(night)).toEqual(['2027-03-10', '2027-03-11']);
+  expect(entryDays(midnight)).toEqual(['2027-03-10']);
+  expect(entryDays(trip)).toEqual(['2027-03-05', '2027-03-06', '2027-03-07', '2027-03-08', '2027-03-09']);
+  expect(entryDays({ id: 'z', title: 'No length', startsAt: '2027-03-10T00:00:00-08:00', endsAt: '2027-03-10T00:00:00-08:00' })).toEqual(['2027-03-10']);
+  // The week draws each day's own part.
+  expect(daySlot(night, '2027-03-10', 0, 24)).toEqual({ start: 44, len: 4 });
+  expect(daySlot(night, '2027-03-11', 0, 24)).toEqual({ start: 0, len: 4 });
+  expect(daySlot(trip, '2027-03-08', 0, 24)).toEqual({ start: 0, len: 48 });
+  expect(daySlot(trip, '2027-03-09', 0, 24)).toEqual({ start: 0, len: 34 });
+  expect(daySlot(night, '2027-03-11', 9, 21)).toBeNull();
+  // Its time, as the agenda says it.
+  expect(dayTime(night, '2027-03-10')).toBe('10 PM – Mar 11, 2 AM');
+  expect(dayTime(night, '2027-03-11')).toBe('Until 2 AM');
+  expect(dayTime(trip, '2027-03-08')).toBe('All day');
+  // The Events page's hours widen to show both parts.
+  expect(hourRange([night])).toEqual([0, 24]);
+  expect(hourRange([midnight])).toEqual([9, 24]);
+});
+
+test('05-finance-005: an event’s budget leaves out denied and cancelled requests and shows what was spent', () => {
+  const requests = (['approved', 'fulfilled', 'denied', 'cancelled'] as const).map((status, i) => ({ id: `r${i}`, title: status, status, totalCents: 10_000 }));
+  const detail = { event: { id: 'ev-1' }, requests, spentCents: 9_500 } as unknown as EventDetailResponse;
+  expect(budgetSummary(detail)).toBe('4 requests, $200.00 estimated');
+  const html = render(h(BudgetSection, { detail, leave: () => {} }));
+  expect(html).toMatch(/data-budget-total[^>]*><span>Estimated total<\/span><span class="num">\$200\.00</);
+  expect(html).toMatch(/data-budget-spent[^>]*><span>Spent<\/span><span class="num">\$95\.00</);
+});
+
+test('05-finance-007: a held settlement says why', () => {
+  const notice = (attemptedCents: number, reason: string, canSettle: boolean) =>
+    render(h(SettlementHoldNotice, { hold: { attemptedCents, approvedCents: 10_000, reason, heldAt: '2026-10-20T18:00:00Z' }, canSettle, maxCents: canSettle ? 12_500 : null }));
+  expect(notice(9_000, "This token's creator requested the purchase; held for someone else who can approve purchases to settle", true)).toContain("Settle it below with the actual amount. Reason: This token's creator requested the purchase</p>");
+  // Each version's ending, which named approvers where only an owner can settle.
+  const over = 'Actual $130.00 exceeds the approved $100.00 plus tolerance (max $125.00)';
+  for (const ending of ['; held for review by someone who can approve purchases', '. Held for someone with Approve purchases.', '. Held for an owner to settle.']) {
+    expect(notice(13_000, over + ending, true)).toContain(`so an owner settles it. Reason: ${over}</p>`);
+    expect(notice(13_000, over + ending, false)).toContain(`Someone else who may record that amount settles it. Reason: ${over}</p>`);
+  }
 });

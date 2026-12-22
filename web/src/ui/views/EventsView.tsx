@@ -497,7 +497,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         <HostRow hosts={e.hostProfiles} needsTeam={!e.hostTeams.length} />
       </div>
 
-      <LumaSlot where="event" event={e} />
+      <LumaSlot where="event" event={e} onChanged={detail.reload} />
 
       <StatRow
         label="Turnout figures"

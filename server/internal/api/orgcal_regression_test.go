@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"officerdashboard/internal/orgcal"
+	"officerdashboard/internal/store"
 	"strings"
 	"testing"
 	"time"
@@ -118,5 +119,49 @@ func TestOrgCalendarProgramRepairsOutOfRangeAndContentDrift(t *testing.T) {
 	}
 	if !fixed {
 		t.Fatal("drift not repaired")
+	}
+}
+
+// A series east of Pacific time: its last occurrence before the range end has a later local
+// date there, and still belongs to the range.
+func TestOrgCalendarSeriesEastOfPacificKeepsTheRangeEnd(t *testing.T) {
+	zone := "Asia/Tokyo"
+	count := func(start, end, rule, from, to string) []string {
+		out := []string{}
+		for _, v := range expandOrgEvent(store.OrgEvent{StartsAt: &start, EndsAt: &end, RRule: &rule, TimeZone: zone}, from, to) {
+			out = append(out, *v.StartsAt)
+		}
+		return out
+	}
+	daily := "RRULE:FREQ=DAILY"
+	// March 2 at 09:00 in Tokyo is March 1 at 16:00 Pacific.
+	if got := count("2027-02-20T09:00:00+09:00", "2027-02-20T10:00:00+09:00", daily, "2027-03-01", "2027-03-02"); strings.Join(got, ",") != "2027-03-02T09:00:00+09:00" {
+		t.Fatal("one Pacific day:", got)
+	}
+	// Neighbouring ranges share no occurrence, also when one starts exactly at Pacific midnight
+	// (17:00 in Tokyo in winter) and across the night Pacific clocks spring forward (March 14).
+	for _, start := range []string{"2027-02-20T17:00:00+09:00", "2027-02-20T16:30:00+09:00"} {
+		from, _ := time.Parse("2006-01-02", "2027-03-10")
+		seen := map[string]int{}
+		for d := 0; d < 8; d++ {
+			a := from.AddDate(0, 0, d)
+			s, _ := time.Parse(time.RFC3339, start)
+			for _, v := range count(start, s.Add(time.Minute).Format(time.RFC3339), daily, a.Format("2006-01-02"), a.AddDate(0, 0, 1).Format("2006-01-02")) {
+				seen[v]++
+			}
+		}
+		for v, n := range seen {
+			if n != 1 {
+				t.Errorf("%s listed %d times", v, n)
+			}
+		}
+		if len(seen) < 7 {
+			t.Errorf("start %s: %d occurrences in eight days", start, len(seen))
+		}
+	}
+	// All-day dates float: they follow the range's dates, whatever the zone.
+	allDay := store.OrgEvent{StartsAt: strPtr("2027-03-01"), EndsAt: strPtr("2027-03-02"), AllDay: true, RRule: &daily, TimeZone: "America/Los_Angeles"}
+	if got := expandOrgEvent(allDay, "2027-03-01", "2027-03-03"); len(got) != 2 {
+		t.Fatal("all-day series:", len(got))
 	}
 }

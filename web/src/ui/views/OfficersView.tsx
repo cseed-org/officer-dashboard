@@ -162,6 +162,9 @@ interface Confirm {
   run: () => Promise<void>;
 }
 
+const confirmRestore = (email: string, run: () => Promise<void>): Confirm => ({ title: 'Restore Cloudflare access?', go: 'Restore access', run,
+  body: `Someone removed ${email} from the Cloudflare Access group by hand, on purpose. Check with them first: restoring puts it back on the next pass and alerts owners.` });
+
 function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -811,6 +814,7 @@ function InvitesSection({
       onChanged();
     },
   });
+  const restore = (email: string) => confirm(confirmRestore(email, () => api('accessSyncRestore', { body: { accessEmail: email } }).then(onChanged)));
   const columns: Column<Invite>[] = [
     { key: 'person', label: 'Person', primary: true, width: '24%', title: (i) => i.name, render: (i) => (
       <PersonCell id={i.id} name={i.name} sub={[teamNames(i.subteams), 'sent ' + fmtShort(i.createdAt)].filter(Boolean).join(' · ')} onOpen={() => setViewing(i.id)} />
@@ -870,6 +874,7 @@ function InvitesSection({
             ['How', delivery(invite)],
             ['Status', inviteStatus(invite)],
           ]} />
+          {invite.access?.state === 'removed_by_hand' && invite.accessEmail && can(me, 'approve_sign_in_changes') && <button type="button" class="btn" data-invite-restore onClick={() => restore(invite.accessEmail!)}>Restore access</button>}
           {invite.status !== 'onboarded' && <button type="button" class="btn" data-invite-edit onClick={() => {
             setViewing(null);
             setEditing(invite);
@@ -1058,12 +1063,7 @@ function OfficerDrawer({
   const restoreAccess = () => {
     if (!o?.accessEmail) return;
     const email = o.accessEmail;
-    confirm({
-      title: 'Restore Cloudflare access?',
-      body: `Someone removed ${email} from the Cloudflare Access group by hand, on purpose. Check with them first: restoring puts it back on the next pass and alerts owners.`,
-      go: 'Restore access',
-      run: () => doRestore(email),
-    });
+    confirm(confirmRestore(email, () => doRestore(email)));
   };
   const doRestore = async (email: string) => {
     setBusy(true);

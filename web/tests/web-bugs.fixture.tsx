@@ -19,6 +19,11 @@ import { ClubDetailsPanel, TimezonePanel } from '../src/ui/views/TimezonePanel';
 import Calendar from '../src/ui/widgets/calendar/CalendarWidget';
 import Budget from '../src/ui/widgets/budget/BudgetWidget';
 import Links from '../src/ui/widgets/links/LinksWidget';
+import Kpi from '../src/ui/widgets/kpi/KpiWidget';
+import WidgetGrid from '../src/ui/widgets/grid/WidgetGrid';
+import { Gate } from '../src/ui/shell/Gate';
+import SidebarResizer from '../src/ui/shell/SidebarResizer';
+import Analytics from '../src/ui/views/AnalyticsView';
 import MyAction from '../src/ui/widgets/my-action/MyActionWidget';
 import { CalendarChip } from '../src/ui/widgets/calendar/CalendarChip';
 import Search from '../src/ui/shell/CommandPalette';
@@ -46,6 +51,8 @@ const noop = () => {};
 /** Settings' two panels over the time zone snapshot, side by side. */
 function TimeSettings() { return <><TimezonePanel /><ClubDetailsPanel /></>; }
 function Settings(props: any) { return <><TimeSettings /><Links {...props} /></>; }
+/** Home's grid inside the page gate, as on Home; plain tiles. */
+function Home() { return <Gate label="home">{() => <WidgetGrid>{(id) => <p>{id}</p>}</WidgetGrid>}</Gate>; }
 function Hook() {
   const [id, setId] = useState('a');
   const [enabled, setEnabled] = useState(true);
@@ -69,6 +76,7 @@ const components: Record<string, ComponentType<any>> = {
   RequestForm, DesignForm, DesignDetail, ProfileForm, CalendarInvitesPanel, TimezonePanel,
   Calendar, Budget, Links, MyAction, CalendarChip, Search, BuilderHome, MentorHome,
   ProjectForm, PersonForm, CohortBar, MentorRoster, PersonCard, ProjectCard, Settings, TimeSettings, MonthView, WeekView, Report,
+  Kpi, Home, SidebarResizer, Analytics,
 };
 export { applyTimezone, refreshTimezone };
 export function mount(kind: string, props: Record<string, unknown>) {

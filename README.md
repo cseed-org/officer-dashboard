@@ -1,7 +1,7 @@
 <a id="top"></a>
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="web/public/images/cseed-logo-white.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/cseed-logo-white.png">
     <img src="web/public/images/cseed-logo.png" alt="CSEED" width="160">
   </picture>
   <h1>CSEED Officer Dashboard</h1>
@@ -167,7 +167,7 @@ Run from the repository root:
 | Web build and types | `cd web && npm ci && npm run build && npm run check` |
 | Playwright (local, seeded backend required) | `npm ci && cd web && npm ci && npx playwright install chromium && API_ORIGIN=http://localhost:8090 npm run test:e2e` |
 
-[CI](.github/workflows/ci.yml) runs Go, contract, web, release-smoke and Compose browser checks on PRs and pushes to `main`. Run the local suite against Astro, then against the built Go-served site for CSP and production asset checks; see [Playwright setup](CONTRIBUTING.md#ui-changes). [Docs CI](.github/workflows/docs.yml) checks Markdown links. [Test details](docs/development.md).
+[CI](.github/workflows/ci.yml) runs Go, contract, web, release-smoke and Compose browser checks on PRs and pushes to `main`. Run the local suite against Astro, then against the built Go-served site for CSP and production asset checks; see [Playwright setup](CONTRIBUTING.md#ui-changes). [Security](.github/workflows/security.yml) checks Markdown links. [Test details](docs/development.md).
 
 [Back to top](#top)
 

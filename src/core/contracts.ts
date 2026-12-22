@@ -42,7 +42,7 @@ import {
   ROLES,
   SERVICE_TOKEN_SCOPES,
   STORAGE_BACKENDS,
-} from './domain';
+} from './constants';
 export * from './constants';
 
 // Zod's JIT probes `Function('')`, which the pages' Content-Security-Policy (no 'unsafe-eval')
@@ -1290,6 +1290,8 @@ export const AccessSyncPlan = z.object({
   adds: z.array(AccessSyncItem), removes: z.array(AccessSyncItem), kept: z.array(AccessSyncItem), missing: z.array(AccessSyncItem),
   byHand: z.array(z.string()), unrecorded: z.array(z.string()), holds: z.array(AccessSyncHold),
   drift: z.boolean(), preview: z.boolean(), rulesBefore: z.number().int(), rulesAfter: z.number().int(), groupFingerprint: z.string(), fingerprint: z.string(),
+  /** Include rules that aren't plain emails (everyone, an email domain…): counted, not listed. */
+  nonEmailRules: z.number().int(),
 });
 export type AccessSyncPlan = z.infer<typeof AccessSyncPlan>;
 /** A pending invite whose email is in the dashboard's group: access granted before anyone signed in. */
@@ -1348,6 +1350,8 @@ export const AccessSyncStatus = z.object({
 export type AccessSyncStatus = z.infer<typeof AccessSyncStatus>;
 /** POST /api/admin/access-sync/approve — Approve sign-in changes; names the held plan they reviewed (409 if it changed). */
 export const AccessSyncApproveRequest = z.object({ fingerprint: z.string().min(1).max(128) });
+/** POST /api/admin/access-sync/drift-checked — Approve sign-in changes; names the group they checked, plan.groupFingerprint (409 if it changed). */
+export const AccessSyncDriftCheckedRequest = z.object({ fingerprint: z.string().min(1).max(128) });
 /** POST /api/admin/access-sync/restore — put back an email someone removed in Cloudflare by hand. */
 export const AccessSyncRestoreRequest = z.object({ accessEmail: AccessEmail });
 export const AccessSyncOkResponse = z.object({ ok: z.literal(true), paused: z.boolean().optional() });
@@ -1468,7 +1472,7 @@ export type ServiceTokenCreateResponse = z.infer<typeof ServiceTokenCreateRespon
 
 // ───────────────────────────── Admin: audit log ─────────────────────────────
 
-/** GET /api/admin/audit */
+/** GET /api/admin/audit. `entityType`: one, or several separated by commas. */
 export const AuditLogQuery = PageQuery.extend({ entityType: z.string().optional(), entityId: z.string().min(1).optional() });
 export type AuditLogQuery = z.infer<typeof AuditLogQuery>;
 export const AuditLogEntry = z.object({
@@ -1561,12 +1565,12 @@ export type WidgetPlacement = z.infer<typeof WidgetPlacement>;
 export const IanaTimezone = z.string().max(100).refine((v) => {
   try { return v !== 'Local' && (v === 'UTC' || v.includes('/')) && !!new Intl.DateTimeFormat('en-US', { timeZone: v }); } catch { return false; }
 }, 'Choose an IANA time zone');
-const ClubLink = z.string().max(2048).refine(v => { if (!v) return true; try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !!u.hostname && !u.username && !u.password; } catch { return false; } }, 'Use an http or https URL').default('');
+const ClubLink = z.string().max(2048).refine(v => { if (!v) return true; try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !!u.hostname && !u.username && !u.password; } catch { return false; } }, 'Use an http or https URL');
 /** The icon of a club link: '' for none, a built-in one, or 'upload:<when>' for a picture of its own (`linkIconGet`). */
 export const ClubLinkIcon = z.union([z.enum(['', ...LINK_ICONS]), z.string().regex(/^upload:\d+$/)], 'Choose an icon from the list');
 export type ClubLinkIcon = z.infer<typeof ClubLinkIcon>;
 /** `orgName` is the organization's own name: empty until leadership sets it in organization setup. */
-export const ClubSettings = z.object({ websiteUrl: ClubLink, notionUrl: ClubLink, driveUrl: ClubLink, clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80), websiteIcon: ClubLinkIcon.default(''), notionIcon: ClubLinkIcon.default(''), driveIcon: ClubLinkIcon.default('') });
+export const ClubSettings = z.object({ websiteUrl: ClubLink.default(''), notionUrl: ClubLink.default(''), driveUrl: ClubLink.default(''), clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80), websiteIcon: ClubLinkIcon.default(''), notionIcon: ClubLinkIcon.default(''), driveIcon: ClubLinkIcon.default('') });
 export type ClubSettings = z.infer<typeof ClubSettings>;
 export const BackupSettings = z.object({
   d1Schedule: z.enum(['hourly', '6h', 'daily']),
@@ -1576,15 +1580,18 @@ export const BackupSettings = z.object({
 export type BackupSettings = z.infer<typeof BackupSettings>;
 export const BackupSettingsPut = BackupSettings.partial({ d1UtcHour: true });
 /**
- * PUT /api/club/settings. `orgName` and the icons are optional: a save that leaves one out keeps it.
+ * PUT /api/club/settings. Every field is optional: a save keeps what it leaves out.
  * An icon sent back as 'upload:…' also stays as it is; `linkIconPut` uploads one.
  */
-export const ClubSettingsUpdate = ClubSettings.omit({ orgName: true, websiteIcon: true, notionIcon: true, driveIcon: true }).extend({
-  orgName: z.string().trim().min(1).max(80).optional(),
-  websiteIcon: ClubLinkIcon.optional(),
-  notionIcon: ClubLinkIcon.optional(),
-  driveIcon: ClubLinkIcon.optional(),
-});
+export const ClubSettingsUpdate = ClubSettings.extend({
+  websiteUrl: ClubLink,
+  notionUrl: ClubLink,
+  driveUrl: ClubLink,
+  orgName: z.string().trim().min(1).max(80),
+  websiteIcon: ClubLinkIcon,
+  notionIcon: ClubLinkIcon,
+  driveIcon: ClubLinkIcon,
+}).partial();
 export type ClubSettingsUpdate = z.infer<typeof ClubSettingsUpdate>;
 /** A picture behind the words on the hello screen. `alt` says what it shows. */
 export const WelcomePicture = z.object({ id: Id, alt: z.string().min(1).max(200), url: z.string(), width: z.number().int().positive(), height: z.number().int().positive() });
@@ -2680,6 +2687,7 @@ export const ENDPOINTS = {
   adminAudit: { method: 'GET', path: '/api/admin/audit', auth: 'audit_log_and_tokens', query: AuditLogQuery, response: AuditLogResponse },
   accessSyncStatus: { method: 'GET', path: '/api/admin/access-sync', auth: 'approve_sign_in_changes', response: AccessSyncStatus },
   accessSyncApprove: { method: 'POST', path: '/api/admin/access-sync/approve', auth: 'approve_sign_in_changes', body: AccessSyncApproveRequest, response: AccessSyncOkResponse },
+  accessSyncDriftChecked: { method: 'POST', path: '/api/admin/access-sync/drift-checked', auth: 'approve_sign_in_changes', body: AccessSyncDriftCheckedRequest, response: AccessSyncOkResponse },
   accessSyncPause: { method: 'POST', path: '/api/admin/access-sync/pause', auth: 'approve_sign_in_changes', response: AccessSyncOkResponse },
   accessSyncResume: { method: 'POST', path: '/api/admin/access-sync/resume', auth: 'approve_sign_in_changes', response: AccessSyncOkResponse },
   accessSyncRestore: { method: 'POST', path: '/api/admin/access-sync/restore', auth: 'approve_sign_in_changes', body: AccessSyncRestoreRequest, response: AccessSyncOkResponse },

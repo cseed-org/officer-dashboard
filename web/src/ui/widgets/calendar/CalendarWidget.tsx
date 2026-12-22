@@ -7,7 +7,7 @@ import { can } from '../../../lib/session';
 import WidgetCard from '../shell/WidgetCard';
 import type { WidgetProps } from '../registry';
 import { homeItems, meetingSources, type HomeItem } from './items';
-import { shortTime } from './CalendarChip';
+import { isDraft, shortTime } from './CalendarChip';
 import { MonthView } from './MonthView';
 import { WeekView } from './WeekView';
 
@@ -113,7 +113,8 @@ function ViewerCalendar({ size, me, viewer }: WidgetProps & { viewer: string }) 
   const monthView = size === '4x2';
   const monday = mondayOf(today);
   const range = monthView ? dates.filter((d) => monthOf(d) === month) : Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  const inRange = [...new Set(range.flatMap(itemsOn))];
+  const visible = [...new Set(range.flatMap(itemsOn))];
+  const inRange = visible.filter((item) => !isDraft(item));
   const next = inRange.find((item) => !item.done && (item.startsAt ? Date.parse(item.startsAt) > Date.now() : item.date >= today));
   const period = monthView ? 'this month' : 'this week';
   const noun = inRange.every((item) => item.source === 'events') ? (inRange.length === 1 ? 'event' : 'events') : inRange.length === 1 ? 'item' : 'items';
@@ -121,12 +122,12 @@ function ViewerCalendar({ size, me, viewer }: WidgetProps & { viewer: string }) 
   const summary = error
     ? <>Couldn’t load the calendar. <button type="button" class="btn btn--small" onClick={() => { cache.delete(JSON.stringify([start, end, zone, viewer])); setTick((t) => t + 1); }}>Retry</button></>
     : !feed ? null
-      : !inRange.length ? `Nothing scheduled ${period}`
+      : !visible.length ? `Nothing scheduled ${period}`
         : inRange.length <= (monthView ? 6 : 4) ? `${inRange.length} ${noun} ${period}${next ? ` · next: ${next.title}, ${weekdayShort(next.date)} ${shortTime(next.startsAt)}` : ''}` : null;
   const label = monthView ? monthLabel(month) : weekLabel(monday);
   return (
     <WidgetCard id="calendar" me={me} class={`cw cw--${monthView ? 'month' : 'week'}`} busy={!feed && !error}
-      aside={monthView ? `${monthLabel(month)}${feed && !error && inRange.length <= 6 ? ` · ${inRange.length ? `${inRange.length} ${noun}` : 'nothing scheduled'}` : ''}` : weekRange(monday)}
+      aside={monthView ? `${monthLabel(month)}${feed && !error && inRange.length <= 6 ? ` · ${visible.length ? `${inRange.length} ${noun}` : 'nothing scheduled'}` : ''}` : weekRange(monday)}
       foot={(error || !monthView) && summary && <span class="cal-summary" role={error ? 'alert' : undefined}>{summary}</span>}>
       {monthView
         ? <MonthView dates={dates} month={month} today={today} itemsOn={itemsOn} sources={sources} label={label} />
