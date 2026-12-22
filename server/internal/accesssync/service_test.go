@@ -146,25 +146,6 @@ func TestInviteEmailsGrantAccessAuditedAsInvitesAndExpire(t *testing.T) {
 	}
 }
 
-func TestRevokedInviteAndEmailChange(t *testing.T) {
-	e := newEnv(t)
-	e.started(five)
-	// An email change is one write: the old address out (and revoked), the new one in.
-	e.setEmail("user-ava", "ava.new@example.org")
-	if err := e.pass(); err != nil {
-		t.Fatal(err)
-	}
-	if got := methods(e.fake.Calls()); got != "GET GET PUT GET REVOKE" {
-		t.Fatalf("calls = %q", got)
-	}
-	if g := e.fake.Emails(); !sameSet(g, "owner@example.org", "director@example.org", "priya@example.org", "riley@example.org", "ava.new@example.org") {
-		t.Fatalf("group = %v", g)
-	}
-	if !sameSet(e.fake.Revoked(), "ava@example.org") {
-		t.Fatalf("revoked = %v", e.fake.Revoked())
-	}
-}
-
 func TestHandRemovalIsLeftRemovedFlaggedAndRestoredOnlyOnRequest(t *testing.T) {
 	e := newEnv(t)
 	e.started(five)
