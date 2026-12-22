@@ -396,3 +396,17 @@ test('the entry form offers only the statuses that fit the entry type', async ({
     await expect(status).toHaveValue(kind === 'request' || kind === 'purchase' ? 'open' : 'on-track');
   }
 });
+
+test('Escape closes the member search list and leaves the builder form open', async ({ page }) => {
+  await page.route(/\/api\/members\?/, (r) => r.fulfill({ json: { items: [], connected: true } }));
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?new=person');
+  const form = page.locator('dialog.is-popup[open]');
+  const search = form.getByPlaceholder('Search members by name or email');
+  await search.fill('nobody');
+  await expect(form.getByText('No members match.')).toBeVisible();
+  await search.press('Escape');
+  await expect(form.getByText('No members match.')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(search).toHaveValue('nobody');
+});
