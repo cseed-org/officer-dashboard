@@ -1,16 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, fillWhen, isPhone, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
+import { devLogin, fillWhen, isPhone, makeEvent, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
 
 /** The event form (Tidy): the essentials first, the rest folded away, and the line handle. */
 const editor = (page: Page) => page.locator('dialog#editor');
 
-async function make(page: Page, data: Record<string, unknown> = {}) {
-  const r = await page.request.post('/api/events', {
-    data: { name: `E2E form ${Date.now().toString(36)}`, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00', ...data },
-  });
-  expect(r.ok(), `POST /api/events → ${r.status()}`).toBe(true);
-  return (await r.json()).event as { id: string; name: string };
-}
 const read = async (page: Page, id: string) => (await (await page.request.get(`/api/events/${id}`)).json()).event;
 const remove = (page: Page, id: string) => page.request.delete(`/api/events/${id}`);
 async function edit(page: Page, id: string) {
@@ -152,7 +145,7 @@ test('Budget shows the event’s requests and their total, and starts a new one 
 
 test('Design request links to the event’s request, or to the form that makes one', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const ev = await make(page);
+  const ev = await makeEvent(page);
   let requestId = '';
   try {
     await edit(page, ev.id);
@@ -172,7 +165,7 @@ test('Design request links to the event’s request, or to the form that makes o
 
 test('a saved event keeps its other actions in the More menu', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const ev = await make(page);
+  const ev = await makeEvent(page);
   try {
     await edit(page, ev.id);
     const more = editor(page).getByRole('button', { name: 'More actions' });
@@ -198,7 +191,7 @@ const grip = (page: Page) => editor(page).getByRole('button', { name: 'Line opti
 test('the line handle: a menu to move, copy, change or delete a line, and Alt+arrows', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
-  const ev = await make(page, { description: THREE });
+  const ev = await makeEvent(page, { description: THREE });
   try {
     await edit(page, ev.id);
     const second = editor(page).locator('.rt-doc p', { hasText: 'Second line' });
@@ -248,7 +241,7 @@ test('the line handle: a menu to move, copy, change or delete a line, and Alt+ar
 
 test('the line menu follows its handle when the form scrolls or the window changes, and closes once the handle is out of view', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const ev = await make(page, { description: Array.from({ length: 70 }, (_, i) => `Line number ${i + 1}`).join('\n\n') });
+  const ev = await makeEvent(page, { description: Array.from({ length: 70 }, (_, i) => `Line number ${i + 1}`).join('\n\n') });
   try {
     await edit(page, ev.id);
     const body = editor(page).locator('.drawer-body');
@@ -278,7 +271,7 @@ test('the line menu follows its handle when the form scrolls or the window chang
 test('dragging the handle moves a line, and a list item keeps its list', async ({ page }) => {
   test.skip(isPhone(page), 'Dragging is checked with a mouse.');
   await devLogin(page, 'coordinator');
-  const ev = await make(page, { description: 'Intro\n\n- one\n- two\n- three\n\nOutro' });
+  const ev = await makeEvent(page, { description: 'Intro\n\n- one\n- two\n- three\n\nOutro' });
   try {
     await edit(page, ev.id);
     const doc = editor(page).locator('.rt-doc');
@@ -311,7 +304,7 @@ test('dragging the handle moves a line, and a list item keeps its list', async (
 
 test('"Changes saved." shows only while nothing is unsaved', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const ev = await make(page);
+  const ev = await makeEvent(page);
   try {
     await edit(page, ev.id);
     const note = editor(page).locator('#ev-saved');
@@ -335,7 +328,7 @@ test('"Changes saved." shows only while nothing is unsaved', async ({ page }) =>
 test('the status is named on the closed Details line, and the footer leads to it', async ({ page }) => {
   await devLogin(page, 'coordinator');
   // Not on Luma: publishing is choosing the status here.
-  const ev = await make(page, { capacity: 80, noLuma: true });
+  const ev = await makeEvent(page, { capacity: 80, noLuma: true });
   try {
     await edit(page, ev.id);
     const details = editor(page).getByRole('button', { name: /^Details/ });
@@ -361,7 +354,7 @@ test('the status is named on the closed Details line, and the footer leads to it
 test('a draft that goes to Luma leads from the footer to its handoff kit, not to the status', async ({ page }) => {
   test.skip(isPhone(page), 'Phones have no note beside the buttons; the menu has the kit.');
   await devLogin(page, 'coordinator');
-  const ev = await make(page);
+  const ev = await makeEvent(page);
   try {
     await edit(page, ev.id);
     const note = editor(page).locator('#ev-saved');
@@ -382,7 +375,7 @@ test('dragged as narrow as it goes at the side, the form keeps its dates inside'
     localStorage.setItem('cseed-drawer-w:editor', '380');
   });
   await devLogin(page, 'coordinator');
-  const ev = await make(page);
+  const ev = await makeEvent(page);
   try {
     await edit(page, ev.id);
     const box = (await editor(page).boundingBox())!;
@@ -401,7 +394,7 @@ test('dragged as narrow as it goes at the side, the form keeps its dates inside'
 test('in the notes, the link keys link the selected text and do not open search', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'a keyboard shortcut');
   await devLogin(page, 'coordinator');
-  const ev = await make(page, { description: 'Snacks' });
+  const ev = await makeEvent(page, { description: 'Snacks' });
   try {
     await edit(page, ev.id);
     const asked: string[] = [];
@@ -425,7 +418,7 @@ test('in the notes, the link keys link the selected text and do not open search'
 test('a pasted table becomes a line per row, with its cells apart', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'the same code at every size');
   await devLogin(page, 'coordinator');
-  const ev = await make(page);
+  const ev = await makeEvent(page);
   try {
     await edit(page, ev.id);
     await editor(page).locator('.rt-doc').click();
@@ -445,7 +438,7 @@ test('a pasted table becomes a line per row, with its cells apart', async ({ pag
 test('on a phone the whole line menu shows without scrolling', async ({ page }) => {
   test.skip(!isPhone(page), 'Phones only.');
   await devLogin(page, 'coordinator');
-  const ev = await make(page, { description: 'One\n\nTwo\n\nThree' });
+  const ev = await makeEvent(page, { description: 'One\n\nTwo\n\nThree' });
   try {
     await edit(page, ev.id);
     await editor(page).locator('.rt-doc p').nth(1).click();
@@ -502,7 +495,7 @@ test('while a first save runs the form neither closes nor takes typing that woul
 
 test('a failed reload after a save keeps the form and what was typed since', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const ev = await make(page);
+  const ev = await makeEvent(page);
   try {
     await edit(page, ev.id);
     let release = () => {};
@@ -534,7 +527,7 @@ test('a failed reload after a save keeps the form and what was typed since', asy
 
 test('deleting an event with unsaved changes asks only whether to delete it', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const ev = await make(page);
+  const ev = await makeEvent(page);
   await edit(page, ev.id);
   await editor(page).getByLabel('Location').fill('Not saved');
   await editor(page).getByRole('button', { name: 'More actions' }).click();
@@ -547,7 +540,7 @@ test('deleting an event with unsaved changes asks only whether to delete it', as
 
 test('a line action is one step to undo', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const ev = await make(page, { description: THREE });
+  const ev = await makeEvent(page, { description: THREE });
   try {
     await edit(page, ev.id);
     const was = ['p:First line', 'p:Second line', 'p:Third line'];

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, fillWhen, openDialog, openFold, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, fillWhen, makeEvent, openDialog, openFold, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { shotsDir } from './shots';
 
 /** YYYY-MM-DD n days from today (the browser runs in America/Los_Angeles). */
@@ -418,47 +418,34 @@ test('events: between a phone and a desktop the list keeps every status whole', 
   }
 });
 
-test('events: deleting an event that was put on Luma and later set to No Luma still says its page stays up', async ({ page }) => {
+test('events: the delete box and its note mention Luma only for an event that was put there, also when later set to No Luma', async ({ page }, info) => {
   await devLogin(page, 'coordinator');
-  const stamp = Date.now().toString(36);
-  const base = { hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' };
-  const make = async (data: object) => {
-    const r = await page.request.post('/api/events', { data: { ...base, ...data } });
-    expect(r.ok(), await r.text()).toBe(true);
-    return (await r.json()).event.id as string;
+  const ids: string[] = [];
+  const make = async (data = {}) => {
+    const { id } = await makeEvent(page, data);
+    ids.push(id);
+    return id;
   };
-  const was = await make({ name: `E2E was on Luma ${stamp}`, lumaUrl: `https://lu.ma/e2e-${stamp}` });
-  const never = await make({ name: `E2E never on Luma ${stamp}`, noLuma: true });
+  const box = page.locator('dialog#delete');
+  const note = page.locator('#delete-note');
   try {
+    for (const never of [await make(), await make({ noLuma: true })]) {
+      await page.goto(`/events?delete=${never}`);
+      await settle(page);
+      await expect(box.locator('[data-delete-dialog]')).toContainText('from the dashboard?');
+      await expect(box).not.toContainText('Luma');
+      expect((await box.boundingBox())!.height).toBeLessThan(page.viewportSize()!.height / (info.project.name === 'phone' ? 1.5 : 2));
+      await box.getByRole('button', { name: 'Delete draft' }).click();
+      await expect(note).toContainText('deleted.');
+      await expect(note).not.toContainText('Luma');
+    }
+    const was = await make({ lumaUrl: `https://lu.ma/e2e-${Date.now().toString(36)}` });
     expect((await page.request.patch(`/api/events/${was}`, { data: { noLuma: true } })).ok()).toBe(true);
-    const box = page.locator('dialog#delete');
-    await page.goto(`/events?delete=${never}`);
-    await expect(box.locator('[data-delete-dialog]')).toContainText('from the dashboard?');
-    await expect(box).not.toContainText('Luma:');
     await page.goto(`/events?delete=${was}`);
     await expect(box.locator('[data-delete-dialog]')).toContainText('It stays on Luma: remove it there too.');
     await box.getByRole('button', { name: 'Delete draft' }).click();
-    await expect(page.locator('#delete-note')).toContainText('Luma');
+    await expect(note).toContainText('Luma');
   } finally {
-    for (const id of [was, never]) await page.request.delete(`/api/events/${id}`);
-  }
-});
-
-test('events: a draft that is not on Luma is deleted without a word about Luma, in a small box', async ({ page }, info) => {
-  await devLogin(page, 'coordinator');
-  const r = await page.request.post('/api/events', { data: { name: `E2E delete ${Date.now().toString(36)}`, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
-  const id = (await r.json()).event.id as string;
-  try {
-    await page.goto(`/events?delete=${id}`);
-    await settle(page);
-    const box = page.locator('dialog#delete');
-    await expect(box.locator('[data-delete-dialog]')).toContainText('from the dashboard?');
-    await expect(box).not.toContainText('Luma');
-    expect((await box.boundingBox())!.height).toBeLessThan(page.viewportSize()!.height / (info.project.name === 'phone' ? 1.5 : 2));
-    await box.getByRole('button', { name: 'Delete draft' }).click();
-    await expect(page.locator('#delete-note')).toContainText('deleted.');
-    await expect(page.locator('#delete-note')).not.toContainText('Luma');
-  } finally {
-    await page.request.delete(`/api/events/${id}`);
+    for (const id of ids) await page.request.delete(`/api/events/${id}`);
   }
 });

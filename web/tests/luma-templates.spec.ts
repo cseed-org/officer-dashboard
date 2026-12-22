@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { devLogin, devLoginOwner, fillWhen, openDialog, openFold, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
+import { devLogin, devLoginOwner, fillWhen, makeEvent, openDialog, openFold, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
 
 /**
  * Event hosts and lead (every template), and the Luma templates: No Luma, Free and Plus.
@@ -43,11 +43,8 @@ async function hostedEvent(page: Page, name: string, extra: Record<string, unkno
   const me = await page.request.get('/api/me').then((r) => r.json());
   const others = look.hosts.filter((h: { id: string }) => h.id !== me.user.id).slice(0, 4).map((h: { id: string }) => h.id);
   const teams = look.subteams.slice(0, 2).map((t: { id: string }) => t.id);
-  const r = await page.request.post('/api/events', {
-    data: { name, startsAt: inDays(9), endsAt: inDays(9, 20), location: 'The Nest · Room 250', description: 'Demos from five teams.\n\nBring a laptop.', hostTeamIds: teams, hostOfficerIds: others, noLuma: false, ...extra },
-  });
-  expect(r.ok(), `create → ${r.status()} ${await r.text()}`).toBe(true);
-  return { id: (await r.json()).event.id as string, me: me.user.id as string, others, teams };
+  const { id } = await makeEvent(page, { name, startsAt: inDays(9), endsAt: inDays(9, 20), location: 'The Nest · Room 250', description: 'Demos from five teams.\n\nBring a laptop.', hostTeamIds: teams, hostOfficerIds: others, noLuma: false, ...extra });
+  return { id, me: me.user.id as string, others, teams };
 }
 
 test('hosts: the avatar row shows the lead first with a ring, then opens into the host list', async ({ page }, info) => {
