@@ -120,7 +120,7 @@ func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
 		return m
 	}
 	for name, c := range map[string]struct {
-		lines []string // the rule first, when it is not weekly
+		lines []string // the rule first, when it is not weekly ("": none)
 		patch map[string]any
 		want  []string
 	}{
@@ -145,6 +145,12 @@ func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
 			[]string{"RRULE:FREQ=MONTHLY", "RDATE;TZID=America/Los_Angeles:20261215T100000", "EXDATE;TZID=America/Los_Angeles:20261205T100000"}},
 		"to all-day": {timed, at("2026-09-01", "2026-09-02", "allDay", true),
 			[]string{weekly, "RDATE;VALUE=DATE:20261006,20261201", "EXDATE;VALUE=DATE:20260908"}},
+		"to all-day, added earlier in the day": {[]string{"RDATE:20261205T170000Z"}, at("2026-09-01", "2026-09-02", "allDay", true),
+			[]string{weekly, "RDATE;VALUE=DATE:20261205"}},
+		"to all-day, by added dates alone": {[]string{"", "RDATE:20261205T170000Z"}, at("2026-09-01", "2026-09-02", "allDay", true),
+			[]string{"RDATE;VALUE=DATE:20261205"}},
+		"removed by its date, an hour later": {[]string{"EXDATE;VALUE=DATE:20260908"}, at("2026-09-01T18:00:00Z", "2026-09-01T19:00:00Z"),
+			[]string{weekly, "EXDATE;TZID=America/Los_Angeles:20260908T110000"}},
 		"all-day, repeat changed": {allDay, map[string]any{"rrule": weekly + ";COUNT=5"}, []string{weekly + ";COUNT=5", allDay[0], allDay[1]}},
 		"all-day, a day later": {allDay, at("2026-09-02", "2026-09-03", "moveSeriesStart", true),
 			[]string{weekly, "RDATE;VALUE=DATE:20261102", "EXDATE;VALUE=DATE:20260909"}},
@@ -160,10 +166,14 @@ func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
 			id := e.meeting(body)
 			gid := e.orgGoogleID(id)
 			f.edit("internal", gid, func(g *orgcal.Event) {
-				if strings.HasPrefix(c.lines[0], "RRULE") {
+				if c.lines[0] == "" || strings.HasPrefix(c.lines[0], "RRULE") {
 					g.Recurrence = nil
 				}
-				g.Recurrence = append(g.Recurrence, c.lines...)
+				for _, line := range c.lines {
+					if line != "" {
+						g.Recurrence = append(g.Recurrence, line)
+					}
+				}
 			})
 			e.syncOrg(6 * time.Minute)
 			was, _ := f.event("internal", gid)

@@ -656,6 +656,9 @@ func orgListedDates(e store.OrgEvent, property string) []time.Time {
 			if err != nil {
 				t, err = time.ParseInLocation("20060102T150405"[:min(len(date), 15)], date, loc)
 			}
+			if err == nil && len(date) == 8 && property == "EXDATE" { // the series' own time that day
+				t = time.Date(t.Year(), t.Month(), t.Day(), start.Hour(), start.Minute(), start.Second(), 0, start.Location())
+			}
 			if err == nil {
 				out = append(out, t)
 			}
@@ -707,11 +710,22 @@ func orgKeepDates(e *store.OrgEvent, before store.OrgEvent, ruleSent bool) {
 	if e.RRule != nil {
 		now = *e.RRule
 	}
-	added, removed := orgcal.MoveDates(from, to, was, now, orgListedDates(before, "RDATE"), orgListedDates(before, "EXDATE"))
+	added, removed := orgListedDates(before, "RDATE"), orgListedDates(before, "EXDATE")
 	name, layout := ";TZID="+to.Location().String(), "20060102T150405"
 	if e.AllDay {
 		name, layout = ";VALUE=DATE", "20060102"
+		midnight := func(t time.Time) time.Time {
+			y, m, d := t.In(from.Location()).Date()
+			return time.Date(y, m, d, 0, 0, 0, 0, from.Location())
+		}
+		for _, dates := range [][]time.Time{added, removed} {
+			for i, t := range dates {
+				dates[i] = midnight(t)
+			}
+		}
+		from = midnight(from)
 	}
+	added, removed = orgcal.MoveDates(from, to, was, now, added, removed)
 	for i, dates := range [][]time.Time{added, removed} {
 		if len(dates) == 0 {
 			continue

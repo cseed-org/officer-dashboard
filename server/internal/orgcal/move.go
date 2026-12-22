@@ -2,6 +2,7 @@ package orgcal
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -29,7 +30,7 @@ func MoveDates(from, to time.Time, before, after string, added, removed []time.T
 	was, now := regularDates(from, before, end), regularDates(to, after, end)
 	days := dateOf(to).Sub(dateOf(from))
 	if before != "" && after != "" {
-		days = seriesShift(was, now, days, strings.Contains(before, "FREQ=MONTHLY"))
+		days = seriesShift(was, now, days, before, after)
 	}
 	clock := clockOf(to) - clockOf(from)
 	move := func(t time.Time) time.Time {
@@ -49,15 +50,20 @@ func MoveDates(from, to time.Time, before, after string, added, removed []time.T
 	for _, t := range added {
 		movedAdded = append(movedAdded, move(wall(t)))
 	}
+	remove := func(t time.Time) {
+		if !slices.Contains(movedRemoved, t) {
+			movedRemoved = append(movedRemoved, t)
+		}
+	}
 	for _, t := range removed {
 		w := wall(t)
 		stays := slices.Contains(now, dateOf(w))
 		moves := len(was) == 0 || slices.Contains(was, dateOf(w)) || slices.ContainsFunc(added, t.Equal)
 		if stays || !moves {
-			movedRemoved = append(movedRemoved, w.Add(clock))
+			remove(w.Add(clock))
 		}
-		if m := move(w); moves && (!stays || !m.Equal(w.Add(clock))) {
-			movedRemoved = append(movedRemoved, m)
+		if moves {
+			remove(move(w))
 		}
 	}
 	return movedAdded, movedRemoved
@@ -83,18 +89,33 @@ func regularDates(start time.Time, rule string, end time.Time) []time.Time {
 	return out
 }
 
-// seriesShift is how far the regular dates move: from the first date both rules could have to the
-// nearest one of the other. A monthly series moved within its month moves by just that.
-func seriesShift(was, now []time.Time, days time.Duration, monthly bool) time.Duration {
+// seriesShift is how far the regular dates move. Weekly ones move by days, less the whole periods
+// that change nothing. Others move from the first date both rules could have to the nearest one of
+// the other; a monthly series moved within its month moves by just days.
+func seriesShift(was, now []time.Time, days time.Duration, before, after string) time.Duration {
 	if len(was) == 0 || len(now) == 0 {
 		return 0
+	}
+	if strings.Contains(before, "FREQ=WEEKLY") && strings.Contains(after, "FREQ=WEEKLY") {
+		_, text, _ := strings.Cut(before, "INTERVAL=")
+		text, _, _ = strings.Cut(text, ";")
+		interval, _ := strconv.Atoi(text)
+		period := time.Duration(max(interval, 1)) * 7 * 24 * time.Hour
+		days %= period
+		if days > period/2 {
+			return days - period
+		}
+		if days < -period/2 {
+			return days + period
+		}
+		return days
 	}
 	early, first, sign := was, now[0], time.Duration(1)
 	if days < 0 {
 		early, first, sign = now, was[0], -1
 	}
 	near := nearestDate(early, first)
-	if monthly && early[0].Format("2006-01") == first.Format("2006-01") && !near.Equal(first) {
+	if strings.Contains(before, "FREQ=MONTHLY") && early[0].Format("2006-01") == first.Format("2006-01") && !near.Equal(first) {
 		near = early[0]
 	}
 	return sign * first.Sub(near)
