@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DesignRequestsListResponse } from '../src/lib/contracts';
 import { devLogin, escapeSaved, openDialog, overflow, settle, watchErrors } from './helpers';
+import { directory } from './person-fixture';
 
 /**
  * V0.10 PersonDrawer, the one side drawer every people page opens: from a row on Board
@@ -99,10 +100,7 @@ test('Members: a row opens the drawer and old ?id= links land on ?person=', asyn
     person_id: 'person-7', first_name: 'Rowan', last_name: 'Ito', preferred_name: 'Ro', uw_email: 'rowan@uw.example', cs_email: null, personal_email: null,
     major: 'Design', grad_year: '2028', campus: 'Seattle', pronouns: 'they/them', demographics: null, join_date: '2026-09-30', agreed_to_membership_agreement: 1, has_been_cseed_officer: 0,
   };
-  await page.route('**/api/members?*', (route) =>
-    route.fulfill({ json: { officers: [], officerRows: [], items: [member], total: 1, offset: 0, limit: 25, connected: true, lastSync: Date.now(), syncError: '', facets: { campus: ['Seattle'], grad_year: ['2028'] } } }),
-  );
-  await page.route('**/api/members/person-7', (route) => route.fulfill({ json: { member } }));
+  await directory(page, [member]);
   await devLogin(page, 'officer');
   await page.goto('/members');
   await settle(page);
@@ -123,9 +121,7 @@ test('Members: a row opens the drawer and old ?id= links land on ?person=', asyn
 
 test('Members: an officer with no membership record opens in the drawer, not on another page', async ({ page }) => {
   const officer = { id: 'user-solo', name: 'Sol Okafor', title: 'VP Outreach', subteams: ['Outreach'], email: 'sol@uw.example', memberId: null };
-  await page.route('**/api/members?*', (route) =>
-    route.fulfill({ json: { officers: [officer], officerRows: [officer], items: [], total: 1, offset: 0, limit: 25, connected: true, lastSync: Date.now(), syncError: '', facets: { campus: [], grad_year: [] } } }),
-  );
+  await directory(page, [], { officers: [officer], officerRows: [officer], total: 1 });
   let memberLookups = 0;
   await page.route('**/api/members/user-solo', (route) => {
     memberLookups++;
@@ -239,9 +235,7 @@ test('Buildspace builder: every drawer tab is reachable, with a visible cue when
 
 test('Members: an officer summary says when the activity cannot be loaded', async ({ page }) => {
   const officer = { id: 'user-solo', name: 'Sol Okafor', title: 'VP Outreach', subteams: ['Outreach'], email: 'sol@uw.example', memberId: null };
-  await page.route('**/api/members?*', (route) =>
-    route.fulfill({ json: { officers: [officer], officerRows: [officer], items: [], total: 1, offset: 0, limit: 25, connected: true, lastSync: Date.now(), syncError: '', facets: { campus: [], grad_year: [] } } }),
-  );
+  await directory(page, [], { officers: [officer], officerRows: [officer], total: 1 });
   await page.route('**/api/officers/user-solo/activity', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The activity failed.' } } }));
   await devLogin(page, 'officer');
   await page.goto('/members?person=user-solo');
