@@ -2,12 +2,7 @@ package api
 
 import (
 	"context"
-	"crypto"
-	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -156,44 +151,30 @@ func TestAccessKeyRefreshHoldsUpOnlyWhoNeedsIt(t *testing.T) {
 }
 
 func TestAccessAssertionGatesPrivateRoutesWithoutReplacingAppAuth(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	verifier, err := NewAccessVerifier("test-team.cloudflareaccess.com", "expected-aud", "service-aud")
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer := newAccessSigner(t)
+	verifier, upstream := signer.verifier, signer.verifier.client.Transport
 	fetches := 0
 	verifier.client.Transport = accessTransport(func(r *http.Request) (*http.Response, error) {
 		fetches++
 		if r.URL.String() != "https://test-team.cloudflareaccess.com/cdn-cgi/access/certs" {
 			t.Errorf("unexpected key endpoint")
 		}
-		doc := `{"keys":[{"kty":"RSA","kid":"key","alg":"RS256","n":"` + base64.RawURLEncoding.EncodeToString(key.N.Bytes()) + `","e":"AQAB"}]}`
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(doc))}, nil
+		return upstream.RoundTrip(r)
 	})
 	e := newEnv(t, func(c *Config) { c.Access = verifier })
 	token := func(issuer string, aud any, exp, nbf int64, alg, kid string) string {
-		enc := func(v any) string { raw, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(raw) }
-		message := enc(map[string]any{"alg": alg, "kid": kid}) + "." + enc(map[string]any{"iss": issuer, "aud": aud, "exp": exp, "nbf": nbf})
-		digest := sha256.Sum256([]byte(message))
-		sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return message + "." + base64.RawURLEncoding.EncodeToString(sig)
+		return signAssertion(t, signer.key, map[string]any{"alg": alg, "kid": kid}, map[string]any{"iss": issuer, "aud": aud, "exp": exp, "nbf": nbf})
 	}
 	now := testNow.Unix()
 	issuer := "https://test-team.cloudflareaccess.com"
-	valid := token(issuer, []string{"expected-aud"}, now+3600, 0, "RS256", "key")
+	valid := token(issuer, []string{captureAud}, now+3600, 0, "RS256", "key")
 	for name, assertion := range map[string]string{
-		"missing": "", "unsigned": "e30.e30.", "wrong issuer": token("https://evil.example", []string{"expected-aud"}, now+3600, 0, "RS256", "key"),
+		"missing": "", "unsigned": "e30.e30.", "wrong issuer": token("https://evil.example", []string{captureAud}, now+3600, 0, "RS256", "key"),
 		"wrong aud": token(issuer, []string{"other"}, now+3600, 0, "RS256", "key"),
-		"expired":   token(issuer, []string{"expected-aud"}, now-61, 0, "RS256", "key"),
-		"future":    token(issuer, []string{"expected-aud"}, now+3600, now+120, "RS256", "key"),
-		"wrong alg": token(issuer, []string{"expected-aud"}, now+3600, 0, "HS256", "key"),
-		"wrong key": token(issuer, []string{"expected-aud"}, now+3600, 0, "RS256", "unknown"),
+		"expired":   token(issuer, []string{captureAud}, now-61, 0, "RS256", "key"),
+		"future":    token(issuer, []string{captureAud}, now+3600, now+120, "RS256", "key"),
+		"wrong alg": token(issuer, []string{captureAud}, now+3600, 0, "HS256", "key"),
+		"wrong key": token(issuer, []string{captureAud}, now+3600, 0, "RS256", "unknown"),
 		"tampered":  valid[:len(valid)-4] + "AAAA",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -256,10 +237,10 @@ func TestAccessAssertionGatesPrivateRoutesWithoutReplacingAppAuth(t *testing.T) 
 		fetches++
 		return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
-	who.headers["Cf-Access-Jwt-Assertion"] = token(issuer, "expected-aud", e.clock.Unix()+3600, 0, "RS256", "key")
+	who.headers["Cf-Access-Jwt-Assertion"] = token(issuer, captureAud, e.clock.Unix()+3600, 0, "RS256", "key")
 	expectStatus(t, "keys read two hours ago still verify while the endpoint is down", e.get("/api/me", who), 200)
 	e.clock = e.clock.Add(23 * time.Hour)
-	who.headers["Cf-Access-Jwt-Assertion"] = token(issuer, "expected-aud", e.clock.Unix()+3600, 0, "RS256", "key")
+	who.headers["Cf-Access-Jwt-Assertion"] = token(issuer, captureAud, e.clock.Unix()+3600, 0, "RS256", "key")
 	expectStatus(t, "keys older than a day fail closed", e.get("/api/me", who), 401)
 }
 

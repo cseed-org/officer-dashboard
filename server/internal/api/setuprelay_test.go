@@ -2,15 +2,12 @@ package api
 
 import (
 	"context"
-	"crypto"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -477,31 +474,13 @@ func TestSetupRelayCannotBeUsedToStealASignInCode(t *testing.T) {
 // As deployed, /auth/callback is behind Cloudflare Access: the relay is reachable only
 // with a valid Access assertion, like the sign-in it sits in.
 func TestSetupRelayIsBehindCloudflareAccess(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	verifier, err := NewAccessVerifier("test-team.cloudflareaccess.com", "expected-aud", "service-aud")
-	if err != nil {
-		t.Fatal(err)
-	}
-	verifier.client.Transport = accessTransport(func(r *http.Request) (*http.Response, error) {
-		doc := `{"keys":[{"kty":"RSA","kid":"key","alg":"RS256","n":"` + base64.RawURLEncoding.EncodeToString(key.N.Bytes()) + `","e":"AQAB"}]}`
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(doc))}, nil
-	})
-	enc := func(v any) string { raw, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(raw) }
-	msg := enc(map[string]any{"alg": "RS256", "kid": "key"}) + "." + enc(map[string]any{"iss": "https://test-team.cloudflareaccess.com", "aud": []string{"expected-aud"}, "exp": testNow.Unix() + 3600})
-	digest := sha256.Sum256([]byte(msg))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
-	if err != nil {
-		t.Fatal(err)
-	}
-	e, _ := relayEnv(t, func(c *Config) { c.Access = verifier })
+	signer := newAccessSigner(t)
+	e, _ := relayEnv(t, func(c *Config) { c.Access = signer.verifier })
 	state := mintState(t, e, relaySecret)
 	if r := e.get(relayURL(state, relayCode), anon); r.Status != 401 {
 		t.Errorf("without Access → %d", r.Status)
 	}
-	signed := actor{headers: map[string]string{"Cf-Access-Jwt-Assertion": msg + "." + base64.RawURLEncoding.EncodeToString(sig)}}
+	signed := through(anon, signer.sign(captureAud, nil))
 	if r := e.get(relayURL(state, relayCode), signed); r.Status != 200 || !strings.Contains(string(r.Raw), relayCode) {
 		t.Errorf("with Access → %d", r.Status)
 	}

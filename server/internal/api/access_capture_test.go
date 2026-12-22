@@ -12,8 +12,33 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
+
+// testRSAKeys are two keys, made once for all the tests.
+var testRSAKeys = sync.OnceValue(func() (keys [2]*rsa.PrivateKey) {
+	for i := range keys {
+		var err error
+		if keys[i], err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
+			panic(err)
+		}
+	}
+	return keys
+})
+
+// signAssertion signs a token with key by RS256, whatever its header says.
+func signAssertion(t *testing.T, key *rsa.PrivateKey, header, claims map[string]any) string {
+	t.Helper()
+	enc := func(v any) string { raw, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(raw) }
+	message := enc(header) + "." + enc(claims)
+	digest := sha256.Sum256([]byte(message))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return message + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
 
 // accessSigner is a Cloudflare Access team for tests: a verifier that trusts its key, and
 // assertions signed with it.
@@ -31,10 +56,7 @@ const (
 
 func newAccessSigner(t *testing.T) *accessSigner {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testRSAKeys()[0]
 	v, err := NewAccessVerifier("test-team.cloudflareaccess.com", captureAud, captureSvcAud)
 	if err != nil {
 		t.Fatal(err)
@@ -50,21 +72,7 @@ func newAccessSigner(t *testing.T) *accessSigner {
 func (a *accessSigner) sign(aud string, extra map[string]any) string {
 	a.t.Helper()
 	claims := map[string]any{"iss": captureIssuer, "aud": []string{aud}, "exp": testNow.Unix() + 3600, "iat": testNow.Unix() - 10, "nbf": testNow.Unix() - 10, "type": "app"}
-	for k, v := range extra {
-		if v == nil {
-			delete(claims, k)
-			continue
-		}
-		claims[k] = v
-	}
-	enc := func(v any) string { raw, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(raw) }
-	message := enc(map[string]any{"alg": "RS256", "kid": "key"}) + "." + enc(claims)
-	digest := sha256.Sum256([]byte(message))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, a.key, crypto.SHA256, digest[:])
-	if err != nil {
-		a.t.Fatal(err)
-	}
-	return message + "." + base64.RawURLEncoding.EncodeToString(sig)
+	return signAssertion(a.t, a.key, map[string]any{"alg": "RS256", "kid": "key"}, merge(claims, extra))
 }
 
 // person is the assertion Cloudflare issues after a one-time code sign-in as email.
