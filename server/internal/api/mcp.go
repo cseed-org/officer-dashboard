@@ -18,13 +18,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
 	"net/url"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -178,6 +178,11 @@ type rpcResponse struct {
 	Error   *rpcError       `json:"error,omitempty"`
 }
 
+// rpcFail refuses a whole POST with 400 before any message in it runs.
+func (c *Ctx) rpcFail(code int, msg string) {
+	writeJSON(c.W, http.StatusBadRequest, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{code, msg}})
+}
+
 // acquireMCPInFlight reserves both a grant's fair share and the larger server-wide
 // memory budget. One busy agent cannot consume every slot available to other agents.
 func (s *Server) acquireMCPInFlight(grant string) bool {
@@ -224,7 +229,7 @@ func (c *Ctx) mcpPost() error {
 	// Clients send the negotiated version on every request after initialize (Streamable
 	// HTTP); an unsupported one is a 400.
 	if v := c.R.Header.Get("Mcp-Protocol-Version"); v != "" && !mcpProtocols[v] {
-		writeJSON(c.W, 400, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32600, "Unsupported MCP-Protocol-Version " + v}})
+		c.rpcFail(-32600, "Unsupported MCP-Protocol-Version "+v)
 		return nil
 	}
 	// Small, known-length messages cannot exhaust the large-body budget. Keeping
@@ -271,15 +276,15 @@ func (c *Ctx) mcpPostBody(g *store.OAuthGrant, u *store.User, smallBody bool) er
 		msgs = []rpcMessage{m}
 	}
 	if err != nil {
-		writeJSON(c.W, 400, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "Parse error"}})
+		c.rpcFail(-32700, "Parse error")
 		return nil
 	}
 	if len(msgs) == 0 {
-		writeJSON(c.W, 400, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32600, "Empty batch"}})
+		c.rpcFail(-32600, "Empty batch")
 		return nil
 	}
 	if len(msgs) > mcpMaxBatch {
-		writeJSON(c.W, 400, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32600, fmt.Sprintf("Batch too large: at most %d messages", mcpMaxBatch)}})
+		c.rpcFail(-32600, fmt.Sprintf("Batch too large: at most %d messages", mcpMaxBatch))
 		return nil
 	}
 	// Each agent connection (grant) has its own budget; every message in a batch is a call.
@@ -326,7 +331,6 @@ func (c *Ctx) mcpPostDispatch(p principal, msgs []rpcMessage, batch bool) error 
 			out = append(out, *r)
 		}
 	}
-	c.W.Header().Set("Cache-Control", "no-store")
 	switch {
 	case len(out) == 0:
 		// Only notifications or responses: 202 with no body (Streamable HTTP).
@@ -363,7 +367,6 @@ func (c *Ctx) mcpRefuse(msgs []rpcMessage, batch bool, secs int, why string) {
 		}
 	}
 	c.W.Header().Set("Retry-After", strconv.Itoa(secs))
-	c.W.Header().Set("Cache-Control", "no-store")
 	switch {
 	case len(out) == 0:
 		writeJSON(c.W, http.StatusTooManyRequests, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: e})
@@ -610,12 +613,8 @@ func (t *mcpTool) checkArgs(args map[string]json.RawMessage) string {
 	if len(unknown) == 0 && len(missing) == 0 {
 		return ""
 	}
-	sort.Strings(unknown)
-	valid := make([]string, 0, len(t.args))
-	for k := range t.args {
-		valid = append(valid, k)
-	}
-	sort.Strings(valid)
+	slices.Sort(unknown)
+	valid := slices.Sorted(maps.Keys(t.args))
 	var b strings.Builder
 	b.WriteString("Invalid arguments for " + t.Name + ".")
 	if len(unknown) > 0 {
