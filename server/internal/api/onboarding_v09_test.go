@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -110,5 +111,18 @@ func TestOnboardingAnswersDatabaseErrorsAsErrors(t *testing.T) {
 	e.mustOK(e.post("/api/me/onboarding/complete", nil, alex))
 	if again := state(); again != done {
 		t.Errorf("finishing twice went from %s to %s", done, again)
+	}
+}
+
+// A sign-in whose onboarding cannot be read is logged, and the person still gets in.
+func TestSignInGoesOnWhenOnboardingCannotBeRead(t *testing.T) {
+	var logs syncBuffer
+	e := newEnv(t, func(c *Config) { c.Log = slog.New(slog.NewTextHandler(&logs, nil)) })
+	e.exec(`ALTER TABLE invites RENAME TO unavailable`)
+	if got := e.srv.landing(context.Background(), "user-priya", "/events"); got != "/events" {
+		t.Errorf("lands on %s", got)
+	}
+	if !strings.Contains(logs.String(), "read onboarding at sign-in failed") {
+		t.Errorf("log: %s", logs.String())
 	}
 }
