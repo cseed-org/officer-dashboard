@@ -11,6 +11,7 @@ const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: str
   connected: { tone: 'positive', text: 'Google account connected. Choose the shared drive folder below if it isn’t set yet.' },
   failed: { tone: 'negative', text: 'Google sign-in was cancelled or failed. Nothing changed; try Connect again.' },
   scope_required: { tone: 'negative', text: 'Google didn’t grant Drive access. Connect again and allow access to your Drive files.' },
+  scope_required_kept: { tone: 'negative', text: 'Google didn’t grant Drive access, and didn’t confirm that this dashboard’s access was removed. Connect again and allow access to your Drive files, or remove it at myaccount.google.com/connections.' },
   not_configured: { tone: 'info', text: 'Google OAuth is not configured on this dashboard yet.' },
 };
 

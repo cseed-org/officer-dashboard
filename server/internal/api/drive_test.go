@@ -180,6 +180,42 @@ func TestDriveConnectWithoutTheDriveScopeIsRejected(t *testing.T) {
 	}
 }
 
+// When Google doesn't confirm that it forgot the grant, the disconnect still works here, and
+// the answer and the audit log say so without the token or Google's answer.
+func TestDriveSaysWhenGoogleKeepsTheGrant(t *testing.T) {
+	e, fake, _ := driveEnv(t)
+	owner := connectDrive(t, e)
+	fake.Fail = func(r *http.Request) *http.Response {
+		if r.URL.Path == "/revoke" {
+			return drivefake.Error(503, "googleSaysNo")
+		}
+		return nil
+	}
+	const failed = `SELECT count(*) FROM audit_log WHERE action='drive.google_revoke_failed'`
+	gone := e.mustOK(e.do("DELETE", "/api/settings/drive", nil, owner))
+	if gone.at("connected") != false || !strings.Contains(gone.str("error"), "myaccount.google.com/connections") {
+		t.Errorf("after a disconnect Google did not confirm: %s", gone.Raw)
+	}
+	if n := e.scalar(failed); n != int64(1) {
+		t.Errorf("%v audit rows for the failed revoke, want 1", n)
+	}
+	audits := e.scalar(`SELECT group_concat(coalesce(before_json,'')||coalesce(after_json,''),' ') FROM audit_log WHERE action LIKE 'drive.%'`).(string)
+	for _, secret := range []string{"fake-refresh-token", "googleSaysNo"} {
+		if strings.Contains(string(gone.Raw)+audits, secret) {
+			t.Errorf("%s is in the answer or the audit log", secret)
+		}
+	}
+	// A grant without the Drive scope is refused, and may remain at Google too.
+	fake.GrantScope = "openid https://www.googleapis.com/auth/userinfo.email"
+	r := e.get("/api/settings/drive/connect", owner)
+	u, _ := url.Parse(r.Header.Get("Location"))
+	owner.cookies = (&http.Response{Header: r.Header}).Cookies()
+	r = e.get("/auth/drive-google/callback?state="+url.QueryEscape(u.Query().Get("state"))+"&code=synthetic-code", owner)
+	if !strings.HasSuffix(r.Header.Get("Location"), "drive=scope_required_kept") || e.scalar(failed) != int64(2) {
+		t.Errorf("a refused grant Google kept: %v", r.Header)
+	}
+}
+
 func TestDriveStatusRootAndDisconnectNeverExposeTokens(t *testing.T) {
 	e, fake, _ := driveEnv(t)
 	owner := e.as("user-leadership")

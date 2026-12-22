@@ -592,7 +592,9 @@ func (c *Ctx) driveCallback() error {
 		hasScope = hasScope || scope == driveScope
 	}
 	if !hasScope {
-		g.Revoke(c.Context(), tok.RefreshToken)
+		if !c.revokeDrive(g, tok.RefreshToken) {
+			return back("scope_required_kept")
+		}
 		return back("scope_required")
 	}
 	a := store.DriveGoogleAccount{Subject: account.Sub, Email: account.Email, ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID, ConnectedAt: c.S.nowMs(), ClientID: &g.ClientID}
@@ -642,12 +644,32 @@ func (c *Ctx) driveDisconnect() error {
 		w.forget()
 	}
 	// Revoke after the row is gone, best effort: Google forgets the grant too.
-	if g := c.S.driveGoogle(c.baseURL()); g != nil && a != nil && a.SealedRefresh != "" {
-		if refresh, err := c.S.sealer().Open(a.SealedRefresh); err == nil {
-			g.Revoke(context.WithoutCancel(c.Context()), refresh)
-		}
+	kept := false
+	if a != nil && a.SealedRefresh != "" {
+		refresh, _ := c.S.sealer().Open(a.SealedRefresh) // "" when it can't be opened
+		kept = !c.revokeDrive(c.S.driveGoogle(c.baseURL()), refresh)
 	}
-	return c.driveStatus()
+	body := c.S.driveStatusBody(c.Context(), c.baseURL(), false)
+	if kept {
+		body["error"] = "Google didn’t confirm that this dashboard’s access was removed. Remove it at myaccount.google.com/connections."
+	}
+	writeJSON(c.W, http.StatusOK, body)
+	return nil
+}
+
+// revokeDrive asks Google to forget a grant and reports whether it did. When it didn't, the
+// audit log says so, without Google's answer.
+func (c *Ctx) revokeDrive(g *calendar.Google, refresh string) bool {
+	ctx := context.WithoutCancel(c.Context())
+	if g != nil && refresh != "" && g.Revoke(ctx, refresh) == nil {
+		return true
+	}
+	if err := c.S.db.Write(ctx, func(q *store.Queries) error {
+		return c.audit(ctx, q, "drive.google_revoke_failed", "drive_google_account", "1", nil, nil)
+	}); err != nil {
+		c.S.log.Error("a failed Drive revoke could not be audited", "error", err)
+	}
+	return false
 }
 
 var driveFolderURL = regexp.MustCompile(`^https://drive\.google\.com/(?:drive/(?:u/\d+/)?folders/|open\?id=)([A-Za-z0-9_-]+)`)
