@@ -581,7 +581,7 @@ export default function OrgSetupPage() {
           <OwnerInstall part="steps" />
         </StepSection>
         <div class="onb-sec" data-org-sign-in-sync>
-          <SignInListSetup isOwner />
+          <SignInListSetup />
         </div>
         {completed && data.onboarding && (
           <p class="notice notice--info" role="status" data-org-settings-later>
