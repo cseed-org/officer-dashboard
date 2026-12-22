@@ -45,13 +45,7 @@ export function EventStatusBadge({ event, now }: { event: Pick<EventListItem, 's
 export const statusLabel = (s: ShownStatus) => LABEL[s];
 
 /** Query-string panels on /events. Drafts open in the editor; everything else in its detail panel. */
-export const eventPanel = {
-  detail: (id: string) => ({ id }),
-  edit: (id: string) => ({ edit: id }),
-  kit: (id: string) => ({ kit: id }),
-  remove: (id: string) => ({ delete: id }),
-};
-export const openPatch = (e: Pick<EventListItem, 'id' | 'status'>) => (e.status === 'draft' ? eventPanel.edit(e.id) : eventPanel.detail(e.id));
+export const openPatch = (e: Pick<EventListItem, 'id' | 'status'>) => (e.status === 'draft' ? { edit: e.id } : { id: e.id });
 
 export const hostLabel = (e: Pick<EventListItem, 'host' | 'hostSubteam' | 'hostTeams'>) =>
   [e.hostTeams.length ? e.hostTeams.map((t) => t.name).join(', ') : e.hostSubteam?.name, e.host?.name].filter(Boolean).join(' · ') || null;
