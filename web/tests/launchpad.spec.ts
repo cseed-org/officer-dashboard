@@ -378,3 +378,21 @@ test('an archived project or builder takes no new entries, and only the project 
   await expect(drawer.getByText('General request')).toBeVisible();
   await expect(resolve).toHaveCount(0);
 });
+
+test('the entry form offers only the statuses that fit the entry type', async ({ page }) => {
+  await devLogin(page, 'officer');
+  await open(page, '/buildspace-launchpad?project=bs-moss');
+  const drawer = page.locator('#buildspace-detail');
+  await drawer.getByRole('tab', { name: 'Add entry' }).click();
+  const status = drawer.getByLabel('Status', { exact: true });
+  for (const [kind, options] of [
+    ['request', ['Open', 'Resolved']],
+    ['absence', ['On track', 'Needs help', 'Resolved']],
+    ['purchase', ['Open', 'Resolved']],
+    ['weekly', ['On track', 'Needs help', 'Resolved']],
+  ] as const) {
+    await drawer.getByLabel('Entry type').selectOption(kind);
+    await expect(status.locator('option')).toHaveText([...options]);
+    await expect(status).toHaveValue(kind === 'request' || kind === 'purchase' ? 'open' : 'on-track');
+  }
+});

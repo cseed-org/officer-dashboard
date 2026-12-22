@@ -152,7 +152,7 @@ Portal endpoints (`/api/portal`, portal cookie):
 | `POST /api/portal/builder/onboarding` | builder, not onboarded, cohort active | See Onboarding. |
 | `PATCH /api/portal/builder/profile` | builder | Name, pronouns, designation, bio. |
 | `PATCH /api/portal/builder/project` | builder | Name, description, track, stage, links of their own project (not mentors). |
-| `POST /api/portal/builder/activity` | builder | `weekly` / `request` / `absence` for themselves; `visibility=team`. |
+| `POST /api/portal/builder/activity` | builder | `weekly` / `absence` (status on-track/needs-help) or `request` (status open) for themselves; `visibility=team`. |
 | `GET /api/portal/mentor` | mentor | Assigned non-archived projects with builders, visible activity, flags (no update this week, needs help, open requests), schedule. |
 | `POST /api/portal/mentor/activity` | mentor | `kind=mentor` on an assigned project, optional builder, status on-track/needs-help, visibility team/mentors. |
 

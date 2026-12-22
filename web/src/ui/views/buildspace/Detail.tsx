@@ -382,9 +382,14 @@ export function BuildspaceDetail({
                   setEntryStatus(e.currentTarget.value as typeof entryStatus)
                 }
               >
-                <option value="on-track">On track</option>
-                <option value="needs-help">Needs help</option>
-                <option value="open">Open</option>
+                {kind === "request" || kind === "purchase" ? (
+                  <option value="open">Open</option>
+                ) : (
+                  <>
+                    <option value="on-track">On track</option>
+                    <option value="needs-help">Needs help</option>
+                  </>
+                )}
                 <option value="resolved">Resolved</option>
               </select>
             </label>

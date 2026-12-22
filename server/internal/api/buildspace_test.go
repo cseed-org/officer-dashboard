@@ -57,6 +57,7 @@ func TestBuildspaceMembershipActivityAndValidation(t *testing.T) {
 	a["kind"] = "purchase"
 	a["mentorId"] = nil
 	a["purchaseId"] = "req-0005"
+	a["status"] = "open"
 	e.mustOK(e.post("/api/buildspace-launchpad/activity", a, officer))
 	b := readBuildspace(t, e)
 	if b.WeekStart != "2026-10-26" || b.Today != "2026-10-31" {
@@ -77,7 +78,6 @@ func TestBuildspaceMembershipActivityAndValidation(t *testing.T) {
 	expectStatus(t, "finance owns linked status", e.post("/api/buildspace-launchpad/activity/"+linked.ID+"/resolve", nil, officer), 400)
 	a["kind"] = "request"
 	a["purchaseId"] = nil
-	a["status"] = "open"
 	e.mustOK(e.post("/api/buildspace-launchpad/activity", a, officer))
 	for _, v := range readBuildspace(t, e).Activity {
 		if v.ProjectID == "test-project" && v.Kind == "request" {
@@ -86,8 +86,8 @@ func TestBuildspaceMembershipActivityAndValidation(t *testing.T) {
 			expectStatus(t, "already resolved", e.post("/api/buildspace-launchpad/activity/"+v.ID+"/resolve", nil, e.as("user-marcus")), 409)
 		}
 	}
-	a["status"] = "needs-help"
-	e.mustOK(e.post("/api/buildspace-launchpad/activity", a, officer))
+	// Requests stored before the status was checked against the kind.
+	e.exec(`UPDATE buildspace_launchpad_activity SET status='needs-help' WHERE project_id='test-project' AND kind='request'`)
 	for _, v := range readBuildspace(t, e).Activity {
 		if v.ProjectID == "test-project" && v.Kind == "request" && v.Status == "needs-help" {
 			expectStatus(t, "not open", e.post("/api/buildspace-launchpad/activity/"+v.ID+"/resolve", nil, officer), 409)
@@ -202,4 +202,33 @@ func TestBuildspaceRenameReachesPortalAccount(t *testing.T) {
 			t.Fatalf("Invites table %v", a["name"])
 		}
 	}
+}
+
+func TestBuildspaceActivityKindAndStatusMatch(t *testing.T) {
+	e := newEnv(t)
+	officer := e.officer()
+	portal := e.portalLogin("lp-account-alex")
+	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "Bot", "scopes": []string{"ingest:buildspace"}, "expiresInDays": 30}, e.director()))
+	bot := bearer(issued.str("plaintext"))
+	entry := map[string]any{"projectId": "bs-moss", "personId": "bs-person-01", "mentorId": "bs-mentor-maya", "date": "2026-10-31", "body": "Entry"}
+	own := map[string]any{"date": "2026-10-31", "body": "Entry"}
+	allowed := map[string]string{"request": "open resolved", "purchase": "open resolved", "weekly": "on-track needs-help resolved", "mentor": "on-track needs-help resolved", "absence": "on-track needs-help resolved"}
+	for kind, statuses := range allowed {
+		for _, status := range []string{"open", "resolved", "on-track", "needs-help"} {
+			want := 400
+			if strings.Contains(statuses, status) {
+				want = 200
+			}
+			expectStatus(t, "officer "+kind+" "+status, e.post("/api/buildspace-launchpad/activity", with(entry, "kind", kind, "status", status), officer), want)
+			if kind == "purchase" || kind == "mentor" || status == "resolved" {
+				continue
+			}
+			expectStatus(t, "portal "+kind+" "+status, e.post("/api/portal/builder/activity", with(own, "kind", kind, "status", status), portal), want)
+		}
+	}
+	checkIn := map[string]any{"discordId": "100000000000000001", "externalId": "pair", "kind": "weekly", "date": "2026-10-31", "body": "Entry", "status": "open"}
+	expectStatus(t, "ingest weekly open", e.post("/api/ingest/buildspace-launchpad", checkIn, bot), 400)
+	// The bot may still retry a check-in that was stored before the pair was checked.
+	e.exec(`INSERT INTO buildspace_launchpad_activity(id,project_id,person_id,kind,date,body,status,source,external_id,created_at) VALUES('old-pair','bs-moss','bs-person-01','weekly','2026-10-31','Entry','open','discord','old-pair',1)`)
+	expectStatus(t, "retry of an old entry", e.post("/api/ingest/buildspace-launchpad", with(checkIn, "externalId", "old-pair"), bot), 200)
 }

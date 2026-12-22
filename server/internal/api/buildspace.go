@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"officerdashboard/internal/auth"
@@ -409,6 +410,14 @@ func (c *Ctx) reloadPerson(p store.BuildspacePerson) store.BuildspacePerson {
 }
 func (c *Ctx) buildspaceActivityCreate() error { return c.buildspaceActivitySave(false) }
 func (c *Ctx) buildspaceIngest() error         { return c.buildspaceActivitySave(true) }
+
+// activityStatuses are the statuses that fit a kind. "resolved" is first: the builder portal leaves it out.
+func activityStatuses(kind string) []string {
+	if kind == "request" || kind == "purchase" {
+		return []string{"resolved", "open"}
+	}
+	return []string{"resolved", "on-track", "needs-help"}
+}
 func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 	if ingest {
 		if _, err := c.authenticateToken("ingest:buildspace"); err != nil {
@@ -493,6 +502,10 @@ func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 					return nil
 				}
 			}
+		}
+		// After the replay above: the bot may retry an entry stored before this check.
+		if !slices.Contains(activityStatuses(a.Kind), a.Status) {
+			return badRequest("Requests and purchases are open or resolved; other entries are on-track, needs-help or resolved")
 		}
 		project := b.Project(a.ProjectID)
 		if project == nil {

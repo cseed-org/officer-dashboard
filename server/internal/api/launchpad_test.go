@@ -481,7 +481,7 @@ func TestLaunchpadOnboardingProfileProjectAndReadOnly(t *testing.T) {
 	if e.mustOK(e.get("/api/portal/builder", sky)).at("readOnly") != true {
 		t.Fatal("read-only")
 	}
-	expectStatus(t, "read-only write", e.post("/api/portal/builder/activity", map[string]any{"kind": "absence", "date": "2026-10-31", "body": "Away", "status": "open"}, sky), 409)
+	expectStatus(t, "read-only write", e.post("/api/portal/builder/activity", map[string]any{"kind": "absence", "date": "2026-10-31", "body": "Away", "status": "on-track"}, sky), 409)
 	expectStatus(t, "mentor portal hides archived cohort", e.mustOK(e.get("/api/portal/mentor", e.portalLogin("lp-account-maya"))), 200)
 	if n := len(e.mustOK(e.get("/api/portal/mentor", e.portalLogin("lp-account-maya"))).list("projects")); n != 0 {
 		t.Fatalf("mentor still sees %d archived-cohort projects", n)
