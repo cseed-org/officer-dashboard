@@ -1,11 +1,10 @@
 package api
 
 import (
-	"officerdashboard/internal/auth"
-	"slices"
 	"sort"
 	"time"
 
+	"officerdashboard/internal/auth"
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
@@ -176,11 +175,10 @@ func (c *Ctx) eventDesignNeed() error {
 		if err != nil {
 			return err
 		}
-		rows, err := w.DesignRequests(ctx)
+		rows, err := w.EventDesignRequests(ctx, id)
 		if err != nil {
 			return err
 		}
-		rows = slices.DeleteFunc(rows, func(r store.DesignRequest) bool { return r.EventID == nil || *r.EventID != id })
 		out = dc.upcomingEvent(e, rows)
 		return nil
 	})
