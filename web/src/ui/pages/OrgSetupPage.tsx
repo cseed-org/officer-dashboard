@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { ClubSettings, CurrentUser, Invite, OrgSetupStep, SignInEmailResponse, Team } from '../../lib/contracts';
 import { fmtDate } from '../../lib/format';
 import { signInUsesText } from '../../lib/accessEmail';
+import { isEmail } from '../../lib/profileRules';
 import { clearCachedSession } from '../../lib/session';
 import { browserTimezone, timezoneOptions } from '../../lib/timezone';
 import { Field, describe } from '../components/kit';
@@ -40,7 +41,6 @@ const indexOf = (key: string) => STEPS.findIndex((s) => s.key === key);
 const REVIEW = indexOf('review');
 const INVITE = indexOf('invite');
 const ORG_NAME_MAX = 80;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Loaded = { user: CurrentUser; onboarding: boolean; club: ClubSettings; signIn: SignInEmailResponse };
 /** An inline, persistent error with one action (Try again, Leave without saving). */
@@ -192,7 +192,7 @@ export default function OrgSetupPage() {
   }, []);
 
   // Focus moves to the step's heading on every navigation.
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Only once that step is the one rendered: a save's own re-render must not take the focus early.
     if (focusStep.current !== step) return;
     focusStep.current = null;
@@ -246,7 +246,7 @@ export default function OrgSetupPage() {
     if (!place.trim()) errs.location = 'Enter where the organization is based.';
     if (!zone.trim()) errs.clubTimezone = 'Choose a time zone.';
     if (typeEmail && !signInEmail.trim()) errs.signInEmail = 'Enter your school email: it is where your one-time code goes.';
-    else if (typeEmail && !EMAIL_RE.test(signInEmail.trim())) errs.signInEmail = 'That isn’t an email address.';
+    else if (typeEmail && !isEmail(signInEmail.trim())) errs.signInEmail = 'That isn’t an email address.';
     setErrors(errs);
     const first = ['orgName', 'location', 'clubTimezone', 'signInEmail'].find((k) => errs[k]);
     if (first) {
