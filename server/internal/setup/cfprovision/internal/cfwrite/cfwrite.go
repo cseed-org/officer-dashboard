@@ -91,15 +91,6 @@ func (c *Client) Put(ctx context.Context, path string, body, out any) error {
 	return c.send(ctx, http.MethodPut, path, body, out)
 }
 
-type envelope struct {
-	Success bool `json:"success"`
-	Errors  []struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-	} `json:"errors"`
-	Result json.RawMessage `json:"result"`
-}
-
 // Module is one file part of a Worker upload.
 type Module struct {
 	Name        string // the part and file name, which metadata main_module names
@@ -200,21 +191,8 @@ func (c *Client) do(ctx context.Context, method, path string, raw []byte, conten
 	if err != nil {
 		return fmt.Errorf("cloudflare: %s %s: reading the response failed (the request may have taken effect)", method, path)
 	}
-	env := &envelope{}
-	jsonErr := json.Unmarshal(data, env)
-	if res.StatusCode < 200 || res.StatusCode >= 300 || jsonErr != nil || !env.Success {
-		e := &cfapi.Error{Method: method, Path: path}
-		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			e.Status = res.StatusCode
-		}
-		if jsonErr == nil {
-			for _, x := range env.Errors {
-				e.Codes = append(e.Codes, x.Code)
-				e.Messages = append(e.Messages, c.scrub(x.Message))
-			}
-		} else if e.Status == 0 {
-			e.Messages = []string{"response was not valid JSON"}
-		}
+	env, e := cfapi.ParseEnvelope(method, path, c.token, res.StatusCode, data)
+	if e != nil {
 		return e
 	}
 	if out == nil || len(env.Result) == 0 || string(env.Result) == "null" {
@@ -224,14 +202,4 @@ func (c *Client) do(ctx context.Context, method, path string, raw []byte, conten
 		return fmt.Errorf("cloudflare: %s %s: unexpected result shape: %w", method, path, err)
 	}
 	return nil
-}
-
-func (c *Client) scrub(s string) string {
-	if c.token != "" {
-		s = strings.ReplaceAll(s, c.token, "[redacted]")
-	}
-	if len(s) > 300 {
-		s = s[:300] + "…"
-	}
-	return s
 }

@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"filippo.io/age"
+
+	"officerdashboard/internal/setup/hostfiles"
 )
 
 // The generated passphrase: 28 symbols of Crockford's base32 (no I, L, O or U), so 140
@@ -115,10 +117,10 @@ func (b *Bundle) Seal(w io.Writer, recipients ...age.Recipient) error {
 		return fmt.Errorf("encrypting the bundle failed: %w", err)
 	}
 	if _, err := enc.Write(archive); err != nil {
-		return fmt.Errorf("writing the bundle failed: %w", pathless(err))
+		return fmt.Errorf("writing the bundle failed: %w", hostfiles.Pathless(err))
 	}
 	if err := enc.Close(); err != nil {
-		return fmt.Errorf("writing the bundle failed: %w", pathless(err))
+		return fmt.Errorf("writing the bundle failed: %w", hostfiles.Pathless(err))
 	}
 	return nil
 }

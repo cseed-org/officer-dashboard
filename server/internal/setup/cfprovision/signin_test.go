@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -383,15 +384,15 @@ func TestSignInGroupNeedsNoEmails(t *testing.T) {
 // The update bodies carry only fields the reference lists for each endpoint.
 func TestPolicyWritableFieldsFollowTheReference(t *testing.T) {
 	for _, required := range []string{"name", "decision", "include"} {
-		if !contains(policyWritable, required) || !contains(appPolicyWritable, required) {
+		if !slices.Contains(policyWritable, required) || !slices.Contains(appPolicyWritable, required) {
 			t.Errorf("%s is required by both updates", required)
 		}
 	}
-	if contains(policyWritable, "precedence") || !contains(appPolicyWritable, "precedence") {
+	if slices.Contains(policyWritable, "precedence") || !slices.Contains(appPolicyWritable, "precedence") {
 		t.Error("precedence belongs to an application's own policy only")
 	}
 	for _, readOnly := range []string{"id", "uid", "app_count", "reusable", "created_at", "updated_at"} {
-		if contains(appPolicyWritable, readOnly) {
+		if slices.Contains(appPolicyWritable, readOnly) {
 			t.Errorf("%s is read-only", readOnly)
 		}
 	}

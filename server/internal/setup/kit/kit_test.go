@@ -12,6 +12,7 @@ import (
 	"filippo.io/age"
 	"filippo.io/age/armor"
 
+	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/kit/kittest"
 )
 
@@ -342,8 +343,8 @@ func TestReadListsEveryItemWithWhereItLives(t *testing.T) {
 		}
 	}
 	// Review N-5 of #133: until a value is recorded, no file is named as its location.
-	if strings.Contains(text, StateFile) {
-		t.Errorf("the kit names %s although nothing is recorded:\n%s", StateFile, text)
+	if strings.Contains(text, hostfiles.StateFile) {
+		t.Errorf("the kit names %s although nothing is recorded:\n%s", hostfiles.StateFile, text)
 	}
 	for name, v := range values {
 		if !strings.Contains(text, "value: "+v) {
@@ -357,7 +358,7 @@ func TestReadListsEveryItemWithWhereItLives(t *testing.T) {
 
 func TestReadWithoutValuesShowsNone(t *testing.T) {
 	dir, values := deployDir(t)
-	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(`{"backups_token_expires_at":"2127-11-28T00:00:00Z"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, hostfiles.StateFile), []byte(`{"backups_token_expires_at":"2127-11-28T00:00:00Z"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	items := Read(dir, false)
@@ -443,7 +444,7 @@ func TestExpiryAndNamesComeFromTheStateFileWhenRecorded(t *testing.T) {
 	dir, _ := deployDir(t)
 	state := `{"name_prefix":"stg-","services_token_name":"stg-officer-dashboard services","backups_token_name":"stg-dashboard-backups-host",` +
 		`"backups_token_expires_at":"2127-11-28T00:00:00Z","services_token_expires_at":"2127-11-29T00:00:00Z\u001b[2J"}`
-	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(state), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, hostfiles.StateFile), []byte(state), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	text := listText(t, Read(dir, true), true)

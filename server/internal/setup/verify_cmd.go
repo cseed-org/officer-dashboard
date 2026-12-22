@@ -61,8 +61,6 @@ type composeService struct {
 	State    string `json:"State"`
 	Health   string `json:"Health"`
 	ExitCode int    `json:"ExitCode"`
-	Status   string `json:"Status"`
-	Name     string `json:"Name"`
 	Labels   string `json:"Labels"`
 }
 
@@ -100,12 +98,8 @@ func runVerify(ctx context.Context, args []string, deps Deps) int {
 		fmt.Fprintf(deps.Stderr, "setup verify: unexpected argument %q\n", fs.Arg(0))
 		return 2
 	}
-	now := time.Now
-	if deps.Now != nil {
-		now = deps.Now
-	}
-	v := &verifyRun{deps: deps, dir: dir, now: now()}
-	app := realValue(dir, ".env", "APP_URL")
+	v := &verifyRun{deps: deps, dir: dir, now: deps.now()}
+	app := hostfiles.RealValue(dir, ".env", "APP_URL")
 	v.report.Target = app
 	if app == "" {
 		v.report.Target = dir
@@ -255,7 +249,7 @@ func (v *verifyRun) pin() {
 		c.Status, c.Found = verify.Problem, "there is no prod-image.env"
 		c.Do = []string{"run `scripts/setup host --yes --image <registry>/<name>`, which pins the approved :prod digest"}
 	case err != nil:
-		c.Status, c.Found, c.Do = verify.Problem, "cannot read it: "+unwrapPath(err).Error(), []string{"check its mode and owner"}
+		c.Status, c.Found, c.Do = verify.Problem, "cannot read it: "+hostfiles.Pathless(err).Error(), []string{"check its mode and owner"}
 	default:
 		img, _ := hostfiles.ParseEnv(raw).Get("DASHBOARD_IMAGE")
 		if pinnedImage.MatchString(strings.TrimSpace(img)) {
@@ -268,34 +262,9 @@ func (v *verifyRun) pin() {
 	v.add(c)
 }
 
-// readState reads setup-state.json: nil when it does not exist, an error when it is not
-// setup's (not a regular file, or not a JSON object).
-func (v *verifyRun) readState() (map[string]any, error) {
-	path := filepath.Join(v.dir, kit.StateFile)
-	info, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, unwrapPath(err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("it is not a regular file")
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, unwrapPath(err)
-	}
-	state := map[string]any{}
-	if err := json.Unmarshal(raw, &state); err != nil || state == nil {
-		return nil, errors.New("it is not a JSON object")
-	}
-	return state, nil
-}
-
 func (v *verifyRun) stateFile() {
-	c := verify.Check{Section: verify.SectionHost, Name: kit.StateFile, Expected: "a JSON object, mode 0600, owner root, as `scripts/setup apply` writes it"}
-	state, err := v.readState()
+	c := verify.Check{Section: verify.SectionHost, Name: hostfiles.StateFile, Expected: "a JSON object, mode 0600, owner root, as `scripts/setup apply` writes it"}
+	state, err := readSetupState(v.dir)
 	switch {
 	case err != nil:
 		c.Status, c.Found = verify.Problem, err.Error()
@@ -303,18 +272,18 @@ func (v *verifyRun) stateFile() {
 	case state == nil:
 		c.Status, c.Found = verify.OK, "not there: `scripts/setup apply` writes it (an install made by hand has none)"
 	default:
-		path := filepath.Join(v.dir, kit.StateFile)
+		path := filepath.Join(v.dir, hostfiles.StateFile)
 		info, err := os.Lstat(path)
 		if err != nil {
-			c.Status, c.Found = verify.Problem, "stat failed: "+unwrapPath(err).Error()
-		} else if ids, err := cmp.Or(v.deps.Owner, hostfiles.SystemOwner()).Owner(path); err != nil {
-			c.Status, c.Found = verify.Problem, "owner lookup failed: "+unwrapPath(err).Error()
+			c.Status, c.Found = verify.Problem, "stat failed: "+hostfiles.Pathless(err).Error()
+		} else if ids, err := v.deps.owner().Owner(path); err != nil {
+			c.Status, c.Found = verify.Problem, "owner lookup failed: "+hostfiles.Pathless(err).Error()
 		} else if info.Mode().Perm() == 0o600 && ids == hostfiles.Root {
 			c.Status, c.Found = verify.OK, "mode 0600, owner root"
 		} else {
 			c.Status = verify.Problem
 			c.Found = fmt.Sprintf("mode %04o, owner %d:%d", info.Mode().Perm(), ids.UID, ids.GID)
-			c.Do = []string{"chown root:root " + kit.StateFile + " && chmod 600 " + kit.StateFile + " in the deploy directory"}
+			c.Do = []string{"chown root:root " + hostfiles.StateFile + " && chmod 600 " + hostfiles.StateFile + " in the deploy directory"}
 		}
 	}
 	v.add(c)
@@ -328,7 +297,7 @@ func (v *verifyRun) services(fromStdin bool) {
 		v.add(verify.Check{Section: sec, Name: "the stack", Status: verify.Unchecked, Found: found,
 			Expected: "dashboard healthy, backup and cloudflared running",
 			Do: []string{"run `scripts/setup verify` on the host, which reads them with docker compose", "or look yourself: " +
-				"`docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps` in the deploy directory"}})
+				"`" + composeCmd + " ps` in the deploy directory"}})
 	}
 	if !fromStdin {
 		unchecked("not given (`dashboard setup verify` runs in a container, which cannot run Compose)")
@@ -351,9 +320,9 @@ func (v *verifyRun) services(fromStdin bool) {
 		return
 	}
 	logs := func(name string) string {
-		return "read its log: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --tail 50 " + name + "` in the deploy directory"
+		return "read its log: `" + composeCmd + " logs --tail 50 " + name + "` in the deploy directory"
 	}
-	up := "start the stack: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d` in the deploy directory (docs/deploy/fresh-install.md step 6)"
+	up := "start the stack: `" + composeCmd + " up -d` in the deploy directory (docs/deploy/fresh-install.md step 6)"
 	for _, want := range []struct{ name, needs string }{
 		{"dashboard", "running and healthy (its health check)"},
 		{"backup", "running (it has no health check)"},
@@ -370,20 +339,13 @@ func (v *verifyRun) services(fromStdin bool) {
 		case want.name == "dashboard" && s.Health == "starting":
 			c.Status, c.Found, c.Do = verify.Unchecked, "running, health check still starting", []string{"run `scripts/setup verify` again in a minute"}
 		case want.name == "dashboard" && s.Health != "healthy":
-			c.Status, c.Found = verify.Problem, "running, health "+or(s.Health, "unknown")
+			c.Status, c.Found = verify.Problem, "running, health "+cmp.Or(s.Health, "unknown")
 			c.Do = []string{logs(want.name)}
 		default:
 			c.Status, c.Found = verify.OK, strings.TrimSpace(s.State+" "+s.Health)
 		}
 		v.add(c)
 	}
-}
-
-func or(s, def string) string {
-	if s == "" {
-		return def
-	}
-	return s
 }
 
 // parseComposePS reads `docker compose ps --format json`: a JSON array (Compose before
@@ -449,7 +411,7 @@ func (v *verifyRun) backups(ctx context.Context) {
 			maxAge = saved.D1().MaxAge()
 		}
 	default:
-		initial, err := backupcadence.FromEnv(func(key string) string { return realValue(v.dir, "backup.env", key) })
+		initial, err := backupcadence.FromEnv(func(key string) string { return hostfiles.RealValue(v.dir, "backup.env", key) })
 		if err != nil {
 			v.add(verify.Check{Section: sec, Name: "backup schedule", Status: verify.Problem, Found: err.Error(),
 				Do: []string{"correct the initial setting in backup.env and recreate the backup service"}})
@@ -475,7 +437,7 @@ func (v *verifyRun) backups(ctx context.Context) {
 		}
 	}
 	v.add(rc)
-	sink := realValue(v.dir, "backup.env", "BACKUP_SINK_URL")
+	sink := hostfiles.RealValue(v.dir, "backup.env", "BACKUP_SINK_URL")
 	if sink == "" {
 		v.add(verify.Check{Section: sec, Name: "backup store", Status: verify.Problem, Found: "BACKUP_SINK_URL is not set in backup.env",
 			Expected: "BACKUP_SINK_URL=https://<backup hostname>",
@@ -504,7 +466,7 @@ func (v *verifyRun) backups(ctx context.Context) {
 // D1 permission covers every database of the account. It is a warning at most, because the
 // install works and setup itself makes the backup database in that account.
 func (v *verifyRun) backupReach(ctx context.Context) {
-	get := func(key string) string { return realValue(v.dir, "dashboard.env", key) }
+	get := func(key string) string { return hostfiles.RealValue(v.dir, "dashboard.env", key) }
 	token, account := get("CLOUDFLARE_API_TOKEN"), get(envSyncAccount)
 	if rel, ok := hostfiles.HostPath("dashboard.env", get(envAnalyticsFile)); ok {
 		token = v.rawSecret(rel)
@@ -519,10 +481,10 @@ func (v *verifyRun) backupReach(ctx context.Context) {
 		return
 	}
 	v.hide = append(v.hide, token)
-	state, _ := v.readState()
+	state, _ := readSetupState(v.dir)
 	prefix, ok := state[kit.StateNamePrefix].(string) // "" without a prefix; setup always writes it
 	if !ok {
-		c.Status, c.Found = verify.Info, "could not be checked: "+kit.StateFile+", which names the backup database, is missing, unreadable or incomplete"
+		c.Status, c.Found = verify.Info, "could not be checked: "+hostfiles.StateFile+", which names the backup database, is missing, unreadable or incomplete"
 		v.add(c)
 		return
 	}
@@ -547,7 +509,7 @@ func (v *verifyRun) backupReach(ctx context.Context) {
 
 // tokens checks the service tokens' expiry dates that `setup apply` recorded.
 func (v *verifyRun) tokens() {
-	state, err := v.readState()
+	state, err := readSetupState(v.dir)
 	for _, t := range []struct{ nameKey, expiryKey, def string }{
 		{kit.StateServicesName, kit.StateServicesExpiry, kit.ServicesTokenName},
 		{kit.StateBackupsName, kit.StateBackupsExpiry, kit.BackupsTokenName},
@@ -563,9 +525,9 @@ func (v *verifyRun) tokens() {
 		switch {
 		case err != nil || raw == "" || perr != nil:
 			c.Status = verify.Unchecked
-			c.Found = kit.StateFile + " records no expiry date for it"
+			c.Found = hostfiles.StateFile + " records no expiry date for it"
 			if err != nil {
-				c.Found = kit.StateFile + " cannot be read (" + err.Error() + ")"
+				c.Found = hostfiles.StateFile + " cannot be read (" + err.Error() + ")"
 			}
 			c.Do = []string{"read the date in Cloudflare: " + where,
 				"or run `scripts/setup apply`, which records it (it changes nothing in Cloudflare when nothing is missing)"}
@@ -590,7 +552,7 @@ func (v *verifyRun) tokens() {
 
 func (v *verifyRun) discord(ctx context.Context) {
 	sec := verify.SectionDiscord
-	id := realValue(v.dir, "dashboard.env", "DISCORD_CLIENT_ID")
+	id := hostfiles.RealValue(v.dir, "dashboard.env", "DISCORD_CLIENT_ID")
 	secret, sc := v.secret(sec, "discord-client-secret")
 	cred := verify.Check{Section: sec, Name: "client ID and secret", Expected: "Discord accepts them (a client-credentials request)"}
 	switch {
@@ -617,7 +579,7 @@ func (v *verifyRun) discord(ctx context.Context) {
 		v.add(cred)
 	}
 	own := verify.Check{Section: sec, Name: "first owner", Expected: "BOOTSTRAP_OWNER_DISCORD_ID set in dashboard.env; the dashboard makes that Discord user its owner when it starts with none"}
-	if o := realValue(v.dir, "dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID"); o != "" {
+	if o := hostfiles.RealValue(v.dir, "dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID"); o != "" {
 		own.Status, own.Found = verify.OK, "BOOTSTRAP_OWNER_DISCORD_ID is set (the setup page shows whether the owner has signed in)"
 	} else {
 		own.Status, own.Found = verify.Problem, "BOOTSTRAP_OWNER_DISCORD_ID is not set, so the dashboard has no way to name its first owner"
@@ -632,8 +594,8 @@ func (v *verifyRun) inviteDMs(ctx context.Context) {
 	dir := managed.Dir{Path: filepath.Join(v.dir, hostfiles.ManagedDir.Path)}
 	token, _, saved, _ := dir.Read(managed.DiscordBotToken)
 	if !saved {
-		token = realValue(v.dir, "dashboard.env", managed.DiscordBotToken)
-		if realValue(v.dir, "dashboard.env", "DISCORD_BOT_TOKEN_FILE") != "" {
+		token = hostfiles.RealValue(v.dir, "dashboard.env", managed.DiscordBotToken)
+		if hostfiles.RealValue(v.dir, "dashboard.env", "DISCORD_BOT_TOKEN_FILE") != "" {
 			var issue *verify.Check
 			token, issue = v.secret(sec, "discord-bot-token")
 			if issue != nil {
@@ -676,7 +638,7 @@ func (v *verifyRun) inviteDMs(ctx context.Context) {
 // settings; it is reported before the restart, not found after it. In report mode the
 // requests are let through and only logged as refused, which the finding says (report).
 func (v *verifyRun) siteAudience(ctx context.Context, c *verify.Check, team, aud, svc string, report bool) {
-	app := realValue(v.dir, ".env", "APP_URL")
+	app := hostfiles.RealValue(v.dir, ".env", "APP_URL")
 	if app == "" {
 		return
 	}
@@ -760,7 +722,7 @@ func (v *verifyRun) accessMode(sec, raw string, mode cloudflare.AccessMode, err 
 // carries no Cloudflare token that can read them.
 func (v *verifyRun) accessSettings(ctx context.Context) {
 	sec := verify.SectionSync
-	get := func(key string) string { return realValue(v.dir, "dashboard.env", key) }
+	get := func(key string) string { return hostfiles.RealValue(v.dir, "dashboard.env", key) }
 	again := "run `scripts/setup apply`, which writes them together once Cloudflare reads back as planned"
 
 	c := verify.Check{Section: sec, Name: "Access verification settings", Expected: envAccessTeam + ", " + envAccessAUD + " and " + envAccessSvcAUD + " all set in dashboard.env"}
@@ -864,7 +826,7 @@ func count(values ...string) int {
 
 // stateString reads one string from setup-state.json ("" when the file or key is absent).
 func (v *verifyRun) stateString(key string) (string, error) {
-	state, err := v.readState()
+	state, err := readSetupState(v.dir)
 	if err != nil {
 		return "", err
 	}
@@ -878,7 +840,7 @@ func (v *verifyRun) stateString(key string) (string, error) {
 // dashboard only, and shows on the Officers page.
 func (v *verifyRun) accessSync() {
 	sec := verify.SectionSync
-	configured := realValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID") != "" || realValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE") != ""
+	configured := hostfiles.RealValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID") != "" || hostfiles.RealValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE") != ""
 	where := "someone with Approve sign-in changes acts on it on the Officers page, Cloudflare access card"
 	var sum struct{ State, Detail string }
 	switch {

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"officerdashboard/internal/setup/hostfiles"
 )
 
 // kitHarden keeps the key out of core dumps before it is made: the process is marked not
@@ -41,7 +43,7 @@ func kitSwapOn() bool {
 func kitLockFile(path string) (func(), error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, unwrapPath(err)
+		return nil, hostfiles.Pathless(err)
 	}
 	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX); err != nil {
 		f.Close()

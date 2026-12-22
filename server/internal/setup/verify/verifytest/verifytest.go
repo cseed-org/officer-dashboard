@@ -82,11 +82,9 @@ type World struct {
 	Worker            *Worker
 	ts                *httptest.Server
 	dash              http.Handler
-	// Bearers lists every request anywhere that carried an Authorization header, by host.
-	mu      sync.Mutex
-	bearers []string
-	headers []sent
-	log     []string
+	mu                sync.Mutex
+	headers           []sent
+	log               []string
 }
 
 // Requests lists every request the world saw, as "METHOD host path".
@@ -126,13 +124,6 @@ func (w *World) Client() *http.Client {
 	return &http.Client{Transport: tr, Timeout: 10 * time.Second}
 }
 
-// HostsWithAuthorization lists the hosts that received an Authorization header.
-func (w *World) HostsWithAuthorization() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return append([]string(nil), w.bearers...)
-}
-
 func hostOf(r *http.Request) string {
 	h, _, err := net.SplitHostPort(r.Host)
 	if err != nil {
@@ -158,9 +149,6 @@ func (w *World) serve(rw http.ResponseWriter, r *http.Request) {
 	host := hostOf(r)
 	w.mu.Lock()
 	w.log = append(w.log, r.Method+" "+host+" "+r.URL.Path)
-	if r.Header.Get("Authorization") != "" {
-		w.bearers = append(w.bearers, host)
-	}
 	for _, vs := range r.Header {
 		for _, v := range vs {
 			w.headers = append(w.headers, sent{host, v})

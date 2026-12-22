@@ -56,7 +56,7 @@ const syncTokenHowTo = "Create it in the Cloudflare dashboard (My Profile → AP
 func readSyncToken(deps Deps, path, setupToken string) (string, error) {
 	raw, err := deps.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("cannot read --access-sync-token-file: %v", unwrapPath(err))
+		return "", fmt.Errorf("cannot read --access-sync-token-file: %v", hostfiles.Pathless(err))
 	}
 	tok, err := checkToken(string(raw))
 	if err != nil {
@@ -73,10 +73,10 @@ func readSyncToken(deps Deps, path, setupToken string) (string, error) {
 // CLOUDFLARE_API_TOKEN_FILE names, or CLOUDFLARE_API_TOKEN itself), which the dashboard
 // refuses to share with the sync.
 func sameAsAnalyticsToken(dir, tok string) bool {
-	if v := strings.TrimSpace(realValue(dir, "dashboard.env", "CLOUDFLARE_API_TOKEN")); v != "" && v == tok {
+	if v := strings.TrimSpace(hostfiles.RealValue(dir, "dashboard.env", "CLOUDFLARE_API_TOKEN")); v != "" && v == tok {
 		return true
 	}
-	rel, ok := hostfiles.HostPath("dashboard.env", realValue(dir, "dashboard.env", envAnalyticsFile))
+	rel, ok := hostfiles.HostPath("dashboard.env", hostfiles.RealValue(dir, "dashboard.env", envAnalyticsFile))
 	if !ok {
 		return false
 	}
@@ -87,7 +87,7 @@ func sameAsAnalyticsToken(dir, tok string) bool {
 // accessRefusalWatch is the command, run in server/deploy, that lists the refusals report
 // mode logged in the last day. It matches only the refusal line (api.logRefusal), not the
 // startup, tolerance or sign-in sync lines that also mention Access.
-const accessRefusalWatch = "`docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --since 24h dashboard | grep 'Cloudflare Access assertion refused'`"
+const accessRefusalWatch = "`" + composeCmd + " logs --since 24h dashboard | grep 'Cloudflare Access assertion refused'`"
 
 // accessVerificationKVs is what an apply writes for Access verification: the three settings
 // and, when this run is the one turning verification on (any of the three is unset, so a
@@ -99,7 +99,7 @@ const accessRefusalWatch = "`docker compose --env-file .env --env-file prod-imag
 // install that may be enforcing; adding report there would quietly turn enforcement off.
 func accessVerificationKVs(dir string, ids cfprovision.AccessIDs) (kvs []hostfiles.KV, report bool) {
 	kvs = []hostfiles.KV{{Key: envAccessTeam, Value: ids.TeamDomain}, {Key: envAccessAUD, Value: ids.SiteAUD}, {Key: envAccessSvcAUD, Value: ids.ServicesAUD}}
-	get := func(key string) string { return realValue(dir, "dashboard.env", key) }
+	get := func(key string) string { return hostfiles.RealValue(dir, "dashboard.env", key) }
 	if get(cloudflare.AccessModeEnv) == "" && (get(envAccessTeam) == "" || get(envAccessAUD) == "" || get(envAccessSvcAUD) == "") {
 		kvs = append(kvs, hostfiles.KV{Key: cloudflare.AccessModeEnv, Value: string(cloudflare.AccessReport)})
 		report = true
@@ -178,7 +178,7 @@ func accessHostValues(ctx context.Context, deps Deps, dir string, owner hostfile
 		if wrote {
 			fmt.Fprintln(out, "  Access signing keys loaded and both audiences read back from Cloudflare. Run setup verify before restarting. After restarting, test a browser sign-in and a service call.")
 		}
-		switch mode := realValue(dir, "dashboard.env", cloudflare.AccessModeEnv); {
+		switch mode := hostfiles.RealValue(dir, "dashboard.env", cloudflare.AccessModeEnv); {
 		case wrote && firstReport:
 			fmt.Fprintln(out, "  "+cloudflare.AccessModeEnv+"=report: the dashboard checks every assertion and logs each refusal, but refuses nothing yet. "+
 				"After restarting, watch the refusals for a day of normal use (in server/deploy: "+accessRefusalWatch+"); once a full day shows none, set "+
@@ -209,7 +209,7 @@ func accessHostValues(ctx context.Context, deps Deps, dir string, owner hostfile
 		case err == nil:
 			fmt.Fprintf(out, "  %-11s  %s  already holds another token; setup never replaces a secret. To use the new one, move that file aside and run setup again\n", "conflict", spec.Path)
 		case !errors.Is(err, fs.ErrNotExist):
-			return failed("reading "+spec.Path, unwrapPath(err))
+			return failed("reading "+spec.Path, hostfiles.Pathless(err))
 		default:
 			if _, err := hostfiles.WriteSecret(path, []byte(syncToken), spec.Owner, owner, false); err != nil {
 				return failed("writing "+spec.Path, err)
@@ -220,7 +220,7 @@ func accessHostValues(ctx context.Context, deps Deps, dir string, owner hostfile
 	held, err := os.ReadFile(path)
 	holds := err == nil
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return failed("reading "+spec.Path, unwrapPath(err))
+		return failed("reading "+spec.Path, hostfiles.Pathless(err))
 	}
 	if holds {
 		pl := hostfiles.NewPlanner(dir, owner)

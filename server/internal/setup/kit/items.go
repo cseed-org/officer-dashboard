@@ -34,12 +34,8 @@ const (
 	BackupsTokenName  = "dashboard-backups-host"
 )
 
-// StateFile is the setup record of non-secret facts (git-ignored, mode 0600, owner root).
-// `scripts/setup apply` records the service tokens' names and expiry dates in it, and the
-// kit reads them from it when they are there.
-const StateFile = "setup-state.json"
-
-// The keys of StateFile the kit reads.
+// The keys the kit reads in hostfiles.StateFile, where `scripts/setup apply` records the
+// service tokens' names and expiry dates.
 const (
 	StateNamePrefix     = "name_prefix"
 	StateServicesName   = "services_token_name"
@@ -48,11 +44,11 @@ const (
 	StateBackupsExpiry  = "backups_token_expires_at"
 )
 
-// ReadState returns StateFile's string values that are printable, or none when it is
+// ReadState returns hostfiles.StateFile's string values that are printable, or none when it is
 // missing, not a regular file or not a JSON object.
 func ReadState(dir string) map[string]string {
 	out := map[string]string{}
-	path := filepath.Join(dir, StateFile)
+	path := filepath.Join(dir, hostfiles.StateFile)
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return out
@@ -76,21 +72,10 @@ func ReadState(dir string) map[string]string {
 // RecipientKey is the backup.env key holding the public recipient.
 const RecipientKey = "BACKUP_AGE_RECIPIENT"
 
-// EnvValue is key's value in the deploy directory's env file, or "" when the file or key
-// is missing, empty or still the template's example. It is for settings other than the
+// EnvValue is hostfiles.RealValue without outer blanks. It is for settings other than the
 // recipient, which only ReadRecipient reads.
 func EnvValue(dir, file, key string) string {
-	raw, err := os.ReadFile(filepath.Join(dir, file))
-	if err != nil {
-		return ""
-	}
-	v, _ := hostfiles.ParseEnv(raw).Get(key)
-	if tmpl, err := os.ReadFile(filepath.Join(dir, file+".example")); err == nil {
-		if ex, ok := hostfiles.ParseEnv(tmpl).Get(key); ok && ex == v {
-			return ""
-		}
-	}
-	return strings.TrimSpace(v)
+	return strings.TrimSpace(hostfiles.RealValue(dir, file, key))
 }
 
 // Read lists the kit for the deploy directory dir. With values false it opens no file
@@ -212,7 +197,7 @@ func secretItem(dir, name, title, purpose, fix string, values bool) Item {
 	it := Item{Title: title, For: purpose, Secret: true,
 		Where: fmt.Sprintf("%s (owner %d:%d, mode 0400)", rel, owner.UID, owner.GID)}
 	if known && spec.EnvKey != "" {
-		set, _ := envRaw(dir, spec.EnvFile, spec.EnvKey)
+		set := envRaw(dir, spec.EnvFile, spec.EnvKey)
 		if set != "" && set != spec.EnvValue {
 			it.Where = fmt.Sprintf("%s=%s in %s, a file you manage (setup does not read it)", spec.EnvKey, set, spec.EnvFile)
 			return it
@@ -226,7 +211,7 @@ func secretItem(dir, name, title, purpose, fix string, values bool) Item {
 		it.Missing = "missing: " + strings.ReplaceAll(fix, "%s", rel)
 		return it
 	case err != nil:
-		it.Missing = "cannot be read (" + reason(err) + ")"
+		it.Missing = "cannot be read (" + hostfiles.Pathless(err).Error() + ")"
 		return it
 	case !info.Mode().IsRegular():
 		it.Missing = "is not a regular file; setup does not read through it"
@@ -237,7 +222,7 @@ func secretItem(dir, name, title, purpose, fix string, values bool) Item {
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		it.Missing = "cannot be read (" + reason(err) + ")"
+		it.Missing = "cannot be read (" + hostfiles.Pathless(err).Error() + ")"
 		return it
 	}
 	v := strings.TrimSpace(string(raw))
@@ -249,21 +234,13 @@ func secretItem(dir, name, title, purpose, fix string, values bool) Item {
 	return it
 }
 
-func envRaw(dir, file, key string) (string, bool) {
+func envRaw(dir, file, key string) string {
 	raw, err := os.ReadFile(filepath.Join(dir, file))
 	if err != nil {
-		return "", false
+		return ""
 	}
-	v, ok := hostfiles.ParseEnv(raw).Get(key)
-	return strings.TrimSpace(v), ok
-}
-
-func reason(err error) string {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
-		return pe.Err.Error()
-	}
-	return err.Error()
+	v, _ := hostfiles.ParseEnv(raw).Get(key)
+	return strings.TrimSpace(v)
 }
 
 // expiryItem shows the tokens' expiry dates recorded in setup-state.json by
@@ -283,7 +260,7 @@ func expiryItem(state map[string]string, backupsName, servicesName string, value
 		it.Note = "write the dates down with this kit"
 		return it
 	}
-	it.Where = StateFile + ", recorded by `scripts/setup apply` (Cloudflare shows them in Zero Trust → Access controls → Service credentials → Service Tokens)"
+	it.Where = hostfiles.StateFile + ", recorded by `scripts/setup apply` (Cloudflare shows them in Zero Trust → Access controls → Service credentials → Service Tokens)"
 	it.Note = strings.Join(got, "; ")
 	if !values {
 		it.Note = fmt.Sprintf("recorded for %d of the 2 tokens (dates shown with the values)", len(got))

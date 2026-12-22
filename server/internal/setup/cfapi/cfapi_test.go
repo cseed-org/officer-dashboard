@@ -62,6 +62,22 @@ func TestRetryAfterPast(t *testing.T) {
 	}
 }
 
+// A 429 whose Retry-After is missing or makes no sense waits as any other failed read does.
+func TestRetryAfterMissingOrNonsense(t *testing.T) {
+	for _, hint := range []string{"", "0", "-5", "1.5", "soon"} {
+		s, methods := server(t, func(w http.ResponseWriter, r *http.Request) {
+			if hint != "" {
+				w.Header().Set("Retry-After", hint)
+			}
+			w.WriteHeader(http.StatusTooManyRequests)
+		})
+		err := New("test", WithBaseURL(s.URL), WithRetry(0, 0)).Get(t.Context(), "/test", nil, nil)
+		if !statusIs(err, 429) || len(*methods) != 3 {
+			t.Errorf("Retry-After %q: %v after %d requests", hint, err, len(*methods))
+		}
+	}
+}
+
 const secretToken = "tok_SUPER-secret-value-123"
 
 func server(t *testing.T, h http.HandlerFunc) (*httptest.Server, *[]string) {
@@ -297,6 +313,16 @@ func TestInvalidTokenIsNotAPermissionGap(t *testing.T) {
 		err := New(secretToken, WithBaseURL(s.URL)).Get(context.Background(), "/zones", nil, nil)
 		if IsInvalidToken(err) != invalid || IsForbidden(err) == invalid {
 			t.Fatalf("code %d: invalid=%v forbidden=%v", code, IsInvalidToken(err), IsForbidden(err))
+		}
+	}
+}
+
+// WithHTTPClient replaces the HTTP client. Its transport is still wrapped so that
+// only GET requests leave the process, and redirects are still refused.
+func WithHTTPClient(h *http.Client) Option {
+	return func(c *Client) {
+		if h != nil {
+			c.http = h
 		}
 	}
 }

@@ -1,8 +1,12 @@
 package cfprovision
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
+
+	"officerdashboard/internal/setup/plan"
 )
 
 // BlockedError means the run refused to start: nothing was written.
@@ -132,4 +136,38 @@ func orNone(s string) string {
 		return "(no ID)"
 	}
 	return s
+}
+
+// lastCheck compares the last reading with the plan before the run. A line a step made ok
+// must be ok still. A line no step touched must not be gone; when it is only unreadable or
+// drift, the closing report lists it. Without the zone nothing else was read.
+func lastCheck(steps []Step, before, final []plan.Action) error {
+	var got, unread []string
+	for _, a := range before {
+		// worker.secret never reads back ok: Cloudflare does not return its value.
+		made := slices.ContainsFunc(steps, func(s Step) bool {
+			return s.ActionID == a.ID || slices.Contains(s.Fulfils, a.ID) && a.ID != "worker.secret"
+		})
+		if !made && a.Kind != plan.OK {
+			continue
+		}
+		i := slices.IndexFunc(final, func(f plan.Action) bool { return f.ID == a.ID })
+		switch {
+		case i < 0:
+			if made { // the plan leaves the sign-in policy line out when it cannot read the applications
+				unread = append(unread, a.Resource+" "+a.Name)
+			}
+		case final[i].Kind == plan.Create:
+			got = append(got, fmt.Sprintf("missing %s %q%s", final[i].Resource, final[i].Name, firstDetail(final[i])))
+		case final[i].Kind != plan.OK && (made || a.ID == "zone"):
+			got = append(got, fmt.Sprintf("%s %s %q%s", final[i].Kind, final[i].Resource, final[i].Name, firstDetail(final[i])))
+		}
+	}
+	if len(unread) > 0 {
+		got = append(got, "not checked: "+strings.Join(unread, ", "))
+	}
+	if len(got) == 0 {
+		return nil
+	}
+	return errors.New("Cloudflare now shows\n    " + strings.Join(got, "\n    "))
 }

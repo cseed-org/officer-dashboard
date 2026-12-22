@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -32,8 +31,6 @@ var Version = "dev"
 // scryptWorkFactor is age's scrypt cost for a passphrase bundle; 0 keeps age's default
 // (2^18, about a second and 256 MiB). Tests lower it.
 var scryptWorkFactor = 0
-
-const composeCmd = "docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
 
 const exportUsage = `usage: dashboard setup export --out FILE|- [--to-recipient age1…] [--deploy-dir DIR]
 
@@ -196,10 +193,7 @@ func runExport(args []string, deps Deps) int {
 		return usageErr("the bundle must not be written into the deploy directory (it would sit beside the secrets it holds, and in the checkout): choose a path outside %s", dir)
 	}
 
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	b, err := bundle.Collect(dir, owner, bundle.Options{Version: Version, HostDirs: hostDirs, Exclude: exclude})
 	if err != nil {
 		return fail("%v. Nothing was written.", err)
@@ -208,7 +202,7 @@ func runExport(args []string, deps Deps) int {
 	m := b.Manifest
 	fmt.Fprintf(deps.Stderr, "Bundle of the install for %s (%s):\n", m.Hostname, dir)
 	if err := b.WriteText(deps.Stderr); err != nil {
-		return fail("cannot show what the bundle holds: %v. Nothing was written.", unwrapPath(err))
+		return fail("cannot show what the bundle holds: %v. Nothing was written.", hostfiles.Pathless(err))
 	}
 	for _, w := range b.Warnings {
 		fmt.Fprintln(deps.Stderr, "  warning:", w)
@@ -216,10 +210,7 @@ func runExport(args []string, deps Deps) int {
 
 	var passphrase string
 	if recipient == nil {
-		random := deps.Random
-		if random == nil {
-			random = rand.Reader
-		}
+		random := deps.random()
 		if passphrase, err = bundle.NewPassphrase(random); err != nil {
 			return fail("%v. Nothing was written.", err)
 		}
@@ -240,7 +231,7 @@ func runExport(args []string, deps Deps) int {
 		// symlink) is never opened.
 		file, err = os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
-			return fail("cannot create %s: %v. It is never replaced; choose a new name. Nothing was written.", out, unwrapPath(err))
+			return fail("cannot create %s: %v. It is never replaced; choose a new name. Nothing was written.", out, hostfiles.Pathless(err))
 		}
 		w = file
 	}
@@ -254,7 +245,7 @@ func runExport(args []string, deps Deps) int {
 			return fail("%v. What reached standard output is not a usable bundle.", err)
 		}
 		if rerr := os.Remove(out); rerr != nil {
-			return fail("%v. The partial bundle %s could not be removed (%v): delete it.", err, out, unwrapPath(rerr))
+			return fail("%v. The partial bundle %s could not be removed (%v): delete it.", err, out, hostfiles.Pathless(rerr))
 		}
 		return fail("%v. No bundle was kept.", err)
 	}
@@ -266,7 +257,7 @@ func runExport(args []string, deps Deps) int {
 	if passphrase != "" {
 		if _, err := fmt.Fprintf(deps.Stderr, "\nIts passphrase, shown only this once and saved nowhere. Write it down now; without it the bundle cannot be opened:\n\n    %s\n\n"+
 			"Anyone with the bundle and this passphrase has every secret of this install. Carry them separately.\n", passphrase); err != nil {
-			return fail("the passphrase could not be shown: %v. Nothing can open the bundle written to %s: delete it and export again.", unwrapPath(err), where)
+			return fail("the passphrase could not be shown: %v. Nothing can open the bundle written to %s: delete it and export again.", hostfiles.Pathless(err), where)
 		}
 	} else {
 		fmt.Fprintln(deps.Stderr, "It is encrypted to the age key you gave; import needs that key's identity (--identity FILE, or typed at the terminal).")
@@ -373,17 +364,14 @@ func runImport(args []string, deps Deps) int {
 		}
 	}
 
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	p, err := bundle.PlanImport(dir, b, owner)
 	if err != nil {
 		return fail("%v. Nothing was written.", err)
 	}
 	fmt.Fprintf(deps.Stdout, "Import into %s:\n", dir)
 	if err := p.WriteText(deps.Stdout); err != nil {
-		return fail("cannot show the plan: %v. Nothing was written.", unwrapPath(err))
+		return fail("cannot show the plan: %v. Nothing was written.", hostfiles.Pathless(err))
 	}
 	if p.Conflicts() > 0 {
 		if p.OtherInstall != "" {
@@ -426,12 +414,12 @@ func runImport(args []string, deps Deps) int {
 func readLimited(path string, limit int64) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the bundle %s: %v", path, unwrapPath(err))
+		return nil, fmt.Errorf("cannot read the bundle %s: %v", path, hostfiles.Pathless(err))
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the bundle %s: %v", path, unwrapPath(err))
+		return nil, fmt.Errorf("cannot read the bundle %s: %v", path, hostfiles.Pathless(err))
 	}
 	if int64(len(raw)) > limit {
 		return nil, fmt.Errorf("%s is larger than any bundle (%d bytes)", path, limit)
