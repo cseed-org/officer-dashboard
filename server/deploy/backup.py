@@ -113,9 +113,13 @@ def place(ciphertext, target, identity):
 def restore(snapshot_id, target, identity, encrypted_only=False):
     target = destination('download' if encrypted_only else 'restore', target)
     sink = Sink()
-    snapshots = [s for s in sink.list() if s['kind'] != 'd1-weekly' and (snapshot_id == 'latest' or s['id'] == snapshot_id)]
+    def matches(s):
+        if s['kind'] == 'd1-weekly':  # SQL, not a database: only downloaded, and only when named
+            return encrypted_only and snapshot_id in (s['id'], 'd1-weekly')
+        return snapshot_id in (s['id'], 'latest')
+    snapshots = [s for s in sink.list() if matches(s)]
     if not snapshots:
-        raise RestoreError('no committed SQLite snapshot')
+        raise RestoreError('no committed snapshot matches; a membership export can only be downloaded')
     with tempfile.TemporaryDirectory(prefix='restore-', dir=target.parent) as work:
         staged = Path(work) / 'snapshot.age'
         sink.download(snapshots[0], staged)

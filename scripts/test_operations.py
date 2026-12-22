@@ -1609,6 +1609,24 @@ class RestoreTests(unittest.TestCase):
                     backup.restore('latest', target, 'offline-identity', encrypted_only)
             self.assertEqual(target.read_bytes(), b'competing output')
 
+    def test_membership_export_is_downloaded_only_when_named(self):
+        listed = [{'id': name, 'kind': kind} for name, kind in
+                  [('sql-new', 'd1-weekly'), ('database', 'daily'), ('sql-old', 'd1-weekly')]]
+        class Sink:
+            def list(inner):
+                return listed
+            def download(inner, snapshot, path):
+                path.write_bytes(snapshot['id'].encode())
+        with patch.object(backup, 'Sink', Sink), patch.object(backup, 'place') as place:
+            for wanted, got in [('latest', 'database'), ('database', 'database'), ('d1-weekly', 'sql-new'), ('sql-old', 'sql-old')]:
+                with self.subTest(wanted=wanted):
+                    backup.restore(wanted, self.root / wanted, None, encrypted_only=True)
+                    self.assertEqual((self.root / wanted).read_text(), got)
+            for wanted in ('d1-weekly', 'sql-old'):
+                with self.subTest(restore=wanted), self.assertRaisesRegex(ValueError, 'no committed snapshot matches'):
+                    backup.restore(wanted, self.root / 'restored.db', 'offline-identity')
+            place.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

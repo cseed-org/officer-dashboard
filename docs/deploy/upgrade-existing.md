@@ -294,8 +294,20 @@ The command refuses to overwrite, verifies ciphertext SHA-256 and length before 
 decryption, gunzips, and requires `PRAGMA integrity_check = ok` before installing the file.
 Use an isolated dashboard instance with no production integrations to check representative
 records. Record snapshot ID/date, hash/integrity result and elapsed recovery time; delete
-the drill's plaintext copy and unmount the offline identity. Separately decrypt a weekly
-membership SQL export and import it into a local D1 database, never into the live mirror.
+the drill's plaintext copy and unmount the offline identity.
+
+Separately drill the weekly membership export. It is SQL, not a SQLite file, so
+`restore-from-d1` refuses it: download the ciphertext, which checks its SHA-256 and length,
+then decrypt and gunzip it. `d1-weekly` is the newest export; the ID of an older one works too.
+
+```sh
+python3 server/deploy/backup.py download --snapshot d1-weekly --output ./membership.sql.gz.age
+age -d -i /offline/dashboard.agekey -o ./membership.sql.gz ./membership.sql.gz.age
+gunzip ./membership.sql.gz
+```
+
+Import `membership.sql` into a local D1 database, never into the live mirror, then delete the
+plaintext files.
 
 `latest` is the newest snapshot of any kind but the membership export, which can be the
 updater's pre-update snapshot or a hand-run `backup`. Both are stored as kind `hourly`,
