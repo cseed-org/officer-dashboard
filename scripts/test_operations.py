@@ -356,35 +356,26 @@ class UpdateTests(unittest.TestCase):
         self.poll()
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
 
-    def poll_with_failing_tool(self, name):
-        """A poll in which that backup-tool command fails. Returns the alerts and the commands
-        that were told that the updater reports their failure."""
-        real, reported = self.run_command, []
-        def command(args, env=None, limit=None):
-            output = real(args, env)
-            if args[8:9] == ['run'] and '/app/dashboard-backup' in args:
-                this = args[args.index('/app/dashboard-backup') + 2]
-                if 'BACKUP_FAILURE_REPORTED=1' in args:
-                    reported.append(this)
-                if this == name:
-                    raise subprocess.CalledProcessError(1, args, stderr=f'private-detail\nBackup {this} failed: backup sink returned status 403\n')
-            return output
-        with patch.object(self, 'run_command', command), self.assertRaises(subprocess.CalledProcessError):
-            self.poll()
-        self.assertNotIn('private-detail', ''.join(self.alerts))
-        return self.alerts, reported
-
-    def test_failed_backup_sends_one_alert_with_the_reason(self):
-        (message,), reported = self.poll_with_failing_tool('backup')
-        self.assertIn('Original database retained. Reason: backup sink returned status 403.', message)
-        # The clean-up after the recovery is not among them: the updater does not give its reason.
-        self.assertEqual(reported, ['sink-check', 'cleanup', 'backup'])
-
-    def test_failed_rollback_leaves_the_tool_to_alert_its_reason(self):
-        self.failure = 'startup'
-        (message,), reported = self.poll_with_failing_tool('rollback')
-        self.assertIn('rollback FAILED', message)
-        self.assertEqual(reported, ['sink-check', 'cleanup', 'backup', 'checkpoint'])
+    def test_alerts_give_the_reason_of_a_failed_backup(self):
+        real = self.run_command
+        for restart_fails, outcome in ((False, 'Original database retained.'), (True, 'rollback FAILED')):
+            def command(args, env=None, limit=None):
+                output = real(args, env)
+                if args[8:9] == ['run'] and '/app/dashboard-backup' in args:
+                    self.assertNotIn('-e', args, 'the tool must send its own alert too: it has its own webhook and switches')
+                    if args[-1] == 'backup':
+                        raise subprocess.CalledProcessError(1, args, stderr='private-detail\nBackup backup failed: backup sink returned status 403\n')
+                if restart_fails and args[8:9] == ['up']:
+                    raise RuntimeError('cannot restart')
+                return output
+            self.alerts.clear()
+            with self.subTest(restart_fails=restart_fails), patch.object(self, 'run_command', command):
+                with self.assertRaises((subprocess.CalledProcessError, RuntimeError)):
+                    self.poll('--retry')
+                message, = self.alerts
+                self.assertIn(outcome, message)
+                self.assertIn(' Reason: backup sink returned status 403.', message)
+                self.assertNotIn('private-detail', message)
 
     def test_sidecar_failure_does_not_reject_candidate(self):
         self.failure = 'sidecar'

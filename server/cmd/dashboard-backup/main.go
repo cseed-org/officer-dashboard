@@ -272,11 +272,11 @@ func (s *sink) upload(path, kind string, schedule backupcadence.D1) (snapshot, e
 		}
 	}
 	writes := 100 + 20*chunks
-	if u.Bytes+allocation > u.ByteLimit || u.Writes+writes > u.WriteLimit || u.Uploads >= 200 {
-		return snapshot{}, backupBlocked
-	}
 	if u.Bytes+allocation >= 350000000 || u.Writes+writes+50000 >= 70000 {
 		notifyFor("host.backup.budget", "Backup usage reached 70% of a free-tier limit")
+	}
+	if u.Bytes+allocation > u.ByteLimit || u.Writes+writes > u.WriteLimit || u.Uploads >= 200 {
+		return snapshot{}, backupBlocked
 	}
 	id := make([]byte, 16)
 	if _, err = rand.Read(id); err != nil {
@@ -1232,8 +1232,7 @@ func loop() error {
 }
 
 func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), clock func() time.Time, wait func(time.Duration) error, alert func(id, message string)) error { //nolint:gocognit // only the alert parameter is new
-	var retryAt, lastSnapshot, lastRecovery time.Time
-	lastAlert := map[string]time.Time{} // the slot of the last alert with each ID
+	var lastAlert, retryAt, lastSnapshot, lastRecovery time.Time
 	var lastSettingsAlert, lastOutboxAlert time.Time
 	var prunedFor backupcadence.Drive
 	// unfinished is the stored snapshot whose follow-up work failed. Only that work is tried
@@ -1256,7 +1255,7 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 			}
 		} else {
 			if settings.D1() != current.D1() {
-				retryAt, lastAlert = time.Time{}, map[string]time.Time{}
+				retryAt, lastAlert = time.Time{}, time.Time{}
 			}
 			current, loaded = settings, true
 			if prunedFor != current.DriveSchedule {
@@ -1302,9 +1301,11 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 					unfinished, lastSnapshot = stored.snapshot, now
 				}
 				slot := schedule.Slot(now)
-				if id, message := failureMessage("loop", err); !lastAlert[id].Equal(slot) {
+				if id, message := failureMessage("loop", err); id == "host.backup.blocked" {
+					alert(id, message) // on every try, until storage or budget is free
+				} else if !lastAlert.Equal(slot) {
 					alert(id, message)
-					lastAlert[id] = slot
+					lastAlert = slot
 				}
 				retryAt = clock().Truncate(time.Hour).Add(time.Hour)
 				next = retryAt
@@ -1555,12 +1556,7 @@ func main() {
 			}
 			notifyFor("host.backup.stopped", "Backup "+command+" stopped by shutdown.")
 		} else {
-			id, message := failureMessage(command, err)
-			if id == "host.backup.failed" && os.Getenv("BACKUP_FAILURE_REPORTED") != "" {
-				fmt.Fprintln(os.Stderr, message) // scripts/update sends it as its own reason
-			} else {
-				notifyFor(id, message)
-			}
+			notifyFor(failureMessage(command, err))
 		}
 		os.Exit(1)
 	}

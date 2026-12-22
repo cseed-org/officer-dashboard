@@ -640,42 +640,50 @@ func usageSink(t *testing.T, sink *fakeSink, answer func() (int, string)) string
 	return server.URL
 }
 
-const storageFull = `{"bytes":450000000,"writes":0,"uploads":0,"byte_limit":450000000,"write_limit":40000}`
+const uploadsSpent = `{"bytes":0,"writes":0,"uploads":200,"byte_limit":450000000,"write_limit":40000}`
 
 func TestFailedBackupSendsOneAlert(t *testing.T) {
 	for _, tc := range []struct {
-		name, body, reported, reason string
-		status, alerts               int
+		name, body, reason string
+		status             int
 	}{
-		{"blocked", storageFull, "", "BACKUP BLOCKED", 200, 1},
-		{"blocked during an update", storageFull, "1", "BACKUP BLOCKED", 200, 1},
-		{"refused", "", "", "status 403", 403, 1},
-		{"refused during an update", "", "1", "status 403", 403, 0},
+		{"blocked", uploadsSpent, "BACKUP BLOCKED", 200},
+		{"refused", "", "status 403", 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sink, messages := backupRig(t)
+			db, err := openDB(dbPath(), "rw")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			// The switches of the updater's own messages must not mute the tool's.
+			if _, err = db.Exec(`CREATE TABLE discord_message_settings(message_id TEXT, enabled INTEGER);
+				INSERT INTO discord_message_settings VALUES('host.update.failed', 0), ('host.update.reverted', 0)`); err != nil {
+				t.Fatal(err)
+			}
 			url := usageSink(t, sink, func() (int, string) { return tc.status, tc.body })
 			proc := exec.Command(os.Args[0], "-test.run=^TestBackupSignalHelper$")
-			proc.Env = append(os.Environ(), "BACKUP_SIGNAL_HELPER=1", "BACKUP_SIGNAL_COMMAND=backup", "BACKUP_SINK_URL="+url, "BACKUP_FAILURE_REPORTED="+tc.reported)
+			proc.Env = append(os.Environ(), "BACKUP_SIGNAL_HELPER=1", "BACKUP_SIGNAL_COMMAND=backup", "BACKUP_SINK_URL="+url)
 			output, err := proc.CombinedOutput()
 			if err == nil || !strings.Contains(string(output), "Backup backup failed: ") || !strings.Contains(string(output), tc.reason) {
 				t.Fatalf("backup ended with %v: %s", err, output)
 			}
-			if got := messages(); len(got) != tc.alerts || (len(got) == 1 && !strings.Contains(got[0], tc.reason)) {
-				t.Fatalf("alerts %q, want %d with %q", got, tc.alerts, tc.reason)
+			if got := messages(); len(got) != 1 || !strings.Contains(got[0], tc.reason) {
+				t.Fatalf("alerts %q, want one with %q", got, tc.reason)
 			}
 		})
 	}
 }
 
-func TestBlockedAlertIsSentAfterAnotherFailureInTheSameSlot(t *testing.T) {
+func TestBlockedAlertIsSentOnEveryTry(t *testing.T) {
 	sink, _ := backupRig(t)
 	tries := 0
 	t.Setenv("BACKUP_SINK_URL", usageSink(t, sink, func() (int, string) {
 		if tries++; tries == 1 {
 			return http.StatusServiceUnavailable, ""
 		}
-		return http.StatusOK, storageFull
+		return http.StatusOK, uploadsSpent
 	}))
 	now := time.Date(2026, 12, 2, 3, 0, 0, 0, time.UTC)
 	end, stop := now.Add(150*time.Minute), errors.New("test finished")
@@ -693,7 +701,7 @@ func TestBlockedAlertIsSentAfterAnotherFailureInTheSameSlot(t *testing.T) {
 	if !errors.Is(err, stop) || tries != 3 {
 		t.Fatalf("loop ended with %v after %d tries, want 3", err, tries)
 	}
-	if got := strings.Join(ids, " "); got != "host.backup.failed host.backup.blocked" {
-		t.Fatalf("alerts %q, want the failure and the block once each", got)
+	if got := strings.Join(ids, " "); got != "host.backup.failed host.backup.blocked host.backup.blocked" {
+		t.Fatalf("alerts %q, want the failure and every block", got)
 	}
 }

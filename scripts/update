@@ -521,10 +521,8 @@ def main():
             check_stop_request()
             env = dict(os.environ, DASHBOARD_IMAGE=image or previous)
             return run(base + list(arguments), env)
-        def backup_tool(*command, image=None, reported=False):
-            """reported: the updater's alert gives the reason of a failure, so the tool only prints it."""
-            quiet = ['-e', 'BACKUP_FAILURE_REPORTED=1'] if reported else []
-            return compose('run', '--rm', '--no-deps', '--label', label, *quiet, '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
+        def backup_tool(*command, image=None):
+            return compose('run', '--rm', '--no-deps', '--label', label, '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
         def stop_containers():
             """Stops the one-off containers of this update that outlived their killed docker command:
             they can hold the backup lock. Returns what the alert says if one may still run."""
@@ -587,20 +585,20 @@ def main():
             maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
             # A backup that the sink would refuse must not cost a stop of production, or the
             # leftovers below.
-            backup_tool('sink-check', image=maintenance, reported=True)
+            backup_tool('sink-check', image=maintenance)
             # No marker means the last update is closed, so the checkpoint of an update still in the
             # data volume is a leftover. Remove it first: one found beside the marker is then always
             # this update's. A copy that no update recorded is kept, and ends the update here.
-            backup_tool('cleanup', '--leftover', image=maintenance, reported=True)
+            backup_tool('cleanup', '--leftover', image=maintenance)
             check_stop_request()
             enter('started')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
-            snapshot = backup_tool('backup', reported=True)
+            snapshot = backup_tool('backup')
             # Preserve the stopped original until success. Temporary copies stay in the data
             # volume, with its normal SQLite access controls; no decryption key is on the host.
             saving = True  # it can leave files behind before reporting failure
-            backup_tool('checkpoint', owner, image=maintenance, reported=True)
+            backup_tool('checkpoint', owner, image=maintenance)
             checkpoint = True
             try:
                 compose('run', '--rm', '--no-deps', '--label', label, '-e', 'DB_PATH=/data/.migration-check.db', '--entrypoint', '/app/dashboard', 'dashboard', 'migrate', image=candidate)
@@ -653,7 +651,7 @@ def main():
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
                     notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{reason}{snapshot_note}{files_note}{retry_note}{survivors}', settings, 'host.update.reverted')
                 except Exception:
-                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.{stop_containers()}', settings, 'host.update.rollback-failed')
+                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.{reason}{stop_containers()}', settings, 'host.update.rollback-failed')
                     raise
             elif isinstance(error, NoSafeCheckpointError):
                 # A refused preflight costs production nothing and names its fix, so it does not wait.
