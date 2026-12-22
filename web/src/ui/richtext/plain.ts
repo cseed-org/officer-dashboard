@@ -12,7 +12,8 @@ export function plainText(md: string | null | undefined): string {
     .replace(/(\*\*|__)(?=\S)([^\n]*?\S)\1/g, '$2')
     .replace(/(^|[^\w*])[*_](?=\S)([^*_\n]*?\S)[*_](?!\w)/g, '$1$2')
     .replace(/`([^`\n]+)`/g, '$1')
-    .replace(/\\([\\`*_[\]{}()#+\-.!>~|])/g, '$1')
+    .replace(/\\([\\`*_[\]{}()#+\-.!>~|&=])/g, '$1')
+    .replace(/^&#(?:32|9);/gm, '')
     .replace(/\s*\n+\s*/g, ' ')
     .trim();
 }

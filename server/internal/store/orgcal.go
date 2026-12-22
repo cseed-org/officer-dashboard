@@ -135,7 +135,7 @@ func scanOrgEvent(s interface{ Scan(...any) error }) (*OrgEvent, error) {
 			href = "/events?id=" + url.QueryEscape(*e.SourceID) // web href.event
 		}
 		if e.SourceKind == "program" {
-			href = "/buildspace-launchpad?tab=programs&program=" + url.QueryEscape(*e.SourceID) // web href.program
+			href = "/buildspace-launchpad?tab=programs&program=" + url.QueryEscape(*e.SourceID)
 		}
 		if href != "" {
 			e.SourceHref = &href
@@ -217,7 +217,7 @@ func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) er
 	}
 	rec, _ := json.Marshal(e.Recurrence)
 	if e.TimeZone == "" {
-		e.TimeZone = "America/Los_Angeles"
+		e.TimeZone = DefaultTimezone
 	}
 	if e.Origin == "" {
 		e.Origin = "dashboard"

@@ -172,3 +172,34 @@ func testBuildspaceLegacyWrites(t *testing.T, e *testEnv) {
 	}
 	expectStatus(t, "legacy schedule enforces leadership", e.do("PUT", "/api/buildspace/schedule", map[string]any{"dueWeekday": 3, "dueTime": nil}, e.officer()), 403)
 }
+
+// A returning builder's old record in an archived cohort gives up its Discord ID when an
+// officer adds them again; a builder in an active cohort keeps theirs.
+func TestBuildspaceOfficerReusesDiscordFromArchivedCohort(t *testing.T) {
+	e := newEnv(t)
+	officer := e.officer()
+	const discord = "300000000000000006"
+	e.exec(`UPDATE buildspace_launchpad_people SET discord_id=? WHERE id='bs-person-13'`, discord)
+	p := map[string]any{"name": "Rowan Diaz", "projectId": "bs-moss", "joinedOn": "2026-10-31", "discordId": discord}
+	e.mustOK(e.do("PUT", "/api/buildspace-launchpad/people/rowan-again", p, officer))
+	if e.scalar(`SELECT discord_id FROM buildspace_launchpad_people WHERE id='bs-person-13'`) != nil || e.scalar(`SELECT discord_id FROM buildspace_launchpad_people WHERE id='rowan-again'`) != discord {
+		t.Fatal("the Discord ID did not move to the new record")
+	}
+	if e.scalar(`SELECT count(*) FROM audit_log WHERE action='buildspace_launchpad.person.saved' AND entity_id='bs-person-13' AND before_json LIKE '%'||?||'%' AND after_json NOT LIKE '%'||?||'%'`, discord, discord).(int64) != 1 {
+		t.Fatal("release not audited on the old record")
+	}
+	expectStatus(t, "held in an active cohort", e.do("PUT", "/api/buildspace-launchpad/people/rowan-third", p, officer), 409)
+}
+
+func TestBuildspaceRenameReachesPortalAccount(t *testing.T) {
+	e := newEnv(t)
+	e.mustOK(e.do("PUT", "/api/buildspace-launchpad/people/bs-person-01", map[string]any{"name": "Alex Rivera", "projectId": "bs-moss", "joinedOn": "2026-10-05", "discordId": "100000000000000001"}, e.officer()))
+	if me := e.mustOK(e.get("/api/portal/me", e.portalLogin("lp-account-alex"))); me.str("account", "name") != "Alex Rivera" {
+		t.Fatalf("portal header %s", me.Raw)
+	}
+	for _, v := range e.mustOK(e.get("/api/buildspace-launchpad", e.officer())).list("accounts") {
+		if a := v.(map[string]any); a["id"] == "lp-account-alex" && a["name"] != "Alex Rivera" {
+			t.Fatalf("Invites table %v", a["name"])
+		}
+	}
+}

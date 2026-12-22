@@ -454,7 +454,7 @@ func (c *Ctx) requestAttach() error {
 		return conflict("Request no longer accepts attachments")
 	}
 	c.R.Body = http.MaxBytesReader(c.W, c.R.Body, files.MaxBytes+1<<20)
-	if err := c.R.ParseMultipartForm(8 << 20); err != nil {
+	if err := c.R.ParseMultipartForm(files.MaxBytes + 2<<20); err != nil { // as in designUpload
 		return badRequest("Expected multipart/form-data with a file")
 	}
 	rd := validate.FromValues(c.R.MultipartForm.Value)
@@ -488,7 +488,7 @@ func (c *Ctx) requestAttach() error {
 		at = *r.SubmittedAt
 	}
 	fy, _ := fiscal.YearFor(fiscal.PacificDate(time.UnixMilli(at)), fiscal.DefaultStartMonth)
-	stored, err := c.S.storeFile(ctx, files.PutInput{Folder: []string{"Finance", fmt.Sprintf("FY%d", fy), r.ID}, Filename: fh.Filename, MimeType: mime, Body: body})
+	stored, st, err := c.S.storeFile(ctx, files.PutInput{Folder: []string{"Finance", fmt.Sprintf("FY%d", fy), r.ID}, Filename: fh.Filename, MimeType: mime, Body: body})
 	if err != nil {
 		return err
 	}
@@ -531,7 +531,7 @@ func (c *Ctx) requestAttach() error {
 	})
 	if err != nil {
 		// The row was not stored; do not leave the blob behind.
-		if derr := c.S.cfg.Files.Delete(context.WithoutCancel(ctx), stored.Key); derr != nil {
+		if derr := st.Delete(context.WithoutCancel(ctx), stored.Key); derr != nil {
 			c.S.log.Error("could not remove an orphaned upload", "key", stored.Key, "error", derr)
 		}
 		return err
@@ -566,10 +566,7 @@ func (c *Ctx) attachmentDownload() error {
 	}
 	// Drive receipts are streamed through here too, after the check above: nobody needs
 	// access to the drive, and nobody gets a link that outlives that check.
-	if a.Storage != c.S.storageKind(ctx) {
-		return files.ErrUnavailable
-	}
-	file, err := c.S.cfg.Files.Get(ctx, a.StorageKey)
+	file, err := c.S.storedFile(ctx, a.Storage, a.StorageKey)
 	if err != nil {
 		return err
 	}

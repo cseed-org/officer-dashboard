@@ -50,7 +50,7 @@ export default function KpiWidget({ id, size, me, overview }: WidgetProps) {
   const now = Date.now();
   // recentEvents is newest first; past events oldest → newest for the sparklines.
   const past = d.recentEvents.filter((e) => new Date(e.startsAt).getTime() <= now).reverse();
-  const upcoming = d.recentEvents.filter((e) => e.status !== 'draft' && e.status !== 'cancelled' && new Date(e.startsAt).getTime() > now).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const upcoming = d.recentEvents.filter((e) => e.status !== 'draft' && e.status !== 'cancelled' && new Date(e.startsAt).getTime() > now).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   const empty = (line: string) => card(<WidgetEmpty icon={def?.icon ?? 'blocks'} size={size}>{line}</WidgetEmpty>);
 
   switch (id) {
@@ -67,7 +67,7 @@ export default function KpiWidget({ id, size, me, overview }: WidgetProps) {
       const checkin = id === 'kpi-checkin';
       const rates = past.map((e) => (checkin ? e.metrics.checkInRate : e.metrics.reflectionRate));
       const value = checkin ? k.avgCheckInRate : k.avgReflectionRate;
-      if (!past.length || value === null) return empty(checkin ? 'No past events yet' : 'No reflections yet');
+      if (value === null) return empty(checkin ? 'No check-ins yet' : 'No reflections yet');
       const hue: Hue = checkin ? 'teal' : 'violet';
       const sub = checkin ? `past events, FY${d.fiscalYear}` : 'of checked-in guests';
       if (!wide) return card(<div class="stat"><div class="stat-row"><Value>{pct(value)}</Value><Sparkline values={rates} hue={hue} width={72} height={28} /></div><span class="stat-sub">{sub}</span></div>);

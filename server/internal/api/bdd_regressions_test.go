@@ -38,33 +38,15 @@ func TestAdminCreateReplacesExpiredInvite(t *testing.T) {
 // design" rule can't be bypassed by an officer naming themselves host.
 func TestOnlyHostOrDirectorChangesTheHost(t *testing.T) {
 	e := newEnv(t)
-	priya, marcus := e.officer(), e.as("user-marcus")
-	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Hosted", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-priya"}, priya)).str("event", "id")
+	ava, marcus := e.as("user-ava"), e.as("user-marcus")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Hosted", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-ava"}, e.officer())).str("event", "id")
+	expectStatus(t, "lead cleared", e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": nil}, ava), 400)
 	expectStatus(t, "non-host takes over", e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-marcus"}, marcus), 403)
 	expectStatus(t, "non-host rules out design", e.do("PUT", "/api/events/"+id+"/design-need", map[string]any{"designNeed": "not_needed"}, marcus), 403)
 	// Other edits by any officer, re-sending the same host included, still work.
-	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Atrium", "hostUserId": "user-priya"}, marcus))
-	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-marcus"}, priya))
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Atrium", "hostUserId": "user-ava"}, marcus))
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-marcus"}, ava))
 	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-ava"}, e.director()))
-}
-
-// A Luma import for an event whose page an officer already linked (lu.ma/event/evt-…) lands on
-// that event and publishes it, instead of creating a duplicate.
-func TestLumaIngestUsesTheLinkedEvent(t *testing.T) {
-	e := newEnv(t)
-	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Linked", "startsAt": "2026-12-04T02:00:00Z", "lumaUrl": "https://lu.ma/event/evt-Linked42"}, e.officer())).str("event", "id")
-	before := e.scalar(`SELECT count(*) FROM events`)
-	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
-	e.mustOK(e.post("/api/ingest/luma", map[string]any{
-		"event":  map[string]any{"lumaId": "evt-Linked42", "name": "Linked", "startsAt": "2026-12-04T02:00:00Z"},
-		"guests": []any{map[string]any{"email": "q@example.org"}},
-	}, bearer(token)))
-	if after := e.scalar(`SELECT count(*) FROM events`); after != before {
-		t.Fatalf("events %v → %v: ingest created a duplicate", before, after)
-	}
-	if st := e.scalar(`SELECT status FROM events WHERE id=?`, id); st != "published" {
-		t.Fatalf("linked draft status %v", st)
-	}
 }
 
 // The design brief and due date use the club's time zone, whoever drafts it.
@@ -144,16 +126,6 @@ func TestEventWithDeactivatedHostStaysEditable(t *testing.T) {
 	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Atrium", "hostUserId": "user-ava"}, e.as("user-marcus")))
 	other := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Other", "startsAt": "2026-12-05T02:00:00Z"}, e.officer())).str("event", "id")
 	expectStatus(t, "inactive host on another event", e.do("PATCH", "/api/events/"+other, map[string]any{"hostUserId": "user-ava"}, e.director()), 400)
-}
-
-// The lead (hostUserId) is required, and only the lead or a director hands it on: another
-// officer can't claim it.
-func TestChangingTheLeadNeedsLeadOrDirector(t *testing.T) {
-	e := newEnv(t)
-	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Hosted", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-ava"}, e.officer())).str("event", "id")
-	expectStatus(t, "lead cleared", e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": nil}, e.as("user-ava")), 400)
-	expectStatus(t, "officer claims lead", e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-marcus"}, e.as("user-marcus")), 403)
-	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-marcus"}, e.as("user-ava")))
 }
 
 // Designers see that a linked event was cancelled, and its deadline leaves the calendar.

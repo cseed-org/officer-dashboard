@@ -50,7 +50,7 @@ func TestDashboardTutorialAndLinks(t *testing.T) {
 		t.Fatal("tutorial status leaked", string(other.Raw))
 	}
 	defaults := e.mustOK(e.get("/api/club/settings", e.officer()))
-	if defaults.str("websiteUrl") != store.DefaultWebsiteURL || defaults.str("notionUrl") != store.DefaultNotionURL || defaults.str("driveUrl") != store.DefaultDriveURL {
+	if defaults.str("websiteUrl") != store.DefaultWebsiteURL || defaults.str("notionUrl") != "" || defaults.str("driveUrl") != "" {
 		t.Fatal("missing club defaults", string(defaults.Raw))
 	}
 	body := map[string]any{"clubTimezone": "UTC", "location": "Club", "websiteUrl": "https://example.org/club", "notionUrl": "", "driveUrl": ""}
@@ -61,7 +61,7 @@ func TestDashboardTutorialAndLinks(t *testing.T) {
 	if links.str("websiteUrl") != "https://example.org/club" {
 		t.Fatal("timezone update erased links", string(links.Raw))
 	}
-	if links.str("notionUrl") != store.DefaultNotionURL || links.str("driveUrl") != store.DefaultDriveURL {
+	if links.str("notionUrl") != "" || links.str("driveUrl") != "" {
 		t.Fatal("blank links must use defaults", string(links.Raw))
 	}
 	body["websiteUrl"] = ""

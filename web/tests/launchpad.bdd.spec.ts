@@ -555,7 +555,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
       return page;
     });
     await Then('I am told to archive instead because they have history', async () => {
-      await expect(page.getByText('Has activity history: archive instead.')).toBeVisible();
+      await expect(page.locator('#buildspace-person').getByText('Has activity history: archive instead.')).toBeVisible();
       expect((await page.request.delete(`/api/buildspace-launchpad/people/${S.personA}`)).status()).toBe(409);
       expect((await register(page)).people.some((p: { id: string }) => p.id === S.personA)).toBe(true);
       return page;

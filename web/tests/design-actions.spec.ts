@@ -205,7 +205,7 @@ for (const theme of THEMES) {
         await page.keyboard.press('Escape');
       }
       await openFilters(page);
-      for (const filter of ['mine', 'unassigned', 'due', 'all']) {
+      for (const filter of ['mine', 'waiting', 'unassigned', 'due', 'all']) {
         await page.locator(`[data-filter="${filter}"]`).click();
         await expect(page.locator(`[data-filter="${filter}"]`)).toHaveAttribute('aria-pressed', 'true');
       }

@@ -29,6 +29,15 @@ func (c *Ctx) canIn(q *store.Queries, permission auth.Permission) (*store.User, 
 	return checkPermission(c.Context(), q, u, permission)
 }
 
+// officerIn reads the caller's account again on the writer and refuses an inactive one.
+func (c *Ctx) officerIn(q *store.Queries) error {
+	u, err := q.UserByID(c.Context(), c.User.ID)
+	if err == nil && !u.Active {
+		return forbidden("Account inactive")
+	}
+	return err
+}
+
 func checkPermission(ctx context.Context, q *store.Queries, u *store.User, permission auth.Permission) (*store.User, error) {
 	if !permission.Valid() {
 		return nil, forbidden("Unknown permission")

@@ -797,35 +797,35 @@ func (c *Ctx) overview() error {
 	}
 	now := c.S.now()
 	fyStart, _ := fiscal.YearRange(p.FiscalYear, fiscal.DefaultStartMonth)
-	type timed struct {
-		item EventListItem
-		at   time.Time
-	}
-	var all []timed
-	for _, it := range items {
-		t, err := luma.ParseInstant(it.StartsAt)
-		if err != nil {
-			continue
-		}
-		all = append(all, timed{it, t})
-	}
-	upcoming := 0
+	start := func(it EventListItem) time.Time { t, _ := luma.ParseInstant(it.StartsAt); return t }
+	sort.SliceStable(items, func(i, j int) bool { return start(items[i]).After(start(items[j])) })
+	tentative := 0
+	next, past := []EventListItem{}, []EventListItem{}
 	var checkIn, reflect []*float64
-	for _, e := range all {
+	for _, it := range items {
 		// Drafts and cancelled events are not on the calendar (as on the Events page).
-		if !e.at.Before(now) && e.item.Status != "draft" && e.item.Status != "cancelled" {
-			upcoming++
-		}
-		if fiscal.PacificDate(e.at) >= fyStart && !e.at.After(now) {
-			checkIn = append(checkIn, e.item.Metrics.CheckInRate)
-			reflect = append(reflect, e.item.Metrics.ReflectionRate)
+		live, at := it.Status != "draft" && it.Status != "cancelled", start(it)
+		switch {
+		case at.IsZero(): // tentative: on the calendar until its last day ends
+			if live && it.TentativeTo != nil && *it.TentativeTo >= p.AsOf {
+				tentative++
+			}
+		case !at.Before(now):
+			if live {
+				next = append(next, it)
+			}
+		default:
+			if !live || it.Metrics.CheckedIn == 0 { // without check-ins the rate is not known, not 0% (as in Analytics)
+				it.Metrics.CheckInRate, it.Metrics.ReflectionRate = nil, nil
+			}
+			past = append(past, it)
+			if fiscal.PacificDate(at) >= fyStart {
+				checkIn = append(checkIn, it.Metrics.CheckInRate)
+				reflect = append(reflect, it.Metrics.ReflectionRate)
+			}
 		}
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].at.After(all[j].at) })
-	recent := []EventListItem{}
-	for i := 0; i < len(all) && i < 10; i++ {
-		recent = append(recent, all[i].item)
-	}
+	recent := append(next[max(0, len(next)-4):], past...)
 	reqs, err := q.Requests(ctx, store.RequestFilter{Status: "submitted"})
 	if err != nil {
 		return err
@@ -837,11 +837,11 @@ func (c *Ctx) overview() error {
 	writeJSON(c.W, 200, map[string]any{
 		"fiscalYear": p.FiscalYear,
 		"kpis": map[string]any{
-			"upcomingEvents": upcoming, "avgCheckInRate": avg(checkIn), "avgReflectionRate": avg(reflect),
+			"upcomingEvents": len(next) + tentative, "avgCheckInRate": avg(checkIn), "avgReflectionRate": avg(reflect),
 			"budgetCents": sum.Totals.BudgetCents, "spentCents": sum.Totals.SpentCents, "committedCents": sum.Totals.CommittedCents, "remainingCents": sum.Totals.RemainingCents,
 			"pendingRequests": len(reqs), "pendingRequestsCents": pendingCents,
 		},
-		"recentEvents": recent,
+		"recentEvents": recent[:min(len(recent), 10)],
 	})
 	return nil
 }

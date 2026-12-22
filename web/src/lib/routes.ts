@@ -20,7 +20,6 @@ export const href = {
   home: '/',
   login: (next?: string) => `/login${qs({ next: next && next !== '/' ? next : null })}`,
   settings: '/settings',
-  setup: '/setup',
 
   events: (o: { when?: 'upcoming' | 'past'; q?: string } = {}) => `/events${qs(o)}`,
   event: (id: string) => `/events?id=${enc(id)}`,
@@ -31,18 +30,13 @@ export const href = {
   eventDelete: (id: string) => `/events?delete=${enc(id)}`,
 
   calendar: (o: { view?: 'month' | 'week'; m?: string; w?: string } = {}) => `/calendar${qs({ ...o, view: o.view === 'month' ? null : o.view })}`,
-  calendarItem: (id: string) => `/calendar?id=${enc(id)}`,
   newMeeting: (when?: string) => `/calendar${qs({ new: when ?? 1 })}`,
 
   finance: (tab?: FinanceTab, extra: Record<string, string | number | null | undefined> = {}) => `/finance${qs({ tab: tab === 'requests' ? null : tab, ...extra })}`,
   requests: (o: { scope?: 'mine' | 'all'; status?: string } = {}) => `/finance${qs(o)}`,
   request: (id: string) => `/finance?id=${enc(id)}`,
   newRequest: (eventId?: string) => `/finance${qs({ new: 1, eventId })}`,
-  report: (report: string) => `/finance?tab=reports&report=${enc(report)}`,
 
-  analytics: '/analytics',
-
-  design: (o: { view?: 'board' | 'list' } = {}) => `/design${qs(o)}`,
   designRequest: (id: string) => `/design?id=${enc(id)}`,
   newDesignRequest: (eventId?: string) => `/design${qs({ new: 1, eventId })}`,
 
@@ -51,9 +45,6 @@ export const href = {
 
   /** A person's profile: a member, a removed member or an attendee. */
   person: (id: string) => `/members/${enc(id)}`,
-
-  /** Programs live on a tab of the Buildspace + Launchpad page; the org calendar links here. */
-  program: (id: string) => `/buildspace-launchpad${qs({ tab: 'programs', program: id })}`,
 };
 
 /**

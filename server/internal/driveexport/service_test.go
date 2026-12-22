@@ -17,6 +17,7 @@ import (
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/files/drivefake"
 	"officerdashboard/internal/notify"
+	"officerdashboard/internal/notion"
 	"officerdashboard/internal/store"
 )
 
@@ -224,6 +225,27 @@ func TestUnknownEventDateReadsToBeDecided(t *testing.T) {
 	f := fake.Path("Events", "undated Winter Mixer [ev1]", "summary.md")
 	if f == nil || !strings.Contains(string(f.Body), "Date: to be decided") || strings.Contains(string(f.Body), "Tentative window:  to ") {
 		t.Fatal("missing plain-language undecided date")
+	}
+}
+
+func TestExportLeavesOutThePlaceholderNotionLink(t *testing.T) {
+	db, d, fake := fixture(t)
+	ctx := context.Background()
+	for link, want := range map[string]bool{notion.PlaceholderPrefix + "ev1": false, "https://www.notion.so/synthetic-page": true} {
+		if err := db.Write(ctx, func(q *store.Queries) error {
+			return q.Exec(ctx, `UPDATE events SET notion_url=? WHERE id='ev1'`, link)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := (&driveexport.Service{DB: db, Drive: fixedDrive(d)}).Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"event.json", "summary.md"} {
+			f := fake.Path("Events", "2026-12-01 Winter Mixer [ev1]", name)
+			if f == nil || strings.Contains(string(f.Body), link) != want {
+				t.Errorf("%s with %s: want link %v", name, link, want)
+			}
+		}
 	}
 }
 
