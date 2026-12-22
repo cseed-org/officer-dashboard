@@ -46,15 +46,20 @@ func (s *Server) captureAccessEmail(ctx context.Context, u *store.User, email st
 	if u == nil || !u.Active || email == "" || (u.AccessEmail != nil && *u.AccessEmail == email) {
 		return
 	}
-	// One attempt per person and address per process: a conflict would otherwise open a
-	// write transaction on every request they make.
+	// One attempt per person and address until the roster changes, which may free the address:
+	// a conflict would otherwise open a write transaction on every request they make.
 	key := u.ID + "\x00" + email
-	if _, seen := s.captureSeen.LoadOrStore(key, struct{}{}); seen {
+	ctx = context.WithoutCancel(ctx)
+	gen, err := s.db.Read().AccessSyncGeneration(ctx)
+	if err != nil {
+		s.log.Warn("sign-in email capture failed", "user", u.ID, "error", err)
+		return
+	}
+	if tried, _ := s.captureSeen.Swap(key, gen); tried == gen {
 		return
 	}
 	captured := false
-	ctx = context.WithoutCancel(ctx)
-	err := s.db.Write(ctx, func(q *store.Queries) error {
+	err = s.db.Write(ctx, func(q *store.Queries) error {
 		// Everything below is decided on the row as it is inside this transaction, never on
 		// the session's copy.
 		me, err := q.UserByID(ctx, u.ID)

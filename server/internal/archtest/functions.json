@@ -1,5 +1,5 @@
 {
-  "internal/accesssync Service.pass": 249,
+  "internal/accesssync Service.pass": 232,
   "internal/api Ctx.eventsImport": 193,
   "internal/api Ctx.ingestLuma": 152,
   "internal/api Ctx.inviteCreate": 155,
@@ -17,7 +17,7 @@
   "internal/setup runApply": 196,
   "internal/setup runDiscord": 196,
   "internal/setup runDiscordConnect": 236,
-  "internal/setup/bundle Collect": 212,
+  "internal/setup/bundle Collect": 208,
   "internal/setup/cfprovision PlanApply": 322,
   "internal/setup/plan Diff": 323,
   "internal/setup/plan NewDesired": 218,
