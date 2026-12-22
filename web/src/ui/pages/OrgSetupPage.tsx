@@ -5,7 +5,7 @@ import type { ClubSettings, CurrentUser, Invite, OrgSetupStep, SignInEmailRespon
 import { fmtDate } from '../../lib/format';
 import { signInUsesText } from '../../lib/accessEmail';
 import { isEmail } from '../../lib/profileRules';
-import { clearCachedSession } from '../../lib/session';
+import { postSignOut } from '../../lib/session';
 import { browserTimezone, timezoneOptions } from '../../lib/timezone';
 import { Field, describe } from '../components/kit';
 import { StepHead, StepSection, Stepper, type StepItem } from '../components/SetupShell';
@@ -353,12 +353,7 @@ export default function OrgSetupPage() {
 
   const signOut = () => {
     if (data) markGreetingSignedOut(data.user.id);
-    clearCachedSession();
-    const f = document.createElement('form');
-    f.method = 'post';
-    f.action = '/auth/logout';
-    document.body.append(f);
-    f.submit();
+    postSignOut();
   };
 
   /** "Save and finish later": saves what this step holds, then signs out. Nothing saved is lost. */
