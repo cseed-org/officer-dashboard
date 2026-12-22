@@ -146,6 +146,15 @@ func loadDesignCtx(ctx context.Context, q *store.Queries, viewer *store.User) (*
 	return &designCtx{cat: cat, designers: ids, viewer: viewer}, nil
 }
 
+// designCtxNow re-reads the caller, so a deactivation, role or team change is honoured.
+func (c *Ctx) designCtxNow(w *store.Queries) (*designCtx, error) {
+	viewer, err := w.UserByID(c.Context(), c.User.ID)
+	if err != nil || !viewer.Active {
+		return nil, forbidden("Account inactive")
+	}
+	return loadDesignCtx(c.Context(), w, viewer)
+}
+
 func (d *designCtx) designerSummaries() []UserSummary {
 	out := []UserSummary{}
 	for _, id := range d.designers {
@@ -494,9 +503,9 @@ func (c *Ctx) createDesign(in designInput) error {
 	in.apply(&r)
 	var out DesignRequestDetail
 	var dc *designCtx
-	err := c.officerWrite(func(w *store.Queries) error {
+	err := c.S.db.Write(ctx, func(w *store.Queries) error {
 		var err error
-		if dc, err = loadDesignCtx(ctx, w, u); err != nil {
+		if dc, err = c.designCtxNow(w); err != nil {
 			return err
 		}
 		if r.EventID != nil && dc.cat.eventByID[*r.EventID] == nil {
@@ -520,25 +529,19 @@ func (c *Ctx) createDesign(in designInput) error {
 // designMutate runs fn on the current row inside a write transaction, then saves, audits
 // and answers with the fresh detail.
 func (c *Ctx) designMutate(action string, fn func(dc *designCtx, r *store.DesignRequest) error) error {
-	u, err := c.officer()
-	if err != nil {
+	if _, err := c.officer(); err != nil {
 		return err
 	}
 	ctx := c.Context()
 	id := c.R.PathValue("id")
 	var out DesignRequestDetail
 	var dc *designCtx
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+	err := c.S.db.Write(ctx, func(w *store.Queries) error {
 		r, err := w.DesignRequestByID(ctx, id)
 		if err != nil {
 			return notFoundErr("Record not found")
 		}
-		// Re-read the caller in this transaction so a role or team change is honoured.
-		viewer, err := w.UserByID(ctx, u.ID)
-		if err != nil || !viewer.Active {
-			return forbidden("Account inactive")
-		}
-		if dc, err = loadDesignCtx(ctx, w, viewer); err != nil {
+		if dc, err = c.designCtxNow(w); err != nil {
 			return err
 		}
 		before := designSnapshot(r)
@@ -739,18 +742,18 @@ func (c *Ctx) designComment() error {
 	id := c.R.PathValue("id")
 	var out DesignRequestDetail
 	var dc *designCtx
-	err = c.officerWrite(func(w *store.Queries) error {
+	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		if _, err := w.DesignRequestByID(ctx, id); err != nil {
 			return notFoundErr("Record not found")
+		}
+		if dc, err = c.designCtxNow(w); err != nil {
+			return err
 		}
 		cm := store.DesignComment{ID: auth.UUID(), RequestID: id, AuthorID: u.ID, Body: body, CreatedAt: c.S.nowMs()}
 		if err := w.InsertDesignComment(ctx, cm); err != nil {
 			return err
 		}
 		if err := c.audit(ctx, w, "design_request.commented", "design_request_comment", cm.ID, nil, map[string]any{"id": cm.ID, "requestId": id, "authorId": u.ID, "body": body}); err != nil {
-			return err
-		}
-		if dc, err = loadDesignCtx(ctx, w, u); err != nil {
 			return err
 		}
 		return c.designRespond(ctx, w, dc, id, &out)
@@ -837,11 +840,7 @@ func (c *Ctx) designUpload() error {
 			return notFoundErr("Record not found")
 		}
 		// Re-check with the caller and team as they are now (the upload may have taken a while).
-		viewer, err := w.UserByID(ctx, u.ID)
-		if err != nil || !viewer.Active {
-			return forbidden("Account inactive")
-		}
-		if dc, err = loadDesignCtx(ctx, w, viewer); err != nil {
+		if dc, err = c.designCtxNow(w); err != nil {
 			return err
 		}
 		if !slices.Contains(dc.permissions(cur).UploadKinds, kind.V) {
