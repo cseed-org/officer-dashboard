@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { CONTRACTS, GENERATED, endpointsModule, extractEndpoints } from '../integrations/endpoints.mjs';
 import { ENDPOINTS } from '../src/lib/contracts';
 import { EARLY_PAGE, EARLY_SHARED } from '../src/lib/early';
-import { devLogin, markTourSeen, settle, watchErrors } from './helpers';
+import { devLogin, devSession, markTourSeen, settle, watchErrors } from './helpers';
 
 /** V0.6 Home speed: early reads, the zod contract off the first paint, module preloads. */
 
@@ -23,7 +23,7 @@ test('V0.6: every early path is a GET endpoint path exactly as api() builds it',
 
 test.describe('Home', () => {
   test.beforeEach(async ({ page }) => {
-    await page.request.post('/auth/dev', { form: { as: 'coordinator', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+    await devSession(page, 'coordinator');
     await markTourSeen(page);
   });
 
