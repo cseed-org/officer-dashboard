@@ -24,9 +24,12 @@ const bar = (page: Page) => settingsDialog(page).locator('[data-settings-bar]');
 async function checkedAgain(page: Page) {
   const left: string[] = [];
   page.on('request', (r) => { if (r.isNavigationRequest()) left.push(r.url()); });
-  const answer = page.waitForResponse('**/api/me');
-  await page.evaluate(() => window.dispatchEvent(new Event('cseed-permissions')));
-  await (await answer).finished();
+  // The page asks a second time only once it has acted on the first answer.
+  for (let i = 0; i < 2; i++) {
+    const answer = page.waitForResponse('**/api/me');
+    await page.evaluate(() => window.dispatchEvent(new Event('cseed-permissions')));
+    await (await answer).finished();
+  }
   await drawn(page);
   expect(left).toEqual([]);
 }
