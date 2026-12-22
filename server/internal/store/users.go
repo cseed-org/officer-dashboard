@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"math"
 	"slices"
@@ -258,8 +257,6 @@ func (q *Queries) PurgeExpiredSessions(ctx context.Context, now int64) (int64, e
 	}
 	return total, nil
 }
-
-var _ = sql.ErrNoRows
 
 // UserCalendarEmail is the optional address for calendar invites (nil = account email).
 func (q *Queries) UserCalendarEmail(ctx context.Context, id string) (*string, error) {

@@ -428,7 +428,6 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 	}
 	type file struct {
 		plannedFile
-		event         *string
 		name, startAt string
 	}
 	var files []file
