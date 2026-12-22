@@ -376,8 +376,7 @@ func (q *Queries) buildspace(ctx context.Context, cohortID *string, page *Builds
 	if page != nil {
 		weeklyWhere := activityWhere
 		weeklyArgs := append([]any(nil), activityArgs...)
-		scopePage := *page
-		if scopePage.FilterArchived {
+		if page.FilterArchived {
 			peopleIDs := []string{}
 			for i := range b.People {
 				if b.People[i].ArchivedAt == nil {
@@ -390,10 +389,9 @@ func (q *Queries) buildspace(ctx context.Context, cohortID *string, page *Builds
 			activityArgs = append(activityArgs, ids...)
 			weeklyWhere += condition
 			weeklyArgs = append(weeklyArgs, ids...)
-			scopePage.FilterArchived = false
 		}
-		if scopePage.PersonID != "" {
-			person := b.Person(scopePage.PersonID)
+		if page.PersonID != "" {
+			person := b.Person(page.PersonID)
 			condition, ids := "", []any(nil)
 			if person != nil {
 				condition, ids = activityIDScope("project_id", []string{person.ProjectID})
@@ -403,10 +401,9 @@ func (q *Queries) buildspace(ctx context.Context, cohortID *string, page *Builds
 			activityWhere += condition
 			activityArgs = append(activityArgs, ids...)
 			weeklyWhere += ` AND a.person_id=?`
-			weeklyArgs = append(weeklyArgs, scopePage.PersonID)
-			scopePage.PersonID = ""
+			weeklyArgs = append(weeklyArgs, page.PersonID)
 		}
-		if scopePage.MentorID != "" {
+		if page.MentorID != "" {
 			projectIDs := []string{}
 			for i := range b.Projects {
 				project := &b.Projects[i]
@@ -414,7 +411,7 @@ func (q *Queries) buildspace(ctx context.Context, cohortID *string, page *Builds
 					continue
 				}
 				for _, mentorID := range project.MentorIDs {
-					if mentorID == scopePage.MentorID {
+					if mentorID == page.MentorID {
 						projectIDs = append(projectIDs, project.ID)
 						break
 					}
@@ -425,12 +422,13 @@ func (q *Queries) buildspace(ctx context.Context, cohortID *string, page *Builds
 			activityArgs = append(activityArgs, ids...)
 			weeklyWhere += condition
 			weeklyArgs = append(weeklyArgs, ids...)
-			scopePage.MentorID = ""
 		}
-		activityWhere, activityArgs = activityScope(activityWhere, activityArgs, scopePage)
+		visibility, visibilityArgs := activityVisibility(*page)
+		activityWhere += visibility
+		activityArgs = append(activityArgs, visibilityArgs...)
 		lastActivityWhere = activityWhere
 		lastActivityArgs = append([]any(nil), activityArgs...)
-		b.Activity, b.ActivityNextCursor, b.WeeklyDone, err = q.activityPageWhere(ctx, activityWhere, activityArgs, weeklyWhere, weeklyArgs, scopePage)
+		b.Activity, b.ActivityNextCursor, b.WeeklyDone, err = q.activityPageWhere(ctx, activityWhere, activityArgs, weeklyWhere, weeklyArgs, *page)
 		if err != nil {
 			return b, err
 		}
