@@ -89,58 +89,57 @@ def integrity(path):
             raise RestoreError('SQLite integrity check failed')
 
 
-def restore(snapshot_id, target, identity, encrypted_only=False):
+def destination(command, target):
     if not target:
-        raise RestoreError(('download' if encrypted_only else 'restore') + ' needs --output')
+        raise RestoreError(command + ' needs --output')
+    target = Path(target).resolve()
+    if target.exists():
+        raise RestoreError('destination already exists')
+    return target
+
+
+def place(ciphertext, target, identity):
+    """Decrypt, gunzip and check beside the staged ciphertext, then link into place."""
+    if not identity:
+        raise RestoreError('restore needs the off-box age identity')
+    compressed, database = ciphertext.with_suffix('.gz'), ciphertext.with_suffix('.db')
+    subprocess.run(['age', '-d', '-i', identity, '-o', str(compressed), str(ciphertext)], check=True)
+    with gzip.open(compressed, 'rb') as src, database.open('wb') as dst:
+        shutil.copyfileobj(src, dst)
+    integrity(database)
+    os.link(database, target)
+
+
+def restore(snapshot_id, target, identity, encrypted_only=False):
+    target = destination('download' if encrypted_only else 'restore', target)
     sink = Sink()
     snapshots = [s for s in sink.list() if s['kind'] != 'd1-weekly' and (snapshot_id == 'latest' or s['id'] == snapshot_id)]
     if not snapshots:
         raise RestoreError('no committed SQLite snapshot')
-    target = Path(target).resolve()
-    if target.exists():
-        raise RestoreError('destination already exists')
     with tempfile.TemporaryDirectory(prefix='restore-', dir=target.parent) as work:
-        work = Path(work)
-        sink.download(snapshots[0], work / 'snapshot.age')
+        staged = Path(work) / 'snapshot.age'
+        sink.download(snapshots[0], staged)
         if encrypted_only:
-            os.link(work / 'snapshot.age', target)
+            os.link(staged, target)
             return
-        if not identity:
-            raise RestoreError('restore needs the off-box age identity')
-        subprocess.run(['age', '-d', '-i', identity, '-o', str(work / 'snapshot.gz'), str(work / 'snapshot.age')], check=True)
-        with gzip.open(work / 'snapshot.gz', 'rb') as src, (work / 'snapshot.db').open('wb') as dst:
-            shutil.copyfileobj(src, dst)
-        integrity(work / 'snapshot.db')
-        os.link(work / 'snapshot.db', target)
+        place(staged, target, identity)
     print('sha256 verified; integrity ok')
 
 
 def restore_local(source, target, identity):
     """Offline restore from a ciphertext file on hand: a drive-backup download, or a file
-    saved from the Drive web UI. Runs decrypt -> gunzip -> integrity -> place."""
-    source = Path(source)
-    if not target:
-        raise RestoreError('restore needs --output')
-    target = Path(target).resolve()
-    if target.exists():
-        raise RestoreError('destination already exists')
-    if not identity:
-        raise RestoreError('restore from an input file needs the off-box age identity')
+    saved from the Drive web UI."""
+    source, target = Path(source), destination('restore', target)
     if not source.exists():
         raise RestoreError(f'input file not found: {source}')
     with tempfile.TemporaryDirectory(prefix='restore-', dir=target.parent) as work:
-        work = Path(work)
-        staged = work / 'snapshot.age'
+        staged = Path(work) / 'snapshot.age'
         try:
             os.link(source, staged)
         except OSError:
             # EXDEV: --input sits on a different filesystem (e.g. a browser download).
             shutil.copy2(source, staged)
-        subprocess.run(['age', '-d', '-i', identity, '-o', str(work / 'snapshot.gz'), str(staged)], check=True)
-        with gzip.open(work / 'snapshot.gz', 'rb') as src, (work / 'snapshot.db').open('wb') as dst:
-            shutil.copyfileobj(src, dst)
-        integrity(work / 'snapshot.db')
-        os.link(work / 'snapshot.db', target)
+        place(staged, target, identity)
     print('decrypted; integrity ok')
 
 
