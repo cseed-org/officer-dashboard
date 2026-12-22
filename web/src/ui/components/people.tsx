@@ -153,7 +153,7 @@ export function RowMenu({
             e.preventDefault();
             toggle();
           } else if (e.key === 'Escape' && open) {
-            // The list takes the focus just after it opens. Until then Escape is still its own, not Settings'.
+            // A press here that ends elsewhere leaves the list open and the focus here. Escape is still the list's, not Settings'.
             e.preventDefault();
             close();
           }
