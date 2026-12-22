@@ -49,12 +49,11 @@ func (q *Queries) DesignDeliveredPage(ctx context.Context, hasCursor bool, at in
 	out := []DesignRequest{}
 	total := 0
 	for rows.Next() {
-		var d DesignRequest
-		if err := rows.Scan(&total, &d.ID, &d.Title, &d.Type, &d.Formats, &d.DueDate, &d.Urgency, &d.Brief, &d.Refs, &d.EventID, &d.Program, &d.Stage,
-			&d.RequesterID, &d.AssigneeID, &d.ApprovedBy, &d.ApprovedAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
+		d, err := scanDesign(rows, &total)
+		if err != nil {
 			return nil, 0, err
 		}
-		out = append(out, d)
+		out = append(out, *d)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
