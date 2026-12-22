@@ -61,10 +61,9 @@ type portalSession struct {
 	account store.LaunchpadAccount
 }
 
-// portalAnyone authenticates the portal cookie and refuses cross-site writes. It slides the
-// expiry like officer sessions. Only the sign-out uses it directly: portal also refuses
-// archived builders.
-func (c *Ctx) portalAnyone() (*portalSession, error) {
+// portalAnyone authenticates the portal cookie and refuses cross-site writes. Only the
+// sign-out uses it directly: portal also refuses archived builders and slides the expiry.
+func (c *Ctx) portalAnyone() (*store.LaunchpadSession, error) {
 	ck, err := c.R.Cookie(c.S.portalCookieName())
 	if err != nil || ck.Value == "" {
 		return nil, fail(401, "unauthenticated", "Sign in to Launchpad first")
@@ -72,13 +71,9 @@ func (c *Ctx) portalAnyone() (*portalSession, error) {
 	id := auth.SHA256Hex(ck.Value)
 	ctx := c.Context()
 	sess, err := c.S.db.Read().LaunchpadSessionByHash(ctx, id, c.S.nowMs())
-	hardStop := time.Time{}
-	if err == nil {
-		hardStop = time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)
-		if !c.S.now().Before(hardStop) {
-			_ = c.S.db.Write(ctx, func(q *store.Queries) error { return q.DeleteLaunchpadSession(ctx, id) })
-			err = store.ErrNotFound
-		}
+	if err == nil && !c.S.now().Before(time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)) {
+		_ = c.S.db.Write(ctx, func(q *store.Queries) error { return q.DeleteLaunchpadSession(ctx, id) })
+		err = store.ErrNotFound
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		c.S.clearCookie(c.W, c.S.portalCookieName())
@@ -89,28 +84,18 @@ func (c *Ctx) portalAnyone() (*portalSession, error) {
 	if !c.S.originOK(c.R) {
 		return nil, forbidden("Cross-origin request blocked")
 	}
-	if time.UnixMilli(sess.ExpiresAt).Sub(c.S.now()) < renewWhenLeft {
-		exp := c.S.now().Add(sessionTTL)
-		if exp.After(hardStop) {
-			exp = hardStop
-		}
-		if exp.UnixMilli() > sess.ExpiresAt {
-			if werr := c.S.db.Write(ctx, func(q *store.Queries) error { return q.ExtendLaunchpadSession(ctx, id, exp.UnixMilli()) }); werr == nil {
-				c.S.setCookie(c.W, c.S.portalCookieName(), ck.Value, exp, 0)
-			}
-		}
-	}
-	return &portalSession{id: id, account: sess.Account}, nil
+	return sess, nil
 }
 
 // portal is portalAnyone for one kind, "builder", "mentor" or "" (either). It refuses builders
-// whose record was archived (their sessions were already ended; this covers races).
+// whose record was archived (their sessions were already ended; this covers races), and slides
+// the expiry like officer sessions.
 func (c *Ctx) portal(kind string) (*portalSession, error) {
 	s, err := c.portalAnyone()
 	if err != nil {
 		return nil, err
 	}
-	a := s.account
+	a := s.Account
 	if kind != "" && a.Kind != kind {
 		return nil, forbidden("This page is for " + kind + "s")
 	}
@@ -123,7 +108,10 @@ func (c *Ctx) portal(kind string) (*portalSession, error) {
 			return nil, fail(403, "archived", "Your Launchpad access is paused. Contact an officer.")
 		}
 	}
-	return s, nil
+	c.S.slideSession(c.W, c.S.portalCookieName(), c.cookie(c.S.portalCookieName()), s.CreatedAt, s.ExpiresAt, func(exp int64) error {
+		return c.S.db.Write(c.Context(), func(q *store.Queries) error { return q.ExtendLaunchpadSession(c.Context(), s.ID, exp) })
+	})
+	return &portalSession{id: s.ID, account: a}, nil
 }
 
 // portalIn revalidates the session in a mutation's write transaction. Authentication may
@@ -377,7 +365,7 @@ func (c *Ctx) portalLogout() error {
 		return err
 	}
 	ctx := context.WithoutCancel(c.Context())
-	if err := c.S.db.Write(ctx, func(q *store.Queries) error { return q.DeleteLaunchpadSession(ctx, s.id) }); err != nil {
+	if err := c.S.db.Write(ctx, func(q *store.Queries) error { return q.DeleteLaunchpadSession(ctx, s.ID) }); err != nil {
 		return err
 	}
 	c.S.clearCookie(c.W, c.S.portalCookieName())

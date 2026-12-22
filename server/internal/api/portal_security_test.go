@@ -103,14 +103,19 @@ func TestArchivedBuilderCanOnlySignOut(t *testing.T) {
 	e := newEnv(t)
 	builder, other := e.portalLogin("lp-account-alex"), e.portalLogin("lp-account-alex")
 	e.exec(`UPDATE buildspace_launchpad_people SET archived_at=1 WHERE id='bs-person-01'`)
-	expectStatus(t, "archived me", e.get("/api/portal/me", builder), 403)
+	refused := e.get("/api/portal/me", builder)
+	expectStatus(t, "archived me", refused, 403)
+	if len(setCookies(refused)) != 0 {
+		t.Errorf("a refusal set cookies: %q", refused.Header.Values("Set-Cookie"))
+	}
 	foreign := builder
 	foreign.headers = map[string]string{"Origin": "https://other.example"}
 	expectStatus(t, "sign-out from another origin", e.post("/api/portal/logout", nil, foreign), 403)
 
 	r := e.mustOK(e.post("/api/portal/logout", nil, builder))
-	if !strings.Contains(strings.Join(r.Header.Values("Set-Cookie"), "\n"), e.srv.portalCookieName()+"=;") {
-		t.Errorf("cookie not cleared: %q", r.Header.Values("Set-Cookie"))
+	// The session is due for renewal: the sign-out clears the cookie and sets no fresh one.
+	if sc := r.Header.Values("Set-Cookie"); len(sc) != 1 || !strings.HasPrefix(sc[0], e.srv.portalCookieName()+"=;") {
+		t.Errorf("Set-Cookie %q, want only the cleared cookie", sc)
 	}
 	expectStatus(t, "after sign-out", e.get("/api/portal/me", builder), 401)
 	expectStatus(t, "sign-out without a session", e.post("/api/portal/logout", nil, builder), 401)
