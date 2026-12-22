@@ -175,8 +175,8 @@ safely, or an image cannot be checked, the update ends before anything is stoppe
 sink check runs from the same image.
 
 Discord receives success, rollback or rollback-failed status without credentials or
-subprocess logs. When the backup tool caused the failure, that one message gives the tool's
-reason. After successful rollback the rejected digest is recorded; the timer
+subprocess logs. When a backup, sink check or checkpoint failed, that message gives the
+reason; a failed rollback or clean-up sends its reason in a message of its own. After successful rollback the rejected digest is recorded; the timer
 skips it until `:prod` changes, protecting scheduled backups from repeated failed-update
 snapshots. A failure that does not reject the image, such as a failed pull, backup or start
 of the new backup service, is tried again: at the next poll, then 1 hour after the second
