@@ -495,7 +495,7 @@ func (c *Ctx) createDesign(in designInput) error {
 	in.apply(&r)
 	var out DesignRequestDetail
 	var dc *designCtx
-	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+	err := c.officerWrite(func(w *store.Queries) error {
 		var err error
 		if dc, err = loadDesignCtx(ctx, w, u); err != nil {
 			return err
@@ -744,7 +744,7 @@ func (c *Ctx) designComment() error {
 	id := c.R.PathValue("id")
 	var out DesignRequestDetail
 	var dc *designCtx
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+	err = c.officerWrite(func(w *store.Queries) error {
 		if _, err := w.DesignRequestByID(ctx, id); err != nil {
 			return notFoundErr("Record not found")
 		}
@@ -827,7 +827,7 @@ func (c *Ctx) designUpload() error {
 	if r.EventID != nil {
 		if ev, err := q.EventByID(ctx, *r.EventID); err == nil {
 			// Events/<date> <name> [<event id>]/Design/<design id>
-			in.Event = &files.EventRef{StartsAtMs: eventStartMs(ev), Name: ev.Name, ID: ev.ID}
+			in.Event = &files.EventRef{StartsAtMs: eventStartMs(ev), Zone: c.S.clubZone(ctx), Name: ev.Name, ID: ev.ID}
 			in.Folder = []string{"Design", id}
 		}
 	}

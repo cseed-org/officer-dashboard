@@ -320,6 +320,8 @@ function EditorForm({
         if (fileRef.current) fileRef.current.value = '';
       } else if (removeCover && event?.coverUrl) {
         await api('eventCoverDelete', { params: { id: sid } });
+        // Luma's API cannot take a cover off.
+        if (plan === 'plus' && event.luma.lumaEventId && !d.noLuma && d.status !== 'cancelled') result = { tone: 'positive', text: 'Changes saved. Luma keeps the old cover: change it there.' };
       }
       setRemoveCover(false);
     } catch (err) {

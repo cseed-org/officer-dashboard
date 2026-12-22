@@ -1,9 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
@@ -20,6 +24,12 @@ func (c *Ctx) programTracks() error {
 	writeJSON(c.W, 200, map[string]any{"tracks": out})
 	return nil
 }
+
+var trackKey = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+
+// trackHues are HUES in web/src/lib/colors.ts.
+var trackHues = []string{"blue", "amber", "teal", "coral", "violet", "green"}
+
 func (c *Ctx) programTrackCreate() error {
 	if _, err := c.can(auth.OrganizationSettings); err != nil {
 		return err
@@ -28,15 +38,23 @@ func (c *Ctx) programTrackCreate() error {
 	if err := c.mergeOrgJSON(&v); err != nil {
 		return err
 	}
-	v.ID = auth.UUID()
-	if len(v.Key) < 1 || len(v.Key) > 64 || len(v.Name) < 1 || len(v.Name) > 200 || len(v.Hue) < 1 || len(v.Hue) > 30 {
-		return badRequest("Track key, name and hue are required")
+	v.ID, v.Key, v.Name = auth.UUID(), strings.TrimSpace(v.Key), strings.TrimSpace(v.Name)
+	if v.Name == "" || utf8.RuneCountInString(v.Name) > 200 {
+		return badRequest("Track name is required (at most 200 characters)")
+	}
+	if !trackKey.MatchString(v.Key) {
+		return badRequest("Track key must be 1 to 64 lowercase letters, digits or dashes")
+	}
+	if !slices.Contains(trackHues, v.Hue) {
+		return badRequest("Track hue must be one of " + strings.Join(trackHues, ", "))
 	}
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		if _, err := c.canIn(q, auth.OrganizationSettings); err != nil {
 			return err
 		}
-		if err := q.SaveProgramTrack(c.Context(), v); err != nil {
+		if err := q.SaveProgramTrack(c.Context(), v); store.IsConflict(err) {
+			return conflict("A track with this key already exists")
+		} else if err != nil {
 			return err
 		}
 		return c.audit(c.Context(), q, "program_track.created", "program_track", v.ID, nil, v)
@@ -65,7 +83,7 @@ func validateProgram(p store.Program) error {
 	if !orgDate(p.StartsOn) || !orgDate(p.EndsOn) || p.EndsOn < p.StartsOn {
 		return badRequest("Program dates must be an increasing date range")
 	}
-	if _, err := time.Parse("15:04", p.StartTime); err != nil {
+	if !hhmm.MatchString(p.StartTime) {
 		return badRequest("startTime must be HH:MM")
 	}
 	a, _ := time.Parse("2006-01-02", p.StartsOn)
@@ -114,14 +132,18 @@ func (c *Ctx) programWrite() error {
 	var out *store.Program
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		p := &store.Program{ID: id, CreatedAt: c.S.nowMs(), Exceptions: []store.ProgramException{}}
+		var before any
 		if !create {
 			var err error
 			p, err = q.Program(c.Context(), id)
 			if err != nil {
 				return err
 			}
+			before = *p
 		}
-		before := *p
+		if len(p.StartTime) == 4 {
+			p.StartTime = "0" + p.StartTime // stored as "9:05" before the hour needed two digits
+		}
 		if json.Unmarshal(raw, p) != nil {
 			return badRequest("Invalid field type")
 		}
@@ -201,8 +223,14 @@ func (c *Ctx) programExceptionWrite() error {
 	if deleting {
 		v.OnDate = c.R.URL.Query().Get("onDate")
 	} else {
-		if err := c.mergeOrgJSON(&v); err != nil {
+		raw, err := readBody(c, 1<<20)
+		if err != nil {
 			return err
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if !json.Valid(raw) || dec.Decode(&v) != nil {
+			return badRequest("Invalid or unknown field")
 		}
 		v.ProgramID = id
 	}
@@ -213,7 +241,9 @@ func (c *Ctx) programExceptionWrite() error {
 		if v.Kind != "skip" && v.Kind != "move" {
 			return badRequest("Exception kind must be skip or move")
 		}
-		if v.Kind == "move" {
+		if v.Kind == "skip" {
+			v.NewStartsAt, v.NewEndsAt, v.NewLocation = nil, nil, nil
+		} else {
 			if v.NewStartsAt == nil || v.NewEndsAt == nil || !orgInstant(*v.NewStartsAt) || !orgInstant(*v.NewEndsAt) {
 				return badRequest("Moved session needs start and end instants")
 			}
@@ -221,6 +251,12 @@ func (c *Ctx) programExceptionWrite() error {
 			b, _ := time.Parse(time.RFC3339Nano, *v.NewEndsAt)
 			if !b.After(a) {
 				return badRequest("End must follow start")
+			}
+			if b.Sub(a) > 24*time.Hour {
+				return badRequest("Moved session must be at most 24 hours")
+			}
+			if v.NewLocation != nil && utf8.RuneCountInString(*v.NewLocation) > 500 {
+				return badRequest("Location must be at most 500 characters")
 			}
 		}
 	}
