@@ -68,14 +68,14 @@ func startLogin(t *testing.T, e *testEnv, next string) ([]*http.Cookie, string) 
 		t.Errorf("authorize URL %s", loc)
 	}
 	cs := setCookies(r)
-	state, verifier := cookieNamed(cs, oauthStateName), cookieNamed(cs, oauthVerifier)
+	state, verifier := cookieNamed(cs, e.srv.hostPrefixed(oauthStateName)), cookieNamed(cs, e.srv.hostPrefixed(oauthVerifier))
 	if state == nil || verifier == nil || state.Value != q.Get("state") || !state.HttpOnly || !verifier.HttpOnly {
 		t.Fatalf("oauth cookies %v", cs)
 	}
 	if q.Get("code_challenge") != auth.Challenge(verifier.Value) {
 		t.Error("challenge does not match the verifier cookie")
 	}
-	if n := cookieNamed(cs, nextCookieName); n == nil || n.Value != auth.SafeNext(next) {
+	if n := cookieNamed(cs, e.srv.hostPrefixed(nextCookieName)); n == nil || n.Value != auth.SafeNext(next) {
 		t.Errorf("next cookie %v", n)
 	}
 	return cs, q.Get("state")

@@ -538,7 +538,7 @@ func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 			if a.Kind != "purchase" {
 				return badRequest("Finance links require purchase activity")
 			}
-			if _, err = q.RequestByID(c.Context(), *a.PurchaseID); errors.Is(err, store.ErrNotFound) {
+			if _, err = c.request(q, *a.PurchaseID); errors.Is(err, store.ErrNotFound) {
 				return badRequest("Purchase request not found")
 			} else if err != nil {
 				return err

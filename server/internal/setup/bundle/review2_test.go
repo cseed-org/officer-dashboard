@@ -5,7 +5,6 @@ package bundle
 import (
 	"bytes"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -442,5 +441,3 @@ func TestTheProductionWorkFactorCap(t *testing.T) {
 		t.Fatalf("export writes work factor %d; import accepts up to %d, want %d", written, maxWorkFactor, written+1)
 	}
 }
-
-var _ = errors.New

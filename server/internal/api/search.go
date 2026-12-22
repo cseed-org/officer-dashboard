@@ -9,7 +9,6 @@ import (
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/luma"
-	"officerdashboard/internal/money"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
 )
@@ -113,6 +112,3 @@ func joinNonEmpty(sep string, parts ...string) string {
 	}
 	return strings.Join(keep, sep)
 }
-
-var _ = money.Format
-var _ = time.Now
