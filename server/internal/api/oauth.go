@@ -124,22 +124,16 @@ func validRedirectURI(raw string) bool {
 		return false
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Fragment != "" || u.User != nil || strings.Contains(raw, "#") {
+	if err != nil || u.Scheme == "" || u.User != nil || strings.Contains(raw, "#") {
 		return false
 	}
-	switch strings.ToLower(u.Scheme) {
+	switch u.Scheme { // lower case, and only the characters RFC 3986 allows: url.Parse sees to both
 	case "https":
 		return u.Hostname() != "" && u.Opaque == ""
 	case "http":
 		return isLoopbackHost(u.Hostname()) && u.Opaque == ""
 	case "javascript", "data", "file", "vbscript", "blob", "about", "ftp", "ws", "wss":
 		return false
-	}
-	// Private-use scheme: letters, digits, + - . only (RFC 3986), as clients use reverse-DNS names.
-	for _, r := range u.Scheme {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '+' || r == '-' || r == '.') {
-			return false
-		}
 	}
 	return true
 }
