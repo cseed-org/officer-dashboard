@@ -198,7 +198,7 @@ export function ItemCard({
   const e = item.event;
   const hue = hueColor(item.calendar.hue);
   const google = googleLink(e.googleEventId, item.calendar.googleCalendarId);
-  if (e.origin === 'inbound') return <InboundCard event={e} hue={hue} calendar={item.calendar} google={google} audience={audience} setAudience={setAudience} onChanged={onChanged} onClose={onClose} meId={meId} />;
+  if (e.origin === 'inbound') return <InboundCard event={e} hue={hue} calendar={item.calendar} audience={audience} setAudience={setAudience} onChanged={onChanged} onClose={onClose} meId={meId} />;
   const toggleDone = async () => {
     setBusy(true);
     setError(null);
@@ -461,7 +461,6 @@ function InboundCard({
   event: e,
   hue,
   calendar,
-  google,
   audience,
   setAudience,
   onChanged,
@@ -471,7 +470,6 @@ function InboundCard({
   event: OrgCalendarEvent;
   hue: string;
   calendar: OrgCalendar;
-  google: string | null;
   audience: boolean;
   setAudience: (v: boolean) => void;
   onChanged?: (e: OrgCalendarEvent) => void;
@@ -495,7 +493,7 @@ function InboundCard({
   };
   return (
     <div class="oc-det" data-item-kind="inbound">
-      <Actions google={google} onClose={onClose} />
+      <Actions onClose={onClose} />
       <Title hue={hue}>{e.title}</Title>
       <Facts event={e} calendar={calendar} meId={meId} organizer={e.organizerEmail ?? 'Someone outside the club'} />
       <p class="oc-det-note">

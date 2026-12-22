@@ -13,7 +13,7 @@ const DIGEST = /^sha256:[a-f0-9]{64}$/;
 export function ciRun({ workflow_runs: runs }) {
   const run = runs.toSorted((a, b) => a.run_number - b.run_number).at(-1);
   if (run?.status !== 'completed') return 'waiting';
-  if (run.conclusion !== 'success') throw new Error('Main CI failed for the release commit; refusing promotion.');
+  if (run.conclusion !== 'success') throw new Error('Main CI failed for the commit; refusing promotion.');
   return `${run.id} ${run.run_attempt}`;
 }
 

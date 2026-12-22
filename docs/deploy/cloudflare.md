@@ -53,7 +53,7 @@ You should see the domain as **Active** under **Domains**, and the Zero Trust ho
 
 ## 1. Create the tunnel
 
-*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it creates the tunnel `officer-dashboard`, writes its token to `secrets/tunnel-token`, then adds the route and the DNS record, keeping every other route. An existing tunnel is adopted, never replaced.*
+*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it creates the tunnel `officer-dashboard`, writes its token to `secrets/tunnel-token`, then adds the route and the DNS record, keeping every other route. The route goes before a wildcard route that covers the hostname, because cloudflared uses the first one that matches. An existing tunnel is adopted, never replaced.*
 
 ([docs](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/))
 

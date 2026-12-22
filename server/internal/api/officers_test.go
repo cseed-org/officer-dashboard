@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/url"
 	"strings"
 	"sync"
@@ -288,4 +289,15 @@ func TestOfficerActivityStatsAndVisibility(t *testing.T) {
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": false}, e.director()))
 	expectStatus(t, "officer reads ex-officer", e.get("/api/officers/user-marcus/activity", e.officer()), 404)
 	e.mustOK(e.get("/api/officers/user-marcus/activity", e.director()))
+}
+
+func TestLoadOfficerKeepsDatabaseErrors(t *testing.T) {
+	e := newEnv(t)
+	c := &Ctx{S: e.srv}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := c.loadOfficer(ctx, e.db.Read(), "user-priya", false); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled read: %v", err)
+	}
+	expectStatus(t, "unknown officer", e.get("/api/officers/nope", e.officer()), 404)
 }

@@ -13,11 +13,19 @@ def run(args, env=None):
     return subprocess.run(args, check=True, text=True, capture_output=True, env=env).stdout.strip()
 
 
+class DotenvError(ValueError):
+    """A malformed setting, safe to report without its value."""
+
+
 def dotenv(path):
     if not path.exists():
         return {}
     result = {}
-    for line in path.read_text().splitlines():
+    try:
+        lines = path.read_text(encoding='utf-8').splitlines()
+    except UnicodeDecodeError:
+        raise DotenvError(f'{path}: not UTF-8') from None
+    for number, line in enumerate(lines, 1):
         line = line.strip()
         if line.startswith('export '):
             line = line[7:].lstrip()
@@ -26,10 +34,10 @@ def dotenv(path):
         key, value = line.split('=', 1)
         value = value.strip()
         if value.startswith(('"', "'")):
-            parts = shlex.split(value, comments=True)
-            if len(parts) != 1:
-                raise ValueError('invalid quoted dotenv value')
-            value = parts[0]
+            try:
+                value, = shlex.split(value, comments=True)
+            except ValueError:
+                raise DotenvError(f'{path}:{number}: invalid quoted dotenv value') from None
         else:
             value = re.split(r'\s+#', value, maxsplit=1)[0].rstrip()
         result[key.strip()] = value

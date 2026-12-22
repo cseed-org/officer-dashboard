@@ -563,9 +563,7 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 		return res, err
 	}
 	index := &guestIndex{map[string]*guestRow{}, map[string]*guestRow{}, map[string]*guestRow{}}
-	for _, g := range stored {
-		index.put(g)
-	}
+	index.load(stored)
 	guests, res.Erased, err = q.withoutErased(ctx, guests)
 	if err != nil {
 		return res, err
@@ -1132,7 +1130,7 @@ func (q *Queries) EmailsAlsoOn(ctx context.Context, person string, emails []stri
 	if err != nil {
 		return nil, err
 	}
-	return out, iter(q.q.QueryContext(ctx, `SELECT e.value, m.first_name || ' ' || m.last_name FROM json_each(?1) e JOIN members_mirror m ON m.person_id <> ?2
+	err = iter(q.q.QueryContext(ctx, `SELECT e.value, m.first_name || ' ' || m.last_name FROM json_each(?1) e JOIN members_mirror m ON m.person_id <> ?2
 		AND e.value IN (lower(trim(m.uw_email, char(9,10,13,32))), lower(trim(json_extract(m.record_json, '$.cs_email'), char(9,10,13,32))), lower(trim(json_extract(m.record_json, '$.personal_email'), char(9,10,13,32))))
 		ORDER BY e.key, m.person_id`, string(raw), person)).each(func(rows *sql.Rows) error {
 		var s SharedEmail
@@ -1140,6 +1138,7 @@ func (q *Queries) EmailsAlsoOn(ctx context.Context, person string, emails []stri
 		out = append(out, s)
 		return err
 	})
+	return out, err
 }
 
 // movedRow is what undoing one event of a move needs: where the visit is now (GuestRow), the

@@ -1,17 +1,19 @@
 import { expect, test, type Page } from '@playwright/test';
 import { devLogin, escapeSaved, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { shotsDir } from './shots';
 
 /**
  * External Contacts against the real API: an officer adds a contact, edits it, logs outreach
  * through the nested dialog (and comes back to the contact with focus restored), sees
  * "Last reached out by" follow the latest *dated* entry, filters the directory, keeps drafts
  * when a save fails, and deletes the contact. Each run creates contacts with a unique marker.
- * SHOTS=1 also writes review screenshots to tmp/shots/.
+ * SHOTS=contacts also writes review screenshots (shots.ts).
  */
 const shot = async (page: Page, name: string, project: string, theme: string) => {
-  if (!process.env.SHOTS) return;
+  const dir = shotsDir('contacts');
+  if (!dir) return;
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `tmp/shots/contacts-${project}-${theme}-${name}.png`, fullPage: !(await openDialog(page).count()) });
+  await page.screenshot({ path: `${dir}/contacts-${project}-${theme}-${name}.png`, fullPage: !(await openDialog(page).count()) });
 };
 
 /** The directory row for a contact (a table row on desktop, a list row on phones). */

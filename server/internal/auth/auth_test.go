@@ -2,6 +2,8 @@ package auth
 
 import (
 	"net/url"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -57,6 +59,20 @@ func TestSafeNextKeepsAppPaths(t *testing.T) {
 	for _, in := range []string{"/", "/buildspace-launchpad?person=bs-person-01", "/requests", "/requests/new?event=e1#form", "/events/a%20b"} {
 		if got := SafeNext(in); got != in {
 			t.Errorf("SafeNext(%q) = %q", in, got)
+		}
+	}
+}
+
+// A page left out of RedirectSections sends whoever signs in from it to Home.
+func TestEveryPageIsARedirectSection(t *testing.T) {
+	pages, err := os.ReadDir("../../../web/src/pages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range pages {
+		section := strings.TrimSuffix(page.Name(), ".astro")
+		if !slices.Contains([]string{"index", "login", "404"}, section) && !slices.Contains(RedirectSections, section) {
+			t.Errorf("web/src/pages/%s is not in RedirectSections", page.Name())
 		}
 	}
 }

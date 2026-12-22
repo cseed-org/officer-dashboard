@@ -208,7 +208,7 @@ Buildspace ([buildspace.md](buildspace.md)), Launchpad cohort and portal
 ([launchpad-cohorts.md](launchpad-cohorts.md)), and OAuth/MCP ([mcp.md](mcp.md)) routes are
 documented in those guides.
 
-¹ `?format=csv` returns `text/csv`. `:report` is one of `FINANCE_REPORTS` (`src/core/domain.ts`).
+¹ `?format=csv` returns `text/csv`. `:report` is one of `FINANCE_REPORTS` (`src/core/constants.ts`).
 Officers may read `budget-vs-actual` and `fund-balances` (`OFFICER_FINANCE_REPORTS`); the
 other reports need `approve_purchases` (403 otherwise).
 With `fundId`, `totals` in the summary and in `budget-vs-actual` hold that fund's own budget lines and
@@ -851,6 +851,7 @@ row (seeded, bootstrap, created before V0.4) are never gated.
 `next=/login?invite=<token>` and returns there; any other value lands on `/login`. The
 sign-in page uses it when an invite link opens in a browser where someone else is
 signed in: it shows "Signed in as X" with a sign-out button instead of continuing as X.
+When the session cannot be deleted, the answer is a 500 with a plain sentence and the cookie stays.
 
 **Onboarding** is the first-login flow (welcome intro, five-stage intake, then the dashboard tour). `/api/me`
 carries `onboarding` (step to resume, the account's name and `subteams`, `hasProfile`, `returning`,
@@ -1184,7 +1185,7 @@ The job runs on startup and every 24 hours, with a four-minute deadline (manual 
 Membership_submissions in a transaction. Analytics queries fail independently per widget;
 last successful data remains available with an error and timestamp. Snapshots upsert by
 widget and UTC date. Account analytics cover the account; traffic/security cover the
-configured zone. Web Analytics reports seven days; other analytics report the prior 24 hours (D1 usage uses the previous UTC date). Demographics stay in the mirror and are never exposed in directory responses. Signup counts include today and 7/30-day windows. If a daily job collides with another operation, it retries in one minute.
+configured zone. Web Analytics reports seven days; other analytics report the prior 24 hours (D1 usage uses the previous UTC date). Demographics stay in the mirror and are never exposed in directory responses. Signup counts include today and 7/30-day windows, up to the last successful sync and by days in the club's time zone. If a daily job collides with another operation, it retries in one minute.
 Last sync timestamps are epoch milliseconds, nullable before the first success.
 
 Traffic requests, cache and bandwidth sync independently of security events. Security

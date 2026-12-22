@@ -4,10 +4,9 @@
 //
 //   npm i --no-save @modelcontextprotocol/sdk@1.32.2   # once, at the repository root
 //   BASE=http://localhost:8090 node scripts/mcp-sdk-e2e.mjs [officer|director]
-//   BASE=https://<x>.trycloudflare.com DEV_AUTH_KEY=<key> node scripts/mcp-sdk-e2e.mjs officer
 //
-// Needs a dev server with DEV_AUTH=1 (cd server && make dev), or the quick-tunnel rehearsal
-// (server/deploy/compose.quicktunnel.yml; DEV_AUTH_KEY is then required). It ends by using
+// Needs a dev server with DEV_AUTH=1 (cd server && make dev), and DEV_AUTH_KEY if that server
+// has one. It ends by using
 // up the agent's per-minute budget once to see the 429 (set E2E_RATE_LIMIT=0 to skip).
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';

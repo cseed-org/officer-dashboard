@@ -81,3 +81,50 @@ func TestMyHostingStats(t *testing.T) {
 		t.Fatalf("zero case %+v", z)
 	}
 }
+
+func TestCoHostCountsAsHost(t *testing.T) {
+	t.Parallel()
+	db, err := OpenReady(t.TempDir() + "/cohost.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	lead, co := "u-lead", "u-co"
+	err = db.Write(ctx, func(q *Queries) error {
+		for _, id := range []string{lead, co} {
+			if err := q.InsertUser(ctx, User{ID: id, DiscordID: "d" + id, Name: id, Role: "officer", Active: true}); err != nil {
+				return err
+			}
+		}
+		if err := q.InsertEvent(ctx, Event{ID: "shared", Name: "Shared", StartsAt: "2026-12-01T18:00:00-07:00", HostUserID: &lead, Status: "completed"}); err != nil {
+			return err
+		}
+		return q.SetEventHostOfficers(ctx, "shared", []string{lead, co})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const now = int64(1_800_000_000_000)
+	s, err := db.Read().MyHostingStats(ctx, co, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.EventsHosted != 1 || s.LastEvent == nil || s.LastEvent.ID != "shared" {
+		t.Errorf("my stats %+v", s)
+	}
+	p, items, err := db.Read().PersonActivity(ctx, co, now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.EventsHosted != 1 || len(items) != 1 || items[0].ID != "shared" {
+		t.Errorf("activity %+v %+v", p, items)
+	}
+	// The lead is also a host officer: counted once.
+	if s, err := db.Read().MyHostingStats(ctx, lead, now); err != nil || s.EventsHosted != 1 {
+		t.Errorf("lead stats %+v %v", s, err)
+	}
+	if p, items, err := db.Read().PersonActivity(ctx, lead, now, 10); err != nil || p.EventsHosted != 1 || len(items) != 1 {
+		t.Errorf("lead activity %+v %+v %v", p, items, err)
+	}
+}

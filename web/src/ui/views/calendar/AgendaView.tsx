@@ -2,7 +2,7 @@ import { Fragment } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { addDays, dayNumber, longDay, pacificToday, timeRange, weekDays, weekdayShort, weekLabel } from '../../../lib/calendar';
 import { rangeText } from '../../../lib/orgcal';
-import { byDay, hueStyle, isSpan, type CalEntry } from '../../components/calendar/layout';
+import { byDay, dayTime, hueStyle, isSpan, startsOn, type CalEntry } from '../../components/calendar/layout';
 import { entryMods, Mark } from './WeekGrid';
 
 /**
@@ -153,7 +153,9 @@ export function AgendaDay({ d, list, within, onOpen, selected }: { d: string; li
               onClick={() => onOpen(e)}
             >
               <span class="oc-ag-t">
-                {e.startsAt ? (
+                {e.startsAt && !startsOn(e, d) ? (
+                  dayTime(e, d)
+                ) : e.startsAt ? (
                   <>
                     {timeRange(e.startsAt)}
                     {e.endsAt && <span class="oc-ag-end">{timeRange(e.endsAt)}</span>}

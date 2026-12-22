@@ -58,14 +58,14 @@ func (c *Ctx) authLogin() error {
 	// An invite link marks this sign-in as an invite acceptance, so a wrong Discord
 	// account gets the "invite unavailable" screen instead of "not allowlisted".
 	if t := c.R.URL.Query().Get("invite"); t != "" && len(t) <= 128 {
-		c.S.setCookie(c.W, c.S.hostPrefixed(inviteCookieName), auth.SHA256Hex(t), c.S.now().Add(10*60e9), 600)
+		c.S.setCookie(c.W, c.S.hostPrefixed(inviteCookieName), t, c.S.now().Add(10*60e9), 600)
 	} else {
 		c.S.clearCookie(c.W, c.S.hostPrefixed(inviteCookieName))
 	}
 	// A Launchpad invite (builder/mentor portal) binds to whichever Discord account signs in;
 	// portal=1 asks for a portal session rather than the officer dashboard.
 	if t := c.R.URL.Query().Get("launchpad"); t != "" && len(t) <= 128 {
-		c.S.setCookie(c.W, c.S.hostPrefixed(lpInviteCookieName), auth.SHA256Hex(t), c.S.now().Add(10*60e9), 600)
+		c.S.setCookie(c.W, c.S.hostPrefixed(lpInviteCookieName), t, c.S.now().Add(10*60e9), 600)
 	} else {
 		c.S.clearCookie(c.W, c.S.hostPrefixed(lpInviteCookieName))
 	}
@@ -101,7 +101,10 @@ func (c *Ctx) authCallback() error {
 	code, state := q.Get("code"), q.Get("state")
 	storedState, verifier := c.cookie(c.S.hostPrefixed(oauthStateName)), c.cookie(c.S.hostPrefixed(oauthVerifier))
 	next := auth.SafeNext(c.cookie(c.S.hostPrefixed(nextCookieName)))
-	inviteHash := c.cookie(c.S.hostPrefixed(inviteCookieName))
+	inviteHash := ""
+	if t := c.cookie(c.S.hostPrefixed(inviteCookieName)); t != "" {
+		inviteHash = auth.SHA256Hex(t)
+	}
 	fromInvite := inviteHash != ""
 	lpInvite, lpLogin := c.cookie(c.S.hostPrefixed(lpInviteCookieName)), c.cookie(c.S.hostPrefixed(lpLoginCookieName)) == "1"
 	for _, n := range []string{oauthStateName, oauthVerifier, nextCookieName, inviteCookieName, lpInviteCookieName, lpLoginCookieName} {
@@ -133,7 +136,7 @@ func (c *Ctx) authCallback() error {
 	}
 	// Launchpad portal sign-ins: an invite binds first, then an explicit portal sign-in.
 	if lpInvite != "" {
-		return c.portalAccept(profile.ID, lpInvite)
+		return c.portalAccept(profile.ID, auth.SHA256Hex(lpInvite))
 	}
 	if lpLogin {
 		_, err := c.portalSignIn(profile.ID)
@@ -231,9 +234,14 @@ func (c *Ctx) authLogout() error {
 	if formErr != nil {
 		return badRequest("Invalid logout form")
 	}
-	if c.SessionID != "" {
+	// From the cookie, not c.SessionID, which is empty when the session could not be read.
+	if token := c.cookie(c.S.sessionCookieName()); token != "" {
 		ctx := context.WithoutCancel(c.Context())
-		_ = c.S.db.Write(ctx, func(w *store.Queries) error { return w.DeleteSession(ctx, c.SessionID) })
+		if err := c.S.db.Write(ctx, func(w *store.Queries) error { return w.DeleteSession(ctx, auth.SHA256Hex(token)) }); err != nil {
+			c.S.log.Error("sign-out failed", "error", err)
+			http.Error(c.W, "Sign-out did not work, so you are still signed in. Go back and try again.", http.StatusInternalServerError)
+			return nil
+		}
 	}
 	c.S.clearCookie(c.W, c.S.sessionCookieName())
 	target := "/login"

@@ -5,7 +5,7 @@ External Meetings, Weekly Programs, and Events. Officers can edit any Internal/E
 meeting. Programs and Events are locked; `sourceHref` links to their source workflows.
 These locks apply to service tokens and MCP. Officers get everything as Google Calendar
 invitations from the org account, at their account email or the address they set in
-**Settings → Calendar**; the personal Google sync and `.ics` delivery were retired in 0.21
+**Settings → Calendar** (not another active officer's account or calendar email: `409`); the personal Google sync and `.ics` delivery were retired in 0.21
 ([below](#retired-personal-sync)). The Home calendar feed is separate.
 
 Someone with **Manage connections**, in the browser, navigates to `GET /api/settings/org-google/connect` to connect the org account.
@@ -40,7 +40,9 @@ subteam references expand against active officer emails when sent. For people, b
 The flag controls Google sendUpdates all/none,
 including cancellation. Requests from a calendar:write service token or an MCP agent default
 to sendInvites:false on create, and an agent update that omits sendInvites turns it off
-unless it changes only `done`. Set `sendInvites:true` explicitly to email guests. Events created directly in Google import with
+unless it changes only `done`. Set `sendInvites:true` explicitly to email guests. Turning it on
+for a meeting already in Google emails its guests the invitation once, unless they were already
+told everything. Events created directly in Google import with
 sendInvites:false. No Meet link is created.
 
 Pulls merge Google's attendees into the local invitees: a subteam/user row stays while all of
@@ -105,9 +107,11 @@ nothing (filing an invitation) moves a waiting push to the new revision and keep
 
 Every five minutes, paginated incremental pulls use stored sync tokens. HTTP 410 performs
 a full resync. Internal/External edits/deletes update local records; pending dashboard
-writes win. Locked calendars never import source changes: drift queues a re-push (a push that
-already failed keeps its retry time) and extra Google events are removed. Pulls leave the Google
-copy of a waiting push to that push, whichever calendar it is on. The loop uses TryLock, backoff and the server shutdown context.
+writes win. A queued guest list refresh isn't one: an edit or deletion made in Google meanwhile
+is kept, and the refresh emails nobody about it. Locked calendars never import source changes:
+drift queues a re-push (a push that already failed keeps its retry time) and extra Google events
+are removed. Pulls leave the Google copy of a waiting push to that push, whichever calendar it is
+on. The loop uses TryLock, backoff and the server shutdown context.
 Disconnected or unconfigured servers make no Google calls.
 
 ## Invitations sent to the org account
@@ -120,7 +124,7 @@ a guest, as an External meeting with `origin: "inbound"`, the `organizerEmail`, 
 `sendInvites: false`. The org account's own entries are never imported. Guests the dashboard
 knows (by account, calendar, school, personal or sign-in email) become officer invitees, so
 the meeting is theirs; everyone else is an email invitee. Their answers are stored like any
-other meeting's.
+other meeting's, and an officer's shows whichever of their addresses the organizer invited.
 
 The organizer owns it. Their changes (time, place, description, guests) overwrite the row (while
 a guest add waits to be sent, they arrive after it);
@@ -129,9 +133,10 @@ still waiting to be sent. On the dashboard,
 `PATCH /api/orgcal/events/{id}` accepts only `calendarKey` (`internal` or `external`: filed
 there locally, nothing changes in Google) and `invitees` that add people. Adding officers
 adds them to the organizer's event the way a guest does in Google (a PATCH of the guest list
-only, with `If-Match` and `sendUpdates=all`), when the organizer lets guests invite others
+only, with `If-Match` and `sendUpdates=all`; only people who aren't on it yet are added), when the organizer lets guests invite others
 (`guestsCanInvite`). If they don't, the PATCH is `409`; if Google refuses later, the row
-records it and goes back to the organizer's guest list. Removing someone is `400`, any other
+records it and goes back to the organizer's guest list (a usage limit isn't a refusal: the
+add is retried). Removing someone is `400`, any other
 field `403`, and `DELETE` is `403`: decline it in Google, or ask the organizer.
 
 ## Live updates from Google
@@ -231,6 +236,8 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   across each week row. **Agenda:** a day strip with dots on busy days over the week's
   items, day by day (start and end on the left, the place under the title); picking a day
   scrolls to it.
+  A timed item that crosses midnight is on every day it touches: the week draws each day's part,
+  later days say "Until 2 AM" or "All day" in place of the start time.
 - **Phone:** two header rows: the month, Today and **+**, then the view pill, ‹ › and the
   **Calendars** button, which opens the panel as a bottom sheet. It opens on the **Agenda**; swipe
   the day strip for another week. **Week** shows three days at a time beside fixed hours, opens on
@@ -246,6 +253,8 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   Esc or a stray click never loses what was typed. Slot
   clicks and drags are pointer only; keyboard users press **Create** or a month day's number (a
   button named "New meeting on <date>"). `?new=` carries the draft (`2027-03-10T14:00-15:30`).
+  An end earlier than the start is on the next day, as on the Events page, and the form says so;
+  a meeting that ends on any other day shows its own **End date**.
 - **Create** starts on today within the displayed week or month, otherwise on its first day.
   The phone month uses the selected day.
 - **Deadline / task:** **Create** → **Deadline / task** (`?new=YYYY-MM-DD&kind=deadline`) opens a smaller
@@ -257,7 +266,7 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
 - **Open an item:** a compact card beside it (Google Calendar style), or a bottom sheet on a
   phone. No side drawer. It shows the title, time and repeat, calendar, location, the start of the
   description, the guests with their answers, and icon buttons: Edit and Delete (Internal and
-  External meetings), Copy link, Open in Google Calendar (when synced) and Close. Esc, Close or a
+  External meetings), Copy link, Open in Google Calendar (when synced; not on outside invitations) and Close. Esc, Close or a
   click outside closes it and focus returns to the item. Edit turns it into the editor in place.
   Invited officers answer **Going / Maybe / Not going** from the card ([officer delivery modes](#officer-delivery-modes)
   has the rules); on a phone the three are one segmented pill. Invitations from outside the club
@@ -299,8 +308,8 @@ Someone with **Manage connections** connects the dedicated org Gmail once, from 
   **Reconnect** (the same consent link), with Disconnect still available.
 
 Tests: `web/tests/settings-org-google.spec.ts` mocks the status for each state (a dev server has
-no org account) and checks the real status loads. Screenshots:
-`docs/evidence/org-calendar/settings-org-google-*.png`.
+no org account) and checks the real status loads. Screenshots (`settings-org-google-*.png`):
+[org-calendar at v1.1.1](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/org-calendar).
 
 Code: `web/src/pages/calendar.astro` → `ui/pages/CalendarPage.tsx` → `ui/views/calendar/*`
 (`CalendarView`, `CalendarPanel`, `WeekGrid`, `MonthGrid`, `MonthPhone`, `AgendaView`, `ItemCard`, `MeetingForm`,
@@ -308,8 +317,10 @@ Code: `web/src/pages/calendar.astro` → `ui/pages/CalendarPage.tsx` → `ui/vie
 `styles/org-calendar.css`, and pure helpers in `lib/orgcal.ts` and `ui/components/calendar/layout.ts`
 (`cascade`, span clipping, bucketing). The Events page keeps its own `MonthView`/`WeekView` and
 `styles/calendar.css`. Tests: `web/tests/calendar.spec.ts` (phone, tablet, desktop) and the "org
-calendar" cases in `tests/unit.spec.ts`. Screenshots: `docs/evidence/org-calendar/`,
-`docs/evidence/calendar-redesign/` and `docs/evidence/calendar-polish/`.
+calendar" cases in `tests/unit.spec.ts`. Screenshots at v1.1.1:
+[org-calendar](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/org-calendar),
+[calendar-redesign](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/calendar-redesign) and
+[calendar-polish](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/calendar-polish).
 
 ## Retired personal sync
 
@@ -373,7 +384,8 @@ calendars created by a previous account.
 Switching modes queues attendee swaps on upcoming org-owned meetings (including recurring
 series and Events/program projections): the email guest is removed or added, and the
 latest answer is carried over. These changes use `sendUpdates=none`, including on retry; ordinary email-guest
-invitation policy remains unchanged. Past meetings are left alone.
+invitation policy remains unchanged: an edit guests should hear about that is sent together
+with an answer or a switch still emails them. Past meetings are left alone.
 
 Invited officers can choose Going, Not going or Maybe on an org-owned meeting's detail card.
 The chosen button shows as pressed once the server has saved it ("Saving…" until then), and the

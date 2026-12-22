@@ -2,7 +2,7 @@
  * The meeting drawer's pure parts: the draft it edits, how an org calendar item becomes one,
  * validation, and the API body it sends (tests/unit.spec.ts covers meetingBody).
  */
-import { addDays, fromLocalInput, pacificParts, weekdayIndex } from '../../../lib/calendar';
+import { addDays, diffDays, fromLocalInput, pacificParts, weekdayIndex } from '../../../lib/calendar';
 import type { OrgCalendarEvent, OrgEventWriteRequest, OrgInvitee } from '../../../lib/contracts';
 import { pacificIso } from '../../../lib/format';
 import { buildRepeat, parseRepeat, prefill, type Repeat } from '../../../lib/orgcal';
@@ -21,6 +21,8 @@ export interface Draft {
   endDate: string;
   start: string;
   end: string;
+  /** Days from `date` to a timed meeting's end when the form shows an end date; null: the times say it (endDay). */
+  endDays: number | null;
   tentFrom: string;
   tentTo: string;
   repeat: Repeat;
@@ -54,6 +56,7 @@ export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaul
       endDate: p.date,
       start: p.start,
       end: p.end,
+      endDays: null,
       tentFrom: p.date,
       tentTo: addDays(p.date, 6),
       repeat: 'none',
@@ -72,7 +75,11 @@ export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaul
   const tentative = startsAt === null;
   const allDay = !tentative && (event.allDay || isDate(startsAt!));
   const date = tentative ? (event.tentativeFrom ?? '') : allDay ? startsAt! : pacificParts(startsAt!).date;
-  const endDate = allDay && endsAt && isDate(endsAt) ? addDays(endsAt, -1) : date;
+  const start = !tentative && !allDay ? clockOf(startsAt!) : '10:00';
+  const end = !tentative && !allDay && endsAt ? clockOf(endsAt) : '11:00';
+  const days = !tentative && !allDay && endsAt ? diffDays(date, pacificParts(endsAt).date) : 0;
+  const endDays = days === (end < start ? 1 : 0) ? null : days;
+  const endDate = allDay && endsAt && isDate(endsAt) ? addDays(endsAt, -1) : addDays(date, endDays ?? 0);
   return {
     kind: event.kind === 'deadline' ? 'deadline' : 'meeting',
     calendarKey: event.calendarKey === 'external' ? 'external' : 'internal',
@@ -81,8 +88,9 @@ export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaul
     allDay,
     date: tentative ? (event.tentativeFrom ?? '') : date,
     endDate,
-    start: !tentative && !allDay ? clockOf(startsAt!) : '10:00',
-    end: !tentative && !allDay && endsAt ? clockOf(endsAt) : '11:00',
+    start,
+    end,
+    endDays,
     tentFrom: event.tentativeFrom ?? date,
     tentTo: event.tentativeTo ?? event.tentativeFrom ?? date,
     repeat,
@@ -94,6 +102,9 @@ export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaul
     description: event.description,
   };
 }
+
+/** The day a timed meeting ends: the end date picked, else the next day when it ends earlier than it starts. */
+export const endDay = (d: Draft) => addDays(d.date, d.endDays ?? (d.end < d.start ? 1 : 0));
 
 /** The times the drawer edits: the series' for a repeating meeting, else the item's own. */
 export function seriesTimes(e: OrgCalendarEvent): { startsAt: string | null; endsAt: string | null } {
@@ -111,7 +122,7 @@ export function meetingBody(d: Draft, original: OrgCalendarEvent | null, base: D
       ? { startsAt: null, endsAt: null, tentativeFrom: d.tentFrom, tentativeTo: d.tentTo, rrule: null }
       : d.allDay
         ? { startsAt: d.date, endsAt: addDays(d.endDate, 1), allDay: true, tentativeFrom: null, tentativeTo: null }
-        : { startsAt: pacificIso(d.date, d.start), endsAt: pacificIso(d.date, d.end), allDay: false, tentativeFrom: null, tentativeTo: null };
+        : { startsAt: pacificIso(d.date, d.start), endsAt: pacificIso(endDay(d), d.end), allDay: false, tentativeFrom: null, tentativeTo: null };
   const rrule = d.mode === 'tentative' || d.kind === 'deadline' ? null : buildRepeat(d.repeat, d.until, original?.rrule, d.allDay);
   const full: OrgEventWriteRequest = {
     calendarKey: d.calendarKey,
@@ -136,7 +147,7 @@ export function meetingBody(d: Draft, original: OrgCalendarEvent | null, base: D
   if (changed('title')) out.title = full.title;
   if (changed('description')) out.description = full.description;
   if (changed('location')) out.location = full.location;
-  if (changed('mode', 'allDay', 'date', 'endDate', 'start', 'end', 'tentFrom', 'tentTo')) Object.assign(out, when);
+  if (changed('mode', 'allDay', 'date', 'endDate', 'start', 'end', 'endDays', 'tentFrom', 'tentTo')) Object.assign(out, when);
   if (moveStart && original.rrule && d.mode === 'fixed' && base.mode === 'fixed' && changed('date')) out.moveSeriesStart = true;
   // Resend the rule when the series moves to another weekday (a Google-style BYDAY would keep
   // the old day) or switches all-day (UNTIL must match the start's type). Custom rules stay.
@@ -168,10 +179,12 @@ export function check(d: Draft): Record<string, string> {
     if (!isDate(d.date)) e.date = 'Pick a date.';
     if (!isTime(d.start)) e.start = 'Pick a start time.';
     if (!isTime(d.end)) e.end = 'Pick an end time.';
-    else if (isTime(d.start) && d.end <= d.start) e.end = 'The meeting ends before it starts.';
     // The spring-forward hour doesn't exist on the wall clock: refuse it rather than shift it.
-    if (isDate(d.date) && isTime(d.start) && !fromLocalInput(`${d.date}T${d.start}`)) e.start = "That time doesn't exist on this day (clocks spring forward). Pick another.";
-    if (isDate(d.date) && isTime(d.end) && !e.end && !fromLocalInput(`${d.date}T${d.end}`)) e.end = "That time doesn't exist on this day (clocks spring forward). Pick another.";
+    const from = isDate(d.date) && isTime(d.start) ? fromLocalInput(`${d.date}T${d.start}`) : '';
+    const to = isDate(d.date) && isTime(d.start) && isTime(d.end) ? fromLocalInput(`${endDay(d)}T${d.end}`) : '';
+    if (from && to && Date.parse(to) <= Date.parse(from)) e.end = 'The meeting ends before it starts.';
+    if (from === null) e.start = "That time doesn't exist on this day (clocks spring forward). Pick another.";
+    if (to === null) e.end = "That time doesn't exist on this day (clocks spring forward). Pick another.";
   }
   if (d.mode === 'fixed' && d.repeat !== 'none' && d.until && isDate(d.date) && d.until < d.date) e.until = 'Repeat until a day after the first meeting.';
   return e;

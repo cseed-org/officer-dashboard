@@ -134,6 +134,15 @@ function sameAccess(a: CurrentUser, b: CurrentUser | null): boolean {
   return key(a) === key(b);
 }
 
+if (typeof window !== 'undefined') {
+  // Back to a page the browser kept whole: whoever was signed in may have signed out since.
+  window.addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    document.documentElement.hidden = true;
+    location.reload();
+  });
+}
+
 let lastCheck = 0;
 let watching = false;
 /** Listen for permission signals once per page. */

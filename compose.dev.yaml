@@ -90,7 +90,7 @@ services:
       - ./web/package.json:/app/web/package.json:ro
       - web_modules:/app/web/node_modules
       - ./test-results/docker:/app/web/test-results
-      - ./test-results/docker/frames:/artifacts/frames
+      - ./web/tmp/shots:/app/web/tmp/shots
     depends_on:
       web:
         condition: service_healthy

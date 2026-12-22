@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { devLogin, openFilters, useTheme, overflow, THEMES } from "./helpers";
+import { devLogin, devLoginSkipTour, openFilters, useTheme, overflow, THEMES } from "./helpers";
 import { defaultWidgetLayout } from "../src/ui/widgets/catalog";
 
 const makeMember = (n: number) => ({
@@ -333,4 +333,60 @@ test("Members: sync problems keep their full notice, and nothing found offers Cl
   await page.locator(".people-empty").getByRole("button", { name: "Clear filters" }).click();
   await expect(page.locator("tbody tr")).toHaveCount(1);
   await expect(page.getByLabel("Search members")).toHaveValue("");
+});
+
+test("Members: a failed Sync now keeps its reason on screen", async ({ page }) => {
+  await devLoginSkipTour(page, "coordinator");
+  let lists = 0;
+  await page.route("**/api/members?*", (route) => {
+    lists++;
+    return route.fulfill({ json: { officers: [], officerRows: [], items: [makeMember(1)], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } });
+  });
+  await page.route("**/api/cloudflare/sync", (route) => route.fulfill({ status: 409, json: { error: { code: "conflict", message: "A sync or member update is already running" } } }));
+  await page.goto("/members");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  const before = lists;
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect.poll(() => lists).toBeGreaterThan(before);
+  await expect(page.locator("[data-people-card='members']")).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByRole("alert")).toHaveText("A sync or member update is already running");
+});
+
+test("Members: a person link shows why the list failed, and tries again", async ({ page }) => {
+  await devLogin(page, "officer");
+  let fail = true;
+  await page.route("**/api/members?*", (route) =>
+    fail
+      ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "The list failed." } } })
+      : route.fulfill({ json: { officers: [], officerRows: [], items: [makeMember(1)], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } }),
+  );
+  await page.route("**/api/members/person-1", (route) => route.fulfill({ json: { member: makeMember(1) } }));
+  await page.goto("/members?person=person-1");
+  const drawer = page.locator("#member-detail[open]");
+  await expect(drawer.getByRole("alert")).toContainText("The list failed.");
+  fail = false;
+  await drawer.getByRole("button", { name: "Try again" }).click();
+  await expect(drawer.getByRole("heading", { level: 2, name: "Member 0001 Seed" })).toBeVisible();
+});
+
+test("Members: losing the only row of the last page goes to the page before it", async ({ page }) => {
+  await devLoginSkipTour(page, "coordinator");
+  let people = members.slice(0, 26);
+  await page.route("**/api/members?*", (route) => {
+    const offset = Number(new URL(route.request().url()).searchParams.get("offset"));
+    return route.fulfill({ json: { officers: [], officerRows: [], items: people.slice(offset, offset + 25), total: people.length, limit: 25, offset, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } });
+  });
+  await page.route("**/api/cloudflare/sync", (route) => route.fulfill({ json: { ok: true, connected: true } }));
+  await page.goto("/members");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "26–26 of 26" })).toBeVisible();
+  // A removal and an undo read the list again as a sync does.
+  people = people.slice(0, 25);
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "1–25 of 25" })).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(25);
+  // With nobody left there is only the first page.
+  people = [];
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.getByText("No members yet")).toBeVisible();
 });

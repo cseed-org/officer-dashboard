@@ -538,9 +538,9 @@ func (c *checker) authorize(clientID string) {
 		return
 	}
 	if r.Header.Get("Cf-Ray") != "" {
-		// Through Cloudflare the human pages should meet Access (step 3). Only a quick-tunnel
-		// rehearsal has none on purpose, so this is a warning rather than a failure.
-		c.add(Warn, name, detail, "this page came through Cloudflare without Access: add the Access application for the whole host (step 3); expected only on a quick-tunnel rehearsal")
+		// Through Cloudflare the human pages should meet Access (step 3). Only a test
+		// tunnel has none on purpose, so this is a warning rather than a failure.
+		c.add(Warn, name, detail, "this page came through Cloudflare without Access: add the Access application for the whole host (step 3); expected only on a test tunnel without Access")
 		return
 	}
 	c.add(Pass, name, detail, "")
@@ -588,7 +588,7 @@ func (c *checker) serviceCall(id, secret string) {
 	case withToken:
 		c.add(Pass, name, "Access let the service token through: the dashboard's own 401 (no dashboard token was sent)", "")
 	case r.Header.Get("Cf-Ray") != "":
-		c.add(Warn, name, "reached the dashboard through Cloudflare with no Access service token", "put api/ingest and api/agent behind the service-token application (step 5); expected only on a quick-tunnel rehearsal")
+		c.add(Warn, name, "reached the dashboard through Cloudflare with no Access service token", "put api/ingest and api/agent behind the service-token application (step 5); expected only on a test tunnel without Access")
 	default:
 		c.add(Info, name, "the dashboard's 401, no Cloudflare in front", "")
 	}

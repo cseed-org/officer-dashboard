@@ -107,7 +107,7 @@ function docker(args, env) {
     wrappers[args[2].at(-1)] = readFileSync(resolve(args[3], 'dashboard-wrapper'), 'utf8');
     dockerfiles[args[2].at(-1)] = readFileSync(resolve(args[3], 'Dockerfile'), 'utf8');
   }
-  if (args[0] === 'image') {
+  if (args[0] === 'image' && args[1] === 'inspect') {
     // The base image (server/Dockerfile) sets this label to 1.
     const label = /^LABEL officerdashboard\.checkpoint="(.*)"$/m.exec(dockerfiles[args[2].at(-1)])?.[1] ?? '1';
     return JSON.stringify([{ RepoDigests: [digest(args[2].split(':').at(-1))], Config: { Labels: { 'officerdashboard.checkpoint': label } } }]);
