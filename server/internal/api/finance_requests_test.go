@@ -433,3 +433,24 @@ func TestAnEditReturnsTheTimeItStored(t *testing.T) {
 		t.Errorf("answered %s, stored %s", got, stored)
 	}
 }
+
+// 05-finance-026: the engine's own refusal reaches the caller as a 409, when settling and when paying out.
+func TestPostingOutsideAnOpenPeriodIsAConflict(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true, "type", "reimbursement"), e.officer())).str("request", "id")
+	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
+	open := e.clock
+	for _, to := range []string{"reimbursed", "closed"} {
+		body := map[string]any{"to": to}
+		if to == "reimbursed" {
+			body["actualTotalCents"] = 9_500
+		}
+		e.clock = open.AddDate(20, 0, 0)
+		refused := e.post("/api/requests/"+id+"/transition", body, e.director())
+		if refused.Status != 409 || refused.str("error", "message") != "entry requires an open period" {
+			t.Errorf("%s with no open period: %d %s", to, refused.Status, refused.Raw)
+		}
+		e.clock = open
+		e.mustOK(e.post("/api/requests/"+id+"/transition", body, e.director()))
+	}
+}
