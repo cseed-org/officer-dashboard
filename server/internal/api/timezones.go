@@ -34,7 +34,7 @@ func (c *Ctx) clubSettingsPut() error {
 		return err
 	}
 	var s store.ClubSettings
-	var website, notion, drive, orgName validate.Field[string]
+	var website, notion, drive, orgName, zone, location validate.Field[string]
 	icons := map[string]validate.Field[string]{}
 	if err := c.jsonBody(func(r *validate.Reader) {
 		website = r.Str("websiteUrl", validate.S{Max: 2048, Trim: true})
@@ -55,11 +55,10 @@ func (c *Ctx) clubSettingsPut() error {
 			}
 			icons[link] = icon
 		}
-		// Optional: a save that leaves it out keeps the name the organization has.
 		orgName = r.Str("orgName", validate.S{Trim: true, Min: 1, Max: 80})
-		s.ClubTimezone = r.Str("clubTimezone", validate.S{Req: true, Max: 100}).V
-		s.Location = r.Str("location", validate.S{Req: true, Trim: true, Min: 1, Max: 200}).V
-		if !validTimezone(s.ClubTimezone) {
+		zone = r.Str("clubTimezone", validate.S{Max: 100})
+		location = r.Str("location", validate.S{Trim: true, Min: 1, Max: 200})
+		if zone.Set && !validTimezone(zone.V) {
 			r.Issues.Add("clubTimezone", "Choose an IANA time zone")
 		}
 	}); err != nil {
@@ -74,7 +73,13 @@ func (c *Ctx) clubSettingsPut() error {
 		if err != nil {
 			return err
 		}
-		s.WebsiteURL, s.NotionURL, s.DriveURL, s.OrgName, s.LinkIcons = prior.WebsiteURL, prior.NotionURL, prior.DriveURL, prior.OrgName, prior.LinkIcons
+		s = prior // a save keeps what it leaves out
+		if zone.Set {
+			s.ClubTimezone = zone.V
+		}
+		if location.Set {
+			s.Location = location.V
+		}
 		if orgName.Set {
 			s.OrgName = orgName.V
 		}

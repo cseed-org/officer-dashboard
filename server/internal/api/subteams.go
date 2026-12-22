@@ -67,6 +67,21 @@ func teamsExist(ctx context.Context, q *store.Queries, ids []string) error {
 	return nil
 }
 
+// setTeams stores a person's teams. Teams grant permissions and an agent never manages
+// access, so a save through an agent may not change them.
+func (c *Ctx) setTeams(q *store.Queries, userID string, teams []string) error {
+	if c.Agent != "" {
+		had, err := q.UserSubteams(c.Context(), userID)
+		if err != nil {
+			return err
+		}
+		if !sameTeams(had, teams) {
+			return forbidden("Teams can only be changed in the dashboard, not through an agent")
+		}
+	}
+	return q.SetUserSubteams(c.Context(), userID, teams)
+}
+
 // sameTeams reports whether two team lists hold the same teams, in any order.
 func sameTeams(a, b []string) bool {
 	if len(a) != len(b) {

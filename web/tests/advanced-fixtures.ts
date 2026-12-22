@@ -18,7 +18,7 @@ export const INTEGRATIONS = [
   integration('discord-webhook', 'Discord notifications', 'missing', 'Add the webhook URL in Settings > Advanced > Discord connectors.'),
   integration('smtp', 'SMTP email', 'missing', 'Set SMTP_HOST and SMTP_FROM; use SMTP_USERNAME_FILE and SMTP_PASSWORD_FILE in host secrets.'),
   integration('cloudflare', 'Cloudflare sync', 'configured', 'Set CLOUDFLARE_API_TOKEN_FILE in host secrets and the account/resource IDs. Last sync: 2026-12-03T10:00:00Z'),
-  integration('d1-backups', 'D1 backups', 'configured', 'Managed by the backup container. Last D1 upload: unavailable in dashboard status.', 'none'),
+  integration('d1-backups', 'D1 backups', 'configured', 'The last backup succeeded 2026-12-02 03:00 UTC.', 'none'),
   integration('bootstrap-owner', 'Bootstrap owner', 'configured', 'Set BOOTSTRAP_OWNER_DISCORD_ID and BOOTSTRAP_OWNER_NAME in host configuration. Existing ownership survives restarts.'),
   integration('sealing-key', 'Token sealing key', 'configured', 'Run scripts/setup host --yes on the host, then recreate the dashboard container.'),
 ];

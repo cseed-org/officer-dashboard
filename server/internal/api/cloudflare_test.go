@@ -141,8 +141,9 @@ func TestForwardedHostMismatchWarnsOnce(t *testing.T) {
 func TestAgentEndpointRateLimitIsNoStore(t *testing.T) {
 	e := newEnv(t, func(c *Config) { c.AuthRateLimit = 1 })
 	peer := actor{remote: "203.0.113.9:40000"}
-	for _, p := range []string{"/oauth/token", "/oauth/register"} {
-		e.do("POST", p, url.Values{"grant_type": {"authorization_code"}}, peer)
+	e.do("POST", "/oauth/token", url.Values{"grant_type": {"authorization_code"}}, peer)
+	for range 5 { // registration has its own budget
+		e.do("POST", "/oauth/register", nil, peer)
 	}
 	for _, p := range []string{"/oauth/token", "/oauth/register", "/oauth/authorize"} {
 		r := e.do("POST", p, url.Values{"grant_type": {"authorization_code"}}, peer)

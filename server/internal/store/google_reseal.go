@@ -244,7 +244,7 @@ func (q *Queries) UnopenableGoogleGrants(ctx context.Context, opens func(sealed 
 				n++
 			}
 		}
-		if err := rows.Close(); err != nil {
+		if err := closeRows(rows); err != nil {
 			return n, err
 		}
 	}

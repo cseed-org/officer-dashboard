@@ -307,7 +307,7 @@ once. Large files (backups) use resumable uploads in 8 MiB chunks.
 - **Drive full** (403 `storageQuotaExceeded`, `teamDriveFileLimitExceeded`, ...) or still
   **rate limited** after the retries: the upload is refused with 507 `storage_quota`, nothing
   is recorded, and owners get a Discord alert (at most one an hour per kind, through
-  `DISCORD_WEBHOOK_URL`, else the log).
+  `DISCORD_WEBHOOK_URL`, else the log; one Discord does not take is tried again for five minutes).
 - **Running low:** once a day the dashboard sums the shared drive's file sizes (trashed
   files included, since they count until purged) and alerts at 70 % of
   `DRIVE_QUOTA_BYTES` (default 100 GB). **Settings** → **Google accounts** → **Google Drive** shows that figure with its time,

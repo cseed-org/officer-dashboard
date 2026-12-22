@@ -11,13 +11,24 @@ import { auditChange, auditKind, auditSentence, foldRepeats } from './auditSente
 
 const ENTITY_TYPES: [string, string][] = [
   ['', 'Everything'],
-  ['purchase_request', 'Requests'],
+  ['purchase_request,attachment,fulfillment_job', 'Requests'],
   ['event', 'Events'],
-  ['user', 'Officers'],
+  ['org_cal_event', 'Calendar'],
+  ['design_request,design_request_comment,design_request_file', 'Design requests'],
+  ['member,members,attendee,match_review', 'Members'],
+  ['contact', 'Contacts'],
+  ['program,program_track', 'Programs'],
+  ['buildspace_launchpad_account,buildspace_launchpad_activity,buildspace_launchpad_cohort,buildspace_launchpad_person,buildspace_launchpad_project,buildspace_launchpad_schedule', 'Launchpad'],
+  ['user,officer_profile,user_prefs', 'Officers'],
+  ['invite', 'Invites'],
+  ['subteam', 'Teams'],
+  ['access_sync', 'Sign-in list'],
   ['service_token', 'Tokens'],
+  ['agent', 'AI agents'],
   ['budget', 'Budgets'],
   ['fiscal_period', 'Fiscal periods'],
-  ['agent', 'AI agents'],
+  ['connection,drive_google_account,org_google_account,token_sealing_key,cloudflare,analytics', 'Connections'],
+  ['club_settings,settings,backup_settings,discord_message,welcome_picture', 'Settings'],
 ];
 
 /**
@@ -51,7 +62,7 @@ export default function AuditLog() {
       <div class="sfilt" role="group" aria-label="Filter the audit log">
         <div class="field">
           <label class="field-label" for="audit-type">What</label>
-          <select id="audit-type" class="select" value={entityType} onChange={(e) => setEntityType(e.currentTarget.value)}>
+          <select id="audit-type" class="select" value={entityType} onChange={(e) => { setEntityType(e.currentTarget.value); setActor(''); setAction(''); }}>
             {ENTITY_TYPES.map(([v, l]) => <option value={v} key={v}>{l}</option>)}
           </select>
         </div>

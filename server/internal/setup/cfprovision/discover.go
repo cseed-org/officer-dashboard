@@ -165,7 +165,8 @@ func (x *discovery) token(ctx context.Context) (plan.Token, error) {
 		}
 	}
 	if err != nil {
-		return plan.Token{}, err
+		why, err := unreadable("the token's status", err)
+		return plan.Token{Seen: plan.Seen{Unknown: why}}, err
 	}
 	return plan.Token{Seen: plan.Seen{Found: true}, Status: r.Status, ExpiresOn: r.ExpiresOn}, nil
 }

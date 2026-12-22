@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { dayNumber, minuteRange, pacificParts, pacificToday, timeRange, weekDays, weekdayShort, weekLabel, weekSlot } from '../../../lib/calendar';
+import { dayNumber, minuteRange, pacificParts, pacificToday, weekDays, weekdayShort, weekLabel } from '../../../lib/calendar';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { zoneAbbr, zoneName } from '../../../lib/orgcal';
-import { cascade, clipSpan, hueStyle, isSpan, overlapLanes, weekOpensAt, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
+import { cascade, clipSpan, daySlot, dayTime, entryDays, hueStyle, isSpan, overlapLanes, startsOn, weekOpensAt, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
 import { Icon } from '../../components/Icon';
 
 /** 13 → "1 PM". */
@@ -61,8 +61,7 @@ export function WeekGrid({
   const timed = new Map<string, CalEntry[]>();
   for (const e of entries) {
     if (isSpan(e)) continue;
-    const d = pacificParts(e.startsAt!).date;
-    timed.set(d, [...(timed.get(d) ?? []), e]);
+    for (const d of entryDays(e)) timed.set(d, [...(timed.get(d) ?? []), e]);
   }
   for (const list of timed.values()) list.sort((a, b) => Date.parse(a.startsAt!) - Date.parse(b.startsAt!) || Date.parse(b.endsAt ?? b.startsAt!) - Date.parse(a.endsAt ?? a.startsAt!));
   const spans = entries
@@ -72,7 +71,7 @@ export function WeekGrid({
     .sort((a, b) => a.clip.start - b.clip.start || b.clip.len - a.clip.len || a.e.title.localeCompare(b.e.title));
   const band = overlapLanes(spans.map((x) => x.clip));
 
-  const inWeek = days.flatMap((d) => timed.get(d) ?? []);
+  const inWeek = days.flatMap((d) => (timed.get(d) ?? []).filter((e) => startsOn(e, d)));
   const first = 0;
   const last = 24;
   const rows = (last - first) * 2;
@@ -207,7 +206,7 @@ export function WeekGrid({
           {days.map((d) => {
             const slots: TimedSlot[] = [];
             for (const e of timed.get(d) ?? []) {
-              const s = weekSlot(e.startsAt!, e.endsAt, first, last);
+              const s = daySlot(e, d, first, last);
               if (s) slots.push({ entry: e, ...s });
             }
             const layers = cascade(slots);
@@ -273,7 +272,7 @@ export function WeekGrid({
                         {s.entry.locked && <span class="visually-hidden"> (read-only)</span>}
                       </span>
                       <span class="oc-ev-m">
-                        {timeRange(s.entry.startsAt!, s.entry.endsAt)}
+                        {dayTime(s.entry, d)}
                         {s.entry.location && s.len > 2 && <span class="oc-ev-loc"> · {s.entry.location}</span>}
                       </span>
                     </button>

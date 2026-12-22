@@ -1,6 +1,5 @@
-# Container-scoped credentials; P1 owns repository-wide ignore rules.
+# Credentials the containers read; the root .gitignore has the repository-wide rules.
 secrets/
-backup.env
 
 # Local update transaction state; retain during recovery.
 update-recovery-required.json

@@ -6,13 +6,15 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
 
 // Alerter posts short operational alerts (storage full, Drive disconnected) as plain
 // Discord webhook `content`, at most one per key per Every (an hour by default). With no
-// webhook it logs instead. Messages must carry no names, emails or tokens.
+// webhook it logs instead. One that Discord does not take is tried again for a few
+// minutes. Messages must carry no names, emails or tokens.
 type Alerter struct {
 	URL   string // Discord webhook; "" logs only
 	HTTP  *http.Client
@@ -25,7 +27,21 @@ type Alerter struct {
 
 	mu   sync.Mutex
 	last map[string]time.Time
+	// waiting holds the alerts Discord did not take. While there are any, retry is due within retryEvery.
+	waiting []waitingAlert
 }
+
+type waitingAlert struct {
+	id, key, msg string
+	since        time.Time
+}
+
+const (
+	retryEvery = time.Minute
+	// giveUpAfter also bounds how often Discord can repeat an alert it took without answering in
+	// time, how many can wait, and how old one is when a new webhook gets it.
+	giveUpAfter = 5 * time.Minute
+)
 
 // NewAlerter builds an alerter for a webhook URL ("" for console only).
 func NewAlerter(url string, log *slog.Logger) *Alerter {
@@ -80,12 +96,9 @@ func (a *Alerter) AlertFor(ctx context.Context, id, key, msg string) bool {
 		return false
 	}
 	a.last[cooldownKey] = now()
-	url := a.URL
+	url, behind := a.URL, len(a.waiting) > 0
 	a.mu.Unlock()
-	log := a.Log
-	if log == nil {
-		log = slog.Default()
-	}
+	log := a.log()
 	if !enabled {
 		// Muted in Settings: record the alert without implying it was delivered.
 		log.Warn("ops alert", "key", key, "message_id", id, "message", msg, "webhook_configured", url != "", "muted", true)
@@ -95,10 +108,64 @@ func (a *Alerter) AlertFor(ctx context.Context, id, key, msg string) bool {
 	if url == "" {
 		return true
 	}
-	if err := a.deliver(ctx, url, msg); err != nil {
+	if !behind {
+		err := a.deliver(ctx, url, msg)
+		if err == nil {
+			return true
+		}
 		log.Warn("ops alert delivery failed", "key", key, "error", err)
+		if errors.Is(err, errUnconfirmed) {
+			return true // Discord took it: sending it again would repeat it
+		}
+	}
+	log.Warn("ops alert waiting for another try", "key", key)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.waiting = append(a.waiting, waitingAlert{id, key, msg, time.Now()})
+	if len(a.waiting) == 1 {
+		time.AfterFunc(retryEvery, a.retry)
 	}
 	return true
+}
+
+func (a *Alerter) log() *slog.Logger {
+	if a.Log == nil {
+		return slog.Default()
+	}
+	return a.Log
+}
+
+// retry sends the waiting alerts. The first that fails goes to the back and ends the round, so a
+// broken webhook is tried once per retryEvery however many wait.
+func (a *Alerter) retry() {
+	ctx := context.Background()
+	for more := true; more; {
+		a.mu.Lock()
+		w, url := a.waiting[0], a.URL
+		a.mu.Unlock()
+		// The webhook may have been removed or the message muted since.
+		if url != "" && (a.DiscordEnabled == nil || a.DiscordEnabled(ctx, w.id)) {
+			if err := a.deliver(ctx, url, w.msg); err != nil && !errors.Is(err, errUnconfirmed) {
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				a.waiting = slices.DeleteFunc(append(a.waiting[1:], w), func(w waitingAlert) bool {
+					late := time.Since(w.since) >= giveUpAfter
+					if late {
+						a.log().Warn("ops alert given up", "key", w.key, "error", err)
+					}
+					return late
+				})
+				if len(a.waiting) > 0 {
+					time.AfterFunc(retryEvery, a.retry)
+				}
+				return
+			}
+		}
+		a.mu.Lock()
+		a.waiting = a.waiting[1:]
+		more = len(a.waiting) > 0 // under the lock: from here the next alert to wait starts a retry of its own
+		a.mu.Unlock()
+	}
 }
 
 // Test sends a labeled test directly to the operations webhook.

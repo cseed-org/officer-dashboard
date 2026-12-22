@@ -26,7 +26,8 @@ export function advancedAttention(status: SetupStatus | null | undefined, sync: 
   const items: AttentionItem[] = [];
   // Without the install status (Approve sign-in changes but not Manage connections) only the sync counts.
   for (const i of status?.integrations ?? []) {
-    if (i.state !== 'error') continue;
+    // The backups step below reports a failing D1 backup.
+    if (i.state !== 'error' || i.key === 'd1-backups') continue;
     items.push({ key: i.key, label: i.label, text: i.detail, href: HREF[i.key] ?? `#${i.key}` });
   }
   for (const step of status?.steps ?? []) {
