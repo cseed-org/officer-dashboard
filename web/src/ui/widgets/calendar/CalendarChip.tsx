@@ -8,7 +8,7 @@ import { Icon } from '../../components/Icon';
 const HUES = ['blue', 'amber', 'teal', 'coral', 'violet', 'green'];
 export const safeHue = (hue?: string) => (HUES.includes(hue ?? '') ? hue! : 'teal');
 const SOURCE_ICONS = ['pen', 'user', 'check', 'wallet'] as const;
-export const sourceIcon = (source?: CalendarFeedSource) => SOURCE_ICONS.find((icon) => icon === source?.icon) ?? 'calendar';
+const sourceIcon = (source?: CalendarFeedSource) => SOURCE_ICONS.find((icon) => icon === source?.icon) ?? 'calendar';
 
 /** A club event that isn't published: shown as a draft, and left out of counts. */
 export const isDraft = (item: CalendarFeedItem) => item.source === 'events' && item.type === 'draft';

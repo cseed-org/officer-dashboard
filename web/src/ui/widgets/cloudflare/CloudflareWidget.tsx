@@ -7,16 +7,8 @@ import { widgetDef, type BlockSize } from "../catalog";
 import { CountUp } from "../../components/kit";
 import WidgetCard, { WidgetEmpty, WidgetState } from "../shell/WidgetCard";
 
-export const cloudflareIds = [
-  "web-analytics",
-  "traffic-security",
-  "performance",
-  "workers-d1",
-  "member-signups",
-];
-type CloudflareState = ReturnType<typeof useApi<"cloudflareWidgets">>;
 /** Detail level by footprint: 1×1 summary, 2×2 principal metrics, 4×2 adds breakdowns. */
-export const detailLevel = (size: BlockSize): "S" | "M" | "L" =>
+const detailLevel = (size: BlockSize): "S" | "M" | "L" =>
   size === "1x1" ? "S" : size.startsWith("4") ? "L" : "M";
 
 const ASIDE: Record<string, string> = {
@@ -125,17 +117,10 @@ export default function CloudflareWidget({
         </div>
       );
     } else {
-      const shown = metrics
-        .filter(
-          ([label]) =>
-            id !== "workers-d1" || size === "L" ||
-            ["Worker requests", "CPU time · p50", "D1 rows read", "D1 rows written"].includes(label),
-        )
-        .slice(0, size === "M" ? 4 : 8);
       body = (
         <>
-          <div class={`metrics${size === "L" && shown.length > 2 ? " metrics--4" : ""}`}>
-            {shown.map(([label, text]) => (
+          <div class="metrics">
+            {metrics.map(([label, text]) => (
               <div class="metric" key={label}>
                 <span class="metric-label">{label}</span>
                 <span class="metric-value">{value(text)}</span>
@@ -182,13 +167,9 @@ function extractMetrics(w: Widget): [string, string, number][] {
             }
           : {
               requests: "Worker requests",
-              errors: "Worker errors",
               cpuTimeP50: "CPU time · p50",
-              readQueries: "D1 read queries",
-              writeQueries: "D1 write queries",
               rowsRead: "D1 rows read",
               rowsWritten: "D1 rows written",
-              databaseSizeBytes: "Largest D1 database",
             };
   const values = new Map<string, number>();
   function walk(v: unknown, path = "") {
@@ -238,8 +219,7 @@ function extractMetrics(w: Widget): [string, string, number][] {
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 function formatMetric(label: string, n: number): string {
-    if (label === "Bandwidth" || label === "Largest D1 database")
-      return formatBytes(n);
+    if (label === "Bandwidth") return formatBytes(n);
     if (label === "LCP · p75" && n >= 1_000_000)
       return (n / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 1 }) + " s";
     if (["LCP · p75", "INP · p75", "CPU time · p50"].includes(label))
