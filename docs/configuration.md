@@ -252,8 +252,7 @@ don't belong in `dashboard.env`.
 | `DOCKER_DEV_AUTH_KEY` | `local-docker-development-only` | Compose-only override for the app's `DEV_AUTH_KEY` and the test runner's `E2E_DEV_AUTH_KEY` |
 | `E2E_DEV_AUTH_KEY` | empty | Playwright's developer-login key for a keyed test deployment |
 | `DEV_ALLOWED_HOSTS` | empty | comma-separated extra hostnames for Astro/Vite's dev server; Compose sets `dashboard` |
-| `INTRO_FRAMES` | empty | output directory for the onboarding intro frame captures |
-| `SHOTS` | – | turns on screenshot capture in the shots tests |
+| `SHOTS` | – | screenshot capture in the browser tests: `1` for every set, or one set's name ([frontend](frontend.md#check-and-test)) |
 | `BENCH_LATENCY` | – | turns on the Go latency-report test |
 
 `GO` and `VERSION` are Make overrides (defaults `go` and `git describe --always --dirty`);
