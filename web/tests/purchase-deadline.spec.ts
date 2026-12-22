@@ -161,7 +161,8 @@ for (const theme of THEMES) {
   });
 }
 
-for (const theme of THEMES) {
+// Position, size and controls are the same in both themes; screenshots are wanted in each.
+for (const theme of SHOTS ? THEMES : THEMES.slice(0, 1)) {
   for (const size of ['4x2', '2x2', '2x1'] as const) {
     test(`calendar at ${size}: no source controls, no overflow, no layout shift when the feed loads · ${theme}`, async ({ page }, info) => {
       const errors = watchErrors(page);

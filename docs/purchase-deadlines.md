@@ -71,8 +71,8 @@ range query and the deadline sort.
   dates allowed, deadline sort and cursor paging, calendar range boundaries (exclusive end,
   single day), status filtering, draft privacy, date stability across time zones, and
   default visibility for every officer.
-- Playwright (`web/tests/purchase-deadline.spec.ts`, phone/tablet/desktop, light and dark):
-  form validation and `min`, list hints and sort, approver calendar chips and popovers, no
+- Playwright (`web/tests/purchase-deadline.spec.ts`, phone/tablet/desktop, light and dark, but the
+  calendar sizes in light only): form validation and `min`, list hints and sort, approver calendar chips and popovers, no
   calendar controls at 4×2/2×2/2×1, no layout shift on load, no overflow, phone month dots,
   inline edit, another officer can't edit, My actions hint, and the overdue state.
   `SHOTS=purchase-deadlines` captures current screenshots for review. The browser clock is fixed at
