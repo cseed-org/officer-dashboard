@@ -2188,7 +2188,9 @@ export const BuildspaceProjectBody = z.object({
  /** Required when creating; a project's cohort never changes. */
  cohortId: Id.optional(),
 });
-export const BuildspaceProject = BuildspaceProjectBody.extend({id: Id, updatedAt: z.number().int(), cohortId: Id, archivedAt: z.number().int().nullable(), lastActivityDate: IsoDate.nullable()});
+export const BuildspaceProject = BuildspaceProjectBody.extend({id: Id, updatedAt: z.number().int(), cohortId: Id, archivedAt: z.number().int().nullable(), lastActivityDate: IsoDate.nullable(),
+ /** Archived builders included, even when the register leaves them out. */
+ builderCount: z.number().int()});
 export type BuildspaceProject = z.infer<typeof BuildspaceProject>;
 export const BuildspacePersonBody = z.object({
  name: z.string().trim().min(1).max(200), memberId: MemberId.nullable().optional(), discordId: DiscordId.nullable().optional(), projectId: Id, joinedOn: IsoDate,
@@ -2202,6 +2204,8 @@ export const BuildspacePerson = BuildspacePersonBody.extend({
  accountId: Id.nullable(), accountStatus: z.enum(['invited', 'active', 'disabled']).nullable(),
  /** Latest project-wide or own activity, retained outside the bounded history page. */
  lastActivityDate: IsoDate.nullable(),
+ /** Own entries only, also those outside the bounded history page. */
+ hasActivity: z.boolean(),
 });
 export type BuildspacePerson = z.infer<typeof BuildspacePerson>;
 export const BuildspaceActivityBody = z.object({

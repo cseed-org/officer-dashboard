@@ -340,9 +340,8 @@ test('a resend says the new link is emailed too, for builders and mentors', asyn
 test('Delete project is off when its activity is on an older history page', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const register = await (await page.request.get('/api/buildspace-launchpad')).json();
-  register.people = register.people.filter((p: { projectId: string }) => p.projectId !== 'bs-moss');
   register.activity = [];
-  register.projects.find((p: { id: string }) => p.id === 'bs-moss').lastActivityDate = '2026-01-05';
+  Object.assign(register.projects.find((p: { id: string }) => p.id === 'bs-moss'), { builderCount: 0, lastActivityDate: '2026-01-05' });
   await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
   await open(page, '/buildspace-launchpad?project=bs-moss');
   await expect(page.locator('[data-lifecycle="delete"]')).toBeDisabled();
@@ -416,4 +415,31 @@ test('a failed invite check says so instead of checking on', async ({ page }) =>
   await page.goto('/launchpad/join?token=abc');
   await expect(page.getByRole('heading', { name: 'We couldn’t check this invite' })).toBeVisible();
   await expect(page.getByText('Checking your invite')).toHaveCount(0);
+});
+
+test('Delete builder is refused at once when their activity is on an older history page', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const register = await (await page.request.get('/api/buildspace-launchpad')).json();
+  register.activity = [];
+  register.people.find((p: { id: string }) => p.id === 'bs-person-02').hasActivity = true;
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
+  await open(page, '/buildspace-launchpad?person=bs-person-02');
+  await page.locator('[data-person-action="lifecycle-delete"]').click();
+  await expect(page.locator('#buildspace-person').getByText('Has activity history: archive instead.')).toBeVisible();
+});
+
+test('a project whose only builder is archived counts them for Delete and Archive', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const register = await (await page.request.get('/api/buildspace-launchpad')).json();
+  register.people = register.people.filter((p: { projectId: string }) => p.projectId !== 'bs-moss');
+  register.activity = [];
+  Object.assign(register.projects.find((p: { id: string }) => p.id === 'bs-moss'), { builderCount: 1, lastActivityDate: null });
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
+  await open(page, '/buildspace-launchpad?project=bs-moss');
+  await expect(page.locator('[data-lifecycle="delete"]')).toBeDisabled();
+  await expect(page.locator('#buildspace-detail').getByText('Has builders: archive it, or delete its builders first.')).toBeVisible();
+  let asked = '';
+  page.once('dialog', (d) => { asked = d.message(); void d.dismiss(); });
+  await page.locator('[data-lifecycle="archive"]').click();
+  expect(asked).toContain('Its builder is archived too');
 });

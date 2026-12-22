@@ -7,7 +7,7 @@
   "server/internal/api/design.go": 1041,
   "server/internal/api/events.go": 1310,
   "server/internal/api/finance.go": 847,
-  "server/internal/api/launchpad.go": 1041,
+  "server/internal/api/launchpad.go": 1037,
   "server/internal/api/officers.go": 970,
   "server/internal/api/portal.go": 1065,
   "server/internal/api/requests.go": 1073,

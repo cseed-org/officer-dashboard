@@ -227,7 +227,7 @@ func (c *Ctx) buildspaceProjectSave() error {
 				return err
 			}
 			before = *old
-			p.CohortID = old.CohortID
+			p.CohortID, p.BuilderCount = old.CohortID, old.BuilderCount
 		} else {
 			// Creating: the named cohort, or the newest active one for older clients.
 			var cohort *store.LaunchpadCohort
@@ -338,6 +338,7 @@ func (c *Ctx) buildspacePersonSave() error {
 		for _, old := range b.People {
 			if old.ID == p.ID {
 				before = old
+				p.HasActivity = old.HasActivity
 				if !has.designation {
 					p.Designation = old.Designation
 				}
@@ -356,12 +357,8 @@ func (c *Ctx) buildspacePersonSave() error {
 				if old.CohortID != p.CohortID {
 					return conflict("Builders cannot move between cohorts")
 				}
-				if old.ProjectID != p.ProjectID {
-					if has, err := q.BuildspacePersonHasActivity(c.Context(), p.ID); err != nil {
-						return err
-					} else if has {
-						return conflict("Builder has activity; moving projects needs a history migration")
-					}
+				if old.ProjectID != p.ProjectID && old.HasActivity {
+					return conflict("Builder has activity; moving projects needs a history migration")
 				}
 			} else if p.DiscordID != nil && old.DiscordID != nil && *p.DiscordID == *old.DiscordID {
 				// A returning builder: the record in an archived cohort lets go of the ID, as in portal onboarding.

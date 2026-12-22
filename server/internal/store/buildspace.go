@@ -21,6 +21,8 @@ type BuildspaceProject struct {
 	ArchivedAt  *int64   `json:"archivedAt"`
 	// Latest visible activity, independent of the bounded history page.
 	LastActivityDate *string `json:"lastActivityDate"`
+	// Archived builders included. Like HasActivity below, it decides whether Delete is allowed.
+	BuilderCount int `json:"builderCount"`
 }
 type BuildspacePerson struct {
 	ID          string  `json:"id"`
@@ -40,6 +42,8 @@ type BuildspacePerson struct {
 	AccountStatus *string `json:"accountStatus"`
 	// Latest visible project-wide or own activity, independent of history paging.
 	LastActivityDate *string `json:"lastActivityDate"`
+	// Own entries only, however old.
+	HasActivity bool `json:"hasActivity"`
 }
 
 // BuildspaceMentor is a roster row: a mentor contact with availability, cap, current load
@@ -246,10 +250,6 @@ func (q *Queries) BuildspaceProjectHasActivity(ctx context.Context, id string) (
 	err = q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM buildspace_launchpad_activity WHERE project_id=?)`, id).Scan(&has)
 	return has, err
 }
-func (q *Queries) BuildspacePersonHasActivity(ctx context.Context, id string) (has bool, err error) {
-	err = q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM buildspace_launchpad_activity WHERE person_id=?)`, id).Scan(&has)
-	return has, err
-}
 
 // BuildspacePersonLastActivity is the builder's LastActivityDate, which BuildspaceRoster leaves out.
 func (q *Queries) BuildspacePersonLastActivity(ctx context.Context, p BuildspacePerson) (date *string, err error) {
@@ -271,10 +271,10 @@ func (q *Queries) buildspace(ctx context.Context, cohortID *string, page *Builds
 	if b.Cohorts, err = q.LaunchpadCohorts(ctx); err != nil {
 		return b, err
 	}
-	err = iter(q.query(ctx, `SELECT id,name,description,track,stage,links,updated_at,cohort_id,archived_at FROM buildspace_launchpad_projects ORDER BY name`)).each(func(rows *sql.Rows) error {
+	err = iter(q.query(ctx, `SELECT p.id,p.name,p.description,p.track,p.stage,p.links,p.updated_at,p.cohort_id,p.archived_at,COALESCE(b.n,0) FROM buildspace_launchpad_projects p LEFT JOIN (SELECT project_id,COUNT(*) n FROM buildspace_launchpad_people GROUP BY project_id) b ON b.project_id=p.id ORDER BY p.name`)).each(func(rows *sql.Rows) error {
 		var p BuildspaceProject
 		var links string
-		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Track, &p.Stage, &links, &p.UpdatedAt, &p.CohortID, &p.ArchivedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Track, &p.Stage, &links, &p.UpdatedAt, &p.CohortID, &p.ArchivedAt, &p.BuilderCount); err != nil {
 			return err
 		}
 		p.MentorIDs = []string{}
@@ -297,10 +297,10 @@ func (q *Queries) buildspace(ctx context.Context, cohortID *string, page *Builds
 	if err != nil {
 		return b, err
 	}
-	err = iter(q.query(ctx, `SELECT b.id,b.name,b.member_id,b.discord_id,b.project_id,b.joined_on,b.cohort_id,b.archived_at,b.designation,b.pronouns,b.bio,b.email,a.id,a.status
+	err = iter(q.query(ctx, `SELECT b.id,b.name,b.member_id,b.discord_id,b.project_id,b.joined_on,b.cohort_id,b.archived_at,b.designation,b.pronouns,b.bio,b.email,a.id,a.status,EXISTS(SELECT 1 FROM buildspace_launchpad_activity WHERE person_id=b.id)
  FROM buildspace_launchpad_people b LEFT JOIN buildspace_launchpad_accounts a ON a.person_id=b.id ORDER BY b.name`)).each(func(rows *sql.Rows) error {
 		var p BuildspacePerson
-		if err := rows.Scan(&p.ID, &p.Name, &p.MemberID, &p.DiscordID, &p.ProjectID, &p.JoinedOn, &p.CohortID, &p.ArchivedAt, &p.Designation, &p.Pronouns, &p.Bio, &p.Email, &p.AccountID, &p.AccountStatus); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.MemberID, &p.DiscordID, &p.ProjectID, &p.JoinedOn, &p.CohortID, &p.ArchivedAt, &p.Designation, &p.Pronouns, &p.Bio, &p.Email, &p.AccountID, &p.AccountStatus, &p.HasActivity); err != nil {
 			return err
 		}
 		b.People = append(b.People, p)

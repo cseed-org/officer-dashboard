@@ -3,7 +3,7 @@
  * rules"). Archive and restore are officer actions; delete is restricted to Manage Launchpad and only for
  * records nothing refers to, so history is never lost by accident. The server re-checks all of it.
  */
-import type { BuildspaceData, BuildspacePerson, BuildspaceProject } from "../../../lib/contracts";
+import type { BuildspacePerson, BuildspaceProject } from "../../../lib/contracts";
 import { api } from "../../../lib/api/client";
 import { errorMessage } from "../../components/states";
 
@@ -19,7 +19,6 @@ export interface LifecycleAction {
 
 export function lifecycleActions(
   target: { kind: "project"; record: BuildspaceProject } | { kind: "person"; record: BuildspacePerson },
-  b: BuildspaceData,
   opts: { canManageLaunchpad: boolean; readOnly: boolean; done: (message: string, closed?: boolean) => void; fail: (message: string) => void },
 ): LifecycleAction[] {
   if (opts.readOnly) return [];
@@ -36,7 +35,7 @@ export function lifecycleActions(
   };
   const out: LifecycleAction[] = [];
   if (kind === "project") {
-    const builders = b.people.filter((p) => p.projectId === id).length;
+    const builders = record.builderCount;
     out.push(
       archived
         ? { label: "Restore project", data: "restore", run: () => void run(() => api("launchpadProjectRestore", { params: { id } }), `${record.name} restored with its builders.`) }
@@ -64,7 +63,6 @@ export function lifecycleActions(
       });
     }
   } else {
-    const history = b.activity.some((a) => a.personId === id);
     out.push(
       archived
         ? { label: "Restore builder", data: "restore", run: () => void run(() => api("launchpadPersonRestore", { params: { id } }), `${record.name} restored.`) }
@@ -78,7 +76,7 @@ export function lifecycleActions(
           },
     );
     if (opts.canManageLaunchpad) {
-      const reason = history ? "Has activity history: archive instead." : undefined;
+      const reason = record.hasActivity ? "Has activity history: archive instead." : undefined;
       out.push({
         label: "Delete builder",
         data: "delete",

@@ -275,3 +275,34 @@ func TestBuildspaceWritesDoNotReadTheHistory(t *testing.T) {
 		}
 	}
 }
+
+// The register says beforehand which deletes the server refuses, archived builders and old entries included.
+func TestBuildspaceRegisterKnowsWhatCanBeDeleted(t *testing.T) {
+	e := newEnv(t)
+	officer, director := e.officer(), e.director()
+	const root = "/api/buildspace-launchpad"
+	for _, id := range []string{"hidden", "empty"} {
+		e.mustOK(e.do("PUT", root+"/projects/"+id, map[string]any{"name": id, "description": "", "track": "Software", "stage": "Building", "links": []string{}, "mentorIds": []string{}}, officer))
+	}
+	for id, project := range map[string]string{"archived": "hidden", "quiet": "bs-moss", "early": "bs-moss"} {
+		e.mustOK(e.do("PUT", root+"/people/"+id, map[string]any{"name": id, "projectId": project, "joinedOn": "2026-01-01"}, officer))
+	}
+	e.mustOK(e.post(root+"/people/archived/archive", nil, officer))
+	e.exec(`INSERT INTO buildspace_launchpad_activity(id,project_id,person_id,kind,date,body,status,source,created_at) VALUES('old','bs-moss','early','weekly','2026-01-05','x','on-track','manual',1),('wide','bs-moss',NULL,'absence','2026-01-05','x','on-track','manual',1)`)
+	b := readBuildspace(t, e)
+	if b.Project("hidden").BuilderCount != 1 || b.Project("empty").BuilderCount != 0 || !b.Person("early").HasActivity || b.Person("quiet").HasActivity {
+		t.Fatalf("hidden %+v, empty %+v, early %+v, quiet %+v", b.Project("hidden"), b.Project("empty"), b.Person("early"), b.Person("quiet"))
+	}
+	status := func(refused bool) int {
+		if refused {
+			return 409
+		}
+		return 200
+	}
+	for _, p := range b.Projects {
+		expectStatus(t, "project "+p.ID, e.do("DELETE", root+"/projects/"+p.ID, nil, director), status(p.BuilderCount > 0 || p.LastActivityDate != nil))
+	}
+	for _, p := range b.People {
+		expectStatus(t, "builder "+p.ID, e.do("DELETE", root+"/people/"+p.ID, nil, director), status(p.HasActivity))
+	}
+}

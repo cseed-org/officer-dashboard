@@ -950,10 +950,8 @@ func (c *Ctx) launchpadProjectDelete() error {
 		if err := activeCohort(b, p.CohortID); err != nil {
 			return err
 		}
-		for _, v := range b.People {
-			if v.ProjectID == p.ID {
-				return conflict("This project still has builders; delete or archive it instead")
-			}
+		if p.BuilderCount > 0 {
+			return conflict("This project still has builders; delete or archive it instead")
 		}
 		if has, err := q.BuildspaceProjectHasActivity(c.Context(), p.ID); err != nil {
 			return err
@@ -1023,9 +1021,7 @@ func (c *Ctx) launchpadPersonDelete() error {
 		if err := activeCohort(b, p.CohortID); err != nil {
 			return err
 		}
-		if has, err := q.BuildspacePersonHasActivity(c.Context(), p.ID); err != nil {
-			return err
-		} else if has {
+		if p.HasActivity {
 			return conflict("This builder has history; archive them instead")
 		}
 		if p.AccountID != nil {
