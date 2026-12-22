@@ -85,7 +85,7 @@ func TestRenamedSettingsStopTheStart(t *testing.T) {
 		id                 = "123456789012345679"
 		ownerMsg           = oldOwner + " is now named " + newOwner + "."
 		rootMsg            = oldRoot + " is now named " + newRoot + "."
-		fix                = " Rename it in dashboard.env and keep the value.\n"
+		fix                = " Rename it in the settings file (dashboard.env, or /etc/officer-dashboard/env under systemd) and keep the value.\n"
 	)
 	managedDir := t.TempDir()
 	if _, err := (managed.Dir{Path: managedDir}).Write(map[string]string{managed.DriveRootFolderID: "saved-root"}); err != nil {

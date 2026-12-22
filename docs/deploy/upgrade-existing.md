@@ -99,13 +99,22 @@ release). The new version no longer knows these old names:
 | `BOOTSTRAP_DIRECTOR_DISCORD_ID` | `BOOTSTRAP_OWNER_DISCORD_ID` |
 | `GOOGLE_DRIVE_FOLDER_ID` | `DRIVE_ROOT_FOLDER_ID` |
 
-1. Look for them in `server/deploy` (without Docker: in `/etc/officer-dashboard/env`):
+1. Look for them. With Docker, in `server/deploy`:
 
    ```sh
-   grep -nE '^(BOOTSTRAP_DIRECTOR_DISCORD_ID|GOOGLE_DRIVE_FOLDER_ID)=.' dashboard.env
+   sudo sh -c '
+   file=dashboard.env
+   grep -nE "^[[:space:]]*(export[[:space:]]+)?(BOOTSTRAP_DIRECTOR_DISCORD_ID|GOOGLE_DRIVE_FOLDER_ID)[[:space:]]*=." "$file"
+   case $? in
+     0) echo "Rename the lines above in $file" ;;
+     1) echo "Nothing to rename in $file" ;;
+     *) echo "NOT CHECKED: could not read $file" ;;
+   esac'
    ```
 
-   *If nothing is printed,* you are done.
+   Without Docker, use `file=/etc/officer-dashboard/env` in the second line.
+
+   *Only if it says `Nothing to rename`,* you are done.
 2. In each line printed, change only the name. If the new name has a value too, delete the old
    line: the new one already counts. The running version knows both names, so nothing needs a restart.
 
@@ -119,6 +128,9 @@ depends on its scripts on the host:
   the database, and the previous version comes back with its data. The Discord alert says that the
   update failed, but not why. That image is not tried again: rename the settings, then run
   `scripts/update --retry`.
+
+Without Docker there is no updater to stop or go back: the dashboard stays down until the settings
+are renamed.
 
 Programs that call the API: the addresses `/api/buildspace…` and `/api/ingest/buildspace` are gone
 (use `/api/buildspace-launchpad…` and `/api/ingest/buildspace-launchpad`), and a write that sends

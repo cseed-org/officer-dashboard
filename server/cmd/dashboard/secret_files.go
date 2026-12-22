@@ -54,8 +54,8 @@ func resolveSettings(getenv func(string) string) (resolved func(string) string, 
 }
 
 // renamedSettings refuses to start while a setting is given only under its old name, which
-// would otherwise be lost silently. scripts/update has the same check and message, so that an
-// update ends before it stops anything.
+// would otherwise be lost silently. scripts/update has the same check, so that an update
+// ends before it stops anything.
 func renamedSettings(getenv func(string) string) error {
 	var renamed []string
 	for _, s := range [][2]string{{"BOOTSTRAP_DIRECTOR_DISCORD_ID", "BOOTSTRAP_OWNER_DISCORD_ID"}, {"GOOGLE_DRIVE_FOLDER_ID", managed.DriveRootFolderID}} {
@@ -66,7 +66,7 @@ func renamedSettings(getenv func(string) string) error {
 	if renamed == nil {
 		return nil
 	}
-	return errors.New(strings.Join(renamed, " ") + " Rename it in dashboard.env and keep the value.")
+	return errors.New(strings.Join(renamed, " ") + " Rename it in the settings file (dashboard.env, or /etc/officer-dashboard/env under systemd) and keep the value.")
 }
 
 // hostSettings resolves the host's own values: the environment and its <KEY>_FILE files.
