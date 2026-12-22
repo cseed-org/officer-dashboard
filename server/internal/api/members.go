@@ -421,9 +421,6 @@ func (c *Ctx) memberUpdate() error {
 	return nil
 }
 
-// Spreadsheet formulas are neutralized in every text cell.
-func csvCell(s string) string { return accounting.CSVCell(s) }
-
 func (c *Ctx) membersExport() error {
 	if _, err := c.can(auth.EditOfficers); err != nil {
 		return err
@@ -466,16 +463,10 @@ func (c *Ctx) membersExport() error {
 	if err = w.Write([]string{"Person ID", "First name", "Last name", "Preferred name", "UW email", "CS email", "Personal email", "Major", "Graduation year", "Campus", "Join date", "Has been officer"}); err != nil {
 		return err
 	}
-	val := func(p *string) string {
-		if p == nil {
-			return ""
-		}
-		return *p
-	}
 	for _, p := range items {
-		row := []string{p.ID, p.FirstName, p.LastName, val(p.PreferredName), val(p.UWEmail), val(p.CSEmail), val(p.PersonalEmail), val(p.Major), val(p.GradYear), val(p.Campus), p.JoinDate, fmt.Sprint(p.HasBeenOfficer == 1)}
+		row := []string{p.ID, p.FirstName, p.LastName, deref(p.PreferredName), deref(p.UWEmail), deref(p.CSEmail), deref(p.PersonalEmail), deref(p.Major), deref(p.GradYear), deref(p.Campus), p.JoinDate, fmt.Sprint(p.HasBeenOfficer == 1)}
 		for i := range row {
-			row[i] = csvCell(row[i])
+			row[i] = accounting.CSVCell(row[i]) // neutralizes spreadsheet formulas
 		}
 		if err = w.Write(row); err != nil {
 			return err

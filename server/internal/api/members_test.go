@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"officerdashboard/internal/accounting"
 	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
@@ -100,7 +101,7 @@ func TestMembersNotConnectedAndCSV(t *testing.T) {
 	expectStatus(t, "skip sync", e.do("POST", "/api/cloudflare/sync", nil, d), 200)
 	expectStatus(t, "write disconnected", e.do("PATCH", "/api/members/p1", map[string]any{"major": "CS", "auditNote": "Correction"}, d), 503)
 	for _, s := range []string{"=1+1", " +1", "-1", "@x", "\tvalue", "\rvalue"} {
-		if !strings.HasPrefix(csvCell(s), "'") {
+		if !strings.HasPrefix(accounting.CSVCell(s), "'") {
 			t.Errorf("unsafe CSV %q", s)
 		}
 	}

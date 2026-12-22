@@ -59,13 +59,7 @@ func (q *Queries) SaveOfficerCalendar(ctx context.Context, c OfficerCalendar) er
 	if err != nil {
 		return err
 	}
-	address := func(v *string) string {
-		if v == nil {
-			return ""
-		}
-		return *v
-	}
-	if current.Active != c.Active || current.Name != c.Name || current.Mode != c.Mode || address(current.Email) != address(c.Email) {
+	if current.Active != c.Active || current.Name != c.Name || current.Mode != c.Mode || deref(current.Email) != deref(c.Email) {
 		c.NextAttempt = 0
 	}
 	return q.Exec(ctx, `INSERT INTO officer_calendars(user_id,google_calendar_id,acl_rule_id,shared_to,name,owner_subject,state,offboarded_at,delete_after,next_attempt_at,attempts) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET google_calendar_id=excluded.google_calendar_id,acl_rule_id=excluded.acl_rule_id,shared_to=excluded.shared_to,name=excluded.name,owner_subject=excluded.owner_subject,state=excluded.state,offboarded_at=excluded.offboarded_at,delete_after=excluded.delete_after,next_attempt_at=excluded.next_attempt_at,attempts=excluded.attempts`, c.UserID, c.GoogleCalendarID, c.ACLRuleID, c.SharedTo, c.CalendarName, c.OwnerSubject, c.State, c.OffboardedAt, c.DeleteAfter, c.NextAttempt, c.Attempts)
