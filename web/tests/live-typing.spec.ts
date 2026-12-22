@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
+import { __test } from '../src/lib/live';
 import { devSignIn, openDialog, watchErrors } from './helpers';
 
 /**
@@ -630,5 +631,47 @@ test('a colleague’s saved description leaves an untouched form with nothing to
     await a.page.request.delete(`/api/events/${ev.id}`);
     await a.ctx.close();
     await b.ctx.close();
+  }
+});
+
+test('no stream opens, or stays open, once the last field is gone; one in use opens once', async () => {
+  let opened = 0;
+  let open = 0;
+  let answer = () => Promise.resolve(new Response(null, { status: 503 }));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') return new Response(null, { status: 204 });
+    opened++;
+    open++;
+    init?.signal?.addEventListener('abort', () => open--);
+    return answer();
+  }) as typeof fetch;
+  const client = new __test.LiveClient('/test/live');
+  try {
+    // The stream failed, and the field goes before the retry (about a second).
+    const failed = client.subscribe('event:1', () => {});
+    await expect.poll(() => client['retryTimer']).toBeTruthy();
+    open = 0;
+    failed();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(opened).toBe(1);
+
+    // The field goes while the stream is opening.
+    answer = () => new Promise(() => {});
+    client.subscribe('event:1', () => {})();
+    expect([opened, open]).toEqual([2, 1]);
+    await expect.poll(() => open, { timeout: 12_000 }).toBe(0);
+
+    // Two fields share one stream, and it outlasts the first to go.
+    const first = client.subscribe('event:1', () => {});
+    const second = client.subscribe('event:2', () => {});
+    first();
+    await new Promise((r) => setTimeout(r, 11_000));
+    expect([opened, open]).toEqual([3, 1]);
+    second();
+    client.close();
+    expect(open).toBe(0);
+  } finally {
+    globalThis.fetch = realFetch;
   }
 });
