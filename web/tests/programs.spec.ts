@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { devLogin, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { shotsDir } from './shots';
 
 /**
  * Programs tab on Buildspace + Launchpad (V0.15): weekly programs with per-session skip/move
@@ -206,7 +207,8 @@ test('programs: the coordinator adds a track', async ({ page }, info) => {
 });
 
 test.describe('programs review screenshots', () => {
-  test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture review screenshots');
+  const dir = shotsDir('programs');
+  test.skip(!dir, 'set SHOTS=1 or SHOTS=programs to capture review screenshots');
   for (const theme of THEMES) {
     test(`programs + tentative events screenshots, ${theme}`, async ({ page }, info) => {
       await useTheme(page, theme);
@@ -219,7 +221,6 @@ test.describe('programs review screenshots', () => {
         });
         const ev = await page.request.post('/api/events', { data: { name: 'Winter social (date TBD)', hostTeamIds: ['team-events'], tentativeFrom: day(14), tentativeTo: day(21) } }).then((r) => r.json());
         eventId = ev.event.id;
-        const dir = '../docs/evidence/programs';
         const shot = async (name: string) => {
           await page.waitForTimeout(500);
           await page.screenshot({ path: `${dir}/programs-${info.project.name}-${theme}-${name}.png`, fullPage: !(await page.locator('dialog[open]').count()) });

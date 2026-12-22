@@ -2,13 +2,16 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { devLogin, devSignIn, openDialog, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { openSection, openSettings, settingsDialog } from './settings-helpers';
 import { columnOverflow, expectStep, ORG, OWNER_EMAIL, restoreInstall, type ClubBefore } from './org-setup-helpers';
+import { shotsDir } from './shots';
+
+const shots = shotsDir('org-setup');
 
 /**
  * Organization setup (/org-setup): the forced, one-time setup of a new install, in five named
  * steps (Organization, Teams, Connections, Review, Invite officers), then team management in
  * Settings. The dev sign-in resets the install to "needs setup" (as=owner with orgsetup=reset,
  * local servers only), and each test puts it back when it ends, pass or fail.
- * SHOTS=1 also runs the dark theme and saves review screenshots to tmp/shots/.
+ * SHOTS=org-setup also runs the dark theme and saves review screenshots (shots.ts).
  */
 test.skip(!ownerLoginAvailable, 'owner dev sign-in needs a local server without DEV_AUTH_KEY');
 
@@ -43,13 +46,13 @@ async function returnInNewBrowser(browser: Browser, check: (page: Page) => Promi
   }
 }
 
-for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
+for (const theme of shots ? THEMES : (['light'] as const)) {
   test(`organization setup: five steps forward, Back from every step, Edit from Review, finish, invite (${theme})`, async ({ page }, info) => {
     test.setTimeout(240_000);
     const shot = async (name: string) => {
-      if (!process.env.SHOTS) return;
+      if (!shots) return;
       await page.waitForTimeout(400);
-      await page.screenshot({ path: `tmp/shots/org-setup-${info.project.name}-${theme}-${name}.png`, fullPage: !(await openDialog(page).count()) });
+      await page.screenshot({ path: `${shots}/org-setup-${info.project.name}-${theme}-${name}.png`, fullPage: !(await openDialog(page).count()) });
     };
     const discordId = `1000000000000099${{ phone: '01', tablet: '02', desktop: '03' }[info.project.name] ?? '09'}`;
     await useTheme(page, theme);
@@ -190,6 +193,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(org).toContainText('America/Chicago');
       await expect(page.locator('[data-org-summary-sign-in]')).toHaveText(OWNER_EMAIL);
       await expect(page.locator('[data-org-summary="teams"]')).toContainText(TEAM_RENAMED);
+      await expect(page.locator('[data-org-summary-connections]')).toBeVisible();
       await expect(page.locator('[data-org-summary-connections]')).toContainText('Discord bot');
       await expect(page.locator('[data-install-steps]')).toBeVisible();
       await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
@@ -284,10 +288,12 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await dialog.locator('[data-invite-school-email]').fill(`sam.lee.${info.project.name}@example.org`);
       await shot('5-invite-dialog');
       await dialog.locator('[data-send-invite]').click();
+      await expect(dialog.locator('[data-invite-link] code')).toBeVisible();
       await expect(dialog.getByText(/The link expires/)).toBeVisible();
       await dialog.getByRole('button', { name: 'Done' }).click();
       // The invitations sent in this setup are listed.
       await expect(page.locator('[data-org-invited]')).toContainText('1 invitation sent');
+      await expect(page.locator('[data-org-invites] tbody tr')).toHaveCount(1);
       const sent = page.locator(`[data-org-invite-row="${discordId}"]`);
       await expect(sent).toContainText('Sam Lee');
       await expect(sent).toContainText(TEAM_RENAMED);
@@ -318,7 +324,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(panel.getByText(`${TEAM_RENAMED} still has 1 invite.`, { exact: false })).toBeVisible();
       await panel.getByLabel('Move them to').selectOption({ label: 'Operations' });
       expect(await columnOverflow(page)).toEqual([]);
-      if (process.env.SHOTS) await settingsDialog(page).screenshot({ path: `tmp/shots/org-setup-${info.project.name}-${theme}-6-settings-teams.png` });
+      if (shots) await settingsDialog(page).screenshot({ path: `${shots}/org-setup-${info.project.name}-${theme}-6-settings-teams.png` });
       await panel.locator('[data-team-remove-confirm]').click();
       await expect(panel.locator('[data-teams-note]')).toHaveText(`Removed ${TEAM_RENAMED}. Its events, and anyone with no other team, moved to Operations.`);
       await expect(panel.locator(`[data-team="${TEAM_RENAMED}"]`)).toHaveCount(0);

@@ -122,7 +122,13 @@ func expandOrgEvent(e store.OrgEvent, from, to string) []store.OrgEvent {
 	}
 	// Include long sessions beginning before the requested range.
 	first := a.Add(-end.Sub(start)).In(loc).Format("2006-01-02")
-	dates := orgcal.Occurrences(start, *e.RRule, first, to)
+	// The range ends at a Pacific midnight: in the series' zone, stop after the local date of
+	// the last instant before it. All-day dates follow the range's own dates.
+	last := to
+	if !e.AllDay {
+		last = b.Add(-time.Nanosecond).In(loc).AddDate(0, 0, 1).Format("2006-01-02")
+	}
+	dates := orgcal.Occurrences(start, *e.RRule, first, last)
 	out := []store.OrgEvent{}
 	for _, t := range dates {
 		excluded := false

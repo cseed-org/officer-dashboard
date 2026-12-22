@@ -58,7 +58,12 @@ jobs:
               --jq '.branch_policies[] | {name, type}' \
               | jq -se '. == [{name: "main", type: "branch"}]' >/dev/null
           fi
-          [[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          if [[ ! "$COMMIT" =~ ^[[:space:]]*([a-f0-9]{40})[[:space:]]*$ ]]; then
+            echo '::error::The commit must be 40 lowercase hex characters: the full SHA of a commit on main.'
+            exit 1
+          fi
+          COMMIT=${BASH_REMATCH[1]}
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
           git merge-base --is-ancestor "$COMMIT" origin/main
           runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main&per_page=100")
           run=$(node scripts/release-image.mjs ci-run <<<"$runs")
@@ -85,6 +90,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Retag the approved immutable source as prod
         env:
+          COMMIT: ${{ steps.ci.outputs.commit }}
           DIGEST: ${{ steps.ci.outputs.digest }}
         run: |
           revision=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Manifest}}' | jq -r '.annotations["org.opencontainers.image.revision"]')

@@ -194,3 +194,13 @@ func TestOrgCalendarPatchEndOnlyFromOccurrence(t *testing.T) {
 		t.Fatal(string(r.Raw))
 	}
 }
+
+// A series over several days keeps its length when its end moves.
+func TestOrgCalendarPatchSeveralDaySeriesKeepsItsLength(t *testing.T) {
+	e := newEnv(t)
+	r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Retreat", "startsAt": "2027-03-05T17:00:00Z", "endsAt": "2027-03-08T01:00:00Z", "rrule": "RRULE:FREQ=WEEKLY"}, e.officer()))
+	r = e.mustOK(e.do("PATCH", "/api/orgcal/events/"+r.str("event", "id"), map[string]any{"startsAt": "2027-03-05T17:00:00Z", "endsAt": "2027-03-08T02:00:00Z"}, e.officer()))
+	if r.str("event", "startsAt") != "2027-03-05T17:00:00Z" || r.str("event", "endsAt") != "2027-03-08T02:00:00Z" {
+		t.Fatal(string(r.Raw))
+	}
+}

@@ -126,7 +126,7 @@ func (q *Queries) InsertAudit(ctx context.Context, a AuditEntry) error {
 
 // AuditFilter selects audit rows, newest first.
 type AuditFilter struct {
-	EntityType string
+	EntityType string // one, or several separated by commas
 	EntityID   string
 	Limit      int
 	// Continue after (created_at, id).
@@ -140,8 +140,11 @@ func (q *Queries) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error
 	var conds []string
 	var args []any
 	if f.EntityType != "" {
-		conds = append(conds, "entity_type = ?")
-		args = append(args, f.EntityType)
+		types := strings.Split(f.EntityType, ",")
+		conds = append(conds, "entity_type IN (?"+strings.Repeat(",?", len(types)-1)+")")
+		for _, t := range types {
+			args = append(args, t)
+		}
 	}
 	if f.EntityID != "" {
 		conds = append(conds, "entity_id = ?")

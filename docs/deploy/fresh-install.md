@@ -275,11 +275,8 @@ approved image, and stores the Discord values. Each command is run twice: first 
 *You should see* a list of `create` lines for `.env`, `dashboard.env`, `backup.env`,
 `prod-image.env` and the `secrets/` folders, then several lines marked `missing`.
 
-**The `missing` lines are expected. Do nothing about them here.** Each comes with
-advice such as "pass --discord-client-id" or "give tunnel-token with `scripts/setup
-host --secret …`", and after writing it says to run `npx wrangler secret put
-BACKUP_BEARER_SECRET`. That advice is for the manual route. On this route, later steps
-fill each one:
+**The `missing` lines are expected.** The host command names the steps that fill
+them. Continue with the guided setup below.
 
 | `missing` line | Filled by |
 | --- | --- |
@@ -874,23 +871,32 @@ line, then go back to [Before you start](#before-you-start-what-the-tool-cannot-
 
 Each [release](https://github.com/cseed-org/officer-dashboard/releases/latest) has
 `officer-dashboard-<version>.tar.gz` under **Downloads**: the same source, scripts and docs
-as the tag, without the screenshot folders. Replace `<version>` with the release number:
+as the tag, without the screenshot folders. The check below needs the GitHub CLI (`gh`), signed in with
+`gh auth login` as the same user; or verify the file on another computer, copy it over
+and run only the `install`, `tar` and `cd` lines.
+Replace `<version>` with the release number:
 
 ```sh
 curl -fLO https://github.com/cseed-org/officer-dashboard/releases/download/v<version>/officer-dashboard-<version>.tar.gz
 curl -fLO https://github.com/cseed-org/officer-dashboard/releases/download/v<version>/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 install -d <install-dir>
-tar -xzf officer-dashboard-<version>.tar.gz --strip-components=1 -C <install-dir>
+gh attestation verify officer-dashboard-<version>.tar.gz --repo cseed-org/officer-dashboard \
+  --signer-workflow cseed-org/officer-dashboard/.github/workflows/release-package.yml &&
+  tar -xzf officer-dashboard-<version>.tar.gz --strip-components=1 -C <install-dir>
 cd <install-dir>/server/deploy
 ```
+
+`sha256sum` only finds a damaged download. The GitHub CLI (`gh`) checks where it was
+built, and nothing is unpacked if that fails; see
+[Verify a download](../releases.md#verify-a-download).
 
 Everything else in this guide is the same. The app updates the same way too: the
 updater pulls the approved image and needs no git checkout. What differs is the
 install directory's own files (Compose files, `scripts/setup`, `scripts/update`,
 these docs): a package has no git history, so `git pull` and `git checkout <tag>`
-do not work there. To refresh them, back up, then unpack the newer package over the
-same directory with the same `tar` command; your `.env`, `prod-image.env` and
+do not work there. To refresh them, back up, then repeat the block above for the newer
+package, verification included, with the same directory; your `.env`, `prod-image.env` and
 secret files are not in the package and stay as they are, but a file a newer
 release removed is left behind. Clone with git instead if you want `git pull`,
 `git status` and exact file removal on the host.

@@ -39,7 +39,7 @@ import time
 
 sys.dont_write_bytecode = True  # never leave __pycache__ in the deploy checkout
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hostlib import PINNED, dotenv, persist, repository, run  # noqa: E402  (shared with scripts/update)
+from hostlib import PINNED, DotenvError, dotenv, persist, repository, run  # noqa: E402  (shared with scripts/update)
 
 SELINUX_ENFORCE = Path('/sys/fs/selinux/enforce')
 DEFAULT_PROJECT = 'officer-dashboard'  # compose.cloudflare.yml: name: ${COMPOSE_PROJECT_NAME:-officer-dashboard}
@@ -433,9 +433,9 @@ def read_secrets(pairs):
             value = getpass.getpass(f'{name} (input hidden): ')
         else:
             try:
-                value = Path(source).read_text()
-            except OSError as error:
-                raise SetupError(f'--secret {name}: cannot read {source}: {error.strerror}') from None
+                value = Path(source).read_text(encoding='utf-8')
+            except (OSError, UnicodeDecodeError) as error:
+                raise SetupError(f'--secret {name}: cannot read {source}: {getattr(error, "strerror", "not UTF-8")}') from None
         value = value.rstrip('\r\n')
         if not value.strip():
             raise SetupError(f'--secret {name}: the value is empty')
@@ -515,9 +515,9 @@ def cmd_preview(deploy, opts, rest):
     token = token_file(deploy, opts.token_file, settings)
     if token:
         try:
-            stdin = token.read_text()
-        except OSError as error:
-            raise SetupError(f'cannot read the Cloudflare token file {token}: {error.strerror}') from None
+            stdin = token.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError) as error:
+            raise SetupError(f'cannot read the Cloudflare token file {token}: {getattr(error, "strerror", "not UTF-8")}') from None
         env.append('CLOUDFLARE_SETUP_TOKEN_FILE=/dev/stdin')
     return container(image, ['--dry-run'] + rest, user=CLOUDFLARED_IDS, caps=[], network=True, mounts=mounts,
                      env=env, stdin=stdin, tty=stdin is None and stdin_is_tty())
@@ -668,19 +668,19 @@ def plain_file(flag, value):
     return path
 
 
-def export_paths(deploy):
+def export_paths(deploy, original):
     """What export needs from the host's side, since it runs at /deploy: the deploy
     directory as the host's absolute paths name it, and CLOUDFLARE_SETUP_TOKEN_FILE resolved
     here (symlinks included) to the file it is, when that lies in the deploy directory, so
     the setup token is left out whatever .env calls it."""
-    flags = []
-    for spelling in dict.fromkeys([str(deploy.resolve()), str(deploy.absolute())]):
-        flags += ['--host-deploy-dir', spelling]
+    # getcwd(), and so a relative path, resolves symbolic links; the shell's $PWD keeps them.
+    names = dict.fromkeys([str(deploy), os.path.abspath(original), os.environ.get('PWD') or str(deploy)])
+    flags = [part for name in names if Path(name).resolve() == deploy for part in ('--host-deploy-dir', name)]
     value = dotenv(deploy / '.env').get('CLOUDFLARE_SETUP_TOKEN_FILE', '').strip()
     if value:
         real = Path(os.path.realpath(deploy / value))
-        if inside(real, deploy) and real != deploy.resolve():
-            flags += ['--exclude', real.relative_to(deploy.resolve()).as_posix()]
+        if inside(real, deploy) and real != deploy:
+            flags += ['--exclude', real.relative_to(deploy).as_posix()]
     return flags
 
 
@@ -708,7 +708,7 @@ def cmd_export(deploy, opts):
         raise SetupError(f'{out} already exists; export never replaces a file. Choose a new name with --out.')
     go = ['export', '--deploy-dir', CONTAINER_DEPLOY, '--out', '-']
     go += ['--to-recipient', opts.to_recipient] if opts.to_recipient else ['--launcher-checked-stderr-tty']
-    go += export_paths(deploy)
+    go += export_paths(deploy, opts.deploy_dir)
     fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     kept = False
     try:
@@ -941,7 +941,7 @@ def update_timer_state():
 def parser():
     p = argparse.ArgumentParser(prog='scripts/setup', allow_abbrev=False,
                                 description='Set up the officer dashboard on this Linux host (run as root).')
-    p.add_argument('--deploy-dir', default=str(Path(__file__).resolve().parents[1] / 'server/deploy'),
+    p.add_argument('--deploy-dir', default=str(Path(os.path.abspath(__file__)).parents[1] / 'server/deploy'),
                    help='the deployment directory (default: server/deploy beside this script)')
     sub = p.add_subparsers(dest='command', required=True)
     c = sub.add_parser('check', allow_abbrev=False, help='check the host prerequisites and image pin')
@@ -1074,7 +1074,7 @@ def main(argv=None):
         if opts.command == 'verify':
             return cmd_verify(deploy, opts)
         return cmd_install_units(deploy, opts)
-    except SetupError as error:
+    except (SetupError, DotenvError) as error:
         print('setup: ' + str(error), file=sys.stderr)
         return 1
     except (subprocess.CalledProcessError, OSError) as error:
