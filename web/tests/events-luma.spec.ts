@@ -110,3 +110,23 @@ test('an event cancelled with No Luma still asks for it to be cancelled in Luma'
   await open(page, '?id=ev-1', answers);
   await expect(page.locator('[data-luma-cancelled]')).toContainText('cancel it in Luma too');
 });
+
+test('refresh and a guest decision move the Registered tile with the Luma card', async ({ page }) => {
+  let registered = 12;
+  const guest = (status: string) => ({ guests: [{ id: 'gst-1', email: 'sam@uw.edu', name: 'Sam Lee', status, registeredAt: '2026-12-01T18:00:00Z', checkedInAt: null, memberId: null }], counts: { registered, approved: registered, pending: status === 'approved' ? 0 : 1, waitlist: 0, declined: 0, checkedIn: 0 } });
+  await open(page, '?id=ev-1', {
+    '/api/events/ev-1': () => detail({ luma: { ...luma, registered } }),
+    '/api/events/ev-1/luma/refresh': () => ({ luma: { ...luma, registered: (registered = 30) } }),
+    '/api/events/ev-1/luma/guests': () => guest('pending_approval'),
+    '/api/events/ev-1/luma/guests/gst-1': () => ((registered = 31), guest('approved')),
+  });
+  const tile = page.locator('section[aria-label="Turnout figures"] .stat-tile').first().locator('.stat-tile-value');
+  const card = page.locator('[data-luma-count]');
+  await expect(tile).toHaveText('12');
+  await page.locator('[data-luma-refresh]').click();
+  await expect(card).toHaveText('30 registered of 40');
+  await expect(tile).toHaveText('30');
+  await page.getByRole('button', { name: 'Approve Sam Lee' }).click();
+  await expect(card).toHaveText('31 registered of 40');
+  await expect(tile).toHaveText('31');
+});

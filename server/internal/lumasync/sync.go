@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"unicode/utf8"
 
 	"officerdashboard/internal/luma"
+	"officerdashboard/internal/lumasync/plus"
 	"officerdashboard/internal/store"
 )
 
@@ -22,6 +24,9 @@ const (
 	retryPush  = 10 * time.Minute
 	passEvery  = time.Minute
 	perPass    = 20
+	// keepHooks is how long a webhook delivery is remembered: far past the 5 minutes a signature
+	// is good for, as Luma may send a delivery again with a new signature.
+	keepHooks = 7 * 24 * time.Hour
 )
 
 // NextCheck is when to read an event again, or zero to stop.
@@ -58,8 +63,13 @@ func (s *Service) run(ctx context.Context) {
 	}
 }
 
-// Pass sends pending Plus changes and reads the statuses that are due.
+// Pass sends pending Plus changes, reads the statuses that are due and forgets old deliveries.
 func (s *Service) Pass(ctx context.Context) {
+	if err := s.d.DB.Write(ctx, func(w *store.Queries) error {
+		return w.Exec(ctx, `DELETE FROM luma_webhook_events WHERE received_at < ?`, s.ms()-keepHooks.Milliseconds())
+	}); err != nil {
+		s.d.Log.Warn("luma: deleting old webhook deliveries failed", "error", err)
+	}
 	plan, err := s.Plan(ctx)
 	if err != nil || plan == PlanNone {
 		return
@@ -97,9 +107,9 @@ func (s *Service) ids(ctx context.Context, query string, args ...any) []string {
 }
 
 // eventOf is the dashboard event as Luma sees it.
-func (s *Service) eventOf(e *store.Event) Event {
+func (s *Service) eventOf(ctx context.Context, e *store.Event) Event {
 	start, end := eventTimes(e)
-	out := Event{ID: e.ID, Name: e.Name, StartsAt: start, EndsAt: end, TimeZone: s.d.TimeZone, Capacity: e.Capacity}
+	out := Event{ID: e.ID, Name: e.Name, StartsAt: start, EndsAt: end, TimeZone: s.d.TimeZone(ctx), Capacity: e.Capacity}
 	if e.Location != nil {
 		out.Location = *e.Location
 	}
@@ -154,7 +164,7 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		return err
 	}
 	p := s.provider(plan)
-	ev := s.eventOf(e)
+	ev := s.eventOf(ctx, e)
 	ev.Created = func(lumaID string) error { return s.saveCreated(ctx, eventID, lumaID) }
 	out := Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
 	if l.lumaID != "" {
@@ -183,9 +193,13 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 	now := s.ms()
 	if err != nil {
 		// Keep the failure (the event shows it) and the attempt time, so the next try waits
-		// retryPush. The write commits; the send error is still returned.
+		// retryPush. A change Luma refuses for good is not tried again: the next save queues it.
+		// The write commits; the send error is still returned.
+		var refused *plus.Error
+		final := errors.Is(err, errBadLink) || errors.As(err, &refused) && refused.Status/100 == 4 && !slices.Contains([]int{401, 403, 408, 429}, refused.Status)
 		werr := s.d.DB.Write(ctx, func(w *store.Queries) error {
-			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ? AND pushed_at = ? AND push_pending = 1`, short(err), now, eventID, claim)
+			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ?, push_pending = ? WHERE event_id = ? AND pushed_at = ? AND push_pending = 1`,
+				short(err), now, boolInt(!final), eventID, claim)
 			return e
 		})
 		return errors.Join(err, werr)
@@ -234,6 +248,14 @@ func (s *Service) saveCreated(ctx context.Context, eventID, lumaID string) error
 
 func short(err error) string {
 	return clip(err.Error(), 300)
+}
+
+// clipChars shortens s to at most n characters, as the dashboard's field limits count.
+func clipChars(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n])
 }
 
 // clip shortens s to at most n bytes without splitting a UTF-8 character.
@@ -306,6 +328,11 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 		if dropped = err != nil || planNow != plan || lkNow != lk; dropped {
 			return nil
 		}
+		// A cancelled event is not read on a schedule and sends no alerts; reopening it queues a read.
+		cancelled := cur.Status == "cancelled"
+		if cancelled {
+			next = nil
+		}
 		db := w.Conn()
 		if serr != nil {
 			_, err := db.ExecContext(ctx, `INSERT INTO luma_status(event_id, checked_at, error, next_check_at) VALUES(?,?,?,?)
@@ -343,7 +370,7 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 				return err
 			}
 		}
-		if !tentative && now.Before(end) {
+		if !tentative && !cancelled && now.Before(end) {
 			var err error
 			fired, err = milestonesHit(ctx, w, eventID, snap, now.UnixMilli())
 			return err
@@ -359,8 +386,14 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 	if gerr != nil {
 		s.d.Log.Warn("luma: guest list unavailable", "event", eventID, "error", gerr)
 	}
-	return serr
+	if serr != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, serr)
+	}
+	return nil
 }
+
+// ErrUnavailable is a status read Luma failed, saved as such: the event shows the last good values.
+var ErrUnavailable = errors.New("luma status unavailable")
 
 // statusTarget is what an event's status is read with: the plan in force, and the page (Free) or
 // the Luma event (Plus). It is ErrOff when there is nothing to read.
