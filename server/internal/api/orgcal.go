@@ -747,7 +747,10 @@ func keepSeriesDate(e *store.OrgEvent, before store.OrgEvent, endOnly bool) {
 	w := a.In(loc)
 	start := time.Date(y, m, d, w.Hour(), w.Minute(), w.Second(), w.Nanosecond(), loc)
 	end := start.Add(b.Sub(a))
-	was, _ := time.Parse(time.RFC3339Nano, *before.EndsAt)
+	was := a
+	if before.EndsAt != nil {
+		was, _ = time.Parse(time.RFC3339Nano, *before.EndsAt)
+	}
 	if endOnly && b.After(a.Add(24*time.Hour)) && was.Before(a.Add(24*time.Hour)) {
 		// Only endsAt sent, taken from a later occurrence: use its time on the series date.
 		// A series of 24 hours or more ends on another day anyway: its endsAt is the series' own.
