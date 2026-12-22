@@ -215,20 +215,16 @@ func (q *Queries) GrantByID(ctx context.Context, id string) (*OAuthGrant, error)
 
 // UserGrants lists a user's live grants (not revoked, refresh token not expired), newest first.
 func (q *Queries) UserGrants(ctx context.Context, userID string, now int64) ([]OAuthGrant, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+grantCols+grantFrom+` WHERE g.user_id = ? AND g.revoked_at IS NULL AND g.refresh_expires_at > ? ORDER BY g.created_at DESC, g.rowid DESC`, userID, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []OAuthGrant
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+grantCols+grantFrom+` WHERE g.user_id = ? AND g.revoked_at IS NULL AND g.refresh_expires_at > ? ORDER BY g.created_at DESC, g.rowid DESC`, userID, now)).each(func(rows *sql.Rows) error {
 		g, err := scanGrant(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *g)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // AdminGrant is safe connection metadata, without token hashes or secrets.
@@ -244,20 +240,14 @@ type AdminGrant struct {
 
 // AllGrants lists every user's live connections, newest first.
 func (q *Queries) AllGrants(ctx context.Context, now int64) ([]AdminGrant, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT g.id, c.name, u.id, u.name, u.avatar_url, g.created_at, g.last_used_at`+grantFrom+` JOIN users u ON u.id = g.user_id WHERE g.revoked_at IS NULL AND g.refresh_expires_at > ? ORDER BY g.created_at DESC, g.rowid DESC`, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []AdminGrant
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT g.id, c.name, u.id, u.name, u.avatar_url, g.created_at, g.last_used_at`+grantFrom+` JOIN users u ON u.id = g.user_id WHERE g.revoked_at IS NULL AND g.refresh_expires_at > ? ORDER BY g.created_at DESC, g.rowid DESC`, now)).each(func(rows *sql.Rows) error {
 		var g AdminGrant
-		if err := rows.Scan(&g.ID, &g.ClientName, &g.UserID, &g.UserName, &g.UserAvatarURL, &g.CreatedAt, &g.LastUsedAt); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&g.ID, &g.ClientName, &g.UserID, &g.UserName, &g.UserAvatarURL, &g.CreatedAt, &g.LastUsedAt)
 		out = append(out, g)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // RotateGrant replaces both tokens of a grant (refresh-token rotation), retaining the
@@ -320,17 +310,11 @@ func (q *Queries) AgentNames(ctx context.Context, ids []string) (map[string]stri
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := q.q.QueryContext(ctx, `SELECT g.id, c.name`+grantFrom+` WHERE g.id IN (SELECT value FROM json_each(?))`, jsonList(ids))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT g.id, c.name`+grantFrom+` WHERE g.id IN (SELECT value FROM json_each(?))`, jsonList(ids))).each(func(rows *sql.Rows) error {
 		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&id, &name)
 		out[id] = name
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
