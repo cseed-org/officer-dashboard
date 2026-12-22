@@ -12,7 +12,7 @@ Someone with **Manage connections**, in the browser, navigates to `GET /api/sett
 This reuses the existing Google OAuth credentials, PKCE and AES-GCM token sealer, with
 separate user-bound state cookies and the full Calendar scope. Register
 `APP_URL/auth/org-google/callback` as an additional Google redirect URI. Status and
-disconnect (**Manage connections** only) retain local data and calendar IDs. Reconnecting the same account reuses
+disconnect (**Manage connections** only) retain local data, calendar IDs and Google's ID of the account (not its email or tokens). Reconnecting the same account reuses
 its calendars, except those deleted in Google, which it creates again; changing accounts creates four new calendars without deleting the old ones.
 The status response adds `needsReconnect` (the org refresh token was revoked: connect again)
 and `lastSyncError` (the last pass failed, a calendar is missing in Google, or a meeting is waiting to be sent again; null when healthy). Connect and disconnect
@@ -40,10 +40,14 @@ subteam references expand against active officer emails when sent. For people, b
 The flag controls Google sendUpdates all/none,
 including cancellation. Requests from a calendar:write service token or an MCP agent default
 to sendInvites:false on create, and an agent update that omits sendInvites turns it off
-unless it changes only `done`. Set `sendInvites:true` explicitly to email guests. Turning it on
+unless it changes only `done`. On Events and Weekly Programs an agent that sends `invitees` must send
+`sendInvites` too while invitation emails are on (else `400`): `true` emails the guests it adds or
+removes, `false` turns the item's invitation emails off, which also silences later changes and
+cancellations until somebody turns it on (its card says so). Set `sendInvites:true` explicitly to email guests. Turning it on
 for a meeting already in Google emails its guests the invitation once, unless they were already
 told everything. Events created directly in Google import with
-sendInvites:false. No Meet link is created.
+sendInvites:false, and as "(No title)" when they have none. Their text may be over the
+dashboard's limits: only text an edit changes has to keep them. No Meet link is created.
 
 Pulls merge Google's attendees into the local invitees: a subteam/user row stays while all of
 its addresses still attend, Google-side additions become email rows and removed addresses are
@@ -110,7 +114,7 @@ a full resync. On a 404 for one of the four calendars (deleted in Google), the p
 the others, `lastSyncError` names it, and the calendars are read every minute until it is back. A 404 can be temporary, so only a
 person has it created again: after **Reconnect** with the same account, the callback checks the four
 calendars and creates those still missing, with their meetings. Guests of meetings that send
-invites are invited again, unless the meeting (a series: its last regular occurrence) is over. Changes made
+invites are invited again, unless the meeting (a series: its last regular or added occurrence) is over. Changes made
 in Google to single occurrences are lost. Internal/External edits/deletes update local records; pending dashboard
 writes win. A queued guest list refresh isn't one: an edit or deletion made in Google meanwhile
 is kept, and the refresh emails nobody about it. Locked calendars never import source changes:
@@ -175,7 +179,8 @@ which is also the fallback for any message Google drops. The status endpoint rep
 `reason` is `off`, `local`, `failing` (Google refused the channel; retried with backoff) or
 `unverified_domain` (Google answered "Unauthorized WebHook callback channel": see
 [Google setup](deploy/google.md#live-updates)). It also reports `quotaLimitedUntil` while
-Google's calendar usage limits hold writes back, and `inbox.lastImportAt`.
+Google's calendar usage limits hold writes back (any of them: every queued change waits an hour,
+its emails too), and `inbox.lastImportAt`.
 
 ## Listing
 

@@ -189,6 +189,45 @@ func TestOrgInboundRefusedAddEndsWithAnotherOfficerAddress(t *testing.T) {
 	}
 }
 
+// The series was announced, then one of its sessions failed: the retry finishes the sessions
+// and emails nobody about the series again.
+func TestOrgProgramSessionFailureAnnouncesTheSeriesOnce(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	original := orgcal.Time{DateTime: "2026-11-24T10:00:00-08:00", TimeZone: "America/Los_Angeles"}
+	f.instances = []orgcal.Event{{ID: "session", Start: original, End: orgcal.Time{DateTime: "2026-11-24T11:00:00-08:00"}, OriginalStartTime: &original, Status: "confirmed"}}
+	program := e.mustOK(e.post("/api/programs", map[string]any{"trackId": "buildspace", "name": "Lab", "weekday": 2, "startTime": "10:00", "durationMin": 60, "startsOn": "2026-11-17", "endsOn": "2026-12-15"}, e.officer())).str("program", "id")
+	id := "program-" + program
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}}, e.officer()))
+	e.srv.WaitBackground()
+	gid := e.orgGoogleID(id)
+	f.mu.Lock()
+	f.onPatch = func(_, patched string) {
+		if patched == gid { // the next write is the session's
+			f.failWith, f.failWithReason, f.onPatch = 503, "backendError", nil
+		}
+	}
+	f.mu.Unlock()
+	f.clear()
+	e.mustOK(e.do("PATCH", "/api/programs/"+program, map[string]any{"location": "Lab 2"}, e.officer()))
+	e.srv.WaitBackground()
+	if n := e.scalar(`SELECT attempts FROM org_cal_outbox WHERE event_id=?`, id); n != int64(1) {
+		t.Fatal("the session did not fail:", n)
+	}
+	if err := e.passAfter(2 * time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	sent := []string{}
+	for _, w := range f.writes("PATCH", gid) {
+		sent = append(sent, w.Query)
+	}
+	if strings.Join(sent, " ") != "sendUpdates=all sendUpdates=none" {
+		t.Error("the series was sent with", sent)
+	}
+	if n := len(f.writes("PATCH", "/events/session")); n != 2 || e.scalar(`SELECT count(*) FROM org_cal_outbox`) != int64(0) {
+		t.Error("the session was not finished:", n)
+	}
+}
+
 func (e *testEnv) saveOrgEvent(ev store.OrgEvent, enqueue bool) error {
 	return e.db.Write(context.Background(), func(q *store.Queries) error { return q.SaveOrgEvent(context.Background(), ev, enqueue) })
 }
