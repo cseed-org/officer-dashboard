@@ -66,7 +66,6 @@ function HostingStats() {
       ) : (
         st && <span>You have not hosted an event yet</span>
       )}
-      <span>Discord messages: coming soon</span>
     </p>
   );
 }

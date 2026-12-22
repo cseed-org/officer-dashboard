@@ -39,20 +39,14 @@ export function PeopleChip({ hue, children, ghost, data }: { hue?: Hue | null; c
 }
 
 /** Avatar, a name button that opens the drawer, and one muted line under it. */
-export function PersonCell({ id, name, avatarUrl, sub, onOpen, href }: { id: string; name: string; avatarUrl?: string | null; sub?: ComponentChildren; onOpen?: () => void; href?: string }) {
+export function PersonCell({ id, name, avatarUrl, sub, onOpen }: { id: string; name: string; avatarUrl?: string | null; sub?: ComponentChildren; onOpen?: () => void }) {
   return (
     <span class="person-cell">
       <Avatar name={name} id={id} src={avatarUrl} />
       <span class="person-cell-text">
-        {href ? (
-          <a class="person-name" href={href}>
-            {name}
-          </a>
-        ) : (
-          <button type="button" class="person-name" onClick={onOpen}>
-            {name}
-          </button>
-        )}
+        <button type="button" class="person-name" onClick={onOpen}>
+          {name}
+        </button>
         {sub && <span class="person-sub">{sub}</span>}
       </span>
     </span>

@@ -8,16 +8,16 @@ import { overlay, pressAnywhere, shellLogo } from './intro-helpers';
  * plays the full V0.12 hello screen over Settings, lands on the real shell logo, and leaves the account
  * and its onboarding state exactly as they were.
  */
-for (const role of ['officer', 'coordinator', 'owner'] as const) {
-  test(`${role}: Tour and intro has "Replay welcome intro"`, async ({ page }) => {
-    test.skip(role === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
+test('Tour and intro has "Replay welcome intro" for every role', async ({ page }) => {
+  for (const role of ['officer', 'coordinator', 'owner'] as const) {
+    if (role === 'owner' && !ownerLoginAvailable) continue; // Requires local owner sign-in
     await devLoginSkipTour(page, role);
     await page.goto('/settings#tour');
-    await expect(settingsPanel(page, 'tour')).toBeVisible();
-    await expect(page.locator('[data-replay-intro]')).toBeVisible();
-    await expect(page.locator('[data-replay-intro]')).toHaveAccessibleName('Replay welcome intro');
-  });
-}
+    await expect(settingsPanel(page, 'tour'), role).toBeVisible();
+    await expect(page.locator('[data-replay-intro]'), role).toBeVisible();
+    await expect(page.locator('[data-replay-intro]'), role).toHaveAccessibleName('Replay welcome intro');
+  }
+});
 
 test('the replay plays the full intro, lands on the shell logo and changes nothing', async ({ page }, info) => {
   await devLoginSkipTour(page, 'officer');

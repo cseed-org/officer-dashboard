@@ -113,3 +113,34 @@ test('the audit log lists a group of records, and a new "What" clears who and ac
   await expect(panel.getByLabel('Action')).toHaveValue('');
   expect(asked.at(-1)?.split(',')).toContain('drive_google_account');
 });
+
+test('the audit log names yesterday on the evening the clocks go back', async ({ page }) => {
+  // 23:30 on November 1, a day of 25 hours.
+  await page.clock.setFixedTime('2026-11-02T07:30:00.000Z');
+  const entry = { id: 'a', actor: { id: 'p', name: 'Priya Shah', avatarUrl: null }, actorTokenName: null, actorAgentName: null, action: 'prefs.updated', entityType: 'user_prefs', entityId: 'p', before: null, after: null, createdAt: '2026-10-31T19:00:00.000Z' };
+  await mockAdvanced(page, 'owner', { overrides: {
+    '/api/me/prefs': { timezoneMode: 'club', timezone: '', effectiveTimezone: 'America/Los_Angeles', widgetLayout: [] },
+    '/api/admin/audit': { items: [entry], nextCursor: null },
+  } });
+  await page.goto('/settings#audit-log');
+  await expect(page.locator('[data-audit-day="Oct 31, 2026"] h3')).toHaveText('Yesterday');
+});
+
+test('the Discord message about a member removal is under Members', async ({ page }) => {
+  await mockAdvanced(page, 'owner', { overrides: { '/api/settings/discord-messages': { messages: [
+    { id: 'member-removal-unfinished', label: 'Member removal not finished', description: 'A member removal isn’t finished.', destination: 'channel', enabled: true, sensitive: true, warning: 'Finish it.' },
+  ] } } });
+  await page.goto('/settings#discord');
+  await expect(page.locator('[data-discord-topic]')).toHaveAttribute('data-discord-topic', 'Members');
+});
+
+test('the Luma key is an owner’s to change; Manage connections still tests it', async ({ page }) => {
+  const settings = { plan: 'plus', effectivePlan: 'plus', planReason: 'chosen', keySaved: true, keySavedAt: 1764612000000, keyFromHost: false, canSaveKey: true, webhookRegistered: false, webhookUrl: 'https://officers.example/api/hooks/luma', updatedAt: null, updatedBy: null };
+  await mockAdvanced(page, 'manager', { overrides: { '/api/settings/luma': { settings } } });
+  await page.goto('/settings#luma');
+  const panel = settingsPanel(page, 'luma');
+  await expect(panel.getByRole('button', { name: 'Test', exact: true })).toBeEnabled();
+  await expect(panel.getByText('Only an owner can change the key.')).toBeVisible();
+  await expect(panel.getByLabel('Luma API key')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Remove key' })).toHaveCount(0);
+});

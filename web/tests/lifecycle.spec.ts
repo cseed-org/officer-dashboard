@@ -56,6 +56,8 @@ test('club purchase: officer submits, an approver approves, records the purchase
   await expect(detail.locator('[data-status-region]')).toBeFocused();
   await expect(badge(page)).toHaveText('Pending');
   await expect(detail.getByText('quote.pdf')).toBeVisible();
+  // 05-finance-022: it never was a draft.
+  await expect(detail.locator('.timeline-title').first()).toHaveText('Created');
   await expect(detail.getByRole('button', { name: /^Approve/ })).toHaveCount(0);
   const url = page.url();
 

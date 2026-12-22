@@ -224,6 +224,99 @@ test('saving a contact says so inside the form', async ({ page }) => {
   }
 });
 
+test('saving a contact keeps what another officer saved meanwhile', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const c = await makeContact(page, unique('Shared'), { org: 'Old org', role: 'Old role' });
+  try {
+    await page.goto(`/contacts?person=${c.id}`);
+    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    const edit = page.locator('#contact-edit');
+    await edit.getByLabel('Organization').fill('New org');
+    expect((await page.request.patch(`/api/contacts/${c.id}`, { data: { role: 'Their role', topics: ['Theirs'] } })).ok()).toBe(true);
+    await edit.getByRole('button', { name: 'Save contact' }).click();
+    await expect(edit.getByRole('status')).toHaveText('Contact saved.');
+    await expect(edit.getByLabel('Role')).toHaveValue('Their role');
+    const { contact } = await (await page.request.get(`/api/contacts/${c.id}`)).json();
+    expect(contact).toMatchObject({ org: 'New org', role: 'Their role', topics: ['Theirs'] });
+
+    // The same with outreach logged in between: from the edit form, and before it opens.
+    const theySave = async (role: string) => expect((await page.request.patch(`/api/contacts/${c.id}`, { data: { role } })).ok()).toBe(true);
+    const logOutreach = async (from: Locator) => {
+      await from.locator('[data-person-action="log-outreach"]').click();
+      await page.locator('#outreach').getByRole('button', { name: 'Save outreach' }).click();
+      await expect(page.locator('#outreach')).toBeHidden();
+    };
+    const savedAs = async (org: string, role: string) => {
+      await edit.getByRole('button', { name: 'Save contact' }).click();
+      await expect(edit.getByRole('status')).toHaveText('Contact saved.');
+      expect((await (await page.request.get(`/api/contacts/${c.id}`)).json()).contact).toMatchObject({ org, role });
+    };
+    await edit.getByLabel('Organization').fill('Org 2');
+    await theySave('Role 2');
+    await logOutreach(edit);
+    await savedAs('Org 2', 'Role 2');
+    await page.goto(`/contacts?person=${c.id}`);
+    await expect(page.locator('#contact').getByRole('tab', { name: 'Edit' })).toBeVisible();
+    await theySave('Role 3');
+    await logOutreach(page.locator('#contact'));
+    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await edit.getByLabel('Organization').fill('Org 3');
+    await savedAs('Org 3', 'Role 3');
+  } finally {
+    await removeContact(page, c.id);
+  }
+});
+
+test('Load more events keeps the events already listed, while loading and after a failure', async ({ page }) => {
+  await devLogin(page, 'officer');
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let failed = false;
+  await page.route((url) => url.pathname === '/api/events', async (route) => {
+    const more = new URL(route.request().url()).searchParams.has('cursor');
+    if (more && !failed) {
+      await held;
+      failed = true;
+      return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server had a problem.' } } });
+    }
+    const data = await (await route.fetch({ url: route.request().url().replace(/&cursor=[^&]*/, '') })).json();
+    const event = { ...data.items[0], id: more ? 'ev-page-2' : 'ev-page-1', name: more ? 'Second page' : 'First page' };
+    return route.fulfill({ json: { ...data, items: [event], nextCursor: more ? null : 'next' } });
+  });
+  await page.goto('/contacts?new=1');
+  const form = page.locator('#contact-new');
+  await form.getByRole('button', { name: /^History with us/ }).click();
+  const first = form.getByRole('checkbox', { name: /^First page/ });
+  await first.check();
+  const more = form.getByRole('button', { name: 'Load more events' });
+  await more.click();
+  await expect(form.getByText('Loading events…')).toBeVisible();
+  await expect(first).toBeChecked();
+  await expect(more).toBeFocused();
+  release();
+  await expect(form.getByText('The server had a problem.')).toBeVisible();
+  await expect(first).toBeChecked();
+  await form.getByRole('button', { name: 'Try again' }).click();
+  await expect(form.getByRole('checkbox', { name: /^Second page/ })).toBeVisible();
+  await expect(first).toBeChecked();
+});
+
+test('a contact that fails to load can be tried again', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const c = await makeContact(page, unique('Retry'));
+  try {
+    await broken(page, `**/api/contacts/${c.id}`, 'GET');
+    await page.goto(`/contacts?person=${c.id}`);
+    const again = page.locator('#contact').getByRole('button', { name: 'Try again' });
+    await expect(again).toBeVisible();
+    await page.unroute(`**/api/contacts/${c.id}`);
+    await again.click();
+    await expect(page.locator('#contact').getByRole('heading', { level: 2, name: c.name })).toBeVisible();
+  } finally {
+    await removeContact(page, c.id);
+  }
+});
+
 test('an officer invite asks before a search result takes it, and waits while it is sent', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
@@ -396,6 +489,9 @@ test('after a search result and Keep editing, typing goes on where it was', asyn
     await settle(page);
     await open();
     const field = at();
+    // An opening form focuses its heading, and again in the next frame, before anybody can see the form.
+    if (form !== 'Manage') await expect(page.locator('dialog[open] h2:focus')).toHaveCount(1);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
     await field.fill('');
     await field.pressSequentially('One three');
     for (let i = 0; i < 'three'.length; i++) await page.keyboard.press('ArrowLeft');

@@ -260,7 +260,7 @@ func (s *Server) driveRevoked(ctx context.Context, subject string, connectedAt i
 		return
 	}
 	if changed {
-		s.log.Warn("Google refused the Drive refresh token; Drive is disconnected until an owner reconnects it")
+		s.log.Warn("Google refused the Drive refresh token; Drive is disconnected until someone with Manage connections reconnects it")
 		s.cfg.Alerts.Alert(ctx, "drive-revoked", "Google Drive access was revoked or expired. Uploads are paused until someone with Manage connections reconnects it in Setup.")
 	}
 }
@@ -279,6 +279,11 @@ func (s *Server) Drive(ctx context.Context) (*files.Drive, error) {
 	}
 	if d, ok := st.(*files.Drive); ok {
 		return d, nil
+	}
+	if a, err := s.driveAccount(ctx); err != nil {
+		return nil, err
+	} else if a != nil && a.RevokedAt != nil {
+		return nil, files.ErrReconnect
 	}
 	return nil, files.ErrNotConnected
 }
@@ -337,7 +342,12 @@ func kindOf(st files.Store) string {
 func (s *Server) storedFile(ctx context.Context, storage, key string) (*files.File, error) {
 	sts := s.storesFor(ctx, storage)
 	if len(sts) == 0 {
-		return nil, files.ErrUnavailable
+		if storage == "drive" {
+			if _, err := s.Drive(ctx); err != nil {
+				return nil, err
+			}
+		}
+		return nil, fail(503, "not_configured", "The place this file was stored in is no longer set up. Ask an owner to set it up again.")
 	}
 	for _, st := range sts {
 		if f, err := st.Get(ctx, key); f != nil || err != nil {

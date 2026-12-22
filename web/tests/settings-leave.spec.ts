@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { devLoginSkipTour, ownerLoginAvailable, settle } from './helpers';
-import { openSettings, settingsDialog, settingsPanel } from './settings-helpers';
+import { drawn, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
 /**
  * Leaving the Settings pop-up (ui/settings/SettingsDialog.tsx, ui/shell/SettingsHost.tsx): while a
@@ -39,7 +39,7 @@ async function watchSaved(page: Page) {
     new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
   });
   return async () => {
-    await page.waitForTimeout(400);
+    await drawn(page);
     return page.evaluate(() => (window as unknown as { saved: boolean }).saved);
   };
 }
@@ -57,10 +57,7 @@ test.describe('while saving', () => {
     await expect(bar(page)).toContainText('Saving…');
     // Save is off while it runs, so the focus it had moves to the panel's title.
     await expect(dialog.locator('#st-title')).toBeFocused();
-    for (let i = 0; i < 3; i++) {
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(100);
-    }
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('alert').first()).toContainText('Request failed');
     await expect(dialog.getByLabel('Club location')).toHaveValue('Somewhere else');
@@ -405,7 +402,6 @@ test('after a click outside the focus is back on the gear', async ({ page }) => 
   await expect(settingsDialog(page)).toBeVisible();
   await page.mouse.click(5, 5);
   await expect(settingsDialog(page)).toHaveCount(0);
-  await page.waitForTimeout(100);
   await expect(page.locator('[data-nav="settings"]')).toBeFocused();
 });
 
@@ -649,7 +645,7 @@ test.describe('while it is being created', () => {
     await page.keyboard.press('Escape');
     await page.goBack();
     if (!phone(page)) await page.mouse.click(5, 5);
-    await page.waitForTimeout(200);
+    await drawn(page);
     await expect(inner(page)).toBeVisible();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await expect(page).toHaveURL(/\/members$/);
