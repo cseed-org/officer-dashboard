@@ -119,17 +119,6 @@ func (q *Queries) SaveTimezonePref(ctx context.Context, userID string, p Timezon
 
 // EffectiveTimezone falls back to the club location until an automatic zone is detected.
 func (q *Queries) EffectiveTimezone(ctx context.Context, userID string) (*time.Location, error) {
-	s, err := q.ClubSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	p, err := q.TimezonePref(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	zone := s.ClubTimezone
-	if p.Mode != "club" && p.Zone != "" {
-		zone = p.Zone
-	}
-	return time.LoadLocation(zone)
+	p, err := q.UserPrefs(ctx, userID)
+	return p.Effective, err
 }

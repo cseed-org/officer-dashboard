@@ -135,7 +135,7 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", e.Path, pathless(err))
+			return nil, fmt.Errorf("%s: %w", e.Path, hostfiles.Pathless(err))
 		}
 		got, ownerErr := o.Owner(full)
 		same := func(what string) string {
@@ -161,7 +161,7 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 				continue
 			}
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", e.Path, pathless(err))
+				return nil, fmt.Errorf("%s: %w", e.Path, hostfiles.Pathless(err))
 			}
 			kind, detail := compare(e, here, b.files[e.Path])
 			if e.Path == ".env" {
@@ -190,7 +190,7 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 		}
 		entries, err := os.ReadDir(full)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", rel, pathless(err))
+			return nil, fmt.Errorf("%s: %w", rel, hostfiles.Pathless(err))
 		}
 		for _, d := range entries {
 			if tempName.MatchString(d.Name()) {
@@ -354,7 +354,7 @@ func (p *ImportPlan) Apply() error {
 		if s.dir {
 			info, err := os.Lstat(full)
 			if err != nil {
-				return fail(fmt.Errorf("%s: %w", s.rel, pathless(err)))
+				return fail(fmt.Errorf("%s: %w", s.rel, hostfiles.Pathless(err)))
 			}
 			p.seen[s.rel] = seenDir{info: info, ids: s.ids}
 		}

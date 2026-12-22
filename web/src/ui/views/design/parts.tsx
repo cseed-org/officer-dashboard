@@ -3,6 +3,7 @@ import type { DesignRequestItem, DesignStage, DesignType } from '../../../lib/co
 import { pacificParts } from '../../../lib/calendar';
 import { dueState, dueText, STAGE_HUE, STAGE_LABEL, TYPE_HUE, TYPE_LABEL } from '../../../lib/design';
 import { fmtShort } from '../../../lib/format';
+import { plainClick } from '../../../lib/nav';
 import { href } from '../../../lib/routes';
 import { Icon, type IconName } from '../../components/Icon';
 import { Badge } from '../../components/kit';
@@ -75,7 +76,7 @@ export function requestLink(id: string, onOpen: (id: string) => void) {
   return {
     href: href.designRequest(id),
     onClick: (e: MouseEvent) => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!plainClick(e)) return;
       e.preventDefault();
       onOpen(id);
     },

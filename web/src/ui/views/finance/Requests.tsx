@@ -61,7 +61,7 @@ function StatRowFor({ pending, approved, awaiting, canApprove, loading, budget }
       <StatRow
         label="Requests summary"
         tiles={[
-          { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'Awaiting approval', alert: pending > 0 && canApprove, loading, href: '/finance?status=pending' },
+          { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'Awaiting approval', alert: pending > 0 && canApprove, loading, href: href.requests({ status: 'pending' }) },
           { label: 'Approved', icon: 'check', hue: 'green', value: approved, sub: 'Being bought or delivered', loading },
           { label: 'Awaiting payment', icon: 'wallet', hue: 'teal', value: awaiting, sub: 'Reimbursement due', loading },
           { label: 'Spend vs budget', icon: 'pie', hue: 'green', ...spend, alert: used !== null && used > 1, loading: budget.kind === 'loading' },
@@ -192,15 +192,11 @@ export function Requests({ canApprove, tick, fy, fyFailed, onRetryFy }: { canApp
   const n = (...k: PurchaseStatus[]) => k.reduce((a, st) => a + (counts[st] ?? 0), 0);
   const loading = state.status === 'loading';
   const scopeSet = scope !== (canApprove ? 'all' : 'mine');
-  /** The order is no filter, so it stays. */
-  const clearFilters = () => {
-    setQ('');
-    setParams({ status: null, scope: null }, { replace: true });
-  };
-  const clear = () => {
-    setParams({ status: null, sort: null }, { replace: true });
+  /** The order is no filter, so it stays, except where it may be why nothing matches. */
+  const clearFilters = (order = false) => {
     setQ('');
     setDebounced('');
+    setParams({ status: null, scope: null, ...(order && { sort: null }) }, { replace: true });
   };
   return (
     <div class="tidy">
@@ -244,12 +240,12 @@ export function Requests({ canApprove, tick, fy, fyFailed, onRetryFy }: { canApp
                 <div class="fin-none" data-state="empty">
                   <p>No requests match.</p>
                   {sort === 'deadline' && <p class="tidy-note">This order lists only requests with a needed-by date.</p>}
-                  <button type="button" class="btn btn--small" onClick={clear}>
+                  <button type="button" class="btn btn--small" onClick={() => clearFilters(true)}>
                     Clear filters
                   </button>
                 </div>
               ) : scope === 'mine' ? (
-                <Empty title="You haven't asked for anything yet" action={<a class="btn btn--primary" href="/finance?new=1">New request</a>}>
+                <Empty title="You haven't asked for anything yet" action={<a class="btn btn--primary" href={href.newRequest()}>New request</a>}>
                   Need supplies, food or a reimbursement? Submit a request for review.
                 </Empty>
               ) : (

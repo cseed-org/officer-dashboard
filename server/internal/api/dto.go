@@ -60,6 +60,29 @@ type EventListItem struct {
 	HostOfficers []UserSummary  `json:"hostOfficers"`
 }
 
+// RatedEvent is an event and its check-in rate.
+type RatedEvent struct {
+	Name string  `json:"name"`
+	Rate float64 `json:"rate"`
+}
+
+// bestAndLow are the events with the highest and the lowest check-in rate; nil when none has a rate.
+func bestAndLow(events []EventListItem) (best, low *RatedEvent) {
+	for _, e := range events {
+		r := e.Metrics.CheckInRate
+		if r == nil {
+			continue
+		}
+		if best == nil || *r > best.Rate {
+			best = &RatedEvent{e.Name, *r}
+		}
+		if low == nil || *r < low.Rate {
+			low = &RatedEvent{e.Name, *r}
+		}
+	}
+	return best, low
+}
+
 type SubteamBrief struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

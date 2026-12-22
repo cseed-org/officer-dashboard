@@ -1,11 +1,13 @@
 import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
-import { devSignIn, openDialog, watchErrors } from './helpers';
+import { __test } from '../src/lib/live';
+import { devLogin, devSignIn, editEvent, isPhone, makeEvent, openDialog, watchErrors } from './helpers';
 
 /**
  * The Notion-style editor in a real browser, and live typing between two officers in two
- * browser contexts: an event description and a contact's notes. See docs/live-typing.md.
+ * browser contexts: an event description and a contact's notes. The line handle, in the event form, comes last.
+ * See docs/live-typing.md.
  */
-test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop' && !info.tags.includes(`@${info.project.name}`), 'Two browser contexts, once, at desktop size.'));
+test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop' && !info.tags.includes(`@${info.project.name}`), 'Once, at desktop size, unless tagged.'));
 
 const tag = () => Date.now().toString(36);
 
@@ -19,12 +21,6 @@ async function officer(browser: Browser, as: 'coordinator' | 'officer') {
 
 /** The ready editor inside a field (it loads lazily; until then the field shows plain text). */
 const editorIn = (scope: ReturnType<Page['locator']>, label: RegExp | string) => scope.getByRole('textbox', { name: label });
-
-async function newEvent(page: Page) {
-  const r = await page.request.post('/api/events', { data: { name: `Live typing ${tag()}`, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
-  expect(r.ok(), `create event → ${r.status()}`).toBe(true);
-  return (await r.json()).event as { id: string };
-}
 
 async function newContact(page: Page) {
   const r = await page.request.post('/api/contacts', { data: { name: `Live typing ${tag()}`, type: 'speaker' } });
@@ -101,7 +97,7 @@ test('the editor turns Markdown shortcuts, the slash menu and pasted Markdown in
 test('a draft typed while the record join is pending reaches the other officer', async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');
-  const ev = await newEvent(a.page);
+  const ev = await makeEvent(a.page);
   const errors = watchErrors(a.page);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -135,7 +131,7 @@ test('a draft typed while the record join is pending reaches the other officer',
 test('two officers see each other type in an event description and in contact notes, and the later save asks first', async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');
-  const ev = await newEvent(a.page);
+  const ev = await makeEvent(a.page);
   const c = await newContact(a.page);
   try {
     // 1. Event description: A edits, B reads the event page.
@@ -572,7 +568,7 @@ test('create-only fields show who is typing, but saving one never asks or replac
 
 test('near the bottom of the screen the slash menu opens above the caret, fits, and keeps the pick in view', { tag: '@phone' }, async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
-  const ev = await newEvent(a.page);
+  const ev = await makeEvent(a.page);
   try {
     await a.page.goto(`/events?edit=${ev.id}`);
     const desc = editorIn(openDialog(a.page), /^Description/);
@@ -613,7 +609,7 @@ test('near the bottom of the screen the slash menu opens above the caret, fits, 
 test('a colleague’s saved description leaves an untouched form with nothing to ask about', async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');
-  const ev = await newEvent(a.page);
+  const ev = await makeEvent(a.page);
   try {
     for (const p of [a.page, b.page]) {
       await p.goto(`/events?edit=${ev.id}`);
@@ -630,5 +626,295 @@ test('a colleague’s saved description leaves an untouched form with nothing to
     await a.page.request.delete(`/api/events/${ev.id}`);
     await a.ctx.close();
     await b.ctx.close();
+  }
+});
+
+test('a warning about a colleague’s save goes once a newer save settles it, and stays while it is open', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  try {
+    for (const p of [a.page, b.page]) {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openContactEditor(p);
+      await expect(editorIn(openDialog(p), 'General notes')).toHaveAttribute('contenteditable', 'true');
+    }
+    const aNotes = editorIn(openDialog(a.page), 'General notes');
+    const warning = openDialog(a.page).getByText('saved a newer version while you were editing');
+    const aSave = openDialog(a.page).getByRole('button', { name: 'Save contact' });
+    const bSaves = async (text: string) => {
+      const read = a.page.waitForResponse((r) => r.url().endsWith(`/api/contacts/${c.id}`) && r.request().method() === 'GET');
+      await editorIn(openDialog(b.page), 'General notes').fill(text);
+      await openDialog(b.page).getByRole('button', { name: 'Save contact' }).click();
+      await (await read).finished();
+    };
+    await aNotes.fill('Bring a mic');
+    await bSaves('Bring a lamp');
+    await expect(warning).toBeVisible();
+    // Another save that still differs: the warning and A's text stay.
+    await bSaves('Bring a chair');
+    await a.page.waitForTimeout(200);
+    await expect(warning).toBeVisible();
+    await expect(aNotes).toHaveText('Bring a mic');
+    // The same text as A's: nothing left to ask.
+    await bSaves('Bring a mic');
+    await expect(warning).toHaveCount(0);
+    await expect(aNotes).toHaveText('Bring a mic');
+
+    // Open again: saving asks, about the newest save, and neither text is lost.
+    await aNotes.fill('Bring two mics');
+    await bSaves('Bring a lamp');
+    await bSaves('Bring a chair');
+    await a.page.waitForTimeout(200);
+    await expect(warning).toBeVisible();
+    await aSave.click();
+    await expect(openDialog(a.page).getByRole('alertdialog')).toBeVisible();
+    expect((await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.notes).toBe('Bring a chair');
+    await expect(aNotes).toHaveText('Bring two mics');
+    await openDialog(a.page).getByRole('button', { name: 'Take theirs' }).click();
+    await expect(aNotes).toHaveText('Bring a chair');
+  } finally {
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('no stream opens, or stays open, once the last field is gone; one in use opens once', async () => {
+  let opened = 0;
+  let open = 0;
+  let answer = () => Promise.resolve(new Response(null, { status: 503 }));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') return new Response(null, { status: 204 });
+    opened++;
+    open++;
+    init?.signal?.addEventListener('abort', () => open--);
+    return answer();
+  }) as typeof fetch;
+  const client = new __test.LiveClient('/test/live');
+  try {
+    // The stream failed, and the field goes before the retry (about a second).
+    const failed = client.subscribe('event:1', () => {});
+    await expect.poll(() => client['retryTimer']).toBeTruthy();
+    open = 0;
+    failed();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(opened).toBe(1);
+
+    // The field goes while the stream is opening.
+    answer = () => new Promise(() => {});
+    client.subscribe('event:1', () => {})();
+    expect([opened, open]).toEqual([2, 1]);
+    await expect.poll(() => open, { timeout: 12_000 }).toBe(0);
+
+    // Two fields share one stream, and it outlasts the first to go.
+    const first = client.subscribe('event:1', () => {});
+    const second = client.subscribe('event:2', () => {});
+    first();
+    await new Promise((r) => setTimeout(r, 11_000));
+    expect([opened, open]).toEqual([3, 1]);
+    second();
+    client.close();
+    expect(open).toBe(0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+const editor = (page: Page) => page.locator('dialog#editor');
+const THREE = 'First line\n\nSecond line\n\nThird line';
+const lines = (page: Page) => editor(page).locator('.rt-doc').evaluate((d) => [...d.children].map((c) => `${c.tagName.toLowerCase()}:${c.textContent}`));
+const grip = (page: Page) => editor(page).getByRole('button', { name: 'Line options' });
+
+test('the line handle: a menu to move, copy, change or delete a line, and Alt+arrows', { tag: ['@phone', '@tablet'] }, async ({ page }) => {
+  const errors = watchErrors(page);
+  await devLogin(page, 'coordinator');
+  const ev = await makeEvent(page, { description: THREE });
+  try {
+    await editEvent(page, ev.id);
+    const second = editor(page).locator('.rt-doc p', { hasText: 'Second line' });
+    await second.click();
+    await page.keyboard.press('Alt+ArrowUp');
+    expect(await lines(page)).toEqual(['p:Second line', 'p:First line', 'p:Third line']);
+    await page.keyboard.press('Alt+ArrowDown');
+    expect(await lines(page)).toEqual(['p:First line', 'p:Second line', 'p:Third line']);
+
+    // Tab goes from the text to the handle of the line the cursor is on.
+    await page.keyboard.press('Tab');
+    await expect(grip(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu', { name: 'Line options' });
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await menu.getByRole('menuitem', { name: 'Duplicate' }).click();
+    expect(await lines(page)).toEqual(['p:First line', 'p:Second line', 'p:Second line', 'p:Third line']);
+
+    const pick = async (line: string, item: string) => {
+      await editor(page).locator('.rt-doc > *', { hasText: line }).last().click();
+      await grip(page).click();
+      await menu.getByRole('menuitem', { name: item, exact: true }).click();
+    };
+    await pick('Second line', 'Delete');
+    expect(await lines(page)).toEqual(['p:First line', 'p:Second line', 'p:Third line']);
+    await pick('First line', 'Heading 2');
+    await pick('Third line', 'Bulleted list');
+    expect(await lines(page)).toEqual(['h2:First line', 'p:Second line', 'ul:Third line']);
+    await pick('Third line', 'Text');
+    expect(await lines(page)).toEqual(['h2:First line', 'p:Second line', 'p:Third line']);
+
+    // Escape closes the menu, not the form.
+    await second.click();
+    await grip(page).click();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(editor(page)).toBeVisible();
+
+    await editor(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(editor(page).locator('#ev-saved')).toContainText('Changes saved');
+    expect((await (await page.request.get(`/api/events/${ev.id}`)).json()).event.description).toBe('## First line\n\nSecond line\n\nThird line');
+    expect(errors).toEqual([]);
+  } finally {
+    await page.request.delete(`/api/events/${ev.id}`);
+  }
+});
+
+test('the line menu follows its handle when the form scrolls or the window changes, and closes once the handle is out of view', { tag: ['@phone', '@tablet'] }, async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await makeEvent(page, { description: Array.from({ length: 70 }, (_, i) => `Line number ${i + 1}`).join('\n\n') });
+  try {
+    await editEvent(page, ev.id);
+    const body = editor(page).locator('.drawer-body');
+    const line = editor(page).locator('.rt-doc p', { hasText: 'Line number 8' });
+    await line.evaluate((p) => p.scrollIntoView({ block: 'center' }));
+    await line.click();
+    await grip(page).click();
+    const menu = page.getByRole('menu', { name: 'Line options' });
+    await expect(menu).toBeVisible();
+    // A phone scrolls a little after a tap, and its keyboard going away resizes the window.
+    const before = (await grip(page).boundingBox())!;
+    await body.evaluate((b) => b.scrollBy(0, 12));
+    await expect.poll(async () => Math.round((await grip(page).boundingBox())!.y)).toBe(Math.round(before.y) - 12);
+    await page.evaluate(() => dispatchEvent(new Event('resize')));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await expect(menu).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    await body.evaluate((b) => b.scrollTo(0, b.scrollHeight));
+    await expect(menu).toHaveCount(0);
+  } finally {
+    await page.request.delete(`/api/events/${ev.id}`);
+  }
+});
+
+test('dragging the handle moves a line, and a list item keeps its list', { tag: '@tablet' }, async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await makeEvent(page, { description: 'Intro\n\n- one\n- two\n- three\n\nOutro' });
+  try {
+    await editEvent(page, ev.id);
+    const doc = editor(page).locator('.rt-doc');
+    await doc.locator('li', { hasText: 'three' }).hover();
+    const from = (await grip(page).boundingBox())!;
+    const to = (await doc.locator('li', { hasText: 'one' }).boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 40, to.y + 2, { steps: 8 });
+    await expect(editor(page).locator('.rt-drop')).toBeVisible();
+    await expect(page.locator('.rt-ghost')).toContainText('three');
+    await page.mouse.up();
+    await expect(page.locator('.rt-ghost')).toHaveCount(0);
+    await expect(doc.locator('li')).toHaveText(['three', 'one', 'two']);
+
+    // Escape while dragging puts it back.
+    await doc.locator('p', { hasText: 'Outro' }).hover();
+    const outro = (await grip(page).boundingBox())!;
+    await page.mouse.move(outro.x + 4, outro.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(outro.x + 60, outro.y - 120, { steps: 6 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await lines(page)).toEqual(['p:Intro', 'ul:threeonetwo', 'p:Outro']);
+    await expect(editor(page)).toBeVisible();
+  } finally {
+    await page.request.delete(`/api/events/${ev.id}`);
+  }
+});
+
+test('in the notes, the link keys link the selected text and do not open search', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await makeEvent(page, { description: 'Snacks' });
+  try {
+    await editEvent(page, ev.id);
+    const asked: string[] = [];
+    page.on('dialog', (d) => { asked.push(d.type()); void d.accept('https://example.org/menu'); });
+    const notes = editor(page).locator('.rt-doc');
+    await notes.click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+k');
+    await expect(notes.getByRole('link', { name: 'Snacks' })).toHaveAttribute('href', 'https://example.org/menu');
+    expect(asked).toEqual(['prompt']);
+    await expect(page.getByRole('combobox', { name: /^Search requests/ })).toBeHidden();
+    // With nothing selected they are the page's search keys, as everywhere.
+    await page.keyboard.press('End');
+    await page.keyboard.press('Control+k');
+    await expect(page.getByRole('combobox', { name: /^Search requests/ })).toBeVisible();
+  } finally {
+    await page.request.delete(`/api/events/${ev.id}`);
+  }
+});
+
+test('a pasted table becomes a line per row, with its cells apart', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await makeEvent(page);
+  try {
+    await editEvent(page, ev.id);
+    await editor(page).locator('.rt-doc').click();
+    await editor(page).locator('.rt-doc').evaluate((el) => {
+      const data = new DataTransfer();
+      data.setData('text/html', '<table><tr><th>Item</th><th>Cost</th></tr><tr><td><p>Pizza</p></td><td><b>$40</b></td></tr></table><p>After</p>');
+      data.setData('text/plain', 'Item Cost Pizza $40 After');
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    expect((await lines(page)).filter((l) => l !== 'p:').map((l) => l.replace(/\s+/g, ' ').trim())).toEqual(['p:Item | Cost', 'p:Pizza | $40', 'p:After']);
+    await expect(editor(page).locator('.rt-doc strong')).toHaveText('$40');
+  } finally {
+    await page.request.delete(`/api/events/${ev.id}`);
+  }
+});
+
+test('on a phone the whole line menu shows without scrolling', { tag: '@phone' }, async ({ page }) => {
+  test.skip(!isPhone(page), 'Phones only.');
+  await devLogin(page, 'coordinator');
+  const ev = await makeEvent(page, { description: 'One\n\nTwo\n\nThree' });
+  try {
+    await editEvent(page, ev.id);
+    await editor(page).locator('.rt-doc p').nth(1).click();
+    await grip(page).click();
+    const menu = page.getByRole('menu', { name: 'Line options' });
+    await expect(menu).toBeVisible();
+    for (const name of ['Quote', 'Code']) await expect(menu.getByRole('menuitem', { name: new RegExp(`^${name}`) })).toBeInViewport({ ratio: 1 });
+    expect(await menu.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  } finally {
+    await page.request.delete(`/api/events/${ev.id}`);
+  }
+});
+
+test('a line action is one step to undo', { tag: ['@phone', '@tablet'] }, async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await makeEvent(page, { description: THREE });
+  try {
+    await editEvent(page, ev.id);
+    const was = ['p:First line', 'p:Second line', 'p:Third line'];
+    const menu = page.getByRole('menu', { name: 'Line options' });
+    for (const item of ['Move up', 'Duplicate', 'Delete', 'Heading 2', 'Bulleted list', 'Code']) {
+      await editor(page).locator('.rt-doc p', { hasText: 'Second line' }).click();
+      await grip(page).click();
+      await menu.getByRole('menuitem', { name: item }).first().click();
+      await expect.poll(() => lines(page), item).not.toEqual(was);
+      await page.keyboard.press('Control+z');
+      await expect.poll(() => lines(page), item).toEqual(was);
+    }
+  } finally {
+    await page.request.delete(`/api/events/${ev.id}`);
   }
 });

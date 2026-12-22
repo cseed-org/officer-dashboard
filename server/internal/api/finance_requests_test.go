@@ -9,6 +9,7 @@ import (
 	"net/textproto"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -230,6 +231,40 @@ func TestHomeAveragesStartTheFiscalYearInPacificTime(t *testing.T) {
 	}
 }
 
+// 10-home-V002: best and low are the whole fiscal year's, as the average is, not the listed events'.
+func TestHomeBestAndLowCoverTheFiscalYear(t *testing.T) {
+	e := newEnv(t)
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
+	add := func(name, at string, registered int) { // one of them checked in
+		guests := []any{map[string]any{"email": "g0@example.org", "checkedInAt": at}}
+		for i := 1; i < registered; i++ {
+			guests = append(guests, map[string]any{"email": fmt.Sprintf("g%d@example.org", i)})
+		}
+		e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": name, "name": name, "startsAt": at}, "guests": guests}, bearer(token)))
+	}
+	add("last year", "2026-06-15T18:00:00Z", 40)
+	add("best", "2026-07-02T18:00:00Z", 1)
+	add("lowest", "2026-07-03T18:00:00Z", 30)
+	for i := range 11 {
+		add(fmt.Sprintf("later %d", i), fmt.Sprintf("2026-08-%02dT18:00:00Z", i+1), 2)
+	}
+	r := e.mustOK(e.get("/api/overview", e.officer()))
+	for i := range r.list("recentEvents") {
+		if name := r.str("recentEvents", i, "name"); name == "best" || name == "lowest" {
+			t.Fatalf("%s is among the listed events", name)
+		}
+	}
+	best, low, avg := r.at("kpis", "bestCheckIn", "rate").(float64), r.at("kpis", "lowCheckIn", "rate").(float64), r.at("kpis", "avgCheckInRate").(float64)
+	if r.str("kpis", "bestCheckIn", "name") != "best" || best != 1 || r.str("kpis", "lowCheckIn", "name") != "lowest" || low != 1.0/30 || avg < low || avg > best {
+		t.Error(string(r.Raw))
+	}
+	e.exec(`UPDATE event_guests SET checked_in_at = NULL`)
+	r = e.mustOK(e.get("/api/overview", e.officer()))
+	if b, l := r.at("kpis", "bestCheckIn"), r.at("kpis", "lowCheckIn"); b != nil || l != nil {
+		t.Errorf("without check-ins: best %v, low %v", b, l)
+	}
+}
+
 // 10-home-002: a long calendar neither hides the soonest events nor pushes out the past ones.
 func TestHomeListsTheNextEventsAndThePastOnes(t *testing.T) {
 	e := newEnv(t)
@@ -355,5 +390,132 @@ func TestAttachmentUsesTheUploadersAuthorityAtCommit(t *testing.T) {
 				t.Errorf("%v rows and %d files after a %d", rows, stored, rec.Code)
 			}
 		})
+	}
+}
+
+// 05-finance-V005: every receipt of a settled request is linked to its expense entry, also one
+// left out of the settlement or added after it. Quotes are not.
+func TestLateReceiptsLinkToTheSettlementEntry(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
+	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
+	var sent []string
+	for i := 0; i < 22; i++ {
+		kind, file := "receipt", fmt.Sprintf("file-%d", i)
+		if i == 0 {
+			kind = "quote"
+		}
+		if i > 1 { // the page sends the last 20 receipts
+			sent = append(sent, file)
+		}
+		e.exec(fmt.Sprintf(`INSERT INTO attachments(id,request_id,kind,filename,mime_type,size_bytes,storage,storage_key,uploaded_by) VALUES('%s','%s','%s','f.pdf','application/pdf',9,'local','%s','user-priya')`, file, id, kind, file))
+	}
+	linked := func(kind string) any {
+		return e.scalar(`SELECT count(*) FROM attachments WHERE request_id = ? AND kind = ? AND journal_entry_id = (SELECT id FROM journal_entries WHERE settlement_key = request_id)`, id, kind)
+	}
+	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilling"}, e.director()))
+	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilled", "actualTotalCents": 9_500, "attachmentIds": sent}, e.director()))
+	if n := linked("receipt"); n != int64(21) {
+		t.Errorf("%v receipts linked at settlement, want all 21", n)
+	}
+	for _, kind := range []string{"receipt", "quote"} {
+		e.mustOK(e.do("POST", "/api/requests/"+id+"/attachments", formBody{fields: map[string]string{"kind": kind}, files: []formFile{{"file", "late.pdf", "application/pdf", "%PDF-1.4\nTest"}}}, e.officer()))
+	}
+	if receipts, quotes := linked("receipt"), linked("quote"); receipts != int64(22) || quotes != int64(0) {
+		t.Errorf("after a late receipt and quote: %v receipts and %v quotes linked, want 22 and 0", receipts, quotes)
+	}
+}
+
+// 05-finance-021: a draft you can't open answers as a missing request does, whatever you try.
+func TestADraftYouCannotOpenAnswersLikeAMissingRequest(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/requests", purchase, e.officer())).str("request", "id")
+	other, director := e.as("user-ava"), e.director()
+	file := formBody{files: []formFile{{"file", "r.pdf", "application/pdf", "%PDF-1.4\nTest"}}}
+	for _, c := range []struct {
+		method, path string
+		body         any
+		director     int // may read the draft, but only add files to it
+	}{
+		{"GET", "", nil, 200},
+		{"PATCH", "", map[string]any{"title": "x"}, 403},
+		{"DELETE", "", nil, 403},
+		{"POST", "/submit", nil, 403},
+		{"POST", "/attachments", file, 200},
+	} {
+		what := c.method + " " + c.path
+		hidden, missing := e.do(c.method, "/api/requests/"+id+c.path, c.body, other), e.do(c.method, "/api/requests/nope"+c.path, c.body, other)
+		if hidden.Status != 404 || string(hidden.Raw) != string(missing.Raw) {
+			t.Errorf("%s: %d %s, want the 404 of a missing request: %s", what, hidden.Status, hidden.Raw, missing.Raw)
+		}
+		expectStatus(t, what+" as an approver", e.do(c.method, "/api/requests/"+id+c.path, c.body, director), c.director)
+	}
+	link := "/api/attachments/" + e.mustOK(e.do("POST", "/api/requests/"+id+"/attachments", file, e.officer())).str("attachment", "id")
+	hidden, missing := e.get(link, other), e.get("/api/attachments/nope", other)
+	if hidden.Status != 404 || string(hidden.Raw) != string(missing.Raw) {
+		t.Errorf("a draft's file: %d %s, want the 404 of a missing one: %s", hidden.Status, hidden.Raw, missing.Raw)
+	}
+	expectStatus(t, "the requester opens a draft's file", e.get(link, e.officer()), 200)
+	expectStatus(t, "an approver opens a draft's file", e.get(link, director), 200)
+	e.mustOK(e.post("/api/requests/"+id+"/submit", nil, e.officer()))
+	expectStatus(t, "another officer opens a submitted request's file", e.get(link, other), 403)
+	expectStatus(t, "another officer edits a submitted request", e.do("PATCH", "/api/requests/"+id, map[string]any{"title": "x"}, other), 403)
+}
+
+// 05-finance-020: an edit answers with the time it stored.
+func TestAnEditReturnsTheTimeItStored(t *testing.T) {
+	var ticks atomic.Int64
+	e := newEnv(t, func(cfg *Config) {
+		now := cfg.Now
+		cfg.Now = func() time.Time { return now().Add(time.Duration(ticks.Add(1)) * time.Millisecond) }
+	})
+	id := e.mustOK(e.post("/api/requests", purchase, e.officer())).str("request", "id")
+	got := e.mustOK(e.do("PATCH", "/api/requests/"+id, map[string]any{"title": "Edited"}, e.officer())).str("request", "updatedAt")
+	if stored := isoMs(e.scalar(`SELECT updated_at FROM purchase_requests WHERE id = ?`, id).(int64)); got != stored {
+		t.Errorf("answered %s, stored %s", got, stored)
+	}
+}
+
+// 05-finance-026: the engine's own refusal reaches the caller as a 409, when settling and when paying out.
+func TestPostingOutsideAnOpenPeriodIsAConflict(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true, "type", "reimbursement"), e.officer())).str("request", "id")
+	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
+	open := e.clock
+	for _, to := range []string{"reimbursed", "closed"} {
+		body := map[string]any{"to": to}
+		if to == "reimbursed" {
+			body["actualTotalCents"] = 9_500
+		}
+		e.clock = open.AddDate(20, 0, 0)
+		refused := e.post("/api/requests/"+id+"/transition", body, e.director())
+		if refused.Status != 409 || refused.str("error", "message") != "entry requires an open period" {
+			t.Errorf("%s with no open period: %d %s", to, refused.Status, refused.Raw)
+		}
+		e.clock = open
+		e.mustOK(e.post("/api/requests/"+id+"/transition", body, e.director()))
+	}
+}
+
+// 05-finance-040: one line per account and fund, and an all-funds line stands alone, in any order.
+func TestBudgetRefusesOverlappingLines(t *testing.T) {
+	e := newEnv(t)
+	d := e.director()
+	line := func(account string, fund any) any {
+		return map[string]any{"accountId": account, "fundId": fund, "amountCents": 100}
+	}
+	general, buildher, all := line("acct-5100", "fund-general"), line("acct-5100", "fund-buildher"), line("acct-5100", nil)
+	for _, c := range []struct {
+		name  string
+		lines []any
+		want  int
+	}{
+		{"same fund twice", []any{general, buildher, general}, 400},
+		{"all funds twice", []any{all, all}, 400},
+		{"all funds, then a fund", []any{all, general}, 400},
+		{"a fund, then all funds", []any{general, all}, 400},
+		{"two funds, and all funds of another account", []any{general, buildher, line("acct-5200", nil)}, 200},
+	} {
+		expectStatus(t, c.name, e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "version": e.budgetVersion(2027, d), "lines": c.lines}, d), c.want)
 	}
 }

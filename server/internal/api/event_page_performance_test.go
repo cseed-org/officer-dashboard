@@ -45,19 +45,22 @@ func TestEventSQLPageParityAcrossOffsetsAndDST(t *testing.T) {
 	ctx := context.Background()
 	who := e.officer()
 	q := e.db.Read()
-	for i := 0; i < 151; i++ {
-		start := fmt.Sprintf("2026-11-%02dT%02d:15:00-08:00", 1+i%25, i%24)
-		location := "Seattle"
-		name := fmt.Sprintf("History %d", i)
-		if i%3 == 0 {
-			start = fmt.Sprintf("2026-11-%02dT%02d:15:00Z", 1+i%25, i%24)
-			location = "東京"
+	if err := e.db.Write(ctx, func(q *store.Queries) error {
+		for i := 0; i < 151; i++ {
+			start := fmt.Sprintf("2026-11-%02dT%02d:15:00-08:00", 1+i%25, i%24)
+			location := "Seattle"
+			name := fmt.Sprintf("History %d", i)
+			if i%3 == 0 {
+				start = fmt.Sprintf("2026-11-%02dT%02d:15:00Z", 1+i%25, i%24)
+				location = "東京"
+			}
+			if err := q.InsertEvent(ctx, store.Event{ID: fmt.Sprintf("perf-event-%03d", i), Name: name, StartsAt: start, Location: &location}); err != nil {
+				return err
+			}
 		}
-		if err := e.db.Write(ctx, func(q *store.Queries) error {
-			return q.InsertEvent(ctx, store.Event{ID: fmt.Sprintf("perf-event-%03d", i), Name: name, StartsAt: start, Location: &location})
-		}); err != nil {
-			t.Fatal(err)
-		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	all, err := q.Events(ctx)
 	if err != nil {

@@ -1,11 +1,10 @@
 package api
 
 import (
-	"officerdashboard/internal/auth"
-	"slices"
 	"sort"
 	"time"
 
+	"officerdashboard/internal/auth"
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
@@ -99,15 +98,9 @@ func (d *designCtx) upcomingEvent(e *store.Event, linked []store.DesignRequest) 
 	return out
 }
 
-// upcomingEvents lists draft and published events starting between now and the horizon,
+// plannedEvents lists draft and published events starting between now and the horizon,
 // soonest first.
-func (d *designCtx) upcomingEvents(now time.Time, rows []store.DesignRequest) []DesignUpcomingEvent {
-	byEvent := map[string][]store.DesignRequest{}
-	for _, r := range rows {
-		if r.EventID != nil {
-			byEvent[*r.EventID] = append(byEvent[*r.EventID], r)
-		}
-	}
+func (d *designCtx) plannedEvents(now time.Time) []*store.Event {
 	type dated struct {
 		t time.Time
 		e *store.Event
@@ -125,9 +118,22 @@ func (d *designCtx) upcomingEvents(now time.Time, rows []store.DesignRequest) []
 		picked = append(picked, dated{t, e})
 	}
 	sort.SliceStable(picked, func(i, j int) bool { return picked[i].t.Before(picked[j].t) })
-	out := make([]DesignUpcomingEvent, 0, len(picked))
+	out := make([]*store.Event, 0, len(picked))
 	for _, p := range picked {
-		out = append(out, d.upcomingEvent(p.e, byEvent[p.e.ID]))
+		out = append(out, p.e)
+	}
+	return out
+}
+
+// upcomingEvents is the rail for the planned events and the requests linked to them.
+func (d *designCtx) upcomingEvents(planned []*store.Event, linked []store.DesignRequest) []DesignUpcomingEvent {
+	byEvent := map[string][]store.DesignRequest{}
+	for _, r := range linked {
+		byEvent[*r.EventID] = append(byEvent[*r.EventID], r)
+	}
+	out := make([]DesignUpcomingEvent, 0, len(planned))
+	for _, e := range planned {
+		out = append(out, d.upcomingEvent(e, byEvent[e.ID]))
 	}
 	return out
 }
@@ -176,11 +182,10 @@ func (c *Ctx) eventDesignNeed() error {
 		if err != nil {
 			return err
 		}
-		rows, err := w.DesignRequests(ctx)
+		rows, err := w.EventDesignRequests(ctx, id)
 		if err != nil {
 			return err
 		}
-		rows = slices.DeleteFunc(rows, func(r store.DesignRequest) bool { return r.EventID == nil || *r.EventID != id })
 		out = dc.upcomingEvent(e, rows)
 		return nil
 	})

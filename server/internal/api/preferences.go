@@ -42,31 +42,15 @@ func (c *Ctx) prefsGet() error {
 	return c.writePrefs(u.ID)
 }
 func (c *Ctx) writePrefs(userID string) error {
-	q, ctx := c.S.db.Read(), c.Context()
-	raw, err := q.WidgetLayout(ctx, userID)
-	if errors.Is(err, store.ErrNotFound) {
-		b, _ := json.Marshal(defaultWidgets)
-		raw = string(b)
-	} else if err != nil {
-		return err
-	}
-	pref, err := q.TimezonePref(ctx, userID)
+	p, err := c.S.db.Read().UserPrefs(c.Context(), userID)
 	if err != nil {
 		return err
 	}
-	zone, err := q.EffectiveTimezone(ctx, userID)
-	if err != nil {
-		return err
+	layout := json.RawMessage(p.WidgetLayout)
+	if p.WidgetLayout == "" {
+		layout, _ = json.Marshal(defaultWidgets)
 	}
-	tutorialSeen, err := q.DashboardTutorialSeen(ctx, userID)
-	if err != nil {
-		return err
-	}
-	sidebarWidth, err := q.SidebarWidth(ctx, userID)
-	if err != nil {
-		return err
-	}
-	writeJSON(c.W, 200, map[string]any{"sidebarWidth": sidebarWidth, "dashboardTutorialSeen": tutorialSeen, "widgetLayout": json.RawMessage(raw), "timezoneMode": pref.Mode, "timezone": pref.Zone, "effectiveTimezone": zone.String()})
+	writeJSON(c.W, 200, map[string]any{"sidebarWidth": p.SidebarWidth, "dashboardTutorialSeen": p.TutorialSeen, "widgetLayout": layout, "timezoneMode": p.Mode, "timezone": p.Zone, "effectiveTimezone": p.Effective.String()})
 	return nil
 }
 func (c *Ctx) prefsPut() error {

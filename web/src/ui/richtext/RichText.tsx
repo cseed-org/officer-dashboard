@@ -22,7 +22,7 @@ const loadEditor = () =>
     throw e;
   }));
 
-export const PLACEHOLDER = 'Write something, or type / for commands';
+const PLACEHOLDER = 'Write something, or type / for commands';
 
 /** A wrapping label's own words (its .field-label, or its direct text), not the editor's. */
 function labelText(label: HTMLLabelElement): string {
@@ -51,8 +51,7 @@ export interface RichTextProps {
   'aria-label'?: string;
   disabled?: boolean;
   presence?: Presence | null;
-  /** "page": an open section that fills the rest of the page (event descriptions). */
-  size?: 'short' | 'normal' | 'page';
+  size?: 'short' | 'normal';
   /** "menu": the tidy line handle (lines.ts), with a menu to move, copy, change or delete a line. */
   handle?: 'drag' | 'menu';
   /** Someone else saved this field, taken here or not: what the form counts as saved changes with it. */

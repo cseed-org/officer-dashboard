@@ -66,60 +66,50 @@ func personID(member, attendee *string) analytics.PersonID {
 	return analytics.PersonID{} // deleted for good
 }
 
-// AttendeesWithEmail finds the attendees with one of these addresses (lower case).
-func (q *Queries) AttendeesWithEmail(ctx context.Context, emails []string) (map[string]string, error) {
+// textMap runs a query for two text columns, by the first, for these keys (a JSON array).
+func (q *Queries) textMap(ctx context.Context, query string, keys []string) (map[string]string, error) {
 	out := map[string]string{}
-	raw, err := json.Marshal(emails)
+	raw, err := json.Marshal(keys)
 	if err != nil {
 		return nil, err
 	}
-	return out, iter(q.q.QueryContext(ctx, `SELECT email, id FROM attendees WHERE email IN (SELECT value FROM json_each(?))`, string(raw))).each(func(rows *sql.Rows) error {
-		var email, id string
-		err := rows.Scan(&email, &id)
-		out[email] = id
+	return out, iter(q.q.QueryContext(ctx, query, string(raw))).each(func(rows *sql.Rows) error {
+		var key, value string
+		err := rows.Scan(&key, &value)
+		out[key] = value
 		return err
 	})
+}
+
+// textSet runs a query for one text column.
+func (q *Queries) textSet(ctx context.Context, query string) (map[string]bool, error) {
+	texts, err := q.texts(ctx, query)
+	out := make(map[string]bool, len(texts))
+	for _, s := range texts {
+		out[s] = true
+	}
+	return out, err
+}
+
+// AttendeesWithEmail finds the attendees with one of these addresses (lower case).
+func (q *Queries) AttendeesWithEmail(ctx context.Context, emails []string) (map[string]string, error) {
+	return q.textMap(ctx, `SELECT email, id FROM attendees WHERE email IN (SELECT value FROM json_each(?))`, emails)
 }
 
 // MemberAliases maps the addresses an officer confirmed (member_emails) to their member, for
 // these addresses.
 func (q *Queries) MemberAliases(ctx context.Context, emails []string) (map[string]string, error) {
-	out := map[string]string{}
-	raw, err := json.Marshal(emails)
-	if err != nil {
-		return nil, err
-	}
-	return out, iter(q.q.QueryContext(ctx, `SELECT email, person_id FROM member_emails WHERE email IN (SELECT value FROM json_each(?))`, string(raw))).each(func(rows *sql.Rows) error {
-		var email, id string
-		err := rows.Scan(&email, &id)
-		out[email] = id
-		return err
-	})
+	return q.textMap(ctx, `SELECT email, person_id FROM member_emails WHERE email IN (SELECT value FROM json_each(?))`, emails)
 }
 
 // AttendeeNames are what to call these attendees: their name, or the address they used.
 func (q *Queries) AttendeeNames(ctx context.Context, ids []string) (map[string]string, error) {
-	out := map[string]string{}
-	raw, err := json.Marshal(ids)
-	if err != nil {
-		return nil, err
-	}
-	return out, iter(q.q.QueryContext(ctx, `SELECT id, coalesce(nullif(trim(name),''), email) FROM attendees WHERE id IN (SELECT value FROM json_each(?))`, string(raw))).each(func(rows *sql.Rows) error {
-		var id, name string
-		err := rows.Scan(&id, &name)
-		out[id] = name
-		return err
-	})
+	return q.textMap(ctx, `SELECT id, coalesce(nullif(trim(name),''), email) FROM attendees WHERE id IN (SELECT value FROM json_each(?))`, ids)
 }
 
 // PendingMatches are the attendees who may be a member, until an officer says.
 func (q *Queries) PendingMatches(ctx context.Context) (map[string]bool, error) {
-	ids, err := q.texts(ctx, `SELECT DISTINCT attendee_id FROM match_reviews WHERE status = 'pending' AND attendee_id IS NOT NULL`)
-	out := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, err
+	return q.textSet(ctx, `SELECT DISTINCT attendee_id FROM match_reviews WHERE status = 'pending' AND attendee_id IS NOT NULL`)
 }
 
 // EventRegistrations counts each event's guests who registered (the guest_rsvp rule: somebody who
@@ -188,12 +178,7 @@ func (q *Queries) EventReflected(ctx context.Context, eventIDs []string) (map[st
 
 // EventsWithReflections are the events with a survey answer.
 func (q *Queries) EventsWithReflections(ctx context.Context) (map[string]bool, error) {
-	ids, err := q.texts(ctx, `SELECT DISTINCT event_id FROM reflections`)
-	out := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, err
+	return q.textSet(ctx, `SELECT DISTINCT event_id FROM reflections`)
 }
 
 // HostEmail is a host as the Luma API lists them.

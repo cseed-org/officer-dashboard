@@ -104,6 +104,33 @@ func TestBuildspaceMembershipActivityAndValidation(t *testing.T) {
 	person["projectId"] = "bs-moss"
 	expectStatus(t, "history protected", e.do("PUT", "/api/buildspace-launchpad/people/test-person", person, officer), 409)
 }
+
+// 05-finance-021: a draft the caller can't open links to an activity no more than a missing request does.
+func TestActivityLinksOnlyPurchasesTheCallerCanOpen(t *testing.T) {
+	e := newEnv(t)
+	draft := e.mustOK(e.post("/api/requests", purchase, e.officer())).str("request", "id")
+	project := e.scalar(`SELECT project_id FROM buildspace_launchpad_people WHERE id = 'bs-person-01'`)
+	link := func(who actor, id string) reply {
+		return e.post("/api/buildspace-launchpad/activity", map[string]any{"projectId": project, "kind": "purchase", "date": "2026-10-31", "body": "Parts", "status": "open", "purchaseId": id}, who)
+	}
+	other := e.as("user-ava")
+	hidden, missing := link(other, draft), link(other, "nope")
+	if missing.Status != 400 || hidden.Status != 400 || string(hidden.Raw) != string(missing.Raw) {
+		t.Errorf("a draft: %d %s, want the 400 of a missing request: %d %s", hidden.Status, hidden.Raw, missing.Status, missing.Raw)
+	}
+	expectStatus(t, "the requester links their draft", link(e.officer(), draft), 200)
+	expectStatus(t, "an approver links a draft", link(e.director(), draft), 200)
+	// A token links nothing: its purchaseId is dropped, whatever it names.
+	bot := bearer(e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "bot", "scopes": []string{"ingest:buildspace"}}, e.director())).str("plaintext"))
+	for _, id := range []string{draft, "nope"} {
+		e.mustOK(e.post("/api/ingest/buildspace-launchpad", map[string]any{"discordId": "100000000000000001", "externalId": "m-" + id, "kind": "weekly", "date": "2026-10-31", "body": "x", "status": "on-track", "purchaseId": id}, bot))
+	}
+	if n := e.scalar(`SELECT count(*) FROM buildspace_launchpad_activity WHERE purchase_id = ?`, draft); n != int64(2) {
+		t.Errorf("%v activities link the draft, want the requester's and the approver's", n)
+	}
+	e.mustOK(e.post("/api/requests/"+draft+"/submit", nil, e.officer()))
+	expectStatus(t, "another officer links a submitted request", link(other, draft), 200)
+}
 func TestBuildspaceDiscordScopedReplayAndIdentity(t *testing.T) {
 	e := newEnv(t)
 	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "Buildspace + Launchpad bot", "scopes": []string{"ingest:buildspace"}, "expiresInDays": 30}, e.director()))

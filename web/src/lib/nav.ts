@@ -103,13 +103,16 @@ export function useSearch(): URLSearchParams {
   return new URLSearchParams(search.slice(search.indexOf('?') + 1));
 }
 
+/** A left click with no key held: the page may take it. Any other opens a tab or window, the browser's own. */
+export const plainClick = (e: MouseEvent) => e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+
 let installed = false;
 /** Intercept plain clicks on links to the current page (installed once per page). */
 export function interceptSamePageLinks() {
   if (installed || typeof document === 'undefined') return;
   installed = true;
   document.addEventListener('click', (e) => {
-    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (e.defaultPrevented || !plainClick(e)) return;
     const a = (e.target as Element | null)?.closest?.('a');
     if (!a || !a.href || a.target || a.hasAttribute('download') || a.dataset.reload !== undefined) return;
     const url = new URL(a.href);

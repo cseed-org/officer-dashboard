@@ -6,11 +6,7 @@ import MyActionWidget from './my-action/MyActionWidget';
 import RecentEventsWidget from './recent-events/RecentEventsWidget';
 import BudgetWidget from './budget/BudgetWidget';
 import ActivityWidget from './activity/ActivityWidget';
-import WebAnalyticsWidget from './cloudflare/WebAnalyticsWidget';
-import TrafficSecurityWidget from './cloudflare/TrafficSecurityWidget';
-import PerformanceWidget from './cloudflare/PerformanceWidget';
-import WorkersD1Widget from './cloudflare/WorkersD1Widget';
-import MemberSignupsWidget from './cloudflare/MemberSignupsWidget';
+import CloudflareWidget from './cloudflare/CloudflareWidget';
 import { widgetCatalog, type WidgetCatalogItem, type WidgetProps } from './catalog';
 
 export * from './catalog';
@@ -31,11 +27,11 @@ const components: Record<string, ComponentType<WidgetProps>> = {
   'recent-events': RecentEventsWidget,
   budget: BudgetWidget,
   activity: ActivityWidget,
-  'web-analytics': WebAnalyticsWidget,
-  'traffic-security': TrafficSecurityWidget,
-  performance: PerformanceWidget,
-  'workers-d1': WorkersD1Widget,
-  'member-signups': MemberSignupsWidget,
+  'web-analytics': CloudflareWidget,
+  'traffic-security': CloudflareWidget,
+  performance: CloudflareWidget,
+  'workers-d1': CloudflareWidget,
+  'member-signups': CloudflareWidget,
 };
 
 /** Full Home registry. Other pages import the component-free catalog instead. */

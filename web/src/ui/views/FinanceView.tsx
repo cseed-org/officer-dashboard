@@ -2,7 +2,7 @@ import { can } from '../../lib/session';
 import { useEffect, useState } from 'preact/hooks';
 import type { CurrentUser } from '../../lib/contracts';
 import { useApi } from '../../lib/api/useApi';
-import { setParams, useSearch } from '../../lib/nav';
+import { plainClick, setParams, useSearch } from '../../lib/nav';
 import type { FinanceTab } from '../../lib/routes';
 import { Drawer, DrawerBody } from '../components/Drawer';
 import { Tabs } from '../components/kit';
@@ -48,7 +48,7 @@ export default function FinanceView({ me }: { me: CurrentUser }) {
   useEffect(() => {
     const button = document.querySelector<HTMLAnchorElement>('[data-new-request]');
     const onNew = (e: MouseEvent) => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!plainClick(e)) return;
       e.preventDefault();
       setParams({ ...PANELS, new: 1 });
     };

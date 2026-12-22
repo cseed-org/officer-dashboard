@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -68,7 +69,7 @@ type discordSecret struct {
 func storedSecret(dir, name string) (discordSecret, error) {
 	spec, _ := hostfiles.LookupSecret(name)
 	s := discordSecret{spec: spec}
-	if set := realValue(dir, spec.EnvFile, spec.EnvKey); set != "" && set != spec.EnvValue {
+	if set := hostfiles.RealValue(dir, spec.EnvFile, spec.EnvKey); set != "" && set != spec.EnvValue {
 		s.elsewhere = set
 		return s, nil
 	}
@@ -77,7 +78,7 @@ func storedSecret(dir, name string) (discordSecret, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return s, nil
 	case err != nil:
-		return s, fmt.Errorf("cannot read %s: %v", spec.Path, unwrapPath(err))
+		return s, fmt.Errorf("cannot read %s: %v", spec.Path, hostfiles.Pathless(err))
 	}
 	s.here, s.value = true, strings.TrimSpace(string(raw))
 	return s, nil
@@ -87,10 +88,10 @@ func storedSecret(dir, name string) (discordSecret, error) {
 func discordAppURL(dir, flagValue string) (string, error) {
 	v := flagValue
 	if v == "" {
-		v = realValue(dir, "dashboard.env", "APP_URL")
+		v = hostfiles.RealValue(dir, "dashboard.env", "APP_URL")
 	}
 	if v == "" {
-		v = realValue(dir, ".env", "APP_URL")
+		v = hostfiles.RealValue(dir, ".env", "APP_URL")
 	}
 	if v == "" {
 		return "", errors.New("no APP_URL: run `scripts/setup host --yes --app-url https://<dashboard hostname>` first, or pass --app-url")
@@ -107,7 +108,7 @@ func readValue(deps Deps, path, prompt string, ask bool) (string, error) {
 	if path != "" {
 		raw, err := deps.ReadFile(path)
 		if err != nil {
-			return "", fmt.Errorf("cannot read %s: %v", path, unwrapPath(err))
+			return "", fmt.Errorf("cannot read %s: %v", path, hostfiles.Pathless(err))
 		}
 		return strings.TrimSpace(string(raw)), nil
 	}
@@ -169,7 +170,7 @@ func runDiscord(ctx context.Context, args []string, deps Deps) int {
 	}
 	redirect := app + "/auth/callback"
 
-	storedID := realValue(dir, "dashboard.env", "DISCORD_CLIENT_ID")
+	storedID := hostfiles.RealValue(dir, "dashboard.env", "DISCORD_CLIENT_ID")
 	secret, err := storedSecret(dir, "discord-client-secret")
 	if err != nil {
 		return fail("%v", err)
@@ -250,17 +251,14 @@ func runDiscord(ctx context.Context, args []string, deps Deps) int {
 		switch {
 		case !a.RedirectURIsKnown:
 			redirectState = "Setup could not check it: Discord did not return the app's redirects. Check it by hand."
-		case contains(a.RedirectURIs, redirect):
+		case slices.Contains(a.RedirectURIs, redirect):
 			redirectState = "It is registered (read from Discord with the bot token)."
 		default:
 			redirectState = "It is NOT registered yet: add it under Redirects, then Save Changes. Sign-in and `setup discord connect` fail until it is."
 		}
 	}
 
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	pl := hostfiles.NewPlanner(dir, owner)
 	for _, d := range hostfiles.Dirs[:2] { // secrets, secrets/app
 		pl.Dir(d.Path, d.Mode, d.Owner)
@@ -322,15 +320,6 @@ func runDiscord(ctx context.Context, args []string, deps Deps) int {
 	return 0
 }
 
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
 const pasteAttempts = 3
 
 // runDiscordConnect is `dashboard setup discord connect`. Exit codes: 0 done, 1 failed, 2 usage.
@@ -365,7 +354,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 		return fail("%v", err)
 	}
 	redirect := app + "/auth/callback"
-	clientID := realValue(dir, "dashboard.env", "DISCORD_CLIENT_ID")
+	clientID := hostfiles.RealValue(dir, "dashboard.env", "DISCORD_CLIENT_ID")
 	secret, err := storedSecret(dir, "discord-client-secret")
 	if err != nil {
 		return fail("%v", err)
@@ -373,9 +362,9 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 	if clientID == "" || !secret.here {
 		return fail("connect needs the client ID in dashboard.env and the client secret in secrets/app/discord-client-secret: run `scripts/setup discord --yes` first")
 	}
-	ownerID := realValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID")
+	ownerID := hostfiles.RealValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID")
 	if ownerID == "" {
-		ownerID = realValue(dir, "dashboard.env", "BOOTSTRAP_DIRECTOR_DISCORD_ID")
+		ownerID = hostfiles.RealValue(dir, "dashboard.env", "BOOTSTRAP_DIRECTOR_DISCORD_ID")
 	}
 	hook, err := storedSecret(dir, "discord-webhook-url")
 	if err != nil {
@@ -405,10 +394,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 		fmt.Fprintln(deps.Stdout, "Dry run: no link, no request, nothing written.")
 		return 0
 	}
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	restart := map[string]bool{}
 	// apply writes one plan and notes which services read what it changed.
 	apply := func(pl *hostfiles.Planner) error {
@@ -456,10 +442,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 	if !deps.IsTerminal(deps.StdinFD) {
 		return fail("connect needs a terminal: you paste the setup code the dashboard shows into it")
 	}
-	now := deps.Now
-	if now == nil {
-		now = time.Now
-	}
+	now := deps.now
 	dc := discordClient(deps)
 	clientSecret := discord.Secret(secret.value)
 	used := map[string]bool{}
@@ -473,7 +456,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 			if err != nil {
 				return nil, err
 			}
-			if contains(scopes, "webhook.incoming") {
+			if slices.Contains(scopes, "webhook.incoming") {
 				fmt.Fprintln(deps.Stdout, "Discord asks you to pick the channel for dashboard notifications.")
 			}
 			fmt.Fprintf(deps.Stdout, "\n  %s\n\nThe link works for %d minutes. The dashboard then shows a setup code, once (behind the usual Cloudflare sign-in).\n"+
@@ -498,7 +481,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 		var got []string
 		// The webhook first: Discord made it already, so it is on disk before the owner
 		// question, where the admin may stop the run.
-		if contains(scopes, "webhook.incoming") && tok.Webhook != nil {
+		if slices.Contains(scopes, "webhook.incoming") && tok.Webhook != nil {
 			pl := hostfiles.NewPlanner(dir, owner)
 			for _, d := range hostfiles.Dirs {
 				pl.Dir(d.Path, d.Mode, d.Owner)
@@ -528,7 +511,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 				return fail("%v", err)
 			}
 		}
-		if contains(scopes, "identify") {
+		if slices.Contains(scopes, "identify") {
 			// Asked once: a declined or failed owner is not asked for again in this run.
 			got = append(got, "identify")
 			u, err := dc.CurrentUser(ctx, tok.AccessToken)
@@ -538,7 +521,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 				ownerFailed = true
 			case confirmOwner(deps, u):
 				kvs := []hostfiles.KV{{Key: "BOOTSTRAP_OWNER_DISCORD_ID", Value: u.ID}}
-				if name := printable(u.DisplayName()); realValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_NAME") == "" && name != "" {
+				if name := printable(u.DisplayName()); hostfiles.RealValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_NAME") == "" && name != "" {
 					if _, err := hostfiles.FormatValue(name); err != nil {
 						fmt.Fprintf(deps.Stdout, "BOOTSTRAP_OWNER_NAME is left out: an env file cannot hold the name %q. The ID is enough.\n", name)
 					} else {
@@ -558,7 +541,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 		}
 		var left []string
 		for _, s := range scopes {
-			if !contains(got, s) {
+			if !slices.Contains(got, s) {
 				left = append(left, s)
 			}
 		}
@@ -580,7 +563,7 @@ func printRestart(deps Deps, restart map[string]bool, ownerWritten bool, app str
 	}
 	if len(services) > 0 {
 		fmt.Fprintf(deps.Stdout, "\nSetup restarts nothing. To load the new settings, run in the deploy directory (server/deploy):\n"+
-			"  docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate %s\n", strings.Join(services, " "))
+			"  %s up -d --force-recreate %s\n", composeCmd, strings.Join(services, " "))
 	}
 	if ownerWritten {
 		fmt.Fprintf(deps.Stdout, "When it starts with no owner yet, the dashboard makes that Discord account the owner. Then sign in at %s.\n", app)

@@ -72,11 +72,10 @@ export async function devLoginSkipTour(page: Page, as: 'coordinator' | 'officer'
 }
 
 /**
- * Expected HTTP failures: /api/search is 404 on the v1 backend (the palette then falls back
- * to the list endpoints), /login probes /api/me while signed out, and /login probes
+ * Expected HTTP failures: /login probes /api/me while signed out, and /login probes
  * /auth/dev/info, which only dev builds with DEV_AUTH=1 answer.
  */
-const EXPECTED_FAILURES = [/\/api\/search\b.*→ 404$/, /\/api\/me → 401$/, /\/auth\/dev\/info\b.*→ 404$/];
+const EXPECTED_FAILURES = [/\/api\/me → 401$/, /\/auth\/dev\/info\b.*→ 404$/];
 
 /** Collect console errors, uncaught exceptions and unexpected failed requests. */
 export function watchErrors(page: Page): string[] {
@@ -149,6 +148,24 @@ export async function openFold(scope: Locator, name: string | RegExp) {
   const button = scope.getByRole('button', { name, expanded: false });
   if (await button.count()) await button.click();
   await expect(scope.getByRole('button', { name, expanded: true })).toBeVisible();
+}
+
+/** Create an event through the API: a draft of the Events team on 11 March 2027, unless data says otherwise. */
+export async function makeEvent(page: Page, data: Record<string, unknown> = {}) {
+  const r = await page.request.post('/api/events', {
+    data: { name: `E2E event ${Date.now().toString(36)}`, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00', ...data },
+  });
+  expect(r.ok(), `POST /api/events → ${r.status()} ${await r.text()}`).toBe(true);
+  return (await r.json()).event as { id: string; name: string };
+}
+
+/** Open the event's form, its text editor ready (it loads after the form). */
+export async function editEvent(page: Page, id: string) {
+  await page.goto(`/events?edit=${id}`);
+  await settle(page);
+  const form = page.locator('dialog#editor');
+  await expect(form.getByLabel('Event name')).toBeVisible();
+  await expect(form.locator('.rt-doc')).toHaveAttribute('contenteditable', 'true');
 }
 
 /** The event form's date and times: one day, with an end that may fall on the next one. */

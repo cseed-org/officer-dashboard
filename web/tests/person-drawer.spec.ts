@@ -31,6 +31,8 @@ test('Board Members: open from the list, stats and activity, edit, Esc, Back and
   const made = await page.request.post('/api/design-requests', { data: { title, type: 'slides', brief: 'Slides for the recap.' } });
   expect(made.ok(), await made.text()).toBe(true);
   await devLogin(page, 'coordinator');
+  // A try that stopped halfway leaves the title it had saved.
+  expect((await page.request.patch('/api/officers/user-priya', { data: { title: 'VP Events' } })).ok()).toBe(true);
   const design = await page.request.get('/api/design-requests');
   await expect(design).toBeOK();
   const { items }: DesignRequestsListResponse = await design.json();
@@ -80,6 +82,142 @@ test('Board Members: open from the list, stats and activity, edit, Esc, Back and
   await openDialog(page).getByRole('button', { name: 'Save changes' }).click();
   await expect(openDialog(page).getByRole('status')).toContainText('Saved');
   expect(errors).toEqual([]);
+});
+
+/** Priya's Manage tab. Her values live in `server`: the list reads them, a save changes them. */
+async function managePriya(page: Page, stored: object = {}) {
+  const server: Record<string, unknown> = { title: 'VP Events', startTerm: 'Fall 2025', schoolEmail: 'priya@school.example', personalEmail: 'priya@mail.example', ...stored };
+  const sent: object[] = [];
+  let gate = Promise.resolve();
+  await devLogin(page, 'coordinator');
+  const { officer } = await (await page.request.get('/api/officers/user-priya')).json();
+  const { users } = await (await page.request.get('/api/admin/users')).json();
+  const user = users.find((u: { id: string }) => u.id === 'user-priya');
+  await page.route('**/api/officers', async (route) => {
+    await gate;
+    const response = await route.fetch();
+    const json = await response.json();
+    Object.assign(json.officers.find((o: { id: string }) => o.id === 'user-priya'), server);
+    await route.fulfill({ response, json });
+  });
+  for (const url of ['**/api/officers/user-priya', '**/api/admin/users/user-priya'])
+    await page.route(url, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      sent.push(route.request().postDataJSON());
+      Object.assign(server, sent.at(-1));
+      await route.fulfill({ json: url.includes('admin') ? { user } : { officer } });
+    });
+  await page.goto('/officers?person=user-priya');
+  const panel = openDialog(page);
+  await panel.getByRole('tab', { name: 'Manage', exact: true }).click();
+  const field = (name: string) => panel.getByLabel(name, { exact: true });
+  await expect(field('Title')).toHaveValue('VP Events');
+  return {
+    server, sent, panel, field,
+    role: panel.locator('[data-officer-edit]'), signIn: panel.locator('[data-access-email]'),
+    row: page.locator('[data-officer="user-priya"]'),
+    /** Keeps the next list back until the returned function is called. */
+    hold: () => {
+      let release = () => {};
+      gate = new Promise((done) => (release = done));
+      return release;
+    },
+  };
+}
+
+test('Manage: what is typed after a save stays when the list comes again', async ({ page }) => {
+  const { sent, server, panel, field, role, signIn, row, hold } = await managePriya(page);
+  const saveRole = role.getByRole('button', { name: 'Save changes' });
+  let release = hold();
+  await field('Title').fill('VP Events (acting)');
+  await saveRole.click();
+  await expect(role.getByRole('status')).toHaveText('Saved ✓');
+  await field('Title').fill('VP Events');
+  release();
+  await expect(row).toContainText('VP Events (acting)');
+  await saveRole.click();
+  await expect.poll(() => sent).toEqual([{ title: 'VP Events (acting)' }, { title: 'VP Events' }]);
+  await expect(row).not.toContainText('(acting)');
+
+  release = hold();
+  await field('Personal email').fill('first@mail.example');
+  await signIn.getByRole('button', { name: 'Save sign-in' }).click();
+  await expect(signIn.getByRole('status')).toContainText('Saved ✓');
+  await field('Personal email').fill('second@mail.example');
+  server.title = 'Set meanwhile';
+  release();
+  await expect(field('Title')).toHaveValue('Set meanwhile');
+  await signIn.getByRole('button', { name: 'Save sign-in' }).click();
+  await expect.poll(() => sent.slice(2)).toEqual([{ personalEmail: 'first@mail.example' }, { personalEmail: 'second@mail.example' }]);
+
+  // A save is not unsaved work.
+  await expect(signIn.getByRole('status')).toContainText('Saved ✓');
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(openDialog(page)).toHaveCount(0);
+});
+
+test('Manage: another admin’s change fills only the fields not typed in', async ({ page }) => {
+  const [events, build, design] = [{ id: 'team-events', name: 'Events' }, { id: 'team-build', name: 'Build' }, { id: 'team-design', name: 'Design' }];
+  const { sent, server, panel, field, role, signIn, row } = await managePriya(page, { subteams: [events, build] });
+  /** Another admin sets the title; saving the sign-in half reads the list again. */
+  const meanwhile = async (title: string, email: string) => {
+    server.title = title;
+    await field('Personal email').fill(email);
+    await signIn.getByRole('button', { name: 'Save sign-in' }).click();
+    await expect(row).toContainText(title);
+  };
+  // Teams are saved as one list: it holds their change and the one made here.
+  const team = (name: string) => role.getByRole('checkbox', { name, exact: true });
+  await team('Events').uncheck();
+  await team('Operations').check();
+  server.subteams = [events, design];
+  await meanwhile('Set with the teams', 'teams@mail.example');
+  await expect(team('Design')).toBeChecked();
+  await expect(team('Operations')).toBeChecked();
+  await expect(team('Events')).not.toBeChecked();
+  await expect(team('Build')).not.toBeChecked();
+  await role.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => sent.at(-1)).toEqual({ subteamIds: ['team-design', 'team-operations'] });
+  await expect(role.getByRole('status')).toHaveText('Saved ✓');
+
+  await field('Start term').fill('Winter 2026');
+  await meanwhile('Set by another admin', 'first@mail.example');
+  await expect(field('Title')).toHaveValue('Set by another admin');
+  await expect(field('Start term')).toHaveValue('Winter 2026');
+  await role.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => sent.at(-1)).toEqual({ startTerm: 'Winter 2026' });
+  await expect(role.getByRole('status')).toHaveText('Saved ✓');
+
+  await field('Title').fill('Typed here');
+  await meanwhile('Set again', 'second@mail.example');
+  await role.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => sent.at(-1)).toEqual({ title: 'Typed here' });
+  await expect(row).toContainText('Typed here');
+
+  // Someone else opened: the fields are theirs.
+  await field('Title').fill('Not saved');
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await page.locator('[data-officer="user-riley"]').getByRole('button', { name: 'Riley Park' }).click();
+  await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
+  await expect(field('Title')).not.toHaveValue(/Not saved|Typed here/);
+  await expect(field('Personal email')).not.toHaveValue('second@mail.example');
+});
+
+test('Manage: an address the server would refuse is not sent', async ({ page }) => {
+  const { sent, field, signIn } = await managePriya(page);
+  await field('School email').fill('priya@school..example');
+  await signIn.getByRole('button', { name: 'Save sign-in' }).click();
+  await expect(signIn.getByRole('alert')).toHaveText('That isn’t an email address.');
+  expect(sent).toEqual([]);
+});
+
+test('Manage: a stored address that breaks the rule does not stop another change', async ({ page }) => {
+  const { sent, field, signIn } = await managePriya(page, { schoolEmail: 'a&b@school.example' });
+  await field('Personal email').fill('new@mail.example');
+  await signIn.getByRole('button', { name: 'Save sign-in' }).click();
+  await expect(signIn.getByRole('status')).toContainText('Saved ✓');
+  expect(sent).toEqual([{ personalEmail: 'new@mail.example' }]);
 });
 
 test('Board Members: a deep link opens the drawer and closing keeps you on the page', async ({ page }) => {

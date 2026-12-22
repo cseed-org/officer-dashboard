@@ -288,8 +288,8 @@ their existing names and limits.
 
   Example: a $100.00 approved request bought for $95.00 shows $100.00 committed until
   settlement, then $95.00 spent and $0 committed. The actual amount may be higher or lower
-  than the estimate; both stay on the request. `attachmentIds` links receipts already
-  uploaded to the request.
+  than the estimate; both stay on the request. `attachmentIds` links files already
+  uploaded to the request; its other receipts are linked too.
 - **Approve** enqueues a `fulfillment_jobs` row for club purchases and sends a Discord
   notification; submit / deny / fulfilled also notify.
 - **Back to approved.** A holder of `approve_purchases` other than the requester can send a request being bought
@@ -417,8 +417,8 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   `unrestrictedEndingCents`; `releasesCents` is informational and is not subtracted a
   second time from the combined fund roll-forward.
 - `GET /api/attachments/:id` streams the receipt's bytes, from Drive or local disk, for the
-  uploader, the request's requester and `approve_purchases` only (403 for other officers, and Drive is
-  not called). For other officers, `PurchaseRequestDetail.attachments[].url` is `null` (the
+  uploader, the request's requester and `approve_purchases` only (403 for other officers, or 404 on a draft
+  they can't open; Drive is not called). For other officers, `PurchaseRequestDetail.attachments[].url` is `null` (the
   metadata stays visible). `url` is always `/api/attachments/:id` and `DesignFile.url`
   always `/api/design-files/:id`: no Drive link is ever returned. Uploads answer 503
   `not_configured` when no Google account is connected for Drive (or its access was revoked),
@@ -1246,7 +1246,7 @@ nothing runs per person.
 | Lapsed regular | 3 or more check-ins ever and none in the last 60 days, whatever the period, the longest away first. |
 | Members over time | Current members by `join_date`, for each calendar month of the period. A date that can't be read is in no month (`noJoinDate`). Nothing here says why somebody joined. |
 | Never came | Current members without a check-in: the share of all of them, and those who joined in each calendar month of the period. |
-| Show-up rate | Attended ÷ RSVP'd. The period's own figure adds up its events; Home's card averages the rates of single events, so the two can differ. |
+| Show-up rate | Attended ÷ RSVP'd. The period's own figure adds up its events; Home's card averages the rates of single events, so the two can differ. It also names the fiscal year's best event by that rate and gives its lowest rate (`bestCheckIn`, `lowCheckIn` of `/api/overview`; null while no event has a rate). |
 
 What can't be known is `null`, never 0%: the rate of fewer than 10 people
 (`MinForRate`; the counts are still there), and every share of an event without a recorded check-in. Removed members are in no growth figure and no lapsed list;

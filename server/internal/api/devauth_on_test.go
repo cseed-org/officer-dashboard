@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"officerdashboard/internal/auth"
 )
 
 // devPost signs in through the dev login form.
@@ -100,7 +102,7 @@ func TestDevLoginKeyRequiredEveryTime(t *testing.T) {
 		}
 	}
 	// The old remembered-key cookie no longer authorizes anything.
-	old := actor{cookies: []*http.Cookie{{Name: "dev_key", Value: devKeyDigest(testDevKey)}}}
+	old := actor{cookies: []*http.Cookie{{Name: "dev_key", Value: auth.SHA256Hex(testDevKey)}}}
 	expectStatus(t, "dev_key cookie", e.devPost(url.Values{"as": {"director"}}, old), 404)
 	if n := e.scalar(`SELECT count(*) FROM sessions`); n != int64(0) {
 		t.Fatalf("%v sessions created without the key", n)

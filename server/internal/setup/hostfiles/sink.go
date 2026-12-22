@@ -11,19 +11,10 @@ import (
 	"time"
 )
 
-// SecretSink stores one named secret on the host the moment it is known. The Cloudflare
-// apply engine calls it right after the API returns a secret it will never show again
-// (a tunnel token, a service token's client secret), before its next API call, so a
-// crash cannot lose the value (plan risk 5).
-//
-// The interface is deliberately one method. The Cloudflare apply engine declares its own
-// SecretSink (cfprovision.SecretSink: Store and Has); the setup command adapts HostSink
-// to it (server/internal/setup/apply_sink.go), so neither package imports the other.
-type SecretSink interface {
-	StoreSecret(name, value string) error
-}
-
-// HostSink is the SecretSink backed by the deploy directory at Root.
+// HostSink stores a named secret in the deploy directory at Root the moment it is known:
+// the Cloudflare apply engine hands over each secret the API shows once, before its next
+// API call, so a crash cannot lose it (plan risk 5). The setup command adapts it to the
+// engine's own SecretSink (apply_sink.go), so neither package imports the other.
 //
 //   - A name in Secrets goes to its documented file (for example "tunnel-token" to
 //     secrets/tunnel-token, owned by UID 65532), creating the secrets directories when
@@ -134,7 +125,7 @@ func AsideFiles(root, name string) ([]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", AdminDir.Path, pathless(err))
+		return nil, fmt.Errorf("%s: %w", AdminDir.Path, Pathless(err))
 	}
 	var out []string
 	for _, e := range entries {
@@ -218,7 +209,7 @@ func (s *HostSink) storeAside(name, value string) (string, error) {
 func sameContent(path, value string) error {
 	got, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("%s: cannot read it back: %w", path, pathless(err))
+		return fmt.Errorf("%s: cannot read it back: %w", path, Pathless(err))
 	}
 	if string(got) != value {
 		return fmt.Errorf("%s does not hold the value just written", path)
@@ -242,7 +233,7 @@ func (s *HostSink) ensureDirs(dirs []DirSpec) error {
 		case err == nil:
 			continue
 		case !errors.Is(err, fs.ErrNotExist):
-			return fmt.Errorf("%s: %w", d.Path, pathless(err))
+			return fmt.Errorf("%s: %w", d.Path, Pathless(err))
 		}
 		if err := p.apply(step{kind: stepDir, path: path, mode: d.Mode, ids: d.Owner}); err != nil {
 			return err

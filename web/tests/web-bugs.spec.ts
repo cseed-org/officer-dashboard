@@ -872,4 +872,106 @@ test.describe('home', () => {
     await mount(page, 'Analytics', { me }, '?list=active');
     await expect(page.locator('#analytics-people')).toContainText('Nobody here');
   });
+
+  test('10-home-V002: the check-in tile takes its average, best, low and chart from one fiscal year', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    const past = (name: string, startsAt: string, checkInRate: number) => ({ id: name, name, status: 'published', startsAt, metrics: { checkInRate, reflectionRate: null } });
+    // Fiscal year 2027 starts on July 1, 2026, in Seattle: June 30 there is July 1 in UTC.
+    const recentEvents = [past('Panel', '2026-10-08T18:00:00-07:00', 0.6), past('Kickoff', '2026-07-01T00:00:00-07:00', 0.8), past('Gala', '2026-07-01T06:30:00Z', 1), past('Picnic', '2026-05-20T18:00:00-07:00', 0.1)];
+    const show = (lowCheckIn: unknown) => mount(page, 'Kpi', { id: 'kpi-checkin', size: '2x1', me, overview: { status: 'ready', data: { fiscalYear: 2027, kpis: { avgCheckInRate: 0.7, bestCheckIn: { name: 'Hack Day', rate: 0.95 }, lowCheckIn }, recentEvents } } });
+    const tile = page.locator('[data-block="kpi-checkin"]');
+    await show({ name: 'Rainy Night', rate: 0.25 });
+    await expect(tile).toContainText('past events, FY2027');
+    await expect(tile).toContainText('latest events');
+    await expect(tile).toContainText('best 95% Hack Day · low 25%'); // neither is among the latest
+    await expect(tile.locator('.sparkline-line')).toHaveAttribute('d', /^M[^L]+L[^L]+$/); // two events
+    await show({ name: 'Hack Day', rate: 0.95 });
+    await expect(tile).toContainText('best 95% Hack Day');
+    await expect(tile).not.toContainText('low');
+  });
+
+  test('10-home-011: a keyboard resize keeps the focus when the grid is reordered', async ({ page }) => {
+    // Browsers without moveBefore drop the focus of a node that moves.
+    await page.addInitScript(() => { delete (Element.prototype as { moveBefore?: unknown }).moveBefore; });
+    await page.setViewportSize({ width: 1100, height: 900 }); // four columns
+    prefs.widgetLayout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'calendar', size: '2x2' }];
+    await home(page);
+    const tile = page.locator('[data-widget="calendar"]');
+    for (const control of ['.blk-handle', '.blk-resize--both']) {
+      await tile.locator(control).focus();
+      await page.keyboard.press('Shift+ArrowRight');
+      await expect(tile).toHaveAttribute('data-size', '4x2');
+      expect(await order(page)).toEqual(['calendar', 'kpi-upcoming', 'kpi-checkin']);
+      await expect(tile.locator(control)).toBeFocused();
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await page.getByRole('button', { name: 'Edit home' }).click();
+    }
+  });
+
+  test('10-home-011: a keyboard resize keeps the focus right after another change, before the page painted', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    prefs.widgetLayout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'calendar', size: '2x2' }];
+    await home(page, false);
+    const edit = page.getByRole('button', { name: 'Edit home' });
+    await expect(edit).toBeEnabled();
+    await edit.evaluate(async (button: HTMLElement) => {
+      button.click();
+      const grip = () => document.querySelector<HTMLElement>('[data-widget="calendar"] .blk-resize--both');
+      for (let i = 0; i < 20 && !grip(); i++) await null; // the grid renders, and nothing is painted yet
+      grip()!.focus();
+      grip()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+    });
+    const tile = page.locator('[data-widget="calendar"]');
+    await expect(tile).toHaveAttribute('data-size', '4x2');
+    await expect(tile.locator('.blk-resize--both')).toBeFocused();
+  });
+
+  test('10-home-011: the move handle takes the focus of an edge that is gone after a keyboard resize', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    prefs.widgetLayout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'links', size: '1x2' }];
+    await home(page);
+    const tile = page.locator('[data-widget="links"]');
+    await tile.locator('.blk-resize--x').focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(tile).toHaveAttribute('data-size', '2x1');
+    await expect(tile.locator('.blk-resize--x')).toHaveCount(0);
+    await expect(tile.locator('.blk-handle')).toBeFocused();
+  });
+
+  test('10-home-014: the sidebar handle stops listening to the window size when it goes', async ({ page }) => {
+    await page.addInitScript(() => {
+      const count = (n: number) => { document.documentElement.dataset.listeners = String(Number(document.documentElement.dataset.listeners ?? 0) + n); };
+      const { addEventListener, removeEventListener } = MediaQueryList.prototype;
+      MediaQueryList.prototype.addEventListener = function (...args: unknown[]) { if (this.media === '(max-width: 1099px)') count(1); return addEventListener.apply(this, args as never); };
+      MediaQueryList.prototype.removeEventListener = function (...args: unknown[]) { if (this.media === '(max-width: 1099px)') count(-1); return removeEventListener.apply(this, args as never); };
+    });
+    await mount(page, 'SidebarResizer');
+    await expect(page.locator('html')).toHaveAttribute('data-listeners', '1');
+    await rerender(page, 'Kpi', { id: 'kpi-checkin', size: '1x1', me, overview: { status: 'loading' } });
+    await expect(page.locator('html')).toHaveAttribute('data-listeners', '0');
+  });
+
+  test('10-home-014: an unknown ?sort= in Analytics is no sort, whatever its name', async ({ page }) => {
+    const scope = { months: 3, from: '2026-09-13', to: '2026-12-12', currentTerm: 'fall-2026', minPeople: 10, officersLeftOut: null, events: 1, checkedIn: 0, firstCheckInOn: null, pendingMatches: 0, erasedCheckIns: 0, undatedCheckIns: 0 };
+    const talk = { id: 'talk', name: 'Talk', startsAt: '2026-10-09T01:00:00.000Z', registered: 12, attended: 0, showUp: null, firstTimers: 0, members: null, reflected: null, hosts: [] };
+    await page.route('**/api/analytics/events?*', (r) => json(r, { scope, events: [talk], showUpLine: 0.72, showUp: { events: 0, attended: 0, registered: 0, rate: null } }));
+    for (const sort of ['nonsense', 'constructor']) {
+      await mount(page, 'Analytics', { me }, `?tab=events&sort=${sort}`);
+      await expect(page.locator('.ana-sort option:checked'), sort).toHaveText('Newest first');
+    }
+  });
+
+  test('10-home-020: a failed search says so and asks no other list', async ({ page }) => {
+    const asked: string[] = [];
+    page.on('request', (r) => asked.push(new URL(r.url()).pathname));
+    await page.route('**/api/search?*', (r) => json(r, error, 404));
+    await page.route(/\/api\/(requests|events)\?/, (r) => json(r, { items: [], nextCursor: null }));
+    await mount(page, 'Search');
+    await expect.poll(() => asked).toContain('/api/me'); // it listens for the keys by now
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox').fill('robot');
+    await expect(page.getByText('Search failed. Check your connection and try again.')).toBeVisible();
+    expect(asked).toContain('/api/search');
+    expect(asked.filter((p) => p === '/api/requests' || p === '/api/events')).toEqual([]);
+  });
 });

@@ -11,9 +11,7 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -389,7 +387,7 @@ func (c *Ctx) renderConsent(status int, data map[string]any) error {
 	// or loopback) redirect URI.
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 	// Referrer-Policy stays same-origin (withAPIHygiene): no-referrer would make the Allow post
-	// send Origin: null, which sameOriginForm rightly refuses. Cross-origin, nothing leaks.
+	// send Origin: null, which originOK rightly refuses. Cross-origin, nothing leaks.
 	c.W.WriteHeader(status)
 	return consentPage.Execute(c.W, data)
 }
@@ -459,7 +457,7 @@ func (c *Ctx) oauthAuthorizePost() error {
 	}
 	// Session cookies are SameSite=Lax, so a cross-site post arrives signed out anyway;
 	// this also refuses one from a same-site sibling.
-	if !c.sameOriginForm() {
+	if !c.S.originOK(c.R) {
 		return forbidden("Cross-origin request blocked")
 	}
 	a, oerr, page, err := c.parseAuthorize(c.R.PostForm)
@@ -498,20 +496,12 @@ func (c *Ctx) oauthAuthorizePost() error {
 	return c.redirectBack(a, url.Values{"code": {code}})
 }
 
-// sameOriginForm refuses a form post another site submitted: a cross-site Sec-Fetch-Site,
-// or an Origin naming another host.
-func (c *Ctx) sameOriginForm() bool {
-	return c.S.originOK(c.R)
-}
-
 // pkceOK checks code_verifier against an S256 code_challenge (RFC 7636).
 func pkceOK(verifier, challenge string) bool {
 	if len(verifier) < 43 || len(verifier) > 128 {
 		return false
 	}
-	sum := sha256.Sum256([]byte(verifier))
-	got := base64.RawURLEncoding.EncodeToString(sum[:])
-	return subtle.ConstantTimeCompare([]byte(got), []byte(challenge)) == 1
+	return subtle.ConstantTimeCompare([]byte(auth.Challenge(verifier)), []byte(challenge)) == 1
 }
 
 type tokenPair struct{ access, refresh string }

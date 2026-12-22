@@ -13,7 +13,7 @@ import { Decoration, DecorationSet, EditorView, type NodeView } from 'prosemirro
 import { isEmptyDoc, parseMarkdown, safeHref, schema, toMarkdown } from './markdown';
 import { deleteLine, duplicateLine, lineCount, lineHandle, lineKeys, stepLine, turnLine, type LineTarget } from './lines';
 import { SHORTCUTS } from './shortcuts';
-import { runSlash, SLASH_ITEMS, slashKey, slashPlugin, type SlashItem, type SlashState } from './slash';
+import { runSlash, SLASH_ITEMS, slashKey, slashPlugin, type SlashItem } from './slash';
 
 export { pickMeta, slashKey } from './slash';
 export type { SlashItem, SlashState } from './slash';
@@ -43,7 +43,6 @@ export interface RichEditor {
   setEditable(editable: boolean): void;
   setAttributes(attrs: Record<string, string>): void;
   runSlash(item: SlashItem): void;
-  slash(): SlashState | undefined;
   /** What the handle's menu can do with a line, and doing it. */
   line(k: number): { up: boolean; down: boolean; kinds: SlashItem[] };
   runLine(k: number, what: 'up' | 'down' | 'duplicate' | 'delete' | SlashItem): void;
@@ -402,7 +401,6 @@ export function createEditor(mount: HTMLElement, o: EditorOptions): RichEditor {
       runSlash(view.state, view.dispatch, item);
       view.focus();
     },
-    slash: () => slashKey.getState(view.state),
     line: (k) => ({
       up: k < lineCount(view.state.doc) && !!stepLine(view.state, k, -1),
       down: k < lineCount(view.state.doc) && !!stepLine(view.state, k, 1),

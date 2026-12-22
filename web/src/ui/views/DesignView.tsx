@@ -4,11 +4,13 @@ import { useApi } from '../../lib/api/useApi';
 import { can } from '../../lib/session';
 import { DESIGN_TYPES, type CurrentUser, type DesignNeed, type DesignRequestItem, type DesignRequestsListResponse, type DesignStage, type DesignType, type DesignUpcomingEvent } from '../../lib/contracts';
 import {
+  confirmDelivery,
   DESIGN_FILTERS,
   DESIGN_LANES,
   designMoveTargets,
   designStats,
   dueState,
+  dueThisWeek,
   FILTER_LABEL,
   fmtDue,
   LANE_LABEL,
@@ -154,7 +156,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
   // Toast callbacks (Undo) and delivered history read the latest list through this ref, never
   // a snapshot from the render that created them.
   const move = async (item: DesignRequestItem, to: DesignStage, opts: { undoing?: boolean } = {}) => {
-    if (to === 'delivered' && !confirm('Deliver without the requester’s approval? This owner override will be recorded in the audit log.')) return;
+    if (to === 'delivered' && !confirmDelivery()) return;
     const state = latest.current;
     if (state.status !== 'ready' || moving.current) return;
     moving.current = true;
@@ -486,7 +488,6 @@ export default function DesignView({ me }: { me: CurrentUser }) {
 /** The few requests that need attention this week: overdue, due within seven days, or waiting on my approval. */
 function ThisWeek({ items, today }: { items: DesignRequestItem[]; today: string }) {
   const [shown, setShown] = useState(false);
-  const inWeek = (i: DesignRequestItem) => !!i.dueDate && Date.parse(i.dueDate) - Date.parse(today) <= 7 * 86_400_000;
   return (
     <section class="thisweek" aria-labelledby="thisweek-h" data-this-week>
       <h2 class="thisweek-head" id="thisweek-h">
@@ -512,7 +513,7 @@ function ThisWeek({ items, today }: { items: DesignRequestItem[]; today: string 
               <a class="thisweek-item" title={i.title} {...requestLink(i.id, open)}>
                 <TypeChip type={i.type} />
                 <span class="thisweek-title">{i.title}</span>
-                {inWeek(i) ? (
+                {dueThisWeek(i, today) ? (
                   <Due item={i}>
                     {fmtDue(i.dueDate!)}
                     {dueState(i) === 'overdue' && <span class="visually-hidden">, overdue</span>}

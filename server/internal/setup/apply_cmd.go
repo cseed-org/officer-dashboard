@@ -97,7 +97,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	// The backup hostname the host files already name, so the Worker's custom domain is
 	// the one the backup service calls.
 	if strings.TrimSpace(in.BackupHostname) == "" {
-		in.BackupHostname = backupHostDefault(realValue(a.dir, "backup.env", "BACKUP_SINK_URL"))
+		in.BackupHostname = backupHostDefault(hostfiles.RealValue(a.dir, "backup.env", "BACKUP_SINK_URL"))
 	}
 	desired, err := plan.NewDesired(in)
 	if err != nil {
@@ -139,12 +139,9 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 				syncTokenPermission)
 		}
 	}
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	sink := newHostSecretSink(a.dir, owner, map[cfprovision.SecretName]string{
-		cfprovision.SecretServicesToken: tokenName(desired, plan.TokenServices), cfprovision.SecretBackupsToken: tokenName(desired, plan.TokenBackups)})
+		cfprovision.SecretServicesToken: plan.TokenName(desired, plan.TokenServices), cfprovision.SecretBackupsToken: plan.TokenName(desired, plan.TokenBackups)})
 	bundle := deps.Bundle
 	if bundle == nil {
 		if b, ok := sinkbundle.Embedded(); ok {
@@ -282,6 +279,7 @@ func backupHostValues(deps Deps, dir string, owner hostfiles.Owner, d plan.Desir
 		ok = ok || (a.ID == "worker.domain" && a.Kind == plan.OK)
 	}
 	if !ok {
+		fmt.Fprintln(deps.Stdout, "\nBackup settings: not written to backup.env, because the backup Worker's custom domain is not confirmed in Cloudflare.")
 		return 0
 	}
 	pl := hostfiles.NewPlanner(dir, owner)
@@ -301,7 +299,7 @@ func backupHostValues(deps Deps, dir string, owner hostfiles.Owner, d plan.Desir
 	}
 	fmt.Fprintln(deps.Stdout, "\nBackup settings in backup.env (an existing value is kept, never replaced):")
 	_ = p.WriteText(deps.Stdout)
-	if realValue(dir, "backup.env", "BACKUP_AGE_RECIPIENT") == "" {
+	if hostfiles.RealValue(dir, "backup.env", "BACKUP_AGE_RECIPIENT") == "" {
 		fmt.Fprintln(deps.Stdout, "Backups stay off until BACKUP_AGE_RECIPIENT is set in backup.env: the backup service cannot encrypt a snapshot without it, "+
 			"so scheduled attempts fail. Setup does not write it here: run `scripts/setup kit --age-recipient age1…` with the key you made on the "+
 			"recovery workstation (recommended, docs/deploy/fresh-install.md step 4.1), or `scripts/setup kit` to make one and see it once.")
@@ -380,7 +378,7 @@ func hostReady(dir string) (*hostfiles.EnvFile, error) {
 	first := "run `scripts/setup host --yes` first (docs/deploy/fresh-install.md): it writes the env files and the secret directories the Cloudflare apply writes into"
 	raw, err := os.ReadFile(filepath.Join(dir, ".env"))
 	if err != nil {
-		return nil, fmt.Errorf("%s has no .env (%v); %s", dir, unwrapPath(err), first)
+		return nil, fmt.Errorf("%s has no .env (%v); %s", dir, hostfiles.Pathless(err), first)
 	}
 	env := hostfiles.ParseEnv(raw)
 	tunnel, _ := hostfiles.LookupSecret("tunnel-token")
@@ -394,7 +392,7 @@ func hostReady(dir string) (*hostfiles.EnvFile, error) {
 		case errors.Is(err, fs.ErrNotExist):
 			return nil, fmt.Errorf("%s is missing; %s", d.Path, first)
 		case err != nil:
-			return nil, fmt.Errorf("%s: %v", d.Path, unwrapPath(err))
+			return nil, fmt.Errorf("%s: %v", d.Path, hostfiles.Pathless(err))
 		case !info.IsDir():
 			return nil, fmt.Errorf("%s is not a directory (a symlink or a file); setup writes secrets only into real directories", d.Path)
 		}
@@ -480,15 +478,6 @@ func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision
 		"    (docs/deploy/cloudflare.md step 6.1). It is zone-wide, so setup leaves it unless --allow-bot-fight-mode-off is given.\n")
 	_, _ = io.WriteString(w, b.String())
 	return left
-}
-
-func tokenName(d plan.Desired, key string) string {
-	for _, t := range d.ServiceTokens {
-		if t.Key == key {
-			return t.Name
-		}
-	}
-	return key
 }
 
 // applyNotReady is apply's exit code when every step read back ok but a line it leaves

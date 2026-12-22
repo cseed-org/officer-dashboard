@@ -159,6 +159,66 @@ func TestSessionsHaveAnAbsoluteLifetime(t *testing.T) {
 	}
 }
 
+// On both sides an unused session ends at its stored expiry. A used one slides, and never lasts
+// past 30 days after sign-in, whatever its row says.
+func TestOfficerAndPortalSessionLimits(t *testing.T) {
+	const day = 24 * time.Hour
+	for _, side := range []struct {
+		name, table, path string
+		login             func(*testEnv) actor
+	}{
+		{"officer", "sessions", "/api/me", (*testEnv).officer},
+		{"portal", "buildspace_launchpad_sessions", "/api/portal/me", func(e *testEnv) actor { return e.portalLogin("lp-account-alex") }},
+	} {
+		for _, limit := range []struct {
+			name                string
+			expires, used, ends time.Duration // used 0: not used before ends
+			slides              bool
+		}{
+			{"unused", 10 * day, 0, 10 * day, false},
+			{"used on its last day", 10 * day, 10*day - time.Millisecond, 30 * day, true},
+			{"stored past 30 days", 40 * day, 30*day - time.Millisecond, 30 * day, false},
+		} {
+			t.Run(side.name+"/"+limit.name, func(t *testing.T) {
+				e := newEnv(t)
+				who, start := side.login(e), e.clock
+				e.exec(`UPDATE `+side.table+` SET expires_at = ?`, start.Add(limit.expires).UnixMilli())
+				if limit.used > 0 {
+					e.clock = start.Add(limit.used)
+					r := e.get(side.path, who)
+					expectStatus(t, "in use", r, 200)
+					ck, want := cookieNamed(setCookies(r), who.cookie.Name), start.Add(limit.expires)
+					if limit.slides {
+						want = start.Add(30 * day)
+						if ck == nil || ck.Value != who.cookie.Value || !ck.Expires.Equal(want) {
+							t.Errorf("cookie %+v, want expiry %v", ck, want)
+						}
+					} else if ck != nil {
+						t.Errorf("the cookie was set again: %+v", ck)
+					}
+					if got := e.scalar(`SELECT expires_at FROM ` + side.table); got != want.UnixMilli() {
+						t.Errorf("stored expiry %v, want %d", got, want.UnixMilli())
+					}
+				}
+				e.clock = start.Add(limit.ends)
+				expectStatus(t, "at the limit", e.get(side.path, who), 401)
+			})
+		}
+	}
+}
+
+// A token of one side is nothing to the other, even under the other side's cookie name.
+func TestOfficerAndPortalSessionsDoNotCross(t *testing.T) {
+	e := newEnv(t)
+	officer, builder := e.officer(), e.portalLogin("lp-account-alex")
+	for _, name := range []string{e.srv.sessionCookieName(), e.srv.portalCookieName()} {
+		expectStatus(t, "officer session in the portal as "+name, e.get("/api/portal/me", actor{cookie: &http.Cookie{Name: name, Value: officer.cookie.Value}}), 401)
+		expectStatus(t, "portal session on the officer API as "+name, e.get("/api/me", actor{cookie: &http.Cookie{Name: name, Value: builder.cookie.Value}}), 401)
+	}
+	expectStatus(t, "officer session", e.get("/api/me", officer), 200)
+	expectStatus(t, "portal session", e.get("/api/portal/me", builder), 200)
+}
+
 // A fresh sign-in sets a cookie that ends exactly 30 days later.
 func TestNewSessionCookieEndsAtDay30(t *testing.T) {
 	e := newEnv(t)
@@ -172,6 +232,17 @@ func TestNewSessionCookieEndsAtDay30(t *testing.T) {
 	}
 	if n := e.scalar(`SELECT count(*) FROM sessions WHERE user_id = 'user-priya' AND expires_at = created_at + ?`, sessionMaxAge.Milliseconds()); n != int64(1) {
 		t.Errorf("stored expiry is not created_at + 30 days (%v rows)", n)
+	}
+	rec = httptest.NewRecorder()
+	if err := e.srv.createPortalSession(context.Background(), rec, httptest.NewRequest("GET", "/", nil), "lp-account-alex"); err != nil {
+		t.Fatal(err)
+	}
+	ck = cookieNamed(rec.Result().Cookies(), e.srv.portalCookieName())
+	if ck == nil || !ck.Expires.Equal(e.clock.Add(sessionMaxAge).Truncate(time.Second)) {
+		t.Fatalf("portal cookie = %+v, want expiry %v", ck, e.clock.Add(sessionMaxAge))
+	}
+	if n := e.scalar(`SELECT count(*) FROM buildspace_launchpad_sessions WHERE expires_at = created_at + ?`, sessionMaxAge.Milliseconds()); n != int64(1) {
+		t.Errorf("stored portal expiry is not created_at + 30 days (%v rows)", n)
 	}
 }
 

@@ -19,6 +19,6 @@ export function mount(size = '2x2', securityEvents = 'unavailable', error = '', 
     cached: [{ count: 900 }],
   }] } };
   render(<CloudflareWidget id={id} size={size as any} me={{ permissions: [] } as any}
-    state={{ status: 'ready', data: { widgets: [{ id, connected: true, lastSync: Date.now(), error, data }] } } as any} />,
+    overview={{ status: 'loading' } as any} cloudflare={{ status: 'ready', data: { widgets: [{ id, connected: true, lastSync: Date.now(), error, data }] } } as any} />,
     document.getElementById('fixture')!);
 }

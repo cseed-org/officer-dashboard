@@ -1,8 +1,5 @@
-import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import { devLogin, devLoginOwner, fillWhen, openDialog, openFold, overflow, ownerLoginAvailable, settle, useTheme, watchErrors } from './helpers';
-import { shotsDir } from './shots';
+import { devLogin, devLoginOwner, fillWhen, makeEvent, openDialog, openFold, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
 
 /**
  * Event hosts and lead (every template), and the Luma templates: No Luma, Free and Plus.
@@ -46,11 +43,8 @@ async function hostedEvent(page: Page, name: string, extra: Record<string, unkno
   const me = await page.request.get('/api/me').then((r) => r.json());
   const others = look.hosts.filter((h: { id: string }) => h.id !== me.user.id).slice(0, 4).map((h: { id: string }) => h.id);
   const teams = look.subteams.slice(0, 2).map((t: { id: string }) => t.id);
-  const r = await page.request.post('/api/events', {
-    data: { name, startsAt: inDays(9), endsAt: inDays(9, 20), location: 'The Nest · Room 250', description: 'Demos from five teams.\n\nBring a laptop.', hostTeamIds: teams, hostOfficerIds: others, noLuma: false, ...extra },
-  });
-  expect(r.ok(), `create → ${r.status()} ${await r.text()}`).toBe(true);
-  return { id: (await r.json()).event.id as string, me: me.user.id as string, others, teams };
+  const { id } = await makeEvent(page, { name, startsAt: inDays(9), endsAt: inDays(9, 20), location: 'The Nest · Room 250', description: 'Demos from five teams.\n\nBring a laptop.', hostTeamIds: teams, hostOfficerIds: others, noLuma: false, ...extra });
+  return { id, me: me.user.id as string, others, teams };
 }
 
 test('hosts: the avatar row shows the lead first with a ring, then opens into the host list', async ({ page }, info) => {
@@ -181,18 +175,6 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
   }
 });
 
-/** Scrolls the open drawer (not the page) so el's top sits just under the drawer header. */
-async function scrollDrawerTo(page: Page, selector: string) {
-  await page.locator(selector).first().evaluate((el) => {
-    let box: HTMLElement | null = el.parentElement;
-    while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-    if (!box) return;
-    const head = box.closest('dialog')?.querySelector('header, .drawer-head, .dialog-head');
-    const gap = head ? head.getBoundingClientRect().bottom - box.getBoundingClientRect().top + 12 : 12;
-    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - Math.max(12, gap);
-  });
-}
-
 /** Shows the event page with a Luma status read (the test server cannot reach Luma). */
 async function withStatus(page: Page, id: string, luma: Record<string, unknown>) {
   await page.route(`**/api/events/${id}`, async (route) => {
@@ -240,159 +222,5 @@ test('status card: counts, capacity, state and last checked; unavailable keeps t
   } finally {
     await page.request.delete(`/api/events/${id}`);
     await setPlan(page, 'none');
-  }
-});
-
-// PR captures: SHOTS=luma npx playwright test luma-templates --project=desktop
-const out = shotsDir('luma');
-test.describe('luma screenshots', () => {
-  test.skip(!out, 'set SHOTS=1 or SHOTS=luma for PR captures');
-  const plusStatus = {
-    ...freeStatus, syncError: null, url: 'https://luma.com/demo-night', lumaEventId: 'evt-demo', registered: 96, capacity: 120, registration: 'open', approvalRequired: true,
-    guests: { registered: 96, approved: 96, pending: 5, waitlist: 3, declined: 2, checkedIn: 0 },
-  };
-  const guests = {
-    guests: [
-      { id: 'gst-1', email: 'sam@uw.edu', name: 'Sam Lee', status: 'pending_approval', registeredAt: '2026-12-01T18:00:00Z', checkedInAt: null, memberId: 'm-1' },
-      { id: 'gst-2', email: 'ari@example.org', name: 'Ari Chen', status: 'waitlist', registeredAt: '2026-12-02T18:00:00Z', checkedInAt: null, memberId: null },
-      { id: 'gst-3', email: 'kim@uw.edu', name: 'Kim Park', status: 'approved', registeredAt: '2026-11-28T18:00:00Z', checkedInAt: null, memberId: 'm-2' },
-    ],
-    counts: plusStatus.guests,
-  };
-  for (const width of [1440, 390]) for (const theme of ['light', 'dark'] as const) {
-    test(`luma ${width} ${theme}`, async ({ page, request }, info) => {
-      test.skip(info.project.name !== 'desktop', 'capture each size once');
-      await page.setViewportSize({ width, height: 900 });
-      await useTheme(page, theme);
-      await asManager(page);
-      mkdirSync(resolve(out), { recursive: true });
-      const shot = (name: string) => resolve(out, `${name}-${width}-${theme}.png`);
-      try {
-        // Settings → Luma: Plus with no key, and Free by default (no plan chosen).
-        if ((await setPlan(page, 'plus')).planReason === 'no_key') {
-          await page.goto('/settings#luma');
-          await settle(page);
-          await page.locator('[data-luma-plan-in-use]').scrollIntoViewIfNeeded();
-          await page.waitForTimeout(300);
-          await page.screenshot({ path: shot('settings-no-key'), animations: 'disabled' });
-        }
-        await page.route('**/api/settings/luma', async (route) => {
-          if (route.request().method() !== 'GET') return route.continue();
-          const res = await route.fetch();
-          const body = await res.json();
-          await route.fulfill({ response: res, json: { settings: { ...body.settings, plan: 'free', effectivePlan: 'free', planReason: 'default', updatedAt: null, updatedBy: null } } });
-        });
-        await page.goto('/settings#luma');
-        await page.reload(); // the same URL as the shot above: load it again
-        await settle(page);
-        await page.locator('[data-luma-plan-in-use]').scrollIntoViewIfNeeded();
-        await page.waitForTimeout(300);
-        await page.screenshot({ path: shot('settings-default'), animations: 'disabled' });
-        await page.unroute('**/api/settings/luma');
-        for (const plan of ['free', 'plus'] as const) {
-          if ((await setPlan(page, plan)).effectivePlan !== plan) await asPlus(page);
-          await page.goto('/events?new=1');
-          await settle(page);
-          const editor = openDialog(page);
-          await editor.getByLabel('Event name').fill('Demo night');
-          await openFold(editor, /^Details/);
-          await editor.locator(`[data-luma-template="${plan}"]`).scrollIntoViewIfNeeded();
-          await page.waitForTimeout(300);
-          await page.screenshot({ path: shot(`editor-${plan}`), animations: 'disabled' });
-          // The lead, host teams and co-hosts, from the top of the lead field: the
-          // officers dropdown closed, then open. Plus shows it with officers picked.
-          await editor.locator('#ev-teams').getByLabel('Events').check();
-          const pick = editor.locator('[data-officer-picker-btn]');
-          if (plan === 'plus') {
-            await pick.click();
-            await page.locator('[data-show-all-officers]').click();
-            const options = page.locator('[data-officer-picker-pop] [role="option"]:not([aria-disabled])');
-            for (let i = 0; i < Math.min(5, await options.count()); i++) await options.nth(i).click();
-            await page.keyboard.press('Escape');
-          }
-          // Closed shots without a focus ring, so Free and Plus match.
-          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-          await scrollDrawerTo(page, 'dialog[open] .field:has(#ev-host)');
-          await page.waitForTimeout(300);
-          await page.screenshot({ path: shot(`editor-hosts-${plan}`), animations: 'disabled' });
-          await pick.click();
-          await page.waitForTimeout(300);
-          await page.screenshot({ path: shot(`editor-hosts-${plan}-open`), animations: 'disabled' });
-          await page.keyboard.press('Escape');
-          if (plan === 'free') {
-            // No Luma: the same host fields.
-            await editor.getByLabel('No Luma for this event').check();
-            await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-            await scrollDrawerTo(page, 'dialog[open] .field:has(#ev-host)');
-            await page.waitForTimeout(300);
-            await page.screenshot({ path: shot('editor-hosts-noluma'), animations: 'disabled' });
-          }
-        }
-        await page.unroute('**/api/lookups');
-        await setPlan(page, 'free');
-        const { id } = await hostedEvent(page, 'Demo night', { lumaUrl: `https://lu.ma/demo-${width}-${theme}`, status: 'published' });
-        try {
-          for (const plan of ['free', 'plus'] as const) {
-            await setPlan(page, plan);
-            await page.unroute(`**/api/events/${id}`);
-            await withStatus(page, id, plan === 'free' ? freeStatus : { ...plusStatus, plan: 'plus' });
-            if (plan === 'plus') await page.route(`**/api/events/${id}/luma/guests`, (r) => r.fulfill({ json: guests }));
-            await page.goto(`/events?id=${id}`);
-            await settle(page);
-            await page.locator('[data-host-faces]').click();
-            await expect(page.locator('[data-host-faces]')).toHaveAttribute('aria-expanded', 'true');
-            await page.waitForTimeout(400);
-            await page.screenshot({ path: shot(`event-${plan}`), animations: 'disabled' });
-            if (plan === 'plus') {
-              await page.locator('[data-luma-guests]').scrollIntoViewIfNeeded();
-              await page.waitForTimeout(200);
-              await page.screenshot({ path: shot('event-plus-guests'), animations: 'disabled' });
-            } else {
-              // The description, last on the page.
-              await page.locator('[data-event-description]').scrollIntoViewIfNeeded();
-              await page.waitForTimeout(200);
-              await page.screenshot({ path: shot('event-description'), animations: 'disabled' });
-            }
-          }
-          // Luma status unavailable: the last good figures, when they were read, the last try.
-          await setPlan(page, 'free');
-          await page.unroute(`**/api/events/${id}`);
-          await withStatus(page, id, { ...freeStatus, syncError: null, unavailable: true, checkedAt: now - 60_000, okAt: now - 3 * 3_600_000 });
-          await page.goto(`/events?id=${id}`);
-          await settle(page);
-          await scrollDrawerTo(page, '[data-luma-card]');
-          await page.waitForTimeout(200);
-          await page.screenshot({ path: shot('event-unavailable'), animations: 'disabled' });
-        } finally {
-          await page.request.delete(`/api/events/${id}`);
-        }
-        // An event a Luma ingest made with no host team: the list row and the event panel.
-        if ((width === 1440 && theme === 'light') || (width === 390 && theme === 'dark')) {
-          const stamp = Date.now().toString(36);
-          const issued = await page.request.post('/api/admin/tokens', { data: { name: `shots ingest ${stamp}`, scopes: ['ingest:luma'] } }).then((r) => r.json());
-          const lumaId = `evt-shot-${stamp}`;
-          const made = await request.post('/api/ingest/luma', { headers: { authorization: `Bearer ${issued.plaintext}` }, data: { event: { lumaId, name: 'Spring Gala', startsAt: inDays(12), location: 'Husky Union Building' }, guests: [] } });
-          expect(made.ok(), `ingest → ${made.status()}`).toBe(true);
-          const found = await page.request.get('/api/events?q=Spring%20Gala').then((r) => r.json());
-          const gala = found.items.find((e: { lumaId: string | null }) => e.lumaId === lumaId).id as string;
-          try {
-            await page.goto('/events?q=Spring%20Gala');
-            await settle(page);
-            await expect(page.locator('[data-needs-team]').first()).toBeVisible();
-            await page.screenshot({ path: shot('events-needs-team-list'), animations: 'disabled' });
-            await page.goto(`/events?id=${gala}`);
-            await settle(page);
-            await page.locator('dialog[open] [data-needs-team]').scrollIntoViewIfNeeded();
-            await page.waitForTimeout(300);
-            await page.screenshot({ path: shot('events-needs-team-detail'), animations: 'disabled' });
-          } finally {
-            await page.request.delete(`/api/events/${gala}`);
-            await page.request.delete(`/api/admin/tokens/${issued.token.id}`);
-          }
-        }
-      } finally {
-        await setPlan(page, 'none');
-      }
-    });
   }
 });

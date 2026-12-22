@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -10,6 +11,27 @@ import (
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
 )
+
+// assertBudget fails when fn allocates more than max; wrong says what that means.
+func assertBudget(t *testing.T, max float64, wrong string, fn func()) {
+	t.Helper()
+	allocations := testing.AllocsPerRun(2, fn)
+	t.Logf("%.0f allocations", allocations)
+	if allocations > max {
+		t.Fatalf("%s: %.0f allocations", wrong, allocations)
+	}
+}
+
+// serve answers req, which must succeed.
+func (e *testEnv) serve(req *http.Request) func() {
+	return func() {
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			e.t.Fatal(rec.Code, rec.Body.String())
+		}
+	}
+}
 
 func TestEventSmallPageAllocationBudget(t *testing.T) {
 	e := newEnv(t)
@@ -27,18 +49,8 @@ func TestEventSmallPageAllocationBudget(t *testing.T) {
 	}
 	req := httptest.NewRequest("GET", "http://localhost:8090/api/events?limit=1", nil)
 	req.AddCookie(e.login("user-director"))
-	allocations := testing.AllocsPerRun(2, func() {
-		rec := httptest.NewRecorder()
-		e.h.ServeHTTP(rec, req)
-		if rec.Code != 200 {
-			t.Fatal(rec.Code, rec.Body.String())
-		}
-	})
 	// The ordinary timestamp-column index selects the page before metrics work.
-	t.Logf("one-event page with 1,000 historical events: %.0f allocations", allocations)
-	if allocations > 5000 {
-		t.Fatalf("small event page enriched full history: %.0f allocations", allocations)
-	}
+	assertBudget(t, 5000, "small event page enriched full history", e.serve(req))
 }
 
 func TestMemberOfficersAllocationBudget(t *testing.T) {
@@ -56,12 +68,9 @@ func TestMemberOfficersAllocationBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &Ctx{S: e.srv}
-	allocations := testing.AllocsPerRun(2, func() {
+	assertBudget(t, 5000, "officer badges rebuilt the full member email map", func() {
 		if _, err := c.memberOfficers(ctx, e.db.Read()); err != nil {
 			t.Fatal(err)
 		}
 	})
-	if allocations > 5000 {
-		t.Fatalf("officer badges rebuilt the full member email map: %.0f allocations", allocations)
-	}
 }
