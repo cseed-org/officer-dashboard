@@ -988,6 +988,27 @@ func TestASecondApplyStopsWhileTheFirstWrites(t *testing.T) {
 	}
 }
 
+// The zone cannot be read at the last check: the run says so, exits 1 and leaves the host's
+// settings alone; the next run finishes them.
+func TestAnUnreadableLastCheckIsNoSuccess(t *testing.T) {
+	r := newApplyRig(t, cffake.Fresh())
+	before := r.file("backup.env") + r.file("dashboard.env")
+	r.acct.OnWrite(func(req cffake.Request) {
+		if strings.HasSuffix(req.Path, "/workers/domains") {
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/zones", Status: http.StatusTooManyRequests})
+		}
+	})
+	res := r.run(append([]string{"--yes"}, groupArgs...)...)
+	if res.code != 1 || !strings.Contains(res.stderr, "the last check of the whole account failed") || !strings.Contains(res.stderr, "Zone") ||
+		strings.Contains(res.stdout, "Cloudflare is set up") || r.file("backup.env")+r.file("dashboard.env") != before {
+		t.Errorf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+	}
+	n := r.writes()
+	if res = r.run("--yes"); res.code != 0 || r.writes() != n || !strings.Contains(r.file("backup.env"), "\nBACKUP_SINK_URL=https://") {
+		t.Errorf("second run: exit %d, %d writes\n%s\n%s", res.code, r.writes()-n, res.stdout, res.stderr)
+	}
+}
+
 func TestTheReportNamesAResourceCreatedButNotConfirmed(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
 	providers := "/accounts/" + cffake.AccountID + "/access/identity_providers"

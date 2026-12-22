@@ -179,7 +179,8 @@ func (e *Engine) apply(ctx context.Context, reviewed Reviewed) (Outputs, error) 
 		}
 		e.verified = nil
 		for _, a := range plan.Diff(e.d, e.o) {
-			if slices.Contains(s.Needs, a.ID) && a.Kind != plan.OK {
+			unread := a.ID == s.ActionID && a.Kind == plan.Unknowable // not the same as absent
+			if unread || slices.Contains(s.Needs, a.ID) && a.Kind != plan.OK {
 				return e.outputs, fmt.Errorf("%s: not started, because %s %q is %s now%s; run setup again", s.Title, a.Resource, a.Name, a.Kind, firstDetail(a))
 			}
 		}
@@ -195,10 +196,13 @@ func (e *Engine) apply(ctx context.Context, reviewed Reviewed) (Outputs, error) 
 	}
 	if len(ap.Steps) > 0 {
 		if err := e.discover(ctx); err != nil {
-			return e.outputs, fmt.Errorf("every step read back ok, but the last check of the whole account failed; run setup again: %w", err)
+			return e.outputs, &LastCheckError{Steps: len(ap.Steps), Cause: err}
 		}
 	}
 	e.outputs.Final = plan.Diff(e.d, e.o)
+	if err := lastCheck(ap.Steps, fresh, e.outputs.Final); err != nil {
+		return e.outputs, &LastCheckError{Steps: len(ap.Steps), Cause: err}
+	}
 	fmt.Fprintf(e.out, "\nDone: %d steps, %d writes.\n", len(ap.Steps), len(e.outputs.Writes))
 	return e.outputs, nil
 }
@@ -230,7 +234,7 @@ func (e *Engine) discover(ctx context.Context) error {
 	return e.observed(ctx, o, err)
 }
 
-// refresh reads again what the plan lines ids show, except what the lines in skip show.
+// refresh reads again what the plan lines ids are judged by, except what those in skip are.
 func (e *Engine) refresh(ctx context.Context, ids, skip []string) error {
 	o := e.o
 	x := &discovery{api: e.read, d: e.d, zoneID: o.Zone.ID, acct: o.Zone.AccountID}

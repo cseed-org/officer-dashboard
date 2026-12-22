@@ -59,11 +59,11 @@ func Discover(ctx context.Context, api cfapi.Reader, d plan.Desired) (plan.Obser
 
 // part is one piece of the account that is read as a whole.
 type part struct {
-	lines []string // prefixes of the IDs of the plan lines that show it
+	lines []string // prefixes of the IDs of the plan lines judged by it
 	read  func() error
 }
 
-// shows reports whether any of the plan lines ids shows p.
+// shows reports whether any of the plan lines ids is judged by p.
 func (p part) shows(ids []string) bool {
 	return slices.ContainsFunc(ids, func(id string) bool {
 		return slices.ContainsFunc(p.lines, func(line string) bool { return strings.HasPrefix(id, line) })
@@ -77,13 +77,13 @@ func (x *discovery) read(ctx context.Context, o *plan.Observed, want func(part) 
 		{[]string{"zero_trust"}, func() (err error) { o.Org, err = x.org(ctx); return }},
 		{[]string{"dns", "tunnel"}, func() (err error) { o.DNS, err = x.dns(ctx, x.d.Hostname, "DNS records"); return }},
 		{[]string{"tunnel"}, func() (err error) { o.Tunnel, err = x.tunnel(ctx, o.DNS); return }},
-		{[]string{"access.idp"}, func() (err error) { o.IdP, err = x.idp(ctx); return }},
-		{[]string{"access.group."}, func() error { return x.groups(ctx, o.Groups) }},
-		{[]string{"access.service_token."}, func() error { return x.serviceTokens(ctx, o.ServiceTokens) }},
+		{[]string{"access.idp", "access.app."}, func() (err error) { o.IdP, err = x.idp(ctx); return }},
+		{[]string{"access.group.", "access.app.", "access.policy."}, func() error { return x.groups(ctx, o.Groups) }},
+		{[]string{"access.service_token.", "access.app."}, func() error { return x.serviceTokens(ctx, o.ServiceTokens) }},
 		{[]string{"access.app.", "access.policy."}, func() (err error) { o.OtherApps, err = x.apps(ctx, o.Apps); return }},
 		{[]string{"rule."}, func() error { return x.rules(ctx, o.Rules) }},
 		{[]string{"zone.bot_fight_mode"}, func() (err error) { o.BotFightMode, err = x.botFightMode(ctx); return }},
-		{[]string{"d1"}, func() (err error) { o.D1, err = x.d1(ctx); return }},
+		{[]string{"d1", "worker"}, func() (err error) { o.D1, err = x.d1(ctx); return }},
 		{[]string{"worker"}, func() (err error) { o.Worker, err = x.worker(ctx); return }},
 		{[]string{"worker"}, func() (err error) { o.BackupDNS, err = x.backupDNS(ctx, o.Worker, o.Zone.Name); return }},
 	} {

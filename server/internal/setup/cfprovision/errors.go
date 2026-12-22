@@ -1,8 +1,12 @@
 package cfprovision
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
+
+	"officerdashboard/internal/setup/plan"
 )
 
 // BlockedError means the run refused to start: nothing was written.
@@ -132,4 +136,46 @@ func orNone(s string) string {
 		return "(no ID)"
 	}
 	return s
+}
+
+// LastCheckError means every step was written and read back ok, but the last reading of
+// the whole account failed or no longer shows it so.
+type LastCheckError struct {
+	Steps int
+	Cause error
+}
+
+func (e *LastCheckError) Error() string {
+	return fmt.Sprintf("all %d steps were written and each read back ok, but the last check of the whole account failed: %v\n"+
+		"So setup did not write the Access and backup settings on this host. Nothing needs undoing: run setup again, which reads the account first and does only what is missing", e.Steps, e.Cause)
+}
+
+func (e *LastCheckError) Unwrap() error { return e.Cause }
+
+// lastCheck compares the last reading with the plan before the run: every line that was ok
+// then, or that a step made ok, must be ok now.
+func lastCheck(steps []Step, before, final []plan.Action) error {
+	var got, unread []string
+	for _, a := range before {
+		// worker.secret never reads back ok: Cloudflare does not return its value.
+		made := func(s Step) bool {
+			return s.ActionID == a.ID || slices.Contains(s.Fulfils, a.ID) && a.ID != "worker.secret"
+		}
+		if a.Kind != plan.OK && !slices.ContainsFunc(steps, made) {
+			continue
+		}
+		i := slices.IndexFunc(final, func(f plan.Action) bool { return f.ID == a.ID })
+		if i < 0 {
+			unread = append(unread, a.Resource+" "+a.Name)
+		} else if now := final[i]; now.Kind != plan.OK {
+			got = append(got, fmt.Sprintf("%s %s %q%s", now.Kind, now.Resource, now.Name, firstDetail(now)))
+		}
+	}
+	if len(unread) > 0 {
+		got = append(got, "not checked: "+strings.Join(unread, ", "))
+	}
+	if len(got) == 0 {
+		return nil
+	}
+	return errors.New("Cloudflare now shows\n    " + strings.Join(got, "\n    "))
 }

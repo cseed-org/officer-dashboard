@@ -610,6 +610,7 @@ func TestFreshApplySendsFewRequests(t *testing.T) {
 	if _, err := r.apply(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("%d requests", len(r.acct.Requests()))
 	if n := len(r.acct.Requests()); n > 250 {
 		t.Errorf("preview and apply sent %d requests for %d writes", n, len(r.acct.Writes()))
 	}
@@ -619,13 +620,9 @@ func TestFreshApplySendsFewRequests(t *testing.T) {
 // other parts of the account, and the one that publishes the hostname must still see it.
 func TestPublishingReadsTheApplicationsAgain(t *testing.T) {
 	r := newRig(t, cffake.Fresh())
-	apps := "/accounts/" + cffake.AccountID + "/access/apps"
 	r.acct.OnWrite(func(req cffake.Request) {
 		if strings.HasSuffix(req.Path, "/cfd_tunnel") {
-			route, _ := r.acct.Route(apps)
-			r.acct.Set(apps, cffake.Response{Result: slices.DeleteFunc(slices.Clone(route.Result.([]any)), func(a any) bool {
-				return a.(map[string]any)["name"] == r.d.Apps[0].Name
-			})})
+			r.deleteNamed(acctPath+"/access/apps", r.d.Apps[0].Name)
 		}
 	})
 	_, err := r.apply(context.Background())
@@ -637,16 +634,85 @@ func TestPublishingReadsTheApplicationsAgain(t *testing.T) {
 	}
 }
 
-// What a step does to parts of the account it did not mean to touch shows in the last reading.
-func TestTheLastReadingCoversTheWholeAccount(t *testing.T) {
+// deleteNamed takes the named item out of a list, as a person would in the dashboard.
+func (r *rig) deleteNamed(path, name string) {
+	route, _ := r.acct.Route(path)
+	r.acct.Set(path, cffake.Response{Result: slices.DeleteFunc(slices.Clone(route.Result.([]any)), func(a any) bool {
+		return a.(map[string]any)["name"] == name
+	})})
+}
+
+// An application line is right only with the group, token, provider and database it names,
+// so the steps that publish read those again too.
+func TestPublishingReadsWhatTheApplicationsName(t *testing.T) {
+	d := desired(t, "")
+	for _, c := range []struct{ name, path, item, after, line, published string }{
+		{"Officers group", acctPath + "/access/groups", d.Groups[0].Name, "/cfd_tunnel", "Access application", "/configurations"},
+		{"services token", acctPath + "/access/service_tokens", plan.TokenName(d, plan.TokenServices), "/cfd_tunnel", "Access application", "/configurations"},
+		{"backup database", acctPath + "/d1/database", d.D1Database, "/dns_records", "Worker", "/workers/domains"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, cffake.Fresh())
+			r.acct.OnWrite(func(req cffake.Request) {
+				if strings.HasSuffix(req.Path, c.after) {
+					r.deleteNamed(c.path, c.item)
+				}
+			})
+			_, err := r.apply(context.Background())
+			if err == nil || !strings.Contains(err.Error(), "not started, because "+c.line) {
+				t.Errorf("err = %v", err)
+			}
+			if writeIndex(r.acct.Writes(), http.MethodPut, c.published) >= 0 {
+				t.Errorf("sent PUT %s", c.published)
+			}
+		})
+	}
+}
+
+// A list that cannot be read just before a step does not mean the resource is absent.
+func TestAStepStopsWhenItsOwnLineCannotBeRead(t *testing.T) {
 	r := newRig(t, cffake.Fresh())
 	r.acct.OnWrite(func(req cffake.Request) {
-		if strings.HasSuffix(req.Path, "/workers/domains") {
-			r.acct.Set("/accounts/"+cffake.AccountID+"/access/identity_providers", cffake.Response{Result: []any{}})
+		if strings.HasSuffix(req.Path, "/identity_providers") {
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: acctPath + "/access/groups", Status: http.StatusForbidden, Times: 99})
 		}
 	})
-	out, err := r.apply(context.Background())
-	if a := byID(out.Final)["access.idp"]; err != nil || a.Kind != plan.Create {
-		t.Fatalf("err = %v, access.idp %s", err, a.Kind)
+	_, err := r.apply(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "not started, because Access group") || len(r.acct.Writes()) != 1 {
+		t.Errorf("err = %v, %d writes", err, len(r.acct.Writes()))
+	}
+}
+
+// The last reading is judged: what a step made, or what was ok before, must still be ok.
+func TestTheLastReadingIsJudged(t *testing.T) {
+	for _, c := range []struct {
+		name, line string
+		spoil      func(*rig)
+	}{
+		{"identity provider gone", "Identity provider", func(r *rig) {
+			r.acct.Set(acctPath+"/access/identity_providers", cffake.Response{Result: []any{}})
+		}},
+		{"zone unreadable", "Zone", func(r *rig) {
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/zones", Status: http.StatusTooManyRequests, Times: 99})
+		}},
+		{"a list without a step unreadable", "Bot Fight Mode", func(r *rig) {
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/zones/" + cffake.ZoneID + "/bot_management", Status: http.StatusTooManyRequests, Times: 99})
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, cffake.Fresh())
+			r.acct.OnWrite(func(req cffake.Request) {
+				if strings.HasSuffix(req.Path, "/workers/domains") {
+					c.spoil(r)
+				}
+			})
+			out, err := r.apply(context.Background())
+			if err == nil || !strings.Contains(err.Error(), c.line) || !strings.Contains(err.Error(), "run setup again") {
+				t.Fatalf("err = %v", err)
+			}
+			if len(out.Final) == 0 || len(out.Done) == 0 {
+				t.Errorf("%d final lines, %d done", len(out.Final), len(out.Done))
+			}
+		})
 	}
 }
