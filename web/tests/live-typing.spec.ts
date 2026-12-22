@@ -280,6 +280,14 @@ test('a colleague who saves the same text as yours and then restores the old one
     await bSaves('Old text');
     await expect(aNotes).toHaveText('Newer text');
     await expect(openDialog(a.page)).toContainText('saved a newer version while you were editing');
+
+    // Back to the text A's form loaded: Keep yours saves that too.
+    await bSaves('Their text');
+    await aNotes.fill('Old text');
+    await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
+    await openDialog(a.page).getByRole('button', { name: 'Keep yours' }).click();
+    await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    expect((await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.notes).toBe('Old text');
   } finally {
     await a.page.request.delete(`/api/contacts/${c.id}`);
     await a.ctx.close();
