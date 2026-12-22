@@ -642,22 +642,14 @@ func (c *Ctx) settleWrites(ctx context.Context, w *store.Queries, r *store.Reque
 	if st.ActualCents == 0 {
 		return nil
 	}
-	accounts, err := w.Accounts(ctx)
-	if err != nil {
-		return err
-	}
-	funds, err := w.Funds(ctx)
-	if err != nil {
-		return err
-	}
-	periods, err := w.FiscalPeriods(ctx)
+	l, err := c.ledger(ctx, w)
 	if err != nil {
 		return err
 	}
 	var fund *accounting.Fund
-	for i := range funds {
-		if funds[i].ID == r.FundID {
-			fund = &funds[i]
+	for i := range l.Funds {
+		if l.Funds[i].ID == r.FundID {
+			fund = &l.Funds[i]
 		}
 	}
 	if fund == nil {
@@ -668,23 +660,14 @@ func (c *Ctx) settleWrites(ctx context.Context, w *store.Queries, r *store.Reque
 		((fund.StartDate != nil && today < *fund.StartDate) || (fund.EndDate != nil && today > *fund.EndDate)) {
 		return conflict("Restricted fund is outside its spending dates; review the fund allocation")
 	}
-	byCode := func(code string) *accounting.Account {
-		for i := range accounts {
-			if accounts[i].Code == code {
-				return &accounts[i]
-			}
-		}
-		return nil
-	}
 	creditCode := "1000"
 	if r.Type == purchases.Reimbursement {
 		creditCode = "2100"
 	}
-	credit := byCode(creditCode)
-	if credit == nil {
-		return notFoundErr("Record not found")
+	credit, err := l.account(creditCode)
+	if err != nil {
+		return err
 	}
-	ectx := engineContext(accounts, funds, periods)
 	memo := fmt.Sprintf("%s: %s", r.Number, r.Title)
 	if st.OrderRef != "" {
 		memo += " (" + st.OrderRef + ")"
@@ -695,15 +678,11 @@ func (c *Ctx) settleWrites(ctx context.Context, w *store.Queries, r *store.Reque
 			{AccountID: r.ExpenseAccountID, FundID: r.FundID, FunctionalClass: r.FunctionalClass, DebitCents: st.ActualCents},
 			{AccountID: credit.ID, FundID: r.FundID, CreditCents: st.ActualCents},
 		},
-	}, ectx)
+	}, l.Context)
 	if err != nil {
 		return engineErr(err)
 	}
-	userID := ""
-	if c.User != nil {
-		userID = c.User.ID
-	}
-	links := store.EntryLinks{PurchaseRequestID: r.ID, SettlementKey: r.ID, CreatedBy: userID, PostedBy: userID}
+	links := store.EntryLinks{PurchaseRequestID: r.ID, SettlementKey: r.ID, CreatedBy: l.userID, PostedBy: l.userID}
 	now := c.S.nowMs()
 	if err := w.InsertPostedEntry(ctx, entry, links, now, auth.UUID); err != nil {
 		return err
@@ -714,8 +693,8 @@ func (c *Ctx) settleWrites(ctx context.Context, w *store.Queries, r *store.Reque
 			return err
 		}
 		var restricted, unrestricted *accounting.Account
-		for i := range accounts {
-			a := &accounts[i]
+		for i := range l.Accounts {
+			a := &l.Accounts[i]
 			if a.Type == "net_asset" && a.Restriction != nil {
 				if *a.Restriction == "with_donor" && restricted == nil {
 					restricted = a
@@ -732,11 +711,11 @@ func (c *Ctx) settleWrites(ctx context.Context, w *store.Queries, r *store.Reque
 			ID: auth.UUID(), EntryDate: today, Memo: fmt.Sprintf("Release for %s: satisfied purchase purpose", r.Number),
 			AmountCents: st.ActualCents, FundID: r.FundID, RestrictedNetAssetID: restricted.ID, UnrestrictedNetAssetID: unrestricted.ID,
 			AvailableRestrictedCents: available,
-		}, ectx)
+		}, l.Context)
 		if err != nil {
 			return engineErr(err)
 		}
-		if err := w.InsertPostedEntry(ctx, release, store.EntryLinks{PurchaseRequestID: r.ID, CreatedBy: userID, PostedBy: userID}, now, auth.UUID); err != nil {
+		if err := w.InsertPostedEntry(ctx, release, store.EntryLinks{PurchaseRequestID: r.ID, CreatedBy: l.userID, PostedBy: l.userID}, now, auth.UUID); err != nil {
 			return err
 		}
 	}
@@ -750,12 +729,36 @@ func (c *Ctx) settleWrites(ctx context.Context, w *store.Queries, r *store.Reque
 	return w.LinkReceipts(ctx, r.ID)
 }
 
-func engineContext(accounts []accounting.Account, funds []accounting.Fund, periods []store.FiscalPeriod) accounting.Context {
-	ps := make([]accounting.Period, len(periods))
-	for i, p := range periods {
-		ps[i] = accounting.Period{ID: p.ID, StartDate: p.StartDate, EndDate: p.EndDate, Status: p.Status}
+// ledger is what posting an entry needs: the engine's context and who posts ("" for an agent's token).
+type ledger struct {
+	accounting.Context
+	userID string
+}
+
+func (c *Ctx) ledger(ctx context.Context, w *store.Queries) (l ledger, err error) {
+	if c.User != nil {
+		l.userID = c.User.ID
 	}
-	return accounting.Context{Accounts: accounts, Funds: funds, Periods: ps}
+	if l.Accounts, err = w.Accounts(ctx); err != nil {
+		return l, err
+	}
+	if l.Funds, err = w.Funds(ctx); err != nil {
+		return l, err
+	}
+	periods, err := w.FiscalPeriods(ctx)
+	for _, p := range periods {
+		l.Periods = append(l.Periods, accounting.Period{ID: p.ID, StartDate: p.StartDate, EndDate: p.EndDate, Status: p.Status})
+	}
+	return l, err
+}
+
+func (l ledger) account(code string) (*accounting.Account, error) {
+	for i := range l.Accounts {
+		if l.Accounts[i].Code == code {
+			return &l.Accounts[i], nil
+		}
+	}
+	return nil, notFoundErr("Record not found")
 }
 
 var engineConflictRE = regexp.MustCompile(`open period|inactive|functional|unsafe`)
@@ -1029,31 +1032,15 @@ func nilIfEmpty(s string) any {
 
 // payout records paying a reimbursement (debit payable, credit checking) when it closes.
 func (c *Ctx) payout(ctx context.Context, w *store.Queries, r *store.Request) error {
-	accounts, err := w.Accounts(ctx)
+	l, err := c.ledger(ctx, w)
 	if err != nil {
 		return err
 	}
-	funds, err := w.Funds(ctx)
+	payable, err := l.account("2100")
 	if err != nil {
 		return err
 	}
-	periods, err := w.FiscalPeriods(ctx)
-	if err != nil {
-		return err
-	}
-	find := func(code string) (*accounting.Account, error) {
-		for i := range accounts {
-			if accounts[i].Code == code {
-				return &accounts[i], nil
-			}
-		}
-		return nil, notFoundErr("Record not found")
-	}
-	payable, err := find("2100")
-	if err != nil {
-		return err
-	}
-	cash, err := find("1000")
+	cash, err := l.account("1000")
 	if err != nil {
 		return err
 	}
@@ -1064,13 +1051,9 @@ func (c *Ctx) payout(ctx context.Context, w *store.Queries, r *store.Request) er
 			{AccountID: payable.ID, FundID: r.FundID, DebitCents: amount},
 			{AccountID: cash.ID, FundID: r.FundID, CreditCents: amount},
 		},
-	}, engineContext(accounts, funds, periods))
+	}, l.Context)
 	if err != nil {
 		return engineErr(err)
 	}
-	userID := ""
-	if c.User != nil {
-		userID = c.User.ID
-	}
-	return w.InsertPostedEntry(ctx, entry, store.EntryLinks{PurchaseRequestID: r.ID, CreatedBy: userID, PostedBy: userID}, c.S.nowMs(), auth.UUID)
+	return w.InsertPostedEntry(ctx, entry, store.EntryLinks{PurchaseRequestID: r.ID, CreatedBy: l.userID, PostedBy: l.userID}, c.S.nowMs(), auth.UUID)
 }
