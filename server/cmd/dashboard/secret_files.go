@@ -9,7 +9,7 @@ import (
 	"officerdashboard/internal/managed"
 )
 
-// hostValuePrefix asks the resolver fileSettings returns for a managed key's host value:
+// hostValuePrefix asks the resolver resolveSettings returns for a managed key's host value:
 // what the host files and environment set, ignoring anything saved from the dashboard.
 // hostValuesKey answers "1" from that resolver, so loadSettings can tell it from a plain
 // environment (tests, `setup`), where the host value is simply the value.
@@ -23,11 +23,6 @@ const (
 // <KEY>_FILE or environment value; removing it falls back to the host value. A managed
 // file that cannot be used is reported in warnings and ignored, so a damaged file never
 // stops the server an owner would use to replace it.
-func fileSettings(getenv func(string) string) (func(string) string, error) {
-	resolved, _, err := resolveSettings(getenv)
-	return resolved, err
-}
-
 func resolveSettings(getenv func(string) string) (resolved func(string) string, warnings []string, err error) {
 	host, warnings, err := hostSettings(getenv)
 	if err != nil {
