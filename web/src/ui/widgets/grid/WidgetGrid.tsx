@@ -5,13 +5,11 @@ import { api } from '../../../lib/api/client';
 import { applyTimezone, timezoneSnapshot } from '../../../lib/timezone';
 import { useUnsavedEdits } from '../../../lib/unsaved';
 import { Icon } from '../../components/Icon';
+import { useFlip } from '../../components/motion';
 import { Loading } from '../../components/states';
-import { addSlot, blocks, fitsAt, gridColumns, migrateLayout, moveInOrder, pack, settle, sizeLabel, sizeName, trackAt, type GridCell, type Pin, type Placement } from './layout';
+import { addSlot, blocks, fitsAt, gridColumns, migrateLayout, moveInOrder, pack, settle, sizeLabel, sizeName, snappedSize, trackAt, type GridCell, type Pin, type Placement } from './layout';
 import { defaultWidgetLayout, widgetDef, widgetRegistry, type BlockSize } from '../registry';
 import '../../../styles/home-grid.css';
-
-import { useGridResize, snappedSize } from './useGridResize';
-import { useGridFlip } from './flip';
 
 type Resize = { id: string; x: number; y: number; size: BlockSize; snapshot: Placement[]; pin: Pin; axis: string; width: number; height: number };
 /** `at` is the last valid drop cell (the dragged widget's top-left), or null before the first. */
@@ -50,7 +48,8 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   const [resizing, setResizing] = useState<Resize | null>(null);
   /** The last removal, undoable until the next change to the layout. */
   const [removed, setRemoved] = useState<{ id: string; before: Placement[]; after: Placement[] } | null>(null);
-  const previewSize = useGridResize();
+  /** Pointer jitter within a snap cell must not create another layout commit. */
+  const previewSize = useRef<BlockSize | null>(null);
   const pendingDrag = useRef<Drag | null>(null);
   const captured = useRef<{ element: HTMLElement; id: number } | null>(null);
   const [gridWidth, setGridWidth] = useState(0);
@@ -79,7 +78,8 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   // Positions are always the dense packing of the order, so the edit preview, a save and a reload
   // agree. Edits keep `layout` in reading order (settle), so tab order follows the picture.
   const placed = useMemo<GridCell[]>(() => (layout && gridWidth ? pack(layout, gridWidth) : []), [layout, gridWidth]);
-  useGridFlip(grid, placed, drag?.id, resizing?.id);
+  // The dragged card rides the pointer (not part of the layout); a resized card lands at its new size at once.
+  useFlip(grid, 'home', { revision: placed, size: true, collisionFree: true, skip: id => id === drag?.id || id === resizing?.id, float: id => id === drag?.id });
   // Every cell the dragged widget can really end up covering: try each spot its footprint fits
   // (one row past the end too), pack as a drop there would, and keep where it lands. Computed once
   // per drag from the snapshot, so the outlines hold still while the preview moves around them.

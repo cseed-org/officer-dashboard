@@ -19,6 +19,18 @@ export function nearestSize(sizes: BlockSize[], want: BlockSize): BlockSize {
   return [...sizes].sort((x, y) => Math.abs(blocks(x).area - a) - Math.abs(blocks(y).area - a) || blocks(x).area - blocks(y).area)[0] ?? want;
 }
 
+/** The allowed size a resize by (dx, dy) comes closest to; one axis alone when an edge is dragged. */
+export function snappedSize(sizes: BlockSize[], size: BlockSize, axis: string, dx: number, dy: number, width: number, height: number) {
+  const b = blocks(size);
+  const wantW = b.w + dx / (width / b.w);
+  const wantH = b.h + dy / (height / b.h);
+  return sizes.filter(s => axis === 'x' ? blocks(s).h === b.h : axis === 'y' ? blocks(s).w === b.w : true)
+    .sort((a, c) => {
+      const distance = (s: BlockSize) => (blocks(s).w - wantW) ** 2 + (blocks(s).h - wantH) ** 2;
+      return distance(a) - distance(c);
+    })[0] ?? size;
+}
+
 /**
  * Migrate a saved layout to V0.4 block sizes, in place and in order. V0.3 layouts used S/M/L and one
  * "kpis" widget: kpis becomes the five 1×1 stat tiles at the same position, S the smallest allowed
