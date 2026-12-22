@@ -86,7 +86,7 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 		if len(users) == 0 {
 			continue
 		}
-		if orgEnded(e, s.now()) {
+		if orgEnded(e, s.now()) && orgOver(e, s.now()) {
 			for _, u := range users {
 				ended[e.ID+"\x00"+u] = true
 			}

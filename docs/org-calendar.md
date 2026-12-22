@@ -69,7 +69,10 @@ those days) and at most one of `UNTIL=YYYYMMDD[THHMMSSZ]` or `COUNT=1..500`. Biw
 without that day (for example the 31st) are skipped. Occurrences keep their local time across
 DST in the meeting timezone (America/Los_Angeles). Other parts return 400. The rule is pushed
 to Google unchanged. Pulled Google daily/weekly/monthly/yearly rules (including WKST),
-exclusions and instance overrides are retained and expanded locally.
+exclusions, added dates (`RDATE`) and instance overrides are retained and expanded locally.
+An event can also repeat by added dates alone: `rrule` is then null, `seriesStartsAt` is set.
+Nobody is invited because of an added date: once the last regular date is over, a roster change
+sends nothing, and an officer adds a new team member by hand.
 
 Listed occurrences of a recurring meeting share the series id and carry their own
 `startsAt`/`endsAt` plus the master's `seriesStartsAt`/`seriesEndsAt` (null when not
@@ -375,7 +378,8 @@ guests' calendars. The destination CSEED calendar organizes the copy, which keep
 org event's guests and their answers. Its description lists who is
 going (External meetings included, since only the officer sees the copy). A recurring
 series is one copy; each occurrence moved in Google or by a program exception gets its own
-copy and is excluded from the series, and cancelled ones are excluded. Copies are written
+copy and is excluded from the series, and cancelled ones are excluded. Dates added in Google
+(`RDATE`) are in it, and it is updated until the last of them is over. Copies are written
 only when their content or answers change, at most 60 writes a pass, and never during a
 quota holdback. They are deleted when the officer is uninvited, the event is deleted or
 the officer switches back to invites; offboarding leaves them until the calendar is

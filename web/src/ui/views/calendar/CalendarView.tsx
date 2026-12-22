@@ -491,7 +491,7 @@ function ConfirmDelete({ event, inGoogle, onCancel, onDone }: { event: OrgCalend
     <div class="stack">
       <p>
         “{event.title}” will be removed from the dashboard{inGoogle ? ' and from Google Calendar' : ''}
-        {event.rrule ? ', every occurrence included' : ''}.{inGoogle && event.sendInvites && event.invitees.length > 0 ? ' Invitees are told it was cancelled.' : ''}
+        {event.seriesStartsAt ? ', every occurrence included' : ''}.{inGoogle && event.sendInvites && event.invitees.length > 0 ? ' Invitees are told it was cancelled.' : ''}
       </p>
       {error && <Notice tone="negative">{error}</Notice>}
       <div class="action-row">

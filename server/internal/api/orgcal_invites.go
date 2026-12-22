@@ -615,9 +615,30 @@ func orgEnded(e store.OrgEvent, now time.Time) bool {
 // orgOver is orgEnded for a new invitation: a rule with UNTIL or COUNT is over after its last
 // occurrence, wherever single ones were moved, and after the last date Google added (RDATE).
 func orgOver(e store.OrgEvent, now time.Time) bool {
+	for _, t := range orgListedDates(e, "RDATE") {
+		start, _ := orgStartInZone(e)
+		one := e
+		one.RRule, one.Recurrence = nil, nil
+		if !orgEnded(one, now.Add(start.Sub(t))) {
+			return false
+		}
+	}
+	if e.RRule != nil && e.StartsAt != nil && (strings.Contains(*e.RRule, "UNTIL=") || strings.Contains(*e.RRule, "COUNT=")) {
+		if start, err := orgStartInZone(e); err == nil {
+			if all := orgcal.Occurrences(start, *e.RRule, "", "9999"); len(all) > 0 {
+				e.RRule, now = nil, now.Add(start.Sub(all[len(all)-1])) // compare the first one
+			}
+		}
+	}
+	return orgEnded(e, now)
+}
+
+// orgListedDates returns the starts that e's RDATE (dates added in Google) or EXDATE lines name.
+func orgListedDates(e store.OrgEvent, property string) []time.Time {
+	out := []time.Time{}
 	for _, line := range e.Recurrence {
 		name, dates, _ := strings.Cut(line, ":")
-		if e.StartsAt == nil || !strings.HasPrefix(name, "RDATE") {
+		if e.StartsAt == nil || !strings.HasPrefix(name, property) {
 			continue
 		}
 		start, err := orgStartInZone(e)
@@ -630,26 +651,22 @@ func orgOver(e store.OrgEvent, now time.Time) bool {
 				loc = z
 			}
 		}
-		one := e
-		one.RRule, one.Recurrence = nil, nil
 		for _, date := range strings.Split(dates, ",") {
 			t, err := time.Parse("20060102T150405Z", date)
 			if err != nil {
 				t, err = time.ParseInLocation("20060102T150405"[:min(len(date), 15)], date, loc)
 			}
-			if err == nil && !orgEnded(one, now.Add(start.Sub(t))) {
-				return false
+			if err == nil {
+				out = append(out, t)
 			}
 		}
 	}
-	if e.RRule != nil && e.StartsAt != nil && (strings.Contains(*e.RRule, "UNTIL=") || strings.Contains(*e.RRule, "COUNT=")) {
-		if start, err := orgStartInZone(e); err == nil {
-			if all := orgcal.Occurrences(start, *e.RRule, "", "9999"); len(all) > 0 {
-				e.RRule, now = nil, now.Add(start.Sub(all[len(all)-1])) // compare the first one
-			}
-		}
-	}
-	return orgEnded(e, now)
+	return out
+}
+
+// orgRepeats: e has a rule or added dates.
+func orgRepeats(e store.OrgEvent) bool {
+	return e.StartsAt != nil && (e.RRule != nil || len(orgListedDates(e, "RDATE")) > 0)
 }
 
 // orgStatusChanged reports whether two answer maps differ.

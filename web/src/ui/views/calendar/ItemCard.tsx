@@ -255,7 +255,7 @@ export function ItemCard({
 function Facts({ event: e, calendar, meId, organizer, descLive }: { event: OrgCalendarEvent; calendar: OrgCalendar; meId?: string; organizer?: string; descLive?: Presence | null }) {
   // The description row also shows while someone types one in (#213's live presence).
   const typing = usePeers(descLive).length > 0 || !!descLive?.lastSaved();
-  const repeat = repeatText(e.rrule, e.startsAt);
+  const repeat = repeatText(e.rrule, e.seriesStartsAt);
   const tz = effectiveTimezone();
   const deadline = e.kind === 'deadline' && !!e.startsAt;
   const [day, ...rest] = (deadline ? `Due ${longDay(e.startsAt!.slice(0, 10))}` : whenText(e))
