@@ -16,21 +16,21 @@ var pacific = func() *time.Location {
 }()
 
 func TestTerms(t *testing.T) {
-	for _, c := range []struct{ at, key, short, last string }{
-		{"2026-01-01T00:00:00-08:00", "spring-2026", "Sp26", "2026-05-31"},
-		{"2026-05-31T23:30:00-07:00", "spring-2026", "Sp26", "2026-05-31"}, // June 1 in UTC
-		{"2026-06-01T00:00:00-07:00", "summer-2026", "Su26", "2026-08-31"},
-		{"2026-08-31T23:59:00-07:00", "summer-2026", "Su26", "2026-08-31"},
-		{"2026-09-01T00:00:00-07:00", "fall-2026", "F26", "2026-12-31"},
-		{"2026-12-31T23:59:00-08:00", "fall-2026", "F26", "2026-12-31"},
+	for _, c := range []struct{ at, key, first, last string }{
+		{"2026-01-01T00:00:00-08:00", "spring-2026", "2026-01-01", "2026-05-31"},
+		{"2026-05-31T23:30:00-07:00", "spring-2026", "2026-01-01", "2026-05-31"}, // June 1 in UTC
+		{"2026-06-01T00:00:00-07:00", "summer-2026", "2026-06-01", "2026-08-31"},
+		{"2026-08-31T23:59:00-07:00", "summer-2026", "2026-06-01", "2026-08-31"},
+		{"2026-09-01T00:00:00-07:00", "fall-2026", "2026-09-01", "2026-12-31"},
+		{"2026-12-31T23:59:00-08:00", "fall-2026", "2026-09-01", "2026-12-31"},
 	} {
 		at, err := time.Parse(time.RFC3339, c.at)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got := TermOf(at.In(pacific))
-		if got.Key() != c.key || got.Short() != c.short || got.LastDay() != c.last {
-			t.Errorf("%s: %s %s %s", c.at, got.Key(), got.Short(), got.LastDay())
+		if first, last := got.Span(pacific).Dates(); got.Key() != c.key || first != c.first || last != c.last {
+			t.Errorf("%s: %s %s %s", c.at, got.Key(), first, last)
 		}
 		if back, ok := ParseTerm(c.key); !ok || back != got {
 			t.Errorf("%s does not read back", c.key)

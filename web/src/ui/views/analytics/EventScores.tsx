@@ -18,7 +18,7 @@ type SortKey = keyof typeof SORTS;
 /** In the address as `showUp`, or `-showUp` for the largest first. */
 function readSort(v: string | null): Sort<SortKey> | null {
   const key = v?.replace(/^-/, '') as SortKey | undefined;
-  return key && key in SORTS ? { key, dir: v!.startsWith('-') ? 'desc' : 'asc' } : null;
+  return key && Object.hasOwn(SORTS, key) ? { key, dir: v!.startsWith('-') ? 'desc' : 'asc' } : null;
 }
 const writeSort = (s: Sort<SortKey> | null) => setParams({ sort: s && `${s.dir === 'desc' ? '-' : ''}${s.key}` }, { replace: true });
 const part = (s: AnalyticsShare | null) => (s?.of ? s.n / s.of : null);

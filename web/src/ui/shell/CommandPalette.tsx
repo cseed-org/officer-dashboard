@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { api, ApiCallError } from '../../lib/api/client';
+import { api } from '../../lib/api/client';
 import type { SearchResult } from '../../lib/contracts';
-import { fmtEventDate, formatCents, STATUS_LABEL } from '../../lib/format';
 import { navigate } from '../../lib/nav';
 import { href, type AdminTab } from '../../lib/routes';
 import { sanitizeResults } from '../../lib/search';
@@ -37,24 +36,6 @@ const pages = (accessTab: AdminTab | null): Item[] => [
 /** The first of Settings' Accounts and Audit log panels the viewer has (settingsPanels.ts), or null for neither. */
 const accessTab = (me: CurrentUser | null): AdminTab | null =>
   can(me, 'edit_officers') || can(me, 'deactivate_accounts') || can(me, 'invite_officers') ? 'users' : can(me, 'audit_log_and_tokens') ? 'audit' : null;
-
-/** Compatibility with older backends without /api/search: query the request and event lists after a 404. */
-let fallback = false;
-async function searchApi(q: string, signal: AbortSignal): Promise<Item[]> {
-  if (!fallback) {
-    try {
-      return (await api('search', { query: { q, limit: 20 }, signal })).results;
-    } catch (e) {
-      if (!(e instanceof ApiCallError && e.status === 404)) throw e;
-      fallback = true;
-    }
-  }
-  const [reqs, evs] = await Promise.all([api('requestsList', { query: { scope: 'all', q, limit: 8 }, signal }), api('eventsList', { query: { q, limit: 8 }, signal })]);
-  return [
-    ...reqs.items.map((r) => ({ kind: 'request' as const, id: r.id, title: r.title, subtitle: `#${r.number} · ${r.requester.name} · ${formatCents(r.totalCents)} · ${STATUS_LABEL[r.status]}`, href: href.request(r.id) })),
-    ...evs.items.map((e) => ({ kind: 'event' as const, id: e.id, title: e.name, subtitle: [fmtEventDate(e), e.location].filter(Boolean).join(' · '), href: href.event(e.id) })),
-  ];
-}
 
 const isMac = () => typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform);
 
@@ -123,8 +104,8 @@ export default function CommandPalette() {
     setResults([]);
     setStatus('loading');
     const t = setTimeout(() => {
-      searchApi(term, ctrl.signal).then(
-        (r) => {
+      api('search', { query: { q: term, limit: 20 }, signal: ctrl.signal }).then(
+        ({ results: r }) => {
           if (ctrl.signal.aborted) return;
           setResults(sanitizeResults(r));
           setStatus('idle');

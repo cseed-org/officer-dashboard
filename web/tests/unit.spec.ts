@@ -17,7 +17,7 @@ import { normalizeHref } from '../src/lib/routes';
 import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../src/lib/records';
 import { sanitizeResults } from '../src/lib/search';
 import { internalPath, internalRoute, safeImageUrl, safeUrl } from '../src/lib/url';
-import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/layout';
+import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/grid/layout';
 import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog';
 import { mergeActivity } from '../src/ui/components/LoadHistory';
 import { blankWhen, endsNextDay, endsOf, splitWhen, startsOf } from '../src/lib/eventWhen';
@@ -149,7 +149,7 @@ test('URLs: stored links accept http(s) only, like the server (validate.IsURL)',
 });
 
 test('V0.4: V0.3 widget layouts migrate to block sizes in place', () => {
-  const { layout, changed } = migrateLayout([
+  const layout = migrateLayout([
     { id: 'activity', size: 'L' },
     { id: 'kpis', size: 'M' },
     { id: 'my-action', size: 'S' },
@@ -157,7 +157,6 @@ test('V0.4: V0.3 widget layouts migrate to block sizes in place', () => {
     { id: 'kpi-budget', size: '1x1' }, // already produced by kpis: dropped, not duplicated
     { id: 'unknown', size: 'S' },
   ]);
-  expect(changed).toBe(true);
   expect(layout).toEqual([
     { id: 'activity', size: '4x2' },
     { id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'kpi-reflection', size: '1x1' }, { id: 'kpi-budget', size: '1x1' }, { id: 'kpi-pending', size: '1x1' },
@@ -166,8 +165,8 @@ test('V0.4: V0.3 widget layouts migrate to block sizes in place', () => {
     { id: 'unknown', size: '1x1' },
   ]);
   // A saved V0.4 layout passes through untouched; an unsupported size snaps to the nearest.
-  expect(migrateLayout(defaultWidgetLayout)).toEqual({ layout: defaultWidgetLayout, changed: false });
-  expect(migrateLayout([{ id: 'kpi-pending', size: '4x2' }]).layout).toEqual([{ id: 'kpi-pending', size: '2x1' }]);
+  expect(migrateLayout(defaultWidgetLayout)).toEqual(defaultWidgetLayout);
+  expect(migrateLayout([{ id: 'kpi-pending', size: '4x2' }])).toEqual([{ id: 'kpi-pending', size: '2x1' }]);
   expect(nearestSize(['1x1', '2x2'], '2x1')).toBe('1x1');
   expect(nearestSize(['2x2', '4x2'], '4x1')).toBe('2x2');
 });

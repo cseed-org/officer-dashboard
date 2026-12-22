@@ -7,9 +7,7 @@
  * The viewBox is square and centred on the painted sapling, which fills 90% of its width. The
  * hello intro relies on that to land its sprouted sapling exactly on the rail's mark.
  */
-export const SAPLING_VIEWBOX = { x: 4, y: 4.75, size: 56 } as const;
-/** The painted sapling's width as a share of the viewBox width. */
-export const SAPLING_FILL = 50.6 / 56;
+const SAPLING_VIEWBOX = { x: 4, y: 4.75, size: 56 } as const;
 
 const LEAF_L = 'M32 37C24 38 8 36 7 24C6 15 16 12 23 16C29 20 32 29 32 37Z';
 const LEAF_R = 'M32 37C40 38 56 36 57 24C58 15 48 12 41 16C35 20 32 29 32 37Z';

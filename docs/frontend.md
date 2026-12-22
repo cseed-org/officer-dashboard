@@ -96,9 +96,7 @@ record's full-page link (below), and `404.html` for anything else (status 404).
 **Search hrefs.** `GET /api/search` results use the current URLs above (`/finance?id=…`,
 `/events?id=…`, `/settings#accounts`, `/finance?tab=budgets`). The palette also maps legacy
 paths (`/requests/:id`, `/events/:id`, `/requests/new`, `/events/import`, `/admin/users|tokens`)
-through `normalizeHref` in `src/lib/routes.ts`. For compatibility with older backends, when
-`/api/search` answers 404, the palette falls back to `GET /api/requests?scope=all&q=` and
-`GET /api/events?q=`.
+through `normalizeHref` in `src/lib/routes.ts`.
 
 **Side panels.** Every `kind="drawer"` `Drawer` resizes from its left edge on desktop and
 tablet: drag the handle, or focus it and use Left/Right (Shift for 64px steps, Home/End for the
