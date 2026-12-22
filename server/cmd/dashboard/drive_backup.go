@@ -6,11 +6,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"officerdashboard/internal/api"
 	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/drivebackup"
@@ -111,129 +113,50 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 	}
 }
 
-// connectDrive builds the Drive the dashboard currently stores files in, the same choice
-// api.storeSwitch makes: the member account an owner connected in Settings while the OAuth
-// client is configured, else the service-account fallback, else ErrNotConnected (never
-// connected) or ErrReconnect (Google refused the grant; an owner must reconnect). client is
+// connectDrive returns the Drive the dashboard stores files in (api.Server.Drive). client is
 // nil in production (default HTTP).
-func connectDrive(ctx context.Context, s settings, db *store.DB, client files.Doer) (*files.Drive, error) {
-	a, err := db.Read().DriveGoogleAccount(ctx)
-	if errors.Is(err, store.ErrNotFound) {
-		a, err = nil, nil
+func connectDrive(ctx context.Context, s settings, db *store.DB, client *http.Client) (*files.Drive, error) {
+	cfg := api.Config{DB: db, DriveRootEnv: s.DriveRoot, SealingKey: s.SealingKey, LiveTypingOff: true}
+	_, cfg.Alerts = discordSenders(s, slog.Default())
+	if s.GoogleClientID != "" && s.GoogleSecret != "" {
+		cfg.Google = calendar.NewGoogle(s.GoogleClientID, s.GoogleSecret, "")
+		cfg.Google.HTTP.Timeout = time.Minute
 	}
-	if err != nil {
+	if client != nil {
+		cfg.DriveHTTP = client
+		if cfg.Google != nil {
+			cfg.Google.HTTP = client
+		}
+	}
+	var fallbackErr error
+	if s.ServiceAccountJSON != "" && s.DriveRoot != "" {
+		if d, err := files.NewDrive(s.ServiceAccountJSON, s.DriveRoot, cfg.DriveHTTP); err != nil {
+			fallbackErr = err
+		} else {
+			cfg.Files = d
+		}
+	}
+	drive, err := api.New(cfg).Drive(ctx)
+	var noRoot *api.APIError
+	switch {
+	case err != nil && fallbackErr != nil:
+		return nil, fallbackErr
+	case errors.As(err, &noRoot):
+		return nil, fmt.Errorf("%s Or set DRIVE_ROOT_FOLDER_ID", noRoot.Message)
+	case err != nil:
 		return nil, err
 	}
-	fallback := func() (*files.Drive, error) {
-		if s.ServiceAccountJSON == "" || s.DriveRoot == "" {
-			return nil, nil
+	// A connected account's refresh seals the new token with this key, so a key the database's
+	// tokens are not sealed with, or a check that cannot complete, stops the command first.
+	if len(s.SealingKey) > 0 && cfg.Files != files.Store(drive) {
+		match, err := db.CheckSealingKey(ctx, calendar.SealingKeyFingerprint(s.SealingKey), time.Now().UnixMilli())
+		if err != nil {
+			return nil, fmt.Errorf("drive-backup stopped and wrote nothing: the token sealing key could not be checked against the database: %w", err)
 		}
-		return files.NewDrive(s.ServiceAccountJSON, s.DriveRoot, client)
-	}
-	if a != nil && a.Connected() && s.GoogleClientID != "" && s.GoogleSecret != "" {
-		root := s.DriveRoot // the environment wins when set, as in the app
-		if root == "" {
-			root = a.RootFolderID
-		}
-		if root == "" {
-			if fb, ferr := fallback(); fb != nil || ferr != nil {
-				return fb, ferr
-			}
-			return nil, errors.New("choose the Google Drive folder for dashboard files in Settings (or set DRIVE_ROOT_FOLDER_ID)")
-		}
-		// The same check serve makes (api.Server.StartGoogle): a refresh would seal the new
-		// token with this key, so a key the database's tokens are not sealed with, or a
-		// check that cannot complete, stops the command before any token is read or written.
-		if len(s.SealingKey) > 0 {
-			match, err := db.CheckSealingKey(ctx, calendar.SealingKeyFingerprint(s.SealingKey), time.Now().UnixMilli())
-			if err != nil {
-				return nil, fmt.Errorf("the token sealing key could not be checked against the database: %w", err)
-			}
-			if !match {
-				return nil, errors.New("the token sealing key on this host does not match the one the stored Google tokens were sealed with; " +
-					"nothing was written. Put the original secrets/app/token-sealing-key back, or see docs/configuration.md, Token sealing key")
-			}
-		}
-		tokenClient := client
-		if tokenClient == nil {
-			tokenClient = &http.Client{Timeout: 60 * time.Second}
-		}
-		src := &cliDriveTokens{db: db, client: tokenClient, id: s.GoogleClientID, secret: s.GoogleSecret, key: s.SealingKey, subject: a.Subject, connectedAt: a.ConnectedAt}
-		return files.NewDriveWithTokens(src, root, client), nil
-	}
-	if fb, ferr := fallback(); fb != nil || ferr != nil {
-		return fb, ferr
-	}
-	if a != nil && a.RevokedAt != nil {
-		return nil, files.ErrReconnect
-	}
-	return nil, files.ErrNotConnected
-}
-
-// cliDriveTokens mirrors api's driveTokens for this offline command: the sealed access
-// token while it is fresh, else a refresh-token grant whose result is sealed back into the
-// account row, so later runs (and the dashboard) reuse it.
-type cliDriveTokens struct {
-	db          *store.DB
-	client      files.Doer
-	id, secret  string
-	key         []byte // the token sealing key, nil without one
-	subject     string
-	connectedAt int64
-}
-
-func (t *cliDriveTokens) Token(ctx context.Context) (string, time.Time, error) {
-	sealer := calendar.NewSealer(t.secret)
-	if len(t.key) > 0 {
-		sealer = calendar.NewKeyedSealer(t.key, t.secret)
-	}
-	a, err := t.db.Read().DriveGoogleAccount(ctx)
-	if errors.Is(err, store.ErrNotFound) {
-		return "", time.Time{}, files.ErrNotConnected
-	}
-	if err != nil {
-		return "", time.Time{}, err
-	}
-	if a.Subject != t.subject || a.ConnectedAt != t.connectedAt {
-		return "", time.Time{}, files.ErrNotConnected // disconnected or replaced since this Drive was built
-	}
-	if a.RevokedAt != nil {
-		return "", time.Time{}, files.ErrReconnect
-	}
-	if !a.Connected() {
-		return "", time.Time{}, files.ErrNotConnected
-	}
-	if a.ClientID != nil && *a.ClientID != t.id {
-		return "", time.Time{}, files.ErrReconnect // issued by another OAuth client
-	}
-	if a.ExpiresAt > time.Now().UnixMilli()+60_000 {
-		if access, err := sealer.Open(a.SealedAccess); err == nil && access != "" {
-			return access, time.UnixMilli(a.ExpiresAt), nil
+		if !match {
+			return nil, errors.New("drive-backup stopped and wrote nothing: the token sealing key on this host does not match the one the stored Google tokens were sealed with. " +
+				"Put the original secrets/app/token-sealing-key back, or see docs/configuration.md, Token sealing key")
 		}
 	}
-	if t.id == "" || t.secret == "" {
-		return "", time.Time{}, files.ErrNotConnected
-	}
-	src := &files.OAuthRefreshSource{
-		ClientID: t.id, ClientSecret: t.secret,
-		RefreshToken: func(context.Context) (string, error) { return sealer.Open(a.SealedRefresh) },
-		Saved: func(ctx context.Context, tok files.OAuthToken) error {
-			refresh := ""
-			if tok.Refresh != "" {
-				refresh = sealer.Seal(tok.Refresh)
-			}
-			return t.db.Write(ctx, func(q *store.Queries) error {
-				_, err := q.SaveDriveAccess(ctx, t.subject, t.connectedAt, sealer.Seal(tok.Access), tok.Expiry.UnixMilli(), refresh)
-				return err
-			})
-		},
-		Revoked: func(ctx context.Context) {
-			_ = t.db.Write(context.WithoutCancel(ctx), func(q *store.Queries) error {
-				_, err := q.MarkDriveGoogleRevoked(ctx, t.subject, t.connectedAt, time.Now().UnixMilli())
-				return err
-			})
-		},
-		HTTP: t.client,
-	}
-	return src.Token(ctx)
+	return drive, nil
 }
