@@ -67,7 +67,7 @@ func validateProgram(p store.Program) error {
 	if !orgDate(p.StartsOn) || !orgDate(p.EndsOn) || p.EndsOn < p.StartsOn {
 		return badRequest("Program dates must be an increasing date range")
 	}
-	if _, err := time.Parse("15:04", p.StartTime); err != nil {
+	if !hhmm.MatchString(p.StartTime) {
 		return badRequest("startTime must be HH:MM")
 	}
 	a, _ := time.Parse("2006-01-02", p.StartsOn)
@@ -124,6 +124,9 @@ func (c *Ctx) programWrite() error {
 			}
 		}
 		before := *p
+		if len(p.StartTime) == 4 {
+			p.StartTime = "0" + p.StartTime // stored as "9:05" before the hour needed two digits
+		}
 		if json.Unmarshal(raw, p) != nil {
 			return badRequest("Invalid field type")
 		}

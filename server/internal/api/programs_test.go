@@ -37,3 +37,16 @@ func TestProgramExceptionLimits(t *testing.T) {
 	expectStatus(t, "edit with an old move", e.do("PATCH", "/api/programs/"+id, map[string]any{"name": "Renamed"}, who), 200)
 	expectStatus(t, "undo an old move", e.do("DELETE", path+"?onDate=2026-11-01", nil, who), 200)
 }
+
+func TestProgramStartTimeNeedsTwoDigitHour(t *testing.T) {
+	e := newEnv(t)
+	who := e.officer()
+	expectStatus(t, "one-digit hour", e.post("/api/programs", with(weeklyProgram, "startTime", "9:05"), who), 400)
+	id := e.mustOK(e.post("/api/programs", weeklyProgram, who)).str("program", "id")
+	expectStatus(t, "one-digit hour on an edit", e.do("PATCH", "/api/programs/"+id, map[string]any{"startTime": "9:05"}, who), 400)
+	// A time stored before this check is written in full by the next save.
+	e.exec(`UPDATE programs SET start_time='9:05' WHERE id=?`, id)
+	if got := e.mustOK(e.do("PATCH", "/api/programs/"+id, map[string]any{"name": "Renamed"}, who)).str("program", "startTime"); got != "09:05" {
+		t.Errorf("start time %q", got)
+	}
+}
