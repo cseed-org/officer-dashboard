@@ -1330,7 +1330,7 @@ class UpdateTests(unittest.TestCase):
             self.assertIn('Run the rollback', self.recovery_decision('rolling-back', pin))
             self.assertIn('previous image', self.recovery_decision('started', pin))
             self.assertIn('Do not restore', self.recovery_decision('started', pin))
-        self.assertIn('Run the rollback', self.recovery_decision('candidate-started', 'previous'))
+        self.assertIn('run the rollback', self.recovery_decision('candidate-started', 'previous'))
         steps = self.recovery_steps()
         self.assertLess(steps.index('`"restored":true`'), steps.index('it was live. Do not restore'), 'a finished restore comes first')
         self.assertLess(steps.index('it was live. Do not restore'), steps.index('compare the databases'))
@@ -1368,7 +1368,7 @@ class UpdateTests(unittest.TestCase):
     def follow_recovery_steps(self):
         """Steps 3 to 6 for a failed update, up to a crash just before the marker is removed."""
         phase = self.recovery_marker().get('phase')
-        if 'Run the rollback' in self.recovery_decision(phase, 'previous'):
+        if 'run the rollback' in self.recovery_decision(phase, 'previous').lower():
             if self.checkpoint is None:
                 self.db = 'before'  # restored off-box
             else:
