@@ -101,24 +101,3 @@ func (q *Queries) DesignRequestsForEvents(ctx context.Context, ids []string) ([]
 	}
 	return out, rows.Err()
 }
-
-func (q *Queries) EventsByIDs(ctx context.Context, ids []string) ([]Event, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	raw, _ := json.Marshal(ids)
-	rows, err := q.query(ctx, eventSelect+` WHERE e.id IN (SELECT value FROM json_each(?))`, string(raw))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Event
-	for rows.Next() {
-		e, err := scanEvent(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *e)
-	}
-	return out, rows.Err()
-}
