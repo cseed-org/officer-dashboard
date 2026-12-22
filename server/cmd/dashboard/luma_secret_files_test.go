@@ -46,7 +46,7 @@ func TestLumaSecretsAreReadFromFiles(t *testing.T) {
 		}
 	}
 	var out, logs bytes.Buffer
-	if code := run([]string{"version"}, env(map[string]string{"LUMA_API_KEY": "direct-value", "LUMA_API_KEY_FILE": good}), &out, &logs); code != 0 || !strings.Contains(logs.String(), "warning: conflicting secret sources") {
+	if code := run([]string{"no-such-command"}, env(map[string]string{"LUMA_API_KEY": "direct-value", "LUMA_API_KEY_FILE": good}), &out, &logs); code != 2 || !strings.Contains(logs.String(), "warning: conflicting secret sources") {
 		t.Errorf("both forms: exit %d, %s", code, logs.String())
 	}
 	// Every other secret still stops startup, and the reason names it.
