@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { create, lane, remove } from './design-helpers';
+import { create, lane, remove, showLane, stage } from './design-helpers';
 import { shotsDir } from './shots';
 import { openFilters, overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors, devSignIn, ownerLoginAvailable } from './helpers';
 
@@ -7,11 +7,6 @@ async function login(page: Page, account: string) {
   test.skip(account === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
   await devSignIn(page, account === 'owner' ? { as: 'owner' } : { user: account }, '/design');
   await settle(page);
-}
-/** On phones only the chosen lane shows: open its tab first. */
-async function showLane(page: Page, l: 'todo' | 'doing' | 'review' | 'done') {
-  const tab = page.locator(`.board-tab[data-lane="${l}"]`);
-  if (await tab.isVisible()) await tab.click();
 }
 
 for (const account of ['owner', 'user-riley']) {
@@ -84,7 +79,7 @@ for (const account of ['owner', 'user-riley']) {
         await card.dragTo(lane(page, 'todo'), { targetPosition: { x: 60, y: 25 } });
         expect((await nativeMove).ok()).toBe(true);
         // Dropping in To do from later work sets Accepted.
-        await expect.poll(async () => (await (await page.request.get(`/api/design-requests/${id}`)).json()).request.stage).toBe('accepted');
+        await expect.poll(() => stage(page, id)).toBe('accepted');
       }
     } finally {
       const path = `/api/design-requests/${id}`;

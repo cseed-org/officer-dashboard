@@ -36,7 +36,7 @@ function labelText(label: HTMLLabelElement): string {
     .trim();
 }
 
-export interface RichTextProps {
+interface RichTextProps {
   value?: string;
   defaultValue?: string | null;
   onChange?: (markdown: string) => void;
@@ -48,7 +48,6 @@ export interface RichTextProps {
   id?: string;
   'aria-describedby'?: string;
   'aria-invalid'?: boolean | 'true' | 'false';
-  'aria-label'?: string;
   disabled?: boolean;
   presence?: Presence | null;
   size?: 'short' | 'normal';
@@ -165,15 +164,14 @@ export function RichText(props: RichTextProps) {
     if (props.id) a.id = props.id;
     if (props['aria-describedby']) a['aria-describedby'] = props['aria-describedby'];
     if (props['aria-invalid'] === true || props['aria-invalid'] === 'true' || problem) a['aria-invalid'] = 'true';
-    if (props['aria-label']) a['aria-label'] = props['aria-label'];
     if (props.required) a['aria-required'] = 'true';
     // A <label for> names the editor; a wrapping <label> lends its own text.
     const forLabel = props.id ? document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(props.id)}"]`) : null;
     const wrap = root.current?.closest('label');
-    if (!props['aria-label'] && forLabel) {
+    if (forLabel) {
       forLabel.id ||= `${props.id}-label`;
       a['aria-labelledby'] = forLabel.id;
-    } else if (!props['aria-label'] && wrap) a['aria-label'] = labelText(wrap);
+    } else if (wrap) a['aria-label'] = labelText(wrap);
     a['aria-placeholder'] = props.placeholder ?? PLACEHOLDER;
     return a;
   };

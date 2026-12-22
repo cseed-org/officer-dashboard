@@ -9,7 +9,7 @@ import { forgetDrafts } from '../../lib/drafts';
 import { postSignOut } from '../../lib/session';
 import { browserTimezone, timezoneOptions } from '../../lib/timezone';
 import { Field, describe } from '../components/kit';
-import { StepHead, StepSection, Stepper, type StepItem } from '../components/SetupShell';
+import { StepFoot, StepHead, StepNotice, StepSection, Stepper, type StepError, type StepItem } from '../components/SetupShell';
 import { teamNames } from '../components/TeamPicker';
 import { LogoImages } from '../onboarding/LogoMark';
 import { markGreetingSignedOut } from '../views/home/browserGreeting';
@@ -44,8 +44,6 @@ const INVITE = indexOf('invite');
 const ORG_NAME_MAX = 80;
 
 type Loaded = { user: CurrentUser; onboarding: boolean; club: ClubSettings; signIn: SignInEmailResponse };
-/** An inline, persistent error with one action (Try again, Leave without saving). */
-type StepError = { text: string; action?: { label: string; run: () => void } };
 
 /** The time zone step 1 starts from: a new install has no name yet and only a placeholder zone, so this device's. */
 const startZone = (club: ClubSettings) => (!club.orgName && browserTimezone()) || club.clubTimezone;
@@ -685,38 +683,31 @@ export default function OrgSetupPage() {
           <section class="onb-step is-entering" key={key} aria-busy={busy || undefined} aria-labelledby="step-title">
             <StepHead index={step} total={STEPS.length} title={h.title} lede={h.lede} required={h.required} titleRef={titleRef} />
             {body}
-            {stepError && (
-              <div class="notice notice--negative" role="alert" data-step-error>
-                {stepError.text}{' '}
-                {stepError.action && (
-                  <button class="btn btn--small" type="button" onClick={stepError.action.run} disabled={busy}>
-                    {stepError.action.label}
-                  </button>
-                )}
-              </div>
-            )}
+            <StepNotice error={stepError} busy={busy} />
           </section>
-          <footer class="onb-foot">
-            {/* After Finish the steps before Review are closed (they live in Settings), so Back stops at Review. */}
-            <button class="btn" type="button" onClick={back} disabled={(step === 0 && !returning) || busy || (completed && step <= REVIEW)} data-onb-back>
-              {returning ? 'Back to review' : 'Back'}
-            </button>
-            <span class="onb-foot-spacer" />
+          <StepFoot
+            busy={busy}
+            back={back}
+            backLabel={returning ? 'Back to review' : 'Back'}
+            // After Finish the steps before Review are closed (they live in Settings), so Back stops at Review.
+            noBack={(step === 0 && !returning) || (completed && step <= REVIEW)}
+            next={() => void next()}
+            nextLabel={primary}
+            note={
+              !completed && (
+                <p class="onb-foot-note" data-org-finish-later-note>
+                  Save and finish later signs you out. Everything saved so far is kept, and setup resumes at {reached > step ? STEPS[reached]!.name : 'this step'} the next time you sign in, on
+                  any device.
+                </p>
+              )
+            }
+          >
             {!completed && (
               <button class="linkish" type="button" onClick={() => void finishLater()} disabled={busy} data-org-finish-later>
                 Save and finish later
               </button>
             )}
-            <button class="btn btn--primary" type="button" onClick={() => void next()} disabled={busy} data-onb-next>
-              {busy ? 'Saving…' : primary}
-            </button>
-            {!completed && (
-              <p class="onb-foot-note" data-org-finish-later-note>
-                Save and finish later signs you out. Everything saved so far is kept, and setup resumes at {reached > step ? STEPS[reached]!.name : 'this step'} the next time you sign in, on
-                any device.
-              </p>
-            )}
-          </footer>
+          </StepFoot>
         </div>
       </div>
     </div>

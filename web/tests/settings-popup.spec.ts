@@ -79,7 +79,6 @@ test('an address opens its panel, old addresses included, and a missing permissi
     ['/officers?tab=tokens', 'service-tokens'],
     ['/officers?tab=audit', 'audit-log'],
     ['/setup#sign-in-list', 'sign-in-list'],
-    ['/settings?google=retired', 'calendar'],
   ];
   for (const [address, panel] of cases) {
     await page.goto('about:blank');

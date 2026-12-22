@@ -575,7 +575,7 @@ func TestWildcardAppIsDriftAndBlocksTheSiteCreate(t *testing.T) {
 }
 
 func TestPartialAgentsAppIsDriftNotCreate(t *testing.T) {
-	// F-21: an application holding only some of the six agent paths.
+	// F-21: an application holding only some of the agent paths.
 	routes := cffake.Live()
 	acct := "/accounts/" + cffake.AccountID
 	apps := routes[acct+"/access/apps"].Result.([]any)

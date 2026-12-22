@@ -632,7 +632,7 @@ func orgGoogleEnv(t *testing.T, opts ...func(*Config)) (*testEnv, *orgFake) {
 	f := &orgFake{events: map[string][]orgcal.Event{}}
 	httpSrv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(httpSrv.Close)
-	g := calendar.NewGoogle("cid", "secret", "http://localhost:8090/auth/google/callback")
+	g := calendar.NewGoogle("cid", "secret")
 	g.APIBase = httpSrv.URL
 	g.TokenURL = httpSrv.URL + "/token"
 	g.AuthURL = httpSrv.URL + "/consent"

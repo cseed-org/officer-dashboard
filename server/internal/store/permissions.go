@@ -2,25 +2,20 @@ package store
 
 import (
 	"context"
+	"database/sql"
 
 	"officerdashboard/internal/auth"
 )
 
-func readPermissions(q *Queries, ctx context.Context, sql, id string) ([]auth.Permission, error) {
-	rows, err := q.query(ctx, sql, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+func readPermissions(q *Queries, ctx context.Context, query, id string) ([]auth.Permission, error) {
 	out := []auth.Permission{}
-	for rows.Next() {
+	err := iter(q.query(ctx, query, id)).each(func(rows *sql.Rows) error {
 		var permission auth.Permission
-		if err := rows.Scan(&permission); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&permission)
 		out = append(out, permission)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 func (q *Queries) UserPermissions(ctx context.Context, user *User) ([]auth.Permission, error) {

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -29,10 +30,9 @@ func TestSignInEmailFollowsSchoolPersonalAndTheFlag(t *testing.T) {
 	patch("personal email changes, in use", "user-priya", map[string]any{"personalEmail": "p2@home.example"}, "priya@school.edu|p2@home.example|1|p2@home.example")
 	patch("school email changes, personal in use", "user-priya", map[string]any{"schoolEmail": "p2@school.edu"}, "p2@school.edu|p2@home.example|1|p2@home.example")
 	patch("flag off", "user-priya", map[string]any{"usePersonalEmail": false}, "p2@school.edu|p2@home.example|0|p2@school.edu")
-	// accessEmail is still accepted for one release, as the school email.
-	r := e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "P3@school.edu"}, d))
+	r := e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "P3@school.edu"}, d))
 	if r.str("user", "schoolEmail") != "p3@school.edu" || r.str("user", "accessEmail") != "p3@school.edu" || signInRow(e, "user-priya") != "p3@school.edu|p2@home.example|0|p3@school.edu" {
-		t.Fatalf("alias: %s", r.Raw)
+		t.Fatalf("answer after a new school email: %s", r.Raw)
 	}
 	if a := e.scalar(`SELECT after_json FROM audit_log WHERE action='user.updated' AND entity_id='user-priya' ORDER BY rowid DESC LIMIT 1`).(string); !strings.Contains(a, `"schoolEmail":"p3@school.edu"`) || !strings.Contains(a, `"accessEmail":"p3@school.edu"`) {
 		t.Errorf("audit: %s", a)
@@ -46,7 +46,6 @@ func TestSignInEmailFollowsSchoolPersonalAndTheFlag(t *testing.T) {
 		}
 	}
 	bad("clear the school email", map[string]any{"schoolEmail": nil}, "schoolEmail")
-	bad("clear the school email by alias", map[string]any{"accessEmail": ""}, "accessEmail")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"usePersonalEmail": true}, d))
 	bad("clear the personal email while it is used", map[string]any{"personalEmail": nil}, "personalEmail")
 	// Ava has no personal email in this test: the flag needs one.
@@ -90,23 +89,64 @@ func TestSignInEmailFollowsSchoolPersonalAndTheFlag(t *testing.T) {
 func TestAddPersonTakesSchoolAndPersonalEmail(t *testing.T) {
 	e := newEnv(t)
 	d := e.director()
-	r := e.post("/api/admin/users", map[string]any{"discordId": "100000000000000901", "name": "Noor Ali", "subteamId": "team-events", "personalEmail": "noor@home.example"}, d)
+	r := e.post("/api/admin/users", map[string]any{"discordId": "100000000000000901", "name": "Noor Ali", "subteamIds": []string{"team-events"}, "personalEmail": "noor@home.example"}, d)
 	if r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
 		t.Fatalf("no school email → %d %s", r.Status, r.Raw)
 	}
-	r = e.post("/api/admin/users", map[string]any{"discordId": "100000000000000901", "name": "Noor Ali", "subteamId": "team-events", "schoolEmail": "noor@school.edu", "usePersonalEmail": true}, d)
+	r = e.post("/api/admin/users", map[string]any{"discordId": "100000000000000901", "name": "Noor Ali", "subteamIds": []string{"team-events"}, "schoolEmail": "noor@school.edu", "usePersonalEmail": true}, d)
 	if r.Status != 400 || !strings.Contains(string(r.Raw), "usePersonalEmail") {
 		t.Fatalf("flag without personal → %d %s", r.Status, r.Raw)
 	}
-	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000901", "name": "Noor Ali", "subteamId": "team-events", "schoolEmail": "Noor@School.edu", "personalEmail": "noor@home.example", "usePersonalEmail": true}, d))
+	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000901", "name": "Noor Ali", "subteamIds": []string{"team-events"}, "schoolEmail": "Noor@School.edu", "personalEmail": "noor@home.example", "usePersonalEmail": true}, d))
 	id := created.str("user", "id")
 	if got := signInRow(e, id); got != "noor@school.edu|noor@home.example|1|noor@home.example" {
 		t.Fatalf("created: %s", got)
 	}
-	// The alias still works for one release.
-	alias := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000902", "name": "Lee", "subteamId": "team-events", "accessEmail": "lee@school.edu"}, d))
-	if got := signInRow(e, alias.str("user", "id")); got != "lee@school.edu|-|0|lee@school.edu" {
-		t.Fatalf("alias: %s", got)
+}
+
+// The fields' names from before 0.17 are refused on every write that took them, alone and
+// beside the new name, and nothing is saved.
+func TestOldFieldNamesAreRefused(t *testing.T) {
+	e := newEnv(t)
+	owner := e.owner()
+	invited := e.mustOK(e.post("/api/invites", map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamIds": []string{"team-events"}, "schoolEmail": inviteeEmail}, owner)).str("invite", "id")
+	person := map[string]any{"name": "Lee", "discordId": "100000000000000902", "subteamIds": []string{"team-events"}, "schoolEmail": "lee@school.edu"}
+	oldEmail, oldTeam := map[string]any{"accessEmail": "old@school.edu"}, map[string]any{"subteamId": "team-build"}
+	saved := func() any {
+		return e.scalar(`SELECT (SELECT group_concat(id || coalesce(school_email,'') || updated_at) FROM users) || (SELECT group_concat(id || coalesce(school_email,'')) FROM invites)
+			|| (SELECT group_concat(user_id || subteam_id) FROM officer_subteams) || (SELECT count(*) FROM audit_log)`)
+	}
+	before := saved()
+	for _, w := range []struct {
+		method, path string
+		body, old    map[string]any
+		oldKey, use  string
+	}{
+		{"POST", "/api/invites", person, oldEmail, "accessEmail", "schoolEmail"},
+		{"POST", "/api/invites", person, oldTeam, "subteamId", "subteamIds"},
+		{"PATCH", "/api/invites/" + invited, map[string]any{"schoolEmail": "lee@school.edu"}, oldEmail, "accessEmail", "schoolEmail"},
+		{"PATCH", "/api/invites/" + invited, map[string]any{"subteamIds": []string{"team-events"}}, oldTeam, "subteamId", "subteamIds"},
+		{"POST", "/api/admin/users", person, oldEmail, "accessEmail", "schoolEmail"},
+		{"POST", "/api/admin/users", person, oldTeam, "subteamId", "subteamIds"},
+		{"PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "lee@school.edu"}, oldEmail, "accessEmail", "schoolEmail"},
+		{"PUT", "/api/org-setup/sign-in-email", map[string]any{"schoolEmail": "lee@school.edu"}, oldEmail, "accessEmail", "schoolEmail"},
+		{"PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"team-events"}}, oldTeam, "subteamId", "subteamIds"},
+		{"PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "01-15", "subteamIds": []string{"team-events"}}, oldTeam, "subteamId", "subteamIds"},
+	} {
+		both := maps.Clone(w.body)
+		maps.Copy(both, w.old)
+		alone := maps.Clone(both)
+		delete(alone, w.use)
+		for name, body := range map[string]map[string]any{"alone": alone, "beside the new name": both} {
+			r := e.do(w.method, w.path, body, owner)
+			msg, _ := r.at("error", "details", "fieldErrors", w.oldKey, 0).(string)
+			if r.Status != 400 || !strings.Contains(msg, "Send "+w.use) {
+				t.Errorf("%s %s with %s %s → %d %s", w.method, w.path, w.oldKey, name, r.Status, r.Raw)
+			}
+		}
+	}
+	if after := saved(); after != before {
+		t.Errorf("a refused write changed something:\n%v\n%v", before, after)
 	}
 }
 
@@ -115,7 +155,7 @@ func TestAddPersonTakesSchoolAndPersonalEmail(t *testing.T) {
 // profile a person cannot change whichever of the two is their sign-in email.
 func TestInviteEmailsPrefillTheProfileAndTheSignInOneIsLocked(t *testing.T) {
 	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
-	body := map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamId": "team-events", "method": "link", "schoolEmail": "Alex@School.edu", "personalEmail": "alex@home.example"}
+	body := map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamIds": []string{"team-events"}, "method": "link", "schoolEmail": "Alex@School.edu", "personalEmail": "alex@home.example"}
 	inv := e.mustOK(e.post("/api/invites", body, e.director()))
 	id := inv.str("invite", "id")
 	if inv.str("invite", "schoolEmail") != "alex@school.edu" || inv.str("invite", "personalEmail") != "alex@home.example" || inv.str("invite", "accessEmail") != "alex@school.edu" {
@@ -132,7 +172,7 @@ func TestInviteEmailsPrefillTheProfileAndTheSignInOneIsLocked(t *testing.T) {
 		expectStatus(t, what, r, 400)
 	}
 	// A re-invite that leaves the fields out keeps them and the flag.
-	re := e.mustOK(e.post("/api/invites", map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamId": "team-events", "method": "link"}, e.director()))
+	re := e.mustOK(e.post("/api/invites", map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamIds": []string{"team-events"}, "method": "link"}, e.director()))
 	if re.str("invite", "accessEmail") != "alex@home.example" {
 		t.Fatalf("re-invite: %s", re.Raw)
 	}

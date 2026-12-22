@@ -3,6 +3,7 @@ import type { ComponentChildren, Ref } from 'preact';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import type { MyProfile, Permission, ProfileResponse, ProfileUpsertRequest, SubteamOption } from '../../lib/contracts';
 import { useApi } from '../../lib/api/useApi';
+import { pad } from '../../lib/calendar';
 import { isEmail, isGradMonth, isLinkedIn, PROFILE_MAX } from '../../lib/profileRules';
 import { OWN_SIGN_IN_EMAIL_NOTE, OWN_SIGN_IN_EMAIL_UNSET, OWNER_SIGN_IN_EMAIL_NOTE, OWNER_SIGN_IN_EMAIL_UNSET } from '../../lib/accessEmail';
 import { useMe } from '../../lib/session';
@@ -14,7 +15,6 @@ import { sameTeamIds, teamNames, TeamPicker, focusTeamPicker } from '../componen
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const pad = (n: number) => String(n).padStart(2, '0');
 
 type Values = Record<
   'phone' | 'month' | 'day' | 'preferredName' | 'pronouns' | 'personalEmail' | 'schoolEmail' | 'gradDate' | 'title' | 'linkedin',
@@ -193,9 +193,6 @@ export function ProfileForm({
       return true;
     } catch (e) {
       const fe = fieldErrors(e);
-      // The server may name the single-team alias.
-      if (fe.subteamId && !fe.subteamIds) fe.subteamIds = fe.subteamId;
-      delete fe.subteamId;
       if (Object.keys(fe).length) {
         setErrors(fe);
         const hidden = section && Object.keys(fe).filter((field) => !SECTION_FIELDS[section].includes(field));

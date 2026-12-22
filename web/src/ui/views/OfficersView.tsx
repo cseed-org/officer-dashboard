@@ -24,7 +24,7 @@ import { can, type CurrentUser } from '../../lib/session';
 import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
 import { currentParams, setParams, useSearch } from '../../lib/nav';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, useCopied, usePersonParam, type PersonTab } from '../components/PersonDrawer';
-import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from '../components/PeopleTable';
+import { ContactLinks, PeopleChip, PersonCell, sortBy, sortHeaders, type Sort } from '../components/PeopleTable';
 import { fmtDate, fmtDateTime, fmtShort, safeUrl } from '../../lib/format';
 import { isEmail } from '../../lib/profileRules';
 import { EmailInUse } from '../components/EmailInUse';
@@ -203,12 +203,12 @@ function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () => void 
 
 // ─────────────────────────── invite dialog ───────────────────────────
 
-function DMStatus({ dm, at }: { dm: DMResult; at?: string | null }) {
+function DMStatus({ dm }: { dm: DMResult }) {
   if (dm.status === 'sent')
     return (
       <div class="invite-status invite-status--sent" role="status" data-dm-status="sent">
         <span class="invite-status-text">DM sent ✓</span>
-        <time dateTime={dm.sentAt ?? at ?? undefined}>{fmtDateTime(dm.sentAt ?? at ?? null)}</time>
+        <time dateTime={dm.sentAt ?? undefined}>{fmtDateTime(dm.sentAt)}</time>
       </div>
     );
   if (dm.status === 'skipped') return null;
@@ -334,7 +334,6 @@ export function InviteDialog({
       onSent();
     } catch (err) {
       const fe = fieldErrors(err);
-      if (fe.accessEmail && !fe.schoolEmail) fe.schoolEmail = fe.accessEmail;
       if (Object.keys(fe).length) {
         setErrors(fe);
         setError(showRefused(fe, { name: 'inv-name', discordId: 'inv-discord', schoolEmail: 'inv-school', personalEmail: 'inv-personal' }, 'inv-team'));
@@ -444,7 +443,7 @@ export function InviteDialog({
               value={subteamIds}
               disabled={!!result}
               blockedReason={(team) => teamAssignmentReason(me, team)}
-              error={errors.subteamIds ?? errors.subteamId}
+              error={errors.subteamIds}
               onChange={setSubteamIds}
             />
             <fieldset class="fieldset" disabled={!!result} aria-describedby="inv-method-hint">
@@ -529,7 +528,7 @@ function showRefused(errs: Record<string, string>, fields: Record<string, string
   const first = Object.keys(fields).find((key) => errs[key]);
   // After the form takes input again: while it saves, nothing in it can have the focus.
   if (first) requestAnimationFrame(() => document.getElementById(fields[first]!)?.focus());
-  else if (errs.subteamIds || errs.subteamId) requestAnimationFrame(() => focusTeamPicker(teamPicker));
+  else if (errs.subteamIds) requestAnimationFrame(() => focusTeamPicker(teamPicker));
   else return Object.values(errs).join(' ');
   return null;
 }
@@ -616,7 +615,6 @@ function InviteEditDialog({ me, invite, subteams, officers, onClose, onSaved }: 
       onSaved(r.invite);
     } catch (err) {
       const fe = fieldErrors(err);
-      if (fe.accessEmail && !fe.schoolEmail) fe.schoolEmail = fe.accessEmail;
       if (fe.usePersonalEmail && !fe.personalEmail) fe.personalEmail = fe.usePersonalEmail;
       if (Object.keys(fe).length) {
         setErrors(fe);
@@ -652,7 +650,7 @@ function InviteEditDialog({ me, invite, subteams, officers, onClose, onSaved }: 
               <input class="input" id="inv-edit-name" value={name} maxLength={100} autocomplete="off" onInput={(e) => setName((e.target as HTMLInputElement).value)} {...d('name')} />
               {fe('name')}
             </div>
-            <TeamPicker chips id="inv-edit-team" teams={subteams} blockedReason={(team) => invite?.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} value={subteamIds} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
+            <TeamPicker chips id="inv-edit-team" teams={subteams} blockedReason={(team) => invite?.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} value={subteamIds} error={errors.subteamIds} onChange={setSubteamIds} />
             <div class="fields-2">
               <div class="field">
                 <label class="field-label" for="inv-edit-school">
@@ -1622,12 +1620,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
     setQ('');
     setTeam('');
   };
-  const sortHeader = (key: OfficerSort, title: string) => ({
-    sortDirection: sort?.key === key ? (sort.dir === 'asc' ? 'ascending' as const : 'descending' as const) : 'none' as const,
-    label: <button type="button" class="people-sort" data-dir={sort?.key === key ? sort.dir : undefined} onClick={() => setSort(nextSort(sort, key))}>
-      {title}<Icon name={sort?.key === key ? 'chevron-down' : 'chevrons-up-down'} size={12} />
-    </button>,
-  });
+  const sortHeader = sortHeaders(sort, setSort);
   const columns: Column<Officer>[] = [
     { key: 'name', ...sortHeader('name', 'Name'), width: '22%', primary: true, title: displayName, render: (o) => (
       <span class="tidy-person-name">

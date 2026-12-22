@@ -6,7 +6,7 @@ import { forgetDrafts } from '../../lib/drafts';
 import { postSignOut } from '../../lib/session';
 import { applyChoices, choiceOf, layoutForChoices, onboardingChoices } from '../widgets/catalog';
 import { ProfileForm, type ProfileFormHandle, type ProfileSection } from '../views/ProfileForm';
-import { StepHead, StepSection, Stepper, type StepItem } from '../components/SetupShell';
+import { StepFoot, StepHead, StepNotice, StepSection, Stepper, type StepError, type StepItem } from '../components/SetupShell';
 import { teamNames } from '../components/TeamPicker';
 import { signInUsesText } from '../../lib/accessEmail';
 import { WelcomeIntro, type HelloMedia } from '../onboarding/WelcomeIntro';
@@ -50,9 +50,6 @@ const birthdayText = (v: string | null | undefined) => {
 };
 
 type Loaded = { user: CurrentUser; onboarding: OnboardingState };
-/** An inline, persistent error with one action (Retry, Leave without saving). */
-type StepError = { text: string; action?: { label: string; run: () => void } };
-
 
 /** Moves focus to the screen's heading once, so screen readers start there. */
 function useFocusOnMount() {
@@ -531,33 +528,26 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
               </StepSection>
             </div>
             {body}
-            {stepError && (
-              <div class="notice notice--negative" role="alert" data-step-error>
-                {stepError.text}{' '}
-                {stepError.action && (
-                  <button class="btn btn--small" type="button" onClick={stepError.action.run} disabled={busy}>
-                    {stepError.action.label}
-                  </button>
-                )}
-              </div>
-            )}
+            <StepNotice error={stepError} busy={busy} />
           </section>
-          <footer class="onb-foot">
-            <button class="btn" type="button" onClick={back} disabled={step === 1 || busy} data-onb-back>
-              {fromReview ? 'Back to review' : 'Back'}
-            </button>
-            <span class="onb-foot-spacer" />
+          <StepFoot
+            busy={busy}
+            back={back}
+            backLabel={fromReview ? 'Back to review' : 'Back'}
+            noBack={step === 1}
+            next={() => void next()}
+            nextLabel={nextLabel}
+            note={
+              <p class="onb-foot-note" data-finish-later-note>
+                Save and finish later saves this step and signs you out. Your setup resumes at this step the next time you sign in, on any device, including after your invitation link has
+                expired.
+              </p>
+            }
+          >
             <button class="linkish" type="button" onClick={() => void finishLater()} disabled={busy} data-finish-later>
               Save and finish later
             </button>
-            <button class="btn btn--primary" type="button" onClick={() => void next()} disabled={busy} data-onb-next>
-              {busy ? 'Saving…' : nextLabel}
-            </button>
-            <p class="onb-foot-note" data-finish-later-note>
-              Save and finish later saves this step and signs you out. Your setup resumes at this step the next time you sign in, on any device, including after your invitation link has
-              expired.
-            </p>
-          </footer>
+          </StepFoot>
         </div>
       </div>
     </div>
@@ -574,7 +564,7 @@ type IntroState = 'pending' | 'on' | 'late' | 'leaving' | 'held' | 'off';
 export default function OnboardingPage({ media }: { media?: HelloMedia }) {
   const [intro, setIntro] = useState<IntroState>('pending');
   const user = useRef<string | undefined>(undefined);
-  // The inline script hid the overlay before the first paint (a Google return, the unavailable page,
+  // The inline script hid the overlay before the first paint (the unavailable page,
   // or this browser has seen the intro before, R-4): hold it until the account says whether it is wanted.
   useLayoutEffect(() => {
     if (document.documentElement.classList.contains(OFF_CLASS)) setIntro('held');

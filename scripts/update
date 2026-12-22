@@ -406,6 +406,23 @@ def ensure_managed_dir(config):
     print('Created ' + source + ' (keys saved in the dashboard live here).')
 
 
+# renamedSettings in server/cmd/dashboard/secret_files.go: the new version does not start with these.
+RENAMED = {'BOOTSTRAP_DIRECTOR_DISCORD_ID': 'BOOTSTRAP_OWNER_DISCORD_ID', 'GOOGLE_DRIVE_FOLDER_ID': 'DRIVE_ROOT_FOLDER_ID'}
+
+
+class RenamedSettingError(RuntimeError):
+    """A setting is given only under its old name. Raised before anything is pulled or stopped."""
+
+
+def refuse_renamed_settings(config):
+    """Reads the dashboard's environment as Compose resolved it, dashboard.env included."""
+    env = json.loads(config)['services']['dashboard'].get('environment') or {}
+    renamed = [f'{old} is now named {new}.' for old, new in RENAMED.items()
+               if (env.get(old) or '').strip() and not (env.get(new) or '').strip()]
+    if renamed:
+        raise RenamedSettingError(' '.join(renamed) + ' Rename it in dashboard.env and keep the value. Nothing was stopped.')
+
+
 def clear_transaction(marker):
     marker.unlink()
     sync_directory(marker.parent)
@@ -595,7 +612,8 @@ def main():
             except Exception:
                 raise ManagedDirError('`docker compose config` failed, so the update cannot check what the new compose file mounts. Nothing was stopped.') from None
             ensure_managed_dir(config)
-        except ManagedDirError as error:
+            refuse_renamed_settings(config)
+        except (ManagedDirError, RenamedSettingError) as error:
             print(str(error), file=sys.stderr)
             notify_again(alerts, 'Production update not started: ' + str(error), settings, 'host.update.preflight')
             raise

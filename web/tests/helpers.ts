@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { type APIRequestContext, type Browser, expect, type Locator, type Page, test } from '@playwright/test';
 
 export type Theme = 'light' | 'dark';
 export const THEMES: Theme[] = ['light', 'dark'];
@@ -20,18 +20,24 @@ export async function useTheme(page: Page, theme: Theme) {
 /** A test deployment's DEV_AUTH_KEY, when the server under test requires one. */
 export const devKeyParam = process.env.E2E_DEV_AUTH_KEY ? `&key=${encodeURIComponent(process.env.E2E_DEV_AUTH_KEY)}` : '';
 
+/** Post the dev login form, with the key when the server needs one. */
+export const postDevLogin = (request: APIRequestContext, fields: Record<string, string>) =>
+  request.post('/auth/dev', { form: { ...fields, ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+
+/** Sign in without opening a page. A refused account answers 302. */
+export async function devSession(page: Page, as: string) {
+  expect((await postDevLogin(page.request, { as })).status(), `dev login as ${as}`).toBe(303);
+}
+
 /**
  * Sign in through the dev login form (POST /auth/dev; a GET only shows a confirmation page)
- * with `as`/`user` or `discord`, then open where the server redirected. The key, when the
- * server needs one, goes with every sign-in.
+ * with `as`/`user` or `discord`, then open where the server redirected.
  */
 export async function devSignIn(page: Page, fields: { as?: string; user?: string; discord?: string; onboarding?: 'reset'; orgsetup?: 'reset' }, next = '/') {
   // Session rotation invalidates the previous page's in-flight API calls. Dispose that
   // document first so a late 401 cannot redirect the newly authenticated page.
   if (page.url() !== 'about:blank') await page.goto('about:blank');
-  const form: Record<string, string> = { ...fields, next } as Record<string, string>;
-  if (process.env.E2E_DEV_AUTH_KEY) form.key = process.env.E2E_DEV_AUTH_KEY;
-  const res = await page.request.post('/auth/dev', { form, maxRedirects: 0 });
+  const res = await postDevLogin(page.request, { ...fields, next });
   // 303 after a sign-in; 302 to /login?error=… when the account is refused.
   expect([302, 303], `dev login ${JSON.stringify(fields)} failed; is the API (API_ORIGIN) running with DEV_AUTH?`).toContain(res.status());
   return page.goto(res.headers()['location'] ?? '/');
@@ -59,6 +65,15 @@ export const discordId = () => `9${String(Date.now()).padStart(13, '0')}${Math.f
 
 /** The dashboard tour won't start for whoever is signed in. */
 export const markTourSeen = (page: Page) => page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+
+/** Another officer in a browser context of their own. */
+export async function officer(browser: Browser, as: 'coordinator' | 'officer') {
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
+  const page = await ctx.newPage();
+  await devSignIn(page, { as });
+  await markTourSeen(page);
+  return { ctx, page };
+}
 
 /**
  * devLogin, with the dashboard tour marked seen. It starts by itself on Home and covers the

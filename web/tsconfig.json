@@ -4,6 +4,7 @@
   "exclude": ["dist", "node_modules", "tmp", "test-results", "playwright-report"],
   "compilerOptions": {
     "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
     "verbatimModuleSyntax": true,
     "jsx": "react-jsx",
     "jsxImportSource": "preact",

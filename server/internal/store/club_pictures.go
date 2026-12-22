@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"strconv"
 	"strings"
 )
@@ -38,16 +39,11 @@ func IsLinkIconUpload(icon string) bool { return strings.HasPrefix(icon, LinkIco
 
 func (q *Queries) linkIcons(ctx context.Context) (LinkIcons, error) {
 	var icons LinkIcons
-	rows, err := q.q.QueryContext(ctx, `SELECT link, icon, updated_at FROM club_link_icons`)
-	if err != nil {
-		return icons, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT link, icon, updated_at FROM club_link_icons`)).each(func(rows *sql.Rows) error {
 		var link, icon string
 		var at int64
 		if err := rows.Scan(&link, &icon, &at); err != nil {
-			return icons, err
+			return err
 		}
 		if icon == LinkIconUpload {
 			icon += ":" + strconv.FormatInt(at, 10)
@@ -55,8 +51,9 @@ func (q *Queries) linkIcons(ctx context.Context) (LinkIcons, error) {
 		if of := icons.Of(link); of != nil {
 			*of = icon
 		}
-	}
-	return icons, rows.Err()
+		return nil
+	})
+	return icons, err
 }
 
 // SetLinkIcon gives a link a built-in icon, or none for "". An uploaded picture it had is gone.
@@ -90,20 +87,14 @@ type WelcomePicture struct {
 
 // WelcomePictures lists them in order.
 func (q *Queries) WelcomePictures(ctx context.Context) ([]WelcomePicture, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id, alt, width, height FROM welcome_pictures ORDER BY position, created_at, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []WelcomePicture
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT id, alt, width, height FROM welcome_pictures ORDER BY position, created_at, id`)).each(func(rows *sql.Rows) error {
 		var p WelcomePicture
-		if err := rows.Scan(&p.ID, &p.Alt, &p.Width, &p.Height); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&p.ID, &p.Alt, &p.Width, &p.Height)
 		out = append(out, p)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // AddWelcomePicture puts a picture after the others.

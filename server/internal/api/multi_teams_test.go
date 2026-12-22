@@ -23,7 +23,7 @@ func TestInviteWithTwoTeamsLandsBothOnTheProfile(t *testing.T) {
 	e.srv = New(e.cfg)
 	e.h = e.srv.Handler()
 	d := e.director()
-	body := map[string]any{"name": "Alex Chen", "discordId": inviteeID, "accessEmail": inviteeEmail, "subteamIds": []string{"team-events", "team-build", "team-events"}, "method": "both"}
+	body := map[string]any{"name": "Alex Chen", "discordId": inviteeID, "schoolEmail": inviteeEmail, "subteamIds": []string{"team-events", "team-build", "team-events"}, "method": "both"}
 	inv := e.mustOK(e.post("/api/invites", body, d))
 	if got := teamIDs(inv, "invite", "subteams"); got != "team-build,team-events" {
 		t.Fatalf("invite teams = %q: %s", got, inv.Raw)
@@ -31,18 +31,8 @@ func TestInviteWithTwoTeamsLandsBothOnTheProfile(t *testing.T) {
 	if len(dm.sent) != 1 || !strings.Contains(dm.sent[0].content, "(Build, Events)") {
 		t.Fatalf("the DM names both teams: %+v", dm.sent)
 	}
-	expectStatus(t, "an empty team list", e.post("/api/invites", map[string]any{"name": "X", "discordId": "100000000000000901", "accessEmail": "u100000000000000901@signin.example", "subteamIds": []string{}}, d), 400)
-	expectStatus(t, "one unknown team among known ones", e.post("/api/invites", map[string]any{"name": "X", "discordId": "100000000000000901", "accessEmail": "u100000000000000901@signin.example", "subteamIds": []string{"team-events", "nope"}}, d), 400)
-	// When both spellings are sent, the list wins over the old single id.
-	both := e.mustOK(e.post("/api/invites", map[string]any{"name": "Kim", "discordId": "100000000000000902", "accessEmail": "u100000000000000902@signin.example", "subteamIds": []string{"team-build"}, "subteamId": "team-events"}, d))
-	if got := teamIDs(both, "invite", "subteams"); got != "team-build" {
-		t.Fatalf("subteamIds must win over subteamId: %q", got)
-	}
-	// The old single id alone still works, as a list of one.
-	old := e.mustOK(e.post("/api/invites", map[string]any{"name": "Lee", "discordId": "100000000000000903", "accessEmail": "u100000000000000903@signin.example", "subteamId": "team-events"}, d))
-	if got := teamIDs(old, "invite", "subteams"); got != "team-events" {
-		t.Fatalf("old subteamId: %q", got)
-	}
+	expectStatus(t, "an empty team list", e.post("/api/invites", map[string]any{"name": "X", "discordId": "100000000000000901", "schoolEmail": "u100000000000000901@signin.example", "subteamIds": []string{}}, d), 400)
+	expectStatus(t, "one unknown team among known ones", e.post("/api/invites", map[string]any{"name": "X", "discordId": "100000000000000901", "schoolEmail": "u100000000000000901@signin.example", "subteamIds": []string{"team-events", "nope"}}, d), 400)
 
 	cb := signInAsInvitee(t, e, "invite="+inv.str("token"))
 	alex := actor{cookie: cookieNamed(setCookies(cb), e.srv.sessionCookieName())}
@@ -184,13 +174,12 @@ func TestWhoSetsTeams(t *testing.T) {
 }
 
 // Nobody without leadership adds themself to a team that handles design requests, by any
-// route: a director's own officer drawer (subteamIds or the old single subteamId) refuses
+// route: a director's own officer drawer refuses
 // it like their own profile does. Another director may add them; leadership adds itself.
 func TestDirectorCannotAddThemselfToADesignTeam(t *testing.T) {
 	e := newEnv(t)
 	d, lead := e.director(), e.as("user-leadership")
 	expectStatus(t, "director adds a design team to themself", e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-design"}}, d), 403)
-	expectStatus(t, "director moves themself to a design team by the old subteamId", e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamId": "team-design"}, d), 403)
 	if n := e.scalar(`SELECT count(*) FROM officer_subteams WHERE user_id='user-director' AND subteam_id='team-design'`); n != int64(0) {
 		t.Fatalf("the director is on the design team: %v", n)
 	}
@@ -285,8 +274,7 @@ func TestFormerDesignTeamIsAnOrdinaryTeam(t *testing.T) {
 	}
 }
 
-// Teams grant permissions and an agent never manages access, so no tool changes teams, by
-// either field name. Titles and start terms stay editable.
+// Teams grant permissions and an agent never manages access, so no tool changes teams. Titles and start terms stay editable.
 func TestAgentsDoNotChangeTeams(t *testing.T) {
 	e := newEnv(t)
 	lead := e.as("user-leadership")
@@ -302,9 +290,7 @@ func TestAgentsDoNotChangeTeams(t *testing.T) {
 	}
 	for name, args := range map[string]map[string]any{
 		"update_officer subteamIds":    {"id": "user-priya", "body": map[string]any{"subteamIds": []string{"team-events", "team-build"}}},
-		"update_officer subteamId":     {"id": "user-priya", "body": map[string]any{"subteamId": "team-build"}},
 		"update_my_profile subteamIds": profile(map[string]any{"subteamIds": []string{"team-operations", "team-design"}}),
-		"update_my_profile subteamId":  profile(map[string]any{"subteamId": "team-design"}),
 	} {
 		if text, isErr := toolCall(e, agent, strings.Fields(name)[0], args); !isErr {
 			t.Errorf("%s: %s", name, text)

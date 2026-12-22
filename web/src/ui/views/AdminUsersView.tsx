@@ -310,7 +310,6 @@ function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typ
           setF(empty);
         } catch (err) {
           const fe = fieldErrors(err);
-          if (fe.accessEmail && !fe.schoolEmail) fe.schoolEmail = fe.accessEmail;
           setErrors(fe);
           if (fe.schoolEmail) document.getElementById('au-school')?.focus();
           else if (fe.personalEmail) document.getElementById('au-personal')?.focus();
@@ -332,7 +331,7 @@ function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typ
         teams={subteams}
         blockedReason={(team) => teamAssignmentReason(me, team)}
         value={f.subteamIds}
-        error={errors.subteamIds ?? errors.subteamId}
+        error={errors.subteamIds}
         hint="They confirm them during setup, before the rest of the dashboard opens."
         onChange={(ids) => setF((s) => ({ ...s, subteamIds: ids }))}
       />

@@ -58,7 +58,6 @@ PUT /api/club/welcome-pictures
 POST /api/program-tracks
 PATCH /api/program-tracks/missing
 PUT /api/buildspace-launchpad/schedule
-PUT /api/buildspace/schedule
 `},
 		{auth.ApprovePurchases, `
 POST /api/requests/missing/approve

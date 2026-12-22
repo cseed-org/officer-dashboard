@@ -142,7 +142,6 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .textarea {min-height:110px;resize:vertical;}
 [aria-invalid='true'] {border-color:var(--negative);}
 .grid-fields {display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;align-items:start;}
-.field--wide {grid-column:1 / -1;}
 .field.field--sm {max-width:200px;}
 .field.field--md {max-width:280px;}
 .form-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;min-width:0;}

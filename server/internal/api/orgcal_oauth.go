@@ -27,15 +27,15 @@ func googleRedirectURI(base, callback string) string {
 	return strings.TrimRight(base, "/") + callback
 }
 
-// orgGoogle is the org calendar's OAuth client, its callback under base. Token refresh and
-// revoke send no redirect URI, so callers outside a request pass cfg.AppURL.
-func (s *Server) orgGoogle(base string) *calendar.Google {
+// googleAt is the OAuth client of the org calendar or the Drive connection, its callback under
+// base. Token refresh and revoke send no redirect URI, so callers outside a request pass cfg.AppURL.
+func (s *Server) googleAt(base, callback string) *calendar.Google {
 	cur := s.google() // read once: the client can be removed at any moment
 	if cur == nil {
 		return nil
 	}
 	g := *cur
-	g.RedirectURL = googleRedirectURI(base, orgGoogleCallback)
+	g.RedirectURL = googleRedirectURI(base, callback)
 	return &g
 }
 
@@ -94,7 +94,7 @@ func (c *Ctx) orgGoogleConnect() error {
 	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
 		return err
 	}
-	g := c.S.orgGoogle(c.baseURL())
+	g := c.S.googleAt(c.baseURL(), orgGoogleCallback)
 	if g == nil {
 		return fail(503, "not_configured", "Google Calendar OAuth is not configured")
 	}
@@ -102,7 +102,7 @@ func (c *Ctx) orgGoogleConnect() error {
 	for name, v := range map[string]string{"org_google_state": state, "org_google_verifier": verifier, "org_google_user": c.User.ID, "org_google_client": g.ClientID} {
 		c.S.setCookie(c.W, c.S.hostPrefixed(name), v, c.S.now().Add(10*time.Minute), 600)
 	}
-	http.Redirect(c.W, c.R, (orgcal.Client{OAuth: g}).ConsentURL(state, pkceChallenge(verifier)), http.StatusFound)
+	http.Redirect(c.W, c.R, (orgcal.Client{OAuth: g}).ConsentURL(state, auth.Challenge(verifier)), http.StatusFound)
 	return nil
 }
 func (c *Ctx) orgGoogleCallback() error {
@@ -128,7 +128,7 @@ func (c *Ctx) orgGoogleCallback() error {
 	if state == "" || stored == "" || verifier == "" || subtle.ConstantTimeCompare([]byte(state), []byte(stored)) != 1 || v.Get("code") == "" {
 		return back("failed")
 	}
-	g := c.S.orgGoogle(c.baseURL())
+	g := c.S.googleAt(c.baseURL(), orgGoogleCallback)
 	if g == nil {
 		return back("not_configured")
 	}
@@ -276,7 +276,7 @@ func (s *Server) orgAccess(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sl, g := s.sealer(), s.orgGoogle(s.cfg.AppURL)
+	sl, g := s.sealer(), s.googleAt(s.cfg.AppURL, orgGoogleCallback)
 	if g == nil {
 		return "", errGoogleNotConfigured
 	}

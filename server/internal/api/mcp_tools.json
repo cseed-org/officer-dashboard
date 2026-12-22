@@ -4181,11 +4181,6 @@
                   "maxLength": 64
                 }
               },
-              "subteamId": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
-              },
               "title": {
                 "anyOf": [
                   {
@@ -5494,11 +5489,6 @@
                   "minLength": 1,
                   "maxLength": 64
                 }
-              },
-              "subteamId": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 64
               },
               "preferredName": {
                 "anyOf": [

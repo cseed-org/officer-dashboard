@@ -15,7 +15,7 @@ func testClient(t *testing.T, h http.HandlerFunc) Client {
 	t.Helper()
 	s := httptest.NewServer(h)
 	t.Cleanup(s.Close)
-	g := calendar.NewGoogle("client", "secret", "callback")
+	g := calendar.NewGoogle("client", "secret")
 	g.APIBase = s.URL
 	return Client{g}
 }

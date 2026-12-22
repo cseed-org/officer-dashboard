@@ -13,7 +13,6 @@ the server creates or updates that Discord account as an active owner and record
 audit entry. Provisioning is idempotent. Once an owner exists,
 configuration no longer changes ownership or names; a different configured ID logs a
 warning. An ownership transfer therefore survives restarts even with the old env values.
-The deprecated `BOOTSTRAP_DIRECTOR_DISCORD_ID` remains an alias for the ID.
 
 Owners can add co-owners, remove owner access, or transfer their own ownership from
 Settings → Accounts, using each person's actions menu. Only an owner acts on an owner:

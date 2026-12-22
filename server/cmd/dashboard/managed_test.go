@@ -26,7 +26,7 @@ func TestManagedFilesWinOverHostValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := map[string]string{
-		"DISCORD_BOT_TOKEN_FILE": hostFile, "GOOGLE_OAUTH_CLIENT_ID": "host-client", "GOOGLE_DRIVE_FOLDER_ID": "legacy-root",
+		"DISCORD_BOT_TOKEN_FILE": hostFile, "GOOGLE_OAUTH_CLIENT_ID": "host-client", "DRIVE_ROOT_FOLDER_ID": "host-root",
 		"DISCORD_CLIENT_SECRET": "sign-in-secret", managed.EnvDir: managedDir, "DB_PATH": filepath.Join(dir, "d.db"),
 	}
 	load := func() settings {
@@ -42,7 +42,7 @@ func TestManagedFilesWinOverHostValues(t *testing.T) {
 		return s
 	}
 	s := load()
-	if s.DiscordBotToken != "host-bot" || s.GoogleClientID != "host-client" || s.DriveRoot != "legacy-root" || s.ManagedDir != managedDir {
+	if s.DiscordBotToken != "host-bot" || s.GoogleClientID != "host-client" || s.DriveRoot != "host-root" || s.ManagedDir != managedDir {
 		t.Fatalf("host values not used when nothing is saved: %+v", s)
 	}
 
@@ -61,7 +61,7 @@ func TestManagedFilesWinOverHostValues(t *testing.T) {
 	if s.DiscordSecret != "sign-in-secret" {
 		t.Fatalf("the Discord sign-in secret was taken from the managed directory: %q", s.DiscordSecret)
 	}
-	if s.Host[managed.DiscordBotToken] != "host-bot" || s.Host[managed.GoogleClientID] != "host-client" || s.Host[managed.DriveRootFolderID] != "legacy-root" || s.Host[managed.DiscordWebhookURL] != "" {
+	if s.Host[managed.DiscordBotToken] != "host-bot" || s.Host[managed.GoogleClientID] != "host-client" || s.Host[managed.DriveRootFolderID] != "host-root" || s.Host[managed.DiscordWebhookURL] != "" {
 		t.Fatalf("host values lost: %v", s.Host)
 	}
 

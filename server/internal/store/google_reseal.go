@@ -23,22 +23,12 @@ func (q *Queries) ResealGoogleTokens(ctx context.Context, reseal func(sealed str
 			refresh, access sql.NullString
 		}
 		var all []row
-		rows, err := q.q.QueryContext(ctx, `SELECT `+t.key+`,`+t.refresh+`,`+t.access+` FROM `+t.table)
-		if err != nil {
-			return changed, lost, err
-		}
-		for rows.Next() {
+		if err := iter(q.q.QueryContext(ctx, `SELECT `+t.key+`,`+t.refresh+`,`+t.access+` FROM `+t.table)).each(func(rows *sql.Rows) error {
 			var r row
-			if err := rows.Scan(&r.key, &r.refresh, &r.access); err != nil {
-				rows.Close()
-				return changed, lost, err
-			}
+			err := rows.Scan(&r.key, &r.refresh, &r.access)
 			all = append(all, r)
-		}
-		if err := rows.Close(); err != nil {
-			return changed, lost, err
-		}
-		if err := rows.Err(); err != nil {
+			return err
+		}); err != nil {
 			return changed, lost, err
 		}
 		for _, r := range all {
@@ -163,9 +153,8 @@ func (q *Queries) SealingKeyFingerprint(ctx context.Context) (string, error) {
 
 // SetSealingKeyFingerprint records the check value of the key in use.
 func (q *Queries) SetSealingKeyFingerprint(ctx context.Context, fingerprint string, at int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO token_sealing_key_check(id,fingerprint,recorded_at) VALUES(1,?,?)
+	return q.Exec(ctx, `INSERT INTO token_sealing_key_check(id,fingerprint,recorded_at) VALUES(1,?,?)
 		ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,recorded_at=excluded.recorded_at`, fingerprint, at)
-	return err
 }
 
 // holdsGoogleTokens reports whether any Google token is stored at all.
@@ -230,21 +219,16 @@ func (q *Queries) UnopenableGoogleGrants(ctx context.Context, opens func(sealed 
 	for _, t := range []struct{ table, refresh string }{
 		{"google_calendar_tokens", "sealed_refresh_token"}, {"org_google_account", "sealed_refresh"}, {"drive_google_account", "sealed_refresh"},
 	} {
-		rows, err := q.q.QueryContext(ctx, `SELECT `+t.refresh+` FROM `+t.table+` WHERE `+t.refresh+`<>''`)
-		if err != nil {
-			return n, err
-		}
-		for rows.Next() {
+		if err := iter(q.q.QueryContext(ctx, `SELECT `+t.refresh+` FROM `+t.table+` WHERE `+t.refresh+`<>''`)).each(func(rows *sql.Rows) error {
 			var v string
 			if err := rows.Scan(&v); err != nil {
-				rows.Close()
-				return n, err
+				return err
 			}
 			if !opens(v) {
 				n++
 			}
-		}
-		if err := closeRows(rows); err != nil {
+			return nil
+		}); err != nil {
 			return n, err
 		}
 	}

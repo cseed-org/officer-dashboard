@@ -23,6 +23,6 @@
   "internal/setup/plan NewDesired": 218,
   "internal/store Queries.AttachGuests": 167,
   "internal/store Queries.Erase": 177,
-  "internal/store Queries.PlanErase": 397,
+  "internal/store Queries.PlanErase": 396,
   "internal/store Queries.buildspace": 187
 }

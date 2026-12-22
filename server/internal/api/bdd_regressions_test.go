@@ -12,7 +12,7 @@ func TestInviteeSubteamMoveSurvivesSetupSave(t *testing.T) {
 	e, alex, _ := newInvitee(t, nil)
 	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
 	id := e.mustOK(e.get("/api/me", alex)).str("user", "id")
-	e.mustOK(e.do("PATCH", "/api/officers/"+id, map[string]any{"subteamId": "team-design"}, e.as("user-leadership")))
+	e.mustOK(e.do("PATCH", "/api/officers/"+id, map[string]any{"subteamIds": []string{"team-design"}}, e.as("user-leadership")))
 	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
 	if got := e.mustOK(e.get("/api/me", alex)).str("onboarding", "subteams", 0, "id"); got != "team-design" {
 		t.Fatalf("subteam after setup save = %q, want team-design", got)
@@ -22,7 +22,7 @@ func TestInviteeSubteamMoveSurvivesSetupSave(t *testing.T) {
 // An expired invite no longer blocks adding the same Discord account from Access.
 func TestAdminCreateReplacesExpiredInvite(t *testing.T) {
 	e := newEnv(t)
-	body := map[string]any{"name": "Kim", "discordId": "100000000000000888", "accessEmail": "kim@signin.example", "subteamId": "team-events"}
+	body := map[string]any{"name": "Kim", "discordId": "100000000000000888", "schoolEmail": "kim@signin.example", "subteamIds": []string{"team-events"}}
 	e.mustOK(e.post("/api/invites", body, e.director()))
 	expectStatus(t, "pending invite", e.post("/api/admin/users", body, e.director()), 409)
 	if _, err := e.db.W.Exec(`UPDATE invites SET expires_at=1 WHERE discord_id='100000000000000888'`); err != nil {

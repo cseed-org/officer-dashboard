@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -131,30 +130,6 @@ func (c *Ctx) auditActor() store.AuditEntry {
 		a.ActorAgent = &c.Agent
 	}
 	return a
-}
-
-// paginate sorts descending by key, applies the cursor and the limit. The cursor is the
-// key of the last item of the previous page, so it stays stable when newer rows arrive.
-func paginate[T any](items []T, key func(T) string, cursor string, limit int) page[T] {
-	sorted := append([]T(nil), items...)
-	sort.SliceStable(sorted, func(i, j int) bool { return key(sorted[i]) > key(sorted[j]) })
-	if cursor != "" {
-		kept := sorted[:0:0]
-		for _, it := range sorted {
-			if key(it) < cursor {
-				kept = append(kept, it)
-			}
-		}
-		sorted = kept
-	}
-	p := page[T]{Items: []T{}}
-	if len(sorted) > limit {
-		last := key(sorted[limit-1])
-		p.NextCursor = &last
-		sorted = sorted[:limit]
-	}
-	p.Items = append(p.Items, sorted...)
-	return p
 }
 
 // parseCursor splits "<iso>|<id>" into (ms, id).

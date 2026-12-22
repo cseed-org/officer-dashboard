@@ -1,14 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, openDialog, overflow, settle, THEMES, useTheme, watchErrors, devSignIn } from './helpers';
+import { devLogin, discordId, openDialog, overflow, settle, THEMES, useTheme, watchErrors, devSignIn } from './helpers';
 
 /**
  * Officers and onboarding against the Go server (API_ORIGIN, DEV_AUTH=1, seeded). No
  * Discord bot, SMTP or Google is configured there, so invites are copy-link only and
  * calendar delivery shows "not configured".
  */
-
-// A fresh invitee per run and project, so reruns don't collide with an accepted invite.
-const inviteeId = () => `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
 
 async function invite(page: Page, name: string, discordId: string) {
   await page.goto('/officers');
@@ -31,7 +28,7 @@ async function invite(page: Page, name: string, discordId: string) {
 
 test('invite → sign in as the invitee → onboarding → home', async ({ page }) => {
   const errors = watchErrors(page);
-  const id = inviteeId();
+  const id = discordId();
   await devLogin(page, 'coordinator');
   await invite(page, 'Robin Park', id);
   await page.getByRole('tab', { name: /^Invites/ }).click();
@@ -155,7 +152,7 @@ test('the team filter matches any of a person’s teams', async ({ page }, info)
 });
 
 test('an unknown account from an invite link sees the unavailable screen', async ({ page }) => {
-  await devSignIn(page, { discord: inviteeId() });
+  await devSignIn(page, { discord: discordId() });
   await expect(page).toHaveURL(/error=not_allowlisted/);
   await page.goto('/onboarding?unavailable=1');
   await expect(page.locator('#step-title')).toHaveText('This invitation cannot be used');
@@ -296,7 +293,7 @@ test('a failed invite DM says once, in the dialog, to copy the link instead', as
   await settle(page);
   await page.locator('[data-open-invite]').click();
   const d = openDialog(page);
-  const id = inviteeId();
+  const id = discordId();
   await d.getByLabel('Name').fill('Unreachable Invitee');
   await d.getByLabel('Discord user ID').fill(id);
   await d.locator('[data-invite-school-email]').fill(`unreachable.${id}@example.org`);

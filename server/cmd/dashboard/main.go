@@ -76,6 +76,10 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		fmt.Fprintln(stdout, version)
 		return 0
 	}
+	if err := renamedSettings(getenv); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
 	resolved, warnings, err := resolveSettings(getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, "invalid application secret file configuration:", err)
@@ -90,7 +94,6 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		cmd, args = args[0], args[1:]
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	err = nil
 	switch cmd {
 	case "calendar-copy-check":
 		err = calendarCopyCheckCmd(args, getenv, stdout, log)
@@ -207,7 +210,7 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 		return s, err
 	}
 	s.DiscordClientID, s.DiscordSecret = env("DISCORD_CLIENT_ID", ""), env("DISCORD_CLIENT_SECRET", "")
-	s.BootstrapDirector = env("BOOTSTRAP_OWNER_DISCORD_ID", env("BOOTSTRAP_DIRECTOR_DISCORD_ID", ""))
+	s.BootstrapDirector = env("BOOTSTRAP_OWNER_DISCORD_ID", "")
 	s.BootstrapOwnerName = env("BOOTSTRAP_OWNER_NAME", "")
 	s.WebhookURL = env("DISCORD_WEBHOOK_URL", "")
 	s.DiscordBotToken = env("DISCORD_BOT_TOKEN", "")
@@ -222,7 +225,7 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 		s.SealingKey = key
 	}
 	s.ServiceAccountJSON = env("GOOGLE_SERVICE_ACCOUNT_JSON", "")
-	s.DriveRoot = env("DRIVE_ROOT_FOLDER_ID", env("GOOGLE_DRIVE_FOLDER_ID", ""))
+	s.DriveRoot = env("DRIVE_ROOT_FOLDER_ID", "")
 	s.ReceiptsDir = env("RECEIPTS_DIR", "")
 	s.OrgCalendarPushOff = strings.EqualFold(env("ORG_CALENDAR_PUSH", ""), "off")
 	s.OrgCalendarPersonalMode = env("ORG_CALENDAR_PERSONAL_MODE", "") == "1"
@@ -234,9 +237,6 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 		} else {
 			s.Host[key] = env(key, "")
 		}
-	}
-	if getenv(hostValuesKey) != "1" {
-		s.Host[managed.DriveRootFolderID] = s.DriveRoot
 	}
 	if q := env("DRIVE_QUOTA_BYTES", ""); q != "" {
 		n, err := strconv.ParseFloat(q, 64)
@@ -385,7 +385,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		log.Warn(".ics calendar invites are not configured (SMTP_HOST / SMTP_FROM)")
 	}
 	if s.GoogleClientID != "" && s.GoogleSecret != "" {
-		cfg.Google = calendar.NewGoogle(s.GoogleClientID, s.GoogleSecret, s.AppURL+"/auth/google/callback")
+		cfg.Google = calendar.NewGoogle(s.GoogleClientID, s.GoogleSecret)
 	} else {
 		log.Warn("Google Calendar sync is not configured (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET)")
 	}

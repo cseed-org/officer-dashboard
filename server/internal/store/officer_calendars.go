@@ -1,6 +1,9 @@
 package store
 
-import "context"
+import (
+	"context"
+	"database/sql"
+)
 
 func (q *Queries) ScanOfficerTeam(ctx context.Context, user, team string, n *int) error {
 	return q.q.QueryRowContext(ctx, `SELECT count(*) FROM officer_subteams WHERE user_id=? AND subteam_id=?`, user, team).Scan(n)
@@ -28,20 +31,14 @@ func (q *Queries) OfficerCalendars(ctx context.Context) ([]OfficerCalendar, erro
 	return q.officerCalendars(ctx, "")
 }
 func (q *Queries) officerCalendars(ctx context.Context, where string, args ...any) ([]OfficerCalendar, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT u.id,u.name,u.calendar_mode,u.active,coalesce(u.calendar_email,lower(trim(u.email))),c.google_calendar_id,c.acl_rule_id,c.shared_to,coalesce(c.name,''),coalesce(c.owner_subject,''),coalesce(c.state,'creating'),c.offboarded_at,c.delete_after,coalesce(c.next_attempt_at,0),coalesce(c.attempts,0) FROM users u LEFT JOIN officer_calendars c ON c.user_id=u.id `+where+` ORDER BY u.name,u.id`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []OfficerCalendar{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT u.id,u.name,u.calendar_mode,u.active,coalesce(u.calendar_email,lower(trim(u.email))),c.google_calendar_id,c.acl_rule_id,c.shared_to,coalesce(c.name,''),coalesce(c.owner_subject,''),coalesce(c.state,'creating'),c.offboarded_at,c.delete_after,coalesce(c.next_attempt_at,0),coalesce(c.attempts,0) FROM users u LEFT JOIN officer_calendars c ON c.user_id=u.id `+where+` ORDER BY u.name,u.id`, args...)).each(func(rows *sql.Rows) error {
 		var c OfficerCalendar
-		if err = rows.Scan(&c.UserID, &c.Name, &c.Mode, &c.Active, &c.Email, &c.GoogleCalendarID, &c.ACLRuleID, &c.SharedTo, &c.CalendarName, &c.OwnerSubject, &c.State, &c.OffboardedAt, &c.DeleteAfter, &c.NextAttempt, &c.Attempts); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&c.UserID, &c.Name, &c.Mode, &c.Active, &c.Email, &c.GoogleCalendarID, &c.ACLRuleID, &c.SharedTo, &c.CalendarName, &c.OwnerSubject, &c.State, &c.OffboardedAt, &c.DeleteAfter, &c.NextAttempt, &c.Attempts)
 		out = append(out, c)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 func (q *Queries) OfficerCalendar(ctx context.Context, id string) (*OfficerCalendar, error) {
 	found, err := q.officerCalendars(ctx, "WHERE u.id=?", id)
@@ -76,20 +73,14 @@ type OrgGuestChange struct {
 }
 
 func (q *Queries) OrgGuestChanges(ctx context.Context, id string) ([]OrgGuestChange, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT user_id,old_address,status,revision FROM org_cal_guest_changes WHERE event_id=?`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []OrgGuestChange{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT user_id,old_address,status,revision FROM org_cal_guest_changes WHERE event_id=?`, id)).each(func(rows *sql.Rows) error {
 		var c OrgGuestChange
-		if err = rows.Scan(&c.UserID, &c.OldAddress, &c.Status, &c.Revision); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&c.UserID, &c.OldAddress, &c.Status, &c.Revision)
 		out = append(out, c)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 func (q *Queries) QueueOrgGuestChange(ctx context.Context, event, user, old string, status *string) error {
 	if err := q.Exec(ctx, `UPDATE org_cal_events SET revision=revision+1 WHERE id=?`, event); err != nil {
@@ -107,20 +98,14 @@ type OfficerCopy struct {
 }
 
 func (q *Queries) OfficerCopies(ctx context.Context) ([]OfficerCopy, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT event_id,occurrence,user_id,calendar_id,copy_id,hash FROM org_cal_copies ORDER BY event_id,user_id,occurrence`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []OfficerCopy{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT event_id,occurrence,user_id,calendar_id,copy_id,hash FROM org_cal_copies ORDER BY event_id,user_id,occurrence`)).each(func(rows *sql.Rows) error {
 		var c OfficerCopy
-		if err = rows.Scan(&c.EventID, &c.Occurrence, &c.UserID, &c.CalendarID, &c.CopyID, &c.Hash); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&c.EventID, &c.Occurrence, &c.UserID, &c.CalendarID, &c.CopyID, &c.Hash)
 		out = append(out, c)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 func (q *Queries) SaveOfficerCopy(ctx context.Context, c OfficerCopy) error {
 	return q.Exec(ctx, `INSERT INTO org_cal_copies(event_id,occurrence,user_id,calendar_id,copy_id,hash) VALUES(?,?,?,?,?,?) ON CONFLICT(event_id,occurrence,user_id) DO UPDATE SET calendar_id=excluded.calendar_id,copy_id=excluded.copy_id,hash=excluded.hash`, c.EventID, c.Occurrence, c.UserID, c.CalendarID, c.CopyID, c.Hash)

@@ -31,7 +31,7 @@ func onboard(e *testEnv, userID string) {
 func TestAccessEmailOnAddAccountAndEdit(t *testing.T) {
 	e := newEnv(t)
 	created := e.mustOK(e.post("/api/admin/users", map[string]any{
-		"discordId": "100000000000000901", "name": "Noor Ali", "subteamId": "team-events", "accessEmail": "  Noor.Ali@Example.ORG ",
+		"discordId": "100000000000000901", "name": "Noor Ali", "subteamIds": []string{"team-events"}, "schoolEmail": "  Noor.Ali@Example.ORG ",
 	}, e.director()))
 	id := created.str("user", "id")
 	if got := created.str("user", "accessEmail"); got != "noor.ali@example.org" {
@@ -42,7 +42,7 @@ func TestAccessEmailOnAddAccountAndEdit(t *testing.T) {
 	}
 
 	// Set and change it on an existing officer; an active person's can never be emptied.
-	set := e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya.shah@example.org"}, e.director()))
+	set := e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya.shah@example.org"}, e.director()))
 	if set.str("user", "accessEmail") != "priya.shah@example.org" {
 		t.Fatalf("patch: %s", set.Raw)
 	}
@@ -52,9 +52,9 @@ func TestAccessEmailOnAddAccountAndEdit(t *testing.T) {
 		t.Errorf("user.updated audit doesn't show the change: %s", audit)
 	}
 	for name, empty := range map[string]any{"null": nil, "an empty string": "", "spaces": "   "} {
-		r := e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": empty}, e.director())
-		if r.Status != 400 || !strings.Contains(string(r.Raw), "accessEmail") {
-			t.Errorf("clearing with %s → %d %s, want a 400 on accessEmail", name, r.Status, r.Raw)
+		r := e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": empty}, e.director())
+		if r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
+			t.Errorf("clearing with %s → %d %s, want a 400 on schoolEmail", name, r.Status, r.Raw)
 		}
 	}
 	if got := e.scalar(`SELECT access_email FROM users WHERE id='user-priya'`); got != "priya.shah@example.org" {
@@ -66,30 +66,30 @@ func TestAccessEmailOnAddAccountAndEdit(t *testing.T) {
 		t.Fatalf("access email after an unrelated edit = %v", got)
 	}
 
-	expectStatus(t, "not an email", e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya"}, e.director()), 400)
-	refused(t, "officer edits own", e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "x@example.org"}, e.officer()), "Requires permission")
+	expectStatus(t, "not an email", e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya"}, e.director()), 400)
+	refused(t, "officer edits own", e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "x@example.org"}, e.officer()), "Requires permission")
 	expectStatus(t, "officer adds account", e.post("/api/admin/users", map[string]any{
-		"discordId": "100000000000000902", "name": "X", "subteamId": "team-events", "accessEmail": "x@example.org",
+		"discordId": "100000000000000902", "name": "X", "subteamIds": []string{"team-events"}, "schoolEmail": "x@example.org",
 	}, e.officer()), 403)
 }
 
 func TestAccessEmailClashNamesTheOtherPerson(t *testing.T) {
 	e := newEnv(t)
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@example.org"}, e.director()))
-	r := e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"accessEmail": "PRIYA@example.org"}, e.director())
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@example.org"}, e.director()))
+	r := e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"schoolEmail": "PRIYA@example.org"}, e.director())
 	expectStatus(t, "clash on edit", r, 409)
 	if !strings.Contains(string(r.Raw), "Priya Shah") {
 		t.Errorf("409 should name who has it: %s", r.Raw)
 	}
-	r = e.post("/api/admin/users", map[string]any{"discordId": "100000000000000903", "name": "Dup", "subteamId": "team-events", "accessEmail": "priya@example.org"}, e.director())
+	r = e.post("/api/admin/users", map[string]any{"discordId": "100000000000000903", "name": "Dup", "subteamIds": []string{"team-events"}, "schoolEmail": "priya@example.org"}, e.director())
 	expectStatus(t, "clash on add", r, 409)
 	if !strings.Contains(string(r.Raw), "Priya Shah") {
 		t.Errorf("409 should name who has it: %s", r.Raw)
 	}
 	// Saving your own current value again is not a clash.
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@example.org"}, e.director()))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@example.org"}, e.director()))
 	// An officer probing for the clash learns nothing: refused before the lookup.
-	r = e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"accessEmail": "priya@example.org"}, e.officer())
+	r = e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"schoolEmail": "priya@example.org"}, e.officer())
 	refused(t, "officer probe", r, "Requires permission")
 	if strings.Contains(string(r.Raw), "Priya") {
 		t.Errorf("an officer learned who holds the email: %s", r.Raw)
@@ -98,29 +98,29 @@ func TestAccessEmailClashNamesTheOtherPerson(t *testing.T) {
 
 func TestAccessEmailOfOfficersAndOwners(t *testing.T) {
 	e := newEnv(t)
-	body := map[string]any{"accessEmail": "jordan@example.org"}
+	body := map[string]any{"schoolEmail": "jordan@example.org"}
 	// A director can't change a director's (their own included) or leadership's.
 	refused(t, "director edits own", e.do("PATCH", "/api/admin/users/user-director", body, e.director()), "your own sign-in email")
-	refused(t, "director edits leadership", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, e.director()), "Requires dashboard owner")
+	refused(t, "director edits leadership", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@example.org"}, e.director()), "Requires dashboard owner")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", body, e.as("user-leadership")))
 	// Only an owner changes an owner's. user-leadership is the seeded owner.
-	lead := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000904", "name": "Lee Kim", "subteamId": "team-coordination", "accessEmail": "lee.kim@example.org"}, e.as("user-leadership")))
+	lead := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000904", "name": "Lee Kim", "subteamIds": []string{"team-coordination"}, "schoolEmail": "lee.kim@example.org"}, e.as("user-leadership")))
 	onboard(e, lead.str("user", "id"))
 	e.exec(`INSERT INTO officer_subteams(user_id,subteam_id) VALUES(?,'team-coordination')`, lead.str("user", "id"))
 	other := e.as(lead.str("user", "id"))
 	// Non-owner leadership may set other leadership's, never their own (re-review N3), and
 	// not an owner's.
-	refused(t, "leadership edits own", e.do("PATCH", "/api/admin/users/"+lead.str("user", "id"), map[string]any{"accessEmail": "lee@example.org"}, other), "your own sign-in email")
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", map[string]any{"accessEmail": "jordan.lee@example.org"}, other))
-	refused(t, "leadership edits owner", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, other), "Requires dashboard owner")
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, e.as("user-leadership")))
+	refused(t, "leadership edits own", e.do("PATCH", "/api/admin/users/"+lead.str("user", "id"), map[string]any{"schoolEmail": "lee@example.org"}, other), "your own sign-in email")
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", map[string]any{"schoolEmail": "jordan.lee@example.org"}, other))
+	refused(t, "leadership edits owner", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@example.org"}, other), "Requires dashboard owner")
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@example.org"}, e.as("user-leadership")))
 	// Adding a director with an access email needs leadership, like adding a director at all.
-	expectStatus(t, "legacy rank assignment rejected", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000905", "name": "D", "subteamId": "team-events", "role": "director", "accessEmail": "d@example.org"}, e.director()), 400)
+	expectStatus(t, "legacy rank assignment rejected", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000905", "name": "D", "subteamIds": []string{"team-events"}, "role": "director", "schoolEmail": "d@example.org"}, e.director()), 400)
 }
 
 func inviteWithEmail(method, email string) map[string]any {
 	b := inviteBody(method)
-	b["accessEmail"] = email
+	b["schoolEmail"] = email
 	return b
 }
 
@@ -139,7 +139,7 @@ func TestAccessEmailOnInvitesCarriesOverAtSignIn(t *testing.T) {
 		t.Errorf("invite list lacks the access email: %s", listed.Raw)
 	}
 	// Edit details: the email changes and the audit says so; leaving it out keeps it.
-	ed := e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"accessEmail": "alex.chen@example.org"}, e.director()))
+	ed := e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"schoolEmail": "alex.chen@example.org"}, e.director()))
 	if ed.str("invite", "accessEmail") != "alex.chen@example.org" {
 		t.Fatalf("edit: %s", ed.Raw)
 	}
@@ -149,20 +149,20 @@ func TestAccessEmailOnInvitesCarriesOverAtSignIn(t *testing.T) {
 	e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"name": "Alex Chen"}, e.director()))
 	// A re-invite without the field keeps the email; with it, replaces it.
 	noEmail := inviteBody("link")
-	delete(noEmail, "accessEmail")
+	delete(noEmail, "schoolEmail")
 	re := e.mustOK(e.post("/api/invites", noEmail, e.director()))
 	if re.str("invite", "accessEmail") != "alex.chen@example.org" {
 		t.Fatalf("re-invite dropped the email: %s", re.Raw)
 	}
 	// An invite's email is changed, never removed: a null is refused on re-invite and on edit.
-	noEmail["accessEmail"] = nil
+	noEmail["schoolEmail"] = nil
 	for what, r := range map[string]reply{
 		"re-invite with null": e.post("/api/invites", noEmail, e.director()),
-		"edit to null":        e.do("PATCH", "/api/invites/"+id, map[string]any{"accessEmail": nil}, e.director()),
-		"edit to empty":       e.do("PATCH", "/api/invites/"+id, map[string]any{"accessEmail": " "}, e.director()),
+		"edit to null":        e.do("PATCH", "/api/invites/"+id, map[string]any{"schoolEmail": nil}, e.director()),
+		"edit to empty":       e.do("PATCH", "/api/invites/"+id, map[string]any{"schoolEmail": " "}, e.director()),
 	} {
-		if r.Status != 400 || !strings.Contains(string(r.Raw), "accessEmail") {
-			t.Errorf("%s → %d %s, want a 400 on accessEmail", what, r.Status, r.Raw)
+		if r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
+			t.Errorf("%s → %d %s, want a 400 on schoolEmail", what, r.Status, r.Raw)
 		}
 	}
 	if got := e.scalar(`SELECT access_email FROM invites WHERE id=?`, id); got != "alex.chen@example.org" {
@@ -185,34 +185,34 @@ func TestAccessEmailOnInvitesCarriesOverAtSignIn(t *testing.T) {
 		t.Errorf("user.created (via invite) audit lacks the access email: %s", a)
 	}
 	// After acceptance the account holds it: the invite can't change it any more.
-	expectStatus(t, "edit accepted invite email", e.do("PATCH", "/api/invites/"+id, map[string]any{"accessEmail": "z@example.org"}, e.director()), 409)
+	expectStatus(t, "edit accepted invite email", e.do("PATCH", "/api/invites/"+id, map[string]any{"schoolEmail": "z@example.org"}, e.director()), 409)
 }
 
 func TestAccessEmailInviteClashes(t *testing.T) {
 	e := newEnv(t)
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@example.org"}, e.director()))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@example.org"}, e.director()))
 	r := e.post("/api/invites", inviteWithEmail("link", "priya@example.org"), e.director())
 	expectStatus(t, "invite with an account's email", r, 409)
 	if !strings.Contains(string(r.Raw), "Priya Shah") {
 		t.Errorf("409 should name the account: %s", r.Raw)
 	}
 	e.mustOK(e.post("/api/invites", inviteWithEmail("link", "alex@example.org"), e.director()))
-	other := map[string]any{"name": "Bo Diaz", "discordId": "100000000000000778", "subteamId": "team-events", "method": "link", "accessEmail": "alex@example.org"}
+	other := map[string]any{"name": "Bo Diaz", "discordId": "100000000000000778", "subteamIds": []string{"team-events"}, "method": "link", "schoolEmail": "alex@example.org"}
 	r = e.post("/api/invites", other, e.director())
 	expectStatus(t, "two invites, one email", r, 409)
 	if !strings.Contains(string(r.Raw), "Alex Chen") {
 		t.Errorf("409 should name the invite: %s", r.Raw)
 	}
-	r = e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"accessEmail": "alex@example.org"}, e.director())
+	r = e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"schoolEmail": "alex@example.org"}, e.director())
 	expectStatus(t, "account takes an invite's email", r, 409)
 	if !strings.Contains(string(r.Raw), "Alex Chen") {
 		t.Errorf("409 should name the invite: %s", r.Raw)
 	}
 	// Editing a pending invite onto someone else's email names them too.
-	bo := map[string]any{"name": "Bo Diaz", "discordId": "100000000000000778", "subteamId": "team-events", "method": "link", "accessEmail": "bo@example.org"}
+	bo := map[string]any{"name": "Bo Diaz", "discordId": "100000000000000778", "subteamIds": []string{"team-events"}, "method": "link", "schoolEmail": "bo@example.org"}
 	boID := e.mustOK(e.post("/api/invites", bo, e.director())).str("invite", "id")
 	for email, holder := range map[string]string{"priya@example.org": "Priya Shah", "ALEX@example.org": "Alex Chen"} {
-		r = e.do("PATCH", "/api/invites/"+boID, map[string]any{"accessEmail": email}, e.director())
+		r = e.do("PATCH", "/api/invites/"+boID, map[string]any{"schoolEmail": email}, e.director())
 		expectStatus(t, "invite edit onto "+holder+"'s email", r, 409)
 		if !strings.Contains(string(r.Raw), holder) {
 			t.Errorf("409 should name %s: %s", holder, r.Raw)
@@ -313,12 +313,12 @@ func TestAccessEmailAddAccountOverExpiredInvite(t *testing.T) {
 	e := newEnv(t)
 	expire := func(discordID, email string) {
 		t.Helper()
-		e.mustOK(e.post("/api/invites", map[string]any{"name": "Old Invite", "discordId": discordID, "subteamId": "team-events", "method": "link", "accessEmail": email}, e.director()))
+		e.mustOK(e.post("/api/invites", map[string]any{"name": "Old Invite", "discordId": discordID, "subteamIds": []string{"team-events"}, "method": "link", "schoolEmail": email}, e.director()))
 		e.exec(`UPDATE invites SET expires_at=1 WHERE discord_id=?`, discordID)
 	}
 	add := func(discordID string, extra map[string]any) reply {
 		t.Helper()
-		body := map[string]any{"discordId": discordID, "name": "Kim Lee", "subteamId": "team-events"}
+		body := map[string]any{"discordId": discordID, "name": "Kim Lee", "subteamIds": []string{"team-events"}}
 		for k, v := range extra {
 			body[k] = v
 		}
@@ -335,14 +335,14 @@ func TestAccessEmailAddAccountOverExpiredInvite(t *testing.T) {
 	}
 
 	expire("100000000000000912", "lee@example.org")
-	if got := add("100000000000000912", map[string]any{"accessEmail": "lee.k@example.org"}).str("user", "accessEmail"); got != "lee.k@example.org" {
+	if got := add("100000000000000912", map[string]any{"schoolEmail": "lee.k@example.org"}).str("user", "accessEmail"); got != "lee.k@example.org" {
 		t.Errorf("the request's own email lost to the invite's: %q", got)
 	}
 
 	expire("100000000000000913", "mo@example.org")
-	r := e.post("/api/admin/users", map[string]any{"discordId": "100000000000000913", "name": "Kim Lee", "subteamId": "team-events", "accessEmail": nil}, e.director())
-	if r.Status != 400 || !strings.Contains(string(r.Raw), "accessEmail") {
-		t.Errorf("an explicit null over an expired invite → %d %s, want a 400 on accessEmail", r.Status, r.Raw)
+	r := e.post("/api/admin/users", map[string]any{"discordId": "100000000000000913", "name": "Kim Lee", "subteamIds": []string{"team-events"}, "schoolEmail": nil}, e.director())
+	if r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
+		t.Errorf("an explicit null over an expired invite → %d %s, want a 400 on schoolEmail", r.Status, r.Raw)
 	}
 	if n := e.scalar(`SELECT count(*) FROM users WHERE discord_id='100000000000000913'`).(int64); n != 0 {
 		t.Errorf("the refused request still made %d account(s)", n)
@@ -354,10 +354,10 @@ func TestAccessEmailAddAccountOverExpiredInvite(t *testing.T) {
 func TestAnOwnersFormerSignInEmailIsRecordedForTheSync(t *testing.T) {
 	e := newEnv(t)
 	owner := e.as("user-leadership")
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, owner))
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam.new@example.org"}, owner))
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@example.org"}, e.director()))
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya.new@example.org"}, e.director()))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@example.org"}, owner))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam.new@example.org"}, owner))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@example.org"}, e.director()))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya.new@example.org"}, e.director()))
 	var snap *store.AccessSnapshot
 	if err := e.db.ReadTx(context.Background(), func(q *store.Queries) (err error) {
 		snap, err = q.AccessSnapshot(context.Background(), 0)

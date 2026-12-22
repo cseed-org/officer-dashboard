@@ -35,8 +35,8 @@ func expectCode(t *testing.T, label string, r reply, status int, code string) {
 func TestOrgSetupOnANewInstall(t *testing.T) {
 	e, ownerID := newBareEnv(t)
 	owner := e.as(ownerID)
-	invite := map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "accessEmail": "sam.lee@signin.example", "subteamIds": []string{"team-none"}}
-	account := map[string]any{"name": "Noor Ali", "discordId": "100000000000000778", "accessEmail": "noor.ali@signin.example", "subteamIds": []string{"team-none"}}
+	invite := map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "schoolEmail": "sam.lee@signin.example", "subteamIds": []string{"team-none"}}
+	account := map[string]any{"name": "Noor Ali", "discordId": "100000000000000778", "schoolEmail": "noor.ali@signin.example", "subteamIds": []string{"team-none"}}
 	if teams := e.mustOK(e.get("/api/subteams", owner)).list("subteams"); len(teams) != 0 {
 		t.Fatalf("a new install has no preset team: %v", teams)
 	}
@@ -57,7 +57,7 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 	}
 
 	// Only leadership finishes setup or changes teams.
-	director := e.addUser("u-director", "100000000000000002", auth.RoleDirector)
+	director := e.addUser("u-director", "100000000000000002", "director")
 	officer := e.addUser("u-officer", "100000000000000003", auth.RoleOfficer)
 	for name, who := range map[string]actor{"director": director, "officer": officer} {
 		expectStatus(t, name+" completes setup", e.post("/api/org-setup/complete", nil, who), 403)
@@ -79,15 +79,15 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 	// Access, so the owner types their own. Only leadership reaches the field.
 	for name, who := range map[string]actor{"director": director, "officer": officer} {
 		expectStatus(t, name+" reads the sign-in email field", e.get("/api/org-setup/sign-in-email", who), 403)
-		expectStatus(t, name+" sets the sign-in email field", e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"accessEmail": "x@example.org"}, who), 403)
+		expectStatus(t, name+" sets the sign-in email field", e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"schoolEmail": "x@example.org"}, who), 403)
 	}
 	if got := e.mustOK(e.get("/api/org-setup/sign-in-email", owner)); got.at("email") != nil || got.at("verified") != false {
 		t.Fatalf("sign-in email before it is set: %s", got.Raw)
 	}
-	for name, body := range map[string]map[string]any{"missing": {}, "null": {"accessEmail": nil}, "blank": {"accessEmail": "  "}, "not an email": {"accessEmail": "owner"}} {
+	for name, body := range map[string]map[string]any{"missing": {}, "null": {"schoolEmail": nil}, "blank": {"schoolEmail": "  "}, "not an email": {"schoolEmail": "owner"}} {
 		expectStatus(t, "sign-in email "+name, e.do("PUT", "/api/org-setup/sign-in-email", body, owner), 400)
 	}
-	if got := e.mustOK(e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"accessEmail": " Owner@Example.org "}, owner)); got.str("email") != "owner@example.org" {
+	if got := e.mustOK(e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"schoolEmail": " Owner@Example.org "}, owner)); got.str("email") != "owner@example.org" {
 		t.Fatalf("sign-in email saved as %s", got.Raw)
 	}
 	if got := e.scalar(`SELECT access_email FROM users WHERE is_owner=1`); got != "owner@example.org" {
@@ -209,10 +209,6 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 	if before := e.mustOK(e.get("/api/me/profile", owner)); before.at("subteamLocked") != false || len(before.list("subteams")) != 2 {
 		t.Fatalf("the owner chooses their own teams: %s", before.Raw)
 	}
-	// The single subteamId older clients send still works, as a list of one.
-	if one := e.mustOK(e.do("PUT", "/api/me/profile", with(map[string]any{"subteamId": ops}), owner)); len(one.list("profile", "subteams")) != 1 || one.str("profile", "subteams", 0, "name") != "Ops" {
-		t.Fatalf("owner with one team: %s", one.Raw)
-	}
 	two := e.mustOK(e.do("PUT", "/api/me/profile", with(map[string]any{"subteamIds": []string{ops, design, ops}}), owner))
 	if len(two.list("profile", "subteams")) != 2 || two.str("profile", "subteams", 0, "name") != "Creative" || two.str("profile", "subteams", 1, "name") != "Ops" || two.at("subteamLocked") != false {
 		t.Fatalf("owner with two teams: %s", two.Raw)
@@ -234,7 +230,7 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 	}
 
 	// And people can be added, on one team or several.
-	expectStatus(t, "invite with no team", e.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "accessEmail": "u100000000000000777@signin.example"}, owner), 400)
+	expectStatus(t, "invite with no team", e.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "schoolEmail": "u100000000000000777@signin.example"}, owner), 400)
 	expectStatus(t, "invite with an unknown team", e.post("/api/invites", invite, owner), 400)
 	invite["subteamIds"], account["subteamIds"] = []string{ops, design}, []string{ops}
 	sent := e.mustOK(e.post("/api/invites", invite, owner))
@@ -346,7 +342,7 @@ func TestSignInLandsLeadershipOnOrgSetup(t *testing.T) {
 		t.Fatalf("create team: %s", r.Raw)
 	}
 	expectCode(t, "complete without a sign-in email", e.post("/api/org-setup/complete", nil, owner), 409, "org_setup_incomplete")
-	e.mustOK(e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	e.mustOK(e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	e.mustOK(e.post("/api/org-setup/complete", nil, owner))
 	// Setup is done; the owner's own intro and intake come next.
 	if got := e.srv.landing(ctx, ownerID, "/events"); got != "/onboarding" {
@@ -368,9 +364,9 @@ func TestInviteDMNamesTheOrganization(t *testing.T) {
 	dms := &dmLog{}
 	e := newEnv(t, func(c *Config) { c.DM = dms })
 	d := e.director()
-	e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "accessEmail": "u100000000000000777@signin.example", "subteamId": "team-events", "method": "dm"}, d))
+	e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "schoolEmail": "u100000000000000777@signin.example", "subteamIds": []string{"team-events"}, "method": "dm"}, d))
 	e.exec(`UPDATE club_settings SET org_name='' WHERE id=1`)
-	e.mustOK(e.post("/api/invites", map[string]any{"name": "Kai Ito", "discordId": "100000000000000779", "accessEmail": "u100000000000000779@signin.example", "subteamId": "team-events", "method": "dm"}, d))
+	e.mustOK(e.post("/api/invites", map[string]any{"name": "Kai Ito", "discordId": "100000000000000779", "schoolEmail": "u100000000000000779@signin.example", "subteamIds": []string{"team-events"}, "method": "dm"}, d))
 	if len(dms.sent) != 2 || !strings.Contains(dms.sent[0], "added you to the CSEED officer team (Events)") || !strings.Contains(dms.sent[1], "added you to the officer team (Events)") {
 		t.Fatalf("DMs: %q", dms.sent)
 	}

@@ -8,12 +8,12 @@ import { InputRule, inputRules, undoInputRule } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Slice, type Node } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
-import { EditorState, Plugin, TextSelection, type Command } from 'prosemirror-state';
+import { EditorState, Plugin, type Command } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, type NodeView } from 'prosemirror-view';
 import { isEmptyDoc, parseMarkdown, safeHref, schema, toMarkdown } from './markdown';
 import { addLine, deleteLine, duplicateLine, lineCount, lineHandle, lineKeys, stepLine, turnLine, type LineTarget } from './lines';
 import { SHORTCUTS } from './shortcuts';
-import { runSlash, SLASH_ITEMS, slashKey, slashPlugin, type SlashItem } from './slash';
+import { runSlash, SLASH_ITEMS, slashPlugin, type SlashItem } from './slash';
 
 export { pickMeta, slashKey } from './slash';
 export type { SlashItem, SlashState } from './slash';
@@ -22,7 +22,7 @@ export type { LineTarget } from './lines';
 const n = schema.nodes;
 const m = schema.marks;
 
-export interface EditorOptions {
+interface EditorOptions {
   value: string;
   placeholder: string;
   attributes: Record<string, string>;

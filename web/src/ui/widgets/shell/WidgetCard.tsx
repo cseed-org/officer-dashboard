@@ -8,13 +8,11 @@ import { widgetDef, type BlockSize } from '../catalog';
  * title, and the whole card as one link. The title link is stretched over the card with ::after,
  * so rows, chips and buttons inside sit above it and open their own item (no nested anchors).
  */
-export default function WidgetCard({ id, me, title, href, aside, foot, busy, class: cls, children }: {
+export default function WidgetCard({ id, me, title, aside, foot, busy, class: cls, children }: {
   id: string;
   me: CurrentUser;
   /** Overrides the registry title (role variants). */
   title?: string;
-  /** Overrides the registry card link; null removes it. */
-  href?: string | null;
   aside?: ComponentChildren;
   foot?: ComponentChildren;
   busy?: boolean;
@@ -23,7 +21,7 @@ export default function WidgetCard({ id, me, title, href, aside, foot, busy, cla
 }) {
   const def = widgetDef(id);
   const name = title ?? def?.title ?? id;
-  const to = href !== undefined ? href : def?.href(me) ?? null;
+  const to = def?.href(me) ?? null;
   const external = !!def?.external && !!to;
   const headingId = `${id}-h`;
   return (

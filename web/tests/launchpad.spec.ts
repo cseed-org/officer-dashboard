@@ -326,6 +326,34 @@ test('a field used as soon as the invite dialog opens keeps the focus and the te
   await expect(page.locator('[data-invite-send]')).toHaveText('Invite 1 builder');
 });
 
+test('the invite dialog opened again while it closes keeps the focus and the text of a field used at once', async ({ page }) => {
+  await fakeInvites(page);
+  const button = page.locator('[data-invite-builders]').first();
+  const dialog = page.locator('#lp-invite-dialog');
+  await button.click();
+  await expect(page.locator('[data-invite-input]')).toBeVisible();
+  await dialog.evaluate((d) => {
+    d.style.transitionDuration = '5s';
+  });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-invite-input]')).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await dialog.evaluate((d) => {
+    new MutationObserver((_, seen) => {
+      const input = d.querySelector<HTMLElement>('[data-invite-input]');
+      if (!input) return;
+      seen.disconnect();
+      input.focus();
+    }).observe(d, { childList: true, subtree: true });
+  });
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveAttribute('open');
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(page.locator('[data-invite-input]')).toBeFocused();
+  await page.keyboard.insertText('new.builder@uw.example');
+  await expect(page.locator('[data-invite-send]')).toHaveText('Invite 1 builder');
+});
+
 test('an invite sent again by email takes the old link off the Invites tab', async ({ page }) => {
   const { send, copy } = await fakeInvites(page);
   await send('Just give me the links to share');

@@ -1,7 +1,7 @@
-import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { __test } from '../src/lib/live';
 import { create, remove } from './design-helpers';
-import { devLogin, devSignIn, editEvent, isPhone, makeEvent, openDialog, watchErrors } from './helpers';
+import { devLogin, devSignIn, editEvent, isPhone, makeEvent, officer, openDialog, watchErrors } from './helpers';
 
 /**
  * The Notion-style editor in a real browser, and live typing between two officers in two
@@ -11,14 +11,6 @@ import { devLogin, devSignIn, editEvent, isPhone, makeEvent, openDialog, watchEr
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop' && !info.tags.includes(`@${info.project.name}`), 'Once, at desktop size, unless tagged.'));
 
 const tag = () => Date.now().toString(36);
-
-async function officer(browser: Browser, as: 'coordinator' | 'officer') {
-  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
-  const page = await ctx.newPage();
-  await devSignIn(page, { as });
-  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
-  return { ctx, page };
-}
 
 /** The ready editor inside a field (it loads lazily; until then the field shows plain text). */
 const editorIn = (scope: ReturnType<Page['locator']>, label: RegExp | string) => scope.getByRole('textbox', { name: label });

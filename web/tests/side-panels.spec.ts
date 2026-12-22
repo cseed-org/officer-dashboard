@@ -1,5 +1,5 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { devLogin, devSignIn, markTourSeen, openDialog, popupsAtSide, settle, watchErrors } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { devLogin, devSignIn, officer, openDialog, popupsAtSide, settle, watchErrors } from './helpers';
 
 /**
  * Notion-style side panels (D-50, D-51): every right-hand panel resizes from its left edge
@@ -100,6 +100,15 @@ test('drag the left edge to resize; the width is remembered per panel; the arrow
   await expect(handle(page)).toHaveAttribute('aria-valuenow', '850');
   await page.setViewportSize({ width: 1440, height: 900 });
   expect(expected(errors)).toEqual([]);
+});
+
+test('a panel that loads open has its saved width at once', async ({ page }) => {
+  desktop();
+  await devLogin(page, 'coordinator');
+  await page.evaluate(() => localStorage.setItem('cseed-drawer-w:handoff', '900'));
+  await page.goto('/events?kit=event-hack-night');
+  await expect(handle(page)).toHaveAttribute('aria-valuenow', '900');
+  expect(await width(page)).toBe(900);
 });
 
 test('dragging past 85% opens the full page; Back returns to the list with the panel open', async ({ page }) => {
@@ -239,14 +248,6 @@ test('phones keep the full-screen sheet with no handle, and its full-page button
   await expect(pageDialog(page)).toBeVisible();
   expect(expected(errors)).toEqual([]);
 });
-
-async function officer(browser: Browser, as: 'coordinator' | 'officer') {
-  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
-  const page = await ctx.newPage();
-  await devSignIn(page, { as });
-  await markTourSeen(page);
-  return { ctx, page };
-}
 
 test('live typing reaches the full page: the panel and the page are the same presence room', async ({ browser }) => {
   desktop();

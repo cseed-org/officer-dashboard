@@ -33,15 +33,6 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [hideRetired, setHideRetired] = useState(false);
-  const [retiredLink] = useState(() => {
-    if (typeof location === 'undefined') return false;
-    const url = new URL(location.href);
-    if (url.searchParams.get('google') !== 'retired') return false;
-    // Say it once: a reload or a shared link must not repeat it.
-    url.searchParams.delete('google');
-    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
-    return true;
-  });
   // In Settings the bar saves and discards the address; elsewhere the form has its own buttons.
   const typed = editing && draft.trim() !== (st?.calendarEmail ?? '');
   const { bar, props: formProps } = useSettingsForm(typed, busy);
@@ -128,20 +119,16 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
         </div>
       </fieldset>}
       {st.mode === 'calendar' && <p role="status">Calendar for {team}: <strong>{st.calendarState === 'ready' ? 'Ready' : st.calendarState === 'creating' ? 'Creating' : 'Problem'}</strong>. Sharing address: {st.effectiveEmail ?? 'no address yet'}. Access: See all event details. <button type="button" class="linkish" onClick={() => void load()} disabled={busy}>Refresh status</button></p>}
-      {(retired || (retiredLink && !st.retiredGoogle)) && (
+      {retired && (
         <div class="notice notice--info" role="status" data-calendar-retired>
           <p>
-            {retired
-              ? `Personal Google Calendar sync has been replaced, so the dashboard disconnected ${retired.accountEmail ?? 'your Google account'}. `
-              : 'Personal Google Calendar sync has been replaced. '}
-            Club meetings and events now arrive as invitations from the club’s Google calendar. Copies of upcoming events from the old sync may show twice
+            Personal Google Calendar sync has been replaced, so the dashboard disconnected {retired.accountEmail ?? 'your Google account'}. Club
+            meetings and events now arrive as invitations from the club’s Google calendar. Copies of upcoming events from the old sync may show twice
             until those dates pass; you can delete the old copies.
           </p>
-          {retired && (
-            <button type="button" class="btn btn--small" onClick={dismiss}>
-              Dismiss
-            </button>
-          )}
+          <button type="button" class="btn btn--small" onClick={dismiss}>
+            Dismiss
+          </button>
         </div>
       )}
       <p id="invitation-address" data-calendar-effective>

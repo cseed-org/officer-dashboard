@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { addDays, dayNumber, longDay, pacificToday, timeRange, weekDays, weekdayShort, weekLabel } from '../../../lib/calendar';
 import { rangeText } from '../../../lib/orgcal';
 import { byDay, dayTime, hueStyle, isSpan, startsOn, type CalEntry } from '../../components/calendar/layout';
+import { reducedMotion } from '../../components/motion';
 import { entryMods, Mark } from './WeekGrid';
 
 /**
@@ -51,7 +52,7 @@ export function AgendaView({
       first.current = false;
       return;
     }
-    list.current?.querySelector(`[data-agenda-day="${day}"]`)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    list.current?.querySelector(`[data-agenda-day="${day}"]`)?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
   }, [day]);
 
   const swipe = useSwipe(onStep);

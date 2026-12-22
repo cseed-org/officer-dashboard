@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { reducedMotion } from '../components/motion';
 import { ACCESSIBLE_GREETING, GREETINGS, type Greeting } from './greetings';
 import { LogoImages, logoTarget } from './LogoMark';
 import { buildPlan, retargetPlan, sampleAt, skipPlan, type Box, type Input, type Plan, type Sample, type Target } from './introPlan';
@@ -32,8 +33,6 @@ const SAME_PRESS_MS = 700;
  * a bounce, a tap and a click) and are ignored (R-1). Only a clearly separate press fast-forwards.
  */
 const SECOND_PRESS_MS = 650;
-
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function Words({ g, cls }: { g: Greeting; cls: string }) {
   const [before = '', after = ''] = g.text.split('{cseed}');
@@ -74,14 +73,12 @@ function Phrase({ g, front }: { g: Greeting; front: boolean }) {
 interface Props {
   /** Called once the intro has finished: its logo stands exactly on the page's logo, which takes over in the same frame. */
   onDone: () => void;
-  /** CSS selector of the page's logo, the destination (it may carry `data-kind="mark"`: the rail's sapling). */
-  targetSelector?: string;
   media?: HelloMedia;
   /** The page decided there is no intro after all (a resumed setup): fade out, or finish at once if it is playing. */
   leaving?: boolean;
   /** Shown after the account loaded rather than from the first paint (R-4): it fades in. */
   late?: boolean;
-  /** Measures the destination itself instead of `targetSelector` (the Settings replay lands on the real shell logo). */
+  /** Measures the destination itself instead of `[data-onb-logo]` (the Settings replay lands on the real shell logo). */
   target?: () => Target | null;
 }
 
@@ -113,7 +110,7 @@ const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
  * The glass word uses the logo's lettering mask from the greeting onward, so its measured
  * box can land on the real lettering with uniform scale and an opacity-only handoff.
  */
-export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media = NO_MEDIA, leaving = false, late = false, target: findTarget }: Props) {
+export function WelcomeIntro({ onDone, media = NO_MEDIA, leaving = false, late = false, target: findTarget }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const greet = useRef<HTMLDivElement>(null);
   const backdrop = useRef<HTMLDivElement>(null);
@@ -186,7 +183,7 @@ export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media
   /** The page logo's box, or null when it isn't on the page (then the intro fades away without landing, R-7). */
   const measureTarget = (): Target | null => {
     if (findTarget) return findTarget();
-    const host = document.querySelector<HTMLElement>(targetSelector);
+    const host = document.querySelector<HTMLElement>('[data-onb-logo]');
     // The image (or the rail's mark) the page shows, not its wrapper: the box the timeline lands on.
     const el = host && (Array.from(host.querySelectorAll<HTMLElement>('.wordmark-logo, .wordmark-mark')).find((e) => e.getBoundingClientRect().width > 0) ?? host);
     if (!el) return null;

@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, keepDesignDraft, markTourSeen, settle } from './helpers';
+import { devLogin, devSession, keepDesignDraft, markTourSeen, settle } from './helpers';
 import { openSignOut } from './settings-helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-11T10:00:00-08:00'));
   await page.addInitScript(() => { Math.random = () => 0.5; });
-  await page.request.post('/auth/dev', { form: { as: 'coordinator', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+  await devSession(page, 'coordinator');
   await markTourSeen(page);
 });
 

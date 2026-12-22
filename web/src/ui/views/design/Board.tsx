@@ -1,8 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CurrentUser, DesignRequestItem, DesignRequestsListResponse, DesignStage } from '../../../lib/contracts';
-import { DESIGN_LANES, firstName, LANE_LABEL, laneItems, laneOf, laneRefusal, laneTarget, needsApproval, type DesignLane } from '../../../lib/design';
-import { plural } from '../../../lib/format';
+import { DESIGN_LANES, LANE_LABEL, laneItems, laneOf, laneRefusal, laneTarget, needsApproval, type DesignLane } from '../../../lib/design';
+import { firstName, plural } from '../../../lib/format';
 import { href } from '../../../lib/routes';
 import { Confetti } from '../../components/Confetti';
 import { Icon } from '../../components/Icon';

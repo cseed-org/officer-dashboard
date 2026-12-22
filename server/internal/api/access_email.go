@@ -21,8 +21,6 @@ import (
 // someone who may change that person's sign-in email (canSetAccessEmail). Nobody but an
 // owner changes their own sign-in address (userEmailPatch). In their own profile a person
 // cannot change the email that decides it (officers.go).
-//
-// For one release, writes still accept accessEmail as another name for schoolEmail.
 
 const (
 	schoolEmailRequiredMsg = "Required: they will receive a one-time code at their school email each time they sign in"
@@ -43,9 +41,6 @@ type emailChange struct {
 	School      validate.Field[string]
 	Personal    validate.Field[string]
 	UsePersonal validate.Field[bool]
-	// schoolKey is the body field the school email came in: schoolEmail, or the older
-	// accessEmail. Errors about it are reported on that field.
-	schoolKey string
 }
 
 func emailField(r *validate.Reader, key string) validate.Field[string] {
@@ -60,17 +55,13 @@ func emailField(r *validate.Reader, key string) validate.Field[string] {
 	return f
 }
 
-// emailChangeFields reads schoolEmail (or its alias accessEmail), personalEmail and
-// usePersonalEmail. Each handler decides what leaving one out means.
+// emailChangeFields reads schoolEmail, personalEmail and usePersonalEmail. Each handler
+// decides what leaving one out means.
 func emailChangeFields(r *validate.Reader) emailChange {
-	ch := emailChange{schoolKey: "schoolEmail"}
-	if !r.Has("schoolEmail") && r.Has("accessEmail") {
-		ch.schoolKey = "accessEmail"
+	if r.Has("accessEmail") { // the name of schoolEmail before 0.17
+		r.Issues.Add("accessEmail", "No longer accepted. Send schoolEmail")
 	}
-	ch.School = emailField(r, ch.schoolKey)
-	ch.Personal = emailField(r, "personalEmail")
-	ch.UsePersonal = r.BoolField("usePersonalEmail")
-	return ch
+	return emailChange{School: emailField(r, "schoolEmail"), Personal: emailField(r, "personalEmail"), UsePersonal: r.BoolField("usePersonalEmail")}
 }
 
 // signInEmails are the three inputs of a sign-in email.
@@ -121,9 +112,9 @@ func (ch emailChange) apply(before signInEmails) (after signInEmails, changed bo
 func (ch emailChange) check(before, after signInEmails, mustHaveSchool bool) error {
 	if mustHaveSchool && after.School == nil && (ch.School.Set || before.School != nil) {
 		if before.School == nil {
-			return fieldIssue(ch.schoolKey, schoolEmailRequiredMsg)
+			return fieldIssue("schoolEmail", schoolEmailRequiredMsg)
 		}
-		return fieldIssue(ch.schoolKey, schoolEmailKeepMsg)
+		return fieldIssue("schoolEmail", schoolEmailKeepMsg)
 	}
 	if after.UsePersonal && after.Personal == nil {
 		if before.UsePersonal && before.Personal != nil {

@@ -111,7 +111,6 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/me/onboarding/complete` | officer | — | — | `OnboardingCompleteResponse` |
 | GET | `/api/me/calendar` | officer | — | — | `CalendarSettings` |
 | PUT | `/api/me/calendar` | officer | — | `CalendarEmailRequest` | `CalendarSettings` |
-| GET | `/auth/google/callback` | public | — | — | redirect to `/settings?google=retired` |
 | GET | `/api/lookups` | officer | — | — | `LookupsResponse` |
 | GET | `/api/overview` | officer | — | — | `OverviewResponse` |
 | GET | `/api/search` | officer | `SearchQuery` | — | `SearchResponse` |
@@ -502,11 +501,10 @@ inactive targets are 400. All changed users receive audit entries. Promotion, tr
 owner removal keep the target's sessions; the next request reads the new owner flag.
 
 Startup provisioning uses `BOOTSTRAP_OWNER_DISCORD_ID` and `BOOTSTRAP_OWNER_NAME`.
-The old `BOOTSTRAP_DIRECTOR_DISCORD_ID` is a deprecated ID alias. If no owner exists,
-the configured user is upserted as an active owner and audited. Name defaults to
-the existing name, or “Dashboard owner” for a new account when unset. Once any owner
-exists, the environment is ignored; a mismatch logs a warning. Ownership transfer is
-permanent across restarts with the previous bootstrap configuration.
+If no owner exists, the configured user is upserted as an active owner and audited.
+Name defaults to the existing name, or “Dashboard owner” for a new account when unset.
+Once any owner exists, the environment is ignored; a mismatch logs a warning. Ownership
+transfer is permanent across restarts with the previous bootstrap configuration.
 
 Migration 0048 starts every team with no permissions except **Handles design requests**
 where the team had that switch, so after upgrading only owners can administer until an owner
@@ -537,8 +535,8 @@ SHA-256 is stored. Invites expire after 7 days.
   trigger enforces the same rule.
 - A Discord ID with a pending invite is **re-invited**: same invite id, new token, name,
   teams, inviter and expiry; the old link and DM status are cleared. A re-invite that
-  leaves `subteamIds` (and `subteamId`) out keeps the invite's teams, so resending a link
-  never puts back a team someone removed; a new invite without them is a 400.
+  leaves `subteamIds` out keeps the invite's teams, so resending a link never puts back a
+  team someone removed; a new invite without them is a 400.
 - GET lists the newest 200 invites with `status` pending | expired | accepted |
   onboarded and `dmConfigured`. DELETE revokes a pending invite (409 once accepted).
 - PATCH `/api/invites/:id {name?, subteamIds?}` fixes the details of any invite that is
@@ -572,9 +570,9 @@ the organization calendar shares events with) are separate and are never used fo
 
 - **Inputs.** POST `/api/invites`, PATCH `/api/invites/:id`, POST `/api/admin/users` and
   PATCH `/api/admin/users/:id` take `schoolEmail`, `personalEmail` (both an address, or
-  `null`/empty for none) and `usePersonalEmail` (boolean). **Deprecated:** for one release
-  these routes, and PUT `/api/org-setup/sign-in-email`, still accept `accessEmail` on writes as
-  another name for `schoolEmail`; field errors then name `accessEmail`. Send `schoolEmail`.
+  `null`/empty for none) and `usePersonalEmail` (boolean). The old name
+  `accessEmail` in one of these bodies, or in PUT `/api/org-setup/sign-in-email`, is a 400: send
+  `schoolEmail`.
 - **School email required** on POST `/api/invites` and POST `/api/admin/users`, whether or not
   the sync is on: without one the answer is 400 with a field error on `schoolEmail`. Two cases
   may leave it out: a re-invite (same Discord ID) keeps each email and the flag the invite
@@ -921,8 +919,7 @@ hourly (`calendar.google_retire_failed` is audited once) and the grant is delete
 after a week. Nothing on anyone's calendar is deleted and no cancellations are sent, so
 copies of upcoming Events made by the old sync stay until their dates pass.
 `retiredGoogle` (`{accountEmail, retiredAt}`, or null) is the officer's newest
-`calendar.google_retired` entry, for a one-time notice. `/auth/google/callback`, the old
-consent's return address, now only redirects to `/settings?google=retired`.
+`calendar.google_retired` entry, for a one-time notice.
 
 ## Events (V0.3)
 
@@ -1033,7 +1030,7 @@ Nobody can remove or delete the record their own account belongs to.
 | Action | Cloudflare D1 | Dashboard |
 | --- | --- | --- |
 | **Remove** | Deletes the `People` row, its `Membership_submissions` and the member's rows in linked tables | Keeps a private copy for 30 days, hides the member, turns the linked officer account off |
-| **Undo** (30 days) | Puts back every saved row D1 doesn't have | Puts the member and the officer account back (ownership too); they sign in again |
+| **Undo** (30 days) | Puts back every saved row D1 doesn't have | Puts the member and the officer account back (ownership too); they sign in again. Links their Launchpad builders again, unless linked to someone else since |
 | **Delete** (type their name) | Deletes the rows, if Remove hasn't | Erases the local rows, the private copy and the potential alum mark; turns the linked account off; replaces their name and email on past guest, survey and Luma rows with a random address, so event totals don't move (but see **Whose attendance** below); takes them off Luma host lists, out of files that wait for an answer and out of Needs review; blanks their older audit snapshots |
 
 **The saved copy is never dropped until D1 is shown to hold every row in it.** In practice:
@@ -1315,11 +1312,11 @@ Pictures are kept in the database (migration 0061) and only as the server made t
 
 ### Buildspace + Launchpad compatibility
 
-Canonical endpoints use `/api/buildspace-launchpad` and `/api/ingest/buildspace-launchpad`. Old paths remain aliases with identical authorization and bodies. `/buildspace` redirects permanently (301) to `/buildspace-launchpad`, preserving query parameters.
+Endpoints use `/api/buildspace-launchpad` and `/api/ingest/buildspace-launchpad`. The page `/buildspace` redirects permanently (301) to `/buildspace-launchpad`, preserving query parameters.
 
 ### Launchpad cohorts and portal (V0.12)
 
-Design, lifecycle rules and the security model: [launchpad-cohorts.md](launchpad-cohorts.md). Contracts: `Launchpad*` and `Portal*` in `src/core/contracts.ts`. The new officer routes exist only under `/api/buildspace-launchpad` (no legacy alias).
+Design, lifecycle rules and the security model: [launchpad-cohorts.md](launchpad-cohorts.md). Contracts: `Launchpad*` and `Portal*` in `src/core/contracts.ts`. The new officer routes exist only under `/api/buildspace-launchpad`.
 
 - `GET /api/buildspace-launchpad?cohort=<id>&archived=1`: the register for one cohort (default: newest active by start date), plus `cohorts` (newest first, with counts), `cohortId`, that cohort's builder `accounts`, and the club-wide mentor roster (`email`, `available`, `maxProjects`, `load`, `account`). Unknown cohort 404; `archived` other than `0`/`1` is a 400.
 - `PUT /projects/:id`: `cohortId` picks the cohort when creating (an archived cohort is 409; older clients that omit it get the newest active cohort; 400 when none exists). Ignored on update. `PUT /people/:id` also takes `designation`, `pronouns`, `bio` and `email`; omitted fields keep their stored values. A `discordId` held by a builder in an archived cohort moves to this one; held in an active cohort it is a 409. A builder cannot move between cohorts (409). `POST /activity` takes `visibility` (`team` | `mentors` | `officers`, default `officers`); Discord ingest writes `team`.
@@ -1445,10 +1442,9 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 - **Handles design requests** is a permission (`handles_design`) any team may hold; several
   teams may. `handlesDesign` on a team shows it, and setting it grants or removes it, which
   needs `admin` plus `handles_design` like any grant. A person is a designer when any of their
-  teams has it. Before 0.17 the powers
-  followed the team named "Design", which could not be renamed or removed; that team, where an
-  install has one, is now an ordinary team with the switch on. The
-  `design_team_protected` error is gone.
+  teams has it. Before 0.17 the powers followed the team named "Design", which could not be
+  renamed or removed; that team, where an install has one, is now an ordinary team with the
+  switch on.
 - A person may be on several teams (`officer_subteams`), and an invite may give several
   (`invite_subteams`). An event still has one host team, and a calendar team invitee is one
   team; it reaches everyone on that team, once each.
@@ -1466,8 +1462,7 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 - Nobody puts anyone, themselves included, on a team that carries a permission they do not
   hold; owners hold them all. This holds on every route that writes a person's teams: their
   own profile, `POST /api/invites`, `POST /api/admin/users`, `PATCH /api/officers/:id`
-  (`subteamIds` or the old `subteamId`) and `PATCH /api/invites/:id` (403). Teams the person
-  is already on are not rechecked.
+  and `PATCH /api/invites/:id` (403). Teams the person is already on are not rechecked.
 - An MCP agent changes nobody's teams: through one, `PATCH /api/officers/:id` and
   `PUT /api/me/profile` answer 403 to a team list that differs from the person's teams.
 
@@ -1476,9 +1471,8 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 Invites (`POST`, `PATCH /api/invites`), `POST /api/admin/users`, `PATCH /api/officers/:id` and
 `PUT /api/me/profile` take `subteamIds`: an array of one or more team ids (at most 50, repeats
 ignored), which replaces the whole list. An unknown id is a 400. The single `subteamId` these
-requests took before 0.17 is **deprecated** and still accepted for one release as a list of
-one, so the MCP tools and scripts keep working; `subteamIds` wins when both are sent. Responses
-carry `subteams: [{id, name}]`, ordered by name, where they carried one `subteam`: on officers,
+requests took before 0.17 is a 400, also beside `subteamIds`. Responses carry
+`subteams: [{id, name}]`, ordered by name, where they carried one `subteam`: on officers,
 invites, the own profile and `onboarding`. `GET /api/members` lists each officer's team names
 as `subteams: string[]`.
 

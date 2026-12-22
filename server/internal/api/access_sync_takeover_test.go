@@ -14,9 +14,9 @@ func startedSync(t *testing.T) *syncEnv {
 	t.Helper()
 	s := newSyncEnv(t)
 	owner := s.as("user-leadership")
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	for id, email := range map[string]string{"user-priya": "priya@example.org", "user-ava": "ava@example.org", "user-riley": "riley@example.org", "user-director": "director@example.org"} {
-		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"accessEmail": email}, owner))
+		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"schoolEmail": email}, owner))
 	}
 	s.pass()
 	st := s.mustOK(s.get("/api/admin/access-sync", owner))

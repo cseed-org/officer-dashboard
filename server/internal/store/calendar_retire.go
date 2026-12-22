@@ -13,23 +13,19 @@ import (
 
 // GoogleTokens lists the personal grants still stored.
 func (q *Queries) GoogleTokens(ctx context.Context) ([]GoogleToken, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT user_id,account_sub,account_email,sealed_refresh_token,sealed_access_token,access_expires_at,connected_at,oauth_client_id FROM google_calendar_tokens ORDER BY user_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []GoogleToken
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT user_id,account_sub,account_email,sealed_refresh_token,sealed_access_token,access_expires_at,connected_at,oauth_client_id FROM google_calendar_tokens ORDER BY user_id`)).each(func(rows *sql.Rows) error {
 		var t GoogleToken
 		var exp *Ms
 		var at Ms
 		if err := rows.Scan(&t.UserID, &t.AccountSub, &t.AccountEmail, &t.SealedRefresh, &t.SealedAccess, &exp, &at, &t.ClientID); err != nil {
-			return nil, err
+			return err
 		}
 		t.AccessExpires, t.ConnectedAt = msPtr(exp), int64(at)
 		out = append(out, t)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // FirstAuditAt is when action was first logged for the entity, or nil.

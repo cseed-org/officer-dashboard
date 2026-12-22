@@ -268,7 +268,7 @@ func (c *Ctx) orgSetupSignInEmailPut() error {
 	}
 	email := emailPtr(ch.School)
 	if email == nil {
-		return fieldIssue(ch.schoolKey, "Required: you will receive a one-time code at this address each time you sign in")
+		return fieldIssue("schoolEmail", "Required: you will receive a one-time code at this address each time you sign in")
 	}
 	ctx := c.Context()
 	var out SignInEmailDTO

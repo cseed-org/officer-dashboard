@@ -5,7 +5,7 @@ import { Icon } from './Icon';
 import { Avatar } from './people';
 import '../../styles/people.css';
 
-export type SortDir = 'asc' | 'desc';
+type SortDir = 'asc' | 'desc';
 export interface Sort<K extends string> {
   key: K;
   dir: SortDir;
@@ -15,6 +15,14 @@ export function nextSort<K extends string>(cur: Sort<K> | null, key: K): Sort<K>
   if (!cur || cur.key !== key) return { key, dir: 'asc' };
   return cur.dir === 'asc' ? { key, dir: 'desc' } : null;
 }
+
+/** A column's heading as the button that sorts by it. */
+export const sortHeaders = <K extends string>(sort: Sort<K> | null, setSort: (sort: Sort<K> | null) => void) => (key: K, title: string) => ({
+  sortDirection: sort?.key === key ? (sort.dir === 'asc' ? 'ascending' as const : 'descending' as const) : 'none' as const,
+  label: <button type="button" class="people-sort" data-dir={sort?.key === key ? sort.dir : undefined} onClick={() => setSort(nextSort(sort, key))}>
+    {title}<Icon name={sort?.key === key ? 'chevron-down' : 'chevrons-up-down'} size={12} />
+  </button>,
+});
 
 export function sortBy<T, K extends string>(rows: T[], sort: Sort<K> | null, value: (row: T, key: K) => string | number | null | undefined): T[] {
   if (!sort) return rows;

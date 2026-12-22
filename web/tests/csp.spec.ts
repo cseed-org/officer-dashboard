@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devSignIn, settle, watchErrors, ownerLoginAvailable } from './helpers';
+import { devSignIn, discordId, settle, watchErrors, ownerLoginAvailable } from './helpers';
 import { openSettings, openSignOut } from './settings-helpers';
 
 /**
@@ -64,7 +64,7 @@ test('an invitee on /onboarding plays the hello intro to the end without violati
   const violations = await watchCSP(page);
   const errors = watchErrors(page);
   await devSignIn(page, { as: 'coordinator' });
-  const id = `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
+  const id = discordId();
   const r = await page.request.post('/api/invites', { data: { name: 'CSP Intro', discordId: id, subteamIds: ['team-events'], method: 'link', schoolEmail: `invitee.${id}@school.example` } });
   expect(r.ok()).toBe(true);
   await page.goto('about:blank');
