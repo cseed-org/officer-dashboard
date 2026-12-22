@@ -35,6 +35,28 @@ func (q *Queries) ResetOrgGoogle(ctx context.Context) error {
 	return err
 }
 
+// ResetOrgCalendar forgets one deleted Google calendar and queues its meetings: the next pass
+// creates both again.
+func (q *Queries) ResetOrgCalendar(ctx context.Context, key string, now int64) error {
+	if err := q.ClearOrgOverrides(ctx, key); err != nil {
+		return err
+	}
+	if err := q.RetireOrgChannel(ctx, key, now); err != nil {
+		return err
+	}
+	const here = ` WHERE origin='dashboard' AND coalesce(google_calendar_key,calendar_key)=?`
+	if err := q.Exec(ctx, `INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events`+here+` AND deleted_at IS NULL ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0,last_error=NULL`, key); err != nil {
+		return err
+	}
+	if err := q.Exec(ctx, `UPDATE org_cal_events SET google_event_id=NULL,google_etag=NULL,google_calendar_key=NULL,pushed_hash=NULL,invite_hash=NULL`+here, key); err != nil {
+		return err
+	}
+	if err := q.Exec(ctx, `DELETE FROM org_cal_sync_state WHERE calendar_key=?`, key); err != nil {
+		return err
+	}
+	return q.Exec(ctx, `UPDATE org_calendars SET google_calendar_id=NULL WHERE key=?`, key)
+}
+
 type OrgRemoteOverride struct{ ID, MasterID, OriginalStart, Payload string }
 
 func (q *Queries) ClearOrgOverrides(ctx context.Context, key string) error {

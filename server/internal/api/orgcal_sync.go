@@ -100,6 +100,10 @@ func (s *Server) syncOrgCalendar(ctx context.Context) error {
 		return nil
 	}
 	err := s.syncOrgLocked(ctx)
+	outcome := err
+	if errors.Is(err, errOrgCalendarMissing) {
+		err = nil // the pass did everything else: only show it
+	}
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.orgFailures++
 		s.orgRetryAt = s.now().Add(calendarBackoff(s.orgFailures))
@@ -109,8 +113,7 @@ func (s *Server) syncOrgCalendar(ctx context.Context) error {
 	}
 	// A meeting waiting for its retry is still a problem to show, though the pass went on
 	// and only that meeting backs off.
-	outcome := err
-	if err == nil {
+	if outcome == nil {
 		failing, readErr := s.db.Read().OrgJobsFailing(ctx)
 		if readErr != nil {
 			outcome = readErr
@@ -125,6 +128,9 @@ func (s *Server) syncOrgCalendar(ctx context.Context) error {
 }
 
 var errOrgJobsFailing = errors.New("some meetings could not be sent to Google")
+
+// errOrgCalendarMissing follows the calendars' names on the status card.
+var errOrgCalendarMissing = errors.New("can't be found in Google. If it was deleted there, Reconnect creates it again with its meetings.")
 
 // orgPassLost reports a failure of the whole pass (the token, the network or the pass's own
 // context) rather than of the one meeting being sent.
@@ -145,6 +151,8 @@ func (s *Server) recordOrgSync(err error) {
 	switch {
 	case s.orgNeedsReauth:
 		s.orgLastError = "Calendar sync failed: reconnect the calendar account."
+	case errors.Is(err, errOrgCalendarMissing):
+		s.orgLastError = err.Error()
 	case errors.Is(err, errOrgJobsFailing):
 		s.orgLastError = "Some meetings could not be sent to Google. They will be retried."
 	default:
@@ -234,13 +242,27 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 	}
 	// Every five minutes, every calendar; in between, those a push message marked dirty.
 	due, dirty := !s.now().Before(s.orgNextPull), s.takeOrgDirty()
+	targets, missing := orgWatchTargets(cals), []string{}
 	if due || len(dirty) > 0 {
 		_, byKey := orgCalendarMaps(cals)
 		for _, c := range cals {
 			if !due && !dirty[c.Key] {
 				continue
 			}
-			if err = s.orgPull(ctx, client, token, c, byKey); err != nil {
+			err = s.orgPull(ctx, client, token, c, byKey)
+			if orgcal.IsStatus(err, 404) {
+				// Marked dirty without a kick: every pass looks again, so the status stays right.
+				s.orgRunMu.Lock()
+				if s.orgDirty == nil {
+					s.orgDirty = map[string]bool{}
+				}
+				s.orgDirty[c.Key] = true
+				s.orgRunMu.Unlock()
+				missing = append(missing, c.Name)
+				delete(targets, c.Key)
+				continue
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -260,7 +282,10 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 	if err = s.syncOfficerCopies(ctx, client, token); err != nil {
 		return err
 	}
-	s.orgSyncChannels(ctx, client, token, orgWatchTargets(cals))
+	s.orgSyncChannels(ctx, client, token, targets)
+	if len(missing) > 0 {
+		return fmt.Errorf("%s %w", strings.Join(missing, ", "), errOrgCalendarMissing)
+	}
 	return nil
 }
 

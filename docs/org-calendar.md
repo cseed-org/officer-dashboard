@@ -99,14 +99,18 @@ exponential backoff from one minute to one hour. When Google or the dashboard re
 meeting (too many guests, an address Google rejects), only that meeting waits, and the pass goes
 on to the other meetings, the pulls, the officer copies and the push channels. Other failures
 still end the pass and back off the whole sync: the token, the network (an answer cut off
-halfway included), reading or saving the queue, or a calendar that can't be read or cleared. Startup/hourly retry resumes jobs;
+halfway included), reading or saving the queue, or a calendar that can't be read (except a 404, below) or cleared. Startup/hourly retry resumes jobs;
 deterministic Google IDs prevent duplicate inserts, and a push after an unconfirmed insert or
 move first looks for the copy on all four calendars. ID/etag metadata identifies later
 patches. Revision checks preserve edits committed during an in-flight send. A save that sends
 nothing (filing an invitation) moves a waiting push to the new revision and keeps its retry time.
 
 Every five minutes, paginated incremental pulls use stored sync tokens. HTTP 410 performs
-a full resync. Internal/External edits/deletes update local records; pending dashboard
+a full resync. On a 404 for one of the four calendars (deleted in Google), the pass goes on with
+the others, `lastSyncError` names it, and every pass looks again. A 404 can be temporary, so only a
+person has it created again: after **Reconnect** with the same account, the callback checks the four
+calendars and creates those still missing, with their meetings. Guests of meetings that send
+invites are invited again. Internal/External edits/deletes update local records; pending dashboard
 writes win. A queued guest list refresh isn't one: an edit or deletion made in Google meanwhile
 is kept, and the refresh emails nobody about it. Locked calendars never import source changes:
 drift queues a re-push (a push that already failed keeps its retry time) and extra Google events
@@ -307,7 +311,8 @@ Someone with **Manage connections** connects the dedicated org Gmail once, from 
   grant is revoked at Google, best effort, unless Drive uses the same account;
   `grantKept: true` in the answer means it may remain, and the panel says where to check.
 - **Needs attention** (`needsReconnect` or `lastSyncError`): a warning with the error text and
-  **Reconnect** (the same consent link), with Disconnect still available.
+  **Reconnect** (the same consent link), with Disconnect still available. Reconnect also creates
+  a calendar deleted in Google again.
 
 Tests: `web/tests/settings-org-google.spec.ts` mocks the status for each state (a dev server has
 no org account) and checks the real status loads. Screenshots (`settings-org-google-*.png`):

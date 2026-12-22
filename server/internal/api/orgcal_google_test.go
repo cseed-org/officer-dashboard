@@ -171,6 +171,8 @@ type orgFake struct {
 	lostMove bool
 	// incremental answers a sync token with only what changed since it was issued, as Google does.
 	incremental bool
+	// missing answers everything about this calendar 404, until it is created again.
+	missing string
 }
 
 type orgWatch struct{ Cal, Resource, Token, Address string }
@@ -294,6 +296,9 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		if id == "" && strings.Contains(name, "live check") {
 			id = "temp-calendar@group.calendar.google.com"
 		}
+		if id == f.missing {
+			f.missing, f.events[id] = "", nil
+		}
 		_, _ = fmt.Fprintf(w, `{"id":%q}`, id)
 		return
 	}
@@ -306,6 +311,10 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pp := strings.Split(r.URL.Path, "/")
+	if len(pp) >= 3 && pp[1] == "calendars" && pp[2] == f.missing {
+		w.WriteHeader(404)
+		return
+	}
 	if len(pp) >= 3 && strings.HasPrefix(pp[2], "personal-") {
 		id := pp[2]
 		if len(pp) == 3 {
