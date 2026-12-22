@@ -981,7 +981,6 @@ no permission adds event powers except changing a host and marking design not ne
   instead of creating a second event.
 - **Deactivated host.** Re-sending an event's current host is accepted even after that officer
   was deactivated, so others can still edit or cancel the event; picking an inactive host is 400.
-  Clearing the host (`hostUserId: null`) is a host change (host or `organization_settings` only).
 - **Cancelled events and design.** `DesignEventRef.status` carries the linked event's status; the
   board marks a cancelled event and its design deadline leaves the Home calendar. A card whose due
   date falls after a (moved) event shows "After the event"; the due date itself is not changed.
