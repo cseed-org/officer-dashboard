@@ -12,22 +12,7 @@ import {
 } from '../../../lib/calendar';
 import type { CalEntry, TimedSlot } from './layout';
 import { clipSpan, daySlot, dayTime, entryClass, entryDays, hourRange, hueStyle, isSpan, overlapLanes } from './layout';
-
-function Nav({ label, onPrev, onToday, onNext }: { label: string; onPrev: () => void; onToday: () => void; onNext: () => void }) {
-  return (
-    <div class="cal-nav" role="group" aria-label={`Change ${label}`}>
-      <button type="button" class="btn btn--small" onClick={onPrev} aria-label={`Previous ${label}`}>
-        ‹ <span class="visually-hidden">Previous {label}</span>
-      </button>
-      <button type="button" class="btn btn--small" onClick={onToday}>
-        Today
-      </button>
-      <button type="button" class="btn btn--small" onClick={onNext} aria-label={`Next ${label}`}>
-        › <span class="visually-hidden">Next {label}</span>
-      </button>
-    </div>
-  );
-}
+import { Nav } from './MonthView';
 
 export function WeekView({
   monday,

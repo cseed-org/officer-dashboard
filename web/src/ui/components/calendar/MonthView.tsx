@@ -16,7 +16,7 @@ import { byDay, entryClass, hueStyle, startsOn } from './layout';
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const PER_DAY = 3;
 
-function Nav({ label, onPrev, onToday, onNext }: { label: string; onPrev: () => void; onToday: () => void; onNext: () => void }) {
+export function Nav({ label, onPrev, onToday, onNext }: { label: string; onPrev: () => void; onToday: () => void; onNext: () => void }) {
   return (
     <div class="cal-nav" role="group" aria-label={`Change ${label}`}>
       <button type="button" class="btn btn--small" onClick={onPrev} aria-label={`Previous ${label}`}>
