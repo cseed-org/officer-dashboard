@@ -440,13 +440,8 @@ func recordedAccess(ctx context.Context, q *store.Queries, emails []string) (Mem
 	if err != nil {
 		return MemberAccessDTO{}, err
 	}
-	if st.HeldPlan != nil {
-		var h accesssync.HeldPlan
-		if json.Unmarshal([]byte(*st.HeldPlan), &h) == nil && h.Plan != nil {
-			if slices.ContainsFunc(h.Plan.Removes, func(it accesssync.Item) bool { return slices.Contains(emails, it.Email) }) {
-				return accessHeld, nil
-			}
-		}
+	if h := accesssync.ParseHeld(st.HeldPlan); h != nil && slices.ContainsFunc(h.Plan.Removes, func(it accesssync.Item) bool { return slices.Contains(emails, it.Email) }) {
+		return accessHeld, nil
 	}
 	if st.Paused {
 		return accessPaused, nil

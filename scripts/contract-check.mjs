@@ -631,7 +631,7 @@ await call('eventDetail', { who: officer, params: { id: draftId }, expect: 404 }
 
 // ───────────── 5. director-only finance and admin writes ─────────────
 const budgets = (await call('budgetsGet', { who: officer, query: { fiscalYear: '2027' } })).json;
-await call('budgetsPut', { who: directorA, body: { fiscalYear: 2027, lines: budgets.lines.map((l) => ({ accountId: l.account.id, fundId: l.fund?.id ?? null, amountCents: l.amountCents, notes: l.notes })) } });
+await call('budgetsPut', { who: directorA, body: { fiscalYear: 2027, version: budgets.version, lines: budgets.lines.map((l) => ({ accountId: l.account.id, fundId: l.fund?.id ?? null, amountCents: l.amountCents, notes: l.notes })) } });
 const allPeriods = (await call('periods', { who: directorA })).json.periods;
 const julyOfFY2027 = allPeriods.find((p) => p.startDate === '2026-07-01');
 await call('periodClose', { who: directorA, params: { id: julyOfFY2027.id }, body: { to: 'locked' } });

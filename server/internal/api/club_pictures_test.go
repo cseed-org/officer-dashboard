@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -244,6 +245,26 @@ func (w *watched) Read(p []byte) (int, error) {
 	return w.Reader.Read(p)
 }
 
+// untilWaiting returns once a request waits in pictures.Turn, and fails if it answers before that.
+func untilWaiting(t *testing.T, answer <-chan int) {
+	t.Helper()
+	buf := make([]byte, 4<<20)
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		select {
+		case code := <-answer:
+			t.Fatalf("answered %d before its turn", code)
+		default:
+		}
+		for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+			state, calls, _ := strings.Cut(g, "\n")
+			if strings.Contains(state, "[select") && strings.HasPrefix(calls, "officerdashboard/internal/pictures.Turn(") {
+				return
+			}
+		}
+	}
+	t.Fatal("no request waits for its turn")
+}
+
 // An upload that waits for another holds nothing of its file meanwhile.
 func TestAPictureIsNotReadBeforeItsTurn(t *testing.T) {
 	e := newEnv(t)
@@ -254,27 +275,27 @@ func TestAPictureIsNotReadBeforeItsTurn(t *testing.T) {
 			t.Fatal(err)
 		}
 		body := &watched{Reader: strings.NewReader("--x\r\nContent-Disposition: form-data; name=\"alt\"\r\n\r\nWords\r\n--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a\"\r\nContent-Type: image/png\r\n\r\n" + pictureFile(t, 40, 20) + "\r\n--x--\r\n")}
-		send := func(ctx context.Context) int {
+		send := func(ctx context.Context) <-chan int {
 			req := httptest.NewRequest(c.method, "http://localhost:8090"+c.path, body).WithContext(ctx)
 			req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
 			req.AddCookie(admin.cookie)
-			rec := httptest.NewRecorder()
-			e.h.ServeHTTP(rec, req)
-			return rec.Code
+			answer := make(chan int, 1)
+			go func() {
+				rec := httptest.NewRecorder()
+				e.h.ServeHTTP(rec, req)
+				answer <- rec.Code
+			}()
+			untilWaiting(t, answer)
+			return answer
 		}
 		// One that can't wait any longer is told so, and the next one waits on.
-		short, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		if code := send(short); code != 429 || body.read.Load() {
+		short, giveUp := context.WithCancel(context.Background())
+		answer := send(short)
+		giveUp()
+		if code := <-answer; code != 429 || body.read.Load() {
 			t.Errorf("%s: gave up with %d, read %v", c.path, code, body.read.Load())
 		}
-		cancel()
-		answer := make(chan int, 1)
-		go func() { answer <- send(context.Background()) }()
-		select {
-		case code := <-answer:
-			t.Fatalf("%s answered %d before its turn", c.path, code)
-		case <-time.After(100 * time.Millisecond):
-		}
+		answer = send(context.Background())
 		if body.read.Load() {
 			t.Errorf("%s: read before its turn", c.path)
 		}

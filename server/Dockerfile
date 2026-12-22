@@ -104,6 +104,8 @@ LABEL officerdashboard.checkpoint="1"
 # The same for dashboard-backup update-tool-version: cleanup keeps a checkpoint that it cannot
 # attribute to the update, and sink-check exists.
 LABEL officerdashboard.update-tool="1"
+# dashboard-backup loop says when it has started: scripts/update waits for that line in its log.
+LABEL officerdashboard.backup-loop="1"
 USER dashboard
 # Listening on all interfaces, the server refuses to start without APP_URL (the public https
 # origin). Behind a proxy on the Docker network, set TRUSTED_PROXIES (e.g. 172.16.0.0/12) so

@@ -35,9 +35,6 @@ func TestLifecycle(t *testing.T) {
 			t.Errorf("%s is final, got %v", s, got)
 		}
 	}
-	if !IsEditable("draft") || IsEditable("submitted") {
-		t.Error("only drafts are editable")
-	}
 }
 
 func TestMaxAgentSettlement(t *testing.T) {

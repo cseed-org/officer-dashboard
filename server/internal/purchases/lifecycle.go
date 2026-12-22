@@ -55,9 +55,6 @@ func CanTransition(typ, from, to string) bool {
 	return false
 }
 
-// IsEditable: only drafts can be edited; after submission changes go through cancel + resubmit.
-func IsEditable(status string) bool { return status == "draft" }
-
 // Tolerance is how far an automated (agent) settlement may exceed the approved estimate
 // before it is held for director review. The director's own transition path is trusted.
 type Tolerance struct {

@@ -1183,7 +1183,7 @@ export type BudgetsResponse = z.infer<typeof BudgetsResponse>;
 /** PUT /api/finance/budgets (director) — replaces the whole fiscal year's budget: start from GET without `fundId`. */
 export const BudgetsUpsertRequest = z.object({
   fiscalYear: FiscalYear,
-  version: Id.optional().describe('The `version` these lines were edited from (GET budgets). 409 when the budget has changed since; without it, the save overwrites whatever is stored.'),
+  version: Id.describe('The `version` of the budget these lines were edited from: read the budget first (GET budgets) and send its version. 400 without it, 409 when the budget has changed since; then nothing is saved.'),
   lines: z
     .array(
       z.object({
