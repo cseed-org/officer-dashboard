@@ -1088,7 +1088,7 @@ function OfficerDrawer({
     setBusy(true);
     setNote(null);
     try {
-      await api('officerUpdate', { params: { id: o.id }, body: { ...(teamsChanged ? { subteamIds: team } : {}), title: title.trim() || null, ...(term.trim() !== (o.startTerm ?? '') ? { startTerm: term.trim() || null } : {}) } });
+      await api('officerUpdate', { params: { id: o.id }, body: { ...(teamsChanged ? { subteamIds: team } : {}), ...(title.trim() !== (o.title ?? '') ? { title: title.trim() || null } : {}), ...(term.trim() !== (o.startTerm ?? '') ? { startTerm: term.trim() || null } : {}) } });
       setSavedRole(typedRole);
       setNote({ ok: true, text: 'Saved ✓' });
       onChanged();

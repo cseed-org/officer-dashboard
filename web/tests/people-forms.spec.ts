@@ -700,6 +700,23 @@ test('an officer sees their own phone, and only their own', async ({ page }) => 
   await expect(page.locator('#profile [data-phone]')).toHaveCount(0);
 });
 
+test('saving a start term keeps the title another officer set meanwhile', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const riley = async () => (await (await page.request.get('/api/officers/user-riley')).json()).officer as { title: string | null; startTerm: string | null };
+  const before = await riley();
+  try {
+    await page.goto('/officers?person=user-riley');
+    await page.locator('#profile').getByRole('tab', { name: 'Manage' }).click();
+    await page.locator('#pd-term').fill('Spring 2025');
+    expect((await page.request.patch('/api/officers/user-riley', { data: { title: 'Set meanwhile' } })).ok()).toBe(true);
+    await page.locator('[data-officer-edit]').getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('[data-officer-edit]')).toContainText('Saved ✓');
+    expect(await riley()).toMatchObject({ title: 'Set meanwhile', startTerm: 'Spring 2025' });
+  } finally {
+    await page.request.patch('/api/officers/user-riley', { data: { title: before.title, startTerm: before.startTerm } });
+  }
+});
+
 test('signing out forgets a contact kept as a draft', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/contacts');
