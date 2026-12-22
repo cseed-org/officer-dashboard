@@ -37,7 +37,7 @@ async function fixture(page: Page, { owner = false, held = [] as Permission[] } 
     '/api/club/settings': club,
     '/api/me/profile': profile,
     '/api/me/stats': { eventsHosted: 0, attendees: 0, lastEvent: null },
-    '/api/me/calendar': { mode: 'ics', hasProfile: false, activeEmail: null, ics: { configured: false }, google: { configured: false, connected: false, accountEmail: null, connectedAt: null, needsReconnect: false } },
+    '/api/me/calendar': { mode: 'invites', calendarState: 'ready', calendarModeAvailable: false, accountEmail: null, calendarEmail: null, effectiveEmail: null, retiredGoogle: null },
     '/api/me/prefs': { timezoneMode: 'club', timezone: '', effectiveTimezone: club.clubTimezone, widgetLayout: [] },
   };
   // Only the API: under the dev server, modules such as /src/lib/api/client.ts also contain /api/.

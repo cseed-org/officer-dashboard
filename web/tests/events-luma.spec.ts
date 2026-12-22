@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 // The events page over made-up API answers: no server needed, only the dev server's modules.
-const me = { id: 'u-1', name: 'Ada Lane', email: 'ada@club.example', avatarUrl: null, isOwner: false, onboardedAt: '2026-01-01T00:00:00.000Z' };
+const me = { id: 'u-1', name: 'Ada Lane', avatarUrl: null, isOwner: false, discordId: '1', role: 'officer', title: null };
 const person = { id: 'u-1', name: 'Ada Lane', avatarUrl: null };
 const team = { id: 'team-events', name: 'Events' };
 const item = (id: string, over: Record<string, unknown> = {}) => ({
