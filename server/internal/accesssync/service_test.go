@@ -84,7 +84,7 @@ func TestTurnOffRemovesFromTheGroupThenRevokesAndTurnOnAddsBack(t *testing.T) {
 	if err := e.pass(); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.fake.Emails(); sameSet(got, "priya@example.org") || len(got) != 4 {
+	if got := e.fake.Emails(); has(got, "priya@example.org") || len(got) != 4 {
 		t.Fatalf("group = %v", got)
 	}
 	if got := methods(e.fake.Calls()); got != "GET GET PUT GET REVOKE" {
@@ -140,7 +140,7 @@ func TestInviteEmailsGrantAccessAuditedAsInvitesAndExpire(t *testing.T) {
 	if err := e.pass(); err != nil {
 		t.Fatal(err)
 	}
-	if sameSet(e.fake.Emails(), "sam@example.org") || len(e.fake.Emails()) != 5 {
+	if has(e.fake.Emails(), "sam@example.org") || len(e.fake.Emails()) != 5 {
 		t.Fatalf("expired invite still in the group: %v", e.fake.Emails())
 	}
 	if !sameSet(e.fake.Revoked(), "sam@example.org") {
@@ -186,7 +186,7 @@ func TestHandRemovalIsLeftRemovedFlaggedAndRestoredOnlyOnRequest(t *testing.T) {
 	}
 	// Further passes leave it alone too.
 	_ = e.pass()
-	if sameSet(e.fake.Emails(), "priya@example.org") {
+	if has(e.fake.Emails(), "priya@example.org") {
 		t.Fatal("re-added")
 	}
 	// Restore access (the API deletes the missing row): the next pass adds it.
@@ -305,7 +305,7 @@ func TestCloudflareFailuresBackOffAndCatchUp(t *testing.T) {
 	if err := e.pass(); err != nil {
 		t.Fatal(err)
 	}
-	if sameSet(e.fake.Emails(), "priya@example.org") || e.state().Failures != 0 || e.state().FailingSince != nil {
+	if has(e.fake.Emails(), "priya@example.org") || e.state().Failures != 0 || e.state().FailingSince != nil {
 		t.Fatalf("did not catch up: %v %+v", e.fake.Emails(), e.state())
 	}
 
