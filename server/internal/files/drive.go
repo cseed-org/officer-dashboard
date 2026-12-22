@@ -294,11 +294,11 @@ func (s *ServiceAccountSource) Token(ctx context.Context) (string, time.Time, er
 }
 
 // ErrNotConnected: no Google account is connected for Drive (the API answers 503).
-var ErrNotConnected = errors.New("Google Drive is not connected. An owner must connect it in Settings.")
+var ErrNotConnected = errors.New("Google Drive is not connected. Someone with Manage connections must connect it in Settings.")
 
 // ErrReconnect: Google refused the stored refresh token (invalid_grant: revoked, expired or
-// the password changed). The account is treated as disconnected until an owner reconnects.
-var ErrReconnect = errors.New("Google Drive access was revoked. An owner must reconnect it in Settings.")
+// the password changed). The account is treated as disconnected until someone reconnects it.
+var ErrReconnect = errors.New("Google Drive access was revoked. Someone with Manage connections must reconnect it in Settings.")
 
 // OAuthToken is one refresh-token grant result.
 type OAuthToken struct {
