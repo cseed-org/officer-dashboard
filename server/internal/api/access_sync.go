@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"time"
 
 	"officerdashboard/internal/accesssync"
@@ -45,7 +45,7 @@ type AccessSyncDTO struct {
 	Token         *AccessTokenDTO        `json:"token"`
 	NoAccessEmail int                    `json:"noAccessEmail"`
 	Invites       []AccessInviteGrantDTO `json:"inviteGrants"`
-	CanManage     bool                   `json:"canManage"` // the viewer can approve sign-in changes
+	CanManage     bool                   `json:"canManage"` // always true while the sync is configured: reading this needs the permission
 	// TakeOver is the owner take-over of emails in the group the dashboard has no record of.
 	TakeOver *AccessTakeOverDTO `json:"takeOver"`
 }
@@ -134,8 +134,7 @@ type AccessTokenDTO struct {
 }
 
 func (c *Ctx) accessSyncStatus() error {
-	me, err := c.can(auth.ApproveSignInChanges)
-	if err != nil {
+	if _, err := c.can(auth.ApproveSignInChanges); err != nil {
 		return err
 	}
 	ctx := c.Context()
@@ -155,12 +154,7 @@ func (c *Ctx) accessSyncStatus() error {
 		writeJSON(c.W, 200, out)
 		return nil
 	}
-	fresh, err := q.UserByID(ctx, me.ID)
-	if err != nil {
-		return err
-	}
-	out.CanManage = hasPermission(ctx, q, fresh, auth.ApproveSignInChanges)
-	out.Configured = true
+	out.CanManage, out.Configured = true, true
 	gid := svc.GroupID()
 	out.GroupID = &gid
 	st, err := q.AccessSyncState(ctx)
@@ -186,17 +180,14 @@ func (c *Ctx) accessSyncStatus() error {
 			FirstSentAt: isoMs(g.FirstSentAt), ExpiresAt: isoPtr(g.ExpiresAt), Reissues: g.Reissues,
 			LongLived: c.S.nowMs()-g.FirstSentAt > inviteGrantLongLived.Milliseconds()})
 	}
-	if st.HeldPlan != nil {
-		var h accesssync.HeldPlan
-		if json.Unmarshal([]byte(*st.HeldPlan), &h) == nil && h.Plan != nil {
-			d := &AccessHeldDTO{Plan: h.Plan, Holds: h.Holds, Fingerprint: h.Plan.Fingerprint, Approvable: true, HeldAt: isoPtr(st.HeldAt)}
-			for _, x := range h.Holds {
-				if !x.Approvable {
-					d.Approvable = false
-				}
+	if h := accesssync.ParseHeld(st.HeldPlan); h != nil {
+		d := &AccessHeldDTO{Plan: h.Plan, Holds: h.Holds, Fingerprint: h.Plan.Fingerprint, Approvable: true, HeldAt: isoPtr(st.HeldAt)}
+		for _, x := range h.Holds {
+			if !x.Approvable {
+				d.Approvable = false
 			}
-			out.Held = d
 		}
+		out.Held = d
 	}
 	revs, err := q.AccessRevocations(ctx)
 	if err != nil {
@@ -337,10 +328,6 @@ func (c *Ctx) accessSyncTakeOver() error {
 	}); err != nil {
 		return err
 	}
-	// Refuse a non-owner before anything else; the write checks again.
-	if _, err := c.ownerIn(c.S.db.Read()); err != nil {
-		return err
-	}
 	takeOverWriteHook()
 	svc, err := c.accessSyncConfigured()
 	if err != nil {
@@ -368,10 +355,6 @@ func (c *Ctx) accessSyncRelease() error {
 		issues := &validate.Issues{}
 		issues.Add("accessEmail", "Required")
 		return validationError(issues)
-	}
-	// Refuse a non-owner before anything else; the write checks again.
-	if _, err := c.ownerIn(c.S.db.Read()); err != nil {
-		return err
 	}
 	takeOverWriteHook()
 	svc, err := c.accessSyncConfigured()
@@ -432,8 +415,8 @@ func (c *Ctx) accessSyncApprove() error {
 		if st.HeldPlan == nil {
 			return conflict("Nothing is waiting for approval.")
 		}
-		var h accesssync.HeldPlan
-		if json.Unmarshal([]byte(*st.HeldPlan), &h) != nil || h.Plan == nil || h.Plan.Fingerprint != fingerprint {
+		h := accesssync.ParseHeld(st.HeldPlan)
+		if h == nil || h.Plan.Fingerprint != fingerprint {
 			return conflict("The held changes are different from the ones you reviewed. Look at them again before approving.")
 		}
 		for _, x := range h.Holds {
@@ -561,12 +544,12 @@ func (c *Ctx) accessSyncRestore() error {
 		if _, err := c.accessSyncConfigured(); err != nil {
 			return err
 		}
-		if holder, err := accessHolder(ctx, w, email); err != nil {
-			return err
-		} else if holder != nil {
+		if holder, err := w.UserByAccessEmail(ctx, email); err == nil {
 			if err := c.canSetAccessEmail(w, holder); err != nil {
 				return err
 			}
+		} else if !errors.Is(err, store.ErrNotFound) { // not found: an invite's email, or nobody's
+			return err
 		}
 		ok, err := w.DeleteMissingAccessMember(ctx, email)
 		if err != nil {
@@ -587,20 +570,6 @@ func (c *Ctx) accessSyncRestore() error {
 	c.S.kickAccessSync()
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil
-}
-
-// accessHolder is the account holding an access email (nil for an invite or nobody).
-func accessHolder(ctx context.Context, q *store.Queries, email string) (*store.User, error) {
-	users, err := q.Users(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range users {
-		if users[i].AccessEmail != nil && *users[i].AccessEmail == email {
-			return &users[i], nil
-		}
-	}
-	return nil, nil
 }
 
 // AccessStateDTO is a person's Cloudflare access as directors see it.

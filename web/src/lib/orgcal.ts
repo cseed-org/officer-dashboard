@@ -7,7 +7,7 @@
  * Fixed all-day meetings carry YYYY-MM-DD dates with an exclusive end; tentative items carry an
  * inclusive tentativeFrom/tentativeTo range and no start.
  */
-import { addDays, addMonths, monthGrid, monthOf, mondayOf, pacificParts, weekdayIndex, whenShort } from './calendar';
+import { addDays, addMonths, monthGrid, monthOf, mondayOf, pacificParts, weekdayIndex } from './calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgCalendarKey } from './contracts';
 import { pacificIso } from './format';
 import type { CalEntry } from '../ui/components/calendar/layout';
@@ -195,7 +195,7 @@ export function orgEntry(e: OrgCalendarEvent, hue: string, calendarName: string)
   };
   if (e.kind === 'deadline' && e.startsAt) {
     const day = e.startsAt.slice(0, 10);
-    return { ...base, from: day, to: day, note: ' · Due', agendaWhen: `Due · ${rangeText(day, day)}`, agendaSuffix: ` · ${calendarName}` };
+    return { ...base, from: day, to: day, note: ' · Due', agendaSuffix: ` · ${calendarName}` };
   }
   if (e.startsAt === null) {
     const from = e.tentativeFrom ?? '';
@@ -205,9 +205,9 @@ export function orgEntry(e: OrgCalendarEvent, hue: string, calendarName: string)
   if (e.allDay || isDateOnly(e.startsAt)) {
     const from = e.startsAt;
     const to = e.endsAt && isDateOnly(e.endsAt) ? addDays(e.endsAt, -1) : from;
-    return { ...base, from, to: to < from ? from : to, agendaWhen: `All day · ${rangeText(from, to < from ? from : to)}`, agendaSuffix: ` · ${calendarName}` };
+    return { ...base, from, to: to < from ? from : to, agendaSuffix: ` · ${calendarName}` };
   }
-  return { ...base, location: e.location || undefined, startsAt: e.startsAt, endsAt: e.endsAt, agendaWhen: whenShort(e.startsAt, e.endsAt), agendaSuffix: ` · ${calendarName}` };
+  return { ...base, location: e.location || undefined, startsAt: e.startsAt, endsAt: e.endsAt, agendaSuffix: ` · ${calendarName}` };
 }
 
 /**
@@ -240,8 +240,8 @@ export function overlayEntry(group: CalendarFeedItem[], source: CalendarFeedSour
   const id = group.length === 1 ? `feed~${item.source}~${item.id}` : `feed~${item.source}~${item.date}`;
   const base = { id, title: overlayTitle(group), hue, locked: true, overlay: true };
   const suffix = source ? ` · ${source.label}` : '';
-  if (item.startsAt) return { ...base, startsAt: item.startsAt, endsAt: item.endsAt, agendaWhen: whenShort(item.startsAt, item.endsAt), agendaSuffix: suffix };
-  return { ...base, from: item.date, to: item.date, agendaWhen: `All day · ${rangeText(item.date, item.date)}`, agendaSuffix: suffix };
+  if (item.startsAt) return { ...base, startsAt: item.startsAt, endsAt: item.endsAt, agendaSuffix: suffix };
+  return { ...base, from: item.date, to: item.date, agendaSuffix: suffix };
 }
 
 const fmtShort = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });

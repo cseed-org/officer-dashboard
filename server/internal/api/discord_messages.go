@@ -97,7 +97,7 @@ var discordMessages = []discordMessage{
 	{"host.update.success", "Update succeeded", "The candidate version is healthy.", "host", true, false, hostUpdate},
 	{"host.update.reverted", "Update rolled back", "The update failed and the previous version is running.", "host", true, false, hostUpdate},
 	{"host.update.rollback-failed", "Production rollback failed", "The updater could not restore a healthy previous version.", "host", true, true, "An operator must recover production. " + hostUpdate},
-	{"host.update.failed", "Update failed before stopping the dashboard", "The updater failed while the dashboard was still running.", "host", true, false, hostUpdate},
+	{"host.update.failed", "Update failed before stopping the dashboard", "The updater failed while the dashboard was still running, or could not record an update that is live.", "host", true, false, hostUpdate},
 	{"host.worker.rejected", "Backup storage rejected access", "The backup storage Worker rejected one or more unauthenticated requests.", "host", true, true, "Disabling this alert can hide attempts to access backups without authorization. " + hostWorker},
 	{"host.worker.pruned", "Backup storage pruned snapshots", "The backup storage Worker deleted old snapshots.", "host", true, false, hostWorker},
 	{"host.worker.read", "Backup snapshot read", "The backup storage Worker served a snapshot.", "host", true, true, "Disabling this alert hides notifications when backup snapshots are read. " + hostWorker},

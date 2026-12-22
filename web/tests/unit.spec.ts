@@ -709,8 +709,8 @@ test('org calendar: a deadline starts without guests or reminders and emails add
   expect(base.kind).toBe('deadline');
   expect(base.sendInvites).toBe(false);
   expect(meetingBody({ ...base, date: '2027-03-15' }, due, base)).toEqual({ startsAt: '2027-03-15', endsAt: '2027-03-16', allDay: true, tentativeFrom: null, tentativeTo: null });
-  // On the grid it is a day item with a flag and a "Due" line.
-  expect(orgEntry(due, 'blue', 'Internal Meetings')).toMatchObject({ deadline: true, from: '2027-03-12', to: '2027-03-12', agendaWhen: 'Due · Mar 12' });
+  // On the grid it is a day item with a flag.
+  expect(orgEntry(due, 'blue', 'Internal Meetings')).toMatchObject({ deadline: true, from: '2027-03-12', to: '2027-03-12' });
 });
 
 test('org calendar: the remembered view and the overlap cascade', () => {

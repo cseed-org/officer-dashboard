@@ -2,10 +2,7 @@ package accesssync
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"sort"
+	"slices"
 	"strconv"
 	"time"
 
@@ -203,7 +200,7 @@ func (s *Service) view(ctx context.Context, q *store.Queries) (*takeOverView, er
 			v.turnedOff[p.Email] = p.Name
 		}
 	}
-	for _, email := range sortedSet(g.Emails()) {
+	for _, email := range sortedKeys(g.Emails()) {
 		m, recorded := v.in.Members[email]
 		// The setup placeholder is no one's and the sync never removes it (Build skips it), so
 		// it is nothing to take over.
@@ -214,9 +211,7 @@ func (s *Service) view(ctx context.Context, q *store.Queries) (*takeOverView, er
 		v.candidates = append(v.candidates, c)
 		v.byEmail[email] = c
 	}
-	raw, _ := json.Marshal(v.candidates)
-	sum := sha256.Sum256(raw)
-	v.fingerprint = hex.EncodeToString(sum[:16])
+	v.fingerprint = shortHash(v.candidates)
 	return v, nil
 }
 
@@ -300,7 +295,7 @@ func (v *takeOverView) preview(emails []string) *TakeOverPreview {
 		in.Members[k] = m
 	}
 	src, at := MemberFromAccount, int64(1)
-	for _, e := range sorted(emails) {
+	for _, e := range slices.Sorted(slices.Values(emails)) {
 		in.Members[e] = store.AccessMember{Email: e, State: StateAdded, Source: &src, TakenOverAt: &at}
 		switch c := v.byEmail[e]; c.Outcome {
 		case OutcomeStays:
@@ -330,16 +325,8 @@ func (v *takeOverView) preview(emails []string) *TakeOverPreview {
 	for _, h := range p.Holds {
 		guards = append(guards, h.Guard)
 	}
-	raw, _ := json.Marshal(map[string]any{"stays": p.Stays, "removed": p.Removed, "kept": p.Kept, "held": p.Held, "guards": guards, "confirm": p.ConfirmPhrase})
-	sum := sha256.Sum256(raw)
-	p.PreviewFingerprint = hex.EncodeToString(sum[:16])
+	p.PreviewFingerprint = shortHash(map[string]any{"stays": p.Stays, "removed": p.Removed, "kept": p.Kept, "held": p.Held, "guards": guards, "confirm": p.ConfirmPhrase})
 	return p
-}
-
-func sorted(list []string) []string {
-	out := append([]string(nil), list...)
-	sort.Strings(out)
-	return out
 }
 
 // TakeOverList is the panel's view. It reads only the database and the last read in memory.
@@ -363,7 +350,7 @@ func (s *Service) TakeOverList(ctx context.Context) (*TakeOverList, error) {
 	}
 	out := &TakeOverList{Allowed: v.refused == "", Refused: v.refused, Reason: v.reason, ReadAt: v.readAt, Fingerprint: v.fingerprint, Max: TakeOverMax,
 		Candidates: v.candidates, TakenOver: []TakenOver{}, Removed: removed}
-	for _, email := range sortedMembers(v.in.Members) {
+	for _, email := range sortedKeys(v.in.Members) {
 		m := v.in.Members[email]
 		if m.TakenOverAt == nil {
 			continue
@@ -381,11 +368,7 @@ func (s *Service) TakeOverList(ctx context.Context) (*TakeOverList, error) {
 
 func heldRemovals(raw *string) map[string]bool {
 	out := map[string]bool{}
-	if raw == nil {
-		return out
-	}
-	var h HeldPlan
-	if json.Unmarshal([]byte(*raw), &h) == nil && h.Plan != nil {
+	if h := ParseHeld(raw); h != nil {
 		for _, it := range h.Plan.Removes {
 			out[it.Email] = true
 		}
@@ -445,7 +428,7 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 		if req.Confirm != p.ConfirmPhrase {
 			return refuse(400, "confirm", "Type \""+p.ConfirmPhrase+"\" to confirm.")
 		}
-		for _, e := range sorted(req.Emails) {
+		for _, e := range slices.Sorted(slices.Values(req.Emails)) {
 			ok, err := w.TakeOverAccessMember(ctx, e, actor, now)
 			if err != nil {
 				return err
@@ -464,7 +447,7 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 		for _, h := range p.Holds {
 			guards = append(guards, h.Guard)
 		}
-		return s.auditBy(ctx, w, actor, "access.taken_over", "group", map[string]any{"source": "taken_over", "emails": each, "fingerprint": req.Fingerprint,
+		return s.auditBy(ctx, w, &actor, "access.taken_over", "group", map[string]any{"source": "taken_over", "emails": each, "fingerprint": req.Fingerprint,
 			"stays": len(p.Stays), "removed": len(p.Removed), "kept": len(p.Kept), "held": p.Held, "guards": guards}, now)
 	})
 	s.kickIfStale(err)
@@ -554,7 +537,7 @@ func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize A
 		if !ok {
 			return refuse(409, "not_taken_over", "That email isn't one an owner took over.")
 		}
-		return s.auditBy(ctx, w, actor, "access.released", email, map[string]any{"email": email, "takenOverBy": m.TakenOverBy, "takenOverAt": *m.TakenOverAt}, now.UnixMilli())
+		return s.auditBy(ctx, w, &actor, "access.released", email, map[string]any{"email": email, "takenOverBy": m.TakenOverBy, "takenOverAt": *m.TakenOverAt}, now.UnixMilli())
 	})
 }
 
@@ -580,7 +563,7 @@ func (s *Service) DriftChecked(ctx context.Context, fingerprint string, authoriz
 		if err := w.PatchAccessSyncState(ctx, store.AccessStatePatch{DriftAt: store.Clear[int64](), GroupFingerprint: store.Set(fingerprint)}); err != nil {
 			return err
 		}
-		return s.auditBy(ctx, w, actor, "access.drift_checked", "group", map[string]any{"group": fingerprint}, s.now().UnixMilli())
+		return s.auditBy(ctx, w, &actor, "access.drift_checked", "group", map[string]any{"group": fingerprint}, s.now().UnixMilli())
 	})
 	if err == nil {
 		s.Kick()
@@ -632,10 +615,4 @@ func (s *Service) wantedNow(ctx context.Context, q *store.Queries, email string)
 	in := InputFrom(snap, s.cfg.GroupID, &Group{}, s.now().UnixMilli())
 	_, wanted := in.Wanted[email]
 	return wanted, snap.State.Paused, nil
-}
-
-func (s *Service) auditBy(ctx context.Context, w *store.Queries, actor, action, entity string, after any, now int64) error {
-	raw, _ := json.Marshal(after)
-	body := string(raw)
-	return w.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: &actor, Action: action, EntityType: "access_sync", EntityID: &entity, AfterJSON: &body, CreatedAt: store.Ms(now)})
 }

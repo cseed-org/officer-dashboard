@@ -2,6 +2,7 @@ package accesssync
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -178,7 +179,7 @@ func TestTakeOverNamesFewEmailsAndNeedsTheTypedConfirmation(t *testing.T) {
 	e.started(five)
 	var many []string
 	for i := 0; i <= TakeOverMax; i++ {
-		many = append(many, "person"+itoa(i)+"@example.org")
+		many = append(many, "person"+strconv.Itoa(i)+"@example.org")
 	}
 	e.handAdded(many...)
 	if _, err := e.preview(many...); code(err) != "too_many" {

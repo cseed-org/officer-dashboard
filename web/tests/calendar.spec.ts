@@ -356,6 +356,19 @@ test('calendar: Events items are locked and link to their event', async ({ page 
     await expect(card.getByRole('button', { name: 'Delete' })).toHaveCount(0);
     const link = card.getByRole('link', { name: 'Open event →' });
     await expect(link).toHaveAttribute('href', `/events?id=${event.id}`);
+    // The message promises no email: nobody was added.
+    await card.locator('[data-edit-audience]').click();
+    await card.getByRole('button', { name: 'Save invitees' }).click();
+    await expect(page.locator('.oc-toast')).toHaveText(`“[Draft] ${name}” saved.`);
+    // With its emails off, the card says so until they are on again.
+    const silent = card.locator('[data-emails-off]');
+    await expect(silent).toHaveCount(0);
+    for (const on of [false, true]) {
+      await card.locator('[data-edit-audience]').click();
+      await card.locator('[data-send-invites]').setChecked(on);
+      await card.getByRole('button', { name: 'Save invitees' }).click();
+      await expect(silent).toHaveCount(on ? 0 : 1);
+    }
     // A locked item can't be opened in the editor through the URL either.
     await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}&edit=${event.id}`);
     await settle(page);
@@ -1044,6 +1057,31 @@ test('calendar: after stepping months on a phone, Week opens on the day picked',
   await settle(page);
   await page.getByRole('button', { name: 'Previous month', exact: true }).click();
   await expect(picked).toHaveAttribute('data-date', '2027-04-14');
+});
+
+test('calendar: a meeting with notes over the limit can still be edited', async ({ page }) => {
+  const m = await meeting(page, { title: `E2E notes ${stamp()}`, startsAt: '2027-03-10T10:00:00-08:00', endsAt: '2027-03-10T11:00:00-08:00', sendInvites: false });
+  // Only an import from Google can bring notes this long.
+  const notes = 'n'.repeat(10001);
+  await page.route('**/api/orgcal/events?**', async (route) => {
+    const r = await route.fetch();
+    const data = await r.json();
+    await route.fulfill({ response: r, json: { ...data, events: data.events.map((e: Created) => (e.id === m.id ? { ...e, description: notes } : e)) } });
+  });
+  try {
+    await page.goto(`/calendar?w=${WEEK}&edit=${m.id}`);
+    await settle(page);
+    const editor = page.locator('dialog#orgcal-editor');
+    await expect(editor.locator('[data-rich-text="mt-description"]')).toHaveAttribute('data-state', 'ready');
+    await editor.getByLabel('Location').fill('Room 5');
+    const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith(`/api/orgcal/events/${m.id}`));
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await sent).postDataJSON()).toEqual({ location: 'Room 5' });
+    await expect(editor).toBeHidden();
+  } finally {
+    await page.unrouteAll({ behavior: 'wait' }); // the save reloads the list through the route
+    await removeMeeting(page, m.id);
+  }
 });
 
 test('calendar: deleting a meeting just created still warns about Google and its emails', async ({ page }) => {
