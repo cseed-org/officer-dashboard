@@ -73,7 +73,8 @@ officer **team/committee** (`profile.team`), chosen from the list in `web/src/li
 The list is fixed in `server/internal/auth/permissions.go` and mirrored as `Permission`
 in `src/core/contracts.ts`. Every signed-in, active officer can read the dashboard and do
 the everyday work (events, contacts, programs, Launchpad register, design requests, their
-own purchase requests, profile and calendar); the permissions add the rest.
+own purchase requests, profile and calendar); the permissions add the rest. Everyday work
+includes approving and declining the guests of a Luma Plus event; Luma emails each of them.
 
 | Key | Name | Allows |
 | --- | --- | --- |
@@ -91,7 +92,7 @@ own purchase requests, profile and calendar); the permissions add the rest.
 | `handles_design` | Handles design requests | Design-desk work: assign and move design requests, add review and final files, mark an event as not needing design. Before 0.18.0 this was the team's **Handles design requests** switch |
 
 What stays with **owners** only, whatever the teams: adding, removing and transferring
-ownership; acting on an owner's account (removing their member record included); keys pasted in **Settings** → **Connections**; changing
+ownership; acting on an owner's account (removing their member record included); keys pasted in **Settings** → **Connections**, and the Luma key in **Settings** → **Luma**; changing
 your own sign-in address; taking over and releasing Cloudflare emails the dashboard has no
 record of; settling a purchase above the approved estimate plus the agent tolerance; and a
 design delivery override.

@@ -33,6 +33,9 @@ agent ── POST /oauth/token ─▶ access token (1 h) + refresh token (30 day
 agent ── POST /mcp  Authorization: Bearer … ─▶ tools
 ```
 
+Each connection ends 180 days after you first authorize it. Refreshing tokens cannot
+extend that deadline. Reconnect the agent to start a new connection.
+
 - **Same permissions as the UI.** A tool call becomes an in-process request to the existing
   API route, run through the normal auth middleware with the officer as the principal. Every
   permission check, validation rule, lifecycle rule (no self-approval, payout tolerance, …) and
@@ -75,7 +78,8 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
   no-op. Ids `.`/`..` and API redirects are errors.
 - **Redirect URIs.** https, http on a loopback host (any port, RFC 8252), or an app scheme
   such as `cursor://`. Never `javascript:`, `data:` or `file:`. A request with an
-  unregistered redirect URI gets an error page, never a redirect.
+  unregistered redirect URI gets an error page, never a redirect. One registration may list 1 to
+  10 URIs, 2 KB in total.
 - **Transport.** Streamable HTTP, stateless: each POST carries a JSON-RPC message or batch
   (at most 20 messages) and gets a JSON reply. An unsupported `MCP-Protocol-Version` header is
   a 400. `/mcp/` works too. No SSE stream, no sessions (`GET /mcp` is 405). CORS is open on the
@@ -86,7 +90,8 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
   one per request in the message, ids echoed) whose message says when to try again; nothing in
   the message runs. One agent's budget never touches another's, the same officer's or not.
   Requests without a valid token get the usual 401 challenge before any budget is counted.
-  POSTs to `/oauth/*` share the sign-in budget per IP; upload and import tools also draw on
+  POSTs to `/oauth/*` share the sign-in budget per IP, except registration (its own 5 a minute)
+  and token refreshes (their own 120); upload and import tools also draw on
   the same per-IP upload budget as the API routes.
 - **Calls at once.** One connection may have 4 calls running, all of them together 16. One more
   gets 429 at once, with `Retry-After: 1` and an error that says "Too many calls at once" (same
@@ -102,8 +107,9 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
 files, 10 MB max), finance reports and budgets, the design board, external contacts, members,
 officers, Buildspace Launchpad (cohorts, builder and mentor invites, mentor roster and
 availability, mentor auto-assign preview and apply, archive/restore/delete of projects and
-people, activity with its portal visibility) and the officer's own profile. Deletes and
-period closes are marked `destructiveHint` so clients ask before running them. A tool
+people, activity with its portal visibility) and the officer's own profile. Deletes, period
+closes, replacements of a full year's budgets or the Buildspace schedule, and purchase
+request transitions are marked `destructiveHint` so clients ask before running them. A tool
 whose endpoint needs a permission the officer lacks (cohort changes, account disable/enable,
 mentor invites and deletes need **Manage Launchpad**, finance administration **Approve
 purchases**, and so on) is left out of `tools/list` and refused if called.
@@ -115,7 +121,8 @@ answer 409 and the officer invites from the dashboard. The dashboard itself is u
 
 Not exposed: sign-in and onboarding, Google Calendar connection, file downloads,
 People analytics (`/api/analytics/*`), `/api/admin/*` (owners, accounts, service tokens and the access sync: an agent never manages those
-or credentials), officer invites (an invite link is a sign-up credential), the
+or credentials), team changes (teams grant permissions, so `update_officer` and
+`update_my_profile` refuse a different team list; titles and start terms stay editable), officer invites (an invite link is a sign-up credential), the
 builder/mentor portal (`/api/portal/*`: portal accounts have their own table, session and
 cookie; a bearer token never authenticates there, and a portal session never reaches `/mcp`
 or the consent page, which needs an officer sign-in), the dev-only `/auth/dev` forms, the

@@ -14,8 +14,8 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   invited: { label: 'Invited', tone: 'neutral' },
 };
 
-/** Luma Plus: the live guest list, with approve and decline. */
-export function LumaGuestPanel({ eventId, guestsError }: { eventId: string; guestsError?: string | null }) {
+/** Luma Plus: the live guest list, with approve and decline. A decision runs onChanged (the registered figure moves). */
+export function LumaGuestPanel({ eventId, guestsError, onChanged }: { eventId: string; guestsError?: string | null; onChanged: () => void }) {
   const res = useApi('eventLumaGuests', { params: { id: eventId } });
   const [data, setData] = useState<LumaGuestsResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -29,6 +29,7 @@ export function LumaGuestPanel({ eventId, guestsError }: { eventId: string; gues
     setNote(null);
     try {
       setData(await api('eventLumaGuestSet', { params: { id: eventId, guestId: g.id }, body: { status } }));
+      onChanged();
       setNote(`${g.name ?? g.email} ${status === 'approved' ? 'approved' : 'declined'}. Luma emails them.`);
     } catch (err) {
       setNote(errorMessage(err));

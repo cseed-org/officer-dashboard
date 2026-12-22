@@ -391,7 +391,21 @@ func TestSyncTokenMustBeItsOwn(t *testing.T) {
 			t.Fatal(err)
 		}
 		res := r.runQuiet("--yes", "--access-sync-token-file", syncTokenFile(t, syncToken))
-		if res.code != 1 || len(r.acct.Requests()) != 0 || !strings.Contains(res.stderr, "the same token as CLOUDFLARE_API_TOKEN_FILE") {
+		if res.code != 1 || len(r.acct.Requests()) != 0 || !strings.Contains(res.stderr, "the same token as CLOUDFLARE_API_TOKEN in dashboard.env") {
+			t.Fatalf("exit %d, %d requests\n%s", res.code, len(r.acct.Requests()), res.stderr)
+		}
+		if exists(filepath.Join(r.dir, hostfiles.AccessSyncToken.Path)) || len(r.envValues(syncKeys)) != 0 {
+			t.Error("something was written")
+		}
+	})
+	t.Run("the analytics token set directly", func(t *testing.T) {
+		r := newApplyRig(t, cffake.BeforeSignIn())
+		raw := r.file("dashboard.env") + "\nCLOUDFLARE_API_TOKEN=" + syncToken + "\n"
+		if err := os.WriteFile(filepath.Join(r.dir, "dashboard.env"), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		res := r.runQuiet("--yes", "--access-sync-token-file", syncTokenFile(t, syncToken))
+		if res.code != 1 || len(r.acct.Requests()) != 0 || !strings.Contains(res.stderr, "the same token as CLOUDFLARE_API_TOKEN in dashboard.env") {
 			t.Fatalf("exit %d, %d requests\n%s", res.code, len(r.acct.Requests()), res.stderr)
 		}
 		if exists(filepath.Join(r.dir, hostfiles.AccessSyncToken.Path)) || len(r.envValues(syncKeys)) != 0 {

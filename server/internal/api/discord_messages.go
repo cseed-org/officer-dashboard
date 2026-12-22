@@ -58,7 +58,7 @@ var discordMessages = []discordMessage{
 	{"access-sync-failing", "Sign-in sync repeatedly failing", "Several consecutive sync attempts failed.", "channel", true, false, ""},
 	{"access-revoke-failed", "Sign-in session revocation failed", "Cloudflare repeatedly refused to end a removed officer's session.", "channel", true, true, "An operator needs to know when a removed officer can still use an active session."},
 	{"access-token-expiring", "Sign-in sync token expiring", "The Cloudflare sync credential expires within 30 days.", "channel", true, true, "Without the credential, the dashboard cannot detect sign-in tampering. " + tamper},
-	{"access-sync-taken-over", "Sign-in sync took over a group", "The dashboard took over the configured Cloudflare Access group.", "channel", true, true, "Taking over a group changes who can sign in. " + tamper},
+	{"access-sync-taken-over", "Sign-in emails taken over", "An owner recorded emails already in the Cloudflare Access group as the dashboard's own.", "channel", true, true, "Taking over emails changes who can sign in. " + tamper},
 	{"access-sync-restored", "Sign-in access restored", "An authorized officer requested restoration of manually removed sign-in access.", "channel", true, true, "Restoring access reverses a manual removal. " + tamper},
 	{"member-removal-unfinished", "Member removal not finished", "A member removal, or its undo, isn't finished: Cloudflare and the dashboard disagree. Sent once a day until it is.", "channel", true, true, "Until it is finished, the member's officer account may be on or off when it shouldn't be."},
 	{"luma.half-full", "Luma event half full", "A Luma event reaches half of its capacity. Sent once per event.", "channel", true, false, ""},

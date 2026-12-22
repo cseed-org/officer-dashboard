@@ -188,3 +188,145 @@ func TestOrgInboundWatchesTheOrgCalendarToo(t *testing.T) {
 		t.Fatal("push did not import the invitation")
 	}
 }
+
+// Google's usage limits also answer 403: the added officer waits for the retry.
+func TestOrgInboundUsageLimitKeepsTheAddedGuest(t *testing.T) {
+	for _, reason := range []string{"quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded"} {
+		t.Run(reason, func(t *testing.T) {
+			e, f := orgGoogleEnv(t)
+			gid := f.invite("partner@acme.com")
+			e.syncOrg(0)
+			id := e.inboundRow(gid)
+			f.mu.Lock()
+			f.failWith, f.failWithReason = 403, reason
+			f.mu.Unlock()
+			e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "partner@acme.com"}, map[string]any{"kind": "user", "ref": "user-priya"}}}, e.officer()))
+			e.srv.WaitBackground()
+			if e.scalar(`SELECT guests_can_invite FROM org_cal_events WHERE id=?`, id) != int64(1) || e.scalar(`SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id) != int64(1) {
+				t.Fatal("a usage limit was taken for the organizer's refusal")
+			}
+			e.syncOrg(2 * time.Hour)
+			if g, _ := f.event("primary", gid); len(g.Attendees) != 3 || g.Attendees[2].Email != "priya@example.org" {
+				t.Fatal("not sent on the retry:", g.Attendees)
+			}
+		})
+	}
+}
+
+// Officers invited at another of their addresses, or who use a CSEED calendar, see the answer
+// Google has for them; the address the organizer used is not shown.
+func TestOrgInboundAnswersFollowTheOfficer(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
+	alternate := f.invite("partner@acme.com", "priya@uw.edu")
+	account := f.invite("partner@acme.com", "priya@example.org")
+	f.rsvp("primary", alternate, "priya@uw.edu", "accepted")
+	f.rsvp("primary", account, "priya@example.org", "tentative")
+	check := func(when string) {
+		t.Helper()
+		r := e.mustOK(e.get("/api/orgcal/events?from=2026-11-01&to=2026-12-01&cal=external", e.as("user-priya")))
+		want := map[string]string{e.inboundRow(alternate): "accepted", e.inboundRow(account): "tentative"}
+		for i := range r.list("events") {
+			if id := r.str("events", i, "id"); r.str("events", i, "myStatus") != want[id] {
+				t.Errorf("%s: %s is %v, want %s", when, id, r.at("events", i, "myStatus"), want[id])
+			}
+		}
+		if len(r.list("events")) != 2 || strings.Contains(string(r.Raw), "uw.edu") || strings.Contains(string(r.Raw), "officer-calendar.invalid") {
+			t.Error(when, string(r.Raw))
+		}
+	}
+	e.syncOrg(0)
+	check("email invites")
+	calendarOfficer(t, e)
+	check("CSEED calendar")
+	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "invites", "calendarEmail": "p.cal@example.org"}, e.as("user-priya")))
+	check("another calendar email")
+	// Filing it keeps the answers, in the reply too.
+	r := e.mustOK(e.do("PATCH", "/api/orgcal/events/"+e.inboundRow(alternate), map[string]any{"calendarKey": "internal"}, e.as("user-priya")))
+	if r.str("event", "myStatus") != "accepted" {
+		t.Error("after filing:", string(r.Raw))
+	}
+	// Only Google's answers are stored.
+	if got := e.scalar(`SELECT attendee_status FROM org_cal_events WHERE id=?`, e.inboundRow(alternate)).(string); strings.Contains(got, "p.cal@example.org") {
+		t.Error("stored", got)
+	}
+}
+
+// Adding a person sends that person only: officers the organizer already invited, at any of
+// their addresses, are not added again, nor is a guest the organizer removed since.
+func TestOrgInboundAddSendsOnlyTheNewPerson(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
+	gid := f.invite("partner@acme.com", "priya@uw.edu", "bob@gmail.com")
+	e.syncOrg(0)
+	id := e.inboundRow(gid)
+	f.edit("primary", gid, func(g *orgcal.Event) { g.Attendees = g.Attendees[:3] }) // Bob, not pulled yet
+	f.clear()
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{
+		map[string]any{"kind": "email", "ref": "partner@acme.com"}, map[string]any{"kind": "email", "ref": "bob@gmail.com"}, map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "user", "ref": "user-director"}}}, e.officer()))
+	e.srv.WaitBackground()
+	emails := []string{}
+	for _, a := range lastWrite(t, f, "PATCH", "/calendars/primary/events/"+gid).Body["attendees"].([]any) {
+		emails = append(emails, a.(map[string]any)["email"].(string))
+	}
+	want := "partner@acme.com,org@example.org,priya@uw.edu," + userEmail(t, e, "user-director")
+	if got := strings.Join(emails, ","); got != want {
+		t.Fatalf("sent %s, want %s", got, want)
+	}
+}
+
+// Adding everyone skips the officers already invited, and writes nothing when nobody is new.
+func TestOrgInboundAddTeamSkipsInvitedOfficers(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	e.exec(`UPDATE users SET personal_email='priya.home@gmail.com' WHERE id='user-priya'`)
+	e.exec(`UPDATE users SET active=0 WHERE id NOT IN ('user-priya','user-leadership')`)
+	gid := f.invite("partner@acme.com", "Priya.Home@gmail.com", userEmail(t, e, "user-leadership"))
+	e.syncOrg(0)
+	f.clear()
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+e.inboundRow(gid), map[string]any{"invitees": []any{
+		map[string]any{"kind": "email", "ref": "partner@acme.com"}, map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "user", "ref": "user-leadership"}, map[string]any{"kind": "all", "ref": ""}}}, e.officer()))
+	e.srv.WaitBackground()
+	if w := f.writes("PATCH", "/calendars/primary/events/"); len(w) != 0 {
+		t.Fatal("wrote to the organizer's event:", w)
+	}
+}
+
+// A guest the organizer removed isn't invited again by a guest add that waited meanwhile.
+func TestOrgInboundWaitingAddLeavesRemovedGuestsOut(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	gid := f.invite("partner@acme.com", "bob@gmail.com")
+	e.syncOrg(0)
+	id := e.inboundRow(gid)
+	f.mu.Lock()
+	f.failWith, f.failWithReason = 503, "backendError"
+	f.mu.Unlock()
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "partner@acme.com"}, map[string]any{"kind": "email", "ref": "bob@gmail.com"}, map[string]any{"kind": "user", "ref": "user-priya"}}}, e.officer()))
+	e.srv.WaitBackground()
+	f.edit("primary", gid, func(g *orgcal.Event) { g.Attendees = g.Attendees[:2] })
+	e.syncOrg(2 * time.Hour)
+	if !f.invited("primary", gid, "priya@example.org") || f.invited("primary", gid, "bob@gmail.com") {
+		g, _ := f.event("primary", gid)
+		t.Fatal("guests after the retry:", g.Attendees)
+	}
+	if e.scalar(`SELECT count(*) FROM org_cal_invitees WHERE event_id=? AND ref='bob@gmail.com'`, id) != int64(0) {
+		t.Fatal("the dashboard still lists the removed guest")
+	}
+}
+
+// An invitation missing from a full reload is gone, also while a guest add waits for it.
+func TestOrgInboundFullReloadRemovesAWaitingInvitation(t *testing.T) {
+	e, f, _, id := waitingGuestAdd(t)
+	e.exec(`UPDATE org_cal_outbox SET next_attempt_at=?`, e.clock.Add(time.Hour).UnixMilli()) // the pull comes first
+	f.mu.Lock()
+	f.events["primary"], f.gone = nil, true
+	f.mu.Unlock()
+	e.exec(`DELETE FROM org_cal_sync_state`) // the 410 is for the invitations
+	e.syncOrg(6 * time.Minute)
+	e.syncOrg(2 * time.Hour)
+	if f.gone {
+		t.Fatal("no full reload")
+	}
+	if e.scalar(`SELECT deleted_at IS NOT NULL FROM org_cal_events WHERE id=?`, id) != int64(1) || e.scalar(`SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id) != int64(0) {
+		t.Fatal("the invitation or its guest add is still there")
+	}
+}

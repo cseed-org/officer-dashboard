@@ -2,7 +2,8 @@ import { useState } from 'preact/hooks';
 import type { FinancePeriod } from '../../../lib/contracts';
 import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
-import { fmtDate, pacificDate } from '../../../lib/format';
+import { fmtDate } from '../../../lib/format';
+import { orgDateOf } from '../../../lib/orgcal';
 import { Badge, DataTable } from '../../components/kit';
 import { Failed } from '../../components/panel';
 import { StatRow } from '../../components/StatRow';
@@ -14,10 +15,11 @@ const TONE = { open: 'positive', closed: 'neutral', locked: 'attention' } as con
 /** Create a fiscal year's monthly periods and close or lock them. */
 export function Periods({ fiscalYear }: { fiscalYear: number }) {
   const state = useApi('periods');
-  const today = pacificDate(new Date());
+  // The server ends a period by the Pacific date, whatever the viewer's time zone.
+  const today = orgDateOf(new Date().toISOString());
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  /** Why it failed, said in the year it was asked for (`create`: by that button). */
+  /** Why it failed, said in the year it was asked for (`create-<year>`: by that button). */
   const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
   const run = async (key: string, fn: () => Promise<{ periods: FinancePeriod[] }>, done: string) => {
     setBusy(key);
@@ -80,35 +82,36 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
           const years = d.periods.map((p) => p.fiscalYear);
           const next = years.length ? Math.max(...years) + 1 : fiscalYear;
           const fys = [...new Set([fiscalYear, ...years])].sort((a, b) => b - a);
+          const create = (fy: number) => (
+            <button
+              type="button"
+              class="btn btn--small"
+              disabled={busy !== null}
+              data-create-periods={fy}
+              onClick={() => {
+                if (!confirm(`Create the 12 monthly periods for FY${fy} (Jul ${fy - 1} – Jun ${fy})?`)) return;
+                void run(`create-${fy}`, () => api('periodsCreate', { body: { fiscalYear: fy } }), `FY${fy} periods created.`);
+              }}
+            >
+              {busy === `create-${fy}` ? 'Creating…' : `Create FY${fy} periods`}
+            </button>
+          );
           return (
             <div class="tidy">
               <div class="fin-head">
                 <p class="tidy-note">Entries post only into open periods. Closing a month stops new entries; locking makes it final. Neither can be undone.</p>
-                <div class="fin-head-do">
-                  <button
-                    type="button"
-                    class="btn btn--small"
-                    disabled={busy !== null}
-                    data-create-periods={next}
-                    onClick={() => {
-                      if (!confirm(`Create the 12 monthly periods for FY${next} (Jul ${next - 1} – Jun ${next})?`)) return;
-                      void run('create', () => api('periodsCreate', { body: { fiscalYear: next } }), `FY${next} periods created.`);
-                    }}
-                  >
-                    {busy === 'create' ? 'Creating…' : `Create FY${next} periods`}
-                  </button>
-                </div>
+                <div class="fin-head-do">{create(next)}</div>
               </div>
-              {failed?.key === 'create' && <Failed>{failed.text}</Failed>}
+              {failed?.key === `create-${next}` && <Failed>{failed.text}</Failed>}
               <div class="fin-split">
                 {fys.map((fy) => {
                   const rows = d.periods.filter((p) => p.fiscalYear === fy);
                   return (
                     <section class="fin-section" key={fy} aria-labelledby={`fy-${fy}`}>
                       <Head id={`fy-${fy}`} title={`FY${fy}`} note={`Jul ${fy - 1} – Jun ${fy}`} />
-                      {failed && rows.some((p) => p.id === failed.key) && <Failed>{failed.text}</Failed>}
+                      {failed && (rows.some((p) => p.id === failed.key) || (fy !== next && failed.key === `create-${fy}`)) && <Failed>{failed.text}</Failed>}
                       {rows.length === 0 ? (
-                        <Empty title={`No periods for FY${fy}`}>Nothing can post to this year until its periods exist.</Empty>
+                        <Empty title={`No periods for FY${fy}`} action={fy !== next && create(fy)}>Nothing can post to this year until its periods exist.</Empty>
                       ) : (
                         <DataTable
                           compact

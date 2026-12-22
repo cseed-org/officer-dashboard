@@ -80,10 +80,12 @@ func (s *Server) loadReportData(ctx context.Context, q *store.Queries, asOf stri
 			return nil, err
 		}
 	}
+	thisYear, _ := fiscal.YearFor(today, fiscal.DefaultStartMonth)
+	_, thisYearEnd := fiscal.YearRange(thisYear, fiscal.DefaultStartMonth)
 	byRequest := commitmentHistory(history)
 	for i := range requests {
 		r := &requests[i]
-		if !s.committedAt(r, byRequest[r.ID], settled[r.ID], asOf, cutoff) {
+		if asOf > thisYearEnd || !s.committedAt(r, byRequest[r.ID], settled[r.ID], asOf, cutoff) {
 			continue
 		}
 		at := int64(r.CreatedAt)
@@ -198,12 +200,10 @@ func (s *Server) resolveFinance(fiscalYear *int, asOf, fundID string) (financePa
 
 // readFinanceQuery parses FinanceQuery (fiscalYear, asOf, fundId).
 func (c *Ctx) readFinanceQuery(extra func(r *validate.Reader)) (financeParams, *validate.Reader, error) {
-	var fy validate.Field[int64]
-	var asOf, fund validate.Field[string]
 	rd := validate.FromValues(c.R.URL.Query())
-	fy = rd.Int("fiscalYear", validate.I{Min: validate.Lo(2000), Max: validate.Lo(2100)})
-	asOf = rd.Str("asOf", validate.S{Format: "date"})
-	fund = rd.Str("fundId", validate.S{Min: 1, Max: 64})
+	fy := rd.Int("fiscalYear", validate.I{Min: validate.Lo(2000), Max: validate.Lo(2100)})
+	asOf := rd.Str("asOf", validate.S{Format: "date"})
+	fund := rd.Str("fundId", validate.S{Min: 1, Max: 64})
 	if extra != nil {
 		extra(rd)
 	}

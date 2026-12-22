@@ -160,10 +160,7 @@ func TestOAuthRegisterValidatesRedirects(t *testing.T) {
 func TestOAuthRegistrationStorageIsGloballyBounded(t *testing.T) {
 	e := newEnv(t)
 	authorized, _ := connectAgent(t, e, "user-priya", "Authorized client")
-	uris := make([]string, 7)
-	for i := range uris {
-		uris[i] = "https://example.com/" + strings.Repeat("x", 2000)
-	}
+	uris := []string{"https://example.com/" + strings.Repeat("x", 2000)}
 	register := func(name string, n int) string {
 		t.Helper()
 		// Respect the global registration rate while exercising storage reclamation.
@@ -178,8 +175,8 @@ func TestOAuthRegistrationStorageIsGloballyBounded(t *testing.T) {
 	}
 	oldest := register("oldest unused", 0)
 	newest := ""
-	for i := 0; i < 400; i++ {
-		newest = register(fmt.Sprintf("unused-%03d", i), i+1)
+	for i := 0; i < 1100; i++ {
+		newest = register(fmt.Sprintf("unused-%04d", i), i+1)
 	}
 
 	var count, bytes int

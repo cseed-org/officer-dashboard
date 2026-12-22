@@ -7,10 +7,11 @@ D1 snapshots and a second encrypted copy in Google Drive.
 
 ## Release images and verification
 
-CI on `main` builds `ghcr.io/cseed-org/officer-dashboard:main` and
-`:sha-<7-character commit>` with SBOM and build provenance, and records the
-pushed digest as a run-scoped CI artifact named for the run attempt. A
-published stable
+For every commit on `main` that passes its checks, CI builds
+`ghcr.io/cseed-org/officer-dashboard:sha-<7-character commit>` with SBOM and
+build provenance. `:main` moves to it only when the commit is still the newest
+on `main`. CI records the pushed digest as a run-scoped CI artifact named for
+the run attempt. A published stable
 GitHub Release such as `v0.15.0` promotes that recorded multi-platform
 digest to `:0.15.0`, `:0.15` and `:latest`. Releases at major version 1 and later
 also update `:1` (or the corresponding major); there is no `:0` alias. Prereleases

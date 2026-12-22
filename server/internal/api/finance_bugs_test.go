@@ -71,6 +71,23 @@ func TestPriorYearOpenCommitmentCountsInNewFiscalYear(t *testing.T) {
 	}
 }
 
+// 05-finance-V004: today's open purchases count in this year only, not in one that has not started.
+func TestFutureFiscalYearHasNoCommitments(t *testing.T) {
+	e := newEnv(t)
+	base := e.committed("fiscalYear=2027")
+	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
+	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
+	if got := e.committed("fiscalYear=2028"); got != 0 {
+		t.Errorf("FY2028 committed = %d before it starts, want 0", got)
+	}
+	// A later day of the year that has begun still counts them.
+	for _, query := range []string{"fiscalYear=2027", "fiscalYear=2027&asOf=2027-03-01"} {
+		if got := e.committed(query); got != base+10_000 {
+			t.Errorf("%s committed = %d, want %d", query, got, base+10_000)
+		}
+	}
+}
+
 // M-047: sending a request back from buying to approved keeps its decision date, and a
 // report dated between approval and send-back still counts the commitment.
 func TestSendBackKeepsDecisionDateAndHistoricalCommitment(t *testing.T) {

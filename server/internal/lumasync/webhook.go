@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -87,14 +88,17 @@ type hookEvent struct {
 	} `json:"geo_address_json"`
 }
 
-// Apply handles one verified delivery once: a repeat of the same Webhook-Id is skipped.
+// Apply handles one verified delivery once: a repeat of the same Webhook-Id is skipped, and so is
+// one of the same signed time and content under another id (the id is not signed).
 func (s *Service) Apply(ctx context.Context, deliveryID, typ string, data json.RawMessage, signed time.Time) (string, error) {
 	now := s.ms()
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d.%s.%s", signed.Unix(), typ, data))
+	signedID := "signed-" + hex.EncodeToString(sum[:16])
 	outcome := ""
 	err := s.d.DB.Write(ctx, func(w *store.Queries) error {
 		db := w.Conn()
 		var seen int
-		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM luma_webhook_events WHERE id = ?`, deliveryID).Scan(&seen); err != nil {
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM luma_webhook_events WHERE id IN (?, ?)`, deliveryID, signedID).Scan(&seen); err != nil {
 			return err
 		}
 		if seen > 0 {
@@ -102,15 +106,20 @@ func (s *Service) Apply(ctx context.Context, deliveryID, typ string, data json.R
 			return nil
 		}
 		var eventID string
-		var err error
-		switch typ {
-		case "event.updated", "event.canceled":
+		plan, err := s.planOf(ctx, w)
+		if err != nil {
+			return err
+		}
+		switch {
+		case plan != PlanPlus:
+			outcome = "plan is not Plus"
+		case typ == "event.updated" || typ == "event.canceled":
 			var ev hookEvent
 			if err := json.Unmarshal(data, &ev); err != nil {
 				return err
 			}
 			eventID, outcome, err = s.applyEvent(ctx, w, typ, ev, signed, now)
-		case "guest.registered", "guest.updated":
+		case typ == "guest.registered" || typ == "guest.updated":
 			var g plus.Guest
 			if err := json.Unmarshal(data, &g); err != nil {
 				return err
@@ -122,7 +131,8 @@ func (s *Service) Apply(ctx context.Context, deliveryID, typ string, data json.R
 		if err != nil {
 			return err
 		}
-		_, err = db.ExecContext(ctx, `INSERT INTO luma_webhook_events(id, type, event_id, received_at, outcome) VALUES(?,?,nullif(?, ''),?,?)`, deliveryID, typ, eventID, now, outcome)
+		_, err = db.ExecContext(ctx, `INSERT INTO luma_webhook_events(id, type, event_id, received_at, outcome) VALUES(?1,?3,nullif(?4, ''),?5,?6), (?2,?3,nullif(?4, ''),?5,?6)`,
+			deliveryID, signedID, typ, eventID, now, outcome)
 		return err
 	})
 	return outcome, err
@@ -138,13 +148,9 @@ func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (string,
 }
 
 // applyEvent brings a change made on Luma into the dashboard. The later write wins: a
-// dashboard edit saved after Luma's change, or still waiting to be sent, is kept and sent to
+// dashboard edit saved after Luma's change, still waiting to be sent or refused, is kept and sent to
 // Luma again. Either way the event's history records it.
 func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, ev hookEvent, signed time.Time, now int64) (string, string, error) {
-	plan, err := s.planOf(ctx, w)
-	if err != nil || plan != PlanPlus {
-		return "", "plan is not Plus", err
-	}
 	id, err := eventForLuma(ctx, w, ev.ID)
 	if err != nil || id == "" {
 		return "", "unknown event", err
@@ -166,6 +172,9 @@ func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, 
 			return id, "", err
 		}
 		if err := history(ctx, w, "event.updated", id, map[string]any{"status": e.Status}, map[string]any{"status": "cancelled", "source": "luma"}, now); err != nil {
+			return id, "", err
+		}
+		if err := unqueue(ctx, w, id); err != nil {
 			return id, "", err
 		}
 		return id, "cancelled", s.changed(ctx, w, id)
@@ -190,9 +199,9 @@ func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, 
 	if err != nil {
 		return id, "", err
 	}
-	if l.pending || int64(e.UpdatedAt) > signed.UnixMilli() {
-		// The dashboard's edit is newer, or Luma does not have it yet and this may be the echo of
-		// an earlier one: keep it and send it to Luma again.
+	if l.pending || l.syncError != nil || int64(e.UpdatedAt) > signed.UnixMilli() {
+		// The dashboard's edit is newer, or Luma does not have it yet (it waits, or was refused) and
+		// this may be the echo of an earlier one: keep it and send it to Luma again.
 		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 1, pushed_at = NULL WHERE event_id = ? AND push_pending = 0`, id); err != nil {
 			return id, "", err
 		}
@@ -223,9 +232,9 @@ func (s *Service) changed(ctx context.Context, w *store.Queries, id string) erro
 func diffEvent(e *store.Event, ev hookEvent) (store.EventPatch, map[string]any, map[string]any) {
 	var p store.EventPatch
 	before, after := map[string]any{}, map[string]any{}
-	if ev.Name != "" && ev.Name != e.Name {
-		p.Name = store.Opt[string]{Set: true, V: ev.Name}
-		before["name"], after["name"] = e.Name, ev.Name
+	if name := clipChars(ev.Name, 200); name != "" && name != e.Name {
+		p.Name = store.Opt[string]{Set: true, V: name}
+		before["name"], after["name"] = e.Name, name
 	}
 	start, end := eventTimes(e)
 	if t, err := time.Parse(time.RFC3339, ev.StartAt); err == nil && !t.Equal(start) {
@@ -238,10 +247,11 @@ func diffEvent(e *store.Event, ev hookEvent) (store.EventPatch, map[string]any, 
 		p.EndsAt = store.Opt[string]{Set: true, V: v}
 		before["endsAt"], after["endsAt"] = e.EndsAt, v
 	}
-	if ev.DescriptionMD != nil && strings.TrimSpace(*ev.DescriptionMD) != strings.TrimSpace(deref(e.Description)) {
-		v := clip(*ev.DescriptionMD, 5000)
-		p.Description = store.Opt[string]{Set: true, V: v}
-		before["description"], after["description"] = e.Description, v
+	if ev.DescriptionMD != nil {
+		if v := clipChars(*ev.DescriptionMD, 5000); strings.TrimSpace(v) != strings.TrimSpace(deref(e.Description)) {
+			p.Description = store.Opt[string]{Set: true, V: v}
+			before["description"], after["description"] = e.Description, v
+		}
 	}
 	if ev.MaxCapacity != nil && *ev.MaxCapacity >= 1 && (e.Capacity == nil || *e.Capacity != int64(*ev.MaxCapacity)) {
 		v := int64(*ev.MaxCapacity)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -144,6 +145,33 @@ type orgPush struct {
 	Material, Owned string
 }
 
+// beforeSwaps is p with the guest list from before delivery changes (swapped: new address to
+// old). An officer also invited by address keeps that one too.
+func (p orgPush) beforeSwaps(e store.OrgEvent, cals map[string]store.OrgCalendar, swapped map[string]string) orgPush {
+	emails := []string{}
+	p.Body.Attendees = nil
+	add := func(email string) {
+		if email == "" || slices.Contains(emails, email) {
+			return
+		}
+		emails = append(emails, email)
+		if personalGuest.Attends(email) {
+			p.Body.Attendees = append(p.Body.Attendees, orgcal.Attendee{Email: email})
+		}
+	}
+	for _, v := range p.People {
+		old, ok := swapped[v.Email]
+		add(old)
+		if !ok || slices.ContainsFunc(e.Invitees, func(i store.OrgInvitee) bool {
+			return i.Kind == "email" && strings.EqualFold(strings.TrimSpace(i.Ref), v.Email)
+		}) {
+			add(v.Email)
+		}
+	}
+	p.Material = orgMaterialHash(stripOrgTitle(cals, e.CalendarKey, p.Body.Summary), p.Body, emails)
+	return p
+}
+
 // orgGoogleEvent builds the Google body for e. status holds the live answers by address;
 // they go on the attendees (a PATCH replaces the list) and into the block.
 func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[string]store.OrgCalendar, status map[string]string) (orgPush, error) {
@@ -221,11 +249,7 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 	for _, r := range e.Reminders {
 		body.Reminders.Overrides = append(body.Reminders.Overrides, orgcal.Reminder{Method: r.Method, Minutes: r.Minutes})
 	}
-	emails := make([]string, 0, len(people))
-	for _, p := range people {
-		emails = append(emails, p.Email)
-	}
-	return orgPush{Body: body, People: people, Material: orgMaterialHash(title, body, emails), Owned: orgOwnedHash(body, cals, e.CalendarKey)}, nil
+	return orgPush{Body: body, People: people, Material: orgMaterialHash(title, body, orgPeopleEmails(people)), Owned: orgOwnedHash(body, cals, e.CalendarKey)}, nil
 }
 
 // orgInstant normalizes a Google time so the same moment hashes the same however written.
@@ -254,6 +278,14 @@ func orgSortedLower(in []string) string {
 	}
 	sort.Strings(out)
 	return strings.Join(out, "\n")
+}
+
+func orgPeopleEmails(people []store.OrgAttendee) []string {
+	emails := make([]string, 0, len(people))
+	for _, p := range people {
+		emails = append(emails, p.Email)
+	}
+	return emails
 }
 
 func orgMaterialHash(title string, b orgcal.Event, emails []string) string {
@@ -311,13 +343,17 @@ func orgEmailSet(attendees []orgcal.Attendee) string {
 // orgSendUpdates picks how a write is announced (design §7.2): "all" for a new invitation
 // and for a material change (time, title, place, repeat, cancellation, guests added or
 // removed), "none" for the RSVP block, reminders, the description and moves. A meeting
-// whose sendInvites is off never emails anyone. cur is the live Google copy (nil on insert).
+// whose sendInvites is off never emails anyone; turning it on announces what guests weren't
+// told. cur is the live Google copy (nil on insert).
 func orgSendUpdates(e store.OrgEvent, want orgPush, cur *orgcal.Event) string {
 	if !e.SendInvites {
 		return orgcal.SendNone
 	}
 	if cur == nil {
 		return orgcal.SendAll
+	}
+	if e.InviteHash == nil && e.PushedHash != nil {
+		return orgcal.SendAll // on Google while sendInvites was off: never announced
 	}
 	if e.InviteHash == nil {
 		// Pushed before invites were tracked: only a changed guest list is news.
@@ -343,7 +379,8 @@ type orgPushResult struct {
 // orgPushEvent writes one live dashboard row to Google: a pending move first, then a read
 // of the live copy so the answers guests gave since the last pull are kept, then a
 // conditional PATCH (or an insert). A 412 (someone answered between the read and the
-// write) repeats the read once.
+// write) repeats the read once. On an unlocked calendar a guest list refresh leaves what
+// changed in Google to the pull, and emails nobody.
 func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token string, ids map[string]string, cals map[string]store.OrgCalendar, e store.OrgEvent) (orgPushResult, error) {
 	calID := ids[e.CalendarKey]
 	existing := ""
@@ -363,6 +400,13 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		// 404 on the source: either the move's answer was lost (the GET below finds it on
 		// the destination) or the event is gone (insert below).
 	}
+	refresh := false
+	if existing != "" && !cals[e.CalendarKey].Locked {
+		var err error
+		if refresh, err = s.db.Read().OrgRefreshQueued(ctx, e.ID); err != nil {
+			return orgPushResult{}, err
+		}
+	}
 	for attempt := 0; ; attempt++ {
 		var cur *orgcal.Event
 		if existing != "" {
@@ -373,6 +417,16 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			case orgcal.IsStatus(err, 404) || orgcal.IsStatus(err, 410):
 			default:
 				return orgPushResult{}, err
+			}
+		}
+		if refresh {
+			if cur == nil || cur.Status == "cancelled" {
+				return orgPushResult{}, nil
+			}
+			if e.GoogleETag != nil && *e.GoogleETag != cur.ETag {
+				return orgPushResult{}, s.db.Write(ctx, func(q *store.Queries) error {
+					return q.DelayOrgRefresh(ctx, e.ID, e.Revision, s.now().Add(orgRSVPRefreshDelay).UnixMilli())
+				})
 			}
 		}
 		status := keepCopyAnswers(e.AttendeeStatus, nil)
@@ -391,6 +445,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		for _, p := range people {
 			invited[p.Email] = true
 		}
+		swapped := map[string]string{}
 		for _, change := range changes {
 			pc, err := s.db.Read().OfficerCalendar(ctx, change.UserID)
 			if err != nil {
@@ -399,6 +454,9 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			address := officerDelivery(*pc)
 			if change.Status != nil && !invited[address] && invited[change.OldAddress] {
 				address = change.OldAddress
+			}
+			if address != change.OldAddress && (!personalGuest.Attends(address) || !personalGuest.Attends(change.OldAddress)) {
+				swapped[address] = change.OldAddress // switched delivery mode: not a new guest
 			}
 			answer := status[change.OldAddress]
 			if answer == "" {
@@ -420,8 +478,12 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		if len(want.Body.Attendees) > orgMaxAttendees {
 			return orgPushResult{}, errTooManyGuests
 		}
-		send := orgSendUpdates(e, want, cur)
-		if len(changes) > 0 {
+		news := want
+		if len(swapped) > 0 { // a delivery change is no news, but an edit waiting with it is
+			news = want.beforeSwaps(e, cals, swapped)
+		}
+		send := orgSendUpdates(e, news, cur)
+		if refresh && orgEmailSet(cur.Attendees) == orgEmailSet(want.Body.Attendees) {
 			send = orgcal.SendNone
 		}
 		var out orgcal.Event
@@ -457,7 +519,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 				r.Status[p.Email] = v
 			}
 		}
-		if e.SendInvites && (send == orgcal.SendAll || e.InviteHash == nil || len(changes) > 0) {
+		if e.SendInvites && (send == orgcal.SendAll || e.InviteHash == nil || len(changes) > 0 || refresh) {
 			r.Invite = &want.Material
 		}
 		return r, nil
@@ -503,7 +565,18 @@ func (s *Server) orgRequeueRoster(ctx context.Context, cals map[string]store.Org
 		if e.PushedHash != nil && *e.PushedHash == want.Owned {
 			continue
 		}
-		if err = s.db.Write(ctx, func(q *store.Queries) error { return q.EnqueueOrgEvent(ctx, id) }); err != nil {
+		inGoogle := []string{}
+		for email := range e.AttendeeStatus {
+			if personalGuest.Attends(email) {
+				inGoogle = append(inGoogle, email)
+			}
+		}
+		if err = s.db.Write(ctx, func(q *store.Queries) error {
+			if refresh, err := q.OrgRefreshQueued(ctx, id); err != nil || refresh && orgSortedLower(inGoogle) == orgEmailSet(want.Body.Attendees) {
+				return err // same guests: the refresh does it, after an edit made in Google
+			}
+			return q.EnqueueOrgEvent(ctx, id)
+		}); err != nil {
 			return err
 		}
 	}

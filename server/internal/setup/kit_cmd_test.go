@@ -973,6 +973,29 @@ func TestKitSaysTheRecipientWasWrittenWhenItDoesNotReadBack(t *testing.T) {
 	}
 }
 
+// When only flushing backup.env's directory failed, the recipient is in the file, so the
+// admin is never told to destroy the key.
+func TestKitKeepsTheKeyWhenOnlyTheFlushFailed(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("needs a directory this user cannot read: not root, not Windows")
+	}
+	dir, _ := kitDir(t)
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n"), password: pasteBack}, nil)
+	if res.code != 0 || len(res.keys) != 1 || recipientIn(t, dir) != res.keys[0].Recipient() {
+		t.Fatalf("exit %d\n%s", res.code, res.stderr)
+	}
+	if !strings.Contains(res.stdout, "Warning: ") || !strings.Contains(res.stdout, "flushing its directory failed") {
+		t.Errorf("no warning:\n%s", res.stdout)
+	}
+	if strings.Contains(res.stdout+res.stderr, kitDiscarded) {
+		t.Error("tells the admin to destroy a key that is now in use")
+	}
+}
+
 // Review F-1 of #234: a post-quantum recipient (age-keygen's default on age 1.4 and later)
 // is refused by `setup kit` and `setup host`, naming the cause and `age-keygen -pq=false`.
 func TestPostQuantumRecipientIsRefusedWithTheFix(t *testing.T) {

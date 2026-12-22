@@ -188,7 +188,7 @@ function YearFund({ lookups, fy, fundId }: { lookups: LookupsResponse | null; fy
       </label>
       <select id="fin-fy" class="select tools-pick" value={fy ?? ''} onChange={(e) => setParams({ fy: Number(e.currentTarget.value) === current ? null : e.currentTarget.value }, { replace: true })}>
         {current &&
-          [current, current - 1].map((y) => (
+          [current + 1, current, current - 1].map((y) => (
             <option value={y} key={y}>
               FY{y} (Jul {y - 1} – Jun {y})
             </option>
