@@ -405,6 +405,32 @@ func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 	return add, remove, held
 }
 
+// HeldPlan is what access_sync_state.held_plan stores.
+type HeldPlan struct {
+	Plan  *Plan  `json:"plan"`
+	Holds []Hold `json:"holds"`
+}
+
+// ParseHeld reads a stored held plan: nil for none, or one it can't read.
+func ParseHeld(raw *string) *HeldPlan {
+	if raw == nil {
+		return nil
+	}
+	var h HeldPlan
+	if json.Unmarshal([]byte(*raw), &h) != nil || h.Plan == nil {
+		return nil
+	}
+	return &h
+}
+
+// HeldFingerprint reads the fingerprint of a stored held plan ("" for none).
+func HeldFingerprint(raw *string) string {
+	if h := ParseHeld(raw); h != nil {
+		return h.Plan.Fingerprint
+	}
+	return ""
+}
+
 func planFingerprint(p *Plan) string {
 	var adds, removes []string
 	for _, it := range p.Adds {

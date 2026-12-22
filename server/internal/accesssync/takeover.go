@@ -381,11 +381,7 @@ func (s *Service) TakeOverList(ctx context.Context) (*TakeOverList, error) {
 
 func heldRemovals(raw *string) map[string]bool {
 	out := map[string]bool{}
-	if raw == nil {
-		return out
-	}
-	var h HeldPlan
-	if json.Unmarshal([]byte(*raw), &h) == nil && h.Plan != nil {
+	if h := ParseHeld(raw); h != nil {
 		for _, it := range h.Plan.Removes {
 			out[it.Email] = true
 		}

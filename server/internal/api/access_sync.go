@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"officerdashboard/internal/accesssync"
@@ -180,17 +179,14 @@ func (c *Ctx) accessSyncStatus() error {
 			FirstSentAt: isoMs(g.FirstSentAt), ExpiresAt: isoPtr(g.ExpiresAt), Reissues: g.Reissues,
 			LongLived: c.S.nowMs()-g.FirstSentAt > inviteGrantLongLived.Milliseconds()})
 	}
-	if st.HeldPlan != nil {
-		var h accesssync.HeldPlan
-		if json.Unmarshal([]byte(*st.HeldPlan), &h) == nil && h.Plan != nil {
-			d := &AccessHeldDTO{Plan: h.Plan, Holds: h.Holds, Fingerprint: h.Plan.Fingerprint, Approvable: true, HeldAt: isoPtr(st.HeldAt)}
-			for _, x := range h.Holds {
-				if !x.Approvable {
-					d.Approvable = false
-				}
+	if h := accesssync.ParseHeld(st.HeldPlan); h != nil {
+		d := &AccessHeldDTO{Plan: h.Plan, Holds: h.Holds, Fingerprint: h.Plan.Fingerprint, Approvable: true, HeldAt: isoPtr(st.HeldAt)}
+		for _, x := range h.Holds {
+			if !x.Approvable {
+				d.Approvable = false
 			}
-			out.Held = d
 		}
+		out.Held = d
 	}
 	revs, err := q.AccessRevocations(ctx)
 	if err != nil {
@@ -426,8 +422,8 @@ func (c *Ctx) accessSyncApprove() error {
 		if st.HeldPlan == nil {
 			return conflict("Nothing is waiting for approval.")
 		}
-		var h accesssync.HeldPlan
-		if json.Unmarshal([]byte(*st.HeldPlan), &h) != nil || h.Plan == nil || h.Plan.Fingerprint != fingerprint {
+		h := accesssync.ParseHeld(st.HeldPlan)
+		if h == nil || h.Plan.Fingerprint != fingerprint {
 			return conflict("The held changes are different from the ones you reviewed. Look at them again before approving.")
 		}
 		for _, x := range h.Holds {

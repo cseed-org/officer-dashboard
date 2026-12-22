@@ -427,3 +427,15 @@ func TestG4HoldsAPassThatWouldLeaveOnlyThePlaceholder(t *testing.T) {
 		t.Fatalf("held a pass that leaves a person: removes %v, holds %v", emailsOf(p.Removes), holdsOf(p))
 	}
 }
+
+func TestParseHeldReadsOnlyAUsablePlan(t *testing.T) {
+	str := func(s string) *string { return &s }
+	for _, raw := range []*string{nil, str(""), str("not json"), str("{}"), str(`{"plan":null,"holds":[]}`)} {
+		if h := ParseHeld(raw); h != nil {
+			t.Errorf("read %+v", h)
+		}
+	}
+	if h := ParseHeld(str(`{"plan":{"fingerprint":"f1"},"holds":[{"guard":"G3"}]}`)); h == nil || h.Plan.Fingerprint != "f1" || len(h.Holds) != 1 {
+		t.Errorf("read %+v", h)
+	}
+}

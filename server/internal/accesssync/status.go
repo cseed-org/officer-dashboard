@@ -2,7 +2,6 @@ package accesssync
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"time"
 
@@ -76,16 +75,13 @@ func Index(ctx context.Context, q *store.Queries, svc *Service, now time.Time) (
 	for _, r := range rs {
 		x.revoking[r.Email] = true
 	}
-	if st.HeldPlan != nil {
-		var h HeldPlan
-		if json.Unmarshal([]byte(*st.HeldPlan), &h) == nil && h.Plan != nil {
-			add, remove, _ := h.Plan.Decide(nil)
-			for _, it := range h.Plan.Adds {
-				x.heldAdd[it.Email] = !slices.Contains(add, it.Email)
-			}
-			for _, it := range h.Plan.Removes {
-				x.heldRemove[it.Email] = !slices.Contains(remove, it.Email)
-			}
+	if h := ParseHeld(st.HeldPlan); h != nil {
+		add, remove, _ := h.Plan.Decide(nil)
+		for _, it := range h.Plan.Adds {
+			x.heldAdd[it.Email] = !slices.Contains(add, it.Email)
+		}
+		for _, it := range h.Plan.Removes {
+			x.heldRemove[it.Email] = !slices.Contains(remove, it.Email)
 		}
 	}
 	if p, _ := svc.LastPlan(); p != nil {

@@ -624,24 +624,6 @@ func (s *Service) saveHeld(ctx context.Context, w *store.Queries, st store.Acces
 	return w.PatchAccessSyncState(ctx, patch)
 }
 
-// HeldPlan is what access_sync_state.held_plan stores.
-type HeldPlan struct {
-	Plan  *Plan  `json:"plan"`
-	Holds []Hold `json:"holds"`
-}
-
-// HeldFingerprint reads the fingerprint of a stored held plan ("" for none).
-func HeldFingerprint(raw *string) string {
-	if raw == nil {
-		return ""
-	}
-	var h HeldPlan
-	if json.Unmarshal([]byte(*raw), &h) != nil || h.Plan == nil {
-		return ""
-	}
-	return h.Plan.Fingerprint
-}
-
 func (s *Service) audit(ctx context.Context, w *store.Queries, action, entity string, after any, now int64) error {
 	raw, _ := json.Marshal(after)
 	body := string(raw)
