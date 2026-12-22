@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -466,25 +465,8 @@ func (c *Ctx) requestAttach() error {
 	if rd.Issues.Any() {
 		return validationError(rd.Issues)
 	}
-	fhs := c.R.MultipartForm.File["file"]
-	if len(fhs) == 0 {
-		return badRequest("File required")
-	}
-	fh := fhs[0]
-	mime := strings.ToLower(strings.TrimSpace(strings.SplitN(fh.Header.Get("Content-Type"), ";", 2)[0]))
-	if err := files.ValidateUpload(mime, fh.Size); err != nil {
-		return err
-	}
-	f, err := fh.Open()
+	filename, mime, body, err := c.uploadedFile()
 	if err != nil {
-		return badRequest("File required")
-	}
-	body, err := io.ReadAll(f)
-	f.Close()
-	if err != nil {
-		return badRequest("File required")
-	}
-	if err := files.CheckContent(mime, body); err != nil {
 		return err
 	}
 	at := int64(r.CreatedAt)
@@ -492,7 +474,7 @@ func (c *Ctx) requestAttach() error {
 		at = *r.SubmittedAt
 	}
 	fy, _ := fiscal.YearFor(fiscal.PacificDate(time.UnixMilli(at)), fiscal.DefaultStartMonth)
-	stored, st, err := c.S.storeFile(ctx, files.PutInput{Folder: []string{"Finance", fmt.Sprintf("FY%d", fy), r.ID}, Filename: fh.Filename, MimeType: mime, Body: body})
+	stored, st, err := c.S.storeFile(ctx, files.PutInput{Folder: []string{"Finance", fmt.Sprintf("FY%d", fy), r.ID}, Filename: filename, MimeType: mime, Body: body})
 	if err != nil {
 		return err
 	}
@@ -518,7 +500,7 @@ func (c *Ctx) requestAttach() error {
 		if cur.Status == "closed" || cur.Status == "cancelled" || cur.Status == "denied" {
 			return conflict("Request no longer accepts attachments")
 		}
-		a := store.Attachment{ID: auth.UUID(), RequestID: &id, Kind: kind.V, Filename: fh.Filename, MimeType: mime, SizeBytes: stored.SizeBytes,
+		a := store.Attachment{ID: auth.UUID(), RequestID: &id, Kind: kind.V, Filename: filename, MimeType: mime, SizeBytes: stored.SizeBytes,
 			Storage: stored.Storage, StorageKey: stored.Key, UploadedBy: u.ID, CreatedAt: store.Ms(c.S.nowMs())}
 		if err := w.InsertAttachment(ctx, a); err != nil {
 			return err

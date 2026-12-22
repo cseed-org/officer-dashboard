@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"reflect"
 	"slices"
@@ -795,28 +794,11 @@ func (c *Ctx) designUpload() error {
 	if !slices.Contains(dc.permissions(r).UploadKinds, kind.V) {
 		return forbidden("You cannot add " + kind.V + " files to this request")
 	}
-	fhs := c.R.MultipartForm.File["file"]
-	if len(fhs) == 0 {
-		return badRequest("File required")
-	}
-	fh := fhs[0]
-	mime := strings.ToLower(strings.TrimSpace(strings.SplitN(fh.Header.Get("Content-Type"), ";", 2)[0]))
-	if err := files.ValidateUpload(mime, fh.Size); err != nil {
+	filename, mime, body, err := c.uploadedFile()
+	if err != nil {
 		return err
 	}
-	f, err := fh.Open()
-	if err != nil {
-		return badRequest("File required")
-	}
-	body, err := io.ReadAll(f)
-	f.Close()
-	if err != nil {
-		return badRequest("File required")
-	}
-	if err := files.CheckContent(mime, body); err != nil {
-		return err
-	}
-	name := strings.TrimSpace(fh.Filename)
+	name := strings.TrimSpace(filename)
 	if name == "" || utf8.RuneCountInString(name) > 255 {
 		return badRequest("File name must be 1 to 255 characters")
 	}
