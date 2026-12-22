@@ -1,7 +1,6 @@
 package cfprovision
 
-// Tests for the findings of the PR #125 review (.pane/prompts/review-pr125.md), each
-// starting from the reviewer's repro.
+// Tests for the findings of the PR #125 review, each starting from the reviewer's repro.
 
 import (
 	"context"

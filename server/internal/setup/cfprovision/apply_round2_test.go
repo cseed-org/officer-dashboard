@@ -1,7 +1,7 @@
 package cfprovision
 
 // Tests for the follow-up review of PR #125 at e9154b9 (N-1 to N-6), each starting from
-// the reviewer's probe in .pane/prompts/review-pr125-round2/.
+// the reviewer's probe.
 
 import (
 	"context"
