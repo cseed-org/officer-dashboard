@@ -370,7 +370,10 @@ func (c *Ctx) orgInboundWrite(ctx context.Context, q *store.Queries, e *store.Or
 				return false, badRequest("Only the organizer can remove guests from this invitation")
 			}
 		}
-		if len(next) > len(e.Invitees) {
+		for _, v := range e.Invitees {
+			delete(next, key(v))
+		}
+		if len(next) > 0 { // someone is new
 			if !e.GuestsCanInvite {
 				return false, fail(409, "conflict", "The organizer doesn't let guests add people")
 			}

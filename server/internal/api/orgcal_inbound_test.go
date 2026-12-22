@@ -353,6 +353,10 @@ func TestOrgInboundAgentsAddPeopleOnlyWithSendInvites(t *testing.T) {
 		}},
 	} {
 		f.clear()
+		// The same address in other letters is nobody new, and must not hide someone who is.
+		if !c.patch(map[string]any{"invitees": append(list, map[string]any{"kind": "email", "ref": "Partner@acme.com"})}) {
+			t.Errorf("%s: a listed address counted as new", c.name)
+		}
 		list = append(list, map[string]any{"kind": "user", "ref": c.user})
 		for _, body := range []map[string]any{{"invitees": list}, {"invitees": list, "sendInvites": false}} {
 			if c.patch(body) {
