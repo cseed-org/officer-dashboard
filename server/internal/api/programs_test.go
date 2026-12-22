@@ -101,6 +101,14 @@ func TestProgramTrackEdit(t *testing.T) {
 	if got := e.mustOK(e.do("PATCH", path, map[string]any{"hue": "blue"}, who)).str("track", "name"); got != "Design lab" {
 		t.Errorf("name after a colour change: %q", got)
 	}
+	for _, same := range []map[string]any{{}, {"name": "Design lab ", "hue": "blue"}} {
+		if got := e.mustOK(e.do("PATCH", path, same, who)).str("track", "hue"); got != "blue" {
+			t.Errorf("answer to an edit that changes nothing: hue %q", got)
+		}
+	}
+	if e.scalar(audits, id) != int64(2) {
+		t.Error("an edit that changes nothing was recorded")
+	}
 }
 
 func TestProgramCreateAuditHasNoBefore(t *testing.T) {

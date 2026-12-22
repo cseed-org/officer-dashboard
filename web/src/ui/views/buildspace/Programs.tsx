@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, fieldErrors } from "../../../lib/api/client";
 import { can } from "../../../lib/session";
 import { useApi } from "../../../lib/api/useApi";
@@ -615,10 +615,19 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
   const [added, setAdded] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState("");
+  const [edited, setEdited] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  const last = useRef("");
+  // The form replaces the Edit button that opened it: closed, the focus goes back there.
+  useLayoutEffect(() => {
+    if (!editing) list.current!.querySelector<HTMLElement>(`[data-edit="${last.current}"]`)?.focus();
+    last.current = editing;
+  }, [editing]);
   return (
     <div class="stack">
       <p class="muted small">Programs are grouped by track. A track’s key stays as it was added.</p>
-      <ul class="pg-tracks">
+      {edited && <Notice tone="positive">{edited}</Notice>}
+      <ul class="pg-tracks" ref={list}>
         {tracks.map((t) => (
           <li key={t.id}>
             <PeopleChip hue={asHue(t.hue)}>{t.name}</PeopleChip> <span class="bs-muted">{t.key}</span>{" "}
@@ -628,17 +637,20 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
                 close={() => setEditing("")}
                 saved={(name) => {
                   setEditing("");
-                  setAdded(`${name} saved.`);
+                  setEdited(`${name} saved.`);
                   saved();
                 }}
               />
             ) : (
               <button
                 type="button"
-                class="linkish"
+                class="btn btn--small"
+                data-edit={t.id}
                 aria-label={`Edit the ${t.name} track`}
+                disabled={!!editing}
                 onClick={() => {
                   setAdded("");
+                  setEdited("");
                   setEditing(t.id);
                 }}
               >
@@ -660,6 +672,7 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
           setBusy(true);
           setError("");
           setAdded("");
+          setEdited("");
           try {
             await api("programTrackCreate", { body: { key: String(f.get("key")).trim(), name, hue: String(f.get("hue")) as Hue } });
             form.reset();
@@ -702,20 +715,31 @@ const HueSelect = ({ id, hue }: { id: string; hue?: Hue }) => (
 );
 
 function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => void; saved: (name: string) => void }) {
+  // As it was when the form opened: adding a track reloads the list behind it.
+  const [was] = useState(track);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const typed = useTyped(busy);
+  const first = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => first.current!.focus(), []);
   return (
     <form
+      ref={typed.form}
       class="stack"
-      data-edit-track={track.key}
+      data-edit-track={was.key}
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
         const f = new FormData(e.currentTarget);
+        const name = String(f.get("name")).trim();
+        const hue = String(f.get("hue")) as Hue;
         setBusy(true);
         setError("");
         try {
-          const r = await api("programTrackUpdate", { params: { id: track.id }, body: { name: String(f.get("name")).trim(), hue: String(f.get("hue")) as Hue } });
+          // Only what changed: another officer may have changed the rest.
+          const body = { ...(name !== was.name && { name }), ...(hue !== was.hue && { hue }) };
+          const r = await api("programTrackUpdate", { params: { id: was.id }, body });
+          typed.saved();
           saved(r.track.name);
         } catch (err) {
           setError(errorMessage(err));
@@ -723,12 +747,12 @@ function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => 
         }
       }}
     >
-      <div class="grid-fields">
+      <div class="grid-fields" inert={busy}>
         <Field id="te-name" label="Track name">
-          <input class="input" id="te-name" name="name" required maxLength={200} defaultValue={track.name} />
+          <input ref={first} class="input" id="te-name" name="name" required maxLength={200} defaultValue={was.name} />
         </Field>
         <Field id="te-hue" label="Colour">
-          <HueSelect id="te-hue" hue={asHue(track.hue)} />
+          <HueSelect id="te-hue" hue={asHue(was.hue)} />
         </Field>
       </div>
       {error && <Notice tone="negative">{error}</Notice>}
@@ -736,7 +760,7 @@ function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => 
         <button class="btn btn--small btn--primary" disabled={busy}>
           {busy ? "Saving…" : "Save track"}
         </button>
-        <button type="button" class="btn btn--small" disabled={busy} onClick={close}>
+        <button type="button" class="btn btn--small" disabled={busy} onClick={() => typed.leave(close)}>
           Cancel
         </button>
       </div>

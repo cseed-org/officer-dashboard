@@ -182,7 +182,9 @@ test('programs: the coordinator adds a track and edits its name and colour', asy
   await devLogin(page, 'coordinator');
   const key = `e2e-track-${info.project.name}`;
   const trackName = `E2E track ${info.project.name}`;
-  const exists = (await page.request.get('/api/program-tracks').then((r) => r.json())).tracks.some((t: { key: string }) => t.key === key);
+  const exists = (await page.request.get('/api/program-tracks').then((r) => r.json())).tracks.find((t: { key: string }) => t.key === key);
+  // As a run that stopped halfway may have left it.
+  if (exists) expect((await page.request.patch(`/api/program-tracks/${exists.id}`, { data: { name: trackName, hue: 'teal' } })).status()).toBe(200);
   await page.goto('/buildspace-launchpad?tab=programs');
   await settle(page);
   await page.locator('[data-manage-tracks]').click();
@@ -207,13 +209,18 @@ test('programs: the coordinator adds a track and edits its name and colour', asy
 
   const row = dialog.locator('.pg-tracks li', { hasText: key });
   const form = row.locator('[data-edit-track]');
-  const edit = () => row.getByRole('button', { name: /^Edit the .* track$/ }).click();
+  const editButton = row.getByRole('button', { name: /^Edit the .* track$/ });
+  const edit = async () => {
+    await editButton.click();
+    await expect(form.getByLabel('Track name')).toBeFocused();
+  };
   const save = async (name: string, hue: string) => {
     await form.getByLabel('Track name').fill(name);
     await form.getByLabel('Colour').selectOption(hue);
     await form.getByRole('button', { name: 'Save track' }).click();
     await expect(dialog.getByRole('status').filter({ hasText: `${name} saved.` })).toBeVisible();
     await expect(form).toHaveCount(0);
+    await expect(editButton).toBeFocused();
   };
   await edit();
   await expect(form.getByLabel('Track name')).toHaveValue(trackName);
@@ -226,10 +233,44 @@ test('programs: the coordinator adds a track and edits its name and colour', asy
   await save(`${trackName} renamed`, 'coral');
   await expect(row.locator('[data-hue="coral"]')).toHaveText(`${trackName} renamed`);
   await expect(option(`${trackName} renamed`)).toHaveCount(1);
+
+  // Another officer renames it while the form is open: a change of only the colour keeps their name.
+  await edit();
+  const { id } = (await page.request.get('/api/program-tracks').then((r) => r.json())).tracks.find((t: { key: string }) => t.key === key);
+  const theirs = `${trackName} by someone else`;
+  expect((await page.request.patch(`/api/program-tracks/${id}`, { data: { name: theirs } })).status()).toBe(200);
+  await form.getByLabel('Colour').selectOption('violet');
+  await form.getByRole('button', { name: 'Save track' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: `${theirs} saved.` })).toBeVisible();
+  await expect(row.locator('[data-hue="violet"]')).toHaveText(theirs);
   await edit();
   await save(trackName, 'teal'); // as it was, for the next run
   await expect(option(trackName)).toHaveCount(1);
   expect(errors).toEqual([]);
+});
+
+test('programs: an unsaved track edit asks before it is lost', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await page.goto('/buildspace-launchpad?tab=programs');
+  await settle(page);
+  await page.locator('[data-manage-tracks]').click();
+  const dialog = page.locator('dialog#track-manager');
+  const edits = dialog.getByRole('button', { name: /^Edit the .* track$/ });
+  await expect(edits.first()).toBeVisible();
+  const count = await edits.count();
+  await edits.first().click();
+  await expect(edits).toHaveCount(count - 1);
+  for (const other of await edits.all()) await expect(other).toBeDisabled();
+  const name = dialog.getByLabel('Track name', { exact: true });
+  await name.fill('Typed, not saved');
+  const ask = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  await page.keyboard.press('Escape');
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(name).toHaveValue('Typed, not saved');
+  await dialog.locator('[data-edit-track]').getByRole('button', { name: 'Cancel' }).click();
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(name).toHaveCount(0);
+  await expect(edits.first()).toBeFocused();
 });
 
 test.describe('programs review screenshots', () => {

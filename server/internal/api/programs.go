@@ -107,6 +107,9 @@ func (c *Ctx) programTrackUpdate() error {
 		if err := checkTrack(&v); err != nil {
 			return err
 		}
+		if v == before {
+			return nil
+		}
 		if err := q.UpdateProgramTrack(c.Context(), v); err != nil {
 			return err
 		}

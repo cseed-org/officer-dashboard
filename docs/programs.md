@@ -63,8 +63,8 @@ summary tiles and builder/project actions.
   the next morning) write an exception for that session; **Undo** removes it. Exception writes
   answer with the whole program, which replaces the row in place. Errors show inside the drawer.
 - **Tracks.** Officers with **Organization settings** see **Manage tracks**: add a track with a name, key and colour, or
-  **Edit** the name and colour of one. The key stays, and a track can't be deleted. When two people edit a track, the
-  last save wins, as for programs.
+  **Edit** the name and colour of one. The key stays, and a track can't be deleted. A save sends only what was
+  changed, so two people can edit the name and the colour of a track at once; for the same field the last save wins.
 - A notice on the tab says programs sync to the Weekly Programs Google calendar, which is
   read-only there: changes are made on this tab.
 
