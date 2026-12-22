@@ -205,17 +205,19 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
     setErrors({});
     setBusy(editing ? 'Saving…' : 'Sending…');
     try {
-      const { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: edit }) : await api('designRequestCreate', { body: parsed.data });
+      let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: edit }) : await api('designRequestCreate', { body: parsed.data });
       // Sent: a reload while the files upload must not bring the text back to be sent again.
       if (draftOf) writeDraft(draftOf, null);
       briefLive?.saved(request.brief);
       refsLive?.saved(request.references ?? '');
-      const { responses, ...uploads } = await uploadFiles(files, 'reference', setBusy, (body) => api('designRequestUpload', { params: { id: request.id }, body }));
+      const uploads = await uploadFiles(files, 'reference', setBusy, async (body) => {
+        request = (await api('designRequestUpload', { params: { id: request.id }, body })).request;
+      });
       if (!alive.current) return;
       setClean(f);
       setFiles([]);
       setBusy(null);
-      onDone({ request: responses.at(-1)?.request ?? request, ...uploads });
+      onDone({ request, ...uploads });
     } catch (err) {
       setBusy(null);
       const fe = apiFieldErrors(err);

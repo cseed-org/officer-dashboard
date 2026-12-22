@@ -84,8 +84,7 @@ export function PickedFiles({ files, setFiles, class: cls, icon }: { files: File
 }
 
 /** Uploads one file after the other. A failed one doesn't stop the rest, unless there is no file storage: they would all fail. */
-export async function uploadFiles<T>(files: File[], kind: string, setBusy: (text: string) => void, send: (body: FormData) => Promise<T>) {
-  const responses: T[] = [];
+export async function uploadFiles(files: File[], kind: string, setBusy: (text: string) => void, send: (body: FormData) => Promise<unknown>) {
   let uploadFailed = 0;
   for (const [i, file] of files.entries()) {
     setBusy(`Uploading ${i + 1} of ${files.length}…`);
@@ -93,11 +92,11 @@ export async function uploadFiles<T>(files: File[], kind: string, setBusy: (text
     body.set('kind', kind);
     body.set('file', file);
     try {
-      responses.push(await send(body));
+      await send(body);
     } catch (err) {
-      if (isStorageUnavailable(err)) return { responses, uploadFailed: files.length - i, storageOff: true };
+      if (isStorageUnavailable(err)) return { uploadFailed: files.length - i, storageOff: true };
       uploadFailed++;
     }
   }
-  return { responses, uploadFailed, storageOff: false };
+  return { uploadFailed, storageOff: false };
 }

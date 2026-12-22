@@ -640,7 +640,7 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
     const problems: string[] = [];
     for (const [i, file] of Array.from(list).entries()) {
       if (!(ATTACHMENT_MIME_TYPES as readonly string[]).includes(file.type)) {
-        problems.push(`${file.name}: use PDF, PNG, JPEG, HEIC or WebP`);
+        problems.push(`${file.name}: use PDF, PNG, JPEG, WebP or HEIC`);
         continue;
       }
       if (file.size > ATTACHMENT_MAX_BYTES) {
