@@ -14,7 +14,7 @@ import {
   type DesignStage,
   type UserSummary,
 } from '../../lib/contracts';
-import { DESIGN_LANES, dueText, firstName, fmtDueLong, LANE_LABEL, laneOf, STAGE_LABEL } from '../../lib/design';
+import { confirmDelivery, DESIGN_LANES, dueText, firstName, fmtDueLong, LANE_LABEL, laneOf, STAGE_LABEL } from '../../lib/design';
 import { bytes, fmtDateTime, fmtShort, todayPacific } from '../../lib/format';
 import { href } from '../../lib/routes';
 import { safeUrl } from '../../lib/url';
@@ -392,7 +392,7 @@ function DesignerActions({
   // Past New a card keeps its designer, so "Unassigned + New" moves first, then unassigns.
   const unassignAfterMove = !assignee && current !== '' && stage === 'new' && r.stage !== 'new';
   const apply = () => {
-    if (stage === 'delivered' && stage !== r.stage && !confirm('Deliver without the requester’s approval? This owner override will be recorded in the audit log.')) return;
+    if (stage === 'delivered' && stage !== r.stage && !confirmDelivery()) return;
     const done = [
       assignee !== current ? (assignee ? `Assigned to ${designers.find((d) => d.id === assignee)?.name ?? 'the designer'}` : 'Unassigned') : '',
       stage !== r.stage ? `Moved to ${STAGE_LABEL[stage]}` : '',
