@@ -10,6 +10,7 @@ import { useMemo, useState } from "preact/hooks";
 import type { BuildspaceData, LaunchpadAccount } from "../../../lib/contracts";
 import { api } from "../../../lib/api/client";
 import type { ResponseOf } from "../../../lib/api/client";
+import { copyText } from "../../../lib/clipboard";
 import { Drawer } from "../../components/Drawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
 import { DataTable, type Column } from "../../components/kit";
@@ -19,7 +20,6 @@ import { Toolbar, ToolbarSearch } from "../../components/Toolbar";
 import {
   ACCOUNT_HUE,
   accountLabel,
-  copyText,
   INVITE_STATE_LABEL,
   msDate,
   parseInvites,

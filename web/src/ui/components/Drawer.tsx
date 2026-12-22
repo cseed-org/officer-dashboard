@@ -4,6 +4,7 @@ import { TimezonePendingNotice } from './TimezonePendingNotice';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from './Icon';
 import { LeaveQuestion } from './LeaveQuestion';
+import { copyText } from '../../lib/clipboard';
 import { holdHistory, navigate, useSearch } from '../../lib/nav';
 import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../../lib/records';
 import { useUnsavedEdits } from '../../lib/unsaved';
@@ -145,11 +146,11 @@ export function DrawerPageButtons() {
     );
   }
   const copy = () => {
-    const done = () => {
+    void copyText(new URL(c.href, location.origin).href).then((ok) => {
+      if (!ok) return;
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
-    };
-    navigator.clipboard?.writeText(new URL(c.href, location.origin).href).then(done, () => {});
+    });
   };
   return (
     <>
