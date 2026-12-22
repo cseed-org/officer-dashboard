@@ -190,12 +190,10 @@ func (e *env) started(emails map[string]string) {
 }
 
 func (e *env) heldGuards() []string {
-	raw := e.state().HeldPlan
-	if raw == nil {
+	h := ParseHeld(e.state().HeldPlan)
+	if h == nil {
 		return nil
 	}
-	var h HeldPlan
-	_ = jsonUnmarshal([]byte(*raw), &h)
 	out := []string{}
 	for _, x := range h.Holds {
 		out = append(out, x.Guard)
