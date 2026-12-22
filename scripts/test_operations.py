@@ -356,6 +356,21 @@ class UpdateTests(unittest.TestCase):
         self.poll()
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
 
+    def test_failed_backup_sends_one_alert_with_the_reason(self):
+        real = self.run_command
+        def command(args, env=None, limit=None):
+            output = real(args, env)
+            if args[8:9] == ['run'] and '/app/dashboard-backup' in args:  # with a webhook it would send its own alert too
+                self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg == '-e'], ['DISCORD_WEBHOOK_URL=', 'DISCORD_WEBHOOK_URL_FILE='])
+                if args[-1] == 'backup':
+                    raise subprocess.CalledProcessError(1, args, stderr='private-detail\nBackup backup failed: backup sink returned status 403\n')
+            return output
+        with patch.object(self, 'run_command', command), self.assertRaises(subprocess.CalledProcessError):
+            self.poll()
+        message, = self.alerts
+        self.assertIn('is running. Reason: backup sink returned status 403. Original database retained.', message)
+        self.assertNotIn('private-detail', message)
+
     def test_sidecar_failure_does_not_reject_candidate(self):
         self.failure = 'sidecar'
         with self.assertRaises(RuntimeError):

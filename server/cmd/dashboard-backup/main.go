@@ -190,12 +190,6 @@ func sanitize(err error, journal io.Writer) string {
 	}
 }
 
-func failureMessage(command string, err error) string {
-	return "Backup " + command + " failed: " + sanitize(err, os.Stderr)
-}
-
-func notify(message string) { notifyFor("host.backup.failed", message) }
-
 func notifyFor(id, message string) {
 	fmt.Fprintln(os.Stderr, message)
 	if !discordEnabled(id) {
@@ -270,20 +264,22 @@ func (s *sink) upload(path, kind string, schedule backupcadence.D1) (snapshot, e
 	if err = s.request("/usage", "GET", nil, &u); err != nil {
 		return snapshot{}, err
 	}
-	if schedule.Mode != backupcadence.D1Daily && (u.Bytes+allocation > 350000000 || allocation*history > 450000000) {
-		notifyFor("host.backup.pressure", "Backup storage pressure: falling back to 24 hourly snapshots")
+	pressure := schedule.Mode != backupcadence.D1Daily && (u.Bytes+allocation > 350000000 || allocation*history > 450000000)
+	if pressure {
 		prune["hourly"] = 24
 		if err = s.request("/prune", "POST", prune, &u); err != nil {
 			return snapshot{}, err
 		}
 	}
 	writes := 100 + 20*chunks
+	if u.Bytes+allocation > u.ByteLimit || u.Writes+writes > u.WriteLimit || u.Uploads >= 200 {
+		return snapshot{}, backupBlocked
+	}
+	if pressure {
+		notifyFor("host.backup.pressure", "Backup storage pressure: falling back to 24 hourly snapshots")
+	}
 	if u.Bytes+allocation >= 350000000 || u.Writes+writes+50000 >= 70000 {
 		notifyFor("host.backup.budget", "Backup usage reached 70% of a free-tier limit")
-	}
-	if u.Bytes+allocation > u.ByteLimit || u.Writes+writes > u.WriteLimit || u.Uploads >= 200 {
-		notifyFor("host.backup.blocked", "BACKUP BLOCKED: reservation or daily budget exhausted; operator action required if storage remains full")
-		return snapshot{}, diagnostic("backup budget exhausted; upload skipped")
 	}
 	id := make([]byte, 16)
 	if _, err = rand.Read(id); err != nil {
@@ -1235,10 +1231,10 @@ func loop() error {
 	defer cancel()
 	return runBackupLoop(func() (backupcadence.Settings, bool, error) {
 		return currentBackupSettings(true)
-	}, time.Now, pause, notify)
+	}, time.Now, pause, notifyFor)
 }
 
-func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), clock func() time.Time, wait func(time.Duration) error, alert func(string)) error {
+func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), clock func() time.Time, wait func(time.Duration) error, alert func(id, message string)) error {
 	var lastAlert, retryAt, lastSnapshot, lastRecovery time.Time
 	var lastSettingsAlert, lastOutboxAlert time.Time
 	var prunedFor backupcadence.Drive
@@ -1257,7 +1253,7 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 			}
 			slot := current.D1().Slot(now)
 			if !lastSettingsAlert.Equal(slot) {
-				alert("Cannot read backup settings (" + sanitize(err, os.Stderr) + "). Continuing with the last known or default schedule.")
+				alert("host.backup.failed", "Cannot read backup settings ("+sanitize(err, os.Stderr)+"). Continuing with the last known or default schedule.")
 				lastSettingsAlert = slot
 			}
 		} else {
@@ -1273,7 +1269,7 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 				} else if errors.Is(err, context.Canceled) {
 					return err
 				} else if slot := current.D1().Slot(now); !lastOutboxAlert.Equal(slot) {
-					alert("Cannot evict Drive backups from a previous schedule: " + sanitize(err, os.Stderr))
+					alert("host.backup.failed", "Cannot evict Drive backups from a previous schedule: "+sanitize(err, os.Stderr))
 					lastOutboxAlert = slot
 				}
 			}
@@ -1561,7 +1557,7 @@ func main() {
 			}
 			notifyFor("host.backup.stopped", "Backup "+command+" stopped by shutdown.")
 		} else {
-			notify(failureMessage(command, err))
+			notifyFor(failureMessage(command, err))
 		}
 		os.Exit(1)
 	}

@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"officerdashboard/internal/drivebackup"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -599,7 +600,7 @@ func TestFailedFollowUpIsRetriedHourlyWithoutAnotherSnapshot(t *testing.T) { //n
 						return stop
 					}
 					return nil
-				}, func(message string) { alerts = append(alerts, message) })
+				}, func(_, message string) { alerts = append(alerts, message) })
 			if !errors.Is(err, stop) {
 				t.Fatal(err)
 			}
@@ -620,5 +621,25 @@ func TestFailedFollowUpIsRetriedHourlyWithoutAnotherSnapshot(t *testing.T) { //n
 				t.Errorf("alerts %v, want one for the slot", alerts)
 			}
 		})
+	}
+}
+
+func TestBlockedBackupSendsOneAlert(t *testing.T) {
+	sink, messages := backupRig(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/usage" {
+			fmt.Fprint(w, `{"bytes":450000000,"writes":0,"uploads":0,"byte_limit":450000000,"write_limit":40000}`)
+			return
+		}
+		sink.handler().ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	proc := exec.Command(os.Args[0], "-test.run=^TestBackupSignalHelper$")
+	proc.Env = append(os.Environ(), "BACKUP_SIGNAL_HELPER=1", "BACKUP_SIGNAL_COMMAND=backup", "BACKUP_D1_SCHEDULE=hourly", "BACKUP_SINK_URL="+server.URL)
+	if err := proc.Run(); err == nil {
+		t.Fatal("the backup went on without storage")
+	}
+	if got := messages(); len(got) != 1 || !strings.Contains(got[0], "BACKUP BLOCKED") {
+		t.Fatalf("alerts %q, want one that says the backup is blocked", got)
 	}
 }
