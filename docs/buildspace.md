@@ -64,7 +64,7 @@ Contracts live in both contract files; the contract checker exercises every rout
 }
 ```
 
-The API derives builder and project from `discordId`; caller-supplied person/project IDs cannot override it. Unlinked authors get 400. Only weekly entries are accepted. Identical retries succeed without another entry; reusing a message ID with different content gets 409. Message edits need a deliberate future correction policy, rather than silently rewriting the activity history. Retry network/5xx failures with backoff; surface 400/401/403/409 to the operator. The bot adapter intentionally leaves scheduling, Discord events, command registration and retry persistence to the actual bot integration.
+The API derives builder and project from `discordId`; caller-supplied person/project IDs cannot override it. Unlinked authors get 400. Only weekly entries are accepted, with status `on-track`, `needs-help` or `resolved`; `open` is a 400. Identical retries succeed without another entry; reusing a message ID with different content gets 409. Message edits need a deliberate future correction policy, rather than silently rewriting the activity history. Retry network/5xx failures with backoff; surface 400/401/403/409 to the operator. The bot adapter intentionally leaves scheduling, Discord events, command registration and retry persistence to the actual bot integration.
 
 Manual check-ins use the Add entry tab of a builder or project and share the same timeline. Bot secrets are never sent to the browser. Ingestion tokens can write weekly updates for any registered Discord ID, so scope the token to this bot and keep it out of client-side code.
 

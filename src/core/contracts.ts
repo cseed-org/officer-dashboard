@@ -2375,7 +2375,7 @@ export const BuildspaceResponse = z.object({
 export type BuildspaceData = z.infer<typeof BuildspaceResponse>;
 export const BuildspaceIngest = z.object({
  discordId: DiscordId, externalId: z.string().trim().min(1).max(100), kind: z.literal('weekly'), date: IsoDate,
- body: z.string().trim().min(1).max(10000), status: z.enum(['open','resolved','on-track','needs-help']),
+ body: z.string().trim().min(1).max(10000), status: z.enum(['resolved','on-track','needs-help']),
 });
 
 // Org-wide Google-backed calendar. Date ranges are inclusive for tentative items.
@@ -2426,8 +2426,8 @@ export const OrgEventsResponse = z.object({events: z.array(OrgCalendarEvent), ti
 export const OrgEventResponse = z.object({event: OrgCalendarEvent});
 export const ProgramTrack = z.object({id: Id, key: z.string(), name: z.string(), hue: z.string()});
 export type ProgramTrack = z.infer<typeof ProgramTrack>;
-export const ProgramTrackCreateRequest = z.object({key: z.string().min(1).max(64), name: z.string().min(1).max(200), hue: z.string().min(1).max(30)});
-export const ProgramExceptionWriteRequest = z.object({onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable().optional(), newEndsAt: IsoDateTime.nullable().optional(), newLocation: z.string().nullable().optional()});
+export const ProgramTrackCreateRequest = z.object({key: z.string().trim().regex(/^[a-z0-9-]{1,64}$/), name: z.string().trim().min(1).max(200), hue: z.enum(['blue','amber','teal','coral','violet','green'])});
+export const ProgramExceptionWriteRequest = z.object({onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable().optional(), newEndsAt: IsoDateTime.nullable().optional(), newLocation: z.string().max(500).nullable().optional()});
 export const ProgramException = z.object({programId: Id, onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable(), newEndsAt: IsoDateTime.nullable(), newLocation: z.string().nullable()});
 export type ProgramException = z.infer<typeof ProgramException>;
 export const ProgramWriteRequest = z.object({trackId: Id, name: z.string().trim().min(1).max(200), weekday: z.number().int().min(0).max(6), startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), durationMin: z.number().int().min(1).max(1440), location: z.string().max(500).optional(), startsOn: IsoDate, endsOn: IsoDate, description: z.string().max(10000).optional()});

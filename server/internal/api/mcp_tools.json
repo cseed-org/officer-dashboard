@@ -4538,7 +4538,7 @@
     {
       "name": "log_buildspace_activity",
       "title": "Log Buildspace activity",
-      "description": "Log a Buildspace weekly check-in, mentor note, request, purchase or absence. `visibility` (\"team\", \"mentors\" or \"officers\", the default) decides who sees it in the builder and mentor portals. Returns the week's summary, not the new entry's id; read buildspace_overview for ids.",
+      "description": "Log a Buildspace weekly check-in, mentor note, request, purchase or absence. A request or purchase has status open or resolved; the others have on-track, needs-help or resolved. `visibility` (\"team\", \"mentors\" or \"officers\", the default) decides who sees it in the builder and mentor portals. Returns the week's summary, not the new entry's id; read buildspace_overview for ids.",
       "endpoint": "buildspaceActivityCreate",
       "method": "POST",
       "path": "/api/buildspace-launchpad/activity",

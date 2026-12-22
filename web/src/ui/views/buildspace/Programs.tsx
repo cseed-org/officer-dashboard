@@ -637,7 +637,7 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
           setError("");
           setAdded("");
           try {
-            await api("programTrackCreate", { body: { key: String(f.get("key")).trim(), name, hue: String(f.get("hue")) } });
+            await api("programTrackCreate", { body: { key: String(f.get("key")).trim(), name, hue: String(f.get("hue")) as Hue } });
             form.reset();
             setAdded(`${name} added.`);
             saved();
