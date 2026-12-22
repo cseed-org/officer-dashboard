@@ -22,7 +22,7 @@ Add to `:root` in `web/src/styles/tokens.css`:
 
 Phone rules below use `max-width: 767px` (today's table and people breakpoints are 600 and 640).
 
-## 1. Page header: `PageHead` (`kit.tsx`), `.page-header` (`components.css:27`)
+## 1. Page header: `AppLayout.astro` with `PageActions` (`kit.tsx`), `.page-header` (`components.css:27`)
 
 - `margin-bottom`: 32px → **16px** (phone 12px).
 - Page actions sit in the header row, right aligned, 8px apart. On Requests & Finance this moves
@@ -200,7 +200,7 @@ Form length with sample data: 1,625px today, **609px** here with sections closed
 
 - Shows on hover and on keyboard focus. Hover: `--hover` background, `--text`.
 - Drag: the line fades to 35%, a small label follows the pointer, a 2px `--text` line shows where it lands.
-- Click, Enter or Space opens a menu: Move up, Move down, Duplicate, Delete, then Turn into. (Today a click
+- Click, Enter or Space opens a menu: Add a line below, Move up, Move down, Duplicate, Delete, then Turn into. (Today a click
   adds a line below; typing Enter already does that.) Alt+↑ and Alt+↓ move the line.
 
 **Not in the mock-up, keep working**

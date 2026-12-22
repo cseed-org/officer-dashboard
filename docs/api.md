@@ -472,16 +472,6 @@ default Home layout (five stat tiles, My actions, Recent events, Budget vs actua
 Unknown IDs survive round trips for forward compatibility. Theme and density remain
 in localStorage. All preference writes are audit logged.
 
-Calendar email routes operate only on the signed-in user's collection. Up to five
-addresses are allowed; the sixth returns 409 with “You can save at most 5 calendar
-emails”. SQLite enforces the same limit on inserts and user reassignment. Addresses
-are trimmed, lowercased and unique per user. The first is active automatically;
-selecting another switches atomically, and deleting the active address selects the
-oldest remaining one. A partial unique index prevents multiple active addresses.
-Mutations audit the entire before/after collection. Calendar delivery mode is stored
-on `officer_profiles` as `ics` (default) or `google`; delivery and OAuth belong to the
-officers/onboarding feature.
-
 See "V0.3 officers" below for invites, profiles, onboarding and calendar delivery.
 
 Dashboard ownership: `CurrentUser` and `AdminUser` include `isOwner`, and `GET /api/me` also
