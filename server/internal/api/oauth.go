@@ -445,11 +445,11 @@ func (c *Ctx) oauthAuthorizePost() error {
 	if err != nil {
 		return err
 	}
-	if u == nil {
-		return c.renderConsent(401, map[string]any{"Error": "Your session ended. Connect the app again from your agent."})
-	}
 	if why != "" {
 		return c.renderConsent(403, map[string]any{"Error": why})
+	}
+	if u == nil {
+		return c.renderConsent(401, map[string]any{"Error": "Your session ended. Connect the app again from your agent."})
 	}
 	if c.R.PostForm.Get("decision") != "allow" {
 		return c.redirectBack(a, url.Values{"error": {"access_denied"}, "error_description": {"The officer declined"}})
