@@ -61,8 +61,6 @@ type composeService struct {
 	State    string `json:"State"`
 	Health   string `json:"Health"`
 	ExitCode int    `json:"ExitCode"`
-	Status   string `json:"Status"`
-	Name     string `json:"Name"`
 	Labels   string `json:"Labels"`
 }
 
