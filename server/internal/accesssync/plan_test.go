@@ -439,3 +439,11 @@ func TestParseHeldReadsOnlyAUsablePlan(t *testing.T) {
 		t.Errorf("read %+v", h)
 	}
 }
+
+// Held plans and approvals already stored are compared by this value: it must never change.
+func TestPlanFingerprintIsStable(t *testing.T) {
+	p := &Plan{Adds: []Item{{Email: "a@x.org"}, {Email: "b@x.org"}}, GroupFingerprint: "g1", Preview: true}
+	if got := planFingerprint(p); got != "fe22942915638c78095cfdd453de79f4" {
+		t.Fatalf("fingerprint = %s", got)
+	}
+}

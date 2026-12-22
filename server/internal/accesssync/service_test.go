@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -731,7 +732,7 @@ func TestAnApprovalLastsUntilItsWriteIsVerified(t *testing.T) {
 		e.setEmail("user-leadership", "owner@example.org")
 		for i := range HoldAdditions + 1 {
 			e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- VALUES(?,'New',?,'user-director','link',?,?,?,?)`, "inv-"+itoa(i), "10000000000000090"+itoa(i), "hash-"+itoa(i), e.clock.Add(24*time.Hour).UnixMilli(), "new"+itoa(i)+"@example.org", e.clock.UnixMilli())
+ VALUES(?,'New',?,'user-director','link',?,?,?,?)`, "inv-"+strconv.Itoa(i), "10000000000000090"+strconv.Itoa(i), "hash-"+strconv.Itoa(i), e.clock.Add(24*time.Hour).UnixMilli(), "new"+strconv.Itoa(i)+"@example.org", e.clock.UnixMilli())
 		}
 		_ = e.pass()
 		e.approve()

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -271,7 +272,7 @@ func TestPreviewRefusesTheWrongGroup(t *testing.T) {
 				h = &p.Holds[i]
 			}
 		}
-		if h == nil || h.Approvable || !strings.Contains(h.Reason, g.Name) || !strings.Contains(h.Reason, "("+itoa(len(g.Include))+" entries") {
+		if h == nil || h.Approvable || !strings.Contains(h.Reason, g.Name) || !strings.Contains(h.Reason, "("+strconv.Itoa(len(g.Include))+" entries") {
 			t.Errorf("%s: hold %+v", name, h)
 		}
 		if add, rm, _ := p.Decide(&p.Fingerprint); len(add)+len(rm) != 0 {

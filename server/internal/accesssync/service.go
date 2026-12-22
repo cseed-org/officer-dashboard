@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -377,7 +378,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	}
 	s.unmanagedSeen = unmanaged // only now that their audit rows are saved
 	if len(newUnmanaged) > 0 {
-		s.alert(ctx, "access-sync-unmanaged", itoa(len(newUnmanaged))+" email(s) in the Cloudflare Access group aren't the dashboard's, so it won't remove them. Remove them in Cloudflare by hand if they no longer belong.")
+		s.alert(ctx, "access-sync-unmanaged", strconv.Itoa(len(newUnmanaged))+" email(s) in the Cloudflare Access group aren't the dashboard's, so it won't remove them. Remove them in Cloudflare by hand if they no longer belong.")
 	}
 	s.alertQuick(ctx, quickRemovals)
 	if newMissing > 0 {
@@ -537,7 +538,7 @@ func (s *Service) removed(ctx context.Context, w *store.Queries, email string, m
 
 func (s *Service) alertQuick(ctx context.Context, n int) {
 	if n > 0 {
-		s.alert(ctx, "access-sync-quick-removal", itoa(n)+" email(s) were removed from the Cloudflare Access group within 10 minutes of being added. Check the audit log for who set them.")
+		s.alert(ctx, "access-sync-quick-removal", strconv.Itoa(n)+" email(s) were removed from the Cloudflare Access group within 10 minutes of being added. Check the audit log for who set them.")
 	}
 }
 
@@ -625,9 +626,14 @@ func (s *Service) saveHeld(ctx context.Context, w *store.Queries, st store.Acces
 }
 
 func (s *Service) audit(ctx context.Context, w *store.Queries, action, entity string, after any, now int64) error {
+	return s.auditBy(ctx, w, nil, action, entity, after, now)
+}
+
+// auditBy audits what a person did; actor is their user id, nil for the sync itself.
+func (s *Service) auditBy(ctx context.Context, w *store.Queries, actor *string, action, entity string, after any, now int64) error {
 	raw, _ := json.Marshal(after)
 	body := string(raw)
-	return w.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), Action: action, EntityType: "access_sync", EntityID: &entity, AfterJSON: &body, CreatedAt: store.Ms(now)})
+	return w.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: action, EntityType: "access_sync", EntityID: &entity, AfterJSON: &body, CreatedAt: store.Ms(now)})
 }
 
 // backoffFor is 1 minute, 5, 15, then hourly (plan §6).
@@ -693,7 +699,7 @@ func (s *Service) failed(ctx context.Context, op string, err error) error {
 		}
 	}
 	if failures >= 3 {
-		s.alert(ctx, "access-sync-failing", "The Cloudflare access sync has failed "+itoa(failures)+" times in a row. Changes are saved and go through when it recovers.")
+		s.alert(ctx, "access-sync-failing", "The Cloudflare access sync has failed "+strconv.Itoa(failures)+" times in a row. Changes are saved and go through when it recovers.")
 	}
 	s.mu.Lock()
 	s.retryAt = now.Add(wait)
