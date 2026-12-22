@@ -203,7 +203,8 @@ class LiveClient {
       this.ownSaves.set(key, { text, at });
       return this.notify(record);
     }
-    this.saves.set(key, { user, text: text ?? '', at });
+    // A question an editor has open, or left open when it closed, holds for this read too.
+    this.saves.set(key, { user, text: text ?? '', at, asks: this.saves.get(key)?.asks });
     this.ownSaves.delete(key);
     this.notify(record);
   }
