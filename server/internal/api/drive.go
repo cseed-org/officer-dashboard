@@ -651,7 +651,7 @@ func (c *Ctx) driveDisconnect() error {
 	}
 	body := c.S.driveStatusBody(c.Context(), c.baseURL(), false)
 	if kept {
-		body["error"] = "Google didn’t confirm that this dashboard’s access was removed. Remove it at myaccount.google.com/connections."
+		body["error"] = "Google didn’t confirm that this dashboard’s access was removed. Remove it at myaccount.google.com/connections. That also disconnects the club calendar if it uses the same Google account."
 	}
 	writeJSON(c.W, http.StatusOK, body)
 	return nil

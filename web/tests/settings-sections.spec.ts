@@ -263,7 +263,7 @@ for (const query of ['drive=connected', 'orgGoogle=connected']) {
 test('disconnecting Drive says when Google did not confirm it, and what to do', async ({ page }) => {
   await mockAdvanced(page, 'owner', { overrides: {
     '/api/settings/drive/status': { ...DRIVE, connected: true, email: 'files@example.org', storage: 'drive' },
-    '/api/settings/drive': { ...DRIVE, error: 'Google didn’t confirm that this dashboard’s access was removed. Remove it at myaccount.google.com/connections.' },
+    '/api/settings/drive': { ...DRIVE, error: 'Google didn’t confirm that this dashboard’s access was removed. Remove it at myaccount.google.com/connections. That also disconnects the club calendar if it uses the same Google account.' },
   } });
   await page.goto('/settings#drive');
   const drive = page.locator('[data-drive-panel]');

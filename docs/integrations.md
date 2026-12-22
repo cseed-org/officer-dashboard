@@ -340,8 +340,9 @@ tokens are sealed with the token sealing key (see
 [Token sealing key](configuration.md#token-sealing-key)), like the org calendar's, in
 `drive_google_account`; they never appear in a response, log or audit row. Disconnecting
 revokes the grant at Google. When Google doesn't confirm it, the panel says to remove the
-access at myaccount.google.com/connections. Audit actions: `drive.google_connected`,
-`drive.root_set`, `drive.google_disconnected`, `drive.google_revoke_failed`.
+access at myaccount.google.com/connections, which also disconnects the club calendar if it uses
+the same Google account. Audit actions: `drive.google_connected`, `drive.root_set`,
+`drive.google_disconnected`, `drive.google_revoke_failed`.
 
 ### Alternative: a service account
 
