@@ -269,9 +269,8 @@ export default function OrgSetupPage() {
       return true;
     } catch (e) {
       const raw = fieldErrors(e);
-      // The server names the field schoolEmail (or accessEmail, its older name); here it is "Your school email".
-      const school = raw.schoolEmail ?? raw.accessEmail;
-      const fe: Record<string, string> = school ? { ...raw, signInEmail: school } : raw;
+      // The server names the field schoolEmail; here it is "Your school email".
+      const fe: Record<string, string> = raw.schoolEmail ? { ...raw, signInEmail: raw.schoolEmail } : raw;
       setErrors(fe);
       const bad = ['orgName', 'location', 'clubTimezone', 'signInEmail'].find((k) => fe[k]);
       if (bad) document.getElementById(`org-${bad}`)?.focus();
@@ -297,7 +296,7 @@ export default function OrgSetupPage() {
       show(INVITE);
     } catch (e) {
       const missing = e instanceof ApiCallError && e.code === 'org_setup_incomplete' ? ((e.details as { missing?: string[] } | undefined)?.missing ?? []) : null;
-      if (missing?.includes('schoolEmail') || missing?.includes('signInEmail') || missing?.includes('orgName')) {
+      if (missing?.includes('schoolEmail') || missing?.includes('orgName')) {
         show(0, true);
         setStepError({ text: missing.includes('orgName') ? 'Enter the organization’s name before finishing.' : 'Enter your school email before finishing.' });
       } else if (missing?.includes('teams')) {
