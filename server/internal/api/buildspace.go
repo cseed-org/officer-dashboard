@@ -193,7 +193,7 @@ func (c *Ctx) buildspaceProjectSave() error {
 		return badRequest("Invalid project ID")
 	}
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		b, err := q.Buildspace(c.Context())
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
@@ -315,7 +315,7 @@ func (c *Ctx) buildspacePersonSave() error {
 		return badRequest("Invalid builder ID")
 	}
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		b, err := q.Buildspace(c.Context())
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
@@ -357,10 +357,10 @@ func (c *Ctx) buildspacePersonSave() error {
 					return conflict("Builders cannot move between cohorts")
 				}
 				if old.ProjectID != p.ProjectID {
-					for _, a := range b.Activity {
-						if a.PersonID != nil && *a.PersonID == p.ID {
-							return conflict("Builder has activity; moving projects needs a history migration")
-						}
+					if has, err := q.BuildspacePersonHasActivity(c.Context(), p.ID); err != nil {
+						return err
+					} else if has {
+						return conflict("Builder has activity; moving projects needs a history migration")
 					}
 				}
 			} else if p.DiscordID != nil && old.DiscordID != nil && *p.DiscordID == *old.DiscordID {
@@ -401,10 +401,14 @@ func (c *Ctx) buildspacePersonSave() error {
 
 // reloadPerson returns the saved builder as the register shows it (account fields included).
 func (c *Ctx) reloadPerson(p store.BuildspacePerson) store.BuildspacePerson {
-	if b, err := c.S.db.Read().Buildspace(c.Context()); err == nil {
-		if v := b.Person(p.ID); v != nil {
-			return *v
-		}
+	q := c.S.db.Read()
+	b, err := q.BuildspaceRoster(c.Context())
+	if err != nil {
+		return p
+	}
+	if v := b.Person(p.ID); v != nil {
+		p = *v
+		p.LastActivityDate, _ = q.BuildspacePersonLastActivity(c.Context(), p)
 	}
 	return p
 }
@@ -472,7 +476,7 @@ func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 				return err
 			}
 		}
-		b, err := q.Buildspace(c.Context())
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
@@ -493,14 +497,14 @@ func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 			if a.PersonID == nil {
 				return badRequest("Discord user is not linked to a builder")
 			}
-			for _, old := range b.Activity {
-				if old.ExternalID != nil && *old.ExternalID == *a.ExternalID {
-					if old.PersonID == nil || *old.PersonID != *a.PersonID || old.Body != a.Body || old.Date != a.Date || old.Status != a.Status {
-						return conflict("externalId already used for a different check-in")
-					}
-					a = old
-					return nil
+			old, err := q.BuildspaceActivityByExternalID(c.Context(), *a.ExternalID)
+			if err == nil {
+				if old.PersonID == nil || *old.PersonID != *a.PersonID || old.Body != a.Body || old.Date != a.Date || old.Status != a.Status {
+					return conflict("externalId already used for a different check-in")
 				}
+				return nil
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return err
 			}
 		}
 		// After the replay above: the bot may retry an entry stored before this check.
@@ -575,31 +579,32 @@ func (c *Ctx) buildspaceActivityResolve() error {
 		return err
 	}
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		b, err := q.Buildspace(c.Context())
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
-		for _, a := range b.Activity {
-			if a.ID == c.R.PathValue("id") {
-				if a.Kind != "request" && a.Kind != "purchase" {
-					return badRequest("Only requests can be resolved")
-				}
-				if a.PurchaseID != nil {
-					return badRequest("Resolve linked purchases in Finance")
-				}
-				if a.Status != "open" {
-					return conflict("Only open requests can be resolved")
-				}
-				if err := writableProject(&b, b.Project(a.ProjectID)); err != nil {
-					return err
-				}
-				if err = q.ResolveBuildspaceActivity(c.Context(), a.ID); err != nil {
-					return err
-				}
-				return c.audit(c.Context(), q, "buildspace_launchpad.activity.resolved", "buildspace_launchpad_activity", a.ID, a, map[string]string{"status": "resolved"})
-			}
+		a, err := q.BuildspaceActivityByID(c.Context(), c.R.PathValue("id"))
+		if errors.Is(err, store.ErrNotFound) {
+			return notFoundErr("Activity not found")
+		} else if err != nil {
+			return err
 		}
-		return notFoundErr("Activity not found")
+		if a.Kind != "request" && a.Kind != "purchase" {
+			return badRequest("Only requests can be resolved")
+		}
+		if a.PurchaseID != nil {
+			return badRequest("Resolve linked purchases in Finance")
+		}
+		if a.Status != "open" {
+			return conflict("Only open requests can be resolved")
+		}
+		if err := writableProject(&b, b.Project(a.ProjectID)); err != nil {
+			return err
+		}
+		if err = q.ResolveBuildspaceActivity(c.Context(), a.ID); err != nil {
+			return err
+		}
+		return c.audit(c.Context(), q, "buildspace_launchpad.activity.resolved", "buildspace_launchpad_activity", a.ID, a, map[string]string{"status": "resolved"})
 	})
 	if err != nil {
 		return err

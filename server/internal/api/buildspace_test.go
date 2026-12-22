@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"officerdashboard/internal/store"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -231,4 +232,46 @@ func TestBuildspaceActivityKindAndStatusMatch(t *testing.T) {
 	// The bot may still retry a check-in that was stored before the pair was checked.
 	e.exec(`INSERT INTO buildspace_launchpad_activity(id,project_id,person_id,kind,date,body,status,source,external_id,created_at) VALUES('old-pair','bs-moss','bs-person-01','weekly','2026-10-31','Entry','open','discord','old-pair',1)`)
 	expectStatus(t, "retry of an old entry", e.post("/api/ingest/buildspace-launchpad", with(checkIn, "externalId", "old-pair"), bot), 200)
+}
+
+// Register writes must not read the activity history: a row that cannot be read stands in for it.
+func TestBuildspaceWritesDoNotReadTheHistory(t *testing.T) {
+	e := newEnv(t)
+	officer, director := e.officer(), e.director()
+	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "Bot", "scopes": []string{"ingest:buildspace"}, "expiresInDays": 30}, director))
+	e.exec(`INSERT INTO buildspace_launchpad_activity(id,project_id,person_id,kind,date,body,status,source,created_at) SELECT 'unreadable',project_id,id,'absence','2026-01-01','x','resolved','manual','x' FROM buildspace_launchpad_people WHERE id='bs-person-13'`)
+	const root = "/api/buildspace-launchpad"
+	project := map[string]any{"name": "Empty", "description": "", "track": "Software", "stage": "Building", "links": []string{}, "mentorIds": []string{}}
+	person := map[string]any{"name": "Alex Kim", "projectId": "bs-moss", "joinedOn": "2026-10-05", "discordId": "100000000000000001"}
+	entry := map[string]any{"projectId": "bs-moss", "personId": "bs-person-01", "kind": "weekly", "date": "2026-10-30", "body": "Entry", "status": "on-track"}
+	checkIn := map[string]any{"discordId": "100000000000000001", "externalId": "m-1", "kind": "weekly", "date": "2026-10-31", "body": "Entry", "status": "on-track"}
+	expectStatus(t, "project", e.do("PUT", root+"/projects/empty", project, officer), 200)
+	expectStatus(t, "activity", e.post(root+"/activity", entry, officer), 200)
+	expectStatus(t, "ingest", e.post("/api/ingest/buildspace-launchpad", checkIn, bearer(issued.str("plaintext"))), 200)
+	expectStatus(t, "resolve", e.post(root+"/activity/bs-a2/resolve", nil, officer), 200)
+	expectStatus(t, "resolve a missing entry", e.post(root+"/activity/missing/resolve", nil, officer), 404)
+	expectStatus(t, "builder", e.do("PUT", root+"/people/new-builder", with(person, "projectId", "empty", "discordId", nil), officer), 200)
+	expectStatus(t, "mentor invite", e.post(root+"/mentors/bs-mentor-jordan/invite", map[string]any{"method": "link"}, director), 200)
+	expectStatus(t, "auto-assign preview", e.post(root+"/cohorts/cohort-fall-2026/auto-assign/preview", nil, director), 200)
+	expectStatus(t, "archive", e.post(root+"/people/new-builder/archive", nil, officer), 200)
+	expectStatus(t, "restore", e.post(root+"/people/new-builder/restore", nil, officer), 200)
+	expectStatus(t, "delete a builder with history", e.do("DELETE", root+"/people/bs-person-01", nil, director), 409)
+	expectStatus(t, "delete a builder", e.do("DELETE", root+"/people/new-builder", nil, director), 200)
+	expectStatus(t, "delete a project", e.do("DELETE", root+"/projects/empty", nil, director), 200)
+
+	// The answers stay those of the register.
+	saved := e.mustOK(e.do("PUT", root+"/people/bs-person-01", person, officer))
+	settings := e.mustOK(e.do("PUT", root+"/mentors/bs-mentor-jordan/settings", map[string]any{"available": false, "maxProjects": 4}, director))
+	register := e.mustOK(e.get(root, officer))
+	for list, got := range map[string]any{"people": saved.at("person"), "mentors": settings.at("mentor")} {
+		row, _ := got.(map[string]any)
+		for _, v := range register.list(list) {
+			if v := v.(map[string]any); v["id"] == row["id"] && reflect.DeepEqual(v, row) {
+				got = nil
+			}
+		}
+		if got != nil {
+			t.Errorf("%s: %v differs from the register", list, got)
+		}
+	}
 }
