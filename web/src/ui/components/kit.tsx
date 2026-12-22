@@ -97,16 +97,6 @@ export function Progress({ value, hue, label }: { value: number | null; hue: Hue
   );
 }
 
-/** A thin rate meter: 0..1 (values above 1 are drawn full and toned negative). */
-export function Meter({ value, label, tone = 'info', max = 1, hue }: { value: number | null; label: string; tone?: Tone; max?: number; hue?: Hue }) {
-  const v = value === null ? 0 : Math.max(0, Math.min(value / max, 1));
-  return (
-    <span class="meter" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value === null ? undefined : Math.round(value * 100)} aria-valuetext={value === null ? 'no data' : pct(value)}>
-      <span class={`meter-fill meter-fill--${tone}`} data-hue={hue} style={{ width: `${v * 100}%` }} />
-    </span>
-  );
-}
-
 export interface Column<T> {
   key: string;
   label: ComponentChildren;
