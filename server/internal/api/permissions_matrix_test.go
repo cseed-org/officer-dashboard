@@ -36,6 +36,7 @@ PATCH /api/officers/missing
 PATCH /api/members/missing
 POST /api/members/missing/remove
 POST /api/members/missing/restore
+GET /api/members/missing/delete-preview
 POST /api/members/missing/delete
 POST /api/people/merges/missing/undo
 GET /api/members/export
@@ -51,6 +52,9 @@ DELETE /api/subteams/missing
 `},
 		{auth.OrganizationSettings, `
 PUT /api/club/settings
+PUT /api/club/link-icons/notion
+POST /api/club/welcome-pictures
+PUT /api/club/welcome-pictures
 POST /api/program-tracks
 PUT /api/buildspace-launchpad/schedule
 PUT /api/buildspace/schedule
@@ -114,6 +118,8 @@ POST /api/settings/luma/test
 POST /api/settings/luma/webhook
 GET /api/settings/officer-calendars
 POST /api/settings/officer-calendars/missing/repair
+GET /api/admin/agents
+DELETE /api/admin/agents/missing
 `},
 		{auth.ApproveSignInChanges, `
 GET /api/admin/access-sync

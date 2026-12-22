@@ -161,6 +161,7 @@ func TestLumaFreeTemplateAndRefresh(t *testing.T) {
 	if d := e.mustOK(e.get("/api/events/"+none, officer)); d.at("event", "luma", "noLuma") != true || d.at("event", "luma", "registered") != nil {
 		t.Fatalf("no luma detail %s", d.Raw)
 	}
+	e.mustOK(e.do("PATCH", "/api/events/"+none, map[string]any{"noLuma": false}, officer)) // only a new event needs its link
 	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Free event", "startsAt": starts, "lumaUrl": "https://lu.ma/free-event"}, officer)).str("event", "id")
 	r = e.mustOK(e.post("/api/events/"+id+"/luma/refresh", nil, officer))
 	if r.num("luma", "registered") != 10 || r.num("luma", "capacity") != 40 || r.str("luma", "registration") != "open" || r.str("luma", "phase") != "upcoming" {

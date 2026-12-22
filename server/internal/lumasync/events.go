@@ -40,22 +40,12 @@ type GuestCounts struct {
 	CheckedIn  int `json:"checkedIn"`
 }
 
-// SaveCheck is what the events code knows about an event being saved.
-type SaveCheck struct {
-	Create  bool
-	NoLuma  *bool  // nil: unchanged
-	LumaURL string // the link in effect after the save
-}
-
-// CheckSave returns a problem with the save, for the lumaUrl field, or "". On Free a new
-// event needs its Luma link unless it is No Luma.
-func (s *Service) CheckSave(ctx context.Context, q *store.Queries, eventID string, in SaveCheck) (string, error) {
+// CheckNew returns a problem with a new event, for the lumaUrl field, or "". On Free it needs its
+// Luma link unless it is No Luma.
+func (s *Service) CheckNew(ctx context.Context, q *store.Queries, noLuma bool, lumaURL string) (string, error) {
 	plan, err := s.planOf(ctx, q)
-	if err != nil || plan != PlanFree || !in.Create || in.LumaURL != "" {
+	if err != nil || plan != PlanFree || noLuma || lumaURL != "" {
 		return "", err
-	}
-	if in.NoLuma != nil && *in.NoLuma {
-		return "", nil
 	}
 	return "Paste the event's Luma link, or choose No Luma", nil
 }
@@ -180,24 +170,6 @@ func linkOf(ctx context.Context, q *store.Queries, eventID string) (link, error)
 	return l, err
 }
 
-// NoLuma reports the events that chose No Luma, for the list.
-func (s *Service) NoLuma(ctx context.Context, q *store.Queries) (map[string]bool, error) {
-	rows, err := q.Conn().QueryContext(ctx, `SELECT event_id FROM luma_links WHERE no_luma = 1`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out[id] = true
-	}
-	return out, rows.Err()
-}
-
 // View is the event's Luma block.
 func (s *Service) View(ctx context.Context, q *store.Queries, e *store.Event) (*View, error) {
 	plan, err := s.planOf(ctx, q)
@@ -222,6 +194,9 @@ func (s *Service) View(ctx context.Context, q *store.Queries, e *store.Event) (*
 	}
 	if plan == PlanNone || l.noLuma {
 		return v, nil
+	}
+	if c := s.cover(e.ID); plan == PlanPlus && l.syncError == nil && !l.pending && wantsPush(e, l) && c.problem != "" && e.CoverUpdatedAt != nil && c.at == *e.CoverUpdatedAt {
+		v.SyncError = &c.problem
 	}
 	var reg, phaseStart, phaseEnd, lastErr, guestsErr sql.NullString
 	var registered, capacity, approval sql.NullInt64

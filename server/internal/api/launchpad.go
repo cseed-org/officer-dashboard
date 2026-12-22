@@ -453,7 +453,7 @@ func (c *Ctx) launchpadAccountResend() error {
 	if c.Agent == "" {
 		link = launchpadLink{AccountID: it.account.ID, Email: it.account.Email, URL: c.launchpadJoinURL(it.token)}
 	}
-	writeJSON(c.W, 200, map[string]any{"account": it.account, "link": link})
+	writeJSON(c.W, 200, map[string]any{"account": it.account, "link": link, "emailConfigured": c.S.cfg.Mailer != nil})
 	return nil
 }
 
@@ -542,7 +542,7 @@ func (c *Ctx) launchpadMentorInvite() error {
 		if err != nil {
 			return err
 		}
-		b, err := q.Buildspace(c.Context())
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
@@ -611,7 +611,7 @@ func (c *Ctx) launchpadMentorSettings() error {
 		if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
 			return err
 		}
-		b, err := q.Buildspace(c.Context())
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
@@ -628,11 +628,9 @@ func (c *Ctx) launchpadMentorSettings() error {
 		if err := q.SaveLaunchpadMentorSettings(c.Context(), contactID, available.V, cap, c.S.nowMs()); err != nil {
 			return err
 		}
-		if b, err = q.Buildspace(c.Context()); err != nil {
-			return err
-		}
 		b.MarkExpired(c.S.nowMs())
-		out = *b.Mentor(contactID)
+		m.Available, m.MaxProjects = available.V, cap
+		out = *m
 		return c.audit(c.Context(), q, "buildspace_launchpad.mentor.settings_saved", "contact", contactID, before, map[string]any{"available": out.Available, "maxProjects": out.MaxProjects})
 	})
 	if err != nil {
@@ -749,7 +747,7 @@ func planAutoAssign(b *store.Buildspace, cohortID string, intn func(int) int) ([
 
 // liveCohort reads the register and the path's cohort, refusing a missing or archived one.
 func liveCohort(ctx context.Context, q *store.Queries, id string) (store.Buildspace, error) {
-	b, err := q.Buildspace(ctx)
+	b, err := q.BuildspaceRoster(ctx)
 	if err != nil {
 		return b, err
 	}
@@ -838,7 +836,7 @@ func (c *Ctx) launchpadAutoAssign() error {
 	return nil
 }
 
-// registerWrite runs fn with the whole register in a write transaction.
+// registerWrite runs fn with the register, without its activity, in a write transaction.
 func (c *Ctx) registerWrite(requiresManage bool, fn func(q *store.Queries, b *store.Buildspace) error) error {
 	var err error
 	if requiresManage {
@@ -858,7 +856,7 @@ func (c *Ctx) registerWrite(requiresManage bool, fn func(q *store.Queries, b *st
 				return err
 			}
 		}
-		b, err := q.Buildspace(c.Context())
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
@@ -952,15 +950,13 @@ func (c *Ctx) launchpadProjectDelete() error {
 		if err := activeCohort(b, p.CohortID); err != nil {
 			return err
 		}
-		for _, v := range b.People {
-			if v.ProjectID == p.ID {
-				return conflict("This project still has builders; delete or archive it instead")
-			}
+		if p.BuilderCount > 0 {
+			return conflict("This project still has builders; delete or archive it instead")
 		}
-		for _, a := range b.Activity {
-			if a.ProjectID == p.ID {
-				return conflict("This project has history; archive it instead")
-			}
+		if has, err := q.BuildspaceProjectHasActivity(c.Context(), p.ID); err != nil {
+			return err
+		} else if has {
+			return conflict("This project has history; archive it instead")
 		}
 		if err := q.DeleteBuildspaceProject(c.Context(), p.ID); err != nil {
 			return err
@@ -1025,10 +1021,8 @@ func (c *Ctx) launchpadPersonDelete() error {
 		if err := activeCohort(b, p.CohortID); err != nil {
 			return err
 		}
-		for _, a := range b.Activity {
-			if a.PersonID != nil && *a.PersonID == p.ID {
-				return conflict("This builder has history; archive them instead")
-			}
+		if p.HasActivity {
+			return conflict("This builder has history; archive them instead")
 		}
 		if p.AccountID != nil {
 			if err := q.DeleteLaunchpadAccount(c.Context(), *p.AccountID); err != nil {
