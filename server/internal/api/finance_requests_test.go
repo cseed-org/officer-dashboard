@@ -416,7 +416,15 @@ func TestADraftYouCannotOpenAnswersLikeAMissingRequest(t *testing.T) {
 		}
 		expectStatus(t, what+" as an approver", e.do(c.method, "/api/requests/"+id+c.path, c.body, director), c.director)
 	}
+	link := "/api/attachments/" + e.mustOK(e.do("POST", "/api/requests/"+id+"/attachments", file, e.officer())).str("attachment", "id")
+	hidden, missing := e.get(link, other), e.get("/api/attachments/nope", other)
+	if hidden.Status != 404 || string(hidden.Raw) != string(missing.Raw) {
+		t.Errorf("a draft's file: %d %s, want the 404 of a missing one: %s", hidden.Status, hidden.Raw, missing.Raw)
+	}
+	expectStatus(t, "the requester opens a draft's file", e.get(link, e.officer()), 200)
+	expectStatus(t, "an approver opens a draft's file", e.get(link, director), 200)
 	e.mustOK(e.post("/api/requests/"+id+"/submit", nil, e.officer()))
+	expectStatus(t, "another officer opens a submitted request's file", e.get(link, other), 403)
 	expectStatus(t, "another officer edits a submitted request", e.do("PATCH", "/api/requests/"+id, map[string]any{"title": "x"}, other), 403)
 }
 

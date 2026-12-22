@@ -558,15 +558,18 @@ func (c *Ctx) attachmentDownload() error {
 	if err != nil {
 		return err
 	}
-	requesterID := ""
+	requesterID, draft := "", false
 	if a.RequestID != nil {
 		r, err := q.RequestByID(ctx, *a.RequestID)
 		if err != nil {
 			return err
 		}
-		requesterID = r.RequesterID
+		requesterID, draft = r.RequesterID, r.Status == "draft"
 	}
 	if !canOpenReceipt(u, c.has(auth.ApprovePurchases), a.UploadedBy, requesterID) {
+		if draft {
+			return store.ErrNotFound
+		}
 		return forbidden("Only the uploader, requester or a purchase approver may open receipts")
 	}
 	// Drive receipts are streamed through here too, after the check above: nobody needs

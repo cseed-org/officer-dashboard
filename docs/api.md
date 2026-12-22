@@ -417,8 +417,8 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   `unrestrictedEndingCents`; `releasesCents` is informational and is not subtracted a
   second time from the combined fund roll-forward.
 - `GET /api/attachments/:id` streams the receipt's bytes, from Drive or local disk, for the
-  uploader, the request's requester and `approve_purchases` only (403 for other officers, and Drive is
-  not called). For other officers, `PurchaseRequestDetail.attachments[].url` is `null` (the
+  uploader, the request's requester and `approve_purchases` only (403 for other officers, or 404 on a draft
+  they can't open; Drive is not called). For other officers, `PurchaseRequestDetail.attachments[].url` is `null` (the
   metadata stays visible). `url` is always `/api/attachments/:id` and `DesignFile.url`
   always `/api/design-files/:id`: no Drive link is ever returned. Uploads answer 503
   `not_configured` when no Google account is connected for Drive (or its access was revoked),
