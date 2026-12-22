@@ -24,9 +24,7 @@ export default function PortalApp() {
   return (
     <div class="portal" data-portal={m.account.kind}>
       <PortalHeader me={m} />
-      {m.account.status === "disabled" ? (
-        <ErrorState title="Your Launchpad access is off" error={new Error("An officer has disabled this account. Ask them if you think that’s a mistake.")} />
-      ) : m.account.kind === "mentor" ? (
+      {m.account.kind === "mentor" ? (
         <MentorHome me={m} />
       ) : (
         <BuilderHome me={m} refreshMe={me.reload} />

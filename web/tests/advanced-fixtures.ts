@@ -54,7 +54,7 @@ export const CONNECTIONS = {
 
 export const ACCESS_SYNC = {
   configured: false, groupId: null, groupName: null, started: false, paused: false, pausedReason: null, lastSuccessAt: null, lastError: null,
-  failures: 0, failingSince: null, failing: false, drift: false, plan: null, plannedAt: null, held: null, revocations: [], revokeRefusedAt: null,
+  failures: 0, failingSince: null, failing: false, drift: false, plan: null, plannedAt: null, held: null, revocations: [],
   token: null, noAccessEmail: 2, inviteGrants: [], canManage: true, takeOver: null,
 };
 

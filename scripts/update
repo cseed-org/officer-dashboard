@@ -69,12 +69,16 @@ def print(*values, **options):
         pass  # a closed terminal must not turn a finished step into a failed one
 
 
+def compose_command(deploy=Path()):
+    return ['docker', 'compose', '--env-file', str(deploy / '.env'), '--env-file', str(deploy / 'prod-image.env'),
+            '-f', str(deploy / 'compose.cloudflare.yml')]
+
+
 def discord_enabled(message_id):
     # The read-only helper uses the backup service's existing shared database.
     # A stopped container, old image, timeout or unreadable DB must fail open.
     try:
-        result = subprocess.run(['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env',
-            '-f', 'compose.cloudflare.yml', 'exec', '-T', 'backup', '/app/dashboard-backup',
+        result = subprocess.run(compose_command() + ['exec', '-T', 'backup', '/app/dashboard-backup',
             'discord-setting', message_id], capture_output=True, text=True, timeout=8)
         return result.returncode != 0 or json.loads(result.stdout).get('enabled') is not False
     except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
@@ -158,6 +162,8 @@ SAFE_CHECKPOINT = 'officerdashboard.checkpoint'  # server/Dockerfile: 1.0.0 and 
 CHECKPOINT_VERSION = '1'  # checkpointVersion in server/cmd/dashboard-backup
 UPDATE_TOOL = 'officerdashboard.update-tool'  # server/Dockerfile: cleanup keeps what it cannot attribute, and sink-check
 UPDATE_TOOL_VERSION = '1'  # updateToolVersion in server/cmd/dashboard-backup
+LOOP_LABEL = 'officerdashboard.backup-loop'  # server/Dockerfile: 1.2.2 and older lack it, and do not say LOOP_STARTED
+LOOP_STARTED = 'Backup loop started.'  # loopStarted in server/cmd/dashboard-backup
 # unownedCheckpoint in server/cmd/dashboard-backup
 UNOWNED_CHECKPOINT = 'an earlier copy of the database, .update-before.db, could not be matched to the update that saved it; it was kept'
 
@@ -426,7 +432,7 @@ def main():
         failed = []
         if not notify('TEST: Host updater alert delivery test.', settings, 'host.test.update'):
             failed.append('host updater')
-        compose = ['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env', '-f', 'compose.cloudflare.yml', 'exec', '-T']
+        compose = compose_command() + ['exec', '-T']
         for service, binary in [('dashboard', '/app/dashboard'), ('backup', '/app/dashboard-backup')]:
             result = subprocess.run(compose + [service, binary, 'verify-discord'], capture_output=True,
                                     text=True, errors='replace')
@@ -462,7 +468,7 @@ def main():
         if not state.exists():
             raise ValueError('initialize prod-image.env with the currently running immutable image')
         previous = dotenv(state).get('DASHBOARD_IMAGE', '')
-        if not re.fullmatch(r'[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}', previous):
+        if not PINNED.fullmatch(previous):
             raise ValueError('previous image must be pinned by digest')
         image_name = repository(previous)
         if args.image:
@@ -485,7 +491,7 @@ def main():
                 raise
             if [times.pop(key) for key in ('registry', message) if key in times]:
                 save_alert_times(alerts, times)
-        if not re.fullmatch(r'[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}', candidate):
+        if not PINNED.fullmatch(candidate):
             raise ValueError('candidate must be pinned by digest')
         # Before any early return, so that approving another image always ends the wait.
         waiting = deploy / 'update-retry.json'
@@ -500,7 +506,7 @@ def main():
             print(f'The approved image failed to update {failures} times in a row. Next try in {left / 3600:.1f} h at the earliest; '
                   'scripts/update --retry tries at once.', file=sys.stderr)
             return
-        base = ['docker', 'compose', '--env-file', str(deploy / '.env'), '--env-file', str(state), '-f', str(deploy / 'compose.cloudflare.yml')]
+        base = compose_command(deploy)
         # A stop request: SIGTERM from systemd, at the time limit of the service or when the host
         # shuts down, SIGHUP from a lost SSH connection, or Ctrl-C. It ends the running step, and
         # with it the update; the recovery follows if something was stopped. The commit and the
@@ -547,6 +553,23 @@ def main():
                 except subprocess.CalledProcessError:
                     time.sleep(2)
             raise RuntimeError('health check failed')
+        def start_backups():
+            """Starts the new version's backup service and waits up to a minute until it says that its
+            loop runs. An older image does not say so. The container must run without a restart."""
+            compose('up', '-d', '--no-deps', 'backup', image=candidate)
+            for _ in range(30):
+                try:
+                    if LOOP_STARTED in compose('logs', '--no-log-prefix', 'backup', image=candidate).splitlines():
+                        break
+                except subprocess.CalledProcessError:
+                    pass
+                time.sleep(2)
+            else:
+                if run(['docker', 'image', 'inspect', candidate, '--format', '{{index .Config.Labels "' + LOOP_LABEL + '"}}']) == '1':
+                    raise RuntimeError('the backup loop did not start')
+            container = compose('ps', '-q', 'backup', image=candidate)
+            if run(['docker', 'inspect', container, '--format', '{{.State.Status}} {{.RestartCount}}']) != 'running 0':
+                raise RuntimeError('the backup service does not keep running')
         # The previous image must include the backup client; bootstrap upgrades are manual.
         stopped = swapped = saving = checkpoint = candidate_owned = False
         # The recovery marker, completed with the maintenance image below. The checkpoint records
@@ -613,9 +636,6 @@ def main():
             except Exception:
                 candidate_owned = stop_requested_at is None
                 raise
-            compose('up', '-d', '--no-deps', 'backup', image=candidate)
-            protected = True
-            persist(state, 'DASHBOARD_IMAGE=' + candidate + '\n')
         except Exception as error:
             protected = True
             survivors = stop_containers()  # the recovery needs the backup lock
@@ -667,8 +687,25 @@ def main():
                 else:
                     notify(message + retry_note, settings, 'host.update.failed')
             raise
-        # The update is committed. Cleanup failure must not initiate a rollback after
-        # its checkpoint may already have been removed.
+        # Healthy, so it stays: a rollback would now discard what was saved in the new version. The
+        # marker stays until the pin is written and the backup loop runs, or an alert was delivered.
+        protected = pinned = backups = True
+        try:
+            persist(state, 'DASHBOARD_IMAGE=' + candidate + '\n')
+        except Exception:
+            pinned = False
+        try:
+            start_backups()
+        except Exception:
+            backups = False
+        no_backups = '' if backups else ' Its backup service did not start, so no backups are taken.'
+        if not pinned:
+            notify(f'Production update to {candidate_version} is live and stays, but prod-image.env could not be written.{no_backups} '
+                   'Operator recovery required: follow the update recovery runbook, and do not roll back.', settings, 'host.update.failed')
+            raise SystemExit(1)
+        if not backups and notify(f'Production update to {candidate_version} is live and stays.{no_backups} See "When an update fails" in the update guide.',
+                                  settings, 'host.backup.failed') is not True:
+            raise SystemExit(1)
         try:
             clear_transaction(marker)
             rejected.unlink(missing_ok=True)
@@ -676,6 +713,9 @@ def main():
         except Exception:
             notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
         forget_failures(waiting)
+        if not backups:
+            stop_containers()
+            raise SystemExit(1)
         notify('Production update succeeded: ' + candidate_version + stop_containers(), settings, 'host.update.success')
 
 if __name__ == '__main__':

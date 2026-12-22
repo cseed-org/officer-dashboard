@@ -850,7 +850,7 @@ func (c *Ctx) registerWrite(requiresManage bool, fn func(q *store.Queries, b *st
 	if requiresManage {
 		directorWriteHook()
 	}
-	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err = c.officerWrite(func(q *store.Queries) error {
 		if requiresManage {
 			if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
 				return err

@@ -93,11 +93,8 @@ func TestUserOwnedTokenVerifiesThroughTheUserCall(t *testing.T) {
 
 func TestClientErrorsNameTheStatusAndNothingElse(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Query().Get("case") {
-		default:
-			w.WriteHeader(403)
-			w.Write([]byte(`{"success":false,"errors":[{"message":"token secret-echo for jo@x.org"}]}`))
-		}
+		w.WriteHeader(403)
+		_, _ = w.Write([]byte(`{"success":false,"errors":[{"message":"token secret-echo for jo@x.org"}]}`))
 	}))
 	defer srv.Close()
 	tok := secretToken()

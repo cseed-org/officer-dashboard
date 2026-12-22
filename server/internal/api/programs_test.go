@@ -72,6 +72,45 @@ func TestProgramTrackIsChecked(t *testing.T) {
 	expectStatus(t, "program on an old track", e.post("/api/programs", with(weeklyProgram, "trackId", "old"), who), 200)
 }
 
+// 08-programs-017: a track's name and colour can be corrected, its key cannot.
+func TestProgramTrackEdit(t *testing.T) {
+	e := newEnv(t)
+	who := e.director()
+	id := e.mustOK(e.post("/api/program-tracks", map[string]any{"key": "design-lab", "name": "Desing lab", "hue": "teal"}, who)).str("track", "id")
+	path := "/api/program-tracks/" + id
+	edit := map[string]any{"name": " Design lab ", "hue": "coral"}
+	expectStatus(t, "without the permission", e.do("PATCH", path, edit, e.officer()), 403)
+	expectStatus(t, "blank name", e.do("PATCH", path, with(edit, "name", "  "), who), 400)
+	expectStatus(t, "unknown colour", e.do("PATCH", path, with(edit, "hue", "zzz"), who), 400)
+	expectStatus(t, "key", e.do("PATCH", path, with(edit, "key", "design-lab"), who), 400)
+	expectStatus(t, "unknown track", e.do("PATCH", "/api/program-tracks/missing", edit, who), 404)
+	const audits = `SELECT count(*) FROM audit_log WHERE action='program_track.updated' AND entity_id=?`
+	if e.scalar(audits, id) != int64(0) {
+		t.Error("a refused edit was recorded")
+	}
+	r := e.mustOK(e.do("PATCH", path, edit, who))
+	if r.str("track", "name") != "Design lab" || r.str("track", "hue") != "coral" || r.str("track", "key") != "design-lab" {
+		t.Errorf("answer %s", r.Raw)
+	}
+	if e.scalar(`SELECT key||'/'||name||'/'||hue FROM program_tracks WHERE id=?`, id) != "design-lab/Design lab/coral" {
+		t.Error("not stored")
+	}
+	if e.scalar(audits+` AND before_json LIKE '%"Desing lab"%' AND after_json LIKE '%"Design lab"%'`, id) != int64(1) {
+		t.Error("want one entry with the old and the new name")
+	}
+	if got := e.mustOK(e.do("PATCH", path, map[string]any{"hue": "blue"}, who)).str("track", "name"); got != "Design lab" {
+		t.Errorf("name after a colour change: %q", got)
+	}
+	for _, same := range []map[string]any{{}, {"name": "Design lab ", "hue": "blue"}} {
+		if got := e.mustOK(e.do("PATCH", path, same, who)).str("track", "hue"); got != "blue" {
+			t.Errorf("answer to an edit that changes nothing: hue %q", got)
+		}
+	}
+	if e.scalar(audits, id) != int64(2) {
+		t.Error("an edit that changes nothing was recorded")
+	}
+}
+
 func TestProgramCreateAuditHasNoBefore(t *testing.T) {
 	e := newEnv(t)
 	who := e.officer()

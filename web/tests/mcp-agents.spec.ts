@@ -570,7 +570,7 @@ async function sweep(baseURL: string, api: APIRequestContext, token: string, rol
   await call('finance_summary');
   await call('finance_report', { report: role === 'officer' ? 'fund-balances' : 'trial-balance' });
   const budgets = await call('get_budgets');
-  await call('set_budgets', { body: { fiscalYear: budgets.json?.fiscalYear ?? 2027, lines: (budgets.json?.lines ?? []).map((l: any) => ({ accountId: l.account.id, fundId: l.fund?.id ?? null, amountCents: l.amountCents, notes: l.notes ?? '' })) } });
+  await call('set_budgets', { body: { fiscalYear: budgets.json?.fiscalYear ?? 2027, version: budgets.json?.version, lines: (budgets.json?.lines ?? []).map((l: any) => ({ accountId: l.account.id, fundId: l.fund?.id ?? null, amountCents: l.amountCents, notes: l.notes ?? '' })) } });
   const periods = await call('list_fiscal_periods', {});
   await call('create_fiscal_periods', { body: { fiscalYear: 2031 + fiscalYearOffset } }, /already has fiscal periods/);
   const open = periods.json?.periods?.find?.((p: any) => !p.closedAt && p.status !== 'closed');

@@ -71,10 +71,9 @@ type EventRef struct {
 
 // Stored describes a stored file.
 type Stored struct {
-	Storage     string // "drive" | "local"
-	Key         string
-	WebViewLink string // always "": files are opened through the dashboard, never by a Drive link
-	SizeBytes   int64
+	Storage   string // "drive" | "local"
+	Key       string
+	SizeBytes int64
 }
 
 // File is a downloaded file.

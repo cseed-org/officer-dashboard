@@ -9,9 +9,6 @@ export type Role = (typeof ROLES)[number];
 export const ACCOUNT_TYPES = ['asset', 'liability', 'net_asset', 'revenue', 'expense'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
-export const NORMAL_BALANCES = ['debit', 'credit'] as const;
-export type NormalBalance = (typeof NORMAL_BALANCES)[number];
-
 /** Form 990 parts an account can map to: VIII revenue, IX functional expenses, X balance sheet. */
 export const FORM990_PARTS = ['VIII', 'IX', 'X'] as const;
 export type Form990Part = (typeof FORM990_PARTS)[number];
@@ -44,40 +41,17 @@ export const PURCHASE_STATUSES = [
 export type PurchaseStatus = (typeof PURCHASE_STATUSES)[number];
 
 export const APPROVAL_DECISIONS = ['approved', 'denied'] as const;
-export type ApprovalDecision = (typeof APPROVAL_DECISIONS)[number];
 
 export const ATTACHMENT_KINDS = ['receipt', 'invoice', 'quote', 'other'] as const;
 export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 
 export const STORAGE_BACKENDS = ['drive', 'local'] as const;
-export type StorageBackend = (typeof STORAGE_BACKENDS)[number];
 
 /** `held`: the agent reported an over-tolerance settlement; terminal for the agent, a director settles the request. */
 export const FULFILLMENT_JOB_STATUSES = ['queued', 'claimed', 'held', 'done', 'failed', 'cancelled'] as const;
-export type FulfillmentJobStatus = (typeof FULFILLMENT_JOB_STATUSES)[number];
-
-export const JOURNAL_STATUSES = ['draft', 'posted'] as const;
-export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
-
-export const JOURNAL_SOURCES = [
-  'manual',
-  'purchase_request',
-  'contribution',
-  'reversal',
-  'release',
-  'import',
-  'opening_balance',
-] as const;
-export type JournalSource = (typeof JOURNAL_SOURCES)[number];
 
 export const FISCAL_PERIOD_STATUSES = ['open', 'closed', 'locked'] as const;
 export type FiscalPeriodStatus = (typeof FISCAL_PERIOD_STATUSES)[number];
-
-export const DONOR_TYPES = ['individual', 'organization', 'foundation', 'government', 'corporate'] as const;
-export type DonorType = (typeof DONOR_TYPES)[number];
-
-export const CONTRIBUTION_KINDS = ['cash', 'check', 'online', 'in_kind', 'stock', 'other'] as const;
-export type ContributionKind = (typeof CONTRIBUTION_KINDS)[number];
 
 /** Scopes a director can grant to a service token (agents / scrapers). */
 export const SERVICE_TOKEN_SCOPES = ['ingest:luma', 'ingest:buildspace', 'agent:jobs', 'calendar:read', 'calendar:write'] as const;

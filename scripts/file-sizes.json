@@ -2,11 +2,11 @@
   "scripts/setup": 1087,
   "server/cmd/dashboard-backup/main.go": 1563,
   "server/cmd/dashboard/main.go": 854,
-  "server/internal/accounting/reports.go": 1003,
+  "server/internal/accounting/reports.go": 963,
   "server/internal/api/connections.go": 811,
   "server/internal/api/design.go": 1041,
   "server/internal/api/events.go": 1305,
-  "server/internal/api/finance.go": 847,
+  "server/internal/api/finance.go": 845,
   "server/internal/api/launchpad.go": 1037,
   "server/internal/api/officers.go": 968,
   "server/internal/api/portal.go": 1065,
@@ -22,5 +22,5 @@
   "web/src/ui/pages/ExternalContactsPage.tsx": 847,
   "web/src/ui/pages/MembersPage.tsx": 846,
   "web/src/ui/views/BuildspaceView.tsx": 861,
-  "web/src/ui/views/OfficersView.tsx": 1766
+  "web/src/ui/views/OfficersView.tsx": 1758
 }

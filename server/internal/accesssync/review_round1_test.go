@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -270,7 +272,7 @@ func TestPreviewRefusesTheWrongGroup(t *testing.T) {
 				h = &p.Holds[i]
 			}
 		}
-		if h == nil || h.Approvable || !strings.Contains(h.Reason, g.Name) || !strings.Contains(h.Reason, "("+itoa(len(g.Include))+" entries") {
+		if h == nil || h.Approvable || !strings.Contains(h.Reason, g.Name) || !strings.Contains(h.Reason, "("+strconv.Itoa(len(g.Include))+" entries") {
 			t.Errorf("%s: hold %+v", name, h)
 		}
 		if add, rm, _ := p.Decide(&p.Fingerprint); len(add)+len(rm) != 0 {
@@ -432,5 +434,36 @@ func TestAnApprovalMustNameTheHeldPlan(t *testing.T) {
 	_ = e.pass()
 	if got := methods(e.fake.Calls()); got != "GET" || !has(e.heldGuards(), "G3") {
 		t.Fatalf("calls %q held %v: an approval not bound to the held plan lifted it", got, e.heldGuards())
+	}
+}
+
+// An unmanaged email whose audit row couldn't be saved is still reported by the next pass, once.
+func TestAnUnmanagedEmailIsReportedAfterAFailedBookkeepingWrite(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.HandAdd(`{"email":{"email":"stranger@example.org"}}`)
+	e.svc.hook = func(step string) error {
+		if step == "bookkeeping" {
+			return errors.New("disk full")
+		}
+		return nil
+	}
+	if err := e.pass(); err == nil || e.alerts.has("access-sync-unmanaged") {
+		t.Fatalf("err = %v, alerts = %v: want a failed write and no alert", err, e.alerts.keys())
+	}
+	e.svc.hook = nil
+	for range 2 {
+		if err := e.pass(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alerted := 0
+	for _, k := range e.alerts.keys() {
+		if k == "access-sync-unmanaged" {
+			alerted++
+		}
+	}
+	if n := len(e.audits("access.unmanaged")); alerted != 1 || n != 1 {
+		t.Fatalf("%d alerts and %d audit rows, want one of each", alerted, n)
 	}
 }

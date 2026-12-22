@@ -95,6 +95,46 @@ func TestLoopContinuesBackupsWhenSettingsReadFails(t *testing.T) {
 	}
 }
 
+// scripts/update waits for the line: a loop that ends on its settings must not print it.
+func TestLoopSaysOnceThatItStarted(t *testing.T) {
+	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "dashboard.db"))
+	stdout := os.Stdout
+	defer func() { os.Stdout = stdout }()
+	output, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	os.Stdout = output
+	for _, test := range []struct {
+		errs []error // of each read of the settings
+		want string
+	}{
+		{[]error{diagnostic("invalid schedule")}, ""},
+		{[]error{errors.New("busy")}, "Backup loop started.\n"},
+		{[]error{nil, nil}, "Backup loop started.\n"},
+	} {
+		if err := output.Truncate(0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := output.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		pass, stop := 0, errors.New("test finished")
+		_ = runBackupLoop(func() (backupcadence.Settings, bool, error) {
+			return backupcadence.DefaultSettings(), true, test.errs[pass]
+		}, time.Now, func(time.Duration) error {
+			if pass++; pass == len(test.errs) {
+				return stop
+			}
+			return nil
+		}, func(string, string) {})
+		if got, err := os.ReadFile(output.Name()); err != nil || string(got) != test.want {
+			t.Errorf("settings reads %v: printed %q, %v; want %q", test.errs, got, err, test.want)
+		}
+	}
+}
+
 func TestSettingsReloadAndSeedAcrossUpgrade(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "dashboard.db")
 	t.Setenv("DB_PATH", path)

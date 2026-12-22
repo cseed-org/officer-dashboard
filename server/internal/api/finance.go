@@ -85,7 +85,7 @@ func (s *Server) loadReportData(ctx context.Context, q *store.Queries, asOf stri
 	byRequest := commitmentHistory(history)
 	for i := range requests {
 		r := &requests[i]
-		if asOf > thisYearEnd || !s.committedAt(r, byRequest[r.ID], settled[r.ID], asOf, cutoff) {
+		if asOf > thisYearEnd || !committedAt(r, byRequest[r.ID], settled[r.ID], asOf, cutoff) {
 			continue
 		}
 		at := int64(r.CreatedAt)
@@ -143,7 +143,7 @@ func commitmentHistory(history []store.AuditEntry) map[string][]statusBefore {
 	return out
 }
 
-func (s *Server) committedAt(r *store.Request, history []statusBefore, settlementDate, asOf string, cutoff time.Time) bool {
+func committedAt(r *store.Request, history []statusBefore, settlementDate, asOf string, cutoff time.Time) bool {
 	status, known := r.Status, true
 	for _, step := range history {
 		status, known = step.status, step.known
@@ -199,7 +199,7 @@ func (s *Server) resolveFinance(fiscalYear *int, asOf, fundID string) (financePa
 }
 
 // readFinanceQuery parses FinanceQuery (fiscalYear, asOf, fundId).
-func (c *Ctx) readFinanceQuery(extra func(r *validate.Reader)) (financeParams, *validate.Reader, error) {
+func (c *Ctx) readFinanceQuery(extra func(r *validate.Reader)) (financeParams, error) {
 	rd := validate.FromValues(c.R.URL.Query())
 	fy := rd.Int("fiscalYear", validate.I{Min: validate.Lo(2000), Max: validate.Lo(2100)})
 	asOf := rd.Str("asOf", validate.S{Format: "date"})
@@ -208,15 +208,14 @@ func (c *Ctx) readFinanceQuery(extra func(r *validate.Reader)) (financeParams, *
 		extra(rd)
 	}
 	if rd.Issues.Any() {
-		return financeParams{}, nil, validationError(rd.Issues)
+		return financeParams{}, validationError(rd.Issues)
 	}
 	var fyp *int
 	if fy.Set {
 		v := int(fy.V)
 		fyp = &v
 	}
-	p, err := c.S.resolveFinance(fyp, asOf.V, fund.V)
-	return p, rd, err
+	return c.S.resolveFinance(fyp, asOf.V, fund.V)
 }
 
 type summaryTotals struct {
@@ -304,7 +303,7 @@ func (c *Ctx) financeSummary() error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	p, _, err := c.readFinanceQuery(nil)
+	p, err := c.readFinanceQuery(nil)
 	if err != nil {
 		return err
 	}
@@ -326,7 +325,7 @@ func (c *Ctx) financeReport() error {
 		return err
 	}
 	var format validate.Field[string]
-	p, _, err := c.readFinanceQuery(func(r *validate.Reader) {
+	p, err := c.readFinanceQuery(func(r *validate.Reader) {
 		format = r.Str("format", validate.S{Enum: []string{"json", "csv"}, HasDef: true, Default: "json"})
 	})
 	if err != nil {
@@ -421,7 +420,7 @@ func (c *Ctx) budgetsGet() error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	p, _, err := c.readFinanceQuery(nil)
+	p, err := c.readFinanceQuery(nil)
 	if err != nil {
 		return err
 	}
@@ -469,6 +468,9 @@ func (c *Ctx) budgetsPut() error {
 	if err != nil {
 		return err
 	}
+	if !version.Has() {
+		return badRequest(fmt.Sprintf("Read the FY%d budget first and send its version, so this save can't overwrite lines you haven't seen", fy))
+	}
 	// Reject duplicate or overlapping lines: one row per account+fund, and an all-funds
 	// line may not coexist with a fund-specific one for the same account.
 	for i, l := range lines {
@@ -510,7 +512,7 @@ func (c *Ctx) budgetsPut() error {
 		if err != nil {
 			return err
 		}
-		if version.Has() && version.V != budgetVersion(before) {
+		if version.V != budgetVersion(before) {
 			return conflict(fmt.Sprintf("The FY%d budget changed after you opened it. Open it again to see the new lines, then make your changes.", fy))
 		}
 		rows := make([]store.BudgetRow, len(lines))
@@ -618,8 +620,7 @@ func (c *Ctx) periodsCreate() error {
 }
 
 func (c *Ctx) periodClose() error {
-	user, err := c.can(auth.ApprovePurchases)
-	if err != nil {
+	if _, err := c.can(auth.ApprovePurchases); err != nil {
 		return err
 	}
 	var to string
@@ -630,8 +631,8 @@ func (c *Ctx) periodClose() error {
 	}
 	ctx := c.Context()
 	id := c.R.PathValue("id")
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
-		user, err = c.canIn(w, auth.ApprovePurchases)
+	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+		user, err := c.canIn(w, auth.ApprovePurchases)
 		if err != nil {
 			return err
 		}
@@ -647,9 +648,6 @@ func (c *Ctx) periodClose() error {
 		next, cerr := accounting.ClosePeriod(accounting.Period{ID: p.ID, StartDate: p.StartDate, EndDate: p.EndDate, Status: p.Status}, to)
 		if cerr != nil {
 			return conflict(fmt.Sprintf("A %s period cannot become %s", p.Status, to))
-		}
-		if next.Status == p.Status {
-			return conflict("Period is already " + p.Status)
 		}
 		if err := w.SetPeriodStatus(ctx, p.ID, next.Status, c.S.nowMs(), user.ID); err != nil {
 			return err
@@ -676,7 +674,7 @@ func (c *Ctx) accounts() error {
 		return err
 	}
 	type row struct {
-		AccountOption
+		accounting.AccountRef
 		Form990Part  *string `json:"form990Part"`
 		Form990Label *string `json:"form990Label"`
 		Restriction  *string `json:"restriction"`
@@ -685,7 +683,7 @@ func (c *Ctx) accounts() error {
 	}
 	out := make([]row, len(list))
 	for i, a := range list {
-		out[i] = row{AccountOption: accountOption(a), Form990Part: a.Form990Part, Form990Label: a.Form990Lbl, Restriction: a.Restriction, Budgetable: a.Budgetable, Active: a.Active}
+		out[i] = row{AccountRef: a.Ref(), Form990Part: a.Form990Part, Form990Label: a.Form990Lbl, Restriction: a.Restriction, Budgetable: a.Budgetable, Active: a.Active}
 	}
 	writeJSON(c.W, 200, map[string]any{"accounts": out})
 	return nil
@@ -700,10 +698,10 @@ func (c *Ctx) lookups() error {
 	if err != nil {
 		return err
 	}
-	expense := []AccountOption{}
+	expense := []accounting.AccountRef{}
 	for _, a := range cat.accounts {
 		if a.Active && a.Budgetable && a.Type == "expense" {
-			expense = append(expense, accountOption(a))
+			expense = append(expense, a.Ref())
 		}
 	}
 	funds := []accounting.FundOption{}

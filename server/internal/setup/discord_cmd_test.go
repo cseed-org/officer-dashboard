@@ -615,7 +615,8 @@ func TestConnectRefusesAnotherStateAndAReusedCode(t *testing.T) {
 func TestConnectGivesUpAfterThreeBadPastesAndWritesNothing(t *testing.T) {
 	h := connected(t)
 	before := h.snapshot()
-	h.type_("garbage", "setup.short:abc", "setup."+strings.Repeat("Z", 43)+":abcdefghij0123456789")
+	// ~ is allowed in a code but never printed in a link, so the short one can't turn up there by chance.
+	h.type_("garbage", "setup.short:~short~", "setup."+strings.Repeat("Z", 43)+":abcdefghij0123456789")
 	r := h.run("connect", "--deploy-dir", h.dir)
 	if r.code != 1 {
 		t.Errorf("exit %d\n%s", r.code, r.stderr)

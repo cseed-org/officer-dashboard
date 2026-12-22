@@ -333,7 +333,8 @@ await call('orgEventDelete', {who: officer, params:{id:series.json.event.id}});
 await call('orgEventCreate', {who: officer,body:{calendarKey:'events',title:'Locked'},expect:403});
 await call('orgEventDelete', {who: officer,params:{id:orgId}});
 const tracks = await call('programTracks', {who: officer});
-await call('programTrackCreate', {who: leadership,body:{key:'contract-track',name:'Contract track',hue:'blue'}});
+const made = await call('programTrackCreate', {who: leadership,body:{key:'contract-track',name:'Contract track',hue:'blue'}});
+await call('programTrackUpdate', {who: leadership, params: {id: made.json.track.id}, body: {name: 'Renamed track', hue: 'teal'}});
 const program = await call('programCreate', {who: officer,body:{trackId:tracks.json.tracks[0].id,name:'Contract program',weekday:2,startTime:'10:00',durationMin:60,startsOn:'2026-11-01',endsOn:'2026-11-30'}});
 const programId = program.json.program.id;
 await call('programUpdate', {who: officer,params:{id:programId},body:{name:'Updated program'}});
@@ -630,7 +631,7 @@ await call('eventDetail', { who: officer, params: { id: draftId }, expect: 404 }
 
 // ───────────── 5. director-only finance and admin writes ─────────────
 const budgets = (await call('budgetsGet', { who: officer, query: { fiscalYear: '2027' } })).json;
-await call('budgetsPut', { who: directorA, body: { fiscalYear: 2027, lines: budgets.lines.map((l) => ({ accountId: l.account.id, fundId: l.fund?.id ?? null, amountCents: l.amountCents, notes: l.notes })) } });
+await call('budgetsPut', { who: directorA, body: { fiscalYear: 2027, version: budgets.version, lines: budgets.lines.map((l) => ({ accountId: l.account.id, fundId: l.fund?.id ?? null, amountCents: l.amountCents, notes: l.notes })) } });
 const allPeriods = (await call('periods', { who: directorA })).json.periods;
 const julyOfFY2027 = allPeriods.find((p) => p.startDate === '2026-07-01');
 await call('periodClose', { who: directorA, params: { id: julyOfFY2027.id }, body: { to: 'locked' } });

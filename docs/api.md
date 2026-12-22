@@ -435,7 +435,7 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   order. List adapters currently load their filtered datasets in memory (v1 scale).
 - Budgets: `GET /api/finance/budgets` answers with a `version` of the year's stored lines. Send it
   back with `PUT /api/finance/budgets`, which replaces the whole year, so start from a `GET` without
-  `fundId`: 409 when the budget has changed since, and nothing is saved. Without `version` the save overwrites whatever is stored.
+  `fundId`: 400 without a `version`, 409 when the budget has changed since. Either way nothing is saved.
 - Fiscal periods: `POST /api/finance/periods` creates the 12 monthly periods of a fiscal
   year that has none (409 otherwise). `POST /api/finance/periods/:id/close` moves
   open → closed/locked or closed → locked; nothing reopens (409). A period whose
@@ -743,7 +743,7 @@ call is made.
   before the source was (no source) counts as an account's. The quarter counts at least four
   emails. Also
   held: a pass that would empty the
-  group or runs on a database with no active owner or account, and removals while the group has
+  group (or leave only the setup placeholder) or runs on a database with no active owner or account, and removals while the group has
   changed outside the dashboard (additions still go through). POST `/approve` names the held
   plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan, and lasts
   until its write to Cloudflare is verified: a failed write is retried without asking again, but if
@@ -1363,7 +1363,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   keeps a recurring series on its original date unless `moveSeriesStart: true`.
 - Officer: GET/POST /api/programs; PATCH/DELETE /api/programs/:id;
   POST/DELETE /api/programs/:id/exceptions (DELETE takes onDate query).
-- Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks.
+- Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks and
+  PATCH /api/program-tracks/:id (name and hue).
 - `manage_connections`, in the browser (agents and service tokens refused): GET
   /api/settings/org-google/status, navigation GET /api/settings/org-google/connect, OAuth
   callback /auth/org-google/callback, DELETE /api/settings/org-google (revokes the grant;

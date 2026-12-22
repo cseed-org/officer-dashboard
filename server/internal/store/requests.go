@@ -271,24 +271,6 @@ func (q *Queries) InsertApproval(ctx context.Context, a Approval) error {
 	return err
 }
 
-// Approvals lists a request's decisions, oldest first.
-func (q *Queries) Approvals(ctx context.Context, requestID string) ([]Approval, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id, request_id, director_id, decision, comment, created_at FROM approvals WHERE request_id = ? ORDER BY created_at, rowid`, requestID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Approval
-	for rows.Next() {
-		var a Approval
-		if err := rows.Scan(&a.ID, &a.RequestID, &a.DirectorID, &a.Decision, &a.Comment, &a.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
-}
-
 // Attachment is an attachments row.
 type Attachment struct {
 	ID           string
@@ -300,16 +282,15 @@ type Attachment struct {
 	SizeBytes    int64
 	Storage      string
 	StorageKey   string
-	WebViewLink  *string
 	UploadedBy   string
 	CreatedAt    Ms
 }
 
-const attachmentCols = `id, request_id, journal_entry_id, kind, filename, mime_type, size_bytes, storage, storage_key, web_view_link, uploaded_by, created_at`
+const attachmentCols = `id, request_id, journal_entry_id, kind, filename, mime_type, size_bytes, storage, storage_key, uploaded_by, created_at`
 
 func scanAttachment(s interface{ Scan(...any) error }) (*Attachment, error) {
 	var a Attachment
-	if err := s.Scan(&a.ID, &a.RequestID, &a.JournalEntry, &a.Kind, &a.Filename, &a.MimeType, &a.SizeBytes, &a.Storage, &a.StorageKey, &a.WebViewLink, &a.UploadedBy, &a.CreatedAt); err != nil {
+	if err := s.Scan(&a.ID, &a.RequestID, &a.JournalEntry, &a.Kind, &a.Filename, &a.MimeType, &a.SizeBytes, &a.Storage, &a.StorageKey, &a.UploadedBy, &a.CreatedAt); err != nil {
 		return nil, err
 	}
 	return &a, nil
@@ -317,8 +298,8 @@ func scanAttachment(s interface{ Scan(...any) error }) (*Attachment, error) {
 
 // InsertAttachment records an uploaded file.
 func (q *Queries) InsertAttachment(ctx context.Context, a Attachment) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO attachments (`+attachmentCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		a.ID, a.RequestID, a.JournalEntry, a.Kind, a.Filename, a.MimeType, a.SizeBytes, a.Storage, a.StorageKey, a.WebViewLink, a.UploadedBy, int64(a.CreatedAt))
+	_, err := q.q.ExecContext(ctx, `INSERT INTO attachments (`+attachmentCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		a.ID, a.RequestID, a.JournalEntry, a.Kind, a.Filename, a.MimeType, a.SizeBytes, a.Storage, a.StorageKey, a.UploadedBy, int64(a.CreatedAt))
 	return err
 }
 
@@ -406,24 +387,6 @@ func (q *Queries) InsertPostedEntry(ctx context.Context, e accounting.Entry, lin
 	return err
 }
 
-// PostedEntryIDs lists the posted journal entries of a request.
-func (q *Queries) PostedEntryIDs(ctx context.Context, requestID string) ([]string, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id FROM journal_entries WHERE purchase_request_id = ? AND status = 'posted' ORDER BY rowid`, requestID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
 // Job is a fulfillment_jobs row.
 type Job struct {
 	ID               string
@@ -493,12 +456,6 @@ func (q *Queries) JobsByStatus(ctx context.Context, status string, excludeReques
 // JobByID returns ErrNotFound for an unknown id.
 func (q *Queries) JobByID(ctx context.Context, id string) (*Job, error) {
 	j, err := scanJob(q.q.QueryRowContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs WHERE id = ?`, id))
-	return j, notFound(err)
-}
-
-// HeldJob returns the request's held job, or ErrNotFound.
-func (q *Queries) HeldJob(ctx context.Context, requestID string) (*Job, error) {
-	j, err := scanJob(q.q.QueryRowContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs WHERE request_id = ? AND status = 'held' ORDER BY rowid LIMIT 1`, requestID))
 	return j, notFound(err)
 }
 

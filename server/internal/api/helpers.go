@@ -334,23 +334,11 @@ func requestItem(r *store.Request, cat *catalog) (RequestListItem, error) {
 
 // requestCore builds the viewer-independent request detail.
 func requestCore(ctx context.Context, q *store.Queries, cat *catalog, r *store.Request) (RequestCore, error) {
-	approvals, err := q.Approvals(ctx, r.ID)
+	details, err := q.RequestDetails(ctx, []string{r.ID})
 	if err != nil {
 		return RequestCore{}, err
 	}
-	attachments, err := q.RequestAttachments(ctx, r.ID)
-	if err != nil {
-		return RequestCore{}, err
-	}
-	entries, err := q.PostedEntryIDs(ctx, r.ID)
-	if err != nil {
-		return RequestCore{}, err
-	}
-	held, err := q.HeldJob(ctx, r.ID)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return RequestCore{}, err
-	}
-	return makeRequestCore(cat, r, approvals, attachments, entries, held)
+	return makeRequestCore(cat, r, details.Approvals[r.ID], details.Attachments[r.ID], details.Entries[r.ID], details.Held[r.ID])
 }
 
 func makeRequestCore(cat *catalog, r *store.Request, approvals []store.Approval, attachments []store.Attachment, entries []string, held *store.Job) (RequestCore, error) {
@@ -428,7 +416,7 @@ func requestDetail(ctx context.Context, q *store.Queries, cat *catalog, r *store
 	}
 	d := RequestDetail{RequestCore: core, AllowedTransitions: []string{}}
 	// Every officer may read the request, but only those allowed to open its receipts get
-	// their links (a Drive webViewLink would otherwise sidestep GET /api/attachments/:id).
+	// their links.
 	for i := range d.Attachments {
 		if !canOpenReceipt(viewer, approver, d.Attachments[i].UploadedBy.ID, r.RequesterID) {
 			d.Attachments[i].URL = nil

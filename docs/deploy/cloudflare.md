@@ -417,7 +417,7 @@ How it stays safe:
   (one at a time counts too; so does clearing or changing an officer's email), or over 10
   additions at once. Invites expiring or being revoked don't count. While removals wait, new officers
   are still added and expired invites still leave. Also held: a database with no active owner, a
-  change that would empty the group, and any removal after the group was edited outside the
+  change that would empty the group (or leave only the setup placeholder), and any removal after the group was edited outside the
   dashboard (or the database was restored from a backup). On a very small club the quarter rule
   counts at least four emails: with one to three people, turning one off goes through on its
   own, but a second within 24 hours, or emptying the group, waits for approval.
