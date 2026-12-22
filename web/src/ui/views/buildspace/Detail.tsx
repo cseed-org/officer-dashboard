@@ -81,6 +81,9 @@ export function BuildspaceDetail({
   const descLive = usePresence(`project:${project.id}`, "description", { within: project.cohortId });
   const bodyLive = usePresence(`project:${project.id}`, "activity", { overwrites: false });
   const [builderId, setBuilderId] = useState(person?.id || "");
+  // The server refuses entries and resolves on an archived project, and entries for an archived builder.
+  const locked = readOnly || project.archivedAt !== null;
+  const builderArchived = people.some((p) => p.id === builderId && p.archivedAt !== null);
   const [entryStatus, setEntryStatus] =
     useState<BuildspaceActivity["status"]>("on-track");
   const [visibility, setVisibility] =
@@ -416,7 +419,7 @@ export function BuildspaceDetail({
                 </p>
               </>
             )}
-            <button class="btn btn--primary" disabled={busy || readOnly}>
+            <button class="btn btn--primary" disabled={busy || locked || builderArchived}>
               {busy ? "Saving…" : "Add entry"}
             </button>
           </form>
@@ -468,7 +471,7 @@ export function BuildspaceDetail({
                     Open finance request: {a.purchaseTitle} →
                   </a>
                 ) : (
-                  openActivity(a) && (
+                  !locked && openActivity(a) && (
                     <button
                       class="btn"
                       disabled={busy}

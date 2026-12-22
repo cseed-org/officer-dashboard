@@ -348,3 +348,33 @@ test('Delete project is off when its activity is on an older history page', asyn
   await expect(page.locator('[data-lifecycle="delete"]')).toBeDisabled();
   await expect(page.locator('#buildspace-detail').getByText('Has activity history: archive it instead.')).toBeVisible();
 });
+
+test('an archived project or builder takes no new entries, and only the project blocks resolving', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const register = await (await page.request.get('/api/buildspace-launchpad')).json();
+  const project = register.projects.find((p: { id: string }) => p.id === 'bs-moss');
+  const [archived, active] = register.people.filter((p: { projectId: string }) => p.projectId === 'bs-moss');
+  archived.archivedAt = 1;
+  register.activity = [{ ...register.activity[0], id: 'open-request', projectId: 'bs-moss', personId: archived.id, kind: 'request', status: 'open', purchaseId: null, purchaseStatus: null }];
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
+  const drawer = page.locator('#buildspace-detail');
+  const add = drawer.getByRole('button', { name: 'Add entry' });
+  const resolve = drawer.getByRole('button', { name: 'Mark resolved' });
+  const show = async (tab: string) => {
+    await open(page, '/buildspace-launchpad?archived=1&project=bs-moss');
+    await drawer.getByRole('tab', { name: tab }).click();
+  };
+  await show('Requests');
+  await expect(resolve).toBeVisible();
+  await show('Add entry');
+  await drawer.getByLabel('Builder', { exact: true }).selectOption(archived.id);
+  await expect(add).toBeDisabled();
+  await drawer.getByLabel('Builder', { exact: true }).selectOption(active.id);
+  await expect(add).toBeEnabled();
+  project.archivedAt = 1;
+  await show('Add entry');
+  await expect(add).toBeDisabled();
+  await show('Requests');
+  await expect(drawer.getByText('General request')).toBeVisible();
+  await expect(resolve).toHaveCount(0);
+});
