@@ -112,8 +112,8 @@ type Deps struct {
 	Log    *slog.Logger
 	Now    func() time.Time
 	AppURL string
-	// TimeZone is the club's zone, sent to Luma with each event (America/Los_Angeles).
-	TimeZone string
+	// TimeZone is the club's zone, read for each event sent to Luma (America/Los_Angeles).
+	TimeZone func(ctx context.Context) string
 	// FreeHTTP and PlusHTTP carry Luma calls (tests); nil uses the defaults. PlusBase
 	// replaces https://public-api.luma.com (the mock server).
 	FreeHTTP, PlusHTTP *http.Client
@@ -145,8 +145,8 @@ func New(d Deps) *Service {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	if d.TimeZone == "" {
-		d.TimeZone = "America/Los_Angeles"
+	if d.TimeZone == nil {
+		d.TimeZone = func(context.Context) string { return "America/Los_Angeles" }
 	}
 	if d.Host == nil {
 		d.Host = func(string) string { return "" }
