@@ -68,7 +68,7 @@ type discordSecret struct {
 func storedSecret(dir, name string) (discordSecret, error) {
 	spec, _ := hostfiles.LookupSecret(name)
 	s := discordSecret{spec: spec}
-	if set := realValue(dir, spec.EnvFile, spec.EnvKey); set != "" && set != spec.EnvValue {
+	if set := hostfiles.RealValue(dir, spec.EnvFile, spec.EnvKey); set != "" && set != spec.EnvValue {
 		s.elsewhere = set
 		return s, nil
 	}
@@ -87,10 +87,10 @@ func storedSecret(dir, name string) (discordSecret, error) {
 func discordAppURL(dir, flagValue string) (string, error) {
 	v := flagValue
 	if v == "" {
-		v = realValue(dir, "dashboard.env", "APP_URL")
+		v = hostfiles.RealValue(dir, "dashboard.env", "APP_URL")
 	}
 	if v == "" {
-		v = realValue(dir, ".env", "APP_URL")
+		v = hostfiles.RealValue(dir, ".env", "APP_URL")
 	}
 	if v == "" {
 		return "", errors.New("no APP_URL: run `scripts/setup host --yes --app-url https://<dashboard hostname>` first, or pass --app-url")
@@ -169,7 +169,7 @@ func runDiscord(ctx context.Context, args []string, deps Deps) int {
 	}
 	redirect := app + "/auth/callback"
 
-	storedID := realValue(dir, "dashboard.env", "DISCORD_CLIENT_ID")
+	storedID := hostfiles.RealValue(dir, "dashboard.env", "DISCORD_CLIENT_ID")
 	secret, err := storedSecret(dir, "discord-client-secret")
 	if err != nil {
 		return fail("%v", err)
@@ -362,7 +362,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 		return fail("%v", err)
 	}
 	redirect := app + "/auth/callback"
-	clientID := realValue(dir, "dashboard.env", "DISCORD_CLIENT_ID")
+	clientID := hostfiles.RealValue(dir, "dashboard.env", "DISCORD_CLIENT_ID")
 	secret, err := storedSecret(dir, "discord-client-secret")
 	if err != nil {
 		return fail("%v", err)
@@ -370,9 +370,9 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 	if clientID == "" || !secret.here {
 		return fail("connect needs the client ID in dashboard.env and the client secret in secrets/app/discord-client-secret: run `scripts/setup discord --yes` first")
 	}
-	ownerID := realValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID")
+	ownerID := hostfiles.RealValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID")
 	if ownerID == "" {
-		ownerID = realValue(dir, "dashboard.env", "BOOTSTRAP_DIRECTOR_DISCORD_ID")
+		ownerID = hostfiles.RealValue(dir, "dashboard.env", "BOOTSTRAP_DIRECTOR_DISCORD_ID")
 	}
 	hook, err := storedSecret(dir, "discord-webhook-url")
 	if err != nil {
@@ -529,7 +529,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 				ownerFailed = true
 			case confirmOwner(deps, u):
 				kvs := []hostfiles.KV{{Key: "BOOTSTRAP_OWNER_DISCORD_ID", Value: u.ID}}
-				if name := printable(u.DisplayName()); realValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_NAME") == "" && name != "" {
+				if name := printable(u.DisplayName()); hostfiles.RealValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_NAME") == "" && name != "" {
 					if _, err := hostfiles.FormatValue(name); err != nil {
 						fmt.Fprintf(deps.Stdout, "BOOTSTRAP_OWNER_NAME is left out: an env file cannot hold the name %q. The ID is enough.\n", name)
 					} else {

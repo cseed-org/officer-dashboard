@@ -72,21 +72,10 @@ func ReadState(dir string) map[string]string {
 // RecipientKey is the backup.env key holding the public recipient.
 const RecipientKey = "BACKUP_AGE_RECIPIENT"
 
-// EnvValue is key's value in the deploy directory's env file, or "" when the file or key
-// is missing, empty or still the template's example. It is for settings other than the
+// EnvValue is hostfiles.RealValue without outer blanks. It is for settings other than the
 // recipient, which only ReadRecipient reads.
 func EnvValue(dir, file, key string) string {
-	raw, err := os.ReadFile(filepath.Join(dir, file))
-	if err != nil {
-		return ""
-	}
-	v, _ := hostfiles.ParseEnv(raw).Get(key)
-	if tmpl, err := os.ReadFile(filepath.Join(dir, file+".example")); err == nil {
-		if ex, ok := hostfiles.ParseEnv(tmpl).Get(key); ok && ex == v {
-			return ""
-		}
-	}
-	return strings.TrimSpace(v)
+	return strings.TrimSpace(hostfiles.RealValue(dir, file, key))
 }
 
 // Read lists the kit for the deploy directory dir. With values false it opens no file
@@ -208,7 +197,7 @@ func secretItem(dir, name, title, purpose, fix string, values bool) Item {
 	it := Item{Title: title, For: purpose, Secret: true,
 		Where: fmt.Sprintf("%s (owner %d:%d, mode 0400)", rel, owner.UID, owner.GID)}
 	if known && spec.EnvKey != "" {
-		set, _ := envRaw(dir, spec.EnvFile, spec.EnvKey)
+		set := envRaw(dir, spec.EnvFile, spec.EnvKey)
 		if set != "" && set != spec.EnvValue {
 			it.Where = fmt.Sprintf("%s=%s in %s, a file you manage (setup does not read it)", spec.EnvKey, set, spec.EnvFile)
 			return it
@@ -245,13 +234,13 @@ func secretItem(dir, name, title, purpose, fix string, values bool) Item {
 	return it
 }
 
-func envRaw(dir, file, key string) (string, bool) {
+func envRaw(dir, file, key string) string {
 	raw, err := os.ReadFile(filepath.Join(dir, file))
 	if err != nil {
-		return "", false
+		return ""
 	}
-	v, ok := hostfiles.ParseEnv(raw).Get(key)
-	return strings.TrimSpace(v), ok
+	v, _ := hostfiles.ParseEnv(raw).Get(key)
+	return strings.TrimSpace(v)
 }
 
 // expiryItem shows the tokens' expiry dates recorded in setup-state.json by

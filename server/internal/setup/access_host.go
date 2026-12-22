@@ -73,10 +73,10 @@ func readSyncToken(deps Deps, path, setupToken string) (string, error) {
 // CLOUDFLARE_API_TOKEN_FILE names, or CLOUDFLARE_API_TOKEN itself), which the dashboard
 // refuses to share with the sync.
 func sameAsAnalyticsToken(dir, tok string) bool {
-	if v := strings.TrimSpace(realValue(dir, "dashboard.env", "CLOUDFLARE_API_TOKEN")); v != "" && v == tok {
+	if v := strings.TrimSpace(hostfiles.RealValue(dir, "dashboard.env", "CLOUDFLARE_API_TOKEN")); v != "" && v == tok {
 		return true
 	}
-	rel, ok := hostfiles.HostPath("dashboard.env", realValue(dir, "dashboard.env", envAnalyticsFile))
+	rel, ok := hostfiles.HostPath("dashboard.env", hostfiles.RealValue(dir, "dashboard.env", envAnalyticsFile))
 	if !ok {
 		return false
 	}
@@ -99,7 +99,7 @@ const accessRefusalWatch = "`" + composeCmd + " logs --since 24h dashboard | gre
 // install that may be enforcing; adding report there would quietly turn enforcement off.
 func accessVerificationKVs(dir string, ids cfprovision.AccessIDs) (kvs []hostfiles.KV, report bool) {
 	kvs = []hostfiles.KV{{Key: envAccessTeam, Value: ids.TeamDomain}, {Key: envAccessAUD, Value: ids.SiteAUD}, {Key: envAccessSvcAUD, Value: ids.ServicesAUD}}
-	get := func(key string) string { return realValue(dir, "dashboard.env", key) }
+	get := func(key string) string { return hostfiles.RealValue(dir, "dashboard.env", key) }
 	if get(cloudflare.AccessModeEnv) == "" && (get(envAccessTeam) == "" || get(envAccessAUD) == "" || get(envAccessSvcAUD) == "") {
 		kvs = append(kvs, hostfiles.KV{Key: cloudflare.AccessModeEnv, Value: string(cloudflare.AccessReport)})
 		report = true
@@ -178,7 +178,7 @@ func accessHostValues(ctx context.Context, deps Deps, dir string, owner hostfile
 		if wrote {
 			fmt.Fprintln(out, "  Access signing keys loaded and both audiences read back from Cloudflare. Run setup verify before restarting. After restarting, test a browser sign-in and a service call.")
 		}
-		switch mode := realValue(dir, "dashboard.env", cloudflare.AccessModeEnv); {
+		switch mode := hostfiles.RealValue(dir, "dashboard.env", cloudflare.AccessModeEnv); {
 		case wrote && firstReport:
 			fmt.Fprintln(out, "  "+cloudflare.AccessModeEnv+"=report: the dashboard checks every assertion and logs each refusal, but refuses nothing yet. "+
 				"After restarting, watch the refusals for a day of normal use (in server/deploy: "+accessRefusalWatch+"); once a full day shows none, set "+

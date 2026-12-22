@@ -213,7 +213,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		secrets = map[string][]byte{}
 	}
 	// Values already in the files count as given, so a second run needs no flags.
-	current := func(file, key string) string { return realValue(dir, file, key) }
+	current := func(file, key string) string { return hostfiles.RealValue(dir, file, key) }
 	appFromFlag := appURL != ""
 	if !appFromFlag {
 		appURL = current(".env", "APP_URL")
@@ -436,22 +436,6 @@ func readSecrets(r io.Reader) (map[string][]byte, error) {
 		out[name] = []byte(m[name])
 	}
 	return out, nil
-}
-
-// realValue is key's value in the deploy directory's env file, or "" when the file or
-// key is missing, empty or still the template's example.
-func realValue(dir, file, key string) string {
-	raw, err := os.ReadFile(filepath.Join(dir, file))
-	if err != nil {
-		return ""
-	}
-	v, _ := hostfiles.ParseEnv(raw).Get(key)
-	if tmpl, err := os.ReadFile(filepath.Join(dir, file+".example")); err == nil {
-		if ex, ok := hostfiles.ParseEnv(tmpl).Get(key); ok && ex == v {
-			return ""
-		}
-	}
-	return v
 }
 
 // sealingKeyName is the token sealing key's secret (hostfiles.Secrets).

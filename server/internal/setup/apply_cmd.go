@@ -97,7 +97,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	// The backup hostname the host files already name, so the Worker's custom domain is
 	// the one the backup service calls.
 	if strings.TrimSpace(in.BackupHostname) == "" {
-		in.BackupHostname = backupHostDefault(realValue(a.dir, "backup.env", "BACKUP_SINK_URL"))
+		in.BackupHostname = backupHostDefault(hostfiles.RealValue(a.dir, "backup.env", "BACKUP_SINK_URL"))
 	}
 	desired, err := plan.NewDesired(in)
 	if err != nil {
@@ -298,7 +298,7 @@ func backupHostValues(deps Deps, dir string, owner hostfiles.Owner, d plan.Desir
 	}
 	fmt.Fprintln(deps.Stdout, "\nBackup settings in backup.env (an existing value is kept, never replaced):")
 	_ = p.WriteText(deps.Stdout)
-	if realValue(dir, "backup.env", "BACKUP_AGE_RECIPIENT") == "" {
+	if hostfiles.RealValue(dir, "backup.env", "BACKUP_AGE_RECIPIENT") == "" {
 		fmt.Fprintln(deps.Stdout, "Backups stay off until BACKUP_AGE_RECIPIENT is set in backup.env: the backup service cannot encrypt a snapshot without it, "+
 			"so scheduled attempts fail. Setup does not write it here: run `scripts/setup kit --age-recipient age1…` with the key you made on the "+
 			"recovery workstation (recommended, docs/deploy/fresh-install.md step 4.1), or `scripts/setup kit` to make one and see it once.")

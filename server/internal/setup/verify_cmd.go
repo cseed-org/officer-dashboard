@@ -100,7 +100,7 @@ func runVerify(ctx context.Context, args []string, deps Deps) int {
 		return 2
 	}
 	v := &verifyRun{deps: deps, dir: dir, now: deps.now()}
-	app := realValue(dir, ".env", "APP_URL")
+	app := hostfiles.RealValue(dir, ".env", "APP_URL")
 	v.report.Target = app
 	if app == "" {
 		v.report.Target = dir
@@ -419,7 +419,7 @@ func (v *verifyRun) backups(ctx context.Context) {
 			maxAge = saved.D1().MaxAge()
 		}
 	default:
-		initial, err := backupcadence.FromEnv(func(key string) string { return realValue(v.dir, "backup.env", key) })
+		initial, err := backupcadence.FromEnv(func(key string) string { return hostfiles.RealValue(v.dir, "backup.env", key) })
 		if err != nil {
 			v.add(verify.Check{Section: sec, Name: "backup schedule", Status: verify.Problem, Found: err.Error(),
 				Do: []string{"correct the initial setting in backup.env and recreate the backup service"}})
@@ -445,7 +445,7 @@ func (v *verifyRun) backups(ctx context.Context) {
 		}
 	}
 	v.add(rc)
-	sink := realValue(v.dir, "backup.env", "BACKUP_SINK_URL")
+	sink := hostfiles.RealValue(v.dir, "backup.env", "BACKUP_SINK_URL")
 	if sink == "" {
 		v.add(verify.Check{Section: sec, Name: "backup store", Status: verify.Problem, Found: "BACKUP_SINK_URL is not set in backup.env",
 			Expected: "BACKUP_SINK_URL=https://<backup hostname>",
@@ -474,7 +474,7 @@ func (v *verifyRun) backups(ctx context.Context) {
 // D1 permission covers every database of the account. It is a warning at most, because the
 // install works and setup itself makes the backup database in that account.
 func (v *verifyRun) backupReach(ctx context.Context) {
-	get := func(key string) string { return realValue(v.dir, "dashboard.env", key) }
+	get := func(key string) string { return hostfiles.RealValue(v.dir, "dashboard.env", key) }
 	token, account := get("CLOUDFLARE_API_TOKEN"), get(envSyncAccount)
 	if rel, ok := hostfiles.HostPath("dashboard.env", get(envAnalyticsFile)); ok {
 		token = v.rawSecret(rel)
@@ -560,7 +560,7 @@ func (v *verifyRun) tokens() {
 
 func (v *verifyRun) discord(ctx context.Context) {
 	sec := verify.SectionDiscord
-	id := realValue(v.dir, "dashboard.env", "DISCORD_CLIENT_ID")
+	id := hostfiles.RealValue(v.dir, "dashboard.env", "DISCORD_CLIENT_ID")
 	secret, sc := v.secret(sec, "discord-client-secret")
 	cred := verify.Check{Section: sec, Name: "client ID and secret", Expected: "Discord accepts them (a client-credentials request)"}
 	switch {
@@ -587,7 +587,7 @@ func (v *verifyRun) discord(ctx context.Context) {
 		v.add(cred)
 	}
 	own := verify.Check{Section: sec, Name: "first owner", Expected: "BOOTSTRAP_OWNER_DISCORD_ID set in dashboard.env; the dashboard makes that Discord user its owner when it starts with none"}
-	if o := realValue(v.dir, "dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID"); o != "" {
+	if o := hostfiles.RealValue(v.dir, "dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID"); o != "" {
 		own.Status, own.Found = verify.OK, "BOOTSTRAP_OWNER_DISCORD_ID is set (the setup page shows whether the owner has signed in)"
 	} else {
 		own.Status, own.Found = verify.Problem, "BOOTSTRAP_OWNER_DISCORD_ID is not set, so the dashboard has no way to name its first owner"
@@ -602,8 +602,8 @@ func (v *verifyRun) inviteDMs(ctx context.Context) {
 	dir := managed.Dir{Path: filepath.Join(v.dir, hostfiles.ManagedDir.Path)}
 	token, _, saved, _ := dir.Read(managed.DiscordBotToken)
 	if !saved {
-		token = realValue(v.dir, "dashboard.env", managed.DiscordBotToken)
-		if realValue(v.dir, "dashboard.env", "DISCORD_BOT_TOKEN_FILE") != "" {
+		token = hostfiles.RealValue(v.dir, "dashboard.env", managed.DiscordBotToken)
+		if hostfiles.RealValue(v.dir, "dashboard.env", "DISCORD_BOT_TOKEN_FILE") != "" {
 			var issue *verify.Check
 			token, issue = v.secret(sec, "discord-bot-token")
 			if issue != nil {
@@ -646,7 +646,7 @@ func (v *verifyRun) inviteDMs(ctx context.Context) {
 // settings; it is reported before the restart, not found after it. In report mode the
 // requests are let through and only logged as refused, which the finding says (report).
 func (v *verifyRun) siteAudience(ctx context.Context, c *verify.Check, team, aud, svc string, report bool) {
-	app := realValue(v.dir, ".env", "APP_URL")
+	app := hostfiles.RealValue(v.dir, ".env", "APP_URL")
 	if app == "" {
 		return
 	}
@@ -730,7 +730,7 @@ func (v *verifyRun) accessMode(sec, raw string, mode cloudflare.AccessMode, err 
 // carries no Cloudflare token that can read them.
 func (v *verifyRun) accessSettings(ctx context.Context) {
 	sec := verify.SectionSync
-	get := func(key string) string { return realValue(v.dir, "dashboard.env", key) }
+	get := func(key string) string { return hostfiles.RealValue(v.dir, "dashboard.env", key) }
 	again := "run `scripts/setup apply`, which writes them together once Cloudflare reads back as planned"
 
 	c := verify.Check{Section: sec, Name: "Access verification settings", Expected: envAccessTeam + ", " + envAccessAUD + " and " + envAccessSvcAUD + " all set in dashboard.env"}
@@ -848,7 +848,7 @@ func (v *verifyRun) stateString(key string) (string, error) {
 // dashboard only, and shows on the Officers page.
 func (v *verifyRun) accessSync() {
 	sec := verify.SectionSync
-	configured := realValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID") != "" || realValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE") != ""
+	configured := hostfiles.RealValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID") != "" || hostfiles.RealValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE") != ""
 	where := "someone with Approve sign-in changes acts on it on the Officers page, Cloudflare access card"
 	var sum struct{ State, Detail string }
 	switch {
