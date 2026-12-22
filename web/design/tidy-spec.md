@@ -198,8 +198,6 @@ Form length with sample data: 1,625px today, **609px** here with sections closed
 
 **Description**: `RichText`, no box, as today. Only the handle changes:
 
-- `.rt-grip` (`richtext.css:62`): the `grip` icon from `Icon.tsx` at 15px in a 16px-wide button, `--control`,
-  replacing the "⠿" character. Level with the first line, 18px left of the text, so text never moves.
 - Shows on hover and on keyboard focus. Hover: `--hover` background, `--text`.
 - Drag: the line fades to 35%, a small label follows the pointer, a 2px `--text` line shows where it lands.
 - Click, Enter or Space opens a menu: Move up, Move down, Duplicate, Delete, then Turn into. (Today a click
