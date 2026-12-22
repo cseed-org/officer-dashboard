@@ -65,11 +65,11 @@ func (s *Server) queueOfficerSwaps(ctx context.Context, q *store.Queries, old st
 		if !invited { // subteam expansion before the mode changed
 			for _, i := range e.Invitees {
 				if i.Kind == "subteam" {
-					var n int
-					if err := q.ScanOfficerTeam(ctx, old.UserID, i.Ref, &n); err != nil {
+					on, err := q.OfficerOnTeam(ctx, old.UserID, i.Ref)
+					if err != nil {
 						return err
 					}
-					invited = invited || n > 0
+					invited = invited || on
 				}
 			}
 		}

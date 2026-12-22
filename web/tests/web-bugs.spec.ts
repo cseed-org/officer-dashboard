@@ -227,7 +227,7 @@ test('M-061: a committed write succeeds when its contract module cannot load', a
   await page.route('**/src/lib/contracts.ts*', (r) => r.abort());
   // client.ts alone has no eager zod consumer: emulate the lazy Contacts route.
   await page.goto('/__regression');
-  let writes = 0; await page.route('**/api/contacts', (r) => { writes++; return json(r, { contact: { id: 'saved' } }); });
+  let writes = 0; await page.route('**/api/contacts', (r) => { writes++; return json(r, { contact: { ...data['/api/contacts'].items[0], id: 'saved' } }); });
   const result = await page.evaluate(async () => { const path = '/src/lib/api/client.ts'; const { api } = await import(/* @vite-ignore */ path); return api('contactCreate', { body: { name: 'Saved once', type: 'speaker' } }).then(() => 'saved', () => 'failed'); });
   expect(result).toBe('saved'); expect(writes).toBe(1);
 });
@@ -444,7 +444,7 @@ test('M-073: renaming an explicitly selected cohort refreshes its unchanged quer
 test('M-074: failed mentor invite copy keeps its one-time URL visible', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('denied')) } }));
   const mentor = { ...b.mentors[0], account: null };
-  await page.route('**/api/buildspace-launchpad/mentors/*/invite', (r) => json(r, { account: b.accounts[0], link: { url: base + '/launchpad/join?token=one-time' }, email: { status: 'skipped' } }));
+  await page.route('**/api/buildspace-launchpad/mentors/*/invite', (r) => json(r, { account: b.accounts[0], link: { accountId: b.accounts[0].id, email: b.accounts[0].email, url: base + '/launchpad/join?token=one-time' }, email: { status: 'skipped' } }));
   await mount(page, 'MentorRoster', { b, mentors: [mentor], canManageLaunchpad: true, readOnly: false }); await page.locator('[data-mentor-invite]').click(); await page.getByRole('radio', { name: 'Just give me the link', exact: true }).check(); await page.getByRole('button', { name: 'Send invite', exact: true }).click();
   await page.getByRole('button', { name: 'Copy link and close', exact: true }).click(); await expect(page.locator('[data-mentor-invite-result]')).toContainText('one-time'); await expect(page.locator('[data-mentor-invite-result]')).toContainText('Couldn’t copy');
 });
@@ -526,7 +526,7 @@ test('M-120: intake exposes server errors for fields in a hidden profile stage',
 });
 test('M-099: functional-expenses footer uses accounting parentheses in every negative column', async ({ page }) => {
   const account = lookups.expenseAccounts[0]; const totals = { programCents: -100, mgmtGeneralCents: -200, fundraisingCents: -300, totalCents: -600 };
-  await page.route('**/api/finance/reports/*', (r) => json(r, { report: 'statement-of-functional-expenses', fiscalYear: 2027, startDate: '2026-07-01', endDate: '2027-06-30', asOf: '2026-11-18', rows: [{ account, ...totals }], totals }));
+  await page.route('**/api/finance/reports/*', (r) => json(r, { report: 'statement-of-functional-expenses', generatedAt: '2026-11-18T18:00:00.000Z', fundId: null, fiscalYear: 2027, from: '2026-07-01', startDate: '2026-07-01', endDate: '2027-06-30', asOf: '2026-11-18', rows: [{ account, ...totals }], totals }));
   await mount(page, 'Report', { name: 'statement-of-functional-expenses', query: { fiscalYear: 2027 } }); await expect(page.locator('tfoot td.num')).toHaveText(['($1.00)', '($2.00)', '($3.00)', '($6.00)']);
 });
 test('PR-150 F3: an invite name fix and a reissue send no teams, so a stale view never restores a removed team', async ({ page }) => {
@@ -552,7 +552,7 @@ test('PR-150 F4: a missing team focuses the first team the person may pick, not 
   await expect(page.locator('[data-team-option="Build"]')).toBeFocused();
 });
 test('calendar invites: a different address, back to the account email, and the one-time retired-sync notice', async ({ page }) => {
-  const base = { accountEmail: 'priya@example.org', calendarEmail: null, effectiveEmail: 'priya@example.org', retiredGoogle: { accountEmail: 'priya.g@gmail.com', retiredAt: '2026-12-07T00:00:00Z' } };
+  const base = { mode: 'invites', calendarState: 'ready', calendarModeAvailable: false, accountEmail: 'priya@example.org', calendarEmail: null, effectiveEmail: 'priya@example.org', retiredGoogle: { accountEmail: 'priya.g@gmail.com', retiredAt: '2026-12-07T00:00:00Z' } };
   const puts: unknown[] = [];
   await page.route('**/api/me/calendar', async (r) => {
     if (r.request().method() !== 'PUT') return json(r, base);

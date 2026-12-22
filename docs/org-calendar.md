@@ -358,9 +358,13 @@ deleted (`accessKept: true`): a revoke would end their access too. A revoke that
 fails is retried hourly and the grant is deleted anyway after a week. Nothing is deleted from
 anyone's calendar and no cancellations are sent, so **people who used the old sync may see
 upcoming Events twice until those dates pass** (the old copy, and the invitation). They can
-delete the old copies. Settings shows them a one-time notice saying so. The legacy tables
-(`google_calendar_tokens`, `calendar_deliveries`, `calendar_outbox`, `calendar_emails`) stay
-until the next release drops them.
+delete the old copies. Settings shows them a one-time notice saying so.
+
+The table of those grants, `google_calendar_tokens`, stays until no install can still hold an
+unrevoked one: an install can skip versions, and a grant dropped before it is revoked stays alive
+at Google. The other retired tables, `calendar_deliveries`, `calendar_outbox` and
+`calendar_emails`, are kept with it and go in the same later migration. Only older migrations
+still read them.
 
 
 ## Officer delivery modes

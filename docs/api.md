@@ -564,9 +564,9 @@ email, the personal email or the flag changes (`store/access_email.go`; a test f
 other code writes the column). Without the Access sync configured it is stored and people are
 still added to the `Officers` group by hand
 ([Cloudflare setup](deploy/cloudflare.md#adding-someone-later)). With the sync on, see
-**Cloudflare Access sync** below. The calendar emails (`calendar_emails`, up to five, one
-active), the Google Calendar account's address and the account's `email` field (the address
-the organization calendar shares events with) are separate and are never used for sign-in.
+**Cloudflare Access sync** below. The address for calendar invitations (`calendarEmail`; the
+table `calendar_emails` is retired) and the account's `email` field (where invitations go
+without one) are separate and are never used for sign-in.
 
 - **Inputs.** POST `/api/invites`, PATCH `/api/invites/:id`, POST `/api/admin/users` and
   PATCH `/api/admin/users/:id` take `schoolEmail`, `personalEmail` (both an address, or
