@@ -334,7 +334,6 @@ export function InviteDialog({
       onSent();
     } catch (err) {
       const fe = fieldErrors(err);
-      if (fe.accessEmail && !fe.schoolEmail) fe.schoolEmail = fe.accessEmail;
       if (Object.keys(fe).length) {
         setErrors(fe);
         setError(showRefused(fe, { name: 'inv-name', discordId: 'inv-discord', schoolEmail: 'inv-school', personalEmail: 'inv-personal' }, 'inv-team'));
@@ -444,7 +443,7 @@ export function InviteDialog({
               value={subteamIds}
               disabled={!!result}
               blockedReason={(team) => teamAssignmentReason(me, team)}
-              error={errors.subteamIds ?? errors.subteamId}
+              error={errors.subteamIds}
               onChange={setSubteamIds}
             />
             <fieldset class="fieldset" disabled={!!result} aria-describedby="inv-method-hint">
@@ -529,7 +528,7 @@ function showRefused(errs: Record<string, string>, fields: Record<string, string
   const first = Object.keys(fields).find((key) => errs[key]);
   // After the form takes input again: while it saves, nothing in it can have the focus.
   if (first) requestAnimationFrame(() => document.getElementById(fields[first]!)?.focus());
-  else if (errs.subteamIds || errs.subteamId) requestAnimationFrame(() => focusTeamPicker(teamPicker));
+  else if (errs.subteamIds) requestAnimationFrame(() => focusTeamPicker(teamPicker));
   else return Object.values(errs).join(' ');
   return null;
 }
@@ -616,7 +615,6 @@ function InviteEditDialog({ me, invite, subteams, officers, onClose, onSaved }: 
       onSaved(r.invite);
     } catch (err) {
       const fe = fieldErrors(err);
-      if (fe.accessEmail && !fe.schoolEmail) fe.schoolEmail = fe.accessEmail;
       if (fe.usePersonalEmail && !fe.personalEmail) fe.personalEmail = fe.usePersonalEmail;
       if (Object.keys(fe).length) {
         setErrors(fe);
@@ -652,7 +650,7 @@ function InviteEditDialog({ me, invite, subteams, officers, onClose, onSaved }: 
               <input class="input" id="inv-edit-name" value={name} maxLength={100} autocomplete="off" onInput={(e) => setName((e.target as HTMLInputElement).value)} {...d('name')} />
               {fe('name')}
             </div>
-            <TeamPicker chips id="inv-edit-team" teams={subteams} blockedReason={(team) => invite?.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} value={subteamIds} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
+            <TeamPicker chips id="inv-edit-team" teams={subteams} blockedReason={(team) => invite?.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} value={subteamIds} error={errors.subteamIds} onChange={setSubteamIds} />
             <div class="fields-2">
               <div class="field">
                 <label class="field-label" for="inv-edit-school">

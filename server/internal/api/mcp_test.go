@@ -272,6 +272,27 @@ func TestOAuthAuthorizeFlowAndConsent(t *testing.T) {
 	}
 }
 
+// Someone who has not finished setup reads why on the consent page and after answering it.
+func TestOAuthConsentDuringSetupSaysWhy(t *testing.T) {
+	e, alex, _ := newInvitee(t, nil)
+	_, challenge := pkcePair()
+	form := func(decision string) url.Values {
+		return authorizeForm(registerClient(t, e, "Agent"), challenge, decision)
+	}
+	for name, r := range map[string]reply{
+		"page":  e.get("/oauth/authorize?"+form("").Encode(), alex),
+		"allow": e.do("POST", "/oauth/authorize", form("allow"), loopback(alex)),
+		"deny":  e.do("POST", "/oauth/authorize", form("deny"), loopback(alex)),
+	} {
+		if r.Status != 403 || !strings.Contains(string(r.Raw), "Finish setting up your dashboard account first") || r.Header.Get("Location") != "" {
+			t.Errorf("%s: %d %q\n%s", name, r.Status, r.Header.Get("Location"), r.Raw)
+		}
+	}
+	if n := e.scalar(`SELECT count(*) FROM oauth_codes`); n != int64(0) {
+		t.Errorf("%v codes issued", n)
+	}
+}
+
 func TestOAuthTokenExchangeAndRefresh(t *testing.T) {
 	e := newEnv(t)
 	clientID := registerClient(t, e, "Claude Code")

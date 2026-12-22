@@ -119,8 +119,7 @@ test('a sign-in return names its panel, and a fragment wins over it', () => {
   expect(at('/settings')).toBe('');
   expect(at('/settings?drive=connected')).toBe('drive');
   expect(at('/settings?orgGoogle=failed')).toBe('org-calendar');
-  expect(at('/settings?google=retired')).toBe('calendar');
-  expect(at('/settings?google=retired#install-steps')).toBe('install-steps');
+  expect(at('/settings?drive=connected#install-steps')).toBe('install-steps');
 });
 
 test('malformed legacy record links pass through unchanged', () => {

@@ -236,7 +236,7 @@ test('closing Settings opened by its address goes to Home', async ({ page }) => 
 });
 
 test.describe('where the sign-ins return to', () => {
-  // The addresses the server really sends (drive.go, orgcal_oauth.go, calendar.go): no fragment.
+  // The addresses the server really sends (drive.go, orgcal_oauth.go): no fragment.
   const cases: [address: string, panel: string, says: string | RegExp][] = [
     ['/settings?drive=connected', 'google-accounts', 'Google account connected'],
     ['/settings?drive=failed', 'google-accounts', 'Google sign-in was cancelled or failed'],
@@ -245,13 +245,11 @@ test.describe('where the sign-ins return to', () => {
     ['/settings?drive=scope_required_shared', 'google-accounts', 'This dashboard’s access stays at Google'],
     ['/settings?orgGoogle=scope_required', 'google-accounts', 'didn’t grant calendar access'],
     ['/settings?orgGoogle=scope_required_shared', 'google-accounts', 'This dashboard’s access stays at Google'],
-    ['/settings?google=retired', 'calendar', 'Personal Google Calendar sync has been replaced'],
   ];
   for (const [address, panel, says] of cases) {
     test(`${address} says what happened, once`, async ({ page }) => {
-      const owner = panel === 'google-accounts';
-      test.skip(owner && !ownerLoginAvailable, 'Requires local owner sign-in');
-      await devLoginSkipTour(page, owner ? 'owner' : 'officer');
+      test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
+      await devLoginSkipTour(page, 'owner');
       await page.goto(address);
       await expect(settingsPanel(page, panel)).toBeVisible();
       const note = settingsPanel(page, panel).getByRole('status').filter({ hasText: says });

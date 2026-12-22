@@ -100,6 +100,28 @@ func (c *Ctx) pictureUpload(maxBytes int64, svg bool) (mime string, body []byte,
 	return mime, body, nil
 }
 
+// uploadedFile reads the "file" of a parsed multipart request, a receipt or a design file, and
+// checks that it is what it says it is.
+func (c *Ctx) uploadedFile() (name, mime string, body []byte, err error) {
+	sent := c.R.MultipartForm.File["file"]
+	if len(sent) == 0 {
+		return "", "", nil, badRequest("File required")
+	}
+	mime = strings.ToLower(strings.TrimSpace(strings.SplitN(sent[0].Header.Get("Content-Type"), ";", 2)[0]))
+	if err := files.ValidateUpload(mime, sent[0].Size); err != nil {
+		return "", "", nil, err
+	}
+	f, err := sent[0].Open()
+	if err != nil {
+		return "", "", nil, badRequest("File required")
+	}
+	defer f.Close()
+	if body, err = io.ReadAll(f); err != nil {
+		return "", "", nil, badRequest("File required")
+	}
+	return sent[0].Filename, mime, body, files.CheckContent(mime, body)
+}
+
 // pictureRefused answers 400 when the file was the problem.
 func pictureRefused(err error) error {
 	var refused pictures.Error

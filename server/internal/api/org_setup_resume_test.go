@@ -48,7 +48,7 @@ func TestOrgSetupResumesAtTheFurthestStep(t *testing.T) {
 	returns("organization")
 
 	// Only leadership reads or moves the place.
-	director := e.addUser("u-director", "100000000000000002", auth.RoleDirector)
+	director := e.addUser("u-director", "100000000000000002", "director")
 	officer := e.addUser("u-officer", "100000000000000003", auth.RoleOfficer)
 	for name, who := range map[string]actor{"director": director, "officer": officer} {
 		expectStatus(t, name+" reads progress", e.get("/api/org-setup/progress", who), 403)
@@ -65,7 +65,7 @@ func TestOrgSetupResumesAtTheFurthestStep(t *testing.T) {
 
 	// Step 1 saved, the owner leaves at Teams.
 	e.mustOK(e.do("PUT", "/api/club/settings", map[string]any{"orgName": "Longhorn Builders", "clubTimezone": "America/Chicago", "location": "Austin, TX"}, owner))
-	e.mustOK(e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	e.mustOK(e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	if got := e.mustOK(reach("teams")).str("step"); got != "teams" {
 		t.Fatalf("reached %s", got)
 	}

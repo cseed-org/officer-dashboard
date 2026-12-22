@@ -46,7 +46,7 @@ The org connection needs full `calendar` access to create its calendars and invi
    ```
 
    Before 0.21 a third URI, `/auth/google/callback`, served the personal calendar sync. It is
-   no longer used: remove it once the upgrade is running.
+   gone: remove it once the upgrade is running.
 
    Other installations must replace `https://officers.cseed.co` with their server's `APP_URL`.
    These belong in redirect URIs, not JavaScript origins. Save the client. The ID must be

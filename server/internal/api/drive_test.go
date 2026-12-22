@@ -67,7 +67,7 @@ func driveEnv(t *testing.T) (*testEnv, *drivefake.Fake, *alertLog) {
 		w.WriteHeader(204)
 	}))
 	t.Cleanup(hook.Close)
-	g := calendar.NewGoogle("synthetic-client", "synthetic-client-secret", "http://localhost:8090/auth/google/callback")
+	g := calendar.NewGoogle("synthetic-client", "synthetic-client-secret")
 	g.HTTP = &http.Client{Transport: doerTransport{fake}}
 	e := newEnv(t, func(c *Config) {
 		c.Google, c.DriveHTTP, c.Files = g, fake, files.Unavailable{}
