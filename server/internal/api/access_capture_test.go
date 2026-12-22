@@ -158,7 +158,8 @@ func TestCaptureFillsAnExistingAccountOnce(t *testing.T) {
 // Nothing but a verified assertion for the site application, naming a person, is believed.
 func TestCaptureIgnoresUnverifiedServiceAndAgentIdentities(t *testing.T) {
 	a := newAccessSigner(t)
-	stranger := newAccessSigner(t) // another team's key: its assertions do not verify here
+	stranger := newAccessSigner(t)
+	stranger.key = testRSAKeys()[1] // another team's key: its assertions do not verify here
 
 	t.Run("verification off: a header is never trusted", func(t *testing.T) {
 		e := newEnv(t)
