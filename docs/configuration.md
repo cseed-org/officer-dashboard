@@ -612,8 +612,8 @@ permission you hold, so setup's token is never given that. Pass its file with
 `--access-sync-token-file`; the launcher mounts it read-only, and setup installs it
 as `secrets/app/cloudflare-access-sync-token` (owner 10001, mode 0400). It is never
 printed, never an argument value and never in the environment. Setup refuses, before
-it reads Cloudflare, a file holding the setup token itself or the token in
-`CLOUDFLARE_API_TOKEN_FILE`, and never replaces a token file that exists. Without
+it reads Cloudflare, a file holding the setup token itself or the analytics token
+(`CLOUDFLARE_API_TOKEN` or its `_FILE` form), and never replaces a token file that exists. Without
 the flag everything else is still done, the output says
 `missing  secrets/app/cloudflare-access-sync-token`, and none of the sync's settings
 is written. `setup-state.json` records the sign-in group's ID. Restart the dashboard
@@ -995,8 +995,8 @@ cannot carry.
   under another name cannot be recognised, so keep the setup token outside the deploy
   directory (for example `<values-dir>/cloudflare-token`, in a folder you choose) and delete it after setup.
 - the updater's lock and state files.
-- temporary files an interrupted write left in `secrets/` (`.<name>.tmp-<digits>`),
-  listed as left out. Import lists any it finds in the deploy directory as `leftover`,
+- temporary files an interrupted write left in `secrets/` (`.<name>.tmp-<digits>`,
+  or the dashboard's own `.tmp-<digits>`), listed as left out. Import lists any it finds in the deploy directory as `leftover`,
   quoted, without stopping, and prints no command: look at each one, and delete it
   once you are sure nothing uses it.
 
@@ -1073,7 +1073,7 @@ content as well as by path: the layout's `secrets/tunnel-token`, the file
 `TUNNEL_TOKEN_FILE` names, and any carried file that decodes as a tunnel token (base64
 JSON with a 32-hex-digit account tag, a tunnel UUID and a secret of at least 32
 bytes). Rotation advice names only the token `.env` uses, with its recorded owner and
-mode. A
+mode when the bundle carries it. A
 token copied by hand from outside `secrets/` bypasses the guard; export says so and
 prints the two checks. Import prints the tunnel's ID
 and the two checks: the tunnel in the Cloudflare dashboard, and `docker compose ps`

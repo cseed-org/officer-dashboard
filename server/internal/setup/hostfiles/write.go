@@ -8,10 +8,18 @@ import (
 	"path/filepath"
 )
 
+// ErrWritten is in an error returned after path already holds the new data: only what
+// follows the write failed.
+var ErrWritten = errors.New("written")
+
+// removeFile is os.Remove; tests replace it to make a removal fail.
+var removeFile = os.Remove
+
 // WriteFileAtomic replaces path with data so that a reader sees the old file or the new
 // one, never part of either: it writes a temporary file in the same directory, flushes
 // it, sets its mode (and owner, when ids is not nil), renames it over path and flushes
-// the directory. On any error the temporary file is removed and path is unchanged.
+// the directory. On any error but ErrWritten the temporary file is removed and path is
+// unchanged.
 func WriteFileAtomic(path string, data []byte, mode os.FileMode, ids *IDs, o Owner) error {
 	return writeAtomic(path, data, mode, ids, o, true)
 }
@@ -56,6 +64,7 @@ func writeAtomic(path string, data []byte, mode os.FileMode, ids *IDs, o Owner, 
 			return fmt.Errorf("%s: cannot set owner %d:%d: %w", path, ids.UID, ids.GID, pathless(err))
 		}
 	}
+	var leftover error
 	if replace {
 		if err := os.Rename(name, path); err != nil {
 			return fmt.Errorf("%s: rename failed: %w", path, pathless(err))
@@ -67,13 +76,16 @@ func writeAtomic(path string, data []byte, mode os.FileMode, ids *IDs, o Owner, 
 			}
 			return fmt.Errorf("%s: cannot create: %w", path, pathless(err))
 		}
-		os.Remove(name)
+		if err := removeFile(name); err != nil {
+			leftover = fmt.Errorf("%s: %w, but its temporary name %s could not be removed; delete it, it is a second name for the same file: %w",
+				path, ErrWritten, name, pathless(err))
+		}
 	}
 	done = true
 	if err := syncDir(dir); err != nil {
-		return fmt.Errorf("%s: written, but flushing its directory failed: %w", path, pathless(err))
+		return errors.Join(leftover, fmt.Errorf("%s: %w, but flushing its directory failed: %w", path, ErrWritten, pathless(err)))
 	}
-	return nil
+	return leftover
 }
 
 // pathless drops the path from an *fs.PathError or *os.LinkError, whose paths callers

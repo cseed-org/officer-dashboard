@@ -842,7 +842,7 @@ func (v *verifyRun) accessSettings(ctx context.Context) {
 			t.Status, t.Found = verify.Problem, "missing or empty, though dashboard.env names it: the dashboard does not start"
 			t.Do = []string{"run `scripts/setup apply --access-sync-token-file <file>` with the sync's token"}
 		case sameAsAnalyticsToken(v.dir, tok):
-			t.Status, t.Found = verify.Problem, "holds the same token as "+envAnalyticsFile+": the dashboard refuses to start that way"
+			t.Status, t.Found = verify.Problem, "holds the same token as CLOUDFLARE_API_TOKEN: the dashboard refuses to start that way"
 			t.Do = []string{"create a token for the sync alone, with only " + syncTokenPermission + ", and replace this file's content with it (docs/deploy/cloudflare.md step 11)"}
 		default:
 			// Its owner and mode are in the Host files section, with every other secret's.

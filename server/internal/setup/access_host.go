@@ -69,9 +69,13 @@ func readSyncToken(deps Deps, path, setupToken string) (string, error) {
 	return tok, nil
 }
 
-// sameAsAnalyticsToken reports whether tok is the token in the dashboard's
-// CLOUDFLARE_API_TOKEN_FILE (analytics), which the dashboard refuses to share with the sync.
+// sameAsAnalyticsToken reports whether tok is the dashboard's analytics token (the file
+// CLOUDFLARE_API_TOKEN_FILE names, or CLOUDFLARE_API_TOKEN itself), which the dashboard
+// refuses to share with the sync.
 func sameAsAnalyticsToken(dir, tok string) bool {
+	if v := strings.TrimSpace(realValue(dir, "dashboard.env", "CLOUDFLARE_API_TOKEN")); v != "" && v == tok {
+		return true
+	}
 	rel, ok := hostfiles.HostPath("dashboard.env", realValue(dir, "dashboard.env", envAnalyticsFile))
 	if !ok {
 		return false
@@ -248,7 +252,7 @@ func accessHostValues(ctx context.Context, deps Deps, dir string, owner hostfile
 	case tok == setupToken:
 		fmt.Fprintf(out, "  %-11s  %s  holds the setup token itself; the sync needs its own, with only %s. Replace the file's content with that token; nothing of the sync was written.\n", "conflict", spec.Path, syncTokenPermission)
 	case sameAsAnalyticsToken(dir, tok):
-		fmt.Fprintf(out, "  %-11s  %s  holds the same token as %s; the dashboard refuses to start that way. The sync needs its own token, with only %s. Nothing of the sync was written.\n", "conflict", spec.Path, envAnalyticsFile, syncTokenPermission)
+		fmt.Fprintf(out, "  %-11s  %s  holds the same token as CLOUDFLARE_API_TOKEN; the dashboard refuses to start that way. The sync needs its own token, with only %s. Nothing of the sync was written.\n", "conflict", spec.Path, syncTokenPermission)
 	default:
 		done, wrote, err := writeTogether(out, dir, owner, []hostfiles.KV{{Key: spec.EnvKey, Value: spec.EnvValue}, {Key: envSyncGroup, Value: strings.ToLower(ids.SignInGroupID)}, {Key: envSyncAccount, Value: ids.AccountID}})
 		if err != nil {
