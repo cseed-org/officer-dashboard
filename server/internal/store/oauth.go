@@ -314,7 +314,7 @@ func (q *Queries) PurgeOAuth(ctx context.Context, now int64) (int64, error) {
 	if _, err := q.q.ExecContext(ctx, `DELETE FROM oauth_codes WHERE expires_at <= ?`, now-usedCodeKeepMs); err != nil {
 		return 0, err
 	}
-	res, err := q.q.ExecContext(ctx, `DELETE FROM oauth_clients WHERE created_at < ? AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = oauth_clients.id) AND NOT EXISTS (SELECT 1 FROM oauth_codes c WHERE c.client_id = oauth_clients.id)`, now-7*24*60*60*1000)
+	res, err := q.q.ExecContext(ctx, `DELETE FROM oauth_clients WHERE created_at < ? AND `+unusedOAuthClient, now-7*24*60*60*1000)
 	if err != nil {
 		return 0, err
 	}
