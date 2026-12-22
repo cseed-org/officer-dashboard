@@ -2190,7 +2190,9 @@ export const BuildspaceProjectBody = z.object({
  /** Required when creating; a project's cohort never changes. */
  cohortId: Id.optional(),
 });
-export const BuildspaceProject = BuildspaceProjectBody.extend({id: Id, updatedAt: z.number().int(), cohortId: Id, archivedAt: z.number().int().nullable(), lastActivityDate: IsoDate.nullable()});
+export const BuildspaceProject = BuildspaceProjectBody.extend({id: Id, updatedAt: z.number().int(), cohortId: Id, archivedAt: z.number().int().nullable(), lastActivityDate: IsoDate.nullable(),
+ /** Archived builders included, even when the register leaves them out. */
+ builderCount: z.number().int()});
 export type BuildspaceProject = z.infer<typeof BuildspaceProject>;
 export const BuildspacePersonBody = z.object({
  name: z.string().trim().min(1).max(200), memberId: MemberId.nullable().optional(), discordId: DiscordId.nullable().optional(), projectId: Id, joinedOn: IsoDate,
@@ -2204,6 +2206,8 @@ export const BuildspacePerson = BuildspacePersonBody.extend({
  accountId: Id.nullable(), accountStatus: z.enum(['invited', 'active', 'disabled']).nullable(),
  /** Latest project-wide or own activity, retained outside the bounded history page. */
  lastActivityDate: IsoDate.nullable(),
+ /** Own entries only, also those outside the bounded history page. */
+ hasActivity: z.boolean(),
 });
 export type BuildspacePerson = z.infer<typeof BuildspacePerson>;
 export const BuildspaceActivityBody = z.object({
@@ -2264,7 +2268,8 @@ export const LaunchpadInviteResponse = z.object({
  skipped: z.array(z.object({email: z.string(), reason: z.enum(['already_active', 'disabled', 'duplicate'])})),
  emailConfigured: z.boolean(),
 });
-export const LaunchpadAccountResponse = z.object({account: LaunchpadAccount, link: LaunchpadInviteLink.nullable()});
+/** emailConfigured: only a resend says whether the invite is emailed too. */
+export const LaunchpadAccountResponse = z.object({account: LaunchpadAccount, link: LaunchpadInviteLink.nullable(), emailConfigured: z.boolean().optional()});
 export const LaunchpadMentorInviteBody = z.object({email: Email.optional(), method: LaunchpadInviteMethod.default('email')});
 export const LaunchpadMentorSettingsBody = z.object({available: z.boolean(), maxProjects: z.number().int().min(1).max(50).nullable()});
 /** A roster row: a mentor contact with availability, cap, load and portal account state. */
@@ -2372,7 +2377,7 @@ export const BuildspaceResponse = z.object({
 export type BuildspaceData = z.infer<typeof BuildspaceResponse>;
 export const BuildspaceIngest = z.object({
  discordId: DiscordId, externalId: z.string().trim().min(1).max(100), kind: z.literal('weekly'), date: IsoDate,
- body: z.string().trim().min(1).max(10000), status: z.enum(['open','resolved','on-track','needs-help']),
+ body: z.string().trim().min(1).max(10000), status: z.enum(['resolved','on-track','needs-help']),
 });
 
 // Org-wide Google-backed calendar. Date ranges are inclusive for tentative items.
@@ -2423,8 +2428,8 @@ export const OrgEventsResponse = z.object({events: z.array(OrgCalendarEvent), ti
 export const OrgEventResponse = z.object({event: OrgCalendarEvent});
 export const ProgramTrack = z.object({id: Id, key: z.string(), name: z.string(), hue: z.string()});
 export type ProgramTrack = z.infer<typeof ProgramTrack>;
-export const ProgramTrackCreateRequest = z.object({key: z.string().min(1).max(64), name: z.string().min(1).max(200), hue: z.string().min(1).max(30)});
-export const ProgramExceptionWriteRequest = z.object({onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable().optional(), newEndsAt: IsoDateTime.nullable().optional(), newLocation: z.string().nullable().optional()});
+export const ProgramTrackCreateRequest = z.object({key: z.string().trim().regex(/^[a-z0-9-]{1,64}$/), name: z.string().trim().min(1).max(200), hue: z.enum(['blue','amber','teal','coral','violet','green'])});
+export const ProgramExceptionWriteRequest = z.object({onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable().optional(), newEndsAt: IsoDateTime.nullable().optional(), newLocation: z.string().max(500).nullable().optional()});
 export const ProgramException = z.object({programId: Id, onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable(), newEndsAt: IsoDateTime.nullable(), newLocation: z.string().nullable()});
 export type ProgramException = z.infer<typeof ProgramException>;
 export const ProgramWriteRequest = z.object({trackId: Id, name: z.string().trim().min(1).max(200), weekday: z.number().int().min(0).max(6), startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), durationMin: z.number().int().min(1).max(1440), location: z.string().max(500).optional(), startsOn: IsoDate, endsOn: IsoDate, description: z.string().max(10000).optional()});
