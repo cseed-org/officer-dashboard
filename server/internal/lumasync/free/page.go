@@ -150,9 +150,8 @@ func boolOf(v any) bool { b, _ := v.(bool); return b }
 // plain User-Agent. It only fetches lu.ma and luma.com pages, and only follows redirects
 // between them.
 type Reader struct {
-	HTTP      *http.Client
-	UserAgent string
-	MinGap    time.Duration
+	HTTP   *http.Client
+	MinGap time.Duration
 
 	once sync.Once
 	gate chan struct{}
@@ -198,11 +197,7 @@ func (r *Reader) Read(ctx context.Context, pageURL string) (*Page, error) {
 	if err != nil {
 		return nil, err
 	}
-	ua := r.UserAgent
-	if ua == "" {
-		ua = UserAgent
-	}
-	req.Header.Set("User-Agent", ua)
+	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", "text/html")
 	res, err := client.Do(req)
 	if err != nil {
