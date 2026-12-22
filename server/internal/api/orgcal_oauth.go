@@ -163,8 +163,12 @@ func (c *Ctx) orgGoogleCallback() error {
 	}
 	c.S.cancelOrgPass()
 	c.S.orgMu.Lock()
+	if old, err := c.S.db.Read().OrgGoogleSubject(c.Context()); err == nil && old != account.Sub {
+		c.S.orgStopChannels(c.Context()) // only the account being replaced can stop its channels
+	}
 	a := store.OrgGoogleAccount{Subject: account.Sub, Email: account.Email, ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID, ClientID: &g.ClientID}
-	another := false
+	another, replaced := false, "" // the refresh token of the other account it replaces
+	var old string
 	err = c.S.sealedWrite(c.Context(), func(sl *calendar.Sealer, q *store.Queries) error {
 		if err := c.S.bindsClient(startedWith, g); err != nil {
 			return err
@@ -173,11 +177,15 @@ func (c *Ctx) orgGoogleCallback() error {
 		if _, err := c.canManageConnections(q); err != nil {
 			return err
 		}
-		old, err := q.OrgGoogleSubject(c.Context())
-		if err != nil {
+		prev, err := q.OrgGoogleAccount(c.Context())
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if old, err = q.OrgGoogleSubject(c.Context()); err != nil {
 			return err
 		}
 		if another = old != a.Subject; another {
+			replaced = prev.SealedRefresh
 			if err = q.ResetOrgGoogle(c.Context()); err != nil {
 				return err
 			}
@@ -208,7 +216,11 @@ func (c *Ctx) orgGoogleCallback() error {
 	c.S.orgMu.Unlock()
 	c.S.recordOrgSync(nil)
 	c.S.kickOrgCalendar()
-	return back("connected")
+	if replaced == "" {
+		return back("connected")
+	}
+	refresh, _ := c.S.sealer().Open(replaced) // "" when it can't be opened
+	return back("connected" + c.S.revokeGrant(c.Context(), g, old, refresh))
 }
 func (c *Ctx) orgGoogleDisconnect() error {
 	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
@@ -240,7 +252,7 @@ func (c *Ctx) orgGoogleDisconnect() error {
 	return c.orgGoogleAnswer(a.SealedRefresh != "" && c.S.revokeGrant(c.Context(), c.S.google(), a.Subject, refresh) != grantGone)
 }
 
-// What became of a grant at Google; after "scope_required" also the reason a sign-in returns with.
+// What became of a grant at Google; after "scope_required" or "connected" also the reason a sign-in returns with.
 const (
 	grantGone   = ""
 	grantKept   = "_kept"   // Google didn't confirm

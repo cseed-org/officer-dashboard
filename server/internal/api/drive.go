@@ -601,12 +601,17 @@ func (c *Ctx) driveCallback() error {
 		return back("scope_required" + c.revokeDrive(g, account.Sub, tok.RefreshToken))
 	}
 	a := store.DriveGoogleAccount{Subject: account.Sub, Email: account.Email, ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID, ConnectedAt: c.S.nowMs(), ClientID: &g.ClientID}
+	var old *store.DriveGoogleAccount
 	err = c.S.sealedWrite(c.Context(), func(sl *calendar.Sealer, q *store.Queries) error {
 		if err := c.S.bindsClient(startedWith, g); err != nil {
 			return err
 		}
 		a.SealedRefresh, a.SealedAccess = sl.Seal(tok.RefreshToken), sl.Seal(tok.AccessToken)
 		if _, err := c.canManageConnections(q); err != nil {
+			return err
+		}
+		var err error
+		if old, err = q.DriveGoogleAccount(c.Context()); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		if err := q.ConnectDriveGoogle(c.Context(), a); err != nil {
@@ -620,7 +625,11 @@ func (c *Ctx) driveCallback() error {
 	if w, ok := c.S.cfg.Files.(*storeSwitch); ok {
 		w.forget()
 	}
-	return back("connected")
+	if old.SealedRefresh == "" || old.Subject == a.Subject {
+		return back("connected")
+	}
+	refresh, _ := c.S.sealer().Open(old.SealedRefresh) // "" when it can't be opened
+	return back("connected" + c.revokeDrive(g, old.Subject, refresh))
 }
 
 func (c *Ctx) driveDisconnect() error {

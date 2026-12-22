@@ -8,6 +8,8 @@ import { DisconnectDialog, NeedsClient, useGoogleAccount } from './DrivePanel';
 /** `?orgGoogle=` after Google consent returns (server/internal/api/orgcal_oauth.go). */
 const RESULT: Parameters<typeof useGoogleAccount>[1] = {
   connected: { tone: 'positive', text: 'Org Google account connected. The four calendars are being set up; officers get their invitations from this account.' },
+  connected_kept: { tone: 'info', text: 'Org Google account connected. Google didn’t confirm that the account used before lost this dashboard’s access: remove it at myaccount.google.com/connections, signed in as that account.' },
+  connected_shared: { tone: 'info', text: 'Org Google account connected. The account used before keeps this dashboard’s access at Google: Google Drive here uses it too, or that couldn’t be checked. Removing it at myaccount.google.com/connections, signed in as that account, would stop Google Drive here.' },
   failed: { tone: 'negative', text: 'Google sign-in was cancelled or failed. Nothing changed; try Connect again.' },
   scope_required: { tone: 'negative', text: 'Google didn’t grant calendar access. Connect again and allow access to the calendars.' },
   scope_required_kept: { tone: 'negative', text: 'Google didn’t grant calendar access, and didn’t confirm that this dashboard’s access was removed. Connect again and allow access to the calendars, or remove it at myaccount.google.com/connections.' },

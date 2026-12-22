@@ -13,7 +13,8 @@ This reuses the existing Google OAuth credentials, PKCE and AES-GCM token sealer
 separate user-bound state cookies and the full Calendar scope. Register
 `APP_URL/auth/org-google/callback` as an additional Google redirect URI. Status and
 disconnect (**Manage connections** only) retain local data, calendar IDs and Google's ID of the account (not its email or tokens). Reconnecting the same account reuses
-its calendars, except those deleted in Google, which it creates again; changing accounts creates four new calendars without deleting the old ones.
+its calendars, except those deleted in Google, which it creates again; changing accounts creates four new calendars without deleting the old ones, stops the old account's
+live updates and revokes its grant at Google, unless Drive uses that account.
 The status response adds `needsReconnect` (the org refresh token was revoked: connect again)
 and `lastSyncError` (the last pass failed, a calendar is missing in Google, or a meeting is waiting to be sent again; null when healthy). Connect and disconnect
 cancel a running sync pass instead of waiting for it.
@@ -167,7 +168,7 @@ made in Google shows up within seconds instead of at the next five-minute pull. 
 opens one push channel (`events.watch`) per calendar, each with its own random token, and
 stores only the token's SHA-256. Channels last seven days; the loop renews one with less than
 a day left, accepts both old and new for five minutes, then stops the old one at Google. A
-change of `APP_URL` opens new channels at the new address. Disconnecting stops every channel
+change of `APP_URL` opens new channels at the new address. Disconnecting, or connecting another account, stops every channel
 first (only the account that opened a channel can stop it).
 
 `POST /api/hooks/google-calendar` receives the messages. It is public (no session; it skips
@@ -323,7 +324,8 @@ Someone with **Manage connections** connects the dedicated org Gmail once, from 
   `/settings?orgGoogle=connected|failed|scope_required|not_configured`, which opens this
   panel, and it says once what happened. A grant without the calendar scope is revoked at Google,
   unless the connected calendar or Drive uses the same account, or that can't be read
-  (`scope_required_shared`); `scope_required_kept` means Google didn't confirm it.
+  (`scope_required_shared`); `scope_required_kept` means Google didn't confirm it. When another account was replaced, its grant follows
+  the same rule, and `connected_shared` or `connected_kept` says that it stays.
 - **Connected:** the account email and **Disconnect**, behind a confirmation dialog
   (`DELETE /api/settings/org-google`; local meetings and the Google calendars are kept). The
   grant is revoked at Google, best effort, unless Drive uses the same account;

@@ -342,7 +342,7 @@ tokens are sealed with the token sealing key (see
 revokes the grant at Google. Google then ends every grant that account gave this OAuth client, so
 it isn't asked while the club calendar uses the same account, or when that can't be read: the panel
 says the access stays. A sign-in without the Drive scope follows the same rule, for the connected
-Drive account too. When Google doesn't confirm, the panel says to remove the access at
+Drive account too, and so does the old account when another one replaces it. When Google doesn't confirm, the panel says to remove the access at
 myaccount.google.com/connections. Audit actions: `drive.google_connected`, `drive.root_set`,
 `drive.google_disconnected`, `drive.google_revoke_failed`.
 

@@ -243,6 +243,10 @@ test.describe('where the sign-ins return to', () => {
     ['/settings?orgGoogle=connected', 'google-accounts', /connected/i],
     ['/settings?drive=scope_required_kept', 'google-accounts', 'remove it at myaccount.google.com/connections'],
     ['/settings?drive=scope_required_shared', 'google-accounts', 'This dashboard’s access stays at Google'],
+    ['/settings?drive=connected_kept', 'google-accounts', 'Google account connected. Google didn’t confirm'],
+    ['/settings?drive=connected_shared', 'google-accounts', 'would stop the club calendar'],
+    ['/settings?orgGoogle=connected_kept', 'google-accounts', 'Org Google account connected. Google didn’t confirm'],
+    ['/settings?orgGoogle=connected_shared', 'google-accounts', 'would stop Google Drive here'],
     ['/settings?orgGoogle=scope_required', 'google-accounts', 'didn’t grant calendar access'],
     ['/settings?orgGoogle=scope_required_shared', 'google-accounts', 'This dashboard’s access stays at Google'],
   ];
