@@ -15,8 +15,12 @@ export default function SidebarResizer() {
     const sync = () => setW(currentWidth());
     sync();
     window.addEventListener('cseed-sidebar', sync);
-    matchMedia('(max-width: 1099px)').addEventListener('change', sync);
-    return () => window.removeEventListener('cseed-sidebar', sync);
+    const narrow = matchMedia('(max-width: 1099px)');
+    narrow.addEventListener('change', sync);
+    return () => {
+      window.removeEventListener('cseed-sidebar', sync);
+      narrow.removeEventListener('change', sync);
+    };
   }, []);
 
   const commit = (n: number) => {

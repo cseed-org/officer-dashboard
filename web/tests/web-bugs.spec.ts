@@ -903,4 +903,27 @@ test.describe('home', () => {
       await page.getByRole('button', { name: 'Edit home' }).click();
     }
   });
+
+  test('10-home-014: the sidebar handle stops listening to the window size when it goes', async ({ page }) => {
+    await page.addInitScript(() => {
+      const count = (n: number) => { document.documentElement.dataset.listeners = String(Number(document.documentElement.dataset.listeners ?? 0) + n); };
+      const { addEventListener, removeEventListener } = MediaQueryList.prototype;
+      MediaQueryList.prototype.addEventListener = function (...args: unknown[]) { if (this.media === '(max-width: 1099px)') count(1); return addEventListener.apply(this, args as never); };
+      MediaQueryList.prototype.removeEventListener = function (...args: unknown[]) { if (this.media === '(max-width: 1099px)') count(-1); return removeEventListener.apply(this, args as never); };
+    });
+    await mount(page, 'SidebarResizer');
+    await expect(page.locator('html')).toHaveAttribute('data-listeners', '1');
+    await rerender(page, 'Kpi', { id: 'kpi-checkin', size: '1x1', me, overview: { status: 'loading' } });
+    await expect(page.locator('html')).toHaveAttribute('data-listeners', '0');
+  });
+
+  test('10-home-014: an unknown ?sort= in Analytics is no sort, whatever its name', async ({ page }) => {
+    const scope = { months: 3, from: '2026-09-13', to: '2026-12-12', currentTerm: 'fall-2026', minPeople: 10, officersLeftOut: null, events: 1, checkedIn: 0, firstCheckInOn: null, pendingMatches: 0, erasedCheckIns: 0, undatedCheckIns: 0 };
+    const talk = { id: 'talk', name: 'Talk', startsAt: '2026-10-09T01:00:00.000Z', registered: 12, attended: 0, showUp: null, firstTimers: 0, members: null, reflected: null, hosts: [] };
+    await page.route('**/api/analytics/events?*', (r) => json(r, { scope, events: [talk], showUpLine: 0.72, showUp: { events: 0, attended: 0, registered: 0, rate: null } }));
+    for (const sort of ['nonsense', 'constructor']) {
+      await mount(page, 'Analytics', { me }, `?tab=events&sort=${sort}`);
+      await expect(page.locator('.ana-sort option:checked'), sort).toHaveText('Newest first');
+    }
+  });
 });
