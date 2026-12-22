@@ -2,7 +2,6 @@ import { effectiveTimezone } from '../../../lib/timezone';
 import {
   addDays,
   dayNumber,
-  diffDays,
   mondayOf,
   pacificParts,
   pacificToday,
@@ -40,7 +39,6 @@ export function WeekView({
     .filter((x): x is { e: CalEntry; clip: { start: number; len: number } } => !!x.clip)
     .sort((a, b) => a.clip.start - b.clip.start || b.clip.len - a.clip.len || a.e.title.localeCompare(b.e.title));
   const band = overlapLanes(spans.map((x) => x.clip));
-  const bandRows = band.reduce((n, b) => Math.max(n, b.lane + 1), 0);
 
   const inWeek = days.flatMap((d) => timedByDay.get(d) ?? []);
   const [first, last] = hourRange(inWeek);
