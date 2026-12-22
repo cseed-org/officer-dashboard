@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -62,7 +62,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
+          # The second file gives this job its own cache. The shared one comes from whichever job
+          # ends first, without the packages that vet and the tests compile.
+          cache-dependency-path: |
+            server/go.sum
+            server/.golangci.yml
+      - name: Forget cached test results (Go does not see changes outside server/, such as docs)
+        run: go clean -testcache
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
       - run: go vet ./...
@@ -89,8 +95,6 @@ jobs:
         run: |
           go test -tags dev -run '^(TestDev|TestCalendarCopyLiveCheck|TestP2AnonymousRouteMatrix|TestRouteAuthorizationMatrix)' ./internal/api
           go test -tags dev ./cmd/...
-      - name: build (release flags)
-        run: CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_SHA::7}" -o /tmp/dashboard ./cmd/dashboard
 
   contract:
     runs-on: ubuntu-latest
@@ -191,8 +195,8 @@ jobs:
         if: always()
         run: docker compose -p ci-e2e -f compose.dev.yaml down -v
 
-  # The release image (server/Dockerfile) for both platforms. Pull requests only build it; the
-  # publish job below pushes it, only from main, once every check has passed.
+  # The release image (server/Dockerfile) for both platforms. Pull requests build it and start
+  # it; the publish job below pushes it, only from main, once every check has passed.
   image:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -211,13 +215,44 @@ jobs:
           build-args: VERSION=pr-${{ github.event.pull_request.number }}
           push: false
           cache-from: type=gha,scope=image
-          cache-to: type=gha,scope=image,mode=max
+          # min: saving the build stages takes longer than building them.
+          cache-to: type=gha,scope=image,mode=min
+      - name: Load the linux/amd64 image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64
+          build-args: VERSION=pr-${{ github.event.pull_request.number }}
+          load: true
+          tags: release-smoke
+          cache-from: type=gha,scope=image
+      - name: Start it from the production compose file and fetch the home page
+        working-directory: server/deploy
+        env:
+          COMPOSE_FILE: compose.cloudflare.yml
+          COMPOSE_PROJECT_NAME: release-smoke
+          APP_URL: https://dashboard.example.org
+          TUNNEL_TOKEN_FILE: /dev/null
+        run: |
+          DASHBOARD_IMAGE=$(docker image inspect release-smoke --format '{{index .RepoDigests 0}}')
+          export DASHBOARD_IMAGE
+          touch dashboard.env backup.env
+          sudo install -d -o 10001 -m 700 secrets/app secrets/app-managed
+          docker compose run --rm --entrypoint /app/dashboard dashboard migrate
+          # --wait ends when the file's health check (dashboard healthcheck) passes.
+          docker compose up -d --wait --wait-timeout 120 dashboard || { docker compose logs dashboard; exit 1; }
+          docker compose exec dashboard wget -qO - http://127.0.0.1:8090/ | grep -q '<html'
 
   publish:
     # Tag revisions never authorize publication. Production promotion is a separate,
     # main-controlled workflow behind the protected production environment (PR #104).
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [web, go, contract, release, gitleaks]
+    needs: [web, go, contract, release, compose-e2e, gitleaks]
+    # Runs on main overlap: publish one at a time and drop none.
+    concurrency:
+      group: publish-main
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -244,6 +279,9 @@ jobs:
           fi
           echo "version=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           echo "image_version=$image_version" >> "$GITHUB_OUTPUT"
+          # Only the newest commit moves the main tag, so a slower, older run cannot take it back.
+          head=$(git ls-remote --exit-code origin refs/heads/main)
+          echo "newest=$([[ "$head" == "$GITHUB_SHA"* ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       # CI publishes main and sha-<7-character commit>; PR #104 promotes a checked SHA to prod.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -251,7 +289,7 @@ jobs:
           images: ${{ env.IMAGE }}
           flavor: latest=false
           tags: |
-            type=raw,value=main,enable={{is_default_branch}}
+            type=raw,value=main,enable=${{ steps.version.outputs.newest }}
             type=sha,prefix=sha-,format=short,enable={{is_default_branch}}
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.image_version }}
@@ -283,7 +321,7 @@ jobs:
           annotations: ${{ steps.meta.outputs.annotations }}
           # Registry publication never imports or exports the PR build cache.
           no-cache: true
-      # Release promotion (release-publish.yml) redeems this exact run attempt's
+      # Promotion (release-publish.yml, promote-production.yml) redeems this exact run attempt's
       # digest instead of rediscovering one through the mutable sha-<7> tag.
       - name: Record the pushed digest for release promotion
         env:

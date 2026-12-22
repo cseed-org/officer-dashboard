@@ -14,7 +14,7 @@ Start with [development setup](docs/development.md) for prerequisites, local ser
 
 These are the core checks in [CI](.github/workflows/ci.yml). Run each block from the indicated directory. Go requires cgo and a C compiler for SQLite. CI uses the Node version in `.node-version` and the Go version in `server/go.mod`.
 
-From `server/` (Bash; set `GITHUB_SHA` to the commit SHA when running the release build locally):
+From `server/` (Bash):
 
 ```bash
 test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
@@ -24,7 +24,6 @@ golangci-lint run --new-from-rev=origin/main # v2.16.0; CI runs it on Linux
 go test ./...
 go test -tags dev -run '^(TestDev|TestCalendarCopyLiveCheck|TestP2AnonymousRouteMatrix|TestRouteAuthorizationMatrix)' ./internal/api
 go test -tags dev ./cmd/...
-CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_SHA::7}" -o /tmp/dashboard ./cmd/dashboard
 ```
 
 From `web/`:
