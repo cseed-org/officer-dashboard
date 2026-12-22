@@ -32,6 +32,7 @@ func MoveDates(from, to time.Time, before, after string, added, removed []time.T
 	if before != "" && after != "" {
 		days = seriesShift(was, now, days, before, after)
 	}
+	sameRule := withoutEnd(before) == withoutEnd(after)
 	clock := clockOf(to) - clockOf(from)
 	move := func(t time.Time) time.Time {
 		if len(was) == 0 || len(now) == 0 {
@@ -42,7 +43,8 @@ func MoveDates(from, to time.Time, before, after string, added, removed []time.T
 			return t.Add(clock)
 		}
 		place := nearestDate(now, old.Add(days))
-		if !nearestDate(was, place.Add(-days)).Equal(old) {
+		// A rule that stays has no new date in the place of an old one.
+		if !nearestDate(was, place.Add(-days)).Equal(old) || sameRule && slices.Contains(was, place) {
 			return t.Add(clock)
 		}
 		return t.Add(place.Sub(old) + clock)
@@ -73,17 +75,28 @@ func clockOf(t time.Time) time.Duration {
 	return time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute + time.Duration(t.Second())*time.Second
 }
 
+func withoutEnd(rule string) string {
+	return strings.Join(slices.DeleteFunc(strings.Split(rule, ";"), func(p string) bool {
+		p = strings.TrimPrefix(p, "RRULE:")
+		return strings.HasPrefix(p, "UNTIL=") || strings.HasPrefix(p, "COUNT=")
+	}), ";")
+}
+
+// weeksOf reads the INTERVAL of a weekly rule.
+func weeksOf(rule string) int {
+	_, text, _ := strings.Cut(rule, "INTERVAL=")
+	text, _, _ = strings.Cut(text, ";")
+	n, _ := strconv.Atoi(text)
+	return max(n, 1)
+}
+
 // regularDates lists the dates of rule from start to some years after end, as if it had no end.
 func regularDates(start time.Time, rule string, end time.Time) []time.Time {
 	if rule == "" {
 		return nil
 	}
-	parts := slices.DeleteFunc(strings.Split(rule, ";"), func(p string) bool {
-		p = strings.TrimPrefix(p, "RRULE:")
-		return strings.HasPrefix(p, "UNTIL=") || strings.HasPrefix(p, "COUNT=")
-	})
 	out := []time.Time{}
-	for _, t := range Occurrences(start, strings.Join(parts, ";"), "", end.AddDate(5, 0, 0).Format("2006-01-02")) {
+	for _, t := range Occurrences(start, withoutEnd(rule), "", end.AddDate(5, 0, 0).Format("2006-01-02")) {
 		out = append(out, dateOf(t))
 	}
 	return out
@@ -97,10 +110,11 @@ func seriesShift(was, now []time.Time, days time.Duration, before, after string)
 		return 0
 	}
 	if strings.Contains(before, "FREQ=WEEKLY") && strings.Contains(after, "FREQ=WEEKLY") {
-		_, text, _ := strings.Cut(before, "INTERVAL=")
-		text, _, _ = strings.Cut(text, ";")
-		interval, _ := strconv.Atoi(text)
-		period := time.Duration(max(interval, 1)) * 7 * 24 * time.Hour
+		weeks, rest := weeksOf(before), weeksOf(after)
+		for rest > 0 { // the greatest common divisor
+			weeks, rest = rest, weeks%rest
+		}
+		period := time.Duration(weeks) * 7 * 24 * time.Hour
 		days %= period
 		if days > period/2 {
 			return days - period
