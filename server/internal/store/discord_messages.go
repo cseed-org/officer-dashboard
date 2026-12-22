@@ -62,5 +62,8 @@ func ReadHostDiscordMessages(ctx context.Context, path string) (map[string]bool,
 		settings[id] = enabled
 		return err
 	})
-	return settings, err
+	if err != nil {
+		return nil, err // verify-discord goes on without settings
+	}
+	return settings, nil
 }

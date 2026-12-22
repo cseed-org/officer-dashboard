@@ -626,7 +626,7 @@ test('the melt ends on the page\'s own colour: the paper matches the page behind
   }
 });
 
-test('no hello screen flash for a Google return or an account that has seen it (R-4)', async ({ page }) => {
+test('no hello screen flash for an account that has seen it (R-4)', async ({ page }) => {
   // Record whether the overlay was ever drawable: its display when it enters the document, before any paint.
   const watch = () =>
     page.addInitScript(() => {
