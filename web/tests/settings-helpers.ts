@@ -32,6 +32,16 @@ export async function openSettings(page: Page, id: string) {
 /** Two frames: whatever the last press or answer led to has been drawn. */
 export const drawn = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
+/** Focus `selector` in the first frame it can take it, before what opened moves the focus itself. */
+export const focusAtOnce = (page: Page, selector: string) => page.evaluate((sel) => {
+  const attempt = () => {
+    const el = document.querySelector<HTMLElement>(sel);
+    el?.focus();
+    if (!el || document.activeElement !== el) requestAnimationFrame(attempt);
+  };
+  requestAnimationFrame(attempt);
+}, selector);
+
 /** Open a closed section of the open panel by its name. */
 export async function openSection(page: Page, name: string | RegExp) {
   const button = settingsDialog(page).locator('.fold-btn').filter({ has: page.locator('.fold-title', { hasText: name }) }).first();

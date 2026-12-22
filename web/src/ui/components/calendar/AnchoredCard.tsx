@@ -70,6 +70,13 @@ export function AnchoredCard({
   };
 
   useLayoutEffect(place, [watch]);
+  const placed = !!pos;
+  const opener = useRef<HTMLElement | null>(null);
+  // At once: later it would take the focus from a field already in use. From tablet up the card can't take it until it is placed.
+  useLayoutEffect(() => {
+    opener.current ??= document.activeElement as HTMLElement | null;
+    if (!ref.current?.contains(document.activeElement)) ref.current?.querySelector<HTMLElement>('[data-pop-title]')?.focus({ preventScroll: true });
+  }, [placed]);
   useEffect(() => {
     const again = () => place();
     window.addEventListener('resize', again);
@@ -86,8 +93,6 @@ export function AnchoredCard({
   }, []);
 
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    const raf = requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[data-pop-title]')?.focus({ preventScroll: true }));
     const key = (e: KeyboardEvent) => {
       // A card that guards typed input (the editor) closes only from its own Close or Cancel.
       if (e.key === 'Escape' && outsideClose && !e.defaultPrevented && !document.querySelector('dialog[open]:modal')) {
@@ -104,10 +109,9 @@ export function AnchoredCard({
     document.addEventListener('keydown', key);
     document.addEventListener('pointerdown', press, true);
     return () => {
-      cancelAnimationFrame(raf);
       document.removeEventListener('keydown', key);
       document.removeEventListener('pointerdown', press, true);
-      const target = opener?.isConnected ? opener : anchorRef.current();
+      const target = opener.current?.isConnected && opener.current !== document.body ? opener.current : anchorRef.current();
       if (target?.isConnected && !document.querySelector('dialog[open]')) target.focus({ preventScroll: true });
     };
   }, [outsideClose]);

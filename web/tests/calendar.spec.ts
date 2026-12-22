@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { devLogin, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { drawn, focusAtOnce } from './settings-helpers';
 import { shotsDir } from './shots';
 
 /**
@@ -671,6 +672,35 @@ test('calendar: drag down a day to draft a meeting of that length', async ({ pag
   await page.getByRole('menuitem', { name: /^Meeting/ }).click();
   await expect(editor.getByRole('heading', { name: 'New meeting' })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('calendar: a field used as soon as the editor or the panel sheet opens keeps the focus', async ({ page }, info) => {
+  await page.goto(`/calendar?view=${listView(info.project.name)}&w=2027-04-05`);
+  await settle(page);
+  const editor = page.locator('dialog#orgcal-editor');
+  const create = async () => {
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Meeting/ }).click();
+  };
+  await create();
+  await expect(editor.locator('#orgcal-editor-title')).toBeFocused();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await expect(editor).toHaveCount(0);
+
+  await focusAtOnce(page, '#mt-title');
+  await create();
+  await expect(editor).toBeVisible();
+  await drawn(page);
+  await page.keyboard.type('Weekly sync');
+  await expect(editor.getByLabel('Title')).toHaveValue('Weekly sync');
+  if (!phone(info.project.name)) return;
+
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await focusAtOnce(page, '.oc-panel[data-sheet] .oc-panel-close');
+  await page.getByRole('button', { name: 'Calendars', exact: true }).click();
+  await expect(page.locator('.oc-panel-close')).toBeFocused();
+  await drawn(page);
+  await expect(page.locator('.oc-panel-close')).toBeFocused();
 });
 
 test('calendar: Create Meeting in the current week starts at the next hour', async ({ page }, info) => {

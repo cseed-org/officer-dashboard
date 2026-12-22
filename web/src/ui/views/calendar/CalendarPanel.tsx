@@ -41,7 +41,9 @@ export function CalendarPanel({
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!sheet) return;
-    requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('[data-panel-title]')?.focus());
+    requestAnimationFrame(() => {
+      if (!body.current?.contains(document.activeElement)) body.current?.querySelector<HTMLElement>('[data-panel-title]')?.focus();
+    });
     const key = (e: KeyboardEvent) => e.key === 'Escape' && onSheet(false);
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
