@@ -502,7 +502,10 @@ func (k *kitRun) write(recipient string) int {
 	if err != nil {
 		return k.fail("%v. %s", err, nothing)
 	}
-	if err := p.Apply(); err != nil {
+	if err := p.Apply(); errors.Is(err, hostfiles.ErrWritten) {
+		// The recipient is in backup.env: the read-back below decides, and the key is kept.
+		k.out("\nWarning: %v.\n", err)
+	} else if err != nil {
 		return k.fail("writing backup.env failed: %v. %s", err, nothing)
 	}
 	k.written = true

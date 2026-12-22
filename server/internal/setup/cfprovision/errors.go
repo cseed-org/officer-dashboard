@@ -103,10 +103,10 @@ func (e *NotInPlaceError) Error() string {
 		e.Secret, orNone(e.ResourceID), e.Detail)
 }
 
-// IncompleteSecretError is a secret the sink kept in part: the part Cloudflare never
-// shows again is on the host, another part (one Cloudflare still shows) could not be
-// written. The secret is not lost, so this is not a SinkError; the run stops, and Detail
-// says how to add the missing part.
+// IncompleteSecretError is a secret whose part Cloudflare never shows again is on the host,
+// but another part (one Cloudflare still shows) could not be written, or a write reported a
+// problem after the file was in place. The secret is not lost, so this is not a SinkError;
+// the run stops, and Detail says what is missing or went wrong.
 type IncompleteSecretError struct {
 	Secret     SecretName
 	ResourceID string
@@ -114,7 +114,7 @@ type IncompleteSecretError struct {
 }
 
 func (e *IncompleteSecretError) Error() string {
-	return fmt.Sprintf("the %s for %s is kept on the host only in part: %s. Setup stopped here, so nothing that depends on it was changed",
+	return fmt.Sprintf("the %s for %s is on the host, but storing it did not finish cleanly: %s. Setup stopped here, so nothing that depends on it was changed",
 		e.Secret, orNone(e.ResourceID), e.Detail)
 }
 

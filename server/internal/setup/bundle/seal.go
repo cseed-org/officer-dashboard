@@ -102,7 +102,8 @@ func PassphraseIdentity(passphrase string) (*age.ScryptIdentity, error) {
 }
 
 // Seal writes the bundle to w, encrypted with age to recipients. The plaintext archive is
-// built in memory and zeroed once encrypted; it never reaches w or any file unencrypted.
+// built in memory and zeroed once encrypted (best effort: the runtime may keep copies);
+// it never reaches w or any file unencrypted.
 func (b *Bundle) Seal(w io.Writer, recipients ...age.Recipient) error {
 	archive, err := b.archive()
 	defer clear(archive)
@@ -129,8 +130,15 @@ func (b *Bundle) archive() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Grown once, to at least the archive's size: an outgrown buffer would leave a plaintext
+	// copy nothing clears. 2560 bytes cover a file's headers (a long path adds a second one)
+	// and padding.
+	size := len(manifest) + 4096
+	for _, data := range b.files {
+		size += len(data) + 2560
+	}
 	var buf bytes.Buffer
-	buf.Grow(len(manifest) + 1024)
+	buf.Grow(size)
 	tw := tar.NewWriter(&buf)
 	put := func(name string, data []byte) error {
 		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o600, Size: int64(len(data)), Format: tar.FormatPAX}); err != nil {
@@ -182,7 +190,10 @@ func Open(r io.Reader, identities ...age.Identity) (*Bundle, error) {
 		}
 		return nil, damaged("it is not an age file this setup can read (%v)", err)
 	}
-	plain, err := io.ReadAll(io.LimitReader(dec, MaxArchive+1))
+	var buf bytes.Buffer
+	buf.Grow(MaxArchive + 1 + bytes.MinRead) // as in archive: no outgrown plaintext copy
+	_, err = buf.ReadFrom(io.LimitReader(dec, MaxArchive+1))
+	plain := buf.Bytes()
 	defer clear(plain)
 	if err != nil {
 		return nil, damaged("its encrypted content does not check out (%v)", err)

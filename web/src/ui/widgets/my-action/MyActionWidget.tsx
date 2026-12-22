@@ -54,7 +54,7 @@ export default function MyActionWidget({ me, size, overview }: WidgetProps) {
   const wide = size === '4x2';
   const aside = state.status === 'ready' && total ? `${total} waiting${wide ? ` · ${dollars(canApprove && overview.status === 'ready' ? overview.data.kpis.pendingRequestsCents : sum(items))}${!canApprove && total > items.length ? ' shown' : ''}` : ''}` : null;
   return (
-    <WidgetCard id="my-action" me={me} title={canApprove ? 'Awaiting your approval' : 'My open requests'} aside={canApprove ? aside : aside?.replace('waiting', 'open')}>
+    <WidgetCard id="my-action" me={me} title={canApprove ? 'Awaiting approval' : 'My open requests'} aside={canApprove ? aside : aside?.replace('waiting', 'open')}>
       {display.status !== 'ready' ? <WidgetState state={display} label="requests" />
         : !items.length ? <WidgetEmpty icon="flag" size={size}>{canApprove ? 'Nothing to approve' : 'No open requests'}</WidgetEmpty>
           : <FitList items={items} row={ROW_2} columns={wide ? 2 : 1} fallback={size === '2x1' ? 2 : wide ? 10 : 5} hiddenBeyond={total - items.length}

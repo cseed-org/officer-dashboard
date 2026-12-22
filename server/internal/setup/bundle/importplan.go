@@ -220,19 +220,31 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 // errChanged is a file that is not what Lstat saw by the time it is opened.
 var errChanged = errors.New("changed while it was read")
 
-// readChecked reads the regular file Lstat described as info: opened without blocking
-// (a FIFO swapped in cannot hang the read), checked to be that same file, and read to at
-// most MaxFileSize bytes.
-func readChecked(full string, info os.FileInfo) ([]byte, error) {
+// openChecked opens the regular file Lstat described as info, without blocking (a FIFO
+// swapped in cannot hang the read), and checks it is that same file.
+func openChecked(full string, info os.FileInfo) (*os.File, error) {
 	f, err := os.OpenFile(full, os.O_RDONLY|syscall.O_NONBLOCK|noFollow, 0)
+	if err != nil {
+		return nil, err
+	}
+	if now, err := f.Stat(); err != nil || !now.Mode().IsRegular() || !os.SameFile(info, now) {
+		f.Close()
+		return nil, errChanged
+	}
+	return f, nil
+}
+
+// readChecked reads a file through openChecked, to at most MaxFileSize bytes.
+func readChecked(full string, info os.FileInfo) ([]byte, error) {
+	f, err := openChecked(full, info)
 	if err != nil {
 		return nil, errChanged
 	}
 	defer f.Close()
-	if now, err := f.Stat(); err != nil || !now.Mode().IsRegular() || !os.SameFile(info, now) {
-		return nil, errChanged
-	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxFileSize+1))
+	var buf bytes.Buffer
+	buf.Grow(int(info.Size()) + bytes.MinRead) // no outgrown copy of a secret is left behind
+	_, err = buf.ReadFrom(io.LimitReader(f, MaxFileSize+1))
+	data := buf.Bytes()
 	if err != nil {
 		clear(data)
 		return nil, err
@@ -333,6 +345,9 @@ func (p *ImportPlan) Apply() error {
 		} else {
 			err = hostfiles.CreateFile(full, s.data, s.mode, s.ids, p.owner)
 		}
+		if errors.Is(err, hostfiles.ErrWritten) {
+			i++ // this one is there too
+		}
 		if err != nil {
 			return fail(err)
 		}
@@ -425,13 +440,15 @@ func (b *Bundle) WriteText(w io.Writer) error {
 	if err := tw.Flush(); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "%d files (%d bytes) and %d directories", files, total, dirs)
+	var end bytes.Buffer
+	fmt.Fprintf(&end, "%d files (%d bytes) and %d directories", files, total, dirs)
 	if unknown > 0 {
-		fmt.Fprintf(w, "; %d not in setup's layout (flagged above)", unknown)
+		fmt.Fprintf(&end, "; %d not in setup's layout (flagged above)", unknown)
 	}
-	fmt.Fprintln(w, ".")
+	fmt.Fprintln(&end, ".")
 	for _, x := range b.Manifest.Excluded {
-		fmt.Fprintf(w, "  left out  %s: %s\n", shown(x.Path), x.Reason)
+		fmt.Fprintf(&end, "  left out  %s: %s\n", shown(x.Path), x.Reason)
 	}
-	return nil
+	_, err := w.Write(end.Bytes())
+	return err
 }
