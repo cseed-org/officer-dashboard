@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { devLogin, devSignIn, openDialog, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devSignIn, keepDesignDraft, openDialog, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { drawn, focusAtOnce, openSection, openSettings, settingsDialog } from './settings-helpers';
 import { columnOverflow, expectStep, ORG, OWNER_EMAIL, restoreInstall, type ClubBefore } from './org-setup-helpers';
 import { shotsDir } from './shots';
@@ -401,10 +401,12 @@ test('an owner who leaves at any step lands back on it in a new browser, with ev
     // Save and finish later at step 1 with half the fields: it says they are not saved, and
     // leaving without them is one press. Signing in again returns to step 1.
     await page.locator('#org-orgName').fill(ORG);
+    const draft = await keepDesignDraft(page);
     await page.locator('[data-org-finish-later]').click();
     await expect(page.locator('[data-step-error]')).toContainText('not saved yet');
     await page.locator('[data-step-error]').getByRole('button', { name: 'Leave without saving' }).click();
     await expect(page).toHaveURL(/\/login/);
+    expect(await draft()).toBeNull();
     await devSignIn(page, { as: 'owner' });
     await expect(page).toHaveURL(/\/org-setup\?step=organization$/);
     await settle(page);

@@ -2,6 +2,7 @@ import { markGreetingSignedOut } from '../views/home/browserGreeting';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
 import type { CalendarSettings, OnboardingState, ProfileResponse, WidgetPlacement, CurrentUser } from '../../lib/contracts';
+import { forgetDrafts } from '../../lib/drafts';
 import { postSignOut } from '../../lib/session';
 import { applyChoices, choiceOf, layoutForChoices, onboardingChoices } from '../widgets/catalog';
 import { ProfileForm, type ProfileFormHandle, type ProfileSection } from '../views/ProfileForm';
@@ -333,6 +334,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
       return;
     }
     markGreetingSignedOut(data.user.id);
+    forgetDrafts(data.user.id);
     postSignOut();
   };
 

@@ -5,6 +5,7 @@ import type { ClubSettings, CurrentUser, Invite, OrgSetupStep, SignInEmailRespon
 import { fmtDate } from '../../lib/format';
 import { signInUsesText } from '../../lib/accessEmail';
 import { isEmail } from '../../lib/profileRules';
+import { forgetDrafts } from '../../lib/drafts';
 import { postSignOut } from '../../lib/session';
 import { browserTimezone, timezoneOptions } from '../../lib/timezone';
 import { Field, describe } from '../components/kit';
@@ -352,7 +353,10 @@ export default function OrgSetupPage() {
   };
 
   const signOut = () => {
-    if (data) markGreetingSignedOut(data.user.id);
+    if (data) {
+      markGreetingSignedOut(data.user.id);
+      forgetDrafts(data.user.id);
+    }
     postSignOut();
   };
 

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { devLogin, discordId, openDialog, settle } from './helpers';
+import { devLogin, discordId, keepDesignDraft, openDialog, settle } from './helpers';
 
 /**
  * The forms on Officers and External Contacts never lose typed text unasked: not to a search
@@ -799,7 +799,7 @@ test('confirming a change to an officer stays open until it is known how it went
   await expect(dialog).toBeHidden();
 });
 
-test('signing out forgets a contact kept as a draft', async ({ page }) => {
+test('signing out forgets a contact and a design request kept as drafts', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/contacts');
   await addButton(page).click();
@@ -807,11 +807,13 @@ test('signing out forgets a contact kept as a draft', async ({ page }) => {
   await page.getByRole('button', { name: 'Keep draft' }).click();
   const kept = () => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('cseed-contact-draft')).length);
   expect(await kept()).toBe(1);
+  const design = await keepDesignDraft(page);
   await page.goto('/settings');
   await settle(page);
   await page.locator('[data-sign-out]').click();
   await expect(page).toHaveURL(/\/login/);
   expect(await kept()).toBe(0);
+  expect(await design()).toBeNull();
 });
 
 test('reloading the invite form still ticks Discord message when the bot is set up', async ({ page }) => {

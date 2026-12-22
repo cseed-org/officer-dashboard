@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, markTourSeen, settle } from './helpers';
+import { devLogin, keepDesignDraft, markTourSeen, settle } from './helpers';
 import { openSignOut } from './settings-helpers';
 
 test.beforeEach(async ({ page }) => {
@@ -34,12 +34,15 @@ test('sign out and sign back in welcomes the officer back', async ({ page }) => 
   await expect(page.locator('h1')).toContainText('Welcome back,');
 });
 
-test('invite-page sign out also records a new sign-in', async ({ page }) => {
+test('invite-page sign out also records a new sign-in and forgets drafts', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await expect(page.locator('h1')).toContainText('Good morning,');
+  const draft = await keepDesignDraft(page);
   await page.goto('/login?invite=greeting-test');
   await page.locator('[data-invite-sign-out]').click();
   await expect(page).toHaveURL(/\/login\?invite=/);
+  await expect(page.locator('[data-invite-signed-in]')).toBeHidden();
+  expect(await draft()).toBeNull();
   await devLogin(page, 'coordinator');
   await expect(page.locator('h1')).toContainText('Welcome back,');
 });

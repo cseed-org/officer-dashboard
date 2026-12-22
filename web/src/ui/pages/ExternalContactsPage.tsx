@@ -11,7 +11,7 @@ import { DataTable, PageActions, Tabs, type Column } from "../components/kit";
 import { EmailInUse } from "../components/EmailInUse";
 import { Icon } from "../components/Icon";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
-import { contactDraftKey } from "../../lib/session";
+import { contactDraftKey } from "../../lib/drafts";
 import { holdHistory, navigate, setParams, useSearch } from "../../lib/nav";
 import type { Hue } from "../../lib/colors";
 import { safeUrl, fmtDate, fmtShort, fmtDateTime, fmtEventDate, eventIsPast, todayPacific } from "../../lib/format";
