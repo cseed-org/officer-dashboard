@@ -56,7 +56,7 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | Method | Path | Auth | Query | Body | Response |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/members` | officer | `MembersQuery` | — | `MembersResponse` |
-| GET | `/api/members/export` | `edit_officers` | `MembersQuery` | — | CSV |
+| GET | `/api/members/export` | `edit_officers` | `MembersExportQuery` (`limit` and `offset` honoured when sent) | — | CSV |
 | GET | `/api/members/:id` | officer | — | — | `MemberDetailResponse` |
 | PATCH | `/api/members/:id` | `edit_officers` | — | `MemberUpdateRequest` | `MemberResponse` |
 | POST | `/api/members/:id/remove` | `edit_officers` | — | `MemberRemoveRequest` | `MemberRemovedResponse` |

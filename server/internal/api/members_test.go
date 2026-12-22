@@ -253,6 +253,14 @@ func TestMembersExportPages(t *testing.T) {
 		}
 		return strings.Split(strings.TrimSuffix(text, "\r\n"), "\r\n")
 	}
+	var schema struct{ Properties map[string]map[string]any }
+	if err := json.Unmarshal(mcpToolByName["export_members_csv"].InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	// A client may fill in a default, and would then get one page instead of every match.
+	if limit := schema.Properties["limit"]; limit["maximum"] != float64(200) || limit["default"] != nil {
+		t.Errorf("limit in the tool's schema: %v, want a maximum and no default", limit)
+	}
 	whole := export(nil)
 	if len(whole) != 61 {
 		t.Fatalf("whole export: %d lines, want a header and 60 members", len(whole))
