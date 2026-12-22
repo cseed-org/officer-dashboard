@@ -62,7 +62,9 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   A check that fails changes nothing and is asked again.
 - **Stream.** `GET /api/live` sends `hello` (the tab's `conn` id and user), then `state`
   events (`record`, `conn`, `user`, `field`, `editing`, `text`, `saved`, `at`) and `gone` when a
-  peer's tab closes. A `: ping` comment every 25 s keeps proxies from closing it; `retry: 3000`.
+  peer's tab leaves the record, closes or may no longer read it. A tab that loses a record gets
+  `gone` for each peer there. A `: ping` comment every 25 s keeps proxies from closing it;
+  `retry: 3000`.
 - **Ops.** `POST /api/live` with `{conn, op, record, field?, editing?, text?, saved?}`. `join`
   answers with the drafts already open on the record; `typing` needs a join first (409).
   The tab waits for the join response before sending field updates and finishes pending saves
