@@ -529,7 +529,7 @@ func (c *Ctx) orgEventWrite() error {
 			} else if agent && e.SourceKind == "manual" {
 				e.SendInvites = false
 			} else if agent && e.SendInvites && fields["invitees"] != nil {
-				return badRequest("Changing who this invites emails them: send sendInvites:true with invitees, or sendInvites:false to stop its invitation emails")
+				return badRequest("Changing who this invites emails them: send sendInvites:true with invitees, or sendInvites:false, which also silences later changes and cancellations until somebody turns it on")
 			}
 		}
 		// A calendarKey change (Internal ⇄ External) moves the meeting in Google too

@@ -1379,6 +1379,7 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   (the last pass failed, a calendar is missing in Google, or a meeting is waiting to be sent again).
 - Token/MCP agent meeting writes default to sendInvites:false unless the request sets it.
   Changing `invitees` on Events and Weekly Programs without it is 400 while their invitation emails are on.
+  `false` there also silences later changes and cancellations until somebody turns it on.
 - Event create/update accepts nullable startsAt and inclusive tentativeFrom/tentativeTo dates.
   EventListItem startsAt is an empty string for tentative events and gains nullable range fields.
   Tentative Events follow the same convention wherever an event start is returned: lookups

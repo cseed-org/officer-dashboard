@@ -42,7 +42,8 @@ including cancellation. Requests from a calendar:write service token or an MCP a
 to sendInvites:false on create, and an agent update that omits sendInvites turns it off
 unless it changes only `done`. On Events and Weekly Programs an agent that sends `invitees` must send
 `sendInvites` too while invitation emails are on (else `400`): `true` emails the guests it adds or
-removes, `false` turns the item's invitation emails off. Set `sendInvites:true` explicitly to email guests. Turning it on
+removes, `false` turns the item's invitation emails off, which also silences later changes and
+cancellations until somebody turns it on (its card says so). Set `sendInvites:true` explicitly to email guests. Turning it on
 for a meeting already in Google emails its guests the invitation once, unless they were already
 told everything. Events created directly in Google import with
 sendInvites:false, and as "(No title)" when they have none. Their text may be over the

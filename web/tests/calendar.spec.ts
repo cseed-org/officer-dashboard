@@ -360,6 +360,15 @@ test('calendar: Events items are locked and link to their event', async ({ page 
     await card.locator('[data-edit-audience]').click();
     await card.getByRole('button', { name: 'Save invitees' }).click();
     await expect(page.locator('.oc-toast')).toHaveText(`“${name}” saved.`);
+    // With its emails off, the card says so until they are on again.
+    const silent = card.locator('[data-emails-off]');
+    await expect(silent).toHaveCount(0);
+    for (const on of [false, true]) {
+      await card.locator('[data-edit-audience]').click();
+      await card.locator('[data-send-invites]').setChecked(on);
+      await card.getByRole('button', { name: 'Save invitees' }).click();
+      await expect(silent).toHaveCount(on ? 0 : 1);
+    }
     // A locked item can't be opened in the editor through the URL either.
     await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}&edit=${event.id}`);
     await settle(page);
