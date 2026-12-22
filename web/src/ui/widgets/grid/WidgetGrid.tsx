@@ -37,7 +37,7 @@ const WidgetBody = memo(function WidgetBody({ id, size, render }: {
 export default function WidgetGrid({ children, entering = false }: { children: (id: string, size: BlockSize) => ComponentChildren; entering?: boolean }) {
   const [layout, setLayout] = useState<Placement[] | null>(() => {
     const prefs = timezoneSnapshot().prefs;
-    return prefs ? migrateLayout(prefs.widgetLayout).layout : null;
+    return prefs ? migrateLayout(prefs.widgetLayout) : null;
   });
   const [saved, setSaved] = useState<Placement[]>([]);
   const [editing, setEditing] = useState(false);
@@ -151,7 +151,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     (prefs ? Promise.resolve(prefs) : api('prefsGet')).then(
       async (p) => {
         if (!alive) return;
-        const { layout: l } = migrateLayout(p.widgetLayout);
+        const l = migrateLayout(p.widgetLayout);
         setLayout(l); setSaved(l);
         // Upgrade only legacy storage, once; ordinary loads must not write preferences.
         if (p.widgetLayout.some((w) => w.id === 'kpis' || ['S', 'M', 'L'].includes(w.size))) {
@@ -378,7 +378,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     try {
       const p = await api('prefsPut', { body: { widgetLayout: layout! } });
       applyTimezone(p); // a remount starts from this snapshot
-      const l = migrateLayout(p.widgetLayout).layout;
+      const l = migrateLayout(p.widgetLayout);
       setSaved(l); setLayout(l); setEditing(false); setLive('Layout saved');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
