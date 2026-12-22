@@ -181,7 +181,7 @@
   },
   "src/ui/views/OfficersView.tsx": {
     "react-hooks/exhaustive-deps": {
-      "count": 8
+      "count": 7
     }
   },
   "src/ui/views/OrgGooglePanel.tsx": {
