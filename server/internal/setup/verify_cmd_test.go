@@ -116,7 +116,7 @@ func newVerifyInstall(t *testing.T) *verifyInstall {
 	v.write("secrets/admin/services-access-client-secret", v.services.secret, 0o400)
 	v.write("prod-image.env", "DASHBOARD_IMAGE=ghcr.io/club/dashboard@sha256:"+strings.Repeat("ab", 32)+"\n", 0o600)
 	v.state(map[string]any{
-		kit.StateNamePrefix: "", kit.StateServicesName: "officer-dashboard services", kit.StateBackupsName: "officer-dashboard backups",
+		kit.StateNamePrefix: "", kit.StateServicesName: kit.ServicesTokenName, kit.StateBackupsName: kit.BackupsTokenName,
 		kit.StateServicesExpiry: verifyNow.AddDate(0, 0, 300).Format(time.RFC3339), kit.StateBackupsExpiry: verifyNow.AddDate(0, 0, 301).Format(time.RFC3339),
 	})
 	v.world = verifytest.New(t, verifyAppHost, verifySinkHost)
@@ -432,7 +432,7 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 		{"token expired", func(v *verifyInstall) {
 			v.state(map[string]any{kit.StateServicesExpiry: verifyNow.AddDate(0, 0, 300).Format(time.RFC3339),
 				kit.StateBackupsExpiry: verifyNow.AddDate(0, 0, -2).Format(time.RFC3339)})
-		}, []string{"problem: Service tokens: officer-dashboard backups", "expired on 2026-11-26"}, 1},
+		}, []string{"problem: Service tokens: dashboard-backups-host", "expired on 2026-11-26"}, 1},
 		{"Discord refuses the secret", func(v *verifyInstall) { v.discord.ClientSecret = verifytest.Random(16) },
 			[]string{"problem: Discord: client ID and secret", "Discord refuses them", "this replaces secrets/app/discord-client-secret"}, 1},
 		{"no first owner", func(v *verifyInstall) {
@@ -499,7 +499,7 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_ACCESS_TEAM_DOMAIN=club.cloudflareaccess.com\nCLOUDFLARE_ACCESS_AUD=aud-site\nAPP_URL=")
 		}, []string{"problem: Access sync: Access verification settings", "only 2 of the three are set", "scripts/setup apply"}, 1},
 		{"no setup-state.json", func(v *verifyInstall) { _ = os.Remove(filepath.Join(v.dir, kit.StateFile)) },
-			[]string{"could not check: Service tokens: officer-dashboard services", "records no expiry date", "scripts/setup apply"}, 3},
+			[]string{"could not check: Service tokens: officer-dashboard services", "could not check: Service tokens: dashboard-backups-host", "records no expiry date", "scripts/setup apply"}, 3},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			v := newVerifyInstall(t)
