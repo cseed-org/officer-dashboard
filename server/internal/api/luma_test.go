@@ -403,6 +403,11 @@ func TestLumaWebhookRechecksPermission(t *testing.T) {
 			if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='luma.webhook_replacing'`); n != int64(1-wantHooks) {
 				t.Errorf("%v removals of the old webhook audited, want %d", n, 1-wantHooks)
 			}
+			// It can be registered again from here.
+			mock.After = nil
+			if r := e.mustOK(e.post(lumaSettingsPath+"/webhook", nil, e.owner())); r.at("settings", "webhookRegistered") != true || len(mock.Webhooks) != 1 {
+				t.Errorf("registering again: %s, webhooks at Luma: %v", r.Raw, mock.Webhooks)
+			}
 		})
 	}
 	e, mock, dir := lumaEnv(t, func(c *Config) { c.AppURL = "https://dash.example.org" })

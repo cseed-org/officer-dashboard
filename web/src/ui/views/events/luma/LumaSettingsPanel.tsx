@@ -45,6 +45,7 @@ export function LumaSettingsPanel({ isOwner }: { isOwner: boolean }) {
       } else setNote({ error: !r.ok, text: r.message });
     } catch (err) {
       setNote({ error: true, text: errorMessage(err) });
+      if (what === 'webhook') res.reload(); // the old one may be gone
     } finally {
       setBusy(null);
     }
@@ -78,7 +79,7 @@ export function LumaSettingsPanel({ isOwner }: { isOwner: boolean }) {
       {s.planReason === 'no_key' && (
         <p class="notice notice--attention" data-luma-no-key>
           Luma Plus is chosen but not connected, so events use Luma Free: paste each event's Luma link.{' '}
-          {canSaveKey ? 'Add the Plus API key below to switch.' : s.canSaveKey ? 'An owner can add the Plus API key here.' : 'Set LUMA_API_KEY_FILE on the host to switch to Luma Plus.'}
+          {canSaveKey ? 'Add the Plus API key below to switch.' : s.canSaveKey ? 'An owner can add the Plus API key here.' : 'An owner can see how to add the Plus API key in Settings > Connections.'}
         </p>
       )}
 
@@ -121,7 +122,7 @@ export function LumaSettingsPanel({ isOwner }: { isOwner: boolean }) {
               </button>
             </form>
           ) : (
-            <p class="field-hint">{s.canSaveKey ? 'Only an owner can change the key.' : 'This install cannot save keys here. Set LUMA_API_KEY_FILE on the host.'}</p>
+            <p class="field-hint">{s.canSaveKey ? 'Only an owner can change the key.' : 'This install cannot save keys from the dashboard yet. An owner can see how to fix it in Settings > Connections.'}</p>
           )}
           <SettingRow
             title="Webhook"

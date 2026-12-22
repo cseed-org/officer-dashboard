@@ -134,6 +134,23 @@ test('the Discord message about a member removal is under Members', async ({ pag
   await expect(page.locator('[data-discord-topic]')).toHaveAttribute('data-discord-topic', 'Members');
 });
 
+test('a Luma webhook that could not be replaced says so, and can be registered again', async ({ page }) => {
+  const settings = { plan: 'plus', effectivePlan: 'plus', planReason: 'chosen', keySaved: true, keySavedAt: 1764612000000, keyFromHost: false, canSaveKey: true, webhookRegistered: true, webhookUrl: 'https://officers.example/api/hooks/luma', updatedAt: null, updatedBy: null };
+  await mockAdvanced(page, 'owner', { overrides: { '/api/settings/luma': { settings } } });
+  let calls = 0;
+  await page.route('**/api/settings/luma/webhook', (route) => {
+    settings.webhookRegistered = ++calls > 1;
+    return route.fulfill(calls === 1 ? { status: 502, json: { error: { code: 'internal', message: 'Luma refused the webhook' } } } : { json: { settings } });
+  });
+  await page.goto('/settings#luma');
+  const panel = settingsPanel(page, 'luma');
+  await panel.getByRole('button', { name: 'Register again' }).click();
+  await expect(panel.locator('[data-luma-settings-note]')).toHaveText('Luma refused the webhook');
+  await expect(panel.locator('[data-luma-webhook-state]')).toContainText('Not registered');
+  await panel.getByRole('button', { name: 'Register webhook' }).click();
+  await expect(panel.locator('[data-luma-webhook-state]')).toContainText('Registered: ');
+});
+
 test('the Luma key is an owner’s to change; Manage connections still tests it', async ({ page }) => {
   const settings = { plan: 'plus', effectivePlan: 'plus', planReason: 'chosen', keySaved: true, keySavedAt: 1764612000000, keyFromHost: false, canSaveKey: true, webhookRegistered: false, webhookUrl: 'https://officers.example/api/hooks/luma', updatedAt: null, updatedBy: null };
   await mockAdvanced(page, 'manager', { overrides: { '/api/settings/luma': { settings } } });
