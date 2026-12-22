@@ -1003,7 +1003,6 @@ await call('buildspaceIngest', {who: bsWho, body: bsUpdate, expect: 401});
 
 // The check-in due day is a leadership-only, audited Buildspace + Launchpad setting.
 await call('buildspaceSchedulePut', {who: officer, body: {dueWeekday: 3}, expect: 403});
-await call('buildspaceSchedulePut', {who: officer, body: {dueWeekday: 3}, expect: 403});
 await call('buildspaceSchedulePut', {who: syncOwner, body: {dueWeekday: 3, dueTime: '25:00'}, expect: 400});
 const bsSchedule = await call('buildspaceSchedulePut', {who: syncOwner, body: {dueWeekday: 3, dueTime: '18:00'}});
 must(bsSchedule.json.pending?.dueWeekday === 3 && bsSchedule.json.pending.effectiveFrom > bsSchedule.json.week.due, 'A due-day change starts after the current week');
