@@ -148,40 +148,35 @@ func (c *Ctx) authCallback() error {
 		avatar = &a
 	}
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
-		existing, err := w.UserByDiscordID(ctx, profile.ID)
-		var known *auth.KnownUser
+		// Only an existing active account signs in, or a pending invite for this Discord ID,
+		// which creates one.
+		user, err := w.UserByDiscordID(ctx, profile.ID)
 		switch {
+		case err == nil && !user.Active:
+			denied = "inactive"
+			return nil
 		case err == nil:
-			known = &auth.KnownUser{ID: existing.ID, Active: existing.Active}
+			userID = user.ID
 		case !errors.Is(err, store.ErrNotFound):
 			return err
 		default:
-			// No account yet: a pending invite for this Discord ID creates one.
 			id, reason, err := c.S.acceptInvite(ctx, w, profile.ID, avatar, inviteHash)
 			if err != nil {
 				return err
+			}
+			if id == "" && reason == "" {
+				reason = "not_allowlisted"
+				if fromInvite {
+					reason = "invite_unavailable"
+				}
 			}
 			if reason != "" {
 				denied = reason
 				return nil
 			}
-			if id != "" {
-				acceptedUserID = id
-				known = &auth.KnownUser{ID: id, Active: true}
-			} else if fromInvite {
-				denied = "invite_unavailable"
-				return nil
-			}
+			userID, acceptedUserID = id, id
 		}
-		decision := auth.DecideLogin(known)
-		switch decision.Kind {
-		case auth.Deny:
-			denied = decision.Reason
-			return nil
-		default:
-			userID = decision.UserID
-			return w.SetAvatar(ctx, userID, avatar)
-		}
+		return w.SetAvatar(ctx, userID, avatar)
 	})
 	if err != nil {
 		c.S.log.Error("sign-in failed", "error", err)

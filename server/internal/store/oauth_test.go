@@ -55,6 +55,9 @@ func TestOAuthRefreshHistoryLifecycle(t *testing.T) {
 	if err := db.R.QueryRowContext(ctx, `SELECT count(*) FROM oauth_refresh_history`).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("history after grant expiry = %d, err=%v", rows, err)
 	}
+	if g, err := q.GrantByRotatedRefreshHash(ctx, "r1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a purged token was found: %+v, %v", g, err)
+	}
 	if _, err := q.GrantByID(ctx, "grant"); err != nil {
 		t.Fatalf("expired grant audit row was deleted: %v", err)
 	}

@@ -64,3 +64,19 @@ func TestPurgeOAuthBoundsRefreshHistory(t *testing.T) {
 		t.Fatalf("replay within 30 days: %+v, %v", g, err)
 	}
 }
+
+// A connection older than the history keeps its last rotated token through migration 0026.
+func TestRefreshHistoryMigrationKeepsTheRotatedToken(t *testing.T) {
+	db, must := upgradeFrom(t, "0026")
+	must(`INSERT INTO users(id,discord_id,name) VALUES('u','discord-u','User')`)
+	must(`INSERT INTO oauth_clients(id,name,redirect_uris,created_at) VALUES('client','Client','[]',1)`)
+	must(`INSERT INTO oauth_grants(id,client_id,user_id,access_hash,access_expires_at,refresh_hash,refresh_expires_at,prev_refresh_hash,rotated_at,created_at) VALUES('grant','client','u','a1',100,'r1',100,'r0',10,1)`)
+	ctx := context.Background()
+	if err := migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	g, err := (&Queries{q: db}).GrantByRotatedRefreshHash(ctx, "r0")
+	if err != nil || g.ID != "grant" || *g.RotatedAt != 10 {
+		t.Fatalf("rotated token after the upgrade: %+v, %v", g, err)
+	}
+}

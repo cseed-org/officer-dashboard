@@ -1,4 +1,4 @@
-// Package auth holds permission keys, login decisions, redirect safety, token hashing and the
+// Package auth holds permission keys, redirect safety, token hashing and the
 // Discord OAuth2 (PKCE) client. It has no database access.
 package auth
 
@@ -21,14 +21,15 @@ const (
 func under(path, prefix string) bool { return path == prefix || strings.HasPrefix(path, prefix+"/") }
 
 var (
-	publicPrefixes       = []string{"/login", "/auth", "/api/health", "/api/hooks/google-calendar", "/api/hooks/luma"}
+	publicPrefixes       = []string{"/api/health", "/api/hooks/google-calendar", "/api/hooks/luma"}
 	serviceTokenPrefixes = []string{"/api/ingest", "/api/agent", "/api/orgcal"}
 	// The builder/mentor portal authenticates its own cookie in the handlers; it never
 	// accepts or needs an officer session (docs/launchpad-cohorts.md).
 	portalPrefixes = []string{"/api/portal"}
 )
 
-// RequiresOfficerSession leaves alternate authentication to its own handlers.
+// RequiresOfficerSession leaves alternate authentication to its own handlers. It is asked about
+// /api/ paths only.
 func RequiresOfficerSession(path string) bool {
 	for _, prefixes := range [][]string{publicPrefixes, serviceTokenPrefixes, portalPrefixes} {
 		for _, prefix := range prefixes {
@@ -38,38 +39,6 @@ func RequiresOfficerSession(path string) bool {
 		}
 	}
 	return true
-}
-
-// LoginKind is the outcome of an allowlist check.
-type LoginKind int
-
-const (
-	SignIn LoginKind = iota
-	Deny
-)
-
-// Decision is what to do with a verified Discord account.
-type Decision struct {
-	Kind   LoginKind
-	UserID string
-	Reason string // not_allowlisted | inactive (for Deny)
-}
-
-// KnownUser is the slice of a users row that decides a login.
-type KnownUser struct {
-	ID     string
-	Active bool
-}
-
-// DecideLogin only permits existing active accounts. Startup provisioning creates the owner.
-func DecideLogin(user *KnownUser) Decision {
-	if user != nil {
-		if user.Active {
-			return Decision{Kind: SignIn, UserID: user.ID}
-		}
-		return Decision{Kind: Deny, Reason: "inactive"}
-	}
-	return Decision{Kind: Deny, Reason: "not_allowlisted"}
 }
 
 // RedirectSections are the top-level page sections a post-login redirect may land in (besides "/").
