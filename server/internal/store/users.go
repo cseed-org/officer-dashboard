@@ -176,7 +176,7 @@ type Session struct {
 	ID        string
 	ExpiresAt int64
 	CreatedAt int64 // sign-in time; bounds the session's absolute lifetime
-	User      User
+	User      User  // without LastLoginAt
 	// Teams is what design powers follow: the user's teams as "<id>:<handles design 0|1>"
 	// joined by ",", then "|", then every team whose design switch is on. Any change to the
 	// user's memberships or to any team's switch changes it, so it is part of the permission
@@ -199,14 +199,13 @@ func (q *Queries) InsertSession(ctx context.Context, idHash, userID string, expi
 
 // SessionByHash returns the live session and its active user, or ErrNotFound.
 func (q *Queries) SessionByHash(ctx context.Context, idHash string, now int64) (*Session, error) {
-	row := q.queryRow(ctx, `SELECT s.id, s.expires_at, s.created_at, u.id, u.discord_id, u.name, u.email, u.school_email, u.personal_email, u.access_use_personal, u.access_email, u.avatar_url, u.role, u.is_owner, u.active, u.title, u.last_login_at, u.created_at, u.updated_at,
+	row := q.queryRow(ctx, `SELECT s.id, s.expires_at, s.created_at, u.id, u.discord_id, u.name, u.email, u.school_email, u.personal_email, u.access_use_personal, u.access_email, u.avatar_url, u.role, u.is_owner, u.active, u.title, u.created_at, u.updated_at,
 		COALESCE((SELECT json_group_array(subteam_id) FROM (SELECT subteam_id FROM officer_subteams WHERE user_id=u.id ORDER BY subteam_id)), '[]')
         || COALESCE((SELECT json_group_array(json_array(subteam_id, permission)) FROM (SELECT subteam_id, permission FROM team_permissions ORDER BY subteam_id, permission)), '[]')
         FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.active = 1`, idHash, now)
 	var s Session
-	var last *Ms
 	var exp, created Ms
-	err := row.Scan(&s.ID, &exp, &created, &s.User.ID, &s.User.DiscordID, &s.User.Name, &s.User.Email, &s.User.SchoolEmail, &s.User.PersonalEmail, &s.User.AccessUsePersonal, &s.User.AccessEmail, &s.User.AvatarURL, &s.User.Role, &s.User.IsOwner, &s.User.Active, &s.User.Title, &last, &s.User.CreatedAt, &s.User.UpdatedAt, &s.Teams)
+	err := row.Scan(&s.ID, &exp, &created, &s.User.ID, &s.User.DiscordID, &s.User.Name, &s.User.Email, &s.User.SchoolEmail, &s.User.PersonalEmail, &s.User.AccessUsePersonal, &s.User.AccessEmail, &s.User.AvatarURL, &s.User.Role, &s.User.IsOwner, &s.User.Active, &s.User.Title, &s.User.CreatedAt, &s.User.UpdatedAt, &s.Teams)
 	if err != nil {
 		return nil, notFound(err)
 	}
