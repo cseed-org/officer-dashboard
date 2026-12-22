@@ -766,11 +766,11 @@ func (c *Ctx) eventMetrics() error {
 	if err != nil {
 		return err
 	}
-	start, _ := luma.ParseInstant(e.StartsAt)
+	start, startErr := luma.ParseInstant(e.StartsAt)
 	zone := c.S.effectiveZone(ctx, c.User.ID)
 	registrations, responses := map[string]int{}, map[string]int{}
 	for _, g := range guests {
-		if g.RegisteredAt != nil && *g.RegisteredAt <= start.UnixMilli() && luma.IsRegistered(g.ApprovalStatus, g.CheckedIn) {
+		if g.RegisteredAt != nil && (startErr != nil || *g.RegisteredAt <= start.UnixMilli()) && luma.IsRegistered(g.ApprovalStatus, g.CheckedIn) {
 			registrations[time.UnixMilli(*g.RegisteredAt).In(zone).Format("2006-01-02")]++
 		}
 	}

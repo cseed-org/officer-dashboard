@@ -79,3 +79,14 @@ func TestEventReadFailureIsNotNotFound(t *testing.T) {
 		expectStatus(t, "broken "+c.method+c.path, e.do(c.method, "/api/events/event-hack-night"+c.path, c.body, officer), 500)
 	}
 }
+
+// 03-events-018: an event without a date has no start to cut its registrations off at.
+func TestTentativeEventRegistrationsChart(t *testing.T) {
+	e := newEnv(t)
+	id := tentativeEvent(t, e)
+	e.exec(`INSERT INTO event_guests (id, event_id, email, approval_status, registered_at) VALUES ('g-tentative', ?, 'pat@example.org', 'approved', ?)`, id, testNow.UnixMilli())
+	r := e.mustOK(e.get("/api/events/"+id+"/metrics", e.officer()))
+	if len(r.list("registrationsByDay")) != 1 || r.num("registrationsByDay", 0, "cumulative") != 1 {
+		t.Errorf("chart: %s", r.Raw)
+	}
+}
