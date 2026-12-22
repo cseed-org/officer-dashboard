@@ -3,7 +3,6 @@
 package setup
 
 import (
-	"bufio"
 	"context"
 	"io"
 	"os"
@@ -42,63 +41,22 @@ func TestKitCtrlCOnARealTerminalWritesNothing(t *testing.T) {
 		kitPtyHelper(os.Getenv("SETUP_KIT_PTY_HELPER"))
 		return
 	}
-	script, err := exec.LookPath("script")
-	if err != nil {
-		t.Skip("needs script(1) (util-linux) for a pseudo-terminal")
-	}
 	dir, _ := kitDir(t)
 	before, err := os.ReadFile(filepath.Join(dir, "backup.env"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	inner := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' -test.run='^TestKitCtrlCOnARealTerminalWritesNothing$'"
-	cmd := exec.CommandContext(ctx, script, "-qec", inner, "/dev/null")
-	cmd.Env = append(os.Environ(), "SETUP_KIT_PTY_HELPER="+dir)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	var seen strings.Builder
-	r := bufio.NewReader(stdout)
-	waitFor := func(marker string) bool {
-		for !strings.Contains(seen.String(), marker) {
-			b, err := r.ReadByte()
-			if err != nil {
-				return false
-			}
-			seen.WriteByte(b)
-		}
-		return true
-	}
-	if !waitFor("Type yes: ") {
+	p := startInPty(t, "SETUP_KIT_PTY_HELPER", dir)
+	if !p.waitFor("Type yes: ") {
 		t.Fatal("no private-screen question")
 	}
-	if _, err := io.WriteString(stdin, "yes\n"); err != nil {
-		t.Fatal(err)
-	}
-	if !waitFor("Press Enter once it is saved") {
+	p.send("yes\n")
+	if !p.waitFor("Press Enter once it is saved") {
 		t.Fatal("no prompt to save the key")
 	}
-	if _, err := io.WriteString(stdin, "\x03"); err != nil { // Ctrl-C: SIGINT from the terminal
-		t.Fatal(err)
-	}
-	rest, _ := io.ReadAll(r)
-	seen.Write(rest)
-	err = cmd.Wait()
-	out := seen.String()
+	p.send("\x03") // Ctrl-C: SIGINT from the terminal
+	err = p.cmd.Wait()
+	out := p.out.String()
 	if !strings.Contains(out, "interrupted. Nothing was written, and the key is discarded") {
 		t.Error("no interrupt message")
 	}
@@ -124,6 +82,59 @@ func kitPtyHelper(dir string) {
 	os.Exit(Run(context.Background(), []string{"kit", "--deploy-dir", dir}, deps))
 }
 
+// ptyRun is this test running itself on a pseudo-terminal.
+type ptyRun struct {
+	t   *testing.T
+	in  io.WriteCloser
+	out syncBuffer
+	cmd *exec.Cmd
+}
+
+// startInPty runs the calling test again under script(1), with helper=value in its
+// environment to tell it to be the program on the terminal.
+func startInPty(t *testing.T, helper, value string) *ptyRun {
+	t.Helper()
+	script, err := exec.LookPath("script")
+	if err != nil {
+		t.Skip("needs script(1) (util-linux) for a pseudo-terminal")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(cancel)
+	inner := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' -test.run='^" + t.Name() + "$'"
+	p := &ptyRun{t: t, cmd: exec.CommandContext(ctx, script, "-qec", inner, "/dev/null")}
+	p.cmd.Env = append(os.Environ(), helper+"="+value)
+	p.cmd.Stdout = &p.out
+	if p.in, err = p.cmd.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func (p *ptyRun) send(s string) {
+	p.t.Helper()
+	if _, err := io.WriteString(p.in, s); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// waitFor reports whether marker is on the screen within 30 seconds.
+func (p *ptyRun) waitFor(marker string) bool {
+	for range 3000 {
+		if strings.Contains(p.out.String(), marker) {
+			return true
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return false
+}
+
 // syncBuffer collects a pty's output while the test reads it.
 type syncBuffer struct {
 	mu sync.Mutex
@@ -145,58 +156,26 @@ func (s *syncBuffer) String() string {
 // Review F-4 of #133, on a real terminal: "yes" typed with an extra Enter must not answer
 // "Press Enter once it is saved". The key stays on screen until a new Enter is typed.
 func TestKitTypedAheadEnterDoesNotSkipTheKeyOnARealTerminal(t *testing.T) {
-	if os.Getenv("SETUP_KIT_PTY_HELPER2") != "" {
-		kitPtyHelper(os.Getenv("SETUP_KIT_PTY_HELPER2"))
+	if os.Getenv("SETUP_KIT_PTY_HELPER") != "" {
+		kitPtyHelper(os.Getenv("SETUP_KIT_PTY_HELPER"))
 		return
 	}
-	script, err := exec.LookPath("script")
-	if err != nil {
-		t.Skip("needs script(1) (util-linux) for a pseudo-terminal")
-	}
 	dir, _ := kitDir(t)
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	inner := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' -test.run='^TestKitTypedAheadEnterDoesNotSkipTheKeyOnARealTerminal$'"
-	cmd := exec.CommandContext(ctx, script, "-qec", inner, "/dev/null")
-	cmd.Env = append(os.Environ(), "SETUP_KIT_PTY_HELPER2="+dir)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out syncBuffer
-	cmd.Stdout = &out
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	waitFor := func(marker string) bool {
-		for i := 0; i < 1500; i++ {
-			if strings.Contains(out.String(), marker) {
-				return true
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		return false
-	}
-	if !waitFor("Type yes: ") {
+	p := startInPty(t, "SETUP_KIT_PTY_HELPER", dir)
+	if !p.waitFor("Type yes: ") {
 		t.Fatal("no private-screen question")
 	}
-	if _, err := io.WriteString(stdin, "yes\n\n"); err != nil { // an extra Enter, typed ahead
-		t.Fatal(err)
-	}
-	if !waitFor("Press Enter once it is saved") {
+	p.send("yes\n\n") // an extra Enter, typed ahead
+	if !p.waitFor("Press Enter once it is saved") {
 		t.Fatal("no prompt to save the key")
 	}
 	time.Sleep(700 * time.Millisecond)
-	if s := out.String(); strings.Contains(s, clearScreen) || strings.Contains(s, "Paste the private key back") {
+	if s := p.out.String(); strings.Contains(s, clearScreen) || strings.Contains(s, "Paste the private key back") {
 		t.Fatal("the typed-ahead Enter skipped past the key")
 	}
-	_, _ = io.WriteString(stdin, "\x03")
-	_ = cmd.Wait()
-	if !strings.Contains(out.String(), "Destroy the copy you saved") {
+	p.send("\x03")
+	_ = p.cmd.Wait()
+	if !strings.Contains(p.out.String(), "Destroy the copy you saved") {
 		t.Error("no interrupt message after the key was shown")
 	}
 }
@@ -205,73 +184,38 @@ func TestKitTypedAheadEnterDoesNotSkipTheKeyOnARealTerminal(t *testing.T) {
 // once it is saved" is not echoed; a wrong paste leaves the key in place for another try;
 // and a paste wrapped in bracketed-paste markers is the key.
 func TestKitRetriesABadPasteAndReadsABracketedPasteOnARealTerminal(t *testing.T) {
-	if os.Getenv("SETUP_KIT_PTY_HELPER3") != "" {
-		kitPtyHelper(os.Getenv("SETUP_KIT_PTY_HELPER3"))
+	if os.Getenv("SETUP_KIT_PTY_HELPER") != "" {
+		kitPtyHelper(os.Getenv("SETUP_KIT_PTY_HELPER"))
 		return
 	}
-	script, err := exec.LookPath("script")
-	if err != nil {
-		t.Skip("needs script(1) (util-linux) for a pseudo-terminal")
-	}
 	dir, _ := kitDir(t)
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	inner := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' -test.run='^TestKitRetriesABadPasteAndReadsABracketedPasteOnARealTerminal$'"
-	cmd := exec.CommandContext(ctx, script, "-qec", inner, "/dev/null")
-	cmd.Env = append(os.Environ(), "SETUP_KIT_PTY_HELPER3="+dir)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out syncBuffer
-	cmd.Stdout = &out
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	waitFor := func(marker string) bool {
-		for i := 0; i < 3000; i++ {
-			if strings.Contains(out.String(), marker) {
-				return true
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		return false
-	}
-	send := func(s string) {
-		if _, err := io.WriteString(stdin, s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if !waitFor("Type yes: ") {
+	p := startInPty(t, "SETUP_KIT_PTY_HELPER", dir)
+	if !p.waitFor("Type yes: ") {
 		t.Fatal("no private-screen question")
 	}
-	send("yes\n")
-	if !waitFor("Press Enter once it is saved") {
+	p.send("yes\n")
+	if !p.waitFor("Press Enter once it is saved") {
 		t.Fatal("no prompt to save the key")
 	}
-	key := anyPrivateKey.FindString(out.String())
+	key := anyPrivateKey.FindString(p.out.String())
 	if key == "" {
 		t.Fatal("no key on screen")
 	}
-	send("ECHOPROBE-at-enter\n")
-	if !waitFor("paste it here (input hidden): ") {
+	p.send("ECHOPROBE-at-enter\n")
+	if !p.waitFor("paste it here (input hidden): ") {
 		t.Fatal("no paste question")
 	}
-	send(strings.ToLower(key) + "\n")
-	if !waitFor("(attempt 2 of 3, input hidden): ") {
+	p.send(strings.ToLower(key) + "\n")
+	if !p.waitFor("(attempt 2 of 3, input hidden): ") {
 		t.Fatal("no second attempt after a wrong paste")
 	}
-	send("\x1b[200~" + key + "\x1b[201~\n")
-	if !waitFor("Press Enter to clear the screen.") {
+	p.send("\x1b[200~" + key + "\x1b[201~\n")
+	if !p.waitFor("Press Enter to clear the screen.") {
 		t.Fatal("the bracketed paste was not read as the key")
 	}
-	send("\n")
-	_ = cmd.Wait()
-	s := out.String()
+	p.send("\n")
+	_ = p.cmd.Wait()
+	s := p.out.String()
 	if strings.Contains(s, "ECHOPROBE") {
 		t.Errorf("what was typed at the Enter question was echoed")
 	}
