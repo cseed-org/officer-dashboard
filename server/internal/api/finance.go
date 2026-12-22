@@ -671,7 +671,7 @@ func (c *Ctx) accounts() error {
 		return err
 	}
 	type row struct {
-		AccountOption
+		accounting.AccountRef
 		Form990Part  *string `json:"form990Part"`
 		Form990Label *string `json:"form990Label"`
 		Restriction  *string `json:"restriction"`
@@ -680,7 +680,7 @@ func (c *Ctx) accounts() error {
 	}
 	out := make([]row, len(list))
 	for i, a := range list {
-		out[i] = row{AccountOption: accountOption(a), Form990Part: a.Form990Part, Form990Label: a.Form990Lbl, Restriction: a.Restriction, Budgetable: a.Budgetable, Active: a.Active}
+		out[i] = row{AccountRef: a.Ref(), Form990Part: a.Form990Part, Form990Label: a.Form990Lbl, Restriction: a.Restriction, Budgetable: a.Budgetable, Active: a.Active}
 	}
 	writeJSON(c.W, 200, map[string]any{"accounts": out})
 	return nil
@@ -695,10 +695,10 @@ func (c *Ctx) lookups() error {
 	if err != nil {
 		return err
 	}
-	expense := []AccountOption{}
+	expense := []accounting.AccountRef{}
 	for _, a := range cat.accounts {
 		if a.Active && a.Budgetable && a.Type == "expense" {
-			expense = append(expense, accountOption(a))
+			expense = append(expense, a.Ref())
 		}
 	}
 	funds := []accounting.FundOption{}
