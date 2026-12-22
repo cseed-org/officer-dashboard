@@ -14,40 +14,10 @@ import (
 	"filippo.io/age"
 
 	"officerdashboard/internal/setup/hostfiles"
+	"officerdashboard/internal/setup/hostfiles/hostfilestest"
 )
 
-// memOwner records ownership by file identity, so tests run without root.
-type memOwner struct {
-	owned []struct {
-		info os.FileInfo
-		ids  hostfiles.IDs
-	}
-}
-
-func (o *memOwner) Chown(path string, ids hostfiles.IDs) error {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	o.owned = append(o.owned, struct {
-		info os.FileInfo
-		ids  hostfiles.IDs
-	}{info, ids})
-	return nil
-}
-
-func (o *memOwner) Owner(path string) (hostfiles.IDs, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return hostfiles.IDs{}, err
-	}
-	for i := len(o.owned) - 1; i >= 0; i-- {
-		if os.SameFile(o.owned[i].info, info) {
-			return o.owned[i].ids, nil
-		}
-	}
-	return hostfiles.Root, nil
-}
+type memOwner = hostfilestest.MemOwner
 
 // secretValue builds a secret-looking test value at run time, so gitleaks never sees a
 // literal in the repository. Every one contains "SENTINEL", which no output may contain.
