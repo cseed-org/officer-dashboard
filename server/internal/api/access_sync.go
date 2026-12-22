@@ -45,7 +45,7 @@ type AccessSyncDTO struct {
 	Token         *AccessTokenDTO        `json:"token"`
 	NoAccessEmail int                    `json:"noAccessEmail"`
 	Invites       []AccessInviteGrantDTO `json:"inviteGrants"`
-	CanManage     bool                   `json:"canManage"` // the viewer can approve sign-in changes
+	CanManage     bool                   `json:"canManage"` // always true while the sync is configured: reading this needs the permission
 	// TakeOver is the owner take-over of emails in the group the dashboard has no record of.
 	TakeOver *AccessTakeOverDTO `json:"takeOver"`
 }
@@ -134,8 +134,7 @@ type AccessTokenDTO struct {
 }
 
 func (c *Ctx) accessSyncStatus() error {
-	me, err := c.can(auth.ApproveSignInChanges)
-	if err != nil {
+	if _, err := c.can(auth.ApproveSignInChanges); err != nil {
 		return err
 	}
 	ctx := c.Context()
@@ -155,12 +154,7 @@ func (c *Ctx) accessSyncStatus() error {
 		writeJSON(c.W, 200, out)
 		return nil
 	}
-	fresh, err := q.UserByID(ctx, me.ID)
-	if err != nil {
-		return err
-	}
-	out.CanManage = hasPermission(ctx, q, fresh, auth.ApproveSignInChanges)
-	out.Configured = true
+	out.CanManage, out.Configured = true, true
 	gid := svc.GroupID()
 	out.GroupID = &gid
 	st, err := q.AccessSyncState(ctx)

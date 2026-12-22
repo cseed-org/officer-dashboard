@@ -42,11 +42,11 @@ const base = (over: Partial<AccessSyncStatus>): AccessSyncStatus =>
     paused: false, pausedReason: null, lastSuccessAt: '2026-11-28T18:00:00.000Z', lastError: null, failures: 0, failingSince: null,
     failing: false, drift: false, plan: emptyPlan(), plannedAt: '2026-11-28T18:00:00.000Z', held: null, revocations: [],
     token: { status: 'active', expiresOn: '2027-11-01T00:00:00Z', expiringSoon: false, error: null },
-    noAccessEmail: 2, inviteGrants: [], canManage: false, takeOver: null, ...over,
+    noAccessEmail: 2, inviteGrants: [], canManage: true, takeOver: null, ...over,
   });
 
-const preview = (canManage: boolean) =>
-  base({ started: false, plan: previewPlan, held: { plan: previewPlan, holds: previewPlan.holds, fingerprint: previewPlan.fingerprint, approvable: true, heldAt: '2026-11-28T18:00:00.000Z' }, canManage });
+const preview = () =>
+  base({ started: false, plan: previewPlan, held: { plan: previewPlan, holds: previewPlan.holds, fingerprint: previewPlan.fingerprint, approvable: true, heldAt: '2026-11-28T18:00:00.000Z' } });
 
 /** Passes a request to the real server and edits its JSON. A request the page dropped
  *  (a reload superseded it) is let go quietly: that's not what these tests check. */
@@ -146,9 +146,9 @@ test('with the sync not configured, a coordinator sees it off and nothing claims
 
 test('an owner reviews the switch-on preview, sees invite grants and aliases, and starts syncing', async ({ page }) => {
   const errors = watchErrors(page);
-  let current = preview(true);
+  let current = preview();
   const sent = await mockSync(page, () => current);
-  await devLogin(page, 'coordinator'); // The buttons follow canManage in the mocked status.
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   // Officers: one red line, linking to the panel in Settings.
@@ -201,7 +201,7 @@ test('a sync that paused itself on an internal error says so', async ({ page }) 
 });
 
 test('after an approval the panel waits for the sync instead of offering the same button', async ({ page }) => {
-  let current = preview(true);
+  let current = preview();
   const sent = await mockSync(page, () => current);
   await devLogin(page, 'coordinator');
   await page.goto(PANEL);
@@ -221,7 +221,7 @@ test('after an approval the panel waits for the sync instead of offering the sam
 test('the old Setup address says the sign-in list is waiting for approval, and the owner approves it from there', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'owner dev sign-in needs a local server without DEV_AUTH_KEY');
   const errors = watchErrors(page);
-  let current = preview(true);
+  let current = preview();
   const sent = await mockSync(page, () => current);
   await devSignIn(page, { as: 'owner' }, '/setup');
   await settle(page);
@@ -242,7 +242,7 @@ test('the old Setup address says the sign-in list is waiting for approval, and t
 });
 
 test('until the first sync is approved an invite still saves, and the dialog says no code is sent yet', async ({ page }) => {
-  await mockSync(page, () => preview(false));
+  await mockSync(page, () => preview());
   // The real server saves the invite; its reply is marked as this (mocked) sync would mark it.
   await page.route('**/api/invites', (r) =>
     r.request().method() === 'POST' ? patchJson(r, (json) => ({ ...json, invite: { ...json.invite, access: { email: json.invite.accessEmail, state: 'not_started' } } })) : r.fallback(),
@@ -345,7 +345,7 @@ test('the officers table says in words where each sign-in email stands; approval
   await expect(page.locator('[data-sign-in-attention]')).toHaveCount(0);
 });
 
-test('a coordinator sees held changes and warnings but can’t approve or pause', async ({ page }) => {
+test('a coordinator sees held changes and warnings', async ({ page }) => {
   const held = emptyPlan({
     removes: [
       { email: 'a@example.org', source: 'account' },
@@ -368,8 +368,6 @@ test('a coordinator sees held changes and warnings but can’t approve or pause'
   await settle(page);
   const panel = page.locator('[data-access-sync]');
   await expect(panel.locator('[data-access-held-removes]')).toContainText('a@example.org');
-  await expect(panel).toContainText('Only someone with Approve sign-in changes can approve held changes.');
-  await expect(panel.locator('[data-access-approve], [data-access-pause], [data-access-resume]')).toHaveCount(0);
   await expect(panel.locator('[data-access-revoke-warning]')).toHaveCount(0);
   await expect(panel).not.toContainText('revoke_user');
 });
@@ -451,8 +449,7 @@ test('a group changed by hand needs attention until someone with Approve sign-in
   const errors = watchErrors(page);
   const seen = 'd'.repeat(64);
   // Someone also added an everyone rule: no list names it.
-  const changed = (canManage: boolean) => base({ drift: true, canManage, plan: emptyPlan({ drift: true, groupFingerprint: seen, unrecorded: ['stranger@example.org'], nonEmailRules: 1 }) });
-  let current = changed(false);
+  let current = base({ drift: true, plan: emptyPlan({ drift: true, groupFingerprint: seen, unrecorded: ['stranger@example.org'], nonEmailRules: 1 }) });
   const sent = await mockSync(page, () => current);
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
@@ -462,11 +459,6 @@ test('a group changed by hand needs attention until someone with Approve sign-in
   await settle(page);
   const panel = settingsPanel(page, 'sign-in-list').locator('[data-access-sync]');
   await expect(panel.locator('[data-access-drift]')).toBeVisible();
-  await expect(panel.locator('[data-access-drift-checked]')).toHaveCount(0);
-
-  current = changed(true);
-  await page.reload();
-  await settle(page);
   await expect(panel.locator('[data-access-sync-summary]')).toHaveText('Changed by hand');
   const unlisted = panel.locator('[data-access-drift-unlisted]');
   await expect(unlisted.locator('strong')).toHaveText('1');
@@ -715,8 +707,8 @@ test('a coordinator is told only an owner can take emails over, and an owner see
 for (const theme of THEMES) {
   test(`the Cloudflare access panel fits and reads clearly (${theme})`, async ({ page }, info) => {
     await useTheme(page, theme);
-    await mockSync(page, () => preview(true));
-    await devLogin(page, 'coordinator'); // The buttons follow canManage in the mocked status.
+    await mockSync(page, () => preview());
+    await devLogin(page, 'coordinator');
     await page.goto(PANEL);
     await settle(page);
     await expect(page.locator('[data-access-held]')).toBeVisible();

@@ -156,7 +156,7 @@ function EmailList({ emails, label, hint, data }: { emails: string[]; label: str
 }
 
 /**
- * The Cloudflare access sync itself. Approve sign-in changes (`s.canManage`) approves, pauses and
+ * The Cloudflare access sync itself. Whoever can read it (Approve sign-in changes) approves, pauses and
  * resumes; taking over and releasing emails is for owners only, as on the server. `plain` is the
  * Settings panel: the state first, what needs someone next, and the rest in closed sections.
  * Organization setup shows all of it folded into one.
@@ -229,18 +229,14 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
           </p>
         </>
       )}
-      {syncing ? null : s.canManage ? (
-        held.approvable ? (
-          <div class="action-row">
-            <button class="btn btn--primary" disabled={busy} data-access-approve onClick={() => run(async () => { await api('accessSyncApprove', { body: { fingerprint: held.fingerprint } }); setApproved(s); })}>
-              {held.plan.preview ? 'Start syncing' : 'Approve these changes'}
-            </button>
-          </div>
-        ) : (
-          <p class="small muted">This can’t be approved: fix it in Cloudflare first.</p>
-        )
+      {syncing ? null : held.approvable ? (
+        <div class="action-row">
+          <button class="btn btn--primary" disabled={busy} data-access-approve onClick={() => run(async () => { await api('accessSyncApprove', { body: { fingerprint: held.fingerprint } }); setApproved(s); })}>
+            {held.plan.preview ? 'Start syncing' : 'Approve these changes'}
+          </button>
+        </div>
       ) : (
-        <p class="small muted">Only someone with Approve sign-in changes can approve held changes.</p>
+        <p class="small muted">This can’t be approved: fix it in Cloudflare first.</p>
       )}
     </section>
   );
@@ -254,7 +250,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
           Include rules that aren’t plain emails, such as everyone or an email domain: <strong>{plan.nonEmailRules}</strong>. Those, exclude rules, require rules and the group’s name aren’t listed here: check them in Cloudflare.
         </p>
       )}
-      {s.canManage && plan && (
+      {plan && (
         <button class="btn" disabled={busy} data-access-drift-checked onClick={() => run(() => api('accessSyncDriftChecked', { body: { fingerprint: plan.groupFingerprint } }))}>
           I have checked it
         </button>
@@ -315,17 +311,15 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
       </ul>
     </div>
   );
-  const control =
-    s.canManage &&
-    (s.paused ? (
-      <button class="btn" disabled={busy} data-access-resume onClick={() => run(() => api('accessSyncResume', {}))}>
-        Resume sync
-      </button>
-    ) : (
-      <button class="btn" disabled={busy} data-access-pause onClick={() => run(() => api('accessSyncPause', {}))}>
-        Pause sync
-      </button>
-    ));
+  const control = s.paused ? (
+    <button class="btn" disabled={busy} data-access-resume onClick={() => run(() => api('accessSyncResume', {}))}>
+      Resume sync
+    </button>
+  ) : (
+    <button class="btn" disabled={busy} data-access-pause onClick={() => run(() => api('accessSyncPause', {}))}>
+      Pause sync
+    </button>
+  );
   const failed = error ? (
     <p class="notice notice--negative" role="alert">
       {error}
@@ -382,7 +376,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
           {takeOver}
           {grants}
           {revocations}
-          {control && <div class="action-row">{control}</div>}
+          <div class="action-row">{control}</div>
           {failed}
         </div>
       </details>
@@ -408,7 +402,7 @@ function PhaseNote({ s, phase }: { s: AccessSyncStatus; phase: Phase }) {
     return (
       <p class="notice notice--attention" role="status" data-sign-in-list-waiting>
         <strong>The sign-in list is waiting for approval.</strong> New people get no one-time code until the first sync is approved.{' '}
-        {s.held ? (s.canManage ? 'Review who it would add below, then press Start syncing.' : 'Someone with Approve sign-in changes reviews it, then presses Start syncing.') : 'The preview is being prepared: refresh in a few seconds.'}
+        {s.held ? 'Review who it would add below, then press Start syncing.' : 'The preview is being prepared: refresh in a few seconds.'}
       </p>
     );
   if (phase === 'paused')
