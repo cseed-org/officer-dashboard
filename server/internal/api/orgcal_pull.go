@@ -303,7 +303,7 @@ func mergePulledInvitees(ctx context.Context, q *store.Queries, e *store.OrgEven
 		emails := expansion[v.Kind+":"+v.Ref]
 		present := true
 		for _, email := range emails {
-			present = present && (remote[email] || !personalGuest.Attends(email))
+			present = present && (remote[email] || !orgAttends(email))
 		}
 		if present {
 			out = append(out, v)

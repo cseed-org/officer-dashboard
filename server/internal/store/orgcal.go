@@ -276,8 +276,10 @@ func (q *Queries) DropOrgJob(ctx context.Context, id string) error {
 	return err
 }
 func (q *Queries) EnqueueOrgEvent(ctx context.Context, id string) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0,last_error=NULL`, id)
-	return err
+	return q.enqueueOrgEvents(ctx, `id=?`, id)
+}
+func (q *Queries) enqueueOrgEvents(ctx context.Context, where string, args ...any) error {
+	return q.Exec(ctx, `INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE `+where+` ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0,last_error=NULL`, args...)
 }
 
 // orgRefreshMark starts last_error of a job that only refreshes the guest list: nothing on the
@@ -334,8 +336,7 @@ func (q *Queries) DeleteOrgSource(ctx context.Context, kind, id string, now int6
 	if err != nil {
 		return err
 	}
-	_, err = q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE source_kind=? AND source_id=? ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0`, kind, id)
-	return err
+	return q.enqueueOrgEvents(ctx, `source_kind=? AND source_id=?`, kind, id)
 }
 
 type ProgramTrack struct {

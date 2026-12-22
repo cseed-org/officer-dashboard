@@ -236,7 +236,7 @@ func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
 				if people[j].Status = status[people[j].Email]; people[j].Status == "" {
 					people[j].Status = "needsAction"
 				}
-				if !personalGuest.Attends(people[j].Email) { // never show the dashboard-only key
+				if !orgAttends(people[j].Email) { // never show the dashboard-only key
 					people[j].Email = people[j].RealEmail
 				}
 			}
