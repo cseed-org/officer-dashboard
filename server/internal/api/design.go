@@ -898,7 +898,7 @@ func (c *Ctx) designFileDownload() error {
 
 // designDraftFor proposes a request for an event: due a week before it starts (in
 // the club's time zone, since designers and the requester share the brief), never before today.
-func (s *Server) designDraftFor(ctx context.Context, userID string, e *store.Event) DesignRequestDraft {
+func (s *Server) designDraftFor(ctx context.Context, e *store.Event) DesignRequestDraft {
 	d := DesignRequestDraft{Title: e.Name + " promo", Type: "social", Urgency: "normal", EventID: e.ID, Event: DesignEventRef{ID: e.ID, Name: e.Name, StartsAt: e.StartsAt, Status: e.Status}}
 	when := ""
 	if t, err := luma.ParseInstant(e.StartsAt); err == nil {
@@ -941,7 +941,7 @@ func (c *Ctx) designDraftFromEvent() error {
 	if err != nil {
 		return notFoundErr("Record not found")
 	}
-	writeJSON(c.W, 200, map[string]any{"draft": c.S.designDraftFor(c.Context(), c.User.ID, e)})
+	writeJSON(c.W, 200, map[string]any{"draft": c.S.designDraftFor(c.Context(), e)})
 	return nil
 }
 
@@ -965,7 +965,7 @@ func (c *Ctx) designCreateFromEvent() error {
 			return err
 		}
 	}
-	draft := c.S.designDraftFor(c.Context(), c.User.ID, e)
+	draft := c.S.designDraftFor(c.Context(), e)
 	fill := func(f *validate.Field[string], v string) {
 		if !f.Has() {
 			*f = validate.Field[string]{V: v, Set: true}
