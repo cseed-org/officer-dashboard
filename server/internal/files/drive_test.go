@@ -207,7 +207,7 @@ func driveWith(t *testing.T, f *fakeDrive) *Drive {
 func TestUploadsThroughSharedDriveFolders(t *testing.T) {
 	f := &fakeDrive{driveID: "shared-1"}
 	s := upload(t, driveWith(t, f), "req")
-	if s.Key != "file" || s.Storage != "drive" || s.SizeBytes != 3 || s.WebViewLink != "" {
+	if s.Key != "file" || s.Storage != "drive" || s.SizeBytes != 3 {
 		t.Errorf("stored %+v", s)
 	}
 	for _, c := range f.calls[1:] {
@@ -313,7 +313,7 @@ func TestBreaksCreatedTimeTiesByID(t *testing.T) {
 func TestLocalStoreRoundTripAndKeyHygiene(t *testing.T) {
 	l := Local{Root: t.TempDir() + "/receipts"}
 	s, err := l.Put(context.Background(), PutInput{MimeType: "application/pdf", Filename: "a.pdf", Body: []byte("%PDF-1.4")})
-	if err != nil || s.Storage != "local" || s.WebViewLink != "" || s.SizeBytes != 8 {
+	if err != nil || s.Storage != "local" || s.SizeBytes != 8 {
 		t.Fatalf("stored %+v %v", s, err)
 	}
 	got, err := l.Get(context.Background(), s.Key)

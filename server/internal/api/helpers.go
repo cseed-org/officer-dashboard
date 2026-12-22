@@ -416,7 +416,7 @@ func requestDetail(ctx context.Context, q *store.Queries, cat *catalog, r *store
 	}
 	d := RequestDetail{RequestCore: core, AllowedTransitions: []string{}}
 	// Every officer may read the request, but only those allowed to open its receipts get
-	// their links (a Drive webViewLink would otherwise sidestep GET /api/attachments/:id).
+	// their links.
 	for i := range d.Attachments {
 		if !canOpenReceipt(viewer, approver, d.Attachments[i].UploadedBy.ID, r.RequesterID) {
 			d.Attachments[i].URL = nil
