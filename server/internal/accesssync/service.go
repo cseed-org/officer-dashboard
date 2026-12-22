@@ -38,7 +38,7 @@ type Service struct {
 
 	runMu sync.Mutex // held for a whole pass
 	kick  chan struct{}
-	// unmanagedSeen are the unmanaged emails already reported (newUnmanaged).
+	// unmanagedSeen are the unmanaged emails already reported (newUnmanaged; runMu).
 	unmanagedSeen map[string]bool
 	// aborts counts passes in a row that found the group changed just before the write (runMu).
 	aborts int
@@ -281,7 +281,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 
 	// Bookkeeping that needs no Cloudflare write, plus the held plan.
 	newMissing, quickRemovals := 0, 0
-	newUnmanaged := s.newUnmanaged(plan)
+	newUnmanaged, unmanaged := s.newUnmanaged(plan)
 	err = s.DB.Write(ctx, func(w *store.Queries) error {
 		if err := s.step("bookkeeping"); err != nil { // inside the write transaction
 			return err
@@ -375,6 +375,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	if err != nil {
 		return gen, false, err
 	}
+	s.unmanagedSeen = unmanaged // only now that their audit rows are saved
 	if len(newUnmanaged) > 0 {
 		s.alert(ctx, "access-sync-unmanaged", itoa(len(newUnmanaged))+" email(s) in the Cloudflare Access group aren't the dashboard's, so it won't remove them. Remove them in Cloudflare by hand if they no longer belong.")
 	}
@@ -402,8 +403,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	// Write: intents first, committed, so a crash after the PUT can't lose who is ours.
 	rules := g.Change(add, remove)
 	expected := g.FingerprintWith(rules)
-	err = s.writeIntents(ctx, in, plan, add, remove, expected, lifted, nowMs)
-	if err != nil {
+	if err := s.writeIntents(ctx, in, plan, add, remove, expected, lifted, nowMs); err != nil {
 		return gen, false, err
 	}
 	if err := s.step("intents"); err != nil {
@@ -542,13 +542,11 @@ func (s *Service) alertQuick(ctx context.Context, n int) {
 }
 
 // newUnmanaged returns the emails in the group the dashboard doesn't manage that this
-// process hasn't reported yet, once the sync is running (F-1). The set is remembered so each
+// process hasn't reported yet, once the sync is running (F-1), and the set to remember so each
 // is alerted and audited once; a restart reports what is still there once more.
-func (s *Service) newUnmanaged(plan *Plan) []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) newUnmanaged(plan *Plan) ([]string, map[string]bool) {
 	if plan.Preview {
-		return nil
+		return nil, s.unmanagedSeen
 	}
 	cur := map[string]bool{}
 	out := []string{}
@@ -558,8 +556,7 @@ func (s *Service) newUnmanaged(plan *Plan) []string {
 			out = append(out, e)
 		}
 	}
-	s.unmanagedSeen = cur
-	return out
+	return out, cur
 }
 
 // boundApproval is the approval only while it names the plan that is held now: an
