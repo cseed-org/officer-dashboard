@@ -3,7 +3,7 @@ import { front, openIntro, overlay, pressAnywhere } from './intro-helpers';
 
 /** The main thread's CPU time per frame, in ms: the nightly runners need 1.1 at most, and 3.7 with the CPU 4× slower. */
 const FRAME_WORK_MS = 1.5;
-/** The nightly runners' own pauses reach 77 ms and cost up to 12 of the 93 frames. */
+/** The nightly runners' own pauses reach 77 ms and cost up to 13 of the 93 frames. */
 const LONGEST_FRAME_MS = 80;
 const FEWEST_FRAMES = 76;
 

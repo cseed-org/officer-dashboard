@@ -183,7 +183,7 @@ func TestReportModeEmailRulesBehaveAsOff(t *testing.T) {
 				t.Fatalf("verified = %v in %s mode", got.at("verified"), mode)
 			}
 			// Organization setup: typing over the captured school email.
-			put := e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"accessEmail": "typed@example.org"}, owner)
+			put := e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"schoolEmail": "typed@example.org"}, owner)
 			if enforce {
 				expectStatus(t, "enforce: typing over a verified sign-in email", put, 409)
 			} else if put.Status != 200 || accessEmailOf(e, ownerID) != "typed@example.org" {

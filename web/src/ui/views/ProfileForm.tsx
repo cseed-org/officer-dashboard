@@ -193,9 +193,6 @@ export function ProfileForm({
       return true;
     } catch (e) {
       const fe = fieldErrors(e);
-      // The server may name the single-team alias.
-      if (fe.subteamId && !fe.subteamIds) fe.subteamIds = fe.subteamId;
-      delete fe.subteamId;
       if (Object.keys(fe).length) {
         setErrors(fe);
         const hidden = section && Object.keys(fe).filter((field) => !SECTION_FIELDS[section].includes(field));

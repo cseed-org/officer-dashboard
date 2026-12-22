@@ -91,7 +91,7 @@ Everything is transform/opacity, starts at non-zero opacity, and is disabled und
 
 ## Rename compatibility
 
-Migration 0023 renames the five tables and recreates the three explicit indexes under `buildspace_launchpad_*`, preserving rows and foreign keys. API aliases retain old clients and ingest tokens (`ingest:buildspace`). Calendar source IDs and item IDs remain stable for saved preferences and feed consumers; titles and links use the new name and route. The legacy page redirects with 301 and keeps query parameters.
+Migration 0023 renames the five tables and recreates the three explicit indexes under `buildspace_launchpad_*`, preserving rows and foreign keys. Ingest tokens keep their scope (`ingest:buildspace`); the old API paths are gone. Calendar source IDs and item IDs remain stable for saved preferences and feed consumers; titles and links use the new name and route. The legacy page redirects with 301 and keeps query parameters.
 
 Audit history retains its original identifiers: rows written before migration 0023 use `buildspace.*` actions and `buildspace_*` entities; new rows use `buildspace_launchpad.*` actions and `buildspace_launchpad_*` entities. Searches and exports spanning the rename must include both prefixes. Existing audit rows are not rewritten.
 

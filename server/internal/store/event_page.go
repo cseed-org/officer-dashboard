@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -67,18 +68,14 @@ func (q *Queries) EventPage(ctx context.Context, f EventFilter) ([]Event, error)
 	if f.Limit > 0 {
 		query += fmt.Sprintf(" LIMIT %d", f.Limit)
 	}
-	rows, err := q.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []Event{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
 		e, err := scanEvent(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *e)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }

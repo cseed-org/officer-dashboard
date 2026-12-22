@@ -16,7 +16,7 @@ func TestGoogleStatusRedirectURI(t *testing.T) {
 			e := newEnv(t, func(c *Config) {
 				c.AppURL = appURL
 				if configured {
-					c.Google = calendar.NewGoogle("test-client", "test-secret", "https://unused.example/auth/google/callback")
+					c.Google = calendar.NewGoogle("test-client", "test-secret")
 				}
 			})
 			owner := e.as("user-leadership")

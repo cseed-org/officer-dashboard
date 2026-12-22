@@ -120,20 +120,15 @@ func (q *Queries) InviteForUser(ctx context.Context, userID string) (*Invite, er
 
 // Invites lists the newest invites first.
 func (q *Queries) Invites(ctx context.Context, limit int) ([]Invite, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+inviteCols+` FROM invites ORDER BY created_at DESC, id LIMIT ?`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []Invite{}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT `+inviteCols+` FROM invites ORDER BY created_at DESC, id LIMIT ?`, limit)).each(func(rows *sql.Rows) error {
 		i, err := scanInvite(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *i)
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	sets, err := q.teamSets(ctx, inviteTeamsQuery+teamsOrder)
@@ -178,9 +173,7 @@ func oneRow(res sql.Result, err error) error {
 }
 
 func (q *Queries) SubteamExists(ctx context.Context, id string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM subteams WHERE id=?`, id).Scan(&n)
-	return n > 0, err
+	return q.exists(ctx, `subteams WHERE id=?`, id)
 }
 
 // UpdateInviteDetails changes the name and teams of an invite that hasn't finished

@@ -178,7 +178,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
     state.set({...more, activity: mergeActivity(previous.activity, more.activity)});
   };
   // The actions need no register data, so they paint as soon as sign-in resolves instead of
-  // waiting for /api/buildspace.
+  // waiting for /api/buildspace-launchpad.
   return (
     <div class="tidy tidy-people buildspace">
       {!onPrograms && <PageActions>

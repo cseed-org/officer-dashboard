@@ -238,9 +238,9 @@ type WorkerDomain struct {
 
 // check collects findings for one action; its Kind is the worst of them.
 type check struct {
-	a                      Action
-	drift, unknown, notes  []string
-	create, manual, absent bool
+	a                     Action
+	drift, unknown, notes []string
+	create, manual        bool
 	// todo are the ways forward, printed as one "What to do:" line when the action ends up
 	// drift, unknowable or manual.
 	todo []string

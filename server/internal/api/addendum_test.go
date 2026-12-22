@@ -34,8 +34,8 @@ func TestOfficerUpdateReloadsDirectorAtCommit(t *testing.T) {
 func TestLegacyProfileCannotSelfAssignDesign(t *testing.T) {
 	e := newEnv(t)
 	e.exec(`DELETE FROM officer_profiles WHERE user_id='user-priya'`)
-	expectStatus(t, "self-assigned design", e.do("PUT", "/api/me/profile", map[string]any{"phone": "2065550100", "birthday": "01-15", "subteamId": "team-design"}, e.officer()), 403)
-	expectStatus(t, "ordinary team", e.do("PUT", "/api/me/profile", map[string]any{"phone": "2065550100", "birthday": "01-15", "subteamId": "team-events"}, e.officer()), 200)
+	expectStatus(t, "self-assigned design", e.do("PUT", "/api/me/profile", map[string]any{"phone": "2065550100", "birthday": "01-15", "subteamIds": []string{"team-design"}}, e.officer()), 403)
+	expectStatus(t, "ordinary team", e.do("PUT", "/api/me/profile", map[string]any{"phone": "2065550100", "birthday": "01-15", "subteamIds": []string{"team-events"}}, e.officer()), 200)
 }
 
 func TestConsentLabelsSelfDeclaredNameAndDestination(t *testing.T) {

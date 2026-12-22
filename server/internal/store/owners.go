@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,20 +13,16 @@ import (
 )
 
 func (q *Queries) Owners(ctx context.Context) ([]User, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+userCols+` FROM users WHERE is_owner=1 ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []User{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+userCols+` FROM users WHERE is_owner=1 ORDER BY id`)).each(func(rows *sql.Rows) error {
 		u, err := scanUser(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *u)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 func (q *Queries) SetOwner(ctx context.Context, id string, owner bool, now int64) error {
 	if owner {

@@ -50,9 +50,9 @@ func TestOnboardingGateBlocksTheAPIUntilSetupIsComplete(t *testing.T) {
 
 func TestAdminCreatedUsersGoThroughOnboarding(t *testing.T) {
 	e := newEnv(t)
-	expectStatus(t, "no subteam", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "accessEmail": "u100000000000000099@signin.example", "name": "Sam"}, e.director()), 400)
-	expectStatus(t, "unknown subteam", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "accessEmail": "u100000000000000099@signin.example", "name": "Sam", "subteamId": "team-nope"}, e.director()), 400)
-	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "accessEmail": "u100000000000000099@signin.example", "name": "Sam Lee", "subteamId": "team-build"}, e.director()))
+	expectStatus(t, "no subteam", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "schoolEmail": "u100000000000000099@signin.example", "name": "Sam"}, e.director()), 400)
+	expectStatus(t, "unknown subteam", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "schoolEmail": "u100000000000000099@signin.example", "name": "Sam", "subteamIds": []string{"team-nope"}}, e.director()), 400)
+	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "schoolEmail": "u100000000000000099@signin.example", "name": "Sam Lee", "subteamIds": []string{"team-build"}}, e.director()))
 	sam := e.as(created.str("user", "id"))
 	me := e.mustOK(e.get("/api/me", sam))
 	if me.num("onboarding", "step") != 1 || me.str("onboarding", "name") != "Sam Lee" || me.str("onboarding", "subteams", 0, "id") != "team-build" {
@@ -64,7 +64,7 @@ func TestAdminCreatedUsersGoThroughOnboarding(t *testing.T) {
 	}
 	// A Discord ID with a pending invite can't also be created directly.
 	e.mustOK(e.post("/api/invites", inviteBody("link"), e.director()))
-	pending := e.post("/api/admin/users", map[string]any{"discordId": inviteeID, "name": "Alex", "subteamId": "team-build"}, e.director())
+	pending := e.post("/api/admin/users", map[string]any{"discordId": inviteeID, "name": "Alex", "subteamIds": []string{"team-build"}}, e.director())
 	expectStatus(t, "pending invite", pending, 409)
 	if !strings.Contains(pending.str("error", "message"), "pending invite") {
 		t.Errorf("message %s", pending.Raw)
@@ -75,8 +75,8 @@ func TestEditingAnInviteUpdatesTheOnboardingDetails(t *testing.T) {
 	dm := &fakeDM{}
 	e, alex, id := newInvitee(t, dm)
 	expectStatus(t, "officer edits", e.do("PATCH", "/api/invites/"+id, map[string]any{"name": "Alexandra Chen"}, e.officer()), 403)
-	expectStatus(t, "bad subteam", e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamId": "team-nope"}, e.director()), 400)
-	r := e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"name": "Alexandra Chen", "subteamId": "team-build"}, e.director()))
+	expectStatus(t, "bad subteam", e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamIds": []string{"team-nope"}}, e.director()), 400)
+	r := e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"name": "Alexandra Chen", "subteamIds": []string{"team-build"}}, e.director()))
 	if r.str("invite", "name") != "Alexandra Chen" || r.str("invite", "subteams", 0, "id") != "team-build" {
 		t.Fatalf("patch %s", r.Raw)
 	}
@@ -89,7 +89,7 @@ func TestEditingAnInviteUpdatesTheOnboardingDetails(t *testing.T) {
 	if p.str("profile", "subteams", 0, "id") != "team-build" {
 		t.Fatalf("profile %s", p.Raw)
 	}
-	e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamId": "team-design"}, e.as("user-leadership")))
+	e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamIds": []string{"team-design"}}, e.as("user-leadership")))
 	if me := e.mustOK(e.get("/api/me", alex)); me.str("onboarding", "subteams", 0, "id") != "team-design" {
 		t.Fatalf("me %s", me.Raw)
 	}
@@ -100,7 +100,7 @@ func TestEditingAnInviteUpdatesTheOnboardingDetails(t *testing.T) {
 		t.Error("edits not audited")
 	}
 	// Pending (not yet accepted) invites can be edited too; finished ones can't.
-	pend := e.mustOK(e.post("/api/invites", map[string]any{"name": "Kim", "discordId": "100000000000000888", "accessEmail": "u100000000000000888@signin.example", "subteamId": "team-events"}, e.director()))
+	pend := e.mustOK(e.post("/api/invites", map[string]any{"name": "Kim", "discordId": "100000000000000888", "schoolEmail": "u100000000000000888@signin.example", "subteamIds": []string{"team-events"}}, e.director()))
 	e.mustOK(e.do("PATCH", "/api/invites/"+pend.str("invite", "id"), map[string]any{"name": "Kim Park"}, e.director()))
 	e.mustOK(e.post("/api/me/onboarding/complete", nil, alex))
 	expectStatus(t, "onboarded", e.do("PATCH", "/api/invites/"+id, map[string]any{"name": "X"}, e.director()), 409)
@@ -127,7 +127,7 @@ func TestLogoutCanReturnToAnInviteLink(t *testing.T) {
 // account that is still in setup (the same rule as PATCH /api/officers/:id).
 func TestOfficersCannotEditAnOwnersInvite(t *testing.T) {
 	e := newEnv(t)
-	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "accessEmail": "u100000000000000099@signin.example", "name": "Lee Boss", "subteamId": "team-build"}, e.as("user-leadership")))
+	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "schoolEmail": "u100000000000000099@signin.example", "name": "Lee Boss", "subteamIds": []string{"team-build"}}, e.as("user-leadership")))
 	e.mustOK(e.post("/api/admin/owners/"+created.str("user", "id"), nil, e.as("user-leadership")))
 	uid := created.str("user", "id")
 	invID := e.scalar(`SELECT id FROM invites WHERE user_id=?`, uid).(string)

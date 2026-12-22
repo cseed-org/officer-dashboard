@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
 	"fmt"
 	"strconv"
 	"strings"
@@ -41,8 +41,7 @@ func activityVisibility(p BuildspaceActivityPage) (string, []any) {
 	if len(p.Visibility) == 0 {
 		return "", nil
 	}
-	raw, _ := json.Marshal(p.Visibility)
-	return ` AND a.visibility IN (SELECT value FROM json_each(?))`, []any{string(raw)}
+	return ` AND a.visibility IN (SELECT value FROM json_each(?))`, []any{jsonList(p.Visibility)}
 }
 
 // lastActivityFromRows avoids another query when the response already contains
@@ -80,16 +79,11 @@ func lastActivityFromRows(b *Buildspace) {
 // lastActivityDates uses the existing single-column indexes without SQLite's
 // temporary composite GROUP BY table. Mentor cards do not need person maxima.
 func (q *Queries) lastActivityDates(ctx context.Context, scope string, args []any, p BuildspaceActivityPage, b *Buildspace) error {
-	rows, err := q.query(ctx, `SELECT a.project_id,max(a.date),max(CASE WHEN a.person_id IS NULL THEN a.date END) FROM buildspace_launchpad_activity a`+scope+` GROUP BY a.project_id`, args...)
-	if err != nil {
-		return err
-	}
 	projectWide := map[string]string{}
-	for rows.Next() {
+	if err := iter(q.query(ctx, `SELECT a.project_id,max(a.date),max(CASE WHEN a.person_id IS NULL THEN a.date END) FROM buildspace_launchpad_activity a`+scope+` GROUP BY a.project_id`, args...)).each(func(rows *sql.Rows) error {
 		var projectID, date string
 		var wide *string
 		if err := rows.Scan(&projectID, &date, &wide); err != nil {
-			rows.Close()
 			return err
 		}
 		for i := range b.Projects {
@@ -101,12 +95,10 @@ func (q *Queries) lastActivityDates(ctx context.Context, scope string, args []an
 		if wide != nil {
 			projectWide[projectID] = *wide
 		}
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+		return nil
+	}); err != nil {
 		return err
 	}
-	rows.Close()
 	for i := range b.People {
 		if date := projectWide[b.People[i].ProjectID]; date != "" {
 			b.People[i].LastActivityDate = &date
@@ -115,12 +107,7 @@ func (q *Queries) lastActivityDates(ctx context.Context, scope string, args []an
 	if p.MentorID != "" {
 		return nil
 	}
-	rows, err = q.query(ctx, `SELECT a.person_id,max(a.date) FROM buildspace_launchpad_activity a`+scope+` AND a.person_id IS NOT NULL GROUP BY a.person_id`, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	return iter(q.query(ctx, `SELECT a.person_id,max(a.date) FROM buildspace_launchpad_activity a`+scope+` AND a.person_id IS NOT NULL GROUP BY a.person_id`, args...)).each(func(rows *sql.Rows) error {
 		var personID, date string
 		if err := rows.Scan(&personID, &date); err != nil {
 			return err
@@ -134,8 +121,8 @@ func (q *Queries) lastActivityDates(ctx context.Context, scope string, args []an
 				break
 			}
 		}
-	}
-	return rows.Err()
+		return nil
+	})
 }
 
 func (q *Queries) activityPageWhere(ctx context.Context, scope string, args []any, weeklyScope string, weeklyArgs []any, p BuildspaceActivityPage) ([]BuildspaceActivity, *string, map[string]bool, error) {

@@ -103,7 +103,7 @@ func (c *Ctx) adminUserCreate() error {
 		// Nobody is added without a school email: their sign-in code goes there, unless the
 		// request also says to use their personal email.
 		if set.School == nil {
-			return fieldIssue(emails.schoolKey, schoolEmailRequiredMsg)
+			return fieldIssue("schoolEmail", schoolEmailRequiredMsg)
 		}
 		if err := emails.check(carried, set, true); err != nil {
 			return err
@@ -207,7 +207,7 @@ func (c *Ctx) adminUserUpdate() error {
 			nowActive = active.V
 		}
 		if after, _ := emails.apply(userEmails(before)); nowActive && !before.Active && after.School == nil {
-			return fieldIssue(emails.schoolKey, "Give them a school email before turning them back on: it is where their one-time code goes")
+			return fieldIssue("schoolEmail", "Give them a school email before turning them back on: it is where their one-time code goes")
 		}
 		emailPatch, emailsChanged, err := c.userEmailPatch(ctx, w, before, emails, nowActive)
 		if err != nil {
@@ -216,19 +216,8 @@ func (c *Ctx) adminUserUpdate() error {
 		if emailsChanged {
 			patch.SchoolEmail, patch.PersonalEmail, patch.AccessUsePersonal, patch.Enrol = emailPatch.SchoolEmail, emailPatch.PersonalEmail, emailPatch.AccessUsePersonal, emailPatch.Enrol
 		}
-		if err := w.UpdateUser(ctx, before.ID, patch, c.S.nowMs()); err != nil {
-			return err
-		}
-		if active.Set && !active.V {
-			if err := c.endUserAccess(ctx, w, before.ID); err != nil {
-				return err
-			}
-		}
-		got, err := w.UserByID(ctx, before.ID)
+		got, err := c.saveUser(ctx, w, before, patch)
 		if err != nil {
-			return err
-		}
-		if err := c.audit(ctx, w, "user.updated", "user", before.ID, userSnapshot(before), userSnapshot(got)); err != nil {
 			return err
 		}
 		out = adminUser(got)
@@ -265,6 +254,24 @@ func (c *Ctx) endUserAccess(ctx context.Context, w *store.Queries, userID string
 	return nil
 }
 
+// saveUser writes a checked change to an account, ends its access when that turns it off, and
+// records it.
+func (c *Ctx) saveUser(ctx context.Context, w *store.Queries, before *store.User, patch store.UserPatch) (*store.User, error) {
+	if err := w.UpdateUser(ctx, before.ID, patch, c.S.nowMs()); err != nil {
+		return nil, err
+	}
+	if patch.Active.Set && !patch.Active.V {
+		if err := c.endUserAccess(ctx, w, before.ID); err != nil {
+			return nil, err
+		}
+	}
+	after, err := w.UserByID(ctx, before.ID)
+	if err != nil {
+		return nil, err
+	}
+	return after, c.audit(ctx, w, "user.updated", "user", before.ID, userSnapshot(before), userSnapshot(after))
+}
+
 // deactivateAccount turns an account off as PATCH /api/admin/users/{id} does. The caller has
 // checked Deactivate accounts, and ownership for an owner, in this transaction.
 func (c *Ctx) deactivateAccount(ctx context.Context, w *store.Queries, before *store.User) error {
@@ -273,17 +280,8 @@ func (c *Ctx) deactivateAccount(ctx context.Context, w *store.Queries, before *s
 			return err
 		}
 	}
-	if err := w.UpdateUser(ctx, before.ID, store.UserPatch{Active: store.Set(false)}, c.S.nowMs()); err != nil {
-		return err
-	}
-	if err := c.endUserAccess(ctx, w, before.ID); err != nil {
-		return err
-	}
-	after, err := w.UserByID(ctx, before.ID)
-	if err != nil {
-		return err
-	}
-	return c.audit(ctx, w, "user.updated", "user", before.ID, userSnapshot(before), userSnapshot(after))
+	_, err := c.saveUser(ctx, w, before, store.UserPatch{Active: store.Set(false)})
+	return err
 }
 
 func tokenView(cat *catalog, t *store.ServiceToken) (ServiceTokenDTO, error) {

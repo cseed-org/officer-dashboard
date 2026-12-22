@@ -68,39 +68,29 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 	}
 	var out []SearchHit
 
-	rows, err := q.q.QueryContext(ctx, `SELECT id, name, coalesce(starts_at, ''), coalesce(location, ''),
+	if err := iter(q.q.QueryContext(ctx, `SELECT id, name, coalesce(starts_at, ''), coalesce(location, ''),
 		CASE WHEN starts_at IS NULL THEN coalesce(tentative_from || '|' || tentative_to, '') ELSE '' END FROM events
 		WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(coalesce(location, '')) LIKE ?1 ESCAPE '\' OR fold(coalesce(luma_id, '')) LIKE ?1 ESCAPE '\'
-		ORDER BY `+rankSQL("name")+`, starts_at_ms DESC, id LIMIT ?2`, contains, limit, prefix)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
+		ORDER BY `+rankSQL("name")+`, starts_at_ms DESC, id LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
 		var h SearchHit
 		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B, &h.C); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		h.Kind, h.Score = "event", score(h.Primary)
 		out = append(out, h)
-	}
-	if err := closeRows(rows); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	rows, err = q.q.QueryContext(ctx, `SELECT id, title, number, vendor, status, created_at FROM purchase_requests
+	if err := iter(q.q.QueryContext(ctx, `SELECT id, title, number, vendor, status, created_at FROM purchase_requests
 		WHERE (fold(number) LIKE ?1 ESCAPE '\' OR fold(title) LIKE ?1 ESCAPE '\' OR fold(vendor) LIKE ?1 ESCAPE '\')
 		AND (?4 = '' OR status <> 'draft' OR requester_id = ?4)
-		ORDER BY `+rankSQL("number", "title")+`, created_at DESC, id DESC LIMIT ?2`, contains, limit, prefix, draftsOf)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
+		ORDER BY `+rankSQL("number", "title")+`, created_at DESC, id DESC LIMIT ?2`, contains, limit, prefix, draftsOf)).each(func(rows *sql.Rows) error {
 		var h SearchHit
 		var created Ms
 		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B, &h.C, &created); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		h.Kind, h.Sort = "request", int64(created)
 		h.Score = score(h.A) // requests are found by number first
@@ -108,46 +98,36 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 			h.Score = score(h.Primary)
 		}
 		out = append(out, h)
-	}
-	if err := closeRows(rows); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	rows, err = q.q.QueryContext(ctx, `SELECT id,name,org,role,type,updated_at FROM contacts WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(org) LIKE ?1 ESCAPE '\' OR fold(role) LIKE ?1 ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(contacts.topics) WHERE fold(value) LIKE ?1 ESCAPE '\') OR fold(email) LIKE ?1 ESCAPE '\' ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT id,name,org,role,type,updated_at FROM contacts WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(org) LIKE ?1 ESCAPE '\' OR fold(role) LIKE ?1 ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(contacts.topics) WHERE fold(value) LIKE ?1 ESCAPE '\') OR fold(email) LIKE ?1 ESCAPE '\' ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
 		var h SearchHit
 		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B, &h.C, &h.Sort); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		h.Kind = "contact"
 		h.Score = score(h.Primary)
 		out = append(out, h)
-	}
-	if err := closeRows(rows); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
 	if scope.People {
-		rows, err = q.q.QueryContext(ctx, `SELECT id, name, coalesce(title, ''), coalesce(email, '') FROM users
+		if err := iter(q.q.QueryContext(ctx, `SELECT id, name, coalesce(title, ''), coalesce(email, '') FROM users
 			WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(coalesce(email, '')) LIKE ?1 ESCAPE '\' OR fold(coalesce(title, '')) LIKE ?1 ESCAPE '\'
-			ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+			ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
 			var h SearchHit
 			if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.C); err != nil {
-				rows.Close()
-				return nil, err
+				return err
 			}
 			h.Kind, h.Score = "user", score(h.Primary)
 			out = append(out, h)
-		}
-		if err := closeRows(rows); err != nil {
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -155,17 +135,12 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 	if !scope.Accounts {
 		return out, nil
 	}
-	rows, err = q.q.QueryContext(ctx, `SELECT id, name, code, type FROM accounts
+	err := iter(q.q.QueryContext(ctx, `SELECT id, name, code, type FROM accounts
 		WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(code) LIKE ?1 ESCAPE '\'
-		ORDER BY `+rankSQL("code", "name")+`, code LIMIT ?2`, contains, limit, prefix)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+		ORDER BY `+rankSQL("code", "name")+`, code LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
 		var h SearchHit
 		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B); err != nil {
-			return nil, err
+			return err
 		}
 		h.Kind = "account"
 		h.Score = score(h.A)
@@ -173,8 +148,9 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 			h.Score = score(h.Primary)
 		}
 		out = append(out, h)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // rankSQL is the SQL form of Search's Go score, so each kind's LIMIT keeps its best
@@ -190,14 +166,4 @@ func rankSQL(cols ...string) string {
 	}
 	b.WriteString(" ELSE 2 END")
 	return b.String()
-}
-
-// closeRows closes a result set and reports an error that cut iteration short, so a failure
-// mid-way is not mistaken for "no more matches".
-func closeRows(rows *sql.Rows) error {
-	err := rows.Err()
-	if cerr := rows.Close(); err == nil {
-		err = cerr
-	}
-	return err
 }

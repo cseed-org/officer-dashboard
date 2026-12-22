@@ -536,6 +536,26 @@ func TestConnectFallsBackToASecondLinkForTheWebhook(t *testing.T) {
 	checkSecretFile(t, h, "secrets/app/discord-webhook-url", h.f.Webhooks()[0].URL)
 }
 
+// An owner under the old name is not "no owner": connect asks for the rename instead of for
+// another first owner.
+func TestConnectStopsAtTheOldOwnerName(t *testing.T) {
+	h := connected(t)
+	renamed := strings.Replace(h.read("dashboard.env"), "BOOTSTRAP_OWNER_DISCORD_ID=", "BOOTSTRAP_DIRECTOR_DISCORD_ID=123456789012345699", 1)
+	if err := os.WriteFile(filepath.Join(h.dir, "dashboard.env"), []byte(renamed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, requests := h.snapshot(), len(h.f.Requests())
+	for _, args := range [][]string{{"connect", "--deploy-dir", h.dir}, {"connect", "--deploy-dir", h.dir, "--dry-run"}} {
+		r := h.run(args...)
+		if r.code != 1 || !strings.Contains(r.stderr, "BOOTSTRAP_DIRECTOR_DISCORD_ID is now named BOOTSTRAP_OWNER_DISCORD_ID") {
+			t.Errorf("%v: %d\n%s\n%s", args, r.code, r.stdout, r.stderr)
+		}
+	}
+	if h.snapshot() != before || len(h.f.Requests()) != requests {
+		t.Error("connect wrote something or called Discord")
+	}
+}
+
 func TestConnectAsksOnlyForWhatIsMissing(t *testing.T) {
 	h := connected(t)
 	// The owner is already set (by `setup host --owner-discord-id`): only the webhook is asked for.

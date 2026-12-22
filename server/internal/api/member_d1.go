@@ -504,7 +504,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		return out, err
 	}
 	// What an earlier try took counts too: it may have stopped before its accounts were off.
-	undo, err := undoOf(st)
+	undo, err := keepBuilders(ctx, c.S.db.Read(), &st)
 	if err != nil {
 		return out, err
 	}

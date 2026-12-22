@@ -224,12 +224,7 @@ func (c *Ctx) connectionsList() error {
 // connectionBody reads {values, force, reconnect}. It parses the body itself rather than through the
 // shared reader, and its errors name fields only: a pasted key must never reach an error
 // message, a log line or the audit log.
-func (c *Ctx) connectionBody(d connDef, required bool) (values map[string]string, force bool, err error) {
-	values, force, _, err = c.connectionBodyAll(d, required)
-	return values, force, err
-}
-
-func (c *Ctx) connectionBodyAll(d connDef, required bool) (values map[string]string, force, reconnect bool, err error) {
+func (c *Ctx) connectionBody(d connDef, required bool) (values map[string]string, force, reconnect bool, err error) {
 	raw, err := readBody(c, connectionBodyLimit)
 	if err != nil {
 		return nil, false, false, err
@@ -286,7 +281,7 @@ func (c *Ctx) connectionTest() error {
 	if err := c.connectionLimit(); err != nil {
 		return err
 	}
-	values, _, err := c.connectionBody(d, false)
+	values, _, _, err := c.connectionBody(d, false)
 	if err != nil {
 		return err
 	}
@@ -321,7 +316,7 @@ func (c *Ctx) connectionPut() error {
 	if err := c.connectionLimit(); err != nil {
 		return err
 	}
-	values, force, reconnect, err := c.connectionBodyAll(d, true)
+	values, force, reconnect, err := c.connectionBody(d, true)
 	if err != nil {
 		return err
 	}
@@ -376,18 +371,15 @@ func errReconnect(n int) error {
 	return &APIError{Status: http.StatusConflict, Code: "conflict", Message: msg, Details: map[string]any{"reason": "reconnect_required", "accounts": n}}
 }
 
-// sealingKeyCommands give an install its token sealing key (docs/configuration.md, "Token
-// sealing key"); the same steps as turning on the managed directory.
-var sealingKeyCommands = connEnableCommands
-
 // errSealingKeyMissing refuses any change of the Google OAuth client on an install
 // without a token sealing key: stored Google tokens are then sealed with a key derived
 // from the client secret, and replacing or removing it would leave them unreadable.
+// connEnableCommands add that key too (docs/configuration.md, "Token sealing key").
 func errSealingKeyMissing() error {
 	return &APIError{Status: http.StatusConflict, Code: "conflict",
 		Message: "Nothing was changed. This install has no token sealing key, so changing the client would disconnect every Google account. " +
 			"On the host, as root, run the commands shown (scripts/setup host --yes adds the key), then change the client here.",
-		Details: map[string]any{"reason": "sealing_key_missing", "enableCommands": sealingKeyCommands}}
+		Details: map[string]any{"reason": "sealing_key_missing", "enableCommands": connEnableCommands}}
 }
 
 // connectionChange saves values for a connection (or removes its saved files when values

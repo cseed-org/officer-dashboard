@@ -562,7 +562,7 @@ type IntroState = 'pending' | 'on' | 'late' | 'leaving' | 'held' | 'off';
 export default function OnboardingPage({ media }: { media?: HelloMedia }) {
   const [intro, setIntro] = useState<IntroState>('pending');
   const user = useRef<string | undefined>(undefined);
-  // The inline script hid the overlay before the first paint (a Google return, the unavailable page,
+  // The inline script hid the overlay before the first paint (the unavailable page,
   // or this browser has seen the intro before, R-4): hold it until the account says whether it is wanted.
   useLayoutEffect(() => {
     if (document.documentElement.classList.contains(OFF_CLASS)) setIntro('held');

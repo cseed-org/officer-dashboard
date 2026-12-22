@@ -88,6 +88,7 @@ class UpdateTests(unittest.TestCase):
         self.foreign = False  # the checkpoint has no record of the update that saved it
         self.probes = []
         self.managed_source = None  # the managed bind source `docker compose config` reports
+        self.environment = {}  # the dashboard's, as `docker compose config` reports it
         def killed(*_):
             raise SystemExit('killed')  # what a signal does to a script that does not handle it
         for number in STOP_SIGNALS:
@@ -157,7 +158,7 @@ class UpdateTests(unittest.TestCase):
         volumes = [{'type': 'bind', 'source': str(self.deploy / 'secrets' / 'app'), 'target': '/run/secrets/app', 'read_only': True}]
         if self.managed_source is not None:
             volumes.append({'type': 'bind', 'source': str(self.managed_source), 'target': '/run/secrets/app-managed'})
-        return json.dumps({'services': {'dashboard': {'volumes': volumes}}})
+        return json.dumps({'services': {'dashboard': {'volumes': volumes, 'environment': self.environment}}})
 
     def run_command(self, args, env=None, limit=None):
         if args[:3] == ['docker', 'buildx', 'imagetools']:
@@ -1672,6 +1673,27 @@ class UpdateTests(unittest.TestCase):
             raise subprocess.CalledProcessError(1, ['docker', 'compose', 'config'])
         self.compose_config = broken
         self.assert_refused_before_stopping('config failed', fix='docker compose config')
+
+    def test_update_stops_nothing_while_a_setting_has_only_its_old_name(self):
+        source = (ROOT / 'server/cmd/dashboard/secret_files.go').read_text()
+        for old, new in update.RENAMED.items():
+            with self.subTest(old=old):
+                self.assertIn(f'"{old}", ', source)  # the server refuses the same names
+                self.calls, self.alerts, self.environment = [], [], {old: 'private-value', new: ' '}
+                (self.deploy / '.update.lock').unlink(missing_ok=True)
+                with self.assertRaises(update.RenamedSettingError):
+                    self.poll()
+                self.assertEqual([args[0] for args, _ in self.calls], ['config'])
+                self.assertIn(OLD, self.state.read_text())
+                self.assertEqual(self.alerts, [f'Production update not started: {old} is now named {new}. '
+                                               'Rename it in dashboard.env and keep the value. Nothing was stopped.'])
+        # Renamed, both set, or an old name without a value: the update goes on.
+        for environment in ({new: 'x' for new in update.RENAMED.values()}, {name: 'x' for pair in update.RENAMED.items() for name in pair},
+                            dict.fromkeys(update.RENAMED, ''), dict.fromkeys(update.RENAMED)):
+            self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+            self.environment = environment
+            self.poll()
+            self.assertIn(NEW, self.state.read_text())
 
     def test_dotenv_quotes_comments_and_literal_hash(self):
         self.state.write_text('export DASHBOARD_IMAGE = "' + OLD + '" # pin\nA=foo#bar\nB=hello # note\nC=\'quoted value\'\n')

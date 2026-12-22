@@ -50,11 +50,10 @@ declare global {
 export const EARLY_INPUT_SCRIPT = `(function () {
   var q = (window.__wiEarly = []);
   var startKey = ${startKey.toString()};
-  // A Google consent return, the unavailable page, or anyone having seen the intro in this browser:
+  // The unavailable page, or anyone having seen the intro in this browser:
   // hide the overlay before it paints; the island shows it after all if this account still needs it.
   try {
-    var s = new URLSearchParams(location.search);
-    if (s.has('google') || s.has('unavailable') || JSON.parse(localStorage.getItem('${SEEN_KEY}') || '[]').length) document.documentElement.classList.add('${OFF_CLASS}');
+    if (new URLSearchParams(location.search).has('unavailable') || JSON.parse(localStorage.getItem('${SEEN_KEY}') || '[]').length) document.documentElement.classList.add('${OFF_CLASS}');
   } catch (e) {}
   function off() { return document.documentElement.classList.contains('${OFF_CLASS}'); }
   function onIntro(t) { return !!(t && t.closest && t.closest('.wi')); }

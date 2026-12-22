@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 )
 
 // ErrCodeReused is TakeOAuthCode's answer for a code that was already redeemed; the code it
@@ -98,9 +97,8 @@ type OAuthCode struct {
 
 // InsertOAuthCode stores a new authorization code.
 func (q *Queries) InsertOAuthCode(ctx context.Context, c OAuthCode) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, expires_at) VALUES (?,?,?,?,?,?)`,
+	return q.Exec(ctx, `INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, expires_at) VALUES (?,?,?,?,?,?)`,
 		c.CodeHash, c.ClientID, c.UserID, c.RedirectURI, c.CodeChallenge, c.ExpiresAt)
-	return err
 }
 
 // TakeOAuthCode marks a code redeemed and returns it, so it can be redeemed only once, and
@@ -132,8 +130,7 @@ func (q *Queries) TakeOAuthCode(ctx context.Context, codeHash string, now int64)
 
 // SetCodeGrant records the grant a redeemed code produced.
 func (q *Queries) SetCodeGrant(ctx context.Context, codeHash, grantID string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE oauth_codes SET grant_id = ? WHERE code_hash = ?`, grantID, codeHash)
-	return err
+	return q.Exec(ctx, `UPDATE oauth_codes SET grant_id = ? WHERE code_hash = ?`, grantID, codeHash)
 }
 
 // OAuthGrant is one connected agent: an officer's consent to one client, with the current
@@ -176,9 +173,8 @@ func scanGrant(s interface{ Scan(...any) error }) (*OAuthGrant, error) {
 
 // InsertOAuthGrant stores a new grant.
 func (q *Queries) InsertOAuthGrant(ctx context.Context, g OAuthGrant) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO oauth_grants (id, client_id, user_id, access_hash, access_expires_at, refresh_hash, refresh_expires_at, created_at) VALUES (?,?,?,?,?,?,?,?)`,
+	return q.Exec(ctx, `INSERT INTO oauth_grants (id, client_id, user_id, access_hash, access_expires_at, refresh_hash, refresh_expires_at, created_at) VALUES (?,?,?,?,?,?,?,?)`,
 		g.ID, g.ClientID, g.UserID, g.AccessHash, g.AccessExpiresAt, g.RefreshHash, g.RefreshExpiresAt, g.CreatedAt)
-	return err
 }
 
 // GrantByAccessHash returns ErrNotFound for an unknown access token.
@@ -219,20 +215,16 @@ func (q *Queries) GrantByID(ctx context.Context, id string) (*OAuthGrant, error)
 
 // UserGrants lists a user's live grants (not revoked, refresh token not expired), newest first.
 func (q *Queries) UserGrants(ctx context.Context, userID string, now int64) ([]OAuthGrant, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+grantCols+grantFrom+` WHERE g.user_id = ? AND g.revoked_at IS NULL AND g.refresh_expires_at > ? ORDER BY g.created_at DESC, g.rowid DESC`, userID, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []OAuthGrant
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+grantCols+grantFrom+` WHERE g.user_id = ? AND g.revoked_at IS NULL AND g.refresh_expires_at > ? ORDER BY g.created_at DESC, g.rowid DESC`, userID, now)).each(func(rows *sql.Rows) error {
 		g, err := scanGrant(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *g)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // AdminGrant is safe connection metadata, without token hashes or secrets.
@@ -248,20 +240,14 @@ type AdminGrant struct {
 
 // AllGrants lists every user's live connections, newest first.
 func (q *Queries) AllGrants(ctx context.Context, now int64) ([]AdminGrant, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT g.id, c.name, u.id, u.name, u.avatar_url, g.created_at, g.last_used_at`+grantFrom+` JOIN users u ON u.id = g.user_id WHERE g.revoked_at IS NULL AND g.refresh_expires_at > ? ORDER BY g.created_at DESC, g.rowid DESC`, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []AdminGrant
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT g.id, c.name, u.id, u.name, u.avatar_url, g.created_at, g.last_used_at`+grantFrom+` JOIN users u ON u.id = g.user_id WHERE g.revoked_at IS NULL AND g.refresh_expires_at > ? ORDER BY g.created_at DESC, g.rowid DESC`, now)).each(func(rows *sql.Rows) error {
 		var g AdminGrant
-		if err := rows.Scan(&g.ID, &g.ClientName, &g.UserID, &g.UserName, &g.UserAvatarURL, &g.CreatedAt, &g.LastUsedAt); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&g.ID, &g.ClientName, &g.UserID, &g.UserName, &g.UserAvatarURL, &g.CreatedAt, &g.LastUsedAt)
 		out = append(out, g)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // RotateGrant replaces both tokens of a grant (refresh-token rotation), retaining the
@@ -277,14 +263,12 @@ func (q *Queries) RotateGrant(ctx context.Context, id, accessHash string, access
 
 // TouchGrant records that a grant's access token was used.
 func (q *Queries) TouchGrant(ctx context.Context, id string, now int64) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE oauth_grants SET last_used_at = ? WHERE id = ?`, now, id)
-	return err
+	return q.Exec(ctx, `UPDATE oauth_grants SET last_used_at = ? WHERE id = ?`, now, id)
 }
 
 // RevokeGrant disconnects one agent (the row stays for the audit trail).
 func (q *Queries) RevokeGrant(ctx context.Context, id string, now int64) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE oauth_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, now, id)
-	return err
+	return q.Exec(ctx, `UPDATE oauth_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, now, id)
 }
 
 // RevokeUserGrants disconnects every agent of a user and reports how many were live.
@@ -298,8 +282,7 @@ func (q *Queries) RevokeUserGrants(ctx context.Context, userID string, now int64
 
 // RevokeClientGrants revokes a user's live grants for one client (it is connecting again).
 func (q *Queries) RevokeClientGrants(ctx context.Context, userID, clientID string, now int64) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE oauth_grants SET revoked_at = ? WHERE user_id = ? AND client_id = ? AND revoked_at IS NULL`, now, userID, clientID)
-	return err
+	return q.Exec(ctx, `UPDATE oauth_grants SET revoked_at = ? WHERE user_id = ? AND client_id = ? AND revoked_at IS NULL`, now, userID, clientID)
 }
 
 // PurgeOAuth drops expired authorization codes and registered clients that never got a
@@ -327,21 +310,11 @@ func (q *Queries) AgentNames(ctx context.Context, ids []string) (map[string]stri
 	if len(ids) == 0 {
 		return out, nil
 	}
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	rows, err := q.q.QueryContext(ctx, `SELECT g.id, c.name`+grantFrom+` WHERE g.id IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT g.id, c.name`+grantFrom+` WHERE g.id IN (SELECT value FROM json_each(?))`, jsonList(ids))).each(func(rows *sql.Rows) error {
 		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&id, &name)
 		out[id] = name
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }

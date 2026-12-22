@@ -626,7 +626,7 @@ test('the melt ends on the page\'s own colour: the paper matches the page behind
   }
 });
 
-test('no hello screen flash for a Google return or an account that has seen it (R-4)', async ({ page }) => {
+test('no hello screen flash for an account that has seen it (R-4)', async ({ page }) => {
   // Record whether the overlay was ever drawable: its display when it enters the document, before any paint.
   const watch = () =>
     page.addInitScript(() => {
@@ -642,14 +642,12 @@ test('no hello screen flash for a Google return or an account that has seen it (
   await page.keyboard.press('Escape');
   await expect(overlay(page)).toHaveCount(0, { timeout: 3000 });
   await watch();
-  // The same person comes back to /onboarding (a reload, or a return from Google's consent screen).
-  for (const url of ['/onboarding', '/onboarding?google=denied']) {
-    await page.goto(url);
-    await expect(page.locator('#step-title')).toBeVisible();
-    expect(await page.evaluate(() => (window as unknown as { __wiShown: boolean[] }).__wiShown), url).toEqual([false]);
-    await expect(overlay(page)).toHaveCount(0);
-    await expect(page.locator('[data-onb-logo]')).toHaveCSS('visibility', 'visible');
-  }
+  // The same person comes back to /onboarding (a reload).
+  await page.goto('/onboarding');
+  await expect(page.locator('#step-title')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __wiShown: boolean[] }).__wiShown)).toEqual([false]);
+  await expect(overlay(page)).toHaveCount(0);
+  await expect(page.locator('[data-onb-logo]')).toHaveCSS('visibility', 'visible');
 });
 
 test('another invitee on the same browser still gets the intro, faded in once their account loads', async ({ page }, info) => {

@@ -200,7 +200,7 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 		if err := q.Exec(ctx, `UPDATE member_flags SET name=? WHERE person_id=?`, strings.TrimSpace(p.FirstName+" "+p.LastName), m.PersonID); err != nil {
 			return n, err
 		}
-		if err := q.Exec(ctx, `UPDATE member_status SET state=?,snapshot_json='{}',undo_json=json_remove(json_set(coalesce(undo_json,'{}'),'$.attendance',json(?)),'$.versions'),registered_again=NULL,unanswered_at=NULL,mismatch=NULL WHERE person_id=?`, MemberExpired, string(raw), m.PersonID); err != nil {
+		if err := q.Exec(ctx, `UPDATE member_status SET state=?,snapshot_json='{}',undo_json=json_remove(json_set(coalesce(undo_json,'{}'),'$.attendance',json(?)),'$.versions','$.builders'),registered_again=NULL,unanswered_at=NULL,mismatch=NULL WHERE person_id=?`, MemberExpired, string(raw), m.PersonID); err != nil {
 			return n, err
 		}
 		n++
@@ -381,6 +381,18 @@ func (q *Queries) execCount(ctx context.Context, query string, args ...any) (int
 // DeleteMember drops a member (and, by cascade, their submissions) from the local mirror.
 func (q *Queries) DeleteMember(ctx context.Context, personID string) error {
 	return q.Exec(ctx, `DELETE FROM members_mirror WHERE person_id=?`, personID)
+}
+
+// MemberBuilders lists the Launchpad builders linked to a member.
+func (q *Queries) MemberBuilders(ctx context.Context, personID string) ([]string, error) {
+	return q.texts(ctx, `SELECT id FROM buildspace_launchpad_people WHERE member_id=? ORDER BY id`, personID)
+}
+
+// RelinkBuilders links the builders a removal kept to the member again, except those linked to
+// somebody else since. The member has to be in the directory.
+func (q *Queries) RelinkBuilders(ctx context.Context, personID string) error {
+	return q.Exec(ctx, `UPDATE buildspace_launchpad_people SET member_id=?1 WHERE member_id IS NULL
+ AND id IN (SELECT b.value FROM member_status s, json_each(s.undo_json,'$.builders') b WHERE s.person_id=?1)`, personID)
 }
 
 // MemberFlag is a member_flags row.

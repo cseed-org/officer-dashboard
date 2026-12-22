@@ -178,12 +178,11 @@ export const isSetupTarget = (target: string) => DURING_SETUP.has(locate(target)
 
 /**
  * The part of Settings an address names. A `#fragment` wins over a Google sign-in return
- * (`?google=`, `?drive=`, `?orgGoogle=`), whose query can stay in the address after the return.
+ * (`?drive=`, `?orgGoogle=`), whose query can stay in the address after the return.
  */
 export function settingsTarget(url: URL = new URL(location.href)): string {
   if (url.hash.length > 1) return url.hash.slice(1);
   if (url.searchParams.has('orgGoogle')) return 'org-calendar';
   if (url.searchParams.has('drive')) return 'drive';
-  if (url.searchParams.has('google')) return 'calendar';
   return '';
 }

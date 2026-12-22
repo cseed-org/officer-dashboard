@@ -255,7 +255,7 @@ func (s *Server) orgStopChannels(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	g := s.orgGoogle(s.cfg.AppURL)
+	g := s.googleAt(s.cfg.AppURL, orgGoogleCallback)
 	if g == nil {
 		return
 	}

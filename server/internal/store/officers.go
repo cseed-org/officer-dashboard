@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 )
 
 // Profile is an officer_profiles row with the person's teams. Optional text fields are nil
@@ -44,21 +45,16 @@ func (q *Queries) ProfileByUser(ctx context.Context, userID string) (*Profile, e
 
 // Profiles maps user ID to profile for everyone who has one.
 func (q *Queries) Profiles(ctx context.Context) (map[string]Profile, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+profileCols+` FROM officer_profiles`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]Profile{}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT `+profileCols+` FROM officer_profiles`)).each(func(rows *sql.Rows) error {
 		p, err := scanProfile(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		p.SubteamIDs = []string{}
 		out[p.UserID] = *p
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	teams, err := q.teamSets(ctx, `SELECT m.user_id, m.subteam_id FROM officer_subteams m JOIN subteams t ON t.id = m.subteam_id`+teamsOrder)
@@ -77,20 +73,14 @@ func (q *Queries) Profiles(ctx context.Context) (map[string]Profile, error) {
 // teamSets runs a two-column (owner id, team id) query and groups the team ids by owner,
 // in row order.
 func (q *Queries) teamSets(ctx context.Context, query string, args ...any) (map[string][]string, error) {
-	rows, err := q.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string][]string{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
 		var owner, team string
-		if err := rows.Scan(&owner, &team); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&owner, &team)
 		out[owner] = append(out[owner], team)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // UserSubteams lists a person's team ids, ordered by team name. Empty for none.
