@@ -1380,10 +1380,7 @@ func (q *Queries) DecideReview(ctx context.Context, id string, confirm bool, who
 }
 
 // What an uploaded file holds.
-const (
-	KindGuests = "luma_guests"
-	KindSurvey = "reflections"
-)
+const KindGuests = "luma_guests"
 
 // ImportBatch is one uploaded file.
 type ImportBatch struct {

@@ -18,7 +18,7 @@
   "server/internal/setup/plan/plan.go": 1598,
   "server/internal/setup/verify_cmd.go": 910,
   "server/internal/store/member_erase.go": 1222,
-  "server/internal/store/people.go": 1772,
+  "server/internal/store/people.go": 1769,
   "web/src/ui/pages/ExternalContactsPage.tsx": 847,
   "web/src/ui/pages/MembersPage.tsx": 846,
   "web/src/ui/views/BuildspaceView.tsx": 861,
