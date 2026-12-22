@@ -218,7 +218,9 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 			if o.Email == "" {
 				o.Email = e
 			}
-			if id, ok := byEmail[store.Fold(e)]; ok && o.MemberID == nil {
+		}
+		for _, e := range accountEmails(*u) {
+			if id, ok := byEmail[e]; ok && o.MemberID == nil {
 				o.MemberID = &id
 			}
 		}
@@ -501,7 +503,8 @@ func (c *Ctx) cloudflareWidgets() error {
 		var data any
 		if connected && last != nil {
 			if kind == "member-signups" {
-				counts, e := c.S.db.Read().MemberSignupCounts(c.Context(), *last)
+				q := c.S.db.Read()
+				counts, e := q.MemberSignupCounts(c.Context(), time.UnixMilli(*last).In(c.S.clubLocation(c.Context(), q)))
 				if e != nil {
 					return e
 				}

@@ -189,6 +189,15 @@ func TestHostWritesAFreshInstall(t *testing.T) {
 	}
 }
 
+func TestHostGuidedSteps(t *testing.T) {
+	r := hostCmd(t, &memOwner{}, "", "--yes", "--deploy-dir", deployDir(t), "--app-url", "https://dash.club.example")
+	for _, step := range []string{"scripts/setup discord", "scripts/setup discord connect", "scripts/setup kit", "scripts/setup apply", "existing Worker"} {
+		if !strings.Contains(r.stdout, step) {
+			t.Errorf("missing %q", step)
+		}
+	}
+}
+
 func TestHostDryRunWritesNothing(t *testing.T) {
 	dir := deployDir(t)
 	before, _ := os.ReadDir(dir)

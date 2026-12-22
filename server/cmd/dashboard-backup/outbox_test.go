@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"officerdashboard/internal/drivebackup"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +34,23 @@ func TestDriveOutboxPublishManifestAndCap(t *testing.T) {
 	if err := os.WriteFile(source, []byte("ciphertext-bytes"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	var alertsMu sync.Mutex
+	var alerts []string
+	discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Content string `json:"content"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		alertsMu.Lock()
+		alerts = append(alerts, body.Content)
+		alertsMu.Unlock()
+	}))
+	defer discord.Close()
+	t.Setenv("DISCORD_WEBHOOK_URL", discord.URL)
+
 	days := []string{"2026-W47", "2026-W48", "2026-W49", "2026-W50"}
 	for _, day := range days {
 		now := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
@@ -40,7 +58,7 @@ func TestDriveOutboxPublishManifestAndCap(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	outbox := driveOutboxDir()
+	outbox := drivebackup.OutboxDir(dbPath())
 	matches, err := filepath.Glob(filepath.Join(outbox, "dashboard-*.db.gz.age"))
 	if err != nil {
 		t.Fatal(err)
@@ -58,11 +76,11 @@ func TestDriveOutboxPublishManifestAndCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m outboxManifest
+	var m drivebackup.Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	sha, size, err := digest(source)
+	sha, size, err := drivebackup.Digest(source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +104,17 @@ func TestDriveOutboxPublishManifestAndCap(t *testing.T) {
 	leftovers, err := filepath.Glob(filepath.Join(outbox, ".publish-*"))
 	if err != nil || len(leftovers) != 0 {
 		t.Fatalf("publish left temp files: %v", leftovers)
+	}
+	alertsMu.Lock()
+	defer alertsMu.Unlock()
+	found := false
+	for _, a := range alerts {
+		if strings.Contains(a, "dropped un-uploaded snapshot dashboard-2026-W47.db.gz.age") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no eviction notice sent: %v", alerts)
 	}
 }
 
@@ -142,7 +171,7 @@ func TestEvictInactiveDriveOutboxAllowsPublishingAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	legacy := filepath.Join(driveOutboxDir(), "dashboard-2026-12-01.db.gz.age")
+	legacy := filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-2026-12-01.db.gz.age")
 	if err := os.WriteFile(legacy, []byte("legacy"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +180,7 @@ func TestEvictInactiveDriveOutboxAllowsPublishingAgain(t *testing.T) {
 	}
 	for _, suffix := range []string{".db.gz.age", ".json"} {
 		for _, schedule := range []backupcadence.Drive{monthly, weekly} {
-			_, err := os.Stat(filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now)+suffix))
+			_, err := os.Stat(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+schedule.Period(now)+suffix))
 			if (schedule == monthly && !os.IsNotExist(err)) || (schedule == weekly && err != nil) {
 				t.Fatalf("%s pair after changing to weekly: %v", schedule, err)
 			}
@@ -247,8 +276,8 @@ func (f *fakeSink) ciphertext(t *testing.T, id string) []byte {
 	return all
 }
 
-// The first daily ciphertext of a month also lands in the Drive outbox.
-func TestScheduledPublishesDriveOutbox(t *testing.T) {
+func backupRig(t *testing.T) (*fakeSink, func() []string) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
 	db, err := sql.Open("sqlite3", dbPath())
@@ -267,7 +296,7 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 	t.Setenv("BACKUP_BEARER_SECRET", "synthetic-test-bearer")
 	sink := newFakeSink()
 	server := httptest.NewServer(sink.handler())
-	defer server.Close()
+	t.Cleanup(server.Close)
 	t.Setenv("BACKUP_SINK_URL", server.URL)
 
 	var alertsMu sync.Mutex
@@ -281,9 +310,19 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 		alerts = append(alerts, body.Content)
 		alertsMu.Unlock()
 	}))
-	defer discord.Close()
+	t.Cleanup(discord.Close)
 	t.Setenv("DISCORD_WEBHOOK_URL", discord.URL)
 
+	return sink, func() []string {
+		alertsMu.Lock()
+		defer alertsMu.Unlock()
+		return append([]string(nil), alerts...)
+	}
+}
+
+// The first daily ciphertext of a month also lands in the Drive outbox.
+func TestScheduledPublishesDriveOutbox(t *testing.T) {
+	sink, _ := backupRig(t)
 	now := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
 	schedule := backupcadence.DefaultSettings().D1()
 	if err := scheduled(schedule, backupcadence.DriveMonthly, now); err != nil {
@@ -291,23 +330,21 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 	}
 	month := now.Format("2006-01")
 	ciphertext := sink.ciphertext(t, sink.snapshots[0].ID)
-	sha, size, err := digest(filepath.Join(driveOutboxDir(), "dashboard-"+month+".db.gz.age"))
+	sha, size, err := drivebackup.Digest(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+month+".db.gz.age"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(driveOutboxDir(), "dashboard-"+month+".json"))
+	raw, err := os.ReadFile(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+month+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m outboxManifest
+	var m drivebackup.Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	remoteSHA, remoteSize, err := digestBytes(ciphertext)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.SHA256 != sha || m.SHA256 != remoteSHA || m.Size != size || size != remoteSize {
+	sum := sha256.Sum256(ciphertext)
+	remoteSHA := hex.EncodeToString(sum[:])
+	if m.SHA256 != sha || m.SHA256 != remoteSHA || m.Size != size || size != int64(len(ciphertext)) {
 		t.Fatalf("outbox and D1 ciphertext differ: manifest %+v, D1 sha %s", m, remoteSHA)
 	}
 	if got := driveOutboxPeriod(backupcadence.DriveMonthly); got != month {
@@ -320,7 +357,7 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 	if err := scheduled(schedule, backupcadence.DriveMonthly, now.AddDate(0, 0, 1)); err != nil {
 		t.Fatal(err)
 	}
-	matches, err := filepath.Glob(filepath.Join(driveOutboxDir(), "dashboard-*.db.gz.age"))
+	matches, err := filepath.Glob(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-*.db.gz.age"))
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("same-month run republished: %v", matches)
 	}
@@ -335,51 +372,12 @@ func TestScheduledPublishesDriveOutbox(t *testing.T) {
 	}
 }
 
-func digestBytes(body []byte) (string, int64, error) {
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), int64(len(body)), nil
-}
-
 // TestDriveOutboxFailureKeepsD1 proves a broken outbox only alerts: the D1 snapshot is
 // still taken and uploaded.
 func TestDriveOutboxFailureKeepsD1(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
-	db, err := sql.Open("sqlite3", dbPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("CREATE TABLE proof(value)"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	identity, err := age.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("BACKUP_AGE_RECIPIENT", identity.Recipient().String())
-	t.Setenv("BACKUP_BEARER_SECRET", "synthetic-test-bearer")
-	sink := newFakeSink()
-	server := httptest.NewServer(sink.handler())
-	defer server.Close()
-	t.Setenv("BACKUP_SINK_URL", server.URL)
-
-	var alertsMu sync.Mutex
-	var alerts []string
-	discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Content string `json:"content"`
-		}
-		json.NewDecoder(r.Body).Decode(&body)
-		alertsMu.Lock()
-		alerts = append(alerts, body.Content)
-		alertsMu.Unlock()
-	}))
-	defer discord.Close()
-	t.Setenv("DISCORD_WEBHOOK_URL", discord.URL)
-
+	sink, messages := backupRig(t)
 	// A regular file where the outbox directory belongs makes every publish fail.
-	if err := os.WriteFile(driveOutboxDir(), []byte("not a directory"), 0600); err != nil {
+	if err := os.WriteFile(drivebackup.OutboxDir(dbPath()), []byte("not a directory"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := scheduled(backupcadence.DefaultSettings().D1(), backupcadence.DriveMonthly, time.Now()); err != nil {
@@ -388,8 +386,7 @@ func TestDriveOutboxFailureKeepsD1(t *testing.T) {
 	if len(sink.snapshots) != 1 {
 		t.Fatalf("D1 upload did not happen: %d snapshots", len(sink.snapshots))
 	}
-	alertsMu.Lock()
-	defer alertsMu.Unlock()
+	alerts := messages()
 	found := false
 	for _, a := range alerts {
 		if strings.Contains(a, "outbox") {
@@ -401,80 +398,11 @@ func TestDriveOutboxFailureKeepsD1(t *testing.T) {
 	}
 }
 
-// TestCapDriveOutboxEvictsUnuploadedWithNotice runs the real cadence (one publish per UTC
-// week, cap 3) and proves the oldest, still-un-uploaded file is evicted with an alert, so
-// silently-falling-behind Drive backups are never silent.
-func TestCapDriveOutboxEvictsUnuploadedWithNotice(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
-	source := filepath.Join(dir, "snapshot.age")
-	if err := os.WriteFile(source, []byte("ciphertext-bytes"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var alertsMu sync.Mutex
-	var alerts []string
-	discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Content string `json:"content"`
-		}
-		json.NewDecoder(r.Body).Decode(&body)
-		alertsMu.Lock()
-		alerts = append(alerts, body.Content)
-		alertsMu.Unlock()
-	}))
-	defer discord.Close()
-	t.Setenv("DISCORD_WEBHOOK_URL", discord.URL)
-
-	for _, day := range []string{"2026-W47", "2026-W48", "2026-W49", "2026-W50"} {
-		now := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
-		if err := publishDriveOutbox(source, day, now, backupcadence.DriveWeekly); err != nil {
-			t.Fatal(err)
-		}
-	}
-	matches, err := filepath.Glob(filepath.Join(driveOutboxDir(), "dashboard-*.db.gz.age"))
-	if err != nil || len(matches) != 3 {
-		t.Fatalf("outbox cap kept %d files, want 3", len(matches))
-	}
-	alertsMu.Lock()
-	defer alertsMu.Unlock()
-	found := false
-	for _, a := range alerts {
-		if strings.Contains(a, "dropped un-uploaded snapshot dashboard-2026-W47.db.gz.age") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("no eviction notice sent: %v", alerts)
-	}
-}
-
 // The setup page reads when backups last succeeded from the note scheduled leaves beside
 // the database (PR 9): a success records it; a failure keeps it and records the attempt.
 func TestScheduledLeavesABackupStatusNote(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
-	db, err := sql.Open("sqlite3", dbPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("CREATE TABLE proof(value); INSERT INTO proof VALUES('present')"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	identity, err := age.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("BACKUP_AGE_RECIPIENT", identity.Recipient().String())
-	t.Setenv("BACKUP_BEARER_SECRET", "synthetic-test-bearer")
-	sink := newFakeSink()
-	server := httptest.NewServer(sink.handler())
-	defer server.Close()
-	t.Setenv("BACKUP_SINK_URL", server.URL)
-	discord := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	defer discord.Close()
-	t.Setenv("DISCORD_WEBHOOK_URL", discord.URL)
-
+	backupRig(t)
+	dir, recipient := filepath.Dir(dbPath()), os.Getenv("BACKUP_AGE_RECIPIENT")
 	before := time.Now().Add(-time.Second)
 	if err := scheduled(backupcadence.DefaultSettings().D1(), backupcadence.DriveMonthly, time.Now()); err != nil {
 		t.Fatal(err)
@@ -495,7 +423,7 @@ func TestScheduledLeavesABackupStatusNote(t *testing.T) {
 		t.Fatalf("after a failure: %+v %v", s, err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(dir, backupstatus.File))
-	if strings.Contains(string(raw), "synthetic-test-bearer") || strings.Contains(string(raw), identity.Recipient().String()) || strings.Contains(string(raw), dir) {
+	if strings.Contains(string(raw), "synthetic-test-bearer") || strings.Contains(string(raw), recipient) || strings.Contains(string(raw), dir) {
 		t.Fatalf("the note holds more than times: %s", raw)
 	}
 }
@@ -505,7 +433,7 @@ func TestScheduledLeavesABackupStatusNote(t *testing.T) {
 func rejectOutboxPair(t *testing.T, period string) {
 	t.Helper()
 	for _, suffix := range []string{".db.gz.age", ".json"} {
-		path := filepath.Join(driveOutboxDir(), "dashboard-"+period+suffix)
+		path := filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+period+suffix)
 		if err := os.Rename(path, path+".rejected"); err != nil {
 			t.Fatal(err)
 		}
@@ -526,7 +454,7 @@ func TestRejectedDriveSnapshotIsReplacedOncePerPeriod(t *testing.T) { //nolint:g
 				t.Fatal(err)
 			}
 			next := now.AddDate(0, 0, 1)
-			pair := filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now))
+			pair := filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+schedule.Period(now))
 			for _, suffix := range []string{".db.gz.age", ".json"} {
 				if err := os.Rename(pair+suffix, pair+suffix+".rejected"); err != nil {
 					t.Fatal(err)
@@ -546,7 +474,7 @@ func TestRejectedDriveSnapshotIsReplacedOncePerPeriod(t *testing.T) { //nolint:g
 			if err := replace(source); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := os.Stat(filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now)+".json")); err != nil {
+			if _, err := os.Stat(filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+schedule.Period(now)+".json")); err != nil {
 				t.Fatal(err)
 			}
 			if driveOutboxPublisher(schedule, next) != nil {

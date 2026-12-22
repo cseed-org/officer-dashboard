@@ -42,7 +42,7 @@ import {
   ROLES,
   SERVICE_TOKEN_SCOPES,
   STORAGE_BACKENDS,
-} from './domain';
+} from './constants';
 export * from './constants';
 
 // Zod's JIT probes `Function('')`, which the pages' Content-Security-Policy (no 'unsafe-eval')

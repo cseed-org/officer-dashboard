@@ -1103,7 +1103,7 @@ func (c *Ctx) ingestLuma() error {
 			guests = append(guests, guestIn{
 				Email:          strings.ToLower(e.V),
 				Name:           sub.Str("name", validate.S{Null: true}),
-				LumaGuestID:    sub.Str("lumaGuestId", validate.S{Null: true}),
+				LumaGuestID:    sub.Str("lumaGuestId", validate.S{Null: true, Trim: true}),
 				ApprovalStatus: sub.Str("approvalStatus", validate.S{Null: true}),
 				RegisteredAt:   sub.Str("registeredAt", validate.S{Null: true, Format: "datetime"}),
 				CheckedInAt:    sub.Str("checkedInAt", validate.S{Null: true, Format: "datetime"}),

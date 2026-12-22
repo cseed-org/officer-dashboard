@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"officerdashboard/internal/drivebackup"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,7 +50,7 @@ func TestLoopContinuesBackupsWhenSettingsReadFails(t *testing.T) {
 	stop := errors.New("test finished")
 	hourly := backupcadence.Settings{D1Schedule: backupcadence.D1Hourly, D1UTCHour: 3, DriveSchedule: backupcadence.DriveOff}
 	pass := 0
-	monthPair := filepath.Join(driveOutboxDir(), "dashboard-2026-12.db.gz.age")
+	monthPair := filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-2026-12.db.gz.age")
 	read := func() (backupcadence.Settings, bool, error) {
 		if pass == 2 {
 			return hourly, true, nil

@@ -113,6 +113,9 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
     document.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => document.removeEventListener('scroll', onScroll, { capture: true });
   }, []);
+  // An item is drawn on every day it touches: its card opens beside the one clicked.
+  const clicked = useRef<HTMLElement | null>(null);
+  const itemEl = (id: string | null) => (clicked.current?.isConnected && clicked.current.dataset.calEvent === id ? clicked.current : byAttr('data-cal-event', id));
   // Today also brings the week back to the now line.
   const [home, setHome] = useState(0);
   const [day, setDay] = useState(() => stripDay(monday, today));
@@ -280,7 +283,14 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const nothing = events.status === 'ready' && !entries.some((en) => entryDays(en).some(inPeriod));
 
   return (
-    <div class="orgcal" data-view={view} data-folded={folded ? 'true' : undefined}>
+    <div
+      class="orgcal"
+      data-view={view}
+      data-folded={folded ? 'true' : undefined}
+      onClickCapture={(ev) => {
+        clicked.current = (ev.target as Element).closest<HTMLElement>('[data-cal-event]') ?? clicked.current;
+      }}
+    >
       <h1 class="visually-hidden">Calendar</h1>
       <header class="oc-tb">
         <div class="oc-tb-title">
@@ -393,7 +403,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
         <AnchoredCard
           id="orgcal-item"
           className="oc-pop--detail"
-          anchor={() => byAttr('data-cal-event', opened.kind === 'feed' ? openId : (openAt ?? occurrenceKey(opened.event))) ?? document.querySelector<HTMLElement>(`[data-cal-event^="${CSS.escape(openId)}"]`)}
+          anchor={() => itemEl(opened.kind === 'feed' ? openId : (openAt ?? occurrenceKey(opened.event))) ?? document.querySelector<HTMLElement>(`[data-cal-event^="${CSS.escape(openId)}"]`)}
           onClose={() => setParams({ id: null, at: null })}
           watch={`${openId}~${openAt}~${events.status}`}
         >
@@ -421,7 +431,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           id="orgcal-editor"
           className="oc-pop--editor"
           outsideClose={false}
-          anchor={() => (editing ? byAttr('data-cal-event', openAt) : (document.querySelector<HTMLElement>('[data-draft]') ?? byAttr('data-date', draft?.date)?.closest<HTMLElement>('.oc-md') ?? null)) ?? document.getElementById('orgcal-new')}
+          anchor={() => (editing ? itemEl(openAt) : (document.querySelector<HTMLElement>('[data-draft]') ?? byAttr('data-date', draft?.date)?.closest<HTMLElement>('.oc-md') ?? null)) ?? document.getElementById('orgcal-new')}
           onClose={() => setParams({ new: null, kind: null, edit: null, at: null })}
           watch={`${newParam}~${newKind}~${editId}~${events.status}`}
         >

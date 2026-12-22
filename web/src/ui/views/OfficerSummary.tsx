@@ -3,21 +3,23 @@ import { api, type ResponseOf } from '../../lib/api/client';
 import type { OfficerActivityResponse } from '../../lib/contracts';
 import { PeopleChip } from '../components/PeopleTable';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection } from '../components/PersonDrawer';
-import { Loading } from '../components/states';
+import { ErrorState, Loading } from '../components/states';
 
 /** An officer without a membership record, opened from Members: read-only; edits stay on Board Members. */
 export function OfficerSummaryDrawer({ officer: o, onClose }: { officer: ResponseOf<"membersList">["officers"][number]; onClose: () => void }) {
   const [activity, setActivity] = useState<OfficerActivityResponse | null>(null);
+  const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     setActivity(null);
+    setError(null);
     const controller = new AbortController();
     api("officerActivity", { params: { id: o.id }, signal: controller.signal }).then(
       (r) => !controller.signal.aborted && setActivity(r),
-      () => {},
+      (e) => !controller.signal.aborted && setError(e),
     );
     return () => controller.abort();
   }, [o.id]);
-  const num = (n: number | undefined) => (n === undefined ? "…" : String(n));
+  const num = (n: number | undefined) => (n === undefined ? (error ? "—" : "…") : String(n));
   const profile = `/officers?person=${encodeURIComponent(o.id)}`;
   return (
     <PersonDrawer
@@ -63,7 +65,7 @@ export function OfficerSummaryDrawer({ officer: o, onClose }: { officer: Respons
         {
           key: "activity",
           label: "Activity",
-          render: () => (activity ? <ActivityList items={activity.items} /> : <Loading rows={3} />),
+          render: () => (activity ? <ActivityList items={activity.items} /> : error ? <ErrorState error={error} /> : <Loading rows={3} />),
         },
       ]}
     />

@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { mockAdvanced } from './advanced-fixtures';
+import { THEMES, useTheme } from './helpers';
 import { openSection } from './settings-helpers';
 
-for (const configured of [false, true]) {
-  test(`Google setup uses server redirects and copies them (configured=${configured})`, async ({ page }) => {
+for (const configured of [false, true]) for (const theme of THEMES) {
+  test(`Google setup uses server redirects and copies them (configured=${configured}, ${theme})`, async ({ page }) => {
+    await useTheme(page, theme);
     await mockAdvanced(page, 'owner', { overrides: {
       '/api/settings/drive/status': { redirectUri: 'https://backend.example.org/auth/drive-google/callback', configured, connected: false, email: null,
         needsReconnect: false, rootFolderId: '', rootFromEnv: false, rootReachable: false, rootName: null, sharedDrive: false, canWrite: false, storage: '', usage: null, error: null },
@@ -17,6 +19,7 @@ for (const configured of [false, true]) {
     // Closed until asked for: the two accounts are what people come for.
     await expect(setup.locator('.fold-btn')).toHaveAttribute('aria-expanded', 'false');
     await openSection(page, 'Setup details');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     for (const [key, callback, what] of [['drive', 'drive-google', 'Google Drive'], ['org-calendar', 'org-google', 'club calendar']]) {
       const uri = `https://backend.example.org/auth/${callback}/callback`;
       const line = setup.locator('.scode').filter({ has: page.locator(`[data-google-redirect="${key}"]`) });
