@@ -1552,17 +1552,21 @@ class RestoreTests(unittest.TestCase):
             with self.assertRaises(sqlite3.DatabaseError):
                 backup.integrity(path)
 
-    def test_restore_input_decrypts_gunzips_and_places(self):
+    def drive_copy(self):
+        """A downloaded ciphertext, where to restore it, and the stand-in for age that decrypts it."""
         source_db = self.root / 'source.db'
         with contextlib.closing(sqlite3.connect(source_db)) as db, db:
             db.execute('CREATE TABLE proof(value)')
             db.execute("INSERT INTO proof VALUES('present')")
         ciphertext = self.root / 'dashboard-2026-11-20.db.gz.age'
         ciphertext.write_bytes(b'drive ciphertext')
-        target = self.root / 'restored.db'
         def decrypt(args, **kwargs):
             with gzip.open(args[args.index('-o') + 1], 'wb') as output:
                 output.write(source_db.read_bytes())
+        return ciphertext, self.root / 'restored.db', decrypt
+
+    def test_restore_input_decrypts_gunzips_and_places(self):
+        ciphertext, target, decrypt = self.drive_copy()
         with patch.object(backup.subprocess, 'run', decrypt):
             backup.restore_local(ciphertext, target, 'offline-identity')
         with contextlib.closing(sqlite3.connect(target)) as db:
@@ -1574,16 +1578,7 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse((self.root / 'other.db').exists())
 
     def test_restore_input_falls_back_to_copy_across_filesystems(self):
-        source_db = self.root / 'source.db'
-        with contextlib.closing(sqlite3.connect(source_db)) as db, db:
-            db.execute('CREATE TABLE proof(value)')
-            db.execute("INSERT INTO proof VALUES('present')")
-        ciphertext = self.root / 'dashboard-2026-11-20.db.gz.age'
-        ciphertext.write_bytes(b'drive ciphertext')
-        target = self.root / 'restored.db'
-        def decrypt(args, **kwargs):
-            with gzip.open(args[args.index('-o') + 1], 'wb') as output:
-                output.write(source_db.read_bytes())
+        ciphertext, target, decrypt = self.drive_copy()
         real_link = os.link
         def exdev(src, dst):
             if str(dst).endswith('snapshot.age'):
