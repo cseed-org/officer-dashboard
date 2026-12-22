@@ -4,7 +4,7 @@ import type { VNode } from 'preact';
 import { EditorState, TextSelection, type Transaction } from 'prosemirror-state';
 import { __test } from '../src/lib/live';
 import { lengthCap } from '../src/ui/richtext/editor';
-import { deleteLine, duplicateLine, lineCount, moveLine, stepLine, turnLine } from '../src/ui/richtext/lines';
+import { addLine, deleteLine, duplicateLine, lineCount, moveLine, stepLine, turnLine } from '../src/ui/richtext/lines';
 import { parseMarkdown, safeHref, schema, toMarkdown } from '../src/ui/richtext/markdown';
 import { plainText } from '../src/ui/richtext/plain';
 import { renderMarkdown } from '../src/ui/richtext/render';
@@ -658,6 +658,21 @@ test.describe('Lines (the tidy handle)', () => {
     expect(after(stepLine(s, 3, -1))).toBe('A\n\nB\n\n- one\n- two');
     expect(stepLine(s, 0, -1)).toBeNull();
     expect(stepLine(s, 3, 1)).toBeNull();
+  });
+
+  test('a line added below opens the "/" menu, and is a list item in a list', () => {
+    const add = (md: string, k: number, id: string) => {
+      const s = fresh(md);
+      const open = s.apply(addLine(s, k));
+      expect(slashKey.getState(open)).toMatchObject({ active: true, query: '' });
+      let out = open;
+      runSlash(open, (tr) => (out = open.apply(tr)), SLASH_ITEMS.find((i) => i.id === id)!);
+      return toMarkdown(out.apply(out.tr.insertText('new')).doc);
+    };
+    expect(add('A\n\nB', 0, 'text')).toBe('A\n\nnew\n\nB');
+    expect(add('A\n\nB', 1, 'h2')).toBe('A\n\nB\n\n## new');
+    expect(add('- one\n- two', 0, 'text')).toBe('- one\n- new\n- two');
+    expect(add('- [x] one\n- [ ] two', 0, 'text')).toBe('- [x] one\n- [ ] new\n- [ ] two');
   });
 
   test('duplicate, delete and turn into', () => {

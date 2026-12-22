@@ -52,8 +52,6 @@ export interface RichTextProps {
   disabled?: boolean;
   presence?: Presence | null;
   size?: 'short' | 'normal';
-  /** "menu": the tidy line handle (lines.ts), with a menu to move, copy, change or delete a line. */
-  handle?: 'drag' | 'menu';
   /** Someone else saved this field, taken here or not: what the form counts as saved changes with it. */
   onAdopt?: (value: string) => void;
   /** What the record holds, when `value` can be unsaved text from before this editor opened. */
@@ -210,7 +208,7 @@ export function RichText(props: RichTextProps) {
           live.current?.editing(on, latest.current);
           if (!on) setMenu(null);
         },
-        onLineMenu: props.handle === 'menu' ? (target) => setLineMenu((open) => (open ? null : target)) : undefined,
+        onLineMenu: (target) => setLineMenu((open) => (open ? null : target)),
       });
       setReady(true);
       // If the editor code cannot load, the field keeps showing its text; a remount retries.

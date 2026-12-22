@@ -27,7 +27,8 @@ nobody sees them live.
 - **Paste.** Pasted Markdown is formatted; a URL pasted over selected text links it. Copying
   out gives Markdown.
 - **Look.** No box border, the placeholder "Write something, or type / for commands", and one
-  block handle (drag to move, click to add a block) shown on hover only.
+  handle beside the line under the pointer or the cursor: drag it to move the line, or open its
+  menu to add a line below, move, duplicate, delete or change it. Read-only fields have none.
 - **Safety.** Rendering builds elements, never HTML: raw HTML in the text shows as text. Links
   keep only `http`, `https` and `mailto` and open with `rel="noopener noreferrer"`.
 - **Loading.** ProseMirror and markdown-it load lazily (about 120 KB gzipped together), only

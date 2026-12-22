@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
 import { __test } from '../src/lib/live';
+import { create, remove } from './design-helpers';
 import { devLogin, devSignIn, editEvent, isPhone, makeEvent, openDialog, watchErrors } from './helpers';
 
 /**
@@ -792,6 +793,47 @@ test('the line handle: a menu to move, copy, change or delete a line, and Alt+ar
   } finally {
     await page.request.delete(`/api/events/${ev.id}`);
   }
+});
+
+test('comments, meeting notes and the portal have the line menu, whole on the screen; a locked field has none', { tag: ['@phone', '@tablet'] }, async ({ page }) => {
+  const addBelow = async (field: ReturnType<Page['locator']>) => {
+    await expect(field).toHaveAttribute('contenteditable', 'true');
+    await field.click();
+    await page.keyboard.type('First line');
+    await page.keyboard.press('Tab');
+    const handle = field.locator('..').getByRole('button', { name: 'Line options' });
+    await expect(handle).toBeFocused();
+    await handle.press('Enter');
+    const menu = page.getByRole('menu', { name: 'Line options' });
+    const add = menu.getByRole('menuitem', { name: 'Add a line below' });
+    await expect(add).toBeFocused();
+    for (const item of [add, menu.getByRole('menuitem', { name: 'Delete' })]) await expect(item).toBeInViewport({ ratio: 1 });
+    await add.press('Enter');
+    await page.getByRole('listbox', { name: 'Turn into' }).getByRole('option', { name: /^Heading 2/ }).click();
+    await page.keyboard.type('Below');
+    await expect(field.locator('h2')).toHaveText('Below');
+    return handle;
+  };
+  await devLogin(page, 'coordinator');
+  const id = await create(page, `Line menu ${tag()}`);
+  try {
+    await page.goto(`/design?id=${id}`);
+    const handle = await addBelow(openDialog(page).getByRole('textbox', { name: 'Add a comment' }));
+    let post!: () => void;
+    const held = new Promise<void>((r) => (post = r));
+    await page.route('**/comments', async (route) => (await held, route.continue()));
+    await openDialog(page).getByRole('button', { name: 'Post comment' }).click();
+    await expect(openDialog(page).getByRole('button', { name: 'Posting…' })).toBeVisible();
+    await expect(handle).toHaveCount(0);
+    post();
+    await expect(handle).toHaveCount(1);
+  } finally {
+    await remove(page, id);
+  }
+  await page.goto('/calendar?new=2027-03-10T14:00');
+  await addBelow(openDialog(page).getByRole('textbox', { name: 'Description' }));
+  await devSignIn(page, { as: 'builder' }, '/launchpad');
+  await addBelow(page.locator('[data-entry-form="weekly"]').getByRole('textbox', { name: 'Your update' }));
 });
 
 test('the line menu follows its handle when the form scrolls or the window changes, and closes once the handle is out of view', { tag: ['@phone', '@tablet'] }, async ({ page }) => {

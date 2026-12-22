@@ -289,7 +289,7 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
             High urgency: the date cannot move
           </label>
           <Field id="dr-brief" label="Brief" error={errors.brief} hint="The message, the audience, and anything that must appear (date, place, QR code, sponsors).">
-            <RichText handle="menu" {...describe('dr-brief', errors.brief, true)} value={f.brief} maxLength={4000} onChange={(v) => set('brief', v)} onAdopt={(v) => setClean((c) => ({ ...c, brief: v }))} presence={briefLive} />
+            <RichText {...describe('dr-brief', errors.brief, true)} value={f.brief} maxLength={4000} onChange={(v) => set('brief', v)} onAdopt={(v) => setClean((c) => ({ ...c, brief: v }))} presence={briefLive} />
           </Field>
           <Folds>
             <Fold id="fold-refs" title="References and files" summary={folded || 'None yet'} openOn={inFold ? errors : null}>
