@@ -79,15 +79,11 @@ func serviceScopePermission(scope string) auth.Permission {
 var jobStatuses = []string{"queued", "claimed", "held", "done", "failed", "cancelled"}
 
 func (c *Ctx) jobView(cat *catalog, q *store.Queries, j *store.Job) (FulfillmentJob, error) {
-	r, err := q.RequestByID(c.Context(), j.RequestID)
+	views, err := c.jobViews(cat, q, []store.Job{*j}, "")
 	if err != nil {
 		return FulfillmentJob{}, err
 	}
-	core, err := requestCore(c.Context(), q, cat, r)
-	if err != nil {
-		return FulfillmentJob{}, err
-	}
-	return FulfillmentJob{ID: j.ID, Status: j.Status, Attempts: j.Attempts, Request: core, CreatedAt: isoMs(int64(j.CreatedAt)), ClaimedAt: isoPtr(j.ClaimedAt)}, nil
+	return views[0], nil
 }
 
 func (c *Ctx) agentJobs() error {
