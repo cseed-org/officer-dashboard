@@ -113,3 +113,15 @@ test('the audit log lists a group of records, and a new "What" clears who and ac
   await expect(panel.getByLabel('Action')).toHaveValue('');
   expect(asked.at(-1)?.split(',')).toContain('drive_google_account');
 });
+
+test('the audit log names yesterday on the evening the clocks go back', async ({ page }) => {
+  // 23:30 on November 1, a day of 25 hours.
+  await page.clock.setFixedTime('2026-11-02T07:30:00.000Z');
+  const entry = { id: 'a', actor: { id: 'p', name: 'Priya Shah', avatarUrl: null }, actorTokenName: null, actorAgentName: null, action: 'prefs.updated', entityType: 'user_prefs', entityId: 'p', before: null, after: null, createdAt: '2026-10-31T19:00:00.000Z' };
+  await mockAdvanced(page, 'owner', { overrides: {
+    '/api/me/prefs': { timezoneMode: 'club', timezone: '', effectiveTimezone: 'America/Los_Angeles', widgetLayout: [] },
+    '/api/admin/audit': { items: [entry], nextCursor: null },
+  } });
+  await page.goto('/settings#audit-log');
+  await expect(page.locator('[data-audit-day="Oct 31, 2026"] h3')).toHaveText('Yesterday');
+});
