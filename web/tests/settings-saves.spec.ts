@@ -125,3 +125,11 @@ test('the audit log names yesterday on the evening the clocks go back', async ({
   await page.goto('/settings#audit-log');
   await expect(page.locator('[data-audit-day="Oct 31, 2026"] h3')).toHaveText('Yesterday');
 });
+
+test('the Discord message about a member removal is under Members', async ({ page }) => {
+  await mockAdvanced(page, 'owner', { overrides: { '/api/settings/discord-messages': { messages: [
+    { id: 'member-removal-unfinished', label: 'Member removal not finished', description: 'A member removal isn’t finished.', destination: 'channel', enabled: true, sensitive: true, warning: 'Finish it.' },
+  ] } } });
+  await page.goto('/settings#discord');
+  await expect(page.locator('[data-discord-topic]')).toHaveAttribute('data-discord-topic', 'Members');
+});
