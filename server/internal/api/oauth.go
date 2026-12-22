@@ -265,16 +265,16 @@ type authzRequest struct {
 	redirectURI, state, challenge, mode string
 }
 
-// parseAuthorize validates the request. When the client or redirect URI is bad it returns
-// a message for an error page (never redirect to an unverified URI); other problems are
-// reported to the client by redirect.
-func (c *Ctx) parseAuthorize(v url.Values) (*authzRequest, string, string, error) {
+// parseAuthorize validates the request. For an invalid one it returns a message for an error
+// page. Never bounce it to the client's redirect URI: any visitor can register a client, so
+// that would make /oauth/authorize an open redirect (RFC 9700 §4.11.2).
+func (c *Ctx) parseAuthorize(v url.Values) (*authzRequest, string, error) {
 	cl, err := c.S.db.Read().OAuthClientByID(c.Context(), v.Get("client_id"))
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, "", "This app is not registered with the dashboard. Reconnect it from your agent and try again.", nil
+		return nil, "This app is not registered with the dashboard. Reconnect it from your agent and try again.", nil
 	}
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", err
 	}
 	ru := v.Get("redirect_uri")
 	ok := false
@@ -289,29 +289,19 @@ func (c *Ctx) parseAuthorize(v url.Values) (*authzRequest, string, string, error
 		}
 	}
 	if !ok {
-		return nil, "", "The app asked to return to an address it did not register. Reconnect it from your agent and try again.", nil
+		return nil, "The app asked to return to an address it did not register. Reconnect it from your agent and try again.", nil
 	}
 	a := &authzRequest{client: cl, redirectURI: ru, state: v.Get("state"), challenge: v.Get("code_challenge"), mode: v.Get("code_challenge_method")}
-	if len(a.state) > 1024 {
-		a.state = ""
-		return a, "invalid_request", "", nil
-	}
+	const invalid = "The app sent an invalid sign-in request: "
 	switch {
-	case v.Get("response_type") != "code":
-		return a, "unsupported_response_type", "", nil
-	case a.challenge == "" || a.mode != "S256" || len(a.challenge) < 43 || len(a.challenge) > 128:
-		return a, "invalid_request", "", nil
+	case v.Get("response_type") != "code" && len(a.state) <= 1024:
+		return nil, invalid + "Only response_type=code is supported.", nil
+	case len(a.state) > 1024 || a.mode != "S256" || len(a.challenge) < 43 || len(a.challenge) > 128:
+		return nil, invalid + "PKCE is required: send code_challenge (43-128 characters) with code_challenge_method=S256; state may be at most 1024 characters.", nil
 	case !c.resourceOK(v.Get("resource")):
-		return a, "invalid_target", "", nil
+		return nil, invalid + "The resource parameter must name this dashboard's /mcp endpoint.", nil
 	}
-	return a, "", "", nil
-}
-
-var authzErrorText = map[string]string{
-	"invalid_request":           "PKCE is required: send code_challenge (43-128 characters) with code_challenge_method=S256; state may be at most 1024 characters",
-	"unsupported_response_type": "Only response_type=code is supported",
-	"invalid_target":            "The resource parameter must name this dashboard's /mcp endpoint",
-	"access_denied":             "The officer declined",
+	return a, "", nil
 }
 
 // redirectBack sends the browser to the client's redirect URI with the given parameters.
@@ -322,9 +312,6 @@ func (c *Ctx) redirectBack(a *authzRequest, params url.Values) error {
 		for _, v := range vs {
 			q.Set(k, v)
 		}
-	}
-	if e := params.Get("error"); e != "" && params.Get("error_description") == "" && authzErrorText[e] != "" {
-		q.Set("error_description", authzErrorText[e])
 	}
 	if a.state != "" {
 		q.Set("state", a.state)
@@ -410,18 +397,12 @@ func (c *Ctx) authorizeUser() (*store.User, string, error) {
 
 // oauthAuthorizeGet shows the consent page, sending the browser to sign-in first if needed.
 func (c *Ctx) oauthAuthorizeGet() error {
-	a, oerr, page, err := c.parseAuthorize(c.R.URL.Query())
+	a, page, err := c.parseAuthorize(c.R.URL.Query())
 	if err != nil {
 		return err
 	}
 	if page != "" {
 		return c.renderConsent(400, map[string]any{"Error": page})
-	}
-	if oerr != "" {
-		// Never bounce an invalid request to the client's redirect URI: any visitor can
-		// register a client, so that would make /oauth/authorize an open redirect
-		// (RFC 9700 §4.11.2). The officer sees why instead.
-		return c.renderConsent(400, map[string]any{"Error": "The app sent an invalid sign-in request: " + authzErrorText[oerr] + "."})
 	}
 	u, why, err := c.authorizeUser()
 	if err != nil {
@@ -454,18 +435,12 @@ func (c *Ctx) oauthAuthorizePost() error {
 	if !c.S.originOK(c.R) {
 		return forbidden("Cross-origin request blocked")
 	}
-	a, oerr, page, err := c.parseAuthorize(c.R.PostForm)
+	a, page, err := c.parseAuthorize(c.R.PostForm)
 	if err != nil {
 		return err
 	}
 	if page != "" {
 		return c.renderConsent(400, map[string]any{"Error": page})
-	}
-	if oerr != "" {
-		// Never bounce an invalid request to the client's redirect URI: any visitor can
-		// register a client, so that would make /oauth/authorize an open redirect
-		// (RFC 9700 §4.11.2). The officer sees why instead.
-		return c.renderConsent(400, map[string]any{"Error": "The app sent an invalid sign-in request: " + authzErrorText[oerr] + "."})
 	}
 	u, why, err := c.authorizeUser()
 	if err != nil {
@@ -478,7 +453,7 @@ func (c *Ctx) oauthAuthorizePost() error {
 		return c.renderConsent(403, map[string]any{"Error": why})
 	}
 	if c.R.PostForm.Get("decision") != "allow" {
-		return c.redirectBack(a, url.Values{"error": {"access_denied"}})
+		return c.redirectBack(a, url.Values{"error": {"access_denied"}, "error_description": {"The officer declined"}})
 	}
 	code := auth.RandomToken(32)
 	err = c.S.db.Write(c.Context(), func(w *store.Queries) error {
