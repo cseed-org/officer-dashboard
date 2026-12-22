@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -680,6 +681,9 @@ func mcpMultipart(t *mcpTool, args map[string]json.RawMessage) (io.Reader, strin
 		if filename == "" {
 			filename = "upload"
 		}
+	}
+	if _, _, err := mime.ParseMediaType(mimeType); err != nil || strings.ContainsAny(mimeType, "\r\n") {
+		return nil, "", fmt.Errorf("%q is not a valid mimeType, such as application/pdf", mimeType)
 	}
 	h := textproto.MIMEHeader{}
 	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, strings.Map(func(r rune) rune {

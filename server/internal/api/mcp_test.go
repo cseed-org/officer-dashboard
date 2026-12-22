@@ -428,6 +428,11 @@ func TestMCPUploadTool(t *testing.T) {
 	if text, isErr = toolCall(e, tok.str("access_token"), "attach_receipt", map[string]any{"id": id, "filename": "x.pdf", "mimeType": "application/pdf", "contentBase64": "!!!"}); !isErr || !strings.Contains(text, "base64") {
 		t.Fatalf("bad base64: %s", text)
 	}
+	for _, bad := range []string{"application/pdf\r\nX-Extra: 1", "application/pdf\r\n", "application/pdf; a", "a/b/c"} {
+		if text, isErr = toolCall(e, tok.str("access_token"), "attach_receipt", map[string]any{"id": id, "filename": "x.pdf", "mimeType": bad, "contentBase64": pdf}); !isErr || !strings.Contains(text, "is not a valid mimeType") {
+			t.Fatalf("mimeType %q: %v %s", bad, isErr, text)
+		}
+	}
 }
 
 func TestConnectedAgentsAndRevocation(t *testing.T) {
