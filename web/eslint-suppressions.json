@@ -184,11 +184,6 @@
       "count": 8
     }
   },
-  "src/ui/views/OrgGooglePanel.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
   "src/ui/views/ProfileForm.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 2
