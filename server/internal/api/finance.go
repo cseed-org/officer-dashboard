@@ -591,11 +591,11 @@ func (c *Ctx) periodsCreate() error {
 		if _, err := c.canIn(w, auth.ApprovePurchases); err != nil {
 			return err
 		}
-		n, err := w.CountPeriodsForYear(ctx, fy)
+		taken, err := w.YearHasPeriods(ctx, fy)
 		if err != nil {
 			return err
 		}
-		if n > 0 {
+		if taken {
 			return conflict(fmt.Sprintf("FY%d already has fiscal periods", fy))
 		}
 		var created []periodDTO

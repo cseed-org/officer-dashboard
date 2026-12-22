@@ -513,9 +513,7 @@ func (q *Queries) ResolveBuildspaceActivity(ctx context.Context, id string) erro
 
 // BuildspaceProjectExists reports whether a Buildspace project with this id exists.
 func (q *Queries) BuildspaceProjectExists(ctx context.Context, id string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM buildspace_launchpad_projects WHERE id=?`, id).Scan(&n)
-	return n > 0, err
+	return q.exists(ctx, `buildspace_launchpad_projects WHERE id=?`, id)
 }
 
 // SetBuildspaceProjectArchived archives (at != nil) or restores a project.

@@ -5,8 +5,8 @@ import (
 	"database/sql"
 )
 
-func (q *Queries) ScanOfficerTeam(ctx context.Context, user, team string, n *int) error {
-	return q.q.QueryRowContext(ctx, `SELECT count(*) FROM officer_subteams WHERE user_id=? AND subteam_id=?`, user, team).Scan(n)
+func (q *Queries) OfficerOnTeam(ctx context.Context, user, team string) (bool, error) {
+	return q.exists(ctx, `officer_subteams WHERE user_id=? AND subteam_id=?`, user, team)
 }
 
 type OfficerCalendar struct {

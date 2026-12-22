@@ -66,11 +66,9 @@ func (q *Queries) FiscalPeriodByID(ctx context.Context, id string) (*FiscalPerio
 	return &p, nil
 }
 
-// CountPeriodsForYear says how many periods a fiscal year already has.
-func (q *Queries) CountPeriodsForYear(ctx context.Context, fy int) (int, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM fiscal_periods WHERE fiscal_year = ?`, fy).Scan(&n)
-	return n, err
+// YearHasPeriods says whether a fiscal year already has periods.
+func (q *Queries) YearHasPeriods(ctx context.Context, fy int) (bool, error) {
+	return q.exists(ctx, `fiscal_periods WHERE fiscal_year = ?`, fy)
 }
 
 // InsertPeriod adds one open period.
