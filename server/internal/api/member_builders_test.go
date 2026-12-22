@@ -195,6 +195,7 @@ func TestMemberSyncFinishingAnUndoLinksTheirBuilders(t *testing.T) {
 		if e.scalar(copies) != int64(0) {
 			t.Fatal("not settled")
 		}
+		e.wantBuilder("settled", "b-kept", "m-priya")
 		e.wantBuilder("settled", "b-cleared", nil)
 	})
 	t.Run("unlinked since", func(t *testing.T) {
