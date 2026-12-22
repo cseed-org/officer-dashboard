@@ -359,7 +359,7 @@ test('calendar: Events items are locked and link to their event', async ({ page 
     // The message promises no email: nobody was added.
     await card.locator('[data-edit-audience]').click();
     await card.getByRole('button', { name: 'Save invitees' }).click();
-    await expect(page.locator('.oc-toast')).toHaveText(`“${name}” saved.`);
+    await expect(page.locator('.oc-toast')).toHaveText(`“[Draft] ${name}” saved.`);
     // With its emails off, the card says so until they are on again.
     const silent = card.locator('[data-emails-off]');
     await expect(silent).toHaveCount(0);
@@ -1079,6 +1079,7 @@ test('calendar: a meeting with notes over the limit can still be edited', async 
     expect((await sent).postDataJSON()).toEqual({ location: 'Room 5' });
     await expect(editor).toBeHidden();
   } finally {
+    await page.unrouteAll({ behavior: 'wait' }); // the save reloads the list through the route
     await removeMeeting(page, m.id);
   }
 });
