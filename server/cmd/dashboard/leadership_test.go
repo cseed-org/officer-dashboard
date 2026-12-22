@@ -63,14 +63,14 @@ func TestOperatorOwnerProvisioningIsExplicitAuditedAndIdempotent(t *testing.T) {
 	}
 }
 
-func TestStartupProvisionsOwnerBeforeLoginAndUsesLegacyAlias(t *testing.T) {
+func TestStartupProvisionsOwnerBeforeLogin(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "startup.db")
 	db, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	settings, err := loadSettings(flag.NewFlagSet("test", flag.ContinueOnError), nil, env(map[string]string{"DB_PATH": path, "BOOTSTRAP_OWNER_DISCORD_ID": "123456789012345678", "BOOTSTRAP_DIRECTOR_DISCORD_ID": "123456789012345679", "BOOTSTRAP_OWNER_NAME": "Configured Owner"}))
+	settings, err := loadSettings(flag.NewFlagSet("test", flag.ContinueOnError), nil, env(map[string]string{"DB_PATH": path, "BOOTSTRAP_OWNER_DISCORD_ID": "123456789012345678", "BOOTSTRAP_OWNER_NAME": "Configured Owner"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,9 +104,5 @@ func TestStartupProvisionsOwnerBeforeLoginAndUsesLegacyAlias(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "ownership already belongs to another account") {
 		t.Fatal("missing mismatch warning")
-	}
-	alias, err := loadSettings(flag.NewFlagSet("test", flag.ContinueOnError), nil, env(map[string]string{"BOOTSTRAP_DIRECTOR_DISCORD_ID": "123456789012345679"}))
-	if err != nil || alias.BootstrapDirector != "123456789012345679" {
-		t.Fatalf("legacy alias %+v %v", alias, err)
 	}
 }

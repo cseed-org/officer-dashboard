@@ -95,11 +95,7 @@ func TestPersonalGoogleRetireRetriesThenGivesUpAfterAWeek(t *testing.T) {
 
 func TestPersonalCalendarRoutesAreGone(t *testing.T) {
 	e := newEnv(t)
-	cb := e.get("/auth/google/callback?state=x&code=y", e.officer())
-	if cb.Status != 302 || cb.Header.Get("Location") != "/settings?google=retired" {
-		t.Fatal(cb.Status, cb.Header.Get("Location"))
-	}
-	for _, rt := range [][2]string{{"POST", "/api/me/calendar/test"}, {"GET", "/api/me/calendar/google/connect"}, {"DELETE", "/api/me/calendar/google"}, {"GET", "/api/me/calendar-emails"}, {"POST", "/api/me/calendar-emails"}} {
+	for _, rt := range [][2]string{{"GET", "/auth/google/callback?state=x&code=y"}, {"POST", "/api/me/calendar/test"}, {"GET", "/api/me/calendar/google/connect"}, {"DELETE", "/api/me/calendar/google"}, {"GET", "/api/me/calendar-emails"}, {"POST", "/api/me/calendar-emails"}} {
 		if r := e.do(rt[0], rt[1], nil, e.officer()); r.Status != 404 && r.Status != 405 {
 			t.Fatal(rt, r.Status)
 		}

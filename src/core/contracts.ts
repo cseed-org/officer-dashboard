@@ -111,8 +111,6 @@ export const ApiError = z.object({
       'org_setup_incomplete',
       /** 409: another team already has the name, ignoring letter case. */
       'team_name_taken',
-      /** 409: the Design team cannot be renamed or removed, and no other team may take its name. */
-      'design_team_protected',
       /** 409 on deleting a team without reassignTo; details counts what still points at it. */
       'team_in_use',
       /** 409: the only team besides Design cannot be removed. */
@@ -213,12 +211,6 @@ export type SubteamOption = z.infer<typeof SubteamOption>;
  * several teams; all are equal.
  */
 export const SubteamIds = z.array(Id).min(1).max(50);
-/**
- * Deprecated alias of `subteamIds`, accepted for one release (0.17): the single team id
- * these requests took before a person could be on several teams. Ignored when `subteamIds`
- * is sent.
- */
-export const LegacySubteamId = Id.optional();
 /**
  * Present on /api/me while the account still has the first-login flow ahead: it is below the
  * current onboarding version (existing accounts see it once) or an invite is unfinished.
@@ -1256,8 +1248,7 @@ export const AccessEmail = z.email().max(254);
 
 /**
  * The emails a sign-in email is derived from. `schoolEmail` is the sign-in email unless
- * `usePersonalEmail` is true, in which case `personalEmail` is. Writes may still send
- * `accessEmail` as another name for `schoolEmail` for one release (deprecated).
+ * `usePersonalEmail` is true, in which case `personalEmail` is.
  * `usePersonalEmail` needs a personal email (400), is set only by someone who may change
  * that person's sign-in email (403), and never by the person for themself (403). The school
  * email cannot be emptied for an active person or an open invite, and the personal email
@@ -1267,8 +1258,6 @@ const SignInEmailFields = {
   schoolEmail: AccessEmail.nullable().optional(),
   personalEmail: AccessEmail.nullable().optional(),
   usePersonalEmail: z.boolean().optional(),
-  /** @deprecated Another name for schoolEmail, accepted on writes for one release. */
-  accessEmail: AccessEmail.nullable().optional(),
 };
 
 /** A person's Cloudflare access as directors see it (Officers page chip). */
@@ -1405,9 +1394,8 @@ export type AdminUsersResponse = z.infer<typeof AdminUsersResponse>;
 export const AdminUserCreateRequest = z.object({
   discordId: DiscordId,
   name: z.string().trim().min(1).max(100),
-  /** The account goes through onboarding with these teams, like an invitee. One of `subteamIds` or `subteamId` is required. */
-  subteamIds: SubteamIds.optional(),
-  subteamId: LegacySubteamId,
+  /** The account goes through onboarding with these teams, like an invitee. */
+  subteamIds: SubteamIds,
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
   /**
@@ -1657,8 +1645,7 @@ export const OrgSetupProgressPut = z.object({ step: OrgSetupStep });
 export type OrgSetupProgressPut = z.infer<typeof OrgSetupProgressPut>;
 export const SignInEmailResponse = z.object({ email: z.string().nullable(), verified: z.boolean(), usesPersonal: z.boolean() });
 export type SignInEmailResponse = z.infer<typeof SignInEmailResponse>;
-/** One of schoolEmail or its deprecated alias accessEmail is required. */
-export const SignInEmailPutRequest = z.object({ schoolEmail: AccessEmail.optional(), /** @deprecated */ accessEmail: AccessEmail.optional() });
+export const SignInEmailPutRequest = z.object({ schoolEmail: AccessEmail });
 export type SignInEmailPutRequest = z.infer<typeof SignInEmailPutRequest>;
 export const TimezoneMode = z.enum(['club', 'auto', 'manual']);
 /** Left nav width in px: 0 = never resized (default), else 64 (icons only) to 320. The Go handler enforces the same bounds. */
@@ -1719,7 +1706,7 @@ export const InviteMethod = z.enum(['dm', 'link', 'both']);
  * re-invite (same Discord ID) that leaves a field out keeps the invite's current value. The
  * emails move to the account when the invite is accepted, and prefill the profile.
  */
-export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** One of `subteamIds` or `subteamId` is required for a new invite; a re-invite that sends neither keeps the invite's teams. */ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, method: InviteMethod.default('link'), ...SignInEmailFields });
+export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** Required for a new invite; a re-invite without it keeps the invite's teams. */ subteamIds: SubteamIds.optional(), method: InviteMethod.default('link'), ...SignInEmailFields });
 export const Invite = z.object({
   id: Id, name: z.string(), discordId: DiscordId, subteams: z.array(Subteam), invitedBy: UserSummary.nullable(), method: InviteMethod,
   status: z.enum(['pending', 'expired', 'accepted', 'onboarded']),
@@ -1742,7 +1729,7 @@ export type InviteResponse = z.infer<typeof InviteResponse>;
 export const InvitesResponse = z.object({ invites: z.array(Invite), dmConfigured: z.boolean(), accessSync: z.boolean() });
 /** PATCH /api/invites/:id — fix the details of an invite that hasn't finished onboarding. */
 /** The emails can change only before the invite is accepted (409 after); the school email can never be removed (400). */
-export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, ...SignInEmailFields });
+export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamIds: SubteamIds.optional(), ...SignInEmailFields });
 export const InviteUpdateResponse = z.object({ invite: Invite });
 
 /** Birthday is month-day (MM-DD); no year is collected. */
@@ -1788,7 +1775,7 @@ export type SignInAttention = z.infer<typeof SignInAttention>;
 export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
-export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
+export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
 export const MyProfile = z.object({
   subteams: z.array(Subteam), phone: z.string(), birthday: MonthDay,
   preferredName: z.string().nullable(), pronouns: z.string().nullable(), personalEmail: z.string().nullable(), schoolEmail: z.string().nullable(),
@@ -1817,7 +1804,6 @@ export const ProfileUpsertRequest = z.object({
    * or invite (and never a team that handles design requests); otherwise they must match.
    */
   subteamIds: SubteamIds.optional(),
-  subteamId: LegacySubteamId,
   preferredName: optText(60), pronouns: optText(40),
   /**
    * Left out: kept. null or '': removed. The one named by `emails.locked` cannot be changed
@@ -2622,8 +2608,6 @@ export const ENDPOINTS = {
   calendarWidgetPut: { method: 'PUT', path: '/api/me/calendar-widget', auth: 'officer', body: CalendarWidgetUpdate, response: CalendarWidgetOptions },
   calendarGet: { method: 'GET', path: '/api/me/calendar', auth: 'officer', response: CalendarSettings },
   calendarPut: { method: 'PUT', path: '/api/me/calendar', auth: 'officer', body: CalendarEmailRequest, response: CalendarSettings },
-  /** Retired personal Google sync: redirects to /settings?google=retired for one release. */
-  googleCallback: { method: 'GET', path: '/auth/google/callback', auth: 'public', response: 'redirect' },
   designRequestsList: { method: 'GET', path: '/api/design-requests', auth: 'officer', query: DesignRequestsListQuery, response: DesignRequestsListResponse },
   designRequestCreate: { method: 'POST', path: '/api/design-requests', auth: 'officer', body: DesignRequestCreateRequest, response: DesignRequestResponse },
   designRequestDetail: { method: 'GET', path: '/api/design-requests/:id', auth: 'officer', response: DesignRequestResponse },

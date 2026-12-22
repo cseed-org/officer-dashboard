@@ -210,11 +210,11 @@ func (c *Ctx) memberRemove() error {
 		if err != nil {
 			return err
 		}
-		before, err := undoOf(st)
+		before, err := keepBuilders(ctx, w, &st)
 		if err != nil {
 			return err
 		}
-		undo.Attendance, undo.Versions = before.Attendance, before.Versions
+		undo.Attendance, undo.Versions, undo.Builders = before.Attendance, before.Versions, before.Builders
 		st.State = store.MemberRemoved
 		if st.Undo, err = undoText(undo); err != nil {
 			return err
@@ -324,6 +324,9 @@ func (c *Ctx) memberRestore() error {
 			if err := w.SaveMember(ctx, person); err != nil {
 				return err
 			}
+			if err := w.RelinkBuilders(ctx, id); err != nil {
+				return err
+			}
 			// What they went to while they were away joins the history that stayed theirs.
 			visits, err := w.RejoinEvents(ctx, id, c.auditActor())
 			if err != nil {
@@ -371,7 +374,7 @@ func (c *Ctx) endRemoval(ctx context.Context, w *store.Queries, st store.MemberS
 	}
 	st.State, st.Snapshot, st.RegisteredAgain, st.Mismatch = store.MemberRestored, string(raw), nil, nil
 	// Their accounts are back on, so a second Undo has none to turn on.
-	if st.Undo, err = undoText(memberUndo{Accounts: []memberUndoAccount{}, Attendance: undo.Attendance}); err != nil {
+	if st.Undo, err = undoText(memberUndo{Accounts: []memberUndoAccount{}, Attendance: undo.Attendance, Builders: undo.Builders}); err != nil {
 		return err
 	}
 	return w.SaveMemberStatus(ctx, st)

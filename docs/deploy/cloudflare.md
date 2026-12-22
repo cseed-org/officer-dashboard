@@ -199,8 +199,8 @@ an officer presses **Allow**, which must stay behind the PIN sign-in. Likewise a
 bypassed requests; the dashboard's own access log does.
 
 **Which paths go where.** Everything not listed here stays behind the PIN sign-in, including the
-Discord and Google sign-in callbacks (`/auth/callback`, `/auth/google/callback`,
-`/auth/org-google/callback`): they are browser redirects, and the browser is already signed in to
+Discord and Google sign-in callbacks (`/auth/callback`, `/auth/org-google/callback`,
+`/auth/drive-google/callback`): they are browser redirects, and the browser is already signed in to
 Access. The dashboard receives two webhooks: Google Calendar's and, on Luma Plus, Luma's.
 
 | Path | Called by | Access |

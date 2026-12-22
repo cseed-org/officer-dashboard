@@ -139,7 +139,7 @@ All officer endpoints live under `/api/buildspace-launchpad` and need officer ac
 | `POST /projects/:id/archive` · `/restore` · `DELETE /projects/:id` | officer · officer · `manage_launchpad` | See Lifecycle rules. |
 | `POST /people/:id/archive` · `/restore` · `DELETE /people/:id` | officer · officer · `manage_launchpad` | See Lifecycle rules. |
 
-Existing `PUT /projects/:id` takes `cohortId` when creating (older clients that omit it get the newest active cohort) and ignores it on update. `PUT /people/:id` additionally takes `designation`, `pronouns`, `bio` and `email`. `POST /activity` takes an optional `visibility`. The legacy `/api/buildspace/*` aliases are kept only for the original seven routes; the new routes exist only under the canonical prefix.
+Existing `PUT /projects/:id` takes `cohortId` when creating (older clients that omit it get the newest active cohort) and ignores it on update. `PUT /people/:id` additionally takes `designation`, `pronouns`, `bio` and `email`. `POST /activity` takes an optional `visibility`.
 
 Portal endpoints (`/api/portal`, portal cookie):
 
