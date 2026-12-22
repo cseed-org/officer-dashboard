@@ -297,7 +297,7 @@ const orgDayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Ange
  * PT). Google reads BYDAY in the event's zone, which is the org's.
  */
 export function orgDateOf(start: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(start)) return start;
+  if (isDate(start)) return start;
   return orgDayFmt.format(new Date(start));
 }
 
