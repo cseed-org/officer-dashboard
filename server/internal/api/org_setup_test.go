@@ -57,7 +57,7 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 	}
 
 	// Only leadership finishes setup or changes teams.
-	director := e.addUser("u-director", "100000000000000002", auth.RoleDirector)
+	director := e.addUser("u-director", "100000000000000002", "director")
 	officer := e.addUser("u-officer", "100000000000000003", auth.RoleOfficer)
 	for name, who := range map[string]actor{"director": director, "officer": officer} {
 		expectStatus(t, name+" completes setup", e.post("/api/org-setup/complete", nil, who), 403)

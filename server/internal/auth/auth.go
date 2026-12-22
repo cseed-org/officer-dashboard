@@ -14,7 +14,6 @@ import (
 
 const (
 	RoleLeadership = "leadership"
-	RoleDirector   = "director"
 	RoleOfficer    = "officer"
 )
 
