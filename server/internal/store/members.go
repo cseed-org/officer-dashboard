@@ -158,7 +158,7 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 		if kept[s.PersonID].State == MemberRemoved {
 			continue
 		}
-		if err := q.Exec(ctx, "INSERT INTO members_submissions_mirror VALUES(?,?,?,?)", s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {
+		if err := q.Exec(ctx, "INSERT INTO members_submissions_mirror(submission_id,person_id,payload_json,received_at) VALUES(?,?,?,?)", s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {
 			return err
 		}
 	}
@@ -180,7 +180,7 @@ func (q *Queries) SyncStatus(ctx context.Context, kind string) (*int64, string, 
 	return last, *msg, nil
 }
 func (q *Queries) SaveSnapshot(ctx context.Context, kind, day string, raw json.RawMessage, now int64) error {
-	if err := q.Exec(ctx, `INSERT INTO cloudflare_snapshots VALUES(?,?,?,?) ON CONFLICT(kind,day) DO UPDATE SET data_json=excluded.data_json,synced_at=excluded.synced_at`, kind, day, string(raw), now); err != nil {
+	if err := q.Exec(ctx, `INSERT INTO cloudflare_snapshots(kind,day,data_json,synced_at) VALUES(?,?,?,?) ON CONFLICT(kind,day) DO UPDATE SET data_json=excluded.data_json,synced_at=excluded.synced_at`, kind, day, string(raw), now); err != nil {
 		return err
 	}
 	return q.SyncState(ctx, kind, &now, "")

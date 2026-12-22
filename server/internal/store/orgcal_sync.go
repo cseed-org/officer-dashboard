@@ -78,7 +78,7 @@ func (q *Queries) ClearOrgOverrides(ctx context.Context, key string) error {
 	return err
 }
 func (q *Queries) SaveOrgOverride(ctx context.Context, key string, o OrgRemoteOverride) error {
-	return q.Exec(ctx, `INSERT INTO org_cal_overrides VALUES(?,?,?,?,?) ON CONFLICT(calendar_key,google_event_id) DO UPDATE SET master_google_id=excluded.master_google_id,original_start=excluded.original_start,payload=excluded.payload`, key, o.ID, o.MasterID, o.OriginalStart, o.Payload)
+	return q.Exec(ctx, `INSERT INTO org_cal_overrides(calendar_key,google_event_id,master_google_id,original_start,payload) VALUES(?,?,?,?,?) ON CONFLICT(calendar_key,google_event_id) DO UPDATE SET master_google_id=excluded.master_google_id,original_start=excluded.original_start,payload=excluded.payload`, key, o.ID, o.MasterID, o.OriginalStart, o.Payload)
 }
 func (q *Queries) OrgOverrides(ctx context.Context, key, master string) ([]OrgRemoteOverride, error) {
 	rows, err := q.q.QueryContext(ctx, `SELECT google_event_id,master_google_id,original_start,payload FROM org_cal_overrides WHERE calendar_key=? AND master_google_id=?`, key, master)
@@ -174,7 +174,7 @@ func (q *Queries) OrgSyncToken(ctx context.Context, key string) (string, error) 
 	return *token, nil
 }
 func (q *Queries) SetOrgSyncToken(ctx context.Context, key, token string) error {
-	return q.Exec(ctx, `INSERT INTO org_cal_sync_state VALUES(?,?) ON CONFLICT(calendar_key) DO UPDATE SET sync_token=excluded.sync_token`, key, token)
+	return q.Exec(ctx, `INSERT INTO org_cal_sync_state(calendar_key,sync_token) VALUES(?,?) ON CONFLICT(calendar_key) DO UPDATE SET sync_token=excluded.sync_token`, key, token)
 }
 
 // OrgEventByGoogle finds the row whose Google copy is event id on calendar key: where the

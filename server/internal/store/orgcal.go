@@ -246,7 +246,7 @@ func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) er
 		return err
 	}
 	for _, v := range e.Invitees {
-		if _, err = q.q.ExecContext(ctx, `INSERT OR IGNORE INTO org_cal_invitees VALUES(?,?,?)`, e.ID, v.Kind, v.Ref); err != nil {
+		if _, err = q.q.ExecContext(ctx, `INSERT OR IGNORE INTO org_cal_invitees(event_id,kind,ref) VALUES(?,?,?)`, e.ID, v.Kind, v.Ref); err != nil {
 			return err
 		}
 	}
@@ -382,7 +382,7 @@ func (q *Queries) ProgramTracks(ctx context.Context) ([]ProgramTrack, error) {
 	return out, rows.Err()
 }
 func (q *Queries) SaveProgramTrack(ctx context.Context, t ProgramTrack) error {
-	return q.Exec(ctx, `INSERT INTO program_tracks VALUES(?,?,?,?)`, t.ID, t.Key, t.Name, t.Hue)
+	return q.Exec(ctx, `INSERT INTO program_tracks(id,key,name,hue) VALUES(?,?,?,?)`, t.ID, t.Key, t.Name, t.Hue)
 }
 func (q *Queries) Programs(ctx context.Context) ([]Program, error) {
 	return q.programs(ctx, "")
@@ -433,7 +433,7 @@ func (q *Queries) Program(ctx context.Context, id string) (*Program, error) {
 	return &list[0], nil
 }
 func (q *Queries) SaveProgram(ctx context.Context, p Program) error {
-	return q.Exec(ctx, `INSERT INTO programs VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET track_id=excluded.track_id,name=excluded.name,weekday=excluded.weekday,start_time=excluded.start_time,duration_min=excluded.duration_min,location=excluded.location,starts_on=excluded.starts_on,ends_on=excluded.ends_on,description=excluded.description,updated_at=excluded.updated_at`, p.ID, p.TrackID, p.Name, p.Weekday, p.StartTime, p.DurationMin, p.Location, p.StartsOn, p.EndsOn, p.Description, p.CreatedAt, p.UpdatedAt)
+	return q.Exec(ctx, `INSERT INTO programs(id,track_id,name,weekday,start_time,duration_min,location,starts_on,ends_on,description,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET track_id=excluded.track_id,name=excluded.name,weekday=excluded.weekday,start_time=excluded.start_time,duration_min=excluded.duration_min,location=excluded.location,starts_on=excluded.starts_on,ends_on=excluded.ends_on,description=excluded.description,updated_at=excluded.updated_at`, p.ID, p.TrackID, p.Name, p.Weekday, p.StartTime, p.DurationMin, p.Location, p.StartsOn, p.EndsOn, p.Description, p.CreatedAt, p.UpdatedAt)
 }
 func (q *Queries) DeleteProgram(ctx context.Context, id string) error {
 	return q.Exec(ctx, `DELETE FROM programs WHERE id=?`, id)
@@ -443,7 +443,7 @@ func (q *Queries) PruneProgramExceptions(ctx context.Context, p Program) error {
 	return q.Exec(ctx, `DELETE FROM program_exceptions WHERE program_id=? AND (on_date<? OR on_date>? OR CAST(strftime('%w',on_date) AS INTEGER)!=?)`, p.ID, p.StartsOn, p.EndsOn, p.Weekday)
 }
 func (q *Queries) SaveProgramException(ctx context.Context, e ProgramException) error {
-	return q.Exec(ctx, `INSERT INTO program_exceptions VALUES(?,?,?,?,?,?) ON CONFLICT(program_id,on_date) DO UPDATE SET kind=excluded.kind,new_starts_at=excluded.new_starts_at,new_ends_at=excluded.new_ends_at,new_location=excluded.new_location`, e.ProgramID, e.OnDate, e.Kind, e.NewStartsAt, e.NewEndsAt, e.NewLocation)
+	return q.Exec(ctx, `INSERT INTO program_exceptions(program_id,on_date,kind,new_starts_at,new_ends_at,new_location) VALUES(?,?,?,?,?,?) ON CONFLICT(program_id,on_date) DO UPDATE SET kind=excluded.kind,new_starts_at=excluded.new_starts_at,new_ends_at=excluded.new_ends_at,new_location=excluded.new_location`, e.ProgramID, e.OnDate, e.Kind, e.NewStartsAt, e.NewEndsAt, e.NewLocation)
 }
 func (q *Queries) DeleteProgramException(ctx context.Context, id, date string) error {
 	return q.Exec(ctx, `DELETE FROM program_exceptions WHERE program_id=? AND on_date=?`, id, date)
