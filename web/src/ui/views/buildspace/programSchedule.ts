@@ -1,3 +1,4 @@
+import { addDays, pad } from "../../../lib/calendar";
 import type { Program, ProgramException } from "../../../lib/contracts";
 
 /**
@@ -7,7 +8,6 @@ import type { Program, ProgramException } from "../../../lib/contracts";
 
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-const pad = (n: number) => String(n).padStart(2, "0");
 /** "18:30" → 1110. */
 export const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 /** "23:00" + 120 → "01:00" (wraps past midnight). */
@@ -19,12 +19,6 @@ export const addMinutes = (hhmm: string, minutes: number) => {
 export const clock = (hhmm: string) => {
   const h = Number(hhmm.slice(0, 2)), m = Number(hhmm.slice(3, 5));
   return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${pad(m)}` : ""} ${h < 12 ? "AM" : "PM"}`;
-};
-/** "2026-11-30" + 2 → "2026-12-02" (calendar days, no time zone involved). */
-export const addDays = (date: string, n: number) => {
-  const d = new Date(`${date}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
 };
 /** Sunday = 0, the same convention as the API (and Go's time.Weekday). */
 export const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();

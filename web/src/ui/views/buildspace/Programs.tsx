@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, fieldErrors } from "../../../lib/api/client";
 import { can } from "../../../lib/session";
 import { useApi } from "../../../lib/api/useApi";
+import { addDays } from "../../../lib/calendar";
 import { HUES, type Hue } from "../../../lib/colors";
 import type { CurrentUser, Program, ProgramTrack } from "../../../lib/contracts";
 import { fmtDate, fmtShort, plural } from "../../../lib/format";
@@ -20,7 +21,6 @@ import { RichTextView } from "../../richtext/RichTextView";
 import { plainText } from "../../richtext/plain";
 import {
   WEEKDAYS,
-  addDays,
   addMinutes,
   clock,
   laIso,
