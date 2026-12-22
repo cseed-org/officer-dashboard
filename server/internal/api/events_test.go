@@ -126,7 +126,7 @@ func TestOfficerWritesRecheckTheAccountAtCommit(t *testing.T) {
 	}
 	request := e.mustOK(e.post("/api/requests", purchase, e.officer())).str("request", "id")
 	design := e.mustOK(e.post("/api/design-requests", designBody(), e.officer())).str("request", "id")
-	body := map[string]any{"calendarKey": "internal", "title": "Sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"}
+	body := map[string]any{"calendarKey": "internal", "title": "Sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}}
 	meeting := e.mustOK(e.post("/api/orgcal/events", body, e.officer())).str("event", "id")
 	if request == "" || design == "" || meeting == "" {
 		t.Fatalf("request %q, design %q, meeting %q", request, design, meeting)
@@ -157,11 +157,14 @@ func TestOfficerWritesRecheckTheAccountAtCommit(t *testing.T) {
 		{"POST", "/api/design-requests/" + design + "/comments", map[string]any{"body": "Late"}},
 		{"POST", "/api/orgcal/events", body},
 		{"PATCH", "/api/orgcal/events/" + meeting, map[string]any{"title": "Late"}},
+		{"POST", "/api/orgcal/events/" + meeting + "/rsvp", map[string]any{"status": "accepted"}},
 		{"DELETE", "/api/orgcal/events/" + meeting, nil},
 	} {
 		e.exec(`UPDATE users SET active = 1 WHERE id = 'user-priya'`)
 		officer := e.officer()
 		r := changedAtCommit(t, e, `UPDATE users SET active = 0 WHERE id = 'user-priya'`, func() reply { return e.do(c.method, c.path, c.body, officer) })
-		expectStatus(t, c.method+" "+c.path, r, 403)
+		if expectStatus(t, c.method+" "+c.path, r, 403); !strings.Contains(string(r.Raw), "Account inactive") {
+			t.Errorf("%s %s: refused for another reason: %s", c.method, c.path, r.Raw)
+		}
 	}
 }
