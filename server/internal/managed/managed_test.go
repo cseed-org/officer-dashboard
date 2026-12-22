@@ -106,7 +106,7 @@ func TestRemoveAndUndo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Saved(DiscordBotToken) {
+	if _, _, ok, _ := d.Read(DiscordBotToken); ok {
 		t.Fatal("still saved after Remove")
 	}
 	if err := undo(); err != nil {
@@ -119,7 +119,7 @@ func TestRemoveAndUndo(t *testing.T) {
 	if err := undoWrite(); err != nil {
 		t.Fatal(err)
 	}
-	if d.Saved(DiscordBotToken) {
+	if _, _, ok, _ := d.Read(DiscordBotToken); ok {
 		t.Fatal("undo of a creating Write left the file")
 	}
 	if got := list(t, d.Path); len(got) != 0 {
