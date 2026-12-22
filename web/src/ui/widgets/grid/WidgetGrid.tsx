@@ -231,7 +231,8 @@ export default function WidgetGrid({ children, entering = false }: { children: (
       if (target) {
         resize(id, target);
         const control = (e.currentTarget as HTMLElement).classList;
-        focusAfter.current = `[data-widget="${CSS.escape(id)}"] .${control.item(control.length - 1)}`;
+        const tile = `[data-widget="${CSS.escape(id)}"]`, used = `.${control.item(control.length - 1)}`;
+        focusAfter.current = `${tile} ${used}, ${tile}:not(:has(${used})) .blk-handle`; // an edge may be gone at the new size
       }
       else setLive('No allowed size in that direction. Use the corner grip for other shapes.');
       return;
