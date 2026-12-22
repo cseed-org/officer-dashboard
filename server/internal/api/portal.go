@@ -883,7 +883,7 @@ func (c *Ctx) portalBuilderActivity() error {
 		a.Kind = r.Str("kind", validate.S{Req: true, Enum: []string{"weekly", "request", "absence"}}).V
 		a.Date = r.Str("date", validate.S{Req: true, Format: "date"}).V
 		a.Body = r.Str("body", validate.S{Req: true, Trim: true, Min: 1, Max: 10000}).V
-		a.Status = r.Str("status", validate.S{Req: true, Enum: []string{"open", "on-track", "needs-help"}}).V
+		a.Status = r.Str("status", validate.S{Req: true, Enum: activityStatuses(a.Kind)[1:]}).V
 	}); err != nil {
 		return err
 	}

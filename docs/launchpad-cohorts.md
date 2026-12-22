@@ -126,10 +126,10 @@ All officer endpoints live under `/api/buildspace-launchpad` and need officer ac
 
 | Method / path | Auth | Purpose |
 | --- | --- | --- |
-| `GET /api/buildspace-launchpad?cohort=<id>&archived=1` | officer | Register for one cohort (default: newest active), plus `cohorts`, `cohortId`, `accounts`, the mentor roster (`available`, `maxProjects`, `load`, `account`). Archived rows are included only with `archived=1`. |
+| `GET /api/buildspace-launchpad?cohort=<id>&archived=1` | officer | Register for one cohort (default: newest active), plus `cohorts`, `cohortId`, `accounts`, the mentor roster (`available`, `maxProjects`, `load`, `account`). Archived rows are included only with `archived=1`; a project's `builderCount` always counts archived builders, and a builder's `hasActivity` covers their whole history. |
 | `POST /cohorts` · `PATCH /cohorts/:id` · `DELETE /cohorts/:id` | `manage_launchpad` | Create; rename/dates/archive/restore; delete when empty. |
 | `POST /cohorts/:id/invites` | `manage_launchpad` | `{invites: [{email, name?}] (1–200), method: email\|link\|both}`. Returns `{accounts, links, skipped, emailConfigured}`. Re-inviting a pending email issues a new token. |
-| `POST /accounts/:id/resend` | `manage_launchpad` | New token and expiry; returns `{account, link?}`. |
+| `POST /accounts/:id/resend` | `manage_launchpad` | New token and expiry; returns `{account, link?, emailConfigured}`. |
 | `POST /accounts/:id/disable` · `/enable` | `manage_launchpad` | Ends sessions / restores access. |
 | `DELETE /accounts/:id` | `manage_launchpad` | Revokes a pending invite (invited only). |
 | `POST /mentors/:contactId/invite` | `manage_launchpad` | `{email?, method}`. Defaults to the contact's email. |
@@ -152,7 +152,7 @@ Portal endpoints (`/api/portal`, portal cookie):
 | `POST /api/portal/builder/onboarding` | builder, not onboarded, cohort active | See Onboarding. |
 | `PATCH /api/portal/builder/profile` | builder | Name, pronouns, designation, bio. |
 | `PATCH /api/portal/builder/project` | builder | Name, description, track, stage, links of their own project (not mentors). |
-| `POST /api/portal/builder/activity` | builder | `weekly` / `request` / `absence` for themselves; `visibility=team`. |
+| `POST /api/portal/builder/activity` | builder | `weekly` / `absence` (status on-track/needs-help) or `request` (status open) for themselves; `visibility=team`. |
 | `GET /api/portal/mentor` | mentor | Assigned non-archived projects with builders, visible activity, flags (no update this week, needs help, open requests), schedule. |
 | `POST /api/portal/mentor/activity` | mentor | `kind=mentor` on an assigned project, optional builder, status on-track/needs-help, visibility team/mentors. |
 

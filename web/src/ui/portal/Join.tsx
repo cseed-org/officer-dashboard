@@ -101,7 +101,9 @@ export function JoinPage() {
         : `You’re invited to ${preview.cohortName ?? "Launchpad"}`
       : reason
         ? "This invite can’t be used"
-        : "Checking your invite…";
+        : failure
+          ? "We couldn’t check this invite"
+          : "Checking your invite…";
   return (
     <PortalCard title={title}>
       <div data-join-state={!token ? "missing" : reason ? "error" : preview?.valid ? "valid" : "loading"} class="stack stack--tight">

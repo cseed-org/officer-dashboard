@@ -353,11 +353,12 @@ export function MemberPicker({ initial }: { initial: string | null }) {
             value={q}
             onInput={(e) => setQ(e.currentTarget.value)}
             onKeyDown={(e) => {
+              // Only the list closes, not the form around it.
+              if (e.key === "Escape" && results) { e.preventDefault(); setResults(null); }
               if (!results?.length) return;
               if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
               else if (e.key === "Enter") { e.preventDefault(); pick(results[active]!); }
-              else if (e.key === "Escape") setResults(null);
             }}
           />
         </label>
