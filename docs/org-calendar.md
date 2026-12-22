@@ -12,7 +12,7 @@ Someone with **Manage connections**, in the browser, navigates to `GET /api/sett
 This reuses the existing Google OAuth credentials, PKCE and AES-GCM token sealer, with
 separate user-bound state cookies and the full Calendar scope. Register
 `APP_URL/auth/org-google/callback` as an additional Google redirect URI. Status and
-disconnect (**Manage connections** only) retain local data and calendar IDs. Reconnecting the same account reuses
+disconnect (**Manage connections** only) retain local data, calendar IDs and Google's ID of the account (not its email or tokens). Reconnecting the same account reuses
 its calendars, except those deleted in Google, which it creates again; changing accounts creates four new calendars without deleting the old ones.
 The status response adds `needsReconnect` (the org refresh token was revoked: connect again)
 and `lastSyncError` (the last pass failed, a calendar is missing in Google, or a meeting is waiting to be sent again; null when healthy). Connect and disconnect

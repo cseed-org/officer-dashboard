@@ -172,11 +172,11 @@ func (c *Ctx) orgGoogleCallback() error {
 		if _, err := c.canManageConnections(q); err != nil {
 			return err
 		}
-		old, err := q.OrgGoogleAccount(c.Context())
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
+		old, err := q.OrgGoogleSubject(c.Context())
+		if err != nil {
 			return err
 		}
-		if err != nil || old.Subject != a.Subject {
+		if old != a.Subject {
 			if err = q.ResetOrgGoogle(c.Context()); err != nil {
 				return err
 			}

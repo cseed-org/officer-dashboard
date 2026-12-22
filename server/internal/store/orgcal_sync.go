@@ -16,15 +16,24 @@ type OrgGoogleAccount struct {
 
 func (q *Queries) OrgGoogleAccount(ctx context.Context) (*OrgGoogleAccount, error) {
 	var a OrgGoogleAccount
-	err := q.q.QueryRowContext(ctx, `SELECT subject,email,sealed_refresh,sealed_access,expires_at,connected_by,oauth_client_id FROM org_google_account WHERE id=1`).Scan(&a.Subject, &a.Email, &a.SealedRefresh, &a.SealedAccess, &a.ExpiresAt, &a.ConnectedBy, &a.ClientID)
+	err := q.q.QueryRowContext(ctx, `SELECT subject,email,sealed_refresh,sealed_access,expires_at,connected_by,oauth_client_id FROM org_google_account WHERE id=1 AND sealed_refresh<>''`).Scan(&a.Subject, &a.Email, &a.SealedRefresh, &a.SealedAccess, &a.ExpiresAt, &a.ConnectedBy, &a.ClientID)
 	return &a, notFound(err)
 }
 func (q *Queries) SaveOrgGoogleAccount(ctx context.Context, a OrgGoogleAccount) error {
 	_, err := q.q.ExecContext(ctx, `INSERT INTO org_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at,connected_by,oauth_client_id) VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subject=excluded.subject,email=excluded.email,sealed_refresh=excluded.sealed_refresh,sealed_access=excluded.sealed_access,expires_at=excluded.expires_at,connected_by=excluded.connected_by,oauth_client_id=excluded.oauth_client_id`, a.Subject, a.Email, a.SealedRefresh, a.SealedAccess, a.ExpiresAt, a.ConnectedBy, a.ClientID)
 	return err
 }
+
+// OrgGoogleSubject is Google's id of the account connected last, also after a disconnect ("": none).
+func (q *Queries) OrgGoogleSubject(ctx context.Context) (string, error) {
+	var subject string
+	err := q.q.QueryRowContext(ctx, `SELECT coalesce(max(subject),'') FROM org_google_account`).Scan(&subject)
+	return subject, err
+}
+
+// DisconnectOrgGoogle forgets the account except its id: connecting it again finds its calendars.
 func (q *Queries) DisconnectOrgGoogle(ctx context.Context) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM org_google_account; DELETE FROM org_cal_channels; DELETE FROM org_cal_old_channels;`)
+	_, err := q.q.ExecContext(ctx, `UPDATE org_google_account SET email='',sealed_refresh='',sealed_access='',expires_at=0,connected_by=NULL,oauth_client_id=NULL; DELETE FROM org_cal_channels; DELETE FROM org_cal_old_channels;`)
 	return err
 }
 func (q *Queries) ResetOrgGoogle(ctx context.Context) error {
