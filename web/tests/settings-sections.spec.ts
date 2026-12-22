@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DRIVE, mockAdvanced, type Access } from './advanced-fixtures';
+import { DRIVE, INTEGRATIONS, mockAdvanced, STEPS, type Access } from './advanced-fixtures';
 import { drawn, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
 /**
@@ -8,6 +8,8 @@ import { drawn, openSettings, settingsDialog, settingsPanel } from './settings-h
  */
 
 const mockSettings = (page: Page, access: Access, unfinished = false) => mockAdvanced(page, access, { unfinished, overrides: {
+  // A long word must not widen a phone's panel.
+  '/api/setup/status': { integrations: INTEGRATIONS.map((i) => (i.key === 'drive' ? { ...i, detail: 'A'.repeat(200) } : i)), steps: STEPS },
   '/api/settings/discord-messages': {
     messages: [
       { id: 'request.submitted', label: 'Purchase submitted', description: 'A purchase request is submitted.', destination: 'channel', enabled: false, sensitive: false, warning: '' },
