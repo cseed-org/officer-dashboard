@@ -35,10 +35,11 @@ type DesignRequest struct {
 
 const designCols = `id, title, type, formats, due_date, urgency, brief, refs, event_id, program, stage, requester_id, assignee_id, approved_by, approved_at, created_at, updated_at`
 
-func scanDesign(s interface{ Scan(...any) error }) (*DesignRequest, error) {
+// scanDesign reads what was selected before designCols, if anything, into first.
+func scanDesign(s interface{ Scan(...any) error }, first ...any) (*DesignRequest, error) {
 	var d DesignRequest
-	if err := s.Scan(&d.ID, &d.Title, &d.Type, &d.Formats, &d.DueDate, &d.Urgency, &d.Brief, &d.Refs, &d.EventID, &d.Program, &d.Stage,
-		&d.RequesterID, &d.AssigneeID, &d.ApprovedBy, &d.ApprovedAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
+	if err := s.Scan(append(first, &d.ID, &d.Title, &d.Type, &d.Formats, &d.DueDate, &d.Urgency, &d.Brief, &d.Refs, &d.EventID, &d.Program, &d.Stage,
+		&d.RequesterID, &d.AssigneeID, &d.ApprovedBy, &d.ApprovedAt, &d.CreatedAt, &d.UpdatedAt)...); err != nil {
 		return nil, err
 	}
 	return &d, nil
@@ -46,20 +47,7 @@ func scanDesign(s interface{ Scan(...any) error }) (*DesignRequest, error) {
 
 // DesignRequests returns every request, most recently updated first.
 func (q *Queries) DesignRequests(ctx context.Context) ([]DesignRequest, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+designCols+` FROM design_requests ORDER BY updated_at DESC, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []DesignRequest{}
-	for rows.Next() {
-		d, err := scanDesign(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *d)
-	}
-	return out, rows.Err()
+	return q.designRows(ctx, `ORDER BY updated_at DESC, id`)
 }
 
 // DesignRequestByID returns ErrNotFound for an unknown id.
@@ -85,21 +73,15 @@ func (q *Queries) DeleteDesignRequest(ctx context.Context, id string) error {
 	return q.Exec(ctx, `DELETE FROM design_requests WHERE id=?`, id)
 }
 
-// DesignCounts returns comment and file counts per request.
-func (q *Queries) DesignCounts(ctx context.Context, selected ...[]string) (comments, files map[string]int, err error) {
+// DesignCounts returns the comment and file counts of these requests.
+func (q *Queries) DesignCounts(ctx context.Context, ids []string) (comments, files map[string]int, err error) {
 	comments, files = map[string]int{}, map[string]int{}
-	where := ""
-	var args []any
-	if len(selected) > 0 {
-		if len(selected[0]) == 0 {
-			return comments, files, nil
-		}
-		where = ` WHERE request_id IN (SELECT value FROM json_each(?))`
-		args = []any{jsonList(selected[0])}
+	if len(ids) == 0 {
+		return comments, files, nil
 	}
-	queryArgs := append(append([]any{}, args...), args...)
-	rows, err := q.query(ctx, `SELECT request_id,count(*),0 FROM design_request_comments`+where+` GROUP BY request_id
- UNION ALL SELECT request_id,count(*),1 FROM design_request_files`+where+` GROUP BY request_id`, queryArgs...)
+	list := jsonList(ids)
+	rows, err := q.query(ctx, `SELECT request_id,count(*),0 FROM design_request_comments WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id
+ UNION ALL SELECT request_id,count(*),1 FROM design_request_files WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id`, list, list)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -218,12 +200,4 @@ func (q *Queries) DesignTeamIDs(ctx context.Context) ([]string, error) {
 		out = append(out, id)
 	}
 	return out, rows.Err()
-}
-
-// IsDesigner reports whether the user is active and on any team whose design switch is on.
-func (q *Queries) IsDesigner(ctx context.Context, userID string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM users u WHERE u.id = ? AND u.active = 1
- AND EXISTS(SELECT 1 FROM officer_subteams m JOIN team_permissions p ON p.subteam_id = m.subteam_id WHERE m.user_id = u.id AND p.permission = ?)`, userID, auth.HandlesDesign).Scan(&n)
-	return n > 0, err
 }

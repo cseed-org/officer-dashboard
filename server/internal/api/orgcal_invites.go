@@ -615,9 +615,30 @@ func orgEnded(e store.OrgEvent, now time.Time) bool {
 // orgOver is orgEnded for a new invitation: a rule with UNTIL or COUNT is over after its last
 // occurrence, wherever single ones were moved, and after the last date Google added (RDATE).
 func orgOver(e store.OrgEvent, now time.Time) bool {
+	for _, t := range orgListedDates(e, "RDATE") {
+		start, _ := orgStartInZone(e)
+		one := e
+		one.RRule, one.Recurrence = nil, nil
+		if !orgEnded(one, now.Add(start.Sub(t))) {
+			return false
+		}
+	}
+	if e.RRule != nil && e.StartsAt != nil && (strings.Contains(*e.RRule, "UNTIL=") || strings.Contains(*e.RRule, "COUNT=")) {
+		if start, err := orgStartInZone(e); err == nil {
+			if all := orgcal.Occurrences(start, *e.RRule, "", "9999"); len(all) > 0 {
+				e.RRule, now = nil, now.Add(start.Sub(all[len(all)-1])) // compare the first one
+			}
+		}
+	}
+	return orgEnded(e, now)
+}
+
+// orgListedDates returns the starts that e's RDATE (dates added in Google) or EXDATE lines name.
+func orgListedDates(e store.OrgEvent, property string) []time.Time {
+	out := []time.Time{}
 	for _, line := range e.Recurrence {
 		name, dates, _ := strings.Cut(line, ":")
-		if e.StartsAt == nil || !strings.HasPrefix(name, "RDATE") {
+		if e.StartsAt == nil || !strings.HasPrefix(name, property) {
 			continue
 		}
 		start, err := orgStartInZone(e)
@@ -630,26 +651,94 @@ func orgOver(e store.OrgEvent, now time.Time) bool {
 				loc = z
 			}
 		}
-		one := e
-		one.RRule, one.Recurrence = nil, nil
 		for _, date := range strings.Split(dates, ",") {
 			t, err := time.Parse("20060102T150405Z", date)
 			if err != nil {
 				t, err = time.ParseInLocation("20060102T150405"[:min(len(date), 15)], date, loc)
 			}
-			if err == nil && !orgEnded(one, now.Add(start.Sub(t))) {
-				return false
+			if err == nil && len(date) == 8 && property == "EXDATE" { // the series' own time that day
+				t = time.Date(t.Year(), t.Month(), t.Day(), start.Hour(), start.Minute(), start.Second(), 0, start.Location())
+			}
+			if err == nil {
+				out = append(out, t)
 			}
 		}
 	}
-	if e.RRule != nil && e.StartsAt != nil && (strings.Contains(*e.RRule, "UNTIL=") || strings.Contains(*e.RRule, "COUNT=")) {
-		if start, err := orgStartInZone(e); err == nil {
-			if all := orgcal.Occurrences(start, *e.RRule, "", "9999"); len(all) > 0 {
-				e.RRule, now = nil, now.Add(start.Sub(all[len(all)-1])) // compare the first one
+	return out
+}
+
+// orgRepeats: e has a rule or added dates.
+func orgRepeats(e store.OrgEvent) bool {
+	return e.StartsAt != nil && (e.RRule != nil || len(orgListedDates(e, "RDATE")) > 0)
+}
+
+// orgKeepDates keeps the dates added (RDATE) and removed (EXDATE) in Google through an edit of the
+// series; when the regular dates move they move with them (orgcal.MoveDates).
+func orgKeepDates(e *store.OrgEvent, before store.OrgEvent, ruleSent bool) {
+	if len(e.Recurrence) == 0 || before.StartsAt == nil {
+		return
+	}
+	if e.StartsAt == nil || e.Kind == "deadline" { // neither can repeat
+		e.Recurrence = nil
+		return
+	}
+	from, err := orgStartInZone(before)
+	to, err2 := orgStartInZone(*e)
+	moved := !from.Equal(to) || e.AllDay != before.AllDay
+	if err != nil || err2 != nil || !ruleSent && !moved {
+		return
+	}
+	lines := []string{}
+	if e.RRule != nil {
+		lines = append(lines, *e.RRule)
+	}
+	for _, line := range e.Recurrence {
+		date := strings.HasPrefix(line, "RDATE") || strings.HasPrefix(line, "EXDATE")
+		if strings.HasPrefix(line, "RRULE") || moved && date {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	e.Recurrence = lines
+	if !moved {
+		return
+	}
+	was, now := "", ""
+	if before.RRule != nil {
+		was = *before.RRule
+	}
+	if e.RRule != nil {
+		now = *e.RRule
+	}
+	added, removed := orgListedDates(before, "RDATE"), orgListedDates(before, "EXDATE")
+	name, layout := ";TZID="+to.Location().String(), "20060102T150405"
+	if e.AllDay {
+		name, layout = ";VALUE=DATE", "20060102"
+		removed = slices.DeleteFunc(removed, func(t time.Time) bool { // at another time it excluded nothing
+			return t.In(from.Location()).Format("1504") != from.Format("1504") && !slices.ContainsFunc(added, t.Equal)
+		})
+		midnight := func(t time.Time) time.Time {
+			y, m, d := t.In(from.Location()).Date()
+			return time.Date(y, m, d, 0, 0, 0, 0, from.Location())
+		}
+		for _, dates := range [][]time.Time{added, removed} {
+			for i, t := range dates {
+				dates[i] = midnight(t)
 			}
 		}
+		from = midnight(from)
 	}
-	return orgEnded(e, now)
+	added, removed = orgcal.MoveDates(from, to, was, now, added, removed)
+	for i, dates := range [][]time.Time{added, removed} {
+		if len(dates) == 0 {
+			continue
+		}
+		text := []string{}
+		for _, t := range dates {
+			text = append(text, t.Format(layout))
+		}
+		e.Recurrence = append(e.Recurrence, []string{"RDATE", "EXDATE"}[i]+name+":"+strings.Join(text, ","))
+	}
 }
 
 // orgStatusChanged reports whether two answer maps differ.

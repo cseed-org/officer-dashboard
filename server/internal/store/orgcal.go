@@ -155,9 +155,10 @@ func (q *Queries) OrgEvents(ctx context.Context) ([]OrgEvent, error) {
 }
 
 // OrgEventsNear is OrgEvents without the single events well outside from..to (dates). The two
-// days around them cover every time zone; series and programs are all returned.
+// days around them cover every time zone; series, those with only added dates included, and
+// programs are all returned.
 func (q *Queries) OrgEventsNear(ctx context.Context, from, to string) ([]OrgEvent, error) {
-	return q.orgEvents(ctx, `deleted_at IS NULL AND (rrule IS NOT NULL OR source_kind='program'
+	return q.orgEvents(ctx, `deleted_at IS NULL AND (rrule IS NOT NULL OR recurrence LIKE '%RDATE%' OR source_kind='program'
  OR (substr(coalesce(starts_at,tentative_from),1,10)<=date(?,'+2 days') AND substr(coalesce(ends_at,tentative_to),1,10)>=date(?,'-2 days')))`, to, from)
 }
 

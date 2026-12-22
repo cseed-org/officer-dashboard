@@ -169,15 +169,7 @@ func (c *Ctx) jsonBody(fn func(r *validate.Reader)) error {
 	if err != nil {
 		return err
 	}
-	if len(strings.TrimSpace(string(raw))) == 0 || !json.Valid(raw) {
-		return badRequest("Expected a JSON body")
-	}
-	r := validate.FromJSON(raw)
-	fn(r)
-	if r.Issues.Any() {
-		return validationError(r.Issues)
-	}
-	return nil
+	return c.jsonBodyFrom(raw, fn)
 }
 
 func readBody(c *Ctx, max int64) ([]byte, error) {

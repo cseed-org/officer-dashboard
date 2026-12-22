@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, devSignIn, discordId } from './helpers';
+import { devLogin, devSignIn, discordId, keepDesignDraft } from './helpers';
 import { drawn, focusAtOnce } from './settings-helpers';
 
 /**
@@ -230,8 +230,10 @@ test('an invitee who leaves at each step resumes there in a new browser, long af
   };
 
   // Step 1, nothing saved yet: Save and finish later signs out, and the return starts at step 1.
+  const draft = await keepDesignDraft(page);
   await page.locator('[data-finish-later]').click();
   await expect(page).toHaveURL(/\/login/);
+  expect(await draft()).toBeNull();
   await returns(1);
   await devSignIn(page, { discord: id });
   await stage(page, 1);

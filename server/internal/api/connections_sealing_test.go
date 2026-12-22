@@ -25,7 +25,7 @@ func sealTokens(t *testing.T, ce *connEnv, sl *calendar.Sealer, clientID *string
 	access := sl.Seal("user-access")
 	expires := ce.clock.UnixMilli() + 3_600_000
 	if err := ce.db.Write(ctx, func(q *store.Queries) error {
-		if err := saveGoogleToken(ctx, q, store.GoogleToken{UserID: "user-priya", SealedRefresh: sl.Seal("user-refresh"), SealedAccess: &access, AccessExpires: &expires, ConnectedAt: 1, ClientID: clientID}); err != nil {
+		if err := saveGoogleToken(ctx, q, store.GoogleToken{UserID: "user-priya", AccountSub: strPtr("user-sub"), SealedRefresh: sl.Seal("user-refresh"), SealedAccess: &access, AccessExpires: &expires, ConnectedAt: 1, ClientID: clientID}); err != nil {
 			return err
 		}
 		return q.SaveOrgGoogleAccount(ctx, store.OrgGoogleAccount{Subject: "org", Email: "org@example.org", SealedRefresh: sl.Seal("org-refresh"), SealedAccess: sl.Seal("org-access"), ExpiresAt: expires, ClientID: clientID})

@@ -13,6 +13,7 @@ import {
   type LookupsResponse,
 } from '../../lib/contracts';
 import { TYPE_LABEL } from '../../lib/design';
+import { designDraftKey } from '../../lib/drafts';
 import { bytes, eventMillis, fmtEventDate, plural } from '../../lib/format';
 import { DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
 import { Fold, Folds } from '../components/Fold';
@@ -36,7 +37,6 @@ interface FormState {
 }
 
 const PROGRAM = '__program';
-const DRAFT_KEY = 'cseed-design-draft';
 const FRIENDLY: Record<string, string> = {
   title: 'Give the request a short title.',
   brief: 'Describe what you need: the message, the audience and anything that must appear.',
@@ -80,8 +80,8 @@ function changes(from: FormState, body: DesignRequestCreateRequest): DesignReque
 
 const readDraft = (userId: string): FormState | null => {
   try {
-    sessionStorage.removeItem(DRAFT_KEY);
-    const raw = sessionStorage.getItem(`${DRAFT_KEY}:${userId}`);
+    sessionStorage.removeItem('cseed-design-draft'); // an older version's, for whoever signs in
+    const raw = sessionStorage.getItem(designDraftKey(userId));
     return raw ? { ...empty, ...(JSON.parse(raw) as Partial<FormState>) } : null;
   } catch {
     return null;
@@ -89,8 +89,8 @@ const readDraft = (userId: string): FormState | null => {
 };
 const writeDraft = (userId: string, f: FormState | null) => {
   try {
-    if (f) sessionStorage.setItem(`${DRAFT_KEY}:${userId}`, JSON.stringify(f));
-    else sessionStorage.removeItem(`${DRAFT_KEY}:${userId}`);
+    if (f) sessionStorage.setItem(designDraftKey(userId), JSON.stringify(f));
+    else sessionStorage.removeItem(designDraftKey(userId));
   } catch {
     /* storage blocked: the form state still lives in memory */
   }
@@ -289,7 +289,7 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
             High urgency: the date cannot move
           </label>
           <Field id="dr-brief" label="Brief" error={errors.brief} hint="The message, the audience, and anything that must appear (date, place, QR code, sponsors).">
-            <RichText handle="menu" {...describe('dr-brief', errors.brief, true)} value={f.brief} maxLength={4000} onChange={(v) => set('brief', v)} onAdopt={(v) => setClean((c) => ({ ...c, brief: v }))} presence={briefLive} />
+            <RichText {...describe('dr-brief', errors.brief, true)} value={f.brief} maxLength={4000} onChange={(v) => set('brief', v)} onAdopt={(v) => setClean((c) => ({ ...c, brief: v }))} presence={briefLive} />
           </Field>
           <Folds>
             <Fold id="fold-refs" title="References and files" summary={folded || 'None yet'} openOn={inFold ? errors : null}>

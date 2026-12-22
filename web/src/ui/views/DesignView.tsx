@@ -26,7 +26,7 @@ import {
 } from '../../lib/design';
 import { shortDay } from '../../lib/calendar';
 import { plural, todayPacific } from '../../lib/format';
-import { setParams, useSearch } from '../../lib/nav';
+import { plainClick, setParams, useSearch } from '../../lib/nav';
 import { recordAt } from '../../lib/records';
 import { Drawer } from '../components/Drawer';
 import { Icon } from '../components/Icon';
@@ -126,7 +126,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
   useEffect(() => {
     const button = document.querySelector<HTMLAnchorElement>('[data-new-design]');
     const onNew = (e: MouseEvent) => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!plainClick(e)) return;
       e.preventDefault();
       setParams({ ...PANELS, new: 1 });
     };

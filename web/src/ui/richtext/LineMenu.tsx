@@ -6,10 +6,10 @@ export interface LineActions {
   up: boolean;
   down: boolean;
   kinds: SlashItem[];
-  run: (what: 'up' | 'down' | 'duplicate' | 'delete' | SlashItem) => void;
+  run: (what: 'add' | 'up' | 'down' | 'duplicate' | 'delete' | SlashItem) => void;
 }
 
-/** The line handle's menu: move, duplicate, delete, then what the line can turn into. */
+/** The line handle's menu: add below, move, duplicate, delete, then what the line can turn into. */
 export function LineMenu({ handle, actions, onClose }: { handle: HTMLElement; actions: LineActions; onClose: (refocus: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<Record<string, string>>({ opacity: '0' });
@@ -72,6 +72,7 @@ export function LineMenu({ handle, actions, onClose }: { handle: HTMLElement; ac
   );
   return (
     <div class="rt-line-menu" role="menu" aria-label="Line options" ref={ref} style={place} onKeyDown={onKey}>
+      {item('Add a line below', () => actions.run('add'), 'plus')}
       {actions.up && item('Move up', () => actions.run('up'), 'arrow-up', 'Alt ↑')}
       {actions.down && item('Move down', () => actions.run('down'), 'arrow-down', 'Alt ↓')}
       {item('Duplicate', () => actions.run('duplicate'), 'copy')}

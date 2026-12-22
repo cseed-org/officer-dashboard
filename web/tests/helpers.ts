@@ -193,6 +193,13 @@ export async function fillWhen(editor: Locator, date: string, starts: string, en
 /** Open record pop-ups at the side (the remembered choice), before any page script runs. */
 export const popupsAtSide = (page: Page) => page.addInitScript(() => localStorage.setItem('cseed-record-view', 'side'));
 
+/** A design request draft kept in this tab for the signed-in person; the result reads it back. */
+export async function keepDesignDraft(page: Page) {
+  const key = `cseed-design-draft:${(await (await page.request.get('/api/me')).json()).user.id}`;
+  await page.evaluate((k) => sessionStorage.setItem(k, '{"title":"Kept"}'), key);
+  return () => page.evaluate((k) => sessionStorage.getItem(k), key);
+}
+
 /** A row of "Upcoming events" on the Design page. */
 export const railRow = (page: Page, eventId: string) => page.locator('[data-rail] tbody tr', { has: page.locator(`[data-rail-event="${eventId}"]`) });
 /** Pick from that row's ⋯ menu. */

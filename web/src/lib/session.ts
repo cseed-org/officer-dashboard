@@ -202,17 +202,6 @@ export function postSignOut() {
   f.submit();
 }
 
-/** Where External Contacts keeps a new contact set aside with Keep draft, in this tab only. */
-export const contactDraftKey = (userId: string) => `cseed-contact-draft:${userId}`;
-/** On sign-out: the tab may be someone else's next. */
-export function forgetContactDraft(userId: string) {
-  try {
-    sessionStorage.removeItem(contactDraftKey(userId));
-  } catch {
-    /* storage blocked: nothing was kept */
-  }
-}
-
 export const initials = (name: string) =>
   name
     .split(/\s+/)

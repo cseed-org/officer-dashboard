@@ -140,7 +140,7 @@ func (c *Ctx) orgEvents() error {
 				master = e.InboundGoogleID // overrides from the org account's own calendar
 			}
 			// A series an older version stored without a start lists as its date range only.
-			if master != nil && e.RRule != nil && e.StartsAt != nil {
+			if master != nil && orgRepeats(e) {
 				overrides, err := c.S.db.Read().OrgOverrides(c.Context(), e.CalendarKey, *master)
 				if err != nil {
 					return err
@@ -165,7 +165,7 @@ func (c *Ctx) orgEvents() error {
 					items = keep
 					if g.Status != "cancelled" {
 						v := e
-						v.RRule = nil
+						v.RRule, v.Recurrence = nil, nil
 						v.Title = g.Summary
 						v.Location = g.Location
 						v.Description = g.Description
@@ -508,25 +508,22 @@ func (c *Ctx) orgEventWrite() error {
 			return q.SetOrgEventDone(ctx, *e)
 		}
 		before := orgSnapshot(*e)
-		oldRule := ""
-		if e.RRule != nil {
-			oldRule = *e.RRule
-		}
 		if err := json.Unmarshal(raw, e); err != nil {
 			return badRequest("Invalid field type")
 		}
 		if e.Kind != "deadline" {
 			e.Done = false
 		}
-		if fields["rrule"] != nil {
+		if e.RRule == nil && before.RRule != nil {
 			e.Recurrence = nil
 		}
 		if fields["startsAt"] != nil && fields["allDay"] == nil && e.StartsAt != nil {
 			e.AllDay = orgDate(*e.StartsAt)
 		}
-		if !create && !moveSeries && before.RRule != nil && e.RRule != nil && before.StartsAt != nil && (fields["startsAt"] != nil || fields["endsAt"] != nil) {
+		if !create && !moveSeries && orgRepeats(before) && orgRepeats(*e) && (fields["startsAt"] != nil || fields["endsAt"] != nil) {
 			keepSeriesDate(e, before, fields["startsAt"] == nil)
 		}
+		orgKeepDates(e, before, fields["rrule"] != nil)
 		// Meetings people make invite their guests by default (#188). Service tokens and
 		// MCP agents (D-6) send invites only when the request sets sendInvites itself.
 		agent := c.Token != nil || c.Agent != ""
@@ -541,7 +538,7 @@ func (c *Ctx) orgEventWrite() error {
 		}
 		// A calendarKey change (Internal ⇄ External) moves the meeting in Google too
 		// (events.move, in the drain); validateOrgEvent refuses the locked calendars.
-		checkRule := create || (fields["rrule"] != nil && e.RRule != nil && *e.RRule != oldRule)
+		checkRule := create || (fields["rrule"] != nil && e.RRule != nil && (before.RRule == nil || *e.RRule != *before.RRule))
 		// A moved start must still fall on a manual rule's BYDAY; pulled rules outside the subset are kept.
 		if !checkRule && fields["startsAt"] != nil && e.RRule != nil && validateOrgRecurrence(*e.RRule, nil) == nil {
 			checkRule = true
@@ -724,7 +721,7 @@ func orgStartInZone(e store.OrgEvent) (time.Time, error) {
 // withSeries fills the recurring master's DTSTART/DTEND for the response.
 func withSeries(e store.OrgEvent) store.OrgEvent {
 	e.SeriesStartsAt, e.SeriesEndsAt = nil, nil
-	if e.RRule != nil && e.StartsAt != nil {
+	if orgRepeats(e) {
 		e.SeriesStartsAt, e.SeriesEndsAt = clonePtr(e.StartsAt), clonePtr(e.EndsAt)
 	}
 	return e

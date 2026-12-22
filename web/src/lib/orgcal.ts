@@ -327,7 +327,7 @@ export function buildRepeat(repeat: Repeat, until: string, previous?: string | n
 
 /** One line for the detail card: "Weekly until Dec 31". */
 export function repeatText(rule: string | null | undefined, start?: string | null): string | null {
-  if (!rule) return null;
+  if (!rule) return start ? 'Repeats' : null; // by added dates alone
   const { repeat, until } = parseRepeat(rule, start);
   if (repeat === 'none') return null;
   const label = repeat === 'custom' ? 'Repeats' : REPEAT_LABEL[repeat];

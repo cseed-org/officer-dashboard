@@ -69,7 +69,17 @@ those days) and at most one of `UNTIL=YYYYMMDD[THHMMSSZ]` or `COUNT=1..500`. Biw
 without that day (for example the 31st) are skipped. Occurrences keep their local time across
 DST in the meeting timezone (America/Los_Angeles). Other parts return 400. The rule is pushed
 to Google unchanged. Pulled Google daily/weekly/monthly/yearly rules (including WKST),
-exclusions and instance overrides are retained and expanded locally.
+exclusions, added dates (`RDATE`) and instance overrides are retained and expanded locally.
+Added and removed dates (`EXDATE`) stay when the dashboard changes how a series repeats. When it
+moves the series, they move by the days the regular dates move (Tuesday to Wednesday: one), in
+local time. When there is no one such shift of up to two weeks (monthly from the 28th to the 2nd,
+weekly to monthly), they stay on their day: a removed meeting can then be on again, but no other
+meeting is cancelled. The new first date stays on, unless it or the old first date was removed.
+Taking the rule away (`rrule:null`) drops them; an event that repeats by added dates alone keeps
+them.
+An event can also repeat by added dates alone: `rrule` is then null, `seriesStartsAt` is set.
+Nobody is invited because of an added date: once the last regular date is over, a roster change
+sends nothing, and an officer adds a new team member by hand.
 
 Listed occurrences of a recurring meeting share the series id and carry their own
 `startsAt`/`endsAt` plus the master's `seriesStartsAt`/`seriesEndsAt` (null when not
@@ -342,7 +352,9 @@ calendar" cases in `tests/unit.spec.ts`. Screenshots at v1.1.1:
 Before 0.21 each officer could connect their own Google Calendar, or get `.ics` emails, and
 the dashboard copied every club Event into it. 0.21 replaces both with invitations from the
 org account. At startup and hourly the server revokes each stored personal grant at Google,
-deletes it and audits `calendar.google_retired` (`{accountEmail, revoked}`). A revoke that
+deletes it and audits `calendar.google_retired` (`{accountEmail, revoked}`). When the club
+calendar or Drive uses the same Google account, or the grant's account is unknown, it is only
+deleted (`accessKept: true`): a revoke would end their access too. A revoke that
 fails is retried hourly and the grant is deleted anyway after a week. Nothing is deleted from
 anyone's calendar and no cancellations are sent, so **people who used the old sync may see
 upcoming Events twice until those dates pass** (the old copy, and the invitation). They can
@@ -375,7 +387,8 @@ guests' calendars. The destination CSEED calendar organizes the copy, which keep
 org event's guests and their answers. Its description lists who is
 going (External meetings included, since only the officer sees the copy). A recurring
 series is one copy; each occurrence moved in Google or by a program exception gets its own
-copy and is excluded from the series, and cancelled ones are excluded. Copies are written
+copy and is excluded from the series, and cancelled ones are excluded. Dates added in Google
+(`RDATE`) are in it, and it is updated until the last of them is over. Copies are written
 only when their content or answers change, at most 60 writes a pass, and never during a
 quota holdback. They are deleted when the officer is uninvited, the event is deleted or
 the officer switches back to invites; offboarding leaves them until the calendar is

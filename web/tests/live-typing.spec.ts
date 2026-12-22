@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { __test } from '../src/lib/live';
-import { devLogin, editEvent, isPhone, makeEvent, officer, openDialog, watchErrors } from './helpers';
+import { create, remove } from './design-helpers';
+import { devLogin, devSignIn, editEvent, isPhone, makeEvent, officer, openDialog, watchErrors } from './helpers';
 
 /**
  * The Notion-style editor in a real browser, and live typing between two officers in two
@@ -18,6 +19,15 @@ async function newContact(page: Page) {
   const r = await page.request.post('/api/contacts', { data: { name: `Live typing ${tag()}`, type: 'speaker' } });
   expect(r.ok(), `create contact → ${r.status()}`).toBe(true);
   return (await r.json()).contact as { id: string };
+}
+
+/** The saves this page tells peers about, from now on. */
+function savesSent(page: Page) {
+  const saves: unknown[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/live' && r.postDataJSON()?.saved) saves.push(r.postDataJSON());
+  });
+  return saves;
 }
 
 async function openContactEditor(page: Page) {
@@ -486,10 +496,7 @@ test('a failed save tells no one; a peer takes the text only once the write succ
     }
     const bNotes = editorIn(openDialog(b.page), 'General notes');
     await expect(bNotes).toHaveAttribute('contenteditable', 'true');
-    const saves: unknown[] = [];
-    a.page.on('request', (r) => {
-      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/live' && r.postDataJSON()?.saved) saves.push(r.postDataJSON());
-    });
+    const saves = savesSent(a.page);
     const aNotes = editorIn(openDialog(a.page), 'General notes');
     await expect(aNotes).toHaveAttribute('contenteditable', 'true');
     await aNotes.click();
@@ -501,7 +508,10 @@ test('a failed save tells no one; a peer takes the text only once the write succ
     await a.page.route(contactUrl, (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }) : r.continue()));
     await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
     await expect(openDialog(a.page).locator('.drawer-foot [role=alert]')).toBeVisible();
-    await a.page.waitForTimeout(1000);
+    // What A types next reaches B after anything the save announced.
+    await aNotes.press('End');
+    await a.page.keyboard.type(', no nuts');
+    await expect(openDialog(b.page).locator('.rt-peer-draft')).toContainText('Vegetarian, no nuts');
     expect(saves).toEqual([]);
     await expect(bNotes).toHaveText('');
     await expect(openDialog(b.page).getByText(/saved changes/)).toHaveCount(0);
@@ -511,7 +521,7 @@ test('a failed save tells no one; a peer takes the text only once the write succ
     await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
     await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
     await expect.poll(() => saves.length).toBe(1);
-    await expect(bNotes).toHaveText('Vegetarian');
+    await expect(bNotes).toHaveText('Vegetarian, no nuts');
     await expect(openDialog(b.page).getByText(/Updated with .+ saved changes\./)).toBeVisible();
   } finally {
     await a.page.request.delete(`/api/contacts/${c.id}`);
@@ -540,9 +550,16 @@ test('create-only fields show who is typing, but saving one never asks or replac
     await b.page.keyboard.type('Called; she prefers mornings');
     await expect(openDialog(b.page).locator('[data-rt-peers]')).toContainText('You are both editing');
 
+    const saves = savesSent(a.page);
     await openDialog(a.page).getByRole('button', { name: 'Save outreach' }).click();
     await expect(a.page.getByRole('status').filter({ hasText: 'Outreach logged.' })).toBeAttached();
-    await b.page.waitForTimeout(1000);
+    // A's next draft reaches B after anything the save announced.
+    await openDialog(a.page).getByRole('button', { name: 'Log outreach' }).click();
+    await expect(aNote).toHaveText('');
+    await aNote.click();
+    await a.page.keyboard.type('Second call');
+    await expect(openDialog(b.page).locator('.rt-peer-draft')).toContainText('Second call');
+    expect(saves).toEqual([]);
     await expect(openDialog(b.page)).not.toContainText('saved a newer version');
     await expect(bNote).toHaveText('Called; she prefers mornings');
     await openDialog(b.page).getByRole('button', { name: 'Save outreach' }).click();
@@ -768,6 +785,47 @@ test('the line handle: a menu to move, copy, change or delete a line, and Alt+ar
   } finally {
     await page.request.delete(`/api/events/${ev.id}`);
   }
+});
+
+test('comments, meeting notes and the portal have the line menu, whole on the screen; a locked field has none', { tag: ['@phone', '@tablet'] }, async ({ page }) => {
+  const addBelow = async (field: ReturnType<Page['locator']>) => {
+    await expect(field).toHaveAttribute('contenteditable', 'true');
+    await field.click();
+    await page.keyboard.type('First line');
+    await page.keyboard.press('Tab');
+    const handle = field.locator('..').getByRole('button', { name: 'Line options' });
+    await expect(handle).toBeFocused();
+    await handle.press('Enter');
+    const menu = page.getByRole('menu', { name: 'Line options' });
+    const add = menu.getByRole('menuitem', { name: 'Add a line below' });
+    await expect(add).toBeFocused();
+    for (const item of [add, menu.getByRole('menuitem', { name: 'Delete' })]) await expect(item).toBeInViewport({ ratio: 1 });
+    await add.press('Enter');
+    await page.getByRole('listbox', { name: 'Turn into' }).getByRole('option', { name: /^Heading 2/ }).click();
+    await page.keyboard.type('Below');
+    await expect(field.locator('h2')).toHaveText('Below');
+    return handle;
+  };
+  await devLogin(page, 'coordinator');
+  const id = await create(page, `Line menu ${tag()}`);
+  try {
+    await page.goto(`/design?id=${id}`);
+    const handle = await addBelow(openDialog(page).getByRole('textbox', { name: 'Add a comment' }));
+    let post!: () => void;
+    const held = new Promise<void>((r) => (post = r));
+    await page.route('**/comments', async (route) => (await held, route.continue()));
+    await openDialog(page).getByRole('button', { name: 'Post comment' }).click();
+    await expect(openDialog(page).getByRole('button', { name: 'Posting…' })).toBeVisible();
+    await expect(handle).toHaveCount(0);
+    post();
+    await expect(handle).toHaveCount(1);
+  } finally {
+    await remove(page, id);
+  }
+  await page.goto('/calendar?new=2027-03-10T14:00');
+  await addBelow(openDialog(page).getByRole('textbox', { name: 'Description' }));
+  await devSignIn(page, { as: 'builder' }, '/launchpad');
+  await addBelow(page.locator('[data-entry-form="weekly"]').getByRole('textbox', { name: 'Your update' }));
 });
 
 test('the line menu follows its handle when the form scrolls or the window changes, and closes once the handle is out of view', { tag: ['@phone', '@tablet'] }, async ({ page }) => {

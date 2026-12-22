@@ -73,7 +73,7 @@ export interface Saved {
 
 type Wire = { record?: string; conn?: string; user?: LiveUser; field?: string; editing?: boolean; text?: string; saved?: boolean };
 
-export const TYPING_MS = 300;
+const TYPING_MS = 300;
 const HEARTBEAT_GRACE = 70_000;
 const POST_TIMEOUT = 5_000;
 const IDLE_CLOSE = 10_000;

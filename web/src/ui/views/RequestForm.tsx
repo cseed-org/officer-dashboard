@@ -282,7 +282,7 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
             </Field>
           </div>
           <Field id="rq-why" label="Justification" error={errors.justification} hint="Who it's for, how many people, and why this vendor.">
-            <RichText handle="menu" {...describe('rq-why', errors.justification, true)} value={f.justification} maxLength={4000} onChange={(v) => set('justification', v)} />
+            <RichText {...describe('rq-why', errors.justification, true)} value={f.justification} maxLength={4000} onChange={(v) => set('justification', v)} />
           </Field>
           <Field
             id="rq-files"

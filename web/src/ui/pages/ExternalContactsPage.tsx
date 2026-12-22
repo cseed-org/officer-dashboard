@@ -11,7 +11,7 @@ import { DataTable, PageActions, Tabs, type Column } from "../components/kit";
 import { EmailInUse } from "../components/EmailInUse";
 import { Icon } from "../components/Icon";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
-import { contactDraftKey } from "../../lib/session";
+import { contactDraftKey } from "../../lib/drafts";
 import { holdHistory, navigate, setParams, useSearch } from "../../lib/nav";
 import type { Hue } from "../../lib/colors";
 import { safeUrl, fmtDate, fmtShort, fmtDateTime, fmtEventDate, eventIsPast, todayPacific } from "../../lib/format";
@@ -447,7 +447,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       </Folds>
       <label class="field">
         <span class="field-label">General notes</span>
-        <RichText handle="menu" maxLength={10000} value={draft.notes} base={contact?.notes} onChange={(notes) => setDraft((d) => ({ ...d, notes }))} onAdopt={(notes) => setContact((c) => c && { ...c, notes })} presence={notesLive} />
+        <RichText maxLength={10000} value={draft.notes} base={contact?.notes} onChange={(notes) => setDraft((d) => ({ ...d, notes }))} onAdopt={(notes) => setContact((c) => c && { ...c, notes })} presence={notesLive} />
       </label>
       {!adding && contact && (
         <div class="danger-zone action-row" data-contact-manage>

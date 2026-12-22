@@ -56,7 +56,7 @@ export function MeetingForm({
       const v = (el.type === 'checkbox' ? el.checked : el.value) as Draft[K];
       setD((x) => ({ ...x, [k]: v }));
     };
-  const recurring = event?.rrule != null;
+  const recurring = event?.seriesStartsAt != null;
   const seriesDate = recurring && base.mode === 'fixed' ? base.date : null;
   // A repeating meeting's first date only changes through the explicit Move series start action.
   const [moveStart, setMoveStart] = useState(false);

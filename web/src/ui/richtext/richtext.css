@@ -55,13 +55,6 @@
 .ProseMirror-hideselection *::selection {background:transparent;}
 .ProseMirror-hideselection {caret-color:transparent;}
 
-/* Hover handle: drag to move a block, click to add one below. Pointer devices only. */
-.rt-handle {position:absolute;left:-22px;top:0;display:flex;opacity:0;transition:opacity var(--motion);pointer-events:none;}
-.rt-handle.is-on {opacity:1;pointer-events:auto;}
-.rt-grip {display:block;user-select:none;width:18px;height:24px;padding:0;border:0;border-radius:3px;background:none;color:var(--muted);font-size:14px;line-height:24px;cursor:grab;}
-.rt-grip:hover {background:var(--hover);color:var(--text);}
-@media (hover:none) {.rt-handle {display:none;}}
-
 /* The tidy handle (handle="menu", lines.ts): a grip in the margin, level with the line's first
    row, that never moves the text. */
 .rt-line {position:absolute;left:-18px;top:0;display:grid;place-items:center;width:16px;height:21px;padding:0;border:0;border-radius:4px;background:none;color:var(--control);cursor:grab;touch-action:none;opacity:0;transition:opacity var(--dur-1) ease, background-color var(--dur-1) ease;}
@@ -116,4 +109,3 @@
 .rt-conflict {display:grid;gap:8px;}
 .rt-conflict p {margin:0;}
 .rt-count.is-over {color:var(--negative);}
-@media (prefers-reduced-motion:reduce) {.rt-handle {transition:none;}}
