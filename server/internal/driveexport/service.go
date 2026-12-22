@@ -259,7 +259,7 @@ type pendingFile struct {
 func stateKey(d *files.Drive, key string) string { return "Drive/" + d.RootID() + "/" + key }
 func digest(body []byte) string                  { return fmt.Sprintf("%x", sha256.Sum256(body)) }
 
-var coverExtensions = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/heic": "heic"}
+var coverExtensions = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 
 // Render using the last successful export time first. A changed document gets a
 // fresh time and hash; unchanged bytes keep their time and cause no upload.
