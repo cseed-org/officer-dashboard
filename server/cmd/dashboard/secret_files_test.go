@@ -8,6 +8,12 @@ import (
 	"testing"
 )
 
+// fileSettings is resolveSettings without the warnings.
+func fileSettings(getenv func(string) string) (func(string) string, error) {
+	resolved, _, err := resolveSettings(getenv)
+	return resolved, err
+}
+
 func TestSystemdServeResolvesFileSecrets(t *testing.T) {
 	dir := t.TempDir()
 	secret := filepath.Join(dir, "oauth-secret")

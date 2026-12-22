@@ -31,6 +31,7 @@ EXPECTED = {  # path: (mode, uid, gid)
     'secrets/app-managed': (0o700, 10001, 10001),  # the one directory the dashboard writes
     'secrets/tunnel-token': (0o400, 65532, 65532),
     'secrets/app/discord-client-secret': (0o400, 10001, 10001),
+    'secrets/app/token-sealing-key': (0o400, 10001, 10001),
     'secrets/backup/bearer': (0o400, 10001, 10001),
     'secrets/backup/access-client-id': (0o400, 10001, 10001),
     'secrets/backup/access-client-secret': (0o400, 10001, 10001),

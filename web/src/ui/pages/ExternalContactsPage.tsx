@@ -493,7 +493,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                   ]}
                 />
               </PersonSection>
-              {(contact.notes || notesBeingWritten) && (
+              {((notesLive?.lastSaved()?.text ?? contact.notes) || notesBeingWritten) && (
                 <PersonSection title="Notes">
                   <RichTextView value={contact.notes} presence={notesLive} />
                 </PersonSection>

@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"strings"
 	"testing"
 )
 
@@ -11,36 +9,7 @@ import (
 // builders' own weekly updates and absences; the cohort triggers guard new rows.
 func TestLaunchpadCohortMigrationBackfillsAndGuards(t *testing.T) {
 	t.Parallel()
-	path := t.TempDir() + "/upgrade.db"
-	db, err := sql.Open(driverName, "file:"+path+"?_foreign_keys=on")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	defer db.Close()
-	must := func(s string, args ...any) {
-		t.Helper()
-		if _, err := db.Exec(s, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	must(`CREATE TABLE schema_migrations(name TEXT PRIMARY KEY,applied_at INTEGER NOT NULL)`)
-	entries, err := migrationFS.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.Name() >= "0024" {
-			continue
-		}
-		raw, _ := migrationFS.ReadFile("migrations/" + entry.Name())
-		for _, stmt := range strings.Split(string(raw), "--> statement-breakpoint") {
-			if strings.TrimSpace(stmt) != "" {
-				must(stmt)
-			}
-		}
-		must(`INSERT INTO schema_migrations VALUES(?,0)`, entry.Name())
-	}
+	db, must := upgradeFrom(t, "0024")
 	must(`INSERT INTO contacts(id,name,type,created_at,updated_at) VALUES('m','Mentor','mentor',1,1)`)
 	must(`INSERT INTO buildspace_launchpad_projects VALUES('p','Project','','Software','Building','[]',1)`)
 	must(`INSERT INTO buildspace_launchpad_people VALUES('b','Builder',NULL,NULL,'p','2026-09-14')`)

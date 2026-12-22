@@ -2,7 +2,8 @@
 
 Long text fields (event descriptions, contact notes, briefs, justifications, comments) use a
 Notion-style editor that saves Markdown. While officers edit one, others on the same record see
-who is typing and the text as it changes.
+who is typing and the text as it changes. Justifications are only written on a new request, so
+nobody sees them live.
 
 ## The editor
 

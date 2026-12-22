@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 )
 
@@ -384,7 +385,7 @@ func Clear[T any]() Opt[T]  { return Opt[T]{Set: true, Null: true} }
 func (q *Queries) AccessSyncGeneration(ctx context.Context) (int64, error) {
 	var g int64
 	err := q.q.QueryRowContext(ctx, `SELECT generation FROM access_sync_state WHERE id=1`).Scan(&g)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
 	return g, err

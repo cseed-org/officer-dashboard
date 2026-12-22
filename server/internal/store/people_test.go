@@ -460,7 +460,7 @@ func TestEventGuestsRefusesTwoOwnersAndRepeatedLumaGuests(t *testing.T) {
 // Migration 0058 sorts the guests a dashboard already has.
 func TestPeopleMigrationSortsStoredGuests(t *testing.T) {
 	t.Parallel()
-	db, must := before0058(t)
+	db, must := upgradeFrom(t, "0058")
 	must(`INSERT INTO events(id,name,starts_at) VALUES('ev-1','One','2026-12-01T19:00:00Z'),('ev-2','Two','2026-12-02T19:00:00Z')`)
 	must(`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES
 		('m-1','Ada','Osei','ADA@uw.example ','2026-01-01',0,'{"personal_email":"ada@home.example"}'), ('m-2','No','Email',NULL,'2026-01-01',0,'{}')`)

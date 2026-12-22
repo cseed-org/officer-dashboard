@@ -403,7 +403,7 @@ export function SignInListPanel({ isOwner, sync, onChanged }: { isOwner: boolean
 }
 
 /** The sign-in list in organization setup's review step: whether the dashboard manages it, and the whole sync panel when it does. */
-export function SignInListSetup({ isOwner }: { isOwner: boolean }) {
+export function SignInListSetup() {
   const st = useApi('accessSyncStatus');
   if (st.status !== 'ready') return null;
   const s = st.data;
@@ -415,7 +415,7 @@ export function SignInListSetup({ isOwner }: { isOwner: boolean }) {
       </div>
       <div class="stack stack--tight">
         <PhaseNote s={s} phase={phase} />
-        {s.configured && <AccessSyncPanel s={s} isOwner={isOwner} level={3} onChanged={st.reload} />}
+        {s.configured && <AccessSyncPanel s={s} isOwner level={3} onChanged={st.reload} />}
       </div>
     </section>
   );

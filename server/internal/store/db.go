@@ -402,6 +402,12 @@ func notFound(err error) error {
 	return err
 }
 
+// jsonList is ids for json_each. A nil list becomes null, a row that no NOT IN gets past.
+func jsonList(ids []string) string {
+	raw, _ := json.Marshal(ids)
+	return string(raw)
+}
+
 // Exec runs a raw statement. It exists for the seed command, which loads fixtures;
 // application code uses the typed methods.
 func (q *Queries) Exec(ctx context.Context, query string, args ...any) error {

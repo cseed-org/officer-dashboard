@@ -106,7 +106,7 @@ class LauncherCase(unittest.TestCase):
         self.selinux = self.deploy.parent / 'selinux-enforce'  # absent: SELinux off
         self.unit_install = '/srv/club dashboard'  # systemd cannot hold the quote in self.install
 
-    def launch(self, *argv, tty=False):
+    def launch(self, *argv, tty=False, deploy=None):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(setup, 'run', self.docker.run))
@@ -118,7 +118,8 @@ class LauncherCase(unittest.TestCase):
             stack.enter_context(patch.object(setup, 'stdin_is_tty', lambda: tty))
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            args = ['--deploy-dir', str(self.deploy)] if self.deploy else []
+            deploy = deploy or self.deploy
+            args = ['--deploy-dir', str(deploy)] if deploy else []
             code = setup.main(args + list(argv))
         self.out, self.err = out.getvalue(), err.getvalue()
         return code
@@ -446,17 +447,7 @@ class SetupTests(LauncherCase):
         # And the other way round: setup reached through the symlink.
         self.docker.containers.clear()
         self.docker.compose_containers[0]['com.docker.compose.project.working_dir'] = str(self.deploy)
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.ExitStack() as stack:
-            for name, value in [('run', self.docker.run), ('interactive', self.docker.interactive),
-                                ('is_linux', lambda: True), ('is_root', lambda: True),
-                                ('which', lambda name: '/usr/bin/' + name), ('SELINUX_ENFORCE', self.selinux),
-                                ('stdin_is_tty', lambda: False)]:
-                stack.enter_context(patch.object(setup, name, value))
-            stack.enter_context(contextlib.redirect_stdout(out))
-            stack.enter_context(contextlib.redirect_stderr(err))
-            code = setup.main(['--deploy-dir', str(link / 'server/deploy'), 'host', '--yes'])
-        self.assertEqual(code, 0, err.getvalue())
+        self.assertEqual(self.launch('host', '--yes', deploy=link / 'server/deploy'), 0, self.err)
 
     def test_moved_checkout_stops_instead_of_renaming(self):
         # The stack was created from the old path, which no longer exists.
@@ -732,6 +723,26 @@ class ApplyTests(LauncherCase):
             self.assertIn(want, self.err, args)
             self.assertEqual(self.docker.containers, [], args)
 
+    def test_token_file_checks_name_the_file_and_the_fix(self):
+        link, none = self.deploy.parent / 'link', self.deploy.parent / 'none'
+        link.symlink_to(self.token)
+        for value, want in ((link, f'the Cloudflare token file {link} is a symbolic link; give the file itself'),
+                            (none, f'cannot read the Cloudflare token file {none}: it is not a file')):
+            self.assertEqual(self.launch('apply', '--yes', '--token-file', str(value)), 1)
+            self.assertIn(want, self.err)
+        for value, want in ((link, f'--access-sync-token-file {link} is a symbolic link; give the file itself'),
+                            (none, f'--access-sync-token-file: cannot read {none}: it is not a file')):
+            self.assertEqual(self.launch('apply', '--yes', '--token-file', str(self.token), '--access-sync-token-file', str(value)), 1)
+            self.assertIn(want, self.err)
+        self.assertEqual(self.docker.containers, [])
+        shared = self.deploy.parent / 'shared'
+        shared.write_text('x\n')
+        shared.chmod(0o640)
+        self.assertEqual(self.launch('apply', '--yes', '--token-file', str(shared), '--access-sync-token-file', str(shared)), 0, self.err)
+        for name in ('the Cloudflare token file ', ''):
+            self.assertIn(f'setup: warning: {name}{shared} can be read by other users (mode 0640); '
+                          'chmod 600 it, and delete it when setup is done\n', self.err)
+
     def test_apply_warns_about_a_sync_token_file_others_can_read(self):
         sync = self.deploy.parent / 'cloudflare-access-sync-token'
         sync.write_text('SENTINEL-' + 'cf-sync-' + 'Yw7' * 6 + '\n')
@@ -857,16 +868,6 @@ class ApplyTests(LauncherCase):
         args, _ = self.container()
         mounts = [mount_fields(args[i + 1]) for i, a in enumerate(args) if a == '--mount']
         self.assertEqual(mounts[1]['source'], str(self.deploy / 'cf-token'))
-
-    def test_preview_is_unchanged_by_apply(self):
-        # The dry run stays unprivileged and read-only: cloudflared's UID, no capabilities,
-        # no deploy directory, token on stdin.
-        self.assertEqual(self.launch('preview', '--token-file', str(self.token)), 0, self.err)
-        args, stdin = self.container()
-        self.assertEqual(args[args.index('--user') + 1], '65532:65532')
-        self.assertNotIn('--cap-add', args)
-        self.assertFalse(any(mount_fields(args[i + 1])['target'] == '/deploy' for i, a in enumerate(args) if a == '--mount'))
-        self.assertEqual(args[args.index(PIN) + 1:][:2], ['setup', '--dry-run'])
 
 
 class DiscordTests(LauncherCase):

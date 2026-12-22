@@ -1,8 +1,8 @@
-﻿/** Pure V0.12 glide timeline. Geometry is in viewport CSS pixels. */
+/** Pure V0.12 glide timeline. Geometry is in viewport CSS pixels. */
 export type Box = Readonly<{ x: number; y: number; w: number; h: number }>;
 export type Target = Box & Readonly<{ kind: 'wordmark' | 'mark' }>;
 export type Input = Readonly<{
-  viewport: Readonly<{ w: number; h: number; dpr: number }>;
+  viewport: Readonly<{ w: number; h: number }>;
   /** Measured letters, not the sentence or its line box. */
   word: Box;
   /** Full shell image box (including sapling), or the rail mark box. */
@@ -27,8 +27,6 @@ export type Plan = Readonly<{
   timeline: Timeline;
   center: Transform;
   landing: Transform;
-  ffTo: number;
-  done: number;
 }>;
 
 /** Lettering occupies x0..471 in the 640-wide source artwork. The checked-in
@@ -75,7 +73,7 @@ export function buildPlan(input: Input): Plan {
       tx: (copy.viewport.w - copy.word.w) / 2 - copy.word.x,
       ty: (copy.viewport.h - copy.word.h) / 2 - copy.word.y, s: 1,
     }),
-    landing: landing(copy.word, copy.target), ffTo: timeline.swapStart, done: timeline.done,
+    landing: landing(copy.word, copy.target),
   });
 }
 
@@ -98,11 +96,11 @@ export function skipPlan(input: Input): Plan { return buildPlan({ ...input, moti
  */
 export function sampleAt(plan: Plan, time: number): Sample {
   const t = plan.timeline;
-  const ms = Number.isNaN(time) ? 0 : Math.max(0, Math.min(plan.done, time));
+  const ms = Number.isNaN(time) ? 0 : Math.max(0, Math.min(t.done, time));
   if (plan.input.motion === 'reduced') {
-    const fade = progress(ms, 0, plan.done);
+    const fade = progress(ms, 0, t.done);
     return {
-      stage: ms >= plan.done ? 'done' : ms >= plan.ffTo ? 'swap' : 'melt',
+      stage: ms >= t.done ? 'done' : ms >= t.swapStart ? 'swap' : 'melt',
       sentenceOpacity: 1 - progress(ms, 0, t.meltEnd), backdropOpacity: 1 - fade,
       word: { ...identity, opacity: 1 - fade }, logoOpacity: fade,
       saplingOpacity: plan.input.target.kind === 'wordmark' ? fade : 0,
@@ -117,7 +115,7 @@ export function sampleAt(plan: Plan, time: number): Sample {
   // its fixed mark over the glide. Wordmark targets swap only after arrival.
   const handoff = rail ? glide : swap;
   return {
-    stage: ms >= plan.done ? 'done' : ms >= t.swapStart ? 'swap' : ms >= t.glideStart ? 'glide'
+    stage: ms >= t.done ? 'done' : ms >= t.swapStart ? 'swap' : ms >= t.glideStart ? 'glide'
       : ms >= t.centerEnd ? 'hold' : ms >= t.centerStart ? 'center' : 'melt',
     sentenceOpacity: 1 - progress(ms, t.meltStart, t.meltEnd),
     backdropOpacity: 1 - glide,
