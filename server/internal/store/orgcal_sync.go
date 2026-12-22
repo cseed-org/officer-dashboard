@@ -236,38 +236,51 @@ func (q *Queries) OrgInviteeEmails(ctx context.Context, id string) ([]string, er
 // OrgInviteePeople is OrgInviteeEmails with the officer behind each address (when there is
 // one), sorted by address. Status is left empty.
 func (q *Queries) OrgInviteePeople(ctx context.Context, id string) ([]OrgAttendee, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT u.id, u.name, `+orgInviteAddress+`, coalesce(u.calendar_email, lower(trim(u.email))) FROM org_cal_invitees i JOIN users u ON `+orgInviteeJoin+`
- WHERE i.event_id=? AND u.active=1 AND coalesce(u.calendar_email,u.email) IS NOT NULL`, id)
+	all, err := q.OrgInviteePeopleOf(ctx, []string{id})
+	return all[id], err
+}
+
+// OrgInviteePeopleOf is OrgInviteePeople for each of the events.
+func (q *Queries) OrgInviteePeopleOf(ctx context.Context, ids []string) (map[string][]OrgAttendee, error) {
+	raw, err := json.Marshal(ids)
 	if err != nil {
 		return nil, err
 	}
-	byEmail := map[string]OrgAttendee{}
+	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT i.event_id, u.id, u.name, `+orgInviteAddress+`, coalesce(u.calendar_email, lower(trim(u.email))) FROM org_cal_invitees i JOIN users u ON `+orgInviteeJoin+`
+ WHERE i.event_id IN (SELECT value FROM json_each(?)) AND u.active=1 AND coalesce(u.calendar_email,u.email) IS NOT NULL`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	byEmail := map[string]map[string]OrgAttendee{}
+	for _, id := range ids {
+		byEmail[id] = map[string]OrgAttendee{}
+	}
 	for rows.Next() {
-		var uid, name, email, real string
-		if err = rows.Scan(&uid, &name, &email, &real); err != nil {
+		var id, uid, name, email, real string
+		if err = rows.Scan(&id, &uid, &name, &email, &real); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if strings.Contains(email, "@") {
-			byEmail[email] = OrgAttendee{Email: email, UserID: &uid, Name: &name, RealEmail: real}
+			byEmail[id][email] = OrgAttendee{Email: email, UserID: &uid, Name: &name, RealEmail: real}
 		}
 	}
 	if err = closeRows(rows); err != nil {
 		return nil, err
 	}
-	rows, err = q.q.QueryContext(ctx, `SELECT lower(trim(ref)) FROM org_cal_invitees WHERE event_id=? AND kind='email'`, id)
+	rows, err = q.q.QueryContext(ctx, `SELECT event_id,lower(trim(ref)) FROM org_cal_invitees WHERE event_id IN (SELECT value FROM json_each(?)) AND kind='email'`, string(raw))
 	if err != nil {
 		return nil, err
 	}
-	extra := []string{}
+	extra := [][2]string{}
 	for rows.Next() {
-		var email string
-		if err = rows.Scan(&email); err != nil {
+		var id, email string
+		if err = rows.Scan(&id, &email); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		if _, ok := byEmail[email]; !ok && strings.Contains(email, "@") {
-			extra = append(extra, email)
+		if _, ok := byEmail[id][email]; !ok && strings.Contains(email, "@") {
+			extra = append(extra, [2]string{id, email})
 		}
 	}
 	if err = closeRows(rows); err != nil {
@@ -278,19 +291,24 @@ func (q *Queries) OrgInviteePeople(ctx context.Context, id string) ([]OrgAttende
 		if err != nil {
 			return nil, err
 		}
-		for _, email := range extra {
+		for _, x := range extra {
+			id, email := x[0], x[1]
 			a := OrgAttendee{Email: email}
 			if o, ok := index[email]; ok {
 				a.UserID, a.Name = &o.UserID, &o.Name
 			}
-			byEmail[email] = a
+			byEmail[id][email] = a
 		}
 	}
-	out := make([]OrgAttendee, 0, len(byEmail))
-	for _, a := range byEmail {
-		out = append(out, a)
+	out := map[string][]OrgAttendee{}
+	for id, people := range byEmail {
+		list := make([]OrgAttendee, 0, len(people))
+		for _, a := range people {
+			list = append(list, a)
+		}
+		sort.Slice(list, func(i, j int) bool { return list[i].Email < list[j].Email })
+		out[id] = list
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Email < out[j].Email })
 	return out, nil
 }
 

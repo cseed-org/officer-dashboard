@@ -84,7 +84,7 @@ func (c *Ctx) orgEvents() error {
 			keys[k] = true
 		}
 	}
-	all, err := c.S.db.Read().OrgEvents(c.Context())
+	all, err := c.S.db.Read().OrgEventsNear(c.Context(), from, to)
 	if err != nil {
 		return err
 	}
@@ -201,16 +201,21 @@ func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
 	if c.User != nil {
 		me = c.User.ID
 	}
+	ids := make([]string, len(list))
+	for i := range list {
+		ids[i] = list[i].ID
+	}
+	invited, err := c.S.db.Read().OrgInviteePeopleOf(c.Context(), ids)
+	if err != nil {
+		return err
+	}
 	cache := map[string][]store.OrgAttendee{}
 	var index map[string]store.OfficerRef
 	for i := range list {
 		e := &list[i]
 		people, ok := cache[e.ID]
 		if !ok {
-			var err error
-			if people, err = c.S.db.Read().OrgInviteePeople(c.Context(), e.ID); err != nil {
-				return err
-			}
+			people = invited[e.ID]
 			status := e.AttendeeStatus
 			if e.Origin == "inbound" {
 				if index == nil {
