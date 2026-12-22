@@ -12,7 +12,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 let scenarioNo = 0;
 let current = { dir: '', step: 0 };
 let shotRoot = 'tmp/verify/bdd';
-let fullPage = true;
+const fullPage = true;
 
 export function Feature(name: string, opts: { shots: string }, body: () => void) {
   shotRoot = opts.shots;
@@ -29,10 +29,6 @@ export function Scenario(name: string, body: (f: Fixtures, info: TestInfo) => Pr
     current = { dir, step: 0 };
     await body({ page, browser, context }, info);
   });
-}
-/** Screenshots of later steps are viewport-only (drawers, dialogs) or full page (default). */
-export function shotsFullPage(v: boolean) {
-  fullPage = v;
 }
 const keyword = (kw: string) => async (text: string, fn: StepFn) =>
   test.step(`${kw} ${text}`, async () => {
