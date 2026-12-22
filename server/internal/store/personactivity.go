@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"sort"
 	"time"
 )
@@ -85,47 +86,35 @@ func (q *Queries) PersonActivity(ctx context.Context, userID string, nowMs int64
 		return s, nil, err
 	}
 
-	rows, err = q.q.QueryContext(ctx, `SELECT id, title, stage, requester_id = ?, updated_at FROM design_requests
-		WHERE requester_id = ? OR assignee_id = ? ORDER BY updated_at DESC, id LIMIT ?`, userID, userID, userID, limit)
-	if err != nil {
-		return s, nil, err
-	}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT id, title, stage, requester_id = ?, updated_at FROM design_requests
+		WHERE requester_id = ? OR assignee_id = ? ORDER BY updated_at DESC, id LIMIT ?`, userID, userID, userID, limit)).each(func(rows *sql.Rows) error {
 		var it ActivityItem
 		var requested bool
 		var ms int64
 		if err := rows.Scan(&it.ID, &it.Title, &it.Status, &requested, &ms); err != nil {
-			rows.Close()
-			return s, nil, err
+			return err
 		}
 		it.Kind, it.At, it.Role = "design", time.UnixMilli(ms).UTC(), "designing"
 		if requested {
 			it.Role = "requested"
 		}
 		items = append(items, it)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return s, nil, err
 	}
 
-	rows, err = q.q.QueryContext(ctx, `SELECT id, title, status, coalesce(submitted_at, created_at) FROM purchase_requests
-		WHERE requester_id = ? AND status <> 'draft' ORDER BY coalesce(submitted_at, created_at) DESC, id LIMIT ?`, userID, limit)
-	if err != nil {
-		return s, nil, err
-	}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT id, title, status, coalesce(submitted_at, created_at) FROM purchase_requests
+		WHERE requester_id = ? AND status <> 'draft' ORDER BY coalesce(submitted_at, created_at) DESC, id LIMIT ?`, userID, limit)).each(func(rows *sql.Rows) error {
 		var it ActivityItem
 		var ms int64
 		if err := rows.Scan(&it.ID, &it.Title, &it.Status, &ms); err != nil {
-			rows.Close()
-			return s, nil, err
+			return err
 		}
 		it.Kind, it.At = "purchase", time.UnixMilli(ms).UTC()
 		items = append(items, it)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return s, nil, err
 	}
 
