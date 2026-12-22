@@ -780,7 +780,7 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	if err != nil || !st.WebhookRegistered || !st.KeySaved || !st.KeyFromHost {
 		t.Fatalf("settings %+v %v", st, err)
 	}
-	if err := e.s.SaveKey(e.ctx, "bad key with spaces", allowed); err == nil {
+	if err := e.s.SaveKey(e.ctx, "bad key with spaces", allowed); !errors.Is(err, ErrBadKey) {
 		t.Fatal("accepted a key with spaces")
 	}
 	if err := e.s.SaveKey(e.ctx, "secret-key-2", allowed); err != nil {
