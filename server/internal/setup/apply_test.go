@@ -990,8 +990,9 @@ func TestASecondApplyStopsWhileTheFirstWrites(t *testing.T) {
 
 func TestTheReportNamesAResourceCreatedButNotConfirmed(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
-	r.acct.Inject(cffake.Injection{Method: http.MethodPost, Path: "/accounts/" + cffake.AccountID + "/access/identity_providers", After: func() {
-		r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/zones", Status: http.StatusBadRequest})
+	providers := "/accounts/" + cffake.AccountID + "/access/identity_providers"
+	r.acct.Inject(cffake.Injection{Method: http.MethodPost, Path: providers, After: func() {
+		r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: providers, Status: http.StatusBadRequest})
 	}})
 	res := r.run(append([]string{"--yes"}, groupArgs...)...)
 	if res.code != 1 || !strings.Contains(res.stdout, "(created, but not confirmed: the run stopped there)") || strings.Contains(res.stdout, "Created in Cloudflare:\n  nothing") {
