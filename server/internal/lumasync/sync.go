@@ -268,8 +268,8 @@ func (s *Service) resendCover(ctx context.Context, eventID string) error {
 			return err
 		}
 	}
-	if l.lumaID == "" || l.noLuma || l.pending || !wantsPush(e, l) || e.CoverUpdatedAt == nil {
-		s.covers.Delete(eventID) // nothing to send, or a push that waits sends it
+	if l.lumaID == "" || l.noLuma || l.pending || l.syncError != nil || !wantsPush(e, l) || e.CoverUpdatedAt == nil {
+		s.covers.Delete(eventID) // nothing to send, or the next push sends it
 		return nil
 	}
 	ev := s.eventOf(ctx, e)

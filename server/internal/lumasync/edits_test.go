@@ -712,6 +712,28 @@ func TestAFailedEventWinsOverItsCover(t *testing.T) {
 	}
 }
 
+// A cover that waits is not sent for an event that Luma refused: the next edit sends both.
+func TestARefusedEventHoldsItsCoverBack(t *testing.T) {
+	e, mock := coverEnv(t, "image/png", 503)
+	mock.After = func(op string) int {
+		return map[string]int{uploadCover: 503, updateEvent: 422}[op]
+	}
+	e.now = e.now.Add(time.Minute)
+	e.edit("ev-1", store.EventPatch{Name: text("Edited")})
+	e.s.Pass(e.ctx)
+	mock.After = nil
+	uploads := mock.Called(uploadCover)
+	e.passes()
+	if n := mock.Called(uploadCover) - uploads; n != 0 {
+		t.Errorf("the cover of a refused event was sent %d times", n)
+	}
+	e.edit("ev-1", store.EventPatch{Name: text("Edited again")})
+	e.s.Pass(e.ctx)
+	if v, sent := e.view("ev-1"), mock.Last(updateEvent); v.SyncError != nil || sent["name"] != "Edited again" || sent["cover_url"] == nil {
+		t.Errorf("after the next edit: %+v, sent %v", v, sent)
+	}
+}
+
 // Correcting a link that failed takes its error away, also when the same save cancels the event.
 func TestACorrectedLinkDropsTheOldError(t *testing.T) {
 	e, h := hookedEnv(t)
