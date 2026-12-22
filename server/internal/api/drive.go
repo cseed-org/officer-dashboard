@@ -39,18 +39,6 @@ const defaultDriveQuota = int64(100e9)
 // driveQuotaAlertPercent is the daily check's warning threshold.
 const driveQuotaAlertPercent = 70
 
-// driveGoogle is the Drive connection's OAuth client, its callback under base. Token refresh
-// and revoke send no redirect URI, so callers outside a request pass cfg.AppURL.
-func (s *Server) driveGoogle(base string) *calendar.Google {
-	cur := s.google() // read once: the client can be removed at any moment
-	if cur == nil {
-		return nil
-	}
-	g := *cur
-	g.RedirectURL = googleRedirectURI(base, driveGoogleCallback)
-	return &g
-}
-
 func (s *Server) driveQuota() int64 {
 	if s.cfg.DriveQuotaBytes > 0 {
 		return s.cfg.DriveQuotaBytes
@@ -214,7 +202,7 @@ func (t *driveTokens) Token(ctx context.Context) (string, time.Time, error) {
 	if !a.Connected() {
 		return "", time.Time{}, files.ErrNotConnected
 	}
-	sl, g := s.sealer(), s.driveGoogle(s.cfg.AppURL)
+	sl, g := s.sealer(), s.googleAt(s.cfg.AppURL, driveGoogleCallback)
 	if g == nil {
 		return "", time.Time{}, files.ErrNotConnected
 	}
@@ -547,7 +535,7 @@ func (c *Ctx) driveConnect() error {
 	if err := c.driveOwner(); err != nil {
 		return err
 	}
-	g := c.S.driveGoogle(c.baseURL())
+	g := c.S.googleAt(c.baseURL(), driveGoogleCallback)
 	if g == nil {
 		return fail(503, "not_configured", "Google OAuth isn't configured on this dashboard.")
 	}
@@ -590,7 +578,7 @@ func (c *Ctx) driveCallback() error {
 	if state == "" || stored == "" || verifier == "" || subtle.ConstantTimeCompare([]byte(state), []byte(stored)) != 1 || v.Get("code") == "" {
 		return back("failed")
 	}
-	g := c.S.driveGoogle(c.baseURL())
+	g := c.S.googleAt(c.baseURL(), driveGoogleCallback)
 	if g == nil {
 		return back("not_configured")
 	}
@@ -663,7 +651,7 @@ func (c *Ctx) driveDisconnect() error {
 	outcome := grantGone
 	if a.SealedRefresh != "" {
 		refresh, _ := c.S.sealer().Open(a.SealedRefresh) // "" when it can't be opened
-		outcome = c.revokeDrive(c.S.driveGoogle(c.baseURL()), a.Subject, refresh)
+		outcome = c.revokeDrive(c.S.googleAt(c.baseURL(), driveGoogleCallback), a.Subject, refresh)
 	}
 	body := c.S.driveStatusBody(c.Context(), c.baseURL(), false)
 	switch outcome {
