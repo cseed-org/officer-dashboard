@@ -111,62 +111,41 @@ const accessPeopleSQL = `SELECT u.id, u.name, u.access_email, u.active, u.is_own
 // removedSince bounds RecentRemovals. Run it inside ReadTx so every part comes from the same snapshot.
 func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*AccessSnapshot, error) {
 	out := &AccessSnapshot{People: []AccessPerson{}, Invites: []AccessInvite{}, Members: []AccessMember{}}
-	rows, err := q.q.QueryContext(ctx, accessPeopleSQL)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, accessPeopleSQL)).each(func(rows *sql.Rows) error {
 		var p AccessPerson
-		if err := rows.Scan(&p.UserID, &p.Name, &p.Email, &p.Active, &p.IsOwner, &p.FromExpiredInvite); err != nil {
-			rows.Close()
-			return nil, err
-		}
+		err := rows.Scan(&p.UserID, &p.Name, &p.Email, &p.Active, &p.IsOwner, &p.FromExpiredInvite)
 		out.People = append(out.People, p)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return err
+	}); err != nil {
 		return nil, err
 	}
-	rows, err = q.q.QueryContext(ctx, `SELECT i.id, i.name, i.access_email, i.invited_by, u.name, i.expires_at, i.created_at FROM invites i LEFT JOIN users u ON u.id=i.invited_by
- WHERE i.accepted_at IS NULL AND i.access_email IS NOT NULL ORDER BY i.created_at, i.id`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT i.id, i.name, i.access_email, i.invited_by, u.name, i.expires_at, i.created_at FROM invites i LEFT JOIN users u ON u.id=i.invited_by
+ WHERE i.accepted_at IS NULL AND i.access_email IS NOT NULL ORDER BY i.created_at, i.id`)).each(func(rows *sql.Rows) error {
 		var i AccessInvite
 		var exp *Ms
 		var created Ms
 		if err := rows.Scan(&i.InviteID, &i.Name, &i.Email, &i.InvitedBy, &i.InvitedByName, &exp, &created); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		i.ExpiresAt, i.CreatedAt = msPtr(exp), int64(created)
 		out.Invites = append(out.Invites, i)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
+	var err error
 	if out.Members, err = q.AccessMembers(ctx); err != nil {
 		return nil, err
 	}
 	// Every address today's owners have had, however it changed (triggers of migration 0046
 	// record it), so a capture or a flag switch never lets the sync remove one.
-	rows, err = q.q.QueryContext(ctx, `SELECT DISTINCT e.email FROM owner_access_emails e JOIN users u ON u.id=e.user_id
- WHERE u.is_owner=1 ORDER BY 1`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT DISTINCT e.email FROM owner_access_emails e JOIN users u ON u.id=e.user_id
+ WHERE u.is_owner=1 ORDER BY 1`)).each(func(rows *sql.Rows) error {
 		var email string
-		if err := rows.Scan(&email); err != nil {
-			rows.Close()
-			return nil, err
-		}
+		err := rows.Scan(&email)
 		out.FormerOwnerEmails = append(out.FormerOwnerEmails, email)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if err := q.q.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(is_owner),0) FROM users WHERE active=1`).Scan(&out.ActiveUsers, &out.ActiveOwners); err != nil {
@@ -186,20 +165,14 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 
 // AccessMembers lists every email the dashboard recorded as its own.
 func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT email,state,added_at,source,taken_over_at,taken_over_by FROM access_sync_members ORDER BY email`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []AccessMember{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT email,state,added_at,source,taken_over_at,taken_over_by FROM access_sync_members ORDER BY email`)).each(func(rows *sql.Rows) error {
 		var m AccessMember
-		if err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.Source, &m.TakenOverAt, &m.TakenOverBy); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.Source, &m.TakenOverAt, &m.TakenOverBy)
 		out = append(out, m)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // SetAccessMember records an email's state. addedAt and source are kept when nil.
@@ -253,23 +226,19 @@ type AccessTakeOverRemoval struct {
 // AccessTakenOverRemovals lists the taken-over emails the sync removed since a time, newest first,
 // from their access.removed audit rows.
 func (q *Queries) AccessTakenOverRemovals(ctx context.Context, since int64) ([]AccessTakeOverRemoval, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT entity_id, created_at FROM audit_log WHERE entity_type='access_sync' AND action='access.removed' AND created_at>?
- AND json_extract(after_json,'$.takenOver')=1 ORDER BY created_at DESC, rowid DESC`, since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []AccessTakeOverRemoval{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT entity_id, created_at FROM audit_log WHERE entity_type='access_sync' AND action='access.removed' AND created_at>?
+ AND json_extract(after_json,'$.takenOver')=1 ORDER BY created_at DESC, rowid DESC`, since)).each(func(rows *sql.Rows) error {
 		var r AccessTakeOverRemoval
 		var at Ms
 		if err := rows.Scan(&r.Email, &at); err != nil {
-			return nil, err
+			return err
 		}
 		r.RemovedAt = int64(at)
 		out = append(out, r)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // DeleteAccessMember forgets an email (it left the group, or was never there).
@@ -296,20 +265,14 @@ func (q *Queries) QueueAccessRevocation(ctx context.Context, email string, now i
 
 // AccessRevocations lists the queued revokes, oldest first.
 func (q *Queries) AccessRevocations(ctx context.Context) ([]AccessRevocation, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT email,attempts,next_attempt_at,last_error FROM access_sync_revocations ORDER BY queued_at, email`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []AccessRevocation{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT email,attempts,next_attempt_at,last_error FROM access_sync_revocations ORDER BY queued_at, email`)).each(func(rows *sql.Rows) error {
 		var r AccessRevocation
-		if err := rows.Scan(&r.Email, &r.Attempts, &r.NextAttemptAt, &r.LastError); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&r.Email, &r.Attempts, &r.NextAttemptAt, &r.LastError)
 		out = append(out, r)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // DeleteAccessRevocation drops a revoke that was sent, skipped or cancelled.
@@ -397,31 +360,27 @@ type AccessInviteGrant struct {
 // AccessInviteGrants lists every not-yet-accepted invite whose email the dashboard recorded
 // as added (or adding) to its group, with when it was first sent and how often it was reissued.
 func (q *Queries) AccessInviteGrants(ctx context.Context) ([]AccessInviteGrant, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT i.id, i.name, i.access_email, u.name, i.expires_at, i.created_at,
+	out := []AccessInviteGrant{}
+	err := iter(q.q.QueryContext(ctx, `SELECT i.id, i.name, i.access_email, u.name, i.expires_at, i.created_at,
  (SELECT min(a.created_at) FROM audit_log a WHERE a.entity_type='invite' AND a.entity_id=i.id AND a.action IN ('invite.created','invite.reissued')),
  (SELECT count(*) FROM audit_log a WHERE a.entity_type='invite' AND a.entity_id=i.id AND a.action='invite.reissued')
  FROM invites i JOIN access_sync_members m ON m.email=i.access_email AND m.state IN ('added','adding')
  LEFT JOIN users u ON u.id=i.invited_by
- WHERE i.accepted_at IS NULL ORDER BY i.created_at, i.id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []AccessInviteGrant{}
-	for rows.Next() {
+ WHERE i.accepted_at IS NULL ORDER BY i.created_at, i.id`)).each(func(rows *sql.Rows) error {
 		var g AccessInviteGrant
 		var exp, first *Ms
 		var created Ms
 		if err := rows.Scan(&g.InviteID, &g.Name, &g.Email, &g.InvitedByName, &exp, &created, &first, &g.Reissues); err != nil {
-			return nil, err
+			return err
 		}
 		g.ExpiresAt, g.FirstSentAt = msPtr(exp), int64(created)
 		if first != nil && int64(*first) < g.FirstSentAt {
 			g.FirstSentAt = int64(*first)
 		}
 		out = append(out, g)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // ResetAccessMembers forgets every recorded email and queued revoke: the sync was started
@@ -468,25 +427,19 @@ func (q *Queries) AccessEmailConflictReported(ctx context.Context, userID, email
 // any change to the person's emails, for an address that is not their sign-in email. People
 // without a sign-in email and people who have one are both listed.
 func (q *Queries) AccessEmailConflicts(ctx context.Context) ([]AccessEmailConflict, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT u.id, coalesce(json_extract(a.after_json,'$.accessEmail'),''), coalesce(json_extract(a.after_json,'$.heldBy'),''),
+	out := []AccessEmailConflict{}
+	err := iter(q.q.QueryContext(ctx, `SELECT u.id, coalesce(json_extract(a.after_json,'$.accessEmail'),''), coalesce(json_extract(a.after_json,'$.heldBy'),''),
  coalesce(json_extract(a.after_json,'$.heldByName'),''), coalesce(json_extract(a.after_json,'$.source'),'cloudflare_access')
  FROM users u JOIN audit_log a ON a.entity_type='user' AND a.entity_id=u.id AND a.action='access_email.conflict'
  WHERE u.active=1
  AND a.rowid=(SELECT max(b.rowid) FROM audit_log b WHERE b.entity_type='user' AND b.entity_id=u.id AND b.action='access_email.conflict')
  AND a.rowid > `+settledSQL+`
  AND json_extract(a.after_json,'$.accessEmail') IS NOT u.access_email
- ORDER BY u.rowid`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []AccessEmailConflict{}
-	for rows.Next() {
+ ORDER BY u.rowid`)).each(func(rows *sql.Rows) error {
 		var c AccessEmailConflict
-		if err := rows.Scan(&c.UserID, &c.Email, &c.HeldBy, &c.HeldByName, &c.Source); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&c.UserID, &c.Email, &c.HeldBy, &c.HeldByName, &c.Source)
 		out = append(out, c)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
