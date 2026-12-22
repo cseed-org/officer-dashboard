@@ -844,6 +844,8 @@ func (s *Server) onboardingState(ctx context.Context, q *store.Queries, userID s
 		if p.StartTerm != nil {
 			st.StartTerm = *p.StartTerm
 		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return nil, err
 	}
 	return st, nil
 }
@@ -861,7 +863,7 @@ func (c *Ctx) onboardingSave() error {
 	}
 	ctx := c.Context()
 	var st *OnboardingState
-	err := c.S.db.Write(ctx, func(q *store.Queries) error {
+	if err := c.S.db.Write(ctx, func(q *store.Queries) error {
 		cur, err := c.S.onboardingState(ctx, q, c.User.ID)
 		if err != nil {
 			return err
@@ -874,34 +876,37 @@ func (c *Ctx) onboardingSave() error {
 		}
 		st, err = c.S.onboardingState(ctx, q, c.User.ID)
 		return err
-	})
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"onboarding": st})
 	return nil
 }
 
-// onboardingComplete finishes setup once the required profile is saved. Repeating it
-// after success is harmless.
+// onboardingComplete finishes setup once the required profile is saved; repeating it is harmless.
 func (c *Ctx) onboardingComplete() error {
 	u, err := c.officer()
 	if err != nil {
 		return err
 	}
 	ctx := c.Context()
-	err = c.S.db.Write(ctx, func(q *store.Queries) error {
+	if err := c.S.db.Write(ctx, func(q *store.Queries) error {
 		version, _, err := q.OnboardingProgress(ctx, u.ID)
 		if err != nil {
 			return err
 		}
-		inv, invErr := q.InviteForUser(ctx, u.ID)
-		invPending := invErr == nil && inv.OnboardedAt == nil
+		inv, err := q.InviteForUser(ctx, u.ID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		invPending := err == nil && inv.OnboardedAt == nil
 		if version >= OnboardingVersion && !invPending {
 			return nil
 		}
-		if _, err := q.ProfileByUser(ctx, u.ID); err != nil {
+		if _, err := q.ProfileByUser(ctx, u.ID); errors.Is(err, store.ErrNotFound) {
 			return conflict("Add your phone and birthday before finishing")
+		} else if err != nil {
+			return err
 		}
 		if err := q.SetOnboardingVersion(ctx, u.ID, OnboardingVersion); err != nil {
 			return err
@@ -913,8 +918,7 @@ func (c *Ctx) onboardingComplete() error {
 			return c.audit(ctx, q, "onboarding.completed", "invite", inv.ID, nil, map[string]any{"userId": u.ID})
 		}
 		return c.audit(ctx, q, "onboarding.completed", "user", u.ID, nil, map[string]any{"version": OnboardingVersion})
-	})
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"user": currentUser(u), "onboarding": nil})
@@ -949,16 +953,12 @@ func (c *Ctx) officerActivity() error {
 		case "purchase":
 			href = "/finance?id=" + url.QueryEscape(it.ID)
 		}
-		var role any
-		if it.Role != "" {
-			role = it.Role
-		}
 		// A tentative event follows EventListItem: "at" is "" and the range is set.
 		at := it.At.UTC().Format(time.RFC3339)
 		if it.TentativeFrom != nil {
 			at = ""
 		}
-		out = append(out, map[string]any{"kind": it.Kind, "id": it.ID, "title": it.Title, "status": it.Status, "role": role, "at": at, "tentativeFrom": it.TentativeFrom, "tentativeTo": it.TentativeTo, "href": href})
+		out = append(out, map[string]any{"kind": it.Kind, "id": it.ID, "title": it.Title, "status": it.Status, "role": nilIfEmpty(it.Role), "at": at, "tentativeFrom": it.TentativeFrom, "tentativeTo": it.TentativeTo, "href": href})
 	}
 	writeJSON(c.W, 200, map[string]any{
 		"stats": map[string]any{"eventsHosted": s.EventsHosted, "openDesign": s.OpenDesign, "openPurchases": s.OpenPurchases},

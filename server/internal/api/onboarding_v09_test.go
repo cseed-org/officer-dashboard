@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,5 +80,49 @@ func TestExistingProfileWithoutTermGetsOne(t *testing.T) {
 	p := e.mustOK(e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0111", "birthday": "03-04"}, e.officer()))
 	if p.str("profile", "startTerm") != e.srv.clubTerm(ctx, e.db.Read()) {
 		t.Fatalf("profile %s", p.Raw)
+	}
+}
+
+// A database error is answered as one: never as a missing profile, and never by finishing
+// setup around an invite that could not be read.
+func TestOnboardingAnswersDatabaseErrorsAsErrors(t *testing.T) {
+	e, alex, inviteID := newInvitee(t, nil)
+	expectStatus(t, "no profile yet", e.post("/api/me/onboarding/complete", nil, alex), 409)
+	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
+	state := func() string {
+		return fmt.Sprint(e.scalar(`SELECT u.onboarding_version||'/'||coalesce(i.onboarded_at,'open') FROM users u JOIN invites i ON i.user_id=u.id WHERE i.id=?`, inviteID))
+	}
+	before := state()
+	for _, table := range []string{"invites", "officer_profiles"} {
+		e.exec(`ALTER TABLE ` + table + ` RENAME TO unavailable`)
+		expectStatus(t, "finish without "+table, e.post("/api/me/onboarding/complete", nil, alex), 500)
+		expectStatus(t, "state without "+table, e.get("/api/me", alex), 500)
+		e.exec(`ALTER TABLE unavailable RENAME TO ` + table)
+		if got := state(); got != before {
+			t.Errorf("without %s setup went from %s to %s", table, before, got)
+		}
+	}
+	e.mustOK(e.post("/api/me/onboarding/complete", nil, alex))
+	done := state()
+	if done == before || strings.HasSuffix(done, "/open") {
+		t.Fatalf("finished as %s", done)
+	}
+	e.clock = e.clock.Add(time.Minute)
+	e.mustOK(e.post("/api/me/onboarding/complete", nil, alex))
+	if again := state(); again != done {
+		t.Errorf("finishing twice went from %s to %s", done, again)
+	}
+}
+
+// A sign-in whose onboarding cannot be read is logged, and the person still gets in.
+func TestSignInGoesOnWhenOnboardingCannotBeRead(t *testing.T) {
+	var logs syncBuffer
+	e := newEnv(t, func(c *Config) { c.Log = slog.New(slog.NewTextHandler(&logs, nil)) })
+	e.exec(`ALTER TABLE invites RENAME TO unavailable`)
+	if got := e.srv.landing(context.Background(), "user-priya", "/events"); got != "/events" {
+		t.Errorf("lands on %s", got)
+	}
+	if !strings.Contains(logs.String(), "read onboarding at sign-in failed") {
+		t.Errorf("log: %s", logs.String())
 	}
 }

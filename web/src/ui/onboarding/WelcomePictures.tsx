@@ -3,7 +3,7 @@ import { api } from '../../lib/api/client';
 import type { WelcomePicture } from '../../lib/contracts';
 
 /** How many languages go by before the next picture. */
-export const LANGUAGES_PER_PICTURE = 3;
+const LANGUAGES_PER_PICTURE = 3;
 const FADE_MS = 900;
 
 /** A picture that is decoded and can be shown without a blank frame. */

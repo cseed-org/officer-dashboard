@@ -1,5 +1,5 @@
 {
-  "scripts/setup": 1087,
+  "scripts/setup": 1070,
   "server/cmd/dashboard-backup/main.go": 1563,
   "server/cmd/dashboard/main.go": 854,
   "server/internal/accounting/reports.go": 954,

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Sapling } from '../brand/Sapling';
 import { saplingSvg } from '../brand/saplingMarkup';
+import type { Target } from './introPlan';
 
 /**
  * The app shell's logo: the same `cseed-wordmark` images and `.wordmark-logo` classes as
@@ -50,25 +51,21 @@ function mountGhost(): HTMLDivElement {
   return g;
 }
 
-export interface LogoBox {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  kind: 'wordmark' | 'mark';
+/** The box of a logo image or the rail's mark. Each caller picks the one that is shown its own way. */
+export function logoTarget(el: Element): Target {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, w: r.width, h: r.height, kind: el.classList.contains('wordmark-mark') ? 'mark' : 'wordmark' };
 }
 
 /** The shell logo the ghost is showing right now (the one that is displayed, visible and on screen). */
-export function measureGhost(ghost: HTMLElement): LogoBox | null {
+function measureGhost(ghost: HTMLElement): Target | null {
   const shown = (el: Element) => {
     const r = el.getBoundingClientRect();
     const visible = typeof (el as HTMLElement).checkVisibility === 'function' ? (el as HTMLElement).checkVisibility({ visibilityProperty: true }) : true;
     return visible && r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
   };
   const el = Array.from(ghost.querySelectorAll('.wordmark-logo, .wordmark-mark')).find(shown);
-  if (!el) return null;
-  const r = el.getBoundingClientRect();
-  return { x: r.left, y: r.top, w: r.width, h: r.height, kind: el.classList.contains('wordmark-mark') ? 'mark' : 'wordmark' };
+  return el ? logoTarget(el) : null;
 }
 
 export function ShellLogo() {
