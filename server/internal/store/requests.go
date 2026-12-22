@@ -220,11 +220,11 @@ func (q *Queries) InsertRequest(ctx context.Context, r Request, fiscalYear int) 
 }
 
 // UpdateDraftFields rewrites the editable fields of a request (drafts only; the caller checks).
-func (q *Queries) UpdateDraftFields(ctx context.Context, r Request, now int64) error {
+func (q *Queries) UpdateDraftFields(ctx context.Context, r Request) error {
 	_, err := q.q.ExecContext(ctx, `UPDATE purchase_requests SET type=?, title=?, vendor=?, item_url=?, quantity=?, unit_cost_cents=?, tax_ship_cents=?, total_cents=?,
 		expense_account_id=?, fund_id=?, event_id=?, functional_class=?, justification=?, needed_by=?, updated_at=? WHERE id = ?`,
 		r.Type, r.Title, r.Vendor, r.ItemURL, r.Quantity, r.UnitCostCents, r.TaxShipCents, r.TotalCents,
-		r.ExpenseAccountID, r.FundID, r.EventID, r.FunctionalClass, r.Justification, r.NeededBy, now, r.ID)
+		r.ExpenseAccountID, r.FundID, r.EventID, r.FunctionalClass, r.Justification, r.NeededBy, int64(r.UpdatedAt), r.ID)
 	return err
 }
 
@@ -354,6 +354,14 @@ func (q *Queries) LinkAttachments(ctx context.Context, ids []string, entryID str
 	return nil
 }
 
+// LinkReceipts ties a settled request's remaining receipts to its expense entry. Only the
+// attachment rows change; before settlement there is no entry and nothing to do.
+func (q *Queries) LinkReceipts(ctx context.Context, requestID string) error {
+	_, err := q.q.ExecContext(ctx, `UPDATE attachments SET journal_entry_id = (SELECT id FROM journal_entries WHERE settlement_key = request_id)
+		WHERE request_id = ? AND kind = 'receipt' AND journal_entry_id IS NULL`, requestID)
+	return err
+}
+
 // EntryLinks tie a posted entry to what produced it.
 type EntryLinks struct {
 	PurchaseRequestID string
@@ -424,20 +432,15 @@ func (q *Queries) InsertJob(ctx context.Context, j Job) error {
 	return err
 }
 
-// JobsByStatus lists jobs in a status, oldest first.
-func (q *Queries) JobsByStatus(ctx context.Context, status string, excludeRequester ...string) ([]Job, error) {
+// JobsByStatus lists jobs in a status, oldest first, without those for excludeRequester's own requests.
+func (q *Queries) JobsByStatus(ctx context.Context, status, excludeRequester string) ([]Job, error) {
 	// A queued job is only claimable while its request is approved (a director may have moved
 	// it to "buying" by hand), so the agent's queue leaves the rest out.
-	where := ` WHERE status = ?`
+	where := ` WHERE status = ? AND request_id IN (SELECT id FROM purchase_requests WHERE requester_id <> ?)`
 	if status == "queued" {
 		where += ` AND request_id IN (SELECT id FROM purchase_requests WHERE status = 'approved')`
 	}
-	args := []any{status}
-	if len(excludeRequester) > 0 {
-		where += ` AND request_id IN (SELECT id FROM purchase_requests WHERE requester_id<>?)`
-		args = append(args, excludeRequester[0])
-	}
-	rows, err := q.q.QueryContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs`+where+` ORDER BY created_at, rowid`, args...)
+	rows, err := q.q.QueryContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs`+where+` ORDER BY created_at, rowid`, status, excludeRequester)
 	if err != nil {
 		return nil, err
 	}

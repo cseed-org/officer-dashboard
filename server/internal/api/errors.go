@@ -56,10 +56,6 @@ func writeError(w http.ResponseWriter, e *APIError) {
 	writeJSON(w, e.Status, map[string]any{"error": body})
 }
 
-// errNoOpenPeriod is the accounting engine's own refusal (not a SQLite error) when an entry
-// date falls outside every open period; it answers 409 like the trigger that guards the same rule.
-const errNoOpenPeriod = "entry requires an open period"
-
 // toAPIError maps any error from a handler to the response v1 gave: SQLite uniqueness, FK and
 // trigger failures become 409 conflicts, upload problems 400, anything else (NOT NULL and
 // CHECK failures included: those are handler bugs) a logged 500.
@@ -90,10 +86,6 @@ func toAPIError(err error, log *slog.Logger) *APIError {
 		return notFoundErr("Record not found")
 	}
 	msg := err.Error()
-	if strings.Contains(msg, errNoOpenPeriod) {
-		log.Warn("database conflict mapped to 409", "error", msg)
-		return conflict("Conflicting state, closed period, or duplicate record")
-	}
 	// A CHECK failure is a server fault everywhere else; for the access email it means input
 	// the handler's validation let through, so say what's wrong with it.
 	if store.IsCheckViolation(err) && (strings.Contains(msg, "access_email") || strings.Contains(msg, "school_email") || strings.Contains(msg, "personal_email")) {

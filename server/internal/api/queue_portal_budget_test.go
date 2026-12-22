@@ -73,30 +73,10 @@ func budgetPortalRequest(e *testEnv) *http.Request {
 
 func TestAgentJobsAllocationBudget(t *testing.T) {
 	e := newEnv(t)
-	req := budgetAgentRequest(e)
-	allocations := testing.AllocsPerRun(2, func() {
-		rec := httptest.NewRecorder()
-		e.h.ServeHTTP(rec, req)
-		if rec.Code != 200 {
-			t.Fatal(rec.Code, rec.Body.String())
-		}
-	})
-	if allocations > 40000 {
-		t.Fatalf("AgentJobs retained growing per-request work: %.0f allocations", allocations)
-	}
+	assertBudget(t, 40000, "AgentJobs retained growing per-request work", e.serve(budgetAgentRequest(e)))
 }
 
 func TestPortalBuilderAllocationBudget(t *testing.T) {
 	e := newEnv(t)
-	req := budgetPortalRequest(e)
-	allocations := testing.AllocsPerRun(2, func() {
-		rec := httptest.NewRecorder()
-		e.h.ServeHTTP(rec, req)
-		if rec.Code != 200 {
-			t.Fatal(rec.Code, rec.Body.String())
-		}
-	})
-	if allocations > 15000 {
-		t.Fatalf("PortalBuilder retained growing per-request work: %.0f allocations", allocations)
-	}
+	assertBudget(t, 15000, "PortalBuilder retained growing per-request work", e.serve(budgetPortalRequest(e)))
 }

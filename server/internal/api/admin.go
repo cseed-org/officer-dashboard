@@ -528,6 +528,3 @@ func (j jsonRaw) MarshalJSON() ([]byte, error) {
 	}
 	return []byte(j), nil
 }
-
-var _ = context.Background
-var _ = errors.New

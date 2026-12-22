@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { useApi } from '../../lib/api/useApi';
 import { CONTRACT_ERROR_EVENT } from '../../lib/api/client';
 import { advancedAttention, announceAttention, needWords, stepsWords } from '../../lib/advancedAttention';
-import { navigate } from '../../lib/nav';
+import { navigate, plainClick } from '../../lib/nav';
 import { pageOf } from '../../lib/records';
 import { can, clearCachedSession, forgetContactDraft, type CurrentUser } from '../../lib/session';
 import { onLeaveSettings, type SettingsRequest } from '../../lib/settingsOpen';
@@ -356,7 +356,7 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
   }, []);
   /** A link to another page leaves Settings; links to Settings itself are SettingsHost's. */
   const onClickCapture = (e: MouseEvent) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!plainClick(e)) return;
     const a = (e.target as Element).closest<HTMLAnchorElement>('a[href]');
     if (!a || a.target || a.hasAttribute('download') || e.defaultPrevented) return;
     const url = new URL(a.href);

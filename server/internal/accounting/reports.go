@@ -365,7 +365,7 @@ func Make(report string, d *ReportData, q Query) (any, error) {
 	c := newCalc(d, q)
 	switch report {
 	case "form-990":
-		return &Form990{ReportMeta: c.meta, Report: report, Form990Rollup: Rollup990(d, q)}, nil
+		return &Form990{ReportMeta: c.meta, Report: report, Form990Rollup: c.rollup990()}, nil
 	case "trial-balance":
 		return c.trialBalance(), nil
 	case "statement-of-financial-position":
@@ -664,15 +664,11 @@ func isNoncashLine(line string) bool {
 	return len(line) == 2 && line[0] == '1' && line[1] >= 'a' && line[1] <= 'f'
 }
 
-// Rollup990 groups mapped revenue/expense accounts; functional columns mirror Part IX.
+// rollup990 groups mapped revenue/expense accounts; functional columns mirror Part IX.
 // Totals cover mapped lines only; unmapped accounts are listed so the gap stays visible
 // instead of silently understating line 12 or line 25.
-func Rollup990(d *ReportData, q Query) Form990Rollup {
-	from, _ := fiscal.YearRange(q.FiscalYear, fiscal.DefaultStartMonth)
-	acct := map[string]*Account{}
-	for i := range d.Accounts {
-		acct[d.Accounts[i].ID] = &d.Accounts[i]
-	}
+func (c *calc) rollup990() Form990Rollup {
+	d := c.d
 	mapped := func(a *Account) bool {
 		return (a.Type == "revenue" && a.Form990Part != nil && *a.Form990Part == "VIII" && a.Form990Line != nil && *a.Form990Line != "") ||
 			(a.Type == "expense" && a.Form990Part != nil && *a.Form990Part == "IX" && a.Form990Line != nil && *a.Form990Line != "")
@@ -687,13 +683,8 @@ func Rollup990(d *ReportData, q Query) Form990Rollup {
 			unmapped[a.ID] = 0
 		}
 	}
-	for _, l := range d.Lines {
-		// Opening balances and their reversals are opening adjustments, as in the other
-		// period-activity reports (calc.isOpening), not current-year revenue or expense.
-		if l.EntryDate < from || l.EntryDate > q.AsOf || l.Source == "opening_balance" || l.ReversesSource == "opening_balance" || (q.FundID != "" && l.FundID != q.FundID) {
-			continue
-		}
-		a := acct[l.AccountID]
+	for _, l := range c.current {
+		a := c.acct[l.AccountID]
 		if a == nil || (a.Type != "revenue" && a.Type != "expense") {
 			continue
 		}

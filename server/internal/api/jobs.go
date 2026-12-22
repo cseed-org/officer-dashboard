@@ -79,7 +79,7 @@ func serviceScopePermission(scope string) auth.Permission {
 var jobStatuses = []string{"queued", "claimed", "held", "done", "failed", "cancelled"}
 
 func (c *Ctx) jobView(cat *catalog, q *store.Queries, j *store.Job) (FulfillmentJob, error) {
-	views, err := c.jobViews(cat, q, []store.Job{*j}, "")
+	views, err := c.jobViews(cat, q, []store.Job{*j})
 	if err != nil {
 		return FulfillmentJob{}, err
 	}
@@ -107,7 +107,7 @@ func (c *Ctx) agentJobs() error {
 	if err != nil {
 		return err
 	}
-	out, err := c.jobViews(cat, q, jobs, tok.CreatedBy)
+	out, err := c.jobViews(cat, q, jobs)
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func (c *Ctx) agentJobs() error {
 	return nil
 }
 
-func (c *Ctx) jobViews(cat *catalog, q *store.Queries, jobs []store.Job, excludeRequester string) ([]FulfillmentJob, error) {
+func (c *Ctx) jobViews(cat *catalog, q *store.Queries, jobs []store.Job) ([]FulfillmentJob, error) {
 	ids := make([]string, 0, len(jobs))
 	for _, j := range jobs {
 		ids = append(ids, j.RequestID)
@@ -129,9 +129,6 @@ func (c *Ctx) jobViews(cat *catalog, q *store.Queries, jobs []store.Job, exclude
 		r := details.Requests[j.RequestID]
 		if r == nil {
 			return nil, notFoundErr("Record not found")
-		}
-		if r.RequesterID == excludeRequester {
-			continue
 		}
 		core, err := makeRequestCore(cat, r, details.Approvals[r.ID], details.Attachments[r.ID], details.Entries[r.ID], details.Held[r.ID])
 		if err != nil {
