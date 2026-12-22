@@ -356,6 +356,10 @@ test('calendar: Events items are locked and link to their event', async ({ page 
     await expect(card.getByRole('button', { name: 'Delete' })).toHaveCount(0);
     const link = card.getByRole('link', { name: 'Open event →' });
     await expect(link).toHaveAttribute('href', `/events?id=${event.id}`);
+    // The message promises no email: nobody was added.
+    await card.locator('[data-edit-audience]').click();
+    await card.getByRole('button', { name: 'Save invitees' }).click();
+    await expect(page.locator('.oc-toast')).toHaveText(`“${name}” saved.`);
     // A locked item can't be opened in the editor through the URL either.
     await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}&edit=${event.id}`);
     await settle(page);

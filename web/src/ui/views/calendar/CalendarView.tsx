@@ -417,7 +417,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
               if (e.kind === 'deadline') {
                 events.set((data) => ({ ...data, events: data.events.map((item) => item.id === e.id ? e : item) }));
               }
-              setFlash(e.kind === 'deadline' ? null : `“${e.title}” saved. Google sends any new invitations shortly.`);
+              setFlash(e.kind === 'deadline' ? null : `“${e.title}” saved.`);
               reload();
             }}
             onAnswered={reload}
