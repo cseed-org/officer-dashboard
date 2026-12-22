@@ -700,7 +700,7 @@ function TrackManager({ tracks, apply }: { tracks: ProgramTrack[]; apply: (t: Pr
         </Field>
         {added && <Notice tone="positive">{added}</Notice>}
         {error && <Notice tone="negative">{error}</Notice>}
-        <button class="btn btn--primary" disabled={busy || !!editing}>
+        <button class="btn btn--primary" disabled={busy}>
           {busy ? "Adding…" : "Add track"}
         </button>
       </form>
@@ -717,6 +717,8 @@ const HueSelect = ({ id, hue }: { id: string; hue?: Hue }) => (
 );
 
 function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => void; saved: (track: ProgramTrack) => void }) {
+  // As it was when the form opened: a late load of the list must not change an open edit.
+  const [was] = useState(track);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const typed = useTyped(busy);
@@ -726,7 +728,7 @@ function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => 
     <form
       ref={typed.form}
       class="stack"
-      data-edit-track={track.key}
+      data-edit-track={was.key}
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
@@ -737,8 +739,8 @@ function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => 
         setError("");
         try {
           // Only what changed: another officer may have changed the rest.
-          const body = { ...(name !== track.name && { name }), ...(hue !== track.hue && { hue }) };
-          const r = await api("programTrackUpdate", { params: { id: track.id }, body });
+          const body = { ...(name !== was.name && { name }), ...(hue !== was.hue && { hue }) };
+          const r = await api("programTrackUpdate", { params: { id: was.id }, body });
           typed.saved();
           saved(r.track);
         } catch (err) {
@@ -749,10 +751,10 @@ function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => 
     >
       <div class="grid-fields" inert={busy}>
         <Field id="te-name" label="Track name">
-          <input ref={first} class="input" id="te-name" name="name" required maxLength={200} defaultValue={track.name} />
+          <input ref={first} class="input" id="te-name" name="name" required maxLength={200} defaultValue={was.name} />
         </Field>
         <Field id="te-hue" label="Colour">
-          <HueSelect id="te-hue" hue={asHue(track.hue)} />
+          <HueSelect id="te-hue" hue={asHue(was.hue)} />
         </Field>
       </div>
       {error && <Notice tone="negative">{error}</Notice>}

@@ -267,7 +267,6 @@ test('programs: an unsaved track edit asks before it is lost', async ({ page }) 
   await edits.first().click();
   await expect(edits).toHaveCount(count - 1);
   for (const other of await edits.all()) await expect(other).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: 'Add track' })).toBeDisabled();
   const name = dialog.getByLabel('Track name', { exact: true });
   await name.fill('Typed, not saved');
   const ask = page.getByRole('alertdialog', { name: 'Leave without saving?' });
@@ -278,7 +277,48 @@ test('programs: an unsaved track edit asks before it is lost', async ({ page }) 
   await ask.getByRole('button', { name: 'Discard changes' }).click();
   await expect(name).toHaveCount(0);
   await expect(edits.first()).toBeFocused();
-  await expect(dialog.getByRole('button', { name: 'Add track' })).toBeEnabled();
+});
+
+test('programs: a track list that loads late leaves an open track edit as it is', async ({ page }, info) => {
+  await devLogin(page, 'coordinator');
+  const name = `E2E late tracks ${info.project.name} ${Date.now().toString(36)}`;
+  try {
+    const { program } = await page.request
+      .post('/api/programs', { data: { trackId: 'buildspace', name, weekday, startTime: '18:00', durationMin: 60, startsOn: day(0), endsOn: day(30) } })
+      .then((r) => r.json());
+    const { tracks } = await page.request.get('/api/program-tracks').then((r) => r.json());
+    const track = tracks.find((t: { id: string }) => t.id === 'buildspace');
+    const [theirs, mine] = ['coral', 'violet', 'teal'].filter((h) => h !== track.hue);
+    await page.goto(`/buildspace-launchpad?tab=programs&program=${program.id}`);
+    await settle(page);
+    // Deleting the program loads the tracks again; the answer waits, and brings a colleague's colour.
+    let answer = () => {};
+    const held = new Promise<void>((r) => { answer = r; });
+    await page.route('**/api/program-tracks', async (route) => {
+      await held;
+      await route.fulfill({ json: { tracks: tracks.map((t: { id: string }) => (t.id === track.id ? { ...t, hue: theirs } : t)) } });
+    });
+    let sent: unknown;
+    await page.route(`**/api/program-tracks/${track.id}`, (route) => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ json: { track: { ...track, hue: mine } } });
+    });
+    await openDialog(page).locator('[data-delete-program]').click();
+    await openDialog(page).locator('[data-confirm-delete-program]').click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await page.locator('[data-manage-tracks]').click();
+    const row = page.locator('dialog#track-manager .pg-tracks li').filter({ has: page.locator('.people-chip', { hasText: track.name }) });
+    await row.getByRole('button', { name: `Edit the ${track.name} track` }).click();
+    await row.getByLabel('Colour').selectOption(mine!);
+    answer();
+    await expect(row.locator('.people-chip')).toHaveAttribute('data-hue', theirs!);
+    await expect(row.getByLabel('Colour')).toHaveValue(mine!);
+    await row.getByRole('button', { name: 'Save track' }).click();
+    await expect(row.locator('.people-chip')).toHaveAttribute('data-hue', mine!);
+    expect(sent).toEqual({ hue: mine });
+  } finally {
+    await dropPrograms(page, new RegExp(`^${name}$`));
+  }
 });
 
 test.describe('programs review screenshots', () => {
