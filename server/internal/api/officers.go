@@ -838,12 +838,15 @@ func (s *Server) onboardingState(ctx context.Context, q *store.Queries, userID s
 	if invited {
 		st.Subteams = people.teams(inv.SubteamIDs)
 	}
-	if p, err := q.ProfileByUser(ctx, userID); err == nil {
+	p, err := q.ProfileByUser(ctx, userID)
+	if err == nil {
 		st.HasProfile = true
 		st.Subteams = people.teams(p.SubteamIDs)
 		if p.StartTerm != nil {
 			st.StartTerm = *p.StartTerm
 		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return nil, err
 	}
 	return st, nil
 }
@@ -882,39 +885,36 @@ func (c *Ctx) onboardingSave() error {
 	return nil
 }
 
-// onboardingComplete finishes setup once the required profile is saved. Repeating it
-// after success is harmless.
+// onboardingComplete finishes setup once the required profile is saved; repeating it is harmless.
 func (c *Ctx) onboardingComplete() error {
 	u, err := c.officer()
 	if err != nil {
 		return err
 	}
 	ctx := c.Context()
-	err = c.S.db.Write(ctx, func(q *store.Queries) error {
-		version, _, err := q.OnboardingProgress(ctx, u.ID)
-		if err != nil {
+	if err := c.S.db.Write(ctx, func(q *store.Queries) error {
+		st, err := c.S.onboardingState(ctx, q, u.ID)
+		if err != nil || st == nil {
 			return err
 		}
-		inv, invErr := q.InviteForUser(ctx, u.ID)
-		invPending := invErr == nil && inv.OnboardedAt == nil
-		if version >= OnboardingVersion && !invPending {
-			return nil
-		}
-		if _, err := q.ProfileByUser(ctx, u.ID); err != nil {
+		if !st.HasProfile {
 			return conflict("Add your phone and birthday before finishing")
 		}
 		if err := q.SetOnboardingVersion(ctx, u.ID, OnboardingVersion); err != nil {
 			return err
 		}
-		if invPending {
-			if err := q.MarkOnboarded(ctx, inv.ID, c.S.nowMs()); err != nil {
-				return err
-			}
-			return c.audit(ctx, q, "onboarding.completed", "invite", inv.ID, nil, map[string]any{"userId": u.ID})
+		if st.Returning {
+			return c.audit(ctx, q, "onboarding.completed", "user", u.ID, nil, map[string]any{"version": OnboardingVersion})
 		}
-		return c.audit(ctx, q, "onboarding.completed", "user", u.ID, nil, map[string]any{"version": OnboardingVersion})
-	})
-	if err != nil {
+		inv, err := q.InviteForUser(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if err := q.MarkOnboarded(ctx, inv.ID, c.S.nowMs()); err != nil {
+			return err
+		}
+		return c.audit(ctx, q, "onboarding.completed", "invite", inv.ID, nil, map[string]any{"userId": u.ID})
+	}); err != nil {
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"user": currentUser(u), "onboarding": nil})
