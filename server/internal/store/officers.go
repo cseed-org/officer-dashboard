@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"strings"
 )
 
 // Profile is an officer_profiles row with the person's teams. Optional text fields are nil
@@ -133,20 +132,8 @@ func (q *Queries) SaveProfile(ctx context.Context, p Profile) error {
 		p.UserID, p.Phone, p.Birthday, p.PreferredName, p.Pronouns, p.GradDate, p.Title, p.StartTerm, p.LinkedIn, p.DeliveryMode, p.Team)
 }
 
-// ProfilePatch is what a director may change on someone else's profile.
-type ProfilePatch struct {
-	Title Opt[string]
-}
-
-func (q *Queries) PatchProfile(ctx context.Context, userID string, p ProfilePatch) error {
-	sets, args := []string{}, []any{}
-	if p.Title.Set {
-		sets, args = append(sets, "title=?"), append(args, p.Title.val())
-	}
-	if len(sets) == 0 {
-		return nil
-	}
-	res, err := q.q.ExecContext(ctx, `UPDATE officer_profiles SET `+strings.Join(sets, ",")+` WHERE user_id=?`, append(args, userID)...)
+func (q *Queries) SetProfileTitle(ctx context.Context, userID string, title Opt[string]) error {
+	res, err := q.q.ExecContext(ctx, `UPDATE officer_profiles SET title=? WHERE user_id=?`, title.val(), userID)
 	return oneRow(res, err)
 }
 

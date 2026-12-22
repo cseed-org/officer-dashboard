@@ -8,7 +8,7 @@
   "server/internal/api/events.go": 1305,
   "server/internal/api/finance.go": 847,
   "server/internal/api/launchpad.go": 1037,
-  "server/internal/api/officers.go": 970,
+  "server/internal/api/officers.go": 968,
   "server/internal/api/portal.go": 1065,
   "server/internal/api/requests.go": 1073,
   "server/internal/files/drive.go": 1185,
