@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -24,6 +25,9 @@ func (f *orgFake) revokes() int {
 	return n
 }
 
+// driveRefused is a Drive account whose access Google ended: it holds no grant any more.
+const driveRefused = `UPDATE drive_google_account SET revoked_at=1,sealed_refresh='',sealed_access=''`
+
 // Disconnecting the club calendar revokes its grant at Google, except while Drive uses the
 // same Google account, or that can't be read. The answer then says it may remain.
 func TestOrgGoogleDisconnectRevokesOnlyAnUnsharedGrant(t *testing.T) {
@@ -42,6 +46,7 @@ func TestOrgGoogleDisconnectRevokesOnlyAnUnsharedGrant(t *testing.T) {
 		"only connection":          {revokes: 1},
 		"Drive uses another":       {setup: drive("drive-sub"), revokes: 1},
 		"Drive uses it":            {setup: drive("org-sub"), kept: true},
+		"Drive used it, refused":   {setup: func(q *store.Queries) error { return errors.Join(drive("org-sub")(q), q.Exec(ctx, driveRefused)) }, revokes: 1},
 		"Drive cannot be read":     {setup: func(q *store.Queries) error { return q.Exec(ctx, `DROP TABLE drive_google_account`) }, kept: true},
 		"Google refuses to revoke": {refuse: true, revokes: 1, kept: true},
 	} {
@@ -87,6 +92,7 @@ func TestAGrantIsRevokedOnlyWhenNothingElseUsesTheAccount(t *testing.T) {
 		"Drive disconnect, Google refuses":         {drive: "drive-sub", refuse: true, revokes: 1, says: "Remove it at myaccount.google.com/connections."},
 		"Drive sign-in, the calendar's account":    {does: driveSignIn, says: "?drive=scope_required_shared$"},
 		"Drive sign-in, the connected Drive's":     {does: driveSignIn, drive: "org-sub", setup: otherCalendar, says: "?drive=scope_required_shared$"},
+		"Drive sign-in, a refused Drive's":         {does: driveSignIn, drive: "org-sub", setup: otherCalendar + `; ` + driveRefused, revokes: 1, says: "?drive=scope_required$"},
 		"Drive sign-in, another account":           {does: driveSignIn, drive: "drive-sub", setup: otherCalendar, revokes: 1, says: "?drive=scope_required$"},
 		"Drive sign-in, calendar unreadable":       {does: driveSignIn, setup: noCalendarRead, says: "?drive=scope_required_shared$"},
 		"calendar sign-in, the calendar's account": {does: calendarSignIn, says: "?orgGoogle=scope_required_shared$"},

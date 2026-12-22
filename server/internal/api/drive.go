@@ -621,12 +621,13 @@ func (c *Ctx) driveDisconnect() error {
 	if err := c.driveOwner(); err != nil {
 		return err
 	}
-	a, err := c.S.driveAccount(c.Context())
-	if err != nil {
-		return err
-	}
-	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	var a *store.DriveGoogleAccount
+	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		if _, err := c.canManageConnections(q); err != nil {
+			return err
+		}
+		var err error
+		if a, err = q.DriveGoogleAccount(c.Context()); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		if err := q.DisconnectDriveGoogle(c.Context()); err != nil {
@@ -642,7 +643,7 @@ func (c *Ctx) driveDisconnect() error {
 	}
 	// Revoke after the row is gone, best effort: Google forgets the grant too.
 	outcome := grantGone
-	if a != nil && a.SealedRefresh != "" {
+	if a.SealedRefresh != "" {
 		refresh, _ := c.S.sealer().Open(a.SealedRefresh) // "" when it can't be opened
 		outcome = c.revokeDrive(c.S.driveGoogle(c.baseURL()), a.Subject, refresh)
 	}
