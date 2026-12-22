@@ -110,7 +110,7 @@ func TestApplyCreatesTheBackupPiecesAndTheDryRunAfterIsOK(t *testing.T) {
 		"ok          Access application                   Dashboard backups (service token)",
 		"ok          D1 database                          dashboard-backups",
 		"ok          Worker                               dashboard-backup-sink",
-		"ok          Worker version                       revision 6",
+		fmt.Sprintf("ok          Worker version                       revision %d", sinkbundle.Revision),
 		"ok          workers.dev and preview URLs         off",
 		"ok          Worker custom domain                 backups.example.org",
 	} {
