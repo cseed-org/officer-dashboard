@@ -369,6 +369,14 @@ func (c *Ctx) eventUpdate() error {
 		if err := c.refsOK(ctx, w, cat, in, id); err != nil {
 			return err
 		}
+		// Plus stays with the Luma event it is linked to, so another link would do nothing.
+		if in.LumaURL.Has() && (e.LumaURL == nil || in.LumaURL.V != *e.LumaURL) {
+			if v, err := c.S.luma.View(ctx, w, e); err != nil {
+				return err
+			} else if v.Plan == lumasync.PlanPlus && v.LumaEventID != nil {
+				return fieldIssue("lumaUrl", "Luma Plus already keeps this event on Luma, so its link can't be changed")
+			}
+		}
 		curHosts, err := currentHosts(ctx, w, id)
 		if err != nil {
 			return err
