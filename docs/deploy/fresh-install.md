@@ -875,7 +875,8 @@ line, then go back to [Before you start](#before-you-start-what-the-tool-cannot-
 Each [release](https://github.com/cseed-org/officer-dashboard/releases/latest) has
 `officer-dashboard-<version>.tar.gz` under **Downloads**: the same source, scripts and docs
 as the tag, without the screenshot folders. The check below needs the GitHub CLI (`gh`), signed in with
-`gh auth login` as the same user; or verify the file on another computer and copy it over.
+`gh auth login` as the same user; or verify the file on another computer, copy it over
+and run only the `install`, `tar` and `cd` lines.
 Replace `<version>` with the release number:
 
 ```sh
