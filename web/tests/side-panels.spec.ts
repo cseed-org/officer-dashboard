@@ -102,6 +102,15 @@ test('drag the left edge to resize; the width is remembered per panel; the arrow
   expect(expected(errors)).toEqual([]);
 });
 
+test('a panel that loads open has its saved width at once', async ({ page }) => {
+  desktop();
+  await devLogin(page, 'coordinator');
+  await page.evaluate(() => localStorage.setItem('cseed-drawer-w:handoff', '900'));
+  await page.goto('/events?kit=event-hack-night');
+  await expect(handle(page)).toHaveAttribute('aria-valuenow', '900');
+  expect(await width(page)).toBe(900);
+});
+
 test('dragging past 85% opens the full page; Back returns to the list with the panel open', async ({ page }) => {
   desktop();
   const errors = watchErrors(page);

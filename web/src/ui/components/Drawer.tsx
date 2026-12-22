@@ -389,7 +389,8 @@ export function Drawer({
     addEventListener('resize', measure);
     return () => removeEventListener('resize', measure);
   }, [open, resizable]);
-  useEffect(() => setWidth(resizable ? savedWidth(id) : null), [id, resizable]);
+  // Before the effect that opens it, which measures the width.
+  useLayoutEffect(() => setWidth(resizable ? savedWidth(id) : null), [id, resizable]);
   const commitWidth = (w: number | null) => {
     setWidth(w);
     saveWidth(id, w);
