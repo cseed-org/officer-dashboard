@@ -170,7 +170,7 @@ function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () => void 
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setError(null), [c]);
   return (
-    <Drawer open={!!c} onClose={onClose} id="confirm" kind="dialog" title={c?.title ?? 'Confirm change'}>
+    <Drawer open={!!c} onClose={onClose} id="confirm" kind="dialog" dismissible={!busy} title={c?.title ?? 'Confirm change'}>
       {c && (
         <div class="stack">
           <p>{c.body}</p>
@@ -199,7 +199,7 @@ function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () => void 
             >
               {c.go}
             </button>
-            <button class="btn" onClick={onClose}>
+            <button class="btn" disabled={busy} onClick={onClose}>
               Cancel
             </button>
           </div>

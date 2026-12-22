@@ -717,6 +717,25 @@ test('saving a start term keeps the title another officer set meanwhile', async 
   }
 });
 
+test('confirming a change to an officer stays open until it is known how it went', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await broken(page, '**/api/admin/users/user-riley', 'PATCH');
+  const patch = await holdRequest(page, '**/api/admin/users/user-riley', 'PATCH');
+  await page.goto('/officers?person=user-riley');
+  await page.locator('#profile').getByRole('tab', { name: 'Manage' }).click();
+  await page.locator('#profile').getByRole('button', { name: 'Deactivate officer' }).click();
+  const dialog = page.locator('#confirm');
+  await dialog.locator('[data-confirm-go]').click();
+  await expect.poll(patch.count).toBe(1);
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  for (let n = 0; n < 4; n++) await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  patch.release();
+  await expect(dialog.getByRole('alert')).toContainText('The server had a problem.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
 test('signing out forgets a contact kept as a draft', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/contacts');
