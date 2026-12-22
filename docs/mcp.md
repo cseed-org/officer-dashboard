@@ -76,12 +76,15 @@ extend that deadline. Reconnect the agent to start a new connection.
 - **Arguments are checked.** Unknown or missing arguments are refused with the list of valid
   ones, so request fields put next to `body` instead of inside it can never "succeed" as a
   no-op. Ids `.`/`..` and API redirects are errors.
+- **Long answers.** A tool answer over 256 KB is cut and says so. The lists page with `limit` and
+  `cursor` or `offset`. `export_members_csv` pages with `limit` and `offset`; without `limit` it
+  holds every match.
 - **Redirect URIs.** https, http on a loopback host (any port, RFC 8252), or an app scheme
   such as `cursor://`. Never `javascript:`, `data:` or `file:`. A request with an
   unregistered redirect URI gets an error page, never a redirect. One registration may list 1 to
   10 URIs, 2 KB in total.
 - **Transport.** Streamable HTTP, stateless: each POST carries a JSON-RPC message or batch
-  (at most 20 messages) and gets a JSON reply. An unsupported `MCP-Protocol-Version` header is
+  (1 to 20 messages) and gets a JSON reply. An unsupported `MCP-Protocol-Version` header is
   a 400. `/mcp/` works too. No SSE stream, no sessions (`GET /mcp` is 405). CORS is open on the
   bearer-only endpoints (no cookies are accepted there).
 - **Rate limits.** Each agent connection (one OAuth grant; a token refresh keeps it) may make
@@ -175,7 +178,7 @@ The consent flow uses the normal login page, so the dev sign-in panel works ther
 
 - `server/internal/api/mcp_test.go` contains the Go tests: OAuth, transport, permissions, revocation, purge and the security-review fixes.
 - `scripts/contract-check.mjs` runs the OAuth → MCP → Connected agents → audit flow.
-- `web/tests/mcp-agents.spec.ts` runs everything end to end against a live server: the browser connect flow, every tool with and without its permission, protocol edge cases and the real clients. It also runs each Go test.
+- `web/tests/mcp-agents.spec.ts` runs everything end to end against a live server: the browser connect flow, every tool with and without its permission, protocol edge cases and the real clients.
 - With `SHOTS=mcp-agents`, every test saves a screenshot to `web/tmp/shots/mcp-agents` (git-ignored). An earlier run, with a guide to each picture, is in [the v1.1.1 tree](https://github.com/cseed-org/officer-dashboard/blob/v1.1.1/docs/evidence/mcp-agents/README.md).
 
 Org calendar tools are orgcal_list, orgcal_create, orgcal_update, orgcal_delete and

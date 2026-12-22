@@ -111,7 +111,7 @@ const TOOLS = {
   memberDetail: { name: 'get_member', title: 'Get member', hint: 'read', description: 'One member record.' },
   personProfile: { name: 'get_person', title: 'Get person', hint: 'read', description: "One person's page: a member or an attendee who isn't one, with the events they registered for, attended and hosted, and their emails." },
   memberUpdate: { name: 'update_member', title: 'Update member', description: 'Edit a member record.' },
-  membersExport: { name: 'export_members_csv', title: 'Export members CSV', hint: 'read', description: 'Members as CSV text, with the same filters as list_members.' },
+  membersExport: { name: 'export_members_csv', title: 'Export members CSV', hint: 'read', description: 'Members as CSV text, with the same filters as list_members. Without limit it holds every match, and a long answer is cut: to page, send limit and raise offset by it until a page has fewer rows than limit.' },
 
   // ── officers ──
   officersList: { name: 'list_officers', title: 'List officers', hint: 'read', description: 'The officer directory: names, roles, titles, teams (subteams), contact details.' },
@@ -228,7 +228,6 @@ function generate(contracts, z) {
       queryKeys,
       fieldKeys,
       multipart: t.multipart ?? '',
-      response: ep.response === 'csv' ? 'text' : 'json',
       annotations,
       inputSchema: { type: 'object', properties, required, additionalProperties: false },
     });

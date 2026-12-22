@@ -62,7 +62,6 @@ func TestMCPCheckCommand(t *testing.T) {
 	if code := run([]string{"mcp-check", ts.URL}, env(map[string]string{"CF_ACCESS_CLIENT_ID": id}), &out2, &errb2); code != 2 || !strings.Contains(errb2.String(), "set both CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET") {
 		t.Errorf("only the id → %d %q", code, errb2.String())
 	}
-	h = inner
 	h = http.NotFoundHandler()
 	if code, out, _ := mcpCheck(ts.URL); code != 1 || !strings.Contains(out, "FAIL") {
 		t.Errorf("not the dashboard → %d\n%s", code, out)
