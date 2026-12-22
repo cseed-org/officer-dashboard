@@ -73,6 +73,8 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
   };
   /** Exception writes answer with the whole program: swap it in place, no refetch. */
   const apply = (p: Program) => programs.set((d) => ({ programs: d.programs.map((x) => (x.id === p.id ? p : x)) }));
+  /** So do track writes; the server lists tracks by name. */
+  const applyTrack = (t: ProgramTrack) => tracks.set((d) => ({ tracks: [...d.tracks.filter((x) => x.id !== t.id), t].sort((a, b) => (a.name < b.name ? -1 : 1)) }));
   const all = programs.data.programs;
   const trackList = tracks.data.tracks;
   const trackById = new Map(trackList.map((t) => [t.id, t]));
@@ -189,7 +191,7 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
         )}
       </Drawer>
       <Drawer id="track-manager" kind="dialog" open={managing} onClose={() => setManaging(false)} title="Program tracks">
-        {managing && <TrackManager tracks={trackList} saved={() => tracks.reload()} />}
+        {managing && <TrackManager tracks={trackList} apply={applyTrack} />}
       </Drawer>
     </div>
   );
@@ -610,7 +612,7 @@ function MoveForm({
   );
 }
 
-function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => void }) {
+function TrackManager({ tracks, apply }: { tracks: ProgramTrack[]; apply: (t: ProgramTrack) => void }) {
   const [error, setError] = useState("");
   const [added, setAdded] = useState("");
   const [busy, setBusy] = useState(false);
@@ -635,10 +637,10 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
               <TrackEdit
                 track={t}
                 close={() => setEditing("")}
-                saved={(name) => {
+                saved={(saved) => {
                   setEditing("");
-                  setEdited(`${name} saved.`);
-                  saved();
+                  setEdited(`${saved.name} saved.`);
+                  apply(saved);
                 }}
               />
             ) : (
@@ -674,10 +676,10 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
           setAdded("");
           setEdited("");
           try {
-            await api("programTrackCreate", { body: { key: String(f.get("key")).trim(), name, hue: String(f.get("hue")) as Hue } });
+            const r = await api("programTrackCreate", { body: { key: String(f.get("key")).trim(), name, hue: String(f.get("hue")) as Hue } });
             form.reset();
             setAdded(`${name} added.`);
-            saved();
+            apply(r.track);
           } catch (err) {
             setError(errorMessage(err));
           } finally {
@@ -698,7 +700,7 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
         </Field>
         {added && <Notice tone="positive">{added}</Notice>}
         {error && <Notice tone="negative">{error}</Notice>}
-        <button class="btn btn--primary" disabled={busy}>
+        <button class="btn btn--primary" disabled={busy || !!editing}>
           {busy ? "Adding…" : "Add track"}
         </button>
       </form>
@@ -714,9 +716,7 @@ const HueSelect = ({ id, hue }: { id: string; hue?: Hue }) => (
   </select>
 );
 
-function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => void; saved: (name: string) => void }) {
-  // As it was when the form opened: adding a track reloads the list behind it.
-  const [was] = useState(track);
+function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => void; saved: (track: ProgramTrack) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const typed = useTyped(busy);
@@ -726,7 +726,7 @@ function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => 
     <form
       ref={typed.form}
       class="stack"
-      data-edit-track={was.key}
+      data-edit-track={track.key}
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
@@ -737,10 +737,10 @@ function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => 
         setError("");
         try {
           // Only what changed: another officer may have changed the rest.
-          const body = { ...(name !== was.name && { name }), ...(hue !== was.hue && { hue }) };
-          const r = await api("programTrackUpdate", { params: { id: was.id }, body });
+          const body = { ...(name !== track.name && { name }), ...(hue !== track.hue && { hue }) };
+          const r = await api("programTrackUpdate", { params: { id: track.id }, body });
           typed.saved();
-          saved(r.track.name);
+          saved(r.track);
         } catch (err) {
           setError(errorMessage(err));
           setBusy(false);
@@ -749,10 +749,10 @@ function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => 
     >
       <div class="grid-fields" inert={busy}>
         <Field id="te-name" label="Track name">
-          <input ref={first} class="input" id="te-name" name="name" required maxLength={200} defaultValue={was.name} />
+          <input ref={first} class="input" id="te-name" name="name" required maxLength={200} defaultValue={track.name} />
         </Field>
         <Field id="te-hue" label="Colour">
-          <HueSelect id="te-hue" hue={asHue(was.hue)} />
+          <HueSelect id="te-hue" hue={asHue(track.hue)} />
         </Field>
       </div>
       {error && <Notice tone="negative">{error}</Notice>}

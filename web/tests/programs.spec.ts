@@ -189,6 +189,9 @@ test('programs: the coordinator adds a track and edits its name and colour', asy
   await settle(page);
   await page.locator('[data-manage-tracks]').click();
   const dialog = openDialog(page);
+  // A save's answer goes into the list: nothing is loaded again.
+  const reads: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'GET' && r.url().endsWith('/api/program-tracks')) reads.push(r.url()); });
   await dialog.getByLabel('New track name').fill(trackName);
   await dialog.getByLabel('Key').fill(key);
   await dialog.getByLabel('Colour').selectOption('teal');
@@ -246,6 +249,9 @@ test('programs: the coordinator adds a track and edits its name and colour', asy
   await edit();
   await save(trackName, 'teal'); // as it was, for the next run
   await expect(option(trackName)).toHaveCount(1);
+  const names = (await page.request.get('/api/program-tracks').then((r) => r.json())).tracks.map((t: { name: string }) => t.name);
+  await expect(dialog.locator('.pg-tracks .people-chip')).toHaveText(names);
+  expect(reads).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -261,6 +267,7 @@ test('programs: an unsaved track edit asks before it is lost', async ({ page }) 
   await edits.first().click();
   await expect(edits).toHaveCount(count - 1);
   for (const other of await edits.all()) await expect(other).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Add track' })).toBeDisabled();
   const name = dialog.getByLabel('Track name', { exact: true });
   await name.fill('Typed, not saved');
   const ask = page.getByRole('alertdialog', { name: 'Leave without saving?' });
@@ -271,6 +278,7 @@ test('programs: an unsaved track edit asks before it is lost', async ({ page }) 
   await ask.getByRole('button', { name: 'Discard changes' }).click();
   await expect(name).toHaveCount(0);
   await expect(edits.first()).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Add track' })).toBeEnabled();
 });
 
 test.describe('programs review screenshots', () => {
