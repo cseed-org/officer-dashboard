@@ -188,6 +188,39 @@ func TestOrgQuotaHoldbackKeepsPulling(t *testing.T) {
 	}
 }
 
+// After any of Google's usage limits nothing more is sent for an hour: not the meetings behind
+// the refused one, nor one saved meanwhile. Then all go out.
+func TestOrgQuotaHoldbackHoldsEveryPush(t *testing.T) {
+	for _, reason := range []string{"quotaExceeded", "rateLimitExceeded"} {
+		t.Run(reason, func(t *testing.T) {
+			e, f := orgGoogleEnv(t)
+			body := map[string]any{"calendarKey": "internal", "title": "A", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"}
+			a, b := e.meeting(body), e.meeting(body)
+			e.queue(a)
+			e.queue(b)
+			f.mu.Lock()
+			f.failWith, f.failWithReason = 403, reason
+			f.mu.Unlock()
+			f.clear()
+			_ = e.passAfter(time.Second)
+			e.meeting(body)
+			_ = e.passAfter(30 * time.Minute)
+			if n := len(f.writes("PATCH", "/calendars/internal/events/")) + len(f.writes("POST", "/calendars/internal/events")); n != 1 {
+				t.Error("writes during the holdback:", n)
+			}
+			if got := e.scalar(`SELECT group_concat(attempts) FROM (SELECT attempts FROM org_cal_outbox ORDER BY attempts)`); got != "0,0,1" {
+				t.Error("attempts of the waiting meetings:", got)
+			}
+			if err := e.passAfter(time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			if n := e.scalar(`SELECT count(*) FROM org_cal_outbox`); n != int64(0) {
+				t.Error("still waiting after the holdback:", n)
+			}
+		})
+	}
+}
+
 func TestOrgInviteeEmailsAreChecked(t *testing.T) {
 	e := newEnv(t)
 	body := func(ref string) map[string]any {

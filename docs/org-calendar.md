@@ -177,7 +177,8 @@ which is also the fallback for any message Google drops. The status endpoint rep
 `reason` is `off`, `local`, `failing` (Google refused the channel; retried with backoff) or
 `unverified_domain` (Google answered "Unauthorized WebHook callback channel": see
 [Google setup](deploy/google.md#live-updates)). It also reports `quotaLimitedUntil` while
-Google's calendar usage limits hold writes back, and `inbox.lastImportAt`.
+Google's calendar usage limits hold writes back (any of them: every queued change waits an hour,
+its emails too), and `inbox.lastImportAt`.
 
 ## Listing
 

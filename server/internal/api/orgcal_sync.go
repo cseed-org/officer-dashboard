@@ -169,8 +169,8 @@ func (s *Server) cancelOrgPass() {
 	}
 }
 func (s *Server) syncOrgLocked(ctx context.Context) error {
-	// A quota holdback only defers writes: the officer-calendar reconcile and the outbox
-	// check orgQuotaUntil themselves, so pulls and channel upkeep keep running.
+	// A quota holdback only defers writes: the officer calendars, the outbox and the copies
+	// check orgQuotaHeld themselves, so pulls and channel upkeep keep running.
 	token, err := s.orgAccess(ctx)
 	if err != nil {
 		return err
@@ -370,6 +370,9 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 			return nil
 		}
 		for _, job := range jobs {
+			if s.orgQuotaHeld() {
+				return nil // the rest waits, with its attempts and times as they are
+			}
 			e, err := s.db.Read().OrgEvent(ctx, job.EventID)
 			if err != nil {
 				return err
@@ -431,7 +434,7 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 					}
 				}
 			}
-			if orgcal.IsReason(err, "quotaExceeded") {
+			if quotaError(err) {
 				s.orgRunMu.Lock() // Settings reads it
 				s.orgQuotaUntil = s.now().Add(time.Hour)
 				s.orgRunMu.Unlock()
