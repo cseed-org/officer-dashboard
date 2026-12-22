@@ -35,6 +35,17 @@ async function answer(page:Page,label:string) {
     await expect(buttons.getByRole('button',{name:other,exact:true})).toHaveAttribute('aria-pressed','false');
 }
 
+test('calendar settings use the club name', async ({page}) => {
+  await devLogin(page,'officer');
+  test.skip(!await modeAvailable(page), 'Personal calendars disabled');
+  await page.route('**/api/club/settings', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), orgName: 'Chess Club' } });
+  });
+  await page.goto('/settings#calendar');
+  await expect(page.locator('[data-calendar-invites]')).toContainText('Your own Chess Club calendar');
+});
+
 for(const theme of ['light','dark'] as const) {
   test(`calendar mode hidden while off (${theme})`,async({page},info)=>{
     await useTheme(page,theme);await devLogin(page,'officer');

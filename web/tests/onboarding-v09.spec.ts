@@ -34,6 +34,10 @@ async function skipIntro(page: Page) {
 }
 
 test('a new officer: intro, then the intake slides in under the same logo, then the tour', async ({ page }) => {
+  await page.route('**/api/club/settings', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), orgName: 'Chess Club' } });
+  });
   await newInvitee(page);
   const before = await logoBox(page);
   // Nothing of the form can be reached under the intro: the page behind it is inert.
@@ -88,13 +92,15 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await expect(page.locator('#pf-title')).toHaveValue('Outreach lead');
   await next(page);
   await stage(page, 4); // Calendar delivery is a field alongside Home widgets.
+  await expect(page.locator('.onb')).toContainText('Choose how you get meetings from Chess Club');
   const calendar = page.locator('[data-calendar-invites]');
   await expect(calendar).toBeVisible();
+  await expect(calendar).not.toContainText('CSEED');
   // The choice is offered only where the server sets ORG_CALENDAR_PERSONAL_MODE=1 (calendar-mode.spec.ts).
   const choice = (await (await page.request.get('/api/me/calendar')).json()).calendarModeAvailable === true;
   if (choice) {
     await expect(calendar.getByRole('radio', {name: /^Email invites /})).toBeChecked();
-    await calendar.getByRole('radio', {name: /^Your own CSEED calendar /}).check();
+    await calendar.getByRole('radio', {name: /^Your own Chess Club calendar /}).check();
     await expect(calendar).toContainText('Calendar choice saved.');
   } else await expect(calendar.getByRole('radio')).toHaveCount(0);
   expect((await (await page.request.get('/api/me/calendar')).json()).mode).toBe(choice ? 'calendar' : 'invites');
@@ -112,7 +118,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await expect(page.locator('[data-onb-summary="role"]')).toContainText('Outreach lead');
   await expect(page.locator('[data-onb-summary="calendar"]')).toHaveCount(0);
   const widgets = page.locator('[data-onb-summary="widgets"]');
-  if (choice) await expect(widgets).toContainText('Calendar: Your own CSEED calendar');
+  if (choice) await expect(widgets).toContainText('Calendar: Your own Chess Club calendar');
   else await expect(widgets).not.toContainText('Calendar: ');
   await page.locator('[data-onb-edit="2"]').click();
   await stage(page, 2);
