@@ -468,6 +468,9 @@ func (c *Ctx) budgetsPut() error {
 	if err != nil {
 		return err
 	}
+	if !version.Has() {
+		return badRequest(fmt.Sprintf("Read the FY%d budget first and send its version, so this save can't overwrite lines you haven't seen", fy))
+	}
 	// Reject duplicate or overlapping lines: one row per account+fund, and an all-funds
 	// line may not coexist with a fund-specific one for the same account.
 	for i, l := range lines {
@@ -509,7 +512,7 @@ func (c *Ctx) budgetsPut() error {
 		if err != nil {
 			return err
 		}
-		if version.Has() && version.V != budgetVersion(before) {
+		if version.V != budgetVersion(before) {
 			return conflict(fmt.Sprintf("The FY%d budget changed after you opened it. Open it again to see the new lines, then make your changes.", fy))
 		}
 		rows := make([]store.BudgetRow, len(lines))
