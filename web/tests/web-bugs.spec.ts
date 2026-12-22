@@ -885,4 +885,22 @@ test.describe('home', () => {
     await expect(tile).toContainText('best 80% Kickoff · low 60%');
     await expect(tile.locator('.sparkline-line')).toHaveAttribute('d', /^M[^L]+L[^L]+$/); // two events
   });
+
+  test('10-home-011: a keyboard resize keeps the focus when the grid is reordered', async ({ page }) => {
+    // Browsers without moveBefore drop the focus of a node that moves.
+    await page.addInitScript(() => { delete (Element.prototype as { moveBefore?: unknown }).moveBefore; });
+    await page.setViewportSize({ width: 1100, height: 900 }); // four columns
+    prefs.widgetLayout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'calendar', size: '2x2' }];
+    await home(page);
+    const tile = page.locator('[data-widget="calendar"]');
+    for (const control of ['.blk-handle', '.blk-resize--both']) {
+      await tile.locator(control).focus();
+      await page.keyboard.press('Shift+ArrowRight');
+      await expect(tile).toHaveAttribute('data-size', '4x2');
+      expect(await order(page)).toEqual(['calendar', 'kpi-upcoming', 'kpi-checkin']);
+      await expect(tile.locator(control)).toBeFocused();
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await page.getByRole('button', { name: 'Edit home' }).click();
+    }
+  });
 });

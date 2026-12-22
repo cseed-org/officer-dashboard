@@ -228,7 +228,11 @@ export default function WidgetGrid({ children, entering = false }: { children: (
       const sizes = widgetDef(id)?.sizes.filter(s => horizontal ? (blocks(s).w - b.w) * direction > 0 : (blocks(s).h - b.h) * direction > 0) ?? [];
       const next = sizes.sort((a, c) => blocks(a).area - blocks(c).area);
       const target = direction > 0 ? next[0] : next.at(-1);
-      if (target) resize(id, target);
+      if (target) {
+        resize(id, target);
+        const control = (e.currentTarget as HTMLElement).classList;
+        focusAfter.current = `[data-widget="${CSS.escape(id)}"] .${control.item(control.length - 1)}`;
+      }
       else setLive('No allowed size in that direction. Use the corner grip for other shapes.');
       return;
     }
