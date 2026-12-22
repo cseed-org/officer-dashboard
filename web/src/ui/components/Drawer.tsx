@@ -396,7 +396,8 @@ export function Drawer({
     measure();
   };
 
-  useEffect(() => {
+  // With the content, not a paint later: opened again while it fades out, the new content already takes typing.
+  useLayoutEffect(() => {
     const d = ref.current;
     if (!d) return;
     const html = document.documentElement;
