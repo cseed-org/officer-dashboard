@@ -2,7 +2,6 @@ package accesssync
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"strconv"
@@ -14,8 +13,6 @@ import (
 	"officerdashboard/internal/accesssync/accessfake"
 	"officerdashboard/internal/store"
 )
-
-var jsonUnmarshal = json.Unmarshal
 
 // The five seeded accounts the flow tests start with; one removal is a fifth, under the
 // quarter hold, so ordinary turnover goes through on its own.
