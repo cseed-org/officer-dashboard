@@ -201,8 +201,7 @@ type Worker struct {
 	WorkersDev, PreviewURLs *bool
 	SubdomainUnknown        string
 	// Revision is the text of the plain-text binding setup uploads with the Worker
-	// (sinkbundle.RevisionBinding); "" when the Worker has none, because setup did not
-	// upload it.
+	// (sinkbundle.RevisionBinding); "" when setup did not upload it.
 	Revision string
 	// CompatibilityDate, CompatibilityFlags and HasModules are as the scripts list shows
 	// them ("" or nil when it does not).
@@ -213,6 +212,7 @@ type Worker struct {
 	// sets (sinkbundle.SetupUploadBinding).
 	SetupUpload bool
 	Domain      WorkerDomain
+	Scripts     int // how many Workers the account has
 }
 
 // Tables is what a read-only D1 query showed: the names in sqlite_master (Read), or why it

@@ -122,10 +122,10 @@ type Facts struct {
 	BearerProblem string
 	// BackupWebhookKept is true when the optional host Discord URL is available.
 	BackupWebhookKept bool
-	// D1Count and ScriptCount are the account's D1 databases and Workers, read only when
-	// one is to be created, to check the Free-plan limits first.
-	D1Count, ScriptCount               int
-	D1CountUnknown, ScriptCountUnknown string
+	// D1Count is the number of the account's D1 databases, read only when one is to be
+	// created, to check the Free-plan limit first.
+	D1Count        int
+	D1CountUnknown string
 	// SignInPolicyShared says, when the site's allow policy must gain the sign-in group, why
 	// setup will not edit it: it is a reusable policy other applications use too.
 	SignInPolicyShared string
@@ -320,11 +320,8 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		case f.BearerProblem != "":
 			p.Blockers = append(p.Blockers, f.BearerProblem)
 		}
-		switch {
-		case f.ScriptCountUnknown != "":
-			p.Blockers = append(p.Blockers, "cannot count the account's Workers before creating one ("+f.ScriptCountUnknown+")")
-		case f.ScriptCount >= freeWorkers:
-			p.Blockers = append(p.Blockers, fmt.Sprintf("the account has %d Workers, the Workers Free plan's limit of %d; delete one you do not use first", f.ScriptCount, freeWorkers))
+		if o.Worker.Scripts >= freeWorkers {
+			p.Blockers = append(p.Blockers, fmt.Sprintf("the account has %d Workers, the Workers Free plan's limit of %d; delete one you do not use first", o.Worker.Scripts, freeWorkers))
 		}
 	} else if kind("worker") == plan.OK {
 		if f.BackupWebhookKept && !slices.Contains(o.Worker.Secrets, backupWebhookBinding) {

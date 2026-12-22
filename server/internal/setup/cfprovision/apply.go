@@ -22,7 +22,7 @@ import (
 
 // Engine fills the gaps a dry run reports: it runs only the plan's create actions, in an
 // order that never publishes the dashboard before its Access applications exist, and it
-// reads every write back through Discover before the next one.
+// reads every write back before the next one, and the whole account again at the end.
 //
 // No create has been tried against real Cloudflare: the request bodies follow the API
 // reference pages quoted beside each one, and the first real run is the proof. So the
@@ -37,8 +37,9 @@ type Engine struct {
 	out   *redactor
 	opt   Options
 
-	o       plan.Observed // the account as last read
-	created map[string]bool
+	o        plan.Observed // the account as last read
+	verified []string      // the plan lines the step before read back; nothing was sent since
+	created  map[string]bool
 	// tables caches the D1 table listing (a read-only query) per database for one
 	// discovery round: Preview and apply each start a new round, and a migration clears it.
 	tables   map[string]plan.Tables
@@ -195,7 +196,12 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 	}
 	for i, s := range ap.Steps {
 		fmt.Fprintf(e.out, "\n[%d/%d] %s\n", i+1, len(ap.Steps), s.Title)
-		// The read-back of the step before may have failed on something this one uses.
+		if i > 0 { // the first step follows the full reading
+			if err := e.refresh(ctx, append([]string{s.ActionID}, s.Needs...), e.verified); err != nil {
+				return e.outputs, fmt.Errorf("%s: not started, because reading what it needs failed: %w", s.Title, err)
+			}
+		}
+		e.verified = nil
 		for _, a := range plan.Diff(e.d, e.o) {
 			if slices.Contains(s.Needs, a.ID) && a.Kind != plan.OK {
 				return e.outputs, fmt.Errorf("%s: not started, because %s %q is %s now%s; run setup again", s.Title, a.Resource, a.Name, a.Kind, firstDetail(a))
@@ -210,6 +216,11 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 			return e.outputs, err
 		}
 		e.outputs.Done = append(e.outputs.Done, Done{Step: s.Title, ID: id})
+	}
+	if len(ap.Steps) > 0 {
+		if err := e.discover(ctx); err != nil {
+			return e.outputs, fmt.Errorf("every step read back ok, but the last check of the whole account failed; run setup again: %w", err)
+		}
 	}
 	e.outputs.Final = plan.Diff(e.d, e.o)
 	e.collect()
@@ -241,6 +252,19 @@ func (e *Engine) TokenExpiry() (services, backups string) {
 
 func (e *Engine) discover(ctx context.Context) error {
 	o, err := Discover(ctx, e.read, e.d)
+	return e.observed(ctx, o, err)
+}
+
+// refresh reads again what the plan lines ids show, except what the lines in skip show.
+func (e *Engine) refresh(ctx context.Context, ids, skip []string) error {
+	o := e.o
+	x := &discovery{api: e.read, d: e.d, zoneID: o.Zone.ID, acct: o.Zone.AccountID}
+	err := x.read(ctx, &o, func(p part) bool { return p.shows(ids) && !p.shows(skip) })
+	return e.observed(ctx, o, err)
+}
+
+// observed makes o the account as last read, unless reading it failed with err.
+func (e *Engine) observed(ctx context.Context, o plan.Observed, err error) error {
 	if err != nil {
 		if cfapi.IsInvalidToken(err) {
 			return errors.New("Cloudflare does not accept this API token (code 1000): check it was copied whole and is still active")
@@ -349,7 +373,6 @@ func (e *Engine) facts(ctx context.Context, actions []plan.Action) (Facts, error
 		}
 		f.BackupWebhookKept = webhook != ""
 	}
-	e.backupCounts(ctx, &f, actions)
 	if f.PendingRestores, err = pendingRestores(e.opt.StateDir); err != nil {
 		return f, err
 	}
@@ -361,6 +384,9 @@ func (e *Engine) facts(ctx context.Context, actions []plan.Action) (Facts, error
 		f.RateLimitRules, f.RateLimitUnknown = e.rateLimitRules(ctx)
 	}
 	for _, a := range actions {
+		if a.ID == "d1" && a.Kind == plan.Create {
+			e.d1Count(ctx, &f)
+		}
 		if a.ID == plan.SignInPolicyID && a.Kind == plan.Create {
 			if f.SignInPolicyShared, err = e.signInShared(ctx); err != nil {
 				return f, err
@@ -542,11 +568,12 @@ func (e *Engine) readErr(perm, method, path string, err error) error {
 	return fmt.Errorf("reading %s failed: %w", path, err)
 }
 
-// verify discovers the account again and requires the step's action to be ok, and to be
-// the resource the step created (when the step knows its ID). The also lines (other
+// verify reads what the step wrote again and requires the step's action to be ok, and to
+// be the resource the step created (when the step knows its ID). The also lines (other
 // actions the same step fulfils) must be ok too.
 func (e *Engine) verify(ctx context.Context, s Step, createdID string, also ...string) error {
-	if err := e.discover(ctx); err != nil {
+	e.verified = append([]string{s.ActionID}, also...)
+	if err := e.refresh(ctx, e.verified, nil); err != nil {
 		what := ""
 		if createdID != "" {
 			what = " of " + createdID

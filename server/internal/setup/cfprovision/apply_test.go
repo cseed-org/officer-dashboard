@@ -593,3 +593,51 @@ func TestPartialAgentsAppIsDriftNotCreate(t *testing.T) {
 		t.Error("created a second application on /mcp")
 	}
 }
+
+// A person's tokens share 1200 requests per five minutes, so an apply reads back what each
+// step touched and the whole account only at its start and end.
+func TestFreshApplySendsFewRequests(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	if _, err := r.apply(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.acct.Requests()); n > 250 {
+		t.Errorf("preview and apply sent %d requests for %d writes", n, len(r.acct.Writes()))
+	}
+}
+
+// Someone deletes the site application after its step read back ok: the steps between read
+// other parts of the account, and the one that publishes the hostname must still see it.
+func TestPublishingReadsTheApplicationsAgain(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	apps := "/accounts/" + cffake.AccountID + "/access/apps"
+	r.acct.OnWrite(func(req cffake.Request) {
+		if strings.HasSuffix(req.Path, "/cfd_tunnel") {
+			route, _ := r.acct.Route(apps)
+			r.acct.Set(apps, cffake.Response{Result: slices.DeleteFunc(slices.Clone(route.Result.([]any)), func(a any) bool {
+				return a.(map[string]any)["name"] == r.d.Apps[0].Name
+			})})
+		}
+	})
+	_, err := r.apply(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "not started, because Access application") {
+		t.Fatalf("err = %v", err)
+	}
+	if ws := r.acct.Writes(); writeIndex(ws, http.MethodPut, "/configurations") >= 0 || writeIndex(ws, http.MethodPost, "/dns_records") >= 0 {
+		t.Error("published the hostname without its application")
+	}
+}
+
+// What a step does to parts of the account it did not mean to touch shows in the last reading.
+func TestTheLastReadingCoversTheWholeAccount(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	r.acct.OnWrite(func(req cffake.Request) {
+		if strings.HasSuffix(req.Path, "/workers/domains") {
+			r.acct.Set("/accounts/"+cffake.AccountID+"/access/identity_providers", cffake.Response{Result: []any{}})
+		}
+	})
+	out, err := r.apply(context.Background())
+	if a := byID(out.Final)["access.idp"]; err != nil || a.Kind != plan.Create {
+		t.Fatalf("err = %v, access.idp %s", err, a.Kind)
+	}
+}

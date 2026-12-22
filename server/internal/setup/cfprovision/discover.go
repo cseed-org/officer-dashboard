@@ -53,27 +53,48 @@ func Discover(ctx context.Context, api cfapi.Reader, d plan.Desired) (plan.Obser
 		o.Zone.Unknown = "Cloudflare did not return the zone's account"
 		return o, nil
 	}
-	steps := []func() error{
-		func() (err error) { o.Token, err = x.token(ctx); return },
-		func() (err error) { o.Org, err = x.org(ctx); return },
-		func() (err error) { o.DNS, err = x.dns(ctx); return },
-		func() (err error) { o.Tunnel, err = x.tunnel(ctx, o.DNS); return },
-		func() (err error) { o.IdP, err = x.idp(ctx); return },
-		func() error { return x.groups(ctx, o.Groups) },
-		func() error { return x.serviceTokens(ctx, o.ServiceTokens) },
-		func() (err error) { o.OtherApps, err = x.apps(ctx, o.Apps); return },
-		func() error { return x.rules(ctx, o.Rules) },
-		func() (err error) { o.BotFightMode, err = x.botFightMode(ctx); return },
-		func() (err error) { o.D1, err = x.d1(ctx); return },
-		func() (err error) { o.Worker, err = x.worker(ctx); return },
-		func() (err error) { o.BackupDNS, err = x.backupDNS(ctx, o.Worker, o.Zone.Name); return },
-	}
-	for _, step := range steps {
-		if err := step(); err != nil {
-			return o, err
+	err = x.read(ctx, &o, func(part) bool { return true })
+	return o, err
+}
+
+// part is one piece of the account that is read as a whole.
+type part struct {
+	lines []string // prefixes of the IDs of the plan lines that show it
+	read  func() error
+}
+
+// shows reports whether any of the plan lines ids shows p.
+func (p part) shows(ids []string) bool {
+	return slices.ContainsFunc(ids, func(id string) bool {
+		return slices.ContainsFunc(p.lines, func(line string) bool { return strings.HasPrefix(id, line) })
+	})
+}
+
+// read reads the wanted parts into o, each after the parts it depends on.
+func (x *discovery) read(ctx context.Context, o *plan.Observed, want func(part) bool) error {
+	for _, p := range []part{
+		{[]string{"token"}, func() (err error) { o.Token, err = x.token(ctx); return }},
+		{[]string{"zero_trust"}, func() (err error) { o.Org, err = x.org(ctx); return }},
+		{[]string{"dns", "tunnel"}, func() (err error) { o.DNS, err = x.dns(ctx); return }},
+		{[]string{"tunnel"}, func() (err error) { o.Tunnel, err = x.tunnel(ctx, o.DNS); return }},
+		{[]string{"access.idp"}, func() (err error) { o.IdP, err = x.idp(ctx); return }},
+		{[]string{"access.group."}, func() error { return x.groups(ctx, o.Groups) }},
+		{[]string{"access.service_token."}, func() error { return x.serviceTokens(ctx, o.ServiceTokens) }},
+		{[]string{"access.app.", "access.policy."}, func() (err error) { o.OtherApps, err = x.apps(ctx, o.Apps); return }},
+		{[]string{"rule."}, func() error { return x.rules(ctx, o.Rules) }},
+		{[]string{"zone.bot_fight_mode"}, func() (err error) { o.BotFightMode, err = x.botFightMode(ctx); return }},
+		{[]string{"d1"}, func() (err error) { o.D1, err = x.d1(ctx); return }},
+		{[]string{"worker"}, func() (err error) { o.Worker, err = x.worker(ctx); return }},
+		{[]string{"worker"}, func() (err error) { o.BackupDNS, err = x.backupDNS(ctx, o.Worker, o.Zone.Name); return }},
+	} {
+		if !want(p) {
+			continue
+		}
+		if err := p.read(); err != nil {
+			return err
 		}
 	}
-	return o, nil
+	return nil
 }
 
 type discovery struct {
@@ -816,6 +837,7 @@ func (x *discovery) worker(ctx context.Context) (plan.Worker, error) {
 			return out, err
 		}
 	} else {
+		out.Scripts = len(scripts)
 		for _, s := range scripts {
 			if s.ID == x.d.Worker.Script {
 				out.Found, out.ID = true, s.ID
