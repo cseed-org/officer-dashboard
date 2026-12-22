@@ -2,7 +2,6 @@ package orgcal
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -11,148 +10,91 @@ func dateOf(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
+func clockOf(t time.Time) time.Duration {
+	return time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute + time.Duration(t.Second())*time.Second
+}
+
 // MoveDates says where the dates added to and removed from a series go when its start moves and
-// its rule changes from before to after ("": no rule). An added date moves as far as the regular
-// date nearest to it. A removed date stays while the new rule still has it; otherwise the regular
-// date that took its place is removed, never one that was regular before. A date without a
-// counterpart stays. All take the new time of day. The results are wall times, in UTC.
+// its rule changes from before to after ("": no rule). All move by the days the regular dates
+// move, and take the new time of day. The new first date is only removed if it or the old first
+// date was. The results are wall times, in UTC.
 func MoveDates(from, to time.Time, before, after string, added, removed []time.Time) (movedAdded, movedRemoved []time.Time) {
 	wall := func(t time.Time) time.Time {
 		t = t.In(from.Location())
 		return dateOf(t).Add(clockOf(t))
 	}
-	end := to
-	for _, t := range slices.Concat([]time.Time{from}, added, removed) {
-		if t.After(end) {
-			end = t
-		}
-	}
-	was, now := regularDates(from, before, end), regularDates(to, after, end)
-	days := dateOf(to).Sub(dateOf(from))
+	shift := dateOf(to).Sub(dateOf(from))
 	if before != "" && after != "" {
-		days = seriesShift(was, now, days, before, after)
+		shift = seriesShift(from, to, before, after)
 	}
-	clock := clockOf(to) - clockOf(from)
-	move := func(t time.Time) time.Time {
-		if len(was) == 0 || len(now) == 0 {
-			return t.Add(days + clock)
-		}
-		old := nearestDate(was, dateOf(t))
-		if days == 0 || slices.Contains(now, old) {
-			return t.Add(clock)
-		}
-		place := nearestDate(now, old.Add(days))
-		if !nearestDate(was, place.Add(-days)).Equal(old) || slices.Contains(was, place) {
-			return t.Add(clock)
-		}
-		return t.Add(place.Sub(old) + clock)
-	}
+	shift += clockOf(to) - clockOf(from)
 	for _, t := range added {
-		movedAdded = append(movedAdded, move(wall(t)))
+		movedAdded = append(movedAdded, wall(t).Add(shift))
 	}
-	remove := func(t time.Time) {
-		if !slices.Contains(movedRemoved, t) {
-			movedRemoved = append(movedRemoved, t)
-		}
-	}
+	firstOff := slices.ContainsFunc(removed, func(t time.Time) bool {
+		day := dateOf(wall(t))
+		return day.Equal(dateOf(from)) || day.Equal(dateOf(to))
+	})
 	for _, t := range removed {
-		w := wall(t)
-		stays := slices.Contains(now, dateOf(w))
-		moves := len(was) == 0 || slices.Contains(was, dateOf(w)) || slices.ContainsFunc(added, t.Equal)
-		if stays || !moves {
-			remove(w.Add(clock))
-		}
-		if moves {
-			remove(move(w))
+		if t = wall(t).Add(shift); firstOff || !dateOf(t).Equal(dateOf(to)) {
+			movedRemoved = append(movedRemoved, t)
 		}
 	}
 	return movedAdded, movedRemoved
 }
 
-func clockOf(t time.Time) time.Duration {
-	return time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute + time.Duration(t.Second())*time.Second
-}
-
-func withoutEnd(rule string) string {
-	return strings.Join(slices.DeleteFunc(strings.Split(rule, ";"), func(p string) bool {
-		p = strings.TrimPrefix(p, "RRULE:")
-		return strings.HasPrefix(p, "UNTIL=") || strings.HasPrefix(p, "COUNT=")
-	}), ";")
-}
-
-// weeksOf reads the INTERVAL of a weekly rule.
-func weeksOf(rule string) int {
-	_, text, _ := strings.Cut(rule, "INTERVAL=")
-	text, _, _ = strings.Cut(text, ";")
-	n, _ := strconv.Atoi(text)
-	return max(n, 1)
-}
-
-// regularDates lists the dates of rule from start to some years after end, as if it had no end.
-func regularDates(start time.Time, rule string, end time.Time) []time.Time {
-	if rule == "" {
-		return nil
+// seriesShift returns the smallest shift that is certain: for five years from the later start, it
+// takes all old regular dates onto new ones, or all new ones come from old ones. 0 if there is
+// none. It looks two weeks each way, less than half of any month: only one shift can fit a monthly
+// series.
+func seriesShift(from, to time.Time, before, after string) time.Duration {
+	const day = 24 * time.Hour
+	start, sign := dateOf(from), time.Duration(1)
+	if to.After(from) {
+		start = dateOf(to)
+	} else {
+		sign = -1
 	}
-	out := []time.Time{}
-	for _, t := range Occurrences(start, withoutEnd(rule), "", end.AddDate(5, 0, 0).Format("2006-01-02")) {
-		out = append(out, dateOf(t))
-	}
-	return out
-}
-
-// seriesShift is how far the regular dates move. Weekly ones move by days, less the whole periods
-// that change nothing; a rule that keeps its weekdays by whole weeks. Others move from the first
-// date both rules could have to the nearest one of the other; a monthly series moved within its
-// month moves by just days.
-func seriesShift(was, now []time.Time, days time.Duration, before, after string) time.Duration {
-	if len(was) == 0 || len(now) == 0 {
-		return 0
-	}
-	if strings.Contains(before, "FREQ=WEEKLY") && strings.Contains(after, "FREQ=WEEKLY") {
-		weeks, rest := weeksOf(before), weeksOf(after)
-		for rest > 0 { // the greatest common divisor
-			weeks, rest = rest, weeks%rest
-		}
-		week := 7 * 24 * time.Hour
-		if strings.Contains(before, "BYDAY=") && withoutEnd(before) == withoutEnd(after) {
-			if days < 0 {
-				week = -week
-			}
-			for n := range time.Duration(weeks) {
-				for _, by := range []time.Duration{n * week, -n * week} {
-					if slices.Contains(now, was[len(was)/2].Add(by)) {
-						return by
-					}
+	end := start.AddDate(5, 0, 0)
+	was, now := regularDates(from, before, end), regularDates(to, after, end)
+	fits := func(shift time.Duration) bool {
+		first, last := start.Add(max(shift, 0)), end.Add(min(shift, 0))
+		within := func(t time.Time) bool { return !t.Before(first) && t.Before(last) }
+		olds, news, both := 0, 0, 0
+		for t := range was {
+			if t = t.Add(shift); within(t) {
+				olds++
+				if now[t] {
+					both++
 				}
 			}
-			return 0
 		}
-		period := time.Duration(weeks) * week
-		days %= period
-		if days > period/2 {
-			return days - period
+		for t := range now {
+			if within(t) {
+				news++
+			}
 		}
-		if days < -period/2 {
-			return days + period
+		return both > 1 && both == min(olds, news)
+	}
+	for n := range time.Duration(15) {
+		for _, shift := range []time.Duration{sign * n * day, -sign * n * day} {
+			if fits(shift) {
+				return shift
+			}
 		}
-		return days
 	}
-	early, first, sign := was, now[0], time.Duration(1)
-	if days < 0 {
-		early, first, sign = now, was[0], -1
-	}
-	near := nearestDate(early, first)
-	if strings.Contains(before, "FREQ=MONTHLY") && early[0].Format("2006-01") == first.Format("2006-01") && !near.Equal(first) {
-		near = early[0]
-	}
-	return sign * first.Sub(near)
+	return 0
 }
 
-// nearestDate returns the date nearest to t, the earlier one of two.
-func nearestDate(dates []time.Time, t time.Time) time.Time {
-	i, _ := slices.BinarySearchFunc(dates, t, time.Time.Compare)
-	if i == len(dates) || i > 0 && t.Sub(dates[i-1]) <= dates[i].Sub(t) {
-		return dates[i-1]
+// regularDates returns the dates of rule from start to end, as if it had no UNTIL or COUNT.
+func regularDates(start time.Time, rule string, end time.Time) map[time.Time]bool {
+	parts := slices.DeleteFunc(strings.Split(rule, ";"), func(p string) bool {
+		p = strings.TrimPrefix(p, "RRULE:")
+		return strings.HasPrefix(p, "UNTIL=") || strings.HasPrefix(p, "COUNT=")
+	})
+	out := map[time.Time]bool{}
+	for _, t := range Occurrences(start, strings.Join(parts, ";"), "", end.Format("2006-01-02")) {
+		out[dateOf(t)] = true
 	}
-	return dates[i]
+	return out
 }

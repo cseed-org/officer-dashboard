@@ -149,6 +149,8 @@ func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
 			[]string{weekly, "RDATE;VALUE=DATE:20261205"}},
 		"to all-day, by added dates alone": {[]string{"", "RDATE:20261205T170000Z"}, at("2026-09-01", "2026-09-02", "allDay", true),
 			[]string{"RDATE;VALUE=DATE:20261205"}},
+		"to all-day, removed at a time it no longer has": {[]string{"RDATE:20261205T170000Z", "EXDATE:20260908T160000Z,20260915T170000Z,20261205T170000Z"}, at("2026-09-01", "2026-09-02", "allDay", true),
+			[]string{weekly, "RDATE;VALUE=DATE:20261205", "EXDATE;VALUE=DATE:20260915,20261205"}},
 		"removed by its date, an hour later": {[]string{"EXDATE;VALUE=DATE:20260908"}, at("2026-09-01T18:00:00Z", "2026-09-01T19:00:00Z"),
 			[]string{weekly, "EXDATE;TZID=America/Los_Angeles:20260908T110000"}},
 		"all-day, repeat changed": {allDay, map[string]any{"rrule": weekly + ";COUNT=5"}, []string{weekly + ";COUNT=5", allDay[0], allDay[1]}},

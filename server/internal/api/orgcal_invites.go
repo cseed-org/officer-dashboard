@@ -673,7 +673,7 @@ func orgRepeats(e store.OrgEvent) bool {
 }
 
 // orgKeepDates keeps the dates added (RDATE) and removed (EXDATE) in Google through an edit of the
-// series; when the series moves they move with it (orgcal.MoveDates).
+// series; when the regular dates move they move with them (orgcal.MoveDates).
 func orgKeepDates(e *store.OrgEvent, before store.OrgEvent, ruleSent bool) {
 	if len(e.Recurrence) == 0 || before.StartsAt == nil {
 		return
@@ -714,6 +714,9 @@ func orgKeepDates(e *store.OrgEvent, before store.OrgEvent, ruleSent bool) {
 	name, layout := ";TZID="+to.Location().String(), "20060102T150405"
 	if e.AllDay {
 		name, layout = ";VALUE=DATE", "20060102"
+		removed = slices.DeleteFunc(removed, func(t time.Time) bool { // at another time it excluded nothing
+			return t.In(from.Location()).Format("1504") != from.Format("1504") && !slices.ContainsFunc(added, t.Equal)
+		})
 		midnight := func(t time.Time) time.Time {
 			y, m, d := t.In(from.Location()).Date()
 			return time.Date(y, m, d, 0, 0, 0, 0, from.Location())
