@@ -107,6 +107,10 @@ func (c *Ctx) programWrite() error {
 			return badRequest("Unknown field: " + k)
 		}
 	}
+	// A missing or null weekday would read as 0, which is Sunday.
+	if day, sent := obj["weekday"]; (create && !sent) || string(day) == "null" {
+		return badRequest("weekday is required (Sunday=0 to Saturday=6)")
+	}
 	var out *store.Program
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		p := &store.Program{ID: id, CreatedAt: c.S.nowMs(), Exceptions: []store.ProgramException{}}

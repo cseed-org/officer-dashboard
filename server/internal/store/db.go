@@ -149,16 +149,7 @@ func Open(path string) (*DB, error) {
 // Close checkpoints the WAL and closes both pools.
 func (d *DB) Close() {
 	_, _ = d.W.Exec(`PRAGMA optimize`)
-	if d.cache != nil {
-		d.cache.mu.Lock()
-		for _, stmt := range d.cache.stmts {
-			_ = stmt.Close()
-		}
-		// Keep the map usable: a reader finishing a concurrent prepare may still
-		// insert its statement before the reader pool closes.
-		d.cache.mu.Unlock()
-	}
-	_ = d.R.Close()
+	d.CloseReadOnly()
 	_ = d.W.Close()
 }
 
@@ -344,6 +335,10 @@ func (d *DB) Write(ctx context.Context, fn func(w *Queries) error) error {
 	if err != nil {
 		return err
 	}
+	return runTx(tx, fn)
+}
+
+func runTx(tx *sql.Tx, fn func(w *Queries) error) error {
 	// A panic in fn must not keep the single writer connection: roll back, then re-panic.
 	defer func() {
 		if p := recover(); p != nil {
@@ -376,17 +371,7 @@ func (d *DB) WriteDurable(ctx context.Context, fn func(w *Queries) error) error 
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if p := recover(); p != nil {
-			_ = tx.Rollback()
-			panic(p)
-		}
-	}()
-	if err := fn(&Queries{q: tx}); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	return tx.Commit()
+	return runTx(tx, fn)
 }
 
 // IsConflict reports whether err is SQLite refusing a write because of the data already
@@ -459,6 +444,8 @@ func (d *DB) CloseReadOnly() {
 		for _, stmt := range d.cache.stmts {
 			_ = stmt.Close()
 		}
+		// Keep the map usable: a reader finishing a concurrent prepare may still
+		// insert its statement before the reader pool closes.
 		d.cache.mu.Unlock()
 	}
 	_ = d.R.Close()

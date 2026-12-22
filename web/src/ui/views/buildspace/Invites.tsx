@@ -30,6 +30,23 @@ import {
 export type InviteLinks = Record<string, string>;
 type Method = "email" | "link" | "both";
 
+/** Ending or restoring portal access, for a builder or a mentor. It works in an archived cohort too. */
+export function accessItems(a: Pick<LaunchpadAccount, "id" | "status">, who: string, act: (fn: () => Promise<unknown>, message: string) => Promise<void>): MenuItem[] {
+  const params = { id: a.id };
+  if (a.status === "disabled") return [{ label: "Enable portal access", onSelect: () => void act(() => api("launchpadAccountEnable", { params }), `${who} enabled.`) }];
+  const invited = a.status === "invited";
+  return [
+    {
+      label: invited ? "Revoke invite" : "Disable portal access",
+      danger: true,
+      onSelect: () => {
+        if (!confirm(invited ? `Revoke the invite for ${who}? Their link stops working.` : `Disable ${who}'s portal access? They are signed out at once. Their record and history stay.`)) return;
+        void act(() => api(invited ? "launchpadAccountRevoke" : "launchpadAccountDisable", { params }), invited ? `Invite for ${who} revoked.` : `${who} disabled.`);
+      },
+    },
+  ];
+}
+
 export function InvitesPanel({
   b,
   canManageLaunchpad,
@@ -82,31 +99,15 @@ export function InvitesPanel({
     active: b.accounts.filter((a) => a.status === "active").length,
     onboarded: b.accounts.filter((a) => a.onboardedAt !== null).length,
   };
+  const linkOf = (a: LaunchpadAccount) => (a.status === "invited" && !a.inviteExpired ? links[a.id] : undefined);
   const copy = (a: LaunchpadAccount) => void copyText(links[a.id]!).then((ok) => setNotice(ok ? "Invite link copied." : links[a.id]!));
   const actions = (a: LaunchpadAccount) => {
     const items: MenuItem[] = [];
-    if (!readOnly && a.status === "invited") items.push({ label: "Resend invite (new link)", onSelect: () => void resend(a) });
-    if (links[a.id]) items.push({ label: "Copy invite link", onSelect: () => copy(a) });
-    if (!readOnly && a.status === "invited")
-      items.push({
-        label: "Revoke invite",
-        danger: true,
-        onSelect: () => {
-          if (!confirm(`Revoke the invite for ${a.email}? Their link stops working.`)) return;
-          void act(() => api("launchpadAccountRevoke", { params: { id: a.id } }), `Invite for ${a.email} revoked.`);
-        },
-      });
-    if (canManageLaunchpad && a.status === "active")
-      items.push({
-        label: "Disable portal access",
-        danger: true,
-        onSelect: () => {
-          if (!confirm(`Disable ${a.name || a.email}'s portal access? They are signed out at once. Their builder record and history stay.`)) return;
-          void act(() => api("launchpadAccountDisable", { params: { id: a.id } }), `${a.email} disabled.`);
-        },
-      });
-    if (canManageLaunchpad && a.status === "disabled")
-      items.push({ label: "Enable portal access", onSelect: () => void act(() => api("launchpadAccountEnable", { params: { id: a.id } }), `${a.email} enabled.`) });
+    if (canManageLaunchpad && !readOnly && a.status === "invited") items.push({ label: "Resend invite (new link)", onSelect: () => void resend(a) });
+    if (linkOf(a)) items.push({ label: "Copy invite link", onSelect: () => copy(a) });
+    // The server refuses to enable an account whose builder moved to a newer cohort.
+    const moved = a.status === "disabled" && a.acceptedAt && !a.discordLinked;
+    if (canManageLaunchpad && !moved) items.push(...accessItems(a, a.name || a.email, act));
     return items;
   };
   const nameOf = (a: LaunchpadAccount) => a.name || person(a.personId)?.name || a.email;
@@ -170,7 +171,7 @@ export function InvitesPanel({
         const items = actions(a);
         return (
           <span class="tidy-invite-actions">
-            {links[a.id] && (
+            {linkOf(a) && (
               <button type="button" class="btn btn--small" data-copy-link onClick={() => copy(a)}>
                 Copy link
               </button>
@@ -181,7 +182,7 @@ export function InvitesPanel({
       },
     },
   ];
-  const canInvite = !readOnly && !!cohort;
+  const canInvite = canManageLaunchpad && !readOnly && !!cohort;
   return (
     <div class="tidy-list" data-invites-panel>
       {(b.accounts.length > 0 || canInvite) && (
@@ -198,7 +199,7 @@ export function InvitesPanel({
       {error && <Notice tone="negative">{error}</Notice>}
       {!b.accounts.length ? (
         <Empty title="No one invited yet" action={canInvite ? <button class="btn" onClick={() => setOpen(true)}>Invite builders</button> : undefined}>
-          Paste a list of emails and each builder gets a link to sign in with Discord and set up their profile and project.
+          {canInvite && "Paste a list of emails and each builder gets a link to sign in with Discord and set up their profile and project."}
         </Empty>
       ) : !rows.length ? (
         <Empty title="No matches">Try a different search.</Empty>
@@ -218,7 +219,8 @@ export function InvitesPanel({
             accounts={b.accounts}
             cohortId={cohort.id}
             done={(res) => {
-              const l: InviteLinks = {};
+              // Each of these has a new link now, sent here or only by email: the old one is dead.
+              const l: InviteLinks = Object.fromEntries(res.accounts.map((a) => [a.id, ""]));
               for (const x of res.links) l[x.accountId] = x.url;
               addLinks(l);
               reload();
@@ -240,7 +242,7 @@ function InviteForm({ accounts, cohortId, done }: { accounts: LaunchpadAccount[]
   const [result, setResult] = useState<ResponseOf<"launchpadInvite"> | null>(null);
   const rows = useMemo(() => parseInvites(text, accounts), [text, accounts]);
   const send = sendable(rows);
-  if (result) return <InviteResult result={result} />;
+  if (result) return <InviteResult result={result} method={method} />;
   return (
     <form
       class="bs-form"
@@ -325,14 +327,14 @@ function InviteForm({ accounts, cohortId, done }: { accounts: LaunchpadAccount[]
   );
 }
 
-function InviteResult({ result }: { result: ResponseOf<"launchpadInvite"> }) {
+function InviteResult({ result, method }: { result: ResponseOf<"launchpadInvite">; method: Method }) {
   const [copied, setCopied] = useState("");
   const all = result.links.map((l) => `${l.email}\t${l.url}`).join("\n");
   return (
     <div class="stack" data-invite-result>
       <Notice tone="positive">
         {result.accounts.length} {result.accounts.length === 1 ? "invite" : "invites"} ready.
-        {result.emailConfigured ? " Emails are on their way; delivery shows in the Invites table." : " Email isn't configured, so share the links below."}
+        {method === "link" ? " Nothing was emailed, so share the links below." : result.emailConfigured ? " Emails are on their way; delivery shows in the Invites table." : " Email isn't configured, so share the links below."}
       </Notice>
       {result.links.length > 0 && (
         <section class="stack stack--tight">

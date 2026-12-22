@@ -204,3 +204,14 @@ func TestOrgCalendarPatchSeveralDaySeriesKeepsItsLength(t *testing.T) {
 		t.Fatal(string(r.Raw))
 	}
 }
+
+func TestOrgCalendarPatchEndOnlyKeepsSeveralDays(t *testing.T) {
+	e := newEnv(t)
+	for was, end := range map[string]string{"2027-03-08T01:00:00Z": "2027-03-08T02:00:00Z", "2027-03-06T17:00:00Z": "2027-03-06T18:00:00Z"} {
+		r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Retreat", "startsAt": "2027-03-05T17:00:00Z", "endsAt": was, "rrule": "RRULE:FREQ=WEEKLY"}, e.officer()))
+		r = e.mustOK(e.do("PATCH", "/api/orgcal/events/"+r.str("event", "id"), map[string]any{"endsAt": end}, e.officer()))
+		if r.str("event", "startsAt") != "2027-03-05T17:00:00Z" || r.str("event", "endsAt") != end {
+			t.Error(was, string(r.Raw))
+		}
+	}
+}

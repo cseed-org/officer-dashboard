@@ -18,9 +18,6 @@ import (
 // now is the fixed clock that keeps the seed deterministic: 2026-10-30T12:00:00Z.
 var now = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC).UnixMilli()
 
-// SeedClock is the instant the seed treats as "now" (rows are stamped with it).
-func SeedClock() time.Time { return time.UnixMilli(now).UTC() }
-
 func ms(iso string) int64 {
 	if len(iso) == 10 {
 		iso += "T12:00:00-07:00"

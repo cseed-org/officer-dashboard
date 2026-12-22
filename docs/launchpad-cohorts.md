@@ -52,10 +52,10 @@ One person can hold an officer session and a portal session in the same browser.
 4. The OAuth callback handles a `launchpad` cookie **before** the officer path. It hashes the token, finds the invited account by that hash and checks it is unexpired with `status=invited`. It then binds the Discord ID, sets `status=active` and `accepted_at`, creates a portal session and redirects to `/launchpad`. Failures redirect to `/launchpad/join?error=<reason>`: `invalid` (unknown token), `expired`, `used` (already accepted by another Discord account; the same account just signs in again), `disabled` (account disabled or cohort archived), `discord_taken`, or `failed` (server error).
    - Discord ID already bound to another account:
      - An **active** builder account in an **active** cohort, or any mentor account for a mentor invite: refused (`discord_taken`).
-     - A builder account in an **archived** cohort: that old account is detached (`discord_id = NULL`, `status = disabled`) and the new one is bound. Returning builders keep their history under the old cohort.
+     - A builder account in an **archived** cohort: that old account is detached (`discord_id = NULL`, `status = disabled`, its invite link cleared) and the new one is bound. A detached account cannot be enabled (409). Returning builders keep their history under the old cohort.
    - Discord ID belongs to an officer `users` row: allowed. They are separate identities.
    - Because `discord_id` is unique across portal accounts, one Discord account cannot be both a builder and a mentor.
-5. Later sign-ins happen at `/launchpad/login`, which uses `/auth/login?portal=1`. The callback looks up an active account by Discord ID; failures redirect to `/launchpad/login?error=not_found|disabled|archived`. The ordinary `/login` also falls through to a portal session when the Discord ID has no officer account but has an active portal account, so people who pick the wrong button still get in.
+5. Later sign-ins happen at `/launchpad/login`, which uses `/auth/login?portal=1`. The callback looks up an active account by Discord ID; failures redirect to `/launchpad/login?error=not_found|disabled|archived|failed`. The ordinary `/login` also falls through to a portal session when the Discord ID has no officer account but has an active portal account, so people who pick the wrong button still get in.
 6. Disabling an account, archiving a builder (or their project), or deleting either deletes that account's portal sessions. The next request answers 401. While a builder is archived, sign-in is refused and any session answers 403 `archived`; the account's status is left unchanged so restoring brings access back.
 
 Portal sessions use the same TTL, sliding renewal and absolute lifetime as officer sessions. Unsafe portal requests use the same Origin check (`originOK`). `/api/portal` is listed alongside the service-token prefixes so `RequiredRoleForPath` returns no officer requirement. It is also added to `onboardingOpenPath`, because portal handlers never consult the officer identity. `RedirectSections` gains `launchpad`.
@@ -79,14 +79,14 @@ Portal sessions use the same TTL, sliding renewal and absolute lifetime as offic
 | Officer (dashboard) | officers | team, mentors, officers |
 | Discord ingest | team | — |
 
-Builders read `team` entries on their own project. Mentors read `team` and `mentors` entries on projects they are assigned to. Officers read everything. Linked Finance purchase titles and statuses are only shown to officers.
+Builders read `team` entries on their own project. Mentors read `team` and `mentors` entries on projects they are assigned to. Officers read everything. Linked Finance purchase titles and statuses are only shown to officers; portals see such an entry as open until Finance finishes or denies the purchase, then as resolved.
 
 ## Lifecycle rules
 
 - **Cohort**: create, rename and archive need **Manage Launchpad**. Archiving makes the cohort read-only everywhere: officer writes return 409, builder portals become read-only, its builders drop out of weekly-due calendar items and the awaiting counts, and Discord ingest for its builders returns 400. Restoring is allowed. A cohort can be deleted only when it has no projects, people or accounts.
 - **Project archive/restore** (officer): archiving also archives the project's builders (same timestamp) and ends their portal sessions; restoring brings back exactly those builders. Archived projects drop out of mentor load, auto-assign, mentor portals and calendars. **Delete** (**Manage Launchpad**) needs no builders (archived builders count) and no activity.
 - **Builder archive/restore** (officer): archiving ends the linked account's portal sessions and pauses sign-in (403 `archived`); its account status is unchanged, and restoring resumes access. **Delete** (**Manage Launchpad**) needs no activity. It deletes their portal account, which ends the sessions.
-- Every write that touches an archived project, builder or cohort returns 409, except restore.
+- Every write that touches an archived project, builder or cohort returns 409, except restore, deleting an archived project or builder in an active cohort, and account changes: disabling, enabling and revoking are not blocked by an archived cohort, so access can still be ended there.
 - Inviting, resending, revoking a pending invite (deleting the account row), and disabling or enabling an account need **Manage Launchpad**, as do mentor settings and auto-assign.
 
 ## Onboarding (builder)
@@ -99,13 +99,13 @@ Builders read `team` entries on their own project. Mentors read `team` and `ment
 
 `POST /api/portal/builder/onboarding` does everything in one transaction. It creates the project if needed, then the person: the account's cohort, `joinedOn` = today in the club time zone, the account's email, and its **Discord ID**, so the Discord bot ingest works with no officer step. It links `member_id` when exactly one `members_mirror.uw_email` matches the account email (case-insensitive). Portal-created projects and builders get short random IDs (`lp-p-…`, `lp-b-…`) so derived calendar IDs stay within 64 characters. It then sets `person_id` and `onboarded_at` and records `buildspace_launchpad.portal.onboarded` in the audit log.
 
-A builder record may already carry the account's Discord ID (the column is unique). If that record is in an archived cohort (a returning builder), it gives up the Discord ID and a new record is created in the new cohort. If it is in the account's own cohort, not archived and has no portal account (an officer added the builder before inviting them), onboarding links the account to that record instead of creating a duplicate, applying the submitted profile and project. Any other match answers 409 and is left for an officer.
+A builder record may already carry the account's Discord ID (the column is unique). If that record is in an archived cohort (a returning builder), it gives up the Discord ID and a new record is created in the new cohort. If it is in the account's own cohort, not archived and has no portal account (an officer added the builder before inviting them), onboarding links the account to that record instead of creating a duplicate, applying the submitted profile and project. Any other match answers 409 and is left for an officer. An officer who adds or edits a builder with a Discord ID held in an archived cohort takes it over the same way; one held in an active cohort is 409.
 
 ## Mentor roster and auto-assign
 
 The **Mentors** tab lists every mentor contact with these columns:
 
-- account status (none / invited / active / disabled) with Invite/Resend;
+- account status (none / invited / active / disabled) with Invite/Resend and a menu to revoke, disable or enable it;
 - an **Available** toggle;
 - **Cap** (max projects, blank = none);
 - **Load** (non-archived projects in active cohorts);
@@ -148,7 +148,7 @@ Portal endpoints (`/api/portal`, portal cookie):
 | `GET /api/portal/invite?token=` | public | Invite preview for the join page. |
 | `GET /api/portal/me` | any account | Account, kind, cohort, onboarding state, `officer: boolean` (an officer session is also present). |
 | `POST /api/portal/logout` | any account | Ends the portal session. |
-| `GET /api/portal/builder` | builder | Dashboard: cohort, person, project, teammates, mentors (name, org, topics), team-visible activity, schedule/week, own this-week status, and `joinable` projects while not onboarded. |
+| `GET /api/portal/builder` | builder | Dashboard: cohort, person, project, teammates, mentors (name, org, topics), team-visible activity, schedule/week, own this-week status (an entry dated ahead counts from its date), and `joinable` projects while not onboarded. |
 | `POST /api/portal/builder/onboarding` | builder, not onboarded, cohort active | See Onboarding. |
 | `PATCH /api/portal/builder/profile` | builder | Name, pronouns, designation, bio. |
 | `PATCH /api/portal/builder/project` | builder | Name, description, track, stage, links of their own project (not mentors). |

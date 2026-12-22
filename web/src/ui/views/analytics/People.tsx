@@ -10,7 +10,7 @@ import { Drawer, DrawerBody } from '../../components/Drawer';
 import { DataTable, type Column } from '../../components/kit';
 import { Avatar, RowMenu } from '../../components/people';
 import { PeopleChip } from '../../components/PeopleTable';
-import { Async, Empty, Loading } from '../../components/states';
+import { Async, Empty } from '../../components/states';
 import { PersonLink } from './PersonPanel';
 import { dates, day, lastMonths, NO_LIST, shareText, termBefore, termLabel, type ListParams } from './lists';
 
@@ -162,7 +162,7 @@ export function PeopleList({ query, scope, ...rest }: ListProps & { query: ListP
   return (
     <Drawer popup flush open={!!query} id="analytics-people" title={title} onClose={() => setParams(NO_LIST)}>
       <DrawerBody>
-        {query && (scope ? <Listed key={JSON.stringify([query, rest.months, rest.officers])} {...rest} query={query} onEvent={setNamed} /> : <Loading />)}
+        {query && <Listed key={JSON.stringify([query, rest.months, rest.officers])} {...rest} query={query} onEvent={setNamed} />}
       </DrawerBody>
     </Drawer>
   );

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -30,6 +31,17 @@ func discordEnabled(id string) bool {
 	}
 	enabled, exists := settings[id]
 	return !exists || enabled
+}
+
+const backupBlocked = diagnostic("BACKUP BLOCKED: reservation or daily budget exhausted; operator action required if storage remains full")
+
+// failureMessage returns the ID and text of the one alert about a failed command.
+func failureMessage(command string, err error) (string, string) {
+	id := "host.backup.failed"
+	if errors.Is(err, backupBlocked) {
+		id = "host.backup.blocked"
+	}
+	return id, "Backup " + command + " failed: " + sanitize(err, os.Stderr)
 }
 
 // Refresh independently of backup work, which may take longer than the lease.

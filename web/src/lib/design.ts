@@ -4,7 +4,7 @@
  * designMoveTargets so a card offers the same moves before its detail is loaded.
  */
 import type { Hue } from './colors';
-import type { DesignIndicator, DesignRequestItem, DesignStage, DesignType, DesignUpcomingEvent } from './contracts';
+import type { DesignIndicator, DesignRequestItem, DesignRequestsListResponse, DesignStage, DesignType, DesignUpcomingEvent } from './contracts';
 import { DESIGN_STAGES } from './contracts';
 import { plural, todayPacific } from './format';
 
@@ -124,20 +124,23 @@ export function railSummary(events: Pick<DesignUpcomingEvent, 'indicator'>[]): {
   return { needs: n('needs-design'), rest };
 }
 
-export const DESIGN_FILTERS = ['all', 'mine', 'unassigned', 'due'] as const;
+export const DESIGN_FILTERS = ['all', 'mine', 'waiting', 'unassigned', 'due'] as const;
 export type DesignFilter = (typeof DESIGN_FILTERS)[number];
 export const FILTER_LABEL: Record<DesignFilter, string> = {
   all: 'All',
   mine: 'Mine',
+  waiting: 'Waiting',
   unassigned: 'No designer',
   due: 'Due soon',
 };
 
-/** Mine: assigned to me or requested by me. Unassigned and Due soon leave delivered work out. */
+/** Mine: assigned to me or requested by me. Waiting on me: mine to design or to approve. The rest leave delivered work out. */
 export function matchesFilter(item: DesignRequestItem, filter: DesignFilter, meId: string, today = todayPacific()): boolean {
   switch (filter) {
     case 'mine':
       return item.assignee?.id === meId || item.requester.id === meId;
+    case 'waiting':
+      return (item.assignee?.id === meId && item.stage !== 'delivered') || (item.requester.id === meId && item.stage === 'in-review');
     case 'unassigned':
       return item.assignee === null && item.stage !== 'delivered';
     case 'due': {
@@ -158,6 +161,12 @@ export function matchesSearch(item: Pick<DesignRequestItem, 'title' | 'event' | 
 /** Nearest due first; undated work last, then most recently updated. */
 export const byDue = (a: DesignRequestItem, b: DesignRequestItem) => (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31') || b.updatedAt.localeCompare(a.updatedAt);
 
+/** The list with the delivered work loaded before; what the list itself holds wins. */
+export function withHistory(list: DesignRequestsListResponse, history: Pick<DesignRequestsListResponse, 'items' | 'deliveredNextCursor'>): DesignRequestsListResponse {
+  const ids = new Set(list.items.map((i) => i.id));
+  return { ...list, items: [...list.items, ...history.items.filter((i) => !ids.has(i.id))], deliveredNextCursor: history.deliveredNextCursor };
+}
+
 /** My work: what is assigned to me (open), what waits on my approval, and what nobody has taken. */
 export function myWork(items: DesignRequestItem[], meId: string) {
   return {
@@ -171,11 +180,10 @@ export function myWork(items: DesignRequestItem[], meId: string) {
 /** Header figures for the Design page. "Waiting on me" counts distinct requests (assigned and to-approve can overlap). */
 export function designStats(items: DesignRequestItem[], meId: string, today = todayPacific()) {
   const open = items.filter((i) => i.stage !== 'delivered');
-  const w = myWork(items, meId);
   return {
     open: open.length,
     inProgress: items.filter((i) => i.stage === 'in-progress').length,
-    mine: new Set([...w.assigned, ...w.approve].map((i) => i.id)).size,
+    mine: items.filter((i) => matchesFilter(i, 'waiting', meId, today)).length,
     due: items.filter((i) => matchesFilter(i, 'due', meId, today)).length,
     overdue: open.filter((i) => dueState(i, today) === 'overdue').length,
   };

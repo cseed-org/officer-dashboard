@@ -24,6 +24,15 @@ func seeded(t *testing.T) *store.DB {
 	return db
 }
 
+func TestSeededData(t *testing.T) {
+	db := seeded(t)
+	t.Run("AppliesCleanlyOnTopOfTheMigrations", func(t *testing.T) { appliesCleanlyOnTopOfTheMigrations(t, db) })
+	t.Run("EveryEntryIsBalancedAndTheBooksBalance", func(t *testing.T) { everyEntryIsBalancedAndTheBooksBalance(t, db) })
+	t.Run("DemoInvitesOutliveTheSeedClock", func(t *testing.T) { demoInvitesOutliveTheSeedClock(t, db) })
+	t.Run("RequestNumbersMatchTheAPIScheme", func(t *testing.T) { requestNumbersMatchTheAPIScheme(t, db) })
+	t.Run("GuestListsAreTheTypeScriptSeedByteForByte", func(t *testing.T) { guestListsAreTheTypeScriptSeedByteForByte(t, db) })
+}
+
 func one(t *testing.T, db *store.DB, q string) int64 {
 	t.Helper()
 	var n sql.NullInt64
@@ -33,8 +42,7 @@ func one(t *testing.T, db *store.DB, q string) int64 {
 	return n.Int64
 }
 
-func TestAppliesCleanlyOnTopOfTheMigrations(t *testing.T) {
-	db := seeded(t)
+func appliesCleanlyOnTopOfTheMigrations(t *testing.T, db *store.DB) {
 	// Coordination grants delegated permissions without changing the original four teams.
 	for q, want := range map[string]int64{
 		`SELECT count(*) FROM users WHERE role = 'leadership'`:                                       1,
@@ -60,8 +68,7 @@ func TestAppliesCleanlyOnTopOfTheMigrations(t *testing.T) {
 	}
 }
 
-func TestEveryEntryIsBalancedAndTheBooksBalance(t *testing.T) {
-	db := seeded(t)
+func everyEntryIsBalancedAndTheBooksBalance(t *testing.T, db *store.DB) {
 	if d, c := one(t, db, `SELECT sum(debit_cents) FROM journal_lines`), one(t, db, `SELECT sum(credit_cents) FROM journal_lines`); d != c {
 		t.Errorf("debits %d credits %d", d, c)
 	}
@@ -81,16 +88,14 @@ func TestEveryEntryIsBalancedAndTheBooksBalance(t *testing.T) {
 }
 
 // The seed's clock stands still, so an expiry counted from it passes.
-func TestDemoInvitesOutliveTheSeedClock(t *testing.T) {
-	db := seeded(t)
-	limit := SeedClock().AddDate(50, 0, 0).UnixMilli()
+func demoInvitesOutliveTheSeedClock(t *testing.T, db *store.DB) {
+	limit := time.UnixMilli(now).UTC().AddDate(50, 0, 0).UnixMilli()
 	if got := one(t, db, fmt.Sprintf(`SELECT count(*) FROM buildspace_launchpad_accounts WHERE status = 'invited' AND invite_expires_at > %d`, limit)); got != 2 {
 		t.Errorf("%d of the 2 demo invites last 50 years", got)
 	}
 }
 
-func TestRequestNumbersMatchTheAPIScheme(t *testing.T) {
-	db := seeded(t)
+func requestNumbersMatchTheAPIScheme(t *testing.T, db *store.DB) {
 	rows, err := db.R.Query(`SELECT number, submitted_at, created_at FROM purchase_requests ORDER BY number`)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +107,9 @@ func TestRequestNumbersMatchTheAPIScheme(t *testing.T) {
 		var number string
 		var submitted sql.NullInt64
 		var created int64
-		_ = rows.Scan(&number, &submitted, &created)
+		if err := rows.Scan(&number, &submitted, &created); err != nil {
+			t.Fatal(err)
+		}
 		at := created
 		if submitted.Valid {
 			at = submitted.Int64
@@ -130,8 +137,7 @@ func TestIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestGuestListsAreTheTypeScriptSeedByteForByte(t *testing.T) {
-	db := seeded(t)
+func guestListsAreTheTypeScriptSeedByteForByte(t *testing.T, db *store.DB) {
 	// Values computed from the v1 TypeScript seed (mulberry32 + the same arithmetic).
 	var email string
 	var registered, checkedIn sql.NullInt64

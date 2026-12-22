@@ -164,6 +164,7 @@ type Server struct {
 	orgRunning, orgKicked   bool
 	orgCtx                  context.Context
 	orgNextPull, orgNextACL time.Time
+	orgMissing              map[string]bool // calendars Google answered 404 for when last read
 	orgACLGeneration        int64
 	// Roster requeue (orgRequeueRoster): the invite generation last checked, and whether
 	// this process checked at all (the first pass looks at every row).
@@ -222,7 +223,7 @@ func New(cfg Config) *Server {
 	if cfg.Version == "" {
 		cfg.Version = "0.1.0"
 	}
-	s := &Server{cfg: cfg, db: cfg.DB, log: cfg.Log, mcpInFlight: make(chan struct{}, mcpGlobalInFlight), mcpGrantInFlight: map[string]int{}}
+	s := &Server{cfg: cfg, db: cfg.DB, log: cfg.Log, mcpInFlight: make(chan struct{}, mcpGlobalInFlight), mcpGrantInFlight: map[string]int{}, orgMissing: map[string]bool{}}
 	s.startedAt = cfg.Now()
 	if !cfg.LiveTypingOff {
 		s.typing = live.New(s.liveAllow, liveFields)
