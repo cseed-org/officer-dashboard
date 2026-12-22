@@ -465,6 +465,9 @@ test('after a search result and Keep editing, typing goes on where it was', asyn
     await settle(page);
     await open();
     const field = at();
+    // An opening form focuses its heading, and again in the next frame, before anybody can see the form.
+    if (form !== 'Manage') await expect(page.locator('dialog[open] h2:focus')).toHaveCount(1);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
     await field.fill('');
     await field.pressSequentially('One three');
     for (let i = 0; i < 'three'.length; i++) await page.keyboard.press('ArrowLeft');
