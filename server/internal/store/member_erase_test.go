@@ -303,3 +303,5 @@ func TestEraseRandomHistories(t *testing.T) {
 		}
 	}
 }
+
+func strp(s string) *string { return &s }
