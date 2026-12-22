@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math"
 	"slices"
@@ -91,20 +92,16 @@ func (q *Queries) UserByDiscordID(ctx context.Context, discordID string) (*User,
 
 // Users lists everyone in insertion order.
 func (q *Queries) Users(ctx context.Context) ([]User, error) {
-	rows, err := q.query(ctx, `SELECT `+userCols+` FROM users ORDER BY rowid`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []User
-	for rows.Next() {
+	err := iter(q.query(ctx, `SELECT `+userCols+` FROM users ORDER BY rowid`)).each(func(rows *sql.Rows) error {
 		u, err := scanUser(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *u)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // InsertUser adds a user. The sign-in email is derived from the school email, the personal
