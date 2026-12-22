@@ -895,7 +895,7 @@ already hold (403 otherwise; in practice, teams with no permissions). `GET /api/
 
 **Officers directory.** GET `/api/officers` lists active officers (`edit_officers` also sees
 deactivated accounts) with their `subteams`, profile fields and onboarding state, plus
-`subteams`, `canManage` (`edit_officers`) and `canChangeRoles` (always false since 0.18.0).
+`subteams` and `canManage` (`edit_officers`).
 **Phone is only present for `edit_officers` viewers.** Birthday (month-day) is visible to every officer. PATCH
 `/api/officers/:id` (`edit_officers`) changes `subteamIds` (the whole list) and `title`; editing
 an owner requires an owner, and added teams must carry only permissions the caller holds.

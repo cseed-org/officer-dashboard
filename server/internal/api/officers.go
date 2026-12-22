@@ -156,7 +156,7 @@ func (c *Ctx) officersList() error {
 	if err != nil {
 		return err
 	}
-	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged, "canChangeRoles": false}
+	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged}
 	// Approve sign-in changes also exposes the short list in the browser of people who cannot be sent a
 	// sign-in code: anyone active with no sign-in email, or with a conflict to settle.
 	if c.has(auth.ApproveSignInChanges) && c.Agent == "" {
