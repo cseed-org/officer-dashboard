@@ -4,6 +4,7 @@ import { api, ApiCallError } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { AccessState, AccessSyncItem, AccessSyncStatus } from '../../lib/contracts';
 import { ACCESS_SOURCE_LABEL, ACCESS_STATE } from '../../lib/accessEmail';
+import { accessSyncAttention, accessSyncState } from '../../lib/advancedAttention';
 import { fmtDateTime } from '../../lib/format';
 import { PeopleChip } from '../components/PeopleTable';
 import { AccessTakeOverSection } from './AccessTakeOver';
@@ -35,35 +36,6 @@ const PAUSED_REASON: Record<string, string> = {
   unexpected_answer: 'Cloudflare sent an unexpected answer. Check the group, then resume.',
   internal_error: 'It stopped on an internal error. Check the server log, then resume.',
 };
-
-/**
- * The sync's state in one word and colour, the same in the panel's summary, the "Access sign-in
- * sync" row of Cloudflare connectors and the Access sync install step. Red for what the attention
- * rules count (paused, waiting for approval, failing, changed by hand, token expiring within 30 days); green when
- * it runs; grey "To do" when the sync is not configured.
- */
-export type SyncState = { key: 'off' | 'paused' | 'waiting' | 'failing' | 'drift' | 'token' | 'on'; word: string; badge: string; attention: boolean };
-export function accessSyncState(s: AccessSyncStatus): SyncState {
-  if (!s.configured) return { key: 'off', word: 'To do', badge: 'badge--neutral', attention: false };
-  if (s.paused) return { key: 'paused', word: 'Paused', badge: 'badge--negative', attention: true };
-  if (s.held || !s.started) return { key: 'waiting', word: 'Waiting for approval', badge: 'badge--negative', attention: true };
-  if (s.failing) return { key: 'failing', word: 'Failing', badge: 'badge--negative', attention: true };
-  if (s.drift) return { key: 'drift', word: 'Changed by hand', badge: 'badge--negative', attention: true };
-  if (s.token?.expiringSoon) return { key: 'token', word: 'Token expiring', badge: 'badge--negative', attention: true };
-  return { key: 'on', word: 'On', badge: 'badge--positive', attention: false };
-}
-
-/** Why the sync needs someone, in a few words each: paused, changes held, failing, changed by hand, token expiring. Empty when it does not. */
-export function accessSyncAttention(s: AccessSyncStatus | null | undefined): string[] {
-  if (!s?.configured) return [];
-  const why: string[] = [];
-  if (s.paused) why.push('paused');
-  if (s.held) why.push(s.held.plan.preview ? 'ready to start, waiting for approval' : 'changes waiting for approval');
-  if (s.failing) why.push(`failing since ${fmtDateTime(s.failingSince!)}`);
-  if (s.drift && !s.held) why.push('its group was changed in Cloudflare by hand');
-  if (s.token?.expiringSoon) why.push('its token expires within 30 days');
-  return why;
-}
 
 /**
  * The Officers page's one line when the sync needs someone (D-9/D-11): what is wrong and a link
