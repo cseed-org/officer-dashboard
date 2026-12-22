@@ -45,7 +45,8 @@ unless it changes only `done`. On Events and Weekly Programs an agent that sends
 removes, `false` turns the item's invitation emails off. Set `sendInvites:true` explicitly to email guests. Turning it on
 for a meeting already in Google emails its guests the invitation once, unless they were already
 told everything. Events created directly in Google import with
-sendInvites:false. No Meet link is created.
+sendInvites:false, and as "(No title)" when they have none. Their text may be over the
+dashboard's limits: only text an edit changes has to keep them. No Meet link is created.
 
 Pulls merge Google's attendees into the local invitees: a subteam/user row stays while all of
 its addresses still attend, Google-side additions become email rows and removed addresses are

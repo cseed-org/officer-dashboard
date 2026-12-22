@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/orgcal"
@@ -259,16 +260,19 @@ func (c *Ctx) mergeOrgJSON(dst any) error {
 // orgTentativePrefix leads the Google title of a tentative date range; a pull reads it back.
 const orgTentativePrefix = "[Tentative] "
 
-func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
+// before is the stored item (blank on create): text this write leaves alone may come from Google
+// and break the dashboard's limits.
+func validateOrgEvent(e *store.OrgEvent, before store.OrgEvent, create, checkRecurrence bool) error {
 	if e.CalendarKey != "internal" && e.CalendarKey != "external" {
 		return forbidden("Weekly Programs and Events calendars are locked; edit the source program or event")
 	}
-	e.Title = strings.TrimSpace(e.Title)
-	if e.Title == "" || len(e.Title) > 200 || len(e.Description) > 10000 || len(e.Location) > 500 {
+	badTitle := false
+	if create || e.Title != before.Title {
+		e.Title = strings.TrimSpace(e.Title)
+		badTitle = e.Title == "" || utf8.RuneCountInString(e.Title) > 200
+	}
+	if badTitle || e.Description != before.Description && utf8.RuneCountInString(e.Description) > 10000 || e.Location != before.Location && utf8.RuneCountInString(e.Location) > 500 {
 		return badRequest("Title is required (at most 200 characters); description/location too long")
-	}
-	if e.CalendarKey != "internal" && e.CalendarKey != "external" {
-		return forbidden("Weekly Programs and Events calendars are locked; edit the source program or event")
 	}
 	if e.StartsAt != nil {
 		if e.EndsAt == nil {
@@ -527,7 +531,7 @@ func (c *Ctx) orgEventWrite() error {
 			if err := validateOrgInvitees(e.Invitees); err != nil {
 				return err
 			}
-		} else if err := validateOrgEvent(e, checkRule); err != nil {
+		} else if err := validateOrgEvent(e, before, create, checkRule); err != nil {
 			return err
 		}
 		// A title pulled from Google may have it (a repeating event): only typing it is refused.
