@@ -192,6 +192,14 @@ test('an owner reviews the switch-on preview, sees invite grants and aliases, an
   expect(errors).toEqual([]);
 });
 
+test('a sync that paused itself on an internal error says so', async ({ page }) => {
+  await mockSync(page, () => base({ canManage: true, paused: true, pausedReason: 'internal_error' }));
+  await devLogin(page, 'coordinator');
+  await page.goto(PANEL);
+  await settle(page);
+  await expect(page.locator('[data-access-sync]')).toContainText('Paused. It stopped on an internal error. Check the server log, then resume.');
+});
+
 test('after an approval the panel waits for the sync instead of offering the same button', async ({ page }) => {
   let current = preview(true);
   const sent = await mockSync(page, () => current);

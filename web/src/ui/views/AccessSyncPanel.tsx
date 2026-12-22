@@ -33,6 +33,7 @@ const PAUSED_REASON: Record<string, string> = {
   group_missing: 'Its Access group no longer exists. Check the group ID, then resume.',
   rejected_write: 'Cloudflare refused a write. Check the group, then resume.',
   unexpected_answer: 'Cloudflare sent an unexpected answer. Check the group, then resume.',
+  internal_error: 'It stopped on an internal error. Check the server log, then resume.',
 };
 
 /**
