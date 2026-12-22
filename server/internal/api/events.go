@@ -269,7 +269,10 @@ func (c *Ctx) eventCreate() error {
 	id := auth.UUID()
 	var out EventListItem
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		cat, err := loadCatalog(ctx, w, false)
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
+		cat, err := loadEventCatalog(ctx, w)
 		if err != nil {
 			return err
 		}
@@ -322,12 +325,8 @@ func (c *Ctx) eventCreate() error {
 		if err := c.S.projectOrgEvent(ctx, w, id); err != nil {
 			return err
 		}
-		items, err := c.S.eventItems(ctx, w, cat, []store.Event{e}, id)
-		if err != nil {
-			return err
-		}
-		out = items[0]
-		return nil
+		out, err = c.S.savedEvent(ctx, w, cat, id)
+		return err
 	})
 	if err != nil {
 		return err
@@ -358,16 +357,27 @@ func (c *Ctx) eventUpdate() error {
 	id := c.R.PathValue("id")
 	var out EventListItem
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		e, err := w.EventByID(ctx, id)
 		if err != nil {
-			return notFoundErr("Record not found")
+			return err
 		}
-		cat, err := loadCatalog(ctx, w, false)
+		cat, err := loadEventCatalog(ctx, w)
 		if err != nil {
 			return err
 		}
 		if err := c.refsOK(ctx, w, cat, in, id); err != nil {
 			return err
+		}
+		// Plus stays with the Luma event it is linked to, so another link would do nothing.
+		if in.LumaURL.Has() && (e.LumaURL == nil || in.LumaURL.V != *e.LumaURL) {
+			if v, err := c.S.luma.View(ctx, w, e); err != nil {
+				return err
+			} else if v.Plan == lumasync.PlanPlus && v.LumaEventID != nil {
+				return fieldIssue("lumaUrl", "Luma Plus already keeps this event on Luma, so its link can't be changed")
+			}
 		}
 		curHosts, err := currentHosts(ctx, w, id)
 		if err != nil {
@@ -406,8 +416,7 @@ func (c *Ctx) eventUpdate() error {
 		}
 		// Once an event has a host, only that host or an Organization settings holder hands it to someone else;
 		// otherwise any officer could make themselves host and then rule out design.
-		// Clearing the host (null) counts as a change too.
-		if in.HostUserID.Set && e.HostUserID != nil && (in.HostUserID.Null || in.HostUserID.V != *e.HostUserID) && !canSkipDesign(c.User, c.hasIn(w, auth.OrganizationSettings), e.HostUserID) {
+		if in.HostUserID.Set && e.HostUserID != nil && in.HostUserID.V != *e.HostUserID && !canSkipDesign(c.User, c.hasIn(w, auth.OrganizationSettings), e.HostUserID) {
 			return forbidden("Only the current host or someone with Organization settings can change the host")
 		}
 		// Ruling an event out of design is the host's call (the host as it was) or a Handles design requests holder's.
@@ -460,12 +469,8 @@ func (c *Ctx) eventUpdate() error {
 		if err := c.S.projectOrgEvent(ctx, w, id); err != nil {
 			return err
 		}
-		items, err := c.S.eventItems(ctx, w, cat, []store.Event{*updated}, id)
-		if err != nil {
-			return err
-		}
-		out = items[0]
-		return nil
+		out, err = c.S.savedEvent(ctx, w, cat, id)
+		return err
 	})
 	if err != nil {
 		return err
@@ -483,6 +488,9 @@ func (c *Ctx) eventDelete() error {
 	ctx := c.Context()
 	id := c.R.PathValue("id")
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		e, err := w.EventByID(ctx, id)
 		if err != nil {
 			return err // ErrNotFound answers 404; anything else stays a 500
@@ -494,7 +502,11 @@ func (c *Ctx) eventDelete() error {
 		if n > 0 {
 			return conflict(fmt.Sprintf("%s has %d purchase request%s. Move them to another event before deleting it.", e.Name, n, map[bool]string{true: "", false: "s"}[n == 1]))
 		}
-		before := eventSnapshot(e)
+		hosts, err := currentHosts(ctx, w, id)
+		if err != nil {
+			return err
+		}
+		before := hostSnapshot(eventSnapshot(e), hosts)
 		if err := w.DeleteOrgSource(ctx, "event", id, c.S.nowMs()); err != nil {
 			return err
 		}
@@ -527,7 +539,7 @@ func (c *Ctx) eventDetail() error {
 	q := c.S.db.Read()
 	e, err := q.EventByID(ctx, c.R.PathValue("id"))
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	cat, err := loadCatalog(ctx, q, false)
 	if err != nil {
@@ -630,6 +642,9 @@ func (c *Ctx) eventCoverPut() error {
 	}
 	var out EventListItem
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		e, err := w.EventByID(ctx, id)
 		if err != nil {
 			return err
@@ -645,24 +660,20 @@ func (c *Ctx) eventCoverPut() error {
 			map[string]any{"hasCover": true, "mimeType": mime, "sizeBytes": len(body), "filename": name}); err != nil {
 			return err
 		}
-		updated, err := w.EventByID(ctx, id)
+		if err := c.S.luma.Saved(ctx, w, id, nil); err != nil {
+			return err
+		}
+		cat, err := loadEventCatalog(ctx, w)
 		if err != nil {
 			return err
 		}
-		cat, err := loadCatalog(ctx, w, false)
-		if err != nil {
-			return err
-		}
-		items, err := c.S.eventItems(ctx, w, cat, []store.Event{*updated}, id)
-		if err != nil {
-			return err
-		}
-		out = items[0]
-		return nil
+		out, err = c.S.savedEvent(ctx, w, cat, id)
+		return err
 	})
 	if err != nil {
 		return err
 	}
+	c.S.luma.Kick()
 	writeJSON(c.W, 200, map[string]any{"event": out})
 	return nil
 }
@@ -675,6 +686,9 @@ func (c *Ctx) eventCoverDelete() error {
 	id := c.R.PathValue("id")
 	var out EventListItem
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		if _, err := w.EventByID(ctx, id); err != nil {
 			return err
 		}
@@ -690,20 +704,12 @@ func (c *Ctx) eventCoverDelete() error {
 				return err
 			}
 		}
-		updated, err := w.EventByID(ctx, id)
+		cat, err := loadEventCatalog(ctx, w)
 		if err != nil {
 			return err
 		}
-		cat, err := loadCatalog(ctx, w, false)
-		if err != nil {
-			return err
-		}
-		items, err := c.S.eventItems(ctx, w, cat, []store.Event{*updated}, id)
-		if err != nil {
-			return err
-		}
-		out = items[0]
-		return nil
+		out, err = c.S.savedEvent(ctx, w, cat, id)
+		return err
 	})
 	if err != nil {
 		return err
@@ -718,7 +724,7 @@ func (c *Ctx) eventCoverGet() error {
 	}
 	cov, err := c.S.db.Read().EventCover(c.Context(), c.R.PathValue("id"))
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	h := c.W.Header()
 	h.Set("Content-Type", cov.MimeType)
@@ -740,7 +746,7 @@ func (c *Ctx) eventMetrics() error {
 	q := c.S.db.Read()
 	e, err := q.EventByID(ctx, c.R.PathValue("id"))
 	if err != nil {
-		return notFoundErr("Record not found")
+		return err
 	}
 	guests, err := q.GuestsForChart(ctx, e.ID)
 	if err != nil {
@@ -754,11 +760,11 @@ func (c *Ctx) eventMetrics() error {
 	if err != nil {
 		return err
 	}
-	start, _ := luma.ParseInstant(e.StartsAt)
+	start, startErr := luma.ParseInstant(e.StartsAt)
 	zone := c.S.effectiveZone(ctx, c.User.ID)
 	registrations, responses := map[string]int{}, map[string]int{}
 	for _, g := range guests {
-		if g.RegisteredAt != nil && *g.RegisteredAt <= start.UnixMilli() && luma.IsRegistered(g.ApprovalStatus, g.CheckedIn) {
+		if g.RegisteredAt != nil && (startErr != nil || *g.RegisteredAt <= start.UnixMilli()) && luma.IsRegistered(g.ApprovalStatus, g.CheckedIn) {
 			registrations[time.UnixMilli(*g.RegisteredAt).In(zone).Format("2006-01-02")]++
 		}
 	}
@@ -892,15 +898,7 @@ func (c *Ctx) eventsImport() error {
 	if err := csvText(text); err != nil {
 		return err
 	}
-	settings, err := c.S.db.Read().ClubSettings(c.Context())
-	if err != nil {
-		return err
-	}
-	zone := settings.ClubTimezone
-	if zone == "" {
-		zone = store.DefaultTimezone
-	}
-	location, err := time.LoadLocation(zone)
+	location, err := importZone(c.Context(), c.S.db.Read())
 	if err != nil {
 		return err
 	}
@@ -947,6 +945,9 @@ func (c *Ctx) eventsImport() error {
 	ctx := c.Context()
 	var result csvImportResult
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		var existing *store.Event
 		var answer *store.SameAnswer
 		var qerr error
@@ -1085,11 +1086,10 @@ func (c *Ctx) ingestLuma() error {
 	var guests []guestIn
 	err = c.jsonBody(func(r *validate.Reader) {
 		// The nested `event` object has its own required fields.
-		raw := r.Raw("event")
-		if raw == nil {
-			r.Issues.Add("event", "Invalid input: expected object, received undefined")
+		sub := validate.FromJSON(r.Raw("event"))
+		if sub.Issues.Any() {
+			r.Issues.Add("event", sub.Issues.Form[0])
 		} else {
-			sub := validate.FromJSON(raw)
 			sub.Issues = r.Issues
 			ev.LumaID = sub.Str("lumaId", validate.S{Req: true, Trim: true, Min: 1, Max: 100})
 			ev.Name = sub.Str("name", validate.S{Req: true, Trim: true, Min: 1, Max: 200})
@@ -1223,15 +1223,7 @@ func (c *Ctx) ingestLuma() error {
 
 // likelyDuplicates compares with the events on the same day in the club's time zone.
 func likelyDuplicates(ctx context.Context, w *store.Queries, name, startsAt string) ([]store.EventRef, error) {
-	settings, err := w.ClubSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	zone := settings.ClubTimezone
-	if zone == "" {
-		zone = store.DefaultTimezone
-	}
-	location, err := time.LoadLocation(zone)
+	location, err := importZone(ctx, w)
 	if err != nil {
 		return nil, err
 	}

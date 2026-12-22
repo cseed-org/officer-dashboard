@@ -126,6 +126,9 @@ func (c *Ctx) contactSave(create bool) error {
 	}
 	var out *store.Contact
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
+		if err := c.officerIn(q); err != nil {
+			return err
+		}
 		v := store.Contact{ID: id, Topics: []string{}, CreatedAt: c.S.nowMs()}
 		var before any
 		if !create {
@@ -212,6 +215,9 @@ func (c *Ctx) contactDelete() error {
 	id := c.R.PathValue("id")
 	directorWriteHook()
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
+		if err := c.officerIn(q); err != nil {
+			return err
+		}
 		v, err := q.ContactByID(ctx, id)
 		if errors.Is(err, store.ErrNotFound) {
 			return notFoundErr("Contact not found")
@@ -294,6 +300,9 @@ func (c *Ctx) contactOutreachCreate() error {
 	id := c.R.PathValue("id")
 	var out *store.Contact
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
+		if err := c.officerIn(q); err != nil {
+			return err
+		}
 		if _, err := q.ContactByID(ctx, id); errors.Is(err, store.ErrNotFound) {
 			return notFoundErr("Contact not found")
 		} else if err != nil {

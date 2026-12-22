@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -248,6 +249,29 @@ func (s *Server) eventItems(ctx context.Context, q *store.Queries, cat *catalog,
 		out = append(out, eventItem(cat, e, counts[e.ID], hosts[e.ID]))
 	}
 	return out, nil
+}
+
+// savedEvent is an event write's answer: the event as it now is.
+func (s *Server) savedEvent(ctx context.Context, w *store.Queries, cat *catalog, id string) (EventListItem, error) {
+	e, err := w.EventByID(ctx, id)
+	if err != nil {
+		return EventListItem{}, err
+	}
+	items, err := s.eventItems(ctx, w, cat, []store.Event{*e}, id)
+	if err != nil {
+		return EventListItem{}, err
+	}
+	return items[0], nil
+}
+
+// importZone is the club's time zone. Unlike clubZone it fails on a wrong one, which would move an
+// import's times.
+func importZone(ctx context.Context, q *store.Queries) (*time.Location, error) {
+	settings, err := q.ClubSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return time.LoadLocation(cmp.Or(settings.ClubTimezone, store.DefaultTimezone))
 }
 
 func eventHosts(ctx context.Context, q *store.Queries, events []store.Event) (map[string]*store.EventHosts, error) {

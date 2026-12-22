@@ -330,3 +330,55 @@ func TestOrgInboundFullReloadRemovesAWaitingInvitation(t *testing.T) {
 		t.Fatal("the invitation or its guest add is still there")
 	}
 }
+
+// Adding people emails them, so a token or an agent has to ask for that with sendInvites.
+func TestOrgInboundAgentsAddPeopleOnlyWithSendInvites(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	gid := f.invite("partner@acme.com")
+	e.syncOrg(0)
+	id := e.inboundRow(gid)
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "calendar", "scopes": []string{"calendar:write"}}, e.director())).str("plaintext")
+	_, agent := connectAgent(t, e, "user-priya", "Claude Code")
+	list := []any{map[string]any{"kind": "email", "ref": "partner@acme.com"}}
+	for _, c := range []struct {
+		name, user string
+		patch      func(body map[string]any) bool
+	}{
+		{"token", "user-priya", func(body map[string]any) bool {
+			return e.do("PATCH", "/api/orgcal/events/"+id, body, bearer(token)).Status == 200
+		}},
+		{"agent", "user-director", func(body map[string]any) bool {
+			_, isError := toolCall(e, agent.str("access_token"), "orgcal_update", map[string]any{"id": id, "body": body})
+			return !isError
+		}},
+	} {
+		f.clear()
+		// The same address in other letters is nobody new, and must not hide someone who is.
+		if !c.patch(map[string]any{"invitees": append(list, map[string]any{"kind": "email", "ref": "Partner@acme.com"})}) {
+			t.Errorf("%s: a listed address counted as new", c.name)
+		}
+		list = append(list, map[string]any{"kind": "user", "ref": c.user})
+		for _, body := range []map[string]any{{"invitees": list}, {"invitees": list, "sendInvites": false}} {
+			if c.patch(body) {
+				t.Errorf("%s: added people with %v", c.name, body)
+			}
+		}
+		e.srv.WaitBackground()
+		if n := len(f.writes("PATCH", "/calendars/primary")); n != 0 {
+			t.Errorf("%s: emailed the guests without sendInvites", c.name)
+		}
+		if !c.patch(map[string]any{"calendarKey": "internal"}) || !c.patch(map[string]any{"invitees": list, "sendInvites": true}) {
+			t.Fatalf("%s: filing it, or adding people with sendInvites, was refused", c.name)
+		}
+		e.srv.WaitBackground()
+		if !f.invited("primary", gid, userEmail(t, e, c.user)) {
+			t.Errorf("%s: %s was not added", c.name, c.user)
+		}
+	}
+	if e.scalar(`SELECT send_invites FROM org_cal_events WHERE id=?`, id) != int64(0) {
+		t.Error("sendInvites was stored on the invitation")
+	}
+	if e.scalar(`SELECT last_used_at FROM service_tokens WHERE name='calendar'`) == nil {
+		t.Error("the token's last use was not recorded")
+	}
+}

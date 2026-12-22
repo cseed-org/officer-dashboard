@@ -1,7 +1,7 @@
 {
   "internal/accesssync Service.pass": 232,
-  "internal/api Ctx.eventsImport": 193,
-  "internal/api Ctx.ingestLuma": 152,
+  "internal/api Ctx.eventsImport": 188,
+  "internal/api Ctx.ingestLuma": 151,
   "internal/api Ctx.inviteCreate": 155,
   "internal/api Ctx.lifecycle": 177,
   "internal/api Ctx.memberDelete": 152,

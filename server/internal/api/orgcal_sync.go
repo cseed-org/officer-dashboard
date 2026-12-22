@@ -100,6 +100,10 @@ func (s *Server) syncOrgCalendar(ctx context.Context) error {
 		return nil
 	}
 	err := s.syncOrgLocked(ctx)
+	outcome := err
+	if errors.Is(err, errOrgCalendarMissing) {
+		err = nil // the pass did everything else: only show it
+	}
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.orgFailures++
 		s.orgRetryAt = s.now().Add(calendarBackoff(s.orgFailures))
@@ -109,8 +113,7 @@ func (s *Server) syncOrgCalendar(ctx context.Context) error {
 	}
 	// A meeting waiting for its retry is still a problem to show, though the pass went on
 	// and only that meeting backs off.
-	outcome := err
-	if err == nil {
+	if outcome == nil {
 		failing, readErr := s.db.Read().OrgJobsFailing(ctx)
 		if readErr != nil {
 			outcome = readErr
@@ -125,6 +128,9 @@ func (s *Server) syncOrgCalendar(ctx context.Context) error {
 }
 
 var errOrgJobsFailing = errors.New("some meetings could not be sent to Google")
+
+// errOrgCalendarMissing follows the calendars' names on the status card.
+var errOrgCalendarMissing = errors.New("can't be found in Google. If it was deleted there, Reconnect creates it again with its meetings and invites their guests again")
 
 // orgPassLost reports a failure of the whole pass (the token, the network or the pass's own
 // context) rather than of the one meeting being sent.
@@ -145,6 +151,8 @@ func (s *Server) recordOrgSync(err error) {
 	switch {
 	case s.orgNeedsReauth:
 		s.orgLastError = "Calendar sync failed: reconnect the calendar account."
+	case errors.Is(err, errOrgCalendarMissing):
+		s.orgLastError = err.Error() + "."
 	case errors.Is(err, errOrgJobsFailing):
 		s.orgLastError = "Some meetings could not be sent to Google. They will be retried."
 	default:
@@ -240,9 +248,11 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 			if !due && !dirty[c.Key] {
 				continue
 			}
-			if err = s.orgPull(ctx, client, token, c, byKey); err != nil {
+			err = s.orgPull(ctx, client, token, c, byKey)
+			if err != nil && !orgcal.IsStatus(err, 404) {
 				return err
 			}
+			s.orgMissing[c.Key] = err != nil
 		}
 		// Invitations someone else sent the org account (orgcal_inbound.go).
 		if due || dirty["inbox"] {
@@ -260,7 +270,20 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 	if err = s.syncOfficerCopies(ctx, client, token); err != nil {
 		return err
 	}
-	s.orgSyncChannels(ctx, client, token, orgWatchTargets(cals))
+	targets, missing := orgWatchTargets(cals), []string{}
+	for _, c := range cals {
+		if s.orgMissing[c.Key] {
+			delete(targets, c.Key)
+			missing = append(missing, c.Name)
+		}
+	}
+	s.orgSyncChannels(ctx, client, token, targets)
+	if len(missing) > 0 {
+		if soon := s.now().Add(time.Minute); soon.Before(s.orgNextPull) {
+			s.orgNextPull = soon // a 404 can be temporary: look again in a minute
+		}
+		return fmt.Errorf("%s %w", strings.Join(missing, ", "), errOrgCalendarMissing)
+	}
 	return nil
 }
 
@@ -504,7 +527,7 @@ func (s *Server) orgPushExceptions(ctx context.Context, client orgcal.Client, to
 				continue
 			}
 			send := orgcal.SendNone
-			if !when && e.SendInvites && len(cur.Attendees) > 0 {
+			if !when && e.SendInvites && len(cur.Attendees) > 0 && end.After(s.now()) {
 				send = orgcal.SendAll
 			}
 			patch := map[string]any{"status": "confirmed", "summary": summary, "description": description, "reminders": orgcal.Reminders{Overrides: []orgcal.Reminder{}}, "start": orgcal.Time{DateTime: start.Format(time.RFC3339), TimeZone: "America/Los_Angeles"}, "end": orgcal.Time{DateTime: end.Format(time.RFC3339), TimeZone: "America/Los_Angeles"}, "location": loc}
