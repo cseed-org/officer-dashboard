@@ -402,10 +402,12 @@ test('the entry form offers only the statuses that fit the entry type', async ({
 });
 
 test('Escape closes the member search list and leaves the builder form open', async ({ page }) => {
-  await page.route(/\/api\/members\?/, (r) => r.fulfill({ json: { items: [], connected: true } }));
+  await page.route(/\/api\/members\?/, (r) => r.fulfill({ json: { officers: [], officerRows: [], items: [], total: 0, limit: 8, offset: 0, connected: true, lastSync: null, syncError: '', facets: { campus: [], grad_year: [] } } }));
   await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?new=person');
   const form = page.locator('dialog.is-popup[open]');
+  // With something typed, an Escape that reaches the form asks whether to leave.
+  await form.getByLabel('Builder name').fill('Ada');
   const search = form.getByPlaceholder('Search members by name or email');
   await search.fill('nobody');
   await expect(form.getByText('No members match.')).toBeVisible();
