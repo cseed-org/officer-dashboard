@@ -476,12 +476,6 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .dot-label::before {content:'';flex:none;width:7px;height:7px;border-radius:50%;background:var(--hue, var(--muted));}
 .dot-labels {display:flex;flex-wrap:wrap;gap:4px 12px;}
 
-/* Secondary identifier, copy on click */
-.copy-text {display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;font-size:11px;color:var(--muted);cursor:copy;border-radius:4px;transition:color var(--dur-1) ease;}
-.copy-text:hover {color:var(--text);}
-.copy-text .mono {font-size:11px;}
-.copy-text-state {color:var(--positive);}
-
 /* Row ⋯ menu */
 .row-menu {position:relative;display:inline-block;}
 .row-menu-btn {width:32px;height:32px;color:var(--muted);font-size:18px;line-height:1;}
@@ -516,10 +510,8 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
   .audit-row {grid-template-columns:24px minmax(0,1fr);}
   .audit-action {display:none;}
 }
-.copy-text {white-space:nowrap;}
 /* Round only the header corners: a rounded bottom clipped the last row's full-width rule. */
 .table-wrap, .block .table-wrap {border-radius:8px 8px 0 0;}
-.people-title + .copy-text::before {content:"·";margin-right:4px;color:var(--muted);}
 
 /* Placeholder text meets 4.5:1 in both themes (the browser default measured 3.61:1 on the dark surface). */
 .input::placeholder, .textarea::placeholder {color:var(--muted);opacity:1;}
