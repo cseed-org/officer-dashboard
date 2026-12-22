@@ -619,6 +619,8 @@ def main():
         except Exception as error:
             protected = True
             survivors = stop_containers()  # the recovery needs the backup lock
+            reason = re.search(r'^Backup [a-z-]+ failed: (.+)$', str(getattr(error, 'stderr', '')), re.M)
+            reason = f' Reason: {reason[1]}.' if reason else ''
             if stopped:
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
@@ -647,15 +649,15 @@ def main():
                     survivors = stop_containers()
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
-                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{files_note}{retry_note}{survivors}', settings, 'host.update.reverted')
+                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{reason}{snapshot_note}{files_note}{retry_note}{survivors}', settings, 'host.update.reverted')
                 except Exception:
-                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.{stop_containers()}', settings, 'host.update.rollback-failed')
+                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.{reason}{stop_containers()}', settings, 'host.update.rollback-failed')
                     raise
             elif isinstance(error, NoSafeCheckpointError):
                 # A refused preflight costs production nothing and names its fix, so it does not wait.
                 notify_again(alerts, 'Production update not started: ' + str(error) + survivors, settings, 'host.update.preflight')
             else:
-                kept = ''
+                kept = reason
                 if UNOWNED_CHECKPOINT in str(getattr(error, 'stderr', '')):
                     kept = (' /data/.update-before.db is a copy of the database of unknown origin and was kept. '
                             'See "A checkpoint of unknown origin" in the update recovery runbook.')

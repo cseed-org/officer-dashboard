@@ -43,6 +43,21 @@ func TestAnAbsoluteTunnelTokenFileStillNeedsTheConfirmation(t *testing.T) {
 	}
 }
 
+// With TUNNEL_TOKEN_FILE outside secrets/, an old secrets/tunnel-token in the bundle is not
+// the token the install reads, so the rotation step must name the configured file.
+func TestTheRotationStepNamesATunnelTokenFileOutsideTheBundle(t *testing.T) {
+	so := &memOwner{}
+	src := installedDeployDir(t, so)
+	if err := os.WriteFile(filepath.Join(src, ".env"), []byte("APP_URL=https://dash.club.example\nTUNNEL_TOKEN_FILE=/srv/club/tunnel-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, pass, _ := export(t, src, so)
+	r := (&bundleRun{terminal: true, password: pass, stdin: "stopped dash.club.example\n"}).run(t, "import", "--deploy-dir", freshCheckout(t), file)
+	if r.code != 0 || !strings.Contains(r.out, "Put the new token in /srv/club/tunnel-token, then") {
+		t.Fatalf("exit %d\n%s\n%s", r.code, r.out, r.err)
+	}
+}
+
 // F-4: import shows the bundle file's SHA-256 and the image it will pin, in a dry run and
 // before it asks for the confirmation, so they can be compared with what export printed.
 func TestImportShowsTheBundleHashAndTheImage(t *testing.T) {

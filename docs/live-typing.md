@@ -14,7 +14,8 @@ who is typing and the text as it changes.
 
 - **Storage.** Markdown, in the same columns and API fields as before. Old plain text stays
   valid: a single line break is a line break and a bare URL or email is a link, so existing
-  values display and save back unchanged.
+  values display and save back unchanged. Only an address in angle brackets (`<https://…>`)
+  now shows its brackets.
 - **Blocks.** Headings 1–3, bulleted, numbered and checklist lists, quote, divider and code
   block; bold, italic, inline code and links.
 - **Shortcuts.** `# `, `## `, `### `, `- `, `1. `, `[] `, `> `, `---`, three backticks, `**bold**`,

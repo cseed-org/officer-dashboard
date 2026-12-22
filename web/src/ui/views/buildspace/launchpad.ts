@@ -86,7 +86,7 @@ export function accountLabel(a: Pick<LaunchpadAccount, "status" | "inviteExpired
 
 export const SKIP_REASON = {
   already_active: "already has an active account",
-  disabled: "has a disabled account (enable it instead)",
+  disabled: "has a disabled account",
   duplicate: "was listed twice",
 } as const;
 

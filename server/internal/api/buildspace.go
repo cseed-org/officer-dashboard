@@ -102,6 +102,13 @@ func writableProject(b *store.Buildspace, p *store.BuildspaceProject) error {
 	return nil
 }
 
+func activeCohort(b *store.Buildspace, id string) error {
+	if co := b.Cohort(id); co == nil || co.Status != "active" {
+		return conflict("This cohort is archived; restore it first")
+	}
+	return nil
+}
+
 // buildspaceSchedule reads the due-day rules and the club-time-zone clock together.
 func (c *Ctx) buildspaceSchedule(q *store.Queries) (store.BuildspaceSchedule, error) {
 	rules, clock, err := q.BuildspaceScheduleInput(c.Context(), c.S.now())
@@ -356,10 +363,30 @@ func (c *Ctx) buildspacePersonSave() error {
 					}
 				}
 			} else if p.DiscordID != nil && old.DiscordID != nil && *p.DiscordID == *old.DiscordID {
-				return conflict("Discord ID already belongs to a builder")
+				// A returning builder: the record in an archived cohort lets go of the ID, as in portal onboarding.
+				if co := b.Cohort(old.CohortID); co == nil || co.Status != "archived" {
+					return conflict("Discord ID already belongs to a builder")
+				}
+				released := old
+				released.DiscordID = nil
+				if err := q.SaveBuildspacePerson(c.Context(), released); err != nil {
+					return err
+				}
+				if err := c.audit(c.Context(), q, "buildspace_launchpad.person.saved", "buildspace_launchpad_person", old.ID, old, released); err != nil {
+					return err
+				}
 			}
 		}
 		if err = q.SaveBuildspacePerson(c.Context(), p); err != nil {
+			return err
+		}
+		// The portal header and the Invites table show the account's name.
+		if acc, err := q.LaunchpadAccountByPerson(c.Context(), p.ID); err == nil && acc.Name != p.Name {
+			acc.Name, acc.UpdatedAt = p.Name, c.S.nowMs()
+			if err := q.SaveLaunchpadAccount(c.Context(), acc); err != nil {
+				return err
+			}
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		return c.audit(c.Context(), q, "buildspace_launchpad.person.saved", "buildspace_launchpad_person", p.ID, before, p)

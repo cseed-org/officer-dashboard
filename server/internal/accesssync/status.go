@@ -3,6 +3,7 @@ package accesssync
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"officerdashboard/internal/store"
@@ -78,19 +79,12 @@ func Index(ctx context.Context, q *store.Queries, svc *Service, now time.Time) (
 	if st.HeldPlan != nil {
 		var h HeldPlan
 		if json.Unmarshal([]byte(*st.HeldPlan), &h) == nil && h.Plan != nil {
-			removalsOnly := true
-			for _, hold := range h.Holds {
-				if hold.Scope != "removals" {
-					removalsOnly = false
-				}
-			}
-			if !removalsOnly {
-				for _, it := range h.Plan.Adds {
-					x.heldAdd[it.Email] = true
-				}
+			add, remove, _ := h.Plan.Decide(nil)
+			for _, it := range h.Plan.Adds {
+				x.heldAdd[it.Email] = !slices.Contains(add, it.Email)
 			}
 			for _, it := range h.Plan.Removes {
-				x.heldRemove[it.Email] = true
+				x.heldRemove[it.Email] = !slices.Contains(remove, it.Email)
 			}
 		}
 	}

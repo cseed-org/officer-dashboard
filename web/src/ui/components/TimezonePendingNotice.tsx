@@ -14,5 +14,5 @@ export function TimezonePendingNotice() {
     return () => window.removeEventListener('cseed-timezone-pending', update);
   }, []);
   if (!pending) return null;
-  return <p class="notice" role="status">Your time zone changed to {pending}; times will update after you save or close your form.</p>;
+  return <p class="notice" role="status">Your time zone changed to {pending}; times will update after you save or close what you're editing.</p>;
 }

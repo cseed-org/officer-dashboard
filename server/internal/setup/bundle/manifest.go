@@ -157,9 +157,10 @@ var (
 	versionRE = regexp.MustCompile(`^[0-9A-Za-z.+_-]{1,64}$`)
 	hostRE    = regexp.MustCompile(`^[a-z0-9.-]{1,253}$`)
 	// tempName is a temporary file or directory hostfiles writes before it renames or
-	// links it into place (os.CreateTemp and os.MkdirTemp with ".<name>.tmp-*"). One left
+	// links it into place (os.CreateTemp and os.MkdirTemp with ".<name>.tmp-*"), or one the
+	// dashboard writes in secrets/app-managed (".tmp-*" and ".tmp-writable-*"). One left
 	// behind by an interrupted write may hold a secret.
-	tempName = regexp.MustCompile(`^\..+\.tmp-[0-9]+$`)
+	tempName = regexp.MustCompile(`^\.(.+\.tmp-|tmp-(writable-)?)[0-9]+$`)
 )
 
 // plainPath matches a path that prints as it is; anything else is shown quoted.

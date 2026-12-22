@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// errUnconfirmed means Discord took the request but did not name the message it made.
+var errUnconfirmed = errors.New("Discord did not confirm message creation")
+
 // postWebhook requests confirmation from Discord and returns only safe diagnostics.
 func postWebhook(ctx context.Context, client *http.Client, endpoint string, payload []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -40,7 +43,7 @@ func postWebhook(ctx context.Context, client *http.Client, endpoint string, payl
 	}
 	var message struct{ ID string }
 	if json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&message) != nil || message.ID == "" {
-		return errors.New("Discord did not confirm message creation")
+		return errUnconfirmed
 	}
 	return nil
 }

@@ -17,6 +17,7 @@ import (
 func (s *Server) newLuma() *lumasync.Service {
 	d := lumasync.Deps{DB: s.db, Alerts: s.cfg.Alerts, Log: s.log, Now: s.cfg.Now, AppURL: s.cfg.AppURL,
 		Provider: s.cfg.LumaProvider, PlusBase: s.cfg.LumaPlusBase, PlusHTTP: s.cfg.LumaHTTP, FreeHTTP: s.cfg.LumaHTTP,
+		TimeZone: func(ctx context.Context) string { return s.clubZone(ctx).String() },
 		Changed: func(ctx context.Context, w *store.Queries, id string) error {
 			if err := s.projectOrgEvent(ctx, w, id); err != nil {
 				return err
@@ -106,7 +107,7 @@ func (c *Ctx) lumaSettingsPut() error {
 
 // lumaKeyPut saves the Plus API key. The answer and the audit log never contain it.
 func (c *Ctx) lumaKeyPut() error {
-	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
+	if err := c.connectionOwner(); err != nil {
 		return err
 	}
 	var key validate.Field[string]
@@ -118,7 +119,7 @@ func (c *Ctx) lumaKeyPut() error {
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install cannot save keys: MANAGED_SECRETS_DIR is not set. Set LUMA_API_KEY_FILE on the host instead")
 	}
-	if err := c.S.luma.SaveKey(c.Context(), key.V, c.lumaCommit("luma.key_saved", nil, map[string]any{"key": "saved"})); err != nil {
+	if err := c.S.luma.SaveKey(c.Context(), key.V, c.lumaCommit(c.ownerIn, "luma.key_saved", nil, map[string]any{"key": "saved"})); err != nil {
 		if strings.HasPrefix(err.Error(), "Paste") {
 			return badRequest(err.Error())
 		}
@@ -130,9 +131,9 @@ func (c *Ctx) lumaKeyPut() error {
 
 // lumaCommit is what a Luma settings change runs in its write transaction before anything
 // else: the permission check, again, and the audit row.
-func (c *Ctx) lumaCommit(action string, before, after any) func(w *store.Queries) error {
+func (c *Ctx) lumaCommit(check func(*store.Queries) (*store.User, error), action string, before, after any) func(w *store.Queries) error {
 	return func(w *store.Queries) error {
-		if _, err := c.canManageConnections(w); err != nil {
+		if _, err := check(w); err != nil {
 			return err
 		}
 		return c.audit(c.Context(), w, action, "settings", "luma", before, after)
@@ -140,13 +141,13 @@ func (c *Ctx) lumaCommit(action string, before, after any) func(w *store.Queries
 }
 
 func (c *Ctx) lumaKeyDelete() error {
-	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
+	if err := c.connectionOwner(); err != nil {
 		return err
 	}
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install has no saved keys")
 	}
-	if err := c.S.luma.RemoveKey(c.Context(), c.lumaCommit("luma.key_removed", map[string]any{"key": "saved"}, nil)); err != nil {
+	if err := c.S.luma.RemoveKey(c.Context(), c.lumaCommit(c.ownerIn, "luma.key_removed", map[string]any{"key": "saved"}, nil)); err != nil {
 		return err
 	}
 	c.S.luma.Kick()
@@ -182,8 +183,8 @@ func (c *Ctx) lumaWebhook() error {
 		return conflict("This install cannot save the webhook secret: MANAGED_SECRETS_DIR is not set")
 	}
 	if err := c.S.luma.RegisterWebhook(c.Context(), c.User.ID,
-		c.lumaCommit("luma.webhook_replacing", map[string]any{"webhook": "registered"}, map[string]any{"webhook": "replacing"}),
-		c.lumaCommit("luma.webhook", nil, map[string]any{"webhook": "registered"})); err != nil {
+		c.lumaCommit(c.canManageConnections, "luma.webhook_replacing", map[string]any{"webhook": "registered"}, map[string]any{"webhook": "replacing"}),
+		c.lumaCommit(c.canManageConnections, "luma.webhook", nil, map[string]any{"webhook": "registered"})); err != nil {
 		return lumaFail(err)
 	}
 	return c.lumaSettings(c.S.db.Read())
@@ -195,7 +196,7 @@ func (c *Ctx) lumaEvent() (*store.Event, error) {
 	}
 	e, err := c.S.db.Read().EventByID(c.Context(), c.R.PathValue("id"))
 	if err != nil {
-		return nil, notFoundErr("Record not found")
+		return nil, err
 	}
 	return e, nil
 }
@@ -208,7 +209,7 @@ func (c *Ctx) eventLumaRefresh() error {
 		return err
 	}
 	ctx := c.Context()
-	if err := c.S.luma.Refresh(ctx, e.ID); errors.Is(err, lumasync.ErrOff) || errors.Is(err, lumasync.ErrTooSoon) {
+	if err := c.S.luma.Refresh(ctx, e.ID); err != nil && !errors.Is(err, lumasync.ErrUnavailable) {
 		return lumaFail(err)
 	}
 	q := c.S.db.Read()

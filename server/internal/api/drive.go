@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -288,19 +289,27 @@ func (s *Server) Alerts() *notify.Alerter { return s.cfg.Alerts }
 
 // storeFile uploads through cfg.Files and alerts when Drive is full or throttling us; the
 // API then answers 507 storage_quota (toAPIError), so the upload is never lost silently.
-func (s *Server) storeFile(ctx context.Context, in files.PutInput) (files.Stored, error) {
-	stored, err := s.cfg.Files.Put(ctx, in)
+// It also returns the store that took the file, to remove it again if its row can't be saved.
+func (s *Server) storeFile(ctx context.Context, in files.PutInput) (files.Stored, files.Store, error) {
+	st := s.cfg.Files
+	if w, ok := st.(*storeSwitch); ok {
+		cur, err := w.current(ctx)
+		if err != nil {
+			return files.Stored{}, nil, err
+		}
+		st = cur
+	}
+	stored, err := st.Put(ctx, in)
 	switch {
 	case errors.Is(err, files.ErrQuota):
 		s.cfg.Alerts.Alert(ctx, "drive-quota-full", "Google Drive is out of storage, so uploads fail. Free space or raise the shared drive's limit.")
 	case errors.Is(err, files.ErrRateLimited):
 		s.cfg.Alerts.Alert(ctx, "drive-rate-limited", "Google Drive is rate limiting the dashboard; an upload failed after retries.")
 	}
-	return stored, err
+	return stored, st, err
 }
 
-// storageKind names the backend files are stored in now, as the storage column records it,
-// so a download or delete after a backend switch never hands one backend the other's keys.
+// storageKind names the backend files are stored in now, as the storage column records it.
 func (s *Server) storageKind(ctx context.Context) string {
 	st := s.cfg.Files
 	if w, ok := st.(*storeSwitch); ok {
@@ -323,11 +332,26 @@ func kindOf(st files.Store) string {
 	return ""
 }
 
-// storeFor returns a store holding files recorded with `storage` ("drive" or "local"),
-// whether or not it is the current backend: the current store, else the fallback behind
-// the switch (a service-account Drive or local disk). nil when none is configured, e.g.
+// storedFile reads a file recorded with `storage`. The current store and the fallback can both
+// be a Drive, and the row doesn't say which: one without the file passes the question on.
+func (s *Server) storedFile(ctx context.Context, storage, key string) (*files.File, error) {
+	sts := s.storesFor(ctx, storage)
+	if len(sts) == 0 {
+		return nil, files.ErrUnavailable
+	}
+	for _, st := range sts {
+		if f, err := st.Get(ctx, key); f != nil || err != nil {
+			return f, err
+		}
+	}
+	return nil, nil
+}
+
+// storesFor returns the stores for files recorded with `storage` ("drive" or "local"),
+// whether or not it is the current backend: the current store, then the fallback behind
+// the switch (a service-account Drive or local disk). None when none is configured, e.g.
 // Drive files while the connected account is disconnected and there is no service account.
-func (s *Server) storeFor(ctx context.Context, storage string) files.Store {
+func (s *Server) storesFor(ctx context.Context, storage string) (sts []files.Store) {
 	cands := []files.Store{s.cfg.Files}
 	if w, ok := s.cfg.Files.(*storeSwitch); ok {
 		cands = []files.Store{w.fb()}
@@ -336,11 +360,11 @@ func (s *Server) storeFor(ctx context.Context, storage string) files.Store {
 		}
 	}
 	for _, st := range cands {
-		if storage != "" && kindOf(st) == storage {
-			return st
+		if storage != "" && kindOf(st) == storage && !slices.Contains(sts, st) {
+			sts = append(sts, st)
 		}
 	}
-	return nil
+	return sts
 }
 
 // DriveQuotaDaily checks Drive usage against DRIVE_QUOTA_BYTES once a day until ctx ends,

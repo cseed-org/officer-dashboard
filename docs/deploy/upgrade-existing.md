@@ -175,7 +175,9 @@ safely, or an image cannot be checked, the update ends before anything is stoppe
 sink check runs from the same image.
 
 Discord receives success, rollback or rollback-failed status without credentials or
-subprocess logs. After successful rollback the rejected digest is recorded; the timer
+subprocess logs. When a backup, sink check or checkpoint failed, that message gives the
+reason, and the backup service sends its own alert too; a failed rollback, or a failed
+clean-up after the update, sends its reason in a message of its own. After successful rollback the rejected digest is recorded; the timer
 skips it until `:prod` changes, protecting scheduled backups from repeated failed-update
 snapshots. A failure that does not reject the image, such as a failed pull, backup or start
 of the new backup service, is tried again: at the next poll, then 1 hour after the second
@@ -292,10 +294,31 @@ scripts/restore-from-d1 --snapshot latest \
 
 The command refuses to overwrite, verifies ciphertext SHA-256 and length before age
 decryption, gunzips, and requires `PRAGMA integrity_check = ok` before installing the file.
+It then prints the snapshot's ID, kind, date and SHA-256.
+
+**None of this proves who made the snapshot.** Anyone who can write to the backup store and
+knows the public age recipient can put a valid one there, and `latest` would take it. Before
+you use a restored database, compare the ID and date with what you expect (`backup` prints the
+ID of the snapshot it makes), and check in the database itself who the owners are and that the
+newest records are yours. If in doubt, restore an older snapshot by its ID or the Google Drive
+copy, and compare.
+
 Use an isolated dashboard instance with no production integrations to check representative
 records. Record snapshot ID/date, hash/integrity result and elapsed recovery time; delete
-the drill's plaintext copy and unmount the offline identity. Separately decrypt a weekly
-membership SQL export and import it into a local D1 database, never into the live mirror.
+the drill's plaintext copy and unmount the offline identity.
+
+Separately drill the weekly membership export. It is SQL, not a SQLite file, so
+`restore-from-d1` refuses it: download the ciphertext, which checks its SHA-256 and length,
+then decrypt and gunzip it. `d1-weekly` is the newest export; the ID of an older one works too.
+
+```sh
+python3 server/deploy/backup.py download --snapshot d1-weekly --output ./membership.sql.gz.age
+age -d -i /offline/dashboard.agekey -o ./membership.sql.gz ./membership.sql.gz.age
+gunzip ./membership.sql.gz
+```
+
+Import `membership.sql` into a local D1 database, never into the live mirror, then delete the
+plaintext files.
 
 `latest` is the newest snapshot of any kind but the membership export, which can be the
 updater's pre-update snapshot or a hand-run `backup`. Both are stored as kind `hourly`,

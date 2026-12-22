@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"officerdashboard/internal/drivebackup"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -599,7 +600,7 @@ func TestFailedFollowUpIsRetriedHourlyWithoutAnotherSnapshot(t *testing.T) { //n
 						return stop
 					}
 					return nil
-				}, func(message string) { alerts = append(alerts, message) })
+				}, func(_, message string) { alerts = append(alerts, message) })
 			if !errors.Is(err, stop) {
 				t.Fatal(err)
 			}
@@ -620,5 +621,87 @@ func TestFailedFollowUpIsRetriedHourlyWithoutAnotherSnapshot(t *testing.T) { //n
 				t.Errorf("alerts %v, want one for the slot", alerts)
 			}
 		})
+	}
+}
+
+// usageSink answers GET /usage with what answer returns, and the rest as sink does.
+func usageSink(t *testing.T, sink *fakeSink, answer func() (int, string)) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/usage" {
+			status, body := answer()
+			w.WriteHeader(status)
+			fmt.Fprint(w, body)
+			return
+		}
+		sink.handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+const uploadsSpent = `{"bytes":0,"writes":0,"uploads":200,"byte_limit":450000000,"write_limit":40000}`
+
+func TestFailedBackupSendsOneAlert(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, reason string
+		status             int
+	}{
+		{"blocked", uploadsSpent, "BACKUP BLOCKED", 200},
+		{"refused", "", "status 403", 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink, messages := backupRig(t)
+			db, err := openDB(dbPath(), "rw")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			// The switches of the updater's own messages must not mute the tool's.
+			if _, err = db.Exec(`CREATE TABLE discord_message_settings(message_id TEXT, enabled INTEGER);
+				INSERT INTO discord_message_settings VALUES('host.update.failed', 0), ('host.update.reverted', 0)`); err != nil {
+				t.Fatal(err)
+			}
+			url := usageSink(t, sink, func() (int, string) { return tc.status, tc.body })
+			proc := exec.Command(os.Args[0], "-test.run=^TestBackupSignalHelper$")
+			proc.Env = append(os.Environ(), "BACKUP_SIGNAL_HELPER=1", "BACKUP_SIGNAL_COMMAND=backup", "BACKUP_SINK_URL="+url)
+			output, err := proc.CombinedOutput()
+			if err == nil || !strings.Contains(string(output), "Backup backup failed: ") || !strings.Contains(string(output), tc.reason) {
+				t.Fatalf("backup ended with %v: %s", err, output)
+			}
+			if got := messages(); len(got) != 1 || !strings.Contains(got[0], tc.reason) {
+				t.Fatalf("alerts %q, want one with %q", got, tc.reason)
+			}
+		})
+	}
+}
+
+func TestBlockedAlertIsSentOnEveryTry(t *testing.T) {
+	sink, _ := backupRig(t)
+	tries := 0
+	t.Setenv("BACKUP_SINK_URL", usageSink(t, sink, func() (int, string) {
+		if tries++; tries == 1 {
+			return http.StatusServiceUnavailable, ""
+		}
+		return http.StatusOK, uploadsSpent
+	}))
+	now := time.Date(2026, 12, 2, 3, 0, 0, 0, time.UTC)
+	end, stop := now.Add(150*time.Minute), errors.New("test finished")
+	settings := backupcadence.DefaultSettings()
+	settings.DriveSchedule = backupcadence.DriveOff
+	var ids []string
+	err := runBackupLoop(func() (backupcadence.Settings, bool, error) { return settings, true, nil },
+		func() time.Time { return now },
+		func(delay time.Duration) error {
+			if now = now.Add(delay); !now.Before(end) {
+				return stop
+			}
+			return nil
+		}, func(id, _ string) { ids = append(ids, id) })
+	if !errors.Is(err, stop) || tries != 3 {
+		t.Fatalf("loop ended with %v after %d tries, want 3", err, tries)
+	}
+	if got := strings.Join(ids, " "); got != "host.backup.failed host.backup.blocked host.backup.blocked" {
+		t.Fatalf("alerts %q, want the failure and every block", got)
 	}
 }

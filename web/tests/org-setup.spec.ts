@@ -465,6 +465,78 @@ test('an owner who leaves at any step lands back on it in a new browser, with ev
   }
 });
 
+test('organization setup: edits to step 1 are saved when the owner leaves by the stepper or the browser Back button', async ({ page }) => {
+  await devSignIn(page, { as: 'owner' });
+  const before = (await (await page.request.get('/api/club/settings')).json()) as ClubBefore;
+  try {
+    await devSignIn(page, { as: 'owner', orgsetup: 'reset' });
+    await settle(page);
+    await fillOrganization(page);
+    await next(page).click();
+    await expectStep(page, 'Connections', 3);
+    await next(page).click();
+    await expectStep(page, 'Review', 4);
+    const org = page.locator('[data-org-summary="organization"]');
+    const editOrganization = async () => {
+      await page.locator('[data-org-edit="organization"]').click();
+      await expectStep(page, 'Organization', 1);
+    };
+
+    await editOrganization();
+    await page.locator('#org-location').fill('Austin, Texas');
+    await stepItem(page, 'review').getByRole('button').click();
+    await expectStep(page, 'Review', 4);
+    await expect(org).toContainText('Austin, Texas');
+
+    await editOrganization();
+    await page.locator('#org-location').fill('Dallas, Texas');
+    await page.goBack();
+    await expectStep(page, 'Review', 4);
+    await expect(org).toContainText('Dallas, Texas');
+
+    // Entries that cannot be saved keep the owner on the step, with the reason.
+    await editOrganization();
+    await page.locator('#org-orgName').fill('');
+    await page.goBack();
+    await expect(page.locator('#org-orgName-error')).toHaveText('Enter the organization’s name.');
+    await expect(page).toHaveURL(/\?step=organization&return=review$/);
+    await stepItem(page, 'review').getByRole('button').click();
+    await expect(page.locator('#org-orgName')).toBeFocused();
+    await expect(page.locator('#step-title')).toHaveText('Organization');
+    await back(page).click();
+    await expectStep(page, 'Review', 4);
+    await expect(org).toContainText(ORG);
+  } finally {
+    await devSignIn(page, { as: 'owner' }).catch(() => {});
+    await restoreInstall(page.request, before);
+  }
+});
+
+test('organization setup: Save and finish later says why step 1 could not be saved', async ({ page }) => {
+  await devSignIn(page, { as: 'owner' });
+  const before = (await (await page.request.get('/api/club/settings')).json()) as ClubBefore;
+  try {
+    await devSignIn(page, { as: 'owner', orgsetup: 'reset' });
+    await settle(page);
+    await page.locator('#org-orgName').fill(ORG);
+    await page.locator('#org-location').fill('Austin, TX');
+    await page.locator('#org-signInEmail').fill(OWNER_EMAIL);
+    const reason = 'The database is busy. Try again in a minute.';
+    await page.route('**/api/club/settings', (route) =>
+      route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: reason } } }) : route.fallback(),
+    );
+    await page.locator('[data-org-finish-later]').click();
+    const error = page.locator('[data-step-error]');
+    await expect(error).toContainText(reason);
+    await expect(error).not.toContainText('marked fields');
+    await error.getByRole('button', { name: 'Leave without saving' }).click();
+    await expect(page).toHaveURL(/\/login/);
+  } finally {
+    await devSignIn(page, { as: 'owner' }).catch(() => {});
+    await restoreInstall(page.request, before);
+  }
+});
+
 test('officers and directors are not sent to organization setup and cannot manage teams', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/org-setup');

@@ -420,7 +420,7 @@ function Actions({
 
   const visible = [...t].filter((s) => s !== 'approved' && s !== 'denied');
   if (!canDecide && !visible.length && !r.canEdit) {
-    if (r.status === 'submitted' && mine) return <Notice tone="attention">Waiting for approval. You'll get a Discord ping when it's decided.</Notice>;
+    if (r.status === 'submitted' && mine) return <Notice tone="attention">Waiting for approval.</Notice>;
     return null;
   }
 
@@ -448,7 +448,7 @@ function Actions({
                 disabled={!!busy}
                 onClick={() => {
                   if (!confirm(`Approve ${formatCents(r.totalCents)} for “${r.title}” from ${r.requester.name}? This commits the money in the budget.`)) return;
-                  void run('approve', () => api('requestApprove', { params: { id: r.id }, body: { comment: comment.trim() || undefined } }), 'Approved. The requester has been notified.');
+                  void run('approve', () => api('requestApprove', { params: { id: r.id }, body: { comment: comment.trim() || undefined } }), 'Approved.');
                 }}
               >
                 {busy === 'approve' ? 'Approving…' : `Approve ${formatCents(r.totalCents)}`}
@@ -466,7 +466,7 @@ function Actions({
                     return;
                   }
                   setCommentError(undefined);
-                  void run('deny', () => api('requestDeny', { params: { id: r.id }, body: { comment: comment.trim() } }), 'Denied. The requester has been notified.');
+                  void run('deny', () => api('requestDeny', { params: { id: r.id }, body: { comment: comment.trim() } }), 'Denied.');
                 }}
               >
                 {busy === 'deny' ? 'Denying…' : 'Deny'}
@@ -630,6 +630,8 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
   const uploading = useRef(false);
   useTell(!!busy, onSaving);
   const canUpload = authorized && !['denied', 'closed', 'cancelled'].includes(r.status);
+  // Settling links the receipts. An approved purchase can be bought by hand, so its receipt can come.
+  const quoting = r.type === 'club_purchase' && ['draft', 'submitted'].includes(r.status);
 
   const upload = async (list: FileList | null) => {
     if (!list?.length || uploading.current || !canUpload) return;
@@ -648,7 +650,7 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
       }
       setBusy(`Uploading ${i + 1} of ${list.length}…`);
       const form = new FormData();
-      form.set('kind', 'receipt');
+      form.set('kind', quoting ? 'quote' : 'receipt');
       form.set('file', file);
       try {
         added.push((await api('requestAttach', { params: { id: r.id }, body: form })).attachment);
@@ -673,7 +675,7 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
         Receipts and files
       </h3>
       {r.attachments.length === 0 ? (
-        <p class="tidy-note">No files yet. {r.type === 'reimbursement' ? 'Attach the receipt so the reimbursement can be paid.' : 'Attach the quote or the receipt once it is bought.'}</p>
+        <p class="tidy-note">No files yet. {r.type === 'reimbursement' ? 'Attach the receipt so the reimbursement can be paid.' : quoting ? 'Attach the quote. You can add the receipt once the request is approved.' : 'Attach the quote or the receipt once it is bought.'}</p>
       ) : (
         <ul class="fin-files">
           {r.attachments.map((a) => (
@@ -714,7 +716,7 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
           </FileDrop>
         </Field>
       )}
-      <p class="tidy-note">Receipts are filed privately in CSEED’s shared Google Drive. The requester and purchase approvers open them here; nobody needs access to the drive.</p>
+      <p class="tidy-note">Receipts are private. The requester and purchase approvers open them here.</p>
     </section>
   );
 }

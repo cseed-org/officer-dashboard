@@ -285,7 +285,7 @@ test('what needs attention shows on the nav item, the header, each section and a
 
 /** A configured sync, started, with what is passed in on top. */
 const syncOn = (over: Record<string, unknown> = {}) => ({ ...ACCESS_SYNC, configured: true, started: true, groupId: 'g1', groupName: 'Officers (dashboard)', canManage: true, ...over });
-const heldPlan = { adds: [], removes: [{ email: 'a@example.org', source: 'account' }], kept: [], missing: [], byHand: [], unrecorded: [], holds: [], drift: false, preview: false, rulesBefore: 4, rulesAfter: 3, groupFingerprint: 'g'.repeat(64), fingerprint: 'f'.repeat(32) };
+const heldPlan = { adds: [], removes: [{ email: 'a@example.org', source: 'account' }], kept: [], missing: [], byHand: [], unrecorded: [], holds: [], drift: false, preview: false, rulesBefore: 4, rulesAfter: 3, nonEmailRules: 0, groupFingerprint: 'g'.repeat(64), fingerprint: 'f'.repeat(32) };
 
 test('the whole Cloudflare access panel is in Sign-in list, with headings in order', async ({ page }) => {
   await mockAdvanced(page, 'owner', { overrides: {
@@ -349,6 +349,19 @@ test('Approve sign-in changes without Manage connections still reaches the panel
   }
   expect(requests).not.toContain('/api/setup/status');
   expect(requests).not.toContain('/api/settings/backups');
+});
+
+test('a hand edit of the group is a red item for Approve sign-in changes alone, without the install status', async ({ page }) => {
+  const requests = await mockAdvanced(page, 'manager', { overrides: {
+    '/api/me': {
+      user: { id: 'test', name: 'Sample officer', role: 'officer', isOwner: false, avatarUrl: null, discordId: '100000000000000001', title: null },
+      permissions: ['approve_sign_in_changes'], onboarding: null, orgSetupRequired: false,
+    },
+    '/api/admin/access-sync': syncOn({ drift: true }),
+  } });
+  await page.goto('/settings');
+  await expect(listed(page, 'sign-in-list').locator('[data-count-badge="alert"]')).toHaveText('11 needs attention');
+  expect(requests).not.toContain('/api/setup/status');
 });
 
 /** An Officers page with no officers: enough for the page to render its directory. */

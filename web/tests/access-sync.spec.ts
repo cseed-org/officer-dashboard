@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiError, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
+import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiError, InvitesResponse, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
 import { devLogin, devSignIn, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
 import { shotsDir } from './shots';
@@ -18,7 +18,7 @@ const shots = shotsDir('access-sync');
 
 const emptyPlan = (over: Partial<AccessSyncPlan> = {}): AccessSyncPlan => ({
   adds: [], removes: [], kept: [], missing: [], byHand: [], unrecorded: [], holds: [],
-  drift: false, preview: false, rulesBefore: 4, rulesAfter: 4, groupFingerprint: 'g'.repeat(64), fingerprint: 'f'.repeat(32), ...over,
+  drift: false, preview: false, rulesBefore: 4, rulesAfter: 4, groupFingerprint: 'g'.repeat(64), fingerprint: 'f'.repeat(32), nonEmailRules: 0, ...over,
 });
 
 const previewPlan = emptyPlan({
@@ -190,6 +190,24 @@ test('an owner reviews the switch-on preview, sees invite grants and aliases, an
   await expect(waiting(page)).toHaveCount(0);
   expect(sent.at(-1)?.path).toBe('/api/admin/access-sync/resume');
   expect(errors).toEqual([]);
+});
+
+test('after an approval the panel waits for the sync instead of offering the same button', async ({ page }) => {
+  let current = preview(true);
+  const sent = await mockSync(page, () => current);
+  await devLogin(page, 'coordinator');
+  await page.goto(PANEL);
+  await settle(page);
+  const panel = settingsPanel(page, 'sign-in-list').locator('[data-access-sync]');
+  const reloaded = page.waitForResponse((r) => r.url().endsWith('/api/admin/access-sync'));
+  await panel.locator('[data-access-approve]').click();
+  await reloaded; // still the held preview: the sync has not run yet
+  await expect(panel.locator('[data-access-syncing]')).toHaveText('Approved, syncing…');
+  await expect(panel.locator('[data-access-approve]')).toHaveCount(0);
+  current = base({ canManage: true, lastSuccessAt: '2026-11-28T18:01:00.000Z' });
+  await expect(panel.locator('[data-access-sync-summary]')).toHaveText('On');
+  await expect(panel.locator('[data-access-syncing]')).toHaveCount(0);
+  expect(sent).toHaveLength(1);
 });
 
 test('the old Setup address says the sign-in list is waiting for approval, and the owner approves it from there', async ({ page }) => {
@@ -387,6 +405,70 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await inv.locator('#inv-team input[type=checkbox]').first().check();
   await inv.locator('[data-send-invite]').click();
   await expect(inv.locator('#inv-schoolEmail-error')).toContainText('Enter their school email');
+  expect(errors).toEqual([]);
+});
+
+test('an invite’s email removed in Cloudflare by hand is restored from the invite, after a confirmation', async ({ page }) => {
+  const errors = watchErrors(page);
+  let state = 'removed_by_hand';
+  const sent = await mockSync(page, () => base({}));
+  await page.route('**/api/invites', (r) => r.fulfill({ json: InvitesResponse.parse({
+    dmConfigured: false, accessSync: true,
+    invites: [{
+      id: 'inv-sam', name: 'Sam Lee', discordId: '900000000000000777', subteams: [], invitedBy: null, method: 'link', status: 'pending',
+      dmSentAt: null, dmError: null, createdAt: new Date().toISOString(), expiresAt: null, acceptedAt: null, onboardedAt: null, userId: null,
+      schoolEmail: 'sam@example.org', personalEmail: null, usePersonalEmail: false, accessEmail: 'sam@example.org',
+      access: { email: 'sam@example.org', state },
+    }],
+  }) }));
+  await devLogin(page, 'coordinator');
+  await page.goto('/officers?tab=invites');
+  await settle(page);
+  await page.locator('[data-invites]').getByText('Sam Lee').first().click();
+  const d = openDialog(page);
+  await expect(d.locator('[data-invite-access-state="removed_by_hand"]')).toBeVisible();
+  await d.locator('[data-invite-restore]').click();
+  const ask = page.getByRole('dialog').filter({ hasText: 'on purpose' });
+  await expect(ask).toContainText('sam@example.org');
+  expect(sent).toEqual([]);
+  state = 'adding';
+  await ask.locator('[data-confirm-go]').click();
+  await expect(d.locator('[data-invite-access-state="adding"]')).toBeVisible();
+  await expect(d.locator('[data-invite-restore]')).toHaveCount(0);
+  expect(sent).toEqual([{ path: '/api/admin/access-sync/restore', body: { accessEmail: 'sam@example.org' } }]);
+  expect(errors).toEqual([]);
+});
+
+test('a group changed by hand needs attention until someone with Approve sign-in changes has checked it', async ({ page }) => {
+  const errors = watchErrors(page);
+  const seen = 'd'.repeat(64);
+  // Someone also added an everyone rule: no list names it.
+  const changed = (canManage: boolean) => base({ drift: true, canManage, plan: emptyPlan({ drift: true, groupFingerprint: seen, unrecorded: ['stranger@example.org'], nonEmailRules: 1 }) });
+  let current = changed(false);
+  const sent = await mockSync(page, () => current);
+  await devLogin(page, 'coordinator');
+  await page.goto('/officers');
+  await settle(page);
+  await expect(line(page)).toContainText('changed in Cloudflare by hand');
+  await page.goto(PANEL);
+  await settle(page);
+  const panel = settingsPanel(page, 'sign-in-list').locator('[data-access-sync]');
+  await expect(panel.locator('[data-access-drift]')).toBeVisible();
+  await expect(panel.locator('[data-access-drift-checked]')).toHaveCount(0);
+
+  current = changed(true);
+  await page.reload();
+  await settle(page);
+  await expect(panel.locator('[data-access-sync-summary]')).toHaveText('Changed by hand');
+  const unlisted = panel.locator('[data-access-drift-unlisted]');
+  await expect(unlisted.locator('strong')).toHaveText('1');
+  await expect(unlisted).toContainText('exclude rules, require rules and the group’s name aren’t listed here: check them in Cloudflare');
+  expect(await overflow(page)).toEqual([]);
+  current = base({ canManage: true });
+  await panel.getByRole('button', { name: 'I have checked it' }).click();
+  await expect(panel.locator('[data-access-sync-summary]')).toHaveText('On');
+  await expect(panel.locator('[data-access-drift]')).toHaveCount(0);
+  expect(sent).toEqual([{ path: '/api/admin/access-sync/drift-checked', body: { fingerprint: seen } }]);
   expect(errors).toEqual([]);
 });
 

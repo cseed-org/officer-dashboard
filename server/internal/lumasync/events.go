@@ -89,7 +89,7 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 		} else {
 			// Linking keeps Luma's details, so an edit saved while the event waits for its link has to
 			// follow: an empty url says so to push.
-			edit := l.pending && l.lumaID == "" && (e.LumaURL != nil || e.LumaID != nil)
+			edit := (l.pending || l.syncError != nil) && l.lumaID == "" && (e.LumaURL != nil || e.LumaID != nil)
 			_, err = db.ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending) VALUES(?, 1)
 				ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL, url = iif(?, '', url)`, eventID, edit)
 		}
@@ -97,17 +97,27 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 			return err
 		}
 	}
-	if plan == PlanFree && e.LumaURL != nil || plan == PlanPlus && l.lumaID != "" {
+	if plan == PlanFree && (e.LumaURL != nil || l.url != "") || plan == PlanPlus && l.lumaID != "" {
 		return checkSoon(ctx, w, eventID, now)
 	}
 	return nil
 }
 
 // Relinked drops what waits for the event's old link when the save changed the link, so no edit
-// goes to the other Luma event. was is the event before the save. Call it before Saved.
+// goes to the other Luma event, and the figures read from the old page, unless Plus reads a linked
+// Luma event. Milestones stay: each is sent once per event. was is the event before the save. Call
+// it before Saved.
 func (s *Service) Relinked(ctx context.Context, w *store.Queries, was *store.Event) error {
-	_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, url = NULL, sync_error = NULL WHERE event_id = ? AND luma_event_id IS NULL
-		AND EXISTS(SELECT 1 FROM events WHERE id = luma_links.event_id AND (luma_url IS NOT ? OR luma_id IS NOT ?))`, was.ID, was.LumaURL, was.LumaID)
+	if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, url = NULL, sync_error = NULL WHERE event_id = ? AND luma_event_id IS NULL
+		AND EXISTS(SELECT 1 FROM events WHERE id = luma_links.event_id AND (luma_url IS NOT ? OR luma_id IS NOT ?))`, was.ID, was.LumaURL, was.LumaID); err != nil {
+		return err
+	}
+	plan, err := s.planOf(ctx, w)
+	if err != nil {
+		return err
+	}
+	_, err = w.Conn().ExecContext(ctx, `DELETE FROM luma_status WHERE event_id = ?1 AND EXISTS(SELECT 1 FROM events WHERE id = ?1 AND luma_url IS NOT ?2)
+		AND NOT (?3 AND EXISTS(SELECT 1 FROM luma_links WHERE event_id = ?1 AND luma_event_id IS NOT NULL))`, was.ID, was.LumaURL, plan == PlanPlus)
 	return err
 }
 
@@ -118,9 +128,9 @@ func wantsPush(e *store.Event, l link) bool {
 	return e.StartsAt != "" && e.Status != "cancelled" && (e.Status == "published" || l.lumaID != "")
 }
 
-// unqueue drops a push that waits, with the error of its last try.
+// unqueue drops a push that waits or was refused, with the error of its last try.
 func unqueue(ctx context.Context, w *store.Queries, eventID string) error {
-	_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, sync_error = NULL WHERE event_id = ? AND push_pending = 1`, eventID)
+	_, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 0, sync_error = NULL WHERE event_id = ?`, eventID)
 	return err
 }
 
@@ -200,11 +210,12 @@ func (s *Service) View(ctx context.Context, q *store.Queries, e *store.Event) (*
 		return nil, err
 	}
 	v.NoLuma, v.SyncError = l.noLuma, l.syncError
+	// On Free the card links the pasted page, the one that is read.
 	switch {
-	case l.url != "":
-		v.URL = &l.url
-	case e.LumaURL != nil:
+	case plan == PlanFree && e.LumaURL != nil, l.url == "":
 		v.URL = e.LumaURL
+	default:
+		v.URL = &l.url
 	}
 	if l.lumaID != "" {
 		v.LumaEventID = &l.lumaID
@@ -397,6 +408,11 @@ func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string,
 	return s.d.DB.Write(ctx, func(w *store.Queries) error {
 		now := s.ms()
 		db := w.Conn()
+		// Registered counts the approved guests: it moves with the decision until the next read.
+		if _, err := db.ExecContext(ctx, `UPDATE luma_status SET registered = registered + ?1 - (SELECT status = 'approved' FROM luma_guests WHERE event_id = ?2 AND guest_id = ?3) WHERE event_id = ?2`,
+			boolInt(status == "approved"), eventID, guestID); err != nil {
+			return err
+		}
 		if _, err := db.ExecContext(ctx, `UPDATE luma_guests SET status = ?, updated_at = ? WHERE event_id = ? AND guest_id = ?`, status, now, eventID, guestID); err != nil {
 			return err
 		}

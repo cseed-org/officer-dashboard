@@ -323,17 +323,18 @@ func changedAtCommit(t *testing.T, e *testEnv, change string, call func() reply)
 	return <-done
 }
 
-// The Luma key changes only while the caller may still manage connections, and only
-// together with its audit row.
+// The Luma key changes only while the caller is still an owner, and only together with its
+// audit row.
 func TestLumaKeyChangesRecheckPermissionAtCommit(t *testing.T) {
 	for change, sql := range map[string]string{
-		"demote":     `DELETE FROM officer_subteams WHERE user_id='user-director' AND subteam_id='team-coordination'`,
-		"deactivate": `UPDATE users SET active=0 WHERE id='user-director'`,
+		"demote":     `UPDATE users SET is_owner=0 WHERE id='user-director'`,
+		"deactivate": `UPDATE users SET is_owner=0, active=0 WHERE id='user-director'`,
 	} {
 		t.Run(change, func(t *testing.T) {
 			e, _, dir := lumaEnv(t)
 			path := filepath.Join(dir, "luma-api-key")
 			director := connectionsDirector(e)
+			e.exec(`UPDATE users SET role='leadership', is_owner=1 WHERE id='user-director'`)
 			status := pausedMutation(t, e, "PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "stale-key"}, director, func() { e.exec(sql) })
 			if _, err := os.Stat(path); status != 403 || !os.IsNotExist(err) {
 				t.Errorf("key save after the permission was taken: %d, file %v", status, err)
@@ -343,6 +344,7 @@ func TestLumaKeyChangesRecheckPermissionAtCommit(t *testing.T) {
 			e, _, dir := lumaEnv(t)
 			e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, e.owner()))
 			director := connectionsDirector(e)
+			e.exec(`UPDATE users SET role='leadership', is_owner=1 WHERE id='user-director'`)
 			e.mustOK(e.get(lumaSettingsPath, director)) // renews the session, so the next write is the removal's
 			r := changedAtCommit(t, e, sql, func() reply { return e.do("DELETE", lumaSettingsPath+"/key", nil, director) })
 			if _, err := os.Stat(filepath.Join(dir, "luma-api-key")); r.Status != 403 || err != nil {

@@ -1,8 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { ApiError } from '../src/lib/contracts';
-import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesSearch, thisWeek } from '../src/lib/design';
-import type { CalendarFeedItem, DesignRequestItem } from '../src/lib/contracts';
+import { h } from 'preact';
+import { render } from 'preact-render-to-string';
+import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesFilter, matchesSearch, thisWeek, withHistory } from '../src/lib/design';
+import type { CalendarFeedItem, DesignRequestItem, DesignRequestsListResponse } from '../src/lib/contracts';
 import { isEmail, isGradMonth, isLinkedIn } from '../src/lib/profileRules';
 import { LINK_ICONS } from '../src/core/constants';
 import { findLinkIcons, hasDarkIcon, isBrandIcon } from '../src/lib/linkIcons';
@@ -24,6 +26,9 @@ import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGro
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
 import { check, draftOf, endDay, meetingBody } from '../src/ui/views/calendar/meeting';
+import { SettlementHoldNotice } from '../src/ui/components/SettlementHoldNotice';
+import { BudgetSection, budgetSummary } from '../src/ui/views/events/BudgetSection';
+import type { EventDetailResponse } from '../src/lib/contracts';
 
 /** Pure-function tests (no browser); run once, in the desktop project. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
@@ -305,6 +310,16 @@ test('V0.9: Design "Waiting on me" counts a request once when it is both assigne
     item('delivered', { stage: 'delivered', assignee: me }),
   ];
   expect(designStats(items, 'u1', '2026-11-13').mine).toBe(3);
+  // The tile's link opens what it counts.
+  expect(items.filter((i) => matchesFilter(i, 'waiting', 'u1')).map((i) => i.id)).toEqual(['both', 'assigned', 'approve']);
+});
+
+test('Design: a reloaded list keeps the delivered work loaded before, and wins where both have a request', () => {
+  const item = (id: string, stage = 'delivered') => ({ id, stage }) as DesignRequestItem;
+  const list = { items: [item('new'), item('reopened', 'in-review')], deliveredNextCursor: 'first' } as DesignRequestsListResponse;
+  const r = withHistory(list, { items: [item('new'), item('reopened'), item('old')], deliveredNextCursor: null });
+  expect(r.items.map((i) => [i.id, i.stage])).toEqual([['new', 'delivered'], ['reopened', 'in-review'], ['old', 'delivered']]);
+  expect(r.deliveredNextCursor).toBeNull();
 });
 
 test('V0.10: Design lanes map the five stages and only offer moves the viewer may make', () => {
@@ -429,6 +444,16 @@ test('M-086: multi-day spans and exclusive-midnight ends keep their dates', asyn
   expect(dates('midnight')).toEqual(['2026-11-01']);
   expect(dates('after-midnight')).toEqual(['2026-11-01', '2026-11-02']);
   expect(dates('date-only')).toEqual([]); // clipped before the visible range
+});
+
+test('10-home-004: one day’s calendar items sort by instant across offsets, date-only first', async () => {
+  const { bucketCalendarItems } = await import('../src/ui/widgets/calendar/CalendarWidget');
+  const items = [
+    calendarItem('second', '2026-11-10', '2026-11-10T09:00:00-08:00'),
+    calendarItem('first', '2026-11-10', '2026-11-10T10:00:00-05:00'),
+    calendarItem('deadline', '2026-11-10'),
+  ];
+  expect(bucketCalendarItems(items, '2026-11-09', '2026-11-16').get('2026-11-10')!.map((item) => item.id)).toEqual(['deadline', 'first', 'second']);
 });
 
 // ───────────── Org calendar (V0.15): shared calendar layout and /calendar helpers ─────────────
@@ -862,4 +887,25 @@ test('calendar layout: a timed item is on every day it touches (04-calendar-007)
   // The Events page's hours widen to show both parts.
   expect(hourRange([night])).toEqual([0, 24]);
   expect(hourRange([midnight])).toEqual([9, 24]);
+});
+
+test('05-finance-005: an event’s budget leaves out denied and cancelled requests and shows what was spent', () => {
+  const requests = (['approved', 'fulfilled', 'denied', 'cancelled'] as const).map((status, i) => ({ id: `r${i}`, title: status, status, totalCents: 10_000 }));
+  const detail = { event: { id: 'ev-1' }, requests, spentCents: 9_500 } as unknown as EventDetailResponse;
+  expect(budgetSummary(detail)).toBe('4 requests, $200.00 estimated');
+  const html = render(h(BudgetSection, { detail, leave: () => {} }));
+  expect(html).toMatch(/data-budget-total[^>]*><span>Estimated total<\/span><span class="num">\$200\.00</);
+  expect(html).toMatch(/data-budget-spent[^>]*><span>Spent<\/span><span class="num">\$95\.00</);
+});
+
+test('05-finance-007: a held settlement says why', () => {
+  const notice = (attemptedCents: number, reason: string, canSettle: boolean) =>
+    render(h(SettlementHoldNotice, { hold: { attemptedCents, approvedCents: 10_000, reason, heldAt: '2026-10-20T18:00:00Z' }, canSettle, maxCents: canSettle ? 12_500 : null }));
+  expect(notice(9_000, "This token's creator requested the purchase; held for someone else who can approve purchases to settle", true)).toContain("Settle it below with the actual amount. Reason: This token's creator requested the purchase</p>");
+  // Each version's ending, which named approvers where only an owner can settle.
+  const over = 'Actual $130.00 exceeds the approved $100.00 plus tolerance (max $125.00)';
+  for (const ending of ['; held for review by someone who can approve purchases', '. Held for someone with Approve purchases.', '. Held for an owner to settle.']) {
+    expect(notice(13_000, over + ending, true)).toContain(`so an owner settles it. Reason: ${over}</p>`);
+    expect(notice(13_000, over + ending, false)).toContain(`Someone else who may record that amount settles it. Reason: ${over}</p>`);
+  }
 });

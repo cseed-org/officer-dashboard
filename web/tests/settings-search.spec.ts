@@ -7,7 +7,7 @@ import { settingsDialog, settingsPanel } from './settings-helpers';
  * The Settings pop-up's search, word by word: a result goes to its setting and marks it. Words
  * that only name an action (Deactivate, in a row's menu) open the panel and mark nothing.
  */
-const plan = { adds: [], removes: [], kept: [], missing: [], byHand: ['a@example.org'], unrecorded: ['b@example.org'], holds: [], drift: false, preview: false, rulesBefore: 2, rulesAfter: 2, groupFingerprint: 'g1', fingerprint: 'f1' };
+const plan = { adds: [], removes: [], kept: [], missing: [], byHand: ['a@example.org'], unrecorded: ['b@example.org'], holds: [], drift: false, preview: false, rulesBefore: 2, rulesAfter: 2, nonEmailRules: 0, groupFingerprint: 'g1', fingerprint: 'f1' };
 /** States a seeded server doesn't have: Drive connected, the sign-in list held, calendars for officers. */
 async function everySetting(page: Page) {
   const patch = (path: string, over: Record<string, unknown>) =>

@@ -209,6 +209,7 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   adminAudit: { method: 'GET', path: '/api/admin/audit' },
   accessSyncStatus: { method: 'GET', path: '/api/admin/access-sync' },
   accessSyncApprove: { method: 'POST', path: '/api/admin/access-sync/approve' },
+  accessSyncDriftChecked: { method: 'POST', path: '/api/admin/access-sync/drift-checked' },
   accessSyncPause: { method: 'POST', path: '/api/admin/access-sync/pause' },
   accessSyncResume: { method: 'POST', path: '/api/admin/access-sync/resume' },
   accessSyncRestore: { method: 'POST', path: '/api/admin/access-sync/restore' },

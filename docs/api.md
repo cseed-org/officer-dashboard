@@ -183,6 +183,7 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/admin/audit` | `audit_log_and_tokens` | `AuditLogQuery` | — | `AuditLogResponse` |
 | GET | `/api/admin/access-sync` | `approve_sign_in_changes` | — | — | `AccessSyncStatus` |
 | POST | `/api/admin/access-sync/approve` | `approve_sign_in_changes` | — | `AccessSyncApproveRequest` | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/drift-checked` | `approve_sign_in_changes` | — | `AccessSyncDriftCheckedRequest` | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/pause` | `approve_sign_in_changes` | — | — | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/resume` | `approve_sign_in_changes` | — | — | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/restore` | `approve_sign_in_changes` | — | `AccessSyncRestoreRequest` | `AccessSyncOkResponse` |
@@ -276,7 +277,8 @@ their existing names and limits.
   carries the viewer's ceiling (null when they cannot settle, or for an owner).
 - **Settlement: the actual amount replaces the estimate.** `totalCents` is the approved
   estimate (quantity × unit cost + tax/shipping). While a request is `approved` or
-  `fulfilling`, that estimate counts as *committed* (encumbered) in budget figures. Moving
+  `fulfilling`, that estimate counts as *committed* (encumbered) in budget figures, but not in
+  those of a fiscal year that has not started. Moving
   to `fulfilled` or `reimbursed` (`POST /api/requests/:id/transition` with a
   `PurchaseSettlement` body, or the agent's `POST /api/agent/jobs/:id/complete`) requires
   `actualTotalCents`. The backend then:
@@ -428,6 +430,7 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
 - Failed purchasing jobs automatically re-queue and clear ownership until the third
   total attempt. After that they remain failed for an approver to handle. Sparse guest
   imports preserve prior fields.
+- `GET /api/admin/audit` takes one `entityType`, or several separated by commas.
 - `GET /api/admin/audit` and other lists use opaque date/id cursors in descending date
   order. List adapters currently load their filtered datasets in memory (v1 scale).
 - Budgets: `GET /api/finance/budgets` answers with a `version` of the year's stored lines. Send it
@@ -742,10 +745,17 @@ call is made.
   held: a pass that would empty the
   group or runs on a database with no active owner or account, and removals while the group has
   changed outside the dashboard (additions still go through). POST `/approve` names the held
-  plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan: if the
-  plan changes before the pass, it is spent (`access.approval_expired`). Taking the group past
+  plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan, and lasts
+  until its write to Cloudflare is verified: a failed write is retried without asking again, but if
+  the plan changes first, the approval is spent (`access.approval_expired`). Taking the group past
   900 rules, and a preview on a group named `Officers` or `Launchpad` or already holding rules
   that aren't plain emails, can't be approved.
+- **Checked by hand:** after the group changed outside the dashboard (`drift`) with nothing held,
+  POST `/drift-checked` names the group the person saw (`plan.groupFingerprint`) and takes it as the
+  dashboard's own last state; 409 if it changed since. That covers the whole group, while the plan
+  lists only plain emails: `plan.nonEmailRules` counts the other include rules, and the exclude and
+  require rules and the name are only in Cloudflare. It is audited as `access.drift_checked`, and
+  a later hand edit sets `drift` again. With changes held, approving them settles it instead.
 - **Take over** (owners only, in the browser: never anyone else, an agent or a service token). The
   one exception to "only emails it added": after a restore an owner may record emails that are in
   the group with no record as the dashboard's own. `takeOver` in the status lists the candidates
@@ -786,10 +796,12 @@ call is made.
   The real responses are recorded by `access_sync_contract_test.go` and parsed with both
   contracts by `scripts/access-sync-contract.test.mjs`. Plan items carry `takenOver`, and `access.removed` rows `takenOver: true`.
 - **Pause:** POST `/pause` and `/resume` (owners) switch every Cloudflare call off and on, and
-  survive restarts. The worker pauses itself when a write doesn't read back as planned, the
+  survive restarts. A pass that is running stops before its next write or session ending; a write
+  already sent is still read back. The worker pauses itself when a write doesn't read back as planned, the
   group is gone (404), Cloudflare refuses a write as malformed (400), or the worker hits an
   internal error (`internal_error`: a panic is caught, the rest of the dashboard keeps running).
-- **Failures:** retried after 1, 5 and 15 minutes, then hourly; a 429 waits for `retry-after`
+- **Failures:** retried after 1, 5 and 15 minutes, then hourly (each queued session ending at its
+  own time); a 429 waits for `retry-after`
   (at most an hour); a
   401 or 403 retries hourly and alerts. A revoke refused with 403 is expected (the sync token
   has Access: Groups Edit only, so it can't end sessions): it is skipped and audited as
@@ -802,7 +814,9 @@ call is made.
   failure and `access-sync-group-changing` alerts. Each Restore access is alerted on its own.
 - **Status:** GET `/api/admin/access-sync` (`approve_sign_in_changes`; `canManage` is true for
   the same permission) shows the last plan, what is held, sessions still to end, failures and
-  the token's expiry. `edit_officers` sees each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
+  the token's expiry. The token is checked daily; a check that fails is retried after 1, 5 and 15
+  minutes, then hourly, and the setup page calls the token refused only for a 401, a 403 or a
+  status other than `active`. `edit_officers` sees each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
   on `Invite`, under the same rule as `accessEmail`; officers and agents never do. The reply to
   POST `/api/invites` carries the new invite's `access` too, so the dialog can say whether the
   invitee gets a code yet: until someone with `approve_sign_in_changes` approves the first sync (`not_started`), while a
@@ -819,7 +833,7 @@ call is made.
 - **Audit** (`entity_type` `access_sync`, readable on `/api/admin/audit`): `access.added`,
   `access.removed`, `access.revoked`, `access.revoke_skipped`, `access.revoke_failed`,
   `access.revoke_cancelled`, `access.held`, `access.approved`, `access.paused`,
-  `access.resumed`, `access.drift`, `access.readded_by_hand`, `access.restore_requested`,
+  `access.resumed`, `access.drift`, `access.drift_checked`, `access.readded_by_hand`, `access.restore_requested`,
   `access.unmanaged`, `access.grant_extended`, `access.approval_expired`, `access.taken_over`,
   `access.released`,
   `access.failing` and `access.recovered` (on change only). Alerts go through the failure
@@ -936,7 +950,8 @@ no permission adds event powers except changing a host and marking design not ne
   current member is named "A former officer", without a picture, title or teams, here and on the
   Design board; their id stays, so saving the event keeps them.
 - **Luma plan.** `noLuma: true` gives any event No Luma whatever the plan. On Luma Free a new
-  event needs `lumaUrl` otherwise (400 on `lumaUrl`). The detail's `luma` block is the plan,
+  event needs `lumaUrl` otherwise (400 on `lumaUrl`). On Luma Plus an event already on Luma
+  refuses another `lumaUrl` (400). The detail's `luma` block is the plan,
   the link and the last status read; `unavailable` means the latest read failed and the
   figures are the last good ones. `registered` is the guests holding a spot (approved,
   checked in or not), here and in the Plus guest counts. `guestsError` is set when the Plus
@@ -967,7 +982,6 @@ no permission adds event powers except changing a host and marking design not ne
   instead of creating a second event.
 - **Deactivated host.** Re-sending an event's current host is accepted even after that officer
   was deactivated, so others can still edit or cancel the event; picking an inactive host is 400.
-  Clearing the host (`hostUserId: null`) is a host change (host or `organization_settings` only).
 - **Cancelled events and design.** `DesignEventRef.status` carries the linked event's status; the
   board marks a cancelled event and its design deadline leaves the Home calendar. A card whose due
   date falls after a (moved) event shows "After the event"; the due date itself is not changed.
@@ -1277,7 +1291,7 @@ External Contacts lives at `/contacts`; `/speakers` permanently redirects to its
 
 ### Club location and time zone
 
-`GET /api/club/settings` returns `{location, clubTimezone}` for every officer. `PUT` requires `organization_settings`, rechecks it in the transaction, and records `club_settings.updated` with before/after values. Others receive 403. Both fields are required; location is 1–200 characters and clubTimezone is a valid IANA name. Defaults: University of Washington, Seattle / America/Los_Angeles.
+`GET /api/club/settings` returns `{location, clubTimezone}` for every officer. `PUT` requires `organization_settings`, rechecks it in the transaction, and records `club_settings.updated` with before/after values. Others receive 403. A save keeps every field it leaves out; location is 1–200 characters and clubTimezone is a valid IANA name. Defaults: University of Washington, Seattle / America/Los_Angeles.
 
 Automatic mode detects the browser zone on load, focus, and visibility return, persisting changes through `/api/me/prefs` for calendar emails. Until detection is possible it uses the club zone. Date-only deadlines remain calendar dates; timestamps remain UTC instants. Invitations retain UTC DTSTART/DTEND for interoperability and include the recipient’s display zone as `X-CSEED-TIMEZONE` metadata. Email text uses that same zone. Calendar clients choose their own display zone.
 
@@ -1300,15 +1314,15 @@ Canonical endpoints use `/api/buildspace-launchpad` and `/api/ingest/buildspace-
 Design, lifecycle rules and the security model: [launchpad-cohorts.md](launchpad-cohorts.md). Contracts: `Launchpad*` and `Portal*` in `src/core/contracts.ts`. The new officer routes exist only under `/api/buildspace-launchpad` (no legacy alias).
 
 - `GET /api/buildspace-launchpad?cohort=<id>&archived=1`: the register for one cohort (default: newest active by start date), plus `cohorts` (newest first, with counts), `cohortId`, that cohort's builder `accounts`, and the club-wide mentor roster (`email`, `available`, `maxProjects`, `load`, `account`). Unknown cohort 404; `archived` other than `0`/`1` is a 400.
-- `PUT /projects/:id`: `cohortId` picks the cohort when creating (an archived cohort is 409; older clients that omit it get the newest active cohort; 400 when none exists). Ignored on update. `PUT /people/:id` also takes `designation`, `pronouns`, `bio` and `email`; omitted fields keep their stored values. A builder cannot move between cohorts (409). `POST /activity` takes `visibility` (`team` | `mentors` | `officers`, default `officers`); Discord ingest writes `team`.
-- Writes to an archived project, builder or cohort return 409 (restore first). Ingest for an archived builder, project or cohort returns 400.
+- `PUT /projects/:id`: `cohortId` picks the cohort when creating (an archived cohort is 409; older clients that omit it get the newest active cohort; 400 when none exists). Ignored on update. `PUT /people/:id` also takes `designation`, `pronouns`, `bio` and `email`; omitted fields keep their stored values. A `discordId` held by a builder in an archived cohort moves to this one; held in an active cohort it is a 409. A builder cannot move between cohorts (409). `POST /activity` takes `visibility` (`team` | `mentors` | `officers`, default `officers`); Discord ingest writes `team`.
+- Writes to an archived project, builder or cohort return 409 (restore first), deletes in an archived cohort included. Disabling, enabling and revoking an account still work there. Ingest for an archived builder, project or cohort returns 400.
 - Cohorts (`manage_launchpad`): `POST /cohorts`, `PATCH /cohorts/:id` (partial; `status` archives/restores), `DELETE /cohorts/:id` (only when nothing references it, else 409). Duplicate names (case-insensitive) are 409.
-- Invites (`manage_launchpad`): `POST /cohorts/:id/invites` with `{invites: [{email, name?}] (1–200), method}`. Emails are lowercased. Duplicates in the request, already-active and disabled accounts are skipped with a reason; a pending invite is re-issued (new token, 14-day expiry). Email is sent in the background through the SMTP mailer; `links` lists join URLs when `method` is `link`/`both` or SMTP is not configured. `POST /accounts/:id/resend` re-issues a pending invite and always returns the link. `POST /accounts/:id/disable` / `POST /accounts/:id/enable` end or restore access; enabling an account that never accepted makes it a pending invite again. `DELETE /accounts/:id` revokes a pending invite (409 otherwise). Every account action needs `manage_launchpad`.
+- Invites (`manage_launchpad`): `POST /cohorts/:id/invites` with `{invites: [{email, name?}] (1–200), method}`. Emails are lowercased. Duplicates in the request, already-active and disabled accounts are skipped with a reason; a pending invite is re-issued (new token, 14-day expiry). Email is sent in the background through the SMTP mailer; `links` lists join URLs when `method` is `link`/`both` or SMTP is not configured. `POST /accounts/:id/resend` re-issues a pending invite and always returns the link. `POST /accounts/:id/disable` / `POST /accounts/:id/enable` end or restore access; enabling an account that never accepted makes it a pending invite again, and one whose builder moved to a newer cohort is a 409. `DELETE /accounts/:id` revokes a pending invite (409 otherwise). Every account action needs `manage_launchpad`.
 - Roster: `POST /mentors/:contactId/invite` (`manage_launchpad`; email defaults to the contact's), `PUT /mentors/:contactId/settings` `{available, maxProjects|null}` (`manage_launchpad`).
 - Auto-assign (`manage_launchpad`): `POST /cohorts/:id/auto-assign/preview` returns a plan; `POST /cohorts/:id/auto-assign` `{assignments}` applies it all-or-nothing (409 when any pair is stale or over a cap).
 - Archive (officer) / delete (`manage_launchpad`): `POST /projects/:id/archive` / `POST /projects/:id/restore`, `DELETE /projects/:id` (no builders and no activity), `POST /people/:id/archive` / `POST /people/:id/restore`, `DELETE /people/:id` (no activity; deletes their portal account). Archive and restore are idempotent.
 - Portal: `GET /api/portal/invite?token=` (public, rate-limited), `GET /api/portal/me`, `POST /api/portal/logout`, `GET /api/portal/builder`, `POST /api/portal/builder/onboarding`, `PATCH /api/portal/builder/profile`, `PATCH /api/portal/builder/project`, `POST /api/portal/builder/activity`, `GET /api/portal/mentor`, `POST /api/portal/mentor/activity`. Builders in an archived cohort read but get 409 on writes. Unsafe portal requests from another origin are 403.
-- Sign-in: `/auth/login?launchpad=<token>` accepts an invite; `/auth/login?portal=1` signs a bound account in. Outcomes redirect to `/launchpad`, `/launchpad/join?error=invalid|expired|used|disabled|discord_taken|failed`, or `/launchpad/login?error=not_found|disabled|archived`. The ordinary officer sign-in falls through to a portal session when the Discord account has no officer account but has an active portal account.
+- Sign-in: `/auth/login?launchpad=<token>` accepts an invite; `/auth/login?portal=1` signs a bound account in. Outcomes redirect to `/launchpad`, `/launchpad/join?error=invalid|expired|used|disabled|discord_taken|failed`, or `/launchpad/login?error=not_found|disabled|archived|failed`. The ordinary officer sign-in falls through to a portal session when the Discord account has no officer account but has an active portal account.
 
 ## Organization calendar and programs (V0.15)
 
@@ -1516,7 +1530,7 @@ No route returns a saved secret, and request bodies are not logged or audited. C
 audited as `connection.updated` and `connection.cleared` with the connection name, the
 actor, the source and the non-secret values.
 
-- `GET /api/settings/luma` and `PUT /api/settings/luma` (`{plan}`) read and set the Luma plan; the answer also has `effectivePlan` and `planReason` (`chosen`, `default`, `no_key`); `PUT /api/settings/luma/key` (`{apiKey}`) saves the Plus key as a managed secret file and `DELETE` removes it; `POST /api/settings/luma/test` calls Luma's `GET /v1/api-keys/get-self` and returns `{ok, message}`; `POST /api/settings/luma/webhook` registers the webhook. All need Manage connections in a browser session. The key is never returned or audited.
+- `GET /api/settings/luma` and `PUT /api/settings/luma` (`{plan}`) read and set the Luma plan; the answer also has `effectivePlan` and `planReason` (`chosen`, `default`, `no_key`); `PUT /api/settings/luma/key` (`{apiKey}`) saves the Plus key as a managed secret file and `DELETE` removes it; `POST /api/settings/luma/test` calls Luma's `GET /v1/api-keys/get-self` and returns `{ok, message}`; `POST /api/settings/luma/webhook` registers the webhook. All need Manage connections in a browser session; saving and removing the key also need an owner. The key is never returned or audited.
 - `GET /api/settings/discord-messages` lists Discord message settings for browser sessions with Manage connections.
 - `PUT /api/settings/discord-messages` updates the supplied `{messages: {<id>: boolean}}` entries and audits each change. Locked messages stay on.
 - `POST /api/settings/discord-messages/{id}/test` sends a labeled sample for a dashboard channel message and returns `{ok, message}`.

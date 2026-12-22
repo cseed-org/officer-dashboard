@@ -101,6 +101,7 @@ func TestBackupAlertProcess(t *testing.T) {
 			if proc.ProcessState.ExitCode() != test.code {
 				t.Errorf("exit code = %d, want %d", proc.ProcessState.ExitCode(), test.code)
 			}
+			server.Close() // waits for the handler, which sends to alerts
 			close(alerts)
 			if len(alerts) != 1 || !strings.Contains(<-alerts, test.want) {
 				t.Errorf("expected exactly one Discord alert containing %q", test.want)
@@ -225,6 +226,7 @@ func TestBadSecretFileStillAlertsThroughTheWebhookFile(t *testing.T) {
 			if err := proc.Run(); err == nil {
 				t.Fatal("the service started")
 			}
+			server.Close() // waits for the handler, which sends to alerts
 			close(alerts)
 			if len(alerts) != 1 || !strings.Contains(<-alerts, "Backup loop failed") {
 				t.Fatal("expected one Discord alert about the failed start")

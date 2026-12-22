@@ -15,12 +15,13 @@ operational assertion that the purchase satisfies the grant purpose; time-restri
 or otherwise conditional gifts need CPA review before being spent.
 
 Approval records an encumbrance memo in the audit log; approved/fulfilling requests
-count as commitments. A $100 estimate settled for $95 posts $95 of expense and releases
+count as commitments, except in a fiscal year that has not started. A $100 estimate settled for $95 posts $95 of expense and releases
 all $100 of commitment. Club purchases credit checking (1000); reimbursements credit
 reimbursements payable (2100). **Closing a reimbursement confirms it has been paid**
 and posts Dr 2100 / Cr 1000. Closing a club purchase only archives it. Free settlements
 (actual cost zero) retain the lifecycle/audit evidence and post no zero-value journal.
-Receipts selected at settlement link to its expense entry. Draft deletion records its
+Receipts selected at settlement link to its expense entry; files added to a club purchase
+in the dashboard before it is approved are quotes and do not. Draft deletion records its
 attachment metadata in the immutable audit log; stored bytes are retained.
 
 Posting requires a matching open fiscal period, at least two one-sided balanced lines,

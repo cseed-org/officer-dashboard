@@ -19,9 +19,9 @@ const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOStrin
 /**
  * The event page's Luma status: registered (guests holding a spot) of capacity, state,
  * approval, phase and last checked. The Plus breakdown by status is in the guest panel.
+ * After a refresh, onChanged reloads the event, so the card and the Registered tile agree.
  */
-export function LumaStatusCard({ eventId, view, cancelled }: { eventId: string; view: LumaView; cancelled: boolean }) {
-  const [v, setV] = useState(view);
+export function LumaStatusCard({ eventId, view: v, cancelled, onChanged }: { eventId: string; view: LumaView; cancelled: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   if (v.plan === 'none') return null;
@@ -44,7 +44,7 @@ export function LumaStatusCard({ eventId, view, cancelled }: { eventId: string; 
     setNote(null);
     try {
       const r = await api('eventLumaRefresh', { params: { id: eventId } });
-      setV(r.luma);
+      onChanged();
       setNote(r.luma.unavailable ? null : 'Updated.');
     } catch (err) {
       setNote(errorMessage(err));
