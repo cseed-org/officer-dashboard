@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# A run id is unique, so pushes to main and weekly runs never cancel or wait for each other.
+concurrency:
+  group: codeql-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     name: CodeQL (${{ matrix.language }})

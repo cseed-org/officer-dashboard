@@ -60,6 +60,25 @@ for (const [kind, reply] of [['valid', '{"error":{"code":"not_configured","messa
   } finally { rmSync(work, { recursive: true, force: true }); }
 });
 
+for (const [file, emit] of [
+  ['api/access.go', 'fail(409, "made_up", "x")'],
+  ['api/connections.go', '&APIError{Status: 409, Code: "made_up"}'],
+  ['api/access_sync.go', 'code = "made_up2"'],
+  ['api/mcp.go', 'map[string]string{"code": "made_up"}'],
+  ['live/live.go', 'writeErr(w, http.StatusConflict, "made_up", "x")'],
+]) test(`an error code the contract does not list is caught: ${emit}`, { timeout: 60000 }, () => {
+  const preload = `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const read = fs.readFileSync;
+    fs.readFileSync = (path, ...rest) => read(path, ...rest) + (String(path).endsWith(${JSON.stringify(join('server/internal', file))}) ? ${JSON.stringify(emit)} : '');
+    syncBuiltinESMExports();
+  `;
+  const result = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(preload)}`, resolve(import.meta.dirname, 'contract-check.mjs'), '--bin', 'nonexistent-dashboard-contract-check-command'], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Undocumented ApiError code made_up2? in /);
+});
+
 test('an endpoint only ever called to get an error does not count as covered', () => {
   const run = (exceptions) => unproven(['list', 'save', 'login'], new Set(['list']), new Set(['list', 'save']), { errorOnly: {}, notCalled: {}, ...exceptions });
   assert.deepEqual(run({}), ['save', 'login']);
