@@ -50,3 +50,23 @@ func TestProgramStartTimeNeedsTwoDigitHour(t *testing.T) {
 		t.Errorf("start time %q", got)
 	}
 }
+
+func TestProgramTrackIsChecked(t *testing.T) {
+	e := newEnv(t)
+	who := e.director()
+	track := map[string]any{"key": "design-lab", "name": "Design lab", "hue": "teal"}
+	for field, bad := range map[string]string{"name": "  ", "key": "A b", "hue": "zzz"} {
+		expectStatus(t, field, e.post("/api/program-tracks", with(track, field, bad), who), 400)
+	}
+	r := e.post("/api/program-tracks", with(track, "key", " design-lab ", "name", " Design lab "), who)
+	if r.str("track", "key") != "design-lab" || r.str("track", "name") != "Design lab" {
+		t.Errorf("not trimmed: %s", r.Raw)
+	}
+	r = e.post("/api/program-tracks", track, who)
+	if r.Status != 409 || !strings.Contains(r.str("error", "message"), "key") {
+		t.Errorf("duplicate key: %d %s", r.Status, r.Raw)
+	}
+	// A track stored before the checks still takes programs.
+	e.exec(`INSERT INTO program_tracks VALUES('old','A b',' ','zzz')`)
+	expectStatus(t, "program on an old track", e.post("/api/programs", with(weeklyProgram, "trackId", "old"), who), 200)
+}

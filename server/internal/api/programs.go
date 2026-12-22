@@ -3,6 +3,8 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,6 +24,12 @@ func (c *Ctx) programTracks() error {
 	writeJSON(c.W, 200, map[string]any{"tracks": out})
 	return nil
 }
+
+var trackKey = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+
+// trackHues are HUES in web/src/lib/colors.ts.
+var trackHues = []string{"blue", "amber", "teal", "coral", "violet", "green"}
+
 func (c *Ctx) programTrackCreate() error {
 	if _, err := c.can(auth.OrganizationSettings); err != nil {
 		return err
@@ -30,15 +38,23 @@ func (c *Ctx) programTrackCreate() error {
 	if err := c.mergeOrgJSON(&v); err != nil {
 		return err
 	}
-	v.ID = auth.UUID()
-	if len(v.Key) < 1 || len(v.Key) > 64 || len(v.Name) < 1 || len(v.Name) > 200 || len(v.Hue) < 1 || len(v.Hue) > 30 {
-		return badRequest("Track key, name and hue are required")
+	v.ID, v.Key, v.Name = auth.UUID(), strings.TrimSpace(v.Key), strings.TrimSpace(v.Name)
+	if v.Name == "" || len(v.Name) > 200 {
+		return badRequest("Track name is required (at most 200 characters)")
+	}
+	if !trackKey.MatchString(v.Key) {
+		return badRequest("Track key must be 1 to 64 lowercase letters, digits or dashes")
+	}
+	if !slices.Contains(trackHues, v.Hue) {
+		return badRequest("Track hue must be one of " + strings.Join(trackHues, ", "))
 	}
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		if _, err := c.canIn(q, auth.OrganizationSettings); err != nil {
 			return err
 		}
-		if err := q.SaveProgramTrack(c.Context(), v); err != nil {
+		if err := q.SaveProgramTrack(c.Context(), v); store.IsConflict(err) {
+			return conflict("A track with this key already exists")
+		} else if err != nil {
 			return err
 		}
 		return c.audit(c.Context(), q, "program_track.created", "program_track", v.ID, nil, v)
