@@ -64,7 +64,8 @@ type PutInput struct {
 
 // EventRef names an event for EventFolder.
 type EventRef struct {
-	StartsAtMs *int64 // nil for a tentative or undated event
+	StartsAtMs *int64         // nil for a tentative or undated event
+	Zone       *time.Location // the club's
 	Name, ID   string
 }
 

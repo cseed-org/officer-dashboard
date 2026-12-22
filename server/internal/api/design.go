@@ -827,7 +827,7 @@ func (c *Ctx) designUpload() error {
 	if r.EventID != nil {
 		if ev, err := q.EventByID(ctx, *r.EventID); err == nil {
 			// Events/<date> <name> [<event id>]/Design/<design id>
-			in.Event = &files.EventRef{StartsAtMs: eventStartMs(ev), Name: ev.Name, ID: ev.ID}
+			in.Event = &files.EventRef{StartsAtMs: eventStartMs(ev), Zone: c.S.clubZone(ctx), Name: ev.Name, ID: ev.ID}
 			in.Folder = []string{"Design", id}
 		}
 	}

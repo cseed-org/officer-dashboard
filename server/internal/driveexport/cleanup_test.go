@@ -19,7 +19,7 @@ func putDesign(t *testing.T, db *store.DB, d *files.Drive, eventID string) files
 	t.Helper()
 	ctx := context.Background()
 	at := time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC).UnixMilli()
-	stored, err := d.Put(ctx, files.PutInput{Folder: []string{"Design", "design1"}, Event: &files.EventRef{StartsAtMs: &at, Name: "Winter Mixer", ID: "ev1"}, Filename: "poster.png", MimeType: "image/png", Body: []byte("\x89PNG\r\n\x1a\nsynthetic")})
+	stored, err := d.Put(ctx, files.PutInput{Folder: []string{"Design", "design1"}, Event: &files.EventRef{StartsAtMs: &at, Zone: time.UTC, Name: "Winter Mixer", ID: "ev1"}, Filename: "poster.png", MimeType: "image/png", Body: []byte("\x89PNG\r\n\x1a\nsynthetic")})
 	if err != nil {
 		t.Fatal(err)
 	}

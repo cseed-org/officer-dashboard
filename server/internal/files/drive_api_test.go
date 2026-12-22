@@ -447,7 +447,7 @@ func TestPutForAnEventGoesUnderTheEventFolder(t *testing.T) {
 	d, fake, _ := onDrive(t)
 	ctx := context.Background()
 	at := time.Date(2026, 11, 20, 19, 0, 0, 0, time.UTC).UnixMilli()
-	ev := &EventRef{StartsAtMs: &at, Name: "Demo: Day", ID: "ev1"}
+	ev := &EventRef{StartsAtMs: &at, Zone: time.UTC, Name: "Demo: Day", ID: "ev1"}
 	s, err := d.Put(ctx, PutInput{Event: ev, Folder: []string{"Design", "dr1"}, Filename: "poster.png", MimeType: "image/png", Body: []byte("\x89PNG\r\n\x1a\nxx")})
 	if err != nil {
 		t.Fatal(err)
