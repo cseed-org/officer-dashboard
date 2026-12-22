@@ -1,5 +1,5 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { devLogin, devSignIn, markTourSeen, openDialog, popupsAtSide, settle, watchErrors } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { devLogin, devSignIn, officer, openDialog, popupsAtSide, settle, watchErrors } from './helpers';
 
 /**
  * Notion-style side panels (D-50, D-51): every right-hand panel resizes from its left edge
@@ -239,14 +239,6 @@ test('phones keep the full-screen sheet with no handle, and its full-page button
   await expect(pageDialog(page)).toBeVisible();
   expect(expected(errors)).toEqual([]);
 });
-
-async function officer(browser: Browser, as: 'coordinator' | 'officer') {
-  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
-  const page = await ctx.newPage();
-  await devSignIn(page, { as });
-  await markTourSeen(page);
-  return { ctx, page };
-}
 
 test('live typing reaches the full page: the panel and the page are the same presence room', async ({ browser }) => {
   desktop();

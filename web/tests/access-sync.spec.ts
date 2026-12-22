@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiError, InvitesResponse, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
-import { devLogin, devSignIn, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devSignIn, discordId, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
 import { shotsDir } from './shots';
 
@@ -252,7 +252,7 @@ test('until the first sync is approved an invite still saves, and the dialog say
   await settle(page);
   await page.locator('[data-open-invite]').click();
   const d = openDialog(page);
-  const id = `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
+  const id = discordId();
   await d.getByLabel('Name').fill('Waiting Invitee');
   await d.getByLabel('Discord user ID').fill(id);
   await d.locator('#inv-team input[type=checkbox]').first().check();

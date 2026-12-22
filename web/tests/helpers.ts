@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, type Locator, type Page } from '@playwright/test';
+import { type APIRequestContext, type Browser, expect, type Locator, type Page, test } from '@playwright/test';
 
 export type Theme = 'light' | 'dark';
 export const THEMES: Theme[] = ['light', 'dark'];
@@ -65,6 +65,15 @@ export const discordId = () => `9${String(Date.now()).padStart(13, '0')}${Math.f
 
 /** The dashboard tour won't start for whoever is signed in. */
 export const markTourSeen = (page: Page) => page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+
+/** Another officer in a browser context of their own. */
+export async function officer(browser: Browser, as: 'coordinator' | 'officer') {
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
+  const page = await ctx.newPage();
+  await devSignIn(page, { as });
+  await markTourSeen(page);
+  return { ctx, page };
+}
 
 /**
  * devLogin, with the dashboard tour marked seen. It starts by itself on Home and covers the
