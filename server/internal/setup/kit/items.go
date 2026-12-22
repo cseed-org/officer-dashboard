@@ -34,12 +34,8 @@ const (
 	BackupsTokenName  = "dashboard-backups-host"
 )
 
-// StateFile is the setup record of non-secret facts (git-ignored, mode 0600, owner root).
-// `scripts/setup apply` records the service tokens' names and expiry dates in it, and the
-// kit reads them from it when they are there.
-const StateFile = "setup-state.json"
-
-// The keys of StateFile the kit reads.
+// The keys the kit reads in hostfiles.StateFile, where `scripts/setup apply` records the
+// service tokens' names and expiry dates.
 const (
 	StateNamePrefix     = "name_prefix"
 	StateServicesName   = "services_token_name"
@@ -48,11 +44,11 @@ const (
 	StateBackupsExpiry  = "backups_token_expires_at"
 )
 
-// ReadState returns StateFile's string values that are printable, or none when it is
+// ReadState returns hostfiles.StateFile's string values that are printable, or none when it is
 // missing, not a regular file or not a JSON object.
 func ReadState(dir string) map[string]string {
 	out := map[string]string{}
-	path := filepath.Join(dir, StateFile)
+	path := filepath.Join(dir, hostfiles.StateFile)
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return out
@@ -275,7 +271,7 @@ func expiryItem(state map[string]string, backupsName, servicesName string, value
 		it.Note = "write the dates down with this kit"
 		return it
 	}
-	it.Where = StateFile + ", recorded by `scripts/setup apply` (Cloudflare shows them in Zero Trust → Access controls → Service credentials → Service Tokens)"
+	it.Where = hostfiles.StateFile + ", recorded by `scripts/setup apply` (Cloudflare shows them in Zero Trust → Access controls → Service credentials → Service Tokens)"
 	it.Note = strings.Join(got, "; ")
 	if !values {
 		it.Note = fmt.Sprintf("recorded for %d of the 2 tokens (dates shown with the values)", len(got))

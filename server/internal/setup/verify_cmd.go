@@ -264,7 +264,7 @@ func (v *verifyRun) pin() {
 }
 
 func (v *verifyRun) stateFile() {
-	c := verify.Check{Section: verify.SectionHost, Name: kit.StateFile, Expected: "a JSON object, mode 0600, owner root, as `scripts/setup apply` writes it"}
+	c := verify.Check{Section: verify.SectionHost, Name: hostfiles.StateFile, Expected: "a JSON object, mode 0600, owner root, as `scripts/setup apply` writes it"}
 	state, err := readSetupState(v.dir)
 	switch {
 	case err != nil:
@@ -273,7 +273,7 @@ func (v *verifyRun) stateFile() {
 	case state == nil:
 		c.Status, c.Found = verify.OK, "not there: `scripts/setup apply` writes it (an install made by hand has none)"
 	default:
-		path := filepath.Join(v.dir, kit.StateFile)
+		path := filepath.Join(v.dir, hostfiles.StateFile)
 		info, err := os.Lstat(path)
 		if err != nil {
 			c.Status, c.Found = verify.Problem, "stat failed: "+hostfiles.Pathless(err).Error()
@@ -284,7 +284,7 @@ func (v *verifyRun) stateFile() {
 		} else {
 			c.Status = verify.Problem
 			c.Found = fmt.Sprintf("mode %04o, owner %d:%d", info.Mode().Perm(), ids.UID, ids.GID)
-			c.Do = []string{"chown root:root " + kit.StateFile + " && chmod 600 " + kit.StateFile + " in the deploy directory"}
+			c.Do = []string{"chown root:root " + hostfiles.StateFile + " && chmod 600 " + hostfiles.StateFile + " in the deploy directory"}
 		}
 	}
 	v.add(c)
@@ -492,7 +492,7 @@ func (v *verifyRun) backupReach(ctx context.Context) {
 	state, _ := readSetupState(v.dir)
 	prefix, ok := state[kit.StateNamePrefix].(string) // "" without a prefix; setup always writes it
 	if !ok {
-		c.Status, c.Found = verify.Info, "could not be checked: "+kit.StateFile+", which names the backup database, is missing, unreadable or incomplete"
+		c.Status, c.Found = verify.Info, "could not be checked: "+hostfiles.StateFile+", which names the backup database, is missing, unreadable or incomplete"
 		v.add(c)
 		return
 	}
@@ -533,9 +533,9 @@ func (v *verifyRun) tokens() {
 		switch {
 		case err != nil || raw == "" || perr != nil:
 			c.Status = verify.Unchecked
-			c.Found = kit.StateFile + " records no expiry date for it"
+			c.Found = hostfiles.StateFile + " records no expiry date for it"
 			if err != nil {
-				c.Found = kit.StateFile + " cannot be read (" + err.Error() + ")"
+				c.Found = hostfiles.StateFile + " cannot be read (" + err.Error() + ")"
 			}
 			c.Do = []string{"read the date in Cloudflare: " + where,
 				"or run `scripts/setup apply`, which records it (it changes nothing in Cloudflare when nothing is missing)"}

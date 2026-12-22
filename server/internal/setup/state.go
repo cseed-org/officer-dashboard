@@ -26,7 +26,7 @@ func (e notSetupState) Error() string { return "it is " + string(e) }
 // readSetupState reads setup-state.json: nil when it does not exist, a notSetupState error
 // when it is not a regular file or not a JSON object.
 func readSetupState(dir string) (map[string]any, error) {
-	path := filepath.Join(dir, kit.StateFile)
+	path := filepath.Join(dir, hostfiles.StateFile)
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -58,9 +58,9 @@ func writeSetupState(dir string, owner hostfiles.Owner, d plan.Desired, services
 	var not notSetupState
 	switch {
 	case errors.As(err, &not):
-		return fmt.Errorf("%s is %s; left alone", kit.StateFile, string(not))
+		return fmt.Errorf("%s is %s; left alone", hostfiles.StateFile, string(not))
 	case err != nil:
-		return fmt.Errorf("%s: %v", kit.StateFile, err)
+		return fmt.Errorf("%s: %v", hostfiles.StateFile, err)
 	case state == nil:
 		state = map[string]any{}
 	}
@@ -80,7 +80,7 @@ func writeSetupState(dir string, owner hostfiles.Owner, d plan.Desired, services
 		return err
 	}
 	root := hostfiles.Root
-	return hostfiles.WriteFileAtomic(filepath.Join(dir, kit.StateFile), append(data, '\n'), 0o600, &root, owner)
+	return hostfiles.WriteFileAtomic(filepath.Join(dir, hostfiles.StateFile), append(data, '\n'), 0o600, &root, owner)
 }
 
 // recordState writes setup-state.json after a run that read back ok. A failure is reported
