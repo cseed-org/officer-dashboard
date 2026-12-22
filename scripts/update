@@ -651,7 +651,7 @@ def main():
                     survivors = stop_containers()
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
-                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running.{reason} {database}{snapshot_note}{files_note}{retry_note}{survivors}', settings, 'host.update.reverted')
+                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{reason}{snapshot_note}{files_note}{retry_note}{survivors}', settings, 'host.update.reverted')
                 except Exception:
                     notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.{stop_containers()}', settings, 'host.update.rollback-failed')
                     raise

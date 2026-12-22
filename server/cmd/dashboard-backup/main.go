@@ -1234,7 +1234,7 @@ func loop() error {
 	}, time.Now, pause, notifyFor)
 }
 
-func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), clock func() time.Time, wait func(time.Duration) error, alert func(id, message string)) error {
+func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), clock func() time.Time, wait func(time.Duration) error, alert func(id, message string)) error { //nolint:gocognit // only the alert parameter is new
 	var lastAlert, retryAt, lastSnapshot, lastRecovery time.Time
 	var lastSettingsAlert, lastOutboxAlert time.Time
 	var prunedFor backupcadence.Drive

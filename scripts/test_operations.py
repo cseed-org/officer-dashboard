@@ -368,7 +368,7 @@ class UpdateTests(unittest.TestCase):
         with patch.object(self, 'run_command', command), self.assertRaises(subprocess.CalledProcessError):
             self.poll()
         message, = self.alerts
-        self.assertIn('is running. Reason: backup sink returned status 403. Original database retained.', message)
+        self.assertIn('Original database retained. Reason: backup sink returned status 403.', message)
         self.assertNotIn('private-detail', message)
 
     def test_sidecar_failure_does_not_reject_candidate(self):

@@ -404,9 +404,9 @@ func TestDefaultClientAllowsASlowTransferButNotASilentServer(t *testing.T) {
 							return
 						}
 						time.Sleep(test.beforeHeaders)
-						io.WriteString(far, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
+						_, _ = io.WriteString(far, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
 						time.Sleep(test.beforeBody)
-						io.WriteString(far, "ok")
+						_, _ = io.WriteString(far, "ok")
 					})
 					return near, nil
 				}
