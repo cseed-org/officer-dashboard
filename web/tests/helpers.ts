@@ -160,6 +160,15 @@ export async function makeEvent(page: Page, data: Record<string, unknown> = {}) 
   return (await r.json()).event as { id: string; name: string };
 }
 
+/** Open the event's form, its text editor ready (it loads after the form). */
+export async function editEvent(page: Page, id: string) {
+  await page.goto(`/events?edit=${id}`);
+  await settle(page);
+  const form = page.locator('dialog#editor');
+  await expect(form.getByLabel('Event name')).toBeVisible();
+  await expect(form.locator('.rt-doc')).toHaveAttribute('contenteditable', 'true');
+}
+
 /** The event form's date and times: one day, with an end that may fall on the next one. */
 export async function fillWhen(editor: Locator, date: string, starts: string, ends?: string) {
   await editor.getByLabel('Date', { exact: true }).fill(date);
