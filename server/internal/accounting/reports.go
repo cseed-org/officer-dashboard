@@ -831,24 +831,20 @@ func decodeOrdered(dec *json.Decoder) (any, error) {
 	}
 }
 
-// A cell with no value is empty: a JSON null, or a column that this row's section doesn't have.
-type cell struct {
-	v any
-}
-
+// A nil value is an empty cell: a JSON null, or a column that this row's section doesn't have.
 type record struct {
 	keys []string
-	vals map[string]cell
+	vals map[string]any
 }
 
-func (r *record) set(k string, c cell) {
+func (r *record) set(k string, v any) {
 	if _, ok := r.vals[k]; !ok {
 		r.keys = append(r.keys, k)
 	}
-	r.vals[k] = c
+	r.vals[k] = v
 }
 
-func newRecord() *record { return &record{vals: map[string]cell{}} }
+func newRecord() *record { return &record{vals: map[string]any{}} }
 
 func (r *record) clone() *record {
 	n := newRecord()
@@ -880,7 +876,7 @@ func flatten(v any, prefix string, out *record) {
 		if t == nil && prefix == "fund" {
 			t = "All funds" // a budget line with no fund of its own, worded as on the page
 		}
-		out.set(prefix, cell{v: t})
+		out.set(prefix, t)
 	}
 }
 
@@ -892,8 +888,8 @@ func isPrimitive(v any) bool {
 	return true
 }
 
-func cellString(c cell) string {
-	switch t := c.v.(type) {
+func cellString(v any) string {
+	switch t := v.(type) {
 	case nil:
 		return ""
 	case json.Number:
@@ -903,13 +899,13 @@ func cellString(c cell) string {
 	case string:
 		return CSVCell(t)
 	}
-	return fmt.Sprint(c.v)
+	return fmt.Sprint(v)
 }
 
-// CSV renders a report (or any JSON-able value) as RFC 4180 text. Report metadata repeats
-// on every row, each section becomes rows, and formula-looking strings are neutralised.
-func CSV(value any) string {
-	raw, err := json.Marshal(value)
+// CSV renders a report as RFC 4180 text. Report metadata repeats on every row, each
+// section becomes rows, and formula-looking strings are neutralised.
+func CSV(report any) string {
+	raw, err := json.Marshal(report)
 	if err != nil {
 		return ""
 	}
@@ -919,43 +915,32 @@ func CSV(value any) string {
 	if err != nil && err != io.EOF {
 		return ""
 	}
+	obj, _ := parsed.([]kv)
 	var records []*record
-	if obj, ok := parsed.([]kv); ok && hasKey(obj, "report") {
-		meta := newRecord()
-		for _, e := range obj {
-			if isPrimitive(e.v) {
-				flatten(e.v, e.k, meta)
-			}
+	meta := newRecord()
+	for _, e := range obj {
+		if isPrimitive(e.v) {
+			flatten(e.v, e.k, meta)
 		}
-		for _, e := range obj {
-			switch t := e.v.(type) {
-			case []any:
-				for _, row := range t {
-					rec := meta.clone()
-					rec.set("section", cell{v: e.k})
-					flatten(row, "", rec)
-					records = append(records, rec)
-				}
-			case []kv:
+	}
+	for _, e := range obj {
+		switch t := e.v.(type) {
+		case []any:
+			for _, row := range t {
 				rec := meta.clone()
-				rec.set("section", cell{v: e.k})
-				flatten(t, "", rec)
+				rec.set("section", e.k)
+				flatten(row, "", rec)
 				records = append(records, rec)
 			}
-		}
-		if len(records) == 0 {
-			records = append(records, meta)
-		}
-	} else if arr, ok := parsed.([]any); ok {
-		for _, v := range arr {
-			rec := newRecord()
-			flatten(v, "", rec)
+		case []kv:
+			rec := meta.clone()
+			rec.set("section", e.k)
+			flatten(t, "", rec)
 			records = append(records, rec)
 		}
-	} else {
-		rec := newRecord()
-		flatten(parsed, "", rec)
-		records = append(records, rec)
+	}
+	if len(records) == 0 {
+		records = append(records, meta)
 	}
 	var columns []string
 	seen := map[string]bool{}
@@ -971,7 +956,7 @@ func CSV(value any) string {
 	var b strings.Builder
 	head := make([]string, len(columns))
 	for i, c := range columns {
-		head[i] = quote(cellString(cell{v: c}))
+		head[i] = quote(cellString(c))
 	}
 	b.WriteString(strings.Join(head, ",") + "\r\n")
 	for _, r := range records {
@@ -982,15 +967,6 @@ func CSV(value any) string {
 		b.WriteString(strings.Join(row, ",") + "\r\n")
 	}
 	return b.String()
-}
-
-func hasKey(obj []kv, k string) bool {
-	for _, e := range obj {
-		if e.k == k {
-			return true
-		}
-	}
-	return false
 }
 
 // CSVCell neutralizes spreadsheet formulas, including whitespace-prefixed values.
