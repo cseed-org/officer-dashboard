@@ -55,7 +55,7 @@
 .ProseMirror-hideselection *::selection {background:transparent;}
 .ProseMirror-hideselection {caret-color:transparent;}
 
-/* The tidy handle (handle="menu", lines.ts): a grip in the margin, level with the line's first
+/* The line handle (lines.ts): a grip in the margin, level with the line's first
    row, that never moves the text. */
 .rt-line {position:absolute;left:-18px;top:0;display:grid;place-items:center;width:16px;height:21px;padding:0;border:0;border-radius:4px;background:none;color:var(--control);cursor:grab;touch-action:none;opacity:0;transition:opacity var(--dur-1) ease, background-color var(--dur-1) ease;}
 .rt-line[hidden] {display:none;}
