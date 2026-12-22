@@ -13,6 +13,7 @@ import (
 
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/lumasync/plus"
+	"officerdashboard/internal/pictures"
 	"officerdashboard/internal/store"
 )
 
@@ -124,12 +125,26 @@ func (s *Service) eventOf(ctx context.Context, e *store.Event) Event {
 	}
 	if e.CoverUpdatedAt != nil {
 		id := e.ID
+		out.CoverAt = *e.CoverUpdatedAt
 		out.Cover = func(ctx context.Context) (string, []byte, error) {
 			c, err := s.d.DB.Read().EventCover(ctx, id)
 			if err != nil {
 				return "", nil, err
 			}
-			return c.MimeType, c.Bytes, nil
+			if c.MimeType != "image/webp" {
+				return c.MimeType, c.Bytes, nil
+			}
+			// Luma takes JPG and PNG only.
+			done, err := pictures.Turn(ctx)
+			if err != nil {
+				return "", nil, err
+			}
+			defer done()
+			p, err := pictures.Photo(c.MimeType, c.Bytes, 1920)
+			if err != nil {
+				s.d.Log.Warn("luma: a WebP cover could not be converted", "event", id, "error", err)
+			}
+			return p.MIME, p.Bytes, err
 		}
 	}
 	return out

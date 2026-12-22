@@ -49,7 +49,10 @@ func (freeProvider) Guests(context.Context, Link) ([]Guest, error)        { retu
 func (freeProvider) SetGuest(context.Context, Link, string, string) error { return ErrOff }
 
 // plusProvider is Luma Plus: the official API.
-type plusProvider struct{ c *plus.Client }
+type plusProvider struct {
+	c      *plus.Client
+	covers map[string]sentCover
+}
 
 func (p plusProvider) ready() error {
 	if p.c.Key == "" {
@@ -115,11 +118,14 @@ func (p plusProvider) input(ctx context.Context, e Event) plus.EventInput {
 	if loc := strings.TrimSpace(e.Location); loc != "" {
 		in.Location = &plus.Address{Type: "manual", Address: loc}
 	}
-	if e.Cover != nil {
+	if sent := p.covers[e.ID]; e.Cover != nil && sent.at == e.CoverAt {
+		in.CoverURL = &sent.url
+	} else if e.Cover != nil {
 		// A cover Luma cannot take is left off; the event still publishes.
 		if mime, body, err := e.Cover(ctx); err == nil && len(body) > 0 {
 			if u, err := p.c.UploadCover(ctx, mime, body); err == nil {
 				in.CoverURL = &u
+				p.covers[e.ID] = sentCover{e.CoverAt, u}
 			}
 		}
 	}

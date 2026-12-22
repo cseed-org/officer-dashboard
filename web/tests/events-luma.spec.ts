@@ -111,6 +111,22 @@ test('an event cancelled with No Luma still asks for it to be cancelled in Luma'
   await expect(page.locator('[data-luma-cancelled]')).toContainText('cancel it in Luma too');
 });
 
+test('a cover removed from an event on Luma Plus says that Luma keeps it', async ({ page }) => {
+  let coverUrl: string | null = '/api/events/ev-1/cover?v=1';
+  await open(page, '?edit=ev-1', {
+    '/api/events/ev-1': (_, method) => (method === 'PATCH' ? { event: item('ev-1', { coverUrl }) } : detail({ coverUrl })),
+    '/api/events/ev-1/cover': (_, method) => {
+      if (method === 'DELETE') coverUrl = null;
+      return { event: item('ev-1', { coverUrl }) };
+    },
+  });
+  await page.getByRole('button', { name: /^Details/ }).click();
+  await page.getByRole('button', { name: 'Remove cover' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.locator('#ev-saved')).toHaveText('Changes saved. Luma keeps the old cover: change it there.');
+  expect(coverUrl).toBeNull();
+});
+
 test('refresh and a guest decision move the Registered tile with the Luma card', async ({ page }) => {
   let registered = 12;
   const guest = (status: string) => ({ guests: [{ id: 'gst-1', email: 'sam@uw.edu', name: 'Sam Lee', status, registeredAt: '2026-12-01T18:00:00Z', checkedInAt: null, memberId: null }], counts: { registered, approved: registered, pending: status === 'approved' ? 0 : 1, waitlist: 0, declined: 0, checkedIn: 0 } });

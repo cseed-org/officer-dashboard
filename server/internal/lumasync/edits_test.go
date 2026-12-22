@@ -2,6 +2,7 @@ package lumasync
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -509,6 +510,47 @@ func TestAnEditBeforeTheLinkIsSentAfterIt(t *testing.T) {
 		if v := e.view("ev-1"); tries != 3 || v.LumaEventID == nil || adopted != want || len(sent) != c.sent || c.sent == 1 && sent[0] != "Edited" {
 			t.Errorf("%s: %d tries, adopted %q, sent %v, want %d", c.name, tries, adopted, sent, c.sent)
 		}
+	}
+}
+
+// A WebP cover goes to Luma as a JPG, and a cover Luma has is not uploaded again with every edit.
+func TestPlusUploadsACoverOnce(t *testing.T) {
+	webp, err := base64.StdEncoding.DecodeString("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, mock := plusEnv(t)
+	e.plan(PlanPlus)
+	e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+	const upload = "POST /v1/images/create-upload-url"
+	last := ""
+	for i, c := range []struct {
+		mime    string // a new cover, or "" for an edit without one
+		uploads int
+	}{{"image/webp", 1}, {"", 1}, {"image/png", 2}, {"", 2}} {
+		e.now = e.now.Add(time.Minute)
+		if c.mime != "" {
+			e.write(func(w *store.Queries) error {
+				return w.PutEventCover(e.ctx, store.Cover{EventID: "ev-1", MimeType: c.mime, Bytes: webp, Filename: "c", UpdatedAt: e.now.UnixMilli()})
+			})
+		}
+		e.saved("ev-1", nil)
+		e.s.Pass(e.ctx)
+		op := "POST /v1/events/update"
+		if i == 0 {
+			op = "POST /v1/events/create"
+		}
+		url, _ := mock.Last(op)["cover_url"].(string)
+		if url == "" || (url == last) != (c.mime == "") {
+			t.Errorf("push %d: cover %q after %q", i, url, last)
+		}
+		if n := mock.Called(upload); n != c.uploads {
+			t.Errorf("push %d: %d uploads, want %d", i, n, c.uploads)
+		}
+		if i == 0 && mock.Last(upload)["content_type"] != "image/jpeg" {
+			t.Errorf("WebP sent as %v", mock.Last(upload))
+		}
+		last = url
 	}
 }
 

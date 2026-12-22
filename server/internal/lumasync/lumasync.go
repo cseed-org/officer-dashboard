@@ -56,6 +56,7 @@ type Event struct {
 	LumaURL       string // the link pasted on Free
 	LumaID        string // evt- id from an import, when known
 	Cover         func(ctx context.Context) (mime string, body []byte, err error)
+	CoverAt       int64 // when the cover was saved: a new one is a new upload
 	// Created saves the id of the Luma event Publish just made. Publish calls it before
 	// anything else can fail, so a later try never makes a second one.
 	Created func(lumaEventID string) error
@@ -135,6 +136,15 @@ type Service struct {
 
 	refreshMu sync.Mutex
 	refreshed map[string]time.Time // event id → last forced refresh
+
+	// covers are the uploads to Luma's CDN by event id, used by the worker only. A restart forgets
+	// them: the next push of an event uploads its cover once more.
+	covers map[string]sentCover
+}
+
+type sentCover struct {
+	at  int64
+	url string
 }
 
 // New builds the Service. Nothing runs until Run.
@@ -155,7 +165,7 @@ func New(d Deps) *Service {
 	if gap == 0 {
 		gap = 5 * time.Second
 	}
-	return &Service{d: d, free: &free.Reader{HTTP: d.FreeHTTP, MinGap: gap}, kick: make(chan struct{}, 1), refreshed: map[string]time.Time{}}
+	return &Service{d: d, free: &free.Reader{HTTP: d.FreeHTTP, MinGap: gap}, kick: make(chan struct{}, 1), refreshed: map[string]time.Time{}, covers: map[string]sentCover{}}
 }
 
 func (s *Service) now() time.Time { return s.d.Now() }
@@ -203,7 +213,7 @@ func (s *Service) provider(plan string) Provider {
 	case PlanFree:
 		return freeProvider{r: s.free}
 	case PlanPlus:
-		return plusProvider{c: s.client()}
+		return plusProvider{c: s.client(), covers: s.covers}
 	}
 	return noneProvider{}
 }
