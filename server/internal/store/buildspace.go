@@ -447,17 +447,6 @@ func (q *Queries) buildspace(ctx context.Context, cohortID *string, page *Builds
 			return b, err
 		}
 	}
-	if page != nil {
-		sort.Slice(b.Activity, func(i, j int) bool {
-			if b.Activity[i].Date != b.Activity[j].Date {
-				return b.Activity[i].Date > b.Activity[j].Date
-			}
-			if b.Activity[i].CreatedAt != b.Activity[j].CreatedAt {
-				return b.Activity[i].CreatedAt > b.Activity[j].CreatedAt
-			}
-			return b.Activity[i].ID < b.Activity[j].ID
-		})
-	}
 	if page == nil || (page.Cursor == "" && b.ActivityNextCursor == nil) {
 		lastActivityFromRows(&b)
 	} else if err := q.lastActivityDates(ctx, lastActivityWhere, lastActivityArgs, *page, &b); err != nil {
