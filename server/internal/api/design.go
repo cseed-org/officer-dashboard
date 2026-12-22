@@ -495,7 +495,7 @@ func (c *Ctx) createDesign(in designInput) error {
 	in.apply(&r)
 	var out DesignRequestDetail
 	var dc *designCtx
-	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+	err := c.officerWrite(func(w *store.Queries) error {
 		var err error
 		if dc, err = loadDesignCtx(ctx, w, u); err != nil {
 			return err
@@ -744,7 +744,7 @@ func (c *Ctx) designComment() error {
 	id := c.R.PathValue("id")
 	var out DesignRequestDetail
 	var dc *designCtx
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+	err = c.officerWrite(func(w *store.Queries) error {
 		if _, err := w.DesignRequestByID(ctx, id); err != nil {
 			return notFoundErr("Record not found")
 		}
