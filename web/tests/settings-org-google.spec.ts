@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
+import { drawn, openSection, settingsDialog, settingsPanel } from './settings-helpers';
 import { devLogin, overflow, settle, useTheme, watchErrors, ownerLoginAvailable } from './helpers';
 import { shotsDir } from './shots';
 
@@ -168,7 +168,7 @@ test('org Google card: Escape can’t close the dialog while it disconnects', as
   await confirm.locator('[data-confirm-org-disconnect]').click();
   await expect(confirm.locator('[data-confirm-org-disconnect]')).toBeDisabled();
   for (let n = 0; n < 4; n++) await page.keyboard.press('Escape');
-  await page.waitForTimeout(500); // a closing dialog still shows while it fades
+  await drawn(page); // a closing dialog still shows while it fades
   expect(await confirm.evaluate((d: HTMLDialogElement) => d.open)).toBe(true);
   await expect(settingsDialog(page)).toBeVisible();
   release();

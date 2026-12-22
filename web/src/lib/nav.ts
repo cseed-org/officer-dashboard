@@ -10,6 +10,8 @@ import { listUrl, pageOf, recordAt, recordHref } from './records';
 const EVT = 'cseed:locationchange';
 /** Back or Forward changed the address, and nothing held the page (holdHistory). */
 const MOVED = 'cseed:historymoved';
+/** Back or Forward changed the address, before any form is asked. Settings cancels it to handle the move alone. */
+export const MOVING = 'cseed:historymoving';
 
 interface Hold {
   stay: () => boolean;
@@ -36,7 +38,10 @@ export function holdHistory(stay: Hold['stay'], link?: Hold['link']): () => void
 // One listener for the page: popstate reaches window's listeners in the order they were added,
 // so a later one could not stop the earlier ones.
 if (typeof window !== 'undefined') {
-  window.addEventListener('popstate', () => {
+  window.addEventListener('popstate', (e) => {
+    const moving = new Event(MOVING, { cancelable: true });
+    dispatchEvent(moving);
+    if (moving.defaultPrevented) return e.stopImmediatePropagation();
     if (![...holds].reverse().some((h) => h.stay())) dispatchEvent(new Event(MOVED));
   });
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openSettings, settingsDialog, settingsPanel } from './settings-helpers';
+import { drawn, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
 /**
  * What Settings shows for someone who may or may not manage the server, with the API answered in
@@ -45,7 +45,16 @@ async function mockSettings(page: Page, access: Access, unfinished = false) {
 
 const listed = (page: Page, id: string) => settingsDialog(page).locator(`.st-list [data-panel="${id}"]`);
 const bar = (page: Page) => settingsDialog(page).locator('[data-settings-bar]');
-const signedInChecks = (requests: string[]) => requests.filter((path) => path === '/api/me').length;
+/** The periodic session check runs again, and what it answers sends the person nowhere. */
+async function checkedAgain(page: Page) {
+  const left: string[] = [];
+  page.on('request', (r) => { if (r.isNavigationRequest()) left.push(r.url()); });
+  const answer = page.waitForResponse('**/api/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('cseed-permissions')));
+  await (await answer).finished();
+  await drawn(page);
+  expect(left).toEqual([]);
+}
 
 test('on a phone Settings starts at the list and works with the keyboard, addresses and a narrow screen', async ({ page }) => {
   await mockSettings(page, 'owner');
@@ -240,17 +249,13 @@ test('a backup schedule that fails to load offers a retry', async ({ page }) => 
 });
 
 test('during organization setup the owner keeps the server panels and is not sent away', async ({ page }) => {
-  const requests = await mockSettings(page, 'owner', true);
+  await mockSettings(page, 'owner', true);
   await page.goto('/settings#install-steps');
   await expect(page.locator('[data-install-steps]')).toBeVisible();
   await expect(page.locator('[data-org-setup-unfinished] a')).toHaveAttribute('href', '/org-setup');
   const ids = () => settingsDialog(page).locator('.st-list [data-panel]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.panel));
   expect(await ids()).toEqual(['sign-in-list', 'connections', 'google-accounts', 'backups', 'install-steps']);
-  // The periodic session check runs again and leaves the owner here.
-  const before = signedInChecks(requests);
-  await page.evaluate(() => window.dispatchEvent(new Event('cseed-permissions')));
-  await expect.poll(() => signedInChecks(requests)).toBeGreaterThan(before);
-  await page.waitForTimeout(500);
+  await checkedAgain(page);
   await expect(page).toHaveURL(/\/settings\/?#install-steps$/);
   await expect(page.locator('[data-install-steps]')).toBeVisible();
   // Any other Settings address opens one of the same panels; other pages go back to the wizard.
@@ -265,16 +270,13 @@ test('during organization setup the owner keeps the server panels and is not sen
 
 for (const query of ['drive=connected', 'orgGoogle=connected']) {
   test(`during organization setup the owner stays on Settings after the ${query.split('=')[0]} sign-in returns`, async ({ page }) => {
-    const requests = await mockSettings(page, 'owner', true);
+    await mockSettings(page, 'owner', true);
     await page.goto('/settings?' + query);
     await expect(settingsPanel(page, 'google-accounts')).toBeVisible();
     // The panel drops the query, leaving plain /settings.
     await expect(page).toHaveURL(/\/settings\/?(#[\w-]*)?$/);
     expect(new URL(page.url()).search).toBe('');
-    const before = signedInChecks(requests);
-    await page.evaluate(() => window.dispatchEvent(new Event('cseed-permissions')));
-    await expect.poll(() => signedInChecks(requests)).toBeGreaterThan(before);
-    await page.waitForTimeout(500);
+    await checkedAgain(page);
     await expect(page).toHaveURL(/\/settings/);
     await expect(settingsPanel(page, 'google-accounts')).toBeVisible();
   });

@@ -117,22 +117,24 @@ test('the sign-in list has a panel for someone who approves sign-in changes, and
   await expect(list).toBeVisible();
 });
 
-for (const [hash, panel, target] of [
+const OLD_ADDRESSES = [
   ['connections', 'connections', '#discord-connectors'], ['managed-on-server', 'connections', '#discord-connectors'], ['discord-bot', 'connections', '#connection-discord-bot'],
   ['discord-webhook', 'connections', '#connection-discord-webhook'], ['smtp', 'connections', '#smtp'], ['org-calendar', 'google-accounts', '#org-calendar'], ['drive', 'google-accounts', '#drive'],
   ['install-steps', 'install-steps', '[data-install-steps]'], ['backups', 'backups', '[data-last-backup]'], ['cloudflare', 'connections', '#cloudflare'],
   ['discord-connectors', 'connections', '#discord-connectors'], ['google-connectors', 'connections', '#google-connectors'], ['cloudflare-connectors', 'connections', '#cloudflare-connectors'],
   ['step-owner', 'install-steps', '#step-owner'],
-] as const) {
-  test(`the old address #${hash} lands on ${target}`, async ({ page }) => {
-    await mockAdvanced(page, 'owner');
+] as const;
+test('every old address lands on its row', async ({ page }) => {
+  await mockAdvanced(page, 'owner');
+  for (const [hash, panel, target] of OLD_ADDRESSES) {
+    await page.goto('about:blank'); // a new hash alone does not load the page again
     await page.goto(`/settings#${hash}`);
-    await expect(settingsPanel(page, panel)).toBeVisible();
-    await expect(page.locator(target)).toBeInViewport();
+    await expect.soft(settingsPanel(page, panel), `#${hash}`).toBeVisible();
+    await expect.soft(page.locator(target), `#${hash}`).toBeInViewport();
     // One row: it is opened too.
-    if (target !== '#discord-connectors' && (await page.locator(target).evaluate((el) => el.matches('.fold')))) await expect(toggle(page, target)).toHaveAttribute('aria-expanded', 'true');
-  });
-}
+    if (await page.locator(`${target}.fold`).count()) await expect.soft(toggle(page, target), `#${hash}`).toHaveAttribute('aria-expanded', 'true');
+  }
+});
 
 test('the legacy /setup#connections address still lands in Connections', async ({ page }) => {
   await mockAdvanced(page, 'owner');
@@ -398,30 +400,31 @@ const SYNC_STATES = [
   { name: 'on', sync: {}, step: 'done', word: 'On', tone: 'positive' },
 ] as const;
 
-for (const state of SYNC_STATES) {
-  test(`the Access sign-in sync row, its install step and the panel agree when the sync is ${state.name}`, async ({ page }) => {
+test('the Access sign-in sync row, its install step and the panel agree in every state of the sync', async ({ page }) => {
+  for (const state of SYNC_STATES) {
     await mockAdvanced(page, 'owner', { overrides: {
       '/api/setup/status': { integrations: INTEGRATIONS, steps: STEPS.map((s) => (s.key === 'access-sync' ? { ...s, state: state.step, detail: 'From the server.' } : s)) },
       '/api/admin/access-sync': syncOn(state.sync),
     } });
+    await page.goto('about:blank');
     await page.goto('/settings#cloudflare-access-sync');
     const agrees = async (status: ReturnType<Page['locator']>) => {
-      await expect(status).toHaveText(state.word);
-      await expect(status).toHaveClass(new RegExp(`badge--${state.tone}`));
+      await expect(status, state.name).toHaveText(state.word);
+      await expect(status, state.name).toHaveClass(new RegExp(`badge--${state.tone}`));
     };
     const row = page.locator('#cloudflare-access-sync [role=status]').first();
     await agrees(row);
     // Red in the row exactly when the attention list names the sync.
     const items = page.locator('[data-attention-item="access-sync"], [data-attention-item="access-sync-token"]');
-    await expect(items).toHaveCount(state.tone === 'negative' ? 1 : 0);
-    if (state.tone === 'negative') await expect(row).toHaveAttribute('data-connector-status', 'attention');
-    else await expect(row).not.toHaveAttribute('data-connector-status');
+    await expect(items, state.name).toHaveCount(state.tone === 'negative' ? 1 : 0);
+    if (state.tone === 'negative') await expect(row, state.name).toHaveAttribute('data-connector-status', 'attention');
+    else await expect(row, state.name).not.toHaveAttribute('data-connector-status');
     await openSettings(page, 'install-steps');
     await agrees(page.locator('#step-access-sync [role=status]').first());
     await openSettings(page, 'sign-in-list');
     await agrees(page.locator('[data-access-sync-summary]'));
-  });
-}
+  }
+});
 
 test('without the sync’s own status (Manage connections only), the row follows the install step and never says To do while it runs or waits', async ({ page }) => {
   await mockAdvanced(page, 'manager', { overrides: {

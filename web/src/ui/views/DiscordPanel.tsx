@@ -16,7 +16,7 @@ const DESTINATIONS: readonly (readonly [Destination, label: string, about: strin
 ];
 /** What a message is about, from the start of its id (server/internal/api/discord_messages.go). */
 const TOPICS: readonly (readonly [prefix: string, topic: string])[] = [
-  ['request.', 'Purchases'], ['luma.', 'Luma'], ['access-', 'Sign-in list'], ['drive-', 'Google Drive'],
+  ['request.', 'Purchases'], ['luma.', 'Luma'], ['access-', 'Sign-in list'], ['member-', 'Members'], ['drive-', 'Google Drive'],
   ['host.backup.', 'Backups'], ['host.worker.', 'Backups'], ['host.update.', 'Updates'], ['host.test.', 'Delivery checks'],
 ];
 const topicOf = (m: DiscordMessageSetting) => m.destination === 'dm' ? 'Direct messages' : (TOPICS.find(([prefix]) => m.id.startsWith(prefix))?.[1] ?? 'Other');

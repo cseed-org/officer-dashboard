@@ -16,12 +16,9 @@ import (
 	"time"
 )
 
-// EnvDir is the setting naming the writable directory (compose.cloudflare.yml sets it to
-// ContainerDir). Unset means the dashboard cannot save keys.
+// EnvDir is the setting naming the writable directory, where compose.cloudflare.yml mounts
+// the host's secrets/app-managed. Unset means the dashboard cannot save keys.
 const EnvDir = "MANAGED_SECRETS_DIR"
-
-// ContainerDir is where compose.cloudflare.yml mounts the host's secrets/app-managed.
-const ContainerDir = "/run/secrets/app-managed"
 
 // MaxSize bounds one value, like the host secret files (cmd/dashboard/secret_files.go).
 const MaxSize = 262144
@@ -184,28 +181,18 @@ func (d Dir) Read(key string) (value string, changed time.Time, ok bool, err err
 		return "", time.Time{}, false, err
 	}
 	name := filepath.Base(p)
-	// The file is opened first (never following a symlink) and the opened file is checked,
-	// so what is read is the file that was checked.
-	f, info, err := openRegular(p)
+	body, info, err := readRegular(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", time.Time{}, false, nil
 	}
-	if err != nil {
+	if errors.Is(err, errNotRegular) {
 		return "", time.Time{}, false, fmt.Errorf("managed file %s is not a regular file", name)
 	}
-	defer f.Close()
-	body, err := io.ReadAll(io.LimitReader(f, MaxSize+1))
 	value = strings.TrimSpace(string(body))
-	if err != nil || len(body) > MaxSize || value == "" {
+	if err != nil || value == "" {
 		return "", time.Time{}, false, fmt.Errorf("managed file %s is empty, too large or unreadable", name)
 	}
 	return value, info.ModTime(), true, nil
-}
-
-// Saved reports whether a usable file exists for key.
-func (d Dir) Saved(key string) bool {
-	_, _, ok, _ := d.Read(key)
-	return ok
 }
 
 type prior struct {
