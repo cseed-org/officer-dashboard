@@ -428,6 +428,7 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
 - Failed purchasing jobs automatically re-queue and clear ownership until the third
   total attempt. After that they remain failed for an approver to handle. Sparse guest
   imports preserve prior fields.
+- `GET /api/admin/audit` takes one `entityType`, or several separated by commas.
 - `GET /api/admin/audit` and other lists use opaque date/id cursors in descending date
   order. List adapters currently load their filtered datasets in memory (v1 scale).
 - Budgets: `GET /api/finance/budgets` answers with a `version` of the year's stored lines. Send it
@@ -1277,7 +1278,7 @@ External Contacts lives at `/contacts`; `/speakers` permanently redirects to its
 
 ### Club location and time zone
 
-`GET /api/club/settings` returns `{location, clubTimezone}` for every officer. `PUT` requires `organization_settings`, rechecks it in the transaction, and records `club_settings.updated` with before/after values. Others receive 403. Both fields are required; location is 1–200 characters and clubTimezone is a valid IANA name. Defaults: University of Washington, Seattle / America/Los_Angeles.
+`GET /api/club/settings` returns `{location, clubTimezone}` for every officer. `PUT` requires `organization_settings`, rechecks it in the transaction, and records `club_settings.updated` with before/after values. Others receive 403. A save keeps every field it leaves out; location is 1–200 characters and clubTimezone is a valid IANA name. Defaults: University of Washington, Seattle / America/Los_Angeles.
 
 Automatic mode detects the browser zone on load, focus, and visibility return, persisting changes through `/api/me/prefs` for calendar emails. Until detection is possible it uses the club zone. Date-only deadlines remain calendar dates; timestamps remain UTC instants. Invitations retain UTC DTSTART/DTEND for interoperability and include the recipient’s display zone as `X-CSEED-TIMEZONE` metadata. Email text uses that same zone. Calendar clients choose their own display zone.
 

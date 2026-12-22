@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useState } from 'preact/hooks';
 import { Hn } from '../components/Hn';
 import { Icon } from '../components/Icon';
+import { copyText } from '../views/buildspace/launchpad';
 
 /** One setting: its name and a muted line on the left, its control on the right. */
 export function SettingRow({ title, sub, children, ...rest }: { title: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; [attr: `data-${string}`]: unknown }) {
@@ -29,14 +30,11 @@ export function PanelHeading({ id, children, aside }: { id?: string; children: C
 /** A line of code to copy: an address, a command. `what` finishes the button's name ("Copy the URL"). */
 export function CopyLine({ text, what, ...rest }: { text: string; what: string; [attr: `data-${string}`]: unknown }) {
   const [state, setState] = useState<'' | 'copied' | 'failed'>('');
-  const copy = () =>
-    navigator.clipboard.writeText(text).then(
-      () => {
-        setState('copied');
-        setTimeout(() => setState(''), 1600);
-      },
-      () => setState('failed'),
-    );
+  const copy = async () => {
+    if (!(await copyText(text))) return setState('failed');
+    setState('copied');
+    setTimeout(() => setState(''), 1600);
+  };
   return (
     <div class="scode">
       <code {...rest}>{text}</code>

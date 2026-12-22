@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -48,7 +47,7 @@ func lumaCheckCmd(args []string, getenv func(string) string, stdout, stderr io.W
 			fmt.Fprintf(stdout, "ok   public page %s: registration %q, registered %s, capacity %s\n", p.EventID, p.Registration, num(p.Registered), num(p.Capacity))
 		}
 	}
-	key := lumaKey(getenv)
+	key := strings.TrimSpace(getenv(managed.LumaAPIKey))
 	if key == "" {
 		if *page == "" || *event != "" {
 			fmt.Fprintln(stdout, "FAIL no Luma API key: save one in Settings or set LUMA_API_KEY_FILE")
@@ -95,18 +94,4 @@ func num(n *int) string {
 		return "unknown"
 	}
 	return fmt.Sprint(*n)
-}
-
-func lumaKey(getenv func(string) string) string {
-	if dir := strings.TrimSpace(getenv(managed.EnvDir)); dir != "" {
-		if v, _, ok, _ := (managed.Dir{Path: dir}).Read(managed.LumaAPIKey); ok {
-			return strings.TrimSpace(v)
-		}
-	}
-	if f := strings.TrimSpace(getenv("LUMA_API_KEY_FILE")); f != "" {
-		if raw, err := os.ReadFile(f); err == nil {
-			return strings.TrimSpace(string(raw))
-		}
-	}
-	return strings.TrimSpace(getenv("LUMA_API_KEY"))
 }
