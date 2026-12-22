@@ -62,6 +62,15 @@ func TestExportWritesReadableEvent(t *testing.T) {
 			t.Fatalf("missing readable %s: %v", name, f)
 		}
 	}
+	lookups := 0
+	for _, c := range fake.Calls() {
+		if strings.Contains(c.URL.Query().Get("q"), "name = '"+folder+"'") {
+			lookups++
+		}
+	}
+	if lookups != 2 { // before and after creating it
+		t.Errorf("the event folder was looked up %d times for two files, want 2", lookups)
+	}
 }
 
 func TestUnchangedExportSurvivesServiceRestartWithoutUploads(t *testing.T) {
