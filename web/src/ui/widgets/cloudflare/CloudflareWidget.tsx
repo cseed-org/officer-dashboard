@@ -1,9 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { fmtTime } from "../../../lib/format";
-import { useApi } from "../../../lib/api/useApi";
 import type { ResponseOf } from "../../../lib/api/client";
-import type { CurrentUser } from "../../../lib/contracts";
-import { widgetDef, type BlockSize } from "../catalog";
+import { widgetDef, type BlockSize, type WidgetProps } from "../catalog";
 import { CountUp } from "../../components/kit";
 import WidgetCard, { WidgetEmpty, WidgetState } from "../shell/WidgetCard";
 
@@ -36,14 +34,9 @@ const vitalChip = (label: string, n: number) => {
 export default function CloudflareWidget({
   id,
   size: blockSize,
-  state,
+  cloudflare: state,
   me,
-}: {
-  id: string;
-  size: BlockSize;
-  state: CloudflareState;
-  me: CurrentUser;
-}) {
+}: WidgetProps) {
   const size = detailLevel(blockSize);
   const icon = widgetDef(id)?.icon ?? "activity";
   const widget =
