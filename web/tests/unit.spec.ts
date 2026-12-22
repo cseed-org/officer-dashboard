@@ -22,7 +22,7 @@ import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog
 import { mergeActivity } from '../src/ui/components/LoadHistory';
 import { blankWhen, endsNextDay, endsOf, splitWhen, startsOf } from '../src/lib/eventWhen';
 import { byDay, cascade, clipSpan, daySlot, dayTime, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
-import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
+import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, repeatText, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
 import { check, draftOf, endDay, meetingBody } from '../src/ui/views/calendar/meeting';
@@ -689,6 +689,8 @@ test('org calendar: an event that repeats by added dates only is edited as a ser
   const added = orgEvent({ startsAt: '2027-04-01T01:00:00Z', endsAt: '2027-04-01T02:00:00Z', seriesStartsAt: '2027-03-11T02:00:00Z', seriesEndsAt: '2027-03-11T03:00:00Z' });
   const base = draftOf(added, '1', 'internal');
   expect(base).toMatchObject({ date: '2027-03-10', start: '18:00', repeat: 'none' });
+  expect(repeatText(added.rrule, added.seriesStartsAt)).toBe('Repeats');
+  expect(repeatText(null, null)).toBeNull();
   expect(meetingBody({ ...base, date: '2027-03-17' }, added, base, true)).toMatchObject({ moveSeriesStart: true });
   expect(meetingBody({ ...base, mode: 'tentative' }, added, base)).toMatchObject({ rrule: null });
 });
