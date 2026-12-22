@@ -9,7 +9,7 @@
   "server/internal/api/finance.go": 845,
   "server/internal/api/launchpad.go": 1037,
   "server/internal/api/officers.go": 970,
-  "server/internal/api/portal.go": 1065,
+  "server/internal/api/portal.go": 1059,
   "server/internal/api/requests.go": 1073,
   "server/internal/files/drive.go": 1185,
   "server/internal/setup/cffake/account.go": 841,
