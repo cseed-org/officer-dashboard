@@ -14,8 +14,8 @@ import {
   type DesignStage,
   type UserSummary,
 } from '../../lib/contracts';
-import { confirmDelivery, DESIGN_LANES, dueText, firstName, fmtDueLong, LANE_LABEL, laneOf, STAGE_LABEL } from '../../lib/design';
-import { bytes, fmtDateTime, fmtShort, todayPacific } from '../../lib/format';
+import { confirmDelivery, DESIGN_LANES, dueText, fmtDueLong, LANE_LABEL, laneOf, STAGE_LABEL } from '../../lib/design';
+import { bytes, firstName, fmtDateTime, fmtShort, todayPacific } from '../../lib/format';
 import { href } from '../../lib/routes';
 import { safeUrl } from '../../lib/url';
 import { Confetti } from '../components/Confetti';

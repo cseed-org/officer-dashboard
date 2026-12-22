@@ -5,7 +5,7 @@ import type { RefObject } from 'preact';
  * Shared list/view motion on the V0.5 tokens (docs/motion-performance-v05.md).
  * Transform and opacity only; prefers-reduced-motion disables both helpers.
  */
-const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Above this many keyed items FLIP is skipped: measuring would cost more than it adds. */
 const FLIP_LIMIT = 60;
 const FLIP_MS = 180;
@@ -81,7 +81,7 @@ export function useFlip(root: RefObject<HTMLElement | null>, scope: unknown, opt
     const items = box.querySelectorAll<HTMLElement>('[data-flip]');
     if (items.length > FLIP_LIMIT) { rects.current.clear(); return; }
     const origin = box.getBoundingClientRect();
-    const animate = lastScope.current === scope && !reduced();
+    const animate = lastScope.current === scope && !reducedMotion();
     lastScope.current = scope;
     const next = new Map<string, Rect>();
     const moves: [HTMLElement, number, number, number, number][] = [];
@@ -127,7 +127,7 @@ export function useCrossfade(content: RefObject<HTMLElement | null>, host: RefOb
   if (last.current !== key) {
     last.current = key;
     const old = content.current;
-    if (old && !reduced()) {
+    if (old && !reducedMotion()) {
       const clone = old.cloneNode(true) as HTMLElement;
       clone.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
       clone.removeAttribute('id');

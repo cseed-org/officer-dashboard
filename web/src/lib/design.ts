@@ -7,7 +7,7 @@ import type { Hue } from './colors';
 import type { DesignIndicator, DesignRequestItem, DesignRequestsListResponse, DesignStage, DesignType, DesignUpcomingEvent } from './contracts';
 import { DESIGN_STAGES } from './contracts';
 import { daysUntil } from './deadline';
-import { plural, todayPacific } from './format';
+import { firstName, plural, todayPacific } from './format';
 
 export const STAGE_LABEL: Record<DesignStage, string> = {
   new: 'New',
@@ -88,8 +88,6 @@ export function designMoveTargets(item: DesignRequestItem, viewer: { id: string;
 
 /** Asks an owner before they deliver without the requester's approval. */
 export const confirmDelivery = () => confirm('Deliver without the requester’s approval? This owner override will be recorded in the audit log.');
-
-export const firstName = (name: string) => name.split(/\s+/)[0] ?? name;
 
 /** The rail's design indicator, written out (the dot is never the only signal). */
 export const INDICATOR_LABEL: Record<DesignIndicator, string> = {

@@ -153,6 +153,7 @@ export function pacificIso(date: string, time = '18:00'): string {
 
 /** "1 row", "2 rows"; pass the plural when it isn't just +s. */
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /** Luma's host page for an event id (evt-…), for events imported without a public URL. */
 export const lumaManageUrl = (lumaId: string | null | undefined) =>

@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ApiCallError, ContractError } from '../../lib/api/client';
 import type { Loadable } from '../../lib/api/useApi';
+import { reducedMotion } from './motion';
 
 /** Skeleton shown while data loads. `aria-busy` lets tests and screen readers know. */
 export function Loading({ label = 'Loading', rows = 4, tiles = 0 }: { label?: string; rows?: number; tiles?: number }) {
@@ -93,7 +94,7 @@ export function Async<T>({
   }, [state.status]);
   useEffect(() => {
     if (state.status === 'loading') { setOutgoing(true); return; }
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setOutgoing(false); return; }
+    if (reducedMotion()) { setOutgoing(false); return; }
     const timer = setTimeout(() => setOutgoing(false), 180);
     return () => clearTimeout(timer);
   }, [state.status]);

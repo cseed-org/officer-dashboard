@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { reducedMotion } from '../components/motion';
 import { ACCESSIBLE_GREETING, GREETINGS, type Greeting } from './greetings';
 import { LogoImages, logoTarget } from './LogoMark';
 import { buildPlan, retargetPlan, sampleAt, skipPlan, type Box, type Input, type Plan, type Sample, type Target } from './introPlan';
@@ -33,7 +34,6 @@ const SAME_PRESS_MS = 700;
  */
 const SECOND_PRESS_MS = 650;
 
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function Words({ g, cls }: { g: Greeting; cls: string }) {
   const [before = '', after = ''] = g.text.split('{cseed}');

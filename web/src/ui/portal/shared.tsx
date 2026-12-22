@@ -125,5 +125,3 @@ export function Card({ title, actions, children, id, data }: { title: ComponentC
     </section>
   );
 }
-
-export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;

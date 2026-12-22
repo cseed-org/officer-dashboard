@@ -18,6 +18,7 @@ import type { PersonActivityItem } from '../../lib/contracts';
 import { Drawer, DrawerPageButtons, DrawerViewButtons, useDrawerForm } from './Drawer';
 import { Icon, type IconName } from './Icon';
 import { Tabs } from './kit';
+import { reducedMotion } from './motion';
 import { Avatar, RowMenu, type MenuItem } from './people';
 import { TimezonePendingNotice } from './TimezonePendingNotice';
 import '../../styles/people.css';
@@ -196,8 +197,7 @@ export function DrawerTabs<K extends string>({ id, name, tabs, active, onChange 
   const page = (dir: 1 | -1) => {
     const el = strip();
     if (!el) return;
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollBy({ left: dir * el.clientWidth * 0.7, behavior: reduce ? 'auto' : 'smooth' });
+    el.scrollBy({ left: dir * el.clientWidth * 0.7, behavior: reducedMotion() ? 'auto' : 'smooth' });
   };
   return (
     <div class="person-tabs" ref={wrap} data-scroll-start={edges.start || undefined} data-scroll-end={edges.end || undefined}>
