@@ -43,12 +43,12 @@ export function ClubLinksPanel() {
     setBusy(true); setError('');
     let at = '';
     try {
-      // Re-read unrelated club settings so editing links does not revert a timezone change.
-      // The organization name is left out: the server keeps it, and a new install has none yet.
-      const { location, clubTimezone } = await api('clubSettingsGet');
+      // Only what changed here: the server keeps the rest as it is now, not as it was when this opened.
+      const urls = Object.fromEntries(LINKS.filter(({ link }) => changed(link, 'url')).map(({ link }) => [`${link}Url`, draft[link].url]));
       const icons = Object.fromEntries(LINKS.filter(({ link }) => changed(link, 'icon') && !(draft[link].icon instanceof File)).map(({ link }) => [`${link}Icon`, draft[link].icon as ClubLinkIcon]));
-      let now = await api('clubSettingsPut', { body: { location, clubTimezone, websiteUrl: draft.website.url, notionUrl: draft.notion.url, driveUrl: draft.drive.url, ...icons } });
-      setSaved(read(now));
+      let now = await api('clubSettingsPut', { body: { ...urls, ...icons } });
+      show(now);
+      for (const { link } of LINKS) if (draft[link].icon instanceof File) set(link, { icon: draft[link].icon });
       for (const { link, name } of LINKS) {
         const { icon } = draft[link];
         if (!(icon instanceof File)) continue;

@@ -263,3 +263,42 @@ func TestFormerDesignTeamIsAnOrdinaryTeam(t *testing.T) {
 		t.Fatalf("the one-team member moved to %q", got)
 	}
 }
+
+// Teams grant permissions and an agent never manages access, so no tool changes teams, by
+// either field name. Titles and start terms stay editable.
+func TestAgentsDoNotChangeTeams(t *testing.T) {
+	e := newEnv(t)
+	lead := e.as("user-leadership")
+	_, tokens := connectAgent(t, e, "user-leadership", "Agent")
+	agent := tokens.str("access_token")
+	own := teamIDs(e.mustOK(e.get("/api/me/profile", lead)), "profile", "subteams")
+	profile := func(teams map[string]any) map[string]any {
+		body := map[string]any{"phone": "+1 206 555 0100", "birthday": "01-15"}
+		for k, v := range teams {
+			body[k] = v
+		}
+		return map[string]any{"body": body}
+	}
+	for name, args := range map[string]map[string]any{
+		"update_officer subteamIds":    {"id": "user-priya", "body": map[string]any{"subteamIds": []string{"team-events", "team-build"}}},
+		"update_officer subteamId":     {"id": "user-priya", "body": map[string]any{"subteamId": "team-build"}},
+		"update_my_profile subteamIds": profile(map[string]any{"subteamIds": []string{"team-operations", "team-design"}}),
+		"update_my_profile subteamId":  profile(map[string]any{"subteamId": "team-design"}),
+	} {
+		if text, isErr := toolCall(e, agent, strings.Fields(name)[0], args); !isErr {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+	if got := teamIDs(e.mustOK(e.get("/api/officers/user-priya", lead)), "officer", "subteams"); got != "team-events" {
+		t.Errorf("officer's teams = %q", got)
+	}
+	if got := teamIDs(e.mustOK(e.get("/api/me/profile", lead)), "profile", "subteams"); got != own {
+		t.Errorf("own teams = %q, were %q", got, own)
+	}
+	if text, isErr := toolCall(e, agent, "update_officer", map[string]any{"id": "user-priya", "body": map[string]any{"title": "Events lead", "startTerm": "Fall 2026", "subteamIds": []string{"team-events"}}}); isErr {
+		t.Errorf("title and start term: %s", text)
+	}
+	if text, isErr := toolCall(e, agent, "update_my_profile", profile(map[string]any{"title": "President"})); isErr {
+		t.Errorf("own title: %s", text)
+	}
+}
