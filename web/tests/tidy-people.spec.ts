@@ -8,6 +8,9 @@ test('Contacts has a Speakers view and keeps both-type contacts in Mentors', asy
   const { contact } = await made.json();
   try {
     await page.goto(`/speakers?id=${contact.id}`);
+    // The old detail link lands on the person drawer.
+    await expect(page).toHaveURL(`/contacts?tab=speakers&person=${contact.id}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'External Contacts' })).toBeVisible();
     await expect(openDialog(page).getByRole('heading', { name: contact.name })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('tab', { name: /^Speakers/ })).toHaveAttribute('aria-selected', 'true');

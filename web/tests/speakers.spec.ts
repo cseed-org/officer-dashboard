@@ -1,21 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, escapeSaved, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
-import { shotsDir } from './shots';
+import { devLogin, escapeSaved, openDialog, overflow, settle, useTheme, watchErrors } from './helpers';
 
 /**
  * External Contacts against the real API: an officer adds a contact, edits it, logs outreach
  * through the nested dialog (and comes back to the contact with focus restored), sees
  * "Last reached out by" follow the latest *dated* entry, filters the directory, keeps drafts
  * when a save fails, and deletes the contact. Each run creates contacts with a unique marker.
- * SHOTS=contacts also writes review screenshots (shots.ts).
  */
-const shot = async (page: Page, name: string, project: string, theme: string) => {
-  const dir = shotsDir('contacts');
-  if (!dir) return;
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: `${dir}/contacts-${project}-${theme}-${name}.png`, fullPage: !(await openDialog(page).count()) });
-};
-
 /** The directory row for a contact (a table row on desktop, a list row on phones). */
 const entry = (page: Page, name: string) =>
   page.locator('main [data-contact-row]').filter({ visible: true, hasText: name });
@@ -142,197 +133,216 @@ test('contacts: field-named validation error, error styling, add draft kept on c
   expect(errors.filter((e) => !/\/api\/contacts → 400$/.test(e))).toEqual([]);
 });
 
-for (const theme of THEMES) {
-  test(`contacts: add, edit, nested outreach, latest outreach, filters, errors, delete (${theme})`, async ({ page }, info) => {
-    const errors = watchErrors(page);
-    const m = `qa${Date.now().toString(36)}${theme[0]}`;
-    const name = `Priya ${m}`;
-    await page.clock.setFixedTime(new Date('2026-12-09T18:00:00Z'));
-    await useTheme(page, theme);
-    await devLogin(page, 'officer');
-    const { user } = await (await page.request.get('/api/me')).json();
-    const [firstName, ...surname] = (user.name as string).split(' ');
-    if (theme === 'light') {
-      await page.route('**/api/officers', async (route) => {
-        const response = await route.fetch();
-        const data = await response.json();
-        const original = data.officers.find((officer: { name: string }) => officer.name === user.name);
-        data.officers.push({ ...original, id: 'duplicate-first-name', name: `${firstName} Example` });
-        await route.fulfill({ response, json: data });
-      });
-    }
+test('contacts: add, edit, nested outreach, latest outreach, filters, errors, delete', async ({ page }, info) => {
+  const errors = watchErrors(page);
+  const m = `qa${Date.now().toString(36)}`;
+  const name = `Priya ${m}`;
+  await page.clock.setFixedTime(new Date('2026-12-09T18:00:00Z'));
+  await devLogin(page, 'officer');
+  const { user } = await (await page.request.get('/api/me')).json();
+  await page.goto('/contacts');
+  await settle(page);
+  expect(await overflow(page)).toEqual([]);
+
+  // The required name stays focused until the form can save.
+  await addButton(page).click();
+  let d = openDialog(page);
+  await d.getByRole('button', { name: 'Add contact' }).click();
+  await expect(d.getByLabel('Name')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(openDialog(page)).toHaveCount(0);
+
+  await addContact(page, { name, org: 'North Shore', type: 'both', topics: `Fundraising, ${m}-topic`, email: `priya.${m}@example.com`, spoken: true });
+  await expect(page.getByRole('status').filter({ hasText: 'Contact added.' })).toBeAttached();
+  d = openDialog(page);
+  await expect(d.locator('[data-person-stats]')).toContainText('Outreach logged');
+  await tab(page, 'Outreach');
+  await expect(d.getByText('No outreach yet.')).toBeVisible();
+  await editContact(page);
+  await d.getByRole('button', { name: /^History with us/ }).click();
+  await expect(d.getByLabel('Has spoken for CSEED before')).toBeChecked();
+
+  // Edit with a failing save: the error shows and the draft is kept, then the retry saves it.
+  await d.getByLabel('Role').fill('Partner');
+  await d.getByLabel('General notes').fill('Prefers a small Q&A.');
+  await page.route('**/api/contacts/*', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }) : r.fallback()));
+  await d.getByRole('button', { name: 'Save contact' }).click();
+  await expect(d.getByRole('alert')).toBeVisible();
+  await expect(d.getByLabel('Role')).toHaveValue('Partner');
+  await expect(d.getByLabel('General notes')).toHaveText('Prefers a small Q&A.');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await d.getByRole('button', { name: 'Save contact' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+  await expect(d.getByRole('alert')).toHaveCount(0);
+
+  // An unsaved edit survives the nested outreach round trip.
+  await d.getByLabel('Organization').fill('North Shore Ventures');
+
+  // Nested outreach: the contact drawer gives way to the outreach dialog; Escape returns to
+  // the contact with focus on "Log outreach".
+  await d.getByRole('button', { name: 'Log outreach' }).click();
+  d = openDialog(page);
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await expect(d.getByRole('heading', { level: 2, name: 'Log outreach' })).toBeFocused();
+  await expect(d.getByText(name)).toBeVisible();
+  expect(await overflow(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+  d = openDialog(page);
+  await expect(d.getByRole('heading', { level: 2, name: 'Edit contact' })).toBeVisible();
+  await expect(d.getByRole('button', { name: 'Log outreach' })).toBeFocused();
+  await expect(d.getByLabel('Organization')).toHaveValue('North Shore Ventures');
+
+  // The Close button does the same. Wait for the outreach heading first so dialog[open] is
+  // not resolved against the parent drawer while it closes.
+  await d.getByRole('button', { name: 'Log outreach' }).click();
+  await expect(page.locator('#outreach-title')).toBeFocused();
+  await openDialog(page).getByRole('button', { name: 'Close' }).click();
+  d = openDialog(page);
+  await expect(d.getByRole('heading', { level: 2, name: 'Edit contact' })).toBeVisible();
+  await expect(d.getByRole('button', { name: 'Log outreach' })).toBeFocused();
+
+  // Outreach save fails: the error shows inside the outreach dialog and the note is kept.
+  await d.getByRole('button', { name: 'Log outreach' }).click();
+  d = openDialog(page);
+  await d.getByLabel('When').fill('2026-10-30T10:00');
+  await d.getByLabel('Channel', { exact: true }).selectOption('linkedin');
+  await d.getByLabel('Outcome', { exact: true }).selectOption('interested');
+  await d.getByLabel('Notes').fill('Follow up Nov 5');
+  await page.route('**/api/contacts/*/outreach', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }));
+  await d.getByRole('button', { name: 'Save outreach' }).click();
+  await expect(d.getByRole('alert')).toBeVisible();
+  await expect(d.getByLabel('Notes')).toHaveText('Follow up Nov 5');
+  await expect(d.getByLabel('Channel', { exact: true })).toHaveValue('linkedin');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await d.getByRole('button', { name: 'Save outreach' }).click();
+  d = openDialog(page);
+  await expect(d.getByRole('heading', { level: 2, name: 'Edit contact' })).toBeVisible();
+  await expect(d.getByRole('button', { name: 'Log outreach' })).toBeFocused();
+  await expect(d.getByLabel('Organization')).toHaveValue('North Shore Ventures');
+
+  // An older entry logged later does not replace "Last reached out by".
+  await d.getByRole('button', { name: 'Log outreach' }).click();
+  d = openDialog(page);
+  await d.getByLabel('When').fill('2026-10-01T09:00');
+  await d.getByLabel('Channel', { exact: true }).selectOption('email');
+  await d.getByLabel('Outcome', { exact: true }).selectOption('awaiting_reply');
+  await d.getByRole('button', { name: 'Save outreach' }).click();
+  d = openDialog(page);
+  await d.getByRole('button', { name: 'Save contact' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+  await escapeSaved(page, '#contact-edit');
+  await expect(d.getByRole('heading', { level: 2, name })).toBeVisible();
+  await tab(page, 'Outreach');
+  await expect(d.locator('.timeline li')).toHaveCount(2);
+  await expect(d.locator('.timeline')).toContainText('LinkedIn · Interested');
+  await page.keyboard.press('Escape');
+  await expect(openDialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/\/contacts$/);
+  const row = entry(page, name);
+  await expect(row).toContainText(new RegExp(`${user.name.split(' ')[0]}(?: \\p{L}\\.)?, Oct 30 · Interested`, 'u'));
+  // The cell is short; the full name and the year are in its title.
+  await expect(row.locator(`td[title="${user.name} · Oct 30, 2026 · LinkedIn · Interested"]`)).toBeAttached();
+  await expect(row).toContainText('North Shore Ventures');
+  await expect(row).toContainText('Has spoken'); // ticked, with no past event linked
+
+  // Filters: a mentor with another topic, then type/topic/search narrowing.
+  const mentor = `Sofia ${m}`;
+  await addContact(page, { name: mentor, type: 'mentor', topics: `Climate ${m}` });
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Find a contact').fill(m);
+  await expect(entry(page, name)).toHaveCount(1);
+  await expect(entry(page, mentor)).toHaveCount(1);
+  if (info.project.name === 'phone') await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByLabel('Speaking history').selectOption('true');
+  await expect(entry(page, name)).toHaveCount(1);
+  await expect(entry(page, mentor)).toHaveCount(0);
+  await page.getByLabel('Speaking history').selectOption('false');
+  await expect(entry(page, name)).toHaveCount(0);
+  await expect(entry(page, mentor)).toHaveCount(1);
+  await expect(entry(page, mentor)).toContainText('None yet');
+  await page.getByLabel('Speaking history').selectOption('');
+  await page.getByRole('tab', { name: /^Speakers/ }).click();
+  await expect(entry(page, name)).toHaveCount(1); // "both" counts as a speaker
+  await expect(entry(page, mentor)).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Everyone/ }).click();
+  await page.getByLabel('Topic', { exact: true }).selectOption(`Climate ${m}`);
+  await expect(entry(page, name)).toHaveCount(0);
+  await expect(entry(page, mentor)).toHaveCount(1);
+  expect(await overflow(page)).toEqual([]);
+  await page.getByLabel('Find a contact').fill(`${m}-nobody`);
+  await expect(page.getByText('No matching contacts')).toBeVisible();
+  await page.locator('#contact-filters').getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByLabel('Find a contact')).toHaveValue('');
+  await expect(entry(page, name)).toHaveCount(1);
+  await page.getByLabel('Find a contact').fill(m);
+
+  // Delete both (two-step confirm).
+  for (const n of [name, mentor]) {
+    await entry(page, n).getByRole('button', { name: n, exact: true }).click();
+    d = openDialog(page);
+    await expect(d.getByRole('heading', { level: 2, name: n })).toBeVisible();
+    const fact = (label: string) => d.locator('.person-facts > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
+    await expect(fact('Has spoken for us')).toHaveText(n === mentor ? 'Not yet' : 'Yes');
+    if (n === name) await expect(fact('Last reached out by')).toHaveText(`${user.name} · Oct 30, 2026`);
+    await tab(page, 'Edit');
+    await d.getByRole('button', { name: 'Delete contact' }).click();
+    await d.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
+    await expect(openDialog(page)).toHaveCount(0);
+    await expect(entry(page, n)).toHaveCount(0);
+  }
+
+  expect(errors.filter((e) => !/→ 50[03]$/.test(e))).toEqual([]);
+});
+
+test('contacts: two officers with one first name are told apart by the last one', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-09T18:00:00Z'));
+  await devLogin(page, 'officer');
+  const { user } = await (await page.request.get('/api/me')).json();
+  const [firstName, ...surname] = (user.name as string).split(' ');
+  await page.route('**/api/officers', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const original = data.officers.find((officer: { name: string }) => officer.name === user.name);
+    data.officers.push({ ...original, id: 'duplicate-first-name', name: `${firstName} Example` });
+    await route.fulfill({ response, json: data });
+  });
+  const name = `Same name ${Date.now().toString(36)}`;
+  const { contact } = await (await page.request.post('/api/contacts', { data: { name, type: 'speaker' } })).json();
+  try {
+    const logged = await page.request.post(`/api/contacts/${contact.id}/outreach`, { data: { date: '2026-10-30T10:00:00-07:00', channel: 'linkedin', outcome: 'interested' } });
+    expect(logged.ok()).toBe(true);
+    await page.goto('/contacts');
+    await settle(page);
+    await expect(entry(page, name)).toContainText(`${firstName} ${surname.at(-1)![0]}., Oct 30 · Interested`);
+  } finally {
+    await page.request.delete(`/api/contacts/${contact.id}`);
+  }
+});
+
+test('contacts: the list, the edit form and the outreach form fit in dark', async ({ page }) => {
+  await useTheme(page, 'dark');
+  await devLogin(page, 'officer');
+  const { contact } = await (await page.request.post('/api/contacts', { data: { name: `Dark ${Date.now().toString(36)}`, type: 'both' } })).json();
+  try {
     await page.goto('/contacts');
     await settle(page);
     expect(await overflow(page)).toEqual([]);
-
-    // The required name stays focused until the form can save.
-    await addButton(page).click();
-    let d = openDialog(page);
-    await d.getByRole('button', { name: 'Add contact' }).click();
-    await expect(d.getByLabel('Name')).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(openDialog(page)).toHaveCount(0);
-
-    await addContact(page, { name, org: 'North Shore', type: 'both', topics: `Fundraising, ${m}-topic`, email: `priya.${m}@example.com`, spoken: true });
-    await expect(page.getByRole('status').filter({ hasText: 'Contact added.' })).toBeAttached();
-    d = openDialog(page);
-    await expect(d.locator('[data-person-stats]')).toContainText('Outreach logged');
-    await tab(page, 'Outreach');
-    await expect(d.getByText('No outreach yet.')).toBeVisible();
+    await page.goto(`/contacts?person=${contact.id}`);
     await editContact(page);
-    await d.getByRole('button', { name: /^History with us/ }).click();
-    await expect(d.getByLabel('Has spoken for CSEED before')).toBeChecked();
-    await shot(page, 'detail', info.project.name, theme);
-
-    // Edit with a failing save: the error shows and the draft is kept, then the retry saves it.
-    await d.getByLabel('Role').fill('Partner');
-    await d.getByLabel('General notes').fill('Prefers a small Q&A.');
-    await page.route('**/api/contacts/*', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }) : r.fallback()));
-    await d.getByRole('button', { name: 'Save contact' }).click();
-    await expect(d.getByRole('alert')).toBeVisible();
-    await expect(d.getByLabel('Role')).toHaveValue('Partner');
-    await expect(d.getByLabel('General notes')).toHaveText('Prefers a small Q&A.');
-    await shot(page, 'save-error', info.project.name, theme);
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await d.getByRole('button', { name: 'Save contact' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
-    await expect(d.getByRole('alert')).toHaveCount(0);
-
-    // An unsaved edit survives the nested outreach round trip.
-    await d.getByLabel('Organization').fill('North Shore Ventures');
-
-    // Nested outreach: the contact drawer gives way to the outreach dialog; Escape returns to
-    // the contact with focus on "Log outreach".
-    await d.getByRole('button', { name: 'Log outreach' }).click();
-    d = openDialog(page);
-    await expect(page.locator('dialog[open]')).toHaveCount(1);
-    await expect(d.getByRole('heading', { level: 2, name: 'Log outreach' })).toBeFocused();
-    await expect(d.getByText(name)).toBeVisible();
     expect(await overflow(page)).toEqual([]);
-    await shot(page, 'outreach', info.project.name, theme);
-    await page.keyboard.press('Escape');
-    d = openDialog(page);
-    await expect(d.getByRole('heading', { level: 2, name: 'Edit contact' })).toBeVisible();
-    await expect(d.getByRole('button', { name: 'Log outreach' })).toBeFocused();
-    await expect(d.getByLabel('Organization')).toHaveValue('North Shore Ventures');
-
-    // The Close button does the same. Wait for the outreach heading first so dialog[open] is
-    // not resolved against the parent drawer while it closes.
-    await d.getByRole('button', { name: 'Log outreach' }).click();
+    await openDialog(page).getByRole('button', { name: 'Log outreach' }).click();
     await expect(page.locator('#outreach-title')).toBeFocused();
-    await openDialog(page).getByRole('button', { name: 'Close' }).click();
-    d = openDialog(page);
-    await expect(d.getByRole('heading', { level: 2, name: 'Edit contact' })).toBeVisible();
-    await expect(d.getByRole('button', { name: 'Log outreach' })).toBeFocused();
-
-    // Outreach save fails: the error shows inside the outreach dialog and the note is kept.
-    await d.getByRole('button', { name: 'Log outreach' }).click();
-    d = openDialog(page);
-    await d.getByLabel('When').fill('2026-10-30T10:00');
-    await d.getByLabel('Channel', { exact: true }).selectOption('linkedin');
-    await d.getByLabel('Outcome', { exact: true }).selectOption('interested');
-    await d.getByLabel('Notes').fill('Follow up Nov 5');
-    await page.route('**/api/contacts/*/outreach', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }));
-    await d.getByRole('button', { name: 'Save outreach' }).click();
-    await expect(d.getByRole('alert')).toBeVisible();
-    await expect(d.getByLabel('Notes')).toHaveText('Follow up Nov 5');
-    await expect(d.getByLabel('Channel', { exact: true })).toHaveValue('linkedin');
-    await shot(page, 'outreach-error', info.project.name, theme);
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await d.getByRole('button', { name: 'Save outreach' }).click();
-    d = openDialog(page);
-    await expect(d.getByRole('heading', { level: 2, name: 'Edit contact' })).toBeVisible();
-    await expect(d.getByRole('button', { name: 'Log outreach' })).toBeFocused();
-    await expect(d.getByLabel('Organization')).toHaveValue('North Shore Ventures');
-
-    // An older entry logged later does not replace "Last reached out by".
-    await d.getByRole('button', { name: 'Log outreach' }).click();
-    d = openDialog(page);
-    await d.getByLabel('When').fill('2026-10-01T09:00');
-    await d.getByLabel('Channel', { exact: true }).selectOption('email');
-    await d.getByLabel('Outcome', { exact: true }).selectOption('awaiting_reply');
-    await d.getByRole('button', { name: 'Save outreach' }).click();
-    d = openDialog(page);
-    await d.getByRole('button', { name: 'Save contact' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
-    await escapeSaved(page, '#contact-edit');
-    await expect(d.getByRole('heading', { level: 2, name })).toBeVisible();
-    await tab(page, 'Outreach');
-    await expect(d.locator('.timeline li')).toHaveCount(2);
-    await expect(d.locator('.timeline')).toContainText('LinkedIn · Interested');
-    await shot(page, 'detail-with-outreach', info.project.name, theme);
-    await page.keyboard.press('Escape');
-    await expect(openDialog(page)).toHaveCount(0);
-    await expect(page).toHaveURL(/\/contacts$/);
-    const row = entry(page, name);
-    const expectedName = theme === 'light' ? `${firstName} ${surname.at(-1)![0]}.` : firstName!;
-    if (theme === 'light') await expect(row).toContainText(`${expectedName}, Oct 30 · Interested`);
-    else await expect(row).toContainText(new RegExp(`${expectedName}(?: \\p{L}\\.)?, Oct 30 · Interested`, 'u'));
-    // The cell is short; the full name and the year are in its title.
-    await expect(row.locator(`td[title="${user.name} · Oct 30, 2026 · LinkedIn · Interested"]`)).toBeAttached();
-    await expect(row).toContainText('North Shore Ventures');
-    await expect(row).toContainText('Has spoken'); // ticked, with no past event linked
-
-    // Filters: a mentor with another topic, then type/topic/search narrowing.
-    const mentor = `Sofia ${m}`;
-    await addContact(page, { name: mentor, type: 'mentor', topics: `Climate ${m}` });
-    await page.keyboard.press('Escape');
-    await page.getByLabel('Find a contact').fill(m);
-    await expect(entry(page, name)).toHaveCount(1);
-    await expect(entry(page, mentor)).toHaveCount(1);
-    if (info.project.name === 'phone') await page.getByRole('button', { name: 'Filters', exact: true }).click();
-    await page.getByLabel('Speaking history').selectOption('true');
-    await expect(entry(page, name)).toHaveCount(1);
-    await expect(entry(page, mentor)).toHaveCount(0);
-    await page.getByLabel('Speaking history').selectOption('false');
-    await expect(entry(page, name)).toHaveCount(0);
-    await expect(entry(page, mentor)).toHaveCount(1);
-    await expect(entry(page, mentor)).toContainText('None yet');
-    await page.getByLabel('Speaking history').selectOption('');
-    await page.getByRole('tab', { name: /^Speakers/ }).click();
-    await expect(entry(page, name)).toHaveCount(1); // "both" counts as a speaker
-    await expect(entry(page, mentor)).toHaveCount(0);
-    await page.getByRole('tab', { name: /^Everyone/ }).click();
-    await page.getByLabel('Topic', { exact: true }).selectOption(`Climate ${m}`);
-    await expect(entry(page, name)).toHaveCount(0);
-    await expect(entry(page, mentor)).toHaveCount(1);
     expect(await overflow(page)).toEqual([]);
-    await shot(page, 'filtered', info.project.name, theme);
-    await page.getByLabel('Find a contact').fill(`${m}-nobody`);
-    await expect(page.getByText('No matching contacts')).toBeVisible();
-    await page.locator('#contact-filters').getByRole('button', { name: 'Clear filters' }).click();
-    await expect(page.getByLabel('Find a contact')).toHaveValue('');
-    await expect(entry(page, name)).toHaveCount(1);
-    await page.getByLabel('Find a contact').fill(m);
-    await shot(page, 'list', info.project.name, theme);
+  } finally {
+    await page.request.delete(`/api/contacts/${contact.id}`);
+  }
+});
 
-    // Delete both (two-step confirm).
-    for (const n of [name, mentor]) {
-      await entry(page, n).getByRole('button', { name: n, exact: true }).click();
-      d = openDialog(page);
-      await expect(d.getByRole('heading', { level: 2, name: n })).toBeVisible();
-      const fact = (label: string) => d.locator('.person-facts > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
-      await expect(fact('Has spoken for us')).toHaveText(n === mentor ? 'Not yet' : 'Yes');
-      if (n === name) await expect(fact('Last reached out by')).toHaveText(`${user.name} · Oct 30, 2026`);
-      await tab(page, 'Edit');
-      await d.getByRole('button', { name: 'Delete contact' }).click();
-      await d.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
-      await expect(openDialog(page)).toHaveCount(0);
-      await expect(entry(page, n)).toHaveCount(0);
-    }
-
-    expect(errors.filter((e) => !/→ 50[03]$/.test(e))).toEqual([]);
-  });
-}
-
-test('legacy Speakers deep link redirects to External Contacts', async ({ page }) => {
+test('contacts: Has spoken for CSEED before is saved both ways', async ({ page }) => {
   await devLogin(page, 'officer');
-  const response = await page.request.post('/api/contacts', { data: { name: 'Legacy deep link', type: 'speaker' } });
+  const response = await page.request.post('/api/contacts', { data: { name: 'Has spoken', type: 'speaker' } });
   const { contact } = await response.json();
-  await page.goto(`/speakers?id=${contact.id}`);
-  // The old detail link lands on the person drawer.
-  await expect(page).toHaveURL(`/contacts?tab=speakers&person=${contact.id}`);
-  await expect(page.getByRole('heading', { level: 1, name: 'External Contacts' })).toBeVisible();
+  await page.goto(`/contacts?person=${contact.id}`);
   await editContact(page);
   await history(page);
   await expect(openDialog(page).getByLabel('Has spoken for CSEED before')).not.toBeChecked();
