@@ -433,6 +433,9 @@ func (c *Ctx) matchReviewDecide() error {
 	confirm := decision == "confirm"
 	ctx := c.Context()
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		if confirm {
 			if _, err := c.canIn(w, auth.EditOfficers); err != nil {
 				return err
@@ -468,6 +471,9 @@ func (c *Ctx) eventHoldResolve() error {
 	ctx := c.Context()
 	var result csvImportResult
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		h, err := w.EventHold(ctx, c.R.PathValue("id"))
 		if err != nil {
 			return err

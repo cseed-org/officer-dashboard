@@ -269,6 +269,9 @@ func (c *Ctx) eventCreate() error {
 	id := auth.UUID()
 	var out EventListItem
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		cat, err := loadEventCatalog(ctx, w)
 		if err != nil {
 			return err
@@ -354,6 +357,9 @@ func (c *Ctx) eventUpdate() error {
 	id := c.R.PathValue("id")
 	var out EventListItem
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		e, err := w.EventByID(ctx, id)
 		if err != nil {
 			return err
@@ -482,6 +488,9 @@ func (c *Ctx) eventDelete() error {
 	ctx := c.Context()
 	id := c.R.PathValue("id")
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		e, err := w.EventByID(ctx, id)
 		if err != nil {
 			return err // ErrNotFound answers 404; anything else stays a 500
@@ -633,6 +642,9 @@ func (c *Ctx) eventCoverPut() error {
 	}
 	var out EventListItem
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		e, err := w.EventByID(ctx, id)
 		if err != nil {
 			return err
@@ -674,6 +686,9 @@ func (c *Ctx) eventCoverDelete() error {
 	id := c.R.PathValue("id")
 	var out EventListItem
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		if _, err := w.EventByID(ctx, id); err != nil {
 			return err
 		}
@@ -930,6 +945,9 @@ func (c *Ctx) eventsImport() error {
 	ctx := c.Context()
 	var result csvImportResult
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+		if err := c.officerIn(w); err != nil {
+			return err
+		}
 		var existing *store.Event
 		var answer *store.SameAnswer
 		var qerr error

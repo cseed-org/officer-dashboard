@@ -114,3 +114,37 @@ func TestIngestRefusesAnEventThatIsNoObject(t *testing.T) {
 		}
 	}
 }
+
+// 17c-security-deep-005: an officer deactivated while their request is under way changes nothing.
+func TestOfficerWritesRecheckTheAccountAtCommit(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/events", draftEvent, e.officer())).str("event", "id")
+	contact := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "type": "speaker"}, e.officer())).str("contact", "id")
+	if contact == "" {
+		t.Fatal("no contact id")
+	}
+	cover := formBody{files: []formFile{{"file", "c.png", "image/png", "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 64)}}}
+	guests := formBody{fields: map[string]string{"kind": "luma_guests", "eventId": id}, files: []formFile{{"file", "guests.csv", "text/csv", "Name,Email\nAnn,ann@example.org\n"}}}
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"POST", "/api/events", with(draftEvent, "name", "Late")},
+		{"PATCH", "/api/events/" + id, map[string]any{"name": "Late"}},
+		{"PUT", "/api/events/" + id + "/cover", cover},
+		{"DELETE", "/api/events/" + id + "/cover", nil},
+		{"POST", "/api/events/import", guests},
+		{"DELETE", "/api/events/" + id, nil},
+		{"POST", "/api/people/reviews/nope", map[string]any{"decision": "reject"}},
+		{"POST", "/api/people/holds/nope", map[string]any{"decision": "discard"}},
+		{"POST", "/api/contacts", map[string]any{"name": "Late", "type": "speaker"}},
+		{"PATCH", "/api/contacts/" + contact, map[string]any{"name": "Late"}},
+		{"POST", "/api/contacts/" + contact + "/outreach", map[string]any{"date": "2026-11-01T10:00:00Z", "channel": "email", "outcome": "interested"}},
+		{"DELETE", "/api/contacts/" + contact, nil},
+	} {
+		e.exec(`UPDATE users SET active = 1 WHERE id = 'user-priya'`)
+		officer := e.officer()
+		r := changedAtCommit(t, e, `UPDATE users SET active = 0 WHERE id = 'user-priya'`, func() reply { return e.do(c.method, c.path, c.body, officer) })
+		expectStatus(t, c.method+" "+c.path, r, 403)
+	}
+}
