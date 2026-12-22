@@ -180,24 +180,6 @@ func linkOf(ctx context.Context, q *store.Queries, eventID string) (link, error)
 	return l, err
 }
 
-// NoLuma reports the events that chose No Luma, for the list.
-func (s *Service) NoLuma(ctx context.Context, q *store.Queries) (map[string]bool, error) {
-	rows, err := q.Conn().QueryContext(ctx, `SELECT event_id FROM luma_links WHERE no_luma = 1`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out[id] = true
-	}
-	return out, rows.Err()
-}
-
 // View is the event's Luma block.
 func (s *Service) View(ctx context.Context, q *store.Queries, e *store.Event) (*View, error) {
 	plan, err := s.planOf(ctx, q)
