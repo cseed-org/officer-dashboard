@@ -41,14 +41,12 @@ type mcpTool struct {
 	Name        string          `json:"name"`
 	Title       string          `json:"title"`
 	Description string          `json:"description"`
-	Endpoint    string          `json:"endpoint"`
 	Method      string          `json:"method"`
 	Path        string          `json:"path"`
 	Permission  string          `json:"permission"`
 	QueryKeys   []string        `json:"queryKeys"`
 	FieldKeys   []string        `json:"fieldKeys"`
 	Multipart   string          `json:"multipart"` // "" | "file" | "csv"
-	Response    string          `json:"response"`  // "json" | "text"
 	Annotations json.RawMessage `json:"annotations"`
 	InputSchema json.RawMessage `json:"inputSchema"`
 

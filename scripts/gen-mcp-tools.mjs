@@ -228,7 +228,6 @@ function generate(contracts, z) {
       queryKeys,
       fieldKeys,
       multipart: t.multipart ?? '',
-      response: ep.response === 'csv' ? 'text' : 'json',
       annotations,
       inputSchema: { type: 'object', properties, required, additionalProperties: false },
     });
