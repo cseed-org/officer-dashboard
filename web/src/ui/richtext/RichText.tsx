@@ -57,6 +57,8 @@ export interface RichTextProps {
   handle?: 'drag' | 'menu';
   /** Someone else saved this field, taken here or not: what the form counts as saved changes with it. */
   onAdopt?: (value: string) => void;
+  /** What the record holds, when `value` can be unsaved text from before this editor opened. */
+  base?: string;
 }
 
 /** Where the slash menu sits, relative to the field: below the caret, or above it (`bottom`). */
@@ -106,7 +108,7 @@ export function RichText(props: RichTextProps) {
   const mount = useRef<HTMLDivElement>(null);
   const ed = useRef<RichEditor | null>(null);
   const latest = useRef(value);
-  const baseline = useRef(value);
+  const baseline = useRef(props.base ?? value);
   const conflictRef = useRef<{ name: string; text: string } | null>(null);
   const handledSave = useRef<number>(0);
   const cb = useRef(props.onChange);
@@ -269,10 +271,12 @@ export function RichText(props: RichTextProps) {
   useEffect(() => {
     if (!saved || saved.at === handledSave.current) return;
     handledSave.current = saved.at;
+    // Still open from before this editor did: the form closed and came back.
+    const asked = saved.asks;
     setConflictBoth(null);
     props.onAdopt?.(saved.text);
     if (saved.text === latest.current) baseline.current = saved.text;
-    if (saved.text === baseline.current) return;
+    if (saved.text === baseline.current && (!asked || saved.text === latest.current)) return;
     if (latest.current === baseline.current) {
       // Nothing changed here: take their version, so saving this form keeps it.
       baseline.current = saved.text;
@@ -346,6 +350,8 @@ export function RichText(props: RichTextProps) {
 
   const keepMine = () => {
     const form = root.current?.closest('form');
+    // Answered: only other text asks again, also when this save fails.
+    baseline.current = conflictRef.current?.text ?? baseline.current;
     setConflictBoth(null);
     if (form) form.requestSubmit(submitter.current && form.contains(submitter.current) ? (submitter.current as HTMLButtonElement) : undefined);
   };
@@ -393,9 +399,10 @@ export function RichText(props: RichTextProps) {
                 aria-selected={i === menu.s.index}
                 class="rt-slash-item"
                 data-slash={it.id}
-                onMouseEnter={() => {
+                // Not mouseenter: the menu opening or scrolling under a pointer at rest fires that too.
+                onMouseMove={() => {
                   const v = ed.current?.view;
-                  if (v && mod.current) v.dispatch(v.state.tr.setMeta(mod.current.slashKey, mod.current.pickMeta(i)));
+                  if (i !== menu.s.index && v && mod.current) v.dispatch(v.state.tr.setMeta(mod.current.slashKey, mod.current.pickMeta(i)));
                 }}
                 onClick={() => ed.current?.runSlash(it)}
               >

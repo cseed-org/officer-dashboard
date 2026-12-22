@@ -488,6 +488,27 @@ test.describe('Live client', () => {
       expect(newest()).toBeUndefined();
     });
 
+    test('an open question outlasts their next save and a reconnect; an answered one does not come back', async () => {
+      const reread = async (go: () => void) => {
+        const at = notes.lastSaved()?.at;
+        go();
+        await expect.poll(() => notes.lastSaved()?.at).not.toBe(at);
+      };
+      await reread(() => heard('ada', true));
+      const asks = { name: 'ada', text: 'v1' };
+      notes.lastSaved()!.asks = asks; // as the editor does
+      await reread(() => heard('ada', true));
+      expect(notes.lastSaved()).toMatchObject({ text: 'v1', asks });
+      await reread(() => {
+        client['drop']();
+        client.handle('hello', { conn: 'c2', user: { id: 'me', name: 'Me', avatarUrl: null } });
+      });
+      expect(notes.lastSaved()).toMatchObject({ text: 'v1', asks });
+      notes.lastSaved()!.asks = null;
+      await reread(() => heard('ada', true));
+      expect(notes.lastSaved()?.asks).toBeFalsy();
+    });
+
     test('a save answered after the record was left reads nothing', async () => {
       off();
       notes.saved('v2');

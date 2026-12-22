@@ -5,12 +5,12 @@ import { devSignIn, openDialog, watchErrors } from './helpers';
  * The Notion-style editor in a real browser, and live typing between two officers in two
  * browser contexts: an event description and a contact's notes. See docs/live-typing.md.
  */
-test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'Two browser contexts, once, at desktop size.'));
+test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop' && !info.tags.includes(`@${info.project.name}`), 'Two browser contexts, once, at desktop size.'));
 
 const tag = () => Date.now().toString(36);
 
 async function officer(browser: Browser, as: 'coordinator' | 'officer') {
-  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
   const page = await ctx.newPage();
   await devSignIn(page, { as });
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
@@ -435,6 +435,58 @@ for (const [newest, then] of [['yours', ''], ['theirs', ''], ['theirs', 'yours k
     }
   });
 
+for (const when of ['before', 'during', 'before and during', 'before and after'] as const)
+  test(`notes typed before Log outreach stay, and ask about a save made ${when} it`, async ({ browser }) => {
+    const a = await officer(browser, 'coordinator');
+    const b = await officer(browser, 'officer');
+    const c = await newContact(a.page);
+    try {
+      await a.page.goto(`/contacts?person=${c.id}`);
+      await openContactEditor(a.page);
+      const edit = a.page.locator('#contact-edit');
+      const notes = editorIn(edit, 'General notes');
+      await notes.fill('Typed, not saved');
+      const theirs = async () => {
+        await b.page.goto(`/contacts?person=${c.id}`);
+        await openContactEditor(b.page);
+        await editorIn(openDialog(b.page), 'General notes').fill('Saved meanwhile');
+        await save();
+      };
+      const save = async () => {
+        const read = a.page.waitForResponse((r) => r.url().endsWith(`/api/contacts/${c.id}`) && r.request().method() === 'GET');
+        await openDialog(b.page).getByRole('button', { name: 'Save contact' }).click();
+        await (await read).finished();
+        await a.page.waitForTimeout(200); // for what A's page makes of it
+      };
+      const again = async () => {
+        await openDialog(b.page).getByLabel('Organization').fill('Another field');
+        await save();
+      };
+      if (when !== 'during') {
+        await theirs();
+        await expect(edit).toContainText('saved a newer version while you were editing');
+      }
+      await edit.getByRole('button', { name: 'Log outreach' }).click();
+      if (when === 'during') await theirs();
+      if (when === 'before and during') await again();
+      await a.page.locator('#outreach').getByRole('button', { name: 'Cancel' }).click();
+
+      await expect(edit).toContainText('saved a newer version while you were editing');
+      if (when === 'before and after') {
+        await again();
+        await expect(edit).toContainText('saved a newer version while you were editing');
+      }
+      await expect(notes).toHaveText('Typed, not saved');
+      await edit.getByRole('button', { name: 'Save contact' }).click();
+      await edit.getByRole('button', { name: 'Keep yours' }).click();
+      await expect.poll(async () => (await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.notes).toBe('Typed, not saved');
+    } finally {
+      await a.page.request.delete(`/api/contacts/${c.id}`);
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
 test('a failed save tells no one; a peer takes the text only once the write succeeds', async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');
@@ -518,7 +570,7 @@ test('create-only fields show who is typing, but saving one never asks or replac
   }
 });
 
-test('near the bottom of the screen the slash menu opens above the caret, fits, and keeps the pick in view', async ({ browser }) => {
+test('near the bottom of the screen the slash menu opens above the caret, fits, and keeps the pick in view', { tag: '@phone' }, async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const ev = await newEvent(a.page);
   try {

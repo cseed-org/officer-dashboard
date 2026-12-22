@@ -170,7 +170,7 @@ function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () => void 
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setError(null), [c]);
   return (
-    <Drawer open={!!c} onClose={onClose} id="confirm" kind="dialog" title={c?.title ?? 'Confirm change'}>
+    <Drawer open={!!c} onClose={onClose} id="confirm" kind="dialog" dismissible={!busy} title={c?.title ?? 'Confirm change'}>
       {c && (
         <div class="stack">
           <p>{c.body}</p>
@@ -199,7 +199,7 @@ function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () => void 
             >
               {c.go}
             </button>
-            <button class="btn" onClick={onClose}>
+            <button class="btn" disabled={busy} onClick={onClose}>
               Cancel
             </button>
           </div>
@@ -1088,7 +1088,7 @@ function OfficerDrawer({
     setBusy(true);
     setNote(null);
     try {
-      await api('officerUpdate', { params: { id: o.id }, body: { ...(teamsChanged ? { subteamIds: team } : {}), title: title.trim() || null, ...(term.trim() !== (o.startTerm ?? '') ? { startTerm: term.trim() || null } : {}) } });
+      await api('officerUpdate', { params: { id: o.id }, body: { ...(teamsChanged ? { subteamIds: team } : {}), ...(title.trim() !== (o.title ?? '') ? { title: title.trim() || null } : {}), ...(term.trim() !== (o.startTerm ?? '') ? { startTerm: term.trim() || null } : {}) } });
       setSavedRole(typedRole);
       setNote({ ok: true, text: 'Saved ✓' });
       onChanged();
