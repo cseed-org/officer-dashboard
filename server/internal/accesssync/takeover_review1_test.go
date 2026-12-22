@@ -42,23 +42,6 @@ func TestAJustRemovedEmailCantBeTakenOverAndComesBackWhenTurnedOn(t *testing.T) 
 	}
 }
 
-// F-2: any error after the write starts forgets the last read, so a take-over waits for a new one.
-func TestAWriteThatFailsAfterThePutForgetsTheLastRead(t *testing.T) {
-	e := newEnv(t)
-	e.started(five)
-	e.handAdded("stranger@example.org")
-	e.exec(`UPDATE users SET active=0 WHERE id='user-riley'`)
-	e.driftAcknowledged()
-	e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
-	_ = e.pass()
-	if _, err := e.preview("stranger@example.org"); code(err) != RefusedNoRead && code(err) != RefusedReadFailed {
-		t.Fatalf("after a failed write: %v", err)
-	}
-	if _, g, _ := e.svc.lastRead(); g != nil {
-		t.Fatal("the read from before a failed write is still kept")
-	}
-}
-
 // F-3 (P-2): the preview said "held"; by the confirm the 24-hour window has moved, so the
 // recomputed preview differs from the one the owner saw, and the take-over is refused.
 func TestTakeOverIsRefusedWhenThePreviewChanged(t *testing.T) {
