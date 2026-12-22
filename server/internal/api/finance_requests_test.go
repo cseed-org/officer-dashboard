@@ -94,6 +94,15 @@ func TestBudgetSaveRefusesAnOlderCopy(t *testing.T) {
 	if empty == "" || empty == opened {
 		t.Errorf("empty year's version %q", empty)
 	}
+	next := map[string]any{"fiscalYear": 2030, "lines": []any{map[string]any{"accountId": "acct-5100", "fundId": nil, "amountCents": 400}}}
+	expectStatus(t, "first budget of a year without a version", e.do("PUT", "/api/finance/budgets", next, a), 400)
+	if n := e.scalar(`SELECT count(*) FROM budgets WHERE fiscal_year = 2030`); n != int64(0) {
+		t.Errorf("%v lines stored without a version", n)
+	}
+	next["version"] = empty
+	if made := e.mustOK(e.do("PUT", "/api/finance/budgets", next, a)); len(made.list("lines")) != 1 || made.num("lines", 0, "amountCents") != 400 {
+		t.Errorf("first budget of a year: %s", made.Raw)
+	}
 }
 
 // 05-finance-013: only a missing row is a 404; a failing database is a logged 500.
