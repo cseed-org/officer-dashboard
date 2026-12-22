@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 
@@ -116,21 +117,15 @@ func (f RequestFilter) where(withStatus bool) (string, []any) {
 // RequestCounts counts requests per status over the filter, ignoring status, order and cursor.
 func (q *Queries) RequestCounts(ctx context.Context, f RequestFilter) (map[string]int, error) {
 	where, args := f.where(false)
-	rows, err := q.q.QueryContext(ctx, `SELECT status, count(*) FROM purchase_requests`+where+` GROUP BY status`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]int{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT status, count(*) FROM purchase_requests`+where+` GROUP BY status`, args...)).each(func(rows *sql.Rows) error {
 		var s string
 		var n int
-		if err := rows.Scan(&s, &n); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&s, &n)
 		out[s] = n
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // Requests lists requests newest first, or soonest deadline first with ByDeadline.
@@ -158,20 +153,16 @@ func (q *Queries) RequestsByEvent(ctx context.Context, eventID string) ([]Reques
 }
 
 func (q *Queries) requests(ctx context.Context, query string, args ...any) ([]Request, error) {
-	rows, err := q.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []Request
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
 		r, err := scanRequest(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *r)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // RequestByID returns ErrNotFound for an unknown id.
@@ -312,20 +303,16 @@ func (q *Queries) AttachmentsByIDs(ctx context.Context, ids []string) ([]Attachm
 }
 
 func (q *Queries) attachments(ctx context.Context, query string, args ...any) ([]Attachment, error) {
-	rows, err := q.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []Attachment
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
 		a, err := scanAttachment(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *a)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // LinkAttachments ties receipts to the journal entry that posted them.
@@ -419,20 +406,16 @@ func (q *Queries) JobsByStatus(ctx context.Context, status, excludeRequester str
 	if status == "queued" {
 		where += ` AND request_id IN (SELECT id FROM purchase_requests WHERE status = 'approved')`
 	}
-	rows, err := q.q.QueryContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs`+where+` ORDER BY created_at, rowid`, status, excludeRequester)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []Job
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs`+where+` ORDER BY created_at, rowid`, status, excludeRequester)).each(func(rows *sql.Rows) error {
 		j, err := scanJob(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *j)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // JobByID returns ErrNotFound for an unknown id.
