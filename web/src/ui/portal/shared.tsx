@@ -11,7 +11,7 @@ import { kindLabel, trackShort, VISIBILITY_LABEL } from "../views/buildspace/mod
 import { TRACK_HUE } from "../views/buildspace/Cards";
 import { RichTextView } from "../richtext/RichTextView";
 
-export type WeekStatus = "done" | "awaiting" | "past-due" | "not-joined";
+type WeekStatus = "done" | "awaiting" | "past-due" | "not-joined";
 
 export const WEEK: Record<WeekStatus, { label: (s: BuildspaceSchedule) => string; hue: Hue }> = {
   done: { label: () => "Checked in this week", hue: "green" },
@@ -125,5 +125,3 @@ export function Card({ title, actions, children, id, data }: { title: ComponentC
     </section>
   );
 }
-
-export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;

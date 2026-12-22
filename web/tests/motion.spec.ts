@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, settle } from './helpers';
+import { devLogin, devSession, settle } from './helpers';
 
 // Motion checks cover returning users; tutorial behavior is exercised in home-grid.spec.
 test.beforeEach(async ({ page }) => {
-  await page.request.post('/auth/dev', { form: { as: 'coordinator', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+  await devSession(page, 'coordinator');
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
 });
 

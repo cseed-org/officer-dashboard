@@ -5,7 +5,7 @@ import { api } from '../../../lib/api/client';
 import { applyTimezone, timezoneSnapshot } from '../../../lib/timezone';
 import { useUnsavedEdits } from '../../../lib/unsaved';
 import { Icon } from '../../components/Icon';
-import { useFlip } from '../../components/motion';
+import { reducedMotion, useFlip } from '../../components/motion';
 import { Loading } from '../../components/states';
 import { addSlot, blocks, fitsAt, gridColumns, migrateLayout, moveInOrder, pack, settle, sizeLabel, sizeName, snappedSize, trackAt, type GridCell, type Pin, type Placement } from './layout';
 import { defaultWidgetLayout, widgetDef, widgetRegistry, type BlockSize } from '../registry';
@@ -103,7 +103,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   useLayoutEffect(() => {
     const previous = lastTarget.current;
     lastTarget.current = targetKey;
-    if (!previous || !targetKey || previous === targetKey || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!previous || !targetKey || previous === targetKey || reducedMotion()) return;
     grid.current?.querySelector('li.is-placeholder')?.animate(
       [{ transform: 'scale(.94)', opacity: 0.35 }, { transform: 'scale(1)', opacity: 1 }],
       { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)', pseudoElement: '::after' });
@@ -114,7 +114,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     const from = settleFrom.current;
     if (!from || drag) return;
     settleFrom.current = null;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reducedMotion()) return;
     const el = grid.current?.querySelector<HTMLElement>(`[data-widget="${CSS.escape(from.id)}"]`);
     if (!el) return;
     const to = el.getBoundingClientRect();
@@ -346,7 +346,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   }
   function remove(id: string, i: number) {
     const el = grid.current?.querySelector<HTMLElement>(`[data-widget="${CSS.escape(id)}"]`);
-    if (el && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (el && !reducedMotion()) {
       const ghost = el.cloneNode(true) as HTMLElement;
       const rect = el.getBoundingClientRect();
       ghost.removeAttribute('data-widget'); ghost.setAttribute('aria-hidden', 'true'); ghost.inert = true;

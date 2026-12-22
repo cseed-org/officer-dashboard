@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { DESIGN_STAGES, type CurrentUser, type DesignNeed, type DesignRequestItem, type DesignRequestsListResponse, type DesignUpcomingEvent } from '../../../lib/contracts';
-import { byDue, firstName, INDICATOR_LABEL, indicatorDetail, myWork, railSummary, TYPE_LABEL } from '../../../lib/design';
-import { fmtShort, fmtWeekday, plural } from '../../../lib/format';
+import { byDue, INDICATOR_LABEL, indicatorDetail, myWork, railSummary, TYPE_LABEL } from '../../../lib/design';
+import { firstName, fmtShort, fmtWeekday, plural } from '../../../lib/format';
 import { href } from '../../../lib/routes';
 import { Icon } from '../../components/Icon';
 import { type Column, DataTable } from '../../components/kit';

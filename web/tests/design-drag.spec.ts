@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { create, lane, remove } from './design-helpers';
+import { expect, test } from '@playwright/test';
+import { create, lane, remove, stage } from './design-helpers';
 import { devSignIn, ownerLoginAvailable, settle } from './helpers';
 
 /**
@@ -8,9 +8,6 @@ import { devSignIn, ownerLoginAvailable, settle } from './helpers';
  * tiles above the board, a card low in a busy column was dragged sideways into empty space
  * below (or, once scrolled, entirely below) the short target column, so the drop did nothing.
  */
-const serverStage = async (page: Page, id: string) =>
-  (await (await page.request.get(`/api/design-requests/${id}`)).json()).request.stage as string;
-
 test('dragging a design card straight across into another stage moves it on the server', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'a mouse drag; touch and keyboard moves are covered in design-actions.spec.ts');
   await devSignIn(page, { user: 'user-riley' }, '/design');
@@ -25,7 +22,7 @@ test('dragging a design card straight across into another stage moves it on the 
     await card.scrollIntoViewIfNeeded();
     const id = (await card.getAttribute('data-request'))!;
     // A new request sits in To do; Doing is the lane to its right and sets In progress.
-    expect(await serverStage(page, id)).toBe('new');
+    expect(await stage(page, id)).toBe('new');
     const target = 'in-progress';
     const from = (await card.locator('.kanban-card-meta').boundingBox())!;
     const column = page.locator('.lane[data-lane="doing"]');
@@ -37,11 +34,11 @@ test('dragging a design card straight across into another stage moves it on the 
     await page.mouse.move(col.x + col.width / 2, from.y + from.height / 2, { steps: 16 });
     await page.mouse.up();
     expect((await moved).ok()).toBe(true);
-    await expect.poll(() => serverStage(page, id)).toBe(target);
+    await expect.poll(() => stage(page, id)).toBe(target);
     await expect(column.locator(`[data-request="${id}"]`)).toBeVisible();
   } finally {
     for (const id of ids) {
-      if (await serverStage(page, id) !== 'new') {
+      if (await stage(page, id) !== 'new') {
         await page.request.post(`/api/design-requests/${id}/move`, { data: { stage: 'new' } });
       }
       await remove(page, id);
@@ -87,7 +84,7 @@ test('at 820 and 1280 all four lanes are on screen and a mouse drag into Done wo
     await page.mouse.move(done.x + done.width / 2, done.y + 120, { steps: 20 });
     await page.mouse.up();
     expect((await moved).ok()).toBe(true);
-    await expect.poll(() => serverStage(page, id)).toBe('delivered');
+    await expect.poll(() => stage(page, id)).toBe('delivered');
     await expect(lane(page, 'done').locator(`[data-request="${id}"]`)).toBeVisible();
   } finally {
     await remove(page, id);

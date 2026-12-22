@@ -314,7 +314,7 @@ test('add account over an expired invite says where the carried-over email came 
   await settle(page);
   await page.locator('[data-admin-create]').click();
   const d = page.locator('#add-officer[open]');
-  await d.getByLabel('Discord user id').fill(`9${Date.now()}${Math.floor(1000 + Math.random() * 9000)}`);
+  await d.getByLabel('Discord user id').fill(discordId());
   await d.getByLabel('Name', { exact: true }).fill(`Carried ${stamp()}`);
   await d.locator('#au-subteam').getByLabel('Events', { exact: true }).check();
   await d.getByRole('button', { name: 'add officer' }).click();

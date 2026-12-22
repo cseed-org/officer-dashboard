@@ -2,10 +2,10 @@
  * Launchpad cohorts, portal accounts and lifecycle helpers shared by the officer page
  * (docs/launchpad-cohorts.md). Pure functions only: the parser is unit-testable.
  */
-import type { CurrentUser, LaunchpadAccount } from "../../../lib/contracts";
+import type { LaunchpadAccount } from "../../../lib/contracts";
 import type { Hue } from "../../../lib/colors";
 
-export type ParsedInvite = {
+type ParsedInvite = {
   line: number;
   raw: string;
   email: string;

@@ -117,6 +117,8 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     const id = new URL(page.url()).searchParams.get('edit')!;
     const saved = await page.request.get(`/api/events/${id}`).then((r) => r.json());
     expect(saved.event.luma).toMatchObject({ plan: 'free', noLuma: true });
+    // The open editor joins the event's live typing: with the event gone, that is a 404.
+    await page.goto('about:blank');
     await page.request.delete(`/api/events/${id}`);
 
     const plusSettings = await setPlan(page, 'plus');

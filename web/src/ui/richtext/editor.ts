@@ -13,7 +13,7 @@ import { Decoration, DecorationSet, EditorView, type NodeView } from 'prosemirro
 import { isEmptyDoc, parseMarkdown, safeHref, schema, toMarkdown } from './markdown';
 import { deleteLine, duplicateLine, lineCount, lineHandle, lineKeys, stepLine, turnLine, type LineTarget } from './lines';
 import { SHORTCUTS } from './shortcuts';
-import { runSlash, SLASH_ITEMS, slashKey, slashPlugin, type SlashItem } from './slash';
+import { runSlash, SLASH_ITEMS, slashPlugin, type SlashItem } from './slash';
 
 export { pickMeta, slashKey } from './slash';
 export type { SlashItem, SlashState } from './slash';
@@ -22,7 +22,7 @@ export type { LineTarget } from './lines';
 const n = schema.nodes;
 const m = schema.marks;
 
-export interface EditorOptions {
+interface EditorOptions {
   value: string;
   placeholder: string;
   attributes: Record<string, string>;

@@ -24,7 +24,7 @@ import { can, type CurrentUser } from '../../lib/session';
 import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
 import { currentParams, setParams, useSearch } from '../../lib/nav';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, useCopied, usePersonParam, type PersonTab } from '../components/PersonDrawer';
-import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from '../components/PeopleTable';
+import { ContactLinks, PeopleChip, PersonCell, sortBy, sortHeaders, type Sort } from '../components/PeopleTable';
 import { fmtDate, fmtDateTime, fmtShort, safeUrl } from '../../lib/format';
 import { isEmail } from '../../lib/profileRules';
 import { EmailInUse } from '../components/EmailInUse';
@@ -203,12 +203,12 @@ function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () => void 
 
 // ─────────────────────────── invite dialog ───────────────────────────
 
-function DMStatus({ dm, at }: { dm: DMResult; at?: string | null }) {
+function DMStatus({ dm }: { dm: DMResult }) {
   if (dm.status === 'sent')
     return (
       <div class="invite-status invite-status--sent" role="status" data-dm-status="sent">
         <span class="invite-status-text">DM sent ✓</span>
-        <time dateTime={dm.sentAt ?? at ?? undefined}>{fmtDateTime(dm.sentAt ?? at ?? null)}</time>
+        <time dateTime={dm.sentAt ?? undefined}>{fmtDateTime(dm.sentAt)}</time>
       </div>
     );
   if (dm.status === 'skipped') return null;
@@ -1620,12 +1620,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
     setQ('');
     setTeam('');
   };
-  const sortHeader = (key: OfficerSort, title: string) => ({
-    sortDirection: sort?.key === key ? (sort.dir === 'asc' ? 'ascending' as const : 'descending' as const) : 'none' as const,
-    label: <button type="button" class="people-sort" data-dir={sort?.key === key ? sort.dir : undefined} onClick={() => setSort(nextSort(sort, key))}>
-      {title}<Icon name={sort?.key === key ? 'chevron-down' : 'chevrons-up-down'} size={12} />
-    </button>,
-  });
+  const sortHeader = sortHeaders(sort, setSort);
   const columns: Column<Officer>[] = [
     { key: 'name', ...sortHeader('name', 'Name'), width: '22%', primary: true, title: displayName, render: (o) => (
       <span class="tidy-person-name">

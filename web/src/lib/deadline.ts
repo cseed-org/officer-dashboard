@@ -1,5 +1,5 @@
 import type { PurchaseStatus } from './domain';
-import { pacificToday } from './calendar';
+import { diffDays, pacificToday } from './calendar';
 
 /**
  * Purchase "needed by" deadlines are date-only (YYYY-MM-DD). They are compared with
@@ -9,17 +9,12 @@ import { pacificToday } from './calendar';
 /** Statuses whose deadline still matters: the purchase hasn't happened or been stopped. */
 export const DEADLINE_OPEN: readonly PurchaseStatus[] = ['draft', 'submitted', 'approved', 'fulfilling'];
 /** A deadline this many days away (or fewer) counts as "due soon". */
-export const DUE_SOON_DAYS = 7;
-
-const dayIndex = (date: string) => {
-  const [y, m, d] = date.split('-').map(Number);
-  return Date.UTC(y!, m! - 1, d!) / 86_400_000;
-};
+const DUE_SOON_DAYS = 7;
 
 /** Whole calendar days from `today` to `date`; negative when overdue. */
-export const daysUntil = (date: string, today = pacificToday()) => dayIndex(date) - dayIndex(today);
+export const daysUntil = (date: string, today = pacificToday()) => diffDays(today, date);
 
-export type DueTone = 'overdue' | 'today' | 'soon' | 'later';
+type DueTone = 'overdue' | 'today' | 'soon' | 'later';
 
 export function dueState(date: string, today = pacificToday()): { days: number; tone: DueTone; label: string } {
   const days = daysUntil(date, today);

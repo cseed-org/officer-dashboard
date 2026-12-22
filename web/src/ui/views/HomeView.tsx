@@ -9,6 +9,7 @@ import { localDay, pickGreeting, readState, writeState } from './home/greeting';
 import { useEffect, useRef } from 'preact/hooks';
 import type { CurrentUser } from '../../lib/contracts';
 import { useApi } from '../../lib/api/useApi';
+import { reducedMotion } from '../components/motion';
 import { Loading } from '../components/states';
 import WidgetGrid from '../widgets/grid/WidgetGrid';
 import { widgetDef } from '../widgets/registry';
@@ -36,7 +37,7 @@ export default function HomeView({ me }: { me: CurrentUser }) {
     const beforeHeight = header?.getBoundingClientRect().height;
     heading.replaceChildren(old, next);
     // Animate layout only for a greeting. Returning visits keep main's original spacing.
-    if (header && beforeHeight !== undefined && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (header && beforeHeight !== undefined && !reducedMotion()) {
       const afterHeight = header.getBoundingClientRect().height;
       const css = getComputedStyle(header);
       header.animate([{ height: `${beforeHeight}px` }, { height: `${afterHeight}px` }], {

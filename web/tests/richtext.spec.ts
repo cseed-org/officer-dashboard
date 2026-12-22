@@ -291,31 +291,39 @@ test.describe('Live client', () => {
     for (const name of ['document', 'window']) Reflect.deleteProperty(globalThis, name);
   });
 
+  const realFetch = globalThis.fetch;
+  const enc = new TextEncoder();
+  const hello = (conn: string) => enc.encode(`event: hello\ndata: {"conn":"${conn}","user":{"id":"me","name":"Me","avatarUrl":null}}\n\n`);
+  /** A live server in place of fetch: it accepts every POST and opens a silent stream, unless told otherwise. Each test puts `realFetch` back. */
+  function fakeLiveServer(answer: {
+    post?: (op: Record<string, unknown>, init: RequestInit) => Response | void | Promise<Response>;
+    read?: (url: string) => Promise<Response> | undefined;
+    stream?: (c: ReadableStreamDefaultController<Uint8Array>, init?: RequestInit) => void;
+  }) {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return (await answer.post?.(JSON.parse(String(init.body)), init)) ?? new Response(null, { status: 204 });
+      return answer.read?.(url) ?? new Response(new ReadableStream<Uint8Array>({ start: (c) => answer.stream?.(c, init) }), { headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+  }
+
   test('reconnects after the stream drops, rejoins, and resends its open draft', async () => {
     const posts: Record<string, unknown>[] = [];
     let streams = 0;
     let held = 'final'; // what the record holds
-    const enc = new TextEncoder();
     const ends: (() => void)[] = [];
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      if (url === '/api/events/1') return Response.json({ event: { id: '1', description: held } });
-      if (init?.method === 'POST') {
-        const op = JSON.parse(String(init.body));
+    fakeLiveServer({
+      read: (url) => (url === '/api/events/1' ? Promise.resolve(Response.json({ event: { id: '1', description: held } })) : undefined),
+      post: (op) => {
         posts.push(op);
         if (op.conn === 'c2' && op.op === 'join') throw new TypeError('Connection lost');
-        return new Response(null, { status: 204 });
-      }
-      const n = ++streams;
-      const body = new ReadableStream<Uint8Array>({
-        start(c) {
-          c.enqueue(enc.encode(`retry: 3000\nevent: hello\ndata: {"conn":"c${n}","user":{"id":"me","name":"Me","avatarUrl":null}}\n\n`));
-          ends.push(() => c.close());
-          init?.signal?.addEventListener('abort', () => c.error(init.signal?.reason));
-        },
-      });
-      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
-    }) as typeof fetch;
+      },
+      stream: (c, init) => {
+        c.enqueue(enc.encode('retry: 3000\n'));
+        c.enqueue(hello(`c${++streams}`));
+        ends.push(() => c.close());
+        init?.signal?.addEventListener('abort', () => c.error(init.signal?.reason));
+      },
+    });
     try {
       const client = new __test.LiveClient('/test/live');
       const seen: number[] = [];
@@ -350,20 +358,7 @@ test.describe('Live client', () => {
 
   test('a field tells peers it saved only when its form says so, and create-only fields never do', async () => {
     const posts: Record<string, unknown>[] = [];
-    const enc = new TextEncoder();
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') {
-        posts.push(JSON.parse(String(init.body)));
-        return new Response(null, { status: 204 });
-      }
-      const body = new ReadableStream<Uint8Array>({
-        start(c) {
-          c.enqueue(enc.encode(`event: hello\ndata: {"conn":"c1","user":{"id":"me","name":"Me","avatarUrl":null}}\n\n`));
-        },
-      });
-      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
-    }) as typeof fetch;
+    fakeLiveServer({ post: (op) => void posts.push(op), stream: (c) => c.enqueue(hello('c1')) });
     try {
       const client = new __test.LiveClient('/test/live');
       const notes = __test.presenceOn(client, 'contact:1', 'notes', {});
@@ -404,7 +399,6 @@ test.describe('Live client', () => {
   });
 
   test.describe('after a save, the record tells which text is newest', () => {
-    const realFetch = globalThis.fetch;
     let client: InstanceType<typeof __test.LiveClient>;
     let notes: ReturnType<typeof __test.presenceOn>;
     let off: () => void;
@@ -421,15 +415,14 @@ test.describe('Live client', () => {
 
     test.beforeEach(() => {
       [record, reads, gate, status, cut] = ['v1', 0, undefined, 200, false];
-      globalThis.fetch = (async (url: string, init?: RequestInit) => {
-        if (init?.method === 'POST') return new Response(null, { status: 204 });
-        if (url !== '/api/contacts/1') return new Response(new ReadableStream(), { headers: { 'Content-Type': 'text/event-stream' } });
+      const contact = async () => {
         reads++;
         if (cut) return new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) }), { headers: { 'Content-Type': 'application/json' } });
         const answer = Response.json({ contact: { id: '1', notes: record } }, { status });
         await gate;
         return answer;
-      }) as typeof fetch;
+      };
+      fakeLiveServer({ read: (url) => (url === '/api/contacts/1' ? contact() : undefined) });
       client = new __test.LiveClient('/test/live');
       notes = __test.presenceOn(client, 'contact:1', 'notes', {});
       // The contact page keeps the record followed while its editor opens and closes.
@@ -568,19 +561,16 @@ test.describe('Live client', () => {
   test('a stalled draft times out and queued saves, refocus and leave still run', async () => {
     const posts: Record<string, unknown>[] = [];
     let aborted = false;
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = async (_url, init) => {
-      if (init?.method !== 'POST') return new Response(new ReadableStream(), { headers: { 'Content-Type': 'text/event-stream' } });
-      const op = JSON.parse(String(init.body));
-      posts.push(op);
-      if (op.text === 'stalled') {
+    fakeLiveServer({
+      post: (op, init) => {
+        posts.push(op);
+        if (op.text !== 'stalled') return;
         return new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => {
           aborted = true;
           reject(init.signal?.reason);
         }));
-      }
-      return new Response(null, { status: 204 });
-    };
+      },
+    });
     const client = new __test.LiveClient('/test/live');
     const field = __test.presenceOn(client, 'event:1', 'description', {});
     const off = field.subscribe(() => {});
@@ -608,7 +598,6 @@ test.describe('Live client', () => {
 
   test('stays off when the server has live typing turned off', async () => {
     let calls = 0;
-    const realFetch = globalThis.fetch;
     globalThis.fetch = (async () => {
       calls++;
       return new Response('{}', { status: 404 });

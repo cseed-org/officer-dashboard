@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { devLoginSkipTour, overflow, settle, useTheme } from './helpers';
+import { devLoginSkipTour, discordId, overflow, settle, useTheme } from './helpers';
 
 async function check(page: Page, scope: Locator) {
   await expect(scope).toBeVisible();
@@ -60,7 +60,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.locator('[data-open-invite]').click();
     const invite = page.locator('[data-invite-form]');
     await check(page, invite); // a Tidy form
-    const id = `9${Date.now()}${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`;
+    const id = discordId();
     await invite.locator('#inv-name').fill('Layout review');
     await invite.locator('#inv-discord').fill(id);
     await invite.locator('[data-invite-school-email]').fill(`layout.${id}@example.org`);

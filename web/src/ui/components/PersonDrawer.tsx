@@ -18,6 +18,7 @@ import type { PersonActivityItem } from '../../lib/contracts';
 import { Drawer, DrawerPageButtons, DrawerViewButtons, useDrawerForm } from './Drawer';
 import { Icon, type IconName } from './Icon';
 import { Tabs } from './kit';
+import { reducedMotion } from './motion';
 import { Avatar, RowMenu, type MenuItem } from './people';
 import { TimezonePendingNotice } from './TimezonePendingNotice';
 import '../../styles/people.css';
@@ -53,7 +54,7 @@ export function usePersonParam(legacy?: string) {
   return { personId, open, close };
 }
 
-export interface PersonAction {
+interface PersonAction {
   label: string;
   icon?: IconName;
   href?: string;
@@ -67,7 +68,7 @@ export interface PersonAction {
   data?: string;
 }
 
-export interface PersonStat {
+interface PersonStat {
   label: string;
   value: ComponentChildren;
 }
@@ -132,8 +133,8 @@ const itemText = (i: PersonActivityItem) =>
       : `Purchase request · ${label(i.status)}`;
 
 /** Recent activity as a dotted timeline of links. */
-export function ActivityList({ items, empty = 'No recent activity.' }: { items: PersonActivityItem[]; empty?: string }) {
-  if (!items.length) return <p class="muted">{empty}</p>;
+export function ActivityList({ items }: { items: PersonActivityItem[] }) {
+  if (!items.length) return <p class="muted">No recent activity.</p>;
   return (
     <ul class="person-timeline" data-person-activity>
       {items.map((i) => (
@@ -196,8 +197,7 @@ export function DrawerTabs<K extends string>({ id, name, tabs, active, onChange 
   const page = (dir: 1 | -1) => {
     const el = strip();
     if (!el) return;
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollBy({ left: dir * el.clientWidth * 0.7, behavior: reduce ? 'auto' : 'smooth' });
+    el.scrollBy({ left: dir * el.clientWidth * 0.7, behavior: reducedMotion() ? 'auto' : 'smooth' });
   };
   return (
     <div class="person-tabs" ref={wrap} data-scroll-start={edges.start || undefined} data-scroll-end={edges.end || undefined}>

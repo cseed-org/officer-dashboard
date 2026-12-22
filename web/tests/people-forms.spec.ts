@@ -494,7 +494,7 @@ test('a former officer’s sign-in column says access ended, not a warning chip'
 
 test('editing an invite asks before closing, and only when something changed', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const digits = `9${Date.now()}${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`;
+  const digits = discordId();
   const made = await page.request.post('/api/invites', { data: { name: 'Edited Invite', discordId: digits, schoolEmail: `edit.${digits}@example.org`, subteamIds: ['team-events'], method: 'link' } });
   expect(made.ok()).toBe(true);
   await page.goto('/officers?tab=invites');
@@ -528,7 +528,7 @@ test('editing an invite asks before closing, and only when something changed', a
 
 test('after a search result and Keep editing, typing goes on where it was', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const digits = `9${Date.now()}${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`;
+  const digits = discordId();
   const made = await page.request.post('/api/invites', { data: { name: 'Typed Invite', discordId: digits, schoolEmail: `typed.${digits}@example.org`, subteamIds: ['team-events'], method: 'link' } });
   expect(made.ok()).toBe(true);
   const other = await makeContact(page, unique('Other'));

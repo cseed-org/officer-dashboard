@@ -10,8 +10,8 @@ import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../../lib/recor
 import { useUnsavedEdits } from '../../lib/unsaved';
 
 /** Side panels: drag or arrow-key width, from 380px to 85% of the window. Past that a record opens as a page. */
-export const DRAWER_MIN = 380;
-export const DRAWER_MAX = 0.85;
+const DRAWER_MIN = 380;
+const DRAWER_MAX = 0.85;
 const widthKey = (id: string) => `cseed-drawer-w:${id}`;
 const maxWidth = () => Math.round(innerWidth * DRAWER_MAX);
 const clampWidth = (w: number) => Math.max(DRAWER_MIN, Math.min(maxWidth(), Math.round(w)));
@@ -389,14 +389,16 @@ export function Drawer({
     addEventListener('resize', measure);
     return () => removeEventListener('resize', measure);
   }, [open, resizable]);
-  useEffect(() => setWidth(resizable ? savedWidth(id) : null), [id, resizable]);
+  // Before the effect that opens it, which measures the width.
+  useLayoutEffect(() => setWidth(resizable ? savedWidth(id) : null), [id, resizable]);
   const commitWidth = (w: number | null) => {
     setWidth(w);
     saveWidth(id, w);
     measure();
   };
 
-  useEffect(() => {
+  // With the content, not a paint later: opened again while it fades out, the new content already takes typing.
+  useLayoutEffect(() => {
     const d = ref.current;
     if (!d) return;
     const html = document.documentElement;
