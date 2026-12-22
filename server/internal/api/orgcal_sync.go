@@ -130,7 +130,7 @@ func (s *Server) syncOrgCalendar(ctx context.Context) error {
 var errOrgJobsFailing = errors.New("some meetings could not be sent to Google")
 
 // errOrgCalendarMissing follows the calendars' names on the status card.
-var errOrgCalendarMissing = errors.New("can't be found in Google. If it was deleted there, Reconnect creates it again with its meetings.")
+var errOrgCalendarMissing = errors.New("can't be found in Google. If it was deleted there, Reconnect creates it again with its meetings")
 
 // orgPassLost reports a failure of the whole pass (the token, the network or the pass's own
 // context) rather than of the one meeting being sent.
@@ -152,7 +152,7 @@ func (s *Server) recordOrgSync(err error) {
 	case s.orgNeedsReauth:
 		s.orgLastError = "Calendar sync failed: reconnect the calendar account."
 	case errors.Is(err, errOrgCalendarMissing):
-		s.orgLastError = err.Error()
+		s.orgLastError = err.Error() + "."
 	case errors.Is(err, errOrgJobsFailing):
 		s.orgLastError = "Some meetings could not be sent to Google. They will be retried."
 	default:
