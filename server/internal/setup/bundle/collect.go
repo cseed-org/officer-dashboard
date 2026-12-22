@@ -87,16 +87,16 @@ func findIdentities(root string) error {
 		}
 		info, err := d.Info()
 		if err != nil {
-			return fmt.Errorf("cannot read %s to check it is not an age identity: %w", rel, pathless(err))
+			return fmt.Errorf("cannot read %s to check it is not an age identity: %w", rel, hostfiles.Pathless(err))
 		}
 		f, err := openChecked(p, info)
 		if err != nil {
-			return fmt.Errorf("cannot read %s to check it is not an age identity: %w", rel, pathless(err))
+			return fmt.Errorf("cannot read %s to check it is not an age identity: %w", rel, hostfiles.Pathless(err))
 		}
 		head, err := io.ReadAll(io.LimitReader(f, MaxFileSize))
 		f.Close()
 		if err != nil {
-			return fmt.Errorf("cannot read %s to check it is not an age identity: %w", rel, pathless(err))
+			return fmt.Errorf("cannot read %s to check it is not an age identity: %w", rel, hostfiles.Pathless(err))
 		}
 		if identityRE.Match(head) {
 			found = append(found, rel)
@@ -145,7 +145,7 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 		full := filepath.Join(root, filepath.FromSlash(rel))
 		ids, err := o.Owner(full)
 		if err != nil {
-			return fmt.Errorf("%s: cannot read its owner: %w", rel, pathless(err))
+			return fmt.Errorf("%s: cannot read its owner: %w", rel, hostfiles.Pathless(err))
 		}
 		e := Entry{Path: rel, Mode: formatMode(info.Mode()), UID: ids.UID, GID: ids.GID}
 		if info.IsDir() {
@@ -156,7 +156,7 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 			}
 			data, err := readChecked(full, info)
 			if err != nil {
-				return fmt.Errorf("%s: %w", rel, pathless(err))
+				return fmt.Errorf("%s: %w", rel, hostfiles.Pathless(err))
 			}
 			if total += int64(len(data)); total > MaxArchive {
 				clear(data)
@@ -182,7 +182,7 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", rel, pathless(err))
+			return nil, fmt.Errorf("%s: %w", rel, hostfiles.Pathless(err))
 		}
 		if !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("%s is a symlink or not a regular file; export copies regular files only. Put the file itself there, then export again", rel)
@@ -242,7 +242,7 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 	} else if errors.Is(err, fs.ErrNotExist) {
 		b.Warnings = append(b.Warnings, "there is no secrets/ directory: the bundle holds no secret files")
 	} else if err != nil {
-		return nil, fmt.Errorf("%s: %w", hostfiles.SecretsDir, pathless(err))
+		return nil, fmt.Errorf("%s: %w", hostfiles.SecretsDir, hostfiles.Pathless(err))
 	} else {
 		err := filepath.WalkDir(secrets, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -252,7 +252,7 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 			rel = filepath.ToSlash(rel)
 			info, err := os.Lstat(p)
 			if err != nil {
-				return fmt.Errorf("%s: %w", rel, pathless(err))
+				return fmt.Errorf("%s: %w", rel, hostfiles.Pathless(err))
 			}
 			if tempName.MatchString(d.Name()) && rel != hostfiles.SecretsDir {
 				b.Manifest.Excluded = append(b.Manifest.Excluded, Excluded{rel, "a temporary file left by an interrupted write; it may hold a secret value: delete it"})
@@ -521,13 +521,4 @@ func classify(entries []Entry, refs map[string]string) {
 			e.Role, e.Unknown = "not in setup's layout", true
 		}
 	}
-}
-
-// pathless drops the path from an *fs.PathError, whose path the caller already names.
-func pathless(err error) error {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
-		return pe.Err
-	}
-	return err
 }

@@ -377,7 +377,7 @@ func hostReady(dir string) (*hostfiles.EnvFile, error) {
 	first := "run `scripts/setup host --yes` first (docs/deploy/fresh-install.md): it writes the env files and the secret directories the Cloudflare apply writes into"
 	raw, err := os.ReadFile(filepath.Join(dir, ".env"))
 	if err != nil {
-		return nil, fmt.Errorf("%s has no .env (%v); %s", dir, unwrapPath(err), first)
+		return nil, fmt.Errorf("%s has no .env (%v); %s", dir, hostfiles.Pathless(err), first)
 	}
 	env := hostfiles.ParseEnv(raw)
 	tunnel, _ := hostfiles.LookupSecret("tunnel-token")
@@ -391,7 +391,7 @@ func hostReady(dir string) (*hostfiles.EnvFile, error) {
 		case errors.Is(err, fs.ErrNotExist):
 			return nil, fmt.Errorf("%s is missing; %s", d.Path, first)
 		case err != nil:
-			return nil, fmt.Errorf("%s: %v", d.Path, unwrapPath(err))
+			return nil, fmt.Errorf("%s: %v", d.Path, hostfiles.Pathless(err))
 		case !info.IsDir():
 			return nil, fmt.Errorf("%s is not a directory (a symlink or a file); setup writes secrets only into real directories", d.Path)
 		}

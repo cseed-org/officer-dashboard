@@ -250,7 +250,7 @@ func (v *verifyRun) pin() {
 		c.Status, c.Found = verify.Problem, "there is no prod-image.env"
 		c.Do = []string{"run `scripts/setup host --yes --image <registry>/<name>`, which pins the approved :prod digest"}
 	case err != nil:
-		c.Status, c.Found, c.Do = verify.Problem, "cannot read it: "+unwrapPath(err).Error(), []string{"check its mode and owner"}
+		c.Status, c.Found, c.Do = verify.Problem, "cannot read it: "+hostfiles.Pathless(err).Error(), []string{"check its mode and owner"}
 	default:
 		img, _ := hostfiles.ParseEnv(raw).Get("DASHBOARD_IMAGE")
 		if pinnedImage.MatchString(strings.TrimSpace(img)) {
@@ -276,9 +276,9 @@ func (v *verifyRun) stateFile() {
 		path := filepath.Join(v.dir, kit.StateFile)
 		info, err := os.Lstat(path)
 		if err != nil {
-			c.Status, c.Found = verify.Problem, "stat failed: "+unwrapPath(err).Error()
+			c.Status, c.Found = verify.Problem, "stat failed: "+hostfiles.Pathless(err).Error()
 		} else if ids, err := v.deps.owner().Owner(path); err != nil {
-			c.Status, c.Found = verify.Problem, "owner lookup failed: "+unwrapPath(err).Error()
+			c.Status, c.Found = verify.Problem, "owner lookup failed: "+hostfiles.Pathless(err).Error()
 		} else if info.Mode().Perm() == 0o600 && ids == hostfiles.Root {
 			c.Status, c.Found = verify.OK, "mode 0600, owner root"
 		} else {

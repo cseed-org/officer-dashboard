@@ -32,14 +32,14 @@ func readSetupState(dir string) (map[string]any, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, unwrapPath(err)
+		return nil, hostfiles.Pathless(err)
 	}
 	if !info.Mode().IsRegular() {
 		return nil, notSetupState("not a regular file")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, unwrapPath(err)
+		return nil, hostfiles.Pathless(err)
 	}
 	var state map[string]any
 	if err := json.Unmarshal(raw, &state); err != nil || state == nil {

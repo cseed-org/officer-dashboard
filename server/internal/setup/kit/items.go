@@ -226,7 +226,7 @@ func secretItem(dir, name, title, purpose, fix string, values bool) Item {
 		it.Missing = "missing: " + strings.ReplaceAll(fix, "%s", rel)
 		return it
 	case err != nil:
-		it.Missing = "cannot be read (" + reason(err) + ")"
+		it.Missing = "cannot be read (" + hostfiles.Pathless(err).Error() + ")"
 		return it
 	case !info.Mode().IsRegular():
 		it.Missing = "is not a regular file; setup does not read through it"
@@ -237,7 +237,7 @@ func secretItem(dir, name, title, purpose, fix string, values bool) Item {
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		it.Missing = "cannot be read (" + reason(err) + ")"
+		it.Missing = "cannot be read (" + hostfiles.Pathless(err).Error() + ")"
 		return it
 	}
 	v := strings.TrimSpace(string(raw))
@@ -256,14 +256,6 @@ func envRaw(dir, file, key string) (string, bool) {
 	}
 	v, ok := hostfiles.ParseEnv(raw).Get(key)
 	return strings.TrimSpace(v), ok
-}
-
-func reason(err error) string {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
-		return pe.Err.Error()
-	}
-	return err.Error()
 }
 
 // expiryItem shows the tokens' expiry dates recorded in setup-state.json by

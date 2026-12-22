@@ -134,7 +134,7 @@ func AsideFiles(root, name string) ([]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", AdminDir.Path, pathless(err))
+		return nil, fmt.Errorf("%s: %w", AdminDir.Path, Pathless(err))
 	}
 	var out []string
 	for _, e := range entries {
@@ -218,7 +218,7 @@ func (s *HostSink) storeAside(name, value string) (string, error) {
 func sameContent(path, value string) error {
 	got, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("%s: cannot read it back: %w", path, pathless(err))
+		return fmt.Errorf("%s: cannot read it back: %w", path, Pathless(err))
 	}
 	if string(got) != value {
 		return fmt.Errorf("%s does not hold the value just written", path)
@@ -242,7 +242,7 @@ func (s *HostSink) ensureDirs(dirs []DirSpec) error {
 		case err == nil:
 			continue
 		case !errors.Is(err, fs.ErrNotExist):
-			return fmt.Errorf("%s: %w", d.Path, pathless(err))
+			return fmt.Errorf("%s: %w", d.Path, Pathless(err))
 		}
 		if err := p.apply(step{kind: stepDir, path: path, mode: d.Mode, ids: d.Owner}); err != nil {
 			return err

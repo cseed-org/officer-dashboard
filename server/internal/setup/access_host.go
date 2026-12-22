@@ -56,7 +56,7 @@ const syncTokenHowTo = "Create it in the Cloudflare dashboard (My Profile → AP
 func readSyncToken(deps Deps, path, setupToken string) (string, error) {
 	raw, err := deps.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("cannot read --access-sync-token-file: %v", unwrapPath(err))
+		return "", fmt.Errorf("cannot read --access-sync-token-file: %v", hostfiles.Pathless(err))
 	}
 	tok, err := checkToken(string(raw))
 	if err != nil {
@@ -209,7 +209,7 @@ func accessHostValues(ctx context.Context, deps Deps, dir string, owner hostfile
 		case err == nil:
 			fmt.Fprintf(out, "  %-11s  %s  already holds another token; setup never replaces a secret. To use the new one, move that file aside and run setup again\n", "conflict", spec.Path)
 		case !errors.Is(err, fs.ErrNotExist):
-			return failed("reading "+spec.Path, unwrapPath(err))
+			return failed("reading "+spec.Path, hostfiles.Pathless(err))
 		default:
 			if _, err := hostfiles.WriteSecret(path, []byte(syncToken), spec.Owner, owner, false); err != nil {
 				return failed("writing "+spec.Path, err)
@@ -220,7 +220,7 @@ func accessHostValues(ctx context.Context, deps Deps, dir string, owner hostfile
 	held, err := os.ReadFile(path)
 	holds := err == nil
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return failed("reading "+spec.Path, unwrapPath(err))
+		return failed("reading "+spec.Path, hostfiles.Pathless(err))
 	}
 	if holds {
 		pl := hostfiles.NewPlanner(dir, owner)

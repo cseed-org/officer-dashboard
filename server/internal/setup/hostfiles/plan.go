@@ -149,7 +149,7 @@ func (p *Plan) apply(s step) error {
 		// part way never leaves a directory with the wrong mode or owner behind.
 		tmp, err := os.MkdirTemp(filepath.Dir(s.path), "."+filepath.Base(s.path)+".tmp-*")
 		if err != nil {
-			return fmt.Errorf("%s: cannot create directory: %w", s.path, pathless(err))
+			return fmt.Errorf("%s: cannot create directory: %w", s.path, Pathless(err))
 		}
 		done := false
 		defer func() {
@@ -158,20 +158,20 @@ func (p *Plan) apply(s step) error {
 			}
 		}()
 		if err := os.Chmod(tmp, s.mode); err != nil {
-			return fmt.Errorf("%s: cannot set mode %04o: %w", s.path, s.mode, pathless(err))
+			return fmt.Errorf("%s: cannot set mode %04o: %w", s.path, s.mode, Pathless(err))
 		}
 		if err := p.owner.Chown(tmp, s.ids); err != nil {
-			return fmt.Errorf("%s: cannot set owner %d:%d: %w", s.path, s.ids.UID, s.ids.GID, pathless(err))
+			return fmt.Errorf("%s: cannot set owner %d:%d: %w", s.path, s.ids.UID, s.ids.GID, Pathless(err))
 		}
 		if _, err := os.Lstat(s.path); !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("%s appeared after setup checked it; kept it, run setup again", s.path)
 		}
 		if err := os.Rename(tmp, s.path); err != nil {
-			return fmt.Errorf("%s: cannot create directory: %w", s.path, pathless(err))
+			return fmt.Errorf("%s: cannot create directory: %w", s.path, Pathless(err))
 		}
 		done = true
 		if err := syncDir(filepath.Dir(s.path)); err != nil {
-			return fmt.Errorf("%s: created, but flushing its parent failed: %w", s.path, pathless(err))
+			return fmt.Errorf("%s: created, but flushing its parent failed: %w", s.path, Pathless(err))
 		}
 		return p.verify(s.path, s.mode, s.ids)
 	case stepEnv:
@@ -183,14 +183,14 @@ func (p *Plan) apply(s step) error {
 		}
 		now, err := os.ReadFile(s.path)
 		if err != nil {
-			return fmt.Errorf("%s: %w", s.path, pathless(err))
+			return fmt.Errorf("%s: %w", s.path, Pathless(err))
 		}
 		if !bytes.Equal(now, s.orig) {
 			return fmt.Errorf("%s changed after setup read it; run setup again", s.path)
 		}
 		ids, err := p.owner.Owner(s.path)
 		if err != nil {
-			return fmt.Errorf("%s: cannot read its owner: %w", s.path, pathless(err))
+			return fmt.Errorf("%s: cannot read its owner: %w", s.path, Pathless(err))
 		}
 		// Keep the file's owner and mode (s.mode is the mode it had when planned): rewriting
 		// it must not hand it to whoever runs setup or change who can read it.
@@ -221,11 +221,11 @@ func (p *Plan) apply(s step) error {
 func (p *Plan) verify(path string, mode os.FileMode, ids IDs) error {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return fmt.Errorf("%s: cannot check it: %w", path, pathless(err))
+		return fmt.Errorf("%s: cannot check it: %w", path, Pathless(err))
 	}
 	got, err := p.owner.Owner(path)
 	if err != nil {
-		return fmt.Errorf("%s: cannot check its owner: %w", path, pathless(err))
+		return fmt.Errorf("%s: cannot check its owner: %w", path, Pathless(err))
 	}
 	if info.Mode().Perm() != mode || got != ids {
 		return fmt.Errorf("%s: is mode %04o owner %d:%d after writing, want %04o %d:%d", path, info.Mode().Perm(), got.UID, got.GID, mode, ids.UID, ids.GID)
@@ -327,7 +327,7 @@ func (pl *Planner) Env(rel, template string, values []KV) {
 		}
 		mode = info.Mode().Perm()
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		pl.fail(fmt.Errorf("%s: %w", rel, pathless(err)))
+		pl.fail(fmt.Errorf("%s: %w", rel, Pathless(err)))
 		return
 	}
 	var examples *EnvFile
@@ -335,14 +335,14 @@ func (pl *Planner) Env(rel, template string, values []KV) {
 		if raw, err := os.ReadFile(filepath.Join(pl.root, template)); err == nil {
 			examples = ParseEnv(raw)
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			pl.fail(fmt.Errorf("%s: %w", template, pathless(err)))
+			pl.fail(fmt.Errorf("%s: %w", template, Pathless(err)))
 			return
 		}
 	}
 	orig, err := os.ReadFile(path)
 	create := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !create {
-		pl.fail(fmt.Errorf("%s: %w", rel, pathless(err)))
+		pl.fail(fmt.Errorf("%s: %w", rel, Pathless(err)))
 		return
 	}
 	var f *EnvFile
@@ -413,7 +413,7 @@ func noSymlinkAbove(root, rel string) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", walked, pathless(err))
+			return fmt.Errorf("%s: %w", walked, Pathless(err))
 		}
 		if info.Mode()&fs.ModeSymlink != 0 {
 			return symlinkError(walked)
@@ -442,7 +442,7 @@ func isExample(examples *EnvFile, key, value string) bool {
 func RenderFromTemplate(templatePath string, values []KV) (*EnvFile, error) {
 	raw, err := os.ReadFile(templatePath)
 	if err != nil {
-		return nil, fmt.Errorf("template %s: %w", templatePath, pathless(err))
+		return nil, fmt.Errorf("template %s: %w", templatePath, Pathless(err))
 	}
 	f := ParseEnv(raw)
 	for _, kv := range values {

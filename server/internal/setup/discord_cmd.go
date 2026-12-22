@@ -77,7 +77,7 @@ func storedSecret(dir, name string) (discordSecret, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return s, nil
 	case err != nil:
-		return s, fmt.Errorf("cannot read %s: %v", spec.Path, unwrapPath(err))
+		return s, fmt.Errorf("cannot read %s: %v", spec.Path, hostfiles.Pathless(err))
 	}
 	s.here, s.value = true, strings.TrimSpace(string(raw))
 	return s, nil
@@ -107,7 +107,7 @@ func readValue(deps Deps, path, prompt string, ask bool) (string, error) {
 	if path != "" {
 		raw, err := deps.ReadFile(path)
 		if err != nil {
-			return "", fmt.Errorf("cannot read %s: %v", path, unwrapPath(err))
+			return "", fmt.Errorf("cannot read %s: %v", path, hostfiles.Pathless(err))
 		}
 		return strings.TrimSpace(string(raw)), nil
 	}
