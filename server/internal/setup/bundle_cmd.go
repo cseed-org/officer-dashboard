@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -196,10 +195,7 @@ func runExport(args []string, deps Deps) int {
 		return usageErr("the bundle must not be written into the deploy directory (it would sit beside the secrets it holds, and in the checkout): choose a path outside %s", dir)
 	}
 
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	b, err := bundle.Collect(dir, owner, bundle.Options{Version: Version, HostDirs: hostDirs, Exclude: exclude})
 	if err != nil {
 		return fail("%v. Nothing was written.", err)
@@ -216,10 +212,7 @@ func runExport(args []string, deps Deps) int {
 
 	var passphrase string
 	if recipient == nil {
-		random := deps.Random
-		if random == nil {
-			random = rand.Reader
-		}
+		random := deps.random()
 		if passphrase, err = bundle.NewPassphrase(random); err != nil {
 			return fail("%v. Nothing was written.", err)
 		}
@@ -373,10 +366,7 @@ func runImport(args []string, deps Deps) int {
 		}
 	}
 
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	p, err := bundle.PlanImport(dir, b, owner)
 	if err != nil {
 		return fail("%v. Nothing was written.", err)

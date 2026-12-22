@@ -2,7 +2,6 @@ package setup
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -241,10 +240,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		}
 	}
 
-	random := deps.Random
-	if random == nil {
-		random = rand.Reader
-	}
+	random := deps.random()
 	generatedBearer = false
 	if spec, _ := hostfiles.LookupSecret("backup-bearer"); rotate[spec.Name] || !exists(filepath.Join(dir, spec.Path)) {
 		if _, given := secrets[spec.Name]; !given && !in.noBearer {
@@ -296,10 +292,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		}
 	}
 
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	pl := hostfiles.NewPlanner(dir, owner)
 	for _, d := range append(append([]hostfiles.DirSpec{}, hostfiles.Dirs...), hostfiles.ManagedDir) {
 		pl.Dir(d.Path, d.Mode, d.Owner)

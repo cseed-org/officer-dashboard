@@ -139,10 +139,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 				syncTokenPermission)
 		}
 	}
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	sink := newHostSecretSink(a.dir, owner, map[cfprovision.SecretName]string{
 		cfprovision.SecretServicesToken: plan.TokenName(desired, plan.TokenServices), cfprovision.SecretBackupsToken: plan.TokenName(desired, plan.TokenBackups)})
 	bundle := deps.Bundle

@@ -15,7 +15,9 @@
 package setup
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -106,6 +108,16 @@ type Deps struct {
 	// HTTPClient is used for the verify probes and the Access signing key preflight.
 	// These requests never follow redirects.
 	HTTPClient *verify.HTTPClient
+}
+
+func (d Deps) owner() hostfiles.Owner { return cmp.Or(d.Owner, hostfiles.SystemOwner()) }
+func (d Deps) random() io.Reader      { return cmp.Or(d.Random, rand.Reader) }
+
+func (d Deps) now() time.Time {
+	if d.Now != nil {
+		return d.Now()
+	}
+	return time.Now()
 }
 
 // Main runs the command with the real process environment and terminal.

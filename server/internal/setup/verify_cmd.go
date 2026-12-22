@@ -2,7 +2,6 @@ package setup
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -100,11 +99,7 @@ func runVerify(ctx context.Context, args []string, deps Deps) int {
 		fmt.Fprintf(deps.Stderr, "setup verify: unexpected argument %q\n", fs.Arg(0))
 		return 2
 	}
-	now := time.Now
-	if deps.Now != nil {
-		now = deps.Now
-	}
-	v := &verifyRun{deps: deps, dir: dir, now: now()}
+	v := &verifyRun{deps: deps, dir: dir, now: deps.now()}
 	app := realValue(dir, ".env", "APP_URL")
 	v.report.Target = app
 	if app == "" {
@@ -307,7 +302,7 @@ func (v *verifyRun) stateFile() {
 		info, err := os.Lstat(path)
 		if err != nil {
 			c.Status, c.Found = verify.Problem, "stat failed: "+unwrapPath(err).Error()
-		} else if ids, err := cmp.Or(v.deps.Owner, hostfiles.SystemOwner()).Owner(path); err != nil {
+		} else if ids, err := v.deps.owner().Owner(path); err != nil {
 			c.Status, c.Found = verify.Problem, "owner lookup failed: "+unwrapPath(err).Error()
 		} else if info.Mode().Perm() == 0o600 && ids == hostfiles.Root {
 			c.Status, c.Found = verify.OK, "mode 0600, owner root"

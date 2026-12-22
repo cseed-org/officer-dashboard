@@ -257,10 +257,7 @@ func runDiscord(ctx context.Context, args []string, deps Deps) int {
 		}
 	}
 
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	pl := hostfiles.NewPlanner(dir, owner)
 	for _, d := range hostfiles.Dirs[:2] { // secrets, secrets/app
 		pl.Dir(d.Path, d.Mode, d.Owner)
@@ -405,10 +402,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 		fmt.Fprintln(deps.Stdout, "Dry run: no link, no request, nothing written.")
 		return 0
 	}
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	restart := map[string]bool{}
 	// apply writes one plan and notes which services read what it changed.
 	apply := func(pl *hostfiles.Planner) error {
@@ -456,10 +450,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 	if !deps.IsTerminal(deps.StdinFD) {
 		return fail("connect needs a terminal: you paste the setup code the dashboard shows into it")
 	}
-	now := deps.Now
-	if now == nil {
-		now = time.Now
-	}
+	now := deps.now
 	dc := discordClient(deps)
 	clientSecret := discord.Secret(secret.value)
 	used := map[string]bool{}

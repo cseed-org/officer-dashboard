@@ -447,10 +447,7 @@ func (k *kitRun) withRecipient(recipient string) int {
 // shipped placeholder and an empty value count as unset. It refuses anything but a plain
 // update of that one key.
 func (k *kitRun) planWrite(value string) (*hostfiles.Plan, error) {
-	owner := k.deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := k.deps.owner()
 	pl := hostfiles.NewPlanner(k.dir, owner)
 	pl.Placeholder(kit.RecipientKey, kit.Placeholder)
 	pl.Env("backup.env", "", []hostfiles.KV{{Key: kit.RecipientKey, Value: value}})
