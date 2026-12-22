@@ -396,7 +396,7 @@ func (q *Queries) programs(ctx context.Context, where string, args ...any) ([]Pr
 	if err != nil {
 		return nil, err
 	}
-	out := []Program{}
+	out, at := []Program{}, map[string]int{}
 	for rows.Next() {
 		var v Program
 		v.Exceptions = []ProgramException{}
@@ -404,19 +404,27 @@ func (q *Queries) programs(ctx context.Context, where string, args ...any) ([]Pr
 			rows.Close()
 			return nil, err
 		}
+		at[v.ID] = len(out)
 		out = append(out, v)
 	}
 	if err = closeRows(rows); err != nil {
 		return nil, err
 	}
-	for i := range out {
-		ex, err := q.ProgramExceptions(ctx, out[i].ID)
-		if err != nil {
+	rows, err = q.q.QueryContext(ctx, `SELECT program_id,on_date,kind,new_starts_at,new_ends_at,new_location FROM program_exceptions WHERE program_id IN (SELECT id FROM programs `+where+`) ORDER BY program_id,on_date`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v ProgramException
+		if err = rows.Scan(&v.ProgramID, &v.OnDate, &v.Kind, &v.NewStartsAt, &v.NewEndsAt, &v.NewLocation); err != nil {
 			return nil, err
 		}
-		out[i].Exceptions = ex
+		if i, ok := at[v.ProgramID]; ok {
+			out[i].Exceptions = append(out[i].Exceptions, v)
+		}
 	}
-	return out, nil
+	return out, rows.Err()
 }
 func (q *Queries) Program(ctx context.Context, id string) (*Program, error) {
 	list, err := q.programs(ctx, `WHERE id=?`, id)
@@ -440,22 +448,6 @@ func (q *Queries) DeleteProgram(ctx context.Context, id string) error {
 func (q *Queries) PruneProgramExceptions(ctx context.Context, p Program) error {
 	_, err := q.q.ExecContext(ctx, `DELETE FROM program_exceptions WHERE program_id=? AND (on_date<? OR on_date>? OR CAST(strftime('%w',on_date) AS INTEGER)!=?)`, p.ID, p.StartsOn, p.EndsOn, p.Weekday)
 	return err
-}
-func (q *Queries) ProgramExceptions(ctx context.Context, id string) ([]ProgramException, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT program_id,on_date,kind,new_starts_at,new_ends_at,new_location FROM program_exceptions WHERE program_id=? ORDER BY on_date`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []ProgramException{}
-	for rows.Next() {
-		var v ProgramException
-		if err = rows.Scan(&v.ProgramID, &v.OnDate, &v.Kind, &v.NewStartsAt, &v.NewEndsAt, &v.NewLocation); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
 }
 func (q *Queries) SaveProgramException(ctx context.Context, e ProgramException) error {
 	_, err := q.q.ExecContext(ctx, `INSERT INTO program_exceptions VALUES(?,?,?,?,?,?) ON CONFLICT(program_id,on_date) DO UPDATE SET kind=excluded.kind,new_starts_at=excluded.new_starts_at,new_ends_at=excluded.new_ends_at,new_location=excluded.new_location`, e.ProgramID, e.OnDate, e.Kind, e.NewStartsAt, e.NewEndsAt, e.NewLocation)
