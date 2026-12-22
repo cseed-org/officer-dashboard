@@ -53,10 +53,11 @@ test("container and backup settings have template entries", () => {
 
 test("backup client environment keys are documented and templated", () => {
   const source = read('server/deploy/backup.py');
-  const inventory = [...source.matchAll(/os\.environ(?:\[|\.get\()'([A-Z_]+)'/g)].map(m => m[1]);
-  assert.ok(inventory.length >= 8);
-  assert.deepEqual(inventory.filter(key => !configuration.includes(`\`${key}\``)), []);
-  assert.deepEqual(inventory.filter(key => key !== 'DB_PATH' && !hasEntry(allTemplates, key)), []);
+  const inventory = new Set([...source.matchAll(/(?:os\.environ(?:\[|\.get\()|setting\()'([A-Z_]+)'/g)].map(m => m[1]));
+  const recovery = ['BACKUP_ACCESS_CLIENT_ID', 'BACKUP_ACCESS_CLIENT_SECRET', 'BACKUP_BEARER_SECRET', 'BACKUP_SINK_URL', 'DISCORD_WEBHOOK_URL'];
+  assert.deepEqual([...inventory].sort(), recovery);
+  assert.deepEqual(recovery.filter(key => !configuration.includes(`\`${key}\``)), []);
+  assert.deepEqual(recovery.filter(key => !hasEntry(allTemplates, key)), []);
   assert.ok(!source.includes('LITESTREAM_'));
 });
 
