@@ -502,7 +502,11 @@ func (c *Ctx) eventDelete() error {
 		if n > 0 {
 			return conflict(fmt.Sprintf("%s has %d purchase request%s. Move them to another event before deleting it.", e.Name, n, map[bool]string{true: "", false: "s"}[n == 1]))
 		}
-		before := eventSnapshot(e)
+		hosts, err := currentHosts(ctx, w, id)
+		if err != nil {
+			return err
+		}
+		before := hostSnapshot(eventSnapshot(e), hosts)
 		if err := w.DeleteOrgSource(ctx, "event", id, c.S.nowMs()); err != nil {
 			return err
 		}

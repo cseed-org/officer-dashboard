@@ -90,3 +90,14 @@ func TestTentativeEventRegistrationsChart(t *testing.T) {
 		t.Errorf("chart: %s", r.Raw)
 	}
 }
+
+// 03-events-019: the audit entry of a deleted event names its host teams and officers.
+func TestDeletedEventAuditNamesItsHosts(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/events", with(draftEvent, "hostTeamIds", []string{"team-events", "team-coordination"}, "hostOfficerIds", []string{"user-priya", "user-director"}), e.officer())).str("event", "id")
+	e.mustOK(e.do("DELETE", "/api/events/"+id, nil, e.officer()))
+	got := e.scalar(`SELECT json_array_length(before_json, '$.hostTeamIds') || ' ' || json_array_length(before_json, '$.hostOfficerIds') FROM audit_log WHERE action = 'event.deleted' AND entity_id = ?`, id)
+	if got != "2 2" {
+		t.Errorf("host teams and officers in the entry: %v", got)
+	}
+}
