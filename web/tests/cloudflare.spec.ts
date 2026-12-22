@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
+import { shotsDir } from './shots';
 import { CloudflareWidget } from '../src/lib/contracts';
 
 test('the contract validates security status while preserving legacy and other widget data', () => {
@@ -15,6 +16,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/__cloudflare');
 });
 
+const shots = shotsDir('cloudflare');
 for (const theme of ['light', 'dark']) {
   test(`traffic survives unavailable security events (${theme})`, async ({ page }) => {
     await page.evaluate(async (theme) => {
@@ -29,8 +31,8 @@ for (const theme of ['light', 'dark']) {
     await expect(widget.getByText('Security events need a paid Cloudflare plan')).toBeVisible();
     await expect(widget).not.toContainText('Sync unavailable');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    if (process.env.CF_SCREENSHOTS) {
-      await page.screenshot({ path: join(process.env.CF_SCREENSHOTS, `traffic-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
+    if (shots) {
+      await page.screenshot({ path: join(shots, `traffic-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
     }
     await page.evaluate(async () => {
       const path = '/tests/cloudflare.fixture.tsx';
@@ -38,8 +40,8 @@ for (const theme of ['light', 'dark']) {
     });
     await expect(widget.getByText('Security events unavailable right now')).toBeVisible();
     await expect(widget).not.toContainText('paid');
-    if (process.env.CF_SCREENSHOTS) {
-      await page.screenshot({ path: join(process.env.CF_SCREENSHOTS, `security-error-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
+    if (shots) {
+      await page.screenshot({ path: join(shots, `security-error-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
     }
   });
 }
@@ -54,6 +56,9 @@ test('security counts, compact unavailable state, and real failures stay distinc
   await expect(widget).toContainText('Security events');
   await expect(widget.locator('.metric', { hasText: 'Security events' })).toContainText('7');
   await expect(widget).not.toContainText('paid Cloudflare plan');
+  await mount('1x1', 'available');
+  await expect(widget.locator('.stat-value')).toHaveText('1,200');
+  await expect(widget.locator('.stat-sub')).toHaveText('requests · 7 security events');
   await mount('1x1', 'unavailable');
   await expect(widget.getByText('requests · security events need a paid plan')).toBeVisible();
   expect(await widget.locator('.stat-sub').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
@@ -72,4 +77,14 @@ test('security counts, compact unavailable state, and real failures stay distinc
   await expect(widget).not.toContainText('paid Cloudflare plan');
   await mount('2x2', 'unavailable', '', true);
   await expect(widget).toContainText('Waiting for first sync');
+});
+
+test('Performance at 1×1 never shows another vital as LCP', async ({ page }) => {
+  await page.evaluate(async () => {
+    const path = '/tests/cloudflare.fixture.tsx';
+    (await import(/* @vite-ignore */ path)).mount('1x1', '', '', false, 'performance');
+  });
+  const widget = page.locator('[data-block="performance"]');
+  await expect(widget).toContainText('No data for this period');
+  await expect(widget).not.toContainText('150 ms');
 });

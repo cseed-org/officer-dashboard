@@ -31,9 +31,10 @@ import (
 )
 
 const (
-	oauthCodeTTL    = 2 * time.Minute
-	oauthAccessTTL  = time.Hour
-	oauthRefreshTTL = 30 * 24 * time.Hour // store.PurgeOAuth forgets rotated tokens after 30 days: raise both together
+	oauthCodeTTL     = 2 * time.Minute
+	oauthAccessTTL   = time.Hour
+	oauthRefreshTTL  = 30 * 24 * time.Hour // store.PurgeOAuth forgets rotated tokens after 30 days: raise both together
+	oauthGrantMaxAge = 180 * 24 * time.Hour
 	// oauthRefreshRaceGrace: replaying the refresh token rotated away less than this long ago
 	// is a concurrent refresh by the same client (it loses with invalid_grant), not a leak.
 	oauthRefreshRaceGrace = 10 * time.Second
@@ -67,7 +68,7 @@ func allowCORS(w http.ResponseWriter) {
 	h.Set("Access-Control-Allow-Origin", "*")
 	h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID")
-	h.Set("Access-Control-Expose-Headers", "WWW-Authenticate, Mcp-Session-Id")
+	h.Set("Access-Control-Expose-Headers", "WWW-Authenticate, Mcp-Session-Id, Retry-After")
 	h.Set("Access-Control-Max-Age", "86400")
 }
 
@@ -96,6 +97,7 @@ func (c *Ctx) oauthServerMetadata() error {
 	allowCORS(c.W)
 	base := c.baseURL()
 	writeJSON(c.W, 200, map[string]any{
+		"authorization_response_iss_parameter_supported": true,
 		"issuer":                                base,
 		"authorization_endpoint":                base + "/oauth/authorize",
 		"token_endpoint":                        base + "/oauth/token",
@@ -195,6 +197,10 @@ func (c *Ctx) oauthRegister() error {
 			return c.oauthError(400, "invalid_redirect_uri", "Unsupported redirect URI: use https, http on localhost, or an app scheme")
 		}
 	}
+	// Measured as stored: JSON escapes can make a URI several times longer.
+	if stored, _ := json.Marshal(body.RedirectURIs); len(stored) > 2048 {
+		return c.oauthError(400, "invalid_redirect_uri", "Give at most 2 KB of redirect_uris")
+	}
 	if body.AuthMethod != "" && body.AuthMethod != "none" {
 		return c.oauthError(400, "invalid_client_metadata", "Only public clients (token_endpoint_auth_method none) are supported")
 	}
@@ -270,10 +276,13 @@ type authzRequest struct {
 // parseAuthorize validates the request. When the client or redirect URI is bad it returns
 // a message for an error page (never redirect to an unverified URI); other problems are
 // reported to the client by redirect.
-func (c *Ctx) parseAuthorize(v url.Values) (*authzRequest, string, string) {
+func (c *Ctx) parseAuthorize(v url.Values) (*authzRequest, string, string, error) {
 	cl, err := c.S.db.Read().OAuthClientByID(c.Context(), v.Get("client_id"))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, "", "This app is not registered with the dashboard. Reconnect it from your agent and try again.", nil
+	}
 	if err != nil {
-		return nil, "", "This app is not registered with the dashboard. Reconnect it from your agent and try again."
+		return nil, "", "", err
 	}
 	ru := v.Get("redirect_uri")
 	ok := false
@@ -288,22 +297,22 @@ func (c *Ctx) parseAuthorize(v url.Values) (*authzRequest, string, string) {
 		}
 	}
 	if !ok {
-		return nil, "", "The app asked to return to an address it did not register. Reconnect it from your agent and try again."
+		return nil, "", "The app asked to return to an address it did not register. Reconnect it from your agent and try again.", nil
 	}
 	a := &authzRequest{client: cl, redirectURI: ru, state: v.Get("state"), challenge: v.Get("code_challenge"), mode: v.Get("code_challenge_method")}
 	if len(a.state) > 1024 {
 		a.state = ""
-		return a, "invalid_request", ""
+		return a, "invalid_request", "", nil
 	}
 	switch {
 	case v.Get("response_type") != "code":
-		return a, "unsupported_response_type", ""
+		return a, "unsupported_response_type", "", nil
 	case a.challenge == "" || a.mode != "S256" || len(a.challenge) < 43 || len(a.challenge) > 128:
-		return a, "invalid_request", ""
+		return a, "invalid_request", "", nil
 	case !c.resourceOK(v.Get("resource")):
-		return a, "invalid_target", ""
+		return a, "invalid_target", "", nil
 	}
-	return a, "", ""
+	return a, "", "", nil
 }
 
 var authzErrorText = map[string]string{
@@ -409,7 +418,10 @@ func (c *Ctx) authorizeUser() (*store.User, string, error) {
 
 // oauthAuthorizeGet shows the consent page, sending the browser to sign-in first if needed.
 func (c *Ctx) oauthAuthorizeGet() error {
-	a, oerr, page := c.parseAuthorize(c.R.URL.Query())
+	a, oerr, page, err := c.parseAuthorize(c.R.URL.Query())
+	if err != nil {
+		return err
+	}
 	if page != "" {
 		return c.renderConsent(400, map[string]any{"Error": page})
 	}
@@ -436,11 +448,7 @@ func (c *Ctx) oauthAuthorizeGet() error {
 		return nil
 	}
 	fields := []formField{{"client_id", a.client.ID}, {"redirect_uri", a.redirectURI}, {"state", a.state}, {"code_challenge", a.challenge}, {"code_challenge_method", a.mode}, {"response_type", "code"}}
-	shown := a.redirectURI
-	if p, err := url.Parse(a.redirectURI); err == nil {
-		shown = p.Scheme + "://" + p.Host + p.Path
-	}
-	return c.renderConsent(200, map[string]any{"Client": a.client.Name, "User": u.Name, "Redirect": shown, "Fields": fields})
+	return c.renderConsent(200, map[string]any{"Client": a.client.Name, "User": u.Name, "Redirect": a.redirectURI, "Fields": fields})
 }
 
 // oauthAuthorizePost records the officer's decision and issues a code on Allow.
@@ -454,7 +462,10 @@ func (c *Ctx) oauthAuthorizePost() error {
 	if !c.sameOriginForm() {
 		return forbidden("Cross-origin request blocked")
 	}
-	a, oerr, page := c.parseAuthorize(c.R.PostForm)
+	a, oerr, page, err := c.parseAuthorize(c.R.PostForm)
+	if err != nil {
+		return err
+	}
 	if page != "" {
 		return c.renderConsent(400, map[string]any{"Error": page})
 	}
@@ -510,13 +521,13 @@ func (s *Server) newTokenPair() (tokenPair, string, string) {
 	return t, auth.SHA256Hex(t.access), auth.SHA256Hex(t.refresh)
 }
 
-func (c *Ctx) writeTokens(t tokenPair) error {
+func (c *Ctx) writeTokens(t tokenPair, expiresIn int64) error {
 	allowCORS(c.W)
 	c.W.Header().Set("Cache-Control", "no-store")
 	writeJSON(c.W, 200, map[string]any{
 		"access_token":  t.access,
 		"token_type":    "Bearer",
-		"expires_in":    int(oauthAccessTTL / time.Second),
+		"expires_in":    expiresIn,
 		"refresh_token": t.refresh,
 		"scope":         mcpScope,
 	})
@@ -620,7 +631,7 @@ func (c *Ctx) oauthToken() error {
 		if invalid {
 			return c.oauthError(400, "invalid_grant", "The code is invalid, expired, already used, or the code_verifier does not match")
 		}
-		return c.writeTokens(tokens)
+		return c.writeTokens(tokens, (accessExp-now)/1000)
 	case "refresh_token":
 		var reused *store.OAuthGrant
 		err := c.S.db.Write(ctx, func(w *store.Queries) error {
@@ -631,7 +642,11 @@ func (c *Ctx) oauthToken() error {
 				// else holds a copy. Disconnect the agent (RFC 9700 §4.14.2), unless it was
 				// rotated moments ago: that is the same client refreshing twice at once
 				// (two windows sharing one sign-in), which only loses the race.
-				if old, err := w.GrantByRotatedRefreshHash(ctx, hash); err == nil && old.RevokedAt == nil &&
+				old, err := w.GrantByRotatedRefreshHash(ctx, hash)
+				if err != nil && !errors.Is(err, store.ErrNotFound) {
+					return err
+				}
+				if err == nil && old.RevokedAt == nil &&
 					(old.RotatedAt == nil || now-*old.RotatedAt >= oauthRefreshRaceGrace.Milliseconds()) {
 					reused = old
 				}
@@ -640,13 +655,19 @@ func (c *Ctx) oauthToken() error {
 			if err != nil {
 				return err
 			}
+			deadline := g.CreatedAt + oauthGrantMaxAge.Milliseconds()
+			accessExp = min(accessExp, deadline)
+			refreshExp = min(refreshExp, deadline)
 			// client_id is optional here (the refresh token is bound to its client), but it must match when sent.
-			if cid := f.Get("client_id"); g.RevokedAt != nil || g.RefreshExpiresAt <= now || (cid != "" && cid != g.ClientID) {
+			if cid := f.Get("client_id"); g.RevokedAt != nil || g.RefreshExpiresAt <= now || deadline <= now || (cid != "" && cid != g.ClientID) {
 				return errGrant
 			}
 			u, err := w.UserByID(ctx, g.UserID)
-			if err != nil || !u.Active {
+			if errors.Is(err, store.ErrNotFound) || err == nil && !u.Active {
 				return errGrant
+			}
+			if err != nil {
+				return err
 			}
 			return w.RotateGrant(ctx, g.ID, accessHash, accessExp, refreshHash, refreshExp, now)
 		})
@@ -659,7 +680,7 @@ func (c *Ctx) oauthToken() error {
 		if err != nil {
 			return err
 		}
-		return c.writeTokens(tokens)
+		return c.writeTokens(tokens, (accessExp-now)/1000)
 	default:
 		return c.oauthError(400, "unsupported_grant_type", "Use authorization_code or refresh_token")
 	}

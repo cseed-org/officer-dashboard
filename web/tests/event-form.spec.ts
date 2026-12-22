@@ -127,7 +127,7 @@ test('Budget shows the event’s requests and their total, and starts a new one 
   const all = (await (await page.request.get('/api/requests?scope=all&limit=100')).json()).items as { eventId: string | null }[];
   const eventId = all.find((r) => r.eventId)!.eventId!;
   const detail = await (await page.request.get(`/api/events/${eventId}`)).json();
-  const counted = (detail.requests as { totalCents: number; status: string }[]).filter((r) => r.status !== 'denied');
+  const counted = (detail.requests as { totalCents: number; status: string }[]).filter((r) => r.status !== 'denied' && r.status !== 'cancelled');
   const total = `$${(counted.reduce((n, r) => n + r.totalCents, 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
   await edit(page, eventId);
   const section = editor(page).getByRole('button', { name: /^Budget/ });

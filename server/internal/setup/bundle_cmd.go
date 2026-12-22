@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -206,7 +207,9 @@ func runExport(args []string, deps Deps) int {
 	defer b.Wipe()
 	m := b.Manifest
 	fmt.Fprintf(deps.Stderr, "Bundle of the install for %s (%s):\n", m.Hostname, dir)
-	b.WriteText(deps.Stderr)
+	if err := b.WriteText(deps.Stderr); err != nil {
+		return fail("cannot show what the bundle holds: %v. Nothing was written.", unwrapPath(err))
+	}
 	for _, w := range b.Warnings {
 		fmt.Fprintln(deps.Stderr, "  warning:", w)
 	}
@@ -244,17 +247,15 @@ func runExport(args []string, deps Deps) int {
 	c := &counter{w: w, h: sha256.New()}
 	err = b.Seal(c, recipient)
 	if file != nil {
-		if err == nil {
-			err = file.Sync()
-		}
-		if cerr := file.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			os.Remove(out)
-		}
+		err = cmp.Or(err, file.Sync(), file.Close()) // the first that failed
 	}
 	if err != nil {
+		if file == nil {
+			return fail("%v. What reached standard output is not a usable bundle.", err)
+		}
+		if rerr := os.Remove(out); rerr != nil {
+			return fail("%v. The partial bundle %s could not be removed (%v): delete it.", err, out, unwrapPath(rerr))
+		}
 		return fail("%v. No bundle was kept.", err)
 	}
 	where := out
@@ -263,14 +264,16 @@ func runExport(args []string, deps Deps) int {
 	}
 	fmt.Fprintf(deps.Stderr, "\nWrote the bundle to %s: %d bytes, SHA-256 %s.\n", where, c.n, hex.EncodeToString(c.h.Sum(nil)))
 	if passphrase != "" {
-		fmt.Fprintf(deps.Stderr, "\nIts passphrase, shown only this once and saved nowhere. Write it down now; without it the bundle cannot be opened:\n\n    %s\n\n"+
-			"Anyone with the bundle and this passphrase has every secret of this install. Carry them separately.\n", passphrase)
+		if _, err := fmt.Fprintf(deps.Stderr, "\nIts passphrase, shown only this once and saved nowhere. Write it down now; without it the bundle cannot be opened:\n\n    %s\n\n"+
+			"Anyone with the bundle and this passphrase has every secret of this install. Carry them separately.\n", passphrase); err != nil {
+			return fail("the passphrase could not be shown: %v. Nothing can open the bundle written to %s: delete it and export again.", unwrapPath(err), where)
+		}
 	} else {
 		fmt.Fprintln(deps.Stderr, "It is encrypted to the age key you gave; import needs that key's identity (--identity FILE, or typed at the terminal).")
 	}
-	if google := googleEntry(b); google != "" {
-		fmt.Fprintf(deps.Stderr, "\nThe bundle carries the Google client secret (%s). It also seals the Google tokens the dashboard stores:\n"+
-			"keep it as it is on the new host. Changing it breaks every Google connection.\n", google)
+	if what, file := tokenSeal(b); file != "" {
+		fmt.Fprintf(deps.Stderr, "\nThe bundle carries the %s (%s). It seals the Google tokens the dashboard stores:\n"+
+			"keep it as it is on the new host. Changing it breaks every Google connection.\n", what, file)
 	}
 	fmt.Fprintf(deps.Stderr, "\nNot in the bundle: the database, which moves by backup and restore (docs/deploy/upgrade-existing.md, \"Move to another machine\");\n"+
 		"registry credentials (docker login on the new host); the backup age private key, which stays offline;\n"+
@@ -283,13 +286,15 @@ func runExport(args []string, deps Deps) int {
 	return 0
 }
 
-func googleEntry(b *bundle.Bundle) string {
+// tokenSeal is the file that seals the stored Google tokens: the token sealing key, or the
+// Google client secret on an install without one.
+func tokenSeal(b *bundle.Bundle) (what, file string) {
 	for _, e := range b.Files() {
-		if e.Role == "Google client secret" {
-			return e.Path
+		if e.Role == "token sealing key" || e.Role == "Google client secret" && file == "" {
+			what, file = e.Role, e.Path
 		}
 	}
-	return ""
+	return what, file
 }
 
 // imageFlag is the --image the new host's launcher needs before prod-image.env exists:
@@ -377,7 +382,9 @@ func runImport(args []string, deps Deps) int {
 		return fail("%v. Nothing was written.", err)
 	}
 	fmt.Fprintf(deps.Stdout, "Import into %s:\n", dir)
-	p.WriteText(deps.Stdout)
+	if err := p.WriteText(deps.Stdout); err != nil {
+		return fail("cannot show the plan: %v. Nothing was written.", unwrapPath(err))
+	}
 	if p.Conflicts() > 0 {
 		if p.OtherInstall != "" {
 			fmt.Fprintf(deps.Stderr, "setup import: this deploy directory belongs to another dashboard (%s), not %s.\n", p.OtherInstall, m.Hostname)
@@ -407,11 +414,11 @@ func runImport(args []string, deps Deps) int {
 		return fail("%v", err)
 	}
 	fmt.Fprintf(deps.Stdout, "Wrote %d files and directories.\n", p.Changes())
-	if google := googleEntry(b); google != "" {
-		fmt.Fprintf(deps.Stdout, "The Google client secret (%s) came across unchanged. It also seals the stored Google tokens:\n"+
-			"keep it as it is. Changing it breaks every Google connection.\n", google)
+	if what, file := tokenSeal(b); file != "" {
+		fmt.Fprintf(deps.Stdout, "The %s (%s) came across unchanged. It seals the stored Google tokens:\n"+
+			"keep it as it is. Changing it breaks every Google connection.\n", what, file)
 	}
-	nextSteps(deps.Stdout, m.Hostname, p.ActiveTunnel, len(p.TunnelTokens) > 0)
+	nextSteps(deps.Stdout, b, p)
 	return 0
 }
 
@@ -553,8 +560,9 @@ func setupTokenNote(b *bundle.Bundle) string {
 }
 
 // nextSteps prints what is left after an import, in order. Rotation names the token the
-// install uses (.env's TUNNEL_TOKEN_FILE), with the owner and mode the bundle recorded.
-func nextSteps(w io.Writer, host string, active *bundle.TunnelToken, wroteTunnel bool) {
+// install uses (.env's TUNNEL_TOKEN_FILE), with the owner and mode the bundle recorded when
+// it carries that file.
+func nextSteps(w io.Writer, b *bundle.Bundle, p *bundle.ImportPlan) {
 	fmt.Fprintf(w, "\nImport never runs migrate and starts nothing. Next, in this order\n"+
 		"(docs/deploy/upgrade-existing.md, \"Move to another machine\"):\n"+
 		"  1. On the old host, keep the updater off: %s\n"+
@@ -563,14 +571,17 @@ func nextSteps(w io.Writer, host string, active *bundle.TunnelToken, wroteTunnel
 		"     not latest) into this host's data volume before anything starts. Do not run migrate: that starts an empty database.\n"+
 		"  3. Log in to the image registry (docker login; its credentials are not in the bundle), then start:\n"+
 		"       %s up -d\n"+
-		"  4. Check it: sign in at https://%s, open Settings > Google accounts as the owner, and check the connections.\n", oldHostUpdater, composeCmd, host)
+		"  4. Check it: sign in at https://%s, open Settings > Google accounts as the owner, and check the connections.\n", oldHostUpdater, composeCmd, b.Manifest.Hostname)
 	n := 5
-	if wroteTunnel && active != nil {
-		t := active
+	tokenFile, _ := hostfiles.ParseEnv(b.Content(".env")).Get("TUNNEL_TOKEN_FILE")
+	if t := p.ActiveTunnel; t != nil {
+		tokenFile = fmt.Sprintf("%s (owner %d:%d, mode %s)", t.Path, t.UID, t.GID, t.Mode)
+	}
+	if len(p.TunnelTokens) > 0 && tokenFile != "" {
 		fmt.Fprintf(w, "  %d. Rotate the tunnel token now that only this host runs it; setup does not rotate it.\n"+
 			"     Cloudflare dashboard → Zero Trust → Networking → Tunnels → your tunnel → Overview → Refresh token.\n"+
-			"     Put the new token in %s (owner %d:%d, mode %s), then:\n"+
-			"       %s up -d --force-recreate cloudflared\n", n, t.Path, t.UID, t.GID, t.Mode, composeCmd)
+			"     Put the new token in %s, then:\n"+
+			"       %s up -d --force-recreate cloudflared\n", n, tokenFile, composeCmd)
 		n++
 	}
 	fmt.Fprintf(w, "  %d. Delete the bundle file from every machine you copied it to, and keep the passphrase nowhere.\n", n)

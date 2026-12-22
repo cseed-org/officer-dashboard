@@ -544,7 +544,7 @@ read them back:
 | --- | --- | --- |
 | Exit 1 or 2, "token lacks …" or a refused request | A permission is missing | Add it to the token (step C) and run the same command again; it continues where it stopped and makes nothing twice |
 | "must be created, and Cloudflare needs at least one member" | A group has no email | Add `--officers-email` or `--launchpad-email` |
-| "`--access-sync-token-file` holds the setup token itself", or "the same token as CLOUDFLARE_API_TOKEN_FILE" | The second token must be its own | Create it as step C says, save it in its own file, run `apply` again. Nothing was changed |
+| "`--access-sync-token-file` holds the setup token itself", or "the same token as CLOUDFLARE_API_TOKEN" | The second token must be its own | Create it as step C says, save it in its own file, run `apply` again. Nothing was changed |
 | `missing  secrets/app/cloudflare-access-sync-token` under **Sign-in email sync** | No second token was given. Everything else is done | Run `apply` again with `--access-sync-token-file`. Until then people get a sign-in code only if they are in the Officers group |
 | `conflict` or `not written` under either heading | A setting already holds another value, or the allow policy is not one setup will add to | The line says which, and what to do. Setup never replaces a setting. Details: [Cloudflare setup, step 11](cloudflare.md#done-by-setup) |
 | Exit 3, "Do not start the stack yet" | Something that decides who can reach the hostname is unresolved | Resolve the line it names, run `apply` again |

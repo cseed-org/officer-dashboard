@@ -16,10 +16,10 @@ tmp
 worktrees
 web/design
 docs/evidence
-**/.env
-**/.env.*
-!**/.env.example
+**/.env*
 **/*.env
+**/*.env.*
+**/.dev.vars*
+!**/.env.example
 !**/*.env.example
-# design fixtures and captures (about 50 MB) are not part of the dev build
-web/design
+server/deploy/secrets

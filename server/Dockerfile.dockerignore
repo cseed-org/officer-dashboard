@@ -24,10 +24,11 @@ server/data
 **/*.sqlite*
 **/*.age
 **/.local
-**/.env
-**/.env.*
-!**/.env.example
+**/.env*
 **/*.env
+**/*.env.*
+**/.dev.vars*
+!**/.env.example
 !**/*.env.example
 
 # Secret files may have no extension. Never send their directory to a builder.

@@ -208,6 +208,7 @@ const SENTENCES: Record<string, Sentence> = {
   'access.approval_expired': 'let go of an approval, because the sign-in list changes are different now',
   'access.grant_extended': (a) => `kept ${a.entity} on the sign-in list for longer`,
   'access.drift': (a) => (a.after.what === 'removed_by_hand' ? `saw that ${a.entity} was taken off the sign-in list by hand` : 'saw that the sign-in list was changed by hand'),
+  'access.drift_checked': 'checked a change made to the sign-in list by hand',
   'access.readded_by_hand': (a) => `saw that ${a.entity} was put back on the sign-in list by hand`,
   'access.unmanaged': (a) => `found ${a.entity} on the sign-in list, which the dashboard did not add`,
   'access.taken_over': 'took over emails on the sign-in list',

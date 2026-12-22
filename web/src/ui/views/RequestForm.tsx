@@ -205,7 +205,7 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
       for (const [i, file] of files.entries()) {
         setBusy(`Uploading ${i + 1} of ${files.length}…`);
         const form = new FormData();
-        form.set('kind', 'receipt');
+        form.set('kind', f.type === 'reimbursement' ? 'receipt' : 'quote');
         form.set('file', file);
         try {
           await api('requestAttach', { params: { id: request.id }, body: form });
@@ -320,9 +320,9 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
           </Field>
           <Field
             id="rq-files"
-            label={f.type === 'reimbursement' ? 'Receipt files' : 'Quote or receipt files'}
+            label={f.type === 'reimbursement' ? 'Receipt files' : 'Quote files'}
             error={errors.files}
-            hint={`PDF or photo, up to ${bytes(ATTACHMENT_MAX_BYTES)} each. ${f.type === 'reimbursement' ? 'Reimbursements are paid once a receipt is attached.' : 'You can add the receipt later from the request.'}`}
+            hint={`PDF or photo, up to ${bytes(ATTACHMENT_MAX_BYTES)} each. ${f.type === 'reimbursement' ? 'Reimbursements are paid once a receipt is attached.' : 'You can add the receipt once the request is approved.'}`}
           >
             <FileDrop onFiles={addFiles}>
               <input type="file" multiple accept={ATTACHMENT_MIME_TYPES.join(',')} {...describe('rq-files', errors.files, true)} onChange={(e) => {

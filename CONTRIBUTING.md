@@ -14,7 +14,7 @@ Start with [development setup](docs/development.md) for prerequisites, local ser
 
 These are the core checks in [CI](.github/workflows/ci.yml). Run each block from the indicated directory. Go requires cgo and a C compiler for SQLite. CI uses the Node version in `.node-version` and the Go version in `server/go.mod`.
 
-From `server/` (Bash; set `GITHUB_SHA` to the commit SHA when running the release build locally):
+From `server/` (Bash):
 
 ```bash
 test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
@@ -24,7 +24,6 @@ golangci-lint run --new-from-rev=origin/main # v2.16.0; CI runs it on Linux
 go test ./...
 go test -tags dev -run '^(TestDev|TestCalendarCopyLiveCheck|TestP2AnonymousRouteMatrix|TestRouteAuthorizationMatrix)' ./internal/api
 go test -tags dev ./cmd/...
-CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_SHA::7}" -o /tmp/dashboard ./cmd/dashboard
 ```
 
 From `web/`:
@@ -66,6 +65,8 @@ python3 -m unittest discover -s scripts -p "test_*.py" -v
 ## UI changes
 
 Follow the [design specification](web/design/spec.md). Include screenshots at desktop 1440px and phone 390px in both light and dark themes.
+
+Link each one by commit (`https://github.com/cseed-org/officer-dashboard/raw/<commit SHA>/<path>`), not by branch: merged branches are deleted. Keep them off `main`: add them with `git add -f` (their folders are git-ignored), delete them in a later commit of the same pull request, and squash-merge it.
 
 Playwright lives in `web/tests/`. Pull requests run the tests that need no page and a few Compose tests (Home speed, the content security policy, officer calendars, the dashboard tour, Member Delete and profiles). `e2e-nightly.yml` runs every spec each night on phone, tablet and desktop; to run it on your branch: `gh workflow run e2e-nightly.yml --ref <branch>`. A test that fails runs once more, and is listed as flaky if it then passes. It is not a required check.
 

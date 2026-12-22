@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -51,6 +52,8 @@ type Service struct {
 	token     *TokenInfo
 	tokenErr  string
 	tokenNext time.Time
+	// tokenFailures counts failed token checks in a row, for their backoff.
+	tokenFailures int
 }
 
 // New builds the worker for a complete configuration. Callers build it only when Config is
@@ -101,7 +104,7 @@ func (s *Service) Kick() {
 
 // Start runs the worker until ctx ends: a pass now, after each nudge, when the roster's
 // generation moves (checked every 30 seconds), hourly (invites expire on their own), and
-// when a backoff ends.
+// when a backoff ends: the pass's, a queued revoke's or the token check's.
 func (s *Service) Start(ctx context.Context) {
 	go func() {
 		hourly := time.NewTicker(time.Hour)
@@ -109,7 +112,9 @@ func (s *Service) Start(ctx context.Context) {
 		defer hourly.Stop()
 		defer poll.Stop()
 		var seen int64 = -1
+		var began time.Time
 		run := func() {
+			began = time.Now()
 			if g, err := s.DB.Read().AccessSyncGeneration(ctx); err == nil {
 				seen = g
 			}
@@ -120,16 +125,25 @@ func (s *Service) Start(ctx context.Context) {
 		defer retry.Stop()
 		for {
 			s.mu.Lock()
-			wait := time.Until(s.retryAt)
+			ends := []time.Time{s.retryAt, s.tokenNext}
 			s.mu.Unlock()
+			if rs, err := s.DB.Read().AccessRevocations(ctx); err == nil {
+				for _, r := range rs {
+					ends = append(ends, time.UnixMilli(r.NextAttemptAt))
+				}
+			}
+			wait := time.Hour
+			for _, at := range ends {
+				// One that ended while the last run was busy is due now; an older one, that run saw.
+				if at.After(began) {
+					wait = min(wait, time.Until(at))
+				}
+			}
 			if !retry.Stop() {
 				select {
 				case <-retry.C:
 				default:
 				}
-			}
-			if wait <= 0 {
-				wait = time.Hour
 			}
 			retry.Reset(wait)
 			select {
@@ -319,9 +333,19 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 				quickRemovals += quick
 			}
 			for _, email := range plan.Forget {
+				m := in.Members[email]
 				if err := w.DeleteAccessMember(ctx, email); err != nil {
 					return err
 				}
+				if m.State == StateAdding { // it never landed
+					continue
+				}
+				// Taken out by hand: finish the removal, but don't count it toward G3.
+				quick, err := s.removed(ctx, w, email, m, false, nowMs, "group read")
+				if err != nil {
+					return err
+				}
+				quickRemovals += quick
 			}
 			// An invite's email now held by an account (accepted, or carried over from an expired
 			// invite) is an account's from here on (R-4).
@@ -378,19 +402,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	// Write: intents first, committed, so a crash after the PUT can't lose who is ours.
 	rules := g.Change(add, remove)
 	expected := g.FingerprintWith(rules)
-	err = s.DB.Write(ctx, func(w *store.Queries) error {
-		for _, email := range add {
-			if err := w.SetAccessMember(ctx, email, StateAdding, nil, nil, memberSource(in.Wanted[email]), nowMs); err != nil {
-				return err
-			}
-		}
-		for _, email := range remove {
-			if err := w.SetAccessMember(ctx, email, StateRemoving, nil, nil, nil, nowMs); err != nil {
-				return err
-			}
-		}
-		return w.PatchAccessSyncState(ctx, store.AccessStatePatch{PendingFingerprint: store.Set(expected)})
-	})
+	err = s.writeIntents(ctx, in, plan, add, remove, expected, lifted, nowMs)
 	if err != nil {
 		return gen, false, err
 	}
@@ -417,6 +429,11 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 		s.Log.Warn("access sync: the group changed while planning; nothing written, planning again", "aborts", s.aborts)
 		return gen, true, nil
 	}
+	// Someone may have paused the sync during this pass: stop here, or finish the write below
+	// with its read-back.
+	if cur, err := s.DB.Read().AccessSyncState(ctx); err != nil || pausedCheck(cur) {
+		return gen, false, err
+	}
 	// From here the group may differ from the planning read: forget it, so a take-over waits for
 	// a read after this write (review F-2). A verified write puts the read-back in its place.
 	s.forgetRead()
@@ -437,40 +454,20 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	if err := s.step("verify"); err != nil {
 		return gen, false, err
 	}
-	err = s.DB.Write(ctx, func(w *store.Queries) error {
-		for _, email := range add {
-			if err := w.SetAccessMember(ctx, email, StateAdded, &nowMs, nil, memberSource(in.Wanted[email]), nowMs); err != nil {
-				return err
-			}
-			if err := s.audit(ctx, w, "access.added", email, addedEntry(in.Wanted[email], email), nowMs); err != nil {
-				return err
-			}
-		}
-		quickRemovals = 0
-		for _, email := range remove {
-			if err := w.DeleteAccessMember(ctx, email); err != nil {
-				return err
-			}
-			quick, err := s.removed(ctx, w, email, in.Members[email], FromAccount(in.Members[email]), nowMs, "")
-			if err != nil {
-				return err
-			}
-			quickRemovals += quick
-		}
-		patch := store.AccessStatePatch{GroupFingerprint: store.Set(after.Fingerprint()), PendingFingerprint: store.Clear[string](), GroupName: store.Set(after.Name)}
-		if after.UpdatedAt != "" {
-			patch.GroupUpdatedAt = store.Set(after.UpdatedAt)
-		}
-		return w.PatchAccessSyncState(ctx, patch)
-	})
+	quickRemovals, err = s.recordWrite(ctx, in, add, remove, after, lifted, nowMs)
 	if err != nil {
 		return gen, false, err
 	}
 	if err := s.step("recorded"); err != nil {
 		return gen, false, err
 	}
+	// What was written is no longer next, and the group is the one just read back.
+	next := *plan
+	next.Adds = slices.DeleteFunc(slices.Clone(plan.Adds), func(it Item) bool { return slices.Contains(add, it.Email) })
+	next.Removes = slices.DeleteFunc(slices.Clone(plan.Removes), func(it Item) bool { return slices.Contains(remove, it.Email) })
+	next.GroupFingerprint = after.Fingerprint()
 	s.mu.Lock()
-	s.lastGroup, s.lastAt = after, now
+	s.last, s.lastGroup, s.lastAt = &next, after, now
 	s.mu.Unlock()
 	s.alertQuick(ctx, quickRemovals)
 	if err := s.succeeded(ctx, st); err != nil {
@@ -567,8 +564,10 @@ func (s *Service) newUnmanaged(plan *Plan) []string {
 
 // boundApproval is the approval only while it names the plan that is held now: an
 // approval given for one held plan never lifts a later one, even with the same fingerprint (F-2).
+// Once a pass acts on it nothing is held, and it stands while that write is unverified.
 func boundApproval(st store.AccessSyncState) *string {
-	if st.ApprovedFingerprint == nil || HeldFingerprint(st.HeldPlan) != *st.ApprovedFingerprint {
+	writing := st.HeldPlan == nil && st.PendingFingerprint != nil
+	if st.ApprovedFingerprint == nil || !writing && HeldFingerprint(st.HeldPlan) != *st.ApprovedFingerprint {
 		return nil
 	}
 	return st.ApprovedFingerprint
@@ -594,15 +593,19 @@ func (s *Service) saveHeld(ctx context.Context, w *store.Queries, st store.Acces
 		patch.DriftAt = store.Clear[int64]()
 		patch.GroupFingerprint = store.Set(plan.GroupFingerprint)
 	} else if st.ApprovedFingerprint != nil {
-		// The plan changed since it was approved: the approval is spent (F-2).
+		// The plan changed since it was approved: the approval is spent (F-2). It was used, not
+		// dropped, if the write it stood for landed after all.
 		patch.ApprovedFingerprint = store.Clear[string]()
-		if err := s.audit(ctx, w, "access.approval_expired", "group", map[string]any{"approved": *st.ApprovedFingerprint, "plan": plan.Fingerprint}, now); err != nil {
-			return err
+		if st.HeldPlan != nil || st.PendingFingerprint == nil || *st.PendingFingerprint != plan.GroupFingerprint {
+			if err := s.audit(ctx, w, "access.approval_expired", "group", map[string]any{"approved": *st.ApprovedFingerprint, "plan": plan.Fingerprint}, now); err != nil {
+				return err
+			}
 		}
 	}
 	if len(held) == 0 {
 		if st.HeldPlan != nil {
-			patch.HeldPlan, patch.HeldReason, patch.HeldAt = store.Clear[string](), store.Clear[string](), store.Clear[int64]()
+			// With its approval, even one given during this pass: an older write may still be pending.
+			patch.HeldPlan, patch.HeldReason, patch.HeldAt, patch.ApprovedFingerprint = store.Clear[string](), store.Clear[string](), store.Clear[int64](), store.Clear[string]()
 		}
 		return w.PatchAccessSyncState(ctx, patch)
 	}
@@ -762,78 +765,8 @@ func (s *Service) succeeded(ctx context.Context, st store.AccessSyncState) error
 	return err
 }
 
-// revokes sends the queued session revokes. A revoke is queued only once the dashboard's
-// own group no longer holds the email, so a revoked person can't ask for a new PIN.
-func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
-	list, err := s.DB.Read().AccessRevocations(ctx)
-	if err != nil {
-		return
-	}
-	for _, r := range list {
-		now := s.now()
-		if r.NextAttemptAt > now.UnixMilli() || ctx.Err() != nil {
-			continue
-		}
-		if _, back := wanted[r.Email]; back {
-			// Turned back on before the revoke went out: their access is wanted again.
-			_ = s.DB.Write(ctx, func(w *store.Queries) error {
-				if err := w.DeleteAccessRevocation(ctx, r.Email); err != nil {
-					return err
-				}
-				return s.audit(ctx, w, "access.revoke_cancelled", r.Email, map[string]any{"email": r.Email}, now.UnixMilli())
-			})
-			continue
-		}
-		result, err := s.Client.RevokeUser(ctx, r.Email)
-		if serr := s.step("revoke"); serr != nil {
-			return
-		}
-		status := statusOf(err)
-		switch {
-		case err == nil:
-			_ = s.DB.Write(ctx, func(w *store.Queries) error {
-				if err := w.DeleteAccessRevocation(ctx, r.Email); err != nil {
-					return err
-				}
-				return s.audit(ctx, w, "access.revoked", r.Email, map[string]any{"email": r.Email, "result": result}, now.UnixMilli())
-			})
-		case status == http.StatusForbidden:
-			// Expected: the sync token has Access: Groups Edit only, so it may not end sessions.
-			// Skip it, audit it, log it at info; never ask for more, and raise no notice or alert
-			// (the group write already took the person out, which is what decides access).
-			_ = s.DB.Write(ctx, func(w *store.Queries) error {
-				if err := w.DeleteAccessRevocation(ctx, r.Email); err != nil {
-					return err
-				}
-				return s.audit(ctx, w, "access.revoke_skipped", r.Email, map[string]any{"email": r.Email, "reason": "The sync token can't end sessions (HTTP 403 on revoke_user)"}, now.UnixMilli())
-			})
-			s.Log.Info("access sync: revoke_user refused (HTTP 403), as expected for a Groups Edit token; the session ends when it expires")
-		default:
-			attempts := r.Attempts + 1
-			permanent := status >= 400 && status < 500 && status != http.StatusTooManyRequests && status != http.StatusUnauthorized
-			if permanent && attempts >= 5 {
-				_ = s.DB.Write(ctx, func(w *store.Queries) error {
-					if err := w.DeleteAccessRevocation(ctx, r.Email); err != nil {
-						return err
-					}
-					return s.audit(ctx, w, "access.revoke_failed", r.Email, map[string]any{"email": r.Email, "error": err.Error(), "attempts": attempts}, now.UnixMilli())
-				})
-				s.alert(ctx, "access-revoke-failed", "Cloudflare kept refusing to end a removed officer's session. They are out of the group; the audit log has the error.")
-				continue
-			}
-			wait := backoffFor(attempts)
-			if ra := retryAfter(err); ra > wait {
-				wait = ra
-			}
-			_ = s.DB.Write(ctx, func(w *store.Queries) error {
-				return w.AccessRevocationFailed(ctx, r.Email, now.Add(wait).UnixMilli(), err.Error())
-			})
-		}
-	}
-}
-
-// checkToken verifies the token at start and daily, for the expiry warning. It never pauses
-// the sync and makes no call while paused.
+// checkToken verifies the token at start and daily, for the expiry warning; a failed check is
+// retried with the usual backoff. It never pauses the sync and makes no call while paused.
 func (s *Service) checkToken(ctx context.Context) {
 	s.runMu.Lock()
 	defer s.runMu.Unlock()
@@ -850,11 +783,11 @@ func (s *Service) checkToken(ctx context.Context) {
 	}
 	info, err := s.Client.VerifyToken(ctx)
 	s.mu.Lock()
-	s.tokenNext = now.Add(24 * time.Hour)
 	if err != nil {
-		s.tokenErr = err.Error()
+		s.tokenFailures++
+		s.tokenErr, s.tokenNext = err.Error(), now.Add(backoffFor(s.tokenFailures))
 	} else {
-		s.token, s.tokenErr = &info, ""
+		s.token, s.tokenErr, s.tokenFailures, s.tokenNext = &info, "", 0, now.Add(24*time.Hour)
 	}
 	s.mu.Unlock()
 	if err == nil && info.ExpiresOn != nil && info.ExpiresOn.Sub(now) < 30*24*time.Hour {

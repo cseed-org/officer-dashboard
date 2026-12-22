@@ -4,7 +4,7 @@ import type { ClubSettings } from '../../../lib/contracts';
 import { api } from '../../../lib/api/client';
 import type { Loadable } from '../../../lib/api/useApi';
 import { can } from '../../../lib/session';
-import { timezoneSnapshot } from '../../../lib/timezone';
+import { refreshTimezone, timezoneSnapshot } from '../../../lib/timezone';
 import { LinkIcon } from '../../components/LinkIcon';
 import { isBrandIcon, isLinkIcon } from '../../../lib/linkIcons';
 import WidgetCard, { WidgetEmpty, WidgetState } from '../shell/WidgetCard';
@@ -34,7 +34,7 @@ export default function LinksWidget({ me, size }: WidgetProps) {
   const canEditLinks = can(me, 'organization_settings');
   const layout = size === '2x1' ? 'row' : size === '2x2' ? 'grid' : 'list';
   const body = () => {
-    if (state.status !== 'ready') return <WidgetState state={state} label="links" />;
+    if (state.status !== 'ready') return <WidgetState state={{ ...state, reload: () => void refreshTimezone().catch(() => {}) }} label="links" />;
     const s = state.data;
     const links = ([['website', 'C', 'Club website', s.websiteUrl, s.websiteIcon], ['notion', 'N', 'Notion', s.notionUrl, s.notionIcon], ['drive', 'D', 'Google Drive', s.driveUrl, s.driveIcon]] as const)
       .filter(([, , , url]) => url || canEditLinks);

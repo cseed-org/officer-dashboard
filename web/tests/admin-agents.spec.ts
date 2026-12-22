@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { test, expect, request } from '@playwright/test';
 import { openSettings } from './settings-helpers';
 import { devSignIn, overflow, useTheme, ownerLoginAvailable } from './helpers';
+import { shotsDir } from './shots';
 
 async function connect(baseURL: string, name: string) {
   const browser = await request.newContext({ baseURL });
@@ -44,9 +45,10 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(row).toContainText('Priya Shah');
     await expect(row).toContainText('dashboard');
     expect(await overflow(page)).toEqual([]);
-    if (process.env.ADMIN_AGENTS_SHOTS) {
-      mkdirSync(process.env.ADMIN_AGENTS_SHOTS, { recursive: true });
-      await page.screenshot({ path: `${process.env.ADMIN_AGENTS_SHOTS}/agents-${test.info().project.name}-${theme}.png`, fullPage: true });
+    const shots = shotsDir('admin-agents');
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      await page.screenshot({ path: `${shots}/agents-${test.info().project.name}-${theme}.png`, fullPage: true });
     }
 
     page.once('dialog', async (d) => { expect(d.message()).toContain('Priya Shah'); await d.dismiss(); });

@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { openFilters } from './helpers';
 
 // Components run in a real browser, with actual seeded response shapes. Only the
 // requests relevant to a regression are held, failed, or changed by each test.
@@ -237,6 +238,16 @@ test('M-078: design comment and upload mutations share the stage-action busy sta
   await mount(page, 'DesignDetail', { id: d.request.id, me }); await page.getByLabel('Add a comment', { exact: true }).fill('Review note'); await page.getByRole('button', { name: 'Post comment', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Approve this version', exact: true })).toBeDisabled(); await expect(page.locator('#dr-upload-file')).toBeDisabled(); hold.resolve();
   await expect(page.getByRole('button', { name: 'Approve this version', exact: true })).toBeEnabled();
+});
+test('reassigning delivered work asks for no delivery override', async ({ page }) => {
+  const d = clone(design), asked: string[] = [], calls: string[] = []; const [a, z] = [{ id: 'a', name: 'Ada', avatarUrl: null }, { id: 'z', name: 'Zoe', avatarUrl: null }];
+  d.designers = [a, z]; Object.assign(d.request, { stage: 'delivered', assignee: a }); Object.assign(d.request.permissions, { canEdit: false, canAssign: true, moveTo: ['in-review'] });
+  page.on('dialog', (x) => asked.push(x.message()));
+  await page.route('**/api/design-requests/' + d.request.id, (r) => json(r, d));
+  await page.route('**/api/design-requests/*/assign', (r) => { calls.push(r.request().postDataJSON().assigneeId); return json(r, { ...d, request: { ...d.request, assignee: z } }); });
+  await mount(page, 'DesignDetail', { id: d.request.id, me: { ...me, isOwner: true } });
+  await page.getByLabel('Designer', { exact: true }).selectOption('z'); await page.getByRole('button', { name: 'Update request', exact: true }).click();
+  await expect(page.getByText('Assigned to Zoe.')).toBeVisible(); expect(calls).toEqual(['z']); expect(asked).toEqual([]);
 });
 test('M-066: Search close and drawer unmount retain scroll locking for the remaining dialog', async ({ page }) => {
   await mount(page, 'Drawers'); await expect(page.locator('#first[open]')).toBeVisible(); await expect(page.locator('#second[open]')).toBeVisible();
@@ -563,4 +574,293 @@ test('calendar invites: a different address, back to the account email, and the 
   await mount(page, 'CalendarInvitesPanel', {});
   await expect(page.locator('[data-calendar-effective]')).toBeVisible();
   await expect(page.locator('[data-calendar-retired]')).toHaveCount(0); // dismissed for good in this browser
+});
+
+/** Finance and purchase screens over made-up responses. */
+test.describe('finance', { tag: '@size' }, () => {
+  const fyOf = (route: Route) => Number(new URL(route.request().url()).searchParams.get('fiscalYear'));
+  const at = '2026-10-20T18:00:00.000Z';
+  const officer = { id: 'user-officer', name: 'Ava Officer', avatarUrl: null };
+  const me = { ...officer, id: 'user-approver', name: 'Priya Approver', isOwner: false, discordId: '1', role: 'director', title: null, permissions: ['approve_purchases'] };
+  const account = { id: 'acct-1', code: '5100', name: 'Program supplies', type: 'expense', form990Line: null };
+  const fund = { id: 'fund-1', code: 'GEN', name: 'General operating', kind: 'general', restriction: 'without_donor' };
+  const lookups = { expenseAccounts: [account], funds: [fund], events: [], subteams: [], hosts: [], currentFiscalYear: 2027, lumaPlan: 'none' };
+  const request = {
+    id: 'req-1', number: '2027-0001', title: 'Lanyards', vendor: 'Acme', type: 'club_purchase', status: 'submitted', totalCents: 10_000, requester: officer, expenseAccount: account, fund,
+    eventId: null, neededBy: null, submittedAt: at, updatedAt: at, itemUrl: null, quantity: 1, unitCostCents: 10_000, taxShipCents: 0, actualTotalCents: null, functionalClass: 'program',
+    justification: 'For the event.', event: null, decidedAt: null, createdAt: at, approvals: [], attachments: [], journalEntryIds: [], allowedTransitions: [] as string[], canEdit: false, maxSettlementCents: null, settlementHold: null,
+  };
+  const attachment = { id: 'att-1', kind: 'quote', filename: 'file.pdf', mimeType: 'application/pdf', sizeBytes: 5, storage: 'local', url: '/api/attachments/att-1', uploadedBy: officer, createdAt: at };
+  const file = { name: 'file.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') };
+  const period = (month: string, fiscalYear: number, name: string, lastDay: string) => ({ id: `period-${month}`, fiscalYear, name, startDate: `${month}-01`, endDate: `${month}-${lastDay}`, status: 'open' });
+  const october = period('2026-10', 2027, 'October 2026', '31');
+
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/lookups', (r) => json(r, lookups));
+    await page.route('**/api/finance/periods', (r) => json(r, { periods: [october] }));
+    await page.route('**/api/finance/budgets?*', (r) => json(r, { fiscalYear: fyOf(r), version: 'v1', lines: [] }));
+    await page.route('**/api/finance/summary?*', (r) => json(r, { fiscalYear: fyOf(r), asOf: '2026-10-20', totals: { budgetCents: 0, spentCents: 0, committedCents: 0, remainingCents: 0 }, byCategory: [], allFunds: [], funds: [] }));
+  });
+
+  test('05-finance-004: a month ends by the Pacific date, not the viewer’s', async ({ page }) => {
+    await page.clock.setFixedTime('2026-11-01T06:30:00Z'); // Oct 31, 11:30 PM Pacific; Nov 1 in Tokyo
+    await page.goto('/__regression?tab=periods');
+    await moduleCall(page, 'applyTimezone', { effectiveTimezone: 'Asia/Tokyo', sidebarWidth: 240 });
+    await rerender(page, 'Finance', { me });
+    await expect(page.getByRole('row', { name: /October 2026/ })).toContainText('In progress');
+    await expect(page.locator('[data-period-action]')).toHaveCount(0);
+  });
+
+  test('05-finance-010: next year can be picked, and an address past the API’s range is ignored', async ({ page }) => {
+    const asked = new Set<number>();
+    await page.route('**/api/finance/summary?*', (r) => { asked.add(fyOf(r)); return r.fallback(); });
+    await mount(page, 'Finance', { me }, '?tab=budgets&fy=2101');
+    await expect(page.locator('#fin-fy option')).toHaveText([/^FY2028/, /^FY2027/, /^FY2026/]);
+    await expect.poll(() => [...asked]).toEqual([2027]);
+    await openFilters(page);
+    await page.locator('#fin-fy').selectOption('2028');
+    await expect.poll(() => [...asked]).toEqual([2027, 2028]);
+  });
+
+  test('05-finance-011: a year without periods gets them even when a later year has some', async ({ page }) => {
+    let created: unknown;
+    await page.route('**/api/finance/periods', (r) => {
+      if (r.request().method() !== 'POST') return r.fallback();
+      created = r.request().postDataJSON();
+      return json(r, { periods: [period('2025-10', 2026, 'October 2025', '31'), october] });
+    });
+    await mount(page, 'Finance', { me }, '?tab=periods&fy=2026');
+    await page.getByRole('region', { name: 'FY2026' }).getByRole('button', { name: 'Create FY2026 periods' }).click();
+    await expect(page.getByText('FY2026 periods created.')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'FY2026' })).toContainText('October 2025');
+    expect(created).toEqual({ fiscalYear: 2026 });
+  });
+
+  test('05-finance-006 05-finance-009: a request promises no message and names no file store', async ({ page }) => {
+    await page.route('**/api/requests/req-1', (r) => json(r, { request }));
+    await mount(page, 'Request', { id: 'req-1', meId: officer.id });
+    await expect(page.getByText('Waiting for approval.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Receipts are private. The requester and purchase approvers open them here.', { exact: true })).toBeVisible();
+
+    for (const [decision, button, said] of [['approve', /^Approve \$/, 'Approved.'], ['deny', 'Deny', 'Denied.']] as const) {
+      await page.route('**/api/requests/req-1', (r) => json(r, { request: { ...request, allowedTransitions: ['approved', 'denied'] } }));
+      await page.route(`**/api/requests/req-1/${decision}`, (r) => json(r, { request: { ...request, status: decision === 'deny' ? 'denied' : 'approved' } }));
+      await mount(page, 'Request', { id: 'req-1', meId: me.id, canApprove: true });
+      await page.getByLabel(/^Comment/).fill('Looks fine.');
+      await page.getByRole('button', { name: button }).click();
+      await expect(page.locator('[data-status-region]')).toHaveText(said);
+    }
+  });
+
+  test('05-finance-008: files are quotes until the purchase is approved, then receipts', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { kinds: unknown[] };
+      w.kinds = [];
+      const send = window.fetch;
+      window.fetch = (url, init) => { if (init?.body instanceof FormData) w.kinds.push(init.body.get('kind')); return send(url, init); };
+    });
+    const kinds = () => page.evaluate(() => (window as unknown as { kinds: unknown[] }).kinds);
+    await page.route('**/api/requests/req-1/attachments', (r) => json(r, { attachment }));
+    for (const [type, status, kind] of [['club_purchase', 'draft', 'quote'], ['club_purchase', 'submitted', 'quote'], ['club_purchase', 'approved', 'receipt'], ['club_purchase', 'fulfilling', 'receipt'], ['club_purchase', 'fulfilled', 'receipt'], ['reimbursement', 'submitted', 'receipt']] as const) {
+      await page.route('**/api/requests/req-1', (r) => json(r, { request: { ...request, type, status } }));
+      await mount(page, 'Request', { id: 'req-1', meId: officer.id });
+      if (kind === 'quote') await expect(page.getByText('You can add the receipt once the request is approved.')).toBeVisible();
+      await page.locator('#att-files').setInputFiles(file);
+      await expect.poll(kinds, `${type} ${status}`).toEqual([kind]);
+    }
+
+    await page.route('**/api/requests', (r) => json(r, { request }));
+    for (const [choice, label, kind] of [['club buys it', 'Quote files', 'quote'], ['pay me back', 'Receipt files', 'receipt']] as const) {
+      await mount(page, 'RequestForm', {});
+      await page.getByLabel(choice).check();
+      await page.getByLabel('what is it?').fill('Lanyards');
+      await page.getByLabel('vendor').fill('Acme');
+      await page.getByLabel('unit cost').fill('100');
+      await page.getByLabel('budget category').selectOption(account.id);
+      await page.getByLabel('Fund', { exact: true }).selectOption(fund.id);
+      await page.getByLabel('justification').fill('For the event.');
+      if (kind === 'quote') await expect(page.getByText('You can add the receipt once the request is approved.')).toBeVisible();
+      await page.getByLabel(label).setInputFiles(file);
+      await page.getByRole('button', { name: 'submit for approval' }).click();
+      await expect.poll(kinds, `new ${kind}`).toEqual([kind]);
+    }
+  });
+
+  test('05-finance-017: the approver’s widget does not call every request theirs to approve', async ({ page }) => {
+    await page.route('**/api/requests?*', (r) => json(r, { items: [{ ...request, requester: officer }], nextCursor: null, counts: { submitted: 1 } }));
+    await mount(page, 'MyAction', { id: 'my-action', size: '2x2', me, overview: { status: 'loading' } });
+    await expect(page.getByText('Awaiting approval', { exact: true })).toBeVisible();
+  });
+});
+
+/** Home, its widgets, the sidebar handle and the Analytics people list, over made-up responses. */
+test.describe('home', () => {
+  const user = { id: 'u', name: 'Ada', avatarUrl: null, isOwner: false, discordId: '1', role: 'officer', title: null };
+  const me = { ...user, permissions: [] };
+  const club = { websiteUrl: 'https://club.example', notionUrl: '', driveUrl: '', clubTimezone: 'America/Los_Angeles', location: 'Seattle', orgName: 'Club', websiteIcon: '', notionIcon: '', driveIcon: '' };
+  const layout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'kpi-budget', size: '1x1' }];
+  let prefs: Record<string, unknown>;
+
+  test.beforeEach(async ({ page }) => {
+    prefs = { sidebarWidth: 0, dashboardTutorialSeen: true, timezoneMode: 'club', timezone: '', effectiveTimezone: 'America/Los_Angeles', widgetLayout: layout };
+    await page.route(/^https?:\/\/[^/]+\/api\//, (r) => json(r, error, 500));
+    await page.route('**/api/club/settings', (r) => json(r, club));
+    await page.route('**/api/me/prefs', (r) => {
+      if (r.request().method() === 'PUT') prefs = { ...prefs, ...r.request().postDataJSON() };
+      return json(r, prefs);
+    });
+  });
+
+  const order = (page: Page) => page.locator('[data-widget]').evaluateAll((els) => els.map((e) => e.getAttribute('data-widget')));
+  /** Home's grid in the page gate, in edit mode when `edit`. `allow` changes the person's permissions. */
+  async function home(page: Page, edit = true) {
+    let permissions: string[] = [];
+    await page.route('**/api/me', (r) => r.fulfill({ json: { user, onboarding: null, orgSetupRequired: false, permissions }, headers: { 'x-perm-version': permissions.join() || 'none' } }));
+    await mount(page, 'Home');
+    await expect(page.locator('[data-widget]')).toHaveCount(3);
+    if (edit) await page.getByRole('button', { name: 'Edit home' }).click();
+    return async (permission: string) => {
+      permissions = [permission];
+      await page.evaluate(() => dispatchEvent(new Event('cseed-permissions')));
+      await expect(page.locator('[data-permissions-changed]')).toBeVisible();
+    };
+  }
+  const handle = (page: Page, id: string) => page.locator(`[data-widget="${id}"] .blk-handle`);
+
+  test('10-home-003: a permission change keeps the layout being arranged', async ({ page }) => {
+    const allow = await home(page);
+    await handle(page, 'kpi-budget').press('Home');
+    await expect.poll(() => order(page)).toEqual(['kpi-budget', 'kpi-upcoming', 'kpi-checkin']);
+    await allow('manage_teams');
+    await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+    expect(await order(page)).toEqual(['kpi-budget', 'kpi-upcoming', 'kpi-checkin']);
+  });
+
+  // Monday December 14, 2026, 5 PM Pacific: already Tuesday in UTC.
+  const NOW = '2026-12-15T01:00:00Z';
+  const event = (id: string, startsAt: string, endsAt: string | null = null, type = 'published') => ({ id, source: 'events', type, title: id, date: startsAt.slice(0, 10), startsAt, endsAt, href: `/events?id=${id}`, lumaUrl: null, location: null });
+  async function calendar(page: Page, items: unknown[], size = '2x2') {
+    await page.clock.setFixedTime(NOW);
+    await page.route('**/api/calendar/feed?*', (r) => json(r, { items, sources: [], timezone: 'America/Los_Angeles' }));
+    await page.route('**/api/orgcal/events?*', (r) => json(r, { events: [], timezone: 'America/Los_Angeles' }));
+    await mount(page, 'Calendar', { id: 'calendar', size, me });
+    return page.locator('[data-block="calendar"]');
+  }
+
+  test('10-home-005: an event that began before this week is counted in it', async ({ page }) => {
+    const widget = await calendar(page, [event('Retreat', '2026-12-12T10:00:00-08:00', '2026-12-14T20:00:00-08:00')]);
+    await expect(widget.locator('.cal-chip')).toContainText('Retreat');
+    await expect(widget.locator('.cal-summary')).toHaveText('1 event this week');
+  });
+
+  test('10-home-004: "next" is the next event by instant, whatever offset it is stored with', async ({ page }) => {
+    const widget = await calendar(page, [event('Wednesday', '2026-12-16T18:00:00-08:00'), event('Tonight', '2026-12-14T18:00:00-08:00')]);
+    await expect(widget.locator('.cal-summary')).toHaveText('2 events this week · next: Tonight, Mon 6p');
+  });
+
+  test('10-home-004: Upcoming events names the first event by instant', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    const at = (name: string, startsAt: string) => ({ id: name, name, status: 'published', startsAt });
+    const overview = { status: 'ready', data: { kpis: { upcomingEvents: 2 }, recentEvents: [at('Second', '2026-12-15T09:00:00-08:00'), at('First', '2026-12-15T10:00:00-05:00')] } };
+    await mount(page, 'Kpi', { id: 'kpi-upcoming', size: '1x1', me, overview });
+    await expect(page.locator('[data-block="kpi-upcoming"]')).toContainText('next: First');
+  });
+
+  test('10-home-V003: a draft event says so, and is neither counted nor next', async ({ page }) => {
+    const items = [event('Idea', '2026-12-15T18:00:00-08:00', null, 'draft'), event('Social', '2026-12-17T18:00:00-08:00')];
+    const widget = await calendar(page, items);
+    await expect(widget.locator('.cal-chip', { hasText: 'Idea' })).toContainText('Draft: Idea');
+    await expect(widget.locator('.cal-chip', { hasText: 'Social' })).not.toContainText('Draft');
+    await expect(widget.locator('.cal-summary')).toHaveText('1 event this week · next: Social, Thu 6p');
+    await rerender(page, 'Calendar', { id: 'calendar', size: '4x2', me });
+    await expect(widget.locator('.wc-aside')).toContainText('1 event');
+    // Phone month cells show only dots: the draft keeps its own, and the day's name says what it is.
+    await expect(widget.locator('.cal-dot')).toHaveCount(2);
+    await expect(widget.getByRole('group', { name: 'Tue, Dec 15: 1 item, includes a draft' })).toBeVisible();
+    await expect(widget.getByRole('group', { name: 'Thu, Dec 17: 1 item', exact: true })).toBeVisible();
+  });
+
+  test('10-home-V003: a range with only drafts counts 0 events, not "nothing scheduled"', async ({ page }) => {
+    const widget = await calendar(page, [event('Idea', '2026-12-15T18:00:00-08:00', null, 'draft')]);
+    await expect(widget.locator('.cal-summary')).toHaveText('0 events this week');
+    await rerender(page, 'Calendar', { id: 'calendar', size: '4x2', me });
+    await expect(widget.locator('.wc-aside')).toHaveText('December 2026 · 0 events');
+  });
+
+  // A tablet (icons only until somebody resizes) and a desktop.
+  for (const [width, edge] of [[820, 64], [1440, 232]] as const) test(`10-home-006: a click on the sidebar handle saves no width; a drag does · ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const saved: unknown[] = [];
+    page.on('request', (r) => { if (r.method() === 'PUT') saved.push(r.postDataJSON()); });
+    await mount(page, 'SidebarResizer');
+    await page.addStyleTag({ content: `.sidebar-resizer { left: ${edge - 4}px !important; }` });
+    await page.mouse.move(edge, 200);
+    await page.mouse.down();
+    await page.mouse.move(edge + 2, 200);
+    await page.mouse.up();
+    await page.waitForTimeout(700); // longer than the save's 400 ms delay
+    expect(saved).toEqual([]);
+    await expect(page.locator('html')).not.toHaveAttribute('data-sidebar');
+    await page.mouse.move(edge, 200);
+    await page.mouse.down();
+    await page.mouse.move(200, 200);
+    await page.mouse.up();
+    await expect.poll(() => saved).toEqual([{ sidebarWidth: 200 }]);
+  });
+
+  test('10-home-007: Retry on the Links widget loads the links', async ({ page }) => {
+    let down = true;
+    await page.route('**/api/club/settings', (r) => down ? json(r, error, 500) : json(r, club));
+    await mount(page, 'Links', { id: 'links', size: '2x2', me });
+    await expect(page.locator('.wc-error')).toBeVisible();
+    down = false;
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByRole('link', { name: /Club website/ })).toBeVisible();
+  });
+
+  test('10-home-008: Undo puts a removed widget back, and never takes a later change with it', async ({ page }) => {
+    await home(page);
+    const undo = page.getByRole('button', { name: 'Undo' });
+    await page.getByRole('button', { name: 'Remove Upcoming events' }).click();
+    await handle(page, 'kpi-budget').press('Home');
+    await expect.poll(() => order(page)).toEqual(['kpi-budget', 'kpi-checkin']);
+    await expect(undo).toHaveCount(0);
+    await page.getByRole('button', { name: 'Remove Avg check-in rate' }).click();
+    await undo.click();
+    expect(await order(page)).toEqual(['kpi-budget', 'kpi-checkin']);
+    await expect(handle(page, 'kpi-checkin')).toBeFocused();
+    await expect(page.locator('#blocks-live')).toHaveText('Restored Avg check-in rate');
+    await expect(undo).toHaveCount(0);
+  });
+
+  test('10-home-009: a touch that becomes a scroll announces nothing; a cancelled drag does', async ({ page }) => {
+    await home(page, false);
+    const live = page.locator('#blocks-live');
+    await page.locator('[data-widget="kpi-checkin"]').dispatchEvent('pointercancel', { bubbles: true });
+    await page.waitForTimeout(100);
+    await expect(live).toBeEmpty();
+    await page.getByRole('button', { name: 'Edit home' }).click();
+    const box = (await page.locator('[data-widget="kpi-checkin"]').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 30, { steps: 4 });
+    await page.keyboard.press('Escape');
+    await expect(live).toHaveText('Move cancelled');
+    await page.mouse.up();
+  });
+
+  test('10-home-010: a remount after Done shows the saved layout', async ({ page }) => {
+    const allow = await home(page);
+    await handle(page, 'kpi-budget').press('Home');
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('button', { name: 'Edit home' })).toBeVisible();
+    await allow('manage_teams');
+    await expect.poll(() => order(page)).toEqual(['kpi-budget', 'kpi-upcoming', 'kpi-checkin']);
+  });
+
+  test('10-home-013: the people list loads when the rest of Analytics failed', async ({ page }) => {
+    await page.route('**/api/analytics/people?*', (r) => json(r, { event: null, total: 0, named: 0, removed: 0, erased: 0, limit: 50, offset: 0, items: [] }));
+    await mount(page, 'Analytics', { me }, '?list=active');
+    await expect(page.locator('#analytics-people')).toContainText('Nobody here');
+  });
 });

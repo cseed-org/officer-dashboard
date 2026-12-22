@@ -29,7 +29,7 @@ export default function FinanceView({ me }: { me: CurrentUser }) {
   const lookups = useApi('lookups');
   const known = lookups.status === 'ready' ? lookups.data : null;
   const fyParam = Number(search.get('fy'));
-  const fy = Number.isInteger(fyParam) && fyParam > 2000 ? fyParam : (known?.currentFiscalYear ?? null);
+  const fy = Number.isInteger(fyParam) && fyParam > 2000 && fyParam <= 2100 ? fyParam : (known?.currentFiscalYear ?? null);
   const fundId = search.get('fund') ?? '';
   const query: Q | null = fy ? { fiscalYear: fy, ...(fundId ? { fundId } : {}) } : null;
 
