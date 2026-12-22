@@ -49,8 +49,6 @@ const birthdayText = (v: string | null | undefined) => {
 };
 
 type Loaded = { user: CurrentUser; onboarding: OnboardingState };
-/** An inline, persistent error with one action (Retry, Leave without saving). */
-
 
 /** Moves focus to the screen's heading once, so screen readers start there. */
 function useFocusOnMount() {

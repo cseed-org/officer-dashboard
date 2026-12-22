@@ -34,7 +34,6 @@ const SAME_PRESS_MS = 700;
  */
 const SECOND_PRESS_MS = 650;
 
-
 function Words({ g, cls }: { g: Greeting; cls: string }) {
   const [before = '', after = ''] = g.text.split('{cseed}');
   return (

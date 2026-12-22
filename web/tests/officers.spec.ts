@@ -7,7 +7,6 @@ import { devLogin, discordId, openDialog, overflow, settle, THEMES, useTheme, wa
  * calendar delivery shows "not configured".
  */
 
-
 async function invite(page: Page, name: string, discordId: string) {
   await page.goto('/officers');
   await settle(page);

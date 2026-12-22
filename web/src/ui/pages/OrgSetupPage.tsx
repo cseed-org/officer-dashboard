@@ -43,7 +43,6 @@ const INVITE = indexOf('invite');
 const ORG_NAME_MAX = 80;
 
 type Loaded = { user: CurrentUser; onboarding: boolean; club: ClubSettings; signIn: SignInEmailResponse };
-/** An inline, persistent error with one action (Try again, Leave without saving). */
 
 /** The time zone step 1 starts from: a new install has no name yet and only a placeholder zone, so this device's. */
 const startZone = (club: ClubSettings) => (!club.orgName && browserTimezone()) || club.clubTimezone;
