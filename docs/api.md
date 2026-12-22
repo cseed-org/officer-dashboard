@@ -1377,6 +1377,7 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   OAuth configuration, for registration in [Google setup](deploy/google.md).
   OrgGoogleStatus adds `needsReconnect` (revoked refresh token) and nullable `lastSyncError`.
 - Token/MCP agent meeting writes default to sendInvites:false unless the request sets it.
+  Changing `invitees` on Events and Weekly Programs without it is 400 while their invitation emails are on.
 - Event create/update accepts nullable startsAt and inclusive tentativeFrom/tentativeTo dates.
   EventListItem startsAt is an empty string for tentative events and gains nullable range fields.
   Tentative Events follow the same convention wherever an event start is returned: lookups

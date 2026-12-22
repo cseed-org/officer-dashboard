@@ -506,11 +506,14 @@ func (c *Ctx) orgEventWrite() error {
 		}
 		// Meetings people make invite their guests by default (#188). Service tokens and
 		// MCP agents (D-6) send invites only when the request sets sendInvites itself.
-		if agent := c.Token != nil || c.Agent != ""; fields["sendInvites"] == nil {
+		agent := c.Token != nil || c.Agent != ""
+		if raw := string(fields["sendInvites"]); raw == "" || agent && raw == "null" {
 			if create {
 				e.SendInvites = !agent
 			} else if agent && e.SourceKind == "manual" {
 				e.SendInvites = false
+			} else if agent && e.SendInvites && fields["invitees"] != nil {
+				return badRequest("Changing who this invites emails them: send sendInvites:true with invitees, or sendInvites:false to stop its invitation emails")
 			}
 		}
 		// A calendarKey change (Internal ⇄ External) moves the meeting in Google too

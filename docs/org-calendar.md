@@ -40,7 +40,9 @@ subteam references expand against active officer emails when sent. For people, b
 The flag controls Google sendUpdates all/none,
 including cancellation. Requests from a calendar:write service token or an MCP agent default
 to sendInvites:false on create, and an agent update that omits sendInvites turns it off
-unless it changes only `done`. Set `sendInvites:true` explicitly to email guests. Turning it on
+unless it changes only `done`. On Events and Weekly Programs an agent that sends `invitees` must send
+`sendInvites` too while invitation emails are on (else `400`): `true` emails the guests it adds or
+removes, `false` turns the item's invitation emails off. Set `sendInvites:true` explicitly to email guests. Turning it on
 for a meeting already in Google emails its guests the invitation once, unless they were already
 told everything. Events created directly in Google import with
 sendInvites:false. No Meet link is created.
