@@ -346,6 +346,10 @@ func TestMemberDeleteWaitsForALostUndo(t *testing.T) {
 	if r.Status != 409 || !strings.Contains(r.str("error", "message"), "11:16 AM") || savedCopies(e) == "none" {
 		t.Fatalf("%d %s", r.Status, r.Raw)
 	}
+	e.mustOK(e.do("PUT", "/api/club/settings", map[string]any{"location": "New York", "clubTimezone": "America/New_York"}, owner))
+	if r = e.deleteMember("m-priya", body, owner); !strings.Contains(r.str("error", "message"), "2:16 PM") {
+		t.Errorf("not in the club's time zone: %s", r.Raw)
+	}
 	d1.later(late.Load().(string))
 	e.clock = e.clock.Add(15 * time.Minute)
 	e.mustOK(e.deleteMember("m-priya", body, owner))

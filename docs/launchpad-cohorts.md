@@ -187,4 +187,4 @@ Portal endpoints (`/api/portal`, portal cookie):
 - BDD: `web/tests/features/launchpad.feature` (15 Gherkin scenarios) is implemented step for step by `web/tests/launchpad.bdd.spec.ts`; a drift check fails the suite if the two disagree. Every step saves a screenshot. See `web/tests/features/README.md` to run it.
 - Component e2e: `web/tests/launchpad.spec.ts` (phone, tablet, desktop; light and dark).
 
-Screenshots from the BDD run are in [evidence/launchpad-v12](evidence/launchpad-v12/).
+Screenshots from the BDD run are in [the v1.1.1 tree](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/launchpad-v12).
