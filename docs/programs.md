@@ -68,8 +68,8 @@ past sessions moved later, today until the end time, sessions crossing midnight,
 `web/tests/programs.spec.ts` covers create, filter, skip/undo, move/undo with the new order,
 the prune warning, edit, delete, an error shown in the drawer, and an officer with **Organization settings** adding a track
 (one fixed track per viewport, since tracks can't be deleted) on phone, tablet and desktop.
-Programs are deleted in `finally`. `SHOTS=1` writes light and dark screenshots to
-`docs/evidence/programs/`.
+Programs are deleted in `finally`. `SHOTS=programs` writes light and dark screenshots to
+`web/tmp/shots/programs/` (git-ignored); earlier ones are in [the v1.1.1 tree](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/programs).
 
 ## Tentative Events (web, V0.15)
 

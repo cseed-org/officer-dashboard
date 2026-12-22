@@ -141,6 +141,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [status, setStatus] = useState(""),
+    [syncFailure, setSyncFailure] = useState(""),
     [syncing, setSyncing] = useState(false);
   const person = usePersonParam("id");
   const detailId = person.personId;
@@ -188,6 +189,8 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
       signal: controller.signal,
     }).then(
       (d) => {
+        // The last rows of the last page are gone: go to the page that is last now.
+        if (offset && d.total <= offset) return setOffset(Math.max(0, Math.ceil(d.total / limit) - 1) * limit);
         setData(d);
         setLoading(false);
       },
@@ -313,16 +316,16 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
   async function sync() {
     setSyncing(true);
     setStatus("");
+    setSyncFailure("");
     try {
       const d = await api("cloudflareSync");
       setStatus(
         d.connected ? "Sync complete." : "Server credentials are not set.",
       );
-      setTick((t) => t + 1);
     } catch (e) {
-      setError((e as Error).message);
-      setTick((t) => t + 1);
+      setSyncFailure((e as Error).message);
     } finally {
+      setTick((t) => t + 1);
       setSyncing(false);
     }
   }
@@ -355,11 +358,8 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
       <div class="members-page tidy tidy-people">
       <Figures officers={data ? data.officers.length : waiting ? undefined : null} version={tick} />
       {waiting ? <Loading rows={6} label="Loading members" /> : <>
-      {status && (
-        <p role="status" class="notice members-notice">
-          {status}
-        </p>
-      )}
+      {status && <p role="status" class="notice members-notice">{status}</p>}
+      {syncFailure && <p role="alert" class="notice notice--negative members-notice">{syncFailure}</p>}
       {admin.notice}
       {!!data?.unfinishedRemovals && !admin.notice && (
         <div class="notice notice--attention members-notice members-outcome" data-unfinished-removals>
@@ -550,7 +550,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
               ]
             : []
         }
-        status={detailError ? <div class="person-body"><ErrorState error={detailError} /></div> : !member ? <div class="person-body"><Loading rows={6} /></div> : undefined}
+        status={detailError ? <div class="person-body"><ErrorState error={detailError} /></div> : error && !data ? <div class="person-body"><ErrorState error={new Error(error)} onRetry={() => setTick((t) => t + 1)} /></div> : !member ? <div class="person-body"><Loading rows={6} /></div> : undefined}
         tabs={
           member
             ? [

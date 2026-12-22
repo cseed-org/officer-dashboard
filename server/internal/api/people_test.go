@@ -423,6 +423,18 @@ func TestAnIngestedDuplicateIsListed(t *testing.T) {
 	}
 }
 
+// The same guest with another email stays one row, however the id was sent.
+func TestIngestTrimsTheLumaGuestID(t *testing.T) {
+	e := newEnv(t)
+	tok := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "t", "scopes": []string{"ingest:luma"}}, e.owner())).str("plaintext")
+	for _, g := range [][2]string{{" g-1 ", "new@mail.example"}, {"g-1", "other@mail.example"}} {
+		e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": "evt-ing", "name": "hack night", "startsAt": "2026-10-23T19:00:00-07:00"}, "guests": []any{map[string]any{"email": g[1], "name": "New", "lumaGuestId": g[0]}}}, bearer(tok)))
+	}
+	if got := e.scalar(`SELECT group_concat(email || '|' || luma_guest_id) FROM event_guests WHERE trim(luma_guest_id) = 'g-1'`); got != "other@mail.example|g-1" {
+		t.Errorf("rows %v", got)
+	}
+}
+
 // Luma Plus keeps the Luma event id in luma_links, not on the event.
 func TestACSVFindsTheEventPlusPublished(t *testing.T) {
 	for _, name := range []string{"Hack Night", "Renamed on Luma"} {
