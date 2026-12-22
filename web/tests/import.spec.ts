@@ -370,6 +370,18 @@ test('members: a name match and duplicate events wait under Needs review until a
   expect(sent).toEqual([{ decision: 'confirm' }]);
 });
 
+test('events: the import form says when the events did not load, and tries again', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await page.route('**/api/lookups', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server had a problem.' } } }));
+  await page.goto('/events?import=1');
+  const form = openDialog(page).locator('form');
+  await expect(form.getByRole('alert')).toContainText('Couldn’t load the events');
+  await page.unroute('**/api/lookups');
+  await form.getByRole('button', { name: 'Try again' }).click();
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  await form.getByLabel('Event', { exact: true }).selectOption({ index: 1 });
+});
+
 test('events: a result goes when the form changes or the next try fails', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const metrics = { registered: 2, checkedIn: 0, reflections: 0, matchedReflections: 0, unmatchedReflections: 0, checkInRate: 0, reflectionRate: 0 };
