@@ -92,7 +92,7 @@ var installDirs = map[string]fakeFile{
 
 // populate writes files (and the secret directories) into dir with their modes, and
 // records their owners in o.
-func populate(t *testing.T, dir string, o *memOwner, files map[string]fakeFile) {
+func populate(t *testing.T, dir string, o hostfiles.Owner, files map[string]fakeFile) {
 	t.Helper()
 	for rel := range installDirs {
 		path := filepath.Join(dir, rel)
@@ -124,15 +124,7 @@ func populate(t *testing.T, dir string, o *memOwner, files map[string]fakeFile) 
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() {
-		// Let t.TempDir remove what a 0400 file or a 0700 directory would keep.
-		filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if err == nil && d.IsDir() {
-				os.Chmod(path, 0o755)
-			}
-			return nil
-		})
-	})
+	t.Cleanup(func() { chmodTree(dir) })
 }
 
 type state struct {
