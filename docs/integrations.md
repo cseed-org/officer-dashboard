@@ -405,8 +405,10 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   shows "Luma status unavailable" with the last good values and when they were checked.
   Reads are one at a time, at least 5 seconds apart, with a plain User-Agent: every 30
   minutes until the event ends, then daily for 30 days. **Refresh** reads now (once a
-  minute). CSV import stays the source of attendance.
-- **Luma Plus.** The API key is pasted in Settings and saved as the managed secret file
+  minute). A cancelled event is no longer read on a schedule, until it is reopened. Changing or removing
+  the link clears the figures of the old page. CSV import stays the
+  source of attendance.
+- **Luma Plus.** An owner pastes the API key in Settings; it is saved as the managed secret file
   `luma-api-key` (never shown again, never logged, not in backups); **Test** calls
   `GET /v1/api-keys/get-self`. Publishing an event creates the Luma event (name, time and
   zone, location, Markdown description, cover); later edits update it. A draft, cancelled or
@@ -414,10 +416,13 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   cancelled here that is on Luma gets no more changes and stays up there; its page here says to
   cancel it in Luma too. Clearing the capacity here takes the limit off on Luma; a limit the event
   has not had here since its link last changed stays. Luma's API cannot remove a place, so one cleared
-  here stays on Luma and is not copied back. **Register webhook**
+  here stays on Luma and is not copied back. A name or description from Luma over the dashboard's
+  limits (200 and 5,000 characters) is saved cut, and a cut description is not sent back to Luma
+  while it stands. **Register webhook**
   makes Luma post `event.updated`, `event.canceled`, `guest.registered` and `guest.updated` to
   `POST /api/hooks/luma`, signed with a secret saved as `luma-webhook-secret`; deliveries are
-  verified, deduplicated by `Webhook-Id`, and older than 5 minutes refused. An update made on
+  verified, deduplicated by `Webhook-Id` and by signed time and content (remembered for 7 days),
+  and older than 5 minutes refused; off Plus (or without a key) they change nothing. An update made on
   Luma applies unless the dashboard's edit is newer or still waits to be sent. A cancellation on
   Luma goes by its time alone: it applies unless an edit here is newer. Every case is in the
   event's history. The event page lists the guests with approve and decline; guests are
@@ -425,12 +430,15 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   Luma is taken back there too, unless a CSV has given it another time since. Switching from Free to
   Plus adopts upcoming published events that already link to Luma, by their Luma id, without
   changing them; an edit saved while an event waits for that is sent after it. A link Luma cannot
-  resolve is shown as an error on the event until an officer fixes it in the handoff kit; a new Luma event is made only for an event with no link. The new
+  resolve is shown as an error on the event until an officer fixes it in the handoff kit; a new Luma event is made only for an event with no link. A
+  failed send is tried again every 10 minutes, unless Luma refused the change for good (the
+  event is gone there, or Luma refused its details): it then waits for the next save, a new key or a change on Luma. The new
   event's id is saved as soon as Luma answers, and later tries go to that Luma event. When the id
   is never saved (Luma's answer does not arrive, or the write fails), the next try makes another
   one: check the Luma calendar.
 - **Alerts.** Half full, sold out and waitlist opened post to the dashboard Discord channel,
-  once per event each; each has its own switch in **Settings** → **Discord messages**.
+  once per event each, never for a cancelled event; each has its own switch in **Settings** →
+  **Discord messages**.
 - **Cloudflare Access.** `/api/hooks/luma` must bypass Access, like
   `/api/hooks/google-calendar` ([Cloudflare](deploy/cloudflare.md)).
 - **Checking against Luma.** `dashboard luma-check --live [-event evt-…] [-page https://lu.ma/…]`

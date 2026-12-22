@@ -6,10 +6,12 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"officerdashboard/internal/accesssync/accessfake"
+	"officerdashboard/internal/store"
 )
 
 var jsonUnmarshal = json.Unmarshal
@@ -540,5 +542,351 @@ func TestTokenAndEmailsStayOutOfLogsErrorsAuditAndTheDatabase(t *testing.T) {
 		if c.Auth != "Bearer "+e.token || strings.Contains(string(c.Body), e.token) {
 			t.Fatal("the token went somewhere other than the Authorization header")
 		}
+	}
+}
+
+// Someone taken out of the group by hand and then turned off is removed like anyone else, but
+// doesn't count toward the 24-hour hold. An add that never landed has nothing to finish.
+func TestFinishRemovalsMadeByHand(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	// Recorded "added" until the pass that finds both changes.
+	e.fake.HandRemove("priya@example.org")
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	// Marked "missing" by a pass first, then turned off.
+	e.fake.HandRemove("ava@example.org")
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if e.members()["ava@example.org"] != StateMissing {
+		t.Fatalf("members = %v", e.members())
+	}
+	e.exec(`INSERT INTO access_sync_members(email,state,changed_at) VALUES('never@example.org','adding',0)`)
+	e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.fake.Revoked(); !sameSet(got, "priya@example.org", "ava@example.org") {
+		t.Fatalf("revoked = %v", got)
+	}
+	if got := e.audits("access.removed"); len(got) != 2 || strings.Contains(got[0]+got[1], `"account"`) {
+		t.Fatalf("access.removed audits = %v", got)
+	}
+	if m := e.members(); len(m) != 3 {
+		t.Fatalf("members = %v", m)
+	}
+}
+
+// After a verified write the changes it made are no longer "next".
+func TestThePlanAfterAWriteLeavesOutWhatWasWritten(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.HandAdd(`{"email":{"email":"stranger@example.org"}}`)
+	e.setEmail("user-marcus", "marcus@example.org")
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := e.svc.LastPlan()
+	if p.Adds == nil || p.Removes == nil || len(p.Adds)+len(p.Removes) != 0 {
+		t.Fatalf("still next: adds %v, removes %v", p.Adds, p.Removes)
+	}
+	if !sameSet(p.Unrecorded, "stranger@example.org") {
+		t.Fatalf("unrecorded = %v", p.Unrecorded)
+	}
+	// A write that fails leaves them listed.
+	e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+	e.setEmail("user-marcus", "marcus.new@example.org")
+	_ = e.pass()
+	if p, _ := e.svc.LastPlan(); len(p.Adds) != 1 {
+		t.Fatalf("adds after a failed write = %v", p.Adds)
+	}
+}
+
+// The worker wakes for a queued revoke's own retry time, with nothing else to wake it.
+func TestTheWorkerRetriesARevokeAtItsOwnTime(t *testing.T) {
+	// The worker's clock runs behind until the revoke has failed, so its one-minute backoff ends a
+	// second later, or while that run is still busy.
+	for _, late := range []time.Duration{59 * time.Second, time.Minute} {
+		t.Run(late.String(), func(t *testing.T) {
+			e := newEnv(t)
+			e.started(five)
+			var behind atomic.Int64
+			behind.Store(int64(late))
+			e.svc.Now = func() time.Time { return time.Now().Add(-time.Duration(behind.Load())) }
+			e.svc.hook = func(step string) error {
+				if step == "revoke" {
+					behind.Store(0)
+				}
+				return nil
+			}
+			e.fake.Fail(accessfake.Failure{Op: "revoke", Status: 502})
+			e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			e.svc.Start(ctx)
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+				if sameSet(e.fake.Revoked(), "priya@example.org") {
+					return
+				}
+			}
+			t.Fatalf("not retried; revoked = %v, attempts = %v", e.fake.Revoked(), e.scalar(`SELECT attempts FROM access_sync_revocations`))
+		})
+	}
+}
+
+// Pause pressed during a pass: nothing more is sent, but a write already made is read back.
+func TestPauseStopsAPassThatIsRunning(t *testing.T) {
+	for _, c := range []struct{ at, calls, after string }{
+		{"intents", "GET GET", "GET GET PUT GET REVOKE REVOKE"},
+		{"put", "GET GET PUT GET", "GET REVOKE REVOKE"},
+		{"revoke", "GET GET PUT GET REVOKE", "GET REVOKE"},
+	} {
+		t.Run(c.at, func(t *testing.T) {
+			e := newEnv(t)
+			e.started(five)
+			e.exec(`INSERT INTO access_sync_revocations(email,queued_at) VALUES('queued@example.org',0)`)
+			e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+			e.svc.hook = func(step string) error {
+				if step == c.at {
+					e.exec(`UPDATE access_sync_state SET paused=1, paused_reason='owner'`)
+				}
+				return nil
+			}
+			if err := e.pass(); err != nil {
+				t.Fatal(err)
+			}
+			if got := methods(e.fake.Calls()); got != c.calls {
+				t.Fatalf("calls = %q, want %q", got, c.calls)
+			}
+			e.svc.hook = nil
+			e.fake.Reset()
+			e.exec(`UPDATE access_sync_state SET paused=0, paused_reason=NULL`)
+			if err := e.pass(); err != nil {
+				t.Fatal(err)
+			}
+			if got := methods(e.fake.Calls()); got != c.after || has(e.fake.Emails(), "priya@example.org") {
+				t.Fatalf("after the resume: calls = %q, want %q; group %v", got, c.after, e.fake.Emails())
+			}
+		})
+	}
+}
+
+// An approval covers its exact plan until the write is verified: a failed write is retried
+// without asking again, and nothing else is.
+func TestAnApprovalLastsUntilItsWriteIsVerified(t *testing.T) {
+	held := func(t *testing.T) *env {
+		e := newEnv(t)
+		e.started(five)
+		e.exec(`UPDATE users SET active=0 WHERE id IN ('user-priya','user-ava')`)
+		_ = e.pass()
+		e.approve()
+		return e
+	}
+	spent := func(t *testing.T, e *env) {
+		t.Helper()
+		if st := e.state(); st.ApprovedFingerprint != nil {
+			t.Fatal("the approval was kept")
+		}
+	}
+	for _, op := range []accessfake.Failure{{Op: "put", Status: 503}, {Op: "put", ApplyThenFail: true}} {
+		t.Run("the same plan", func(t *testing.T) {
+			e := held(t)
+			e.fake.Fail(op)
+			if err := e.pass(); err == nil {
+				t.Fatal("no error")
+			}
+			e.later(2 * time.Minute)
+			if err := e.pass(); err != nil {
+				t.Fatal(err)
+			}
+			if g := e.fake.Emails(); len(g) != 3 || e.state().HeldPlan != nil {
+				t.Fatalf("group %v, held %v", g, e.heldGuards())
+			}
+			spent(t, e)
+			if a := e.audits("access.approval_expired"); len(a) != 0 {
+				t.Fatalf("a used approval was audited as expired: %v", a)
+			}
+		})
+	}
+	t.Run("another plan", func(t *testing.T) {
+		e := held(t)
+		e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+		_ = e.pass()
+		e.exec(`UPDATE users SET active=0 WHERE id='user-riley'`)
+		e.later(2 * time.Minute)
+		_ = e.pass()
+		if len(e.fake.Emails()) != 5 || !has(e.heldGuards(), "G3") {
+			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
+		}
+		spent(t, e)
+		// Back to the plan that was approved: it needs a new approval.
+		e.exec(`UPDATE users SET active=1 WHERE id='user-riley'`)
+		_ = e.pass()
+		if len(e.fake.Emails()) != 5 || !has(e.heldGuards(), "G3") {
+			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
+		}
+	})
+	t.Run("starting", func(t *testing.T) {
+		e := newEnv(t)
+		e.setEmail("user-leadership", "owner@example.org")
+		for i := range HoldAdditions + 1 {
+			e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ VALUES(?,'New',?,'user-director','link',?,?,?,?)`, "inv-"+itoa(i), "10000000000000090"+itoa(i), "hash-"+itoa(i), e.clock.Add(24*time.Hour).UnixMilli(), "new"+itoa(i)+"@example.org", e.clock.UnixMilli())
+		}
+		_ = e.pass()
+		e.approve()
+		e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+		_ = e.pass()
+		e.later(2 * time.Minute)
+		if err := e.pass(); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(e.fake.Emails()); n != HoldAdditions+2 || e.state().HeldPlan != nil {
+			t.Fatalf("%d emails in the group, held %v", n, e.heldGuards())
+		}
+		spent(t, e)
+	})
+}
+
+// An approval given while a pass replaces the plan it names is never left for a later pass.
+func TestAnApprovalGivenDuringAPassIsNotKeptForAnotherPlan(t *testing.T) {
+	during := func(e *env, change string) {
+		e.exec(change)
+		e.svc.hook = func(step string) error {
+			if step == "start" {
+				e.svc.hook = nil
+				e.approve()
+			}
+			return nil
+		}
+		_ = e.pass()
+		e.later(2 * time.Minute)
+	}
+	t.Run("approved while another plan's write fails", func(t *testing.T) {
+		e := newEnv(t)
+		e.started(five)
+		e.exec(`UPDATE users SET active=0 WHERE id IN ('user-priya','user-ava')`)
+		_ = e.pass()
+		e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+		during(e, `UPDATE users SET active=1 WHERE id='user-ava'`)
+		if st := e.state(); st.PendingFingerprint == nil || st.HeldPlan != nil {
+			t.Fatalf("setup: %+v", st)
+		}
+		e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`)
+		_ = e.pass()
+		if len(e.fake.Emails()) != 5 || !has(e.heldGuards(), "G3") {
+			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
+		}
+	})
+	t.Run("approved while nothing is left to write", func(t *testing.T) {
+		e := newEnv(t)
+		e.started(five)
+		e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+		_ = e.pass()
+		// The addition is written, and fails; the removal waits.
+		e.setEmail("user-marcus", "marcus@example.org")
+		e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`)
+		e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+		_ = e.pass()
+		e.later(2 * time.Minute)
+		during(e, `UPDATE users SET active=CASE id WHEN 'user-ava' THEN 1 ELSE 0 END WHERE id IN ('user-ava','user-marcus')`)
+		if st := e.state(); st.PendingFingerprint == nil || st.HeldPlan != nil {
+			t.Fatalf("setup: %+v", st)
+		}
+		e.exec(`UPDATE users SET active=CASE id WHEN 'user-ava' THEN 0 ELSE 1 END WHERE id IN ('user-ava','user-marcus')`)
+		_ = e.pass()
+		if !has(e.fake.Emails(), "ava@example.org") || !has(e.heldGuards(), "G3") {
+			t.Fatalf("group %v, held %v", e.fake.Emails(), e.heldGuards())
+		}
+	})
+}
+
+// While only account removals wait, an addition and an invite's removal are not "Held for review".
+func TestChipsSayHeldOnlyForWhatTheHoldStops(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ VALUES('inv-1','Sam','100000000000000777','user-director','link','h1',?,'sam@example.org',?)`, e.clock.Add(24*time.Hour).UnixMilli(), e.clock.UnixMilli())
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`) // the second in 24 hours: held
+	e.exec(`DELETE FROM invites WHERE id='inv-1'`)
+	e.setEmail("user-marcus", "marcus@example.org")
+	e.fake.Fail(accessfake.Failure{Op: "put", Status: 503})
+	_ = e.pass()
+	if !sameSet(e.heldGuards(), "G3") {
+		t.Fatalf("setup: held = %v", e.heldGuards())
+	}
+	x, err := Index(context.Background(), e.db.Read(), e.svc, e.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		email  string
+		wanted bool
+		want   string
+	}{{"ava@example.org", false, PersonHeld}, {"marcus@example.org", true, PersonWaiting}, {"sam@example.org", false, PersonWaiting}} {
+		if got := x.For(&c.email, c.wanted).State; got != c.want {
+			t.Errorf("%s: %s, want %s", c.email, got, c.want)
+		}
+	}
+}
+
+// "I have checked it" takes the group as that person saw it for the dashboard's baseline.
+func TestDriftChecked(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	drift := func() bool {
+		st := e.state()
+		return Summarize(true, st, testGroup, nil, "", e.clock).State == SummaryDrift
+	}
+	allow := func(*store.Queries) (string, error) { return "user-leadership", nil }
+	check := func(fp string) error { return e.svc.DriftChecked(context.Background(), fp, allow) }
+	seen := func() string { p, _ := e.svc.LastPlan(); return p.GroupFingerprint }
+
+	if err := check(seen()); err == nil {
+		t.Fatal("nothing to check, yet accepted")
+	}
+	e.fake.HandAdd(`{"email":{"email":"stranger@example.org"}}`)
+	e.setEmail("user-marcus", "marcus@example.org") // the pass that finds the edit also writes
+	if _ = e.pass(); !drift() {
+		t.Fatal("setup: no drift")
+	}
+	before := seen()
+	e.fake.HandRemove("stranger@example.org")
+	_ = e.pass()
+	if err := check(before); err == nil || !drift() {
+		t.Fatalf("accepted a group that has changed since: %v", err)
+	}
+	denied := errors.New("denied")
+	if err := e.svc.DriftChecked(context.Background(), seen(), func(*store.Queries) (string, error) { return "", denied }); !errors.Is(err, denied) || !drift() {
+		t.Fatalf("not authorized, yet: %v", err)
+	}
+	if err := check(seen()); err != nil {
+		t.Fatal(err)
+	}
+	if _ = e.pass(); drift() || len(e.audits("access.drift_checked")) != 1 {
+		t.Fatalf("still drift, or not audited: %+v", e.state())
+	}
+	// A removal goes through again, and a later hand edit warns again.
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	if _ = e.pass(); has(e.fake.Emails(), "priya@example.org") {
+		t.Fatalf("group = %v, held %v", e.fake.Emails(), e.heldGuards())
+	}
+	e.fake.HandAdd(`{"email":{"email":"other@example.org"}}`)
+	if _ = e.pass(); !drift() {
+		t.Fatal("a later hand edit raised nothing")
+	}
+	// Removals held for the edit wait for Approve, not for this.
+	e.later(25 * time.Hour)
+	e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`)
+	_ = e.pass()
+	if err := check(seen()); err == nil || !sameSet(e.heldGuards(), "G5") {
+		t.Fatalf("accepted with removals held: %v", e.heldGuards())
 	}
 }

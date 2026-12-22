@@ -150,6 +150,17 @@ func (c *Ctx) orgGoogleCallback() error {
 	if !hasScope {
 		return back("scope_required")
 	}
+	// Calendars deleted in Google are created again, but only here, where a person asked.
+	cals, err := c.S.db.Read().OrgCalendars(c.Context())
+	if err != nil {
+		return err
+	}
+	missing := map[string]string{}
+	for _, cal := range cals {
+		if cal.GoogleCalendarID != nil && orgcal.IsStatus((orgcal.Client{OAuth: g}).Request(c.Context(), tok.AccessToken, "GET", orgcal.CalendarPath(*cal.GoogleCalendarID), nil, nil), 404) {
+			missing[cal.Key] = *cal.GoogleCalendarID
+		}
+	}
 	c.S.cancelOrgPass()
 	c.S.orgMu.Lock()
 	a := store.OrgGoogleAccount{Subject: account.Sub, Email: account.Email, ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID, ClientID: &g.ClientID}
@@ -168,6 +179,12 @@ func (c *Ctx) orgGoogleCallback() error {
 		if err != nil || old.Subject != a.Subject {
 			if err = q.ResetOrgGoogle(c.Context()); err != nil {
 				return err
+			}
+		} else {
+			for key, id := range missing {
+				if err = q.ResetOrgCalendar(c.Context(), key, id, c.S.nowMs()); err != nil {
+					return err
+				}
 			}
 		}
 		if err = q.SaveOrgGoogleAccount(c.Context(), a); err != nil {

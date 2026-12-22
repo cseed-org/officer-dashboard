@@ -46,6 +46,25 @@ test('search, type and designer narrow the requests, and Clear filters brings th
   }
 });
 
+test('"Waiting on me" opens the requests it counts', async ({ page }) => {
+  await open(page, 'user-priya');
+  const id = await create(page, `Tidy mine ${Date.now()}`); // mine, but waiting on a designer
+  try {
+    await page.goto('/design?view=list');
+    await settle(page);
+    const tile = page.locator('[data-stat="waiting-on-me"]');
+    const items = (await (await page.request.get('/api/design-requests')).json()).items as { stage: string; assignee: { id: string } | null; requester: { id: string } }[];
+    const mine = items.filter((i) => (i.assignee?.id === 'user-priya' && i.stage !== 'delivered') || (i.requester.id === 'user-priya' && i.stage === 'in-review'));
+    await expect(tile.locator('.stat-tile-value')).toHaveText(String(mine.length));
+    await tile.click();
+    await expect(tile).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator(`.kanban-card[data-request="${id}"]`)).toHaveCount(0);
+    await expect(page.locator('[data-request]')).toHaveCount(mine.length);
+  } finally {
+    await remove(page, id);
+  }
+});
+
 test('phones fold the filters and what is due, so a card shows without scrolling', async ({ page }) => {
   test.skip(!isPhone(page), 'Wider screens show them all.');
   await open(page, 'user-riley');
@@ -271,6 +290,98 @@ test('the panel puts the next step first and takes a new due date with the desig
   } finally {
     await page.request.post(`/api/design-requests/${id}/move`, { data: { stage: 'new' } });
     await remove(page, id).catch(() => {});
+  }
+});
+
+test('an edit saves only what it changed', async ({ page }) => {
+  await open(page, 'user-priya');
+  const title = `Tidy partial ${Date.now()}`;
+  const id = await create(page, title, { eventId: 'event-hack-night', program: 'Mentorship', dueDate: '2027-06-01' });
+  const saved = async () => {
+    const r = (await (await page.request.get(`/api/design-requests/${id}`)).json()).request;
+    return [r.title, r.dueDate, r.event?.id ?? null, r.program];
+  };
+  try {
+    await page.goto(`/design?edit=${id}`);
+    await settle(page);
+    await expect(form(page).getByLabel('Needed by')).toHaveValue('2027-06-01');
+    // Somebody else moves the date while the form is open.
+    expect((await page.request.patch(`/api/design-requests/${id}`, { data: { dueDate: '2027-06-09' } })).ok()).toBe(true);
+    await form(page).getByLabel('Title').fill(`${title} v2`);
+    await form(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(openDialog(page).locator(`[data-design-detail="${id}"]`)).toContainText('Changes saved.');
+    expect(await saved()).toEqual([`${title} v2`, '2027-06-09', 'event-hack-night', 'Mentorship']);
+    // A changed link replaces both.
+    await page.goto(`/design?edit=${id}`);
+    await settle(page);
+    await form(page).getByLabel('Event or program').selectOption('');
+    await form(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(openDialog(page).locator(`[data-design-detail="${id}"]`)).toContainText('Changes saved.');
+    expect(await saved()).toEqual([`${title} v2`, '2027-06-09', null, null]);
+  } finally {
+    await remove(page, id);
+  }
+});
+
+test('"Keep yours" keeps the text the form opened with over a colleague\'s', async ({ page, browser }) => {
+  await open(page, 'user-priya');
+  const id = await create(page, `Tidy keep ${Date.now()}`);
+  const other = await browser.newPage({ baseURL: test.info().project.use.baseURL! });
+  try {
+    await page.goto(`/design?edit=${id}`);
+    const brief = form(page).getByLabel('Brief', { exact: true });
+    await brief.fill('Mine.');
+    await devSignIn(other, { as: 'owner' }, `/design?edit=${id}`);
+    await form(other).getByLabel('Brief', { exact: true }).fill('Theirs.');
+    await form(other).getByRole('button', { name: 'Save changes' }).click();
+    await expect(form(page)).toContainText('saved a newer version while you were editing');
+    await brief.fill('A clear brief for the design team.');
+    await form(page).getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Keep yours' }).click();
+    await expect(openDialog(page).locator(`[data-design-detail="${id}"]`)).toContainText('Changes saved.');
+    expect((await (await page.request.get(`/api/design-requests/${id}`)).json()).request.brief).toBe('A clear brief for the design team.');
+  } finally {
+    await other.close();
+    await remove(page, id);
+  }
+});
+
+test('delivered work loaded with "Load more" stays after a change', async ({ page }) => {
+  await open(page, 'user-riley');
+  const title = `Tidy history ${Date.now()}`;
+  const id = await create(page, title);
+  const real = await (await page.request.get('/api/design-requests')).json();
+  const done = (n: number) => ({ ...real.items[0], id: `done-${n}`, title: `Delivered ${n}`, stage: 'delivered', updatedAt: `2026-01-${30 - n}T00:00:00Z` });
+  let reloads = 0;
+  // The server answers with the first delivered page; the rest comes with the cursor.
+  await page.route(/\/api\/design-requests(\?.*)?$/, async (route) => {
+    if (new URL(route.request().url()).searchParams.get('deliveredCursor')) return route.fulfill({ json: { ...real, items: [done(7), done(8)], deliveredNextCursor: null } });
+    reloads++;
+    const { items, ...rest } = await (await route.fetch()).json();
+    const open = items.filter((i: { stage: string }) => i.stage !== 'delivered');
+    await route.fulfill({ json: { ...rest, items: [...open, ...[1, 2, 3, 4, 5, 6].map(done)], deliveredNextCursor: 'next', deliveredTotal: 8 } });
+  });
+  try {
+    await page.goto('/design?view=list');
+    await settle(page);
+    const rows = page.getByRole('table', { name: 'Design requests' }).locator('tbody tr');
+    await page.getByRole('button', { name: 'Load more delivered work' }).click();
+    await expect(rows.filter({ hasText: 'Delivered 8' })).toHaveCount(1);
+    const all = await rows.count();
+    const before = reloads;
+    const row = rows.filter({ hasText: title });
+    // From its panel: phones have no actions menu in the list.
+    await row.getByRole('link').click();
+    await openDialog(page).getByRole('button', { name: 'Accept request' }).click();
+    await expect.poll(() => reloads).toBeGreaterThan(before);
+    await page.keyboard.press('Escape');
+    await expect(openDialog(page)).toHaveCount(0);
+    await expect(row).toContainText('Riley'); // the reload's answer is in
+    await expect(rows).toHaveCount(all);
+    await expect(page.getByRole('button', { name: 'Load more delivered work' })).toHaveCount(0);
+  } finally {
+    await page.request.post(`/api/design-requests/${id}/move`, { data: { stage: 'new' } });
+    await remove(page, id);
   }
 });
 

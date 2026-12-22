@@ -112,6 +112,7 @@ GET /api/org-setup/sign-in-email
 		{auth.ApproveSignInChanges, `
 GET /api/admin/access-sync
 POST /api/admin/access-sync/approve
+POST /api/admin/access-sync/drift-checked
 POST /api/admin/access-sync/pause
 POST /api/admin/access-sync/resume
 POST /api/admin/access-sync/restore

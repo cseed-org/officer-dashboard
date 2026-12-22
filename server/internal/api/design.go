@@ -787,7 +787,7 @@ func (c *Ctx) designUpload() error {
 		return forbidden("You cannot add files to this request")
 	}
 	c.R.Body = http.MaxBytesReader(c.W, c.R.Body, files.MaxBytes+1<<20)
-	if err := c.R.ParseMultipartForm(8 << 20); err != nil {
+	if err := c.R.ParseMultipartForm(files.MaxBytes + 2<<20); err != nil { // above the body's limit: no temp file
 		return badRequest("Expected multipart/form-data with a file")
 	}
 	rd := validate.FromValues(c.R.MultipartForm.Value)
@@ -820,7 +820,7 @@ func (c *Ctx) designUpload() error {
 		return err
 	}
 	name := strings.TrimSpace(fh.Filename)
-	if name == "" || len(name) > 255 {
+	if name == "" || utf8.RuneCountInString(name) > 255 {
 		return badRequest("File name must be 1 to 255 characters")
 	}
 	in := files.PutInput{Folder: []string{"Design requests", id}, Filename: name, MimeType: mime, Body: body}
@@ -831,7 +831,7 @@ func (c *Ctx) designUpload() error {
 			in.Folder = []string{"Design", id}
 		}
 	}
-	stored, err := c.S.storeFile(ctx, in)
+	stored, st, err := c.S.storeFile(ctx, in)
 	if err != nil {
 		return err
 	}
@@ -863,7 +863,7 @@ func (c *Ctx) designUpload() error {
 		return c.designRespond(ctx, w, dc, id, &out)
 	})
 	if err != nil {
-		if derr := c.S.cfg.Files.Delete(context.WithoutCancel(ctx), stored.Key); derr != nil {
+		if derr := st.Delete(context.WithoutCancel(ctx), stored.Key); derr != nil {
 			c.S.log.Error("could not remove an orphaned upload", "key", stored.Key, "error", derr)
 		}
 		return err
@@ -882,10 +882,7 @@ func (c *Ctx) designFileDownload() error {
 		return notFoundErr("Record not found")
 	}
 	// Drive files are streamed through here too: officers never need access to the drive.
-	if f.Storage != c.S.storageKind(ctx) {
-		return files.ErrUnavailable
-	}
-	file, err := c.S.cfg.Files.Get(ctx, f.StorageKey)
+	file, err := c.S.storedFile(ctx, f.Storage, f.StorageKey)
 	if err != nil {
 		return err
 	}
@@ -1016,17 +1013,19 @@ func eventStartMs(ev *store.Event) *int64 {
 func (c *Ctx) removeDesignFiles(ctx context.Context, requestID string, fs []store.DesignFile) {
 	var orphans []map[string]any
 	for _, f := range fs {
-		st := c.S.storeFor(ctx, f.Storage)
-		reason := "no " + f.Storage + " storage is configured"
-		if st != nil {
-			err := st.Delete(ctx, f.StorageKey)
-			if err == nil {
-				continue
-			}
-			reason = "delete failed"
-			c.S.log.Error("could not remove a design file", "key", f.StorageKey, "error", err)
-		} else {
+		sts, reason := c.S.storesFor(ctx, f.Storage), ""
+		if len(sts) == 0 {
+			reason = "no " + f.Storage + " storage is configured"
 			c.S.log.Error("design file left in storage", "key", f.StorageKey, "storage", f.Storage, "reason", reason)
+		}
+		for _, st := range sts { // two Drives: the one without the file reports no error
+			if err := st.Delete(ctx, f.StorageKey); err != nil {
+				reason = "delete failed"
+				c.S.log.Error("could not remove a design file", "key", f.StorageKey, "error", err)
+			}
+		}
+		if reason == "" {
+			continue
 		}
 		orphans = append(orphans, map[string]any{"id": f.ID, "filename": f.Filename, "storage": f.Storage, "storageKey": f.StorageKey, "reason": reason})
 	}
