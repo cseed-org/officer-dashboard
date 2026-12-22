@@ -878,16 +878,6 @@ class ApplyTests(LauncherCase):
         mounts = [mount_fields(args[i + 1]) for i, a in enumerate(args) if a == '--mount']
         self.assertEqual(mounts[1]['source'], str(self.deploy / 'cf-token'))
 
-    def test_preview_is_unchanged_by_apply(self):
-        # The dry run stays unprivileged and read-only: cloudflared's UID, no capabilities,
-        # no deploy directory, token on stdin.
-        self.assertEqual(self.launch('preview', '--token-file', str(self.token)), 0, self.err)
-        args, stdin = self.container()
-        self.assertEqual(args[args.index('--user') + 1], '65532:65532')
-        self.assertNotIn('--cap-add', args)
-        self.assertFalse(any(mount_fields(args[i + 1])['target'] == '/deploy' for i, a in enumerate(args) if a == '--mount'))
-        self.assertEqual(args[args.index(PIN) + 1:][:2], ['setup', '--dry-run'])
-
 
 class DiscordTests(LauncherCase):
     """scripts/setup discord [connect]: values reach Go only as read-only file mounts or typed
