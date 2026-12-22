@@ -130,19 +130,12 @@ func (q *Queries) InsertEvent(ctx context.Context, e Event) error {
 		e.DesignNeed = "unknown"
 	}
 	_, err := q.q.ExecContext(ctx, `INSERT INTO events (`+eventCols+`, starts_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		e.ID, e.LumaID, e.Name, nullableEventStart(e.StartsAt), e.EndsAt, e.Location, e.URL, e.HostUserID, e.Status, e.Description, e.Capacity, e.HostSubteamID,
+		e.ID, e.LumaID, e.Name, nz(e.StartsAt), e.EndsAt, e.Location, e.URL, e.HostUserID, e.Status, e.Description, e.Capacity, e.HostSubteamID,
 		e.LumaURL, e.NotionURL, e.DesignNeed, int64(e.CreatedAt), int64(e.UpdatedAt), e.TentativeFrom, e.TentativeTo, eventSortMillis(e.StartsAt, e.TentativeFrom))
 	return err
 }
 
 // EventPatch lists the event fields that can change.
-func nullableEventStart(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
-}
-
 type EventPatch struct {
 	TentativeFrom Opt[string]
 	TentativeTo   Opt[string]
@@ -401,10 +394,7 @@ func (q *Queries) GuestsForChart(ctx context.Context, eventID string) ([]GuestRo
 		if err := rows.Scan(&g.ApprovalStatus, &reg, &g.CheckedIn); err != nil {
 			return nil, err
 		}
-		if reg != nil {
-			v := int64(*reg)
-			g.RegisteredAt = &v
-		}
+		g.RegisteredAt = msPtr(reg)
 		out = append(out, g)
 	}
 	return out, rows.Err()

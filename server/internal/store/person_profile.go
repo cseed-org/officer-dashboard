@@ -284,7 +284,7 @@ func (q *Queries) UndoMerge(ctx context.Context, id string, who AuditEntry) (Mer
 		res.AttendeeID = a.ID
 	}
 	res.Events = len(events)
-	if err := q.Exec(ctx, `UPDATE luma_guests SET member_id = ? WHERE lower(trim(email)) = ? AND member_id = ?`, null(res.MemberID), m.Email, m.member); err != nil {
+	if err := q.Exec(ctx, `UPDATE luma_guests SET member_id = ? WHERE lower(trim(email)) = ? AND member_id = ?`, nz(res.MemberID), m.Email, m.member); err != nil {
 		return res, err
 	}
 	if err := q.rejectPair(ctx, &m, res.AttendeeID, who); err != nil {
@@ -292,7 +292,7 @@ func (q *Queries) UndoMerge(ctx context.Context, id string, who AuditEntry) (Mer
 	}
 	// Ids only: the log keeps this entry when Delete erases one of them.
 	if err := q.auditAs(ctx, who, "attendee.unmerged", "attendee", m.attendee.ID,
-		map[string]any{"memberId": m.member, "mergeId": m.ID}, map[string]any{"attendeeId": null(res.AttendeeID), "memberId": null(res.MemberID), "eventIds": events}); err != nil {
+		map[string]any{"memberId": m.member, "mergeId": m.ID}, map[string]any{"attendeeId": nz(res.AttendeeID), "memberId": nz(res.MemberID), "eventIds": events}); err != nil {
 		return res, err
 	}
 	if res.AttendeeID == "" {
@@ -307,13 +307,6 @@ func (q *Queries) UndoMerge(ctx context.Context, id string, who AuditEntry) (Mer
 		return res, err
 	}
 	return res, nil
-}
-
-func null(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }
 
 // releaseAddress takes the confirmed address from the member, or gives it back to whoever had it
@@ -388,5 +381,5 @@ func (q *Queries) giveToAttendee(ctx context.Context, g *guestRow, m *PersonMerg
 func (q *Queries) rejectPair(ctx context.Context, m *PersonMerge, attendeeID string, who AuditEntry) error {
 	return q.Exec(ctx, `INSERT INTO match_reviews(id, attendee_id, email, guest_name, candidate_person_id, status, decided_by, decided_at, created_at) VALUES(?,?,?,?,?,'rejected',?,?,?)
 		ON CONFLICT(email, candidate_person_id) DO UPDATE SET status = 'rejected', attendee_id = excluded.attendee_id, decided_by = excluded.decided_by, decided_at = excluded.decided_at`,
-		auth.UUID(), null(attendeeID), m.Email, deref(m.Name), m.member, who.ActorUserID, int64(who.CreatedAt), int64(who.CreatedAt))
+		auth.UUID(), nz(attendeeID), m.Email, deref(m.Name), m.member, who.ActorUserID, int64(who.CreatedAt), int64(who.CreatedAt))
 }

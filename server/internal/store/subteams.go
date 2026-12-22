@@ -54,12 +54,12 @@ func (q *Queries) teamName(ctx context.Context, name, exceptID string) (string, 
 	if n := utf8.RuneCountInString(name); n < 1 || n > TeamNameMax {
 		return "", ErrTeamName
 	}
-	var taken int
 	// NOCASE folds ASCII letters only.
-	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM subteams WHERE name = ? COLLATE NOCASE AND id <> ?`, name, exceptID).Scan(&taken); err != nil {
+	taken, err := q.exists(ctx, `subteams WHERE name = ? COLLATE NOCASE AND id <> ?`, name, exceptID)
+	if err != nil {
 		return "", err
 	}
-	if taken > 0 {
+	if taken {
 		return "", ErrTeamNameTaken
 	}
 	return name, nil

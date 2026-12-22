@@ -460,10 +460,8 @@ const settledSQL = `coalesce((SELECT max(s.rowid) FROM audit_log s WHERE s.entit
 // AccessEmailConflictReported reports whether that conflict is already in the audit log and
 // not yet dealt with.
 func (q *Queries) AccessEmailConflictReported(ctx context.Context, userID, email string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM users u JOIN audit_log a ON a.entity_type='user' AND a.entity_id=u.id AND a.action='access_email.conflict'
- WHERE u.id=? AND json_extract(a.after_json,'$.accessEmail')=? AND a.rowid > `+settledSQL, userID, email).Scan(&n)
-	return n > 0, err
+	return q.exists(ctx, `users u JOIN audit_log a ON a.entity_type='user' AND a.entity_id=u.id AND a.action='access_email.conflict'
+ WHERE u.id=? AND json_extract(a.after_json,'$.accessEmail')=? AND a.rowid > `+settledSQL, userID, email)
 }
 
 // AccessEmailConflicts lists the latest open conflict of each active account: one newer than

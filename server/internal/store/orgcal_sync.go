@@ -191,9 +191,7 @@ func (q *Queries) OrgEventByGoogle(ctx context.Context, key, id string) (*OrgEve
 
 // OrgEventPending reports whether a dashboard edit waits to be sent; a guest list refresh isn't one.
 func (q *Queries) OrgEventPending(ctx context.Context, id string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM org_cal_outbox WHERE event_id=? AND NOT `+orgIsRefresh, id).Scan(&n)
-	return n > 0, err
+	return q.exists(ctx, `org_cal_outbox WHERE event_id=? AND NOT `+orgIsRefresh, id)
 }
 func (q *Queries) OrgACLGeneration(ctx context.Context) (int64, error) {
 	var n int64

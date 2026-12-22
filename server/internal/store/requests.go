@@ -46,14 +46,7 @@ func scanRequest(s interface{ Scan(...any) error }) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	if sub != nil {
-		v := int64(*sub)
-		r.SubmittedAt = &v
-	}
-	if dec != nil {
-		v := int64(*dec)
-		r.DecidedAt = &v
-	}
+	r.SubmittedAt, r.DecidedAt = msPtr(sub), msPtr(dec)
 	return &r, nil
 }
 
@@ -413,10 +406,7 @@ func scanJob(s interface{ Scan(...any) error }) (*Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	if claimed != nil {
-		v := int64(*claimed)
-		j.ClaimedAt = &v
-	}
+	j.ClaimedAt = msPtr(claimed)
 	return &j, nil
 }
 

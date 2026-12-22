@@ -178,9 +178,7 @@ func oneRow(res sql.Result, err error) error {
 }
 
 func (q *Queries) SubteamExists(ctx context.Context, id string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM subteams WHERE id=?`, id).Scan(&n)
-	return n > 0, err
+	return q.exists(ctx, `subteams WHERE id=?`, id)
 }
 
 // UpdateInviteDetails changes the name and teams of an invite that hasn't finished

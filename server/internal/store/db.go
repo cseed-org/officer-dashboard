@@ -408,6 +408,13 @@ func jsonList(ids []string) string {
 	return string(raw)
 }
 
+// exists reports whether SELECT 1 FROM `from` finds a row.
+func (q *Queries) exists(ctx context.Context, from string, args ...any) (bool, error) {
+	var found bool
+	err := q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM `+from+`)`, args...).Scan(&found)
+	return found, err
+}
+
 // Exec runs a statement whose result nobody reads. Outside this package only the seed
 // command calls it, to load fixtures; application code uses the typed methods.
 func (q *Queries) Exec(ctx context.Context, query string, args ...any) error {

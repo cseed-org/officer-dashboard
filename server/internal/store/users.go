@@ -73,10 +73,7 @@ func scanUser(s interface{ Scan(...any) error }) (*User, error) {
 	if err := s.Scan(&u.ID, &u.DiscordID, &u.Name, &u.Email, &u.SchoolEmail, &u.PersonalEmail, &u.AccessUsePersonal, &u.AccessEmail, &u.AvatarURL, &u.Role, &u.IsOwner, &u.Active, &u.Title, &last, &u.CreatedAt, &u.UpdatedAt); err != nil {
 		return nil, err
 	}
-	if last != nil {
-		v := int64(*last)
-		u.LastLoginAt = &v
-	}
+	u.LastLoginAt = msPtr(last)
 	return &u, nil
 }
 

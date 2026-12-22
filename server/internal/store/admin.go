@@ -33,14 +33,7 @@ func scanToken(s interface{ Scan(...any) error }) (*ServiceToken, error) {
 	if err := json.Unmarshal([]byte(scopes), &t.Scopes); err != nil {
 		return nil, err
 	}
-	conv := func(m *Ms) *int64 {
-		if m == nil {
-			return nil
-		}
-		v := int64(*m)
-		return &v
-	}
-	t.LastUsedAt, t.ExpiresAt, t.RevokedAt = conv(used), conv(exp), conv(rev)
+	t.LastUsedAt, t.ExpiresAt, t.RevokedAt = msPtr(used), msPtr(exp), msPtr(rev)
 	return &t, nil
 }
 

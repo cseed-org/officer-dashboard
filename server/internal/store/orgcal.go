@@ -289,9 +289,7 @@ const orgIsRefresh = `coalesce(org_cal_outbox.last_error,'') LIKE '` + orgRefres
 
 // OrgRefreshQueued reports whether the event's queued job only refreshes the guest list.
 func (q *Queries) OrgRefreshQueued(ctx context.Context, id string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM org_cal_outbox WHERE event_id=? AND `+orgIsRefresh, id).Scan(&n)
-	return n > 0, err
+	return q.exists(ctx, `org_cal_outbox WHERE event_id=? AND `+orgIsRefresh, id)
 }
 
 // DelayOrgRefresh puts a running guest list refresh off until at (ms). Out of step with its
@@ -323,9 +321,7 @@ func (q *Queries) SetOrgCopyUnconfirmed(ctx context.Context, id, googleID, key s
 
 // OrgJobsFailing reports whether a queued meeting failed its last try.
 func (q *Queries) OrgJobsFailing(ctx context.Context) (bool, error) {
-	var failing bool
-	err := q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM org_cal_outbox WHERE attempts>0)`).Scan(&failing)
-	return failing, err
+	return q.exists(ctx, `org_cal_outbox WHERE attempts>0`)
 }
 func (q *Queries) DeleteOrgSource(ctx context.Context, kind, id string, now int64) error {
 	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=?,revision=revision+1 WHERE source_kind=? AND source_id=?`, now, now, kind, id)
