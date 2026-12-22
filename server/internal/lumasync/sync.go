@@ -13,6 +13,7 @@ import (
 
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/lumasync/plus"
+	"officerdashboard/internal/pictures"
 	"officerdashboard/internal/store"
 )
 
@@ -81,6 +82,14 @@ func (s *Service) Pass(ctx context.Context) {
 				s.d.Log.Warn("luma: sending an event failed", "event", id, "error", err)
 			}
 		}
+		s.covers.Range(func(id, v any) bool {
+			if c := v.(cover); c.retry != 0 && c.retry <= now {
+				if err := s.resendCover(ctx, id.(string)); err != nil {
+					s.d.Log.Warn("luma: reading an event failed", "event", id, "error", err)
+				}
+			}
+			return true
+		})
 	}
 	for _, id := range s.ids(ctx, `SELECT event_id FROM luma_status WHERE next_check_at <= ? ORDER BY next_check_at LIMIT ?`, now, perPass) {
 		if err := s.check(ctx, id); err != nil && !errors.Is(err, ErrOff) {
@@ -124,12 +133,32 @@ func (s *Service) eventOf(ctx context.Context, e *store.Event) Event {
 	}
 	if e.CoverUpdatedAt != nil {
 		id := e.ID
+		out.CoverAt = *e.CoverUpdatedAt
+		out.CoverFailed = func(err error) {
+			err = fmt.Errorf("the cover was not sent (%w)", err)
+			c := cover{at: out.CoverAt, problem: short(err)}
+			if !final(err) {
+				c.retry = s.ms() + retryPush.Milliseconds()
+			}
+			s.covers.Store(id, c)
+			s.d.Log.Warn("luma: sending a cover failed", "event", id, "error", err)
+		}
 		out.Cover = func(ctx context.Context) (string, []byte, error) {
 			c, err := s.d.DB.Read().EventCover(ctx, id)
 			if err != nil {
 				return "", nil, err
 			}
-			return c.MimeType, c.Bytes, nil
+			if c.MimeType != "image/webp" {
+				return c.MimeType, c.Bytes, nil
+			}
+			// Luma takes JPG and PNG only.
+			done, err := pictures.Turn(ctx)
+			if err != nil {
+				return "", nil, err
+			}
+			defer done()
+			p, err := pictures.Photo(c.MimeType, c.Bytes, 1920)
+			return p.MIME, p.Bytes, err
 		}
 	}
 	return out
@@ -166,6 +195,9 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 	p := s.provider(plan)
 	ev := s.eventOf(ctx, e)
 	ev.Created = func(lumaID string) error { return s.saveCreated(ctx, eventID, lumaID) }
+	if s.cover(eventID).retry != 0 {
+		s.covers.Delete(eventID) // this push sends it, or adopts an event that keeps its own
+	}
 	out := Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
 	if l.lumaID != "" {
 		ev.LumaID = l.lumaID
@@ -195,11 +227,9 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		// Keep the failure (the event shows it) and the attempt time, so the next try waits
 		// retryPush. A change Luma refuses for good is not tried again: the next save queues it.
 		// The write commits; the send error is still returned.
-		var refused *plus.Error
-		final := errors.Is(err, errBadLink) || errors.As(err, &refused) && refused.Status/100 == 4 && !slices.Contains([]int{401, 403, 408, 429}, refused.Status)
 		werr := s.d.DB.Write(ctx, func(w *store.Queries) error {
 			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ?, push_pending = ? WHERE event_id = ? AND pushed_at = ? AND push_pending = 1`,
-				short(err), now, boolInt(!final), eventID, claim)
+				short(err), now, boolInt(!final(err)), eventID, claim)
 			return e
 		})
 		return errors.Join(err, werr)
@@ -225,6 +255,39 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 	})
 }
 
+// resendCover sends a cover that failed for now, and nothing else: an edit made on Luma since stays.
+func (s *Service) resendCover(ctx context.Context, eventID string) error {
+	q := s.d.DB.Read()
+	e, err := q.EventByID(ctx, eventID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	var l link
+	if err == nil {
+		if l, err = linkOf(ctx, q, eventID); err != nil {
+			return err
+		}
+	}
+	if l.lumaID == "" || l.noLuma || l.pending || !wantsPush(e, l) || e.CoverUpdatedAt == nil {
+		s.covers.Delete(eventID) // nothing to send, or a push that waits sends it
+		return nil
+	}
+	ev := s.eventOf(ctx, e)
+	ev.CoverOnly = true
+	if err := s.provider(PlanPlus).Update(ctx, Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}, ev); err != nil {
+		ev.CoverFailed(err)
+	}
+	return nil
+}
+
+// final reports a failure that another try of the same change cannot mend.
+func final(err error) bool {
+	var refused *plus.Error
+	var unusable pictures.Error
+	return errors.Is(err, errBadLink) || errors.As(err, &unusable) ||
+		errors.As(err, &refused) && refused.Status/100 == 4 && !slices.Contains([]int{401, 403, 408, 429}, refused.Status)
+}
+
 // saveCreated links the Luma event just made, on disk and even when ctx has ended, unless the
 // event was deleted or given another Luma event meanwhile.
 func (s *Service) saveCreated(ctx context.Context, eventID, lumaID string) error {
@@ -247,7 +310,7 @@ func (s *Service) saveCreated(ctx context.Context, eventID, lumaID string) error
 }
 
 func short(err error) string {
-	return clip(err.Error(), 300)
+	return luma.Clip(err.Error(), 300)
 }
 
 // clipChars shortens s to at most n characters, as the dashboard's field limits count.
@@ -256,17 +319,6 @@ func clipChars(s string, n int) string {
 		return s
 	}
 	return string([]rune(s)[:n])
-}
-
-// clip shortens s to at most n bytes without splitting a UTF-8 character.
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }
 
 // check reads one event's status (and Plus guests), saves it and fires milestones.
@@ -564,7 +616,7 @@ func undoneCheckIns(ctx context.Context, w *store.Queries, eventID string, guest
 			guests[i].CheckedInAt = was.String
 			continue
 		}
-		at := msOf(was.String)
+		at := luma.Millis(was.String)
 		if at == nil {
 			continue
 		}
@@ -617,9 +669,9 @@ func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests 
 		}
 		done[g.Email] = true
 		gid, status := g.ID, g.Status
-		row := store.GuestIn{Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: msOf(g.RegisteredAt)}
+		row := store.GuestIn{Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: luma.Millis(g.RegisteredAt)}
 		if !g.NoTickets {
-			row.CheckedInAt = msOf(g.CheckedInAt)
+			row.CheckedInAt = luma.Millis(g.CheckedInAt)
 		}
 		if g.Name != "" {
 			name := g.Name
@@ -632,18 +684,6 @@ func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests 
 	}
 	_, err := w.AttachGuests(ctx, eventID, in, store.GuestSource{Kind: store.SourceAPI}, now)
 	return err
-}
-
-func msOf(s string) *int64 {
-	if s == "" {
-		return nil
-	}
-	t, err := luma.ParseInstant(s)
-	if err != nil {
-		return nil
-	}
-	v := t.UnixMilli()
-	return &v
 }
 
 func nullStr(s string) any {

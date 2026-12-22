@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"officerdashboard/internal/luma"
 	"officerdashboard/internal/lumasync/lumamock"
 	"officerdashboard/internal/managed"
 	"officerdashboard/internal/store"
@@ -51,7 +52,7 @@ func TestALongDescriptionFromLumaIsCutOnceAndNotSentBack(t *testing.T) {
 	// A row an older version cut at 5,000 bytes.
 	long = strings.Repeat("é", 4000)
 	mock.Events[data["id"].(string)].DescriptionMD = long
-	e.edit("ev-d", store.EventPatch{Description: text(clip(long, 5000))})
+	e.edit("ev-d", store.EventPatch{Description: text(luma.Clip(long, 5000))})
 	e.s.Pass(e.ctx)
 	if body := mock.Last("POST /v1/events/update"); body["description_md"] != nil {
 		t.Fatal("the description cut by bytes went back to Luma")

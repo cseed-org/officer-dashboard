@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"officerdashboard/internal/luma"
 )
 
 // Page is what a public event page says about registration. Nil fields were not on the page.
@@ -150,9 +152,8 @@ func boolOf(v any) bool { b, _ := v.(bool); return b }
 // plain User-Agent. It only fetches lu.ma and luma.com pages, and only follows redirects
 // between them.
 type Reader struct {
-	HTTP      *http.Client
-	UserAgent string
-	MinGap    time.Duration
+	HTTP   *http.Client
+	MinGap time.Duration
 
 	once sync.Once
 	gate chan struct{}
@@ -164,11 +165,9 @@ const UserAgent = "Mozilla/5.0 (compatible)"
 
 const maxPage = 4 << 20
 
-var lumaHosts = map[string]bool{"lu.ma": true, "www.lu.ma": true, "luma.com": true, "www.luma.com": true}
-
 // Allowed reports whether u is a page the reader may fetch.
 func Allowed(u *url.URL) bool {
-	return u.Scheme == "https" && lumaHosts[strings.ToLower(u.Hostname())] && u.Port() == ""
+	return u.Scheme == "https" && luma.IsHost(u.Hostname()) && u.Port() == ""
 }
 
 // Read fetches and parses one page.
@@ -198,11 +197,7 @@ func (r *Reader) Read(ctx context.Context, pageURL string) (*Page, error) {
 	if err != nil {
 		return nil, err
 	}
-	ua := r.UserAgent
-	if ua == "" {
-		ua = UserAgent
-	}
-	req.Header.Set("User-Agent", ua)
+	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", "text/html")
 	res, err := client.Do(req)
 	if err != nil {

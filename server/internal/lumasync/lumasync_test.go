@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"officerdashboard/internal/luma"
 	"officerdashboard/internal/lumasync/lumamock"
 	"officerdashboard/internal/managed"
 	"officerdashboard/internal/notify"
@@ -171,29 +172,28 @@ func TestFreeNeedsALinkOnCreate(t *testing.T) {
 		}
 		return ""
 	}})
-	check := func(in SaveCheck) string {
-		msg, err := e.s.CheckSave(e.ctx, e.db.Read(), "", in)
+	check := func(noLuma bool, url string) string {
+		msg, err := e.s.CheckNew(e.ctx, e.db.Read(), noLuma, url)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return msg
 	}
-	yes := true
 	freeRule := func(why string) {
 		t.Helper()
-		if check(SaveCheck{Create: true}) == "" || check(SaveCheck{Create: true, NoLuma: &yes}) != "" || check(SaveCheck{Create: true, LumaURL: "https://lu.ma/x"}) != "" || check(SaveCheck{}) != "" {
+		if check(false, "") == "" || check(true, "") != "" || check(false, "https://lu.ma/x") != "" {
 			t.Fatal(why)
 		}
 	}
 	freeRule("default Free link rule")
 	e.plan(PlanNone)
-	if check(SaveCheck{Create: true}) != "" {
+	if check(false, "") != "" {
 		t.Fatal("No Luma plan asked for a link")
 	}
 	e.plan(PlanFree)
 	freeRule("Free link rule")
 	e.plan(PlanPlus)
-	if check(SaveCheck{Create: true}) != "" {
+	if check(false, "") != "" {
 		t.Fatal("Plus asked for a link")
 	}
 }
@@ -780,7 +780,7 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	if err != nil || !st.WebhookRegistered || !st.KeySaved || !st.KeyFromHost {
 		t.Fatalf("settings %+v %v", st, err)
 	}
-	if err := e.s.SaveKey(e.ctx, "bad key with spaces", allowed); err == nil {
+	if err := e.s.SaveKey(e.ctx, "bad key with spaces", allowed); !errors.Is(err, ErrBadKey) {
 		t.Fatal("accepted a key with spaces")
 	}
 	if err := e.s.SaveKey(e.ctx, "secret-key-2", allowed); err != nil {
@@ -873,14 +873,14 @@ func TestTentativeEventIsReadDailyThenStops(t *testing.T) {
 // Truncation never splits a character.
 func TestClipKeepsWholeCharacters(t *testing.T) {
 	s := strings.Repeat("a", 4999) + "é" + "tail" // é is 2 bytes and straddles byte 5000
-	got := clip(s, 5000)
+	got := luma.Clip(s, 5000)
 	if !utf8.ValidString(got) || len(got) != 4999 {
 		t.Fatalf("clip gave %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 	if got := short(errors.New(strings.Repeat("x", 299) + "😀")); !utf8.ValidString(got) || len(got) != 299 {
 		t.Fatalf("short gave %q", got[len(got)-3:])
 	}
-	if clip("café", 10) != "café" {
+	if luma.Clip("café", 10) != "café" {
 		t.Fatal("clip changed a short string")
 	}
 }

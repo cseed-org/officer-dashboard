@@ -2498,8 +2498,8 @@ export const ENDPOINTS = {
   discordMessagesPut: {method:'PUT', path:'/api/settings/discord-messages', auth:'manage_connections', body:DiscordMessagesPut, response:DiscordMessagesResponse},
   lumaSettingsGet: {method:'GET', path:'/api/settings/luma', auth:'manage_connections', response:LumaSettingsResponse},
   lumaSettingsPut: {method:'PUT', path:'/api/settings/luma', auth:'manage_connections', body:LumaSettingsPut, response:LumaSettingsResponse},
-  lumaKeyPut: {method:'PUT', path:'/api/settings/luma/key', auth:'manage_connections', body:LumaKeyPut, response:LumaSettingsResponse},
-  lumaKeyDelete: {method:'DELETE', path:'/api/settings/luma/key', auth:'manage_connections', response:LumaSettingsResponse},
+  lumaKeyPut: {method:'PUT', path:'/api/settings/luma/key', auth:'owner', body:LumaKeyPut, response:LumaSettingsResponse},
+  lumaKeyDelete: {method:'DELETE', path:'/api/settings/luma/key', auth:'owner', response:LumaSettingsResponse},
   lumaTest: {method:'POST', path:'/api/settings/luma/test', auth:'manage_connections', response:ConnectionTest},
   lumaWebhook: {method:'POST', path:'/api/settings/luma/webhook', auth:'manage_connections', response:LumaSettingsResponse},
   discordMessageTest: {method:'POST', path:'/api/settings/discord-messages/:id/test', auth:'manage_connections', response:ConnectionTest},
@@ -2685,9 +2685,9 @@ export const ENDPOINTS = {
   periodClose: { method: 'POST', path: '/api/finance/periods/:id/close', auth: 'approve_purchases', body: FiscalPeriodCloseRequest, response: FiscalPeriodsResponse },
   accounts: { method: 'GET', path: '/api/finance/accounts', auth: 'approve_purchases', response: ChartOfAccountsResponse },
 
-  adminUsers: { method: 'GET', path: '/api/admin/users', auth: 'officer', response: AdminUsersResponse },
+  adminUsers: { method: 'GET', path: '/api/admin/users', auth: 'edit_officers', response: AdminUsersResponse }, // or deactivate_accounts
   adminUserCreate: { method: 'POST', path: '/api/admin/users', auth: 'invite_officers', body: AdminUserCreateRequest, response: AdminUserResponse },
-  adminUserUpdate: { method: 'PATCH', path: '/api/admin/users/:id', auth: 'officer', body: AdminUserUpdateRequest, response: AdminUserResponse },
+  adminUserUpdate: { method: 'PATCH', path: '/api/admin/users/:id', auth: 'edit_officers', body: AdminUserUpdateRequest, response: AdminUserResponse }, // or deactivate_accounts
   adminTokens: { method: 'GET', path: '/api/admin/tokens', auth: 'audit_log_and_tokens', response: ServiceTokensResponse },
   adminTokenCreate: { method: 'POST', path: '/api/admin/tokens', auth: 'audit_log_and_tokens', body: ServiceTokenCreateRequest, response: ServiceTokenCreateResponse },
   adminTokenRevoke: { method: 'DELETE', path: '/api/admin/tokens/:id', auth: 'audit_log_and_tokens', response: OkResponse },

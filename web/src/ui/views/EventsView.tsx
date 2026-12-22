@@ -128,10 +128,13 @@ function listColumns(now: number): Column<EventListItem>[] {
   ];
 }
 
+// Drafts and cancelled events are not on the calendar: the tiles, the counts and the health leave them out.
+const live = (e: EventListItem) => e.status !== 'draft' && e.status !== 'cancelled';
+
 /** The most recent past event with turnout figures. */
 function healthEvent(items: EventListItem[], now: number) {
   return items
-    .filter((e) => !isTentative(e) && new Date(e.startsAt).getTime() < now && e.metrics.registered > 0)
+    .filter((e) => live(e) && !isTentative(e) && new Date(e.startsAt).getTime() < now && e.metrics.registered > 0)
     .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))[0];
 }
 
@@ -232,8 +235,6 @@ export default function EventsView() {
     ...tentativeIn(ready!.items, from, to),
   ];
   const total = all.status === 'ready' ? all.data.items.length : null;
-  // Drafts and cancelled events are not on the calendar: count them as the Upcoming tile does.
-  const live = (e: EventListItem) => e.status !== 'draft' && e.status !== 'cancelled';
   const upcoming = all.status === 'ready' ? all.data.items.filter((e) => live(e) && isUpcoming(e, now)).length : 0;
   const period =
     state.status === 'loading'

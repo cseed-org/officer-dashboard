@@ -973,7 +973,12 @@ no permission adds event powers except changing a host and marking design not ne
   with `reason: luma_import`. Reflection imports and other statuses are left alone.
 - **Cover.** `PUT /api/events/:id/cover` takes one image (content is checked against its
   type). It is stored in the database; `coverUrl` is `/api/events/:id/cover?v=<ms>` and
-  changes when the cover does. The GET answers with `nosniff` and a sandbox CSP.
+  changes when the cover does. The GET answers with `nosniff` and a sandbox CSP. Luma Plus gets a
+  new cover with the next push, a WebP one as a JPG. If the cover does not get there, the rest of
+  the event still does and `syncError` says why; the cover alone is sent again after 10
+  minutes, or only once it changes if Luma refused it or the picture is unusable. This is kept in
+  memory: after a restart it is sent again with the next push. Luma's API cannot take a cover off:
+  one removed here stays on Luma until it is changed there.
 - **Host.** New events in the UI preselect their creator as host. Once an event has a host,
   only that host or `organization_settings` can change `hostUserId` (403 otherwise), so the host's right to
   mark the event as not needing design can't be taken by another officer.

@@ -217,7 +217,7 @@ func TestOfficersDirectoryPhoneVisibilityAndSubteamEdits(t *testing.T) {
 
 func b64(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
 
-func TestReissuedInviteLinkReplacesTheOldOneAndCorrectionsAreRateLimited(t *testing.T) {
+func TestReissuedInviteLinkReplacesTheOldOne(t *testing.T) {
 	dm := &fakeDM{}
 	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
 	e.cfg.DM = dm

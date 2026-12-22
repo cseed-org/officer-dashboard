@@ -2,6 +2,7 @@
 package driveexport
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -353,7 +354,15 @@ func (s *Service) exportEvent(ctx context.Context, drive *files.Drive, states ma
 		coverSource = &store.DriveExportState{Path: stateKey(drive, "Events/"+e.Event.ID+"/cover.source"), SHA256: coverVersion(c.UpdatedAt), ExportedAt: time.Now().UnixMilli()}
 	}
 	if len(pending) > 0 {
-		folder, err := files.EventFolder(ctx, drive, eventStart(e.Event), e.Event.Name, e.Event.ID)
+		settings, err := s.DB.Read().ClubSettings(ctx)
+		if err != nil {
+			return err
+		}
+		zone, err := time.LoadLocation(cmp.Or(settings.ClubTimezone, store.DefaultTimezone))
+		if err != nil {
+			return err
+		}
+		folder, err := files.EventFolder(ctx, drive, eventStart(e.Event), zone, e.Event.Name, e.Event.ID)
 		if err != nil {
 			return err
 		}
