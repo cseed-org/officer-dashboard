@@ -28,19 +28,9 @@ func (q *Queries) DesignBoard(ctx context.Context) ([]DesignRequest, error) {
 }
 
 func (q *Queries) DesignDeliveredTotal(ctx context.Context) (int, error) {
-	rows, err := q.query(ctx, `SELECT count(*) FROM design_requests WHERE stage='delivered'`)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		return 0, rows.Err()
-	}
 	var total int
-	if err := rows.Scan(&total); err != nil {
-		return 0, err
-	}
-	return total, rows.Err()
+	err := q.queryRow(ctx, `SELECT count(*) FROM design_requests WHERE stage='delivered'`).Scan(&total)
+	return total, err
 }
 
 func (q *Queries) DesignDeliveredPage(ctx context.Context, hasCursor bool, at int64, id string, limit int) ([]DesignRequest, int, error) {
@@ -98,27 +88,6 @@ func (q *Queries) DesignRequestsForEvents(ctx context.Context, ids []string) ([]
 			return nil, err
 		}
 		out = append(out, d)
-	}
-	return out, rows.Err()
-}
-
-func (q *Queries) EventsByIDs(ctx context.Context, ids []string) ([]Event, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	raw, _ := json.Marshal(ids)
-	rows, err := q.query(ctx, eventSelect+` WHERE e.id IN (SELECT value FROM json_each(?))`, string(raw))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Event
-	for rows.Next() {
-		e, err := scanEvent(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *e)
 	}
 	return out, rows.Err()
 }

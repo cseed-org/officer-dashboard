@@ -345,7 +345,7 @@ class LiveClient {
   }
 
   connect(now: boolean) {
-    if (this.disabled || this.ctl || typeof fetch === 'undefined') return;
+    if (this.disabled || this.ctl || !this.records.size || typeof fetch === 'undefined') return;
     if (now && this.retryTimer) clearTimeout(this.retryTimer), (this.retryTimer = null);
     const ctl = (this.ctl = new AbortController());
     this.lastSeen = Date.now();

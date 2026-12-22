@@ -120,26 +120,3 @@ export const SHORTCUTS: Shortcut[] = [
     },
   },
 ];
-
-/** Whether a rule may fire at the cursor: never in a code block, inline rules not in code. */
-export function shortcutAllowed(state: EditorState, rule: Shortcut, pos: number): boolean {
-  const $p = state.doc.resolve(pos);
-  if ($p.parent.type.spec.code) return false;
-  return !(rule.inline && m.code!.isInSet($p.marks()));
-}
-
-/** Type `text` one character at a time, as the editor's input rules would (tests). */
-export function typeInto(state: EditorState, text: string): EditorState {
-  for (const ch of text) {
-    const { from, to, $from } = state.selection;
-    const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 500), $from.parentOffset, null, '￼') + ch;
-    let tr: Transaction | null = null;
-    for (const rule of SHORTCUTS) {
-      if (!shortcutAllowed(state, rule, from)) continue;
-      const mt = rule.match.exec(before);
-      if (mt && (tr = rule.handler(state, mt, from - (mt[0].length - ch.length), to, ch))) break;
-    }
-    state = state.apply(tr ?? state.tr.insertText(ch, from, to));
-  }
-  return state;
-}

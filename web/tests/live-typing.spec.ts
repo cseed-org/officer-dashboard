@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
+import { __test } from '../src/lib/live';
 import { devSignIn, openDialog, watchErrors } from './helpers';
 
 /**
@@ -630,5 +631,98 @@ test('a colleague’s saved description leaves an untouched form with nothing to
     await a.page.request.delete(`/api/events/${ev.id}`);
     await a.ctx.close();
     await b.ctx.close();
+  }
+});
+
+test('a warning about a colleague’s save goes once a newer save settles it, and stays while it is open', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  try {
+    for (const p of [a.page, b.page]) {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openContactEditor(p);
+      await expect(editorIn(openDialog(p), 'General notes')).toHaveAttribute('contenteditable', 'true');
+    }
+    const aNotes = editorIn(openDialog(a.page), 'General notes');
+    const warning = openDialog(a.page).getByText('saved a newer version while you were editing');
+    const aSave = openDialog(a.page).getByRole('button', { name: 'Save contact' });
+    const bSaves = async (text: string) => {
+      const read = a.page.waitForResponse((r) => r.url().endsWith(`/api/contacts/${c.id}`) && r.request().method() === 'GET');
+      await editorIn(openDialog(b.page), 'General notes').fill(text);
+      await openDialog(b.page).getByRole('button', { name: 'Save contact' }).click();
+      await (await read).finished();
+    };
+    await aNotes.fill('Bring a mic');
+    await bSaves('Bring a lamp');
+    await expect(warning).toBeVisible();
+    // Another save that still differs: the warning and A's text stay.
+    await bSaves('Bring a chair');
+    await a.page.waitForTimeout(200);
+    await expect(warning).toBeVisible();
+    await expect(aNotes).toHaveText('Bring a mic');
+    // The same text as A's: nothing left to ask.
+    await bSaves('Bring a mic');
+    await expect(warning).toHaveCount(0);
+    await expect(aNotes).toHaveText('Bring a mic');
+
+    // Open again: saving asks, about the newest save, and neither text is lost.
+    await aNotes.fill('Bring two mics');
+    await bSaves('Bring a lamp');
+    await bSaves('Bring a chair');
+    await a.page.waitForTimeout(200);
+    await expect(warning).toBeVisible();
+    await aSave.click();
+    await expect(openDialog(a.page).getByRole('alertdialog')).toBeVisible();
+    expect((await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.notes).toBe('Bring a chair');
+    await expect(aNotes).toHaveText('Bring two mics');
+    await openDialog(a.page).getByRole('button', { name: 'Take theirs' }).click();
+    await expect(aNotes).toHaveText('Bring a chair');
+  } finally {
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('no stream opens, or stays open, once the last field is gone; one in use opens once', async () => {
+  let opened = 0;
+  let open = 0;
+  let answer = () => Promise.resolve(new Response(null, { status: 503 }));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') return new Response(null, { status: 204 });
+    opened++;
+    open++;
+    init?.signal?.addEventListener('abort', () => open--);
+    return answer();
+  }) as typeof fetch;
+  const client = new __test.LiveClient('/test/live');
+  try {
+    // The stream failed, and the field goes before the retry (about a second).
+    const failed = client.subscribe('event:1', () => {});
+    await expect.poll(() => client['retryTimer']).toBeTruthy();
+    open = 0;
+    failed();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(opened).toBe(1);
+
+    // The field goes while the stream is opening.
+    answer = () => new Promise(() => {});
+    client.subscribe('event:1', () => {})();
+    expect([opened, open]).toEqual([2, 1]);
+    await expect.poll(() => open, { timeout: 12_000 }).toBe(0);
+
+    // Two fields share one stream, and it outlasts the first to go.
+    const first = client.subscribe('event:1', () => {});
+    const second = client.subscribe('event:2', () => {});
+    first();
+    await new Promise((r) => setTimeout(r, 11_000));
+    expect([opened, open]).toEqual([3, 1]);
+    second();
+    client.close();
+    expect(open).toBe(0);
+  } finally {
+    globalThis.fetch = realFetch;
   }
 });

@@ -1,6 +1,13 @@
 package api
 
-import "testing"
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+
+	"officerdashboard/internal/store"
+)
 
 func upcomingByID(r reply) map[string]map[string]any {
 	out := map[string]map[string]any{}
@@ -85,6 +92,37 @@ func TestDesignUpcomingEvents(t *testing.T) {
 	expectStatus(t, "create not needed for another host", e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "X", "startsAt": "2026-11-22T18:00:00-08:00", "designNeed": "not_needed", "hostUserId": "user-ava"}, priya), 403)
 	e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Y", "startsAt": "2026-11-22T18:00:00-08:00", "designNeed": "not_needed", "hostUserId": "user-priya"}, priya))
 	expectStatus(t, "unknown event", e.do("PUT", "/api/events/nope/design-need", map[string]any{"designNeed": "needed"}, priya), 404)
+}
+
+// The board shows six delivered requests per event; the answer to a saved need has them all,
+// and only the event's own.
+func TestDesignNeedAnswerListsEveryRequestOfTheEvent(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.db.Write(ctx, func(q *store.Queries) error {
+		for i := range 9 {
+			r := store.DesignRequest{ID: fmt.Sprintf("need-%d", i), Title: "Past work", Brief: "Done", Type: "poster", Stage: "delivered", Urgency: "normal", RequesterID: "user-priya", CreatedAt: int64(i), UpdatedAt: int64(i)}
+			if i < 8 {
+				r.EventID = strp("event-hack-night")
+			}
+			if err := q.InsertDesignRequest(ctx, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := e.mustOK(e.do("PUT", "/api/events/event-hack-night/design-need", map[string]any{"designNeed": "needed"}, e.officer()))
+	var ids []string
+	for i := range r.list("event", "requests") {
+		ids = append(ids, r.str("event", "requests", i, "id"))
+	}
+	// The seeded open poster first, then the delivered ones, newest first.
+	want := []string{"need-7", "need-6", "need-5", "need-4", "need-3", "need-2", "need-1", "need-0"}
+	if len(ids) != 9 || !slices.Equal(ids[1:], want) {
+		t.Fatalf("requests %v, want the open one and %v", ids, want)
+	}
 }
 
 // Home's Upcoming tile counts what is on the calendar: drafts and cancelled events are left out,

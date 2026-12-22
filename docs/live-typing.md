@@ -8,7 +8,7 @@ who is typing and the text as it changes.
 
 `<RichText value onChange>` in `web/src/ui/richtext/` replaces a `<textarea>`. It also takes
 `name`/`defaultValue` for uncontrolled forms (a hidden input carries the Markdown), `required`,
-`maxLength` (input past it is refused, as in a textarea), `placeholder`, `size` (`short`, `normal`, `page`) and an optional `presence`
+`maxLength` (input past it is refused, as in a textarea), `placeholder`, `size` (`short`, `normal`) and an optional `presence`
 (below). `<RichTextView value>` renders the same Markdown read-only with the same styles
 (`richtext.css`, the type scale and tokens from `web/design/spec.md`).
 

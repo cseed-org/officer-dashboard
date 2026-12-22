@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -417,6 +418,41 @@ func TestSlowRecordsTakeTurns(t *testing.T) {
 		case <-deadline:
 			t.Fatal("signed out, and the stream is still open")
 		}
+	}
+}
+
+// Joins that ask for permission at the same moment share the free places.
+func TestSimultaneousJoinsKeepTheRecordLimit(t *testing.T) {
+	limit := MaxRecords
+	MaxRecords = 2
+	t.Cleanup(func() { MaxRecords = limit })
+	const joins = 6
+	var asking sync.WaitGroup
+	asking.Add(joins)
+	h, srv := hubWith(t, func(context.Context, string, string) (bool, error) {
+		asking.Done()
+		asking.Wait()
+		return true, nil
+	}, func(context.Context) (bool, error) { return true, nil })
+	ada := open(t, srv, "ada")
+	codes := make(chan int, joins)
+	for i := range joins {
+		b, _ := json.Marshal(Op{Conn: ada.conn, Op: "join", Record: "event:" + strconv.Itoa(i)})
+		go func() {
+			w := httptest.NewRecorder()
+			h.ServePost(w, httptest.NewRequest("POST", "/live", strings.NewReader(string(b))), User{ID: "ada"})
+			codes <- w.Code
+		}()
+	}
+	got := map[int]int{}
+	for range joins {
+		got[<-codes]++
+	}
+	h.mu.Lock()
+	records, members := len(h.conns[ada.conn].records), len(h.byRecord)
+	h.mu.Unlock()
+	if got[204] != 2 || got[429] != joins-2 || records != 2 || members != 2 {
+		t.Fatalf("answers %v, %d records followed, %d with members; want 2 joined", got, records, members)
 	}
 }
 

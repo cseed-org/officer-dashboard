@@ -146,6 +146,18 @@ func loadDesignCtx(ctx context.Context, q *store.Queries, viewer *store.User) (*
 	return &designCtx{cat: cat, designers: ids, viewer: viewer}, nil
 }
 
+// designCtxNow re-reads the caller, so a deactivation, role or team change is honoured.
+func (c *Ctx) designCtxNow(w *store.Queries) (*designCtx, error) {
+	viewer, err := w.UserByID(c.Context(), c.User.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !viewer.Active {
+		return nil, forbidden("Account inactive")
+	}
+	return loadDesignCtx(c.Context(), w, viewer)
+}
+
 func (d *designCtx) designerSummaries() []UserSummary {
 	out := []UserSummary{}
 	for _, id := range d.designers {
@@ -423,17 +435,12 @@ func (c *Ctx) designList() error {
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 	}
-	now := c.S.now()
-	horizon := now.Add(designHorizon)
-	var upcomingIDs []string
-	for i := range dc.cat.events {
-		e := &dc.cat.events[i]
-		starts, parseErr := luma.ParseInstant(e.StartsAt)
-		if (e.Status == "draft" || e.Status == "published") && parseErr == nil && !starts.Before(now) && !starts.After(horizon) {
-			upcomingIDs = append(upcomingIDs, e.ID)
-		}
+	planned := dc.plannedEvents(c.S.now())
+	var plannedIDs []string
+	for _, e := range planned {
+		plannedIDs = append(plannedIDs, e.ID)
 	}
-	linked, err := q.DesignRequestsForEvents(ctx, upcomingIDs)
+	linked, err := q.DesignRequestsForEvents(ctx, plannedIDs)
 	if err != nil {
 		return err
 	}
@@ -449,7 +456,7 @@ func (c *Ctx) designList() error {
 		}
 		items = append(items, it)
 	}
-	writeJSON(c.W, 200, DesignRequestsListResponse{Items: items, Designers: dc.designerSummaries(), Viewer: DesignViewer{IsDesigner: dc.isDesigner(u.ID), CanAssign: dc.worker()}, UpcomingEvents: dc.upcomingEvents(c.S.now(), linked), DeliveredNextCursor: next, DeliveredTotal: deliveredTotal})
+	writeJSON(c.W, 200, DesignRequestsListResponse{Items: items, Designers: dc.designerSummaries(), Viewer: DesignViewer{IsDesigner: dc.isDesigner(u.ID), CanAssign: dc.worker()}, UpcomingEvents: dc.upcomingEvents(planned, linked), DeliveredNextCursor: next, DeliveredTotal: deliveredTotal})
 	return nil
 }
 
@@ -495,9 +502,9 @@ func (c *Ctx) createDesign(in designInput) error {
 	in.apply(&r)
 	var out DesignRequestDetail
 	var dc *designCtx
-	err := c.officerWrite(func(w *store.Queries) error {
+	err := c.S.db.Write(ctx, func(w *store.Queries) error {
 		var err error
-		if dc, err = loadDesignCtx(ctx, w, u); err != nil {
+		if dc, err = c.designCtxNow(w); err != nil {
 			return err
 		}
 		if r.EventID != nil && dc.cat.eventByID[*r.EventID] == nil {
@@ -521,25 +528,19 @@ func (c *Ctx) createDesign(in designInput) error {
 // designMutate runs fn on the current row inside a write transaction, then saves, audits
 // and answers with the fresh detail.
 func (c *Ctx) designMutate(action string, fn func(dc *designCtx, r *store.DesignRequest) error) error {
-	u, err := c.officer()
-	if err != nil {
+	if _, err := c.officer(); err != nil {
 		return err
 	}
 	ctx := c.Context()
 	id := c.R.PathValue("id")
 	var out DesignRequestDetail
 	var dc *designCtx
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+	err := c.S.db.Write(ctx, func(w *store.Queries) error {
 		r, err := w.DesignRequestByID(ctx, id)
 		if err != nil {
 			return notFoundErr("Record not found")
 		}
-		// Re-read the caller in this transaction so a role or team change is honoured.
-		viewer, err := w.UserByID(ctx, u.ID)
-		if err != nil || !viewer.Active {
-			return forbidden("Account inactive")
-		}
-		if dc, err = loadDesignCtx(ctx, w, viewer); err != nil {
+		if dc, err = c.designCtxNow(w); err != nil {
 			return err
 		}
 		before := designSnapshot(r)
@@ -594,9 +595,7 @@ func (c *Ctx) designAssign() error {
 		return err
 	}
 	return c.designMutate("design_request.assigned", func(dc *designCtx, r *store.DesignRequest) error {
-		p := dc.permissions(r)
-		self := assignee.Has() && assignee.V == dc.viewer.ID
-		if !p.CanAssign && !(self && p.CanAssignSelf) {
+		if !dc.permissions(r).CanAssign { // CanAssignSelf implies it: designers are always workers
 			if r.Stage == "delivered" {
 				return conflict("Delivered requests can no longer be reassigned")
 			}
@@ -646,10 +645,8 @@ func (c *Ctx) designMove() error {
 			}
 		}
 		if !slices.Contains(dc.permissions(r).MoveTo, to) {
-			if !dc.worker() {
-				return forbidden("Only the design team can move requests")
-			}
-			return conflict("Assign a designer before moving this request")
+			// Never a worker: their MoveTo holds every stage left here.
+			return forbidden("Only the design team can move requests")
 		}
 		if to != "new" && r.AssigneeID == nil && dc.isDesigner(dc.viewer.ID) {
 			id := dc.viewer.ID // a designer moving an unassigned card takes it
@@ -744,18 +741,18 @@ func (c *Ctx) designComment() error {
 	id := c.R.PathValue("id")
 	var out DesignRequestDetail
 	var dc *designCtx
-	err = c.officerWrite(func(w *store.Queries) error {
+	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		if _, err := w.DesignRequestByID(ctx, id); err != nil {
 			return notFoundErr("Record not found")
+		}
+		if dc, err = c.designCtxNow(w); err != nil {
+			return err
 		}
 		cm := store.DesignComment{ID: auth.UUID(), RequestID: id, AuthorID: u.ID, Body: body, CreatedAt: c.S.nowMs()}
 		if err := w.InsertDesignComment(ctx, cm); err != nil {
 			return err
 		}
 		if err := c.audit(ctx, w, "design_request.commented", "design_request_comment", cm.ID, nil, map[string]any{"id": cm.ID, "requestId": id, "authorId": u.ID, "body": body}); err != nil {
-			return err
-		}
-		if dc, err = loadDesignCtx(ctx, w, u); err != nil {
 			return err
 		}
 		return c.designRespond(ctx, w, dc, id, &out)
@@ -842,11 +839,7 @@ func (c *Ctx) designUpload() error {
 			return notFoundErr("Record not found")
 		}
 		// Re-check with the caller and team as they are now (the upload may have taken a while).
-		viewer, err := w.UserByID(ctx, u.ID)
-		if err != nil || !viewer.Active {
-			return forbidden("Account inactive")
-		}
-		if dc, err = loadDesignCtx(ctx, w, viewer); err != nil {
+		if dc, err = c.designCtxNow(w); err != nil {
 			return err
 		}
 		if !slices.Contains(dc.permissions(cur).UploadKinds, kind.V) {
@@ -902,7 +895,7 @@ func (c *Ctx) designFileDownload() error {
 
 // designDraftFor proposes a request for an event: due a week before it starts (in
 // the club's time zone, since designers and the requester share the brief), never before today.
-func (s *Server) designDraftFor(ctx context.Context, userID string, e *store.Event) DesignRequestDraft {
+func (s *Server) designDraftFor(ctx context.Context, e *store.Event) DesignRequestDraft {
 	d := DesignRequestDraft{Title: e.Name + " promo", Type: "social", Urgency: "normal", EventID: e.ID, Event: DesignEventRef{ID: e.ID, Name: e.Name, StartsAt: e.StartsAt, Status: e.Status}}
 	when := ""
 	if t, err := luma.ParseInstant(e.StartsAt); err == nil {
@@ -945,7 +938,7 @@ func (c *Ctx) designDraftFromEvent() error {
 	if err != nil {
 		return notFoundErr("Record not found")
 	}
-	writeJSON(c.W, 200, map[string]any{"draft": c.S.designDraftFor(c.Context(), c.User.ID, e)})
+	writeJSON(c.W, 200, map[string]any{"draft": c.S.designDraftFor(c.Context(), e)})
 	return nil
 }
 
@@ -969,7 +962,7 @@ func (c *Ctx) designCreateFromEvent() error {
 			return err
 		}
 	}
-	draft := c.S.designDraftFor(c.Context(), c.User.ID, e)
+	draft := c.S.designDraftFor(c.Context(), e)
 	fill := func(f *validate.Field[string], v string) {
 		if !f.Has() {
 			*f = validate.Field[string]{V: v, Set: true}
