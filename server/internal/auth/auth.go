@@ -21,14 +21,15 @@ const (
 func under(path, prefix string) bool { return path == prefix || strings.HasPrefix(path, prefix+"/") }
 
 var (
-	publicPrefixes       = []string{"/login", "/auth", "/api/health", "/api/hooks/google-calendar", "/api/hooks/luma"}
+	publicPrefixes       = []string{"/api/health", "/api/hooks/google-calendar", "/api/hooks/luma"}
 	serviceTokenPrefixes = []string{"/api/ingest", "/api/agent", "/api/orgcal"}
 	// The builder/mentor portal authenticates its own cookie in the handlers; it never
 	// accepts or needs an officer session (docs/launchpad-cohorts.md).
 	portalPrefixes = []string{"/api/portal"}
 )
 
-// RequiresOfficerSession leaves alternate authentication to its own handlers.
+// RequiresOfficerSession leaves alternate authentication to its own handlers. It is asked about
+// /api/ paths only.
 func RequiresOfficerSession(path string) bool {
 	for _, prefixes := range [][]string{publicPrefixes, serviceTokenPrefixes, portalPrefixes} {
 		for _, prefix := range prefixes {
