@@ -183,7 +183,6 @@ func (e *Engine) createD1(ctx context.Context, s Step) (string, error) {
 	if r.UUID == "" {
 		return "", &ShapeError{Step: s.Title, Missing: "the database uuid", Recovery: "Run setup again: it finds the database by its name"}
 	}
-	e.created["d1:"+r.UUID] = true
 	return r.UUID, e.verify(ctx, s, r.UUID)
 }
 

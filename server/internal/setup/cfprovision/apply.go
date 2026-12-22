@@ -42,25 +42,12 @@ type Engine struct {
 	created  map[string]bool
 	// tables caches the D1 table listing (a read-only query) per database for one
 	// discovery round: Preview and apply each start a new round, and a migration clears it.
-	tables   map[string]plan.Tables
-	outputs  Outputs
-	readOpts []cfapi.Option
+	tables  map[string]plan.Tables
+	outputs Outputs
 }
 
 // Outputs are what an apply run produced. They never hold a secret.
 type Outputs struct {
-	TunnelID    string `json:"tunnel_id,omitempty"`
-	TeamDomain  string `json:"team_domain,omitempty"`
-	SiteAUD     string `json:"site_aud,omitempty"`
-	ServicesAUD string `json:"services_aud,omitempty"`
-	// ServicesTokenExpiresAt is the services token's expires_at as Cloudflare lists it.
-	ServicesTokenExpiresAt string `json:"services_token_expires_at,omitempty"`
-	// The backup pieces: the D1 database, the Worker's revision as Cloudflare shows it,
-	// the backup service token's expiry, and the sink URL once its custom domain is up.
-	D1ID                  string `json:"d1_id,omitempty"`
-	WorkerRevision        string `json:"worker_revision,omitempty"`
-	BackupsTokenExpiresAt string `json:"backups_token_expires_at,omitempty"`
-	BackupSinkURL         string `json:"backup_sink_url,omitempty"`
 	// UploadedWorker is true once this run's upload created the Worker, carrying the
 	// host's bearer as its secret.
 	UploadedWorker bool `json:"uploaded_worker,omitempty"`
@@ -223,7 +210,6 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 		}
 	}
 	e.outputs.Final = plan.Diff(e.d, e.o)
-	e.collect()
 	fmt.Fprintf(e.out, "\nDone: %d steps, %d writes.\n", len(ap.Steps), len(e.outputs.Writes))
 	return e.outputs, nil
 }
@@ -276,26 +262,6 @@ func (e *Engine) observed(ctx context.Context, o plan.Observed, err error) error
 	// changes nothing), which the dry run's read-only client cannot send.
 	e.o.D1Tables = e.d1Tables(ctx)
 	return nil
-}
-
-func (e *Engine) collect() {
-	e.outputs.TeamDomain = e.o.Org.AuthDomain
-	if e.o.Tunnel.Found {
-		e.outputs.TunnelID = e.o.Tunnel.ID
-	}
-	e.outputs.SiteAUD = e.o.Apps[plan.AppSite].AUD
-	e.outputs.ServicesAUD = e.o.Apps[plan.AppServices].AUD
-	e.outputs.ServicesTokenExpiresAt = e.o.ServiceTokens[plan.TokenServices].ExpiresAt
-	e.outputs.BackupsTokenExpiresAt = e.o.ServiceTokens[plan.TokenBackups].ExpiresAt
-	if e.o.D1.Found {
-		e.outputs.D1ID = e.o.D1.ID
-	}
-	e.outputs.WorkerRevision = e.o.Worker.Revision
-	for _, a := range e.outputs.Final {
-		if a.ID == "worker.domain" && a.Kind == plan.OK {
-			e.outputs.BackupSinkURL = "https://" + e.d.Worker.Hostname
-		}
-	}
 }
 
 // planChanges compares the reviewed plan with a fresh one by ID, kind and existing ID.

@@ -27,6 +27,7 @@ type rig struct {
 	d    plan.Desired
 	out  bytes.Buffer
 	opt  Options
+	eng  *Engine // of the last apply
 }
 
 func newRig(t *testing.T, routes map[string]cffake.Response) *rig {
@@ -68,7 +69,8 @@ func (r *rig) preview() []plan.Action {
 
 func (r *rig) apply(ctx context.Context) (Outputs, error) {
 	r.t.Helper()
-	e := NewEngine("test-token", r.d, r.sink, &r.out, r.opt, WithAPIBase(r.acct.URL), WithReadRetry())
+	e := r.engine()
+	r.eng = e
 	// The plan the person reviews is the engine's own preview, as the command shows it:
 	// only the engine lists the backup database's tables (a read-only D1 query), so a dry
 	// run's d1.migrations line differs from it by design.
@@ -134,17 +136,17 @@ func TestApplyFreshAccountEndsAllOK(t *testing.T) {
 	if st, ok := r.sink.Get(SecretBackupsToken); !ok || st.ClientID == "" || st.Value == "" || st.ResourceID != m["access.service_token.backups"].ExistingID {
 		t.Errorf("backup token not kept: %v", st)
 	}
-	if out.BackupSinkURL != "https://"+cffake.Backup || out.D1ID == "" || out.WorkerRevision != "6" {
-		t.Errorf("backup outputs %+v", out)
+	if fin["worker.domain"].Kind != plan.OK || fin["worker.domain"].Name != cffake.Backup || fin["d1"].ExistingID == "" || fin["worker.version"].Kind != plan.OK {
+		t.Errorf("backup lines %+v %+v %+v", fin["worker.domain"], fin["d1"], fin["worker.version"])
 	}
-	if tok, ok := r.sink.Get(SecretTunnelToken); !ok || tok.ResourceID != out.TunnelID || !strings.HasPrefix(tok.Value, "eyJ") {
+	if tok, ok := r.sink.Get(SecretTunnelToken); !ok || tok.ResourceID != fin["tunnel"].ExistingID || !strings.HasPrefix(tok.Value, "eyJ") {
 		t.Errorf("tunnel token not kept: %v", tok)
 	}
 	if st, ok := r.sink.Get(SecretServicesToken); !ok || st.ClientID == "" || st.Value == "" || st.ResourceID != m["access.service_token.services"].ExistingID {
 		t.Errorf("services token not kept: %v", st)
 	}
-	if out.TeamDomain != "club.cloudflareaccess.com" || out.SiteAUD == "" || out.ServicesAUD == "" || out.TunnelID == "" {
-		t.Errorf("outputs %+v", out)
+	if ids := r.eng.AccessIDs(); ids.TeamDomain != "club.cloudflareaccess.com" || ids.SiteAUD == "" || ids.ServicesAUD == "" || fin["tunnel"].ExistingID == "" {
+		t.Errorf("access IDs %+v, tunnel %+v", ids, fin["tunnel"])
 	}
 	if len(out.Writes) == 0 || len(out.Writes) != len(r.acct.Writes()) {
 		t.Errorf("%d writes recorded, fake saw %d", len(out.Writes), len(r.acct.Writes()))
