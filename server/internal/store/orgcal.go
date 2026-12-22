@@ -266,14 +266,12 @@ func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) er
 // attempts, retry time and error stay: there is nothing new to send, only the same work for
 // a newer row.
 func (q *Queries) MatchOrgJob(ctx context.Context, id string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_outbox SET revision=(SELECT revision FROM org_cal_events WHERE id=event_id) WHERE event_id=?`, id)
-	return err
+	return q.Exec(ctx, `UPDATE org_cal_outbox SET revision=(SELECT revision FROM org_cal_events WHERE id=event_id) WHERE event_id=?`, id)
 }
 
 // DropOrgJob forgets a waiting push that has nothing left to send.
 func (q *Queries) DropOrgJob(ctx context.Context, id string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM org_cal_outbox WHERE event_id=?`, id)
-	return err
+	return q.Exec(ctx, `DELETE FROM org_cal_outbox WHERE event_id=?`, id)
 }
 func (q *Queries) EnqueueOrgEvent(ctx context.Context, id string) error {
 	return q.enqueueOrgEvents(ctx, `id=?`, id)
@@ -310,19 +308,17 @@ func (q *Queries) DelayOrgRefresh(ctx context.Context, id string, revision, at i
 // retry). Only a changed revision resets the schedule and attempts. At 0 it is a repair of a
 // locked calendar's Google copy, not a refresh.
 func (q *Queries) EnqueueOrgEventAt(ctx context.Context, id string, at int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at,last_error) SELECT id,revision,?1,CASE WHEN ?1>0 THEN '`+orgRefreshMark+`' END FROM org_cal_events WHERE id=?2 ON CONFLICT(event_id) DO UPDATE SET
+	return q.Exec(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at,last_error) SELECT id,revision,?1,CASE WHEN ?1>0 THEN '`+orgRefreshMark+`' END FROM org_cal_events WHERE id=?2 ON CONFLICT(event_id) DO UPDATE SET
 		next_attempt_at=CASE WHEN org_cal_outbox.attempts=0 THEN min(org_cal_outbox.next_attempt_at,excluded.next_attempt_at) WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.next_attempt_at ELSE excluded.next_attempt_at END,
 		attempts=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.attempts ELSE 0 END,
 		last_error=CASE WHEN org_cal_outbox.revision=excluded.revision AND NOT (?1=0 AND `+orgIsRefresh+`) THEN org_cal_outbox.last_error END,
 		revision=excluded.revision`, at, id)
-	return err
 }
 
 // SetOrgCopyUnconfirmed records where an event's Google copy is expected before an insert or
 // move is sent. It has no etag until FinishOrgJob: the next push then looks for the copy.
 func (q *Queries) SetOrgCopyUnconfirmed(ctx context.Context, id, googleID, key string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET google_event_id=?,google_calendar_key=?,google_etag=NULL WHERE id=?`, googleID, key, id)
-	return err
+	return q.Exec(ctx, `UPDATE org_cal_events SET google_event_id=?,google_calendar_key=?,google_etag=NULL WHERE id=?`, googleID, key, id)
 }
 
 // OrgJobsFailing reports whether a queued meeting failed its last try.
@@ -386,8 +382,7 @@ func (q *Queries) ProgramTracks(ctx context.Context) ([]ProgramTrack, error) {
 	return out, rows.Err()
 }
 func (q *Queries) SaveProgramTrack(ctx context.Context, t ProgramTrack) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO program_tracks VALUES(?,?,?,?)`, t.ID, t.Key, t.Name, t.Hue)
-	return err
+	return q.Exec(ctx, `INSERT INTO program_tracks VALUES(?,?,?,?)`, t.ID, t.Key, t.Name, t.Hue)
 }
 func (q *Queries) Programs(ctx context.Context) ([]Program, error) {
 	return q.programs(ctx, "")
@@ -438,23 +433,18 @@ func (q *Queries) Program(ctx context.Context, id string) (*Program, error) {
 	return &list[0], nil
 }
 func (q *Queries) SaveProgram(ctx context.Context, p Program) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO programs VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET track_id=excluded.track_id,name=excluded.name,weekday=excluded.weekday,start_time=excluded.start_time,duration_min=excluded.duration_min,location=excluded.location,starts_on=excluded.starts_on,ends_on=excluded.ends_on,description=excluded.description,updated_at=excluded.updated_at`, p.ID, p.TrackID, p.Name, p.Weekday, p.StartTime, p.DurationMin, p.Location, p.StartsOn, p.EndsOn, p.Description, p.CreatedAt, p.UpdatedAt)
-	return err
+	return q.Exec(ctx, `INSERT INTO programs VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET track_id=excluded.track_id,name=excluded.name,weekday=excluded.weekday,start_time=excluded.start_time,duration_min=excluded.duration_min,location=excluded.location,starts_on=excluded.starts_on,ends_on=excluded.ends_on,description=excluded.description,updated_at=excluded.updated_at`, p.ID, p.TrackID, p.Name, p.Weekday, p.StartTime, p.DurationMin, p.Location, p.StartsOn, p.EndsOn, p.Description, p.CreatedAt, p.UpdatedAt)
 }
 func (q *Queries) DeleteProgram(ctx context.Context, id string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM programs WHERE id=?`, id)
-	return err
+	return q.Exec(ctx, `DELETE FROM programs WHERE id=?`, id)
 }
 
 func (q *Queries) PruneProgramExceptions(ctx context.Context, p Program) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM program_exceptions WHERE program_id=? AND (on_date<? OR on_date>? OR CAST(strftime('%w',on_date) AS INTEGER)!=?)`, p.ID, p.StartsOn, p.EndsOn, p.Weekday)
-	return err
+	return q.Exec(ctx, `DELETE FROM program_exceptions WHERE program_id=? AND (on_date<? OR on_date>? OR CAST(strftime('%w',on_date) AS INTEGER)!=?)`, p.ID, p.StartsOn, p.EndsOn, p.Weekday)
 }
 func (q *Queries) SaveProgramException(ctx context.Context, e ProgramException) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO program_exceptions VALUES(?,?,?,?,?,?) ON CONFLICT(program_id,on_date) DO UPDATE SET kind=excluded.kind,new_starts_at=excluded.new_starts_at,new_ends_at=excluded.new_ends_at,new_location=excluded.new_location`, e.ProgramID, e.OnDate, e.Kind, e.NewStartsAt, e.NewEndsAt, e.NewLocation)
-	return err
+	return q.Exec(ctx, `INSERT INTO program_exceptions VALUES(?,?,?,?,?,?) ON CONFLICT(program_id,on_date) DO UPDATE SET kind=excluded.kind,new_starts_at=excluded.new_starts_at,new_ends_at=excluded.new_ends_at,new_location=excluded.new_location`, e.ProgramID, e.OnDate, e.Kind, e.NewStartsAt, e.NewEndsAt, e.NewLocation)
 }
 func (q *Queries) DeleteProgramException(ctx context.Context, id, date string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM program_exceptions WHERE program_id=? AND on_date=?`, id, date)
-	return err
+	return q.Exec(ctx, `DELETE FROM program_exceptions WHERE program_id=? AND on_date=?`, id, date)
 }

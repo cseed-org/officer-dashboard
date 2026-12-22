@@ -204,18 +204,16 @@ func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
 
 // SetAccessMember records an email's state. addedAt and source are kept when nil.
 func (q *Queries) SetAccessMember(ctx context.Context, email, state string, addedAt *int64, note, source *string, now int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO access_sync_members(email,state,added_at,changed_at,note,source) VALUES(?,?,?,?,?,?)
+	return q.Exec(ctx, `INSERT INTO access_sync_members(email,state,added_at,changed_at,note,source) VALUES(?,?,?,?,?,?)
  ON CONFLICT(email) DO UPDATE SET state=excluded.state, added_at=coalesce(excluded.added_at, access_sync_members.added_at), changed_at=excluded.changed_at, note=excluded.note,
  source=coalesce(excluded.source, access_sync_members.source)`,
 		email, state, addedAt, now, note, source)
-	return err
 }
 
 // SetAccessMemberSource records where a recorded email now comes from (an accepted invite's
 // email becomes an account's). It does nothing when the email isn't recorded.
 func (q *Queries) SetAccessMemberSource(ctx context.Context, email, source string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE access_sync_members SET source=? WHERE email=?`, source, email)
-	return err
+	return q.Exec(ctx, `UPDATE access_sync_members SET source=? WHERE email=?`, source, email)
 }
 
 // TakeOverAccessMember records an email an owner took over as the dashboard's own: added, from an
@@ -276,8 +274,7 @@ func (q *Queries) AccessTakenOverRemovals(ctx context.Context, since int64) ([]A
 
 // DeleteAccessMember forgets an email (it left the group, or was never there).
 func (q *Queries) DeleteAccessMember(ctx context.Context, email string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_members WHERE email=?`, email)
-	return err
+	return q.Exec(ctx, `DELETE FROM access_sync_members WHERE email=?`, email)
 }
 
 // DeleteMissingAccessMember forgets an email marked removed-by-hand, so the next pass may add
@@ -293,9 +290,8 @@ func (q *Queries) DeleteMissingAccessMember(ctx context.Context, email string) (
 
 // QueueAccessRevocation queues a session revoke for an email the dashboard removed.
 func (q *Queries) QueueAccessRevocation(ctx context.Context, email string, now int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO access_sync_revocations(email,queued_at) VALUES(?,?)
+	return q.Exec(ctx, `INSERT INTO access_sync_revocations(email,queued_at) VALUES(?,?)
  ON CONFLICT(email) DO UPDATE SET queued_at=excluded.queued_at, attempts=0, next_attempt_at=0, last_error=NULL`, email, now)
-	return err
 }
 
 // AccessRevocations lists the queued revokes, oldest first.
@@ -318,15 +314,13 @@ func (q *Queries) AccessRevocations(ctx context.Context) ([]AccessRevocation, er
 
 // DeleteAccessRevocation drops a revoke that was sent, skipped or cancelled.
 func (q *Queries) DeleteAccessRevocation(ctx context.Context, email string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_revocations WHERE email=?`, email)
-	return err
+	return q.Exec(ctx, `DELETE FROM access_sync_revocations WHERE email=?`, email)
 }
 
 // AccessRevocationFailed records a failed attempt and when to try again. lastError carries
 // no email or token: an HTTP status and a short reason only.
 func (q *Queries) AccessRevocationFailed(ctx context.Context, email string, next int64, lastError string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE access_sync_revocations SET attempts=attempts+1, next_attempt_at=?, last_error=? WHERE email=?`, next, lastError, email)
-	return err
+	return q.Exec(ctx, `UPDATE access_sync_revocations SET attempts=attempts+1, next_attempt_at=?, last_error=? WHERE email=?`, next, lastError, email)
 }
 
 // AccessStatePatch sets the given state columns; a nil field is left alone and a Clear

@@ -261,10 +261,9 @@ func (q *Queries) EventCover(ctx context.Context, eventID string) (*Cover, error
 
 // PutEventCover inserts or replaces the cover.
 func (q *Queries) PutEventCover(ctx context.Context, c Cover) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO event_covers (event_id, mime_type, bytes, filename, updated_at) VALUES (?,?,?,?,?)
+	return q.Exec(ctx, `INSERT INTO event_covers (event_id, mime_type, bytes, filename, updated_at) VALUES (?,?,?,?,?)
 		ON CONFLICT (event_id) DO UPDATE SET mime_type = excluded.mime_type, bytes = excluded.bytes, filename = excluded.filename, updated_at = excluded.updated_at`,
 		c.EventID, c.MimeType, c.Bytes, c.Filename, c.UpdatedAt)
-	return err
 }
 
 // DeleteEventCover removes the cover and reports whether there was one.

@@ -98,8 +98,7 @@ func (q *Queries) orgOldChannels(ctx context.Context, query string, args ...any)
 }
 
 func (q *Queries) DeleteOrgOldChannel(ctx context.Context, id string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM org_cal_old_channels WHERE channel_id=?`, id)
-	return err
+	return q.Exec(ctx, `DELETE FROM org_cal_old_channels WHERE channel_id=?`, id)
 }
 
 // OrgAllChannels lists every channel, current and replaced, for stopping on disconnect.
@@ -132,8 +131,7 @@ func (q *Queries) OrgInboxSyncToken(ctx context.Context) (string, error) {
 
 // SetOrgInboxState records a finished read of the org account's own calendar.
 func (q *Queries) SetOrgInboxState(ctx context.Context, token string, at int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_inbox_state(id,sync_token,last_import_at) VALUES(1,nullif(?,''),?) ON CONFLICT(id) DO UPDATE SET sync_token=excluded.sync_token,last_import_at=excluded.last_import_at`, token, at)
-	return err
+	return q.Exec(ctx, `INSERT INTO org_cal_inbox_state(id,sync_token,last_import_at) VALUES(1,nullif(?,''),?) ON CONFLICT(id) DO UPDATE SET sync_token=excluded.sync_token,last_import_at=excluded.last_import_at`, token, at)
 }
 
 // OrgEventByInbound finds the row imported from an invitation on the org account's calendar.
@@ -148,15 +146,13 @@ func (q *Queries) OrgEventByInbound(ctx context.Context, googleID string) (*OrgE
 // ClearOrgInboundOverrides forgets the stored instance overrides of every imported series
 // (a full re-read of the org account's calendar stores them again).
 func (q *Queries) ClearOrgInboundOverrides(ctx context.Context) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM org_cal_overrides WHERE master_google_id IN (SELECT inbound_google_id FROM org_cal_events WHERE inbound_google_id IS NOT NULL)`)
-	return err
+	return q.Exec(ctx, `DELETE FROM org_cal_overrides WHERE master_google_id IN (SELECT inbound_google_id FROM org_cal_events WHERE inbound_google_id IS NOT NULL)`)
 }
 
 // MoveOrgInboundOverrides keeps an imported series' overrides with it when it is
 // reclassified between Internal and External.
 func (q *Queries) MoveOrgInboundOverrides(ctx context.Context, master, key string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE OR REPLACE org_cal_overrides SET calendar_key=? WHERE master_google_id=?`, key, master)
-	return err
+	return q.Exec(ctx, `UPDATE OR REPLACE org_cal_overrides SET calendar_key=? WHERE master_google_id=?`, key, master)
 }
 
 // OrgInboxFullResync removes imported rows the org account's calendar no longer has, also when

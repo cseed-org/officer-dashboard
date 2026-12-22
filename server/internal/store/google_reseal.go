@@ -163,9 +163,8 @@ func (q *Queries) SealingKeyFingerprint(ctx context.Context) (string, error) {
 
 // SetSealingKeyFingerprint records the check value of the key in use.
 func (q *Queries) SetSealingKeyFingerprint(ctx context.Context, fingerprint string, at int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO token_sealing_key_check(id,fingerprint,recorded_at) VALUES(1,?,?)
+	return q.Exec(ctx, `INSERT INTO token_sealing_key_check(id,fingerprint,recorded_at) VALUES(1,?,?)
 		ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,recorded_at=excluded.recorded_at`, fingerprint, at)
-	return err
 }
 
 // holdsGoogleTokens reports whether any Google token is stored at all.

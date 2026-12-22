@@ -408,8 +408,8 @@ func jsonList(ids []string) string {
 	return string(raw)
 }
 
-// Exec runs a raw statement. It exists for the seed command, which loads fixtures;
-// application code uses the typed methods.
+// Exec runs a statement whose result nobody reads. Outside this package only the seed
+// command calls it, to load fixtures; application code uses the typed methods.
 func (q *Queries) Exec(ctx context.Context, query string, args ...any) error {
 	_, err := q.q.ExecContext(ctx, query, args...)
 	return err

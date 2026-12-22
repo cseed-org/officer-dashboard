@@ -92,15 +92,13 @@ func (q *Queries) CountPeriodsForYear(ctx context.Context, fy int) (int, error) 
 
 // InsertPeriod adds one open period.
 func (q *Queries) InsertPeriod(ctx context.Context, p FiscalPeriod, now int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO fiscal_periods (id, fiscal_year, name, start_date, end_date, status, created_at) VALUES (?,?,?,?,?, 'open', ?)`,
+	return q.Exec(ctx, `INSERT INTO fiscal_periods (id, fiscal_year, name, start_date, end_date, status, created_at) VALUES (?,?,?,?,?, 'open', ?)`,
 		p.ID, p.FiscalYear, p.Name, p.StartDate, p.EndDate, now)
-	return err
 }
 
 // SetPeriodStatus closes or locks a period, keeping the first closer.
 func (q *Queries) SetPeriodStatus(ctx context.Context, id, status string, closedAt int64, closedBy string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE fiscal_periods SET status = ?, closed_at = coalesce(closed_at, ?), closed_by = coalesce(closed_by, ?) WHERE id = ?`, status, closedAt, closedBy, id)
-	return err
+	return q.Exec(ctx, `UPDATE fiscal_periods SET status = ?, closed_at = coalesce(closed_at, ?), closed_by = coalesce(closed_by, ?) WHERE id = ?`, status, closedAt, closedBy, id)
 }
 
 // BudgetRow is a budgets row.

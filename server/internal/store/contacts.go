@@ -150,10 +150,8 @@ func (q *Queries) SetContactEvents(ctx context.Context, id string, ids []string)
 	return nil
 }
 func (q *Queries) DeleteContact(ctx context.Context, id string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM contacts WHERE id=?`, id)
-	return err
+	return q.Exec(ctx, `DELETE FROM contacts WHERE id=?`, id)
 }
 func (q *Queries) InsertContactOutreach(ctx context.Context, contactID string, o ContactOutreach) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO contact_outreach(id,contact_id,officer_id,date,channel,outcome,note,created_at) VALUES(?,?,?,?,?,?,?,?)`, o.ID, contactID, o.OfficerID, o.Date, o.Channel, o.Outcome, o.Note, o.CreatedAt)
-	return err
+	return q.Exec(ctx, `INSERT INTO contact_outreach(id,contact_id,officer_id,date,channel,outcome,note,created_at) VALUES(?,?,?,?,?,?,?,?)`, o.ID, contactID, o.OfficerID, o.Date, o.Channel, o.Outcome, o.Note, o.CreatedAt)
 }

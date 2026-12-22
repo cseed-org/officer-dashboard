@@ -22,8 +22,7 @@ func (q *Queries) OrgGoogleAccount(ctx context.Context) (*OrgGoogleAccount, erro
 	return &a, notFound(err)
 }
 func (q *Queries) SaveOrgGoogleAccount(ctx context.Context, a OrgGoogleAccount) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at,connected_by,oauth_client_id) VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subject=excluded.subject,email=excluded.email,sealed_refresh=excluded.sealed_refresh,sealed_access=excluded.sealed_access,expires_at=excluded.expires_at,connected_by=excluded.connected_by,oauth_client_id=excluded.oauth_client_id`, a.Subject, a.Email, a.SealedRefresh, a.SealedAccess, a.ExpiresAt, a.ConnectedBy, a.ClientID)
-	return err
+	return q.Exec(ctx, `INSERT INTO org_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at,connected_by,oauth_client_id) VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subject=excluded.subject,email=excluded.email,sealed_refresh=excluded.sealed_refresh,sealed_access=excluded.sealed_access,expires_at=excluded.expires_at,connected_by=excluded.connected_by,oauth_client_id=excluded.oauth_client_id`, a.Subject, a.Email, a.SealedRefresh, a.SealedAccess, a.ExpiresAt, a.ConnectedBy, a.ClientID)
 }
 
 // OrgGoogleSubject is Google's id of the account connected last, also after a disconnect ("": none).
@@ -35,8 +34,7 @@ func (q *Queries) OrgGoogleSubject(ctx context.Context) (string, error) {
 
 // DisconnectOrgGoogle forgets the account except its id: connecting it again finds its calendars.
 func (q *Queries) DisconnectOrgGoogle(ctx context.Context) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE org_google_account SET email='',sealed_refresh='',sealed_access='',expires_at=0,connected_by=NULL,oauth_client_id=NULL; DELETE FROM org_cal_channels; DELETE FROM org_cal_old_channels;`)
-	return err
+	return q.Exec(ctx, `UPDATE org_google_account SET email='',sealed_refresh='',sealed_access='',expires_at=0,connected_by=NULL,oauth_client_id=NULL; DELETE FROM org_cal_channels; DELETE FROM org_cal_old_channels;`)
 }
 func (q *Queries) ResetOrgGoogle(ctx context.Context) error {
 	if err := q.Exec(ctx, `UPDATE officer_calendars SET next_attempt_at=0`); err != nil {
@@ -80,8 +78,7 @@ func (q *Queries) ClearOrgOverrides(ctx context.Context, key string) error {
 	return err
 }
 func (q *Queries) SaveOrgOverride(ctx context.Context, key string, o OrgRemoteOverride) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_overrides VALUES(?,?,?,?,?) ON CONFLICT(calendar_key,google_event_id) DO UPDATE SET master_google_id=excluded.master_google_id,original_start=excluded.original_start,payload=excluded.payload`, key, o.ID, o.MasterID, o.OriginalStart, o.Payload)
-	return err
+	return q.Exec(ctx, `INSERT INTO org_cal_overrides VALUES(?,?,?,?,?) ON CONFLICT(calendar_key,google_event_id) DO UPDATE SET master_google_id=excluded.master_google_id,original_start=excluded.original_start,payload=excluded.payload`, key, o.ID, o.MasterID, o.OriginalStart, o.Payload)
 }
 func (q *Queries) OrgOverrides(ctx context.Context, key, master string) ([]OrgRemoteOverride, error) {
 	rows, err := q.q.QueryContext(ctx, `SELECT google_event_id,master_google_id,original_start,payload FROM org_cal_overrides WHERE calendar_key=? AND master_google_id=?`, key, master)
@@ -100,8 +97,7 @@ func (q *Queries) OrgOverrides(ctx context.Context, key, master string) ([]OrgRe
 	return out, rows.Err()
 }
 func (q *Queries) SetOrgCalendarID(ctx context.Context, key, id string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE org_calendars SET google_calendar_id=? WHERE key=?`, id, key)
-	return err
+	return q.Exec(ctx, `UPDATE org_calendars SET google_calendar_id=? WHERE key=?`, id, key)
 }
 
 type OrgCalendarJob struct {
@@ -111,8 +107,7 @@ type OrgCalendarJob struct {
 }
 
 func (q *Queries) RetryOrgJobs(ctx context.Context) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_outbox SET next_attempt_at=0`)
-	return err
+	return q.Exec(ctx, `UPDATE org_cal_outbox SET next_attempt_at=0`)
 }
 
 func (q *Queries) OrgCalendarJobs(ctx context.Context, now int64) ([]OrgCalendarJob, error) {
@@ -162,8 +157,7 @@ func (q *Queries) FinishOrgJob(ctx context.Context, j OrgCalendarJob, r OrgPushR
 	return err
 }
 func (q *Queries) FailOrgJob(ctx context.Context, j OrgCalendarJob, next int64, message string) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE org_cal_outbox SET attempts=attempts+1,next_attempt_at=?,last_error=CASE WHEN `+orgIsRefresh+` THEN '`+orgRefreshMark+`: ' ELSE '' END||? WHERE event_id=? AND revision=?`, next, message, j.EventID, j.Revision)
-	return err
+	return q.Exec(ctx, `UPDATE org_cal_outbox SET attempts=attempts+1,next_attempt_at=?,last_error=CASE WHEN `+orgIsRefresh+` THEN '`+orgRefreshMark+`: ' ELSE '' END||? WHERE event_id=? AND revision=?`, next, message, j.EventID, j.Revision)
 }
 func (q *Queries) OrgSyncToken(ctx context.Context, key string) (string, error) {
 	var token *string
@@ -180,8 +174,7 @@ func (q *Queries) OrgSyncToken(ctx context.Context, key string) (string, error) 
 	return *token, nil
 }
 func (q *Queries) SetOrgSyncToken(ctx context.Context, key, token string) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_sync_state VALUES(?,?) ON CONFLICT(calendar_key) DO UPDATE SET sync_token=excluded.sync_token`, key, token)
-	return err
+	return q.Exec(ctx, `INSERT INTO org_cal_sync_state VALUES(?,?) ON CONFLICT(calendar_key) DO UPDATE SET sync_token=excluded.sync_token`, key, token)
 }
 
 // OrgEventByGoogle finds the row whose Google copy is event id on calendar key: where the

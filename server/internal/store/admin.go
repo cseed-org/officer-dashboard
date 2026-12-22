@@ -84,8 +84,7 @@ func (q *Queries) Tokens(ctx context.Context) ([]ServiceToken, error) {
 
 // RevokeToken marks a token revoked (the row stays for the audit trail).
 func (q *Queries) RevokeToken(ctx context.Context, id string, now int64) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE service_tokens SET revoked_at = ? WHERE id = ?`, now, id)
-	return err
+	return q.Exec(ctx, `UPDATE service_tokens SET revoked_at = ? WHERE id = ?`, now, id)
 }
 
 // RevokeUserTokens revokes every live token a user created (deactivation or demotion).
@@ -99,8 +98,7 @@ func (q *Queries) RevokeUserTokens(ctx context.Context, userID string, now int64
 
 // TouchToken records that a token was used.
 func (q *Queries) TouchToken(ctx context.Context, id string, now int64) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE service_tokens SET last_used_at = ? WHERE id = ?`, now, id)
-	return err
+	return q.Exec(ctx, `UPDATE service_tokens SET last_used_at = ? WHERE id = ?`, now, id)
 }
 
 // AuditEntry is an audit_log row.
@@ -120,9 +118,8 @@ type AuditEntry struct {
 
 // InsertAudit appends to the audit log.
 func (q *Queries) InsertAudit(ctx context.Context, a AuditEntry) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO audit_log (id, actor_user_id, actor_token_id, actor_agent_id, action, entity_type, entity_id, before_json, after_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+	return q.Exec(ctx, `INSERT INTO audit_log (id, actor_user_id, actor_token_id, actor_agent_id, action, entity_type, entity_id, before_json, after_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
 		a.ID, a.ActorUserID, a.ActorToken, a.ActorAgent, a.Action, a.EntityType, a.EntityID, a.BeforeJSON, a.AfterJSON, int64(a.CreatedAt))
-	return err
 }
 
 // AuditFilter selects audit rows, newest first.
