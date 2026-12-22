@@ -556,20 +556,26 @@ is verified. Never delete the marker just to make another poll proceed.
 A marker in phase `original-ready` after an alert that the previous image is running and
 the update files could not be removed needs only step 6. Check health first; stop nothing.
 
-1. **Stop.** Disable the update timer. Then, from `server/deploy`, write down which
-   image the dashboard has and whether it is `healthy`, and whether the updater said that
-   `prod-image.env could not be written`; step 3 may need both:
+1. **Stop.** Disable the update timer. If `phase` in the marker is `candidate-started`, look
+   before you stop anything, from `server/deploy`:
 
    ```sh
    docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps -a --no-trunc dashboard
    journalctl -u officer-dashboard-update.service --since "$(date -r update-recovery-required.json '+%F %T')" | grep 'could not be written'
    ```
 
-   Look in Discord too: the journal may not reach back over a restart, and an update started
-   by hand prints the message only in its terminal. While the status is `health: starting`,
-   wait. Only if `phase` in the marker is `candidate-started`, the candidate is stopped and you
-   do not know whether it was healthy: start it with the first command and `start dashboard` in
-   place of `ps -a --no-trunc dashboard`, and look again.
+   Write down for step 3, and for whoever may go on after you:
+
+   - whether the updater said that `prod-image.env could not be written`: in the journal, in
+     Discord or, for an update started by hand, in its terminal;
+   - whether the dashboard runs the candidate and is `healthy`. While it says
+     `health: starting`, wait, two minutes at most; not healthy by then counts as not healthy.
+
+   If the candidate is stopped and nobody knows whether it was healthy: if the rollback of
+   step 4 was never run for this marker, start it with the first command and `start dashboard` in
+   place of `ps -a --no-trunc dashboard`, and look again. If the rollback may have been run,
+   **do not start the candidate**: run step 4 again, which changes nothing if it had finished,
+   and record it there.
 
    Then stop both the dashboard and backup services.
    If this host still has the scripts of 1.0.0 or older, refresh them now
@@ -592,7 +598,7 @@ the update files could not be removed needs only step 6. Check health first; sto
 
 4. **Restore**, only if step 3 says so. The restore discards whatever was saved in the
    candidate since it started, so first copy `/data/dashboard.db` and its `-wal` file
-   somewhere safe. Then, from `server/deploy`, with the values from the marker:
+   somewhere safe, never over an earlier copy. Then, from `server/deploy`, with the values from the marker:
 
    ```sh
    DASHBOARD_IMAGE='<maintenance>' docker compose --env-file .env --env-file prod-image.env \
@@ -623,8 +629,15 @@ the update files could not be removed needs only step 6. Check health first; sto
    again.
 
 5. **Start** the chosen image's services. First make `prod-image.env` pin that image
-   (`DASHBOARD_IMAGE=<image>`; if the disk is full, free space before): Compose starts what it
-   pins. Then start both services and check health, data and the log of the backup service.
+   (`DASHBOARD_IMAGE=<image>`; if the disk is full, free space before). Then use `up`, not
+   `start`, which would start the old container whatever the pin says:
+
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --no-deps dashboard backup
+   ```
+
+   Check health, data and the log of the backup service. A candidate that you keep and that
+   does not become healthy needs its cause fixed, not a rollback.
 6. **Finish.** Only after recovery is verified, copy `/data/.update-before.db` and
    `/data/.update-before.json`, those that exist, out of `/data` to a place where you keep
    private data. Do this for every marker: the `maintenance` image can be 1.1.0, whose
