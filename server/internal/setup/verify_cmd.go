@@ -263,34 +263,9 @@ func (v *verifyRun) pin() {
 	v.add(c)
 }
 
-// readState reads setup-state.json: nil when it does not exist, an error when it is not
-// setup's (not a regular file, or not a JSON object).
-func (v *verifyRun) readState() (map[string]any, error) {
-	path := filepath.Join(v.dir, kit.StateFile)
-	info, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, unwrapPath(err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("it is not a regular file")
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, unwrapPath(err)
-	}
-	state := map[string]any{}
-	if err := json.Unmarshal(raw, &state); err != nil || state == nil {
-		return nil, errors.New("it is not a JSON object")
-	}
-	return state, nil
-}
-
 func (v *verifyRun) stateFile() {
 	c := verify.Check{Section: verify.SectionHost, Name: kit.StateFile, Expected: "a JSON object, mode 0600, owner root, as `scripts/setup apply` writes it"}
-	state, err := v.readState()
+	state, err := readSetupState(v.dir)
 	switch {
 	case err != nil:
 		c.Status, c.Found = verify.Problem, err.Error()
@@ -514,7 +489,7 @@ func (v *verifyRun) backupReach(ctx context.Context) {
 		return
 	}
 	v.hide = append(v.hide, token)
-	state, _ := v.readState()
+	state, _ := readSetupState(v.dir)
 	prefix, ok := state[kit.StateNamePrefix].(string) // "" without a prefix; setup always writes it
 	if !ok {
 		c.Status, c.Found = verify.Info, "could not be checked: "+kit.StateFile+", which names the backup database, is missing, unreadable or incomplete"
@@ -542,7 +517,7 @@ func (v *verifyRun) backupReach(ctx context.Context) {
 
 // tokens checks the service tokens' expiry dates that `setup apply` recorded.
 func (v *verifyRun) tokens() {
-	state, err := v.readState()
+	state, err := readSetupState(v.dir)
 	for _, t := range []struct{ nameKey, expiryKey, def string }{
 		{kit.StateServicesName, kit.StateServicesExpiry, kit.ServicesTokenName},
 		{kit.StateBackupsName, kit.StateBackupsExpiry, kit.BackupsTokenName},
@@ -859,7 +834,7 @@ func count(values ...string) int {
 
 // stateString reads one string from setup-state.json ("" when the file or key is absent).
 func (v *verifyRun) stateString(key string) (string, error) {
-	state, err := v.readState()
+	state, err := readSetupState(v.dir)
 	if err != nil {
 		return "", err
 	}

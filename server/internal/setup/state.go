@@ -18,28 +18,51 @@ import (
 // found or created, so `setup verify` can tell a group ID set by hand from setup's own.
 const stateSignInGroup = "signin_group_id"
 
+// notSetupState says why setup-state.json is not a file setup wrote.
+type notSetupState string
+
+func (e notSetupState) Error() string { return "it is " + string(e) }
+
+// readSetupState reads setup-state.json: nil when it does not exist, a notSetupState error
+// when it is not a regular file or not a JSON object.
+func readSetupState(dir string) (map[string]any, error) {
+	path := filepath.Join(dir, kit.StateFile)
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, unwrapPath(err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, notSetupState("not a regular file")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, unwrapPath(err)
+	}
+	var state map[string]any
+	if err := json.Unmarshal(raw, &state); err != nil || state == nil {
+		return nil, notSetupState("not a JSON object")
+	}
+	return state, nil
+}
+
 // writeSetupState records the non-secret facts the recovery kit shows in setup-state.json
 // in the deploy directory (git-ignored, mode 0600, owner root): the name prefix, the
 // service tokens' names and, when Cloudflare gave them, their expiry dates (review N-5 of
 // #133), and the sign-in group's ID. Keys it does not set are kept. A file that is not a regular JSON object is left
 // alone and reported.
 func writeSetupState(dir string, owner hostfiles.Owner, d plan.Desired, servicesExpiry, backupsExpiry, signInGroup string) error {
-	path := filepath.Join(dir, kit.StateFile)
-	state := map[string]any{}
-	info, err := os.Lstat(path)
+	state, err := readSetupState(dir)
+	var not notSetupState
 	switch {
-	case err == nil && !info.Mode().IsRegular():
-		return fmt.Errorf("%s is not a regular file; left alone", kit.StateFile)
-	case err == nil:
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("%s: %v", kit.StateFile, unwrapPath(err))
-		}
-		if err := json.Unmarshal(raw, &state); err != nil || state == nil {
-			return fmt.Errorf("%s is not a JSON object; left alone", kit.StateFile)
-		}
-	case !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%s: %v", kit.StateFile, unwrapPath(err))
+	case errors.As(err, &not):
+		return fmt.Errorf("%s is %s; left alone", kit.StateFile, string(not))
+	case err != nil:
+		return fmt.Errorf("%s: %v", kit.StateFile, err)
+	case state == nil:
+		state = map[string]any{}
 	}
 	set := func(key, value string) {
 		if value != "" {
@@ -57,7 +80,7 @@ func writeSetupState(dir string, owner hostfiles.Owner, d plan.Desired, services
 		return err
 	}
 	root := hostfiles.Root
-	return hostfiles.WriteFileAtomic(path, append(data, '\n'), 0o600, &root, owner)
+	return hostfiles.WriteFileAtomic(filepath.Join(dir, kit.StateFile), append(data, '\n'), 0o600, &root, owner)
 }
 
 // recordState writes setup-state.json after a run that read back ok. A failure is reported
