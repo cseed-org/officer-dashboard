@@ -21,7 +21,6 @@ const NoTerm Term = 0
 
 var seasons = [3]string{"Spring", "Summer", "Fall"}
 var seasonKeys = [3]string{"spring", "summer", "fall"}
-var seasonShort = [3]string{"Sp", "Su", "F"}
 var seasonStart = [3]time.Month{time.January, time.June, time.September}
 
 // TermOf is the term a moment falls in, by the calendar of its own location.
@@ -41,9 +40,6 @@ func (t Term) Key() string { return fmt.Sprintf("%s-%d", seasonKeys[t%3], int(t)
 // Label is the term in full: Fall 2026.
 func (t Term) Label() string { return fmt.Sprintf("%s %d", seasons[t%3], int(t)/3) }
 
-// Short is the term under a bar: F26.
-func (t Term) Short() string { return fmt.Sprintf("%s%02d", seasonShort[t%3], int(t)/3%100) }
-
 // Start is the term's first moment.
 func (t Term) Start(loc *time.Location) time.Time {
 	return time.Date(int(t)/3, seasonStart[t%3], 1, 0, 0, 0, 0, loc)
@@ -61,11 +57,6 @@ func (s Span) Has(t time.Time) bool { return !t.Before(s.From) && t.Before(s.To)
 // Dates are the span's first and last dates.
 func (s Span) Dates() (first, last string) {
 	return s.From.Format(time.DateOnly), s.To.AddDate(0, 0, -1).Format(time.DateOnly)
-}
-
-// LastDay is the term's last date.
-func (t Term) LastDay() string {
-	return (t + 1).Start(time.UTC).AddDate(0, 0, -1).Format(time.DateOnly)
 }
 
 var termKey = regexp.MustCompile(`^(spring|summer|fall)-(20\d\d)$`)
