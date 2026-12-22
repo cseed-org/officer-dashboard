@@ -109,10 +109,10 @@ test('a failed optimistic move rolls back with a visible error', async ({ page }
   await remove(page, id);
 });
 
-// The theme changes no behaviour: one per account, and both themes on every size.
+// The theme changes no behaviour: one per account, both on every size. SHOTS runs every pair.
 const shots = shotsDir('design-actions');
 for (const theme of THEMES) {
-  for (const who of theme === 'dark' ? ['user-director', 'user-riley'] : ['owner', 'user-ava', 'user-priya']) {
+  for (const who of ['owner', 'user-director', 'user-ava', 'user-riley', 'user-priya'].filter((w) => shots || (theme === 'dark') === ['user-director', 'user-riley'].includes(w))) {
     test(`design flows ${who} ${theme}`, async ({ page }, info) => {
       const errors = watchErrors(page);
       await useTheme(page, theme);
