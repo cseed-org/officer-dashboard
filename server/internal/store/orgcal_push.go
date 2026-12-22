@@ -61,10 +61,7 @@ func (q *Queries) RetireOrgChannel(ctx context.Context, ref string, stopAfter in
 func (q *Queries) OrgChannelByID(ctx context.Context, id string) (ref, resourceID, tokenHash string, err error) {
 	err = q.q.QueryRowContext(ctx, `SELECT calendar_ref,resource_id,token_hash FROM org_cal_channels WHERE channel_id=?
  UNION ALL SELECT calendar_ref,resource_id,token_hash FROM org_cal_old_channels WHERE channel_id=? LIMIT 1`, id, id).Scan(&ref, &resourceID, &tokenHash)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = ErrNotFound
-	}
-	return
+	return ref, resourceID, tokenHash, notFound(err)
 }
 
 // MarkOrgChannel records a verified message: "sync" confirms the channel, anything else is

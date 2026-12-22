@@ -7,6 +7,35 @@ import (
 	"testing"
 )
 
+func TestReplacingTeams(t *testing.T) {
+	t.Parallel()
+	x := newTDB(t)
+	q, ctx := On(x.db), context.Background()
+	x.must(`INSERT INTO subteams(id,name) VALUES('t-b','beta'),('t-a','Alpha')`)
+	x.must(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,created_at) VALUES('i1','New','100000000000000009','u1','link','h',9,1)`)
+	for _, c := range []struct{ give, want []string }{
+		{[]string{"t-b", "t-a", "t-b"}, []string{"t-a", "t-b"}},
+		{[]string{"t-b"}, []string{"t-b"}},
+		{[]string{}, []string{}},
+	} {
+		if err := errors.Join(q.SetUserSubteams(ctx, "u1", c.give), q.UpdateInviteDetails(ctx, "i1", "New", c.give)); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := q.UserSubteams(ctx, "u1"); err != nil || got == nil || !slices.Equal(got, c.want) {
+			t.Errorf("officer given %v: %#v %v", c.give, got, err)
+		}
+		if i, err := q.PendingInviteByDiscordID(ctx, "100000000000000009"); err != nil || i.SubteamIDs == nil || !slices.Equal(i.SubteamIDs, c.want) {
+			t.Errorf("invite given %v: %+v %v", c.give, i, err)
+		}
+	}
+	if err := q.SetUserSubteams(ctx, "nobody", []string{"t-a"}); err == nil {
+		t.Error("a team was saved for an officer who doesn't exist")
+	}
+	if err := q.UpdateInviteDetails(ctx, "none", "New", nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing invite: %v", err)
+	}
+}
+
 func TestListsOfIDs(t *testing.T) {
 	t.Parallel()
 	x := newTDB(t)
@@ -40,6 +69,25 @@ func TestListsOfIDs(t *testing.T) {
 				t.Errorf("%s resync with %#v left %v, want %d", key, c.ids, got, c.left)
 			}
 		}
+	}
+}
+
+func TestMissingRows(t *testing.T) {
+	t.Parallel()
+	x := newTDB(t)
+	q, ctx := On(x.db), context.Background()
+	x.must(`DELETE FROM access_sync_state`)
+	if n, err := q.AccessSyncGeneration(ctx); n != 0 || err != nil {
+		t.Errorf("generation %d %v", n, err)
+	}
+	if archived, err := q.LaunchpadPersonArchived(ctx, "none"); archived || err != nil {
+		t.Errorf("archived %v %v", archived, err)
+	}
+	if token, err := q.OrgSyncToken(ctx, "internal"); token != "" || err != nil {
+		t.Errorf("token %q %v", token, err)
+	}
+	if ref, _, _, err := q.OrgChannelByID(ctx, "none"); ref != "" || !errors.Is(err, ErrNotFound) {
+		t.Errorf("channel %q %v", ref, err)
 	}
 }
 

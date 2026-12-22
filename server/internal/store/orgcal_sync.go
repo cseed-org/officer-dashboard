@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 )
@@ -166,7 +168,7 @@ func (q *Queries) FailOrgJob(ctx context.Context, j OrgCalendarJob, next int64, 
 func (q *Queries) OrgSyncToken(ctx context.Context, key string) (string, error) {
 	var token *string
 	err := q.q.QueryRowContext(ctx, `SELECT sync_token FROM org_cal_sync_state WHERE calendar_key=?`, key).Scan(&token)
-	if notFound(err) == ErrNotFound {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	if err != nil {

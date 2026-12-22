@@ -35,21 +35,16 @@ func memberWhere(f MemberFilter) (string, []any) {
 		}
 	}
 	if f.Officer != "" {
-		ph := strings.TrimSuffix(strings.Repeat("?,", len(f.CurrentOfficerIDs)), ",")
-		cur := ""
-		if ph != "" {
-			cur = " OR person_id IN (" + ph + ")"
+		current, others := "", ""
+		if len(f.CurrentOfficerIDs) > 0 {
+			current = " OR person_id IN (SELECT value FROM json_each(?))"
+			others = " AND person_id NOT IN (SELECT value FROM json_each(?))"
+			args = append(args, jsonList(f.CurrentOfficerIDs))
 		}
 		if f.Officer == "yes" {
-			where += " AND (has_been_officer=1" + cur + ")"
+			where += " AND (has_been_officer=1" + current + ")"
 		} else {
-			where += " AND has_been_officer=0"
-			if ph != "" {
-				where += " AND person_id NOT IN (" + ph + ")"
-			}
-		}
-		for _, id := range f.CurrentOfficerIDs {
-			args = append(args, id)
+			where += " AND has_been_officer=0" + others
 		}
 	}
 	return where, args

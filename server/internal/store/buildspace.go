@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 )
@@ -209,7 +210,7 @@ func (q *Queries) BuildspaceForCohort(ctx context.Context, cohortID string) (Bui
 func (q *Queries) LaunchpadPersonArchived(ctx context.Context, id string) (bool, error) {
 	var archived bool
 	err := q.q.QueryRowContext(ctx, `SELECT archived_at IS NOT NULL FROM buildspace_launchpad_people WHERE id=?`, id).Scan(&archived)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	return archived, err
