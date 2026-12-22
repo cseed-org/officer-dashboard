@@ -732,6 +732,26 @@ class ApplyTests(LauncherCase):
             self.assertIn(want, self.err, args)
             self.assertEqual(self.docker.containers, [], args)
 
+    def test_token_file_checks_name_the_file_and_the_fix(self):
+        link, none = self.deploy.parent / 'link', self.deploy.parent / 'none'
+        link.symlink_to(self.token)
+        for value, want in ((link, f'the Cloudflare token file {link} is a symbolic link; give the file itself'),
+                            (none, f'cannot read the Cloudflare token file {none}: it is not a file')):
+            self.assertEqual(self.launch('apply', '--yes', '--token-file', str(value)), 1)
+            self.assertIn(want, self.err)
+        for value, want in ((link, f'--access-sync-token-file {link} is a symbolic link; give the file itself'),
+                            (none, f'--access-sync-token-file: cannot read {none}: it is not a file')):
+            self.assertEqual(self.launch('apply', '--yes', '--token-file', str(self.token), '--access-sync-token-file', str(value)), 1)
+            self.assertIn(want, self.err)
+        self.assertEqual(self.docker.containers, [])
+        shared = self.deploy.parent / 'shared'
+        shared.write_text('x\n')
+        shared.chmod(0o640)
+        self.assertEqual(self.launch('apply', '--yes', '--token-file', str(shared), '--access-sync-token-file', str(shared)), 0, self.err)
+        for name in ('the Cloudflare token file ', ''):
+            self.assertIn(f'setup: warning: {name}{shared} can be read by other users (mode 0640); '
+                          'chmod 600 it, and delete it when setup is done\n', self.err)
+
     def test_apply_warns_about_a_sync_token_file_others_can_read(self):
         sync = self.deploy.parent / 'cloudflare-access-sync-token'
         sync.write_text('SENTINEL-' + 'cf-sync-' + 'Yw7' * 6 + '\n')
