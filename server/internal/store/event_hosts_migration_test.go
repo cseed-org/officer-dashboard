@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"strings"
 	"testing"
 )
 
@@ -11,38 +9,7 @@ import (
 // event its lead, and moves the one host team into the host teams.
 func TestEventHostsMigrationBackfillsLeadAndTeams(t *testing.T) {
 	t.Parallel()
-	db, err := sql.Open(driverName, "file:"+t.TempDir()+"/upgrade.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	must := func(query string, args ...any) {
-		t.Helper()
-		if _, err := db.Exec(query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	must(`CREATE TABLE schema_migrations(name TEXT PRIMARY KEY,applied_at INTEGER NOT NULL)`)
-	entries, err := migrationFS.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.Name() >= "0054" {
-			continue
-		}
-		raw, err := migrationFS.ReadFile("migrations/" + entry.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, statement := range strings.Split(string(raw), "--> statement-breakpoint") {
-			if strings.TrimSpace(statement) != "" {
-				must(statement)
-			}
-		}
-		must(`INSERT INTO schema_migrations VALUES(?,0)`, entry.Name())
-	}
+	db, must := upgradeFrom(t, "0054")
 	must(`INSERT INTO subteams(id,name) VALUES('team-events','Events')`)
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active) VALUES
 		('u-host','100000000000000001','Host','officer',0,1),('u-maker','100000000000000002','Maker','officer',0,1),('u-other','100000000000000003','Other','officer',0,1)`)
