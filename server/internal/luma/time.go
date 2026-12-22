@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"officerdashboard/internal/fiscal"
 )
@@ -102,4 +103,25 @@ func CSVTimestamp(value string, locations ...*time.Location) (string, error) {
 		return "", fmt.Errorf("Nonexistent %s local time; supply an offset: %s", location, value)
 	}
 	return ISO(best), nil
+}
+
+// Millis is an instant in milliseconds, or nil when s is not one.
+func Millis(s string) *int64 {
+	t, err := ParseInstant(s)
+	if err != nil {
+		return nil
+	}
+	v := t.UnixMilli()
+	return &v
+}
+
+// Clip shortens s to at most n bytes without splitting a UTF-8 character.
+func Clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

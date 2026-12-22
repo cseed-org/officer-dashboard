@@ -3,8 +3,6 @@ import { type LumaDraft, LumaFields } from './LumaFields';
 import { LumaGuestPanel } from './LumaGuestPanel';
 import { LumaStatusCard } from './LumaStatusCard';
 
-export type { LumaDraft } from './LumaFields';
-
 type Props =
   | { where: 'editor'; plan: LumaPlan; value: LumaDraft; onChange: (next: LumaDraft) => void; error?: string }
   | { where: 'event'; event: EventDetailResponse['event']; onChanged: () => void };
