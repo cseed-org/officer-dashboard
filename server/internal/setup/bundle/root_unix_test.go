@@ -3,9 +3,7 @@
 package bundle
 
 import (
-	"bytes"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -26,7 +24,7 @@ func TestBundleRealOwnershipAsRoot(t *testing.T) {
 	}
 	o := hostfiles.SystemOwner()
 	src := checkout(t)
-	realPopulate(t, src, o)
+	populate(t, src, o, installFiles())
 	ct := sealed(t, src, o)
 
 	dst := checkout(t)
@@ -65,36 +63,6 @@ func TestBundleRealOwnershipAsRoot(t *testing.T) {
 	for rel, s := range tree(t, dst, o) {
 		if got[rel] != s {
 			t.Errorf("%s changed on the second import", rel)
-		}
-	}
-}
-
-func realPopulate(t *testing.T, dir string, o hostfiles.Owner) {
-	t.Helper()
-	for rel := range installDirs {
-		if err := os.MkdirAll(filepath.Join(dir, rel), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for rel, f := range installFiles() {
-		path := filepath.Join(dir, rel)
-		if err := os.WriteFile(path, bytes.Clone([]byte(f.data)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chmod(path, f.mode); err != nil {
-			t.Fatal(err)
-		}
-		if err := o.Chown(path, f.ids); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for rel, d := range installDirs {
-		path := filepath.Join(dir, rel)
-		if err := os.Chmod(path, d.mode); err != nil {
-			t.Fatal(err)
-		}
-		if err := o.Chown(path, d.ids); err != nil {
-			t.Fatal(err)
 		}
 	}
 }

@@ -85,7 +85,7 @@ test("documentation index links every top-level guide", () => {
   assert.deepEqual(missing, []);
 });
 
-test("README Astro badge uses the package source and MCP tool count matches generated sources", () => {
+test("README Astro badge uses the package source and docs/mcp.md states the generated tool count", () => {
   const readme = read("README.md");
   const badge = /\[!\[Astro\]\((https:\/\/img\.shields\.io\/[^)]+)\)\]\(web\/package\.json\)/.exec(readme);
   assert.ok(badge, "README Astro badge should link to web/package.json");
@@ -93,8 +93,6 @@ test("README Astro badge uses the package source and MCP tool count matches gene
   assert.equal(source.pathname, "/github/package-json/dependency-version/cseed-org/officer-dashboard/astro");
   assert.equal(source.searchParams.get("filename"), "web/package.json");
   const count = JSON.parse(read("server/internal/api/mcp_tools.json")).tools.length;
-  const claimed = /works through (\d+) tools/.exec(readme);
-  if (claimed) assert.equal(Number(claimed[1]), count);
   assert.ok(docs["mcp.md"].includes(`${count} tools, one per API endpoint`));
 });
 

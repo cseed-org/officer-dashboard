@@ -208,6 +208,11 @@ func runKitTestWith(t *testing.T, dir string, opts kitOpts, sig chan os.Signal, 
 // pasteBack types the whole key back, as pasted from a well saved file.
 func pasteBack(k *kit.Key) ([]byte, error) { return []byte(k.Private()), nil }
 
+// typicalAdmin sits at a private terminal, answers yes and pastes the key back.
+func typicalAdmin() kitOpts {
+	return kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}
+}
+
 // snapshot is every file under dir, by path.
 func snapshot(t *testing.T, dir string) map[string]string {
 	t.Helper()
@@ -341,7 +346,7 @@ func TestKitDefaultShowsTheKeyOnceAndWritesItsRecipientAfterAWorkingCopy(t *test
 	dir, values := kitDir(t)
 	since := time.Now().Add(-2 * time.Second)
 	dirs := privateDirs(t, dir)
-	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
+	res := runKitTest(t, dir, typicalAdmin(), nil)
 	if res.code != 0 || len(res.keys) != 1 {
 		t.Fatalf("exit %d, %d keys\n%s\n%s", res.code, len(res.keys), res.stdout, res.stderr)
 	}
@@ -453,7 +458,7 @@ func TestKitDefaultMakesNoKeyWithoutATerminalOrAPrivateScreen(t *testing.T) {
 // Review F-7/M10 of #133: core dumps are turned off before the key exists.
 func TestKitHardensBeforeTheKeyIsMade(t *testing.T) {
 	dir, _ := kitDir(t)
-	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
+	res := runKitTest(t, dir, typicalAdmin(), nil)
 	if res.code != 0 || strings.Join(res.events, ",") != "harden,key" {
 		t.Fatalf("exit %d, events %v\n%s", res.code, res.events, res.stderr)
 	}
@@ -476,7 +481,7 @@ func TestKitFlushesBeforeEveryRead(t *testing.T) {
 	}
 	t.Run("default", func(t *testing.T) {
 		dir, _ := kitDir(t)
-		res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
+		res := runKitTest(t, dir, typicalAdmin(), nil)
 		if res.code != 0 {
 			t.Fatalf("exit %d\n%s", res.code, res.stderr)
 		}
@@ -528,7 +533,7 @@ func TestKitRefusesBeforeTheKeyWhenTheWriteWouldFail(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := snapshot(t, dir)
-	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
+	res := runKitTest(t, dir, typicalAdmin(), nil)
 	if res.code != 1 || len(res.keys) != 0 || !strings.Contains(res.stderr, "will not replace") || !strings.Contains(res.stderr, kitNoKey) {
 		t.Fatalf("exit %d, %d keys\n%s", res.code, len(res.keys), res.stderr)
 	}
@@ -688,7 +693,7 @@ func TestKitRefusesBadArgumentsWithoutQuotingThem(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir, _ := kitDir(t)
 			before := snapshot(t, dir)
-			res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil, args...)
+			res := runKitTest(t, dir, typicalAdmin(), nil, args...)
 			if res.code != 2 || len(res.keys) != 0 || !equalFiles(before, snapshot(t, dir)) {
 				t.Fatalf("exit %d, keys %d\n%s", res.code, len(res.keys), res.stderr)
 			}
@@ -797,7 +802,7 @@ func TestKitWritesOverEveryUnsetSpelling(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			dir, _ := kitDir(t)
 			writeSpelling(t, dir, real, c)
-			res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
+			res := runKitTest(t, dir, typicalAdmin(), nil)
 			if res.code != 0 || len(res.keys) != 1 || recipientIn(t, dir) != res.keys[0].Recipient() {
 				t.Fatalf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
 			}
@@ -854,7 +859,7 @@ func TestKitShowsNoValueWhenStdoutIsNotATerminal(t *testing.T) {
 
 func TestKitWithoutBackupEnvSaysToRunHostFirst(t *testing.T) {
 	dir := t.TempDir()
-	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
+	res := runKitTest(t, dir, typicalAdmin(), nil)
 	if res.code != 1 || len(res.keys) != 0 || !strings.Contains(res.stderr, "scripts/setup host --yes") {
 		t.Fatalf("exit %d\n%s", res.code, res.stderr)
 	}

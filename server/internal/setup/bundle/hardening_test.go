@@ -1,7 +1,6 @@
 package bundle
 
 import (
-	"archive/tar"
 	"bytes"
 	"encoding/base64"
 	"errors"
@@ -264,7 +263,6 @@ func TestLeftoverTemporaryFiles(t *testing.T) {
 	if !strings.Contains(text.String(), "leftover") {
 		t.Fatalf("the plan does not show it:\n%s", text.String())
 	}
-	_ = hostfiles.Root
 }
 
 // The dashboard's own temporary files in secrets/app-managed have no name before ".tmp-".
@@ -432,5 +430,3 @@ func craftTail(t *testing.T, m Manifest, entries []rawEntry, tail []byte) []byte
 	plain = append(plain, tail...)
 	return encrypt(t, plain)
 }
-
-var _ = tar.TypeReg
