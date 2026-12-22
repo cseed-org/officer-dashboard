@@ -303,9 +303,9 @@ test('headings go down one level at a time in every server panel', async ({ page
 
 test('a link in a panel opens the panel it names, and a fragment wins over a Google sign-in return', async ({ page }) => {
   await mockSettings(page, 'owner');
-  await page.goto('/settings?google=connected#backups');
+  await page.goto('/settings?drive=connected#backups');
   await expect(settingsPanel(page, 'backups')).toBeVisible();
-  await expect(settingsPanel(page, 'calendar')).toHaveCount(0);
+  await expect(settingsPanel(page, 'google-accounts')).toHaveCount(0);
   await page.locator('[data-backup-drive-missing] a').click();
   await expect(page).toHaveURL(/#drive$/);
   await expect(settingsPanel(page, 'google-accounts').locator('#drive')).toBeInViewport();
