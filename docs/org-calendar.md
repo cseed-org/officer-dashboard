@@ -112,7 +112,7 @@ a full resync. On a 404 for one of the four calendars (deleted in Google), the p
 the others, `lastSyncError` names it, and the calendars are read every minute until it is back. A 404 can be temporary, so only a
 person has it created again: after **Reconnect** with the same account, the callback checks the four
 calendars and creates those still missing, with their meetings. Guests of meetings that send
-invites are invited again, unless the meeting (a series: its last regular occurrence) is over. Changes made
+invites are invited again, unless the meeting (a series: its last regular or added occurrence) is over. Changes made
 in Google to single occurrences are lost. Internal/External edits/deletes update local records; pending dashboard
 writes win. A queued guest list refresh isn't one: an edit or deletion made in Google meanwhile
 is kept, and the refresh emails nobody about it. Locked calendars never import source changes:
