@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/url"
 )
@@ -92,20 +93,14 @@ type OrgAttendee struct {
 }
 
 func (q *Queries) OrgCalendars(ctx context.Context) ([]OrgCalendar, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT key,name,google_calendar_id,hue,locked,title_prefix FROM org_calendars ORDER BY CASE key WHEN 'internal' THEN 0 WHEN 'external' THEN 1 WHEN 'programs' THEN 2 ELSE 3 END`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []OrgCalendar{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT key,name,google_calendar_id,hue,locked,title_prefix FROM org_calendars ORDER BY CASE key WHEN 'internal' THEN 0 WHEN 'external' THEN 1 WHEN 'programs' THEN 2 ELSE 3 END`)).each(func(rows *sql.Rows) error {
 		var c OrgCalendar
-		if err := rows.Scan(&c.Key, &c.Name, &c.GoogleCalendarID, &c.Hue, &c.Locked, &c.TitlePrefix); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&c.Key, &c.Name, &c.GoogleCalendarID, &c.Hue, &c.Locked, &c.TitlePrefix)
 		out = append(out, c)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 const orgEventCols = `id,calendar_key,title,description,location,starts_at,ends_at,all_day,tentative_from,tentative_to,rrule,reminders,send_invites,source_kind,source_id,google_event_id,google_etag,created_by,updated_by,created_at,updated_at,deleted_at,revision,recurrence,timezone,google_calendar_key,pushed_hash,invite_hash,origin,inbound_google_id,organizer_email,guests_can_invite,kind,done`
@@ -167,39 +162,30 @@ func (q *Queries) OrgEventsNear(ctx context.Context, from, to string) ([]OrgEven
 }
 
 func (q *Queries) orgEvents(ctx context.Context, where string, args ...any) ([]OrgEvent, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+orgEventCols+`,attendee_status FROM org_cal_events WHERE `+where+` ORDER BY coalesce(starts_at,tentative_from),id`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out, at := []OrgEvent{}, map[string]int{}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT `+orgEventCols+`,attendee_status FROM org_cal_events WHERE `+where+` ORDER BY coalesce(starts_at,tentative_from),id`, args...)).each(func(rows *sql.Rows) error {
 		e, err := scanOrgEvent(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		at[e.ID] = len(out)
 		out = append(out, *e)
-	}
-	if err = closeRows(rows); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	rows, err = q.q.QueryContext(ctx, `SELECT event_id,kind,ref FROM org_cal_invitees WHERE event_id IN (SELECT id FROM org_cal_events WHERE `+where+`) ORDER BY event_id,kind,ref`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT event_id,kind,ref FROM org_cal_invitees WHERE event_id IN (SELECT id FROM org_cal_events WHERE `+where+`) ORDER BY event_id,kind,ref`, args...)).each(func(rows *sql.Rows) error {
 		var id string
 		var v OrgInvitee
-		if err = rows.Scan(&id, &v.Kind, &v.Ref); err != nil {
-			return nil, err
+		if err := rows.Scan(&id, &v.Kind, &v.Ref); err != nil {
+			return err
 		}
 		if i, ok := at[id]; ok {
 			out[i].Invitees = append(out[i].Invitees, v)
 		}
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // Completion is local. Changing revision would replay a Google push already in flight.
@@ -362,20 +348,14 @@ type Program struct {
 }
 
 func (q *Queries) ProgramTracks(ctx context.Context) ([]ProgramTrack, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,key,name,hue FROM program_tracks ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []ProgramTrack{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT id,key,name,hue FROM program_tracks ORDER BY name`)).each(func(rows *sql.Rows) error {
 		var v ProgramTrack
-		if err = rows.Scan(&v.ID, &v.Key, &v.Name, &v.Hue); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&v.ID, &v.Key, &v.Name, &v.Hue)
 		out = append(out, v)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 func (q *Queries) SaveProgramTrack(ctx context.Context, t ProgramTrack) error {
 	return q.Exec(ctx, `INSERT INTO program_tracks(id,key,name,hue) VALUES(?,?,?,?)`, t.ID, t.Key, t.Name, t.Hue)
@@ -384,39 +364,30 @@ func (q *Queries) Programs(ctx context.Context) ([]Program, error) {
 	return q.programs(ctx, "")
 }
 func (q *Queries) programs(ctx context.Context, where string, args ...any) ([]Program, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,track_id,name,weekday,start_time,duration_min,location,starts_on,ends_on,description,created_at,updated_at FROM programs `+where+` ORDER BY starts_on,name`, args...)
-	if err != nil {
-		return nil, err
-	}
 	out, at := []Program{}, map[string]int{}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT id,track_id,name,weekday,start_time,duration_min,location,starts_on,ends_on,description,created_at,updated_at FROM programs `+where+` ORDER BY starts_on,name`, args...)).each(func(rows *sql.Rows) error {
 		var v Program
 		v.Exceptions = []ProgramException{}
-		if err = rows.Scan(&v.ID, &v.TrackID, &v.Name, &v.Weekday, &v.StartTime, &v.DurationMin, &v.Location, &v.StartsOn, &v.EndsOn, &v.Description, &v.CreatedAt, &v.UpdatedAt); err != nil {
-			rows.Close()
-			return nil, err
+		if err := rows.Scan(&v.ID, &v.TrackID, &v.Name, &v.Weekday, &v.StartTime, &v.DurationMin, &v.Location, &v.StartsOn, &v.EndsOn, &v.Description, &v.CreatedAt, &v.UpdatedAt); err != nil {
+			return err
 		}
 		at[v.ID] = len(out)
 		out = append(out, v)
-	}
-	if err = closeRows(rows); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	rows, err = q.q.QueryContext(ctx, `SELECT program_id,on_date,kind,new_starts_at,new_ends_at,new_location FROM program_exceptions WHERE program_id IN (SELECT id FROM programs `+where+`) ORDER BY program_id,on_date`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT program_id,on_date,kind,new_starts_at,new_ends_at,new_location FROM program_exceptions WHERE program_id IN (SELECT id FROM programs `+where+`) ORDER BY program_id,on_date`, args...)).each(func(rows *sql.Rows) error {
 		var v ProgramException
-		if err = rows.Scan(&v.ProgramID, &v.OnDate, &v.Kind, &v.NewStartsAt, &v.NewEndsAt, &v.NewLocation); err != nil {
-			return nil, err
+		if err := rows.Scan(&v.ProgramID, &v.OnDate, &v.Kind, &v.NewStartsAt, &v.NewEndsAt, &v.NewLocation); err != nil {
+			return err
 		}
 		if i, ok := at[v.ProgramID]; ok {
 			out[i].Exceptions = append(out[i].Exceptions, v)
 		}
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 func (q *Queries) Program(ctx context.Context, id string) (*Program, error) {
 	list, err := q.programs(ctx, `WHERE id=?`, id)
