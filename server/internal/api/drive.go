@@ -357,6 +357,24 @@ func (s *Server) storedFile(ctx context.Context, storage, key string) (*files.Fi
 	return nil, nil
 }
 
+// serveStored answers with a stored file as a download. The caller has checked who may open it.
+func (c *Ctx) serveStored(storage, key, filename string) error {
+	file, err := c.S.storedFile(c.Context(), storage, key)
+	if err != nil {
+		return err
+	}
+	if file == nil {
+		return notFoundErr("Record not found")
+	}
+	h := c.W.Header()
+	h.Set("Content-Type", file.MimeType)
+	h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+encodeRFC5987(filename))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "private, no-store")
+	_, _ = c.W.Write(file.Body)
+	return nil
+}
+
 // storesFor returns the stores for files recorded with `storage` ("drive" or "local"),
 // whether or not it is the current backend: the current store, then the fallback behind
 // the switch (a service-account Drive or local disk). None when none is configured, e.g.

@@ -875,20 +875,7 @@ func (c *Ctx) designFileDownload() error {
 		return notFoundErr("Record not found")
 	}
 	// Drive files are streamed through here too: officers never need access to the drive.
-	file, err := c.S.storedFile(ctx, f.Storage, f.StorageKey)
-	if err != nil {
-		return err
-	}
-	if file == nil {
-		return notFoundErr("Record not found")
-	}
-	h := c.W.Header()
-	h.Set("Content-Type", file.MimeType)
-	h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+encodeRFC5987(f.Filename))
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Cache-Control", "private, no-store")
-	_, _ = c.W.Write(file.Body)
-	return nil
+	return c.serveStored(f.Storage, f.StorageKey, f.Filename)
 }
 
 // ─── prefill from an event (used by the Events page's "Request design") ───

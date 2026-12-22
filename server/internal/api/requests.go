@@ -574,20 +574,7 @@ func (c *Ctx) attachmentDownload() error {
 	}
 	// Drive receipts are streamed through here too, after the check above: nobody needs
 	// access to the drive, and nobody gets a link that outlives that check.
-	file, err := c.S.storedFile(ctx, a.Storage, a.StorageKey)
-	if err != nil {
-		return err
-	}
-	if file == nil {
-		return notFoundErr("Record not found")
-	}
-	h := c.W.Header()
-	h.Set("Content-Type", file.MimeType)
-	h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+encodeRFC5987(a.Filename))
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Cache-Control", "private, no-store")
-	_, _ = c.W.Write(file.Body)
-	return nil
+	return c.serveStored(a.Storage, a.StorageKey, a.Filename)
 }
 
 func encodeRFC5987(s string) string {
