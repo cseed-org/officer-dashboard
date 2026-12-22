@@ -73,7 +73,7 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
       const res = await api("launchpadAccountResend", { params: { id: m.account.id } });
       const { url } = res.link!;
       const ok = await copyText(url);
-      done(m, `New portal invite link for ${m.name}${ok ? " copied to your clipboard" : `: ${url}`}. If email is set up, it is emailed too.`);
+      done(m, `New portal invite link for ${m.name}${ok ? " copied to your clipboard" : `: ${url}`}.${res.emailConfigured ? " It is being emailed too." : ""}`);
     } catch (e) {
       fail(m, errorMessage(e));
     }

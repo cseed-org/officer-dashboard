@@ -319,7 +319,7 @@ test('an invite sent again by email takes the old link off the Invites tab', asy
   await expect(copy).toHaveCount(0);
 });
 
-test('a resend says the new link is emailed too, for builders and mentors', async ({ page }) => {
+test('a resend says the new link is emailed too, only when email is set up', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const register = await (await page.request.get('/api/buildspace-launchpad')).json();
   const invite = { status: 'invited', inviteExpired: false };
@@ -327,14 +327,19 @@ test('a resend says the new link is emailed too, for builders and mentors', asyn
   const mentor = register.mentors.find((m: { account: unknown }) => m.account);
   Object.assign(mentor.account, invite);
   await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
-  await page.route('**/accounts/*/resend', (r) => r.fulfill({ json: { account, link: { accountId: account.id, email: account.email, url: 'http://localhost/launchpad/join?token=new' } } }));
+  let emailConfigured = true;
+  await page.route('**/accounts/*/resend', (r) => r.fulfill({ json: { account, link: { accountId: account.id, email: account.email, url: 'http://localhost/launchpad/join?token=new' }, emailConfigured } }));
   await open(page, '/buildspace-launchpad?tab=invites');
   await page.locator(`tr[data-account="${account.id}"] [aria-haspopup="menu"]`).click();
   await page.getByRole('menuitem', { name: 'Resend invite (new link)' }).click();
-  await expect(page.getByText('If email is set up, it is emailed too.').first()).toBeVisible();
+  await expect(page.getByText('It is being emailed too.').first()).toBeVisible();
   await open(page, '/buildspace-launchpad?tab=mentors');
   await page.locator(`tr[data-mentor="${mentor.id}"] [data-mentor-invite]`).click();
-  await expect(page.getByText('If email is set up, it is emailed too.').first()).toBeVisible();
+  await expect(page.getByText('It is being emailed too.').first()).toBeVisible();
+  emailConfigured = false;
+  await page.locator(`tr[data-mentor="${mentor.id}"] [data-mentor-invite]`).click();
+  await expect(page.getByText('It is being emailed too.')).toHaveCount(0);
+  await expect(page.getByText(/New portal invite link for/).first()).toBeVisible();
 });
 
 test('Delete project is off when its activity is on an older history page', async ({ page }) => {

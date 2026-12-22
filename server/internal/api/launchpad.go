@@ -453,7 +453,7 @@ func (c *Ctx) launchpadAccountResend() error {
 	if c.Agent == "" {
 		link = launchpadLink{AccountID: it.account.ID, Email: it.account.Email, URL: c.launchpadJoinURL(it.token)}
 	}
-	writeJSON(c.W, 200, map[string]any{"account": it.account, "link": link})
+	writeJSON(c.W, 200, map[string]any{"account": it.account, "link": link, "emailConfigured": c.S.cfg.Mailer != nil})
 	return nil
 }
 

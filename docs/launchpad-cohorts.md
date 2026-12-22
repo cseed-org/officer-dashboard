@@ -129,7 +129,7 @@ All officer endpoints live under `/api/buildspace-launchpad` and need officer ac
 | `GET /api/buildspace-launchpad?cohort=<id>&archived=1` | officer | Register for one cohort (default: newest active), plus `cohorts`, `cohortId`, `accounts`, the mentor roster (`available`, `maxProjects`, `load`, `account`). Archived rows are included only with `archived=1`; a project's `builderCount` always counts archived builders, and a builder's `hasActivity` covers their whole history. |
 | `POST /cohorts` · `PATCH /cohorts/:id` · `DELETE /cohorts/:id` | `manage_launchpad` | Create; rename/dates/archive/restore; delete when empty. |
 | `POST /cohorts/:id/invites` | `manage_launchpad` | `{invites: [{email, name?}] (1–200), method: email\|link\|both}`. Returns `{accounts, links, skipped, emailConfigured}`. Re-inviting a pending email issues a new token. |
-| `POST /accounts/:id/resend` | `manage_launchpad` | New token and expiry; returns `{account, link?}`. |
+| `POST /accounts/:id/resend` | `manage_launchpad` | New token and expiry; returns `{account, link?, emailConfigured}`. |
 | `POST /accounts/:id/disable` · `/enable` | `manage_launchpad` | Ends sessions / restores access. |
 | `DELETE /accounts/:id` | `manage_launchpad` | Revokes a pending invite (invited only). |
 | `POST /mentors/:contactId/invite` | `manage_launchpad` | `{email?, method}`. Defaults to the contact's email. |

@@ -88,7 +88,7 @@ export function InvitesPanel({
       const { url } = res.link!;
       addLinks({ [a.id]: url });
       const ok = await copyText(url);
-      setNotice(`New invite link for ${a.email}${ok ? " copied to your clipboard" : ""}. If email is set up, it is emailed too. The old link no longer works.`);
+      setNotice(`New invite link for ${a.email}${ok ? " copied to your clipboard" : ""}.${res.emailConfigured ? " It is being emailed too." : ""} The old link no longer works.`);
     } catch (e) {
       setError(errorMessage(e));
     }

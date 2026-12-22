@@ -2266,7 +2266,8 @@ export const LaunchpadInviteResponse = z.object({
  skipped: z.array(z.object({email: z.string(), reason: z.enum(['already_active', 'disabled', 'duplicate'])})),
  emailConfigured: z.boolean(),
 });
-export const LaunchpadAccountResponse = z.object({account: LaunchpadAccount, link: LaunchpadInviteLink.nullable()});
+/** emailConfigured: only a resend says whether the invite is emailed too. */
+export const LaunchpadAccountResponse = z.object({account: LaunchpadAccount, link: LaunchpadInviteLink.nullable(), emailConfigured: z.boolean().optional()});
 export const LaunchpadMentorInviteBody = z.object({email: Email.optional(), method: LaunchpadInviteMethod.default('email')});
 export const LaunchpadMentorSettingsBody = z.object({available: z.boolean(), maxProjects: z.number().int().min(1).max(50).nullable()});
 /** A roster row: a mentor contact with availability, cap, load and portal account state. */
