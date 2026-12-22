@@ -22,7 +22,7 @@ import (
 
 // Engine fills the gaps a dry run reports: it runs only the plan's create actions, in an
 // order that never publishes the dashboard before its Access applications exist, and it
-// reads every write back through Discover before the next one.
+// reads every write back before the next one, and the whole account again at the end.
 //
 // No create has been tried against real Cloudflare: the request bodies follow the API
 // reference pages quoted beside each one, and the first real run is the proof. So the
@@ -37,29 +37,17 @@ type Engine struct {
 	out   *redactor
 	opt   Options
 
-	o       plan.Observed // the account as last read
-	created map[string]bool
+	o        plan.Observed // the account as last read
+	verified []string      // the plan lines the step before read back; nothing was sent since
+	created  map[string]bool
 	// tables caches the D1 table listing (a read-only query) per database for one
 	// discovery round: Preview and apply each start a new round, and a migration clears it.
-	tables   map[string]plan.Tables
-	outputs  Outputs
-	readOpts []cfapi.Option
+	tables  map[string]plan.Tables
+	outputs Outputs
 }
 
 // Outputs are what an apply run produced. They never hold a secret.
 type Outputs struct {
-	TunnelID    string `json:"tunnel_id,omitempty"`
-	TeamDomain  string `json:"team_domain,omitempty"`
-	SiteAUD     string `json:"site_aud,omitempty"`
-	ServicesAUD string `json:"services_aud,omitempty"`
-	// ServicesTokenExpiresAt is the services token's expires_at as Cloudflare lists it.
-	ServicesTokenExpiresAt string `json:"services_token_expires_at,omitempty"`
-	// The backup pieces: the D1 database, the Worker's revision as Cloudflare shows it,
-	// the backup service token's expiry, and the sink URL once its custom domain is up.
-	D1ID                  string `json:"d1_id,omitempty"`
-	WorkerRevision        string `json:"worker_revision,omitempty"`
-	BackupsTokenExpiresAt string `json:"backups_token_expires_at,omitempty"`
-	BackupSinkURL         string `json:"backup_sink_url,omitempty"`
 	// UploadedWorker is true once this run's upload created the Worker, carrying the
 	// host's bearer as its secret.
 	UploadedWorker bool `json:"uploaded_worker,omitempty"`
@@ -124,17 +112,6 @@ func NewEngine(token string, d plan.Desired, sink SecretSink, out io.Writer, opt
 		out: &redactor{w: out}, opt: opt, created: map[string]bool{}, tables: map[string]plan.Tables{}}
 }
 
-// Apply runs the create actions of actions, the plan the person reviewed. It discovers
-// the account again first and stops if anything changed. It returns what it did even
-// when it stops with an error; a run stopped by any error is safe to start again.
-//
-// The returned error, and every error it wraps, is scrubbed of the secrets the run saw.
-// Print the returned error itself: it carries the whole explanation.
-func (e *Engine) Apply(ctx context.Context, actions []plan.Action) (Outputs, error) {
-	out, err := e.apply(ctx, actions, nil)
-	return out, e.out.scrubErr(err)
-}
-
 // Reviewed is a plan as Preview computed it: the plan lines and the apply steps the
 // person was shown before they confirmed.
 type Reviewed struct {
@@ -142,7 +119,7 @@ type Reviewed struct {
 	Plan    ApplyPlan
 }
 
-// Preview reads the account and the host's secret files and returns what Apply would do
+// Preview reads the account and the host's secret files and returns what ApplyReviewed would do
 // now, blockers included. It changes nothing in Cloudflare and prints nothing.
 func (e *Engine) Preview(ctx context.Context) (Reviewed, error) {
 	e.tables = map[string]plan.Tables{}
@@ -155,25 +132,29 @@ func (e *Engine) Preview(ctx context.Context) (Reviewed, error) {
 		return Reviewed{Actions: fresh}, e.out.scrubErr(err)
 	}
 	ap := PlanApply(e.d, e.o, fresh, e.opt, facts)
-	ap.Blockers = append(ap.Blockers, e.preflight(ctx, ap)...)
+	ap.Blockers = e.preflight(ctx, ap)
 	return Reviewed{Actions: fresh, Plan: ap}, nil
 }
 
-// ApplyReviewed is Apply for a plan the person confirmed after Preview. Besides the plan
-// lines, the steps and warnings computed on the fresh discovery must be the ones they
-// were shown, or the run stops before the first write. It does not print the plan again.
+// ApplyReviewed runs the steps of r, the plan the person confirmed after Preview. It
+// discovers the account again first: the plan lines, steps and warnings must still be the
+// ones they were shown, or the run stops before the first write. It returns what it did
+// even when it stops with an error; a run stopped by any error is safe to start again.
+//
+// The returned error, and every error it wraps, is scrubbed of the secrets the run saw.
+// Print the returned error itself: it carries the whole explanation.
 func (e *Engine) ApplyReviewed(ctx context.Context, r Reviewed) (Outputs, error) {
-	out, err := e.apply(ctx, r.Actions, &r.Plan)
+	out, err := e.apply(ctx, r)
 	return out, e.out.scrubErr(err)
 }
 
-func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *ApplyPlan) (Outputs, error) {
+func (e *Engine) apply(ctx context.Context, reviewed Reviewed) (Outputs, error) {
 	e.tables = map[string]plan.Tables{} // a fresh listing, so a table added since the preview is seen
 	if err := e.discover(ctx); err != nil {
 		return e.outputs, err
 	}
 	fresh := plan.Diff(e.d, e.o)
-	if changes := planChanges(actions, fresh); len(changes) > 0 {
+	if changes := planChanges(reviewed.Actions, fresh); len(changes) > 0 {
 		return e.outputs, &PlanChangedError{Changes: changes}
 	}
 	facts, err := e.facts(ctx, fresh)
@@ -181,23 +162,24 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 		return e.outputs, err
 	}
 	ap := PlanApply(e.d, e.o, fresh, e.opt, facts)
-	ap.Blockers = append(ap.Blockers, e.preflight(ctx, ap)...)
-	if reviewed != nil {
-		if changes := stepChanges(*reviewed, ap); len(changes) > 0 {
-			return e.outputs, &PlanChangedError{Changes: changes}
-		}
-		fmt.Fprintln(e.out, "Cloudflare still matches the plan above.")
-	} else if err := ap.WriteText(e.out); err != nil {
-		return e.outputs, err
+	ap.Blockers = e.preflight(ctx, ap)
+	if changes := stepChanges(reviewed.Plan, ap); len(changes) > 0 {
+		return e.outputs, &PlanChangedError{Changes: changes}
 	}
+	fmt.Fprintln(e.out, "Cloudflare still matches the plan above.")
 	if len(ap.Blockers) > 0 {
 		return e.outputs, &BlockedError{Reasons: ap.Blockers}
 	}
 	for i, s := range ap.Steps {
 		fmt.Fprintf(e.out, "\n[%d/%d] %s\n", i+1, len(ap.Steps), s.Title)
-		// The read-back of the step before may have failed on something this one uses.
+		if i > 0 { // the first step follows the full reading
+			if err := e.refresh(ctx, append([]string{s.ActionID}, s.Needs...), e.verified); err != nil {
+				return e.outputs, fmt.Errorf("%s: not started, because reading what it needs failed: %w", s.Title, err)
+			}
+		}
+		e.verified = nil
 		for _, a := range plan.Diff(e.d, e.o) {
-			if slices.Contains(s.Needs, a.ID) && a.Kind != plan.OK {
+			if a.ID == s.ActionID && a.Kind == plan.Unknowable || slices.Contains(s.Needs, a.ID) && a.Kind != plan.OK {
 				return e.outputs, fmt.Errorf("%s: not started, because %s %q is %s now%s; run setup again", s.Title, a.Resource, a.Name, a.Kind, firstDetail(a))
 			}
 		}
@@ -211,8 +193,16 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 		}
 		e.outputs.Done = append(e.outputs.Done, Done{Step: s.Title, ID: id})
 	}
-	e.outputs.Final = plan.Diff(e.d, e.o)
-	e.collect()
+	if len(ap.Steps) > 0 {
+		err = e.discover(ctx)
+	}
+	if err == nil {
+		e.outputs.Final = plan.Diff(e.d, e.o)
+		err = lastCheck(ap.Steps, fresh, e.outputs.Final)
+	}
+	if err != nil {
+		return e.outputs, fmt.Errorf("all %d steps were written and each read back ok, but the last check of the whole account failed: %w\nSo setup did not write the Access and backup settings on this host. Nothing needs undoing: run setup again, which reads the account first and does only what is missing", len(ap.Steps), err)
+	}
 	fmt.Fprintf(e.out, "\nDone: %d steps, %d writes.\n", len(ap.Steps), len(e.outputs.Writes))
 	return e.outputs, nil
 }
@@ -241,6 +231,19 @@ func (e *Engine) TokenExpiry() (services, backups string) {
 
 func (e *Engine) discover(ctx context.Context) error {
 	o, err := Discover(ctx, e.read, e.d)
+	return e.observed(ctx, o, err)
+}
+
+// refresh reads again what the plan lines ids are judged by, except what those in skip are.
+func (e *Engine) refresh(ctx context.Context, ids, skip []string) error {
+	o := e.o
+	x := &discovery{api: e.read, d: e.d, zoneID: o.Zone.ID, acct: o.Zone.AccountID}
+	err := x.read(ctx, &o, func(p part) bool { return p.shows(ids) && !p.shows(skip) })
+	return e.observed(ctx, o, err)
+}
+
+// observed makes o the account as last read, unless reading it failed with err.
+func (e *Engine) observed(ctx context.Context, o plan.Observed, err error) error {
 	if err != nil {
 		if cfapi.IsInvalidToken(err) {
 			return errors.New("Cloudflare does not accept this API token (code 1000): check it was copied whole and is still active")
@@ -252,26 +255,6 @@ func (e *Engine) discover(ctx context.Context) error {
 	// changes nothing), which the dry run's read-only client cannot send.
 	e.o.D1Tables = e.d1Tables(ctx)
 	return nil
-}
-
-func (e *Engine) collect() {
-	e.outputs.TeamDomain = e.o.Org.AuthDomain
-	if e.o.Tunnel.Found {
-		e.outputs.TunnelID = e.o.Tunnel.ID
-	}
-	e.outputs.SiteAUD = e.o.Apps[plan.AppSite].AUD
-	e.outputs.ServicesAUD = e.o.Apps[plan.AppServices].AUD
-	e.outputs.ServicesTokenExpiresAt = e.o.ServiceTokens[plan.TokenServices].ExpiresAt
-	e.outputs.BackupsTokenExpiresAt = e.o.ServiceTokens[plan.TokenBackups].ExpiresAt
-	if e.o.D1.Found {
-		e.outputs.D1ID = e.o.D1.ID
-	}
-	e.outputs.WorkerRevision = e.o.Worker.Revision
-	for _, a := range e.outputs.Final {
-		if a.ID == "worker.domain" && a.Kind == plan.OK {
-			e.outputs.BackupSinkURL = "https://" + e.d.Worker.Hostname
-		}
-	}
 }
 
 // planChanges compares the reviewed plan with a fresh one by ID, kind and existing ID.
@@ -349,7 +332,6 @@ func (e *Engine) facts(ctx context.Context, actions []plan.Action) (Facts, error
 		}
 		f.BackupWebhookKept = webhook != ""
 	}
-	e.backupCounts(ctx, &f, actions)
 	if f.PendingRestores, err = pendingRestores(e.opt.StateDir); err != nil {
 		return f, err
 	}
@@ -361,6 +343,9 @@ func (e *Engine) facts(ctx context.Context, actions []plan.Action) (Facts, error
 		f.RateLimitRules, f.RateLimitUnknown = e.rateLimitRules(ctx)
 	}
 	for _, a := range actions {
+		if a.ID == "d1" && a.Kind == plan.Create {
+			e.d1Count(ctx, &f)
+		}
 		if a.ID == plan.SignInPolicyID && a.Kind == plan.Create {
 			if f.SignInPolicyShared, err = e.signInShared(ctx); err != nil {
 				return f, err
@@ -395,40 +380,56 @@ func (e *Engine) accountPath(p string) string {
 func (e *Engine) zonePath(p string) string { return "/zones/" + url.PathEscape(e.o.Zone.ID) + p }
 
 // preflight reads, before any write, everything the steps will read later, so a missing
-// read permission or an unexpected state stops the run while nothing has changed.
+// read permission or an unexpected state stops the run while nothing has changed. It
+// returns the plan's blockers and its own, each problem and missing permission once.
 func (e *Engine) preflight(ctx context.Context, ap ApplyPlan) []string {
 	var out []string
-	for _, s := range ap.Steps {
-		switch s.Kind {
-		case StepApp:
-			spec := e.app(s.Key)
-			if _, problem, err := e.reusablePolicy(ctx, spec); err != nil {
-				out = append(out, err.Error())
-			} else if problem != "" {
-				out = append(out, problem)
-			}
-		case StepPolicyInclude:
-			if t, ok := e.signInTarget(); ok {
-				if _, err := e.rawPolicy(ctx, t); err != nil {
-					out = append(out, err.Error())
+	seen := map[string]bool{}
+	block := func(err error) {
+		if err == nil {
+			return
+		}
+		key := err.Error()
+		var pe *PermissionError
+		if errors.As(err, &pe) {
+			key = pe.Permission
+		}
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, err.Error())
+		}
+	}
+	for _, b := range ap.Blockers {
+		block(errors.New(b))
+	}
+	if slices.ContainsFunc(ap.Steps, func(s Step) bool { return s.Kind == StepApp }) {
+		all, err := e.policies(ctx)
+		block(err)
+		for _, s := range ap.Steps {
+			if s.Kind == StepApp && err == nil {
+				if _, problem := e.reusablePolicy(all, e.app(s.Key)); problem != "" {
+					block(errors.New(problem))
 				}
 			}
-		case StepRoute:
-			if !e.o.Tunnel.Found {
-				continue // created by an earlier step: it has no routes yet
+		}
+	}
+	for _, s := range ap.Steps {
+		var err error
+		switch s.Kind {
+		case StepPolicyInclude:
+			if t, ok := e.signInTarget(); ok {
+				_, err = e.rawPolicy(ctx, t)
 			}
-			if _, err := e.tunnelConfig(ctx); err != nil {
-				out = append(out, err.Error())
+		case StepRoute:
+			if e.o.Tunnel.Found { // else an earlier step creates it: it has no routes yet
+				_, err = e.tunnelConfig(ctx)
 			}
 		case StepSession:
-			if _, err := e.rawObject(ctx, "Access: Organizations Read", e.accountPath("/access/organizations")); err != nil {
-				out = append(out, err.Error())
-			}
+			_, err = e.rawObject(ctx, "Access: Organizations Read", e.accountPath("/access/organizations"))
 		case StepBotFightMode:
-			if _, err := e.rawObject(ctx, "Bot Management Read", e.zonePath("/bot_management")); err != nil {
-				out = append(out, err.Error())
-			}
+			_, err = e.rawObject(ctx, "Bot Management Read", e.zonePath("/bot_management"))
 		}
+		block(err)
 	}
 	return out
 }
@@ -542,11 +543,12 @@ func (e *Engine) readErr(perm, method, path string, err error) error {
 	return fmt.Errorf("reading %s failed: %w", path, err)
 }
 
-// verify discovers the account again and requires the step's action to be ok, and to be
-// the resource the step created (when the step knows its ID). The also lines (other
+// verify reads what the step wrote again and requires the step's action to be ok, and to
+// be the resource the step created (when the step knows its ID). The also lines (other
 // actions the same step fulfils) must be ok too.
 func (e *Engine) verify(ctx context.Context, s Step, createdID string, also ...string) error {
-	if err := e.discover(ctx); err != nil {
+	e.verified = append([]string{s.ActionID}, also...)
+	if err := e.refresh(ctx, e.verified, nil); err != nil {
 		what := ""
 		if createdID != "" {
 			what = " of " + createdID
@@ -880,7 +882,7 @@ func (e *Engine) createGroup(ctx context.Context, s Step) (string, error) {
 // special value `forever`"; the response has id, client_id, client_secret.)
 // The client secret goes to the sink before any other API call.
 func (e *Engine) serviceToken(ctx context.Context, s Step) (string, error) {
-	name := nameOf(e.d, s.Key)
+	name := plan.TokenName(e.d, s.Key)
 	body := map[string]any{"name": name, "duration": e.opt.ServiceTokenDuration}
 	var r struct {
 		ID           string `json:"id"`
@@ -947,17 +949,22 @@ type listedPolicy struct {
 	AppCount *int                         `json:"app_count"`
 }
 
-// reusablePolicy looks for a reusable policy with the spec's policy name, left by an
-// earlier interrupted run: GET /accounts/{account_id}/access/policies (no name filter)
+// policies lists the account's reusable policies:
+// GET /accounts/{account_id}/access/policies (no name filter)
 // https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/policies/methods/list/
-// It returns the ID to reuse when one matches exactly and no application uses it, or a
-// problem when a same-named policy exists that setup must not take over.
-func (e *Engine) reusablePolicy(ctx context.Context, spec plan.AppSpec) (string, string, error) {
+func (e *Engine) policies(ctx context.Context) ([]listedPolicy, error) {
 	path := e.accountPath("/access/policies")
 	all, err := cfapi.ListAll[listedPolicy](ctx, e.read, path, nil)
 	if err != nil {
-		return "", "", e.readErr("Access: Policies Read", "GET", path, err)
+		return nil, e.readErr("Access: Policies Read", "GET", path, err)
 	}
+	return all, nil
+}
+
+// reusablePolicy looks in all for a policy with the spec's policy name, left by an earlier
+// interrupted run. It returns the ID to reuse when one matches exactly and no application
+// uses it, or a problem when a same-named policy exists that setup must not take over.
+func (e *Engine) reusablePolicy(all []listedPolicy, spec plan.AppSpec) (id, problem string) {
 	_, want := e.policyBody(spec.Policy)
 	var hits []listedPolicy
 	for _, p := range all {
@@ -967,9 +974,9 @@ func (e *Engine) reusablePolicy(ctx context.Context, spec plan.AppSpec) (string,
 	}
 	switch {
 	case len(hits) == 0:
-		return "", "", nil
+		return "", ""
 	case len(hits) > 1:
-		return "", fmt.Sprintf("%d reusable Access policies are named %q; setup will not pick one. Rename the extra ones", len(hits), spec.Policy.Name), nil
+		return "", fmt.Sprintf("%d reusable Access policies are named %q; setup will not pick one. Rename the extra ones", len(hits), spec.Policy.Name)
 	}
 	p := hits[0]
 	var got []string
@@ -984,11 +991,11 @@ func (e *Engine) reusablePolicy(ctx context.Context, spec plan.AppSpec) (string,
 	sort.Strings(got)
 	switch {
 	case p.AppCount == nil || *p.AppCount != 0:
-		return "", fmt.Sprintf("a reusable Access policy named %q (%s) already exists and is used by applications; setup will not reuse or change it. Rename it, then run setup again", p.Name, p.ID), nil
+		return "", fmt.Sprintf("a reusable Access policy named %q (%s) already exists and is used by applications; setup will not reuse or change it. Rename it, then run setup again", p.Name, p.ID)
 	case p.Decision != spec.Policy.Decision || !reflect.DeepEqual(got, want) || len(p.Require) > 0 || len(p.Exclude) > 0:
-		return "", fmt.Sprintf("a reusable Access policy named %q (%s) already exists with other rules (%s, %s); setup will not reuse or change it. Rename it, then run setup again", p.Name, p.ID, p.Decision, strings.Join(got, ", ")), nil
+		return "", fmt.Sprintf("a reusable Access policy named %q (%s) already exists with other rules (%s, %s); setup will not reuse or change it. Rename it, then run setup again", p.Name, p.ID, p.Decision, strings.Join(got, ", "))
 	}
-	return p.ID, "", nil
+	return p.ID, ""
 }
 
 // createApp creates (or reuses, after an interrupted run) the app's reusable policy,
@@ -1006,11 +1013,12 @@ func (e *Engine) reusablePolicy(ctx context.Context, spec plan.AppSpec) (string,
 // allowed_idps, auto_redirect_to_identity, aud and the embedded policies with precedence.
 func (e *Engine) createApp(ctx context.Context, s Step) (string, error) {
 	spec := e.app(s.Key)
-	polID, problem, err := e.reusablePolicy(ctx, spec)
-	switch {
-	case err != nil:
+	all, err := e.policies(ctx)
+	if err != nil {
 		return "", err
-	case problem != "":
+	}
+	polID, problem := e.reusablePolicy(all, spec)
+	if problem != "" {
 		return "", &RejectedError{Step: s.Title, Method: "POST", Path: e.accountPath("/access/policies"), Cause: problem}
 	}
 	pbody, want := e.policyBody(spec.Policy)
@@ -1032,10 +1040,11 @@ func (e *Engine) createApp(ctx context.Context, s Step) (string, error) {
 		// The policy exists from here: until the application does too, a failure names it.
 		e.outputs.Unconfirmed = &Done{Step: "create reusable policy " + spec.Policy.Name, ID: polID}
 		// Read the policy back before an application depends on it.
-		id, problem, err := e.reusablePolicy(ctx, spec)
+		all, err := e.policies(ctx)
 		if err != nil {
 			return "", err
 		}
+		id, problem := e.reusablePolicy(all, spec)
 		if id != polID {
 			return "", &VerifyError{Step: s.Title, ResourceID: polID, Expected: fmt.Sprintf("one unused reusable policy %q, %s, including %s", spec.Policy.Name, spec.Policy.Decision, strings.Join(want, ", ")),
 				Got: []string{orNone(problem)}}
@@ -1445,7 +1454,7 @@ func (e *Engine) rawObject(ctx context.Context, perm, path string) (map[string]j
 // after the write (a default it fills in, for example), which are reported, not failed.
 func changedKeys(before, after map[string]json.RawMessage, skip ...string) (changed, added []string) {
 	for k, v := range before {
-		if contains(skip, k) {
+		if slices.Contains(skip, k) {
 			continue
 		}
 		if w, ok := after[k]; !ok || !jsonEqual(v, w) {
@@ -1453,22 +1462,13 @@ func changedKeys(before, after map[string]json.RawMessage, skip ...string) (chan
 		}
 	}
 	for k := range after {
-		if _, ok := before[k]; !ok && !contains(skip, k) {
+		if _, ok := before[k]; !ok && !slices.Contains(skip, k) {
 			added = append(added, k)
 		}
 	}
 	sort.Strings(changed)
 	sort.Strings(added)
 	return changed, added
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func jsonEqual(a, b any) bool {

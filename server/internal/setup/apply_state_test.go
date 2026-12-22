@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"officerdashboard/internal/setup/cffake"
+	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/kit"
 )
 
@@ -16,7 +17,7 @@ import (
 // recovery kit then shows them. Keys it does not own are kept.
 func TestApplyRecordsTheTokensInSetupState(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
-	path := filepath.Join(r.dir, kit.StateFile)
+	path := filepath.Join(r.dir, hostfiles.StateFile)
 	if err := os.WriteFile(path, []byte(`{"kept_key":"kept value"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +60,7 @@ func TestApplyRecordsTheTokensInSetupState(t *testing.T) {
 
 func TestApplyLeavesAStateFileItCannotReadAlone(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
-	path := filepath.Join(r.dir, kit.StateFile)
+	path := filepath.Join(r.dir, hostfiles.StateFile)
 	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}

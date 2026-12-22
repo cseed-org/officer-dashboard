@@ -30,8 +30,7 @@ func org(r *rig) map[string]any {
 
 func TestOrgSessionIsManualByDefault(t *testing.T) {
 	r := newRig(t, cffake.Fresh())
-	out, err := r.apply(context.Background())
-	if err != nil {
+	if _, err := r.apply(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if writeIndex(r.acct.Writes(), http.MethodPut, "/access/organizations") >= 0 {
@@ -45,8 +44,8 @@ func TestOrgSessionIsManualByDefault(t *testing.T) {
 		t.Errorf("session %s, want manual (left for the person)", k)
 	}
 	// Q-b: the services token follows the docs ("the longest offered").
-	if out.ServicesTokenExpiresAt != "2126-11-27T00:00:00Z" {
-		t.Errorf("expires_at %q", out.ServicesTokenExpiresAt)
+	if services, _ := r.eng.TokenExpiry(); services != "2126-11-27T00:00:00Z" {
+		t.Errorf("expires_at %q", services)
 	}
 	if w := r.acct.Writes()[writeIndex(r.acct.Writes(), http.MethodPost, "/access/service_tokens")]; !strings.Contains(w.Body, `"duration":"forever"`) {
 		t.Errorf("service token body %s", w.Body)

@@ -57,7 +57,7 @@ Flags:
 // Seams for tests: the real ones are used in production.
 var (
 	kitNewKey         = kit.NewKey
-	kitProve          = func(recipient string, id age.Identity) error { return kit.Prove(recipient, id) }
+	kitProve          = kit.Prove
 	kitHardenFn       = kitHarden
 	kitHideInput      = hideInput
 	kitStdoutTerminal = func(w io.Writer) bool {
@@ -100,7 +100,7 @@ the configured schedule. The first scheduled backup encrypted to
 this recipient can happen after any of these:
   - any ` + "`docker compose … up -d`" + ` in the deploy directory (server/deploy), which recreates a service
     whose env file changed, for example:
-      docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate backup
+      ` + composeCmd + ` up -d --force-recreate backup
   - the stack starts for the first time (docs/deploy/fresh-install.md step 6);
   - the updater, if you turned it on, installs a new image (it takes a backup first).
 A backup container that is already running keeps its old settings until it is recreated.`
@@ -447,10 +447,7 @@ func (k *kitRun) withRecipient(recipient string) int {
 // shipped placeholder and an empty value count as unset. It refuses anything but a plain
 // update of that one key.
 func (k *kitRun) planWrite(value string) (*hostfiles.Plan, error) {
-	owner := k.deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := k.deps.owner()
 	pl := hostfiles.NewPlanner(k.dir, owner)
 	pl.Placeholder(kit.RecipientKey, kit.Placeholder)
 	pl.Env("backup.env", "", []hostfiles.KV{{Key: kit.RecipientKey, Value: value}})

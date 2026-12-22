@@ -671,7 +671,11 @@ login methods, the 401 setting) does not hold the stack. Its exit codes:
 - **0**: every step was created and read back `ok` (or there was nothing to
   create), no secret file is missing, and you may start the stack (its last line
   is "Next: … then start the stack");
-- **1**: it stopped, was not confirmed, or a secret file is missing;
+- **1**: it stopped, was not confirmed, or a secret file is missing. It also stops when
+  the last check of the whole account fails: the zone cannot be read, a line that a step
+  made is no longer `ok`, or a line that was `ok` before now reads `create`. The steps are
+  done then, but the Access and backup settings are not written on the host until you run
+  `apply` again;
 - **2**: a usage error (including `--json`, which is for `--dry-run` only);
 - **3**: every step read back `ok`, but a line it leaves decides who can reach the
   hostname ("Do not start the stack yet": resolve it, then run `apply` again), or

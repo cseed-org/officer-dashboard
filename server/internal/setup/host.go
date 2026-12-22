@@ -2,7 +2,6 @@ package setup
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -214,7 +213,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		secrets = map[string][]byte{}
 	}
 	// Values already in the files count as given, so a second run needs no flags.
-	current := func(file, key string) string { return realValue(dir, file, key) }
+	current := func(file, key string) string { return hostfiles.RealValue(dir, file, key) }
 	appFromFlag := appURL != ""
 	if !appFromFlag {
 		appURL = current(".env", "APP_URL")
@@ -241,10 +240,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		}
 	}
 
-	random := deps.Random
-	if random == nil {
-		random = rand.Reader
-	}
+	random := deps.random()
 	generatedBearer = false
 	if spec, _ := hostfiles.LookupSecret("backup-bearer"); rotate[spec.Name] || !exists(filepath.Join(dir, spec.Path)) {
 		if _, given := secrets[spec.Name]; !given && !in.noBearer {
@@ -296,10 +292,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		}
 	}
 
-	owner := deps.Owner
-	if owner == nil {
-		owner = hostfiles.SystemOwner()
-	}
+	owner := deps.owner()
 	pl := hostfiles.NewPlanner(dir, owner)
 	for _, d := range append(append([]hostfiles.DirSpec{}, hostfiles.Dirs...), hostfiles.ManagedDir) {
 		pl.Dir(d.Path, d.Mode, d.Owner)
@@ -443,22 +436,6 @@ func readSecrets(r io.Reader) (map[string][]byte, error) {
 		out[name] = []byte(m[name])
 	}
 	return out, nil
-}
-
-// realValue is key's value in the deploy directory's env file, or "" when the file or
-// key is missing, empty or still the template's example.
-func realValue(dir, file, key string) string {
-	raw, err := os.ReadFile(filepath.Join(dir, file))
-	if err != nil {
-		return ""
-	}
-	v, _ := hostfiles.ParseEnv(raw).Get(key)
-	if tmpl, err := os.ReadFile(filepath.Join(dir, file+".example")); err == nil {
-		if ex, ok := hostfiles.ParseEnv(tmpl).Get(key); ok && ex == v {
-			return ""
-		}
-	}
-	return v
 }
 
 // sealingKeyName is the token sealing key's secret (hostfiles.Secrets).

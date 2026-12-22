@@ -269,7 +269,7 @@ func (s *hostSecretSink) Load(_ context.Context, name cfprovision.SecretName) (s
 	}
 	raw, err := os.ReadFile(filepath.Join(s.host.Root, rel))
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", rel, unwrapPath(err))
+		return "", fmt.Errorf("%s: %w", rel, hostfiles.Pathless(err))
 	}
 	v := strings.TrimSpace(string(raw))
 	if v == "" {
@@ -294,7 +294,7 @@ func (s *hostSecretSink) regular(rel string) (bool, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return false, nil
 	case err != nil:
-		return false, fmt.Errorf("%s: %w", rel, unwrapPath(err))
+		return false, fmt.Errorf("%s: %w", rel, hostfiles.Pathless(err))
 	case !info.Mode().IsRegular():
 		return false, fmt.Errorf("%s exists and is not a regular file; setup leaves it alone, and will not continue until it is a file or gone", rel)
 	}

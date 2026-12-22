@@ -401,6 +401,12 @@ func (h *Hub) ServePost(w http.ResponseWriter, r *http.Request, u User) {
 			h.mu.Unlock()
 			break
 		}
+		// Other joins may have taken the last places meanwhile.
+		if len(c.records) >= MaxRecords {
+			h.mu.Unlock()
+			writeErr(w, http.StatusTooManyRequests, "rate_limited", "Following too many records")
+			return
+		}
 		c.records[op.Record] = true
 		peers := h.byRecord[op.Record]
 		if peers == nil {

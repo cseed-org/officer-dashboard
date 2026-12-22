@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
@@ -241,15 +243,6 @@ func (f *EnvFile) Set(key, value string) error {
 	return nil
 }
 
-// Unset turns the key's active lines back into commented-out examples.
-func (f *EnvFile) Unset(key string) {
-	for i, l := range f.lines {
-		if k, _, ok := splitAssignment(l.text); ok && k == key {
-			f.lines[i].text = "#" + strings.TrimLeft(l.text, " \t")
-		}
-	}
-}
-
 // lineEnding is the ending of the file's first line, so appended lines match it.
 func (f *EnvFile) lineEnding() string {
 	for _, l := range f.lines {
@@ -309,4 +302,20 @@ func (f *EnvFile) UnreadableLines() []int {
 		}
 	}
 	return out
+}
+
+// RealValue is key's value, as written, in the deploy directory's env file, or "" when the
+// file or key is missing, empty or still the template's example.
+func RealValue(dir, file, key string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, file))
+	if err != nil {
+		return ""
+	}
+	v, _ := ParseEnv(raw).Get(key)
+	if tmpl, err := os.ReadFile(filepath.Join(dir, file+".example")); err == nil {
+		if ex, ok := ParseEnv(tmpl).Get(key); ok && ex == v {
+			return ""
+		}
+	}
+	return v
 }

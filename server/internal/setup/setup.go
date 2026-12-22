@@ -15,7 +15,9 @@
 package setup
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -40,6 +42,9 @@ import (
 
 // TokenFileEnv names the file holding the Cloudflare API token used by setup.
 const TokenFileEnv = "CLOUDFLARE_SETUP_TOKEN_FILE"
+
+// composeCmd starts every Compose command setup tells the admin to run in the deploy directory.
+const composeCmd = "docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
 
 const usage = `usage: dashboard setup --dry-run [flags]
        dashboard setup [--yes] --deploy-dir DIR [flags]
@@ -106,6 +111,16 @@ type Deps struct {
 	// HTTPClient is used for the verify probes and the Access signing key preflight.
 	// These requests never follow redirects.
 	HTTPClient *verify.HTTPClient
+}
+
+func (d Deps) owner() hostfiles.Owner { return cmp.Or(d.Owner, hostfiles.SystemOwner()) }
+func (d Deps) random() io.Reader      { return cmp.Or(d.Random, rand.Reader) }
+
+func (d Deps) now() time.Time {
+	if d.Now != nil {
+		return d.Now()
+	}
+	return time.Now()
 }
 
 // Main runs the command with the real process environment and terminal.
@@ -252,7 +267,7 @@ func readToken(deps Deps) (string, error) {
 	if path := strings.TrimSpace(deps.Getenv(TokenFileEnv)); path != "" {
 		raw, err := deps.ReadFile(path)
 		if err != nil {
-			return "", fmt.Errorf("cannot read %s: %w", TokenFileEnv, unwrapPath(err))
+			return "", fmt.Errorf("cannot read %s: %w", TokenFileEnv, hostfiles.Pathless(err))
 		}
 		return checkToken(string(raw))
 	}
@@ -279,15 +294,6 @@ func checkToken(s string) (string, error) {
 		return "", errors.New("that does not look like a Cloudflare API token (expected one line of letters, digits, '-', '_' or '.')")
 	}
 	return s, nil
-}
-
-// unwrapPath drops the path from an *os.PathError, keeping only the reason.
-func unwrapPath(err error) error {
-	var pe *os.PathError
-	if errors.As(err, &pe) {
-		return pe.Err
-	}
-	return err
 }
 
 func scrub(s, token string) string {
@@ -319,7 +325,7 @@ var uuidShape = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 func tunnelIDFromFile(readFile func(string) ([]byte, error), path string) (string, error) {
 	raw, err := readFile(path)
 	if err != nil {
-		return "", fmt.Errorf("cannot read the tunnel token file (%v)", unwrapPath(err))
+		return "", fmt.Errorf("cannot read the tunnel token file (%v)", hostfiles.Pathless(err))
 	}
 	tok := strings.TrimSpace(string(raw))
 	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {

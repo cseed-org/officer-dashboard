@@ -385,7 +385,7 @@ func TestACreatedButUnconfirmedResourceIsReported(t *testing.T) {
 	r := newRig(t, cffake.Fresh())
 	r.acct.OnWrite(func(req cffake.Request) {
 		if req.Path == acctPath+"/cfd_tunnel" {
-			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/zones", Status: 400})
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: acctPath + "/cfd_tunnel", Status: 400})
 		}
 	})
 	out, err := r.apply(context.Background())
