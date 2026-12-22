@@ -30,7 +30,8 @@ export function useSettingsStep(step: Step | null) {
 /**
  * For a form that is also used outside the Settings pop-up (onboarding, organization setup).
  * In the pop-up one bar saves and discards for it, so the form leaves out its own Save button
- * and its "Saved" line (`bar` is true); anywhere else it keeps them. Put `props` on the <form>.
+ * and its "Saved" line (`bar` is true); anywhere else it keeps them,
+ * except ProfileForm, which leaves saving to its parent. Put `props` on the <form>.
  */
 export function useSettingsForm(dirty: boolean, busy: boolean) {
   const bar = useContext(BarContext);

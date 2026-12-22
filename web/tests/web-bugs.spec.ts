@@ -536,6 +536,7 @@ test('PR-150 F4: a missing team focuses the first team the person may pick, not 
   const profile = data['/api/me/profile'];
   const teams = [{ id: 'team-a', name: 'Art', handlesDesign: true, members: 1 }, { id: 'team-b', name: 'Build', handlesDesign: false, members: 1 }];
   await mount(page, 'ProfileForm', { data: { ...profile, profile: { ...profile.profile, subteams: [] }, subteams: teams, subteamLocked: false, defaultSubteams: [] } });
+  await expect(page.locator('[data-team-option="Build"]')).toBeEnabled(); // until the teams load, every box is disabled
   await expect(page.locator('[data-team-option="Art"]')).toBeDisabled();
   await page.locator('[data-profile-form]').evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect(page.locator('[data-team-option="Build"]')).toBeFocused();
