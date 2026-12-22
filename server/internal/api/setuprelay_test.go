@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -15,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"officerdashboard/internal/auth"
-	"officerdashboard/internal/store"
 )
 
 // The `setup.` branch of /auth/callback (setuprelay.go). It shows a code only for a state
@@ -108,32 +107,26 @@ func dbFingerprint(t *testing.T, e *testEnv) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-// renewalDueSession is a session with an hour left, which withAuth renews on any request
-// it looks at (a Set-Cookie and a database write).
-func renewalDueSession(t *testing.T, e *testEnv) *http.Cookie {
-	token := auth.RandomToken(32)
-	if err := e.db.Write(context.Background(), func(w *store.Queries) error {
-		return w.InsertSession(context.Background(), auth.SHA256Hex(token), "user-priya", e.clock.Add(time.Hour).UnixMilli(), "t", e.clock.UnixMilli())
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return &http.Cookie{Name: e.srv.sessionCookieName(), Value: token}
+// unknownSession is a session cookie no row matches: withAuth clears it on any request whose
+// session it looks at.
+func unknownSession(e *testEnv) *http.Cookie {
+	return &http.Cookie{Name: e.srv.sessionCookieName(), Value: "unknown"}
 }
 
 // signInCookies are the cookies an officer's browser may carry into the callback: a
-// session about to be renewed and a sign-in in progress.
-func signInCookies(t *testing.T, e *testEnv) []*http.Cookie {
+// session that ended and a sign-in in progress.
+func signInCookies(e *testEnv) []*http.Cookie {
 	return []*http.Cookie{
-		renewalDueSession(t, e),
+		unknownSession(e),
 		{Name: oauthStateName, Value: "pending-state"},
 		{Name: oauthVerifier, Value: "pending-verifier"},
 		{Name: nextCookieName, Value: "/events"},
 	}
 }
 
-func renewed(e *testEnv, r reply) bool {
-	c := cookieNamed(setCookies(r), e.srv.sessionCookieName())
-	return c != nil && c.Value != ""
+// sessionHandled reports whether withAuth looked at the unknownSession of the request.
+func sessionHandled(e *testEnv, r reply) bool {
+	return slices.ContainsFunc(setCookies(r), func(c *http.Cookie) bool { return c.Name == e.srv.sessionCookieName() && c.MaxAge < 0 })
 }
 
 func showsRelay(r reply) bool { return strings.Contains(string(r.Raw), "Dashboard setup code") }
@@ -141,7 +134,8 @@ func showsRelay(r reply) bool { return strings.Contains(string(r.Raw), "Dashboar
 func TestSetupRelayShowsTheCodeAndDoesNothingElse(t *testing.T) {
 	e, calls := relayEnv(t)
 	state := mintState(t, e, relaySecret)
-	cookies := signInCookies(t, e)
+	cookies := signInCookies(e)
+	live := e.officer()
 	before := dbFingerprint(t, e)
 	r := e.get(relayURL(state, relayCode), actor{cookies: cookies})
 	if r.Status != 200 || !showsRelay(r) {
@@ -164,12 +158,12 @@ func TestSetupRelayShowsTheCodeAndDoesNothingElse(t *testing.T) {
 	if n := calls.Load(); n != 0 {
 		t.Errorf("%d requests to Discord", n)
 	}
-	// No database write, not even the session renewal the cookie above is due.
+	// No database write.
 	if after := dbFingerprint(t, e); after != before {
 		t.Error("the database changed")
 	}
-	// The session the browser carried is still there, unrenewed and usable.
-	if me := e.get("/api/me", actor{cookie: cookies[0]}); me.Status != 200 {
+	// A session that was live before is still usable.
+	if me := e.get("/api/me", live); me.Status != 200 {
 		t.Errorf("the session stopped working: %d", me.Status)
 	}
 }
@@ -302,16 +296,16 @@ func TestSetupRelayIsOffWithoutAClientSecret(t *testing.T) {
 }
 
 // Review F-3: only the exact path the router sends to authCallback is the relay; any
-// other spelling gets the normal session handling (a due session is renewed) and no page.
+// other spelling gets the normal session handling (an unknown session is cleared) and no page.
 func TestSetupRelayMatchesOnlyTheRoutedPath(t *testing.T) {
 	e, _ := relayEnv(t)
 	q := "?" + url.Values{"code": {relayCode}, "state": {mintState(t, e, relaySecret)}}.Encode()
 	for _, p := range []string{"/auth/callback/", "/auth//callback", "/auth/./callback", "/x/../auth/callback", "//auth/callback", "/auth/%63allback", "/auth%2Fcallback", "/AUTH/callback"} {
-		r := e.get(p+q, actor{cookie: renewalDueSession(t, e)})
+		r := e.get(p+q, actor{cookie: unknownSession(e)})
 		if showsRelay(r) {
 			t.Errorf("%s showed the relay page", p)
 		}
-		if !renewed(e, r) {
+		if !sessionHandled(e, r) {
 			t.Errorf("%s skipped the session handling (→ %d)", p, r.Status)
 		}
 	}
@@ -322,8 +316,8 @@ func TestSetupRelayMatchesOnlyTheRoutedPath(t *testing.T) {
 func TestSetupQueryDoesNotSkipAuthElsewhere(t *testing.T) {
 	e, _ := relayEnv(t)
 	q := "?" + url.Values{"code": {relayCode}, "state": {mintState(t, e, relaySecret)}}.Encode()
-	if r := e.get("/api/me"+q, actor{cookie: renewalDueSession(t, e)}); r.Status != 200 || !renewed(e, r) {
-		t.Errorf("/api/me with a setup query → %d, renewed %v", r.Status, renewed(e, r))
+	if r := e.get("/api/me"+q, actor{cookie: unknownSession(e)}); r.Status != 401 || !sessionHandled(e, r) {
+		t.Errorf("/api/me with a setup query → %d, session handled %v", r.Status, sessionHandled(e, r))
 	}
 	if r := e.get("/api/members"+q, anon); r.Status != 401 {
 		t.Errorf("anonymous /api/members with a setup query → %d, want 401 from withAuth", r.Status)
@@ -526,8 +520,8 @@ func TestSetupRelayShowsEachStateOnce(t *testing.T) {
 			t.Errorf("cookies differ from the normal path:\n%s\nwant\n%s", got, want)
 		}
 	}
-	if r := e.get(relayURL(state, relayCode), actor{cookie: renewalDueSession(t, e)}); showsRelay(r) || !renewed(e, r) {
-		t.Errorf("a shown state still skips the session handling (renewed %v)", renewed(e, r))
+	if r := e.get(relayURL(state, relayCode), actor{cookie: unknownSession(e)}); showsRelay(r) || !sessionHandled(e, r) {
+		t.Errorf("a shown state still skips the session handling (handled %v)", sessionHandled(e, r))
 	}
 	// Another state from the same terminal is shown.
 	if r := e.get(relayURL(mintState(t, e, relaySecret), relayCode), anon); !showsRelay(r) {
@@ -603,17 +597,17 @@ func TestSetupRelayRefusesStatesMintedBeforeTheServerStarted(t *testing.T) {
 
 // Fix round 3, T-2: the state is claimed once, in withAuth, before the session handling is
 // skipped. Of many simultaneous first requests exactly one shows the page; every other one
-// gets the whole normal path, session renewal included.
+// gets the whole normal path, session handling included.
 func TestSetupRelaySimultaneousFirstRequestsShowOnePage(t *testing.T) {
 	e, _ := relayEnv(t)
 	// Ten rounds of 30 simultaneous first requests, each round with a fresh state: a race
-	// between checking and claiming shows up as a loser without its session renewal.
+	// between checking and claiming shows up as a loser without its session handling.
 	const rounds, n = 10, 30
 	for round := range rounds {
 		state := mintState(t, e, relaySecret)
 		cookies := make([]*http.Cookie, n)
 		for i := range cookies {
-			cookies[i] = renewalDueSession(t, e)
+			cookies[i] = unknownSession(e)
 		}
 		results := make([]reply, n)
 		var wg sync.WaitGroup
@@ -634,8 +628,8 @@ func TestSetupRelaySimultaneousFirstRequestsShowOnePage(t *testing.T) {
 				pages++
 				continue
 			}
-			if r.Header.Get("Location") != "/login?error=state" || !renewed(e, r) {
-				t.Errorf("round %d, request %d → %d %q, renewed %v", round, i, r.Status, r.Header.Get("Location"), renewed(e, r))
+			if r.Header.Get("Location") != "/login?error=state" || !sessionHandled(e, r) {
+				t.Errorf("round %d, request %d → %d %q, session handled %v", round, i, r.Status, r.Header.Get("Location"), sessionHandled(e, r))
 			}
 		}
 		if pages != 1 {

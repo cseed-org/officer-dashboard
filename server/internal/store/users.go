@@ -174,7 +174,6 @@ func (q *Queries) SetAvatar(ctx context.Context, id string, avatar *string) erro
 // Session is a sessions row joined to its active user.
 type Session struct {
 	ID        string
-	ExpiresAt int64
 	CreatedAt int64 // sign-in time; bounds the session's absolute lifetime
 	User      User  // without LastLoginAt
 	// Teams is what design powers follow: the user's teams as "<id>:<handles design 0|1>"
@@ -199,24 +198,18 @@ func (q *Queries) InsertSession(ctx context.Context, idHash, userID string, expi
 
 // SessionByHash returns the live session and its active user, or ErrNotFound.
 func (q *Queries) SessionByHash(ctx context.Context, idHash string, now int64) (*Session, error) {
-	row := q.queryRow(ctx, `SELECT s.id, s.expires_at, s.created_at, u.id, u.discord_id, u.name, u.email, u.school_email, u.personal_email, u.access_use_personal, u.access_email, u.avatar_url, u.role, u.is_owner, u.active, u.title, u.created_at, u.updated_at,
+	row := q.queryRow(ctx, `SELECT s.id, s.created_at, u.id, u.discord_id, u.name, u.email, u.school_email, u.personal_email, u.access_use_personal, u.access_email, u.avatar_url, u.role, u.is_owner, u.active, u.title, u.created_at, u.updated_at,
 		COALESCE((SELECT json_group_array(subteam_id) FROM (SELECT subteam_id FROM officer_subteams WHERE user_id=u.id ORDER BY subteam_id)), '[]')
         || COALESCE((SELECT json_group_array(json_array(subteam_id, permission)) FROM (SELECT subteam_id, permission FROM team_permissions ORDER BY subteam_id, permission)), '[]')
         FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.active = 1`, idHash, now)
 	var s Session
-	var exp, created Ms
-	err := row.Scan(&s.ID, &exp, &created, &s.User.ID, &s.User.DiscordID, &s.User.Name, &s.User.Email, &s.User.SchoolEmail, &s.User.PersonalEmail, &s.User.AccessUsePersonal, &s.User.AccessEmail, &s.User.AvatarURL, &s.User.Role, &s.User.IsOwner, &s.User.Active, &s.User.Title, &s.User.CreatedAt, &s.User.UpdatedAt, &s.Teams)
+	var created Ms
+	err := row.Scan(&s.ID, &created, &s.User.ID, &s.User.DiscordID, &s.User.Name, &s.User.Email, &s.User.SchoolEmail, &s.User.PersonalEmail, &s.User.AccessUsePersonal, &s.User.AccessEmail, &s.User.AvatarURL, &s.User.Role, &s.User.IsOwner, &s.User.Active, &s.User.Title, &s.User.CreatedAt, &s.User.UpdatedAt, &s.Teams)
 	if err != nil {
 		return nil, notFound(err)
 	}
-	s.ExpiresAt, s.CreatedAt = int64(exp), int64(created)
+	s.CreatedAt = int64(created)
 	return &s, nil
-}
-
-// ExtendSession slides the expiry.
-func (q *Queries) ExtendSession(ctx context.Context, idHash string, expiresAt int64) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE sessions SET expires_at = ? WHERE id = ?`, expiresAt, idHash)
-	return err
 }
 
 // DeleteSession signs one session out.
@@ -236,7 +229,7 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID string, now int
 }
 
 // PurgeExpiredSessions removes dead officer and portal sessions (housekeeping). A portal
-// session past its sliding expiry is already refused by LaunchpadSessionByHash, so this
+// session past its expiry is already refused by LaunchpadSessionByHash, so this
 // only stops abandoned rows from accumulating.
 func (q *Queries) PurgeExpiredSessions(ctx context.Context, now int64) (int64, error) {
 	var total int64

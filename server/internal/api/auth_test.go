@@ -239,40 +239,10 @@ func TestDevelopmentProxyRewrittenOriginCanWrite(t *testing.T) {
 	expectStatus(t, "noncanonical origin remains refused", e.post("/auth/logout", nil, who), 403)
 }
 
-func TestSessionsSlideWhenHalfExpired(t *testing.T) {
+// An unknown or expired cookie is cleared.
+func TestAnUnknownSessionCookieIsCleared(t *testing.T) {
 	e := newEnv(t)
-	token := auth.RandomToken(32)
-	soon := e.clock.Add(10 * 24 * time.Hour).UnixMilli()
-	if err := e.db.Write(context.Background(), func(w *store.Queries) error {
-		return w.InsertSession(context.Background(), auth.SHA256Hex(token), "user-priya", soon, "t", e.clock.UnixMilli())
-	}); err != nil {
-		t.Fatal(err)
-	}
-	r := e.get("/api/me", actor{cookie: &http.Cookie{Name: e.srv.sessionCookieName(), Value: token}})
-	if r.Status != 200 {
-		t.Fatal(r.Status)
-	}
-	renewed := cookieNamed(setCookies(r), e.srv.sessionCookieName())
-	if renewed == nil || renewed.Value != token {
-		t.Fatalf("expected a refreshed cookie, got %v", setCookies(r))
-	}
-	exp := e.scalar(`SELECT expires_at FROM sessions WHERE id = ?`, auth.SHA256Hex(token)).(int64)
-	if got := time.UnixMilli(exp).Sub(e.clock); got < 29*24*time.Hour {
-		t.Errorf("expiry extended to only %s", got)
-	}
-	// A session with plenty of life left is not rewritten on every request.
-	freshToken := auth.RandomToken(32)
-	if err := e.db.Write(context.Background(), func(w *store.Queries) error {
-		return w.InsertSession(context.Background(), auth.SHA256Hex(freshToken), "user-priya", e.clock.Add(29*24*time.Hour).UnixMilli(), "t", e.clock.UnixMilli())
-	}); err != nil {
-		t.Fatal(err)
-	}
-	fresh := actor{cookie: &http.Cookie{Name: e.srv.sessionCookieName(), Value: freshToken}}
-	if r := e.get("/api/me", fresh); r.Status != 200 || cookieNamed(setCookies(r), e.srv.sessionCookieName()) != nil {
-		t.Errorf("a 29-day session should not be rewritten (status %d)", r.Status)
-	}
-	// An unknown or expired cookie is cleared.
-	r = e.get("/api/me", actor{cookie: &http.Cookie{Name: e.srv.sessionCookieName(), Value: "garbage"}})
+	r := e.get("/api/me", actor{cookie: &http.Cookie{Name: e.srv.sessionCookieName(), Value: "garbage"}})
 	if r.Status != 401 {
 		t.Errorf("garbage cookie → %d", r.Status)
 	}
