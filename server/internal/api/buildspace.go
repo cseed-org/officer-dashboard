@@ -497,8 +497,7 @@ func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 			if a.PersonID == nil {
 				return badRequest("Discord user is not linked to a builder")
 			}
-			old, err := q.BuildspaceActivityByExternalID(c.Context(), *a.ExternalID)
-			if err == nil {
+			if old, err := q.BuildspaceActivityByExternalID(c.Context(), *a.ExternalID); err == nil {
 				if old.PersonID == nil || *old.PersonID != *a.PersonID || old.Body != a.Body || old.Date != a.Date || old.Status != a.Status {
 					return conflict("externalId already used for a different check-in")
 				}
@@ -507,8 +506,7 @@ func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 				return err
 			}
 		}
-		// After the replay above: the bot may retry an entry stored before this check.
-		if !slices.Contains(activityStatuses(a.Kind), a.Status) {
+		if !slices.Contains(activityStatuses(a.Kind), a.Status) { // after the replay: the bot may retry an older entry
 			return badRequest("Requests and purchases are open or resolved; other entries are on-track, needs-help or resolved")
 		}
 		project := b.Project(a.ProjectID)
