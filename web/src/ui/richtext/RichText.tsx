@@ -36,7 +36,7 @@ function labelText(label: HTMLLabelElement): string {
     .trim();
 }
 
-export interface RichTextProps {
+interface RichTextProps {
   value?: string;
   defaultValue?: string | null;
   onChange?: (markdown: string) => void;

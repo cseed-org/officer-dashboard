@@ -21,7 +21,7 @@ export const clock = (hhmm: string) => {
   return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${pad(m)}` : ""} ${h < 12 ? "AM" : "PM"}`;
 };
 /** Sunday = 0, the same convention as the API (and Go's time.Weekday). */
-export const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
 const laFormatter = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",

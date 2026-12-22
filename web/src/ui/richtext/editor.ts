@@ -22,7 +22,7 @@ export type { LineTarget } from './lines';
 const n = schema.nodes;
 const m = schema.marks;
 
-export interface EditorOptions {
+interface EditorOptions {
   value: string;
   placeholder: string;
   attributes: Record<string, string>;

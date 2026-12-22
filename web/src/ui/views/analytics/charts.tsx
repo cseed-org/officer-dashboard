@@ -45,7 +45,7 @@ const Tip = ({ title, children, side }: { title: string; children: ComponentChil
 );
 const sideOf = (i: number, n: number) => (n > 2 && i < n / 3 ? 'start' : n > 2 && i >= (n * 2) / 3 ? 'end' : 'mid');
 
-export interface ColumnMark {
+interface ColumnMark {
   key: string;
   /** Under the column. */
   label: string;
@@ -88,7 +88,7 @@ export function Columns({ marks, label, low }: { marks: ColumnMark[]; label: str
   );
 }
 
-export interface Point {
+interface Point {
   key: string;
   label: string;
   title: string;
@@ -98,7 +98,7 @@ export interface Point {
   href: string | null;
   on?: boolean;
 }
-export interface Series {
+interface Series {
   hue: Hue | 'ink';
   /** A second line must not be told apart by its colour alone. */
   dashed?: boolean;

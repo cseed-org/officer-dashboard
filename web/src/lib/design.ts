@@ -45,7 +45,7 @@ export const TYPE_HUE: Record<DesignType, Hue> = {
   other: 'green',
 };
 
-export type DueState = 'overdue' | 'soon' | 'ok' | 'none';
+type DueState = 'overdue' | 'soon' | 'ok' | 'none';
 
 /** Overdue or due within three days (selected-zone dates), unless already delivered. */
 export function dueState(item: Pick<DesignRequestItem, 'dueDate' | 'stage'>, today = todayPacific()): DueState {
@@ -189,7 +189,7 @@ export const DESIGN_LANES = ['todo', 'doing', 'review', 'done'] as const;
 export type DesignLane = (typeof DESIGN_LANES)[number];
 export const LANE_LABEL: Record<DesignLane, string> = { todo: 'To do', doing: 'Doing', review: 'Review', done: 'Done' };
 /** The stages a lane holds, in the order a drop prefers them (To do takes Accepted before New). */
-export const LANE_STAGES: Record<DesignLane, DesignStage[]> = {
+const LANE_STAGES: Record<DesignLane, DesignStage[]> = {
   todo: ['accepted', 'new'],
   doing: ['in-progress'],
   review: ['in-review'],
@@ -236,7 +236,7 @@ export interface DesignLinkSet {
   /** The shared folder with exports and assets. */
   folder?: string | null;
 }
-export type DesignTool = 'figma' | 'canva' | 'file';
+type DesignTool = 'figma' | 'canva' | 'file';
 /** Figma or Canva from a link's host; anything else is a generic design file. */
 export function designTool(url: string | null | undefined): DesignTool {
   if (!url) return 'file';

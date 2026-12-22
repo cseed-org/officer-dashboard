@@ -54,7 +54,7 @@ export function usePersonParam(legacy?: string) {
   return { personId, open, close };
 }
 
-export interface PersonAction {
+interface PersonAction {
   label: string;
   icon?: IconName;
   href?: string;
@@ -68,7 +68,7 @@ export interface PersonAction {
   data?: string;
 }
 
-export interface PersonStat {
+interface PersonStat {
   label: string;
   value: ComponentChildren;
 }

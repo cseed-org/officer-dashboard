@@ -5,7 +5,7 @@
 import type { LaunchpadAccount } from "../../../lib/contracts";
 import type { Hue } from "../../../lib/colors";
 
-export type ParsedInvite = {
+type ParsedInvite = {
   line: number;
   raw: string;
   email: string;

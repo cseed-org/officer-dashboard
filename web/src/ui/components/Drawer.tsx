@@ -10,8 +10,8 @@ import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../../lib/recor
 import { useUnsavedEdits } from '../../lib/unsaved';
 
 /** Side panels: drag or arrow-key width, from 380px to 85% of the window. Past that a record opens as a page. */
-export const DRAWER_MIN = 380;
-export const DRAWER_MAX = 0.85;
+const DRAWER_MIN = 380;
+const DRAWER_MAX = 0.85;
 const widthKey = (id: string) => `cseed-drawer-w:${id}`;
 const maxWidth = () => Math.round(innerWidth * DRAWER_MAX);
 const clampWidth = (w: number) => Math.max(DRAWER_MIN, Math.min(maxWidth(), Math.round(w)));

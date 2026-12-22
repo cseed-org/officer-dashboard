@@ -5,7 +5,7 @@ import { Icon } from './Icon';
 import { Avatar } from './people';
 import '../../styles/people.css';
 
-export type SortDir = 'asc' | 'desc';
+type SortDir = 'asc' | 'desc';
 export interface Sort<K extends string> {
   key: K;
   dir: SortDir;
