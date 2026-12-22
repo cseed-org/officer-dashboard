@@ -276,7 +276,8 @@ their existing names and limits.
   carries the viewer's ceiling (null when they cannot settle, or for an owner).
 - **Settlement: the actual amount replaces the estimate.** `totalCents` is the approved
   estimate (quantity × unit cost + tax/shipping). While a request is `approved` or
-  `fulfilling`, that estimate counts as *committed* (encumbered) in budget figures. Moving
+  `fulfilling`, that estimate counts as *committed* (encumbered) in budget figures, but not in
+  those of a fiscal year that has not started. Moving
   to `fulfilled` or `reimbursed` (`POST /api/requests/:id/transition` with a
   `PurchaseSettlement` body, or the agent's `POST /api/agent/jobs/:id/complete`) requires
   `actualTotalCents`. The backend then:
