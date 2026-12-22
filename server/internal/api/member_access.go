@@ -31,6 +31,8 @@ type memberUndo struct {
 	// a newer registration. The saved copy has only one of them, and an officer account or a past
 	// event can have any. Erased with the copy.
 	Versions []cloudflare.Person `json:"versions,omitempty"`
+	// Builders are the Launchpad builders linked to the member. Erased with the copy.
+	Builders []string `json:"builders,omitempty"`
 }
 
 // contactOf is the part of a person's record that finds their accounts and attendance.
@@ -60,6 +62,25 @@ func keepVersions(st *store.MemberStatus, people []cloudflare.Person) error {
 	}
 	st.Undo, err = undoText(undo)
 	return err
+}
+
+// keepBuilders adds the builders linked to the member now to those the removal has.
+func keepBuilders(ctx context.Context, q *store.Queries, st *store.MemberStatus) (memberUndo, error) {
+	undo, err := undoOf(*st)
+	if err != nil {
+		return undo, err
+	}
+	linked, err := q.MemberBuilders(ctx, st.PersonID)
+	if err != nil {
+		return undo, err
+	}
+	for _, id := range linked {
+		if !slices.Contains(undo.Builders, id) {
+			undo.Builders = append(undo.Builders, id)
+		}
+	}
+	st.Undo, err = undoText(undo)
+	return undo, err
 }
 
 type memberUndoAccount struct {
