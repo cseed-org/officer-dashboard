@@ -1,6 +1,7 @@
 import type { EventListItem } from '../../../lib/contracts';
 import { whenShort } from '../../../lib/calendar';
 import { eventIsPast, eventMillis, fmtShort, todayPacific, type Tone } from '../../../lib/format';
+import { plainClick } from '../../../lib/nav';
 import { Badge } from '../../components/kit';
 
 export type ShownStatus = 'draft' | 'published' | 'completed' | 'cancelled';
@@ -54,7 +55,7 @@ export const hostLabel = (e: Pick<EventListItem, 'host' | 'hostSubteam' | 'hostT
 export type Leave = (go: () => void) => void;
 /** A link inside the form: a plain click asks first; a new tab or window leaves the form alone. */
 export const followLeaving = (leave: Leave) => (e: { currentTarget: HTMLAnchorElement } & MouseEvent) => {
-  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (!plainClick(e)) return;
   e.preventDefault();
   const to = e.currentTarget.href;
   leave(() => location.assign(to));
