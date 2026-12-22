@@ -81,20 +81,14 @@ func (q *Queries) SaveOrgOverride(ctx context.Context, key string, o OrgRemoteOv
 	return q.Exec(ctx, `INSERT INTO org_cal_overrides(calendar_key,google_event_id,master_google_id,original_start,payload) VALUES(?,?,?,?,?) ON CONFLICT(calendar_key,google_event_id) DO UPDATE SET master_google_id=excluded.master_google_id,original_start=excluded.original_start,payload=excluded.payload`, key, o.ID, o.MasterID, o.OriginalStart, o.Payload)
 }
 func (q *Queries) OrgOverrides(ctx context.Context, key, master string) ([]OrgRemoteOverride, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT google_event_id,master_google_id,original_start,payload FROM org_cal_overrides WHERE calendar_key=? AND master_google_id=?`, key, master)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []OrgRemoteOverride{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT google_event_id,master_google_id,original_start,payload FROM org_cal_overrides WHERE calendar_key=? AND master_google_id=?`, key, master)).each(func(rows *sql.Rows) error {
 		var o OrgRemoteOverride
-		if err = rows.Scan(&o.ID, &o.MasterID, &o.OriginalStart, &o.Payload); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&o.ID, &o.MasterID, &o.OriginalStart, &o.Payload)
 		out = append(out, o)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 func (q *Queries) SetOrgCalendarID(ctx context.Context, key, id string) error {
 	return q.Exec(ctx, `UPDATE org_calendars SET google_calendar_id=? WHERE key=?`, id, key)
@@ -111,20 +105,14 @@ func (q *Queries) RetryOrgJobs(ctx context.Context) error {
 }
 
 func (q *Queries) OrgCalendarJobs(ctx context.Context, now int64) ([]OrgCalendarJob, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT event_id,revision,attempts FROM org_cal_outbox WHERE next_attempt_at<=? ORDER BY next_attempt_at,event_id LIMIT 100`, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []OrgCalendarJob{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT event_id,revision,attempts FROM org_cal_outbox WHERE next_attempt_at<=? ORDER BY next_attempt_at,event_id LIMIT 100`, now)).each(func(rows *sql.Rows) error {
 		var j OrgCalendarJob
-		if err = rows.Scan(&j.EventID, &j.Revision, &j.Attempts); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&j.EventID, &j.Revision, &j.Attempts)
 		out = append(out, j)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // OrgPushResult is what a successful job leaves on the row: the Google id and etag, the
@@ -239,44 +227,34 @@ func (q *Queries) OrgInviteePeopleOf(ctx context.Context, ids []string) (map[str
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT i.event_id, u.id, u.name, `+orgInviteAddress+`, coalesce(u.calendar_email, lower(trim(u.email))) FROM org_cal_invitees i JOIN users u ON `+orgInviteeJoin+`
- WHERE i.event_id IN (SELECT value FROM json_each(?)) AND u.active=1 AND coalesce(u.calendar_email,u.email) IS NOT NULL`, string(raw))
-	if err != nil {
-		return nil, err
-	}
 	byEmail := map[string]map[string]OrgAttendee{}
 	for _, id := range ids {
 		byEmail[id] = map[string]OrgAttendee{}
 	}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT DISTINCT i.event_id, u.id, u.name, `+orgInviteAddress+`, coalesce(u.calendar_email, lower(trim(u.email))) FROM org_cal_invitees i JOIN users u ON `+orgInviteeJoin+`
+ WHERE i.event_id IN (SELECT value FROM json_each(?)) AND u.active=1 AND coalesce(u.calendar_email,u.email) IS NOT NULL`, string(raw))).each(func(rows *sql.Rows) error {
 		var id, uid, name, email, real string
-		if err = rows.Scan(&id, &uid, &name, &email, &real); err != nil {
-			rows.Close()
-			return nil, err
+		if err := rows.Scan(&id, &uid, &name, &email, &real); err != nil {
+			return err
 		}
 		if strings.Contains(email, "@") {
 			byEmail[id][email] = OrgAttendee{Email: email, UserID: &uid, Name: &name, RealEmail: real}
 		}
-	}
-	if err = closeRows(rows); err != nil {
-		return nil, err
-	}
-	rows, err = q.q.QueryContext(ctx, `SELECT event_id,lower(trim(ref)) FROM org_cal_invitees WHERE event_id IN (SELECT value FROM json_each(?)) AND kind='email'`, string(raw))
-	if err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	extra := [][2]string{}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT event_id,lower(trim(ref)) FROM org_cal_invitees WHERE event_id IN (SELECT value FROM json_each(?)) AND kind='email'`, string(raw))).each(func(rows *sql.Rows) error {
 		var id, email string
-		if err = rows.Scan(&id, &email); err != nil {
-			rows.Close()
-			return nil, err
+		if err := rows.Scan(&id, &email); err != nil {
+			return err
 		}
 		if _, ok := byEmail[id][email]; !ok && strings.Contains(email, "@") {
 			extra = append(extra, [2]string{id, email})
 		}
-	}
-	if err = closeRows(rows); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	if len(extra) > 0 {
@@ -314,17 +292,12 @@ type OfficerRef struct {
 // OfficerEmailIndex maps every address a user is known by (account, calendar, school,
 // personal and sign-in email; lower-case) to that user. An active user wins a shared address.
 func (q *Queries) OfficerEmailIndex(ctx context.Context) (map[string]OfficerRef, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,name,active,email,calendar_email,school_email,personal_email,access_email FROM users ORDER BY active,rowid`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]OfficerRef{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT id,name,active,email,calendar_email,school_email,personal_email,access_email FROM users ORDER BY active,rowid`)).each(func(rows *sql.Rows) error {
 		var r OfficerRef
 		var emails [5]*string
-		if err = rows.Scan(&r.UserID, &r.Name, &r.Active, &emails[0], &emails[1], &emails[2], &emails[3], &emails[4]); err != nil {
-			return nil, err
+		if err := rows.Scan(&r.UserID, &r.Name, &r.Active, &emails[0], &emails[1], &emails[2], &emails[3], &emails[4]); err != nil {
+			return err
 		}
 		for _, e := range emails {
 			if e != nil {
@@ -333,8 +306,9 @@ func (q *Queries) OfficerEmailIndex(ctx context.Context) (map[string]OfficerRef,
 				}
 			}
 		}
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // CalendarEmailTaken reports whether email is another active user's account or calendar email:
@@ -358,21 +332,15 @@ func (q *Queries) OrgInviteGeneration(ctx context.Context) (int64, error) {
 // OrgRosterInviteRows lists live dashboard rows whose guests come from the roster (user,
 // team or everyone), for the roster requeue.
 func (q *Queries) OrgRosterInviteRows(ctx context.Context) ([]string, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT e.id FROM org_cal_events e JOIN org_cal_invitees i ON i.event_id=e.id AND i.kind IN ('user','subteam','all')
- WHERE e.deleted_at IS NULL AND e.origin='dashboard' ORDER BY e.id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []string{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT DISTINCT e.id FROM org_cal_events e JOIN org_cal_invitees i ON i.event_id=e.id AND i.kind IN ('user','subteam','all')
+ WHERE e.deleted_at IS NULL AND e.origin='dashboard' ORDER BY e.id`)).each(func(rows *sql.Rows) error {
 		var id string
-		if err = rows.Scan(&id); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&id)
 		out = append(out, id)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // Full resync removes only Google-origin rows absent remotely. Locally pending writes win; a
@@ -387,24 +355,20 @@ func (q *Queries) OrgFullResync(ctx context.Context, key string, ids []string, n
 // OrgInviteeExpansion maps each user/subteam/all invitee ("kind:ref") to the active officer
 // invite addresses it expands to at push time. Groups with no active members are absent.
 func (q *Queries) OrgInviteeExpansion(ctx context.Context, id string) (map[string][]string, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT i.kind, i.ref, `+orgInviteAddress+` FROM org_cal_invitees i JOIN users u
- ON `+orgInviteeJoin+`
- WHERE i.event_id=? AND u.active=1 AND coalesce(u.calendar_email,u.email) IS NOT NULL`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string][]string{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT i.kind, i.ref, `+orgInviteAddress+` FROM org_cal_invitees i JOIN users u
+ ON `+orgInviteeJoin+`
+ WHERE i.event_id=? AND u.active=1 AND coalesce(u.calendar_email,u.email) IS NOT NULL`, id)).each(func(rows *sql.Rows) error {
 		var kind, ref, email string
-		if err = rows.Scan(&kind, &ref, &email); err != nil {
-			return nil, err
+		if err := rows.Scan(&kind, &ref, &email); err != nil {
+			return err
 		}
 		if strings.Contains(email, "@") {
 			out[kind+":"+ref] = append(out[kind+":"+ref], email)
 		}
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // SetOrgInviteHash records what the guests know after an edit made in Google.
