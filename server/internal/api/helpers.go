@@ -250,6 +250,19 @@ func (s *Server) eventItems(ctx context.Context, q *store.Queries, cat *catalog,
 	return out, nil
 }
 
+// savedEvent is an event write's answer: the event as it now is.
+func (s *Server) savedEvent(ctx context.Context, w *store.Queries, cat *catalog, id string) (EventListItem, error) {
+	e, err := w.EventByID(ctx, id)
+	if err != nil {
+		return EventListItem{}, err
+	}
+	items, err := s.eventItems(ctx, w, cat, []store.Event{*e}, id)
+	if err != nil {
+		return EventListItem{}, err
+	}
+	return items[0], nil
+}
+
 func eventHosts(ctx context.Context, q *store.Queries, events []store.Event) (map[string]*store.EventHosts, error) {
 	ids := make([]string, len(events))
 	for i := range events {

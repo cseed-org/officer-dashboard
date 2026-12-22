@@ -269,7 +269,7 @@ func (c *Ctx) eventCreate() error {
 	id := auth.UUID()
 	var out EventListItem
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		cat, err := loadCatalog(ctx, w, false)
+		cat, err := loadEventCatalog(ctx, w)
 		if err != nil {
 			return err
 		}
@@ -322,12 +322,8 @@ func (c *Ctx) eventCreate() error {
 		if err := c.S.projectOrgEvent(ctx, w, id); err != nil {
 			return err
 		}
-		items, err := c.S.eventItems(ctx, w, cat, []store.Event{e}, id)
-		if err != nil {
-			return err
-		}
-		out = items[0]
-		return nil
+		out, err = c.S.savedEvent(ctx, w, cat, id)
+		return err
 	})
 	if err != nil {
 		return err
@@ -362,7 +358,7 @@ func (c *Ctx) eventUpdate() error {
 		if err != nil {
 			return err
 		}
-		cat, err := loadCatalog(ctx, w, false)
+		cat, err := loadEventCatalog(ctx, w)
 		if err != nil {
 			return err
 		}
@@ -467,12 +463,8 @@ func (c *Ctx) eventUpdate() error {
 		if err := c.S.projectOrgEvent(ctx, w, id); err != nil {
 			return err
 		}
-		items, err := c.S.eventItems(ctx, w, cat, []store.Event{*updated}, id)
-		if err != nil {
-			return err
-		}
-		out = items[0]
-		return nil
+		out, err = c.S.savedEvent(ctx, w, cat, id)
+		return err
 	})
 	if err != nil {
 		return err
@@ -659,20 +651,12 @@ func (c *Ctx) eventCoverPut() error {
 		if err := c.S.luma.Saved(ctx, w, id, nil); err != nil {
 			return err
 		}
-		updated, err := w.EventByID(ctx, id)
+		cat, err := loadEventCatalog(ctx, w)
 		if err != nil {
 			return err
 		}
-		cat, err := loadCatalog(ctx, w, false)
-		if err != nil {
-			return err
-		}
-		items, err := c.S.eventItems(ctx, w, cat, []store.Event{*updated}, id)
-		if err != nil {
-			return err
-		}
-		out = items[0]
-		return nil
+		out, err = c.S.savedEvent(ctx, w, cat, id)
+		return err
 	})
 	if err != nil {
 		return err
@@ -705,20 +689,12 @@ func (c *Ctx) eventCoverDelete() error {
 				return err
 			}
 		}
-		updated, err := w.EventByID(ctx, id)
+		cat, err := loadEventCatalog(ctx, w)
 		if err != nil {
 			return err
 		}
-		cat, err := loadCatalog(ctx, w, false)
-		if err != nil {
-			return err
-		}
-		items, err := c.S.eventItems(ctx, w, cat, []store.Event{*updated}, id)
-		if err != nil {
-			return err
-		}
-		out = items[0]
-		return nil
+		out, err = c.S.savedEvent(ctx, w, cat, id)
+		return err
 	})
 	if err != nil {
 		return err
