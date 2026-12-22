@@ -243,6 +243,40 @@ test('saving a contact keeps what another officer saved meanwhile', async ({ pag
   }
 });
 
+test('Load more events keeps the events already listed, while loading and after a failure', async ({ page }) => {
+  await devLogin(page, 'officer');
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let failed = false;
+  await page.route((url) => url.pathname === '/api/events', async (route) => {
+    const more = new URL(route.request().url()).searchParams.has('cursor');
+    if (more && !failed) {
+      await held;
+      failed = true;
+      return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server had a problem.' } } });
+    }
+    const data = await (await route.fetch({ url: route.request().url().replace(/&cursor=[^&]*/, '') })).json();
+    const event = { ...data.items[0], id: more ? 'ev-page-2' : 'ev-page-1', name: more ? 'Second page' : 'First page' };
+    return route.fulfill({ json: { ...data, items: [event], nextCursor: more ? null : 'next' } });
+  });
+  await page.goto('/contacts?new=1');
+  const form = page.locator('#contact-new');
+  await form.getByRole('button', { name: /^History with us/ }).click();
+  const first = form.getByRole('checkbox', { name: /^First page/ });
+  await first.check();
+  const more = form.getByRole('button', { name: 'Load more events' });
+  await more.click();
+  await expect(form.getByText('Loading events…')).toBeVisible();
+  await expect(first).toBeChecked();
+  await expect(more).toBeFocused();
+  release();
+  await expect(form.getByText('The server had a problem.')).toBeVisible();
+  await expect(first).toBeChecked();
+  await form.getByRole('button', { name: 'Try again' }).click();
+  await expect(form.getByRole('checkbox', { name: /^Second page/ })).toBeVisible();
+  await expect(first).toBeChecked();
+});
+
 test('an officer invite asks before a search result takes it, and waits while it is sent', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.goto('/officers');

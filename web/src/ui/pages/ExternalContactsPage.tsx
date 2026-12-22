@@ -112,13 +112,14 @@ function LinkedEvents({ draft, contact, onChange }: { draft: Draft; contact: Con
     if (events.status === "ready")
       setEventOptions((prev) => [...new Map([...prev, ...events.data.items].map((e) => [e.id, e])).values()]);
   }, [events.status === "ready" ? events.data : null]);
+  const next = events.status === "ready" ? events.data.nextCursor ?? undefined : eventCursor;
   const toggle = (id: string, checked: boolean) => onChange({
     ...draft,
     eventIds: checked ? [...draft.eventIds, id] : draft.eventIds.filter((eventId) => eventId !== id),
   });
   return <fieldset class="speakers-fieldset stack">
     <legend class="field-label">Linked events</legend>
-    {events.status === "ready" ? <>
+    {eventOptions.length > 0 && <>
       {eventOptions.map((ev) => <label class="choice" key={ev.id}>
         <input type="checkbox" checked={draft.eventIds.includes(ev.id)} onChange={(e) => toggle(ev.id, e.currentTarget.checked)} />
         <span>{ev.name} · {fmtEventDate(ev)}</span>
@@ -127,8 +128,9 @@ function LinkedEvents({ draft, contact, onChange }: { draft: Draft; contact: Con
         <input type="checkbox" checked={draft.eventIds.includes(ev.id)} onChange={(e) => toggle(ev.id, e.currentTarget.checked)} />
         <span>{ev.name}</span>
       </label>)}
-      {events.data.nextCursor && <button type="button" class="btn" onClick={() => setEventCursor(events.data.nextCursor ?? undefined)}>Load more events</button>}
-    </> : events.status === "error" ? <ErrorState error={events.error} onRetry={events.reload} /> : <p>Loading events…</p>}
+    </>}
+    {next && events.status !== "error" && <button type="button" class="btn" onClick={() => setEventCursor(next)}>Load more events</button>}
+    {events.status === "error" ? <ErrorState error={events.error} onRetry={events.reload} /> : events.status === "loading" && <p>Loading events…</p>}
   </fieldset>;
 }
 
