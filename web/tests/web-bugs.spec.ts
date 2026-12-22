@@ -878,12 +878,16 @@ test.describe('home', () => {
     const past = (name: string, startsAt: string, checkInRate: number) => ({ id: name, name, status: 'published', startsAt, metrics: { checkInRate, reflectionRate: null } });
     // Fiscal year 2027 starts on July 1, 2026, in Seattle: June 30 there is July 1 in UTC.
     const recentEvents = [past('Panel', '2026-10-08T18:00:00-07:00', 0.6), past('Kickoff', '2026-07-01T00:00:00-07:00', 0.8), past('Gala', '2026-07-01T06:30:00Z', 1), past('Picnic', '2026-05-20T18:00:00-07:00', 0.1)];
-    const overview = { status: 'ready', data: { fiscalYear: 2027, kpis: { avgCheckInRate: 0.7 }, recentEvents } };
-    await mount(page, 'Kpi', { id: 'kpi-checkin', size: '2x1', me, overview });
+    const show = (lowCheckIn: unknown) => mount(page, 'Kpi', { id: 'kpi-checkin', size: '2x1', me, overview: { status: 'ready', data: { fiscalYear: 2027, kpis: { avgCheckInRate: 0.7, bestCheckIn: { name: 'Hack Day', rate: 0.95 }, lowCheckIn }, recentEvents } } });
     const tile = page.locator('[data-block="kpi-checkin"]');
+    await show({ name: 'Rainy Night', rate: 0.25 });
     await expect(tile).toContainText('past events, FY2027');
-    await expect(tile).toContainText('best 80% Kickoff · low 60%');
+    await expect(tile).toContainText('latest events');
+    await expect(tile).toContainText('best 95% Hack Day · low 25%'); // neither is among the latest
     await expect(tile.locator('.sparkline-line')).toHaveAttribute('d', /^M[^L]+L[^L]+$/); // two events
+    await show({ name: 'Hack Day', rate: 0.95 });
+    await expect(tile).toContainText('best 95% Hack Day');
+    await expect(tile).not.toContainText('low');
   });
 
   test('10-home-011: a keyboard resize keeps the focus when the grid is reordered', async ({ page }) => {
@@ -902,6 +906,18 @@ test.describe('home', () => {
       await page.getByRole('button', { name: 'Cancel' }).click();
       await page.getByRole('button', { name: 'Edit home' }).click();
     }
+  });
+
+  test('10-home-011: the move handle takes the focus of an edge that is gone after a keyboard resize', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    prefs.widgetLayout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'links', size: '1x2' }];
+    await home(page);
+    const tile = page.locator('[data-widget="links"]');
+    await tile.locator('.blk-resize--x').focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(tile).toHaveAttribute('data-size', '2x1');
+    await expect(tile.locator('.blk-resize--x')).toHaveCount(0);
+    await expect(tile.locator('.blk-handle')).toBeFocused();
   });
 
   test('10-home-014: the sidebar handle stops listening to the window size when it goes', async ({ page }) => {

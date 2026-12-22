@@ -49,7 +49,7 @@ export default function KpiWidget({ id, size, me, overview }: WidgetProps) {
   const d = overview.data;
   const k = d.kpis;
   const now = Date.now();
-  // recentEvents is newest first; the fiscal year's past events, oldest → newest, for the sparklines.
+  // recentEvents is newest first; the latest past events of the fiscal year, oldest → newest, for the sparklines.
   // The year starts on July 1, on the organization's clock (server/internal/fiscal).
   const past = d.recentEvents.filter((e) => new Date(e.startsAt).getTime() <= now && orgDateOf(e.startsAt) >= `${d.fiscalYear - 1}-07-01`).reverse();
   const upcoming = d.recentEvents.filter((e) => e.status !== 'draft' && e.status !== 'cancelled' && new Date(e.startsAt).getTime() > now).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
@@ -67,22 +67,18 @@ export default function KpiWidget({ id, size, me, overview }: WidgetProps) {
     case 'kpi-checkin':
     case 'kpi-reflection': {
       const checkin = id === 'kpi-checkin';
-      const rateOf = (e: EventListItem) => (checkin ? e.metrics.checkInRate : e.metrics.reflectionRate);
-      const rates = past.map(rateOf);
+      const rates = past.map((e) => (checkin ? e.metrics.checkInRate : e.metrics.reflectionRate));
       const value = checkin ? k.avgCheckInRate : k.avgReflectionRate;
       if (value === null) return empty(checkin ? 'No check-ins yet' : 'No reflections yet');
       const hue: Hue = checkin ? 'teal' : 'violet';
       const sub = checkin ? `past events, FY${d.fiscalYear}` : 'of checked-in guests';
       if (!wide) return card(<div class="stat"><div class="stat-row"><Value>{pct(value)}</Value><Sparkline values={rates} hue={hue} width={72} height={28} /></div><span class="stat-sub">{sub}</span></div>);
-      const rated = past.filter((e) => rateOf(e) !== null);
-      const rate = (e: EventListItem) => rateOf(e) ?? 0;
-      const best = rated.reduce<EventListItem | null>((b, e) => (!b || rate(e) > rate(b) ? e : b), null);
-      const low = rated.reduce<EventListItem | null>((b, e) => (!b || rate(e) < rate(b) ? e : b), null);
-      const last = rated[rated.length - 1];
+      const { bestCheckIn: best, lowCheckIn: low } = k;
+      const last = past.findLast((e) => e.metrics.reflectionRate !== null);
       const note = checkin
-        ? best && low ? `best ${pct(rate(best))} ${best.name} · low ${pct(rate(low))}` : ''
-        : last ? `last event ${pct(rate(last))} · ${last.name}` : '';
-      return card(<Split main={<><Value>{pct(value)}</Value><span class="stat-sub">{sub}</span></>} side={<><FillSpark values={rates} hue={hue} />{note && <span class="stat-sub">{note}</span>}</>} />);
+        ? best && low ? `best ${pct(best.rate)} ${best.name}${low.rate < best.rate ? ` · low ${pct(low.rate)}` : ''}` : ''
+        : last ? `last event ${pct(last.metrics.reflectionRate)} · ${last.name}` : '';
+      return card(<Split main={<><Value>{pct(value)}</Value><span class="stat-sub">{sub}</span></>} side={<>{rates.filter((r) => r !== null).length > 1 && <span class="stat-sub">latest events</span>}<FillSpark values={rates} hue={hue} />{note && <span class="stat-sub">{note}</span>}</>} />);
     }
     case 'kpi-budget': {
       if (!k.budgetCents) return empty(`No budget set for FY${d.fiscalYear}`);

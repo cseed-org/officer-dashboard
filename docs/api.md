@@ -1246,7 +1246,7 @@ nothing runs per person.
 | Lapsed regular | 3 or more check-ins ever and none in the last 60 days, whatever the period, the longest away first. |
 | Members over time | Current members by `join_date`, for each calendar month of the period. A date that can't be read is in no month (`noJoinDate`). Nothing here says why somebody joined. |
 | Never came | Current members without a check-in: the share of all of them, and those who joined in each calendar month of the period. |
-| Show-up rate | Attended ÷ RSVP'd. The period's own figure adds up its events; Home's card averages the rates of single events, so the two can differ. |
+| Show-up rate | Attended ÷ RSVP'd. The period's own figure adds up its events; Home's card averages the rates of single events, so the two can differ. It also names the fiscal year's best event by that rate and gives its lowest rate (`bestCheckIn`, `lowCheckIn` of `/api/overview`; null while no event has a rate). |
 
 What can't be known is `null`, never 0%: the rate of fewer than 10 people
 (`MinForRate`; the counts are still there), and every share of an event without a recorded check-in. Removed members are in no growth figure and no lapsed list;

@@ -359,6 +359,7 @@ export type EventListItem = z.infer<typeof EventListItem>;
 export const HostProfile = UserSummary.extend({ title: z.string().nullable(), teams: z.array(z.string()), lead: z.boolean() });
 export type HostProfile = z.infer<typeof HostProfile>;
 
+const RatedEvent = z.object({ name: z.string(), rate: Rate.unwrap() });
 /** GET /api/overview */
 export const OverviewResponse = z.object({
   fiscalYear: FiscalYear,
@@ -367,6 +368,9 @@ export const OverviewResponse = z.object({
     /** Mean over past events in the fiscal year (one vote per event), without drafts, cancelled events and unknown rates. */
     avgCheckInRate: Rate,
     avgReflectionRate: Rate,
+    /** The fiscal year's events with the highest and the lowest check-in rate; null when none has a rate. */
+    bestCheckIn: RatedEvent.nullable(),
+    lowCheckIn: RatedEvent.nullable(),
     budgetCents: NonNegCents,
     spentCents: Cents,
     /** Approved but not yet posted (encumbered). */
@@ -1558,7 +1562,7 @@ export type HealthResponse = z.infer<typeof HealthResponse>;
 
 // V0.3: server-backed Home layout and private calendar addresses.
 /** V0.4 block sizes are W×H in Home grid blocks. S/M/L are V0.3 sizes: still accepted and returned for
- *  layouts saved before V0.4; the web client migrates them on load (web/src/ui/widgets/layout.ts). */
+ *  layouts saved before V0.4; the web client migrates them on load (web/src/ui/widgets/grid/layout.ts). */
 export const WidgetBlockSize = z.enum(['1x1', '2x1', '1x2', '2x2', '4x1', '4x2']);
 export type WidgetBlockSize = z.infer<typeof WidgetBlockSize>;
 export const WidgetLegacySize = z.enum(['S', 'M', 'L']);
