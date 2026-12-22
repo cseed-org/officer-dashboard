@@ -54,7 +54,7 @@ func (q *Queries) PersonEvents(ctx context.Context, kind, id string, emails []st
 		return nil, err
 	}
 	out := []PersonEvent{}
-	return out, iter(q.q.QueryContext(ctx, `WITH kept AS (SELECT value AS email FROM json_each(?3) WHERE value NOT IN (SELECT email FROM member_email WHERE person_id <> ?2)),
+	err = iter(q.q.QueryContext(ctx, `WITH kept AS (SELECT value AS email FROM json_each(?3) WHERE value NOT IN (SELECT email FROM member_email WHERE person_id <> ?2)),
 		mine AS (
 		 SELECT event_id, rsvp, attended, hosted FROM person_events WHERE person_kind = ?1 AND person_id = ?2
 		 UNION ALL SELECT event_id, 0, 0, 1 FROM event_luma_hosts WHERE email IN (SELECT email FROM kept)
@@ -69,6 +69,7 @@ func (q *Queries) PersonEvents(ctx context.Context, kind, id string, emails []st
 		out = append(out, e)
 		return err
 	})
+	return out, err
 }
 
 // PersonEmail is an address of a member that isn't on their record: one an officer confirmed, or
@@ -83,7 +84,7 @@ type PersonEmail struct {
 // MemberOtherEmails lists a member's addresses beside those on their record (known).
 func (q *Queries) MemberOtherEmails(ctx context.Context, personID string, known []string) ([]PersonEmail, error) {
 	out := []PersonEmail{}
-	return out, iter(q.q.QueryContext(ctx, `WITH used AS (
+	err := iter(q.q.QueryContext(ctx, `WITH used AS (
 		 SELECT g.event_id, g.email FROM event_guests g WHERE g.member_id = ?1 AND NOT EXISTS (SELECT 1 FROM event_guest_addresses a WHERE a.guest_row_id = g.id AND a.former = 0)
 		 UNION SELECT a.event_id, a.email FROM event_guests g JOIN event_guest_addresses a ON a.guest_row_id = g.id AND a.former = 0 WHERE g.member_id = ?1)
 		SELECT e.email, c.confirmed_by, c.confirmed_at, (SELECT count(*) FROM used u WHERE u.email = e.email)
@@ -96,6 +97,7 @@ func (q *Queries) MemberOtherEmails(ctx context.Context, personID string, known 
 		}
 		return err
 	})
+	return out, err
 }
 
 // Why a merge can't be undone now.
