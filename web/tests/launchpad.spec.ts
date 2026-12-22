@@ -69,6 +69,23 @@ test('officers cannot manage cohorts', async ({ page }) => {
   await expect(page.locator('[data-new-cohort]')).toHaveCount(0);
 });
 
+test('officers without Manage Launchpad see invites and mentors without the controls', async ({ page }) => {
+  await devLogin(page, 'officer');
+  await open(page, '/buildspace-launchpad?tab=invites');
+  await expect(page.locator('[data-invites-table] tr[data-status="invited"]').first()).toBeVisible();
+  await expect(page.locator('[data-invite-builders], [data-invites-table] [aria-haspopup="menu"]')).toHaveCount(0);
+  await open(page, '/buildspace-launchpad?tab=mentors');
+  const roster = page.locator('[data-mentor-roster]');
+  await expect(roster.getByText('Maya Chen').first()).toBeVisible();
+  await expect(page.locator('[data-auto-assign-open]')).toHaveCount(0);
+  await expect(roster.locator('input:enabled, [data-mentor-invite], [aria-haspopup="menu"]')).toHaveCount(0);
+  const register = await (await page.request.get('/api/buildspace-launchpad')).json();
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: { ...register, accounts: [] } }));
+  await open(page, '/buildspace-launchpad?tab=invites');
+  await expect(page.getByText('No one invited yet')).toBeVisible();
+  await expect(page.getByText('Paste a list of emails')).toHaveCount(0);
+});
+
 test('invite dialog previews pasted rows before sending', async ({ page }, info) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
@@ -207,4 +224,97 @@ test('mentor dashboard lists assigned projects and opens one', async ({ page }, 
     await page.screenshot({ path: `${SHOTS}/mentor-${info.project.name}-${theme}.png`, fullPage: true });
   }
   expect(errors).toEqual([]);
+});
+
+test('a mentor portal account is disabled, enabled and revoked from the roster', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  await devLogin(page, 'coordinator');
+  const invited = await page.request.post('/api/buildspace-launchpad/mentors/bs-mentor-jordan/invite', { data: { method: 'link' } });
+  expect(invited.ok()).toBe(true);
+  await open(page, '/buildspace-launchpad?tab=mentors');
+  const pick = async (mentor: string, item: string) => {
+    await page.locator(`tr[data-mentor="${mentor}"] [aria-haspopup="menu"]`).click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  const maya = page.locator('tr[data-mentor="bs-mentor-maya"]');
+  await pick('bs-mentor-maya', 'Disable portal access');
+  await expect(maya).toContainText('Disabled');
+  await pick('bs-mentor-maya', 'Enable portal access');
+  await expect(maya).toContainText('Active');
+  await pick('bs-mentor-jordan', 'Revoke invite');
+  await expect(page.locator('tr[data-mentor="bs-mentor-jordan"]')).toContainText('No account');
+});
+
+test('a refused archive or delete says why inside the open record', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  await page.route('**/projects/bs-moss/archive', (r) => r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Archive failed' } } }));
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?person=bs-person-02');
+  await page.locator('[data-person-action="lifecycle-delete"]').click();
+  await expect(page.locator('#buildspace-person').getByText('Has activity history: archive instead.')).toBeVisible();
+  await open(page, '/buildspace-launchpad?project=bs-moss');
+  await page.locator('[data-lifecycle="archive"]').click();
+  await expect(page.locator('#buildspace-detail').getByText('Archive failed')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Archive failed')).toHaveCount(0);
+});
+
+test('an account whose builder moved to a newer cohort is never offered Enable', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const register = await (await page.request.get('/api/buildspace-launchpad')).json();
+  const account = { ...register.accounts[0], status: 'disabled', acceptedAt: 1 };
+  register.accounts = [
+    { ...account, id: 'moved', email: 'moved@uw.example', discordLinked: false },
+    { ...account, id: 'paused', email: 'paused@uw.example', discordLinked: true },
+  ];
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
+  await page.route('**/cohorts/*/invites', (r) => r.fulfill({ json: { accounts: [], links: [], skipped: [{ email: 'back@uw.example', reason: 'disabled' }], emailConfigured: true } }));
+  await open(page, '/buildspace-launchpad?tab=invites');
+  await page.locator('tr[data-account="paused"] [aria-haspopup="menu"]').click();
+  await expect(page.getByRole('menuitem', { name: 'Enable portal access' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('tr[data-account="moved"]')).toBeVisible();
+  await expect(page.locator('tr[data-account="moved"] [aria-haspopup="menu"]')).toHaveCount(0);
+  await page.locator('[data-invite-builders]').first().click();
+  await page.locator('[data-invite-input]').fill('back@uw.example');
+  await page.locator('[data-invite-send]').click();
+  await expect(page.locator('[data-invite-result]')).toContainText('has a disabled account');
+  await expect(page.locator('[data-invite-result]')).not.toContainText('enable it');
+});
+
+/** Answers every bulk invite for the first pending builder, with email configured. */
+async function fakeInvites(page: Page) {
+  await devLogin(page, 'coordinator');
+  const { accounts } = await (await page.request.get('/api/buildspace-launchpad')).json();
+  const account = accounts.find((a: { status: string; inviteExpired: boolean }) => a.status === 'invited' && !a.inviteExpired);
+  await page.route('**/cohorts/*/invites', (r) => {
+    const links = r.request().postDataJSON().method === 'email' ? [] : [{ accountId: account.id, email: account.email, url: 'http://localhost/launchpad/join?token=first' }];
+    return r.fulfill({ json: { accounts: [account], links, skipped: [], emailConfigured: true } });
+  });
+  await open(page, '/buildspace-launchpad?tab=invites');
+  const send = async (how: string) => {
+    await page.locator('[data-invite-builders]').first().click();
+    await page.locator('[data-invite-input]').fill(account.email);
+    await page.getByLabel(how, { exact: true }).check();
+    await page.locator('[data-invite-send]').click();
+    await expect(page.locator('[data-invite-result]')).toBeVisible();
+  };
+  return { send, copy: page.locator(`tr[data-account="${account.id}"] [data-copy-link]`) };
+}
+
+test('links only: the result asks to share them and does not promise email', async ({ page }) => {
+  const { send } = await fakeInvites(page);
+  await send('Just give me the links to share');
+  await expect(page.locator('[data-invite-result]')).toContainText('Nothing was emailed, so share the links below.');
+  await expect(page.locator('[data-invite-result]')).not.toContainText('on their way');
+});
+
+test('an invite sent again by email takes the old link off the Invites tab', async ({ page }) => {
+  const { send, copy } = await fakeInvites(page);
+  await send('Just give me the links to share');
+  await page.keyboard.press('Escape');
+  await expect(copy).toBeVisible();
+  await send('Email each builder their link');
+  await page.keyboard.press('Escape');
+  await expect(copy).toHaveCount(0);
 });
