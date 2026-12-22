@@ -28,23 +28,17 @@ type DiscordTeamMember struct {
 }
 
 func (q *Queries) DiscordTeamMembers(ctx context.Context, teamID string) ([]DiscordTeamMember, error) {
-	rows, err := q.query(ctx, `SELECT u.discord_id, NOT EXISTS (
+	var members []DiscordTeamMember
+	err := iter(q.query(ctx, `SELECT u.discord_id, NOT EXISTS (
 		SELECT 1 FROM officer_subteams other WHERE other.user_id=u.id AND other.subteam_id<>m.subteam_id)
 		FROM officer_subteams m JOIN users u ON u.id=m.user_id
-		WHERE m.subteam_id=? AND u.active=1`, teamID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var members []DiscordTeamMember
-	for rows.Next() {
+		WHERE m.subteam_id=? AND u.active=1`, teamID)).each(func(rows *sql.Rows) error {
 		var member DiscordTeamMember
-		if err := rows.Scan(&member.DiscordID, &member.OnlyTeam); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&member.DiscordID, &member.OnlyTeam)
 		members = append(members, member)
-	}
-	return members, rows.Err()
+		return err
+	})
+	return members, err
 }
 
 // ReadHostDiscordMessages reads the existing database without migrating or creating it.
@@ -60,19 +54,13 @@ func ReadHostDiscordMessages(ctx context.Context, path string) (map[string]bool,
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.QueryContext(ctx, "SELECT message_id, enabled FROM discord_message_settings WHERE message_id LIKE 'host.%'")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	settings := map[string]bool{}
-	for rows.Next() {
+	err = iter(db.QueryContext(ctx, "SELECT message_id, enabled FROM discord_message_settings WHERE message_id LIKE 'host.%'")).each(func(rows *sql.Rows) error {
 		var id string
 		var enabled bool
-		if err := rows.Scan(&id, &enabled); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&id, &enabled)
 		settings[id] = enabled
-	}
-	return settings, rows.Err()
+		return err
+	})
+	return settings, err
 }
