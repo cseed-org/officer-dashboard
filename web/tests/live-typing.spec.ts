@@ -344,8 +344,8 @@ test('a colleague’s newer save that arrives before your own write is answered 
   }
 });
 
-for (const newest of ['yours', 'theirs'])
-  test(`a save that crosses a colleague’s asks before the next one until the record tells: ${newest} is newest`, async ({ browser }) => {
+for (const [newest, kept] of [['yours', ''], ['theirs', ''], ['theirs', ', yours kept']])
+  test(`a save that crosses a colleague’s asks before the next one until the record tells: ${newest} is newest${kept}`, async ({ browser }) => {
     const a = await officer(browser, 'coordinator');
     const b = await officer(browser, 'officer');
     const c = await newContact(a.page);
@@ -400,10 +400,14 @@ for (const newest of ['yours', 'theirs'])
       await expect(aNotes).toHaveAttribute('contenteditable', 'true');
       await save.click();
       await expect(ask).toBeVisible();
+      if (kept) {
+        await ask.getByRole('button', { name: 'Keep yours' }).click();
+        await expect.poll(async () => (await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.notes).toBe('First version');
+      }
 
       down = false;
       await expect(ask).toHaveCount(0);
-      await expect(aNotes).toHaveText(newest === 'yours' ? 'First version' : 'Second version');
+      await expect(aNotes).toHaveText(newest === 'yours' || kept ? 'First version' : 'Second version');
       await expect(openDialog(a.page)).not.toContainText('saved a newer version');
     } finally {
       release();

@@ -298,9 +298,9 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
     }
     setBusy(true);
     const body = { ...draft, topics: draft.topics.split(",").map((t) => t.trim()).filter(Boolean) };
-    // An edit sends only what changed: another officer may have saved the rest since it was loaded.
+    // An edit sends only what changed: another officer may have saved the rest since it was loaded. Notes go too while a save that crossed is in question.
     const before = contact && draftOf(contact);
-    const changed = Object.fromEntries(Object.entries(body).filter(([key]) => !same(draft[key as keyof Draft], before?.[key as keyof Draft]))) as Partial<typeof body>;
+    const changed = Object.fromEntries(Object.entries(body).filter(([key]) => !same(draft[key as keyof Draft], before?.[key as keyof Draft]) || (key === "notes" && notesLive?.ownSave()?.asks))) as Partial<typeof body>;
     try {
       const d = adding
         ? await api("contactCreate", { body })
