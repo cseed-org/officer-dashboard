@@ -71,7 +71,7 @@ func TestOrgEventQueriesDoNotGrowWithTheCalendar(t *testing.T) {
 		from, to := "2027-02-20", "2027-03-01"
 		e.StartsAt, e.EndsAt, e.TentativeFrom, e.TentativeTo = nil, nil, &from, &to
 	})
-	add("ahead", "2027-03-02T13:00:00+14:00", "2027-03-02T14:00:00+14:00", nil) // still March 1 in Pacific time
+	add("ahead", "2027-03-02T13:00:00+14:00", "2027-03-02T14:00:00+14:00", nil)  // still March 1 in Pacific time
 	add("behind", "2027-02-28T23:00:00-11:00", "2027-02-28T23:30:00-11:00", nil) // already March 1
 	add("later", "2027-03-20T10:00:00Z", "2027-03-20T11:00:00Z", nil)
 	add("deleted", "2027-03-01T10:00:00Z", "2027-03-01T11:00:00Z", func(e *OrgEvent) { now := int64(1); e.DeletedAt = &now })
