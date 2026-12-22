@@ -432,12 +432,8 @@ func (c *Ctx) designList() error {
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 	}
-	// More history is only more delivered items: its upcomingEvents stays empty.
-	var planned []*store.Event
+	planned := dc.plannedEvents(c.S.now())
 	var plannedIDs []string
-	if !history {
-		planned = dc.plannedEvents(c.S.now())
-	}
 	for _, e := range planned {
 		plannedIDs = append(plannedIDs, e.ID)
 	}

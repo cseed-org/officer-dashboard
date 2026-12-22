@@ -130,9 +130,6 @@ func TestDesignDeliveredHistoryBoundedAndComplete(t *testing.T) {
 		if got := r.num("deliveredTotal"); got != total {
 			t.Fatalf("delivered total = %d, want %d", got, total)
 		}
-		if n := len(r.list("upcomingEvents")); (n > 0) != first || r.at("upcomingEvents") == nil {
-			t.Fatalf("first=%v: %d upcoming events", first, n)
-		}
 		for _, v := range r.list("upcomingEvents") {
 			event := v.(map[string]any)
 			deliveredLinks := 0
