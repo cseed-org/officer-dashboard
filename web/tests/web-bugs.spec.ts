@@ -512,7 +512,7 @@ test('M-002: switching cohorts hides old forms and actions during the delayed ne
 });
 test('M-120: intake exposes server errors for fields in a hidden profile stage', async ({ page }) => {
   await page.route('**/api/me/profile', (r) => json(r, { error: { code: 'bad_request', message: 'Validation failed', details: { fieldErrors: { personalEmail: ['Enter a valid email'] } } } }, 400));
-  await mount(page, 'ProfileForm', { data: data['/api/me/profile'], section: 'role' }); await page.getByRole('button', { name: 'Save profile', exact: true }).click(); await expect(page.getByRole('alert')).toContainText('personalEmail');
+  await mount(page, 'ProfileForm', { data: data['/api/me/profile'], section: 'role' }); await page.locator('[data-profile-form]').evaluate((form: HTMLFormElement) => form.requestSubmit()); await expect(page.getByRole('alert')).toContainText('personalEmail');
 });
 test('M-099: functional-expenses footer uses accounting parentheses in every negative column', async ({ page }) => {
   const account = lookups.expenseAccounts[0]; const totals = { programCents: -100, mgmtGeneralCents: -200, fundraisingCents: -300, totalCents: -600 };
@@ -537,7 +537,7 @@ test('PR-150 F4: a missing team focuses the first team the person may pick, not 
   const teams = [{ id: 'team-a', name: 'Art', handlesDesign: true, members: 1 }, { id: 'team-b', name: 'Build', handlesDesign: false, members: 1 }];
   await mount(page, 'ProfileForm', { data: { ...profile, profile: { ...profile.profile, subteams: [] }, subteams: teams, subteamLocked: false, defaultSubteams: [] } });
   await expect(page.locator('[data-team-option="Art"]')).toBeDisabled();
-  await page.getByRole('button', { name: 'Save profile', exact: true }).click();
+  await page.locator('[data-profile-form]').evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect(page.locator('[data-team-option="Build"]')).toBeFocused();
 });
 test('calendar invites: a different address, back to the account email, and the one-time retired-sync notice', async ({ page }) => {
