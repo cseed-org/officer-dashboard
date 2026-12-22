@@ -93,8 +93,8 @@ NO_DOCKER_LOGS = ['--log-driver', 'none']
 
 
 def no_docker_logs(args):
-    """args for `docker run` with Docker's logging turned off, unless the caller chose a log
-    driver explicitly (none does today)."""
+    """args for `docker run` with Docker's logging turned off, unless they choose a log
+    driver themselves, as container()'s do."""
     args = list(args)
     if args[:2] == ['docker', 'run'] and '--log-driver' not in args:
         args[2:2] = NO_DOCKER_LOGS
@@ -121,12 +121,12 @@ def quiet_errors(parser):
     return parser
 
 
-def interactive(args, input=None, stdout=None, log=False):
+def interactive(args, input=None, stdout=None):
     """Run a container with the terminal attached; its output is the user's to read, or,
     with stdout, goes straight to that open file (never through this process). Docker
-    keeps none of it (no_docker_logs) unless the caller passes log=True."""
+    keeps none of it (no_docker_logs)."""
     sys.stdout.flush()
-    return subprocess.run(args if log else no_docker_logs(args), input=input, text=True, stdout=stdout).returncode
+    return subprocess.run(no_docker_logs(args), input=input, text=True, stdout=stdout).returncode
 
 
 def selinux_enforcing():
@@ -259,8 +259,7 @@ def mount(source, target, readonly):
     return out.getvalue()
 
 
-def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=None, tty=False, stdout=None, limits=(),
-              log=False):
+def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=None, tty=False, stdout=None, limits=()):
     """Run `dashboard setup <setup_args>` from image. Every phase starts from nothing:
     --cap-drop ALL, read-only root filesystem, no-new-privileges, and only the mounts and
     capabilities the caller names. Secrets reach it only on stdin or as a read-only file
@@ -268,12 +267,7 @@ def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=N
     args = ['docker', 'run', '--rm', '--network', 'bridge' if network else 'none', '--user', user, '--cap-drop', 'ALL']
     for cap in caps:
         args += ['--cap-add', cap]
-    args += ['--security-opt', 'no-new-privileges:true', '--read-only'] + list(limits)
-    if not log:
-        # Docker's logging driver would copy the container's output, terminal included, under
-        # /var/lib/docker or into the journal (NO_DOCKER_LOGS). log=True is the explicit
-        # opt-out; no phase uses it.
-        args += NO_DOCKER_LOGS
+    args += ['--security-opt', 'no-new-privileges:true', '--read-only'] + list(limits) + NO_DOCKER_LOGS
     for source, target, readonly in mounts:
         args += ['--mount', mount(source, target, readonly=readonly)]
     for pair in env:
@@ -283,9 +277,7 @@ def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=N
     elif tty:
         args += ['-i', '-t']
     args += ['--entrypoint', '/app/dashboard', image, 'setup'] + list(setup_args)
-    extra = {'log': True} if log else {}  # args already carry NO_DOCKER_LOGS otherwise
-    if stdout is not None:
-        extra['stdout'] = stdout
+    extra = {} if stdout is None else {'stdout': stdout}
     return interactive(args, input=stdin, **extra)
 
 
@@ -806,7 +798,7 @@ def cmd_kit(deploy, opts, rest):
     # screen, whose history keeps what is shown (review F-3 of #133).
     go.append('--in-multiplexer=' + ('true' if in_multiplexer() else 'false'))
     return container(image, go, user='0:0', caps=WRITE_CAPS if writes else READ_CAPS, network=False,
-                     mounts=[(deploy, CONTAINER_DEPLOY, not writes)], tty=stdin_is_tty() and stdout_is_tty(), log=False)
+                     mounts=[(deploy, CONTAINER_DEPLOY, not writes)], tty=stdin_is_tty() and stdout_is_tty())
 
 
 def compose_ps(deploy):
