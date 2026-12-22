@@ -1,18 +1,17 @@
-// Package hostfilestest holds the fake file owner of the setup tests. Only tests import it.
+// Package hostfilestest holds a fake file owner, so the setup tests run without root. Only tests import it.
 package hostfilestest
 
 import (
-	"officerdashboard/internal/setup/hostfiles"
 	"os"
+
+	"officerdashboard/internal/setup/hostfiles"
 )
 
+type MemOwner struct{ owned []owned }
 type owned struct {
 	info os.FileInfo
 	ids  hostfiles.IDs
 }
-
-// MemOwner records ownership by file identity, so tests run without root.
-type MemOwner struct{ owned []owned }
 
 func (o *MemOwner) Chown(path string, ids hostfiles.IDs) error {
 	info, err := os.Lstat(path)
