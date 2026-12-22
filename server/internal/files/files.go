@@ -23,6 +23,9 @@ var AllowedMIME = []string{"application/pdf", "image/png", "image/jpeg", "image/
 // ErrUnavailable means no file storage is configured (the API answers 503).
 var ErrUnavailable = errors.New("File storage is not set up. Someone with Manage connections can connect Google Drive in Settings.") //nolint:staticcheck // officers read it as a sentence
 
+// ErrTokenRefused: Google refused a service account's request for an access token.
+var ErrTokenRefused = errors.New("Drive token failed") //nolint:staticcheck // it goes on "(status)", for people
+
 // ErrInvalidUpload is returned by ValidateUpload; the API answers 400.
 var ErrInvalidUpload = errors.New("invalid upload")
 

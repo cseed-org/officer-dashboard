@@ -279,7 +279,7 @@ func (s *ServiceAccountSource) Token(ctx context.Context) (string, time.Time, er
 	}
 	defer res.Body.Close()
 	if res.StatusCode/100 != 2 {
-		return "", time.Time{}, fmt.Errorf("Drive token failed (%d)", res.StatusCode)
+		return "", time.Time{}, fmt.Errorf("%w (%d)", ErrTokenRefused, res.StatusCode)
 	}
 	var out struct {
 		AccessToken string `json:"access_token"`
