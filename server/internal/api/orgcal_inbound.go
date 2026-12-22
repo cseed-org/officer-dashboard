@@ -166,27 +166,8 @@ func orgFillInbound(e *store.OrgEvent, g orgcal.Event, people map[string]store.O
 		e.OrganizerEmail = &email
 	}
 	e.GuestsCanInvite = g.GuestsCanInviteOthers == nil || *g.GuestsCanInviteOthers
-	e.StartsAt, e.EndsAt, e.TentativeFrom, e.TentativeTo = nil, nil, nil, nil
-	e.AllDay = g.Start.Date != ""
-	if e.AllDay {
-		e.StartsAt, e.EndsAt = &g.Start.Date, &g.End.Date
-	} else {
-		e.StartsAt, e.EndsAt = &g.Start.DateTime, &g.End.DateTime
-	}
-	if *e.StartsAt == "" || *e.EndsAt == "" {
+	if !orgTakeTimes(e, g) {
 		return false
-	}
-	e.Recurrence, e.RRule = g.Recurrence, nil
-	for _, rule := range g.Recurrence {
-		if strings.HasPrefix(rule, "RRULE:") {
-			rule := rule
-			e.RRule = &rule
-			break
-		}
-	}
-	e.TimeZone = g.Start.TimeZone
-	if e.TimeZone == "" {
-		e.TimeZone = "America/Los_Angeles"
 	}
 	e.Reminders = []store.OrgReminder{}
 	e.Invitees = []store.OrgInvitee{}
@@ -274,7 +255,7 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 		attendees := append([]orgcal.Attendee{}, g.Attendees...)
 		for _, guest := range want {
 			email := guest.Email
-			if !personalGuest.Attends(email) {
+			if !orgAttends(email) {
 				email = guest.RealEmail // copies are of club meetings only; "" for an unknown address
 			}
 			email = strings.ToLower(strings.TrimSpace(email))

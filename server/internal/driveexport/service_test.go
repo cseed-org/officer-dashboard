@@ -549,7 +549,7 @@ func TestExportSharesEventFolderWithDesignUploads(t *testing.T) {
 	db, d, fake := fixture(t)
 	ctx := context.Background()
 	at := time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC).UnixMilli()
-	_, err := d.Put(ctx, files.PutInput{Folder: []string{"Design", "design1"}, Event: &files.EventRef{StartsAtMs: &at, Name: "Winter Mixer", ID: "ev1"}, Filename: "poster.png", MimeType: "image/png", Body: []byte("\x89PNG\r\n\x1a\nsynthetic")})
+	_, err := d.Put(ctx, files.PutInput{Folder: []string{"Design", "design1"}, Event: &files.EventRef{StartsAtMs: &at, Zone: time.UTC, Name: "Winter Mixer", ID: "ev1"}, Filename: "poster.png", MimeType: "image/png", Body: []byte("\x89PNG\r\n\x1a\nsynthetic")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,6 +559,38 @@ func TestExportSharesEventFolderWithDesignUploads(t *testing.T) {
 	}
 	if fake.Get(folder.ID) == nil || fake.Path("Events", folder.Name, "Design", "design1") == nil || fake.Path("Events", folder.Name, "event.json") == nil {
 		t.Fatal("design and readable export did not share the event folder")
+	}
+}
+
+// A folder is dated in the club's zone. One dated in Pacific time before that keeps its name and files.
+func TestEventFoldersAreDatedInTheClubZone(t *testing.T) {
+	db, d, fake := fixture(t)
+	ctx := context.Background()
+	run := func(sql string) {
+		t.Helper()
+		if err := db.Write(ctx, func(q *store.Queries) error { return q.Exec(ctx, sql) }); err != nil {
+			t.Fatal(err)
+		}
+		if err := (&driveexport.Service{DB: db, Drive: fixedDrive(d)}).Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(`UPDATE events SET starts_at = '2026-12-02T06:00:00Z' WHERE id = 'ev1'`) // 10 PM Pacific on the 1st
+	old := fake.Path("Events", "2026-12-01 Winter Mixer [ev1]")
+	if old == nil {
+		t.Fatal("no folder dated in Pacific time")
+	}
+	run(`UPDATE club_settings SET club_timezone = 'America/New_York' WHERE id = 1`)
+	run(`UPDATE events SET description = 'New text' WHERE id = 'ev1'`)
+	if got := fake.Path("Events", old.Name, "event.json"); got == nil || !strings.Contains(string(got.Body), "New text") {
+		t.Error("the earlier folder did not get the change")
+	}
+	run(`INSERT INTO events(id, name, starts_at) VALUES('ev2', 'Late show', '2026-12-02T06:00:00Z')`)
+	if fake.Path("Events", "2026-12-02 Late show [ev2]", "event.json") == nil {
+		t.Error("the new folder is not dated in the club's zone")
+	}
+	if n := len(fake.Children(fake.Path("Events").ID)); n != 2 {
+		t.Errorf("%d event folders, want 2", n)
 	}
 }
 

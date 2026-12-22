@@ -2,7 +2,7 @@ import { effectiveTimezone } from '../../lib/timezone';
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import { type Loadable, useApi } from '../../lib/api/useApi';
-import { addDays, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel, whenShort } from '../../lib/calendar';
+import { addDays, isDate, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel, whenShort } from '../../lib/calendar';
 import type { EventListItem, EventsListResponse } from '../../lib/contracts';
 import { dollars, fmtDate, fmtTime, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
 import { navigate, setParams, useSearch } from '../../lib/nav';
@@ -37,7 +37,6 @@ const PANELS = { id: null, edit: null, new: null, kit: null, delete: null, impor
 
 const NEEDS_TEAM = 'Needs a host team';
 const isMonth = (v: string | null) => !!v && /^\d{4}-\d{2}$/.test(v);
-const isDate = (v: string | null) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 function openEvent(e: EventListItem) {
   setParams({ ...PANELS, ...openPatch(e) });
@@ -128,10 +127,13 @@ function listColumns(now: number): Column<EventListItem>[] {
   ];
 }
 
+// Drafts and cancelled events are not on the calendar: the tiles, the counts and the health leave them out.
+const live = (e: EventListItem) => e.status !== 'draft' && e.status !== 'cancelled';
+
 /** The most recent past event with turnout figures. */
 function healthEvent(items: EventListItem[], now: number) {
   return items
-    .filter((e) => !isTentative(e) && new Date(e.startsAt).getTime() < now && e.metrics.registered > 0)
+    .filter((e) => live(e) && !isTentative(e) && new Date(e.startsAt).getTime() < now && e.metrics.registered > 0)
     .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))[0];
 }
 
@@ -232,8 +234,6 @@ export default function EventsView() {
     ...tentativeIn(ready!.items, from, to),
   ];
   const total = all.status === 'ready' ? all.data.items.length : null;
-  // Drafts and cancelled events are not on the calendar: count them as the Upcoming tile does.
-  const live = (e: EventListItem) => e.status !== 'draft' && e.status !== 'cancelled';
   const upcoming = all.status === 'ready' ? all.data.items.filter((e) => live(e) && isUpcoming(e, now)).length : 0;
   const period =
     state.status === 'loading'

@@ -42,19 +42,6 @@ func TestRequiresOfficerSession(t *testing.T) {
 	}
 }
 
-func TestDecideLogin(t *testing.T) {
-	officer := &KnownUser{ID: "u1", Active: true}
-	if d := DecideLogin(officer); d.Kind != SignIn || d.UserID != "u1" {
-		t.Errorf("active user: %+v", d)
-	}
-	if d := DecideLogin(&KnownUser{ID: "u1", Active: false}); d.Kind != Deny || d.Reason != "inactive" {
-		t.Errorf("inactive: %+v", d)
-	}
-	if d := DecideLogin(nil); d.Kind != Deny || d.Reason != "not_allowlisted" {
-		t.Errorf("unknown: %+v", d)
-	}
-}
-
 func TestSafeNextKeepsAppPaths(t *testing.T) {
 	for _, in := range []string{"/", "/buildspace-launchpad?person=bs-person-01", "/requests", "/requests/new?event=e1#form", "/events/a%20b"} {
 		if got := SafeNext(in); got != in {

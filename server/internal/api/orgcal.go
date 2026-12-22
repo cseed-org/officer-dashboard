@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/orgcal"
@@ -82,11 +84,12 @@ func (c *Ctx) orgEvents() error {
 			keys[k] = true
 		}
 	}
-	all, err := c.S.db.Read().OrgEvents(c.Context())
+	all, err := c.S.db.Read().OrgEventsNear(c.Context(), from, to)
 	if err != nil {
 		return err
 	}
 	out := []store.OrgEvent{}
+	var programs []store.Program
 	for _, e := range all {
 		if len(keys) > 0 && !keys[e.CalendarKey] {
 			continue
@@ -94,10 +97,16 @@ func (c *Ctx) orgEvents() error {
 		// Every occurrence below is a copy of e, so all carry the master's times.
 		e = withSeries(e)
 		if e.SourceKind == "program" && e.SourceID != nil {
-			p, err := c.S.db.Read().Program(c.Context(), *e.SourceID)
-			if err != nil {
-				return err
+			if programs == nil {
+				if programs, err = c.S.db.Read().Programs(c.Context()); err != nil {
+					return err
+				}
 			}
+			i := slices.IndexFunc(programs, func(p store.Program) bool { return p.ID == *e.SourceID })
+			if i < 0 {
+				return store.ErrNotFound
+			}
+			p := programs[i]
 			for _, v := range expandOrgEvent(e, from, to) {
 				date := (*v.StartsAt)[:10]
 				skip := false
@@ -131,7 +140,7 @@ func (c *Ctx) orgEvents() error {
 				master = e.InboundGoogleID // overrides from the org account's own calendar
 			}
 			// A series an older version stored without a start lists as its date range only.
-			if master != nil && e.RRule != nil && e.StartsAt != nil {
+			if master != nil && orgRepeats(e) {
 				overrides, err := c.S.db.Read().OrgOverrides(c.Context(), e.CalendarKey, *master)
 				if err != nil {
 					return err
@@ -156,7 +165,7 @@ func (c *Ctx) orgEvents() error {
 					items = keep
 					if g.Status != "cancelled" {
 						v := e
-						v.RRule = nil
+						v.RRule, v.Recurrence = nil, nil
 						v.Title = g.Summary
 						v.Location = g.Location
 						v.Description = g.Description
@@ -199,16 +208,21 @@ func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
 	if c.User != nil {
 		me = c.User.ID
 	}
+	ids := make([]string, len(list))
+	for i := range list {
+		ids[i] = list[i].ID
+	}
+	invited, err := c.S.db.Read().OrgInviteePeopleOf(c.Context(), ids)
+	if err != nil {
+		return err
+	}
 	cache := map[string][]store.OrgAttendee{}
 	var index map[string]store.OfficerRef
 	for i := range list {
 		e := &list[i]
 		people, ok := cache[e.ID]
 		if !ok {
-			var err error
-			if people, err = c.S.db.Read().OrgInviteePeople(c.Context(), e.ID); err != nil {
-				return err
-			}
+			people = invited[e.ID]
 			status := e.AttendeeStatus
 			if e.Origin == "inbound" {
 				if index == nil {
@@ -222,7 +236,7 @@ func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
 				if people[j].Status = status[people[j].Email]; people[j].Status == "" {
 					people[j].Status = "needsAction"
 				}
-				if !personalGuest.Attends(people[j].Email) { // never show the dashboard-only key
+				if !orgAttends(people[j].Email) { // never show the dashboard-only key
 					people[j].Email = people[j].RealEmail
 				}
 			}
@@ -258,16 +272,26 @@ func (c *Ctx) mergeOrgJSON(dst any) error {
 // orgTentativePrefix leads the Google title of a tentative date range; a pull reads it back.
 const orgTentativePrefix = "[Tentative] "
 
-func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
-	if e.CalendarKey != "internal" && e.CalendarKey != "external" {
-		return forbidden("Weekly Programs and Events calendars are locked; edit the source program or event")
+// validateOrgText checks the text this write changes against before, the stored item (blank on
+// create): what it leaves alone may come from Google and break the dashboard's limits.
+func validateOrgText(e *store.OrgEvent, before store.OrgEvent, create bool) error {
+	badTitle := false
+	if create || e.Title != before.Title {
+		e.Title = strings.TrimSpace(e.Title)
+		badTitle = e.Title == "" || utf8.RuneCountInString(e.Title) > 200
 	}
-	e.Title = strings.TrimSpace(e.Title)
-	if e.Title == "" || len(e.Title) > 200 || len(e.Description) > 10000 || len(e.Location) > 500 {
+	if badTitle || e.Description != before.Description && utf8.RuneCountInString(e.Description) > 10000 || e.Location != before.Location && utf8.RuneCountInString(e.Location) > 500 {
 		return badRequest("Title is required (at most 200 characters); description/location too long")
 	}
+	return nil
+}
+
+func validateOrgEvent(e *store.OrgEvent, before store.OrgEvent, create, checkRecurrence bool) error {
 	if e.CalendarKey != "internal" && e.CalendarKey != "external" {
 		return forbidden("Weekly Programs and Events calendars are locked; edit the source program or event")
+	}
+	if err := validateOrgText(e, before, create); err != nil {
+		return err
 	}
 	if e.StartsAt != nil {
 		if e.EndsAt == nil {
@@ -417,7 +441,7 @@ func (c *Ctx) orgEventWrite() error {
 		}
 	}
 	var out *store.OrgEvent
-	err = c.S.db.Write(ctx, func(q *store.Queries) error {
+	err = c.officerWrite(func(q *store.Queries) error {
 		e := &store.OrgEvent{ID: id, SourceKind: "manual", Origin: "dashboard", CreatedBy: &c.User.ID, UpdatedBy: &c.User.ID, CreatedAt: c.S.nowMs(), Reminders: []store.OrgReminder{}, Invitees: []store.OrgInvitee{}}
 		if !create {
 			var err error
@@ -483,41 +507,38 @@ func (c *Ctx) orgEventWrite() error {
 			out = e
 			return q.SetOrgEventDone(ctx, *e)
 		}
-		// Unmarshal writes through existing pointers, so the audit snapshot needs its own copies.
-		before := *e
-		before.StartsAt, before.EndsAt, before.RRule = clonePtr(e.StartsAt), clonePtr(e.EndsAt), clonePtr(e.RRule)
-		before.TentativeFrom, before.TentativeTo = clonePtr(e.TentativeFrom), clonePtr(e.TentativeTo)
-		oldRule := ""
-		if e.RRule != nil {
-			oldRule = *e.RRule
-		}
+		before := orgSnapshot(*e)
 		if err := json.Unmarshal(raw, e); err != nil {
 			return badRequest("Invalid field type")
 		}
 		if e.Kind != "deadline" {
 			e.Done = false
 		}
-		if fields["rrule"] != nil {
+		if e.RRule == nil && before.RRule != nil {
 			e.Recurrence = nil
 		}
 		if fields["startsAt"] != nil && fields["allDay"] == nil && e.StartsAt != nil {
 			e.AllDay = orgDate(*e.StartsAt)
 		}
-		if !create && !moveSeries && before.RRule != nil && e.RRule != nil && before.StartsAt != nil && (fields["startsAt"] != nil || fields["endsAt"] != nil) {
+		if !create && !moveSeries && orgRepeats(before) && orgRepeats(*e) && (fields["startsAt"] != nil || fields["endsAt"] != nil) {
 			keepSeriesDate(e, before, fields["startsAt"] == nil)
 		}
+		orgKeepDates(e, before, fields["rrule"] != nil)
 		// Meetings people make invite their guests by default (#188). Service tokens and
 		// MCP agents (D-6) send invites only when the request sets sendInvites itself.
-		if agent := c.Token != nil || c.Agent != ""; fields["sendInvites"] == nil {
+		agent := c.Token != nil || c.Agent != ""
+		if raw := string(fields["sendInvites"]); raw == "" || agent && raw == "null" {
 			if create {
 				e.SendInvites = !agent
 			} else if agent && e.SourceKind == "manual" {
 				e.SendInvites = false
+			} else if agent && e.SendInvites && fields["invitees"] != nil {
+				return badRequest("Changing who this invites emails them: send sendInvites:true with invitees, or sendInvites:false, which also silences later changes and cancellations until somebody turns it on")
 			}
 		}
 		// A calendarKey change (Internal ⇄ External) moves the meeting in Google too
 		// (events.move, in the drain); validateOrgEvent refuses the locked calendars.
-		checkRule := create || (fields["rrule"] != nil && e.RRule != nil && *e.RRule != oldRule)
+		checkRule := create || (fields["rrule"] != nil && e.RRule != nil && (before.RRule == nil || *e.RRule != *before.RRule))
 		// A moved start must still fall on a manual rule's BYDAY; pulled rules outside the subset are kept.
 		if !checkRule && fields["startsAt"] != nil && e.RRule != nil && validateOrgRecurrence(*e.RRule, nil) == nil {
 			checkRule = true
@@ -526,7 +547,7 @@ func (c *Ctx) orgEventWrite() error {
 			if err := validateOrgInvitees(e.Invitees); err != nil {
 				return err
 			}
-		} else if err := validateOrgEvent(e, checkRule); err != nil {
+		} else if err := validateOrgEvent(e, before, create, checkRule); err != nil {
 			return err
 		}
 		// A title pulled from Google may have it (a repeating event): only typing it is refused.
@@ -570,7 +591,7 @@ func (c *Ctx) orgEventDelete() error {
 		return err
 	}
 	id := c.R.PathValue("id")
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		if c.Token != nil {
 			if _, err := c.serviceTokenIn(q, "calendar:write"); err != nil {
 				return err
@@ -700,9 +721,17 @@ func orgStartInZone(e store.OrgEvent) (time.Time, error) {
 // withSeries fills the recurring master's DTSTART/DTEND for the response.
 func withSeries(e store.OrgEvent) store.OrgEvent {
 	e.SeriesStartsAt, e.SeriesEndsAt = nil, nil
-	if e.RRule != nil && e.StartsAt != nil {
+	if orgRepeats(e) {
 		e.SeriesStartsAt, e.SeriesEndsAt = clonePtr(e.StartsAt), clonePtr(e.EndsAt)
 	}
+	return e
+}
+
+// orgSnapshot is e with its own copies of what json.Unmarshal writes through: pointers and slices.
+func orgSnapshot(e store.OrgEvent) store.OrgEvent {
+	e.StartsAt, e.EndsAt, e.RRule = clonePtr(e.StartsAt), clonePtr(e.EndsAt), clonePtr(e.RRule)
+	e.TentativeFrom, e.TentativeTo = clonePtr(e.TentativeFrom), clonePtr(e.TentativeTo)
+	e.Invitees, e.Reminders = slices.Clone(e.Invitees), slices.Clone(e.Reminders)
 	return e
 }
 

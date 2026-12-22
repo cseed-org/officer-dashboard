@@ -66,6 +66,44 @@ func TestPersonalGoogleGrantsAreRevokedAndDeleted(t *testing.T) {
 	}
 }
 
+// A revoke ends every grant of the account: the club calendar and Drive keep theirs.
+func TestPersonalGoogleGrantOfAnAccountInUseIsOnlyDeleted(t *testing.T) {
+	for name, c := range map[string]struct {
+		setup         string
+		revokes, kept int64
+	}{
+		"the club calendar's account": {setup: `UPDATE org_google_account SET subject='user-sub'`, kept: 1},
+		"Drive's account":             {setup: `UPDATE drive_google_account SET subject='user-sub'`, kept: 1},
+		"a refused Drive's account":   {setup: `UPDATE drive_google_account SET subject='user-sub',sealed_refresh='',revoked_at=1`, revokes: 1},
+		"an unknown account":          {setup: `UPDATE google_calendar_tokens SET account_sub=NULL`, kept: 1},
+		"another account":             {setup: `UPDATE google_calendar_tokens SET account_sub='other-sub'`, revokes: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ce := retireEnv(t)
+			ctx := context.Background()
+			if err := ce.db.Write(ctx, func(q *store.Queries) error {
+				if err := q.ConnectDriveGoogle(ctx, store.DriveGoogleAccount{Subject: "drive-sub", Email: "x@example.org", SealedRefresh: "x", SealedAccess: "x"}); err != nil {
+					return err
+				}
+				return q.Exec(ctx, c.setup)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			before := ce.fake.count("POST oauth2.googleapis.com/revoke")
+			ce.srv.retirePersonalGoogle(ctx)
+			if n := ce.fake.count("POST oauth2.googleapis.com/revoke") - before; int64(n) != c.revokes {
+				t.Errorf("%d revokes, want %d", n, c.revokes)
+			}
+			if ce.personalGrant() {
+				t.Error("the grant is still stored")
+			}
+			if n := ce.scalar(`SELECT count(*) FROM audit_log WHERE action='calendar.google_retired' AND entity_id='user-priya' AND json_extract(after_json,'$.accessKept')=1 AND json_extract(after_json,'$.revoked')=0`); n != c.kept {
+				t.Errorf("%v audited as kept, want %d", n, c.kept)
+			}
+		})
+	}
+}
+
 func TestPersonalGoogleRetireRetriesThenGivesUpAfterAWeek(t *testing.T) {
 	ce := retireEnv(t)
 	ce.fake.mu.Lock()
@@ -95,11 +133,7 @@ func TestPersonalGoogleRetireRetriesThenGivesUpAfterAWeek(t *testing.T) {
 
 func TestPersonalCalendarRoutesAreGone(t *testing.T) {
 	e := newEnv(t)
-	cb := e.get("/auth/google/callback?state=x&code=y", e.officer())
-	if cb.Status != 302 || cb.Header.Get("Location") != "/settings?google=retired" {
-		t.Fatal(cb.Status, cb.Header.Get("Location"))
-	}
-	for _, rt := range [][2]string{{"POST", "/api/me/calendar/test"}, {"GET", "/api/me/calendar/google/connect"}, {"DELETE", "/api/me/calendar/google"}, {"GET", "/api/me/calendar-emails"}, {"POST", "/api/me/calendar-emails"}} {
+	for _, rt := range [][2]string{{"GET", "/auth/google/callback?state=x&code=y"}, {"POST", "/api/me/calendar/test"}, {"GET", "/api/me/calendar/google/connect"}, {"DELETE", "/api/me/calendar/google"}, {"GET", "/api/me/calendar-emails"}, {"POST", "/api/me/calendar-emails"}} {
 		if r := e.do(rt[0], rt[1], nil, e.officer()); r.Status != 404 && r.Status != 405 {
 			t.Fatal(rt, r.Status)
 		}

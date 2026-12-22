@@ -3,11 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 )
 
-// RequestDetails batches the five lookups used for job DTOs. Each query is restricted
-// to the selected jobs' requests; unrelated purchase/attachment history stays in SQLite.
+// RequestDetails batches the five lookups used for request and job DTOs. Each query is
+// restricted to the selected requests; unrelated purchase/attachment history stays in SQLite.
 type RequestDetails struct {
 	Requests    map[string]*Request
 	Approvals   map[string][]Approval
@@ -21,8 +20,7 @@ func (q *Queries) RequestDetails(ctx context.Context, ids []string) (RequestDeta
 	if len(ids) == 0 {
 		return out, nil
 	}
-	raw, _ := json.Marshal(ids)
-	arg := string(raw)
+	arg := jsonList(ids)
 	requests, err := q.requests(ctx, `SELECT `+requestCols+` FROM purchase_requests WHERE id IN (SELECT value FROM json_each(?))`, arg)
 	if err != nil {
 		return out, err

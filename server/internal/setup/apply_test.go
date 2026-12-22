@@ -503,10 +503,8 @@ func TestInterruptedAfterACreateThenRerunMakesNoDuplicate(t *testing.T) {
 
 func TestApplyFlagsAreUsageErrorsWithDryRun(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
-	for _, args := range [][]string{{"--dry-run", "--yes"}} {
-		if res := r.run(args...); res.code != 2 {
-			t.Errorf("%v: exit %d, want 2", args, res.code)
-		}
+	if res := r.run("--dry-run", "--yes"); res.code != 2 {
+		t.Errorf("exit %d, want 2", res.code)
 	}
 }
 
@@ -988,10 +986,45 @@ func TestASecondApplyStopsWhileTheFirstWrites(t *testing.T) {
 	}
 }
 
+// The zone cannot be read at the last check: the run says so, exits 1 and leaves the host's
+// settings alone; the next run finishes them.
+func TestAnUnreadableLastCheckIsNoSuccess(t *testing.T) {
+	r := newApplyRig(t, cffake.Fresh())
+	before := r.file("backup.env") + r.file("dashboard.env")
+	r.acct.OnWrite(func(req cffake.Request) {
+		if strings.HasSuffix(req.Path, "/workers/domains") {
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/zones", Status: http.StatusTooManyRequests})
+		}
+	})
+	res := r.run(append([]string{"--yes"}, groupArgs...)...)
+	if res.code != 1 || !strings.Contains(res.stderr, "the last check of the whole account failed") || !strings.Contains(res.stderr, "Zone") ||
+		strings.Contains(res.stdout, "Cloudflare is set up") || r.file("backup.env")+r.file("dashboard.env") != before {
+		t.Errorf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+	}
+	n := r.writes()
+	if res = r.run("--yes"); res.code != 0 || r.writes() != n || !strings.Contains(r.file("backup.env"), "\nBACKUP_SINK_URL=https://") {
+		t.Errorf("second run: exit %d, %d writes\n%s\n%s", res.code, r.writes()-n, res.stdout, res.stderr)
+	}
+}
+
+func TestAnUnreadableBackupDomainSaysBackupEnvIsNotWritten(t *testing.T) {
+	r := newApplyRig(t, cffake.Fresh())
+	if res := r.run(append([]string{"--yes"}, groupArgs...)...); res.code != 0 {
+		t.Fatalf("first run: exit %d\n%s", res.code, res.stderr)
+	}
+	before := r.file("backup.env")
+	r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/accounts/" + cffake.AccountID + "/workers/domains", Status: http.StatusForbidden, Times: 99})
+	res := r.run(append([]string{"--yes"}, groupArgs...)...)
+	if !strings.Contains(res.stdout, "Backup settings: not written to backup.env") || r.file("backup.env") != before {
+		t.Errorf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+	}
+}
+
 func TestTheReportNamesAResourceCreatedButNotConfirmed(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
-	r.acct.Inject(cffake.Injection{Method: http.MethodPost, Path: "/accounts/" + cffake.AccountID + "/access/identity_providers", After: func() {
-		r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/zones", Status: http.StatusBadRequest})
+	providers := "/accounts/" + cffake.AccountID + "/access/identity_providers"
+	r.acct.Inject(cffake.Injection{Method: http.MethodPost, Path: providers, After: func() {
+		r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: providers, Status: http.StatusBadRequest})
 	}})
 	res := r.run(append([]string{"--yes"}, groupArgs...)...)
 	if res.code != 1 || !strings.Contains(res.stdout, "(created, but not confirmed: the run stopped there)") || strings.Contains(res.stdout, "Created in Cloudflare:\n  nothing") {

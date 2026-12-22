@@ -227,7 +227,7 @@ test('M-061: a committed write succeeds when its contract module cannot load', a
   await page.route('**/src/lib/contracts.ts*', (r) => r.abort());
   // client.ts alone has no eager zod consumer: emulate the lazy Contacts route.
   await page.goto('/__regression');
-  let writes = 0; await page.route('**/api/contacts', (r) => { writes++; return json(r, { contact: { id: 'saved' } }); });
+  let writes = 0; await page.route('**/api/contacts', (r) => { writes++; return json(r, { contact: { ...data['/api/contacts'].items[0], id: 'saved' } }); });
   const result = await page.evaluate(async () => { const path = '/src/lib/api/client.ts'; const { api } = await import(/* @vite-ignore */ path); return api('contactCreate', { body: { name: 'Saved once', type: 'speaker' } }).then(() => 'saved', () => 'failed'); });
   expect(result).toBe('saved'); expect(writes).toBe(1);
 });
@@ -444,7 +444,7 @@ test('M-073: renaming an explicitly selected cohort refreshes its unchanged quer
 test('M-074: failed mentor invite copy keeps its one-time URL visible', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('denied')) } }));
   const mentor = { ...b.mentors[0], account: null };
-  await page.route('**/api/buildspace-launchpad/mentors/*/invite', (r) => json(r, { account: b.accounts[0], link: { url: base + '/launchpad/join?token=one-time' }, email: { status: 'skipped' } }));
+  await page.route('**/api/buildspace-launchpad/mentors/*/invite', (r) => json(r, { account: b.accounts[0], link: { accountId: b.accounts[0].id, email: b.accounts[0].email, url: base + '/launchpad/join?token=one-time' }, email: { status: 'skipped' } }));
   await mount(page, 'MentorRoster', { b, mentors: [mentor], canManageLaunchpad: true, readOnly: false }); await page.locator('[data-mentor-invite]').click(); await page.getByRole('radio', { name: 'Just give me the link', exact: true }).check(); await page.getByRole('button', { name: 'Send invite', exact: true }).click();
   await page.getByRole('button', { name: 'Copy link and close', exact: true }).click(); await expect(page.locator('[data-mentor-invite-result]')).toContainText('one-time'); await expect(page.locator('[data-mentor-invite-result]')).toContainText('Couldn’t copy');
 });
@@ -526,7 +526,7 @@ test('M-120: intake exposes server errors for fields in a hidden profile stage',
 });
 test('M-099: functional-expenses footer uses accounting parentheses in every negative column', async ({ page }) => {
   const account = lookups.expenseAccounts[0]; const totals = { programCents: -100, mgmtGeneralCents: -200, fundraisingCents: -300, totalCents: -600 };
-  await page.route('**/api/finance/reports/*', (r) => json(r, { report: 'statement-of-functional-expenses', fiscalYear: 2027, startDate: '2026-07-01', endDate: '2027-06-30', asOf: '2026-11-18', rows: [{ account, ...totals }], totals }));
+  await page.route('**/api/finance/reports/*', (r) => json(r, { report: 'statement-of-functional-expenses', generatedAt: '2026-11-18T18:00:00.000Z', fundId: null, fiscalYear: 2027, from: '2026-07-01', startDate: '2026-07-01', endDate: '2027-06-30', asOf: '2026-11-18', rows: [{ account, ...totals }], totals }));
   await mount(page, 'Report', { name: 'statement-of-functional-expenses', query: { fiscalYear: 2027 } }); await expect(page.locator('tfoot td.num')).toHaveText(['($1.00)', '($2.00)', '($3.00)', '($6.00)']);
 });
 test('PR-150 F3: an invite name fix and a reissue send no teams, so a stale view never restores a removed team', async ({ page }) => {
@@ -552,7 +552,7 @@ test('PR-150 F4: a missing team focuses the first team the person may pick, not 
   await expect(page.locator('[data-team-option="Build"]')).toBeFocused();
 });
 test('calendar invites: a different address, back to the account email, and the one-time retired-sync notice', async ({ page }) => {
-  const base = { accountEmail: 'priya@example.org', calendarEmail: null, effectiveEmail: 'priya@example.org', retiredGoogle: { accountEmail: 'priya.g@gmail.com', retiredAt: '2026-12-07T00:00:00Z' } };
+  const base = { mode: 'invites', calendarState: 'ready', calendarModeAvailable: false, accountEmail: 'priya@example.org', calendarEmail: null, effectiveEmail: 'priya@example.org', retiredGoogle: { accountEmail: 'priya.g@gmail.com', retiredAt: '2026-12-07T00:00:00Z' } };
   const puts: unknown[] = [];
   await page.route('**/api/me/calendar', async (r) => {
     if (r.request().method() !== 'PUT') return json(r, base);
@@ -871,5 +871,107 @@ test.describe('home', () => {
     await page.route('**/api/analytics/people?*', (r) => json(r, { event: null, total: 0, named: 0, removed: 0, erased: 0, limit: 50, offset: 0, items: [] }));
     await mount(page, 'Analytics', { me }, '?list=active');
     await expect(page.locator('#analytics-people')).toContainText('Nobody here');
+  });
+
+  test('10-home-V002: the check-in tile takes its average, best, low and chart from one fiscal year', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    const past = (name: string, startsAt: string, checkInRate: number) => ({ id: name, name, status: 'published', startsAt, metrics: { checkInRate, reflectionRate: null } });
+    // Fiscal year 2027 starts on July 1, 2026, in Seattle: June 30 there is July 1 in UTC.
+    const recentEvents = [past('Panel', '2026-10-08T18:00:00-07:00', 0.6), past('Kickoff', '2026-07-01T00:00:00-07:00', 0.8), past('Gala', '2026-07-01T06:30:00Z', 1), past('Picnic', '2026-05-20T18:00:00-07:00', 0.1)];
+    const show = (lowCheckIn: unknown) => mount(page, 'Kpi', { id: 'kpi-checkin', size: '2x1', me, overview: { status: 'ready', data: { fiscalYear: 2027, kpis: { avgCheckInRate: 0.7, bestCheckIn: { name: 'Hack Day', rate: 0.95 }, lowCheckIn }, recentEvents } } });
+    const tile = page.locator('[data-block="kpi-checkin"]');
+    await show({ name: 'Rainy Night', rate: 0.25 });
+    await expect(tile).toContainText('past events, FY2027');
+    await expect(tile).toContainText('latest events');
+    await expect(tile).toContainText('best 95% Hack Day · low 25%'); // neither is among the latest
+    await expect(tile.locator('.sparkline-line')).toHaveAttribute('d', /^M[^L]+L[^L]+$/); // two events
+    await show({ name: 'Hack Day', rate: 0.95 });
+    await expect(tile).toContainText('best 95% Hack Day');
+    await expect(tile).not.toContainText('low');
+  });
+
+  test('10-home-011: a keyboard resize keeps the focus when the grid is reordered', async ({ page }) => {
+    // Browsers without moveBefore drop the focus of a node that moves.
+    await page.addInitScript(() => { delete (Element.prototype as { moveBefore?: unknown }).moveBefore; });
+    await page.setViewportSize({ width: 1100, height: 900 }); // four columns
+    prefs.widgetLayout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'calendar', size: '2x2' }];
+    await home(page);
+    const tile = page.locator('[data-widget="calendar"]');
+    for (const control of ['.blk-handle', '.blk-resize--both']) {
+      await tile.locator(control).focus();
+      await page.keyboard.press('Shift+ArrowRight');
+      await expect(tile).toHaveAttribute('data-size', '4x2');
+      expect(await order(page)).toEqual(['calendar', 'kpi-upcoming', 'kpi-checkin']);
+      await expect(tile.locator(control)).toBeFocused();
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await page.getByRole('button', { name: 'Edit home' }).click();
+    }
+  });
+
+  test('10-home-011: a keyboard resize keeps the focus right after another change, before the page painted', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    prefs.widgetLayout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'calendar', size: '2x2' }];
+    await home(page, false);
+    const edit = page.getByRole('button', { name: 'Edit home' });
+    await expect(edit).toBeEnabled();
+    await edit.evaluate(async (button: HTMLElement) => {
+      button.click();
+      const grip = () => document.querySelector<HTMLElement>('[data-widget="calendar"] .blk-resize--both');
+      for (let i = 0; i < 20 && !grip(); i++) await null; // the grid renders, and nothing is painted yet
+      grip()!.focus();
+      grip()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+    });
+    const tile = page.locator('[data-widget="calendar"]');
+    await expect(tile).toHaveAttribute('data-size', '4x2');
+    await expect(tile.locator('.blk-resize--both')).toBeFocused();
+  });
+
+  test('10-home-011: the move handle takes the focus of an edge that is gone after a keyboard resize', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    prefs.widgetLayout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'links', size: '1x2' }];
+    await home(page);
+    const tile = page.locator('[data-widget="links"]');
+    await tile.locator('.blk-resize--x').focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(tile).toHaveAttribute('data-size', '2x1');
+    await expect(tile.locator('.blk-resize--x')).toHaveCount(0);
+    await expect(tile.locator('.blk-handle')).toBeFocused();
+  });
+
+  test('10-home-014: the sidebar handle stops listening to the window size when it goes', async ({ page }) => {
+    await page.addInitScript(() => {
+      const count = (n: number) => { document.documentElement.dataset.listeners = String(Number(document.documentElement.dataset.listeners ?? 0) + n); };
+      const { addEventListener, removeEventListener } = MediaQueryList.prototype;
+      MediaQueryList.prototype.addEventListener = function (...args: unknown[]) { if (this.media === '(max-width: 1099px)') count(1); return addEventListener.apply(this, args as never); };
+      MediaQueryList.prototype.removeEventListener = function (...args: unknown[]) { if (this.media === '(max-width: 1099px)') count(-1); return removeEventListener.apply(this, args as never); };
+    });
+    await mount(page, 'SidebarResizer');
+    await expect(page.locator('html')).toHaveAttribute('data-listeners', '1');
+    await rerender(page, 'Kpi', { id: 'kpi-checkin', size: '1x1', me, overview: { status: 'loading' } });
+    await expect(page.locator('html')).toHaveAttribute('data-listeners', '0');
+  });
+
+  test('10-home-014: an unknown ?sort= in Analytics is no sort, whatever its name', async ({ page }) => {
+    const scope = { months: 3, from: '2026-09-13', to: '2026-12-12', currentTerm: 'fall-2026', minPeople: 10, officersLeftOut: null, events: 1, checkedIn: 0, firstCheckInOn: null, pendingMatches: 0, erasedCheckIns: 0, undatedCheckIns: 0 };
+    const talk = { id: 'talk', name: 'Talk', startsAt: '2026-10-09T01:00:00.000Z', registered: 12, attended: 0, showUp: null, firstTimers: 0, members: null, reflected: null, hosts: [] };
+    await page.route('**/api/analytics/events?*', (r) => json(r, { scope, events: [talk], showUpLine: 0.72, showUp: { events: 0, attended: 0, registered: 0, rate: null } }));
+    for (const sort of ['nonsense', 'constructor']) {
+      await mount(page, 'Analytics', { me }, `?tab=events&sort=${sort}`);
+      await expect(page.locator('.ana-sort option:checked'), sort).toHaveText('Newest first');
+    }
+  });
+
+  test('10-home-020: a failed search says so and asks no other list', async ({ page }) => {
+    const asked: string[] = [];
+    page.on('request', (r) => asked.push(new URL(r.url()).pathname));
+    await page.route('**/api/search?*', (r) => json(r, error, 404));
+    await page.route(/\/api\/(requests|events)\?/, (r) => json(r, { items: [], nextCursor: null }));
+    await mount(page, 'Search');
+    await expect.poll(() => asked).toContain('/api/me'); // it listens for the keys by now
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox').fill('robot');
+    await expect(page.getByText('Search failed. Check your connection and try again.')).toBeVisible();
+    expect(asked).toContain('/api/search');
+    expect(asked.filter((p) => p === '/api/requests' || p === '/api/events')).toEqual([]);
   });
 });

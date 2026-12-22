@@ -110,7 +110,7 @@ func TestOwnerAndSubteamChangesBumpThePermissionVersion(t *testing.T) {
 
 	priya := e.officer()
 	p0 := permOf(t, e.mustOK(e.get("/api/me", priya)))
-	e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamId": "team-design"}, owner))
+	e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"team-design"}}, owner))
 	r := e.mustOK(e.get("/api/design-requests", priya))
 	if permOf(t, r) == p0 {
 		t.Error("joining Design did not change the permission version")

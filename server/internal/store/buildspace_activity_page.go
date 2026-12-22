@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
 	"fmt"
 	"strconv"
 	"strings"
@@ -37,47 +37,11 @@ func (q *Queries) BuildspaceMentorPage(ctx context.Context, page BuildspaceActiv
 	return q.buildspace(ctx, nil, &page)
 }
 
-// Check-in completion is visible independently of a note's body visibility. Read
-// only person IDs, keeping hidden notes out of both the payload and history cursor. An entry
-// dated after today does not finish the week early, like the officers' check-in signal.
-func weeklyDoneScope(scope string, args []any, p BuildspaceActivityPage) (string, []any) {
-	args = append(append([]any{}, args...), p.WeekStart, p.Today)
-	scope += ` AND a.kind='weekly' AND a.person_id IS NOT NULL AND a.date>=? AND a.date<=?`
-	if p.PersonID != "" {
-		scope += ` AND a.person_id=?`
-		args = append(args, p.PersonID)
-	}
-	if p.MentorID != "" {
-		scope += ` AND a.project_id IN (SELECT project_id FROM buildspace_launchpad_mentors WHERE contact_id=?)`
-		args = append(args, p.MentorID)
-	}
-	return scope, args
-}
-
-func activityScope(scope string, args []any, p BuildspaceActivityPage) (string, []any) {
-	visibility, visibilityArgs := activityVisibility(p)
-	scope += visibility
-	args = append(args, visibilityArgs...)
-	if p.FilterArchived {
-		scope += ` AND a.project_id IN (SELECT id FROM buildspace_launchpad_projects WHERE archived_at IS NULL) AND (a.person_id IS NULL OR a.person_id IN (SELECT id FROM buildspace_launchpad_people WHERE archived_at IS NULL))`
-	}
-	if p.PersonID != "" {
-		scope += ` AND a.project_id=(SELECT project_id FROM buildspace_launchpad_people WHERE id=?)`
-		args = append(args, p.PersonID)
-	}
-	if p.MentorID != "" {
-		scope += ` AND a.project_id IN (SELECT m.project_id FROM buildspace_launchpad_mentors m JOIN buildspace_launchpad_projects pr ON pr.id=m.project_id JOIN buildspace_launchpad_cohorts co ON co.id=pr.cohort_id WHERE m.contact_id=? AND pr.archived_at IS NULL AND co.status='active')`
-		args = append(args, p.MentorID)
-	}
-	return scope, args
-}
-
 func activityVisibility(p BuildspaceActivityPage) (string, []any) {
 	if len(p.Visibility) == 0 {
 		return "", nil
 	}
-	raw, _ := json.Marshal(p.Visibility)
-	return ` AND a.visibility IN (SELECT value FROM json_each(?))`, []any{string(raw)}
+	return ` AND a.visibility IN (SELECT value FROM json_each(?))`, []any{jsonList(p.Visibility)}
 }
 
 // lastActivityFromRows avoids another query when the response already contains
@@ -115,16 +79,11 @@ func lastActivityFromRows(b *Buildspace) {
 // lastActivityDates uses the existing single-column indexes without SQLite's
 // temporary composite GROUP BY table. Mentor cards do not need person maxima.
 func (q *Queries) lastActivityDates(ctx context.Context, scope string, args []any, p BuildspaceActivityPage, b *Buildspace) error {
-	rows, err := q.query(ctx, `SELECT a.project_id,max(a.date),max(CASE WHEN a.person_id IS NULL THEN a.date END) FROM buildspace_launchpad_activity a`+scope+` GROUP BY a.project_id`, args...)
-	if err != nil {
-		return err
-	}
 	projectWide := map[string]string{}
-	for rows.Next() {
+	if err := iter(q.query(ctx, `SELECT a.project_id,max(a.date),max(CASE WHEN a.person_id IS NULL THEN a.date END) FROM buildspace_launchpad_activity a`+scope+` GROUP BY a.project_id`, args...)).each(func(rows *sql.Rows) error {
 		var projectID, date string
 		var wide *string
 		if err := rows.Scan(&projectID, &date, &wide); err != nil {
-			rows.Close()
 			return err
 		}
 		for i := range b.Projects {
@@ -136,12 +95,10 @@ func (q *Queries) lastActivityDates(ctx context.Context, scope string, args []an
 		if wide != nil {
 			projectWide[projectID] = *wide
 		}
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+		return nil
+	}); err != nil {
 		return err
 	}
-	rows.Close()
 	for i := range b.People {
 		if date := projectWide[b.People[i].ProjectID]; date != "" {
 			b.People[i].LastActivityDate = &date
@@ -150,12 +107,7 @@ func (q *Queries) lastActivityDates(ctx context.Context, scope string, args []an
 	if p.MentorID != "" {
 		return nil
 	}
-	rows, err = q.query(ctx, `SELECT a.person_id,max(a.date) FROM buildspace_launchpad_activity a`+scope+` AND a.person_id IS NOT NULL GROUP BY a.person_id`, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	return iter(q.query(ctx, `SELECT a.person_id,max(a.date) FROM buildspace_launchpad_activity a`+scope+` AND a.person_id IS NOT NULL GROUP BY a.person_id`, args...)).each(func(rows *sql.Rows) error {
 		var personID, date string
 		if err := rows.Scan(&personID, &date); err != nil {
 			return err
@@ -169,8 +121,8 @@ func (q *Queries) lastActivityDates(ctx context.Context, scope string, args []an
 				break
 			}
 		}
-	}
-	return rows.Err()
+		return nil
+	})
 }
 
 func (q *Queries) activityPageWhere(ctx context.Context, scope string, args []any, weeklyScope string, weeklyArgs []any, p BuildspaceActivityPage) ([]BuildspaceActivity, *string, map[string]bool, error) {
@@ -190,55 +142,49 @@ func (q *Queries) activityPageWhere(ctx context.Context, scope string, args []an
 		cursorWhere = ` AND (a.date<? OR (a.date=? AND a.created_at<?) OR (a.date=? AND a.created_at=? AND a.id>?))`
 		historyArgs = append(historyArgs, parts[0], parts[0], at, parts[0], at, parts[2])
 	}
-	from := ` FROM buildspace_launchpad_activity a LEFT JOIN purchase_requests p ON p.id=a.purchase_id LEFT JOIN buildspace_launchpad_accounts acc ON acc.id=a.author_account_id`
 	liveArgs := append(append([]any{}, args...), p.WeekStart, p.WeekDue)
-	liveQuery := `SELECT ` + buildspaceActivityCols + `,0` + from + scope + ` AND ` + live
-	historyQuery := `SELECT ` + buildspaceActivityCols + `,1` + from + scope + ` AND NOT ` + live + cursorWhere + ` ORDER BY a.date DESC,a.created_at DESC,a.id LIMIT 201`
+	liveQuery := `SELECT ` + buildspaceActivityCols + `,0` + buildspaceActivityFrom + scope + ` AND ` + live
+	historyQuery := `SELECT ` + buildspaceActivityCols + `,1` + buildspaceActivityFrom + scope + ` AND NOT ` + live + cursorWhere + ` ORDER BY a.date DESC,a.created_at DESC,a.id LIMIT 201`
 	query := `SELECT * FROM (` + liveQuery + `) live UNION ALL SELECT * FROM (` + historyQuery + `) history`
 	queryArgs := append(liveArgs, historyArgs...)
 	var done map[string]bool
 	if len(p.Visibility) > 0 {
 		// Weekly completion is independent of note visibility. Return only person IDs
-		// in the same round trip, never the hidden note bodies.
-		weeklyScope, weeklyArgs = weeklyDoneScope(weeklyScope, weeklyArgs, p)
+		// in the same round trip, never the hidden note bodies. An entry dated after today
+		// does not finish the week early, like the officers' check-in signal.
+		weeklyScope += ` AND a.kind='weekly' AND a.person_id IS NOT NULL AND a.date>=? AND a.date<=?`
 		query += ` UNION ALL SELECT a.person_id,'',a.person_id,NULL,'weekly','','','',NULL,'','',0,NULL,NULL,NULL,'officers',NULL,NULL,2 FROM buildspace_launchpad_activity a` + weeklyScope
-		queryArgs = append(queryArgs, weeklyArgs...)
+		queryArgs = append(append(queryArgs, weeklyArgs...), p.WeekStart, p.Today)
 		done = map[string]bool{}
 	}
 	query += ` ORDER BY date DESC,created_at DESC,id`
-	rows, err := q.query(ctx, query, queryArgs...)
-	if err != nil {
-		return nil, nil, nil, err
-	}
 	activities := []BuildspaceActivity{}
 	historyRows := 0
 	var next *string
 	var last string
-	for rows.Next() {
+	err := iter(q.query(ctx, query, queryArgs...)).each(func(rows *sql.Rows) error {
 		var a BuildspaceActivity
 		var rowKind int
 		if err := rows.Scan(&a.ID, &a.ProjectID, &a.PersonID, &a.MentorID, &a.Kind, &a.Date, &a.Body, &a.Status, &a.PurchaseID, &a.Source, &a.ExternalID, &a.CreatedAt, &a.PurchaseTitle, &a.PurchaseStatus, &a.PurchaseNeededBy, &a.Visibility, &a.AuthorAccountID, &a.AuthorName, &rowKind); err != nil {
-			rows.Close()
-			return nil, nil, nil, err
+			return err
 		}
 		if rowKind == 2 {
 			done[a.ID] = true
-			continue
+			return nil
 		}
 		if rowKind == 1 {
 			historyRows++
 			if historyRows > 200 {
 				next = &last
-				continue
+				return nil
 			}
 			if historyRows == 200 {
 				last = fmt.Sprintf("%s|%d|%s", a.Date, a.CreatedAt, a.ID)
 			}
 		}
 		activities = append(activities, a)
-	}
-	err = rows.Err()
-	rows.Close()
+		return nil
+	})
 	if err != nil {
 		return nil, nil, nil, err
 	}

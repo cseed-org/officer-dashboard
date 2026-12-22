@@ -38,7 +38,7 @@ func WriteSecret(path string, value []byte, ids IDs, o Owner, rotate bool) (Kind
 	case err == nil && !rotate:
 		return Exists, nil
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		return "", fmt.Errorf("%s: %w", path, pathless(err))
+		return "", fmt.Errorf("%s: %w", path, Pathless(err))
 	}
 	p := &Plan{owner: o}
 	s := step{kind: stepSecret, path: path, data: value, create: err != nil, mode: SecretMode, ids: ids}
@@ -80,7 +80,7 @@ func (pl *Planner) Secret(s Secret) {
 	}
 	info, err := os.Lstat(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		pl.fail(fmt.Errorf("%s: %w", s.Path, pathless(err)))
+		pl.fail(fmt.Errorf("%s: %w", s.Path, Pathless(err)))
 		return
 	}
 	if err != nil {
@@ -123,7 +123,7 @@ func (pl *Planner) Dir(rel string, mode os.FileMode, ids IDs) {
 		return
 	}
 	if err != nil {
-		pl.fail(fmt.Errorf("%s: %w", rel, pathless(err)))
+		pl.fail(fmt.Errorf("%s: %w", rel, Pathless(err)))
 		return
 	}
 	if info.Mode()&fs.ModeSymlink != 0 {
@@ -142,7 +142,7 @@ func (pl *Planner) Dir(rel string, mode os.FileMode, ids IDs) {
 func (pl *Planner) existing(rel, path string, info os.FileInfo, mode os.FileMode, ids IDs, what string) {
 	got, err := pl.plan.owner.Owner(path)
 	if err != nil {
-		pl.fail(fmt.Errorf("%s: cannot read its owner: %w", rel, pathless(err)))
+		pl.fail(fmt.Errorf("%s: cannot read its owner: %w", rel, Pathless(err)))
 		return
 	}
 	if info.Mode().Perm() == mode && got == ids {

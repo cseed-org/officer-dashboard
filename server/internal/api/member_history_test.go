@@ -247,7 +247,7 @@ func TestMemberDeleteGivesSharedAddressesBack(t *testing.T) {
 	his := e.lumaEvent(10, "gst-1,Ben Ferrow,both@mail.example,approved,2026-10-11T02:00:00Z\n")
 	e.survey(his, "both@mail.example,2026-10-11T05:00:00Z\n")
 	hers := e.lumaEvent(11, "gst-2,Zelda Quillfeather,both@mail.example,approved,2026-10-12T02:00:00Z\n")
-	unnamed := e.lumaEvent(12, "gst-3,,both@mail.example,approved,\n")
+	e.lumaEvent(12, "gst-3,,both@mail.example,approved,\n")
 	// One event with a registration of each, combined under her.
 	mixed := e.lumaEvent(13, "gst-4,Ben Ferrow,both@mail.example,approved,\ngst-5,Zelda Quillfeather,zelda@uw.example,approved,2026-10-14T02:00:00Z\n")
 	if got := e.history("m-zelda"); got != "Evening 10:11 Evening 11:11 Evening 12:10 Evening 13:11" {
@@ -272,7 +272,6 @@ func TestMemberDeleteGivesSharedAddressesBack(t *testing.T) {
 	if len(r.list("attendanceKept")) != 1 || r.str("attendanceKept", 0, "reason") != "in_use" || r.num("attendanceKept", 0, "rows") != 4 {
 		t.Errorf("not said: %s", r.Raw)
 	}
-	_ = unnamed
 }
 
 // A guest who gave her address up to Ben on Luma stays Ben's: only her address goes from his row.

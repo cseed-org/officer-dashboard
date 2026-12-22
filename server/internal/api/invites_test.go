@@ -5,28 +5,7 @@ import (
 	"testing"
 )
 
-// Nobody without leadership adds themself to a team that handles design requests, by any
-// route: a director's own officer drawer (subteamIds or the old single subteamId) refuses
-// it like their own profile does. Another director may add them; leadership adds itself.
-func TestDirectorCannotAddThemselfToADesignTeam(t *testing.T) {
-	e := newEnv(t)
-	d, lead := e.director(), e.as("user-leadership")
-	expectStatus(t, "director adds a design team to themself", e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-design"}}, d), 403)
-	expectStatus(t, "director moves themself to a design team by the old subteamId", e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamId": "team-design"}, d), 403)
-	if n := e.scalar(`SELECT count(*) FROM officer_subteams WHERE user_id='user-director' AND subteam_id='team-design'`); n != int64(0) {
-		t.Fatalf("the director is on the design team: %v", n)
-	}
-	// An ordinary team of their own is theirs to change, as before.
-	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-build", "team-coordination"}}, d))
-	// Leadership adds itself, and the director once someone else put them there may keep it.
-	e.mustOK(e.do("PATCH", "/api/officers/user-leadership", map[string]any{"subteamIds": []string{"team-operations", "team-design"}}, lead))
-	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-design", "team-coordination"}}, lead))
-	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-design", "team-coordination"}, "title": "Director"}, d))
-	// Another director adds a third person to the design team.
-	e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"team-events", "team-design"}}, d))
-}
-
-// The invite editor checks the same rule against the actor and the invite's account. Over
+// The invite editor checks the design team rule against the actor and the invite's account. Over
 // HTTP the onboarding gate already stops a person editing their own unfinished invite, so
 // this builds the state the gate does not cover: a director whose latest invite finished
 // setup and who still has an older, unfinished accepted invite on their account.

@@ -4,7 +4,7 @@ import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { usageHue } from '../../../lib/colors';
 import { dollarsToCents, fmtDate, formatCents, FUND_KIND_LABEL, pct, plural, RESTRICTION_LABEL } from '../../../lib/format';
-import { setParams } from '../../../lib/nav';
+import { plainClick, setParams } from '../../../lib/nav';
 import { href } from '../../../lib/routes';
 import { DrawerBody, DrawerFoot, useDrawerForm } from '../../components/Drawer';
 import { Icon } from '../../components/Icon';
@@ -130,7 +130,7 @@ export function Budgets({ query, canApprove, lookups, tick }: { query: Q; canApp
                 class="btn btn--small"
                 href={href.finance('budgets', { edit: 'budget' })}
                 onClick={(e) => {
-                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  if (!plainClick(e)) return;
                   e.preventDefault();
                   setParams({ edit: 'budget', id: null, new: null, eventId: null });
                 }}
@@ -167,7 +167,7 @@ export function Budgets({ query, canApprove, lookups, tick }: { query: Q; canApp
 
 /** Keep the year and fund that are chosen here. */
 function openReport(e: MouseEvent, report: string) {
-  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (!plainClick(e)) return;
   e.preventDefault();
   setParams({ tab: 'reports', report });
 }

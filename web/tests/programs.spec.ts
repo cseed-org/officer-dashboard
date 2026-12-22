@@ -177,16 +177,21 @@ test('programs: a failed session write shows its error inside the drawer', async
 
 // Tracks can't be deleted, so each viewport reuses one fixed track: the first run on a database
 // adds it through the form; later runs check that a duplicate key is refused in the dialog.
-test('programs: the coordinator adds a track', async ({ page }, info) => {
+test('programs: the coordinator adds a track and edits its name and colour', async ({ page }, info) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
   const key = `e2e-track-${info.project.name}`;
   const trackName = `E2E track ${info.project.name}`;
-  const exists = (await page.request.get('/api/program-tracks').then((r) => r.json())).tracks.some((t: { key: string }) => t.key === key);
+  const exists = (await page.request.get('/api/program-tracks').then((r) => r.json())).tracks.find((t: { key: string }) => t.key === key);
+  // As a run that stopped halfway may have left it.
+  if (exists) expect((await page.request.patch(`/api/program-tracks/${exists.id}`, { data: { name: trackName, hue: 'teal' } })).status()).toBe(200);
   await page.goto('/buildspace-launchpad?tab=programs');
   await settle(page);
   await page.locator('[data-manage-tracks]').click();
   const dialog = openDialog(page);
+  // A save's answer goes into the list: nothing is loaded again.
+  const reads: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'GET' && r.url().endsWith('/api/program-tracks')) reads.push(r.url()); });
   await dialog.getByLabel('New track name').fill(trackName);
   await dialog.getByLabel('Key').fill(key);
   await dialog.getByLabel('Colour').selectOption('teal');
@@ -202,8 +207,175 @@ test('programs: the coordinator adds a track', async ({ page }, info) => {
     errors.length = 0; // the refused POST is the expected failure here
   }
   await expect(dialog.locator('.pg-tracks li', { hasText: key })).toHaveCount(1);
-  await expect(page.getByLabel('Filter by track').locator('option').filter({ hasText: new RegExp(`^${trackName}$`) })).toHaveCount(1);
+  const option = (name: string) => page.getByLabel('Filter by track').locator('option').filter({ hasText: new RegExp(`^${name}$`) });
+  await expect(option(trackName)).toHaveCount(1);
+
+  const row = dialog.locator('.pg-tracks li', { hasText: key });
+  const form = row.locator('[data-edit-track]');
+  const editButton = row.getByRole('button', { name: /^Edit the .* track$/ });
+  const edit = async () => {
+    await editButton.click();
+    await expect(form.getByLabel('Track name')).toBeFocused();
+  };
+  const save = async (name: string, hue: string) => {
+    await form.getByLabel('Track name').fill(name);
+    await form.getByLabel('Colour').selectOption(hue);
+    await form.getByRole('button', { name: 'Save track' }).click();
+    await expect(dialog.getByRole('status').filter({ hasText: `${name} saved.` })).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await expect(editButton).toBeFocused();
+  };
+  await edit();
+  await expect(form.getByLabel('Track name')).toHaveValue(trackName);
+  await expect(form.getByLabel('Colour')).toHaveValue('teal');
+  expect(await overflow(page)).toEqual([]);
+  for (const theme of THEMES) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await info.attach(`track-edit-${info.project.name}-${theme}`, { body: await page.screenshot(), contentType: 'image/png' });
+  }
+  await save(`${trackName} renamed`, 'coral');
+  await expect(row.locator('[data-hue="coral"]')).toHaveText(`${trackName} renamed`);
+  await expect(option(`${trackName} renamed`)).toHaveCount(1);
+
+  // Another officer renames it while the form is open: a change of only the colour keeps their name.
+  await edit();
+  const { id } = (await page.request.get('/api/program-tracks').then((r) => r.json())).tracks.find((t: { key: string }) => t.key === key);
+  const theirs = `${trackName} by someone else`;
+  expect((await page.request.patch(`/api/program-tracks/${id}`, { data: { name: theirs } })).status()).toBe(200);
+  await form.getByLabel('Colour').selectOption('violet');
+  await form.getByRole('button', { name: 'Save track' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: `${theirs} saved.` })).toBeVisible();
+  await expect(row.locator('[data-hue="violet"]')).toHaveText(theirs);
+  await edit();
+  await save(trackName, 'teal'); // as it was, for the next run
+  await expect(option(trackName)).toHaveCount(1);
+  const names = (await page.request.get('/api/program-tracks').then((r) => r.json())).tracks.map((t: { name: string }) => t.name);
+  await expect(dialog.locator('.pg-tracks .people-chip')).toHaveText(names);
+  expect(reads).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test('programs: an unsaved track edit asks before it is lost', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await page.goto('/buildspace-launchpad?tab=programs');
+  await settle(page);
+  await page.locator('[data-manage-tracks]').click();
+  const dialog = page.locator('dialog#track-manager');
+  const edits = dialog.getByRole('button', { name: /^Edit the .* track$/ });
+  await expect(edits.first()).toBeVisible();
+  const count = await edits.count();
+  await edits.first().click();
+  await expect(edits).toHaveCount(count - 1);
+  for (const other of await edits.all()) await expect(other).toBeDisabled();
+  const name = dialog.getByLabel('Track name', { exact: true });
+  await name.fill('Typed, not saved');
+  const ask = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  await page.keyboard.press('Escape');
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(name).toHaveValue('Typed, not saved');
+  await dialog.locator('[data-edit-track]').getByRole('button', { name: 'Cancel' }).click();
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(name).toHaveCount(0);
+  await expect(edits.first()).toBeFocused();
+});
+
+test('programs: a track list that loads late leaves an open track edit as it is', async ({ page }, info) => {
+  await devLogin(page, 'coordinator');
+  const name = `E2E late tracks ${info.project.name} ${Date.now().toString(36)}`;
+  try {
+    const { program } = await page.request
+      .post('/api/programs', { data: { trackId: 'buildspace', name, weekday, startTime: '18:00', durationMin: 60, startsOn: day(0), endsOn: day(30) } })
+      .then((r) => r.json());
+    const { tracks } = await page.request.get('/api/program-tracks').then((r) => r.json());
+    const track = tracks.find((t: { id: string }) => t.id === 'buildspace');
+    const [theirs, mine] = ['coral', 'violet', 'teal'].filter((h) => h !== track.hue);
+    await page.goto(`/buildspace-launchpad?tab=programs&program=${program.id}`);
+    await settle(page);
+    // Deleting the program loads the tracks again; the answer waits, and brings a colleague's colour.
+    let answer = () => {};
+    const held = new Promise<void>((r) => { answer = r; });
+    await page.route('**/api/program-tracks', async (route) => {
+      await held;
+      await route.fulfill({ json: { tracks: tracks.map((t: { id: string }) => (t.id === track.id ? { ...t, hue: theirs } : t)) } });
+    });
+    let sent: unknown;
+    await page.route(`**/api/program-tracks/${track.id}`, (route) => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ json: { track: { ...track, hue: mine } } });
+    });
+    await openDialog(page).locator('[data-delete-program]').click();
+    await openDialog(page).locator('[data-confirm-delete-program]').click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await page.locator('[data-manage-tracks]').click();
+    const row = page.locator('dialog#track-manager .pg-tracks li').filter({ has: page.locator('.people-chip', { hasText: track.name }) });
+    await row.getByRole('button', { name: `Edit the ${track.name} track` }).click();
+    await row.getByLabel('Colour').selectOption(mine!);
+    answer();
+    await expect(row.locator('.people-chip')).toHaveAttribute('data-hue', theirs!);
+    await expect(row.getByLabel('Colour')).toHaveValue(mine!);
+    await row.getByRole('button', { name: 'Save track' }).click();
+    await expect(row.locator('.people-chip')).toHaveAttribute('data-hue', mine!);
+    expect(sent).toEqual({ hue: mine });
+  } finally {
+    await dropPrograms(page, new RegExp(`^${name}$`));
+  }
+});
+
+test('programs: a track list that fails to load again keeps an open track edit', async ({ page }, info) => {
+  await devLogin(page, 'coordinator');
+  const name = `E2E failed tracks ${info.project.name} ${Date.now().toString(36)}`;
+  try {
+    const { program } = await page.request
+      .post('/api/programs', { data: { trackId: 'buildspace', name, weekday, startTime: '18:00', durationMin: 60, startsOn: day(0), endsOn: day(30) } })
+      .then((r) => r.json());
+    const { tracks } = await page.request.get('/api/program-tracks').then((r) => r.json());
+    const track = tracks.find((t: { id: string }) => t.id === 'buildspace');
+    await page.goto(`/buildspace-launchpad?tab=programs&program=${program.id}`);
+    await settle(page);
+    // Deleting the program loads the tracks again; the refusal waits until the edit is open.
+    let answer = () => {};
+    let held = new Promise<void>((r) => { answer = r; });
+    let out = true;
+    let reads = 0;
+    await page.route('**/api/program-tracks', async (route) => {
+      reads++;
+      await held;
+      if (out) return route.fulfill({ status: 503, json: { error: { code: 'internal', message: 'Tracks are out.' } } });
+      await route.fulfill({ json: { tracks: tracks.map((t: { id: string }) => (t.id === track.id ? { ...t, name: 'As the server has it' } : t)) } });
+    });
+    await page.route(`**/api/program-tracks/${track.id}`, (route) => route.fulfill({ json: { track: { ...track, ...route.request().postDataJSON() } } }));
+    await openDialog(page).locator('[data-delete-program]').click();
+    await openDialog(page).locator('[data-confirm-delete-program]').click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await page.locator('[data-manage-tracks]').click();
+    const dialog = page.locator('dialog#track-manager');
+    await dialog.getByRole('button', { name: `Edit the ${track.name} track` }).click();
+    await dialog.getByLabel('Track name', { exact: true }).fill('Typed, not saved');
+    answer();
+    const failed = page.getByText('Tracks are out.');
+    await expect(failed).toBeVisible();
+    await expect(dialog.getByLabel('Track name', { exact: true })).toHaveValue('Typed, not saved');
+    // Saved, it shows in the list, which loads again and is said to be old again when that fails.
+    await dialog.getByRole('button', { name: 'Save track' }).click();
+    await expect(dialog.locator('.people-chip', { hasText: 'Typed, not saved' })).toBeVisible();
+    await expect(failed).toBeVisible();
+    await expect.poll(() => reads).toBe(2);
+    // A save while the list loads again doesn't drop that load.
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    out = false;
+    held = new Promise<void>((r) => { answer = r; });
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.locator('[data-manage-tracks]').click();
+    await dialog.getByRole('button', { name: 'Edit the Typed, not saved track' }).click();
+    await dialog.getByLabel('Track name', { exact: true }).fill('Typed again');
+    await dialog.getByRole('button', { name: 'Save track' }).click();
+    await expect(dialog.locator('.people-chip', { hasText: 'Typed again' })).toBeVisible();
+    answer();
+    await expect(dialog.locator('.people-chip', { hasText: 'As the server has it' })).toBeVisible();
+    await expect(failed).toHaveCount(0);
+  } finally {
+    await dropPrograms(page, new RegExp(`^${name}$`));
+  }
 });
 
 test.describe('programs review screenshots', () => {

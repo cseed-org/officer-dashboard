@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MIME_TYPES } from '../../core/constants';
 import type { PurchaseRequestDetail } from '../../lib/contracts';
 import type { PurchaseStatus } from '../../lib/domain';
@@ -58,7 +58,6 @@ export default function RequestDetail({
   onDeleted?: () => void;
 }) {
   const state = useApi('requestDetail', { params: { id } });
-  const whyLive = usePresence(`request:${id}`, 'justification');
   const created = flash.created ?? null;
   const uploadFailed = flash.uploadFailed ?? 0;
   const [notice, setNotice] = useState<{ text: string; n: number } | null>(null);
@@ -170,7 +169,7 @@ export default function RequestDetail({
         <h3 class="tidy-h" id="why-h">
           Justification
         </h3>
-        <RichTextView value={r.justification} presence={whyLive} />
+        <RichTextView value={r.justification} />
       </section>
 
       <Attachments r={r} authorized={canApprove || meId === r.requester.id} onSaving={(files) => setSaving((s) => ({ ...s, files }))} onUploaded={(added) => state.set((current) => ({ request: { ...current.request, attachments: [...current.request.attachments, ...added.filter((a) => !current.request.attachments.some((old) => old.id === a.id))] } }))} />
@@ -216,7 +215,7 @@ function NeededBy({ r, onSaved, onTyped, onSaving }: { r: PurchaseRequestDetail;
   useTell(busy, onSaving);
   useSeen('rq-needed-edit-error', error);
   useFieldBack('rq-needed-edit', !!error && !busy);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (editing) input.current?.focus();
   }, [editing]);
   if (!editing)
@@ -640,7 +639,7 @@ function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseReque
     const problems: string[] = [];
     for (const [i, file] of Array.from(list).entries()) {
       if (!(ATTACHMENT_MIME_TYPES as readonly string[]).includes(file.type)) {
-        problems.push(`${file.name}: use PDF, PNG, JPEG, HEIC or WebP`);
+        problems.push(`${file.name}: use PDF, PNG, JPEG, WebP or HEIC`);
         continue;
       }
       if (file.size > ATTACHMENT_MAX_BYTES) {

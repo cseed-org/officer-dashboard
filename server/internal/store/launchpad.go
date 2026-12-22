@@ -81,9 +81,7 @@ func (q *Queries) LaunchpadCohort(ctx context.Context, id string) (LaunchpadCoho
 }
 
 func (q *Queries) LaunchpadCohortNameTaken(ctx context.Context, name, exceptID string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM buildspace_launchpad_cohorts WHERE lower(name)=lower(?) AND id<>?`, name, exceptID).Scan(&n)
-	return n > 0, err
+	return q.exists(ctx, `buildspace_launchpad_cohorts WHERE lower(name)=lower(?) AND id<>?`, name, exceptID)
 }
 
 func (q *Queries) SaveLaunchpadCohort(ctx context.Context, c LaunchpadCohort) error {

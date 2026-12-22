@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -18,6 +19,11 @@ import (
 )
 
 const redirect = "https://officers.example.org/auth/callback"
+
+func rateLimited(err error) bool {
+	var e *discord.Error
+	return errors.As(err, &e) && e.Status == http.StatusTooManyRequests
+}
 
 func client(t *testing.T, f *discordfake.Server) (*discord.Client, *[]time.Duration) {
 	var waits []time.Duration
@@ -88,12 +94,12 @@ func TestRateLimitIsWaitedOutOrReported(t *testing.T) {
 	// A wait longer than the client will sit through is reported, with the wait.
 	f.RateLimit, f.RetryAfter = 1, 600
 	err := c.CheckClient(context.Background(), f.ClientID, discord.Secret(f.ClientSecret))
-	if !discord.IsRateLimited(err) || !strings.Contains(err.Error(), "600") {
+	if !rateLimited(err) || !strings.Contains(err.Error(), "600") {
 		t.Errorf("long 429: %v", err)
 	}
 	// So is a 429 that does not go away.
 	f.RateLimit, f.RetryAfter = 10, 1
-	if err := c.CheckClient(context.Background(), f.ClientID, discord.Secret(f.ClientSecret)); !discord.IsRateLimited(err) {
+	if err := c.CheckClient(context.Background(), f.ClientID, discord.Secret(f.ClientSecret)); !rateLimited(err) {
 		t.Errorf("persistent 429: %v", err)
 	}
 }

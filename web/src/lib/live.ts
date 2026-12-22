@@ -73,7 +73,7 @@ export interface Saved {
 
 type Wire = { record?: string; conn?: string; user?: LiveUser; field?: string; editing?: boolean; text?: string; saved?: boolean };
 
-export const TYPING_MS = 300;
+const TYPING_MS = 300;
 const HEARTBEAT_GRACE = 70_000;
 const POST_TIMEOUT = 5_000;
 const IDLE_CLOSE = 10_000;
@@ -203,7 +203,8 @@ class LiveClient {
       this.ownSaves.set(key, { text, at });
       return this.notify(record);
     }
-    this.saves.set(key, { user, text: text ?? '', at });
+    // A question an editor has open, or left open when it closed, holds for this read too.
+    this.saves.set(key, { user, text: text ?? '', at, asks: this.saves.get(key)?.asks });
     this.ownSaves.delete(key);
     this.notify(record);
   }
@@ -344,7 +345,7 @@ class LiveClient {
   }
 
   connect(now: boolean) {
-    if (this.disabled || this.ctl || typeof fetch === 'undefined') return;
+    if (this.disabled || this.ctl || !this.records.size || typeof fetch === 'undefined') return;
     if (now && this.retryTimer) clearTimeout(this.retryTimer), (this.retryTimer = null);
     const ctl = (this.ctl = new AbortController());
     this.lastSeen = Date.now();

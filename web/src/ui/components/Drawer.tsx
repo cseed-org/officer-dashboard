@@ -4,13 +4,14 @@ import { TimezonePendingNotice } from './TimezonePendingNotice';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from './Icon';
 import { LeaveQuestion } from './LeaveQuestion';
-import { holdHistory, navigate, useSearch } from '../../lib/nav';
+import { copyText } from '../../lib/clipboard';
+import { holdHistory, navigate, plainClick, useSearch } from '../../lib/nav';
 import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../../lib/records';
 import { useUnsavedEdits } from '../../lib/unsaved';
 
 /** Side panels: drag or arrow-key width, from 380px to 85% of the window. Past that a record opens as a page. */
-export const DRAWER_MIN = 380;
-export const DRAWER_MAX = 0.85;
+const DRAWER_MIN = 380;
+const DRAWER_MAX = 0.85;
 const widthKey = (id: string) => `cseed-drawer-w:${id}`;
 const maxWidth = () => Math.round(innerWidth * DRAWER_MAX);
 const clampWidth = (w: number) => Math.max(DRAWER_MIN, Math.min(maxWidth(), Math.round(w)));
@@ -145,11 +146,11 @@ export function DrawerPageButtons() {
     );
   }
   const copy = () => {
-    const done = () => {
+    void copyText(new URL(c.href, location.origin).href).then((ok) => {
+      if (!ok) return;
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
-    };
-    navigator.clipboard?.writeText(new URL(c.href, location.origin).href).then(done, () => {});
+    });
   };
   return (
     <>
@@ -359,7 +360,8 @@ export function Drawer({
   useEffect(() => {
     if (!open || !held) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') e.preventDefault();
+      // This listener outlives the save by a moment: the cleanup waits for a paint.
+      if (saving.current && e.key === 'Escape') e.preventDefault();
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
@@ -387,18 +389,21 @@ export function Drawer({
     addEventListener('resize', measure);
     return () => removeEventListener('resize', measure);
   }, [open, resizable]);
-  useEffect(() => setWidth(resizable ? savedWidth(id) : null), [id, resizable]);
+  // Before the effect that opens it, which measures the width.
+  useLayoutEffect(() => setWidth(resizable ? savedWidth(id) : null), [id, resizable]);
   const commitWidth = (w: number | null) => {
     setWidth(w);
     saveWidth(id, w);
     measure();
   };
 
-  useEffect(() => {
+  // With the content, not a paint later: opened again while it fades out, the new content already takes typing.
+  useLayoutEffect(() => {
     const d = ref.current;
     if (!d) return;
     const html = document.documentElement;
-    const focusTitle = () => requestAnimationFrame(() => d.querySelector<HTMLElement>(`#${id}-title`)?.focus());
+    // At once: a frame later it would take the focus from a field already in use.
+    const focusTitle = () => d.querySelector<HTMLElement>(`#${id}-title`)?.focus();
     const modal = d.matches(':modal');
     if (open && !page && !modal) {
       if (d.open) {
@@ -496,7 +501,7 @@ export function Drawer({
           href={back()}
           data-record-back
           onClick={(e) => {
-            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            if (!plainClick(e)) return;
             e.preventDefault();
             navigate(back());
           }}

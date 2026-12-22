@@ -3,10 +3,12 @@
  * The server is the authority (DesignRequestDetail.permissions); the board menus use
  * designMoveTargets so a card offers the same moves before its detail is loaded.
  */
+import { shortDay } from './calendar';
 import type { Hue } from './colors';
 import type { DesignIndicator, DesignRequestItem, DesignRequestsListResponse, DesignStage, DesignType, DesignUpcomingEvent } from './contracts';
 import { DESIGN_STAGES } from './contracts';
-import { plural, todayPacific } from './format';
+import { daysUntil } from './deadline';
+import { firstName, plural, todayPacific } from './format';
 
 export const STAGE_LABEL: Record<DesignStage, string> = {
   new: 'New',
@@ -43,16 +45,7 @@ export const TYPE_HUE: Record<DesignType, Hue> = {
   other: 'green',
 };
 
-const dayMs = 86_400_000;
-const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const longDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-
-export const fmtDue = (d: string) => shortDate.format(new Date(`${d}T00:00:00Z`));
-export const fmtDueLong = (d: string) => longDate.format(new Date(`${d}T00:00:00Z`));
-
-export type DueState = 'overdue' | 'soon' | 'ok' | 'none';
-
-const daysUntil = (date: string, today: string) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / dayMs);
+type DueState = 'overdue' | 'soon' | 'ok' | 'none';
 
 /** Overdue or due within three days (selected-zone dates), unless already delivered. */
 export function dueState(item: Pick<DesignRequestItem, 'dueDate' | 'stage'>, today = todayPacific()): DueState {
@@ -64,8 +57,8 @@ export function dueState(item: Pick<DesignRequestItem, 'dueDate' | 'stage'>, tod
   return 'ok';
 }
 
-/** "Nov 1, overdue", "Nov 4, in 2 days", "Nov 20", "No date"; with `fmtDueLong`, the year too. */
-export function dueText(item: Pick<DesignRequestItem, 'dueDate' | 'stage'>, today = todayPacific(), fmt: (d: string) => string = fmtDue): string {
+/** "Nov 1, overdue", "Nov 4, in 2 days", "Nov 20", "No date"; with `fmtDate`, the year too. */
+export function dueText(item: Pick<DesignRequestItem, 'dueDate' | 'stage'>, today = todayPacific(), fmt: (d: string) => string = shortDay): string {
   if (!item.dueDate) return 'No date';
   const s = dueState(item, today);
   const days = daysUntil(item.dueDate, today);
@@ -88,7 +81,8 @@ export function designMoveTargets(item: DesignRequestItem, viewer: { id: string;
   return DESIGN_STAGES.filter((s) => s !== item.stage && (s !== 'delivered' || viewer.isLeadership));
 }
 
-export const firstName = (name: string) => name.split(/\s+/)[0] ?? name;
+/** Asks an owner before they deliver without the requester's approval. */
+export const confirmDelivery = () => confirm('Deliver without the requester’s approval? This owner override will be recorded in the audit log.');
 
 /** The rail's design indicator, written out (the dot is never the only signal). */
 export const INDICATOR_LABEL: Record<DesignIndicator, string> = {
@@ -195,7 +189,7 @@ export const DESIGN_LANES = ['todo', 'doing', 'review', 'done'] as const;
 export type DesignLane = (typeof DESIGN_LANES)[number];
 export const LANE_LABEL: Record<DesignLane, string> = { todo: 'To do', doing: 'Doing', review: 'Review', done: 'Done' };
 /** The stages a lane holds, in the order a drop prefers them (To do takes Accepted before New). */
-export const LANE_STAGES: Record<DesignLane, DesignStage[]> = {
+const LANE_STAGES: Record<DesignLane, DesignStage[]> = {
   todo: ['accepted', 'new'],
   doing: ['in-progress'],
   review: ['in-review'],
@@ -222,14 +216,13 @@ export function laneRefusal(lane: DesignLane, viewer: Viewer): string {
 /** "Needs approval": a new request the design team has not accepted yet. */
 export const needsApproval = (i: Pick<DesignRequestItem, 'stage'>) => i.stage === 'new';
 
+/** Overdue, or due within seven days. */
+export const dueThisWeek = (i: Pick<DesignRequestItem, 'dueDate'>, today: string) => !!i.dueDate && daysUntil(i.dueDate, today) <= 7;
+
 /** This week: open work that is overdue, due within seven days, or waiting on my approval; most urgent first. */
 export function thisWeek(items: DesignRequestItem[], meId: string, today = todayPacific(), limit = 4): DesignRequestItem[] {
-  const week = (i: DesignRequestItem) => {
-    if (!i.dueDate || i.stage === 'delivered') return false;
-    return daysUntil(i.dueDate, today) <= 7;
-  };
   const approve = (i: DesignRequestItem) => i.stage === 'in-review' && i.requester.id === meId;
-  return items.filter((i) => week(i) || approve(i)).sort(byDue).slice(0, limit);
+  return items.filter((i) => (i.stage !== 'delivered' && dueThisWeek(i, today)) || approve(i)).sort(byDue).slice(0, limit);
 }
 
 /** A lane's cards: soonest due first; Done shows what was delivered last first. */
@@ -243,7 +236,7 @@ export interface DesignLinkSet {
   /** The shared folder with exports and assets. */
   folder?: string | null;
 }
-export type DesignTool = 'figma' | 'canva' | 'file';
+type DesignTool = 'figma' | 'canva' | 'file';
 /** Figma or Canva from a link's host; anything else is a generic design file. */
 export function designTool(url: string | null | undefined): DesignTool {
   if (!url) return 'file';

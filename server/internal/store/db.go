@@ -174,9 +174,8 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	sort.Strings(names)
-	shipped, _ := json.Marshal(names)
 	var unknown string
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(group_concat(name, ', '), '') FROM (SELECT name FROM schema_migrations WHERE name NOT IN (SELECT value FROM json_each(?)) ORDER BY name)`, string(shipped)).Scan(&unknown); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(group_concat(name, ', '), '') FROM (SELECT name FROM schema_migrations WHERE name NOT IN (SELECT value FROM json_each(?)) ORDER BY name)`, jsonList(names)).Scan(&unknown); err != nil {
 		return err
 	}
 	if unknown != "" { // only a warning: going back to an older version on purpose must work
@@ -402,8 +401,21 @@ func notFound(err error) error {
 	return err
 }
 
-// Exec runs a raw statement. It exists for the seed command, which loads fixtures;
-// application code uses the typed methods.
+// jsonList is ids for json_each. A nil list becomes null, a row that no NOT IN gets past.
+func jsonList(ids []string) string {
+	raw, _ := json.Marshal(ids)
+	return string(raw)
+}
+
+// exists reports whether SELECT 1 FROM `from` finds a row.
+func (q *Queries) exists(ctx context.Context, from string, args ...any) (bool, error) {
+	var found bool
+	err := q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM `+from+`)`, args...).Scan(&found)
+	return found, err
+}
+
+// Exec runs a statement whose result nobody reads. Outside this package only the seed
+// command calls it, to load fixtures; application code uses the typed methods.
 func (q *Queries) Exec(ctx context.Context, query string, args ...any) error {
 	_, err := q.q.ExecContext(ctx, query, args...)
 	return err

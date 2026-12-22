@@ -118,7 +118,7 @@ export const slashKey = new PluginKey<SlashState>('rt-slash');
 type Meta = { move: number } | { close: true } | { pick: number };
 
 /** The "/query" just before the cursor, if any. */
-export function slashMatch(state: EditorState): { from: number; to: number; query: string } | null {
+function slashMatch(state: EditorState): { from: number; to: number; query: string } | null {
   const sel = state.selection;
   if (!sel.empty || !(sel instanceof TextSelection)) return null;
   const $c = sel.$from;

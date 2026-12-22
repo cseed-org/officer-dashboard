@@ -28,7 +28,8 @@ so it doesn't rely on colour: amber for due within 7 days, red for due today or 
   unchanged date that has since passed may stay, so you can still edit a late draft's
   other fields.
 - **Who edits.** The existing request rule applies: only the requester, only while it's a
-  draft (403 for others, 409 after submission). Clearing the date (`null`) is allowed.
+  draft (404 for a draft you can't open, 403 for others' requests you can, 409 after submission).
+  Clearing the date (`null`) is allowed.
 - **Audited.** Changes are recorded in the `request.updated` audit entry's before/after
   snapshots, like every other request field.
 
@@ -70,8 +71,8 @@ range query and the deadline sort.
   dates allowed, deadline sort and cursor paging, calendar range boundaries (exclusive end,
   single day), status filtering, draft privacy, date stability across time zones, and
   default visibility for every officer.
-- Playwright (`web/tests/purchase-deadline.spec.ts`, phone/tablet/desktop, light and dark):
-  form validation and `min`, list hints and sort, approver calendar chips and popovers, no
+- Playwright (`web/tests/purchase-deadline.spec.ts`, phone/tablet/desktop, light and dark, but the
+  calendar sizes in light only): form validation and `min`, list hints and sort, approver calendar chips and popovers, no
   calendar controls at 4×2/2×2/2×1, no layout shift on load, no overflow, phone month dots,
   inline edit, another officer can't edit, My actions hint, and the overdue state.
   `SHOTS=purchase-deadlines` captures current screenshots for review. The browser clock is fixed at

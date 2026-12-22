@@ -32,8 +32,6 @@ var (
 	verifyKeys = []string{"CLOUDFLARE_ACCESS_TEAM_DOMAIN", "CLOUDFLARE_ACCESS_AUD", "CLOUDFLARE_ACCESS_SERVICE_AUD"}
 )
 
-const fakeAccount = "/accounts/" + cffake.AccountID
-
 var fakeSigningKeys = sync.OnceValues(func() (string, error) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -242,7 +240,7 @@ func TestExistingInstallGetsTheSignInSyncAndNothingElse(t *testing.T) {
 	if res.code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
 	}
-	if got, want := r.writesSince(0), []string{"POST " + fakeAccount + "/access/groups", "PUT " + fakeAccount + "/access/policies/pol-site"}; !reflect.DeepEqual(got, want) {
+	if got, want := r.writesSince(0), []string{"POST " + acctPath + "/access/groups", "PUT " + acctPath + "/access/policies/pol-site"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("writes = %v, want %v", got, want)
 	}
 	for _, want := range []string{"create Access group Officer Dashboard sign-in emails for the dashboard's sync",
@@ -270,7 +268,7 @@ func TestExistingInstallGetsTheSignInSyncAndNothingElse(t *testing.T) {
 	if len(sync) != 3 || sync["CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE"] != "/run/secrets/app/cloudflare-access-sync-token" || sync["CLOUDFLARE_ACCOUNT_ID"] != cffake.AccountID {
 		t.Fatalf("sync settings = %v", sync)
 	}
-	groups, _ := r.acct.Route(fakeAccount + "/access/groups")
+	groups, _ := r.acct.Route(acctPath + "/access/groups")
 	created := groups.Result.([]any)[len(groups.Result.([]any))-1].(map[string]any)
 	if created["name"] != plan.SignInGroupName || created["id"] != sync["CLOUDFLARE_ACCESS_SYNC_GROUP_ID"] {
 		t.Errorf("CLOUDFLARE_ACCESS_SYNC_GROUP_ID = %q, the group created is %v", sync["CLOUDFLARE_ACCESS_SYNC_GROUP_ID"], created["id"])
@@ -529,7 +527,7 @@ func TestAccessSettingsAreNeverLeftPartial(t *testing.T) {
 // get no code: its settings wait, though the token is kept.
 func TestSyncWaitsForThePolicy(t *testing.T) {
 	routes := cffake.BeforeSignIn()
-	for _, p := range routes[fakeAccount+"/access/policies"].Result.([]any) {
+	for _, p := range routes[acctPath+"/access/policies"].Result.([]any) {
 		if m := p.(map[string]any); m["id"] == "pol-site" {
 			m["app_count"] = 3
 		}
@@ -539,7 +537,7 @@ func TestSyncWaitsForThePolicy(t *testing.T) {
 	if res.code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
 	}
-	if got := r.writesSince(0); !reflect.DeepEqual(got, []string{"POST " + fakeAccount + "/access/groups"}) {
+	if got := r.writesSince(0); !reflect.DeepEqual(got, []string{"POST " + acctPath + "/access/groups"}) {
 		t.Fatalf("writes = %v", got)
 	}
 	if len(r.envValues(syncKeys)) != 0 || r.file(hostfiles.AccessSyncToken.Path) != syncToken {

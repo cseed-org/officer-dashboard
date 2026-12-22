@@ -165,3 +165,38 @@ func TestOrgCalendarSeriesEastOfPacificKeepsTheRangeEnd(t *testing.T) {
 		t.Fatal("all-day series:", len(got))
 	}
 }
+
+// Google allows longer and blank text. It stays as it is while other fields are edited; only new
+// text has to keep the limits, which count characters.
+func TestOrgImportedTextOverTheLimitsStaysEditable(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	when := orgcal.Time{DateTime: "2026-11-24T18:00:00Z"}
+	until := orgcal.Time{DateTime: "2026-11-24T19:00:00Z"}
+	title, notes, place := strings.Repeat("t", 250), strings.Repeat("d", 12000), strings.Repeat("p", 600)
+	f.events["internal"] = []orgcal.Event{
+		{ID: "long", ETag: "v1", Summary: title, Description: notes, Location: place, Start: when, End: until},
+		{ID: "blank", ETag: "v1", Start: when, End: until},
+	}
+	e.syncOrg(0)
+	row := func(gid string) string {
+		return e.scalar(`SELECT id FROM org_cal_events WHERE google_event_id=?`, gid).(string)
+	}
+	patch := func(id string, body map[string]any) reply {
+		return e.do("PATCH", "/api/orgcal/events/"+id, body, e.officer())
+	}
+	long, blank := row("long"), row("blank")
+	if r := e.mustOK(patch(blank, map[string]any{"location": "Room 1"})); r.str("event", "title") != "(No title)" {
+		t.Error("untitled event:", r.str("event", "title"))
+	}
+	r := e.mustOK(patch(long, map[string]any{"reminders": []any{}, "endsAt": "2026-11-24T20:00:00Z"}))
+	if r.str("event", "title") != title || r.str("event", "description") != notes || r.str("event", "location") != place {
+		t.Error("an edit changed the imported text")
+	}
+	e.exec(`UPDATE org_cal_events SET title='' WHERE id=?`, blank) // imported by an older version
+	e.mustOK(patch(blank, map[string]any{"location": "Room 2"}))
+	e.mustOK(patch(long, map[string]any{"title": strings.Repeat("é", 200), "description": strings.Repeat("é", 10000), "location": strings.Repeat("é", 500)}))
+	for _, body := range []map[string]any{{"title": strings.Repeat("é", 201)}, {"title": " "}, {"description": strings.Repeat("d", 10001)}, {"location": strings.Repeat("p", 501)}} {
+		expectStatus(t, "text over the limits", patch(long, body), 400)
+	}
+	expectStatus(t, "a new meeting without a title", e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"}, e.officer()), 400)
+}

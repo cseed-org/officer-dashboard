@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'preact/hooks';
+import { reducedMotion } from '../../components/motion';
 
 /** sessionStorage key: the Home entrance has played in this browser session. */
-export const ENTRANCE_KEY = 'home-entered';
+const ENTRANCE_KEY = 'home-entered';
 /** Long enough for 10 staggered tiles (400ms) + the tile fade (420ms) + chart draws (480ms). */
 const ENTRANCE_MS = 1400;
-
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** True only on the first Home visit of a browser session, with motion allowed. Marks it played. */
 function firstVisit(): boolean {

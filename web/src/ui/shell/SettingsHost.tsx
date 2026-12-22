@@ -1,5 +1,6 @@
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { plainClick } from '../../lib/nav';
 import { useMe } from '../../lib/session';
 import { OPEN_SETTINGS, openSettings, settingsRequest, takeSettingsRequest, type SettingsRequest } from '../../lib/settingsOpen';
 import { onSettingsPage, phone, useSettingsHistory, type BackHold } from '../settings/history';
@@ -59,7 +60,7 @@ export default function SettingsHost({ helloMedia }: { helloMedia?: HelloMedia }
       if (r) open(r);
     };
     const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (e.defaultPrevented || !plainClick(e)) return;
       const a = (e.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href]');
       if (!a || a.target || a.hasAttribute('download')) return;
       const raw = a.getAttribute('href')!;

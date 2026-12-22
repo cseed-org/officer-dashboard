@@ -42,7 +42,7 @@ func TestPurchaseDeadlineEditFollowsDraftPermissionsAndIsAudited(t *testing.T) {
 	who := e.officer()
 	id := e.mustOK(e.post("/api/requests", with(purchase, "neededBy", "2026-11-20"), who)).str("request", "id")
 
-	expectStatus(t, "other officer edits", e.do("PATCH", "/api/requests/"+id, map[string]any{"neededBy": "2026-11-21"}, e.as("user-marcus")), 403)
+	expectStatus(t, "other officer edits", e.do("PATCH", "/api/requests/"+id, map[string]any{"neededBy": "2026-11-21"}, e.as("user-marcus")), 404)
 	expectStatus(t, "move into the past", e.do("PATCH", "/api/requests/"+id, map[string]any{"neededBy": "2026-10-01"}, who), 400)
 
 	moved := e.mustOK(e.do("PATCH", "/api/requests/"+id, map[string]any{"neededBy": "2026-11-22"}, who))

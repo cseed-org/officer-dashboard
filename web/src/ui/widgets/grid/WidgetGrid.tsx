@@ -5,13 +5,11 @@ import { api } from '../../../lib/api/client';
 import { applyTimezone, timezoneSnapshot } from '../../../lib/timezone';
 import { useUnsavedEdits } from '../../../lib/unsaved';
 import { Icon } from '../../components/Icon';
+import { reducedMotion, useFlip } from '../../components/motion';
 import { Loading } from '../../components/states';
-import { addSlot, blocks, fitsAt, gridColumns, migrateLayout, moveInOrder, pack, settle, sizeLabel, sizeName, trackAt, type GridCell, type Pin, type Placement } from './layout';
+import { addSlot, blocks, fitsAt, gridColumns, migrateLayout, moveInOrder, pack, settle, sizeLabel, sizeName, snappedSize, trackAt, type GridCell, type Pin, type Placement } from './layout';
 import { defaultWidgetLayout, widgetDef, widgetRegistry, type BlockSize } from '../registry';
 import '../../../styles/home-grid.css';
-
-import { useGridResize, snappedSize } from './useGridResize';
-import { useGridFlip } from './flip';
 
 type Resize = { id: string; x: number; y: number; size: BlockSize; snapshot: Placement[]; pin: Pin; axis: string; width: number; height: number };
 /** `at` is the last valid drop cell (the dragged widget's top-left), or null before the first. */
@@ -37,7 +35,7 @@ const WidgetBody = memo(function WidgetBody({ id, size, render }: {
 export default function WidgetGrid({ children, entering = false }: { children: (id: string, size: BlockSize) => ComponentChildren; entering?: boolean }) {
   const [layout, setLayout] = useState<Placement[] | null>(() => {
     const prefs = timezoneSnapshot().prefs;
-    return prefs ? migrateLayout(prefs.widgetLayout).layout : null;
+    return prefs ? migrateLayout(prefs.widgetLayout) : null;
   });
   const [saved, setSaved] = useState<Placement[]>([]);
   const [editing, setEditing] = useState(false);
@@ -50,7 +48,8 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   const [resizing, setResizing] = useState<Resize | null>(null);
   /** The last removal, undoable until the next change to the layout. */
   const [removed, setRemoved] = useState<{ id: string; before: Placement[]; after: Placement[] } | null>(null);
-  const previewSize = useGridResize();
+  /** Pointer jitter within a snap cell must not create another layout commit. */
+  const previewSize = useRef<BlockSize | null>(null);
   const pendingDrag = useRef<Drag | null>(null);
   const captured = useRef<{ element: HTMLElement; id: number } | null>(null);
   const [gridWidth, setGridWidth] = useState(0);
@@ -79,7 +78,8 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   // Positions are always the dense packing of the order, so the edit preview, a save and a reload
   // agree. Edits keep `layout` in reading order (settle), so tab order follows the picture.
   const placed = useMemo<GridCell[]>(() => (layout && gridWidth ? pack(layout, gridWidth) : []), [layout, gridWidth]);
-  useGridFlip(grid, placed, drag?.id, resizing?.id);
+  // The dragged card rides the pointer (not part of the layout); a resized card lands at its new size at once.
+  useFlip(grid, 'home', { revision: placed, size: true, collisionFree: true, skip: id => id === drag?.id || id === resizing?.id, float: id => id === drag?.id });
   // Every cell the dragged widget can really end up covering: try each spot its footprint fits
   // (one row past the end too), pack as a drop there would, and keep where it lands. Computed once
   // per drag from the snapshot, so the outlines hold still while the preview moves around them.
@@ -103,7 +103,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   useLayoutEffect(() => {
     const previous = lastTarget.current;
     lastTarget.current = targetKey;
-    if (!previous || !targetKey || previous === targetKey || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!previous || !targetKey || previous === targetKey || reducedMotion()) return;
     grid.current?.querySelector('li.is-placeholder')?.animate(
       [{ transform: 'scale(.94)', opacity: 0.35 }, { transform: 'scale(1)', opacity: 1 }],
       { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)', pseudoElement: '::after' });
@@ -114,7 +114,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     const from = settleFrom.current;
     if (!from || drag) return;
     settleFrom.current = null;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reducedMotion()) return;
     const el = grid.current?.querySelector<HTMLElement>(`[data-widget="${CSS.escape(from.id)}"]`);
     if (!el) return;
     const to = el.getBoundingClientRect();
@@ -151,7 +151,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     (prefs ? Promise.resolve(prefs) : api('prefsGet')).then(
       async (p) => {
         if (!alive) return;
-        const { layout: l } = migrateLayout(p.widgetLayout);
+        const l = migrateLayout(p.widgetLayout);
         setLayout(l); setSaved(l);
         // Upgrade only legacy storage, once; ordinary loads must not write preferences.
         if (p.widgetLayout.some((w) => w.id === 'kpis' || ['S', 'M', 'L'].includes(w.size))) {
@@ -168,12 +168,14 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     return () => { alive = false; };
   }, [tick]);
 
-  // Keep focus on the control the person used after Preact moves or removes nodes.
-  useEffect(() => {
+  // Keep focus on the control the person used after Preact moves or removes nodes; on the tile's move
+  // handle when an edge is gone at the new size. A layout effect: a passive one left over from the
+  // render before would run first, on the old nodes.
+  useLayoutEffect(() => {
     const sel = focusAfter.current;
     if (!sel) return;
     focusAfter.current = null;
-    document.querySelector<HTMLElement>(sel)?.focus();
+    (document.querySelector<HTMLElement>(sel) ?? document.querySelector<HTMLElement>(sel.replace(/\S+$/, '.blk-handle')))?.focus();
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -228,7 +230,11 @@ export default function WidgetGrid({ children, entering = false }: { children: (
       const sizes = widgetDef(id)?.sizes.filter(s => horizontal ? (blocks(s).w - b.w) * direction > 0 : (blocks(s).h - b.h) * direction > 0) ?? [];
       const next = sizes.sort((a, c) => blocks(a).area - blocks(c).area);
       const target = direction > 0 ? next[0] : next.at(-1);
-      if (target) resize(id, target);
+      if (target) {
+        resize(id, target);
+        const control = (e.currentTarget as HTMLElement).classList;
+        focusAfter.current = `[data-widget="${CSS.escape(id)}"] .${control.item(control.length - 1)}`;
+      }
       else setLive('No allowed size in that direction. Use the corner grip for other shapes.');
       return;
     }
@@ -340,7 +346,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   }
   function remove(id: string, i: number) {
     const el = grid.current?.querySelector<HTMLElement>(`[data-widget="${CSS.escape(id)}"]`);
-    if (el && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (el && !reducedMotion()) {
       const ghost = el.cloneNode(true) as HTMLElement;
       const rect = el.getBoundingClientRect();
       ghost.removeAttribute('data-widget'); ghost.setAttribute('aria-hidden', 'true'); ghost.inert = true;
@@ -374,7 +380,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     try {
       const p = await api('prefsPut', { body: { widgetLayout: layout! } });
       applyTimezone(p); // a remount starts from this snapshot
-      const l = migrateLayout(p.widgetLayout).layout;
+      const l = migrateLayout(p.widgetLayout);
       setSaved(l); setLayout(l); setEditing(false); setLive('Layout saved');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }

@@ -269,6 +269,8 @@ type calc struct {
 	fund    map[string]*Fund
 	all     []ReportLine
 	current []ReportLine
+	balance map[string]int64        // of all, by account
+	byAcct  map[string][]ReportLine // current, by account
 }
 
 func (c *calc) isOpening(l ReportLine) bool {
@@ -305,10 +307,6 @@ func (c *calc) withDonor(l ReportLine) bool {
 	return f != nil && f.Restriction == "with_donor"
 }
 
-func (c *calc) balance(lines []ReportLine, accountID string) int64 {
-	return sumLines(lines, func(l ReportLine) bool { return l.AccountID == accountID }, amount)
-}
-
 func (c *calc) netAssets(lines []ReportLine) Split {
 	var r Split
 	for _, l := range lines {
@@ -336,7 +334,7 @@ func newCalc(d *ReportData, q Query) *calc {
 	if gen == "" {
 		gen = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	}
-	c := &calc{d: d, q: q, from: from, acct: map[string]*Account{}, fund: map[string]*Fund{}}
+	c := &calc{d: d, q: q, from: from, acct: map[string]*Account{}, fund: map[string]*Fund{}, balance: map[string]int64{}, byAcct: map[string][]ReportLine{}}
 	for i := range d.Accounts {
 		c.acct[d.Accounts[i].ID] = &d.Accounts[i]
 	}
@@ -352,8 +350,10 @@ func newCalc(d *ReportData, q Query) *calc {
 	for _, l := range d.Lines {
 		if l.EntryDate <= q.AsOf && (q.FundID == "" || l.FundID == q.FundID) {
 			c.all = append(c.all, l)
+			c.balance[l.AccountID] += amount(l)
 			if !c.isOpening(l) {
 				c.current = append(c.current, l)
+				c.byAcct[l.AccountID] = append(c.byAcct[l.AccountID], l)
 			}
 		}
 	}
@@ -365,7 +365,7 @@ func Make(report string, d *ReportData, q Query) (any, error) {
 	c := newCalc(d, q)
 	switch report {
 	case "form-990":
-		return &Form990{ReportMeta: c.meta, Report: report, Form990Rollup: Rollup990(d, q)}, nil
+		return &Form990{ReportMeta: c.meta, Report: report, Form990Rollup: c.rollup990()}, nil
 	case "trial-balance":
 		return c.trialBalance(), nil
 	case "statement-of-financial-position":
@@ -385,7 +385,7 @@ func Make(report string, d *ReportData, q Query) (any, error) {
 func (c *calc) trialBalance() *TrialBalance {
 	r := &TrialBalance{ReportMeta: c.meta, Report: "trial-balance", Rows: []TBRow{}}
 	for _, a := range c.d.Accounts {
-		n := c.balance(c.all, a.ID)
+		n := c.balance[a.ID]
 		row := TBRow{Account: a.Ref()}
 		if n > 0 {
 			row.DebitCents = n
@@ -405,11 +405,11 @@ func (c *calc) position() *FinancialPosition {
 	for _, a := range c.d.Accounts {
 		switch a.Type {
 		case "asset":
-			b := c.balance(c.all, a.ID)
+			b := c.balance[a.ID]
 			r.Assets = append(r.Assets, BalanceRow{Account: a.Ref(), BalanceCents: b})
 			assets += b
 		case "liability":
-			b := -c.balance(c.all, a.ID)
+			b := -c.balance[a.ID]
 			r.Liabilities = append(r.Liabilities, BalanceRow{Account: a.Ref(), BalanceCents: b})
 			liabilities += b
 		}
@@ -430,10 +430,7 @@ func (c *calc) activities() *Activities {
 				continue
 			}
 			row := ActivityRow{Account: a.Ref()}
-			for _, l := range c.current {
-				if l.AccountID != a.ID {
-					continue
-				}
+			for _, l := range c.byAcct[a.ID] {
 				if c.withDonor(l) {
 					row.WithDonorCents += sign * amount(l)
 				} else {
@@ -471,12 +468,7 @@ func (c *calc) functional() *FunctionalExpenses {
 		if a.Type != "expense" {
 			continue
 		}
-		var lines []ReportLine
-		for _, l := range c.current {
-			if l.AccountID == a.ID {
-				lines = append(lines, l)
-			}
-		}
+		lines := c.byAcct[a.ID]
 		n := func(class string) int64 {
 			return sumLines(lines, func(l ReportLine) bool { return l.FunctionalClass == class }, amount)
 		}
@@ -554,9 +546,7 @@ func (c *calc) budgetRow(b Budget) BudgetRow {
 	if b.FundID != nil {
 		bf = *b.FundID
 	}
-	actual := sumLines(c.current, func(l ReportLine) bool {
-		return l.AccountID == b.AccountID && (bf == "" || l.FundID == bf)
-	}, amount)
+	actual := sumLines(c.byAcct[b.AccountID], func(l ReportLine) bool { return bf == "" || l.FundID == bf }, amount)
 	committed := c.committed(b.AccountID, bf, c.q.FundID)
 	row := BudgetRow{BudgetCents: b.AmountCents, ActualCents: actual, CommittedCents: committed, VarianceCents: b.AmountCents - actual - committed}
 	if a := c.acct[b.AccountID]; a != nil {
@@ -612,13 +602,7 @@ func (c *calc) budgetVsActual() *BudgetVsActual {
 			if budgeted {
 				continue
 			}
-			var fl []ReportLine
-			for _, l := range c.current {
-				if l.FundID == f.ID {
-					fl = append(fl, l)
-				}
-			}
-			actual := c.balance(fl, a.ID)
+			actual := sumLines(c.byAcct[a.ID], func(l ReportLine) bool { return l.FundID == f.ID }, amount)
 			committed := c.committed(a.ID, f.ID, "")
 			if actual != 0 || committed != 0 {
 				brief := f.Brief()
@@ -680,15 +664,11 @@ func isNoncashLine(line string) bool {
 	return len(line) == 2 && line[0] == '1' && line[1] >= 'a' && line[1] <= 'f'
 }
 
-// Rollup990 groups mapped revenue/expense accounts; functional columns mirror Part IX.
+// rollup990 groups mapped revenue/expense accounts; functional columns mirror Part IX.
 // Totals cover mapped lines only; unmapped accounts are listed so the gap stays visible
 // instead of silently understating line 12 or line 25.
-func Rollup990(d *ReportData, q Query) Form990Rollup {
-	from, _ := fiscal.YearRange(q.FiscalYear, fiscal.DefaultStartMonth)
-	acct := map[string]*Account{}
-	for i := range d.Accounts {
-		acct[d.Accounts[i].ID] = &d.Accounts[i]
-	}
+func (c *calc) rollup990() Form990Rollup {
+	d := c.d
 	mapped := func(a *Account) bool {
 		return (a.Type == "revenue" && a.Form990Part != nil && *a.Form990Part == "VIII" && a.Form990Line != nil && *a.Form990Line != "") ||
 			(a.Type == "expense" && a.Form990Part != nil && *a.Form990Part == "IX" && a.Form990Line != nil && *a.Form990Line != "")
@@ -703,13 +683,8 @@ func Rollup990(d *ReportData, q Query) Form990Rollup {
 			unmapped[a.ID] = 0
 		}
 	}
-	for _, l := range d.Lines {
-		// Opening balances and their reversals are opening adjustments, as in the other
-		// period-activity reports (calc.isOpening), not current-year revenue or expense.
-		if l.EntryDate < from || l.EntryDate > q.AsOf || l.Source == "opening_balance" || l.ReversesSource == "opening_balance" || (q.FundID != "" && l.FundID != q.FundID) {
-			continue
-		}
-		a := acct[l.AccountID]
+	for _, l := range c.current {
+		a := c.acct[l.AccountID]
 		if a == nil || (a.Type != "revenue" && a.Type != "expense") {
 			continue
 		}
@@ -831,24 +806,20 @@ func decodeOrdered(dec *json.Decoder) (any, error) {
 	}
 }
 
-// A cell with no value is empty: a JSON null, or a column that this row's section doesn't have.
-type cell struct {
-	v any
-}
-
+// A nil value is an empty cell: a JSON null, or a column that this row's section doesn't have.
 type record struct {
 	keys []string
-	vals map[string]cell
+	vals map[string]any
 }
 
-func (r *record) set(k string, c cell) {
+func (r *record) set(k string, v any) {
 	if _, ok := r.vals[k]; !ok {
 		r.keys = append(r.keys, k)
 	}
-	r.vals[k] = c
+	r.vals[k] = v
 }
 
-func newRecord() *record { return &record{vals: map[string]cell{}} }
+func newRecord() *record { return &record{vals: map[string]any{}} }
 
 func (r *record) clone() *record {
 	n := newRecord()
@@ -880,7 +851,7 @@ func flatten(v any, prefix string, out *record) {
 		if t == nil && prefix == "fund" {
 			t = "All funds" // a budget line with no fund of its own, worded as on the page
 		}
-		out.set(prefix, cell{v: t})
+		out.set(prefix, t)
 	}
 }
 
@@ -892,8 +863,8 @@ func isPrimitive(v any) bool {
 	return true
 }
 
-func cellString(c cell) string {
-	switch t := c.v.(type) {
+func cellString(v any) string {
+	switch t := v.(type) {
 	case nil:
 		return ""
 	case json.Number:
@@ -903,13 +874,13 @@ func cellString(c cell) string {
 	case string:
 		return CSVCell(t)
 	}
-	return fmt.Sprint(c.v)
+	return fmt.Sprint(v)
 }
 
-// CSV renders a report (or any JSON-able value) as RFC 4180 text. Report metadata repeats
-// on every row, each section becomes rows, and formula-looking strings are neutralised.
-func CSV(value any) string {
-	raw, err := json.Marshal(value)
+// CSV renders a report as RFC 4180 text. Report metadata repeats on every row, each
+// section becomes rows, and formula-looking strings are neutralised.
+func CSV(report any) string {
+	raw, err := json.Marshal(report)
 	if err != nil {
 		return ""
 	}
@@ -919,43 +890,32 @@ func CSV(value any) string {
 	if err != nil && err != io.EOF {
 		return ""
 	}
+	obj, _ := parsed.([]kv)
 	var records []*record
-	if obj, ok := parsed.([]kv); ok && hasKey(obj, "report") {
-		meta := newRecord()
-		for _, e := range obj {
-			if isPrimitive(e.v) {
-				flatten(e.v, e.k, meta)
-			}
+	meta := newRecord()
+	for _, e := range obj {
+		if isPrimitive(e.v) {
+			flatten(e.v, e.k, meta)
 		}
-		for _, e := range obj {
-			switch t := e.v.(type) {
-			case []any:
-				for _, row := range t {
-					rec := meta.clone()
-					rec.set("section", cell{v: e.k})
-					flatten(row, "", rec)
-					records = append(records, rec)
-				}
-			case []kv:
+	}
+	for _, e := range obj {
+		switch t := e.v.(type) {
+		case []any:
+			for _, row := range t {
 				rec := meta.clone()
-				rec.set("section", cell{v: e.k})
-				flatten(t, "", rec)
+				rec.set("section", e.k)
+				flatten(row, "", rec)
 				records = append(records, rec)
 			}
-		}
-		if len(records) == 0 {
-			records = append(records, meta)
-		}
-	} else if arr, ok := parsed.([]any); ok {
-		for _, v := range arr {
-			rec := newRecord()
-			flatten(v, "", rec)
+		case []kv:
+			rec := meta.clone()
+			rec.set("section", e.k)
+			flatten(t, "", rec)
 			records = append(records, rec)
 		}
-	} else {
-		rec := newRecord()
-		flatten(parsed, "", rec)
-		records = append(records, rec)
+	}
+	if len(records) == 0 {
+		records = append(records, meta)
 	}
 	var columns []string
 	seen := map[string]bool{}
@@ -971,7 +931,7 @@ func CSV(value any) string {
 	var b strings.Builder
 	head := make([]string, len(columns))
 	for i, c := range columns {
-		head[i] = quote(cellString(cell{v: c}))
+		head[i] = quote(cellString(c))
 	}
 	b.WriteString(strings.Join(head, ",") + "\r\n")
 	for _, r := range records {
@@ -982,15 +942,6 @@ func CSV(value any) string {
 		b.WriteString(strings.Join(row, ",") + "\r\n")
 	}
 	return b.String()
-}
-
-func hasKey(obj []kv, k string) bool {
-	for _, e := range obj {
-		if e.k == k {
-			return true
-		}
-	}
-	return false
 }
 
 // CSVCell neutralizes spreadsheet formulas, including whitespace-prefixed values.

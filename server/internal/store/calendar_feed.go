@@ -92,61 +92,49 @@ func (q *Queries) CalendarItems(ctx context.Context, window CalendarRange, selec
 	return out, nil
 }
 func loadCalendarEvents(ctx context.Context, q *Queries, window CalendarRange) ([]CalendarItem, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,name,starts_at,ends_at,luma_url,status,location FROM events
+	out := []CalendarItem{}
+	err := iter(q.q.QueryContext(ctx, `SELECT id,name,starts_at,ends_at,luma_url,status,location FROM events
  WHERE starts_at IS NOT NULL AND julianday(starts_at)<julianday(?) AND
  (julianday(starts_at)>=julianday(?) OR julianday(ends_at)>julianday(?))
- ORDER BY julianday(starts_at),id`, window.End, window.Start, window.Start)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []CalendarItem{}
-	for rows.Next() {
+ ORDER BY julianday(starts_at),id`, window.End, window.Start, window.Start)).each(func(rows *sql.Rows) error {
 		var v CalendarItem
 		if err := rows.Scan(&v.ID, &v.Title, &v.StartsAt, &v.EndsAt, &v.LumaURL, &v.Type, &v.Location); err != nil {
-			return nil, err
+			return err
 		}
 		v.Href = "/events?id=" + url.QueryEscape(v.ID)
 		out = append(out, v)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 func loadCalendarDeadlines(ctx context.Context, q *Queries, window CalendarRange) ([]CalendarItem, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,title,starts_at,kind,done FROM org_cal_events
- WHERE kind='deadline' AND deleted_at IS NULL AND starts_at>=? AND starts_at<? ORDER BY starts_at,id`, window.FirstDate, window.EndDate)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []CalendarItem{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT id,title,starts_at,kind,done FROM org_cal_events
+ WHERE kind='deadline' AND deleted_at IS NULL AND starts_at>=? AND starts_at<? ORDER BY starts_at,id`, window.FirstDate, window.EndDate)).each(func(rows *sql.Rows) error {
 		var v CalendarItem
 		if err := rows.Scan(&v.ID, &v.Title, &v.Date, &v.Type, &v.Done); err != nil {
-			return nil, err
+			return err
 		}
 		v.Href = "/calendar?id=" + url.QueryEscape(v.ID) + "&m=" + v.Date[:7]
 		out = append(out, v)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 func loadCalendarDesign(ctx context.Context, q *Queries, window CalendarRange) ([]CalendarItem, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,title,due_date,type,stage='delivered' FROM design_requests WHERE due_date>=? AND due_date<?
-		AND (event_id IS NULL OR event_id NOT IN (SELECT id FROM events WHERE status='cancelled')) ORDER BY due_date,id`, window.FirstDate, window.EndDate)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []CalendarItem{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT id,title,due_date,type,stage='delivered' FROM design_requests WHERE due_date>=? AND due_date<?
+		AND (event_id IS NULL OR event_id NOT IN (SELECT id FROM events WHERE status='cancelled')) ORDER BY due_date,id`, window.FirstDate, window.EndDate)).each(func(rows *sql.Rows) error {
 		var v CalendarItem
 		if err := rows.Scan(&v.ID, &v.Title, &v.Date, &v.Type, &v.Done); err != nil {
-			return nil, err
+			return err
 		}
 		v.Href = "/design?id=" + url.QueryEscape(v.ID)
 		out = append(out, v)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 func (q *Queries) CalendarWidgetSettings(ctx context.Context, userID string) (string, error) {

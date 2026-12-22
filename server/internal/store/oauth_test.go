@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -55,6 +56,9 @@ func TestOAuthRefreshHistoryLifecycle(t *testing.T) {
 	if err := db.R.QueryRowContext(ctx, `SELECT count(*) FROM oauth_refresh_history`).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("history after grant expiry = %d, err=%v", rows, err)
 	}
+	if g, err := q.GrantByRotatedRefreshHash(ctx, "r1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a purged token was found: %+v, %v", g, err)
+	}
 	if _, err := q.GrantByID(ctx, "grant"); err != nil {
 		t.Fatalf("expired grant audit row was deleted: %v", err)
 	}
@@ -87,6 +91,52 @@ func TestOAuthUnusedClientRowCap(t *testing.T) {
 	}
 	if _, err := db.Read().OAuthClientByID(ctx, fmt.Sprintf("client-%04d", oauthUnusedClientMaxRows+2)); err != nil {
 		t.Fatalf("newest client missing: %v", err)
+	}
+}
+
+func TestOAuthUnusedClientByteCap(t *testing.T) {
+	t.Parallel()
+	db, err := OpenReady(t.TempDir() + "/oauth-bytes.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if _, err := db.W.ExecContext(ctx, `INSERT INTO users (id, discord_id, name) VALUES ('u', 'discord-u', 'User')`); err != nil {
+		t.Fatal(err)
+	}
+	uris := []string{"https://example.com/" + strings.Repeat("x", 20_000)}
+	last := oauthUnusedClientMaxBytes/20_000 + 3 // fewer than the row cap
+	if err := db.Write(ctx, func(q *Queries) error {
+		if err := q.InsertOAuthClient(ctx, OAuthClient{ID: "authorized", Name: "Client", RedirectURIs: uris}); err != nil {
+			return err
+		}
+		if err := q.InsertOAuthGrant(ctx, OAuthGrant{ID: "grant", ClientID: "authorized", UserID: "u", AccessHash: "a", RefreshHash: "r"}); err != nil {
+			return err
+		}
+		for i := 0; i <= last; i++ {
+			if err := q.InsertOAuthClient(ctx, OAuthClient{ID: fmt.Sprintf("client-%04d", i), Name: "Client", RedirectURIs: uris, CreatedAt: Ms((i + 1) * 3_600_001)}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var count, bytes int
+	if err := db.R.QueryRowContext(ctx, `SELECT count(*), sum(length(id)+length(name)+length(redirect_uris)) FROM oauth_clients WHERE id <> 'authorized'`).Scan(&count, &bytes); err != nil || count > last || bytes > oauthUnusedClientMaxBytes {
+		t.Fatalf("unused clients: %d rows, %d bytes (err=%v)", count, bytes, err)
+	}
+	if _, err := db.Read().OAuthClientByID(ctx, "client-0000"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("oldest unused client survived the byte cap: %v", err)
+	}
+	for _, id := range []string{fmt.Sprintf("client-%04d", last), "authorized"} {
+		if _, err := db.Read().OAuthClientByID(ctx, id); err != nil {
+			t.Fatalf("%s missing: %v", id, err)
+		}
+	}
+	if _, err := db.Read().GrantByID(ctx, "grant"); err != nil {
+		t.Fatalf("authorized client's grant: %v", err)
 	}
 }
 

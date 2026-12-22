@@ -10,10 +10,10 @@ import type { PortalMe, PortalMentorProject, PortalMentorResponse } from "../../
 import { api } from "../../lib/api/client";
 import { useApi } from "../../lib/api/useApi";
 import { setParams, useSearch } from "../../lib/nav";
-import { fmtShort, plural } from "../../lib/format";
+import { firstName, fmtShort, plural } from "../../lib/format";
 import { Drawer } from "../components/Drawer";
 import { Async, Empty, errorMessage, Notice } from "../components/states";
-import { Card, firstName, PortalTimeline, TrackChip, WeekChip } from "./shared";
+import { Card, PortalTimeline, TrackChip, WeekChip } from "./shared";
 import { RichText } from "../richtext/RichText";
 import { RichTextView } from "../richtext/RichTextView";
 import { plainText } from "../richtext/plain";

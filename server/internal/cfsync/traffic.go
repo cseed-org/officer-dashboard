@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 )
 
 // Only the whole-period aggregate is supported. By-time datasets can truncate
@@ -31,11 +30,7 @@ func (s *Service) withSecurityEvents(ctx context.Context, traffic json.RawMessag
 	if err != nil {
 		// Once traffic succeeds, every optional failure keeps that traffic fresh.
 		status = "error"
-		log := s.Log
-		if log == nil {
-			log = slog.Default()
-		}
-		log.Warn("Cloudflare security events unavailable", "error", err)
+		s.logger().Warn("Cloudflare security events unavailable", "error", err)
 	}
 	snapshot.SecurityEvents = status
 	if status == "available" {

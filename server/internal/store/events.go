@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
 	"strings"
 	"time"
 
@@ -61,20 +61,16 @@ func scanEvent(s interface{ Scan(...any) error }) (*Event, error) {
 
 // Events lists every event (callers filter and page: there are tens per year).
 func (q *Queries) Events(ctx context.Context) ([]Event, error) {
-	rows, err := q.query(ctx, eventSelect+` ORDER BY e.rowid`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []Event
-	for rows.Next() {
+	err := iter(q.query(ctx, eventSelect+` ORDER BY e.rowid`)).each(func(rows *sql.Rows) error {
 		e, err := scanEvent(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *e)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // EventByID returns ErrNotFound for an unknown id.
@@ -130,19 +126,12 @@ func (q *Queries) InsertEvent(ctx context.Context, e Event) error {
 		e.DesignNeed = "unknown"
 	}
 	_, err := q.q.ExecContext(ctx, `INSERT INTO events (`+eventCols+`, starts_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		e.ID, e.LumaID, e.Name, nullableEventStart(e.StartsAt), e.EndsAt, e.Location, e.URL, e.HostUserID, e.Status, e.Description, e.Capacity, e.HostSubteamID,
+		e.ID, e.LumaID, e.Name, nz(e.StartsAt), e.EndsAt, e.Location, e.URL, e.HostUserID, e.Status, e.Description, e.Capacity, e.HostSubteamID,
 		e.LumaURL, e.NotionURL, e.DesignNeed, int64(e.CreatedAt), int64(e.UpdatedAt), e.TentativeFrom, e.TentativeTo, eventSortMillis(e.StartsAt, e.TentativeFrom))
 	return err
 }
 
 // EventPatch lists the event fields that can change.
-func nullableEventStart(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
-}
-
 type EventPatch struct {
 	TentativeFrom Opt[string]
 	TentativeTo   Opt[string]
@@ -158,7 +147,6 @@ type EventPatch struct {
 	Capacity      Opt[int64]
 	HostSubteamID Opt[string]
 	LumaURL       Opt[string]
-	NotionURL     Opt[string]
 	DesignNeed    Opt[string]
 }
 
@@ -208,7 +196,6 @@ func (q *Queries) UpdateEvent(ctx context.Context, id string, p EventPatch, now 
 	add("capacity", p.Capacity.Set, p.Capacity.val())
 	str("host_subteam_id", p.HostSubteamID)
 	str("luma_url", p.LumaURL)
-	str("notion_url", p.NotionURL)
 	str("design_need", p.DesignNeed)
 	sets = append(sets, "updated_at = ?")
 	args = append(args, now, id)
@@ -263,10 +250,9 @@ func (q *Queries) EventCover(ctx context.Context, eventID string) (*Cover, error
 
 // PutEventCover inserts or replaces the cover.
 func (q *Queries) PutEventCover(ctx context.Context, c Cover) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO event_covers (event_id, mime_type, bytes, filename, updated_at) VALUES (?,?,?,?,?)
+	return q.Exec(ctx, `INSERT INTO event_covers (event_id, mime_type, bytes, filename, updated_at) VALUES (?,?,?,?,?)
 		ON CONFLICT (event_id) DO UPDATE SET mime_type = excluded.mime_type, bytes = excluded.bytes, filename = excluded.filename, updated_at = excluded.updated_at`,
 		c.EventID, c.MimeType, c.Bytes, c.Filename, c.UpdatedAt)
-	return err
 }
 
 // DeleteEventCover removes the cover and reports whether there was one.
@@ -289,20 +275,14 @@ type Subteam struct {
 
 // Subteams lists subteams by name.
 func (q *Queries) Subteams(ctx context.Context) ([]Subteam, error) {
-	rows, err := q.query(ctx, `SELECT id, name, EXISTS(SELECT 1 FROM team_permissions WHERE subteam_id=subteams.id AND permission=?) FROM subteams ORDER BY name COLLATE NOCASE, id`, auth.HandlesDesign)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []Subteam{}
-	for rows.Next() {
+	err := iter(q.query(ctx, `SELECT id, name, EXISTS(SELECT 1 FROM team_permissions WHERE subteam_id=subteams.id AND permission=?) FROM subteams ORDER BY name COLLATE NOCASE, id`, auth.HandlesDesign)).each(func(rows *sql.Rows) error {
 		var t Subteam
-		if err := rows.Scan(&t.ID, &t.Name, &t.HandlesDesign); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&t.ID, &t.Name, &t.HandlesDesign)
 		out = append(out, t)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // Counts are the raw numbers behind an event's health ratios.
@@ -335,21 +315,15 @@ func (q *Queries) EventCounts(ctx context.Context, eventID string, onlyIDs ...[]
 		if len(onlyIDs[0]) == 0 {
 			return out, nil
 		}
-		raw, _ := json.Marshal(onlyIDs[0])
-		where, args = " WHERE event_id IN (SELECT value FROM json_each(?))", []any{string(raw)}
+		where, args = " WHERE event_id IN (SELECT value FROM json_each(?))", []any{jsonList(onlyIDs[0])}
 	}
-	rows, err := q.q.QueryContext(ctx, `SELECT event_id, approval_status, checked_in_at IS NOT NULL, count(*) FROM event_guests`+where+` GROUP BY event_id, approval_status, checked_in_at IS NOT NULL`, args...)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT event_id, approval_status, checked_in_at IS NOT NULL, count(*) FROM event_guests`+where+` GROUP BY event_id, approval_status, checked_in_at IS NOT NULL`, args...)).each(func(rows *sql.Rows) error {
 		var id string
 		var status *string
 		var checked bool
 		var n int
 		if err := rows.Scan(&id, &status, &checked, &n); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		c := get(id)
 		if luma.IsRegistered(status, checked) {
@@ -358,29 +332,25 @@ func (q *Queries) EventCounts(ctx context.Context, eventID string, onlyIDs ...[]
 		if checked {
 			c.CheckedIn += n
 		}
-	}
-	if err := closeRows(rows); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	rrows, err := q.q.QueryContext(ctx, `SELECT event_id, count(DISTINCT coalesce(guest, id)), count(DISTINCT CASE WHEN (SELECT checked_in_at FROM event_guests WHERE id = guest) IS NOT NULL THEN guest END) FROM (
+	err := iter(q.q.QueryContext(ctx, `SELECT event_id, count(DISTINCT coalesce(guest, id)), count(DISTINCT CASE WHEN (SELECT checked_in_at FROM event_guests WHERE id = guest) IS NOT NULL THEN guest END) FROM (
 		SELECT r.event_id, r.id, coalesce((SELECT g.id FROM event_guests g WHERE g.event_id = r.event_id AND g.email = r.email),
 			(SELECT min(a.guest_row_id) FROM event_guest_addresses a WHERE a.event_id = r.event_id AND a.email = r.email AND a.former = 0),
 			(SELECT CASE WHEN count(*) = 1 THEN min(a.guest_row_id) END FROM event_guest_addresses a WHERE a.event_id = r.event_id AND a.email = r.email)) AS guest
-		FROM reflections r`+strings.Replace(where, "event_id", "r.event_id", 1)+`) GROUP BY event_id`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rrows.Close()
-	for rrows.Next() {
+		FROM reflections r`+strings.Replace(where, "event_id", "r.event_id", 1)+`) GROUP BY event_id`, args...)).each(func(rows *sql.Rows) error {
 		var id string
 		var n, m int
-		if err := rrows.Scan(&id, &n, &m); err != nil {
-			return nil, err
+		if err := rows.Scan(&id, &n, &m); err != nil {
+			return err
 		}
 		c := get(id)
 		c.Reflect, c.Matched = n, m
-	}
-	return out, rrows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // GuestRow is what the registration chart needs from a guest.
@@ -392,43 +362,30 @@ type GuestRow struct {
 
 // GuestsForChart lists an event's guests.
 func (q *Queries) GuestsForChart(ctx context.Context, eventID string) ([]GuestRow, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT approval_status, registered_at, checked_in_at IS NOT NULL FROM event_guests WHERE event_id = ?`, eventID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []GuestRow
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT approval_status, registered_at, checked_in_at IS NOT NULL FROM event_guests WHERE event_id = ?`, eventID)).each(func(rows *sql.Rows) error {
 		var g GuestRow
 		var reg *Ms
 		if err := rows.Scan(&g.ApprovalStatus, &reg, &g.CheckedIn); err != nil {
-			return nil, err
+			return err
 		}
-		if reg != nil {
-			v := int64(*reg)
-			g.RegisteredAt = &v
-		}
+		g.RegisteredAt = msPtr(reg)
 		out = append(out, g)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // ReflectionTimes lists when each reflection was submitted (ms).
 func (q *Queries) ReflectionTimes(ctx context.Context, eventID string) ([]int64, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT submitted_at FROM reflections WHERE event_id = ?`, eventID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []int64
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT submitted_at FROM reflections WHERE event_id = ?`, eventID)).each(func(rows *sql.Rows) error {
 		var t Ms
-		if err := rows.Scan(&t); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&t)
 		out = append(out, int64(t))
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // ExistingReflections maps email → id for an event's reflections.
@@ -437,20 +394,14 @@ func (q *Queries) ExistingReflections(ctx context.Context, eventID string) (map[
 }
 
 func (q *Queries) emailIDs(ctx context.Context, query, eventID string) (map[string]string, error) {
-	rows, err := q.q.QueryContext(ctx, query, eventID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]string{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, query, eventID)).each(func(rows *sql.Rows) error {
 		var email, id string
-		if err := rows.Scan(&email, &id); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&email, &id)
 		out[email] = id
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // ReflectionIn is one survey response to upsert.

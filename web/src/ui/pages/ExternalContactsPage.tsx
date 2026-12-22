@@ -6,12 +6,12 @@ import type { Contact, CurrentUser, EventListItem } from "../../lib/contracts";
 import { api, fieldErrors, type BodyOf } from "../../lib/api/client";
 import { useApi } from "../../lib/api/useApi";
 import { usePersonParam, PersonDrawer, PersonFacts, PersonSection, type PersonTab } from "../components/PersonDrawer";
-import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from "../components/PeopleTable";
+import { ContactLinks, PeopleChip, PersonCell, sortBy, sortHeaders, type Sort } from "../components/PeopleTable";
 import { DataTable, PageActions, Tabs, type Column } from "../components/kit";
 import { EmailInUse } from "../components/EmailInUse";
 import { Icon } from "../components/Icon";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
-import { contactDraftKey } from "../../lib/session";
+import { contactDraftKey } from "../../lib/drafts";
 import { holdHistory, navigate, setParams, useSearch } from "../../lib/nav";
 import type { Hue } from "../../lib/colors";
 import { safeUrl, fmtDate, fmtShort, fmtDateTime, fmtEventDate, eventIsPast, todayPacific } from "../../lib/format";
@@ -207,7 +207,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   useEffect(() => {
     if (!adding && !editing && openId && contact?.id && !outreach) {
       requestAnimationFrame(() => {
-        if (document.activeElement?.closest('#contact') && document.activeElement?.getAttribute('data-person-action') === 'log-outreach') return;
+        if (document.activeElement?.closest('#contact')) return;
         document.getElementById('contact-title')?.focus();
       });
     }
@@ -447,7 +447,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       </Folds>
       <label class="field">
         <span class="field-label">General notes</span>
-        <RichText handle="menu" maxLength={10000} value={draft.notes} onChange={(notes) => setDraft((d) => ({ ...d, notes }))} onAdopt={(notes) => setContact((c) => c && { ...c, notes })} presence={notesLive} />
+        <RichText maxLength={10000} value={draft.notes} base={contact?.notes} onChange={(notes) => setDraft((d) => ({ ...d, notes }))} onAdopt={(notes) => setContact((c) => c && { ...c, notes })} presence={notesLive} />
       </label>
       {!adding && contact && (
         <div class="danger-zone action-row" data-contact-manage>
@@ -493,7 +493,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                   ]}
                 />
               </PersonSection>
-              {(contact.notes || notesBeingWritten) && (
+              {((notesLive?.lastSaved()?.text ?? contact.notes) || notesBeingWritten) && (
                 <PersonSection title="Notes">
                   <RichTextView value={contact.notes} presence={notesLive} />
                 </PersonSection>
@@ -544,12 +544,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
     setTopic("");
   };
   const hasFilters = !!(q || spoken || topic);
-  const sortHeader = (key: "name" | "last", title: string) => ({
-    sortDirection: sort?.key === key ? (sort.dir === "asc" ? "ascending" as const : "descending" as const) : "none" as const,
-    label: <button type="button" class="people-sort" data-dir={sort?.key === key ? sort.dir : undefined} onClick={() => setSort(nextSort(sort, key))}>
-      {title}<Icon name={sort?.key === key ? "chevron-down" : "chevrons-up-down"} size={12} />
-    </button>,
-  });
+  const sortHeader = sortHeaders(sort, setSort);
   const pastEvents = (c: Contact) => c.events.filter((e) => eventIsPast(e)).map((event) => event.name).join(", ");
   const organization = (c: Contact) => [c.org, c.role].filter(Boolean).join(" · ");
   const namesByFirst = new Map<string, Set<string>>();

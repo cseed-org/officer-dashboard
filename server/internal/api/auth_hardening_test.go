@@ -10,7 +10,7 @@ import (
 
 // F1: over https the short-lived OAuth cookies are __Host- prefixed so a sibling subdomain
 // or a plain-http attacker cannot plant them; on http://localhost they keep the plain names.
-func TestRT_OAuthTempCookiesNotHostPrefixed(t *testing.T) {
+func TestRT_OAuthTempCookiesHostPrefixedOverHTTPS(t *testing.T) {
 	cases := []struct {
 		name   string
 		secure bool
@@ -45,7 +45,7 @@ func TestRT_OAuthTempCookiesNotHostPrefixed(t *testing.T) {
 func TestRT_CallbackUsesHostPrefixedTempCookies(t *testing.T) {
 	e := discordEnv(t, `{"id":"100000000000000002","username":"priya"}`, nil)
 	e.srv.secure = true
-	cs, state := startLogin2(t, e)
+	cs, state := startLogin(t, e, "/")
 	// Planted plain-named cookies alone must not satisfy the callback.
 	planted := []*http.Cookie{{Name: oauthStateName, Value: "x"}, {Name: oauthVerifier, Value: "y"}}
 	r := e.get("/auth/callback?code=good-code&state=x", actor{cookies: planted})
@@ -67,17 +67,6 @@ func TestRT_CallbackUsesHostPrefixedTempCookies(t *testing.T) {
 			t.Errorf("__Host-%s not cleared", base)
 		}
 	}
-}
-
-func startLogin2(t *testing.T, e *testEnv) ([]*http.Cookie, string) {
-	t.Helper()
-	r := e.get("/auth/login?next=/", anon)
-	cs := setCookies(r)
-	st := cookieNamed(cs, "__Host-"+oauthStateName)
-	if st == nil {
-		t.Fatalf("no state cookie: %v", cs)
-	}
-	return cs, st.Value
 }
 
 // F3: an officer never reaches admin data through non-canonical paths.
@@ -108,7 +97,7 @@ func TestRT_PathTricks(t *testing.T) {
 	}
 }
 
-// F3: the session gate itself classifies non-canonical paths as director-only.
+// F3: withAuth refuses or redirects a non-canonical API path; no handler runs.
 func TestRT_NonCanonicalAPIPathsNeverReachHandlers(t *testing.T) {
 	e := newEnv(t)
 	for _, p := range []string{"//api/admin/users", "/./api/admin/users"} {
@@ -133,7 +122,7 @@ func TestWithAuthRejectsNonCanonicalAPIPathsBeforeRouting(t *testing.T) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			if rec.Code == http.StatusOK {
-				t.Fatalf("%s %q bypassed the director path check", method, p)
+				t.Fatalf("%s %q reached the router instead of the canonical-path redirect", method, p)
 			}
 		}
 	}

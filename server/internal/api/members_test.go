@@ -10,47 +10,19 @@ import (
 	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestMembersRolesValidationAndAudit(t *testing.T) {
-	p := cloudflare.Person{ID: "p1", FirstName: "Ada", LastName: "Lovelace", JoinDate: "2026-01-01", HasBeenOfficer: 1}
-	calls := 0
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		var b struct {
-			SQL    string `json:"sql"`
-			Params []any  `json:"params"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&b)
-		if !strings.HasPrefix(b.SQL, "UPDATE People SET major=? WHERE person_id=? RETURNING *") && !strings.HasPrefix(b.SQL, "UPDATE People SET major=NULL WHERE person_id=? RETURNING *") {
-			t.Errorf("unexpected SQL %s", b.SQL)
-		}
-		for _, param := range b.Params {
-			if param == nil {
-				t.Error("D1 params must not contain JSON null")
-			}
-		}
-		if strings.Contains(b.SQL, "major=NULL") {
-			p.Major = nil
-		} else {
-			major := b.Params[0].(string)
-			p.Major = &major
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": []any{map[string]any{"success": true, "results": []any{p}}}})
-	}))
-	defer fake.Close()
-	e := newEnv(t, func(cfg *Config) {
-		client := cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
-		client.BaseURL = fake.URL
-		cfg.Cloudflare = &cfsync.Service{Client: client, DB: cfg.DB}
-	})
+	e := newEnv(t)
+	d1 := newFakeD1(t)
+	d1.exec(`INSERT INTO People(person_id,first_name,last_name,join_date,agreed_to_membership_agreement,has_been_cseed_officer) VALUES('p1','Ada','Lovelace','2026-01-01',1,1)`)
+	connectD1(t, e, d1)
+	synced := len(d1.seen)
 	ctx := context.Background()
-	if err := e.db.Write(ctx, func(q *store.Queries) error { return q.SaveMember(ctx, p) }); err != nil {
-		t.Fatal(err)
-	}
 	officer, director := e.officer(), e.director()
 	expectStatus(t, "anonymous", e.do("GET", "/api/members", nil, anon), 401)
 	expectStatus(t, "list", e.do("GET", "/api/members?q=ada&officer=yes", nil, officer), 200)
@@ -63,7 +35,7 @@ func TestMembersRolesValidationAndAudit(t *testing.T) {
 	for _, b := range []map[string]any{{"major": "CS"}, {"auditNote": "why", "uw_email": "a@example.com"}, {"auditNote": "why", "cs_email": "a@uw.example"}, {"auditNote": "why", "join_date": "2026-02-01"}, {"auditNote": "why", "has_been_cseed_officer": 0}} {
 		expectStatus(t, "validation", e.do("PATCH", "/api/members/p1", b, director), 400)
 	}
-	if calls != 0 {
+	if len(d1.seen) != synced {
 		t.Fatal("invalid/unauthorized writes reached D1")
 	}
 	expectStatus(t, "director write", e.do("PATCH", "/api/members/p1", map[string]any{"major": "CS", "auditNote": "Correct major"}, director), 200)
@@ -88,7 +60,10 @@ func TestMembersRolesValidationAndAudit(t *testing.T) {
 	if err != nil || cleared.Major != nil {
 		t.Fatal("nullable field not cleared")
 	}
-
+	set, null := "UPDATE People SET major=? WHERE person_id=? RETURNING *", "UPDATE People SET major=NULL WHERE person_id=? RETURNING *"
+	if got := d1.seen[synced:]; !slices.Equal(got, []string{set, set, null}) {
+		t.Errorf("sent to D1: %q", got)
+	}
 }
 func TestMembersNotConnectedAndCSV(t *testing.T) {
 	e := newEnv(t)
@@ -257,6 +232,53 @@ func TestMembersExportUsesTheDirectoryOfficerFilter(t *testing.T) {
 	}
 }
 
+// Pages of an export join up to the whole list, for an agent whose answer was cut.
+func TestMembersExportPages(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.db.Write(ctx, func(q *store.Queries) error {
+		for i := range 60 {
+			if err := q.SaveMember(ctx, cloudflare.Person{ID: fmt.Sprintf("m-%02d", i), FirstName: "Ada", LastName: "X", JoinDate: "2026-01-01"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, tok := connectAgent(t, e, "user-director", "Claude Code")
+	export := func(args map[string]any) []string {
+		t.Helper()
+		text, isErr := toolCall(e, tok.str("access_token"), "export_members_csv", args)
+		if isErr {
+			t.Fatalf("export %v: %s", args, text)
+		}
+		return strings.Split(strings.TrimSuffix(text, "\r\n"), "\r\n")
+	}
+	var schema struct{ Properties map[string]map[string]any }
+	if err := json.Unmarshal(mcpToolByName["export_members_csv"].InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	// A client may fill in a default, and would then get one page instead of every match.
+	if limit := schema.Properties["limit"]; limit["maximum"] != float64(200) || limit["default"] != nil {
+		t.Errorf("limit in the tool's schema: %v, want a maximum and no default", limit)
+	}
+	whole := export(nil)
+	if len(whole) != 61 {
+		t.Fatalf("whole export: %d lines, want a header and 60 members", len(whole))
+	}
+	first, second := export(map[string]any{"limit": 40}), export(map[string]any{"limit": 40, "offset": 40})
+	if !slices.Equal(slices.Concat(first, second[1:]), whole) {
+		t.Errorf("pages of %d and %d lines do not join up to the whole export", len(first), len(second))
+	}
+	if rest := export(map[string]any{"offset": 58}); !slices.Equal(rest[1:], whole[59:]) {
+		t.Errorf("offset alone: %d lines, want a header and 2 members", len(rest))
+	}
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='members.exported' AND json_extract(after_json,'$.count') IN (60,40,20,2)`); n != int64(4) {
+		t.Errorf("audited exports with their row counts: %v, want 4", n)
+	}
+}
+
 // The days of "Joined today" are the club's: this sync ran at 7 pm on Nov 9 in Seattle, already Nov 10 in UTC.
 func TestMemberSignupsCountClubDays(t *testing.T) {
 	e := newEnv(t, func(cfg *Config) {
@@ -307,5 +329,32 @@ func TestMembersMatchAnOfficerWithoutAProfile(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprint(r.at("officers")), "marcus.new@uw.example") {
 		t.Errorf("shows the email before there is a profile: %v", r.at("officers"))
+	}
+}
+
+// crashingWriter panics once, after the first bytes of the body are sent.
+type crashingWriter struct {
+	*httptest.ResponseRecorder
+	crashed bool
+}
+
+func (w *crashingWriter) Write(b []byte) (int, error) {
+	n, err := w.ResponseRecorder.Write(b)
+	if !w.crashed {
+		w.crashed = true
+		panic("boom")
+	}
+	return n, err
+}
+
+// A crash after the first bytes are sent adds no error JSON to the CSV.
+func TestMembersExportCrashAddsNoJSON(t *testing.T) {
+	e := newEnv(t)
+	req := httptest.NewRequest(http.MethodGet, "http://localhost:8090/api/members/export", nil)
+	req.AddCookie(e.director().cookie)
+	w := &crashingWriter{ResponseRecorder: httptest.NewRecorder()}
+	e.h.ServeHTTP(w, req)
+	if body := w.Body.String(); !w.crashed || w.Code != 200 || !strings.HasPrefix(body, "Person ID,") || strings.Contains(body, "Operation failed") {
+		t.Fatalf("crashed %v, %d: %s", w.crashed, w.Code, body)
 	}
 }

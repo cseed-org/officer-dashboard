@@ -46,7 +46,7 @@ The org connection needs full `calendar` access to create its calendars and invi
    ```
 
    Before 0.21 a third URI, `/auth/google/callback`, served the personal calendar sync. It is
-   no longer used: remove it once the upgrade is running.
+   gone: remove it once the upgrade is running.
 
    Other installations must replace `https://officers.cseed.co` with their server's `APP_URL`.
    These belong in redirect URIs, not JavaScript origins. Save the client. The ID must be
@@ -154,7 +154,8 @@ dashboard's access (best effort). Google removes it for every connection of that
 so it isn't asked while Drive uses the same account. Settings says when the access may remain:
 once Drive no longer uses the account, check
 [myaccount.google.com/connections](https://myaccount.google.com/connections). Reconnecting the same account
-reuses its four calendars; a different account gets new calendars. See [Organization calendar](../org-calendar.md)
+reuses its four calendars; a different account gets new calendars, and the dashboard's access to the old
+account is removed by the same rules. See [Organization calendar](../org-calendar.md)
 for sync semantics and [MCP agents](../mcp.md#connecting) for officer-agent access.
 Agents use `orgcal_list`, `orgcal_create`, `orgcal_update`, `orgcal_delete` and `programs_list`,
 acting as their officer. Guest email requires `sendInvites: true`. Service tokens can use

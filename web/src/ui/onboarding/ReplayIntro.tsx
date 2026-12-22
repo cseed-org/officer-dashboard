@@ -1,6 +1,7 @@
 import { useLayoutEffect } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import { WelcomeIntro, type HelloMedia } from './WelcomeIntro';
+import { logoTarget } from './LogoMark';
 import type { Target } from './introPlan';
 
 /** The app shell's visible logo: the phone top bar's or the sidebar's wordmark, or the rail's sapling mark. */
@@ -9,7 +10,7 @@ export function shellLogoTarget(): Target | null {
   for (const el of Array.from(els)) {
     const r = el.getBoundingClientRect();
     if (r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight) {
-      return { x: r.left, y: r.top, w: r.width, h: r.height, kind: el.classList.contains('wordmark-mark') ? 'mark' : 'wordmark' };
+      return logoTarget(el);
     }
   }
   return null;

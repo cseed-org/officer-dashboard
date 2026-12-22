@@ -289,7 +289,8 @@ An event folder is named by `files.EventFolderName`: the start date in the club 
 (`undated` for a tentative or undated event), the event name with `/\:*?"<>|` and control
 characters replaced and capped at 80 characters, and the event id in brackets. The folder
 is found by that trailing `[<event id>]`, so when an event is renamed or rescheduled its
-folder is renamed in place and keeps its contents. Files uploaded before this layout stay
+folder is renamed in place and keeps its contents. A folder already named with the event's date in
+Pacific time, as older versions did for every club, keeps that name. Files uploaded before this layout stay
 where they are; only new uploads use it.
 
 ### How the client behaves
@@ -338,8 +339,12 @@ because `drive.file` cannot see a shared drive somebody else made. The refresh a
 tokens are sealed with the token sealing key (see
 [Token sealing key](configuration.md#token-sealing-key)), like the org calendar's, in
 `drive_google_account`; they never appear in a response, log or audit row. Disconnecting
-revokes the grant at Google. Audit actions: `drive.google_connected`, `drive.root_set`,
-`drive.google_disconnected`.
+revokes the grant at Google. Google then ends every grant that account gave this OAuth client, so
+it isn't asked while the club calendar uses the same account, or when that can't be read: the panel
+says the access stays. A sign-in without the Drive scope follows the same rule, for the connected
+Drive account too, and so does the old account when another one replaces it. When Google doesn't confirm, the panel says to remove the access at
+myaccount.google.com/connections. Audit actions: `drive.google_connected`, `drive.root_set`,
+`drive.google_disconnected`, `drive.google_revoke_failed`.
 
 ### Alternative: a service account
 

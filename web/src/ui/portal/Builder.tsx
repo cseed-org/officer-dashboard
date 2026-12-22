@@ -10,10 +10,10 @@ import { BUILDSPACE_STAGES, BUILDSPACE_TRACKS } from "../../core/constants";
 import type { PortalBuilderResponse, PortalMe } from "../../lib/contracts";
 import { api, fieldErrors } from "../../lib/api/client";
 import { useApi } from "../../lib/api/useApi";
-import { fmtDate } from "../../lib/format";
+import { firstName, fmtDate } from "../../lib/format";
 import { Drawer } from "../components/Drawer";
 import { Async, Empty, errorMessage, Notice } from "../components/states";
-import { Card, firstName, PortalTimeline, TrackChip, WeekChip } from "./shared";
+import { Card, PortalTimeline, TrackChip, WeekChip } from "./shared";
 import { RichText } from "../richtext/RichText";
 import { RichTextView } from "../richtext/RichTextView";
 import { plainText } from "../richtext/plain";
@@ -442,7 +442,7 @@ function EntryForm({ kind: initial, today, done }: { kind: "weekly" | "request";
         </div>
       )}
       <label>
-        {kind === "weekly" ? "Your update" : kind === "absence" ? "When and why (optional detail)" : "What do you need?"}
+        {kind === "weekly" ? "Your update" : kind === "absence" ? "When and why" : "What do you need?"}
         <RichText name="body" required maxLength={10000} size={kind === "weekly" ? "normal" : "short"} />
       </label>
       <div class="portal-entry-row">

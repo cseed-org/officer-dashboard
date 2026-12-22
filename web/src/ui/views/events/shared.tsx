@@ -1,6 +1,7 @@
 import type { EventListItem } from '../../../lib/contracts';
 import { whenShort } from '../../../lib/calendar';
-import { fmtShort, todayPacific, type Tone } from '../../../lib/format';
+import { eventIsPast, eventMillis, fmtShort, todayPacific, type Tone } from '../../../lib/format';
+import { plainClick } from '../../../lib/nav';
 import { Badge } from '../../components/kit';
 
 export type ShownStatus = 'draft' | 'published' | 'completed' | 'cancelled';
@@ -13,7 +14,7 @@ export const tentativeEnd = (e: Pick<EventListItem, 'tentativeFrom' | 'tentative
 
 /** Still ahead: a fixed event that hasn't started, or a tentative one whose range hasn't ended. */
 export function isUpcoming(e: Pick<EventListItem, 'startsAt' | 'tentativeFrom' | 'tentativeTo'>, now = Date.now()): boolean {
-  return isTentative(e) ? tentativeEnd(e) >= todayPacific(new Date(now)) : new Date(e.startsAt).getTime() >= now;
+  return !eventIsPast(e, now);
 }
 
 /** Tentative events whose range overlaps the inclusive days from–to (cancelled ones are left out). */
@@ -45,13 +46,7 @@ export function EventStatusBadge({ event, now }: { event: Pick<EventListItem, 's
 export const statusLabel = (s: ShownStatus) => LABEL[s];
 
 /** Query-string panels on /events. Drafts open in the editor; everything else in its detail panel. */
-export const eventPanel = {
-  detail: (id: string) => ({ id }),
-  edit: (id: string) => ({ edit: id }),
-  kit: (id: string) => ({ kit: id }),
-  remove: (id: string) => ({ delete: id }),
-};
-export const openPatch = (e: Pick<EventListItem, 'id' | 'status'>) => (e.status === 'draft' ? eventPanel.edit(e.id) : eventPanel.detail(e.id));
+export const openPatch = (e: Pick<EventListItem, 'id' | 'status'>) => (e.status === 'draft' ? { edit: e.id } : { id: e.id });
 
 export const hostLabel = (e: Pick<EventListItem, 'host' | 'hostSubteam' | 'hostTeams'>) =>
   [e.hostTeams.length ? e.hostTeams.map((t) => t.name).join(', ') : e.hostSubteam?.name, e.host?.name].filter(Boolean).join(' · ') || null;
@@ -60,7 +55,7 @@ export const hostLabel = (e: Pick<EventListItem, 'host' | 'hostSubteam' | 'hostT
 export type Leave = (go: () => void) => void;
 /** A link inside the form: a plain click asks first; a new tab or window leaves the form alone. */
 export const followLeaving = (leave: Leave) => (e: { currentTarget: HTMLAnchorElement } & MouseEvent) => {
-  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (!plainClick(e)) return;
   e.preventDefault();
   const to = e.currentTarget.href;
   leave(() => location.assign(to));
@@ -84,11 +79,8 @@ export function EventWhen({ e }: { e: Pick<EventListItem, 'startsAt' | 'endsAt' 
 
 /** Sort for the list: upcoming soonest first, then past most recent first. A tentative event is upcoming until its range ends. */
 export function listOrder(items: EventListItem[], now = Date.now()): EventListItem[] {
-  const today = todayPacific(new Date(now));
-  const t = (e: EventListItem) => (isTentative(e) ? Date.parse(e.tentativeFrom + 'T12:00:00Z') : new Date(e.startsAt).getTime());
-  const upcoming = (e: EventListItem) => (isTentative(e) ? tentativeEnd(e) >= today : t(e) >= now);
-  const up = items.filter(upcoming).sort((a, b) => t(a) - t(b));
-  const past = items.filter((e) => !upcoming(e)).sort((a, b) => t(b) - t(a));
+  const up = items.filter((e) => isUpcoming(e, now)).sort((a, b) => eventMillis(a) - eventMillis(b));
+  const past = items.filter((e) => !isUpcoming(e, now)).sort((a, b) => eventMillis(b) - eventMillis(a));
   return [...up, ...past];
 }
 

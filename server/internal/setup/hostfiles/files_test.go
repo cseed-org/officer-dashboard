@@ -3,6 +3,7 @@ package hostfiles
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,8 +125,24 @@ func TestCreateFileReportsALeftoverTemporaryName(t *testing.T) {
 	}
 }
 
+// renderFromTemplate reads an *.example file and sets values in it, keeping every
+// comment and example line it does not change.
+func renderFromTemplate(templatePath string, values []KV) (*EnvFile, error) {
+	raw, err := os.ReadFile(templatePath)
+	if err != nil {
+		return nil, fmt.Errorf("template %s: %w", templatePath, Pathless(err))
+	}
+	f := ParseEnv(raw)
+	for _, kv := range values {
+		if err := f.Set(kv.Key, kv.Value); err != nil {
+			return nil, err
+		}
+	}
+	return f, nil
+}
+
 func TestRenderFromTemplate(t *testing.T) {
-	f, err := RenderFromTemplate(templatePath(".env.example"), []KV{
+	f, err := renderFromTemplate(templatePath(".env.example"), []KV{
 		{"APP_URL", "https://dash.club.example"},
 		{"TUNNEL_NET", "10.250.90"},
 		{"NEW_KEY", "x"},
@@ -150,7 +167,7 @@ func TestRenderFromTemplate(t *testing.T) {
 			t.Fatalf("lost comment %q", line)
 		}
 	}
-	if _, err := RenderFromTemplate(filepath.Join(t.TempDir(), "missing.example"), nil); err == nil {
+	if _, err := renderFromTemplate(filepath.Join(t.TempDir(), "missing.example"), nil); err == nil {
 		t.Fatal("missing template accepted")
 	}
 }

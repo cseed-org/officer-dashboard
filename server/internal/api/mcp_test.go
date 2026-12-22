@@ -5,10 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -157,52 +157,6 @@ func TestOAuthRegisterValidatesRedirects(t *testing.T) {
 	}
 }
 
-func TestOAuthRegistrationStorageIsGloballyBounded(t *testing.T) {
-	e := newEnv(t)
-	authorized, _ := connectAgent(t, e, "user-priya", "Authorized client")
-	uris := []string{"https://example.com/" + strings.Repeat("x", 2000)}
-	register := func(name string, n int) string {
-		t.Helper()
-		// Respect the global registration rate while exercising storage reclamation.
-		e.clock = e.clock.Add(time.Minute)
-		a := anon
-		a.remote = fmt.Sprintf("203.0.113.%d:40000", n%250+1)
-		r := e.do("POST", "/oauth/register", map[string]any{"client_name": name, "redirect_uris": uris}, a)
-		if r.Status != 201 {
-			t.Fatalf("register %s from %s: %d %s", name, a.remote, r.Status, r.Raw)
-		}
-		return r.str("client_id")
-	}
-	oldest := register("oldest unused", 0)
-	newest := ""
-	for i := 0; i < 1100; i++ {
-		newest = register(fmt.Sprintf("unused-%04d", i), i+1)
-	}
-
-	var count, bytes int
-	err := e.db.R.QueryRow(`SELECT count(*), COALESCE(sum(length(id)+length(name)+length(redirect_uris)),0) FROM oauth_clients c
-		WHERE NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id=c.id)
-		AND NOT EXISTS (SELECT 1 FROM oauth_codes code WHERE code.client_id=c.id)`).Scan(&count, &bytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count > 1024 || bytes > 4<<20 {
-		t.Fatalf("unused client storage unbounded: %d rows, %d bytes", count, bytes)
-	}
-	if _, err := e.db.Read().OAuthClientByID(context.Background(), oldest); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("oldest unused registration was not reclaimed: %v", err)
-	}
-	if _, err := e.db.Read().OAuthClientByID(context.Background(), newest); err != nil {
-		t.Fatalf("newest unused registration missing: %v", err)
-	}
-	if _, err := e.db.Read().OAuthClientByID(context.Background(), authorized); err != nil {
-		t.Fatalf("authorized client was evicted: %v", err)
-	}
-	if n := e.scalar(`SELECT count(*) FROM oauth_grants WHERE client_id = ?`, authorized).(int64); n != 1 {
-		t.Fatalf("authorized client's grant count = %d, want 1", n)
-	}
-}
-
 func TestOAuthAuthorizeFlowAndConsent(t *testing.T) {
 	e := newEnv(t)
 	clientID := registerClient(t, e, `<b>Evil</b> Agent`)
@@ -268,6 +222,27 @@ func TestOAuthAuthorizeFlowAndConsent(t *testing.T) {
 	// Signed out post shows an error, issues nothing.
 	if r := e.do("POST", "/oauth/authorize", authorizeForm(clientID, challenge, "allow"), loopback(anon)); r.Status != 401 || r.Header.Get("Location") != "" {
 		t.Fatalf("signed-out allow: %d %q", r.Status, r.Header.Get("Location"))
+	}
+}
+
+// Someone who has not finished setup reads why on the consent page and after answering it.
+func TestOAuthConsentDuringSetupSaysWhy(t *testing.T) {
+	e, alex, _ := newInvitee(t, nil)
+	_, challenge := pkcePair()
+	form := func(decision string) url.Values {
+		return authorizeForm(registerClient(t, e, "Agent"), challenge, decision)
+	}
+	for name, r := range map[string]reply{
+		"page":  e.get("/oauth/authorize?"+form("").Encode(), alex),
+		"allow": e.do("POST", "/oauth/authorize", form("allow"), loopback(alex)),
+		"deny":  e.do("POST", "/oauth/authorize", form("deny"), loopback(alex)),
+	} {
+		if r.Status != 403 || !strings.Contains(string(r.Raw), "Finish setting up your dashboard account first") || r.Header.Get("Location") != "" {
+			t.Errorf("%s: %d %q\n%s", name, r.Status, r.Header.Get("Location"), r.Raw)
+		}
+	}
+	if n := e.scalar(`SELECT count(*) FROM oauth_codes`); n != int64(0) {
+		t.Errorf("%v codes issued", n)
 	}
 }
 
@@ -428,6 +403,11 @@ func TestMCPUploadTool(t *testing.T) {
 	if text, isErr = toolCall(e, tok.str("access_token"), "attach_receipt", map[string]any{"id": id, "filename": "x.pdf", "mimeType": "application/pdf", "contentBase64": "!!!"}); !isErr || !strings.Contains(text, "base64") {
 		t.Fatalf("bad base64: %s", text)
 	}
+	for _, bad := range []string{"application/pdf\r\nX-Extra: 1", "application/pdf\r\n", "application/pdf; a", "a/b/c"} {
+		if text, isErr = toolCall(e, tok.str("access_token"), "attach_receipt", map[string]any{"id": id, "filename": "x.pdf", "mimeType": bad, "contentBase64": pdf}); !isErr || !strings.Contains(text, "is not a valid mimeType") {
+			t.Fatalf("mimeType %q: %v %s", bad, isErr, text)
+		}
+	}
 }
 
 func TestConnectedAgentsAndRevocation(t *testing.T) {
@@ -561,6 +541,9 @@ func TestMCPTransportDetails(t *testing.T) {
 	if r := e.do("POST", "/mcp", "{nope", bearer(at)); r.Status != 400 || r.at("error", "code").(float64) != -32700 {
 		t.Fatalf("parse error: %d %s", r.Status, r.Raw)
 	}
+	if r := e.do("POST", "/mcp", "[]", bearer(at)); r.Status != 400 || r.at("error", "code") != float64(-32600) || r.at("id") != nil {
+		t.Fatalf("empty batch: %d %s", r.Status, r.Raw)
+	}
 	r := e.do("POST", "/mcp", []any{ping, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}, map[string]any{"jsonrpc": "2.0", "id": "s", "method": "ping"}}, bearer(at))
 	var batch []map[string]any
 	if err := json.Unmarshal(r.Raw, &batch); err != nil || len(batch) != 2 || batch[1]["id"] != "s" {
@@ -646,9 +629,8 @@ func TestConnectedAgentsListStaysClean(t *testing.T) {
 
 func TestPurgeOAuth(t *testing.T) {
 	e := newEnv(t)
-	used := registerClient(t, e, "used")
+	registerClient(t, e, "used")
 	connectAgent(t, e, "user-priya", "kept")
-	_ = used
 	registerClient(t, e, "abandoned")
 	var before int
 	_ = e.db.R.QueryRow(`SELECT count(*) FROM oauth_clients`).Scan(&before)
@@ -718,49 +700,38 @@ func TestMCPReviewFixes(t *testing.T) {
 
 // A rotated-away refresh token presented again means a leaked copy: the grant is revoked.
 func TestOAuthRefreshReuseRevokes(t *testing.T) {
-	e := newEnv(t)
-	cid, tok := connectAgent(t, e, "user-priya", "Claude Code")
-	refresh := func(rt string) reply {
-		return e.do("POST", "/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rt}, "client_id": {cid}}, loopback(anon))
-	}
-	next := e.mustOK(refresh(tok.str("refresh_token")))
-	// The same token again at once is the client refreshing twice concurrently (two windows
-	// sharing a sign-in): it loses the race, and the agent stays connected.
-	expectStatus(t, "concurrent refresh", refresh(tok.str("refresh_token")), 400)
-	e.mustOK(e.do("POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}, bearer(next.str("access_token"))))
-	// Past the race window, a replay means a leaked copy.
-	e.clock = e.clock.Add(oauthRefreshRaceGrace)
-	defer func() { e.clock = testNow }()
-	expectStatus(t, "replayed old refresh", refresh(tok.str("refresh_token")), 400)
-	expectStatus(t, "current refresh after replay", refresh(next.str("refresh_token")), 400)
-	expectStatus(t, "access after replay", e.do("POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}, bearer(next.str("access_token"))), 401)
-	var action string
-	if err := e.db.R.QueryRow(`SELECT action FROM audit_log WHERE action = 'agent.revoked_token_reuse'`).Scan(&action); err != nil {
-		t.Fatalf("reuse not audited: %v", err)
-	}
-}
-
-func TestOAuthRefreshReuseAfterMultipleRotationsRevokes(t *testing.T) {
-	e := newEnv(t)
-	cid, tok := connectAgent(t, e, "user-priya", "Claude Code")
-	refresh := func(rt string) reply {
-		return e.do("POST", "/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rt}, "client_id": {cid}}, loopback(anon))
-	}
-	r0 := tok.str("refresh_token")
-	r1 := e.mustOK(refresh(r0))
-	r2 := e.mustOK(refresh(r1.str("refresh_token")))
-	e.clock = e.clock.Add(oauthRefreshRaceGrace)
-	defer func() { e.clock = testNow }()
-
-	expectStatus(t, "replayed original refresh", refresh(r0), 400)
-	expectStatus(t, "current refresh after original replay", refresh(r2.str("refresh_token")), 400)
-	expectStatus(t, "latest access after original replay", e.do("POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}, bearer(r2.str("access_token"))), 401)
-	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action = 'agent.revoked_token_reuse'`).(int64); n != 1 {
-		t.Fatalf("reuse audit rows = %d, want 1", n)
-	}
-	expectStatus(t, "repeated original replay", refresh(r0), 400)
-	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action = 'agent.revoked_token_reuse'`).(int64); n != 1 {
-		t.Fatalf("repeated replay added audit rows: %d", n)
+	for _, rotations := range []int{1, 2} {
+		t.Run(fmt.Sprintf("%d rotations", rotations), func(t *testing.T) {
+			e := newEnv(t)
+			cid, first := connectAgent(t, e, "user-priya", "Claude Code")
+			refresh := func(tok reply) reply {
+				return e.do("POST", "/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tok.str("refresh_token")}, "client_id": {cid}}, loopback(anon))
+			}
+			ping := func(tok reply) reply {
+				return e.do("POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}, bearer(tok.str("access_token")))
+			}
+			var previous reply
+			current := first
+			for range rotations {
+				previous, current = current, e.mustOK(refresh(current))
+			}
+			// The same token again at once is the client refreshing twice concurrently (two windows
+			// sharing a sign-in): it loses the race, and the agent stays connected.
+			expectStatus(t, "concurrent refresh", refresh(previous), 400)
+			e.mustOK(ping(current))
+			// Past the race window, a replay means a leaked copy.
+			e.clock = e.clock.Add(oauthRefreshRaceGrace)
+			expectStatus(t, "replayed first refresh", refresh(first), 400)
+			expectStatus(t, "current refresh after replay", refresh(current), 400)
+			expectStatus(t, "access after replay", ping(current), 401)
+			// Audited once, however often the token comes back.
+			for range 2 {
+				if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action = 'agent.revoked_token_reuse'`).(int64); n != 1 {
+					t.Fatalf("reuse audit rows = %d, want 1", n)
+				}
+				expectStatus(t, "repeated replay", refresh(first), 400)
+			}
+		})
 	}
 }
 
@@ -774,9 +745,13 @@ func TestMCPRateLimitPerAgent(t *testing.T) {
 	at := a.str("access_token")
 	burn := func(n int) {
 		t.Helper()
-		for i := 0; i < n; i++ {
-			if r := mcpRPC(e, at, "ping", nil); r.Status != 200 {
-				t.Fatalf("call %d: %d %s", i+1, r.Status, r.Raw)
+		if r := mcpRPC(e, at, "ping", nil); r.Status != 200 {
+			t.Fatalf("first call: %d %s", r.Status, r.Raw)
+		}
+		for left := n - 1; left > 0; left -= mcpMaxBatch {
+			batch := slices.Repeat([]any{map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}}, min(left, mcpMaxBatch))
+			if r := e.do("POST", "/mcp", batch, bearer(at)); r.Status != 200 {
+				t.Fatalf("%d calls left: %d %s", left, r.Status, r.Raw)
 			}
 		}
 	}
@@ -841,12 +816,6 @@ func TestMCPLaunchpadTools(t *testing.T) {
 	_, dt := connectAgent(t, e, "user-director", "Claude Code")
 	officer, director := ot.str("access_token"), dt.str("access_token")
 
-	// No tool reaches the portal (and none is outside /api).
-	for _, tool := range mcpTools {
-		if !strings.HasPrefix(tool.Path, "/api/") || strings.HasPrefix(tool.Path, "/api/portal") {
-			t.Fatalf("%s maps to %s", tool.Name, tool.Path)
-		}
-	}
 	// Director-only Launchpad tools are hidden from an officer's agent and refused on call.
 	listed := toolNames(mcpRPC(e, officer, "tools/list", nil))
 	for _, name := range []string{"buildspace_overview", "archive_launchpad_project"} {

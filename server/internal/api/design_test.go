@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -12,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"officerdashboard/internal/store"
 )
 
 func designBody() map[string]any {
@@ -224,6 +228,33 @@ func TestDesignRequestFromEvent(t *testing.T) {
 		t.Fatalf("long event: title %d runes", n)
 	}
 	expectStatus(t, "bad override", e.post("/api/events/event-hack-night/design-requests", map[string]any{"type": "banner"}, e.officer()), 400)
+}
+
+// An owner who loses that role while their comment waits gets an officer's actions back.
+func TestDesignCommentAnswersWithTheCallersCurrentRole(t *testing.T) {
+	e := newEnv(t)
+	director := e.director()
+	e.exec(`UPDATE users SET role='leadership', is_owner=1 WHERE id='user-director'`)
+	path := "/api/design-requests/" + e.mustOK(e.post("/api/design-requests", designBody(), e.officer())).str("request", "id")
+	if d := e.mustOK(e.get(path, director)); d.at("request", "permissions", "canDelete") != true {
+		t.Fatalf("an owner may delete: %s", d.Raw)
+	}
+	r := e.mustOK(changedAtCommit(t, e, `UPDATE users SET is_owner=0 WHERE id='user-director'`, func() reply {
+		return e.post(path+"/comments", map[string]any{"body": "Late"}, director)
+	}))
+	if len(r.list("request", "comments")) != 1 || r.at("request", "permissions", "canDelete") != false {
+		t.Fatalf("answered with the old role: %s", r.Raw)
+	}
+}
+
+func TestDesignCallerReadFailureIsNotAnInactiveAccount(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c := &Ctx{S: e.srv, R: httptest.NewRequestWithContext(ctx, "POST", "/", nil), User: &store.User{ID: "user-priya"}}
+	if _, err := c.designCtxNow(e.db.Read()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want the failed read", err)
+	}
 }
 
 func TestLeadershipDesignOverride(t *testing.T) {

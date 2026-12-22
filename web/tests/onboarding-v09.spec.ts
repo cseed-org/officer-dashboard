@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, devSignIn, discordId } from './helpers';
+import { devLogin, devSignIn, discordId, keepDesignDraft } from './helpers';
+import { drawn, focusAtOnce } from './settings-helpers';
 
 /**
  * V0.9 first-login flow: welcome intro → five-stage intake (basics, about you, your role,
@@ -123,10 +124,15 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   const widgets = page.locator('[data-onb-summary="widgets"]');
   if (choice) await expect(widgets).toContainText('Calendar: Your own Chess Club calendar');
   else await expect(widgets).not.toContainText('Calendar: ');
+  // A field used as soon as the step shows keeps the focus and the text.
+  await focusAtOnce(page, '#pf-preferredName');
   await page.locator('[data-onb-edit="2"]').click();
   await stage(page, 2);
+  await drawn(page);
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('Q');
+  await expect(page.locator('#pf-preferredName')).toHaveValue('Q');
   await expect(page.locator('[data-onb-next]')).toHaveText('Save and return to review');
-  await page.fill('#pf-preferredName', 'Q');
   await next(page);
   await stage(page, 5);
   await expect(page.locator('[data-onb-summary="about"]')).toContainText('Q');
@@ -224,8 +230,10 @@ test('an invitee who leaves at each step resumes there in a new browser, long af
   };
 
   // Step 1, nothing saved yet: Save and finish later signs out, and the return starts at step 1.
+  const draft = await keepDesignDraft(page);
   await page.locator('[data-finish-later]').click();
   await expect(page).toHaveURL(/\/login/);
+  expect(await draft()).toBeNull();
   await returns(1);
   await devSignIn(page, { discord: id });
   await stage(page, 1);

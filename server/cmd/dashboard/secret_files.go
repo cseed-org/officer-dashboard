@@ -9,7 +9,7 @@ import (
 	"officerdashboard/internal/managed"
 )
 
-// hostValuePrefix asks the resolver fileSettings returns for a managed key's host value:
+// hostValuePrefix asks the resolver resolveSettings returns for a managed key's host value:
 // what the host files and environment set, ignoring anything saved from the dashboard.
 // hostValuesKey answers "1" from that resolver, so loadSettings can tell it from a plain
 // environment (tests, `setup`), where the host value is simply the value.
@@ -23,11 +23,6 @@ const (
 // <KEY>_FILE or environment value; removing it falls back to the host value. A managed
 // file that cannot be used is reported in warnings and ignored, so a damaged file never
 // stops the server an owner would use to replace it.
-func fileSettings(getenv func(string) string) (func(string) string, error) {
-	resolved, _, err := resolveSettings(getenv)
-	return resolved, err
-}
-
 func resolveSettings(getenv func(string) string) (resolved func(string) string, warnings []string, err error) {
 	host, warnings, err := hostSettings(getenv)
 	if err != nil {
@@ -49,9 +44,6 @@ func resolveSettings(getenv func(string) string) (resolved func(string) string, 
 			return "1"
 		}
 		if name, ok := strings.CutPrefix(key, hostValuePrefix); ok {
-			if name == managed.DriveRootFolderID && strings.TrimSpace(host(name)) == "" {
-				return host("GOOGLE_DRIVE_FOLDER_ID") // the older name of the same setting
-			}
 			return host(name)
 		}
 		if value, ok := saved[key]; ok {
@@ -59,6 +51,22 @@ func resolveSettings(getenv func(string) string) (resolved func(string) string, 
 		}
 		return host(key)
 	}, warnings, nil
+}
+
+// renamedSettings refuses to start while a setting is given only under its old name, which
+// would otherwise be lost silently. scripts/update has the same check, so that an update
+// ends before it stops anything.
+func renamedSettings(getenv func(string) string) error {
+	var renamed []string
+	for _, s := range [][2]string{{"BOOTSTRAP_DIRECTOR_DISCORD_ID", "BOOTSTRAP_OWNER_DISCORD_ID"}, {"GOOGLE_DRIVE_FOLDER_ID", managed.DriveRootFolderID}} {
+		if strings.TrimSpace(getenv(s[0])) != "" && strings.TrimSpace(getenv(s[1])) == "" {
+			renamed = append(renamed, s[0]+" is now named "+s[1]+".")
+		}
+	}
+	if renamed == nil {
+		return nil
+	}
+	return errors.New(strings.Join(renamed, " ") + " Rename it in the settings file (dashboard.env, or /etc/officer-dashboard/env under systemd) and keep the value.")
 }
 
 // hostSettings resolves the host's own values: the environment and its <KEY>_FILE files.

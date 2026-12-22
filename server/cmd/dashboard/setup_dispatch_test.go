@@ -8,7 +8,7 @@ import (
 )
 
 // setup runs on hosts that are not set up yet, where *_FILE targets may not exist, so it
-// must be dispatched before fileSettings would refuse them.
+// must be dispatched before resolveSettings would refuse them.
 func TestSetupRunsBeforeSecretFiles(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "not-created-yet")
 	env := map[string]string{"DISCORD_CLIENT_SECRET_FILE": missing, "CLOUDFLARE_API_TOKEN_FILE": missing}

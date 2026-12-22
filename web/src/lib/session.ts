@@ -192,15 +192,14 @@ export function clearCachedSession() {
   delete document.documentElement.dataset.manageConnections;
 }
 
-/** Where External Contacts keeps a new contact set aside with Keep draft, in this tab only. */
-export const contactDraftKey = (userId: string) => `cseed-contact-draft:${userId}`;
-/** On sign-out: the tab may be someone else's next. */
-export function forgetContactDraft(userId: string) {
-  try {
-    sessionStorage.removeItem(contactDraftKey(userId));
-  } catch {
-    /* storage blocked: nothing was kept */
-  }
+/** Signs out from a page that has no sign-out form of its own. */
+export function postSignOut() {
+  clearCachedSession();
+  const f = document.createElement('form');
+  f.method = 'post';
+  f.action = '/auth/logout';
+  document.body.append(f);
+  f.submit();
 }
 
 export const initials = (name: string) =>

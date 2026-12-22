@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../../../lib/api/client';
 import { useApi } from '../../../../lib/api/useApi';
+import { copyText } from '../../../../lib/clipboard';
 import { whenLong } from '../../../../lib/calendar';
 import { type EventDetailResponse, lumaEventUrlProblem } from '../../../../lib/contracts';
 import { fmtEventDate, safeUrl } from '../../../../lib/format';
@@ -17,15 +18,11 @@ function CopyRow({ label, value, onCopied }: { label: string; value: string; onC
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setDone(true);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setDone(false), 2500);
-      onCopied(`${label} copied.`);
-    } catch {
-      onCopied('Copy unavailable. Select the field text and copy it manually.');
-    }
+    if (!(await copyText(value))) return onCopied('Copy unavailable. Select the field text and copy it manually.');
+    setDone(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setDone(false), 2500);
+    onCopied(`${label} copied.`);
   };
   return (
     <div class="event-copy" data-copy-field={label.toLowerCase()}>

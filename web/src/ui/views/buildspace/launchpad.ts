@@ -2,10 +2,10 @@
  * Launchpad cohorts, portal accounts and lifecycle helpers shared by the officer page
  * (docs/launchpad-cohorts.md). Pure functions only: the parser is unit-testable.
  */
-import type { CurrentUser, LaunchpadAccount } from "../../../lib/contracts";
+import type { LaunchpadAccount } from "../../../lib/contracts";
 import type { Hue } from "../../../lib/colors";
 
-export type ParsedInvite = {
+type ParsedInvite = {
   line: number;
   raw: string;
   email: string;
@@ -93,12 +93,3 @@ export const SKIP_REASON = {
 /** Milliseconds → "Nov 3" style date (account timestamps are epoch ms). */
 export const msDate = (ms: number | null) =>
   ms === null ? "" : new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}

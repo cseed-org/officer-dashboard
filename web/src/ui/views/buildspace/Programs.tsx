@@ -1,7 +1,8 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, fieldErrors } from "../../../lib/api/client";
 import { can } from "../../../lib/session";
 import { useApi } from "../../../lib/api/useApi";
+import { addDays } from "../../../lib/calendar";
 import { HUES, type Hue } from "../../../lib/colors";
 import type { CurrentUser, Program, ProgramTrack } from "../../../lib/contracts";
 import { fmtDate, fmtShort, plural } from "../../../lib/format";
@@ -20,7 +21,6 @@ import { RichTextView } from "../../richtext/RichTextView";
 import { plainText } from "../../richtext/plain";
 import {
   WEEKDAYS,
-  addDays,
   addMinutes,
   clock,
   laIso,
@@ -50,7 +50,15 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
   const [notice, setNotice] = useState("");
   const [managing, setManaging] = useState(false);
   const canEditPrograms = can(me, 'organization_settings');
-  const loaded = programs.status === "ready" && tracks.status === "ready";
+  // A list that fails to load again stays as it was: a form over it may hold something typed.
+  const last = useRef<{ programs?: Program[]; tracks?: ProgramTrack[]; programsReady?: boolean; tracksReady?: boolean }>({});
+  if (programs.status === "ready") last.current.programs = programs.data.programs;
+  if (tracks.status === "ready") last.current.tracks = tracks.data.tracks;
+  last.current.programsReady = programs.status === "ready";
+  last.current.tracksReady = tracks.status === "ready";
+  const { programs: all, tracks: trackList } = last.current;
+  const failed = programs.status === "error" ? programs : tracks.status === "error" ? tracks : null;
+  const loaded = !!all && !!trackList;
   // In the header with the first paint, like the other tabs' actions.
   const actions = (
     <PageActions>
@@ -64,17 +72,25 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
       </button>
     </PageActions>
   );
-  if (programs.status === "loading" || tracks.status === "loading") return <>{actions}<Loading rows={6} label="Loading programs" /></>;
-  if (programs.status === "error") return <>{actions}<ErrorState error={programs.error} onRetry={programs.reload} /></>;
-  if (tracks.status === "error") return <>{actions}<ErrorState error={tracks.error} onRetry={tracks.reload} /></>;
+  if (!all || !trackList) return <>{actions}{failed ? <ErrorState error={failed.error} onRetry={failed.reload} /> : <Loading rows={6} label="Loading programs" />}</>;
   const reload = () => {
     programs.reload();
     tracks.reload();
   };
-  /** Exception writes answer with the whole program: swap it in place, no refetch. */
-  const apply = (p: Program) => programs.set((d) => ({ programs: d.programs.map((x) => (x.id === p.id ? p : x)) }));
-  const all = programs.data.programs;
-  const trackList = tracks.data.tracks;
+  /** Exception writes answer with the whole program: swap it in place. Only a list that had not loaded is loaded again. */
+  const apply = (p: Program) => {
+    const list = last.current.programs!.map((x) => (x.id === p.id ? p : x));
+    if (last.current.programsReady) return programs.set({ programs: list });
+    last.current.programs = list;
+    programs.reload();
+  };
+  /** So do track writes; the server lists tracks by name. */
+  const applyTrack = (t: ProgramTrack) => {
+    const list = [...last.current.tracks!.filter((x) => x.id !== t.id), t].sort((a, b) => (a.name < b.name ? -1 : 1));
+    if (last.current.tracksReady) return tracks.set({ tracks: list });
+    last.current.tracks = list;
+    tracks.reload();
+  };
   const trackById = new Map(trackList.map((t) => [t.id, t]));
   const filter = qs.get("ptrack") || "";
   const shown = all.filter((p) => !filter || p.trackId === filter);
@@ -135,6 +151,14 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
     <div class="tidy-list" data-programs-panel>
       {actions}
       {notice && <Notice tone="positive">{notice}</Notice>}
+      {failed && (
+        <Notice tone="negative">
+          The programs could not be loaded again, so this list may be out of date: {errorMessage(failed.error)}{" "}
+          <button type="button" class="btn btn--small" onClick={reload}>
+            Try again
+          </button>
+        </Notice>
+      )}
       <Toolbar>
         <ToolbarSelect aria-label="Filter by track" data-filter-set={filter ? "" : undefined} value={filter} onChange={(e) => setParams({ ptrack: e.currentTarget.value }, { replace: true })}>
           <option value="">All tracks</option>
@@ -189,7 +213,7 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
         )}
       </Drawer>
       <Drawer id="track-manager" kind="dialog" open={managing} onClose={() => setManaging(false)} title="Program tracks">
-        {managing && <TrackManager tracks={trackList} saved={() => tracks.reload()} />}
+        {managing && <TrackManager tracks={trackList} apply={applyTrack} />}
       </Drawer>
     </div>
   );
@@ -610,17 +634,53 @@ function MoveForm({
   );
 }
 
-function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => void }) {
+function TrackManager({ tracks, apply }: { tracks: ProgramTrack[]; apply: (t: ProgramTrack) => void }) {
   const [error, setError] = useState("");
   const [added, setAdded] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState("");
+  const [edited, setEdited] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  const last = useRef("");
+  // The form replaces the Edit button that opened it: closed, the focus goes back there.
+  useLayoutEffect(() => {
+    if (!editing) list.current!.querySelector<HTMLElement>(`[data-edit="${last.current}"]`)?.focus();
+    last.current = editing;
+  }, [editing]);
   return (
     <div class="stack">
-      <p class="muted small">Programs are grouped by track. A track's name and colour are set when it is added; renaming is not available yet.</p>
-      <ul class="pg-tracks">
+      <p class="muted small">Programs are grouped by track. A track’s key stays as it was added.</p>
+      {edited && <Notice tone="positive">{edited}</Notice>}
+      <ul class="pg-tracks" ref={list}>
         {tracks.map((t) => (
           <li key={t.id}>
-            <PeopleChip hue={asHue(t.hue)}>{t.name}</PeopleChip> <span class="bs-muted">{t.key}</span>
+            <PeopleChip hue={asHue(t.hue)}>{t.name}</PeopleChip> <span class="bs-muted">{t.key}</span>{" "}
+            {editing === t.id ? (
+              <TrackEdit
+                track={t}
+                close={() => setEditing("")}
+                saved={(saved) => {
+                  setEditing("");
+                  setEdited(`${saved.name} saved.`);
+                  apply(saved);
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                class="btn btn--small"
+                data-edit={t.id}
+                aria-label={`Edit the ${t.name} track`}
+                disabled={!!editing}
+                onClick={() => {
+                  setAdded("");
+                  setEdited("");
+                  setEditing(t.id);
+                }}
+              >
+                Edit
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -636,11 +696,12 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
           setBusy(true);
           setError("");
           setAdded("");
+          setEdited("");
           try {
-            await api("programTrackCreate", { body: { key: String(f.get("key")).trim(), name, hue: String(f.get("hue")) } });
+            const r = await api("programTrackCreate", { body: { key: String(f.get("key")).trim(), name, hue: String(f.get("hue")) as Hue } });
             form.reset();
             setAdded(`${name} added.`);
-            saved();
+            apply(r.track);
           } catch (err) {
             setError(errorMessage(err));
           } finally {
@@ -657,11 +718,7 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
           </Field>
         </div>
         <Field id="tr-hue" label="Colour">
-          <select class="select" id="tr-hue" name="hue">
-            {HUES.map((h) => (
-              <option value={h}>{h}</option>
-            ))}
-          </select>
+          <HueSelect id="tr-hue" />
         </Field>
         {added && <Notice tone="positive">{added}</Notice>}
         {error && <Notice tone="negative">{error}</Notice>}
@@ -670,5 +727,67 @@ function TrackManager({ tracks, saved }: { tracks: ProgramTrack[]; saved: () => 
         </button>
       </form>
     </div>
+  );
+}
+
+const HueSelect = ({ id, hue }: { id: string; hue?: Hue }) => (
+  <select class="select" id={id} name="hue" defaultValue={hue}>
+    {HUES.map((h) => (
+      <option value={h}>{h}</option>
+    ))}
+  </select>
+);
+
+function TrackEdit({ track, close, saved }: { track: ProgramTrack; close: () => void; saved: (track: ProgramTrack) => void }) {
+  // As it was when the form opened: a late load of the list must not change an open edit.
+  const [was] = useState(track);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const typed = useTyped(busy);
+  const first = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => first.current!.focus(), []);
+  return (
+    <form
+      ref={typed.form}
+      class="stack"
+      data-edit-track={was.key}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const f = new FormData(e.currentTarget);
+        const name = String(f.get("name")).trim();
+        const hue = String(f.get("hue")) as Hue;
+        setBusy(true);
+        setError("");
+        try {
+          // Only what changed: another officer may have changed the rest.
+          const body = { ...(name !== was.name && { name }), ...(hue !== was.hue && { hue }) };
+          const r = await api("programTrackUpdate", { params: { id: was.id }, body });
+          typed.saved();
+          saved(r.track);
+        } catch (err) {
+          setError(errorMessage(err));
+          setBusy(false);
+        }
+      }}
+    >
+      <div class="grid-fields" inert={busy}>
+        <Field id="te-name" label="Track name">
+          <input ref={first} class="input" id="te-name" name="name" required maxLength={200} defaultValue={was.name} />
+        </Field>
+        <Field id="te-hue" label="Colour">
+          <HueSelect id="te-hue" hue={asHue(was.hue)} />
+        </Field>
+      </div>
+      {error && <Notice tone="negative">{error}</Notice>}
+      <div class="action-row">
+        <button class="btn btn--small btn--primary" disabled={busy}>
+          {busy ? "Saving…" : "Save track"}
+        </button>
+        <button type="button" class="btn btn--small" disabled={busy} onClick={() => typed.leave(close)}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }

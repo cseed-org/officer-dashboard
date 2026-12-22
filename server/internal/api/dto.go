@@ -27,14 +27,6 @@ type CurrentUser struct {
 	Title     *string `json:"title"`
 }
 
-type AccountOption struct {
-	ID          string  `json:"id"`
-	Code        string  `json:"code"`
-	Name        string  `json:"name"`
-	Type        string  `json:"type"`
-	Form990Line *string `json:"form990Line"`
-}
-
 type EventCounts struct {
 	Registered           int      `json:"registered"`
 	CheckedIn            int      `json:"checkedIn"`
@@ -66,6 +58,29 @@ type EventListItem struct {
 	// HostTeams and HostOfficers are every host, in the order picked; the lead (Host) comes first.
 	HostTeams    []SubteamBrief `json:"hostTeams"`
 	HostOfficers []UserSummary  `json:"hostOfficers"`
+}
+
+// RatedEvent is an event and its check-in rate.
+type RatedEvent struct {
+	Name string  `json:"name"`
+	Rate float64 `json:"rate"`
+}
+
+// bestAndLow are the events with the highest and the lowest check-in rate; nil when none has a rate.
+func bestAndLow(events []EventListItem) (best, low *RatedEvent) {
+	for _, e := range events {
+		r := e.Metrics.CheckInRate
+		if r == nil {
+			continue
+		}
+		if best == nil || *r > best.Rate {
+			best = &RatedEvent{e.Name, *r}
+		}
+		if low == nil || *r < low.Rate {
+			low = &RatedEvent{e.Name, *r}
+		}
+	}
+	return best, low
 }
 
 type SubteamBrief struct {
@@ -244,10 +259,6 @@ func currentUser(u *store.User) CurrentUser {
 
 func adminUser(u *store.User) AdminUser {
 	return AdminUser{CurrentUser: currentUser(u), Email: u.Email, SchoolEmail: u.SchoolEmail, PersonalEmail: u.PersonalEmail, UsePersonalEmail: u.AccessUsePersonal, AccessEmail: u.AccessEmail, Active: u.Active, LastLoginAt: isoPtr(u.LastLoginAt), CreatedAt: isoMs(int64(u.CreatedAt))}
-}
-
-func accountOption(a accounting.Account) AccountOption {
-	return AccountOption{ID: a.ID, Code: a.Code, Name: a.Name, Type: a.Type, Form990Line: a.Form990Line}
 }
 
 func ratio(num, den int) *float64 {

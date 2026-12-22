@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { devLogin, devLoginSkipTour, devSignIn, isPhone, markTourSeen, ownerLoginAvailable, settle, useTheme, watchErrors } from './helpers';
-import { openSettings, settingsDialog, settingsPanel } from './settings-helpers';
+import { drawn, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
 /**
  * The Settings pop-up (ui/settings, ui/shell/SettingsHost.tsx; tidy spec §11): how it opens, what
@@ -79,7 +79,6 @@ test('an address opens its panel, old addresses included, and a missing permissi
     ['/officers?tab=tokens', 'service-tokens'],
     ['/officers?tab=audit', 'audit-log'],
     ['/setup#sign-in-list', 'sign-in-list'],
-    ['/settings?google=retired', 'calendar'],
   ];
   for (const [address, panel] of cases) {
     await page.goto('about:blank');
@@ -211,6 +210,28 @@ test('unsaved changes: one bar, leaving points at it, Discard and Save', async (
     const { clubTimezone, location: was, orgName } = before;
     await page.request.put('/api/club/settings', { data: { clubTimezone, location: was, orgName } });
   }
+});
+
+test('after Discard the title takes the focus, but not from a field already in use', async ({ page }) => {
+  await devLoginSkipTour(page, 'coordinator');
+  await page.goto('/members');
+  await openSettings(page, 'organization');
+  const dialog = settingsDialog(page);
+  const location = dialog.getByLabel('Club location');
+  const discard = dialog.locator('[data-settings-bar]').getByRole('button', { name: 'Discard' });
+  await location.fill('Somewhere else');
+  await discard.click();
+  await expect(dialog.locator('#st-title')).toBeFocused();
+
+  await location.fill('Somewhere else');
+  const id = (await location.getAttribute('id'))!;
+  await discard.evaluate((button: HTMLElement, field) => {
+    // Runs just before the pop-up's own frame.
+    requestAnimationFrame(() => document.getElementById(field)!.focus());
+    button.click();
+  }, id);
+  await drawn(page);
+  await expect(location).toBeFocused();
 });
 
 test('a half-typed new team is asked about before leaving', async ({ page }) => {

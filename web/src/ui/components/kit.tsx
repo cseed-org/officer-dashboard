@@ -97,28 +97,14 @@ export function Progress({ value, hue, label }: { value: number | null; hue: Hue
   );
 }
 
-/** A thin rate meter: 0..1 (values above 1 are drawn full and toned negative). */
-export function Meter({ value, label, tone = 'info', max = 1, hue }: { value: number | null; label: string; tone?: Tone; max?: number; hue?: Hue }) {
-  const v = value === null ? 0 : Math.max(0, Math.min(value / max, 1));
-  return (
-    <span class="meter" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value === null ? undefined : Math.round(value * 100)} aria-valuetext={value === null ? 'no data' : pct(value)}>
-      <span class={`meter-fill meter-fill--${tone}`} data-hue={hue} style={{ width: `${v * 100}%` }} />
-    </span>
-  );
-}
-
 export interface Column<T> {
   key: string;
   label: ComponentChildren;
   render: (row: T) => ComponentChildren;
   /** Right-aligned mono figures. */
   num?: boolean;
-  /** Shown as the card title on phones (first such column). */
+  /** The row's name. */
   primary?: boolean;
-  /** Hide on phones. */
-  hideOnPhone?: boolean;
-  /** Plain-text label for the phone card (defaults to label when it is a string). */
-  cardLabel?: string;
   /** Compact tables: the column's share of the width (`27%`), or its width (`96px`). */
   width?: string;
   /** Compact tables: the full text, for a cell that may be cut short. */
@@ -167,9 +153,6 @@ export function columnWidths(columns: Pick<Column<unknown>, 'width' | 'hideUnder
 }
 
 /**
- * Hairline table on tablet/desktop; under 640px each row becomes a stacked card where
- * cells show their column label (data-label).
- *
  * `compact` is the Tidy table (spec.md § Tidy): 38px rows of one line each, columns with fixed
  * shares of the width. On phones a row is two lines: the name over `phoneLine`, and at the
  * right the columns marked `phone`. `compact="people"` is the same table with 48px rows, for
@@ -180,10 +163,6 @@ export function DataTable<T>({
   columns,
   rowKey,
   caption,
-  foot,
-  dense,
-  showCaption,
-  wide,
   compact,
   phoneLine,
   onOpen,
@@ -194,13 +173,7 @@ export function DataTable<T>({
   columns: Column<T>[];
   rowKey: (row: T) => string;
   caption?: string;
-  foot?: ComponentChildren;
-  dense?: boolean;
-  /** Show the caption as a heading (statements with several tables). */
-  showCaption?: boolean;
-  /** Many columns: use stacked cards below desktop width, not only on phones. */
-  wide?: boolean;
-  compact?: boolean | 'people';
+  compact: true | 'people';
   /** Compact tables: the muted line under the name on phones. */
   phoneLine?: (row: T) => ComponentChildren;
   /** Compact tables: a click anywhere on a row (its links and buttons keep their own). */
@@ -211,93 +184,59 @@ export function DataTable<T>({
   rowData?: (row: T) => Record<string, string>;
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  if (compact) {
-    const widths = columnWidths(columns);
-    const cell = (c: Column<T>) =>
-      [c.num ? 'num' : '', c.hideUnder ? `tt-under-${c.hideUnder}` : '', c.primary ? 'tt-name' : c.phone ? `tt-phone-${c.phone}` : 'tt-wide'].filter(Boolean).join(' ') || undefined;
-    const renderRows = (items: T[]) => items.map((row) => (
-      <tr
-        key={rowKey(row)}
-        {...rowData?.(row)}
-        onClick={onOpen && ((e) => {
-          if ((e.target as Element).closest('a, button, input, select, label, summary') || e.defaultPrevented || getSelection()?.toString()) return;
-          onOpen(row);
-        })}
-      >
-        {columns.map((c) => (
-          <td key={c.key} class={cell(c)} title={c.title?.(row)}>
-            {c.render(row)}
-            {c.primary && phoneLine && <span class="tt-line">{phoneLine(row)}</span>}
-          </td>
-        ))}
-      </tr>
-    ));
-    return (
-      <div class="tt-wrap">
-        <table class={`tt${compact === 'people' ? ' tt--people' : ''}${onOpen ? ' tt--opens' : ''}`} style={widths.table}>
-          {caption && <caption class="visually-hidden">{caption}</caption>}
-          <thead>
-            <tr>
-              {columns.map((c) => (
-                <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={{ width: widths.column(c) }}>
-                  {c.label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          {groups ? groups.map((group) => {
-            const open = !collapsed[group.id];
-            return (
-              <tbody key={group.id} data-section={group.id}>
-                <tr class="tt-group">
-                  <th scope="rowgroup">
-                    <button type="button" aria-expanded={open} onClick={() => setCollapsed((previous) => ({ ...previous, [group.id]: open }))}>
-                      <Icon name="chevron-down" size={14} />
-                      {group.label} <span class="tab-count">{group.rows.length}</span>
-                    </button>
-                  </th>
-                  {columns.slice(1).map((c) => <td key={c.key} class={cell(c)} />)}
-                </tr>
-                {open && (group.rows.length ? renderRows(group.rows) : group.empty && (
-                  // It spans the columns that always show. The others keep a cell each, or a hidden one would still take up room.
-                  <tr class="tt-group-empty"><td colSpan={columns.filter((c) => !c.hideUnder).length}>{group.empty}</td>{columns.filter((c) => c.hideUnder).map((c) => <td key={c.key} class={cell(c)} />)}</tr>
-                ))}
-              </tbody>
-            );
-          }) : <tbody class="motion-list">{renderRows(rows)}</tbody>}
-        </table>
-      </div>
-    );
-  }
+  const widths = columnWidths(columns);
+  const cell = (c: Column<T>) =>
+    [c.num ? 'num' : '', c.hideUnder ? `tt-under-${c.hideUnder}` : '', c.primary ? 'tt-name' : c.phone ? `tt-phone-${c.phone}` : 'tt-wide'].filter(Boolean).join(' ') || undefined;
+  const renderRows = (items: T[]) => items.map((row) => (
+    <tr
+      key={rowKey(row)}
+      {...rowData?.(row)}
+      onClick={onOpen && ((e) => {
+        if ((e.target as Element).closest('a, button, input, select, label, summary') || e.defaultPrevented || getSelection()?.toString()) return;
+        onOpen(row);
+      })}
+    >
+      {columns.map((c) => (
+        <td key={c.key} class={cell(c)} title={c.title?.(row)}>
+          {c.render(row)}
+          {c.primary && phoneLine && <span class="tt-line">{phoneLine(row)}</span>}
+        </td>
+      ))}
+    </tr>
+  ));
   return (
-    <div class="table-wrap">
-      <table class={`dt${dense ? ' dt--dense' : ''}${wide ? ' dt--wide' : ''}`}>
-        {caption && <caption class={showCaption ? 'dt-caption' : 'visually-hidden'}>{caption}</caption>}
+    <div class="tt-wrap">
+      <table class={`tt${compact === 'people' ? ' tt--people' : ''}${onOpen ? ' tt--opens' : ''}`} style={widths.table}>
+        {caption && <caption class="visually-hidden">{caption}</caption>}
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c.key} scope="col" class={c.num ? 'num' : undefined}>
+              <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={{ width: widths.column(c) }}>
                 {c.label}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={rowKey(row)}>
-              {columns.map((c) => (
-                <td
-                  key={c.key}
-                  class={[c.num ? 'num' : '', c.primary ? 'dt-primary' : '', c.hideOnPhone ? 'dt-hide-phone' : ''].filter(Boolean).join(' ') || undefined}
-                  data-label={c.cardLabel ?? (typeof c.label === 'string' ? c.label : '')}
-                >
-                  {c.render(row)}
-                </td>
+        {groups ? groups.map((group) => {
+          const open = !collapsed[group.id];
+          return (
+            <tbody key={group.id} data-section={group.id}>
+              <tr class="tt-group">
+                <th scope="rowgroup">
+                  <button type="button" aria-expanded={open} onClick={() => setCollapsed((previous) => ({ ...previous, [group.id]: open }))}>
+                    <Icon name="chevron-down" size={14} />
+                    {group.label} <span class="tab-count">{group.rows.length}</span>
+                  </button>
+                </th>
+                {columns.slice(1).map((c) => <td key={c.key} class={cell(c)} />)}
+              </tr>
+              {open && (group.rows.length ? renderRows(group.rows) : group.empty && (
+                // It spans the columns that always show. The others keep a cell each, or a hidden one would still take up room.
+                <tr class="tt-group-empty"><td colSpan={columns.filter((c) => !c.hideUnder).length}>{group.empty}</td>{columns.filter((c) => c.hideUnder).map((c) => <td key={c.key} class={cell(c)} />)}</tr>
               ))}
-            </tr>
-          ))}
-        </tbody>
-        {foot && <tfoot>{foot}</tfoot>}
+            </tbody>
+          );
+        }) : <tbody class="motion-list">{renderRows(rows)}</tbody>}
       </table>
     </div>
   );
@@ -383,7 +322,6 @@ export function Field({
   error,
   children,
   optional,
-  wide,
 }: {
   id: string;
   label: ComponentChildren;
@@ -391,10 +329,9 @@ export function Field({
   error?: string;
   children: ComponentChildren;
   optional?: boolean;
-  wide?: boolean;
 }) {
   return (
-    <div class={`field${error ? ' field--error' : ''}${wide ? ' field--wide' : ''}`}>
+    <div class={`field${error ? ' field--error' : ''}`}>
       <label class="field-label" for={id}>
         {label}
         {optional && <span class="field-optional"> (optional)</span>}
@@ -421,13 +358,11 @@ export const describe = (id: string, error?: string, hint?: boolean) => ({
   'aria-describedby': error ? `${id}-error` : hint ? `${id}-hint` : undefined,
 });
 
-/** `level` 3: a section nested under another heading, such as a Settings section. */
-export function Section({ title, children, actions, id, level = 2 }: { title: ComponentChildren; children: ComponentChildren; actions?: ComponentChildren; id?: string; level?: 2 | 3 }) {
-  const Heading = level === 3 ? 'h3' : 'h2';
+export function Section({ title, children, actions, id }: { title: ComponentChildren; children: ComponentChildren; actions?: ComponentChildren; id?: string }) {
   return (
     <section class="section" aria-labelledby={id}>
       <div class="section-head">
-        <Heading id={id}>{title}</Heading>
+        <h2 id={id}>{title}</h2>
         {actions && <div class="section-actions">{actions}</div>}
       </div>
       {children}

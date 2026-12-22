@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { And, Background, bddDrift, But, Feature, Given, Scenario, Then, When } from './bdd';
-import { devSignIn, settle, watchErrors } from './helpers';
+import { devKeyParam, devSignIn, postDevLogin, settle, watchErrors } from './helpers';
 
 /*
  * Behaviour spec for Launchpad cohorts, invites, portals and mentor assignment. Every step text
@@ -49,7 +49,7 @@ async function portalPage(browser: Browser, who: string): Promise<Page> {
 async function acceptInvite(page: Page, url: string, discord: string) {
   const token = new URL(url, 'http://x').searchParams.get('token')!;
   if (page.url() !== 'about:blank') await page.goto('about:blank');
-  const res = await page.request.post('/auth/dev', { form: { launchpad: token, discord, next: '/launchpad' }, maxRedirects: 0 });
+  const res = await postDevLogin(page.request, { launchpad: token, discord, next: '/launchpad' });
   expect(res.status(), 'dev invite acceptance (is the server built with -tags dev and DEV_AUTH=1?)').toBe(302);
   const location = res.headers()['location']!;
   await page.goto(location);
@@ -91,8 +91,9 @@ test.afterAll(async () => {
 Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SHOTS }, () => {
   Background(async () => {
     await Given('the dashboard is seeded and developer sign-in is on', async () => {
-      const r = await fetch(`${test.info().project.use.baseURL}/auth/dev/info`).catch(() => null);
+      const r = await fetch(`${test.info().project.use.baseURL}/auth/dev/info?${devKeyParam}`).catch(() => null);
       expect(r?.ok, 'start the Go server with -tags dev and DEV_AUTH=1 (features/README.md)').toBe(true);
+      expect((await r!.json()).authorized, 'E2E_DEV_AUTH_KEY must be the server\'s DEV_AUTH_KEY').toBe(true);
     });
   });
 
@@ -512,7 +513,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
       await b.goto('/launchpad');
       // Archiving ended the session; signing in again is refused with the archived reason.
       await expect(b).toHaveURL(/\/launchpad\/login/);
-      const res = await b.request.post('/auth/dev', { form: { as: 'builder', user: S.accountB!, next: '/launchpad' }, maxRedirects: 0 });
+      const res = await postDevLogin(b.request, { as: 'builder', user: S.accountB!, next: '/launchpad' });
       expect(res.status()).toBe(400);
       await b.goto('/launchpad/login?error=archived');
       await expect(b.locator('[data-login-error="archived"]')).toContainText('paused');

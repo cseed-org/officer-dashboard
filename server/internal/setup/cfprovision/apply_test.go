@@ -27,6 +27,7 @@ type rig struct {
 	d    plan.Desired
 	out  bytes.Buffer
 	opt  Options
+	eng  *Engine // of the last apply
 }
 
 func newRig(t *testing.T, routes map[string]cffake.Response) *rig {
@@ -68,7 +69,8 @@ func (r *rig) preview() []plan.Action {
 
 func (r *rig) apply(ctx context.Context) (Outputs, error) {
 	r.t.Helper()
-	e := NewEngine("test-token", r.d, r.sink, &r.out, r.opt, WithAPIBase(r.acct.URL), WithReadRetry())
+	e := r.engine()
+	r.eng = e
 	// The plan the person reviews is the engine's own preview, as the command shows it:
 	// only the engine lists the backup database's tables (a read-only D1 query), so a dry
 	// run's d1.migrations line differs from it by design.
@@ -76,7 +78,10 @@ func (r *rig) apply(ctx context.Context) (Outputs, error) {
 	if err != nil {
 		return Outputs{}, err
 	}
-	return e.Apply(ctx, rev.Actions)
+	if err := rev.Plan.WriteText(&r.out); err != nil {
+		return Outputs{}, err
+	}
+	return e.ApplyReviewed(ctx, rev)
 }
 
 func byID(actions []plan.Action) map[string]plan.Action {
@@ -134,17 +139,17 @@ func TestApplyFreshAccountEndsAllOK(t *testing.T) {
 	if st, ok := r.sink.Get(SecretBackupsToken); !ok || st.ClientID == "" || st.Value == "" || st.ResourceID != m["access.service_token.backups"].ExistingID {
 		t.Errorf("backup token not kept: %v", st)
 	}
-	if out.BackupSinkURL != "https://"+cffake.Backup || out.D1ID == "" || out.WorkerRevision != "6" {
-		t.Errorf("backup outputs %+v", out)
+	if fin["worker.domain"].Kind != plan.OK || fin["worker.domain"].Name != cffake.Backup || fin["d1"].ExistingID == "" || fin["worker.version"].Kind != plan.OK {
+		t.Errorf("backup lines %+v %+v %+v", fin["worker.domain"], fin["d1"], fin["worker.version"])
 	}
-	if tok, ok := r.sink.Get(SecretTunnelToken); !ok || tok.ResourceID != out.TunnelID || !strings.HasPrefix(tok.Value, "eyJ") {
+	if tok, ok := r.sink.Get(SecretTunnelToken); !ok || tok.ResourceID != fin["tunnel"].ExistingID || !strings.HasPrefix(tok.Value, "eyJ") {
 		t.Errorf("tunnel token not kept: %v", tok)
 	}
 	if st, ok := r.sink.Get(SecretServicesToken); !ok || st.ClientID == "" || st.Value == "" || st.ResourceID != m["access.service_token.services"].ExistingID {
 		t.Errorf("services token not kept: %v", st)
 	}
-	if out.TeamDomain != "club.cloudflareaccess.com" || out.SiteAUD == "" || out.ServicesAUD == "" || out.TunnelID == "" {
-		t.Errorf("outputs %+v", out)
+	if ids := r.eng.AccessIDs(); ids.TeamDomain != "club.cloudflareaccess.com" || ids.SiteAUD == "" || ids.ServicesAUD == "" || fin["tunnel"].ExistingID == "" {
+		t.Errorf("access IDs %+v, tunnel %+v", ids, fin["tunnel"])
 	}
 	if len(out.Writes) == 0 || len(out.Writes) != len(r.acct.Writes()) {
 		t.Errorf("%d writes recorded, fake saw %d", len(out.Writes), len(r.acct.Writes()))
@@ -320,6 +325,7 @@ func TestApplyInterruptedAfterAnyWriteIsSafeToRerun(t *testing.T) {
 		for k := 1; k <= total; k++ {
 			crashed := writes[k-1]
 			t.Run(fmt.Sprintf("%s, write %d", mode.name, k), func(t *testing.T) {
+				t.Parallel()
 				r := newRig(t, cffake.Fresh())
 				r.acct.CrashAfterWrite(k, mode.mode)
 				if _, err := r.apply(context.Background()); err == nil {
@@ -402,11 +408,14 @@ func TestDriftOrUnknownDependencyBlocksBeforeAnyWrite(t *testing.T) {
 
 func TestReviewedPlanMustStillHold(t *testing.T) {
 	r := newRig(t, cffake.Fresh())
-	reviewed := r.preview()
+	e := r.engine()
+	reviewed, err := e.Preview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Someone adds the Officers group by hand between the preview and the apply.
 	r.acct.Set("/accounts/"+cffake.AccountID+"/access/groups", cffake.Response{Result: []any{map[string]any{"id": "g-hand", "name": "Officers"}}})
-	e := NewEngine("test-token", r.d, r.sink, &r.out, r.opt, WithAPIBase(r.acct.URL), WithReadRetry())
-	_, err := e.Apply(context.Background(), reviewed)
+	_, err = e.ApplyReviewed(context.Background(), reviewed)
 	var changed *PlanChangedError
 	if !errors.As(err, &changed) || !strings.Contains(err.Error(), "access.group.officers") || len(r.acct.Writes()) != 0 {
 		t.Fatalf("err = %v, writes %d", err, len(r.acct.Writes()))
@@ -566,7 +575,7 @@ func TestWildcardAppIsDriftAndBlocksTheSiteCreate(t *testing.T) {
 }
 
 func TestPartialAgentsAppIsDriftNotCreate(t *testing.T) {
-	// F-21: an application holding only some of the six agent paths.
+	// F-21: an application holding only some of the agent paths.
 	routes := cffake.Live()
 	acct := "/accounts/" + cffake.AccountID
 	apps := routes[acct+"/access/apps"].Result.([]any)
@@ -591,5 +600,145 @@ func TestPartialAgentsAppIsDriftNotCreate(t *testing.T) {
 	}
 	if n := count(r.acct, acct+"/access/apps", "name", "Officer Dashboard: agents (bypass)"); n != 0 {
 		t.Error("created a second application on /mcp")
+	}
+}
+
+// A person's tokens share 1200 requests per five minutes, so an apply reads back what each
+// step touched and the whole account only at its start and end.
+func TestFreshApplySendsFewRequests(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	if _, err := r.apply(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.acct.Requests()); n > 250 {
+		t.Errorf("preview and apply sent %d requests for %d writes", n, len(r.acct.Writes()))
+	}
+}
+
+// Someone deletes the site application after its step read back ok: the steps between read
+// other parts of the account, and the one that publishes the hostname must still see it.
+func TestPublishingReadsTheApplicationsAgain(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	r.acct.OnWrite(func(req cffake.Request) {
+		if strings.HasSuffix(req.Path, "/cfd_tunnel") {
+			r.deleteNamed(acctPath+"/access/apps", r.d.Apps[0].Name)
+		}
+	})
+	_, err := r.apply(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "not started, because Access application") {
+		t.Fatalf("err = %v", err)
+	}
+	if ws := r.acct.Writes(); writeIndex(ws, http.MethodPut, "/configurations") >= 0 || writeIndex(ws, http.MethodPost, "/dns_records") >= 0 {
+		t.Error("published the hostname without its application")
+	}
+}
+
+// deleteNamed takes the named item out of a list, as a person would in the dashboard.
+func (r *rig) deleteNamed(path, name string) {
+	route, _ := r.acct.Route(path)
+	r.acct.Set(path, cffake.Response{Result: slices.DeleteFunc(slices.Clone(route.Result.([]any)), func(a any) bool {
+		return a.(map[string]any)["name"] == name
+	})})
+}
+
+// An application line is right only with the group, token, provider and database it names,
+// so the steps that publish read those again too.
+func TestPublishingReadsWhatTheApplicationsName(t *testing.T) {
+	d := desired(t, "")
+	for _, c := range []struct{ name, path, item, after, line, published string }{
+		{"Officers group", acctPath + "/access/groups", d.Groups[0].Name, "/cfd_tunnel", "Access application", "/configurations"},
+		{"services token", acctPath + "/access/service_tokens", plan.TokenName(d, plan.TokenServices), "/cfd_tunnel", "Access application", "/configurations"},
+		{"backup database", acctPath + "/d1/database", d.D1Database, "/dns_records", "Worker", "/workers/domains"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, cffake.Fresh())
+			r.acct.OnWrite(func(req cffake.Request) {
+				if strings.HasSuffix(req.Path, c.after) {
+					r.deleteNamed(c.path, c.item)
+				}
+			})
+			_, err := r.apply(context.Background())
+			if err == nil || !strings.Contains(err.Error(), "not started, because "+c.line) {
+				t.Errorf("err = %v", err)
+			}
+			if writeIndex(r.acct.Writes(), http.MethodPut, c.published) >= 0 {
+				t.Errorf("sent PUT %s", c.published)
+			}
+		})
+	}
+}
+
+// A list that cannot be read just before a step does not mean the resource is absent.
+func TestAStepStopsWhenItsOwnLineCannotBeRead(t *testing.T) {
+	r := newRig(t, cffake.Fresh())
+	r.acct.OnWrite(func(req cffake.Request) {
+		if strings.HasSuffix(req.Path, "/identity_providers") {
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: acctPath + "/access/groups", Status: http.StatusForbidden, Times: 99})
+		}
+	})
+	_, err := r.apply(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "not started, because Access group") || len(r.acct.Writes()) != 1 {
+		t.Errorf("err = %v, %d writes", err, len(r.acct.Writes()))
+	}
+}
+
+// The last reading is judged: what a step made must be ok still, and what was ok before
+// must not be gone.
+func TestTheLastReadingIsJudged(t *testing.T) {
+	idps := acctPath + "/access/identity_providers"
+	unread := func(path string) func(*rig) {
+		return func(r *rig) {
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: path, Status: http.StatusTooManyRequests, Times: 99})
+		}
+	}
+	cache := zonePath + "/rulesets/phases/http_request_cache_settings/entrypoint"
+	noCacheRule := cffake.Complete()
+	noCacheRule[cache] = cffake.Fresh()[cache]
+	for _, c := range []struct {
+		name  string
+		rig   *rig
+		last  string // the path of the run's last write
+		spoil func(*rig)
+		want  string // in the error, or the lines that are unknowable when the run ends well
+		ok    bool
+	}{
+		{"a step's resource gone", newRig(t, cffake.Fresh()), "/workers/domains",
+			func(r *rig) { r.acct.Set(idps, cffake.Response{Result: []any{}}) }, "missing Identity provider", false},
+		{"a step's list unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread(idps), "unknowable Identity provider", false},
+		{"zone unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread("/zones"), "unknowable Zone", false},
+		{"an untouched line gone", existingRig(t, cffake.BeforeSignIn()), acctPolicies + "/pol-site",
+			func(r *rig) {
+				r.deleteNamed(acctPath+"/access/service_tokens", plan.TokenName(r.d, plan.TokenServices))
+			}, "missing Service token", false},
+		{"an untouched line unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread(zonePath + "/bot_management"), "zone.bot_fight_mode", true},
+		// The plan leaves the sign-in policy line out when it cannot read the applications.
+		{"untouched applications unreadable", existingRig(t, noCacheRule), "/rules", unread(acctPath + "/access/apps"), "access.app.", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.rig.acct.OnWrite(func(req cffake.Request) {
+				if strings.HasSuffix(req.Path, c.last) {
+					c.spoil(c.rig)
+				}
+			})
+			out, err := c.rig.apply(context.Background())
+			if c.ok {
+				n := 0
+				for _, a := range out.Final {
+					if strings.HasPrefix(a.ID, c.want) && a.Kind == plan.Unknowable {
+						n++
+					}
+				}
+				if err != nil || n == 0 || len(out.Done) == 0 {
+					t.Fatalf("err = %v, %d unknowable lines, %d done", err, n, len(out.Done))
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "run setup again") {
+				t.Fatalf("err = %v", err)
+			}
+			if len(out.Final) == 0 || len(out.Done) == 0 {
+				t.Errorf("%d final lines, %d done", len(out.Final), len(out.Done))
+			}
+		})
 	}
 }

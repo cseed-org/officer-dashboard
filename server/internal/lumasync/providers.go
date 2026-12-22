@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
+	"officerdashboard/internal/luma"
 	"officerdashboard/internal/lumasync/free"
 	"officerdashboard/internal/lumasync/plus"
 	"officerdashboard/internal/store"
@@ -49,7 +51,10 @@ func (freeProvider) Guests(context.Context, Link) ([]Guest, error)        { retu
 func (freeProvider) SetGuest(context.Context, Link, string, string) error { return ErrOff }
 
 // plusProvider is Luma Plus: the official API.
-type plusProvider struct{ c *plus.Client }
+type plusProvider struct {
+	c      *plus.Client
+	covers *sync.Map // Service.covers
+}
 
 func (p plusProvider) ready() error {
 	if p.c.Key == "" {
@@ -115,20 +120,47 @@ func (p plusProvider) input(ctx context.Context, e Event) plus.EventInput {
 	if loc := strings.TrimSpace(e.Location); loc != "" {
 		in.Location = &plus.Address{Type: "manual", Address: loc}
 	}
-	if e.Cover != nil {
-		// A cover Luma cannot take is left off; the event still publishes.
-		if mime, body, err := e.Cover(ctx); err == nil && len(body) > 0 {
-			if u, err := p.c.UploadCover(ctx, mime, body); err == nil {
-				in.CoverURL = &u
-			}
+	in.CoverURL = p.coverURL(ctx, e)
+	return in
+}
+
+// coverURL uploads the event's cover, unless Luma has it or refused it. It is nil without one.
+func (p plusProvider) coverURL(ctx context.Context, e Event) *string {
+	if e.Cover == nil {
+		return nil
+	}
+	v, _ := p.covers.Load(e.ID)
+	if c, _ := v.(cover); c.at == e.CoverAt {
+		if c.url != "" {
+			return &c.url
+		}
+		if c.retry == 0 {
+			return nil
 		}
 	}
-	return in
+	mime, body, err := e.Cover(ctx)
+	var u string
+	if err == nil {
+		u, err = p.c.UploadCover(ctx, mime, body)
+	}
+	if err != nil {
+		e.CoverFailed(err)
+		return nil
+	}
+	p.covers.Store(e.ID, cover{at: e.CoverAt, url: u})
+	return &u
 }
 
 func (p plusProvider) Update(ctx context.Context, l Link, e Event) error {
 	if err := p.ready(); err != nil {
 		return err
+	}
+	if e.CoverOnly {
+		u := p.coverURL(ctx, e)
+		if u == nil {
+			return nil
+		}
+		return p.c.UpdateEvent(ctx, l.LumaEventID, plus.EventInput{CoverURL: u})
 	}
 	in := p.input(ctx, e)
 	// A description Luma has over the limit is kept here cut (and trimmed by the editor): Luma keeps
@@ -139,7 +171,7 @@ func (p plusProvider) Update(ctx context.Context, l Link, e Event) error {
 			return err
 		}
 		whole := deref(ev.DescriptionMD)
-		for _, cut := range []string{clipChars(whole, 5000), clip(whole, 5000)} {
+		for _, cut := range []string{clipChars(whole, 5000), luma.Clip(whole, 5000)} {
 			if cut != whole && strings.TrimSpace(cut) == strings.TrimSpace(e.DescriptionMD) {
 				in.DescriptionMD = nil
 			}

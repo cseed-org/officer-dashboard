@@ -111,8 +111,6 @@ export const ApiError = z.object({
       'org_setup_incomplete',
       /** 409: another team already has the name, ignoring letter case. */
       'team_name_taken',
-      /** 409: the Design team cannot be renamed or removed, and no other team may take its name. */
-      'design_team_protected',
       /** 409 on deleting a team without reassignTo; details counts what still points at it. */
       'team_in_use',
       /** 409: the only team besides Design cannot be removed. */
@@ -214,12 +212,6 @@ export type SubteamOption = z.infer<typeof SubteamOption>;
  */
 export const SubteamIds = z.array(Id).min(1).max(50);
 /**
- * Deprecated alias of `subteamIds`, accepted for one release (0.17): the single team id
- * these requests took before a person could be on several teams. Ignored when `subteamIds`
- * is sent.
- */
-export const LegacySubteamId = Id.optional();
-/**
  * Present on /api/me while the account still has the first-login flow ahead: it is below the
  * current onboarding version (existing accounts see it once) or an invite is unfinished.
  */
@@ -256,7 +248,6 @@ export type LookupsResponse = z.infer<typeof LookupsResponse>;
 // ───────────────────────────── Search ─────────────────────────────
 
 export const SearchKind = z.enum(SEARCH_KINDS);
-export type SearchKind = z.infer<typeof SearchKind>;
 
 /**
  * GET /api/search?q=<text>&limit=<1..50, default 20> — the sidebar search. Matches
@@ -359,6 +350,7 @@ export type EventListItem = z.infer<typeof EventListItem>;
 export const HostProfile = UserSummary.extend({ title: z.string().nullable(), teams: z.array(z.string()), lead: z.boolean() });
 export type HostProfile = z.infer<typeof HostProfile>;
 
+const RatedEvent = z.object({ name: z.string(), rate: Rate.unwrap() });
 /** GET /api/overview */
 export const OverviewResponse = z.object({
   fiscalYear: FiscalYear,
@@ -367,6 +359,9 @@ export const OverviewResponse = z.object({
     /** Mean over past events in the fiscal year (one vote per event), without drafts, cancelled events and unknown rates. */
     avgCheckInRate: Rate,
     avgReflectionRate: Rate,
+    /** The fiscal year's events with the highest and the lowest check-in rate; null when none has a rate. */
+    bestCheckIn: RatedEvent.nullable(),
+    lowCheckIn: RatedEvent.nullable(),
     budgetCents: NonNegCents,
     spentCents: Cents,
     /** Approved but not yet posted (encumbered). */
@@ -1183,7 +1178,7 @@ export type BudgetsResponse = z.infer<typeof BudgetsResponse>;
 /** PUT /api/finance/budgets (director) — replaces the whole fiscal year's budget: start from GET without `fundId`. */
 export const BudgetsUpsertRequest = z.object({
   fiscalYear: FiscalYear,
-  version: Id.optional().describe('The `version` these lines were edited from (GET budgets). 409 when the budget has changed since; without it, the save overwrites whatever is stored.'),
+  version: Id.describe('The `version` of the budget these lines were edited from: read the budget first (GET budgets) and send its version. 400 without it, 409 when the budget has changed since; then nothing is saved.'),
   lines: z
     .array(
       z.object({
@@ -1252,8 +1247,7 @@ export const AccessEmail = z.email().max(254);
 
 /**
  * The emails a sign-in email is derived from. `schoolEmail` is the sign-in email unless
- * `usePersonalEmail` is true, in which case `personalEmail` is. Writes may still send
- * `accessEmail` as another name for `schoolEmail` for one release (deprecated).
+ * `usePersonalEmail` is true, in which case `personalEmail` is.
  * `usePersonalEmail` needs a personal email (400), is set only by someone who may change
  * that person's sign-in email (403), and never by the person for themself (403). The school
  * email cannot be emptied for an active person or an open invite, and the personal email
@@ -1263,8 +1257,6 @@ const SignInEmailFields = {
   schoolEmail: AccessEmail.nullable().optional(),
   personalEmail: AccessEmail.nullable().optional(),
   usePersonalEmail: z.boolean().optional(),
-  /** @deprecated Another name for schoolEmail, accepted on writes for one release. */
-  accessEmail: AccessEmail.nullable().optional(),
 };
 
 /** A person's Cloudflare access as directors see it (Officers page chip). */
@@ -1401,9 +1393,8 @@ export type AdminUsersResponse = z.infer<typeof AdminUsersResponse>;
 export const AdminUserCreateRequest = z.object({
   discordId: DiscordId,
   name: z.string().trim().min(1).max(100),
-  /** The account goes through onboarding with these teams, like an invitee. One of `subteamIds` or `subteamId` is required. */
-  subteamIds: SubteamIds.optional(),
-  subteamId: LegacySubteamId,
+  /** The account goes through onboarding with these teams, like an invitee. */
+  subteamIds: SubteamIds,
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
   /**
@@ -1558,7 +1549,7 @@ export type HealthResponse = z.infer<typeof HealthResponse>;
 
 // V0.3: server-backed Home layout and private calendar addresses.
 /** V0.4 block sizes are W×H in Home grid blocks. S/M/L are V0.3 sizes: still accepted and returned for
- *  layouts saved before V0.4; the web client migrates them on load (web/src/ui/widgets/layout.ts). */
+ *  layouts saved before V0.4; the web client migrates them on load (web/src/ui/widgets/grid/layout.ts). */
 export const WidgetBlockSize = z.enum(['1x1', '2x1', '1x2', '2x2', '4x1', '4x2']);
 export type WidgetBlockSize = z.infer<typeof WidgetBlockSize>;
 export const WidgetLegacySize = z.enum(['S', 'M', 'L']);
@@ -1653,8 +1644,7 @@ export const OrgSetupProgressPut = z.object({ step: OrgSetupStep });
 export type OrgSetupProgressPut = z.infer<typeof OrgSetupProgressPut>;
 export const SignInEmailResponse = z.object({ email: z.string().nullable(), verified: z.boolean(), usesPersonal: z.boolean() });
 export type SignInEmailResponse = z.infer<typeof SignInEmailResponse>;
-/** One of schoolEmail or its deprecated alias accessEmail is required. */
-export const SignInEmailPutRequest = z.object({ schoolEmail: AccessEmail.optional(), /** @deprecated */ accessEmail: AccessEmail.optional() });
+export const SignInEmailPutRequest = z.object({ schoolEmail: AccessEmail });
 export type SignInEmailPutRequest = z.infer<typeof SignInEmailPutRequest>;
 export const TimezoneMode = z.enum(['club', 'auto', 'manual']);
 /** Left nav width in px: 0 = never resized (default), else 64 (icons only) to 320. The Go handler enforces the same bounds. */
@@ -1715,7 +1705,7 @@ export const InviteMethod = z.enum(['dm', 'link', 'both']);
  * re-invite (same Discord ID) that leaves a field out keeps the invite's current value. The
  * emails move to the account when the invite is accepted, and prefill the profile.
  */
-export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** One of `subteamIds` or `subteamId` is required for a new invite; a re-invite that sends neither keeps the invite's teams. */ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, method: InviteMethod.default('link'), ...SignInEmailFields });
+export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** Required for a new invite; a re-invite without it keeps the invite's teams. */ subteamIds: SubteamIds.optional(), method: InviteMethod.default('link'), ...SignInEmailFields });
 export const Invite = z.object({
   id: Id, name: z.string(), discordId: DiscordId, subteams: z.array(Subteam), invitedBy: UserSummary.nullable(), method: InviteMethod,
   status: z.enum(['pending', 'expired', 'accepted', 'onboarded']),
@@ -1738,7 +1728,7 @@ export type InviteResponse = z.infer<typeof InviteResponse>;
 export const InvitesResponse = z.object({ invites: z.array(Invite), dmConfigured: z.boolean(), accessSync: z.boolean() });
 /** PATCH /api/invites/:id — fix the details of an invite that hasn't finished onboarding. */
 /** The emails can change only before the invite is accepted (409 after); the school email can never be removed (400). */
-export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, ...SignInEmailFields });
+export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamIds: SubteamIds.optional(), ...SignInEmailFields });
 export const InviteUpdateResponse = z.object({ invite: Invite });
 
 /** Birthday is month-day (MM-DD); no year is collected. */
@@ -1781,10 +1771,10 @@ export const SignInAttention = z.object({
 });
 export type SignInAttention = z.infer<typeof SignInAttention>;
 /** signInAttention is present only for leadership in the browser (never an agent). */
-export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), canChangeRoles: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
+export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
-export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
+export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
 export const MyProfile = z.object({
   subteams: z.array(Subteam), phone: z.string(), birthday: MonthDay,
   preferredName: z.string().nullable(), pronouns: z.string().nullable(), personalEmail: z.string().nullable(), schoolEmail: z.string().nullable(),
@@ -1813,7 +1803,6 @@ export const ProfileUpsertRequest = z.object({
    * or invite (and never a team that handles design requests); otherwise they must match.
    */
   subteamIds: SubteamIds.optional(),
-  subteamId: LegacySubteamId,
   preferredName: optText(60), pronouns: optText(40),
   /**
    * Left out: kept. null or '': removed. The one named by `emails.locked` cannot be changed
@@ -2081,9 +2070,9 @@ export const Member = z.object({
   join_date: z.string(), agreed_to_membership_agreement: z.number().int().min(0).max(1), has_been_cseed_officer: z.number().int().min(0).max(1),
 });
 export type Member = z.infer<typeof Member>;
-export const MembersExportQuery = z.object({q:z.string().max(200).optional(),campus:z.string().max(100).optional(),gradYear:z.string().max(20).optional(),officer:z.enum(['yes','no']).optional(),limit:QueryInt.min(1).max(200).default(50),offset:QueryInt.min(0).max(1000000).default(0)});
+export const MembersExportQuery = z.object({q:z.string().max(200).optional(),campus:z.string().max(100).optional(),gradYear:z.string().max(20).optional(),officer:z.enum(['yes','no']).optional(),limit:QueryInt.min(1).max(200).optional(),offset:QueryInt.min(0).max(1000000).default(0)});
 /** `removed=yes`: the members removed in the last 30 days instead of the directory (Edit officers or Admin; never an agent). */
-export const MembersQuery = MembersExportQuery.extend({removed:z.enum(['yes']).optional()});
+export const MembersQuery = MembersExportQuery.extend({limit:QueryInt.min(1).max(200).default(50),removed:z.enum(['yes']).optional()});
 /** An active officer listed with the members. memberId is the existing member row sharing one of their emails, if any. */
 export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:MemberId.nullable()});
 /** Where revoking a removed member's Cloudflare Access stands; `message` is the sentence to show. by_hand: the dashboard can't do it (no Access sync, a pending invite, or an email it didn't add). kept: their officer account stays on, so nothing is revoked. */
@@ -2190,7 +2179,9 @@ export const BuildspaceProjectBody = z.object({
  /** Required when creating; a project's cohort never changes. */
  cohortId: Id.optional(),
 });
-export const BuildspaceProject = BuildspaceProjectBody.extend({id: Id, updatedAt: z.number().int(), cohortId: Id, archivedAt: z.number().int().nullable(), lastActivityDate: IsoDate.nullable()});
+export const BuildspaceProject = BuildspaceProjectBody.extend({id: Id, updatedAt: z.number().int(), cohortId: Id, archivedAt: z.number().int().nullable(), lastActivityDate: IsoDate.nullable(),
+ /** Archived builders included, even when the register leaves them out. */
+ builderCount: z.number().int()});
 export type BuildspaceProject = z.infer<typeof BuildspaceProject>;
 export const BuildspacePersonBody = z.object({
  name: z.string().trim().min(1).max(200), memberId: MemberId.nullable().optional(), discordId: DiscordId.nullable().optional(), projectId: Id, joinedOn: IsoDate,
@@ -2204,6 +2195,8 @@ export const BuildspacePerson = BuildspacePersonBody.extend({
  accountId: Id.nullable(), accountStatus: z.enum(['invited', 'active', 'disabled']).nullable(),
  /** Latest project-wide or own activity, retained outside the bounded history page. */
  lastActivityDate: IsoDate.nullable(),
+ /** Own entries only, also those outside the bounded history page. */
+ hasActivity: z.boolean(),
 });
 export type BuildspacePerson = z.infer<typeof BuildspacePerson>;
 export const BuildspaceActivityBody = z.object({
@@ -2264,7 +2257,8 @@ export const LaunchpadInviteResponse = z.object({
  skipped: z.array(z.object({email: z.string(), reason: z.enum(['already_active', 'disabled', 'duplicate'])})),
  emailConfigured: z.boolean(),
 });
-export const LaunchpadAccountResponse = z.object({account: LaunchpadAccount, link: LaunchpadInviteLink.nullable()});
+/** emailConfigured: only a resend says whether the invite is emailed too. */
+export const LaunchpadAccountResponse = z.object({account: LaunchpadAccount, link: LaunchpadInviteLink.nullable(), emailConfigured: z.boolean().optional()});
 export const LaunchpadMentorInviteBody = z.object({email: Email.optional(), method: LaunchpadInviteMethod.default('email')});
 export const LaunchpadMentorSettingsBody = z.object({available: z.boolean(), maxProjects: z.number().int().min(1).max(50).nullable()});
 /** A roster row: a mentor contact with availability, cap, load and portal account state. */
@@ -2372,7 +2366,7 @@ export const BuildspaceResponse = z.object({
 export type BuildspaceData = z.infer<typeof BuildspaceResponse>;
 export const BuildspaceIngest = z.object({
  discordId: DiscordId, externalId: z.string().trim().min(1).max(100), kind: z.literal('weekly'), date: IsoDate,
- body: z.string().trim().min(1).max(10000), status: z.enum(['open','resolved','on-track','needs-help']),
+ body: z.string().trim().min(1).max(10000), status: z.enum(['resolved','on-track','needs-help']),
 });
 
 // Org-wide Google-backed calendar. Date ranges are inclusive for tentative items.
@@ -2423,8 +2417,10 @@ export const OrgEventsResponse = z.object({events: z.array(OrgCalendarEvent), ti
 export const OrgEventResponse = z.object({event: OrgCalendarEvent});
 export const ProgramTrack = z.object({id: Id, key: z.string(), name: z.string(), hue: z.string()});
 export type ProgramTrack = z.infer<typeof ProgramTrack>;
-export const ProgramTrackCreateRequest = z.object({key: z.string().min(1).max(64), name: z.string().min(1).max(200), hue: z.string().min(1).max(30)});
-export const ProgramExceptionWriteRequest = z.object({onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable().optional(), newEndsAt: IsoDateTime.nullable().optional(), newLocation: z.string().nullable().optional()});
+export const ProgramTrackCreateRequest = z.object({key: z.string().trim().regex(/^[a-z0-9-]{1,64}$/), name: z.string().trim().min(1).max(200), hue: z.enum(['blue','amber','teal','coral','violet','green'])});
+/** The key stays as it was created: a body with one is 400. */
+export const ProgramTrackPatchRequest = ProgramTrackCreateRequest.pick({name: true, hue: true}).partial();
+export const ProgramExceptionWriteRequest = z.object({onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable().optional(), newEndsAt: IsoDateTime.nullable().optional(), newLocation: z.string().max(500).nullable().optional()});
 export const ProgramException = z.object({programId: Id, onDate: IsoDate, kind: z.enum(['skip','move']), newStartsAt: IsoDateTime.nullable(), newEndsAt: IsoDateTime.nullable(), newLocation: z.string().nullable()});
 export type ProgramException = z.infer<typeof ProgramException>;
 export const ProgramWriteRequest = z.object({trackId: Id, name: z.string().trim().min(1).max(200), weekday: z.number().int().min(0).max(6), startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), durationMin: z.number().int().min(1).max(1440), location: z.string().max(500).optional(), startsOn: IsoDate, endsOn: IsoDate, description: z.string().max(10000).optional()});
@@ -2435,7 +2431,7 @@ export type Program = z.infer<typeof Program>;
 export const ProgramsResponse = z.object({programs: z.array(Program)});
 export const ProgramResponse = z.object({program: Program});
 export const ProgramTracksResponse = z.object({tracks: z.array(ProgramTrack)});
-/** needsReconnect: the org refresh token was revoked, or was issued by an OAuth client the dashboard no longer uses. lastSyncError: the last pass failed, or a meeting is waiting to be sent again (null when healthy). */
+/** needsReconnect: the org refresh token was revoked, or was issued by an OAuth client the dashboard no longer uses. lastSyncError: the last pass failed, a calendar is missing in Google, or a meeting is waiting to be sent again (null when healthy). */
 export const OrgGooglePush = z.object({
   /** Push is on: APP_URL is a public https origin and ORG_CALENDAR_PUSH isn't off. */
   enabled: z.boolean(),
@@ -2478,6 +2474,7 @@ export const ENDPOINTS = {
   orgEventDelete: {method:'DELETE', path:'/api/orgcal/events/:id', auth:'officer', response:OkResponse},
   programTracks: {method:'GET', path:'/api/program-tracks', auth:'officer', response:ProgramTracksResponse},
   programTrackCreate: {method:'POST', path:'/api/program-tracks', auth: 'organization_settings', body:ProgramTrackCreateRequest, response:z.object({track:ProgramTrack})},
+  programTrackUpdate: {method:'PATCH', path:'/api/program-tracks/:id', auth: 'organization_settings', body:ProgramTrackPatchRequest, response:z.object({track:ProgramTrack})},
   programsList: {method:'GET', path:'/api/programs', auth:'officer', response:ProgramsResponse},
   programCreate: {method:'POST', path:'/api/programs', auth:'officer', body:ProgramWriteRequest, response:ProgramResponse},
   programUpdate: {method:'PATCH', path:'/api/programs/:id', auth:'officer', body:ProgramPatchRequest, response:ProgramResponse},
@@ -2493,8 +2490,8 @@ export const ENDPOINTS = {
   discordMessagesPut: {method:'PUT', path:'/api/settings/discord-messages', auth:'manage_connections', body:DiscordMessagesPut, response:DiscordMessagesResponse},
   lumaSettingsGet: {method:'GET', path:'/api/settings/luma', auth:'manage_connections', response:LumaSettingsResponse},
   lumaSettingsPut: {method:'PUT', path:'/api/settings/luma', auth:'manage_connections', body:LumaSettingsPut, response:LumaSettingsResponse},
-  lumaKeyPut: {method:'PUT', path:'/api/settings/luma/key', auth:'manage_connections', body:LumaKeyPut, response:LumaSettingsResponse},
-  lumaKeyDelete: {method:'DELETE', path:'/api/settings/luma/key', auth:'manage_connections', response:LumaSettingsResponse},
+  lumaKeyPut: {method:'PUT', path:'/api/settings/luma/key', auth:'owner', body:LumaKeyPut, response:LumaSettingsResponse},
+  lumaKeyDelete: {method:'DELETE', path:'/api/settings/luma/key', auth:'owner', response:LumaSettingsResponse},
   lumaTest: {method:'POST', path:'/api/settings/luma/test', auth:'manage_connections', response:ConnectionTest},
   lumaWebhook: {method:'POST', path:'/api/settings/luma/webhook', auth:'manage_connections', response:LumaSettingsResponse},
   discordMessageTest: {method:'POST', path:'/api/settings/discord-messages/:id/test', auth:'manage_connections', response:ConnectionTest},
@@ -2610,8 +2607,6 @@ export const ENDPOINTS = {
   calendarWidgetPut: { method: 'PUT', path: '/api/me/calendar-widget', auth: 'officer', body: CalendarWidgetUpdate, response: CalendarWidgetOptions },
   calendarGet: { method: 'GET', path: '/api/me/calendar', auth: 'officer', response: CalendarSettings },
   calendarPut: { method: 'PUT', path: '/api/me/calendar', auth: 'officer', body: CalendarEmailRequest, response: CalendarSettings },
-  /** Retired personal Google sync: redirects to /settings?google=retired for one release. */
-  googleCallback: { method: 'GET', path: '/auth/google/callback', auth: 'public', response: 'redirect' },
   designRequestsList: { method: 'GET', path: '/api/design-requests', auth: 'officer', query: DesignRequestsListQuery, response: DesignRequestsListResponse },
   designRequestCreate: { method: 'POST', path: '/api/design-requests', auth: 'officer', body: DesignRequestCreateRequest, response: DesignRequestResponse },
   designRequestDetail: { method: 'GET', path: '/api/design-requests/:id', auth: 'officer', response: DesignRequestResponse },
@@ -2680,9 +2675,9 @@ export const ENDPOINTS = {
   periodClose: { method: 'POST', path: '/api/finance/periods/:id/close', auth: 'approve_purchases', body: FiscalPeriodCloseRequest, response: FiscalPeriodsResponse },
   accounts: { method: 'GET', path: '/api/finance/accounts', auth: 'approve_purchases', response: ChartOfAccountsResponse },
 
-  adminUsers: { method: 'GET', path: '/api/admin/users', auth: 'officer', response: AdminUsersResponse },
+  adminUsers: { method: 'GET', path: '/api/admin/users', auth: 'edit_officers', response: AdminUsersResponse }, // or deactivate_accounts
   adminUserCreate: { method: 'POST', path: '/api/admin/users', auth: 'invite_officers', body: AdminUserCreateRequest, response: AdminUserResponse },
-  adminUserUpdate: { method: 'PATCH', path: '/api/admin/users/:id', auth: 'officer', body: AdminUserUpdateRequest, response: AdminUserResponse },
+  adminUserUpdate: { method: 'PATCH', path: '/api/admin/users/:id', auth: 'edit_officers', body: AdminUserUpdateRequest, response: AdminUserResponse }, // or deactivate_accounts
   adminTokens: { method: 'GET', path: '/api/admin/tokens', auth: 'audit_log_and_tokens', response: ServiceTokensResponse },
   adminTokenCreate: { method: 'POST', path: '/api/admin/tokens', auth: 'audit_log_and_tokens', body: ServiceTokenCreateRequest, response: ServiceTokenCreateResponse },
   adminTokenRevoke: { method: 'DELETE', path: '/api/admin/tokens/:id', auth: 'audit_log_and_tokens', response: OkResponse },

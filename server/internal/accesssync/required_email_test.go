@@ -48,6 +48,9 @@ func TestAddChangeRemoveAndDeactivateReachTheGroup(t *testing.T) {
 	e.fake.Reset()
 	e.setEmail("user-ava", "ava.new@example.org")
 	e.mustPass()
+	if got := methods(e.fake.Calls()); got != "GET GET PUT GET REVOKE" {
+		t.Fatalf("calls = %q", got)
+	}
 	e.group(append([]string{"ava.new@example.org", "marcus@example.org"}, rest...)...)
 	if !sameSet(e.fake.Revoked(), "ava@example.org") {
 		t.Fatalf("revoked = %v, want the old address", e.fake.Revoked())

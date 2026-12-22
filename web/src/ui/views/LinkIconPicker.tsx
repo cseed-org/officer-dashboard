@@ -12,10 +12,10 @@ export type IconChoice = string | File;
 const ACCEPT = [...PICTURE_TYPES, 'image/svg+xml'];
 
 /** A picked file before it is saved. `onUnread`: it can't be shown, so the server would refuse it too. */
-export function FileImage({ file, class: cls, alt = '', onUnread }: { file: File; class: string; alt?: string; onUnread: () => void }) {
+export function FileImage({ file, class: cls, onUnread }: { file: File; class: string; onUnread: () => void }) {
   const url = useMemo(() => URL.createObjectURL(file), [file]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
-  return <img class={cls} src={url} alt={alt} onError={onUnread} />;
+  return <img class={cls} src={url} alt="" onError={onUnread} />;
 }
 
 /**

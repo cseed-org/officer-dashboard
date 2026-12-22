@@ -2,16 +2,12 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"officerdashboard/internal/cloudflare"
 )
 
 // The rest of a membership site's database: other tables about the same members, a counter that
@@ -28,6 +24,7 @@ func (f *fakeD1) linkTables() {
 		`CREATE TABLE Address_changes(change_id TEXT PRIMARY KEY NOT NULL, person_id TEXT NOT NULL REFERENCES People(person_id), new_address TEXT NOT NULL, changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))`,
 		`CREATE TABLE Badge_counter(one INTEGER PRIMARY KEY CHECK(one=1), wanted INTEGER NOT NULL DEFAULT 1, printed INTEGER NOT NULL DEFAULT 0)`,
 		`INSERT INTO Badge_counter DEFAULT VALUES`,
+		`CREATE TABLE _cf_KV(key TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID`, // D1's own
 		"CREATE TRIGGER badge_insert AFTER INSERT ON People BEGIN\n  UPDATE Badge_counter SET wanted = wanted + 1 WHERE one = 1;\nEND",
 		"CREATE TRIGGER badge_delete AFTER DELETE ON People BEGIN\n  UPDATE Badge_counter SET wanted = wanted + 1 WHERE one = 1;\nEND",
 		"CREATE TRIGGER badge_update AFTER UPDATE OF first_name, last_name ON People BEGIN\n  UPDATE Badge_counter SET wanted = wanted + 1 WHERE one = 1;\nEND",
@@ -538,143 +535,5 @@ func TestMemberRemoveAllowsOnlyCountingTriggers(t *testing.T) {
 			t.Errorf("allowed should be %v, got %q %v: %s", tc.ok, got.Blocked, err, tc.ddl)
 		}
 		d1.exec(`DROP TRIGGER x`)
-	}
-}
-
-// The same road on the structure of the real database, read once by hand. The file has no member
-// data, is never committed (this repository is public), and where it is missing this is skipped.
-func TestMemberRemoveOnTheRealStructure(t *testing.T) {
-	raw, err := os.ReadFile("../../../.pane/prompts/d1-structure.txt")
-	if err != nil {
-		t.Skip("no structure file here: see docs/releases.md")
-	}
-	var answer struct {
-		Result []struct {
-			Results []struct {
-				Type, Name string
-				SQL        *string
-			}
-		}
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if strings.HasPrefix(line, `{"result"`) {
-			if err := json.Unmarshal([]byte(line), &answer); err != nil {
-				t.Fatal(err)
-			}
-			break
-		}
-	}
-	if len(answer.Result) == 0 || len(answer.Result[0].Results) == 0 {
-		t.Fatal("no tables in the file")
-	}
-	ddl := []string{}
-	for _, o := range answer.Result[0].Results {
-		if o.SQL != nil && !strings.HasPrefix(o.Name, "sqlite_") {
-			ddl = append(ddl, *o.SQL)
-		}
-	}
-	for _, atomic := range []bool{true, false} {
-		d1 := fakeD1With(t, ddl...)
-		d1.atomic = atomic
-		client := cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
-		client.BaseURL = d1.URL
-		structure, err := client.Structure(context.Background())
-		if err != nil || structure.Blocked != "" {
-			t.Fatalf("blocked: %q %v", structure.Blocked, err)
-		}
-		own := []string{"People", "Membership_submissions"}
-		d1.exec(`INSERT INTO People(person_id,uw_email,cs_email,personal_email,first_name,last_name,join_date,agreed_to_membership_agreement) VALUES
- ('m-priya','priya@uw.edu','priya@cs.washington.edu','priya@home.example','Priya','Member','2026-01-02',1),('m-plain','plain@uw.edu',NULL,NULL,'Plain','Member','2026-01-03',1)`)
-		for _, column := range structure.Self {
-			d1.exec(`UPDATE People SET "` + column + `"='m-plain' WHERE person_id='m-priya'`)
-		}
-		d1.exec(`INSERT INTO Membership_submissions VALUES('s1','m-priya','{}','2026-01-02'),('s2','m-plain','{}','2026-01-03')`)
-		for _, l := range structure.Linked {
-			own = append(own, l.Table)
-			for _, id := range []string{"m-priya", "m-plain"} {
-				for n := range 2 {
-					names, values := []string{`"` + l.Column + `"`}, []string{"'" + id + "'"}
-					for _, c := range d1.rows(`SELECT name, "notnull", dflt_value FROM pragma_table_info(?)`, l.Table) {
-						if name := fmt.Sprint(c[0]); name != l.Column && c[1] == int64(1) && c[2] == nil {
-							names, values = append(names, `"`+name+`"`), append(values, fmt.Sprintf("'%s.%d@mail.example'", id, n))
-						}
-					}
-					d1.exec(`INSERT INTO "` + l.Table + `"(` + strings.Join(names, ",") + `) VALUES(` + strings.Join(values, ",") + `)`)
-				}
-			}
-		}
-		// Every other table has a row too, to see that nothing happens to it.
-		others := map[string][][]any{}
-		for _, table := range d1.rows(`SELECT name FROM sqlite_master WHERE type='table' AND sql IS NOT NULL AND name NOT LIKE 'sqlite~_%' ESCAPE '~'`) {
-			if name := fmt.Sprint(table[0]); !slices.Contains(own, name) {
-				if !strings.HasPrefix(name, "_cf_") {
-					d1.exec(`INSERT INTO "` + name + `" DEFAULT VALUES`)
-				}
-				others[name] = d1.rows(`SELECT * FROM "` + name + `"`)
-			}
-		}
-		// counted checks that the other tables only differ by numbers that went up this much.
-		counted := func(when string, want int64) {
-			t.Helper()
-			var up []int64
-			for name, was := range others {
-				now := d1.rows(`SELECT * FROM "` + name + `"`)
-				if len(now) != len(was) {
-					t.Fatalf("%s: %s has %d rows, had %d", when, name, len(now), len(was))
-				}
-				for i := range was {
-					for j := range was[i] {
-						if a, ok := was[i][j].(int64); ok && now[i][j] != was[i][j] {
-							up = append(up, now[i][j].(int64)-a)
-						} else if fmt.Sprint(now[i][j]) != fmt.Sprint(was[i][j]) {
-							t.Errorf("%s: %s changed", when, name)
-						}
-					}
-				}
-			}
-			if counters := len(d1.rows(`SELECT 1 FROM sqlite_master WHERE type='trigger' AND tbl_name='People' AND sql LIKE '%AFTER DELETE%'`)); len(up) != counters || slices.ContainsFunc(up, func(n int64) bool { return n != want }) {
-				t.Errorf("%s: the counters went up %v, want %d times %d", when, up, counters, want)
-			}
-		}
-		apart := []string{"sqlite_sequence"}
-		for name := range others {
-			apart = append(apart, name)
-		}
-
-		e := newEnv(t)
-		connectD1(t, e, d1)
-		owner := e.owner()
-		before := d1.dump(apart...)
-		rest := without(before, "m-priya")
-		if n := len(strings.Split(before, "\n")) - len(strings.Split(rest, "\n")); n != 2+2*len(structure.Linked) {
-			t.Fatalf("setup: %d rows with %d linked tables", n, len(structure.Linked))
-		}
-		// m-priya points at m-plain, who can't go first.
-		if len(structure.Self) > 0 {
-			if r := e.post("/api/members/m-plain/remove", map[string]any{}, owner); r.Status != 409 || !strings.Contains(r.str("error", "message"), "Priya Member, ID m-priya") {
-				t.Errorf("pointed at: %d %s", r.Status, r.Raw)
-			}
-		}
-		gone := func(when string) {
-			t.Helper()
-			if got := d1.dump(apart...); got != rest {
-				t.Fatalf("after %s:\n%s\nwant\n%s", when, got, rest)
-			}
-		}
-		e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
-		gone("Remove")
-		counted("Remove", 1)
-		e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
-		if got := d1.dump(apart...); got != before {
-			t.Fatalf("after Undo:\n%s\nwant\n%s", got, before)
-		}
-		counted("Undo", 2)
-		e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
-		e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner))
-		gone("Delete")
-		counted("Delete", 3)
-		if got := e.found("priya@cs.washington.edu", "m-priya.0", "m-priya.1"); len(got) != 0 {
-			t.Errorf("after Delete: %v", got)
-		}
 	}
 }

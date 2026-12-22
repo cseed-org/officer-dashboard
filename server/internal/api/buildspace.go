@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"officerdashboard/internal/auth"
@@ -191,42 +192,33 @@ func (c *Ctx) buildspaceProjectSave() error {
 	if len(p.ID) > 64 || p.ID == "" {
 		return badRequest("Invalid project ID")
 	}
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		b, err := q.Buildspace(c.Context())
+	err := c.officerWrite(func(q *store.Queries) error {
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
 		seen := map[string]bool{}
+		old := b.Project(p.ID)
 		for _, id := range p.MentorIDs {
-			if b.Mentor(id) == nil || seen[id] {
+			m := b.Mentor(id)
+			if m == nil || seen[id] {
 				return badRequest("Select distinct mentor contacts")
 			}
 			seen[id] = true
 			// The mentor list also carries contacts already assigned somewhere (so a retyped
 			// contact still shows), but a new assignment needs a mentor or both contact.
-			kept := false
-			for _, old := range b.Projects {
-				if old.ID == p.ID {
-					for _, m := range old.MentorIDs {
-						kept = kept || m == id
-					}
-				}
-			}
-			if !kept {
-				ct, err := q.ContactByID(c.Context(), id)
-				if err != nil || (ct.Type != "mentor" && ct.Type != "both") {
-					return badRequest("Mentors must be External Contacts of type mentor or both")
-				}
+			if kept := old != nil && slices.Contains(old.MentorIDs, id); !kept && !m.IsMentorType() {
+				return badRequest("Mentors must be External Contacts of type mentor or both")
 			}
 		}
 		var before any
-		if old := b.Project(p.ID); old != nil {
+		if old != nil {
 			// A project's cohort never changes; cohortId is ignored on update.
 			if err := writableProject(&b, old); err != nil {
 				return err
 			}
 			before = *old
-			p.CohortID = old.CohortID
+			p.CohortID, p.BuilderCount = old.CohortID, old.BuilderCount
 		} else {
 			// Creating: the named cohort, or the newest active one for older clients.
 			var cohort *store.LaunchpadCohort
@@ -313,8 +305,8 @@ func (c *Ctx) buildspacePersonSave() error {
 	if p.ID == "" || len(p.ID) > 64 {
 		return badRequest("Invalid builder ID")
 	}
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		b, err := q.Buildspace(c.Context())
+	err := c.officerWrite(func(q *store.Queries) error {
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
@@ -337,6 +329,7 @@ func (c *Ctx) buildspacePersonSave() error {
 		for _, old := range b.People {
 			if old.ID == p.ID {
 				before = old
+				p.HasActivity = old.HasActivity
 				if !has.designation {
 					p.Designation = old.Designation
 				}
@@ -355,12 +348,8 @@ func (c *Ctx) buildspacePersonSave() error {
 				if old.CohortID != p.CohortID {
 					return conflict("Builders cannot move between cohorts")
 				}
-				if old.ProjectID != p.ProjectID {
-					for _, a := range b.Activity {
-						if a.PersonID != nil && *a.PersonID == p.ID {
-							return conflict("Builder has activity; moving projects needs a history migration")
-						}
-					}
+				if old.ProjectID != p.ProjectID && old.HasActivity {
+					return conflict("Builder has activity; moving projects needs a history migration")
 				}
 			} else if p.DiscordID != nil && old.DiscordID != nil && *p.DiscordID == *old.DiscordID {
 				// A returning builder: the record in an archived cohort lets go of the ID, as in portal onboarding.
@@ -400,15 +389,27 @@ func (c *Ctx) buildspacePersonSave() error {
 
 // reloadPerson returns the saved builder as the register shows it (account fields included).
 func (c *Ctx) reloadPerson(p store.BuildspacePerson) store.BuildspacePerson {
-	if b, err := c.S.db.Read().Buildspace(c.Context()); err == nil {
-		if v := b.Person(p.ID); v != nil {
-			return *v
-		}
+	q := c.S.db.Read()
+	b, err := q.BuildspaceRoster(c.Context())
+	if err != nil {
+		return p
+	}
+	if v := b.Person(p.ID); v != nil {
+		p = *v
+		p.LastActivityDate, _ = q.BuildspacePersonLastActivity(c.Context(), p)
 	}
 	return p
 }
 func (c *Ctx) buildspaceActivityCreate() error { return c.buildspaceActivitySave(false) }
 func (c *Ctx) buildspaceIngest() error         { return c.buildspaceActivitySave(true) }
+
+// activityStatuses are the statuses that fit a kind. "resolved" is first: the builder portal leaves it out.
+func activityStatuses(kind string) []string {
+	if kind == "request" || kind == "purchase" {
+		return []string{"resolved", "open"}
+	}
+	return []string{"resolved", "on-track", "needs-help"}
+}
 func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 	if ingest {
 		if _, err := c.authenticateToken("ingest:buildspace"); err != nil {
@@ -457,13 +458,13 @@ func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 	// Every entry belongs to the check-in week containing its date under the due-day rules
 	// (club time zone). The response tells the caller (and the Discord bot) which week.
 	var week store.BuildspaceWeek
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		if ingest {
 			if _, err := c.serviceTokenIn(q, "ingest:buildspace"); err != nil {
 				return err
 			}
 		}
-		b, err := q.Buildspace(c.Context())
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
@@ -484,15 +485,17 @@ func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 			if a.PersonID == nil {
 				return badRequest("Discord user is not linked to a builder")
 			}
-			for _, old := range b.Activity {
-				if old.ExternalID != nil && *old.ExternalID == *a.ExternalID {
-					if old.PersonID == nil || *old.PersonID != *a.PersonID || old.Body != a.Body || old.Date != a.Date || old.Status != a.Status {
-						return conflict("externalId already used for a different check-in")
-					}
-					a = old
-					return nil
+			if old, err := q.BuildspaceActivityByExternalID(c.Context(), *a.ExternalID); err == nil {
+				if old.PersonID == nil || *old.PersonID != *a.PersonID || old.Body != a.Body || old.Date != a.Date || old.Status != a.Status {
+					return conflict("externalId already used for a different check-in")
 				}
+				return nil
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return err
 			}
+		}
+		if !slices.Contains(activityStatuses(a.Kind), a.Status) { // after the replay: the bot may retry an older entry
+			return badRequest("Requests and purchases are open or resolved; other entries are on-track, needs-help or resolved")
 		}
 		project := b.Project(a.ProjectID)
 		if project == nil {
@@ -535,7 +538,7 @@ func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 			if a.Kind != "purchase" {
 				return badRequest("Finance links require purchase activity")
 			}
-			if _, err = q.RequestByID(c.Context(), *a.PurchaseID); errors.Is(err, store.ErrNotFound) {
+			if _, err = c.request(q, *a.PurchaseID); errors.Is(err, store.ErrNotFound) {
 				return badRequest("Purchase request not found")
 			} else if err != nil {
 				return err
@@ -561,32 +564,33 @@ func (c *Ctx) buildspaceActivityResolve() error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		b, err := q.Buildspace(c.Context())
+	err := c.officerWrite(func(q *store.Queries) error {
+		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
 		}
-		for _, a := range b.Activity {
-			if a.ID == c.R.PathValue("id") {
-				if a.Kind != "request" && a.Kind != "purchase" {
-					return badRequest("Only requests can be resolved")
-				}
-				if a.PurchaseID != nil {
-					return badRequest("Resolve linked purchases in Finance")
-				}
-				if a.Status != "open" {
-					return conflict("Only open requests can be resolved")
-				}
-				if err := writableProject(&b, b.Project(a.ProjectID)); err != nil {
-					return err
-				}
-				if err = q.ResolveBuildspaceActivity(c.Context(), a.ID); err != nil {
-					return err
-				}
-				return c.audit(c.Context(), q, "buildspace_launchpad.activity.resolved", "buildspace_launchpad_activity", a.ID, a, map[string]string{"status": "resolved"})
-			}
+		a, err := q.BuildspaceActivityByID(c.Context(), c.R.PathValue("id"))
+		if errors.Is(err, store.ErrNotFound) {
+			return notFoundErr("Activity not found")
+		} else if err != nil {
+			return err
 		}
-		return notFoundErr("Activity not found")
+		if a.Kind != "request" && a.Kind != "purchase" {
+			return badRequest("Only requests can be resolved")
+		}
+		if a.PurchaseID != nil {
+			return badRequest("Resolve linked purchases in Finance")
+		}
+		if a.Status != "open" {
+			return conflict("Only open requests can be resolved")
+		}
+		if err := writableProject(&b, b.Project(a.ProjectID)); err != nil {
+			return err
+		}
+		if err = q.ResolveBuildspaceActivity(c.Context(), a.ID); err != nil {
+			return err
+		}
+		return c.audit(c.Context(), q, "buildspace_launchpad.activity.resolved", "buildspace_launchpad_activity", a.ID, a, map[string]string{"status": "resolved"})
 	})
 	if err != nil {
 		return err

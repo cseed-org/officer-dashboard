@@ -3,9 +3,7 @@
 package api
 
 import (
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -28,11 +26,6 @@ type devInfo struct {
 	Authorized  bool `json:"authorized"`
 }
 
-func devKeyDigest(key string) string {
-	sum := sha256.Sum256([]byte(key))
-	return hex.EncodeToString(sum[:])
-}
-
 // devKeyOK reports whether key unlocks dev login: always when DEV_AUTH_KEY is unset,
 // otherwise only the exact key (compared in constant time). Nothing is remembered between
 // requests: every sign-in carries the key.
@@ -41,7 +34,7 @@ func (s *Server) devKeyOK(key string) bool {
 	if want == "" {
 		return true
 	}
-	return key != "" && subtle.ConstantTimeCompare([]byte(devKeyDigest(key)), []byte(devKeyDigest(want))) == 1
+	return key != "" && subtle.ConstantTimeCompare([]byte(auth.SHA256Hex(key)), []byte(auth.SHA256Hex(want))) == 1
 }
 
 // devSameOrigin refuses a dev-login POST that another site submitted (login CSRF): a

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { DRIVE, INTEGRATIONS, mockAdvanced, STEPS, type Access } from './advanced-fixtures';
 import { drawn, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
 /**
@@ -6,42 +7,18 @@ import { drawn, openSettings, settingsDialog, settingsPanel } from './settings-h
  * the page: which panels they have, what is asked of the server, and the Backups panel.
  */
 
-type Access = 'owner' | 'manager' | 'officer';
-
-async function mockSettings(page: Page, access: Access, unfinished = false) {
-  const requests: string[] = [];
-  const fixtures: Record<string, unknown> = {
-    '/api/me': {
-      user: { id: 'test', name: 'Sample officer', role: 'officer', isOwner: access === 'owner', avatarUrl: null, discordId: '100000000000000001', title: null },
-      permissions: access === 'manager' ? ['manage_connections'] : [], onboarding: null, orgSetupRequired: unfinished,
-    },
-    '/api/me/prefs': { timezoneMode: 'club', timezone: '', effectiveTimezone: 'UTC', widgetLayout: [] },
-    '/api/club/settings': { orgName: 'Sample club', clubTimezone: 'UTC', location: 'Seattle' },
-    '/api/subteams': { subteams: [{ id: 'events', name: 'Events', members: 2, handlesDesign: false, permissions: [] }] },
-    '/api/settings/backups': { d1Schedule: 'daily', d1UtcHour: 17, driveSchedule: 'monthly' },
-    '/api/settings/discord-messages': {
-      messages: [
-        { id: 'request.submitted', label: 'Purchase submitted', description: 'A purchase request is submitted.', destination: 'channel', enabled: false, sensitive: false, warning: '' },
-        { id: 'access-sync-removed', label: 'Manual sign-in removals', description: 'Removed by hand.', destination: 'channel', enabled: true, sensitive: true, warning: 'This is a tampering signal.' },
-        { id: 'request.approved.dm', label: 'Your purchase approved', description: 'Tells the requester.', destination: 'dm', enabled: true, sensitive: false, warning: '' },
-        { id: 'team.added.dm', label: 'Added to a team', description: 'Tells the officer.', destination: 'dm', enabled: false, sensitive: false, warning: '' },
-      ],
-    },
-    '/api/setup/status': {
-      integrations: [{ key: 'drive', label: 'Google Drive', state: 'missing', action: 'connect', detail: 'A'.repeat(200), docs: 'https://example.org' },
-        { key: 'org-calendar', label: 'Org Google Calendar', state: 'connected', action: 'none', detail: 'Connected.', docs: 'https://example.org' }],
-      steps: [{ key: 'owner', label: 'Owner', state: 'todo', detail: 'Review the install', command: 'scripts/setup verify' },
-        { key: 'backups', label: 'Backups', state: 'done', detail: 'The last backup succeeded 2026-12-02 03:00 UTC.', command: 'scripts/setup verify' }],
-    },
-  };
-  // Only the API: a `**/api/**` glob would also catch the dev server's /src/lib/api/ modules.
-  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    requests.push(path);
-    await route.fulfill(path in fixtures ? { json: fixtures[path] } : { status: 503, json: { error: 'unavailable' } });
-  });
-  return requests;
-}
+const mockSettings = (page: Page, access: Access, unfinished = false) => mockAdvanced(page, access, { unfinished, overrides: {
+  // A long word must not widen a phone's panel.
+  '/api/setup/status': { integrations: INTEGRATIONS.map((i) => (i.key === 'drive' ? { ...i, detail: 'A'.repeat(200) } : i)), steps: STEPS },
+  '/api/settings/discord-messages': {
+    messages: [
+      { id: 'request.submitted', label: 'Purchase submitted', description: 'A purchase request is submitted.', destination: 'channel', enabled: false, sensitive: false, warning: '' },
+      { id: 'access-sync-removed', label: 'Manual sign-in removals', description: 'Removed by hand.', destination: 'channel', enabled: true, sensitive: true, warning: 'This is a tampering signal.' },
+      { id: 'request.approved.dm', label: 'Your purchase approved', description: 'Tells the requester.', destination: 'dm', enabled: true, sensitive: false, warning: '' },
+      { id: 'team.added.dm', label: 'Added to a team', description: 'Tells the officer.', destination: 'dm', enabled: false, sensitive: false, warning: '' },
+    ],
+  },
+} });
 
 const listed = (page: Page, id: string) => settingsDialog(page).locator(`.st-list [data-panel="${id}"]`);
 const bar = (page: Page) => settingsDialog(page).locator('[data-settings-bar]');
@@ -49,9 +26,12 @@ const bar = (page: Page) => settingsDialog(page).locator('[data-settings-bar]');
 async function checkedAgain(page: Page) {
   const left: string[] = [];
   page.on('request', (r) => { if (r.isNavigationRequest()) left.push(r.url()); });
-  const answer = page.waitForResponse('**/api/me');
-  await page.evaluate(() => window.dispatchEvent(new Event('cseed-permissions')));
-  await (await answer).finished();
+  // The page asks a second time only once it has acted on the first answer.
+  for (let i = 0; i < 2; i++) {
+    const answer = page.waitForResponse('**/api/me');
+    await page.evaluate(() => window.dispatchEvent(new Event('cseed-permissions')));
+    await (await answer).finished();
+  }
   await drawn(page);
   expect(left).toEqual([]);
 }
@@ -282,6 +262,21 @@ for (const query of ['drive=connected', 'orgGoogle=connected']) {
   });
 }
 
+test('disconnecting Drive says when Google did not confirm it, and what to do', async ({ page }) => {
+  await mockAdvanced(page, 'owner', { overrides: {
+    '/api/settings/drive/status': { ...DRIVE, connected: true, email: 'files@example.org', storage: 'drive' },
+    '/api/settings/drive': { ...DRIVE, error: 'Google didn’t confirm that this dashboard’s access was removed. Remove it at myaccount.google.com/connections.' },
+  } });
+  await page.goto('/settings#drive');
+  const drive = page.locator('[data-drive-panel]');
+  await drive.locator('[data-drive-disconnect]').click();
+  await page.locator('[data-confirm-drive-disconnect]').click();
+  await expect(page.locator('dialog#drive-disconnect')).toBeHidden();
+  await expect(drive.locator('[data-drive="not-connected"]')).toBeVisible();
+  await expect(drive.locator('[data-drive-note]')).toContainText('disconnected');
+  await expect(drive.locator('[data-drive-warning]')).toContainText('myaccount.google.com/connections');
+});
+
 test('the unfinished-setup notice is for the owner only', async ({ page }) => {
   await mockSettings(page, 'manager', true);
   await page.goto('/settings#install-steps');
@@ -308,9 +303,9 @@ test('headings go down one level at a time in every server panel', async ({ page
 
 test('a link in a panel opens the panel it names, and a fragment wins over a Google sign-in return', async ({ page }) => {
   await mockSettings(page, 'owner');
-  await page.goto('/settings?google=connected#backups');
+  await page.goto('/settings?drive=connected#backups');
   await expect(settingsPanel(page, 'backups')).toBeVisible();
-  await expect(settingsPanel(page, 'calendar')).toHaveCount(0);
+  await expect(settingsPanel(page, 'google-accounts')).toHaveCount(0);
   await page.locator('[data-backup-drive-missing] a').click();
   await expect(page).toHaveURL(/#drive$/);
   await expect(settingsPanel(page, 'google-accounts').locator('#drive')).toBeInViewport();

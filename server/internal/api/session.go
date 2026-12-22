@@ -24,12 +24,6 @@ const (
 	oauthVerifier    = "cseed_oauth_verifier"
 	nextCookieName   = "cseed_next"
 	inviteCookieName = "cseed_invite"
-	googleStateName  = "cseed_google_state"
-	googleVerifier   = "cseed_google_verifier"
-	googleNextName   = "cseed_google_next"
-	// googleClientName holds the OAuth client ID a Google consent started with; the
-	// callback is refused when the client changed meanwhile (bindsClient).
-	googleClientName = "cseed_google_client"
 )
 
 type principalKey struct{}
@@ -97,6 +91,19 @@ func (s *Server) createSession(ctx context.Context, w http.ResponseWriter, userI
 	return nil
 }
 
+// slideSession moves the expiry of a used officer or portal session, never past created +
+// sessionMaxAge, and writes only when it actually moves later. The caller names its own cookie
+// and its own table (extend).
+func (s *Server) slideSession(w http.ResponseWriter, cookie, token string, created, expires int64, extend func(exp int64) error) {
+	if time.UnixMilli(expires).Sub(s.now()) >= renewWhenLeft {
+		return
+	}
+	exp := min(s.now().Add(sessionTTL).UnixMilli(), created+sessionMaxAge.Milliseconds())
+	if exp > expires && extend(exp) == nil {
+		s.setCookie(w, cookie, token, time.UnixMilli(exp), 0)
+	}
+}
+
 // withAuth attaches the session user, then requires an officer session for private dashboard paths: API paths
 // answer 401/403 JSON. Static pages stay public; the data behind them is API-protected.
 func (s *Server) withAuth(next http.Handler) http.Handler {
@@ -125,14 +132,10 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		} else if ck, err := r.Cookie(s.sessionCookieName()); err == nil && ck.Value != "" {
 			id := auth.SHA256Hex(ck.Value)
 			sess, err := s.db.Read().SessionByHash(r.Context(), id, s.nowMs())
-			hardStop := time.UnixMilli(0)
-			if err == nil {
-				hardStop = time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)
-				if !s.now().Before(hardStop) {
-					// Past the absolute lifetime: the session is over however recently used.
-					_ = s.db.Write(r.Context(), func(q *store.Queries) error { return q.DeleteSession(r.Context(), id) })
-					err = store.ErrNotFound
-				}
+			if err == nil && !s.now().Before(time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)) {
+				// Past the absolute lifetime: the session is over however recently used.
+				_ = s.db.Write(r.Context(), func(q *store.Queries) error { return q.DeleteSession(r.Context(), id) })
+				err = store.ErrNotFound
 			}
 			switch {
 			case err == nil:
@@ -143,19 +146,9 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 					s.captureAccessEmail(r.Context(), &sess.User, email)
 				}
 				w.Header().Set(permVersionHeader, permVersion(sess))
-				// Slide the expiry while used, never past hardStop (created_at + sessionMaxAge),
-				// and write only when it actually moves later.
-				if time.UnixMilli(sess.ExpiresAt).Sub(s.now()) < renewWhenLeft {
-					exp := s.now().Add(sessionTTL)
-					if exp.After(hardStop) {
-						exp = hardStop
-					}
-					if exp.UnixMilli() > sess.ExpiresAt {
-						if werr := s.db.Write(r.Context(), func(q *store.Queries) error { return q.ExtendSession(r.Context(), id, exp.UnixMilli()) }); werr == nil {
-							s.setCookie(w, s.sessionCookieName(), ck.Value, exp, 0)
-						}
-					}
-				}
+				s.slideSession(w, s.sessionCookieName(), ck.Value, sess.CreatedAt, sess.ExpiresAt, func(exp int64) error {
+					return s.db.Write(r.Context(), func(q *store.Queries) error { return q.ExtendSession(r.Context(), id, exp) })
+				})
 			case errors.Is(err, store.ErrNotFound):
 				s.clearCookie(w, s.sessionCookieName())
 			case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):

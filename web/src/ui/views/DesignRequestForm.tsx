@@ -1,10 +1,9 @@
 import { flattenError } from 'zod';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { api, fieldErrors as apiFieldErrors, isStorageUnavailable } from '../../lib/api/client';
+import { api, fieldErrors as apiFieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import {
   ATTACHMENT_MAX_BYTES,
-  ATTACHMENT_MIME_TYPES,
   DESIGN_TYPES,
   DesignRequestCreateRequest,
   type DesignRequestDetail,
@@ -14,12 +13,14 @@ import {
   type LookupsResponse,
 } from '../../lib/contracts';
 import { TYPE_LABEL } from '../../lib/design';
+import { designDraftKey } from '../../lib/drafts';
 import { bytes, eventMillis, fmtEventDate, plural } from '../../lib/format';
 import { DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
 import { Fold, Folds } from '../components/Fold';
+import { Failed, FileInput, PickedFiles, uploadFiles, useFilePicks, useFirstMistake, Waiting } from '../components/forms';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
-import { errorMessage, ErrorState, Loading, Notice } from '../components/states';
+import { errorMessage, Notice } from '../components/states';
 import { usePresence } from '../../lib/live';
 import { RichText } from '../richtext/RichText';
 
@@ -36,7 +37,6 @@ interface FormState {
 }
 
 const PROGRAM = '__program';
-const DRAFT_KEY = 'cseed-design-draft';
 const FRIENDLY: Record<string, string> = {
   title: 'Give the request a short title.',
   brief: 'Describe what you need: the message, the audience and anything that must appear.',
@@ -80,8 +80,8 @@ function changes(from: FormState, body: DesignRequestCreateRequest): DesignReque
 
 const readDraft = (userId: string): FormState | null => {
   try {
-    sessionStorage.removeItem(DRAFT_KEY);
-    const raw = sessionStorage.getItem(`${DRAFT_KEY}:${userId}`);
+    sessionStorage.removeItem('cseed-design-draft'); // an older version's, for whoever signs in
+    const raw = sessionStorage.getItem(designDraftKey(userId));
     return raw ? { ...empty, ...(JSON.parse(raw) as Partial<FormState>) } : null;
   } catch {
     return null;
@@ -89,8 +89,8 @@ const readDraft = (userId: string): FormState | null => {
 };
 const writeDraft = (userId: string, f: FormState | null) => {
   try {
-    if (f) sessionStorage.setItem(`${DRAFT_KEY}:${userId}`, JSON.stringify(f));
-    else sessionStorage.removeItem(`${DRAFT_KEY}:${userId}`);
+    if (f) sessionStorage.setItem(designDraftKey(userId), JSON.stringify(f));
+    else sessionStorage.removeItem(designDraftKey(userId));
   } catch {
     /* storage blocked: the form state still lives in memory */
   }
@@ -132,17 +132,6 @@ export default function DesignRequestForm({ eventId, editId, userId, onDraft, on
   return <Form key={userId} draftOf={userId} initial={empty} {...common} />;
 }
 
-const Waiting = ({ label }: { label: string }) => (
-  <DrawerBody>
-    <Loading rows={8} label={label} />
-  </DrawerBody>
-);
-const Failed = (props: { error: unknown; onRetry: () => void }) => (
-  <DrawerBody>
-    <ErrorState {...props} />
-  </DrawerBody>
-);
-
 type Loaded = Pick<FormProps, 'lookups' | 'onDone'>;
 
 function EditRequest({ id, ...common }: Loaded & { id: string }) {
@@ -170,8 +159,8 @@ function FromEvent({ eventId, ...common }: Loaded & { eventId: string }) {
 function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & { draftOf?: string }) {
   const [clean, setClean] = useState<FormState>(initial);
   const [f, setF] = useState<FormState>(() => (draftOf && readDraft(draftOf)) || initial);
-  const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { files, setFiles, addFiles } = useFilePicks('Up to 10 files at a time', setErrors);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }));
@@ -189,39 +178,15 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
     if (draftOf) writeDraft(draftOf, f);
   }, [f, draftOf]);
 
-  // After a refused save the first field with a mistake takes the focus (its section opens).
-  const form = useRef<HTMLFormElement>(null);
-  const [refused, setRefused] = useState(0);
-  useEffect(() => {
-    if (!refused) return;
-    const frame = requestAnimationFrame(() => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()));
-    return () => cancelAnimationFrame(frame);
-  }, [refused]);
+  const { form, refuse } = useFirstMistake();
 
   // Newest first; an undated (tentative) event sorts by the first day of its range.
   const events = lookups.events.slice().sort((a, b) => (eventMillis(b) || 0) - (eventMillis(a) || 0));
   const linkedMissing = f.link && f.link !== PROGRAM && !events.some((e) => e.id === f.link);
 
-  const addFiles = (list: FileList | null) => {
-    if (!list) return;
-    const next = [...files];
-    const problems: string[] = [];
-    for (const file of Array.from(list)) {
-      if (!(ATTACHMENT_MIME_TYPES as readonly string[]).includes(file.type)) problems.push(`${file.name}: use PDF, PNG, JPEG, WebP or HEIC`);
-      else if (file.size > ATTACHMENT_MAX_BYTES) problems.push(`${file.name} is ${bytes(file.size)}; the limit is ${bytes(ATTACHMENT_MAX_BYTES)}`);
-      else if (next.length >= 10) problems.push('Up to 10 files at a time');
-      else if (!next.some((x) => x.name === file.name && x.size === file.size)) next.push(file);
-    }
-    setFiles(next);
-    setErrors((e) => {
-      const { files: _drop, ...rest } = e;
-      return problems.length ? { ...rest, files: problems.join('. ') + '.' } : rest;
-    });
-  };
-
   const showErrors = (e: Record<string, string>) => {
     setErrors(e);
-    if (Object.keys(e).length) setRefused((n) => n + 1);
+    if (Object.keys(e).length) refuse();
   };
 
   const save = async () => {
@@ -245,29 +210,14 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
       if (draftOf) writeDraft(draftOf, null);
       briefLive?.saved(request.brief);
       refsLive?.saved(request.references ?? '');
-      let failed = 0;
-      let storageOff = false;
-      for (const [i, file] of files.entries()) {
-        setBusy(`Uploading ${i + 1} of ${files.length}…`);
-        const form = new FormData();
-        form.set('kind', 'reference');
-        form.set('file', file);
-        try {
-          request = (await api('designRequestUpload', { params: { id: request.id }, body: form })).request;
-        } catch (err) {
-          failed++;
-          if (isStorageUnavailable(err)) {
-            storageOff = true;
-            failed = files.length - i;
-            break;
-          }
-        }
-      }
+      const uploads = await uploadFiles(files, 'reference', setBusy, async (body) => {
+        request = (await api('designRequestUpload', { params: { id: request.id }, body })).request;
+      });
       if (!alive.current) return;
       setClean(f);
       setFiles([]);
       setBusy(null);
-      onDone({ request, uploadFailed: failed, storageOff });
+      onDone({ request, ...uploads });
     } catch (err) {
       setBusy(null);
       const fe = apiFieldErrors(err);
@@ -339,7 +289,7 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
             High urgency: the date cannot move
           </label>
           <Field id="dr-brief" label="Brief" error={errors.brief} hint="The message, the audience, and anything that must appear (date, place, QR code, sponsors).">
-            <RichText handle="menu" {...describe('dr-brief', errors.brief, true)} value={f.brief} maxLength={4000} onChange={(v) => set('brief', v)} onAdopt={(v) => setClean((c) => ({ ...c, brief: v }))} presence={briefLive} />
+            <RichText {...describe('dr-brief', errors.brief, true)} value={f.brief} maxLength={4000} onChange={(v) => set('brief', v)} onAdopt={(v) => setClean((c) => ({ ...c, brief: v }))} presence={briefLive} />
           </Field>
           <Folds>
             <Fold id="fold-refs" title="References and files" summary={folded || 'None yet'} openOn={inFold ? errors : null}>
@@ -350,31 +300,10 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
                 <span class="file-pick">
                   <Icon name="upload" size={14} />
                   <span>Choose files</span>
-                  <input
-                    type="file"
-                    multiple
-                    accept={ATTACHMENT_MIME_TYPES.join(',')}
-                    {...describe('dr-files', errors.files, true)}
-                    onChange={(e) => {
-                      addFiles(e.currentTarget.files);
-                      e.currentTarget.value = '';
-                    }}
-                  />
+                  <FileInput {...describe('dr-files', errors.files, true)} onFiles={addFiles} />
                 </span>
               </Field>
-              {files.length > 0 && (
-                <ul class="files" aria-label="Files to upload">
-                  {files.map((file, i) => (
-                    <li key={`${file.name}-${file.size}`}>
-                      <span class="file-name">{file.name}</span>
-                      <span class="file-meta">{bytes(file.size)}</span>
-                      <button type="button" class="linkish linkish--danger" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${file.name}`}>
-                        Remove
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <PickedFiles class="files" files={files} setFiles={setFiles} />
             </Fold>
           </Folds>
         </div>

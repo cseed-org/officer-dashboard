@@ -5,6 +5,7 @@ import (
 	"errors"
 	"officerdashboard/internal/orgcal"
 	"officerdashboard/internal/store"
+	"slices"
 	"strings"
 	"time"
 )
@@ -114,7 +115,7 @@ func expandOrgEvent(e store.OrgEvent, from, to string) []store.OrgEvent {
 	a, _ := time.ParseInLocation("2006-01-02", from, orgTZ())
 	b, _ := time.ParseInLocation("2006-01-02", to, orgTZ())
 	overlaps := func(s, t time.Time) bool { return s.Before(b) && t.After(a) }
-	if e.RRule == nil {
+	if !orgRepeats(e) {
 		if overlaps(start, end) {
 			return []store.OrgEvent{e}
 		}
@@ -128,10 +129,19 @@ func expandOrgEvent(e store.OrgEvent, from, to string) []store.OrgEvent {
 	if !e.AllDay {
 		last = b.Add(-time.Nanosecond).In(loc).AddDate(0, 0, 1).Format("2006-01-02")
 	}
-	dates := orgcal.Occurrences(start, *e.RRule, first, last)
+	dates := []time.Time{start}
+	if e.RRule != nil {
+		dates = orgcal.Occurrences(start, *e.RRule, first, last)
+	}
+	for _, t := range orgListedDates(e, "RDATE") {
+		if !slices.ContainsFunc(dates, t.Equal) {
+			dates = append(dates, t.In(loc))
+		}
+	}
+	exdates := orgListedDates(e, "EXDATE")
 	out := []store.OrgEvent{}
 	for _, t := range dates {
-		excluded := false
+		excluded := slices.ContainsFunc(exdates, t.Equal)
 		for _, line := range e.Recurrence {
 			if !strings.HasPrefix(line, "EXDATE") {
 				continue
@@ -141,7 +151,7 @@ func expandOrgEvent(e store.OrgEvent, from, to string) []store.OrgEvent {
 				continue
 			}
 			for _, d := range strings.Split(parts[1], ",") {
-				if d == t.Format("20060102T150405") || d == t.UTC().Format("20060102T150405Z") || d == t.Format("20060102") {
+				if d == t.Format("20060102") {
 					excluded = true
 				}
 			}

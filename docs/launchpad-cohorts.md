@@ -56,9 +56,9 @@ One person can hold an officer session and a portal session in the same browser.
    - Discord ID belongs to an officer `users` row: allowed. They are separate identities.
    - Because `discord_id` is unique across portal accounts, one Discord account cannot be both a builder and a mentor.
 5. Later sign-ins happen at `/launchpad/login`, which uses `/auth/login?portal=1`. The callback looks up an active account by Discord ID; failures redirect to `/launchpad/login?error=not_found|disabled|archived|failed`. The ordinary `/login` also falls through to a portal session when the Discord ID has no officer account but has an active portal account, so people who pick the wrong button still get in.
-6. Disabling an account, archiving a builder (or their project), or deleting either deletes that account's portal sessions. The next request answers 401. While a builder is archived, sign-in is refused and any session answers 403 `archived`; the account's status is left unchanged so restoring brings access back.
+6. Disabling an account, archiving a builder (or their project), or deleting either deletes that account's portal sessions. The next request answers 401. While a builder is archived, sign-in is refused and any session answers 403 `archived` to everything but the sign-out; the account's status is left unchanged so restoring brings access back.
 
-Portal sessions use the same TTL, sliding renewal and absolute lifetime as officer sessions. Unsafe portal requests use the same Origin check (`originOK`). `/api/portal` is listed alongside the service-token prefixes so `RequiredRoleForPath` returns no officer requirement. It is also added to `onboardingOpenPath`, because portal handlers never consult the officer identity. `RedirectSections` gains `launchpad`.
+Portal sessions use the same TTL, sliding renewal and absolute lifetime as officer sessions. Unsafe portal requests use the same Origin check (`originOK`). `RequiresOfficerSession` answers false for `/api/portal`, as for the service-token prefixes. It is also added to `onboardingOpenPath`, because portal handlers never consult the officer identity. `RedirectSections` gains `launchpad`.
 
 ## Data model (migration `0024_launchpad_cohorts.sql`)
 
@@ -126,10 +126,10 @@ All officer endpoints live under `/api/buildspace-launchpad` and need officer ac
 
 | Method / path | Auth | Purpose |
 | --- | --- | --- |
-| `GET /api/buildspace-launchpad?cohort=<id>&archived=1` | officer | Register for one cohort (default: newest active), plus `cohorts`, `cohortId`, `accounts`, the mentor roster (`available`, `maxProjects`, `load`, `account`). Archived rows are included only with `archived=1`. |
+| `GET /api/buildspace-launchpad?cohort=<id>&archived=1` | officer | Register for one cohort (default: newest active), plus `cohorts`, `cohortId`, `accounts`, the mentor roster (`available`, `maxProjects`, `load`, `account`). Archived rows are included only with `archived=1`; a project's `builderCount` always counts archived builders, and a builder's `hasActivity` covers their whole history. |
 | `POST /cohorts` · `PATCH /cohorts/:id` · `DELETE /cohorts/:id` | `manage_launchpad` | Create; rename/dates/archive/restore; delete when empty. |
 | `POST /cohorts/:id/invites` | `manage_launchpad` | `{invites: [{email, name?}] (1–200), method: email\|link\|both}`. Returns `{accounts, links, skipped, emailConfigured}`. Re-inviting a pending email issues a new token. |
-| `POST /accounts/:id/resend` | `manage_launchpad` | New token and expiry; returns `{account, link?}`. |
+| `POST /accounts/:id/resend` | `manage_launchpad` | New token and expiry; returns `{account, link?, emailConfigured}`. |
 | `POST /accounts/:id/disable` · `/enable` | `manage_launchpad` | Ends sessions / restores access. |
 | `DELETE /accounts/:id` | `manage_launchpad` | Revokes a pending invite (invited only). |
 | `POST /mentors/:contactId/invite` | `manage_launchpad` | `{email?, method}`. Defaults to the contact's email. |
@@ -139,7 +139,7 @@ All officer endpoints live under `/api/buildspace-launchpad` and need officer ac
 | `POST /projects/:id/archive` · `/restore` · `DELETE /projects/:id` | officer · officer · `manage_launchpad` | See Lifecycle rules. |
 | `POST /people/:id/archive` · `/restore` · `DELETE /people/:id` | officer · officer · `manage_launchpad` | See Lifecycle rules. |
 
-Existing `PUT /projects/:id` takes `cohortId` when creating (older clients that omit it get the newest active cohort) and ignores it on update. `PUT /people/:id` additionally takes `designation`, `pronouns`, `bio` and `email`. `POST /activity` takes an optional `visibility`. The legacy `/api/buildspace/*` aliases are kept only for the original seven routes; the new routes exist only under the canonical prefix.
+Existing `PUT /projects/:id` takes `cohortId` when creating (older clients that omit it get the newest active cohort) and ignores it on update. `PUT /people/:id` additionally takes `designation`, `pronouns`, `bio` and `email`. `POST /activity` takes an optional `visibility`.
 
 Portal endpoints (`/api/portal`, portal cookie):
 
@@ -147,12 +147,12 @@ Portal endpoints (`/api/portal`, portal cookie):
 | --- | --- | --- |
 | `GET /api/portal/invite?token=` | public | Invite preview for the join page. |
 | `GET /api/portal/me` | any account | Account, kind, cohort, onboarding state, `officer: boolean` (an officer session is also present). |
-| `POST /api/portal/logout` | any account | Ends the portal session. |
+| `POST /api/portal/logout` | any account, archived builders too | Ends the portal session. |
 | `GET /api/portal/builder` | builder | Dashboard: cohort, person, project, teammates, mentors (name, org, topics), team-visible activity, schedule/week, own this-week status (an entry dated ahead counts from its date), and `joinable` projects while not onboarded. |
 | `POST /api/portal/builder/onboarding` | builder, not onboarded, cohort active | See Onboarding. |
 | `PATCH /api/portal/builder/profile` | builder | Name, pronouns, designation, bio. |
 | `PATCH /api/portal/builder/project` | builder | Name, description, track, stage, links of their own project (not mentors). |
-| `POST /api/portal/builder/activity` | builder | `weekly` / `request` / `absence` for themselves; `visibility=team`. |
+| `POST /api/portal/builder/activity` | builder | `weekly` / `absence` (status on-track/needs-help) or `request` (status open) for themselves; `visibility=team`. |
 | `GET /api/portal/mentor` | mentor | Assigned non-archived projects with builders, visible activity, flags (no update this week, needs help, open requests), schedule. |
 | `POST /api/portal/mentor/activity` | mentor | `kind=mentor` on an assigned project, optional builder, status on-track/needs-help, visibility team/mentors. |
 

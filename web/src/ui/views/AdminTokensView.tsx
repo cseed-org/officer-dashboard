@@ -4,6 +4,7 @@ import { ServiceTokenCreateRequest, type ServiceToken } from '../../lib/contract
 import { SERVICE_TOKEN_SCOPES, type ServiceTokenScope } from '../../lib/domain';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
+import { copyText } from '../../lib/clipboard';
 import { SCOPE_HUE } from '../../lib/colors';
 import { fmtDate, fmtDateTime, relative } from '../../lib/format';
 import { Drawer, useDrawerForm } from '../components/Drawer';
@@ -13,7 +14,6 @@ import { DotLabel } from '../components/people';
 import { Async, Empty, errorMessage, Loading, Notice } from '../components/states';
 import { useSettingsStep } from '../settings/form';
 import { usePlace } from '../settings/place';
-import { copyText } from './buildspace/launchpad';
 
 const SCOPE_INFO: Record<ServiceTokenScope, string> = {
   'ingest:buildspace': 'post builder weekly check-ins (Discord bot)',

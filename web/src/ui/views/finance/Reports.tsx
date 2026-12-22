@@ -98,14 +98,12 @@ const Part = ({ title, children }: { title: string; children: ComponentChildren 
 );
 
 type Form990 = Extract<FinanceReportResponse, { report: 'form-990' }>;
-type Form990Row = Form990['rows'][number];
 
 function Form990Body({ r }: { r: Form990 }) {
   const { rows, totals, line1gNoncashCents, unmappedAccounts } = r;
   if (!rows.length && !unmappedAccounts.length) return <Empty title="Nothing to map yet">No revenue or expenses posted for this period.</Empty>;
-  const byLine = (a: Form990Row, b: Form990Row) => a.line.localeCompare(b.line, 'en', { numeric: true });
-  const viii = rows.filter((x) => x.part === 'VIII').sort(byLine);
-  const ix = rows.filter((x) => x.part === 'IX').sort(byLine);
+  const viii = rows.filter((x) => x.part === 'VIII');
+  const ix = rows.filter((x) => x.part === 'IX');
   const l25 = totals.partIXLine25;
   return (
     <>

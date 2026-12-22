@@ -4,9 +4,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { useApi } from '../../lib/api/useApi';
 import { CONTRACT_ERROR_EVENT } from '../../lib/api/client';
 import { advancedAttention, announceAttention, needWords, stepsWords } from '../../lib/advancedAttention';
-import { navigate } from '../../lib/nav';
+import { navigate, plainClick } from '../../lib/nav';
 import { pageOf } from '../../lib/records';
-import { can, clearCachedSession, forgetContactDraft, type CurrentUser } from '../../lib/session';
+import { forgetDrafts } from '../../lib/drafts';
+import { can, clearCachedSession, type CurrentUser } from '../../lib/session';
 import { onLeaveSettings, type SettingsRequest } from '../../lib/settingsOpen';
 import { GROUPS, panelById, PANELS, resolveSettings, searchSettings, visiblePanels, type PanelId, type SettingsHit } from '../../lib/settingsPanels';
 import { TEAM_PERMISSIONS } from '../../lib/teamPermissions';
@@ -191,7 +192,10 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
     const all = [...[...forms.current.values()].map((f) => f.form()), ...drafts()];
     for (const form of all) form?.requestSubmit();
   };
-  const focusTitle = () => requestAnimationFrame(() => title.current?.focus({ preventScroll: true }));
+  // Not from a field already in use: what is typed next would be lost.
+  const focusTitle = () => requestAnimationFrame(() => {
+    if (!body.current?.contains(document.activeElement)) title.current?.focus({ preventScroll: true });
+  });
   const discard = () => {
     forms.current.clear();
     setBar({ open: false, busy: false });
@@ -353,7 +357,7 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
   }, []);
   /** A link to another page leaves Settings; links to Settings itself are SettingsHost's. */
   const onClickCapture = (e: MouseEvent) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!plainClick(e)) return;
     const a = (e.target as Element).closest<HTMLAnchorElement>('a[href]');
     if (!a || a.target || a.hasAttribute('download') || e.defaultPrevented) return;
     const url = new URL(a.href);
@@ -504,7 +508,7 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
             }
             markGreetingSignedOut(me.id);
             clearCachedSession();
-            forgetContactDraft(me.id);
+            forgetDrafts(me.id);
           }}
         >
           <button type="submit" class="st-out" data-sign-out>

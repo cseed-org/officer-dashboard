@@ -42,6 +42,17 @@ func (d *ReportData) pair(date, source, a, af, b, bf string, n int64) {
 		ReportLine{EntryDate: date, Source: source, AccountID: b, FundID: bf, CreditCents: n, FunctionalClass: fc(b)})
 }
 
+// postedData adds an opening balance, a gift, a release, a purchase and its part refund.
+func postedData() *ReportData {
+	d := baseData()
+	d.pair("2026-06-01", "opening_balance", "cash", "g", "net", "g", 100)
+	d.pair("2026-08-01", "contribution", "cash", "r", "rev", "r", 1000)
+	d.pair("2026-08-02", "release", "netr", "r", "net", "r", 200)
+	d.pair("2026-08-03", "purchase_request", "exp", "r", "cash", "r", 120)
+	d.pair("2026-08-04", "reversal", "cash", "r", "exp", "r", 20)
+	return d
+}
+
 var q = Query{FiscalYear: 2027, AsOf: "2026-10-31"}
 
 func mustReport[T any](t *testing.T, name string, d *ReportData, qq Query) T {
@@ -58,12 +69,7 @@ func mustReport[T any](t *testing.T, name string, d *ReportData, qq Query) T {
 }
 
 func TestStatementsTieAcrossOpeningReleasesAndReversals(t *testing.T) {
-	d := baseData()
-	d.pair("2026-06-01", "opening_balance", "cash", "g", "net", "g", 100)
-	d.pair("2026-08-01", "contribution", "cash", "r", "rev", "r", 1000)
-	d.pair("2026-08-02", "release", "netr", "r", "net", "r", 200)
-	d.pair("2026-08-03", "purchase_request", "exp", "r", "cash", "r", 120)
-	d.pair("2026-08-04", "reversal", "cash", "r", "exp", "r", 20)
+	d := postedData()
 
 	pos := mustReport[*FinancialPosition](t, "statement-of-financial-position", d, q)
 	if pos.Totals.AssetsCents != 1000 || pos.Totals.LiabilitiesCents != 0 || pos.Totals.NetAssetsCents != 1000 || !pos.Totals.Balanced {
@@ -94,9 +100,8 @@ func TestStatementsTieAcrossOpeningReleasesAndReversals(t *testing.T) {
 			t.Errorf("fund %s does not roll forward: %+v", row.Fund.ID, row)
 		}
 	}
-	rollup := Rollup990(d, q)
 	found := false
-	for _, r := range rollup.Rows {
+	for _, r := range mustReport[*Form990](t, "form-990", d, q).Rows {
 		if r.Part == "IX" {
 			found = true
 			if r.Line != "24a" || r.TotalCents != 100 || r.ProgramCents != 100 {
@@ -110,12 +115,7 @@ func TestStatementsTieAcrossOpeningReleasesAndReversals(t *testing.T) {
 }
 
 func TestUnbudgetedFundSpendingAndPerFundBalance(t *testing.T) {
-	d := baseData()
-	d.pair("2026-06-01", "opening_balance", "cash", "g", "net", "g", 100)
-	d.pair("2026-08-01", "contribution", "cash", "r", "rev", "r", 1000)
-	d.pair("2026-08-02", "release", "netr", "r", "net", "r", 200)
-	d.pair("2026-08-03", "purchase_request", "exp", "r", "cash", "r", 120)
-	d.pair("2026-08-04", "reversal", "cash", "r", "exp", "r", 20)
+	d := postedData()
 	d.Budgets = []Budget{{AccountID: "exp", FundID: ptr("g"), FiscalYear: 2027, AmountCents: 500}}
 	bva := mustReport[*BudgetVsActual](t, "budget-vs-actual", d, q)
 	if bva.Totals.ActualCents != 100 {
@@ -295,7 +295,9 @@ func TestReversalOfOpeningBalanceIsBeginningNetAssets(t *testing.T) {
 }
 
 func TestReportCSVNeutralisesFormulasAndKeepsOrder(t *testing.T) {
-	made := CSV(map[string]any{"vendor": "=1+1", "memo": `A,"B"`})
+	named := baseData()
+	named.Accounts[0].Name, named.Accounts[1].Name = "=1+1", `A,"B"`
+	made := CSV(mustReport[*TrialBalance](t, "trial-balance", named, q))
 	if !strings.Contains(made, "'=1+1") || !strings.Contains(made, `"A,""B"""`) {
 		t.Errorf("csv %q", made)
 	}
@@ -390,7 +392,9 @@ func TestForm990TreatsOpeningReversalsAsOpening(t *testing.T) {
 
 func TestCSVNeutralizesWhitespacePrefixedFormulas(t *testing.T) {
 	for _, raw := range []string{" =1+1", " \t+SUM(A1)", "\n@evil", " \r-1"} {
-		out := CSV(map[string]any{"vendor": raw})
+		d := baseData()
+		d.Accounts[0].Name = raw
+		out := CSV(mustReport[*TrialBalance](t, "trial-balance", d, q))
 		if !strings.Contains(out, "'"+raw) {
 			t.Fatalf("formula not guarded: %q", out)
 		}

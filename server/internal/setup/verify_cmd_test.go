@@ -19,6 +19,7 @@ import (
 	"officerdashboard/internal/setup/discord/discordfake"
 	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/kit"
+	"officerdashboard/internal/setup/sinkbundle"
 	"officerdashboard/internal/setup/verify"
 	"officerdashboard/internal/setup/verify/verifytest"
 )
@@ -160,7 +161,7 @@ func (v *verifyInstall) syncOn() {
 func (v *verifyInstall) state(m map[string]any) {
 	v.t.Helper()
 	raw, _ := json.Marshal(m)
-	v.write(kit.StateFile, string(raw)+"\n", 0o600)
+	v.write(hostfiles.StateFile, string(raw)+"\n", 0o600)
 }
 
 // edit replaces old with new in the deploy directory's file rel.
@@ -260,7 +261,7 @@ func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
 		"Host files:", "Services:", "Dashboard and Access:", "Backups:", "Service tokens:", "Discord:",
 		"the site without signing in: Access stops it (HTTP 302 to https://club.cloudflareaccess.com/cdn-cgi/access/login/dash.club.example)",
 		"backup store without Access credentials: Access stops it", `backup store without the bearer: the Worker's 401 {"error":"unauthorized"}`,
-		"backup Worker revision: revision 6", "last backup: 2026-11-28 11:20 UTC (40m0s ago)", "officer-dashboard services: expires on 2027-09-24, in 300 days",
+		fmt.Sprintf("backup Worker revision: revision %d", sinkbundle.Revision), "last backup: 2026-11-28 11:20 UTC (40m0s ago)", "officer-dashboard services: expires on 2027-09-24, in 300 days",
 		"client ID and secret: accepted", "dashboard: running healthy",
 		"POST /api/ingest/luma", "Access let the service token through",
 		"Access sync:", "state: off: not configured in dashboard.env (it is optional)",
@@ -352,7 +353,7 @@ func TestVerifyWarnsWhenTheAppTokenReachesTheBackups(t *testing.T) {
 	}
 	// Without setup-state.json, or its name_prefix, the backup database's name is not known.
 	for name, lose := range map[string]func(*verifyInstall){
-		"state":  func(v *verifyInstall) { _ = os.Remove(filepath.Join(v.dir, kit.StateFile)) },
+		"state":  func(v *verifyInstall) { _ = os.Remove(filepath.Join(v.dir, hostfiles.StateFile)) },
 		"prefix": func(v *verifyInstall) { v.state(map[string]any{}) },
 	} {
 		v := newVerifyInstall(t)
@@ -504,7 +505,7 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 		{"only part of Access verification is set", func(v *verifyInstall) {
 			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_ACCESS_TEAM_DOMAIN=club.cloudflareaccess.com\nCLOUDFLARE_ACCESS_AUD=aud-site\nAPP_URL=")
 		}, []string{"problem: Access sync: Access verification settings", "only 2 of the three are set", "scripts/setup apply"}, 1},
-		{"no setup-state.json", func(v *verifyInstall) { _ = os.Remove(filepath.Join(v.dir, kit.StateFile)) },
+		{"no setup-state.json", func(v *verifyInstall) { _ = os.Remove(filepath.Join(v.dir, hostfiles.StateFile)) },
 			[]string{"could not check: Service tokens: officer-dashboard services", "could not check: Service tokens: dashboard-backups-host", "records no expiry date", "scripts/setup apply"}, 3},
 	} {
 		t.Run(c.name, func(t *testing.T) {

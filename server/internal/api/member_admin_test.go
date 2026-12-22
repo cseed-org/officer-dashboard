@@ -42,25 +42,20 @@ type fakeD1 struct {
 
 func newFakeD1(t *testing.T) *fakeD1 {
 	t.Helper()
-	return fakeD1With(t,
-		`CREATE TABLE People(person_id TEXT PRIMARY KEY, uw_email TEXT UNIQUE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, preferred_name TEXT, major TEXT, grad_year TEXT, pronouns TEXT, demographics TEXT, cs_email TEXT, join_date TEXT NOT NULL, campus TEXT, personal_email TEXT, agreed_to_membership_agreement INTEGER NOT NULL, has_been_cseed_officer INTEGER NOT NULL DEFAULT 0, site_only TEXT)`,
-		`CREATE TABLE Membership_submissions(submission_id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES People(person_id), payload_json TEXT NOT NULL, received_at TEXT NOT NULL)`,
-		`INSERT INTO People VALUES
- ('m-priya','priya@uw.example','Priya','Member','Pri','Design','2027',NULL,'private','priya@cs.example','2026-01-02','Seattle','priya@home.example',1,0,'kept'),
- ('m-plain','plain@uw.example','Plain','O''Member',NULL,NULL,NULL,NULL,NULL,NULL,'2026-01-03',NULL,NULL,1,0,NULL)`,
-		`INSERT INTO Membership_submissions VALUES('s1','m-priya','{"q":"why?"}','2026-01-02'),('s2','m-priya','{}','2026-02-02'),('s3','m-plain','{}','2026-01-03')`)
-}
-
-// fakeD1With is one whose database is made by these statements.
-func fakeD1With(t *testing.T, statements ...string) *fakeD1 {
-	t.Helper()
 	db, err := sql.Open("sqlite3", "file:"+t.TempDir()+"/d1.db?_foreign_keys=on")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	for _, stmt := range statements {
+	for _, stmt := range []string{
+		`CREATE TABLE People(person_id TEXT PRIMARY KEY, uw_email TEXT UNIQUE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, preferred_name TEXT, major TEXT, grad_year TEXT, pronouns TEXT, demographics TEXT, cs_email TEXT, join_date TEXT NOT NULL, campus TEXT, personal_email TEXT, agreed_to_membership_agreement INTEGER NOT NULL, has_been_cseed_officer INTEGER NOT NULL DEFAULT 0, site_only TEXT)`,
+		`CREATE TABLE Membership_submissions(submission_id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES People(person_id), payload_json TEXT NOT NULL, received_at TEXT NOT NULL)`,
+		`INSERT INTO People VALUES
+ ('m-priya','priya@uw.example','Priya','Member','Pri','Design','2027',NULL,'private','priya@cs.example','2026-01-02','Seattle','priya@home.example',1,0,'kept'),
+ ('m-plain','plain@uw.example','Plain','O''Member',NULL,NULL,NULL,NULL,NULL,NULL,'2026-01-03',NULL,NULL,1,0,NULL)`,
+		`INSERT INTO Membership_submissions VALUES('s1','m-priya','{"q":"why?"}','2026-01-02'),('s2','m-priya','{}','2026-02-02'),('s3','m-plain','{}','2026-01-03')`,
+	} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}
@@ -232,9 +227,9 @@ func TestMemberRemoveAndUndoWithAccessSync(t *testing.T) {
 	s := newSyncEnv(t)
 	owner := s.owner()
 	d1 := withD1(t, s.testEnv)
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	for id, email := range map[string]string{"user-priya": "priya@uw.example", "user-ava": "ava@example.org", "user-riley": "riley@example.org", "user-marcus": "marcus@example.org"} {
-		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"accessEmail": email}, owner))
+		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"schoolEmail": email}, owner))
 	}
 	s.pass()
 	s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": s.mustOK(s.get("/api/admin/access-sync", owner)).str("held", "fingerprint")}, owner))
@@ -330,9 +325,9 @@ func TestMemberRemoveHeldForApproval(t *testing.T) {
 	s := newSyncEnv(t)
 	owner := s.owner()
 	withD1(t, s.testEnv)
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	for id, email := range map[string]string{"user-priya": "priya@uw.example", "user-ava": "ava@example.org", "user-riley": "riley@example.org", "user-marcus": "marcus@example.org"} {
-		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"accessEmail": email}, owner))
+		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"schoolEmail": email}, owner))
 	}
 	s.pass()
 	s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": s.mustOK(s.get("/api/admin/access-sync", owner)).str("held", "fingerprint")}, owner))
@@ -679,7 +674,7 @@ func TestMemberRemoveNamesAPendingInvite(t *testing.T) {
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()
-	e.mustOK(e.post("/api/invites", map[string]any{"name": "Priya Member", "discordId": "100000000000000777", "subteamId": "team-events", "accessEmail": "priya@uw.example"}, owner))
+	e.mustOK(e.post("/api/invites", map[string]any{"name": "Priya Member", "discordId": "100000000000000777", "subteamIds": []string{"team-events"}, "schoolEmail": "priya@uw.example"}, owner))
 	r := e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 	if r.str("removal", "access", "state") != "by_hand" || !strings.Contains(r.str("removal", "access", "message"), "invite") {
 		t.Fatalf("remove: %s", r.Raw)
@@ -699,8 +694,8 @@ func TestMemberRemoveMakesNoCloudflareCallWhileTheSyncMakesNone(t *testing.T) {
 			s := newSyncEnv(t)
 			owner := s.owner()
 			withD1(t, s.testEnv)
-			s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
-			s.mustOK(s.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@uw.example"}, owner))
+			s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
+			s.mustOK(s.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@uw.example"}, owner))
 			s.pass()
 			s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": s.mustOK(s.get("/api/admin/access-sync", owner)).str("held", "fingerprint")}, owner))
 			s.pass()

@@ -2,13 +2,14 @@
 
 Long text fields (event descriptions, contact notes, briefs, justifications, comments) use a
 Notion-style editor that saves Markdown. While officers edit one, others on the same record see
-who is typing and the text as it changes.
+who is typing and the text as it changes. Justifications are only written on a new request, so
+nobody sees them live.
 
 ## The editor
 
 `<RichText value onChange>` in `web/src/ui/richtext/` replaces a `<textarea>`. It also takes
 `name`/`defaultValue` for uncontrolled forms (a hidden input carries the Markdown), `required`,
-`maxLength` (input past it is refused, as in a textarea), `placeholder`, `size` (`short`, `normal`, `page`) and an optional `presence`
+`maxLength` (input past it is refused, as in a textarea), `placeholder`, `size` (`short`, `normal`) and an optional `presence`
 (below). `<RichTextView value>` renders the same Markdown read-only with the same styles
 (`richtext.css`, the type scale and tokens from `web/design/spec.md`).
 
@@ -26,7 +27,8 @@ who is typing and the text as it changes.
 - **Paste.** Pasted Markdown is formatted; a URL pasted over selected text links it. Copying
   out gives Markdown.
 - **Look.** No box border, the placeholder "Write something, or type / for commands", and one
-  block handle (drag to move, click to add a block) shown on hover only.
+  handle beside the line under the pointer or the cursor: drag it to move the line, or open its
+  menu to add a line below, move, duplicate, delete or change it. Read-only fields have none.
 - **Safety.** Rendering builds elements, never HTML: raw HTML in the text shows as text. Links
   keep only `http`, `https` and `mailto` and open with `rel="noopener noreferrer"`.
 - **Loading.** ProseMirror and markdown-it load lazily (about 120 KB gzipped together), only
@@ -81,7 +83,8 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   takes the text in place ("Updated with Alex's saved changes.", which fades). A tab with edits
   shows a warning, and its save first asks "Alex changed this while you were editing", with
   **Keep yours** or **Take theirs**. A warning still open when the tab's own save succeeds
-  stays until that read. Create-only fields (comments, check-ins, audit notes, outreach
+  stays until that read. An unanswered one also outlasts closing the editor, another save by a
+  peer and a reconnect. Create-only fields (comments, check-ins, audit notes, outreach
   entries) use `usePresence(record, field, { overwrites: false })`: peers and "typing…" show,
   but saving one adds an entry, so it never sends `saved` or asks.
 - **Reconnects.** The client reconnects with backoff (1 s doubling to 30 s, with jitter), when

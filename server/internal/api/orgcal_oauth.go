@@ -27,15 +27,15 @@ func googleRedirectURI(base, callback string) string {
 	return strings.TrimRight(base, "/") + callback
 }
 
-// orgGoogle is the org calendar's OAuth client, its callback under base. Token refresh and
-// revoke send no redirect URI, so callers outside a request pass cfg.AppURL.
-func (s *Server) orgGoogle(base string) *calendar.Google {
+// googleAt is the OAuth client of the org calendar or the Drive connection, its callback under
+// base. Token refresh and revoke send no redirect URI, so callers outside a request pass cfg.AppURL.
+func (s *Server) googleAt(base, callback string) *calendar.Google {
 	cur := s.google() // read once: the client can be removed at any moment
 	if cur == nil {
 		return nil
 	}
 	g := *cur
-	g.RedirectURL = googleRedirectURI(base, orgGoogleCallback)
+	g.RedirectURL = googleRedirectURI(base, callback)
 	return &g
 }
 
@@ -94,7 +94,7 @@ func (c *Ctx) orgGoogleConnect() error {
 	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
 		return err
 	}
-	g := c.S.orgGoogle(c.baseURL())
+	g := c.S.googleAt(c.baseURL(), orgGoogleCallback)
 	if g == nil {
 		return fail(503, "not_configured", "Google Calendar OAuth is not configured")
 	}
@@ -102,7 +102,7 @@ func (c *Ctx) orgGoogleConnect() error {
 	for name, v := range map[string]string{"org_google_state": state, "org_google_verifier": verifier, "org_google_user": c.User.ID, "org_google_client": g.ClientID} {
 		c.S.setCookie(c.W, c.S.hostPrefixed(name), v, c.S.now().Add(10*time.Minute), 600)
 	}
-	http.Redirect(c.W, c.R, (orgcal.Client{OAuth: g}).ConsentURL(state, pkceChallenge(verifier)), http.StatusFound)
+	http.Redirect(c.W, c.R, (orgcal.Client{OAuth: g}).ConsentURL(state, auth.Challenge(verifier)), http.StatusFound)
 	return nil
 }
 func (c *Ctx) orgGoogleCallback() error {
@@ -128,7 +128,7 @@ func (c *Ctx) orgGoogleCallback() error {
 	if state == "" || stored == "" || verifier == "" || subtle.ConstantTimeCompare([]byte(state), []byte(stored)) != 1 || v.Get("code") == "" {
 		return back("failed")
 	}
-	g := c.S.orgGoogle(c.baseURL())
+	g := c.S.googleAt(c.baseURL(), orgGoogleCallback)
 	if g == nil {
 		return back("not_configured")
 	}
@@ -148,7 +148,7 @@ func (c *Ctx) orgGoogleCallback() error {
 		hasScope = hasScope || scope == "https://www.googleapis.com/auth/calendar"
 	}
 	if !hasScope {
-		return back("scope_required")
+		return back("scope_required" + c.S.revokeGrant(c.Context(), g, account.Sub, tok.RefreshToken))
 	}
 	// Calendars deleted in Google are created again, but only here, where a person asked.
 	cals, err := c.S.db.Read().OrgCalendars(c.Context())
@@ -163,7 +163,12 @@ func (c *Ctx) orgGoogleCallback() error {
 	}
 	c.S.cancelOrgPass()
 	c.S.orgMu.Lock()
+	if old, err := c.S.db.Read().OrgGoogleSubject(c.Context()); err == nil && old != account.Sub {
+		c.S.orgStopChannels(c.Context()) // only the account being replaced can stop its channels
+	}
 	a := store.OrgGoogleAccount{Subject: account.Sub, Email: account.Email, ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID, ClientID: &g.ClientID}
+	another, replaced := false, "" // the refresh token of the other account it replaces
+	var old string
 	err = c.S.sealedWrite(c.Context(), func(sl *calendar.Sealer, q *store.Queries) error {
 		if err := c.S.bindsClient(startedWith, g); err != nil {
 			return err
@@ -172,11 +177,15 @@ func (c *Ctx) orgGoogleCallback() error {
 		if _, err := c.canManageConnections(q); err != nil {
 			return err
 		}
-		old, err := q.OrgGoogleAccount(c.Context())
+		prev, err := q.OrgGoogleAccount(c.Context())
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		if err != nil || old.Subject != a.Subject {
+		if old, err = q.OrgGoogleSubject(c.Context()); err != nil {
+			return err
+		}
+		if another = old != a.Subject; another {
+			replaced = prev.SealedRefresh
 			if err = q.ResetOrgGoogle(c.Context()); err != nil {
 				return err
 			}
@@ -199,10 +208,19 @@ func (c *Ctx) orgGoogleCallback() error {
 	c.S.orgNextACL = time.Time{}
 	c.S.orgNextPull = time.Time{}
 	c.S.orgRetryAt = time.Time{}
+	if another { // the usage limit was the other account's
+		c.S.orgRunMu.Lock()
+		c.S.orgQuotaUntil = time.Time{}
+		c.S.orgRunMu.Unlock()
+	}
 	c.S.orgMu.Unlock()
 	c.S.recordOrgSync(nil)
 	c.S.kickOrgCalendar()
-	return back("connected")
+	if replaced == "" {
+		return back("connected")
+	}
+	refresh, _ := c.S.sealer().Open(replaced) // "" when it can't be opened
+	return back("connected" + c.S.revokeGrant(c.Context(), g, old, refresh))
 }
 func (c *Ctx) orgGoogleDisconnect() error {
 	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
@@ -230,23 +248,37 @@ func (c *Ctx) orgGoogleDisconnect() error {
 		return err
 	}
 	c.S.recordOrgSync(nil)
-	return c.orgGoogleAnswer(a.SealedRefresh != "" && !c.S.revokeOrgGrant(c.Context(), a))
+	refresh, _ := c.S.sealer().Open(a.SealedRefresh) // "" when it can't be opened
+	return c.orgGoogleAnswer(a.SealedRefresh != "" && c.S.revokeGrant(c.Context(), c.S.google(), a.Subject, refresh) != grantGone)
 }
 
-// revokeOrgGrant asks Google to forget the grant of a disconnected org account and reports
-// whether it did. Revoking ends every grant that Google account gave this OAuth project, so
-// nothing is revoked while Drive uses the same account, or when that can't be read.
-func (s *Server) revokeOrgGrant(ctx context.Context, a *store.OrgGoogleAccount) bool {
+// What became of a grant at Google; after "scope_required" or "connected" also the reason a sign-in returns with.
+const (
+	grantGone   = ""
+	grantKept   = "_kept"   // Google didn't confirm
+	grantShared = "_shared" // not asked
+)
+
+// googleAccountInUse: the club calendar or Drive uses the Google account subject, or that can't be
+// read. Revoking ends every grant that account gave this OAuth project, so ask this first. A
+// disconnect removes its own account first. A sign-in under way at that moment is not seen.
+func (s *Server) googleAccountInUse(ctx context.Context, subject string) bool {
+	org, orgErr := s.db.Read().OrgGoogleAccount(ctx)
 	drive, err := s.driveAccount(ctx)
-	if err != nil || drive != nil && drive.Subject == a.Subject {
-		return false
+	return err != nil || orgErr != nil && !errors.Is(orgErr, store.ErrNotFound) ||
+		org.Subject == subject || drive != nil && drive.Connected() && drive.Subject == subject
+}
+
+// revokeGrant asks Google to forget the grant of account subject, unless the account is in use.
+func (s *Server) revokeGrant(ctx context.Context, g *calendar.Google, subject, refresh string) string {
+	ctx = context.WithoutCancel(ctx)
+	if s.googleAccountInUse(ctx, subject) {
+		return grantShared
 	}
-	g := s.google()
-	if g == nil {
-		return false
+	if g == nil || refresh == "" || g.Revoke(ctx, refresh) != nil {
+		return grantKept
 	}
-	refresh, err := s.sealer().Open(a.SealedRefresh)
-	return err == nil && g.Revoke(context.WithoutCancel(ctx), refresh) == nil
+	return grantGone
 }
 
 // orgMu serializes token refresh with account replacement/disconnect. The OAuth client
@@ -256,7 +288,7 @@ func (s *Server) orgAccess(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sl, g := s.sealer(), s.orgGoogle(s.cfg.AppURL)
+	sl, g := s.sealer(), s.googleAt(s.cfg.AppURL, orgGoogleCallback)
 	if g == nil {
 		return "", errGoogleNotConfigured
 	}

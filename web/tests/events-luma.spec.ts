@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 // The events page over made-up API answers: no server needed, only the dev server's modules.
-const me = { id: 'u-1', name: 'Ada Lane', email: 'ada@club.example', avatarUrl: null, isOwner: false, onboardedAt: '2026-01-01T00:00:00.000Z' };
+const me = { id: 'u-1', name: 'Ada Lane', avatarUrl: null, isOwner: false, discordId: '1', role: 'officer', title: null };
 const person = { id: 'u-1', name: 'Ada Lane', avatarUrl: null };
 const team = { id: 'team-events', name: 'Events' };
 const item = (id: string, over: Record<string, unknown> = {}) => ({
@@ -53,6 +53,12 @@ for (const view of ['month&m=2030-05', 'week&w=2030-05-13']) {
   });
 }
 
+test('Event health passes over a cancelled event with registrations', async ({ page }) => {
+  const past = (id: string, day: string, over = {}) => item(id, { startsAt: `2026-05-${day}T18:00:00.000Z`, endsAt: null, metrics: { ...item('x').metrics, registered: 9 }, ...over });
+  await open(page, '', { '/api/events': () => ({ items: [past('Called off', '20', { status: 'cancelled' }), past('Held', '10')], nextCursor: null }) });
+  await expect(page.locator('#health h2')).toContainText('Held');
+});
+
 test('a calendar that could not load every page says so', async ({ page }) => {
   await open(page, '?view=month&m=2030-05', calendar(500));
   await expect(page.getByText('Events couldn’t load')).toBeVisible();
@@ -102,6 +108,8 @@ test('an event cancelled with No Luma still asks for it to be cancelled in Luma'
   };
   await open(page, '?edit=ev-1', answers);
   await page.getByRole('button', { name: /^Details/ }).click();
+  // Unfolded: until then the section is clipped, and scrolling to the box inside it moves the box mid-click.
+  await expect(page.locator('#fold-details .fold-body')).toHaveCSS('overflow', 'visible');
   await page.locator('#ev-status').selectOption('cancelled');
   await page.getByLabel('No Luma for this event').check();
   await page.getByRole('button', { name: 'Save changes' }).click();
@@ -109,6 +117,22 @@ test('an event cancelled with No Luma still asks for it to be cancelled in Luma'
 
   await open(page, '?id=ev-1', answers);
   await expect(page.locator('[data-luma-cancelled]')).toContainText('cancel it in Luma too');
+});
+
+test('a cover removed from an event on Luma Plus says that Luma keeps it', async ({ page }) => {
+  let coverUrl: string | null = '/api/events/ev-1/cover?v=1';
+  await open(page, '?edit=ev-1', {
+    '/api/events/ev-1': (_, method) => (method === 'PATCH' ? { event: item('ev-1', { coverUrl }) } : detail({ coverUrl })),
+    '/api/events/ev-1/cover': (_, method) => {
+      if (method === 'DELETE') coverUrl = null;
+      return { event: item('ev-1', { coverUrl }) };
+    },
+  });
+  await page.getByRole('button', { name: /^Details/ }).click();
+  await page.getByRole('button', { name: 'Remove cover' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.locator('#ev-saved')).toHaveText('Changes saved. Luma keeps the old cover: change it there.');
+  expect(coverUrl).toBeNull();
 });
 
 test('refresh and a guest decision move the Registered tile with the Luma card', async ({ page }) => {

@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { ClubSettings, CurrentUser, Invite, OrgSetupStep, SignInEmailResponse, Team } from '../../lib/contracts';
 import { fmtDate } from '../../lib/format';
 import { signInUsesText } from '../../lib/accessEmail';
-import { clearCachedSession } from '../../lib/session';
+import { isEmail } from '../../lib/profileRules';
+import { forgetDrafts } from '../../lib/drafts';
+import { postSignOut } from '../../lib/session';
 import { browserTimezone, timezoneOptions } from '../../lib/timezone';
 import { Field, describe } from '../components/kit';
-import { StepHead, StepSection, Stepper, type StepItem } from '../components/SetupShell';
+import { StepFoot, StepHead, StepNotice, StepSection, Stepper, type StepError, type StepItem } from '../components/SetupShell';
 import { teamNames } from '../components/TeamPicker';
 import { LogoImages } from '../onboarding/LogoMark';
 import { markGreetingSignedOut } from '../views/home/browserGreeting';
@@ -40,11 +42,11 @@ const indexOf = (key: string) => STEPS.findIndex((s) => s.key === key);
 const REVIEW = indexOf('review');
 const INVITE = indexOf('invite');
 const ORG_NAME_MAX = 80;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Loaded = { user: CurrentUser; onboarding: boolean; club: ClubSettings; signIn: SignInEmailResponse };
-/** An inline, persistent error with one action (Try again, Leave without saving). */
-type StepError = { text: string; action?: { label: string; run: () => void } };
+
+/** The time zone step 1 starts from: a new install has no name yet and only a placeholder zone, so this device's. */
+const startZone = (club: ClubSettings) => (!club.orgName && browserTimezone()) || club.clubTimezone;
 
 /** The step named in the URL, when there is one. */
 function urlStep(): { step: number; back: boolean } {
@@ -147,7 +149,7 @@ export default function OrgSetupPage() {
       const fresh = !club.orgName;
       setOrgName(club.orgName);
       setPlace(fresh ? '' : club.location);
-      setZone(fresh ? browserTimezone() || club.clubTimezone : club.clubTimezone);
+      setZone(startZone(club));
       // Resume at the furthest step reached, never past what is actually saved: a step is
       // only open once the ones before it hold what finishing needs.
       let furthest = progress.completed ? INVITE : Math.max(0, Math.min(indexOf(progress.step), REVIEW));
@@ -192,7 +194,7 @@ export default function OrgSetupPage() {
   }, []);
 
   // Focus moves to the step's heading on every navigation.
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Only once that step is the one rendered: a save's own re-render must not take the focus early.
     if (focusStep.current !== step) return;
     focusStep.current = null;
@@ -237,7 +239,7 @@ export default function OrgSetupPage() {
   // With verified Cloudflare sign-ins the address is already known; without, it is typed.
   const typeEmail = !!data && !(data.signIn.verified && data.signIn.email);
   const organizationDirty = () =>
-    !!data && (orgName.trim() !== data.club.orgName || place.trim() !== (data.club.orgName ? data.club.location : '') || (!!data.club.orgName && zone.trim() !== data.club.clubTimezone) || (typeEmail && signInEmail.trim().toLowerCase() !== (data.signIn.email ?? '')));
+    !!data && (orgName.trim() !== data.club.orgName || place.trim() !== (data.club.orgName ? data.club.location : '') || zone.trim() !== startZone(data.club) || (typeEmail && signInEmail.trim().toLowerCase() !== (data.signIn.email ?? '')));
 
   /** Validates and saves step 1. Resolves true once everything is saved. */
   const saveOrganization = async (): Promise<boolean> => {
@@ -246,7 +248,7 @@ export default function OrgSetupPage() {
     if (!place.trim()) errs.location = 'Enter where the organization is based.';
     if (!zone.trim()) errs.clubTimezone = 'Choose a time zone.';
     if (typeEmail && !signInEmail.trim()) errs.signInEmail = 'Enter your school email: it is where your one-time code goes.';
-    else if (typeEmail && !EMAIL_RE.test(signInEmail.trim())) errs.signInEmail = 'That isn’t an email address.';
+    else if (typeEmail && !isEmail(signInEmail.trim())) errs.signInEmail = 'That isn’t an email address.';
     setErrors(errs);
     const first = ['orgName', 'location', 'clubTimezone', 'signInEmail'].find((k) => errs[k]);
     if (first) {
@@ -266,9 +268,8 @@ export default function OrgSetupPage() {
       return true;
     } catch (e) {
       const raw = fieldErrors(e);
-      // The server names the field schoolEmail (or accessEmail, its older name); here it is "Your school email".
-      const school = raw.schoolEmail ?? raw.accessEmail;
-      const fe: Record<string, string> = school ? { ...raw, signInEmail: school } : raw;
+      // The server names the field schoolEmail; here it is "Your school email".
+      const fe: Record<string, string> = raw.schoolEmail ? { ...raw, signInEmail: raw.schoolEmail } : raw;
       setErrors(fe);
       const bad = ['orgName', 'location', 'clubTimezone', 'signInEmail'].find((k) => fe[k]);
       if (bad) document.getElementById(`org-${bad}`)?.focus();
@@ -294,7 +295,7 @@ export default function OrgSetupPage() {
       show(INVITE);
     } catch (e) {
       const missing = e instanceof ApiCallError && e.code === 'org_setup_incomplete' ? ((e.details as { missing?: string[] } | undefined)?.missing ?? []) : null;
-      if (missing?.includes('schoolEmail') || missing?.includes('signInEmail') || missing?.includes('orgName')) {
+      if (missing?.includes('schoolEmail') || missing?.includes('orgName')) {
         show(0, true);
         setStepError({ text: missing.includes('orgName') ? 'Enter the organization’s name before finishing.' : 'Enter your school email before finishing.' });
       } else if (missing?.includes('teams')) {
@@ -309,13 +310,10 @@ export default function OrgSetupPage() {
   /** Leaves the wizard for good once setup is finished: the owner's own profile is next, or Home. */
   const leave = async () => {
     setBusy(true);
-    // Only an owner closes setup for everyone.
-    if (data?.user.isOwner) {
-      try {
-        await api('orgSetupProgressPut', { body: { step: 'done' } });
-      } catch {
-        /* The page still leaves: /org-setup would show this step once more, nothing else. */
-      }
+    try {
+      await api('orgSetupProgressPut', { body: { step: 'done' } });
+    } catch {
+      /* The page still leaves: /org-setup would show this step once more, nothing else. */
     }
     location.assign(data?.onboarding ? '/onboarding' : '/');
   };
@@ -338,10 +336,9 @@ export default function OrgSetupPage() {
   /** Step 1's fields as saved: an Edit left by Back to review shows them again, not the abandoned entries. */
   const resetOrganization = () => {
     if (!data) return;
-    const fresh = !data.club.orgName;
     setOrgName(data.club.orgName);
-    setPlace(fresh ? '' : data.club.location);
-    setZone(fresh ? browserTimezone() || data.club.clubTimezone : data.club.clubTimezone);
+    setPlace(data.club.orgName ? data.club.location : '');
+    setZone(startZone(data.club));
     setSignInEmail(data.signIn.email ?? '');
   };
 
@@ -354,13 +351,11 @@ export default function OrgSetupPage() {
   };
 
   const signOut = () => {
-    if (data) markGreetingSignedOut(data.user.id);
-    clearCachedSession();
-    const f = document.createElement('form');
-    f.method = 'post';
-    f.action = '/auth/logout';
-    document.body.append(f);
-    f.submit();
+    if (data) {
+      markGreetingSignedOut(data.user.id);
+      forgetDrafts(data.user.id);
+    }
+    postSignOut();
   };
 
   /** "Save and finish later": saves what this step holds, then signs out. Nothing saved is lost. */
@@ -503,9 +498,7 @@ export default function OrgSetupPage() {
             <Field
               id="org-signInEmail"
               label="Your school email"
-              hint={`This is the address you signed in with, and your sign-in email: you will receive a one-time code at this address each time you sign in. ${
-                user.isOwner ? 'As an owner you can change it, or sign in with a personal email instead, on your own record on the Officers page.' : 'An owner can change it later on the Officers page.'
-              }`}
+              hint="This is the address you signed in with, and your sign-in email: you will receive a one-time code at this address each time you sign in. As an owner you can change it, or sign in with a personal email instead, on your own record on the Officers page."
             >
               <input id="org-signInEmail" aria-describedby="org-signInEmail-hint" class="input" type="email" value={data.signIn.email} readOnly data-org-sign-in-email="verified" />
             </Field>
@@ -532,7 +525,7 @@ export default function OrgSetupPage() {
     );
   if (key === 'teams') body = <TeamsPanel me={user} ruled keepLast={false} onChange={(list) => { setTeams(list); if (list.length) setStepError(null); }} />;
   if (key === 'connections')
-    body = user.isOwner ? (
+    body = (
       <>
         <StepSection title="Connections">
           <ConnectionsPanel />
@@ -541,12 +534,6 @@ export default function OrgSetupPage() {
           <OwnerInstall part="managed" />
         </StepSection>
       </>
-    ) : (
-      <StepSection title="Connections">
-        <p class="onb-sec-note" data-org-connections-owner-only>
-          Only the owner of this dashboard can add or replace its Discord and Google keys. There is nothing to do on this step.
-        </p>
-      </StepSection>
     );
   if (key === 'review')
     body = (
@@ -577,32 +564,26 @@ export default function OrgSetupPage() {
             <p class="onb-sec-note">No teams yet. At least one is required.</p>
           )}
         </StepSection>
-        <StepSection title="Connections" action={editAction(2, 'connections') ?? (user.isOwner ? settingsLink('/settings#connections', 'Change in Settings') : null)} data-org-summary="connections">
-          {user.isOwner ? <ConnectionsSummary /> : <p class="onb-sec-note">Managed by the owner of this dashboard.</p>}
+        <StepSection title="Connections" action={editAction(2, 'connections') ?? settingsLink('/settings#connections', 'Change in Settings')} data-org-summary="connections">
+          <ConnectionsSummary />
         </StepSection>
-        {user.isOwner ? (
-          <StepSection
-            title="Install checklist"
-            note={
-              <>
-                This reports on the server installation. Nothing here has to be done before finishing. The same checklist, the Google accounts and the keys are also in{' '}
-                <a href="/settings#install-steps" data-org-setup-link>
-                  Settings
-                </a>
-                , which you can open at any time.
-              </>
-            }
-            data-org-install
-          >
-            <OwnerInstall part="steps" />
-          </StepSection>
-        ) : (
-          <StepSection title="Install checklist">
-            <p class="onb-sec-note">The install checklist (Google accounts, backups, server configuration) is in the owner’s Settings.</p>
-          </StepSection>
-        )}
+        <StepSection
+          title="Install checklist"
+          note={
+            <>
+              This reports on the server installation. Nothing here has to be done before finishing. The same checklist, the Google accounts and the keys are also in{' '}
+              <a href="/settings#install-steps" data-org-setup-link>
+                Settings
+              </a>
+              , which you can open at any time.
+            </>
+          }
+          data-org-install
+        >
+          <OwnerInstall part="steps" />
+        </StepSection>
         <div class="onb-sec" data-org-sign-in-sync>
-          <SignInListSetup isOwner={data.user.isOwner} />
+          <SignInListSetup />
         </div>
         {completed && data.onboarding && (
           <p class="notice notice--info" role="status" data-org-settings-later>
@@ -702,38 +683,31 @@ export default function OrgSetupPage() {
           <section class="onb-step is-entering" key={key} aria-busy={busy || undefined} aria-labelledby="step-title">
             <StepHead index={step} total={STEPS.length} title={h.title} lede={h.lede} required={h.required} titleRef={titleRef} />
             {body}
-            {stepError && (
-              <div class="notice notice--negative" role="alert" data-step-error>
-                {stepError.text}{' '}
-                {stepError.action && (
-                  <button class="btn btn--small" type="button" onClick={stepError.action.run} disabled={busy}>
-                    {stepError.action.label}
-                  </button>
-                )}
-              </div>
-            )}
+            <StepNotice error={stepError} busy={busy} />
           </section>
-          <footer class="onb-foot">
-            {/* After Finish the steps before Review are closed (they live in Settings), so Back stops at Review. */}
-            <button class="btn" type="button" onClick={back} disabled={(step === 0 && !returning) || busy || (completed && step <= REVIEW)} data-onb-back>
-              {returning ? 'Back to review' : 'Back'}
-            </button>
-            <span class="onb-foot-spacer" />
+          <StepFoot
+            busy={busy}
+            back={back}
+            backLabel={returning ? 'Back to review' : 'Back'}
+            // After Finish the steps before Review are closed (they live in Settings), so Back stops at Review.
+            noBack={(step === 0 && !returning) || (completed && step <= REVIEW)}
+            next={() => void next()}
+            nextLabel={primary}
+            note={
+              !completed && (
+                <p class="onb-foot-note" data-org-finish-later-note>
+                  Save and finish later signs you out. Everything saved so far is kept, and setup resumes at {reached > step ? STEPS[reached]!.name : 'this step'} the next time you sign in, on
+                  any device.
+                </p>
+              )
+            }
+          >
             {!completed && (
               <button class="linkish" type="button" onClick={() => void finishLater()} disabled={busy} data-org-finish-later>
                 Save and finish later
               </button>
             )}
-            <button class="btn btn--primary" type="button" onClick={() => void next()} disabled={busy} data-onb-next>
-              {busy ? 'Saving…' : primary}
-            </button>
-            {!completed && (
-              <p class="onb-foot-note" data-org-finish-later-note>
-                Save and finish later signs you out. Everything saved so far is kept, and setup resumes at {reached > step ? STEPS[reached]!.name : 'this step'} the next time you sign in, on
-                any device.
-              </p>
-            )}
-          </footer>
+          </StepFoot>
         </div>
       </div>
     </div>

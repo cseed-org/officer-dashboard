@@ -2,7 +2,7 @@
  * The meeting drawer's pure parts: the draft it edits, how an org calendar item becomes one,
  * validation, and the API body it sends (tests/unit.spec.ts covers meetingBody).
  */
-import { addDays, diffDays, fromLocalInput, pacificParts, weekdayIndex } from '../../../lib/calendar';
+import { addDays, diffDays, fromLocalInput, isDate, pacificParts, pad, weekdayIndex } from '../../../lib/calendar';
 import type { OrgCalendarEvent, OrgEventWriteRequest, OrgInvitee } from '../../../lib/contracts';
 import { pacificIso } from '../../../lib/format';
 import { buildRepeat, parseRepeat, prefill, type Repeat } from '../../../lib/orgcal';
@@ -34,12 +34,10 @@ export interface Draft {
   description: string;
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
 const clockOf = (iso: string) => {
   const m = pacificParts(iso).minutes;
   return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 };
-export const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isTime = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
 export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaultKey: Key, kind: ItemKind = 'meeting'): Draft {
@@ -108,7 +106,7 @@ export const endDay = (d: Draft) => addDays(d.date, d.endDays ?? (d.end < d.star
 
 /** The times the drawer edits: the series' for a repeating meeting, else the item's own. */
 export function seriesTimes(e: OrgCalendarEvent): { startsAt: string | null; endsAt: string | null } {
-  return e.rrule && e.seriesStartsAt ? { startsAt: e.seriesStartsAt, endsAt: e.seriesEndsAt } : { startsAt: e.startsAt, endsAt: e.endsAt };
+  return e.seriesStartsAt ? { startsAt: e.seriesStartsAt, endsAt: e.seriesEndsAt } : { startsAt: e.startsAt, endsAt: e.endsAt };
 }
 
 export type PatchBody = Partial<OrgEventWriteRequest> & { moveSeriesStart?: boolean };
@@ -148,12 +146,12 @@ export function meetingBody(d: Draft, original: OrgCalendarEvent | null, base: D
   if (changed('description')) out.description = full.description;
   if (changed('location')) out.location = full.location;
   if (changed('mode', 'allDay', 'date', 'endDate', 'start', 'end', 'endDays', 'tentFrom', 'tentTo')) Object.assign(out, when);
-  if (moveStart && original.rrule && d.mode === 'fixed' && base.mode === 'fixed' && changed('date')) out.moveSeriesStart = true;
+  if (moveStart && original.seriesStartsAt && d.mode === 'fixed' && base.mode === 'fixed' && changed('date')) out.moveSeriesStart = true;
   // Resend the rule when the series moves to another weekday (a Google-style BYDAY would keep
   // the old day) or switches all-day (UNTIL must match the start's type). Custom rules stay.
   const weekdayMoved = !!out.moveSeriesStart && weekdayIndex(d.date) !== weekdayIndex(base.date);
   const rebuild = (weekdayMoved || changed('allDay')) && d.mode === 'fixed' && d.repeat !== 'none' && d.repeat !== 'custom';
-  if (changed('repeat', 'until') || (d.mode === 'tentative' && original.rrule) || rebuild) out.rrule = rrule;
+  if (changed('repeat', 'until') || (d.mode === 'tentative' && original.seriesStartsAt) || rebuild) out.rrule = rrule;
   if (changed('reminders')) out.reminders = full.reminders;
   if (changed('invitees')) out.invitees = full.invitees;
   if (changed('sendInvites')) out.sendInvites = full.sendInvites;

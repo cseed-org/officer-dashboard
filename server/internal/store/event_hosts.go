@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
 )
 
 // EventHosts are an event's host teams and host officers, in the order they were picked.
@@ -23,7 +23,7 @@ func (q *Queries) EventHostsFor(ctx context.Context, ids []string) (map[string]*
 		}
 		return h
 	}
-	raw, _ := json.Marshal(ids)
+	list := jsonList(ids)
 	for _, t := range []struct {
 		sql string
 		add func(h *EventHosts, v string)
@@ -33,19 +33,14 @@ func (q *Queries) EventHostsFor(ctx context.Context, ids []string) (map[string]*
 		{`SELECT event_id, user_id FROM event_host_officers WHERE event_id IN (SELECT value FROM json_each(?)) ORDER BY event_id, position, user_id`,
 			func(h *EventHosts, v string) { h.Officers = append(h.Officers, v) }},
 	} {
-		rows, err := q.q.QueryContext(ctx, t.sql, string(raw))
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+		if err := iter(q.q.QueryContext(ctx, t.sql, list)).each(func(rows *sql.Rows) error {
 			var id, v string
 			if err := rows.Scan(&id, &v); err != nil {
-				rows.Close()
-				return nil, err
+				return err
 			}
 			t.add(get(id), v)
-		}
-		if err := closeRows(rows); err != nil {
+			return nil
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -78,18 +73,12 @@ func (q *Queries) replaceHosts(ctx context.Context, del, ins, eventID string, id
 
 // OfficerTeams maps each officer to their team ids.
 func (q *Queries) OfficerTeams(ctx context.Context) (map[string][]string, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT user_id, subteam_id FROM officer_subteams ORDER BY user_id, subteam_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string][]string{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT user_id, subteam_id FROM officer_subteams ORDER BY user_id, subteam_id`)).each(func(rows *sql.Rows) error {
 		var u, t string
-		if err := rows.Scan(&u, &t); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&u, &t)
 		out[u] = append(out[u], t)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }

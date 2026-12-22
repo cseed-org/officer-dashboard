@@ -64,6 +64,11 @@ test('the invite dialog refuses an empty school email; the personal email is opt
   await field.fill('not-an-email');
   await d.locator('[data-send-invite]').click();
   await expect(d.locator('#inv-schoolEmail-error')).toBeVisible();
+  // What the server would refuse is stopped here.
+  await field.fill('a..b@school.example');
+  await d.locator('[data-send-invite]').click();
+  await expect(d.locator('#inv-schoolEmail-error')).toHaveText('That isn’t an email address');
+  expect(posted).toBe(0);
   await field.fill(`  ${school.toUpperCase()} `);
   await d.locator('[data-invite-personal-email]').fill(personal);
   await d.locator('[data-send-invite]').click();
@@ -90,6 +95,27 @@ test('the invite dialog refuses an empty school email; the personal email is opt
   await row.locator('.person-name').click();
   await expect(details.locator('[data-invite-sign-in-uses]')).toHaveText('Signs in with their personal email');
   expect(errors).toEqual([]);
+});
+
+test('an invite with a stored address that breaks the rule can still be renamed', async ({ page }) => {
+  const id = discordId();
+  await devLogin(page, 'coordinator');
+  const made = await page.request.post('/api/invites', { data: { name: 'Old Address', discordId: id, schoolEmail: `old.${id}@school.example`, subteamIds: ['team-events'], method: 'link' } });
+  expect(made.ok(), await made.text()).toBe(true);
+  await page.route('**/api/invites', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.invites.find((i: { discordId: string }) => i.discordId === id).schoolEmail = 'a&b@school.example';
+    await route.fulfill({ response, json });
+  });
+  await page.goto('/officers?tab=invites');
+  const row = page.locator(`[data-invite="${id}"]`);
+  await row.locator('.person-name').click();
+  await page.locator('#invite-details [data-invite-edit]').click();
+  await page.locator('#inv-edit-name').fill('New Name');
+  await page.locator('[data-invite-edit-save]').click();
+  await expect(openDialog(page)).toHaveCount(0);
+  await expect(row).toContainText('New Name');
 });
 
 test('the officer drawer shows both emails and which one is used, and the tick box switches it', async ({ page }) => {
@@ -288,7 +314,7 @@ test('add account over an expired invite says where the carried-over email came 
   await settle(page);
   await page.locator('[data-admin-create]').click();
   const d = page.locator('#add-officer[open]');
-  await d.getByLabel('Discord user id').fill(`9${Date.now()}${Math.floor(1000 + Math.random() * 9000)}`);
+  await d.getByLabel('Discord user id').fill(discordId());
   await d.getByLabel('Name', { exact: true }).fill(`Carried ${stamp()}`);
   await d.locator('#au-subteam').getByLabel('Events', { exact: true }).check();
   await d.getByRole('button', { name: 'add officer' }).click();

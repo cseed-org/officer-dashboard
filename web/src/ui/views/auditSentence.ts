@@ -128,6 +128,7 @@ const SENTENCES: Record<string, Sentence> = {
     return `put ${session} back as planned`;
   },
   'program_track.created': (a) => `added ${a.name ? `the ${a.name} track` : 'a track'}`,
+  'program_track.updated': (a) => `changed ${a.name ? `the ${a.name} track` : 'a track'}`,
 
   'design_request.created': about('asked for', 'a design'),
   'design_request.updated': about('changed', 'a design request'),
@@ -190,6 +191,7 @@ const SENTENCES: Record<string, Sentence> = {
   'luma.webhook_replacing': 'started to replace Luma’s webhook',
   'drive.google_connected': 'connected Google Drive',
   'drive.google_disconnected': 'disconnected Google Drive',
+  'drive.google_revoke_failed': 'could not confirm that Google removed the dashboard’s Drive access',
   'drive.root_set': 'chose the shared drive folder',
   'orgcal.google_connected': 'connected the club calendar’s Google account',
   'orgcal.google_disconnected': 'disconnected the club calendar’s Google account',

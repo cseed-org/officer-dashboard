@@ -46,7 +46,7 @@ func constraintErr(t *testing.T, setup, stmt string) error {
 	return fmt.Errorf("wrapped: %w", err)
 }
 
-// M-109: only SQLite constraint failures (and the engine's own open-period refusal) are 409s;
+// M-109: only SQLite constraint failures are 409s;
 // an error that merely mentions "closed" or "constraint" is a server fault.
 func TestToAPIErrorMatchesConstraintCodeNotText(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -68,7 +68,6 @@ func TestToAPIErrorMatchesConstraintCodeNotText(t *testing.T) {
 		{"access email trigger", raised(t, "access email belongs to a pending invite"), 409, "That email is already the sign-in email of another person or pending invite."},
 		{"access email unique index", constraintErr(t, `CREATE TABLE users (access_email TEXT); CREATE UNIQUE INDEX u ON users(access_email); INSERT INTO users VALUES ('a@b.org')`, `INSERT INTO users VALUES ('a@b.org')`), 409, "That email is already the sign-in email of another person or pending invite."},
 		{"access email check", constraintErr(t, `CREATE TABLE users (access_email TEXT CHECK(access_email = lower(access_email)))`, `INSERT INTO users VALUES ('A@b.org')`), 400, "That email isn't valid: use a lower-case address with an @."},
-		{"engine open period", errors.New("entry requires an open period"), 409, "Conflicting state, closed period, or duplicate record"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -30,9 +30,9 @@ var (
 
 // NormalizeSQL makes two spellings of one CREATE statement compare equal: no line
 // comments, ASCII letters in lower case, single spaces (ASCII blanks only), none around
-// ( ) , and ;, and no trailing semicolon. String literals ('…', with ” escapes), quoted
-// names ("…", `…` and […], which SQLite may also read as literals) and block comments
-// (/* … */, which sqlite_master keeps) are copied exactly as written, since two
+// ( ) , and ;, and no trailing semicolon. String literals (with doubled quotes as
+// escapes), quoted names ("…", `…` and […], which SQLite may also read as literals) and
+// block comments (/* … */, which sqlite_master keeps) are copied exactly as written, since two
 // statements that differ inside one are another shape (reviews G-1 and H-1 of #129).
 // Anything else outside ASCII is copied byte for byte. Every doubt errs toward drift.
 // It is for comparing definitions, never for running SQL.

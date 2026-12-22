@@ -50,33 +50,27 @@ func TestReadNeverReturnsASwappedInFile(t *testing.T) {
 	p := filepath.Join(d.Path, "drive-root-folder-id")
 	link := filepath.Join(d.Path, "link")
 	regular := filepath.Join(d.Path, "regular")
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(1)
+	done := make(chan struct{})
 	go func() {
-		defer wg.Done()
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
+		defer close(done)
+		for range 500 {
 			_ = os.WriteFile(regular, []byte("inside"), 0o600)
 			_ = os.Rename(regular, p)
 			_ = os.Symlink(outside, link)
 			_ = os.Rename(link, p)
 		}
 	}()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	for {
+		select {
+		case <-done:
+			return
+		default:
+		}
 		if v, _, ok, _ := d.Read(DriveRootFolderID); ok && v == "OUTSIDE" {
-			close(stop)
-			wg.Wait()
+			<-done
 			t.Fatal("Read returned the content of a file outside the managed directory")
 		}
 	}
-	close(stop)
-	wg.Wait()
 }
 
 // A FIFO in place of a managed file is refused without blocking the reader.

@@ -41,7 +41,7 @@ func (s *Server) CheckCalendarCopy(ctx context.Context, out io.Writer) (result e
 	if err != nil {
 		return fail("connected org account", err)
 	}
-	client := orgcal.Client{OAuth: s.orgGoogle(s.cfg.AppURL)}
+	client := orgcal.Client{OAuth: s.googleAt(s.cfg.AppURL, orgGoogleCallback)}
 	var cal struct {
 		ID string `json:"id"`
 	}

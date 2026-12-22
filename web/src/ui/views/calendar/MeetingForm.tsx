@@ -1,10 +1,10 @@
 import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
-import { diffDays, longDay, shortDay, weekdayShort } from '../../../lib/calendar';
+import { diffDays, isDate, longDay, pad, shortDay, weekdayShort } from '../../../lib/calendar';
 import type { OrgCalendar, OrgCalendarEvent, OrgEventWriteRequest } from '../../../lib/contracts';
 import { InviteesField, useInviteeNames, withPendingEmail } from './InviteesField';
-import { check, draftOf, endDay, isDate, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
+import { check, draftOf, endDay, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
 import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, zoneName, type Repeat } from '../../../lib/orgcal';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { describe } from '../../components/kit';
@@ -56,7 +56,7 @@ export function MeetingForm({
       const v = (el.type === 'checkbox' ? el.checked : el.value) as Draft[K];
       setD((x) => ({ ...x, [k]: v }));
     };
-  const recurring = event?.rrule != null;
+  const recurring = event?.seriesStartsAt != null;
   const seriesDate = recurring && base.mode === 'fixed' ? base.date : null;
   // A repeating meeting's first date only changes through the explicit Move series start action.
   const [moveStart, setMoveStart] = useState(false);
@@ -290,7 +290,8 @@ export function MeetingForm({
         <label class="visually-hidden" for="mt-description">
           Description
         </label>
-        <RichText maxLength={10000} value={d.description} onChange={(description) => setD((x) => ({ ...x, description }))} id="mt-description" presence={descLive} placeholder="Add notes" />
+        {/* Imported notes over the limit stay as they are: only changed ones have to keep it. */}
+        <RichText maxLength={d.description === base.description && base.description.length > 10000 ? undefined : 10000} value={d.description} onChange={(description) => setD((x) => ({ ...x, description }))} id="mt-description" presence={descLive} placeholder="Add notes" />
       </Row>
 
       {(!deadline || d.invitees.length > 0 || email.trim()) && (
@@ -405,13 +406,12 @@ function Row({ icon, children }: { icon: IconName; children: ComponentChildren }
   );
 }
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
 /** "13:30" → "1:30 PM" */
 const timeText = (v: string) => {
   const m = /^(\d{1,2}):(\d{2})/.exec(v);
   if (!m) return 'Time';
   const h = +m[1]!;
-  return `${h % 12 === 0 ? 12 : h % 12}:${pad2(+m[2]!)} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${h % 12 === 0 ? 12 : h % 12}:${pad(+m[2]!)} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
 /**

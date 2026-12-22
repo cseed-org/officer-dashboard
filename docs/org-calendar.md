@@ -12,8 +12,9 @@ Someone with **Manage connections**, in the browser, navigates to `GET /api/sett
 This reuses the existing Google OAuth credentials, PKCE and AES-GCM token sealer, with
 separate user-bound state cookies and the full Calendar scope. Register
 `APP_URL/auth/org-google/callback` as an additional Google redirect URI. Status and
-disconnect (**Manage connections** only) retain local data and calendar IDs. Reconnecting the same account reuses
-its calendars, except those deleted in Google, which it creates again; changing accounts creates four new calendars without deleting the old ones.
+disconnect (**Manage connections** only) retain local data, calendar IDs and Google's ID of the account (not its email or tokens). Reconnecting the same account reuses
+its calendars, except those deleted in Google, which it creates again; changing accounts creates four new calendars without deleting the old ones, stops the old account's
+live updates and revokes its grant at Google, unless Drive uses that account.
 The status response adds `needsReconnect` (the org refresh token was revoked: connect again)
 and `lastSyncError` (the last pass failed, a calendar is missing in Google, or a meeting is waiting to be sent again; null when healthy). Connect and disconnect
 cancel a running sync pass instead of waiting for it.
@@ -40,10 +41,14 @@ subteam references expand against active officer emails when sent. For people, b
 The flag controls Google sendUpdates all/none,
 including cancellation. Requests from a calendar:write service token or an MCP agent default
 to sendInvites:false on create, and an agent update that omits sendInvites turns it off
-unless it changes only `done`. Set `sendInvites:true` explicitly to email guests. Turning it on
+unless it changes only `done`. On Events and Weekly Programs an agent that sends `invitees` must send
+`sendInvites` too while invitation emails are on (else `400`): `true` emails the guests it adds or
+removes, `false` turns the item's invitation emails off, which also silences later changes and
+cancellations until somebody turns it on (its card says so). Set `sendInvites:true` explicitly to email guests. Turning it on
 for a meeting already in Google emails its guests the invitation once, unless they were already
 told everything. Events created directly in Google import with
-sendInvites:false. No Meet link is created.
+sendInvites:false, and as "(No title)" when they have none. Their text may be over the
+dashboard's limits: only text an edit changes has to keep them. No Meet link is created.
 
 Pulls merge Google's attendees into the local invitees: a subteam/user row stays while all of
 its addresses still attend, Google-side additions become email rows and removed addresses are
@@ -65,7 +70,17 @@ those days) and at most one of `UNTIL=YYYYMMDD[THHMMSSZ]` or `COUNT=1..500`. Biw
 without that day (for example the 31st) are skipped. Occurrences keep their local time across
 DST in the meeting timezone (America/Los_Angeles). Other parts return 400. The rule is pushed
 to Google unchanged. Pulled Google daily/weekly/monthly/yearly rules (including WKST),
-exclusions and instance overrides are retained and expanded locally.
+exclusions, added dates (`RDATE`) and instance overrides are retained and expanded locally.
+Added and removed dates (`EXDATE`) stay when the dashboard changes how a series repeats. When it
+moves the series, they move by the days the regular dates move (Tuesday to Wednesday: one), in
+local time. When there is no one such shift of up to two weeks (monthly from the 28th to the 2nd,
+weekly to monthly), they stay on their day: a removed meeting can then be on again, but no other
+meeting is cancelled. The new first date stays on, unless it or the old first date was removed.
+Taking the rule away (`rrule:null`) drops them; an event that repeats by added dates alone keeps
+them.
+An event can also repeat by added dates alone: `rrule` is then null, `seriesStartsAt` is set.
+Nobody is invited because of an added date: once the last regular date is over, a roster change
+sends nothing, and an officer adds a new team member by hand.
 
 Listed occurrences of a recurring meeting share the series id and carry their own
 `startsAt`/`endsAt` plus the master's `seriesStartsAt`/`seriesEndsAt` (null when not
@@ -110,7 +125,7 @@ a full resync. On a 404 for one of the four calendars (deleted in Google), the p
 the others, `lastSyncError` names it, and the calendars are read every minute until it is back. A 404 can be temporary, so only a
 person has it created again: after **Reconnect** with the same account, the callback checks the four
 calendars and creates those still missing, with their meetings. Guests of meetings that send
-invites are invited again, unless the meeting (a series: its last regular occurrence) is over. Changes made
+invites are invited again, unless the meeting (a series: its last regular or added occurrence) is over. Changes made
 in Google to single occurrences are lost. Internal/External edits/deletes update local records; pending dashboard
 writes win. A queued guest list refresh isn't one: an edit or deletion made in Google meanwhile
 is kept, and the refresh emails nobody about it. Locked calendars never import source changes:
@@ -153,7 +168,7 @@ made in Google shows up within seconds instead of at the next five-minute pull. 
 opens one push channel (`events.watch`) per calendar, each with its own random token, and
 stores only the token's SHA-256. Channels last seven days; the loop renews one with less than
 a day left, accepts both old and new for five minutes, then stops the old one at Google. A
-change of `APP_URL` opens new channels at the new address. Disconnecting stops every channel
+change of `APP_URL` opens new channels at the new address. Disconnecting, or connecting another account, stops every channel
 first (only the account that opened a channel can stop it).
 
 `POST /api/hooks/google-calendar` receives the messages. It is public (no session; it skips
@@ -175,7 +190,8 @@ which is also the fallback for any message Google drops. The status endpoint rep
 `reason` is `off`, `local`, `failing` (Google refused the channel; retried with backoff) or
 `unverified_domain` (Google answered "Unauthorized WebHook callback channel": see
 [Google setup](deploy/google.md#live-updates)). It also reports `quotaLimitedUntil` while
-Google's calendar usage limits hold writes back, and `inbox.lastImportAt`.
+Google's calendar usage limits hold writes back (any of them: every queued change waits an hour,
+its emails too), and `inbox.lastImportAt`.
 
 ## Listing
 
@@ -306,7 +322,10 @@ Someone with **Manage connections** connects the dedicated org Gmail once, from 
 - **Not connected:** **Connect**, a plain link (navigation, not a fetch) to
   `GET /api/settings/org-google/connect`. Google consent returns to
   `/settings?orgGoogle=connected|failed|scope_required|not_configured`, which opens this
-  panel, and it says once what happened.
+  panel, and it says once what happened. A grant without the calendar scope is revoked at Google,
+  unless the connected calendar or Drive uses the same account, or that can't be read
+  (`scope_required_shared`); `scope_required_kept` means Google didn't confirm it. When another account was replaced, its grant follows
+  the same rule, and `connected_shared` or `connected_kept` says that it stays.
 - **Connected:** the account email and **Disconnect**, behind a confirmation dialog
   (`DELETE /api/settings/org-google`; local meetings and the Google calendars are kept). The
   grant is revoked at Google, best effort, unless Drive uses the same account;
@@ -335,13 +354,19 @@ calendar" cases in `tests/unit.spec.ts`. Screenshots at v1.1.1:
 Before 0.21 each officer could connect their own Google Calendar, or get `.ics` emails, and
 the dashboard copied every club Event into it. 0.21 replaces both with invitations from the
 org account. At startup and hourly the server revokes each stored personal grant at Google,
-deletes it and audits `calendar.google_retired` (`{accountEmail, revoked}`). A revoke that
+deletes it and audits `calendar.google_retired` (`{accountEmail, revoked}`). When the club
+calendar or Drive uses the same Google account, or the grant's account is unknown, it is only
+deleted (`accessKept: true`): a revoke would end their access too. A revoke that
 fails is retried hourly and the grant is deleted anyway after a week. Nothing is deleted from
 anyone's calendar and no cancellations are sent, so **people who used the old sync may see
 upcoming Events twice until those dates pass** (the old copy, and the invitation). They can
-delete the old copies. Settings shows them a one-time notice saying so. The legacy tables
-(`google_calendar_tokens`, `calendar_deliveries`, `calendar_outbox`, `calendar_emails`) stay
-until the next release drops them.
+delete the old copies. Settings shows them a one-time notice saying so.
+
+The table of those grants, `google_calendar_tokens`, stays until no install can still hold an
+unrevoked one: an install can skip versions, and a grant dropped before it is revoked stays alive
+at Google. The other retired tables, `calendar_deliveries`, `calendar_outbox` and
+`calendar_emails`, are kept with it and go in the same later migration. Only older migrations
+still read them.
 
 
 ## Officer delivery modes
@@ -368,7 +393,8 @@ guests' calendars. The destination CSEED calendar organizes the copy, which keep
 org event's guests and their answers. Its description lists who is
 going (External meetings included, since only the officer sees the copy). A recurring
 series is one copy; each occurrence moved in Google or by a program exception gets its own
-copy and is excluded from the series, and cancelled ones are excluded. Copies are written
+copy and is excluded from the series, and cancelled ones are excluded. Dates added in Google
+(`RDATE`) are in it, and it is updated until the last of them is over. Copies are written
 only when their content or answers change, at most 60 writes a pass, and never during a
 quota holdback. They are deleted when the officer is uninvited, the event is deleted or
 the officer switches back to invites; offboarding leaves them until the calendar is

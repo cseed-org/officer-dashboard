@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
 
 	"officerdashboard/internal/auth"
 )
@@ -36,10 +36,11 @@ type DesignRequest struct {
 
 const designCols = `id, title, type, formats, due_date, urgency, brief, refs, event_id, program, stage, requester_id, assignee_id, approved_by, approved_at, created_at, updated_at`
 
-func scanDesign(s interface{ Scan(...any) error }) (*DesignRequest, error) {
+// scanDesign reads what was selected before designCols, if anything, into first.
+func scanDesign(s interface{ Scan(...any) error }, first ...any) (*DesignRequest, error) {
 	var d DesignRequest
-	if err := s.Scan(&d.ID, &d.Title, &d.Type, &d.Formats, &d.DueDate, &d.Urgency, &d.Brief, &d.Refs, &d.EventID, &d.Program, &d.Stage,
-		&d.RequesterID, &d.AssigneeID, &d.ApprovedBy, &d.ApprovedAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
+	if err := s.Scan(append(first, &d.ID, &d.Title, &d.Type, &d.Formats, &d.DueDate, &d.Urgency, &d.Brief, &d.Refs, &d.EventID, &d.Program, &d.Stage,
+		&d.RequesterID, &d.AssigneeID, &d.ApprovedBy, &d.ApprovedAt, &d.CreatedAt, &d.UpdatedAt)...); err != nil {
 		return nil, err
 	}
 	return &d, nil
@@ -47,20 +48,7 @@ func scanDesign(s interface{ Scan(...any) error }) (*DesignRequest, error) {
 
 // DesignRequests returns every request, most recently updated first.
 func (q *Queries) DesignRequests(ctx context.Context) ([]DesignRequest, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+designCols+` FROM design_requests ORDER BY updated_at DESC, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []DesignRequest{}
-	for rows.Next() {
-		d, err := scanDesign(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *d)
-	}
-	return out, rows.Err()
+	return q.designRows(ctx, `ORDER BY updated_at DESC, id`)
 }
 
 // DesignRequestByID returns ErrNotFound for an unknown id.
@@ -86,39 +74,28 @@ func (q *Queries) DeleteDesignRequest(ctx context.Context, id string) error {
 	return q.Exec(ctx, `DELETE FROM design_requests WHERE id=?`, id)
 }
 
-// DesignCounts returns comment and file counts per request.
-func (q *Queries) DesignCounts(ctx context.Context, selected ...[]string) (comments, files map[string]int, err error) {
+// DesignCounts returns the comment and file counts of these requests.
+func (q *Queries) DesignCounts(ctx context.Context, ids []string) (comments, files map[string]int, err error) {
 	comments, files = map[string]int{}, map[string]int{}
-	where := ""
-	var args []any
-	if len(selected) > 0 {
-		if len(selected[0]) == 0 {
-			return comments, files, nil
-		}
-		raw, _ := json.Marshal(selected[0])
-		where = ` WHERE request_id IN (SELECT value FROM json_each(?))`
-		args = []any{string(raw)}
+	if len(ids) == 0 {
+		return comments, files, nil
 	}
-	queryArgs := append(append([]any{}, args...), args...)
-	rows, err := q.query(ctx, `SELECT request_id,count(*),0 FROM design_request_comments`+where+` GROUP BY request_id
- UNION ALL SELECT request_id,count(*),1 FROM design_request_files`+where+` GROUP BY request_id`, queryArgs...)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	list := jsonList(ids)
+	err = iter(q.query(ctx, `SELECT request_id,count(*),0 FROM design_request_comments WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id
+ UNION ALL SELECT request_id,count(*),1 FROM design_request_files WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id`, list, list)).each(func(rows *sql.Rows) error {
 		var id string
 		var n, kind int
 		if err := rows.Scan(&id, &n, &kind); err != nil {
-			return nil, nil, err
+			return err
 		}
 		if kind == 0 {
 			comments[id] = n
 		} else {
 			files[id] = n
 		}
-	}
-	return comments, files, rows.Err()
+		return nil
+	})
+	return comments, files, err
 }
 
 // DesignComment is a design_request_comments row.
@@ -135,67 +112,56 @@ func (q *Queries) InsertDesignComment(ctx context.Context, c DesignComment) erro
 }
 
 func (q *Queries) DesignComments(ctx context.Context, requestID string) ([]DesignComment, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,request_id,author_id,body,created_at FROM design_request_comments WHERE request_id=? ORDER BY created_at, id`, requestID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []DesignComment{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT id,request_id,author_id,body,created_at FROM design_request_comments WHERE request_id=? ORDER BY created_at, id`, requestID)).each(func(rows *sql.Rows) error {
 		var c DesignComment
-		if err := rows.Scan(&c.ID, &c.RequestID, &c.AuthorID, &c.Body, &c.CreatedAt); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&c.ID, &c.RequestID, &c.AuthorID, &c.Body, &c.CreatedAt)
 		out = append(out, c)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // DesignFile is a design_request_files row.
 type DesignFile struct {
-	ID          string
-	RequestID   string
-	Kind        string
-	Filename    string
-	MimeType    string
-	SizeBytes   int64
-	Storage     string
-	StorageKey  string
-	WebViewLink *string
-	UploadedBy  string
-	CreatedAt   int64
+	ID         string
+	RequestID  string
+	Kind       string
+	Filename   string
+	MimeType   string
+	SizeBytes  int64
+	Storage    string
+	StorageKey string
+	UploadedBy string
+	CreatedAt  int64
 }
 
-const designFileCols = `id,request_id,kind,filename,mime_type,size_bytes,storage,storage_key,web_view_link,uploaded_by,created_at`
+const designFileCols = `id,request_id,kind,filename,mime_type,size_bytes,storage,storage_key,uploaded_by,created_at`
 
 func scanDesignFile(s interface{ Scan(...any) error }) (*DesignFile, error) {
 	var f DesignFile
-	if err := s.Scan(&f.ID, &f.RequestID, &f.Kind, &f.Filename, &f.MimeType, &f.SizeBytes, &f.Storage, &f.StorageKey, &f.WebViewLink, &f.UploadedBy, &f.CreatedAt); err != nil {
+	if err := s.Scan(&f.ID, &f.RequestID, &f.Kind, &f.Filename, &f.MimeType, &f.SizeBytes, &f.Storage, &f.StorageKey, &f.UploadedBy, &f.CreatedAt); err != nil {
 		return nil, err
 	}
 	return &f, nil
 }
 
 func (q *Queries) InsertDesignFile(ctx context.Context, f DesignFile) error {
-	return q.Exec(ctx, `INSERT INTO design_request_files(`+designFileCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		f.ID, f.RequestID, f.Kind, f.Filename, f.MimeType, f.SizeBytes, f.Storage, f.StorageKey, f.WebViewLink, f.UploadedBy, f.CreatedAt)
+	return q.Exec(ctx, `INSERT INTO design_request_files(`+designFileCols+`) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		f.ID, f.RequestID, f.Kind, f.Filename, f.MimeType, f.SizeBytes, f.Storage, f.StorageKey, f.UploadedBy, f.CreatedAt)
 }
 
 func (q *Queries) DesignFiles(ctx context.Context, requestID string) ([]DesignFile, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+designFileCols+` FROM design_request_files WHERE request_id=? ORDER BY created_at, id`, requestID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []DesignFile{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+designFileCols+` FROM design_request_files WHERE request_id=? ORDER BY created_at, id`, requestID)).each(func(rows *sql.Rows) error {
 		f, err := scanDesignFile(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *f)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 func (q *Queries) DesignFileByID(ctx context.Context, id string) (*DesignFile, error) {
@@ -205,28 +171,7 @@ func (q *Queries) DesignFileByID(ctx context.Context, id string) (*DesignFile, e
 
 // DesignTeamIDs returns the ids of active people on any team whose design switch is on.
 func (q *Queries) DesignTeamIDs(ctx context.Context) ([]string, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT u.id FROM users u
+	return q.texts(ctx, `SELECT u.id FROM users u
  WHERE u.active = 1 AND EXISTS(SELECT 1 FROM officer_subteams m JOIN team_permissions p ON p.subteam_id = m.subteam_id WHERE m.user_id = u.id AND p.permission = ?)
  ORDER BY u.name, u.id`, auth.HandlesDesign)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
-// IsDesigner reports whether the user is active and on any team whose design switch is on.
-func (q *Queries) IsDesigner(ctx context.Context, userID string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM users u WHERE u.id = ? AND u.active = 1
- AND EXISTS(SELECT 1 FROM officer_subteams m JOIN team_permissions p ON p.subteam_id = m.subteam_id WHERE m.user_id = u.id AND p.permission = ?)`, userID, auth.HandlesDesign).Scan(&n)
-	return n > 0, err
 }

@@ -56,7 +56,7 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | Method | Path | Auth | Query | Body | Response |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/members` | officer | `MembersQuery` | — | `MembersResponse` |
-| GET | `/api/members/export` | `edit_officers` | `MembersQuery` | — | CSV |
+| GET | `/api/members/export` | `edit_officers` | `MembersExportQuery` (`limit` and `offset` honoured when sent) | — | CSV |
 | GET | `/api/members/:id` | officer | — | — | `MemberDetailResponse` |
 | PATCH | `/api/members/:id` | `edit_officers` | — | `MemberUpdateRequest` | `MemberResponse` |
 | POST | `/api/members/:id/remove` | `edit_officers` | — | `MemberRemoveRequest` | `MemberRemovedResponse` |
@@ -111,7 +111,6 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/me/onboarding/complete` | officer | — | — | `OnboardingCompleteResponse` |
 | GET | `/api/me/calendar` | officer | — | — | `CalendarSettings` |
 | PUT | `/api/me/calendar` | officer | — | `CalendarEmailRequest` | `CalendarSettings` |
-| GET | `/auth/google/callback` | public | — | — | redirect to `/settings?google=retired` |
 | GET | `/api/lookups` | officer | — | — | `LookupsResponse` |
 | GET | `/api/overview` | officer | — | — | `OverviewResponse` |
 | GET | `/api/search` | officer | `SearchQuery` | — | `SearchResponse` |
@@ -233,7 +232,7 @@ literal) against:
 | --- | --- | --- | --- | --- |
 | `event` | all officers | name, location, Luma id | name / `<date in the viewer's time zone> · <location>` | `/events?id=<id>` |
 | `request` | all officers; other officers' drafts only with `approve_purchases` | number, title, vendor | title / `<number> · <vendor> · <status>` | `/finance?id=<id>` |
-| `contact` | all officers | name, organization, role, email, topics | name / `<org> · <role> · <type>` | `/contacts?id=<id>` |
+| `contact` | all officers | name, organization, role, email, topics | name / `<org> · <role> · <type>` | `/contacts?person=<id>` |
 | `user` | `edit_officers` or `deactivate_accounts` | name, email, title | name / `<title> · <email>` | `/officers?person=<id>` |
 | `account` | `approve_purchases` only | code, name | `<code> <name>` / account type | `/finance?tab=reports&report=trial-balance` |
 
@@ -288,8 +287,8 @@ their existing names and limits.
 
   Example: a $100.00 approved request bought for $95.00 shows $100.00 committed until
   settlement, then $95.00 spent and $0 committed. The actual amount may be higher or lower
-  than the estimate; both stay on the request. `attachmentIds` links receipts already
-  uploaded to the request.
+  than the estimate; both stay on the request. `attachmentIds` links files already
+  uploaded to the request; its other receipts are linked too.
 - **Approve** enqueues a `fulfillment_jobs` row for club purchases and sends a Discord
   notification; submit / deny / fulfilled also notify.
 - **Back to approved.** A holder of `approve_purchases` other than the requester can send a request being bought
@@ -417,8 +416,8 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   `unrestrictedEndingCents`; `releasesCents` is informational and is not subtracted a
   second time from the combined fund roll-forward.
 - `GET /api/attachments/:id` streams the receipt's bytes, from Drive or local disk, for the
-  uploader, the request's requester and `approve_purchases` only (403 for other officers, and Drive is
-  not called). For other officers, `PurchaseRequestDetail.attachments[].url` is `null` (the
+  uploader, the request's requester and `approve_purchases` only (403 for other officers, or 404 on a draft
+  they can't open; Drive is not called). For other officers, `PurchaseRequestDetail.attachments[].url` is `null` (the
   metadata stays visible). `url` is always `/api/attachments/:id` and `DesignFile.url`
   always `/api/design-files/:id`: no Drive link is ever returned. Uploads answer 503
   `not_configured` when no Google account is connected for Drive (or its access was revoked),
@@ -435,7 +434,7 @@ the app builds or normalizes an in-app link; the Go static handler does not serv
   order. List adapters currently load their filtered datasets in memory (v1 scale).
 - Budgets: `GET /api/finance/budgets` answers with a `version` of the year's stored lines. Send it
   back with `PUT /api/finance/budgets`, which replaces the whole year, so start from a `GET` without
-  `fundId`: 409 when the budget has changed since, and nothing is saved. Without `version` the save overwrites whatever is stored.
+  `fundId`: 400 without a `version`, 409 when the budget has changed since. Either way nothing is saved.
 - Fiscal periods: `POST /api/finance/periods` creates the 12 monthly periods of a fiscal
   year that has none (409 otherwise). `POST /api/finance/periods/:id/close` moves
   open → closed/locked or closed → locked; nothing reopens (409). A period whose
@@ -473,16 +472,6 @@ default Home layout (five stat tiles, My actions, Recent events, Budget vs actua
 Unknown IDs survive round trips for forward compatibility. Theme and density remain
 in localStorage. All preference writes are audit logged.
 
-Calendar email routes operate only on the signed-in user's collection. Up to five
-addresses are allowed; the sixth returns 409 with “You can save at most 5 calendar
-emails”. SQLite enforces the same limit on inserts and user reassignment. Addresses
-are trimmed, lowercased and unique per user. The first is active automatically;
-selecting another switches atomically, and deleting the active address selects the
-oldest remaining one. A partial unique index prevents multiple active addresses.
-Mutations audit the entire before/after collection. Calendar delivery mode is stored
-on `officer_profiles` as `ics` (default) or `google`; delivery and OAuth belong to the
-officers/onboarding feature.
-
 See "V0.3 officers" below for invites, profiles, onboarding and calendar delivery.
 
 Dashboard ownership: `CurrentUser` and `AdminUser` include `isOwner`, and `GET /api/me` also
@@ -502,11 +491,10 @@ inactive targets are 400. All changed users receive audit entries. Promotion, tr
 owner removal keep the target's sessions; the next request reads the new owner flag.
 
 Startup provisioning uses `BOOTSTRAP_OWNER_DISCORD_ID` and `BOOTSTRAP_OWNER_NAME`.
-The old `BOOTSTRAP_DIRECTOR_DISCORD_ID` is a deprecated ID alias. If no owner exists,
-the configured user is upserted as an active owner and audited. Name defaults to
-the existing name, or “Dashboard owner” for a new account when unset. Once any owner
-exists, the environment is ignored; a mismatch logs a warning. Ownership transfer is
-permanent across restarts with the previous bootstrap configuration.
+If no owner exists, the configured user is upserted as an active owner and audited.
+Name defaults to the existing name, or “Dashboard owner” for a new account when unset.
+Once any owner exists, the environment is ignored; a mismatch logs a warning. Ownership
+transfer is permanent across restarts with the previous bootstrap configuration.
 
 Migration 0048 starts every team with no permissions except **Handles design requests**
 where the team had that switch, so after upgrading only owners can administer until an owner
@@ -537,8 +525,8 @@ SHA-256 is stored. Invites expire after 7 days.
   trigger enforces the same rule.
 - A Discord ID with a pending invite is **re-invited**: same invite id, new token, name,
   teams, inviter and expiry; the old link and DM status are cleared. A re-invite that
-  leaves `subteamIds` (and `subteamId`) out keeps the invite's teams, so resending a link
-  never puts back a team someone removed; a new invite without them is a 400.
+  leaves `subteamIds` out keeps the invite's teams, so resending a link never puts back a
+  team someone removed; a new invite without them is a 400.
 - GET lists the newest 200 invites with `status` pending | expired | accepted |
   onboarded and `dmConfigured`. DELETE revokes a pending invite (409 once accepted).
 - PATCH `/api/invites/:id {name?, subteamIds?}` fixes the details of any invite that is
@@ -566,15 +554,15 @@ email, the personal email or the flag changes (`store/access_email.go`; a test f
 other code writes the column). Without the Access sync configured it is stored and people are
 still added to the `Officers` group by hand
 ([Cloudflare setup](deploy/cloudflare.md#adding-someone-later)). With the sync on, see
-**Cloudflare Access sync** below. The calendar emails (`calendar_emails`, up to five, one
-active), the Google Calendar account's address and the account's `email` field (the address
-the organization calendar shares events with) are separate and are never used for sign-in.
+**Cloudflare Access sync** below. The address for calendar invitations (`calendarEmail`; the
+table `calendar_emails` is retired) and the account's `email` field (where invitations go
+without one) are separate and are never used for sign-in.
 
 - **Inputs.** POST `/api/invites`, PATCH `/api/invites/:id`, POST `/api/admin/users` and
   PATCH `/api/admin/users/:id` take `schoolEmail`, `personalEmail` (both an address, or
-  `null`/empty for none) and `usePersonalEmail` (boolean). **Deprecated:** for one release
-  these routes, and PUT `/api/org-setup/sign-in-email`, still accept `accessEmail` on writes as
-  another name for `schoolEmail`; field errors then name `accessEmail`. Send `schoolEmail`.
+  `null`/empty for none) and `usePersonalEmail` (boolean). The old name
+  `accessEmail` in one of these bodies, or in PUT `/api/org-setup/sign-in-email`, is a 400: send
+  `schoolEmail`.
 - **School email required** on POST `/api/invites` and POST `/api/admin/users`, whether or not
   the sync is on: without one the answer is 400 with a field error on `schoolEmail`. Two cases
   may leave it out: a re-invite (same Discord ID) keeps each email and the flag the invite
@@ -743,7 +731,7 @@ call is made.
   before the source was (no source) counts as an account's. The quarter counts at least four
   emails. Also
   held: a pass that would empty the
-  group or runs on a database with no active owner or account, and removals while the group has
+  group (or leave only the setup placeholder) or runs on a database with no active owner or account, and removals while the group has
   changed outside the dashboard (additions still go through). POST `/approve` names the held
   plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan, and lasts
   until its write to Cloudflare is verified: a failed write is retried without asking again, but if
@@ -855,7 +843,7 @@ an invite link must carry the invite's current token: a re-invite makes older li
 complete, every sign-in lands on `/onboarding`.
 
 **Setup gate.** Until onboarding is complete, the server answers every API call outside
-`/api/me` and `/api/me/*` (profile, prefs, calendar, calendar emails, onboarding),
+`/api/me` and `/api/me/*` (profile, prefs, calendar, onboarding),
 `GET /api/club/settings`, the welcome pictures (`GET /api/club/welcome-pictures` and each
 picture) and `/api/health` with **403 `onboarding_required`**. The web
 client sends the browser to `/onboarding` when it sees that code. Accounts with no invite
@@ -895,7 +883,7 @@ already hold (403 otherwise; in practice, teams with no permissions). `GET /api/
 
 **Officers directory.** GET `/api/officers` lists active officers (`edit_officers` also sees
 deactivated accounts) with their `subteams`, profile fields and onboarding state, plus
-`subteams`, `canManage` (`edit_officers`) and `canChangeRoles` (always false since 0.18.0).
+`subteams` and `canManage` (`edit_officers`).
 **Phone is only present for `edit_officers` viewers.** Birthday (month-day) is visible to every officer. PATCH
 `/api/officers/:id` (`edit_officers`) changes `subteamIds` (the whole list) and `title`; editing
 an owner requires an owner, and added teams must carry only permissions the caller holds.
@@ -914,13 +902,14 @@ on the next sync pass.
 
 The personal Google Calendar sync and `.ics` email delivery were retired in 0.21. At
 startup and hourly the server revokes each stored personal grant at Google, deletes it and
-audits `calendar.google_retired` (`{accountEmail, revoked}`); a revoke that fails is retried
+audits `calendar.google_retired` (`{accountEmail, revoked}`). When the club calendar or Drive
+uses the same Google account, or the grant's account is unknown, it is only deleted
+(`accessKept: true`): a revoke would end their access too. A revoke that fails is retried
 hourly (`calendar.google_retire_failed` is audited once) and the grant is deleted anyway
 after a week. Nothing on anyone's calendar is deleted and no cancellations are sent, so
 copies of upcoming Events made by the old sync stay until their dates pass.
 `retiredGoogle` (`{accountEmail, retiredAt}`, or null) is the officer's newest
-`calendar.google_retired` entry, for a one-time notice. `/auth/google/callback`, the old
-consent's return address, now only redirects to `/settings?google=retired`.
+`calendar.google_retired` entry, for a one-time notice.
 
 ## Events (V0.3)
 
@@ -973,7 +962,12 @@ no permission adds event powers except changing a host and marking design not ne
   with `reason: luma_import`. Reflection imports and other statuses are left alone.
 - **Cover.** `PUT /api/events/:id/cover` takes one image (content is checked against its
   type). It is stored in the database; `coverUrl` is `/api/events/:id/cover?v=<ms>` and
-  changes when the cover does. The GET answers with `nosniff` and a sandbox CSP.
+  changes when the cover does. The GET answers with `nosniff` and a sandbox CSP. Luma Plus gets a
+  new cover with the next push, a WebP one as a JPG. If the cover does not get there, the rest of
+  the event still does and `syncError` says why; the cover alone is sent again after 10
+  minutes, or only once it changes if Luma refused it or the picture is unusable. This is kept in
+  memory: after a restart it is sent again with the next push. Luma's API cannot take a cover off:
+  one removed here stays on Luma until it is changed there.
 - **Host.** New events in the UI preselect their creator as host. Once an event has a host,
   only that host or `organization_settings` can change `hostUserId` (403 otherwise), so the host's right to
   mark the event as not needing design can't be taken by another officer.
@@ -999,8 +993,9 @@ no permission adds event powers except changing a host and marking design not ne
 ## Membership and Cloudflare
 
 Members use SQL search, exact campus/graduation/officer filters and offset pagination
-(default 50, maximum 200). `total` is the filtered count. CSV exports every matching
-row, ignores offset/limit, neutralizes spreadsheet formulas, and records an audit event.
+(default 50, maximum 200). `total` is the filtered count. The CSV export holds
+every matching row, or the page that `limit` and `offset` ask for; it neutralizes spreadsheet
+formulas and records an audit event.
 Member fields retain the source D1 column names and nulls. Detail is read from the local
 mirror; submission payloads are stored locally but are not exposed by this API.
 
@@ -1025,7 +1020,7 @@ Nobody can remove or delete the record their own account belongs to.
 | Action | Cloudflare D1 | Dashboard |
 | --- | --- | --- |
 | **Remove** | Deletes the `People` row, its `Membership_submissions` and the member's rows in linked tables | Keeps a private copy for 30 days, hides the member, turns the linked officer account off |
-| **Undo** (30 days) | Puts back every saved row D1 doesn't have | Puts the member and the officer account back (ownership too); they sign in again |
+| **Undo** (30 days) | Puts back every saved row D1 doesn't have | Puts the member and the officer account back (ownership too); they sign in again. Links their Launchpad builders again, unless linked to someone else since |
 | **Delete** (type their name) | Deletes the rows, if Remove hasn't | Erases the local rows, the private copy and the potential alum mark; turns the linked account off; replaces their name and email on past guest, survey and Luma rows with a random address, so event totals don't move (but see **Whose attendance** below); takes them off Luma host lists, out of files that wait for an answer and out of Needs review; blanks their older audit snapshots |
 
 **The saved copy is never dropped until D1 is shown to hold every row in it.** In practice:
@@ -1169,7 +1164,7 @@ was passed on: the row is the new person's from then on, under the new name.
 - `access` says where revoking Cloudflare Access stands: `removed`, `queued`, `held` (waits for
   approval on the Officers page), `by_hand`, `kept` (their account stays on), or `none` when
   there was none to revoke.
-- `GET /api/members?removed=yes` lists removed members, for `edit_officers` or `admin` only.
+- `GET /api/members?removed=yes` lists removed members, for `edit_officers` or `admin` only. There `officer` reads only the member record (`has_been_cseed_officer`), not who is an officer now.
   Connected agents never get it, or a removed member's copy.
 - After a Delete the audit log keeps who did what and when, with the member's ID and the IDs of
   the accounts turned off, but no snapshot. The schema allows blanking only for a member with a
@@ -1241,7 +1236,7 @@ nothing runs per person.
 | Lapsed regular | 3 or more check-ins ever and none in the last 60 days, whatever the period, the longest away first. |
 | Members over time | Current members by `join_date`, for each calendar month of the period. A date that can't be read is in no month (`noJoinDate`). Nothing here says why somebody joined. |
 | Never came | Current members without a check-in: the share of all of them, and those who joined in each calendar month of the period. |
-| Show-up rate | Attended ÷ RSVP'd. The period's own figure adds up its events; Home's card averages the rates of single events, so the two can differ. |
+| Show-up rate | Attended ÷ RSVP'd. The period's own figure adds up its events; Home's card averages the rates of single events, so the two can differ. It also names the fiscal year's best event by that rate and gives its lowest rate (`bestCheckIn`, `lowCheckIn` of `/api/overview`; null while no event has a rate). |
 
 What can't be known is `null`, never 0%: the rate of fewer than 10 people
 (`MinForRate`; the counts are still there), and every share of an event without a recorded check-in. Removed members are in no growth figure and no lapsed list;
@@ -1285,7 +1280,7 @@ Dates are normalized to UTC; the latest dated entry wins, with creation time the
  tie breakers. Backdated entries remain in the history. `lastOutreach` is null before outreach is logged.
 General contact edits never change the derived last outreach. Outreach is append-only.
 
-`GET /api/search` also returns `kind: "contact"` for all officers, linking to `/contacts?id=…`.
+`GET /api/search` also returns `kind: "contact"` for all officers, linking to `/contacts?person=…`.
 
 External Contacts lives at `/contacts`; `/speakers` permanently redirects to its Speakers tab, keeping the other query parameters. Existing `/api/contacts` endpoints remain unchanged. Migration 0011 initializes `has_spoken_for_us` from linked events whose start time is before migration time. Later event-link edits do not override this manually maintained field. Create/PATCH accepts optional `hasSpokenForUs`; omission on PATCH preserves the value, and changes appear in contact audit before/after records. Types remain `speaker`, `mentor`, and `both`; adding `other` is deferred because the existing database CHECK constraint requires a table rebuild.
 
@@ -1307,11 +1302,11 @@ Pictures are kept in the database (migration 0061) and only as the server made t
 
 ### Buildspace + Launchpad compatibility
 
-Canonical endpoints use `/api/buildspace-launchpad` and `/api/ingest/buildspace-launchpad`. Old paths remain aliases with identical authorization and bodies. `/buildspace` redirects permanently (301) to `/buildspace-launchpad`, preserving query parameters.
+Endpoints use `/api/buildspace-launchpad` and `/api/ingest/buildspace-launchpad`. The page `/buildspace` redirects permanently (301) to `/buildspace-launchpad`, preserving query parameters.
 
 ### Launchpad cohorts and portal (V0.12)
 
-Design, lifecycle rules and the security model: [launchpad-cohorts.md](launchpad-cohorts.md). Contracts: `Launchpad*` and `Portal*` in `src/core/contracts.ts`. The new officer routes exist only under `/api/buildspace-launchpad` (no legacy alias).
+Design, lifecycle rules and the security model: [launchpad-cohorts.md](launchpad-cohorts.md). Contracts: `Launchpad*` and `Portal*` in `src/core/contracts.ts`. The new officer routes exist only under `/api/buildspace-launchpad`.
 
 - `GET /api/buildspace-launchpad?cohort=<id>&archived=1`: the register for one cohort (default: newest active by start date), plus `cohorts` (newest first, with counts), `cohortId`, that cohort's builder `accounts`, and the club-wide mentor roster (`email`, `available`, `maxProjects`, `load`, `account`). Unknown cohort 404; `archived` other than `0`/`1` is a 400.
 - `PUT /projects/:id`: `cohortId` picks the cohort when creating (an archived cohort is 409; older clients that omit it get the newest active cohort; 400 when none exists). Ignored on update. `PUT /people/:id` also takes `designation`, `pronouns`, `bio` and `email`; omitted fields keep their stored values. A `discordId` held by a builder in an archived cohort moves to this one; held in an active cohort it is a 409. A builder cannot move between cohorts (409). `POST /activity` takes `visibility` (`team` | `mentors` | `officers`, default `officers`); Discord ingest writes `team`.
@@ -1333,10 +1328,11 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   GET /api/orgcal/events?from&to&cal&mine (date range, to exclusive, maximum 366 days).
   `mine=1` includes invitations to the caller and deadlines without invitees.
   OrgCalendarsResponse has `googleConnected` (org account connected and not revoked) and
-  `syncProblem` (needs reconnect, last pass failed, or a meeting is waiting to be sent again
-  after a failure); no email or error text.
+  `syncProblem` (needs reconnect, last pass failed, a calendar is missing in Google, or a
+  meeting is waiting to be sent again after a failure); no email or error text.
 - Officer or calendar:write token: POST /api/orgcal/events; PATCH/DELETE /api/orgcal/events/:id.
-  Internal/External only; locked Programs/Events return 403. Responses are {event} or {ok:true}.
+  Internal/External only; locked Programs/Events return 403, except a PATCH of only `invitees`
+  and `sendInvites`. Responses are {event} or {ok:true}.
   `rrule` accepts `RRULE:FREQ=DAILY|WEEKLY|MONTHLY` with optional INTERVAL=1..52, BYDAY
   (weekly only) and one of UNTIL/COUNT=1..500; anything else is 400 (see org-calendar.md).
   `kind` is `meeting` (default) or `deadline`: a task due on one all-day date (`startsAt`
@@ -1358,7 +1354,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   keeps a recurring series on its original date unless `moveSeriesStart: true`.
 - Officer: GET/POST /api/programs; PATCH/DELETE /api/programs/:id;
   POST/DELETE /api/programs/:id/exceptions (DELETE takes onDate query).
-- Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks.
+- Officer GET /api/program-tracks; `organization_settings` POST /api/program-tracks and
+  PATCH /api/program-tracks/:id (name and hue).
 - `manage_connections`, in the browser (agents and service tokens refused): GET
   /api/settings/org-google/status, navigation GET /api/settings/org-google/connect, OAuth
   callback /auth/org-google/callback, DELETE /api/settings/org-google (revokes the grant;
@@ -1375,8 +1372,11 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   (revokes the grant).
   Both status responses include `redirectUri`, generated from server `APP_URL` even before
   OAuth configuration, for registration in [Google setup](deploy/google.md).
-  OrgGoogleStatus adds `needsReconnect` (revoked refresh token) and nullable `lastSyncError`.
+  OrgGoogleStatus adds `needsReconnect` (revoked refresh token) and nullable `lastSyncError`
+  (the last pass failed, a calendar is missing in Google, or a meeting is waiting to be sent again).
 - Token/MCP agent meeting writes default to sendInvites:false unless the request sets it.
+  Changing `invitees` on Events and Weekly Programs without it is 400 while their invitation emails are on.
+  `false` there also silences later changes and cancellations until somebody turns it on.
 - Event create/update accepts nullable startsAt and inclusive tentativeFrom/tentativeTo dates.
   EventListItem startsAt is an empty string for tentative events and gains nullable range fields.
   Tentative Events follow the same convention wherever an event start is returned: lookups
@@ -1432,10 +1432,9 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 - **Handles design requests** is a permission (`handles_design`) any team may hold; several
   teams may. `handlesDesign` on a team shows it, and setting it grants or removes it, which
   needs `admin` plus `handles_design` like any grant. A person is a designer when any of their
-  teams has it. Before 0.17 the powers
-  followed the team named "Design", which could not be renamed or removed; that team, where an
-  install has one, is now an ordinary team with the switch on. The
-  `design_team_protected` error is gone.
+  teams has it. Before 0.17 the powers followed the team named "Design", which could not be
+  renamed or removed; that team, where an install has one, is now an ordinary team with the
+  switch on.
 - A person may be on several teams (`officer_subteams`), and an invite may give several
   (`invite_subteams`). An event still has one host team, and a calendar team invitee is one
   team; it reaches everyone on that team, once each.
@@ -1453,8 +1452,7 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 - Nobody puts anyone, themselves included, on a team that carries a permission they do not
   hold; owners hold them all. This holds on every route that writes a person's teams: their
   own profile, `POST /api/invites`, `POST /api/admin/users`, `PATCH /api/officers/:id`
-  (`subteamIds` or the old `subteamId`) and `PATCH /api/invites/:id` (403). Teams the person
-  is already on are not rechecked.
+  and `PATCH /api/invites/:id` (403). Teams the person is already on are not rechecked.
 - An MCP agent changes nobody's teams: through one, `PATCH /api/officers/:id` and
   `PUT /api/me/profile` answer 403 to a team list that differs from the person's teams.
 
@@ -1463,9 +1461,8 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 Invites (`POST`, `PATCH /api/invites`), `POST /api/admin/users`, `PATCH /api/officers/:id` and
 `PUT /api/me/profile` take `subteamIds`: an array of one or more team ids (at most 50, repeats
 ignored), which replaces the whole list. An unknown id is a 400. The single `subteamId` these
-requests took before 0.17 is **deprecated** and still accepted for one release as a list of
-one, so the MCP tools and scripts keep working; `subteamIds` wins when both are sent. Responses
-carry `subteams: [{id, name}]`, ordered by name, where they carried one `subteam`: on officers,
+requests took before 0.17 is a 400, also beside `subteamIds`. Responses carry
+`subteams: [{id, name}]`, ordered by name, where they carried one `subteam`: on officers,
 invites, the own profile and `onboarding`. `GET /api/members` lists each officer's team names
 as `subteams: string[]`.
 

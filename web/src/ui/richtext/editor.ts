@@ -1,6 +1,6 @@
 /**
  * The editor core (loaded lazily by <RichText>): a ProseMirror view over the rich text schema,
- * with Markdown shortcuts, the slash menu, Markdown paste, checklist boxes and hover handles.
+ * with Markdown shortcuts, the slash menu, Markdown paste, checklist boxes and line handles.
  */
 import { baseKeymap, chainCommands, exitCode, joinBackward, lift, setBlockType, toggleMark } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
@@ -8,12 +8,12 @@ import { InputRule, inputRules, undoInputRule } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Slice, type Node } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
-import { EditorState, NodeSelection, Plugin, TextSelection, type Command } from 'prosemirror-state';
+import { EditorState, Plugin, type Command } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, type NodeView } from 'prosemirror-view';
 import { isEmptyDoc, parseMarkdown, safeHref, schema, toMarkdown } from './markdown';
-import { deleteLine, duplicateLine, lineCount, lineHandle, lineKeys, stepLine, turnLine, type LineTarget } from './lines';
+import { addLine, deleteLine, duplicateLine, lineCount, lineHandle, lineKeys, stepLine, turnLine, type LineTarget } from './lines';
 import { SHORTCUTS } from './shortcuts';
-import { runSlash, SLASH_ITEMS, slashKey, slashPlugin, type SlashItem, type SlashState } from './slash';
+import { runSlash, SLASH_ITEMS, slashPlugin, type SlashItem } from './slash';
 
 export { pickMeta, slashKey } from './slash';
 export type { SlashItem, SlashState } from './slash';
@@ -22,7 +22,7 @@ export type { LineTarget } from './lines';
 const n = schema.nodes;
 const m = schema.marks;
 
-export interface EditorOptions {
+interface EditorOptions {
   value: string;
   placeholder: string;
   attributes: Record<string, string>;
@@ -33,8 +33,8 @@ export interface EditorOptions {
   /** Every state change (the slash menu follows it). */
   onState: (view: EditorView) => void;
   onFocus: (focused: boolean) => void;
-  /** The tidy line handle (lines.ts) in place of the drag-only one: called to open its menu. */
-  onLineMenu?: ((target: LineTarget) => void) | undefined;
+  /** Called to open the line handle's menu (lines.ts). */
+  onLineMenu: (target: LineTarget) => void;
 }
 
 export interface RichEditor {
@@ -43,10 +43,9 @@ export interface RichEditor {
   setEditable(editable: boolean): void;
   setAttributes(attrs: Record<string, string>): void;
   runSlash(item: SlashItem): void;
-  slash(): SlashState | undefined;
   /** What the handle's menu can do with a line, and doing it. */
   line(k: number): { up: boolean; down: boolean; kinds: SlashItem[] };
-  runLine(k: number, what: 'up' | 'down' | 'duplicate' | 'delete' | SlashItem): void;
+  runLine(k: number, what: 'add' | 'up' | 'down' | 'duplicate' | 'delete' | SlashItem): void;
   focus(): void;
   destroy(): void;
 }
@@ -272,80 +271,6 @@ function paste() {
   });
 }
 
-/** The hover handle: drag it to move the block; click it to add a block below with the menu. */
-function handles() {
-  return new Plugin({
-    view(view) {
-      const wrap = view.dom.parentElement!;
-      const bar = document.createElement('div');
-      bar.className = 'rt-handle';
-      bar.setAttribute('aria-hidden', 'true');
-      // A span, not a button: a field's wrapping <label> would label (and click) a button.
-      const grip = document.createElement('span');
-      grip.className = 'rt-grip';
-      grip.title = 'Drag to move · click to add a block below';
-      grip.textContent = '⠿';
-      grip.draggable = true;
-      bar.append(grip);
-      wrap.appendChild(bar);
-      let blockPos: number | null = null;
-
-      const place = (e: MouseEvent) => {
-        if (!view.editable) return;
-        const box = view.dom.getBoundingClientRect();
-        const hit = view.posAtCoords({ left: box.left + 8, top: e.clientY });
-        if (!hit) return;
-        const $p = view.state.doc.resolve(hit.inside >= 0 ? hit.inside : hit.pos);
-        const pos = $p.depth ? $p.before(1) : hit.inside >= 0 ? hit.inside : null;
-        if (pos === null) return;
-        const dom = view.nodeDOM(pos) as HTMLElement | null;
-        if (!dom || dom.nodeType !== 1) return;
-        blockPos = pos;
-        const r = dom.getBoundingClientRect();
-        const w = wrap.getBoundingClientRect();
-        const line = parseFloat(getComputedStyle(dom).lineHeight) || 21;
-        bar.style.top = `${r.top - w.top + Math.max(0, (Math.min(line, r.height) - 24) / 2)}px`;
-        bar.classList.add('is-on');
-      };
-      const hide = (e: MouseEvent) => {
-        if (!wrap.contains(e.relatedTarget as globalThis.Node)) bar.classList.remove('is-on');
-      };
-      wrap.addEventListener('mousemove', place);
-      wrap.addEventListener('mouseleave', hide);
-      grip.addEventListener('click', () => {
-        if (blockPos === null) return;
-        const node = view.state.doc.nodeAt(blockPos);
-        if (!node) return;
-        const at = blockPos + node.nodeSize;
-        const tr = view.state.tr.insert(at, n.paragraph!.create(null, schema.text('/')));
-        tr.setSelection(TextSelection.create(tr.doc, at + 2));
-        view.dispatch(tr.scrollIntoView());
-        view.focus();
-      });
-      grip.addEventListener('dragstart', (e) => {
-        if (blockPos === null || !e.dataTransfer) return;
-        const sel = NodeSelection.create(view.state.doc, blockPos);
-        view.dispatch(view.state.tr.setSelection(sel));
-        const slice = sel.content();
-        e.dataTransfer.clearData();
-        e.dataTransfer.setData('text/plain', toMarkdown(n.doc!.create(null, slice.content)));
-        e.dataTransfer.effectAllowed = 'move';
-        const dom = view.nodeDOM(blockPos) as HTMLElement | null;
-        if (dom) e.dataTransfer.setDragImage(dom, 0, 0);
-        // ProseMirror moves the dragged slice on drop.
-        (view as unknown as { dragging: unknown }).dragging = { slice, move: true, node: sel };
-      });
-      return {
-        destroy() {
-          wrap.removeEventListener('mousemove', place);
-          wrap.removeEventListener('mouseleave', hide);
-          bar.remove();
-        },
-      };
-    },
-  });
-}
-
 export function createEditor(mount: HTMLElement, o: EditorOptions): RichEditor {
   let last = o.value;
   let editable = o.editable;
@@ -353,13 +278,13 @@ export function createEditor(mount: HTMLElement, o: EditorOptions): RichEditor {
     ...(o.maxLength ? [lengthCap(o.maxLength)] : []),
     slashPlugin(),
     inputRules({ rules: SHORTCUTS.map((r) => new InputRule(r.match, r.handler, { inCodeMark: !r.inline })) }),
-    ...(o.onLineMenu ? [lineKeys()] : []),
+    lineKeys(),
     keys(),
     keymap(baseKeymap),
     history(),
     paste(),
     placeholder(o.placeholder),
-    o.onLineMenu ? lineHandle(o.onLineMenu) : handles(),
+    lineHandle(o.onLineMenu),
   ];
   const stateFor = (md: string) => EditorState.create({ doc: parseMarkdown(md), plugins });
   const view = new EditorView(mount, {
@@ -402,7 +327,6 @@ export function createEditor(mount: HTMLElement, o: EditorOptions): RichEditor {
       runSlash(view.state, view.dispatch, item);
       view.focus();
     },
-    slash: () => slashKey.getState(view.state),
     line: (k) => ({
       up: k < lineCount(view.state.doc) && !!stepLine(view.state, k, -1),
       down: k < lineCount(view.state.doc) && !!stepLine(view.state, k, 1),
@@ -411,7 +335,7 @@ export function createEditor(mount: HTMLElement, o: EditorOptions): RichEditor {
     runLine(k, what) {
       const { state } = view;
       if (k >= lineCount(state.doc)) return;
-      const tr = what === 'up' ? stepLine(state, k, -1) : what === 'down' ? stepLine(state, k, 1) : what === 'duplicate' ? duplicateLine(state, k) : what === 'delete' ? deleteLine(state, k) : turnLine(state, k, what);
+      const tr = what === 'add' ? addLine(state, k) : what === 'up' ? stepLine(state, k, -1) : what === 'down' ? stepLine(state, k, 1) : what === 'duplicate' ? duplicateLine(state, k) : what === 'delete' ? deleteLine(state, k) : turnLine(state, k, what);
       if (tr) view.dispatch(tr);
       view.focus();
     },

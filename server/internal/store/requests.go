@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 
@@ -46,14 +47,7 @@ func scanRequest(s interface{ Scan(...any) error }) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	if sub != nil {
-		v := int64(*sub)
-		r.SubmittedAt = &v
-	}
-	if dec != nil {
-		v := int64(*dec)
-		r.DecidedAt = &v
-	}
+	r.SubmittedAt, r.DecidedAt = msPtr(sub), msPtr(dec)
 	return &r, nil
 }
 
@@ -123,21 +117,15 @@ func (f RequestFilter) where(withStatus bool) (string, []any) {
 // RequestCounts counts requests per status over the filter, ignoring status, order and cursor.
 func (q *Queries) RequestCounts(ctx context.Context, f RequestFilter) (map[string]int, error) {
 	where, args := f.where(false)
-	rows, err := q.q.QueryContext(ctx, `SELECT status, count(*) FROM purchase_requests`+where+` GROUP BY status`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]int{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT status, count(*) FROM purchase_requests`+where+` GROUP BY status`, args...)).each(func(rows *sql.Rows) error {
 		var s string
 		var n int
-		if err := rows.Scan(&s, &n); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&s, &n)
 		out[s] = n
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // Requests lists requests newest first, or soonest deadline first with ByDeadline.
@@ -165,20 +153,16 @@ func (q *Queries) RequestsByEvent(ctx context.Context, eventID string) ([]Reques
 }
 
 func (q *Queries) requests(ctx context.Context, query string, args ...any) ([]Request, error) {
-	rows, err := q.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []Request
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
 		r, err := scanRequest(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *r)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // RequestByID returns ErrNotFound for an unknown id.
@@ -220,12 +204,11 @@ func (q *Queries) InsertRequest(ctx context.Context, r Request, fiscalYear int) 
 }
 
 // UpdateDraftFields rewrites the editable fields of a request (drafts only; the caller checks).
-func (q *Queries) UpdateDraftFields(ctx context.Context, r Request, now int64) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE purchase_requests SET type=?, title=?, vendor=?, item_url=?, quantity=?, unit_cost_cents=?, tax_ship_cents=?, total_cents=?,
+func (q *Queries) UpdateDraftFields(ctx context.Context, r Request) error {
+	return q.Exec(ctx, `UPDATE purchase_requests SET type=?, title=?, vendor=?, item_url=?, quantity=?, unit_cost_cents=?, tax_ship_cents=?, total_cents=?,
 		expense_account_id=?, fund_id=?, event_id=?, functional_class=?, justification=?, needed_by=?, updated_at=? WHERE id = ?`,
 		r.Type, r.Title, r.Vendor, r.ItemURL, r.Quantity, r.UnitCostCents, r.TaxShipCents, r.TotalCents,
-		r.ExpenseAccountID, r.FundID, r.EventID, r.FunctionalClass, r.Justification, r.NeededBy, now, r.ID)
-	return err
+		r.ExpenseAccountID, r.FundID, r.EventID, r.FunctionalClass, r.Justification, r.NeededBy, int64(r.UpdatedAt), r.ID)
 }
 
 // DeleteRequestWithAttachments removes a draft and its attachment rows.
@@ -248,10 +231,9 @@ type StatusChange struct {
 
 // SetRequestStatus applies a lifecycle move.
 func (q *Queries) SetRequestStatus(ctx context.Context, id string, c StatusChange) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE purchase_requests SET status = ?, updated_at = ?,
+	return q.Exec(ctx, `UPDATE purchase_requests SET status = ?, updated_at = ?,
 		submitted_at = coalesce(?, submitted_at), decided_at = coalesce(?, decided_at), actual_total_cents = coalesce(?, actual_total_cents) WHERE id = ?`,
 		c.Status, c.UpdatedAt, c.SubmittedAt, c.DecidedAt, c.ActualTotalCents, id)
-	return err
 }
 
 // Approval is an approvals row.
@@ -266,27 +248,8 @@ type Approval struct {
 
 // InsertApproval records a decision.
 func (q *Queries) InsertApproval(ctx context.Context, a Approval) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO approvals (id, request_id, director_id, decision, comment, created_at) VALUES (?,?,?,?,?,?)`,
+	return q.Exec(ctx, `INSERT INTO approvals (id, request_id, director_id, decision, comment, created_at) VALUES (?,?,?,?,?,?)`,
 		a.ID, a.RequestID, a.DirectorID, a.Decision, a.Comment, int64(a.CreatedAt))
-	return err
-}
-
-// Approvals lists a request's decisions, oldest first.
-func (q *Queries) Approvals(ctx context.Context, requestID string) ([]Approval, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id, request_id, director_id, decision, comment, created_at FROM approvals WHERE request_id = ? ORDER BY created_at, rowid`, requestID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Approval
-	for rows.Next() {
-		var a Approval
-		if err := rows.Scan(&a.ID, &a.RequestID, &a.DirectorID, &a.Decision, &a.Comment, &a.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }
 
 // Attachment is an attachments row.
@@ -300,16 +263,15 @@ type Attachment struct {
 	SizeBytes    int64
 	Storage      string
 	StorageKey   string
-	WebViewLink  *string
 	UploadedBy   string
 	CreatedAt    Ms
 }
 
-const attachmentCols = `id, request_id, journal_entry_id, kind, filename, mime_type, size_bytes, storage, storage_key, web_view_link, uploaded_by, created_at`
+const attachmentCols = `id, request_id, journal_entry_id, kind, filename, mime_type, size_bytes, storage, storage_key, uploaded_by, created_at`
 
 func scanAttachment(s interface{ Scan(...any) error }) (*Attachment, error) {
 	var a Attachment
-	if err := s.Scan(&a.ID, &a.RequestID, &a.JournalEntry, &a.Kind, &a.Filename, &a.MimeType, &a.SizeBytes, &a.Storage, &a.StorageKey, &a.WebViewLink, &a.UploadedBy, &a.CreatedAt); err != nil {
+	if err := s.Scan(&a.ID, &a.RequestID, &a.JournalEntry, &a.Kind, &a.Filename, &a.MimeType, &a.SizeBytes, &a.Storage, &a.StorageKey, &a.UploadedBy, &a.CreatedAt); err != nil {
 		return nil, err
 	}
 	return &a, nil
@@ -317,9 +279,8 @@ func scanAttachment(s interface{ Scan(...any) error }) (*Attachment, error) {
 
 // InsertAttachment records an uploaded file.
 func (q *Queries) InsertAttachment(ctx context.Context, a Attachment) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO attachments (`+attachmentCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		a.ID, a.RequestID, a.JournalEntry, a.Kind, a.Filename, a.MimeType, a.SizeBytes, a.Storage, a.StorageKey, a.WebViewLink, a.UploadedBy, int64(a.CreatedAt))
-	return err
+	return q.Exec(ctx, `INSERT INTO attachments (`+attachmentCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		a.ID, a.RequestID, a.JournalEntry, a.Kind, a.Filename, a.MimeType, a.SizeBytes, a.Storage, a.StorageKey, a.UploadedBy, int64(a.CreatedAt))
 }
 
 // AttachmentByID returns ErrNotFound for an unknown id.
@@ -338,29 +299,20 @@ func (q *Queries) AttachmentsByIDs(ctx context.Context, ids []string) ([]Attachm
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	return q.attachments(ctx, `SELECT `+attachmentCols+` FROM attachments WHERE id IN (`+marks+`)`, args...)
+	return q.attachments(ctx, `SELECT `+attachmentCols+` FROM attachments WHERE id IN (SELECT value FROM json_each(?))`, jsonList(ids))
 }
 
 func (q *Queries) attachments(ctx context.Context, query string, args ...any) ([]Attachment, error) {
-	rows, err := q.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []Attachment
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
 		a, err := scanAttachment(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *a)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // LinkAttachments ties receipts to the journal entry that posted them.
@@ -371,6 +323,13 @@ func (q *Queries) LinkAttachments(ctx context.Context, ids []string, entryID str
 		}
 	}
 	return nil
+}
+
+// LinkReceipts ties a settled request's remaining receipts to its expense entry. Only the
+// attachment rows change; before settlement there is no entry and nothing to do.
+func (q *Queries) LinkReceipts(ctx context.Context, requestID string) error {
+	return q.Exec(ctx, `UPDATE attachments SET journal_entry_id = (SELECT id FROM journal_entries WHERE settlement_key = request_id)
+		WHERE request_id = ? AND kind = 'receipt' AND journal_entry_id IS NULL`, requestID)
 }
 
 // EntryLinks tie a posted entry to what produced it.
@@ -406,24 +365,6 @@ func (q *Queries) InsertPostedEntry(ctx context.Context, e accounting.Entry, lin
 	return err
 }
 
-// PostedEntryIDs lists the posted journal entries of a request.
-func (q *Queries) PostedEntryIDs(ctx context.Context, requestID string) ([]string, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id FROM journal_entries WHERE purchase_request_id = ? AND status = 'posted' ORDER BY rowid`, requestID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
 // Job is a fulfillment_jobs row.
 type Job struct {
 	ID               string
@@ -447,47 +388,34 @@ func scanJob(s interface{ Scan(...any) error }) (*Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	if claimed != nil {
-		v := int64(*claimed)
-		j.ClaimedAt = &v
-	}
+	j.ClaimedAt = msPtr(claimed)
 	return &j, nil
 }
 
 // InsertJob queues a purchasing job.
 func (q *Queries) InsertJob(ctx context.Context, j Job) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO fulfillment_jobs (`+jobCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+	return q.Exec(ctx, `INSERT INTO fulfillment_jobs (`+jobCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`,
 		j.ID, j.RequestID, j.Status, j.ClaimedByTokenID, j.ClaimedAt, j.Attempts, j.LastError, j.ResultJSON, int64(j.CreatedAt), int64(j.UpdatedAt))
-	return err
 }
 
-// JobsByStatus lists jobs in a status, oldest first.
-func (q *Queries) JobsByStatus(ctx context.Context, status string, excludeRequester ...string) ([]Job, error) {
+// JobsByStatus lists jobs in a status, oldest first, without those for excludeRequester's own requests.
+func (q *Queries) JobsByStatus(ctx context.Context, status, excludeRequester string) ([]Job, error) {
 	// A queued job is only claimable while its request is approved (a director may have moved
 	// it to "buying" by hand), so the agent's queue leaves the rest out.
-	where := ` WHERE status = ?`
+	where := ` WHERE status = ? AND request_id IN (SELECT id FROM purchase_requests WHERE requester_id <> ?)`
 	if status == "queued" {
 		where += ` AND request_id IN (SELECT id FROM purchase_requests WHERE status = 'approved')`
 	}
-	args := []any{status}
-	if len(excludeRequester) > 0 {
-		where += ` AND request_id IN (SELECT id FROM purchase_requests WHERE requester_id<>?)`
-		args = append(args, excludeRequester[0])
-	}
-	rows, err := q.q.QueryContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs`+where+` ORDER BY created_at, rowid`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []Job
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs`+where+` ORDER BY created_at, rowid`, status, excludeRequester)).each(func(rows *sql.Rows) error {
 		j, err := scanJob(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *j)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // JobByID returns ErrNotFound for an unknown id.
@@ -496,26 +424,13 @@ func (q *Queries) JobByID(ctx context.Context, id string) (*Job, error) {
 	return j, notFound(err)
 }
 
-// HeldJob returns the request's held job, or ErrNotFound.
-func (q *Queries) HeldJob(ctx context.Context, requestID string) (*Job, error) {
-	j, err := scanJob(q.q.QueryRowContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs WHERE request_id = ? AND status = 'held' ORDER BY rowid LIMIT 1`, requestID))
-	return j, notFound(err)
-}
-
 // SaveJob rewrites a job's mutable columns.
 func (q *Queries) SaveJob(ctx context.Context, j Job) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE fulfillment_jobs SET status=?, claimed_by_token_id=?, claimed_at=?, attempts=?, last_error=?, result_json=?, updated_at=? WHERE id = ?`,
+	return q.Exec(ctx, `UPDATE fulfillment_jobs SET status=?, claimed_by_token_id=?, claimed_at=?, attempts=?, last_error=?, result_json=?, updated_at=? WHERE id = ?`,
 		j.Status, j.ClaimedByTokenID, j.ClaimedAt, j.Attempts, j.LastError, j.ResultJSON, int64(j.UpdatedAt), j.ID)
-	return err
 }
 
 // MoveJobs changes the status of a request's jobs that are currently in one of `from`.
 func (q *Queries) MoveJobs(ctx context.Context, requestID string, from []string, to string, now int64) error {
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(from)), ",")
-	args := []any{to, now, requestID}
-	for _, f := range from {
-		args = append(args, f)
-	}
-	_, err := q.q.ExecContext(ctx, `UPDATE fulfillment_jobs SET status = ?, updated_at = ? WHERE request_id = ? AND status IN (`+marks+`)`, args...)
-	return err
+	return q.Exec(ctx, `UPDATE fulfillment_jobs SET status = ?, updated_at = ? WHERE request_id = ? AND status IN (SELECT value FROM json_each(?))`, to, now, requestID, jsonList(from))
 }

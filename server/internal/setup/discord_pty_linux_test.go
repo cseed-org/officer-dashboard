@@ -3,15 +3,10 @@
 package setup
 
 import (
-	"bufio"
-	"context"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
-	"time"
 
 	"golang.org/x/term"
 
@@ -28,66 +23,25 @@ func TestOwnerQuestionIgnoresAPastedYesOnARealTerminal(t *testing.T) {
 		ptyOwnerHelper()
 		return
 	}
-	script, err := exec.LookPath("script")
-	if err != nil {
-		t.Skip("needs script(1) (util-linux) for a pseudo-terminal")
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	inner := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' -test.run='^TestOwnerQuestionIgnoresAPastedYesOnARealTerminal$'"
-	cmd := exec.CommandContext(ctx, script, "-qec", inner, "/dev/null")
-	cmd.Env = append(os.Environ(), "SETUP_PTY_HELPER=1")
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	var seen strings.Builder
-	r := bufio.NewReader(stdout)
-	waitFor := func(marker string) bool {
-		for !strings.Contains(seen.String(), marker) {
-			b, err := r.ReadByte()
-			if err != nil {
-				return false
-			}
-			seen.WriteByte(b)
-		}
-		return true
-	}
-	if !waitFor("Setup code:") {
-		t.Fatalf("no paste prompt:\n%s", seen.String())
+	p := startInPty(t, "SETUP_PTY_HELPER", "1")
+	if !p.waitFor("Setup code:") {
+		t.Fatalf("no paste prompt:\n%s", p.out.String())
 	}
 	// One write, as a paste arrives: the code line and a "yes" line.
-	if _, err := io.WriteString(stdin, "setup.AAAA:Zq9TqBy3mKcJ0dRw7LhVf2NsXe5Ua1\nyes\n"); err != nil {
-		t.Fatal(err)
+	p.send("setup.AAAA:Zq9TqBy3mKcJ0dRw7LhVf2NsXe5Ua1\nyes\n")
+	if !p.waitFor("Type yes: ") {
+		t.Fatalf("no owner question:\n%s", p.out.String())
 	}
-	if !waitFor("Type yes: ") {
-		t.Fatalf("no owner question:\n%s", seen.String())
+	if strings.Contains(p.out.String(), "owner=") {
+		t.Fatalf("answered before anything was typed:\n%s", p.out.String())
 	}
-	if strings.Contains(seen.String(), "owner=") {
-		t.Fatalf("answered before anything was typed:\n%s", seen.String())
+	p.send("no\n")
+	if !p.waitFor("owner=") {
+		t.Fatalf("no answer read:\n%s", p.out.String())
 	}
-	if _, err := io.WriteString(stdin, "no\n"); err != nil {
-		t.Fatal(err)
-	}
-	if !waitFor("owner=") {
-		t.Fatalf("no answer read:\n%s", seen.String())
-	}
-	rest, _ := r.ReadString('\n') // the rest of the owner= line
-	seen.WriteString(rest)
-	stdin.Close()
-	_ = cmd.Wait()
-	out := seen.String()
+	p.in.Close()
+	_ = p.cmd.Wait()
+	out := p.out.String()
 	if !strings.Contains(out, "paste=\"setup.AAAA:Zq9TqBy3mKcJ0dRw7LhVf2NsXe5Ua1\"") {
 		t.Errorf("the paste was not read as one line:\n%s", out)
 	}

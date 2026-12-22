@@ -45,7 +45,7 @@ func (s *Service) Settings(ctx context.Context, q *store.Queries) (Settings, err
 	} else if strings.TrimSpace(s.d.Host(managed.LumaAPIKey)) != "" {
 		out.KeySaved, out.KeyFromHost = true, true
 	}
-	out.CanSaveKey = s.d.Dir.Configured()
+	out.CanSaveKey = s.d.Dir.Writable() == nil
 	out.WebhookRegistered = webhook != nil
 	out.WebhookURL = strings.TrimRight(s.d.AppURL, "/") + HookPath
 	return out, nil
@@ -116,13 +116,16 @@ func (s *Service) queueUnread(ctx context.Context) error {
 	})
 }
 
+// ErrBadKey means what was pasted cannot be a key.
+var ErrBadKey = errors.New("not a Luma API key")
+
 // SaveKey saves the Plus API key as a file in the managed directory. It is never read back
 // out, logged or put in a backup. When Plus was waiting for a key, Plus starts. commit is
 // the caller's permission check and audit row (see keyChange).
 func (s *Service) SaveKey(ctx context.Context, key string, commit func(w *store.Queries) error) error {
 	key = strings.TrimSpace(key)
 	if key == "" || len(key) > 500 || strings.ContainsAny(key, " \t\r\n") {
-		return errors.New("Paste the API key from Luma (Calendar → Settings → Developer)")
+		return ErrBadKey
 	}
 	return s.keyChange(ctx, func(w *store.Queries) error {
 		if err := commit(w); err != nil {

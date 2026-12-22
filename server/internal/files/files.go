@@ -23,6 +23,9 @@ var AllowedMIME = []string{"application/pdf", "image/png", "image/jpeg", "image/
 // ErrUnavailable means no file storage is configured (the API answers 503).
 var ErrUnavailable = errors.New("File storage is not set up. Someone with Manage connections can connect Google Drive in Settings.") //nolint:staticcheck // officers read it as a sentence
 
+// ErrTokenRefused: Google refused a service account's request for an access token.
+var ErrTokenRefused = errors.New("Drive token failed") //nolint:staticcheck // it goes on "(status)", for people
+
 // ErrInvalidUpload is returned by ValidateUpload; the API answers 400.
 var ErrInvalidUpload = errors.New("invalid upload")
 
@@ -64,16 +67,16 @@ type PutInput struct {
 
 // EventRef names an event for EventFolder.
 type EventRef struct {
-	StartsAtMs *int64 // nil for a tentative or undated event
+	StartsAtMs *int64         // nil for a tentative or undated event
+	Zone       *time.Location // the club's
 	Name, ID   string
 }
 
 // Stored describes a stored file.
 type Stored struct {
-	Storage     string // "drive" | "local"
-	Key         string
-	WebViewLink string // always "": files are opened through the dashboard, never by a Drive link
-	SizeBytes   int64
+	Storage   string // "drive" | "local"
+	Key       string
+	SizeBytes int64
 }
 
 // File is a downloaded file.

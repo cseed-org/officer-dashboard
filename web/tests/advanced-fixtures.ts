@@ -14,8 +14,8 @@ export const INTEGRATIONS = [
   integration('drive', 'Google Drive', 'missing', 'Connect a Google account and choose a shared drive folder. ; Last export: no export yet', 'connect'),
   integration('org-calendar', 'Org Google Calendar', 'connected', 'Connected as club@example.org', 'connect'),
   integration('discord-login', 'Discord login', 'configured', 'Set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET_FILE in host configuration.'),
-  integration('discord-bot', 'Discord bot', 'configured', 'Add the bot token in Settings > Advanced > Discord connectors.'),
-  integration('discord-webhook', 'Discord notifications', 'missing', 'Add the webhook URL in Settings > Advanced > Discord connectors.'),
+  integration('discord-bot', 'Discord bot', 'configured', 'Add the bot token in Settings > Connections.'),
+  integration('discord-webhook', 'Discord notifications', 'missing', 'Add the webhook URL in Settings > Connections.'),
   integration('smtp', 'SMTP email', 'missing', 'Set SMTP_HOST and SMTP_FROM; use SMTP_USERNAME_FILE and SMTP_PASSWORD_FILE in host secrets.'),
   integration('cloudflare', 'Cloudflare sync', 'configured', 'Set CLOUDFLARE_API_TOKEN_FILE in host secrets and the account/resource IDs. Last sync: 2026-12-03T10:00:00Z'),
   integration('d1-backups', 'D1 backups', 'configured', 'The last backup succeeded 2026-12-02 03:00 UTC.', 'none'),
@@ -54,8 +54,14 @@ export const CONNECTIONS = {
 
 export const ACCESS_SYNC = {
   configured: false, groupId: null, groupName: null, started: false, paused: false, pausedReason: null, lastSuccessAt: null, lastError: null,
-  failures: 0, failingSince: null, failing: false, drift: false, plan: null, plannedAt: null, held: null, revocations: [], revokeRefusedAt: null,
+  failures: 0, failingSince: null, failing: false, drift: false, plan: null, plannedAt: null, held: null, revocations: [],
   token: null, noAccessEmail: 2, inviteGrants: [], canManage: true, takeOver: null,
+};
+
+export const DRIVE = {
+  redirectUri: 'https://officers.cseed.co/auth/drive-google/callback',
+  configured: true, connected: false, email: null, needsReconnect: false, rootFolderId: '', rootFromEnv: false, rootReachable: false, rootName: null,
+  sharedDrive: false, canWrite: false, storage: 'local', usage: null, error: null,
 };
 
 export async function mockAdvanced(page: Page, access: Access, { unfinished = false, overrides = {} as Record<string, unknown> } = {}) {
@@ -74,11 +80,7 @@ export async function mockAdvanced(page: Page, access: Access, { unfinished = fa
     '/api/setup/status': { integrations: INTEGRATIONS, steps: STEPS },
     '/api/settings/connections': CONNECTIONS,
     '/api/admin/access-sync': ACCESS_SYNC,
-    '/api/settings/drive/status': {
-      redirectUri: 'https://officers.cseed.co/auth/drive-google/callback',
-      configured: true, connected: false, email: null, needsReconnect: false, rootFolderId: '', rootFromEnv: false, rootReachable: false, rootName: null,
-      sharedDrive: false, canWrite: false, storage: 'local', usage: null, error: null,
-    },
+    '/api/settings/drive/status': DRIVE,
     '/api/settings/org-google/status': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'club@example.org', needsReconnect: false, lastSyncError: null, push: { enabled: true, reason: null, channels: [] }, inbox: { lastImportAt: null }, quotaLimitedUntil: null },
     ...overrides,
   };

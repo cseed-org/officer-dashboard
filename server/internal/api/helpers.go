@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -133,30 +132,6 @@ func (c *Ctx) auditActor() store.AuditEntry {
 	return a
 }
 
-// paginate sorts descending by key, applies the cursor and the limit. The cursor is the
-// key of the last item of the previous page, so it stays stable when newer rows arrive.
-func paginate[T any](items []T, key func(T) string, cursor string, limit int) page[T] {
-	sorted := append([]T(nil), items...)
-	sort.SliceStable(sorted, func(i, j int) bool { return key(sorted[i]) > key(sorted[j]) })
-	if cursor != "" {
-		kept := sorted[:0:0]
-		for _, it := range sorted {
-			if key(it) < cursor {
-				kept = append(kept, it)
-			}
-		}
-		sorted = kept
-	}
-	p := page[T]{Items: []T{}}
-	if len(sorted) > limit {
-		last := key(sorted[limit-1])
-		p.NextCursor = &last
-		sorted = sorted[:limit]
-	}
-	p.Items = append(p.Items, sorted...)
-	return p
-}
-
 // parseCursor splits "<iso>|<id>" into (ms, id).
 func parseCursor(cursor string) (int64, string, error) {
 	i := strings.IndexByte(cursor, '|')
@@ -194,15 +169,7 @@ func (c *Ctx) jsonBody(fn func(r *validate.Reader)) error {
 	if err != nil {
 		return err
 	}
-	if len(strings.TrimSpace(string(raw))) == 0 || !json.Valid(raw) {
-		return badRequest("Expected a JSON body")
-	}
-	r := validate.FromJSON(raw)
-	fn(r)
-	if r.Issues.Any() {
-		return validationError(r.Issues)
-	}
-	return nil
+	return c.jsonBodyFrom(raw, fn)
 }
 
 func readBody(c *Ctx, max int64) ([]byte, error) {
@@ -334,23 +301,11 @@ func requestItem(r *store.Request, cat *catalog) (RequestListItem, error) {
 
 // requestCore builds the viewer-independent request detail.
 func requestCore(ctx context.Context, q *store.Queries, cat *catalog, r *store.Request) (RequestCore, error) {
-	approvals, err := q.Approvals(ctx, r.ID)
+	details, err := q.RequestDetails(ctx, []string{r.ID})
 	if err != nil {
 		return RequestCore{}, err
 	}
-	attachments, err := q.RequestAttachments(ctx, r.ID)
-	if err != nil {
-		return RequestCore{}, err
-	}
-	entries, err := q.PostedEntryIDs(ctx, r.ID)
-	if err != nil {
-		return RequestCore{}, err
-	}
-	held, err := q.HeldJob(ctx, r.ID)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return RequestCore{}, err
-	}
-	return makeRequestCore(cat, r, approvals, attachments, entries, held)
+	return makeRequestCore(cat, r, details.Approvals[r.ID], details.Attachments[r.ID], details.Entries[r.ID], details.Held[r.ID])
 }
 
 func makeRequestCore(cat *catalog, r *store.Request, approvals []store.Approval, attachments []store.Attachment, entries []string, held *store.Job) (RequestCore, error) {
@@ -428,7 +383,7 @@ func requestDetail(ctx context.Context, q *store.Queries, cat *catalog, r *store
 	}
 	d := RequestDetail{RequestCore: core, AllowedTransitions: []string{}}
 	// Every officer may read the request, but only those allowed to open its receipts get
-	// their links (a Drive webViewLink would otherwise sidestep GET /api/attachments/:id).
+	// their links.
 	for i := range d.Attachments {
 		if !canOpenReceipt(viewer, approver, d.Attachments[i].UploadedBy.ID, r.RequesterID) {
 			d.Attachments[i].URL = nil

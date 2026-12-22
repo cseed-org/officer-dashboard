@@ -56,9 +56,6 @@ func (s *Service) recordWrite(ctx context.Context, in *Input, add, remove []stri
 			quick += n
 		}
 		patch := store.AccessStatePatch{GroupFingerprint: store.Set(after.Fingerprint()), PendingFingerprint: store.Clear[string](), GroupName: store.Set(after.Name)}
-		if after.UpdatedAt != "" {
-			patch.GroupUpdatedAt = store.Set(after.UpdatedAt)
-		}
 		if lifted {
 			patch.ApprovedFingerprint = store.Clear[string]()
 		}

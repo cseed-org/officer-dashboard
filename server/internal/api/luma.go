@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"officerdashboard/internal/lumasync"
 	"officerdashboard/internal/lumasync/plus"
@@ -105,6 +104,8 @@ func (c *Ctx) lumaSettingsPut() error {
 	return c.lumaSettings(c.S.db.Read())
 }
 
+const lumaReadOnly = "Nothing was changed. This install cannot save keys from the dashboard yet. An owner can see how to fix it in Settings > Connections."
+
 // lumaKeyPut saves the Plus API key. The answer and the audit log never contain it.
 func (c *Ctx) lumaKeyPut() error {
 	if err := c.connectionOwner(); err != nil {
@@ -116,12 +117,12 @@ func (c *Ctx) lumaKeyPut() error {
 	}); err != nil {
 		return err
 	}
-	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
-		return conflict("This install cannot save keys: MANAGED_SECRETS_DIR is not set. Set LUMA_API_KEY_FILE on the host instead")
+	if ok, _ := c.connectionsWritable(); !ok {
+		return conflict(lumaReadOnly)
 	}
 	if err := c.S.luma.SaveKey(c.Context(), key.V, c.lumaCommit(c.ownerIn, "luma.key_saved", nil, map[string]any{"key": "saved"})); err != nil {
-		if strings.HasPrefix(err.Error(), "Paste") {
-			return badRequest(err.Error())
+		if errors.Is(err, lumasync.ErrBadKey) {
+			return badRequest("Paste the API key from Luma (Calendar → Settings → Developer)")
 		}
 		return err
 	}
@@ -144,8 +145,8 @@ func (c *Ctx) lumaKeyDelete() error {
 	if err := c.connectionOwner(); err != nil {
 		return err
 	}
-	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
-		return conflict("This install has no saved keys")
+	if ok, _ := c.connectionsWritable(); !ok {
+		return conflict(lumaReadOnly)
 	}
 	if err := c.S.luma.RemoveKey(c.Context(), c.lumaCommit(c.ownerIn, "luma.key_removed", map[string]any{"key": "saved"}, nil)); err != nil {
 		return err
@@ -179,8 +180,9 @@ func (c *Ctx) lumaWebhook() error {
 	if err := c.connectionLimit(); err != nil {
 		return err
 	}
-	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
-		return conflict("This install cannot save the webhook secret: MANAGED_SECRETS_DIR is not set")
+	// Before anything changes at Luma: a webhook whose secret can't be saved would replace a working one.
+	if ok, _ := c.connectionsWritable(); !ok {
+		return conflict(lumaReadOnly)
 	}
 	if err := c.S.luma.RegisterWebhook(c.Context(), c.User.ID,
 		c.lumaCommit(c.canManageConnections, "luma.webhook_replacing", map[string]any{"webhook": "registered"}, map[string]any{"webhook": "replacing"}),

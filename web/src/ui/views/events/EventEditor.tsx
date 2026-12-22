@@ -9,10 +9,11 @@ import { plural, safeUrl } from '../../../lib/format';
 import { can, useMe } from '../../../lib/session';
 import { DrawerBody, DrawerFoot, DrawerTools, useDrawerForm } from '../../components/Drawer';
 import { Fold, Folds } from '../../components/Fold';
+import { Failed, useFirstMistake, Waiting } from '../../components/forms';
 import { Icon } from '../../components/Icon';
 import { describe, Field } from '../../components/kit';
 import { RowMenu } from '../../components/people';
-import { errorMessage, ErrorState, Loading } from '../../components/states';
+import { errorMessage } from '../../components/states';
 import { TeamPicker } from '../../components/TeamPicker';
 import { BudgetSection, budgetSummary } from './BudgetSection';
 import { statusLabel } from './shared';
@@ -91,7 +92,7 @@ export function EventEditor(props: EditorProps) {
   const look = useApi('lookups');
   // Survives the remount when a new draft becomes an edit of its saved id.
   const [flash, setFlash] = useState<Flash | null>(null);
-  if (look.status === 'loading') return <Waiting />;
+  if (look.status === 'loading') return <Waiting label="Loading the editor" />;
   if (look.status === 'error') return <Failed error={look.error} onRetry={look.reload} />;
   const form = (detail: EventDetailResponse | null, reload?: () => void) => (
     <EditorForm
@@ -110,17 +111,6 @@ export function EventEditor(props: EditorProps) {
   return props.eventId ? <WithEvent id={props.eventId} render={form} /> : form(null);
 }
 
-const Waiting = () => (
-  <DrawerBody>
-    <Loading rows={8} label="Loading the editor" />
-  </DrawerBody>
-);
-const Failed = (props: { error: unknown; onRetry: () => void }) => (
-  <DrawerBody>
-    <ErrorState {...props} />
-  </DrawerBody>
-);
-
 function WithEvent({ id, render }: { id: string; render: (detail: EventDetailResponse, reload: () => void) => JSX.Element }) {
   const detail = useApi('eventDetail', { params: { id } });
   // After a save the event is read again. If that fails, the form stays as it is: it may hold
@@ -129,7 +119,7 @@ function WithEvent({ id, render }: { id: string; render: (detail: EventDetailRes
   if (detail.status === 'ready') last.current = { id, data: detail.data };
   if (last.current?.id === id) return render(last.current.data, detail.reload);
   if (detail.status === 'error') return <Failed error={detail.error} onRetry={detail.reload} />;
-  return <Waiting />;
+  return <Waiting label="Loading the editor" />;
 }
 
 /** What the form says about the event's state, at the left of its buttons. */
@@ -213,14 +203,7 @@ function EditorForm({
   const { close, leave } = useDrawerForm(dirty, creating);
   const requests = detail?.designRequests ?? [];
 
-  // After a refused save the first field with a mistake takes the focus (its section opens).
-  const form = useRef<HTMLFormElement>(null);
-  const [refused, setRefused] = useState(0);
-  useEffect(() => {
-    if (!refused) return;
-    const frame = requestAnimationFrame(() => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()));
-    return () => cancelAnimationFrame(frame);
-  }, [refused]);
+  const { form, refuse } = useFirstMistake();
   const id = event?.id;
 
   function check(): Record<string, string> {
@@ -261,7 +244,7 @@ function EditorForm({
     setErrors(found);
     if (Object.keys(found).length) {
       setMessage({ tone: 'negative', text: 'Fix the highlighted fields, then save again.' });
-      setRefused((n) => n + 1);
+      refuse();
       return;
     }
     // Fixed dates clear any saved range; a range clears the fixed start/end.
@@ -294,7 +277,7 @@ function EditorForm({
       const fields = fieldErrors(err);
       setErrors(fields);
       setMessage({ tone: 'negative', text: errorMessage(err) });
-      if (Object.keys(fields).length) setRefused((n) => n + 1);
+      if (Object.keys(fields).length) refuse();
       else requestAnimationFrame(() => requestAnimationFrame(() => document.activeElement === document.body && from?.focus()));
       setBusy(false);
       return;
@@ -320,6 +303,8 @@ function EditorForm({
         if (fileRef.current) fileRef.current.value = '';
       } else if (removeCover && event?.coverUrl) {
         await api('eventCoverDelete', { params: { id: sid } });
+        // Luma's API cannot take a cover off.
+        if (plan === 'plus' && event.luma.lumaEventId && !d.noLuma && d.status !== 'cancelled') result = { tone: 'positive', text: 'Changes saved. Luma keeps the old cover: change it there.' };
       }
       setRemoveCover(false);
     } catch (err) {
@@ -508,7 +493,7 @@ function EditorForm({
             </Fold>
           </Folds>
           <Field id="ev-description" label="Description" error={errors.description}>
-            <RichText handle="menu" maxLength={5000} value={d.description} onChange={(description) => setD((cur) => ({ ...cur, description }))} onAdopt={(description) => setClean((cur) => ({ ...cur, description }))} presence={descLive} {...describe('ev-description', errors.description)} />
+            <RichText maxLength={5000} value={d.description} onChange={(description) => setD((cur) => ({ ...cur, description }))} onAdopt={(description) => setClean((cur) => ({ ...cur, description }))} presence={descLive} {...describe('ev-description', errors.description)} />
           </Field>
         </div>
       </DrawerBody>

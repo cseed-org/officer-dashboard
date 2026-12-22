@@ -3,6 +3,7 @@ package hostfiles
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ func TestMountsMatchTheComposeFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	compose := string(raw)
-	for _, m := range Mounts {
+	for _, m := range append(slices.Clone(Mounts), Mount{EnvFile: "dashboard.env", Host: ManagedDir.Path, Container: ManagedMount}) {
 		mount := "source: ./" + m.Host + "\n        target: " + m.Container + "\n"
 		if !strings.Contains(strings.ReplaceAll(compose, "\r\n", "\n"), mount) {
 			t.Errorf("compose.cloudflare.yml does not mount ./%s at %s", m.Host, m.Container)

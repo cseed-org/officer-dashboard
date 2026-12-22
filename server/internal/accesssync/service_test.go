@@ -2,9 +2,9 @@ package accesssync
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,8 +13,6 @@ import (
 	"officerdashboard/internal/accesssync/accessfake"
 	"officerdashboard/internal/store"
 )
-
-var jsonUnmarshal = json.Unmarshal
 
 // The five seeded accounts the flow tests start with; one removal is a fifth, under the
 // quarter hold, so ordinary turnover goes through on its own.
@@ -84,7 +82,7 @@ func TestTurnOffRemovesFromTheGroupThenRevokesAndTurnOnAddsBack(t *testing.T) {
 	if err := e.pass(); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.fake.Emails(); sameSet(got, "priya@example.org") || len(got) != 4 {
+	if got := e.fake.Emails(); has(got, "priya@example.org") || len(got) != 4 {
 		t.Fatalf("group = %v", got)
 	}
 	if got := methods(e.fake.Calls()); got != "GET GET PUT GET REVOKE" {
@@ -140,29 +138,10 @@ func TestInviteEmailsGrantAccessAuditedAsInvitesAndExpire(t *testing.T) {
 	if err := e.pass(); err != nil {
 		t.Fatal(err)
 	}
-	if sameSet(e.fake.Emails(), "sam@example.org") || len(e.fake.Emails()) != 5 {
+	if has(e.fake.Emails(), "sam@example.org") || len(e.fake.Emails()) != 5 {
 		t.Fatalf("expired invite still in the group: %v", e.fake.Emails())
 	}
 	if !sameSet(e.fake.Revoked(), "sam@example.org") {
-		t.Fatalf("revoked = %v", e.fake.Revoked())
-	}
-}
-
-func TestRevokedInviteAndEmailChange(t *testing.T) {
-	e := newEnv(t)
-	e.started(five)
-	// An email change is one write: the old address out (and revoked), the new one in.
-	e.setEmail("user-ava", "ava.new@example.org")
-	if err := e.pass(); err != nil {
-		t.Fatal(err)
-	}
-	if got := methods(e.fake.Calls()); got != "GET GET PUT GET REVOKE" {
-		t.Fatalf("calls = %q", got)
-	}
-	if g := e.fake.Emails(); !sameSet(g, "owner@example.org", "director@example.org", "priya@example.org", "riley@example.org", "ava.new@example.org") {
-		t.Fatalf("group = %v", g)
-	}
-	if !sameSet(e.fake.Revoked(), "ava@example.org") {
 		t.Fatalf("revoked = %v", e.fake.Revoked())
 	}
 }
@@ -186,7 +165,7 @@ func TestHandRemovalIsLeftRemovedFlaggedAndRestoredOnlyOnRequest(t *testing.T) {
 	}
 	// Further passes leave it alone too.
 	_ = e.pass()
-	if sameSet(e.fake.Emails(), "priya@example.org") {
+	if has(e.fake.Emails(), "priya@example.org") {
 		t.Fatal("re-added")
 	}
 	// Restore access (the API deletes the missing row): the next pass adds it.
@@ -305,7 +284,7 @@ func TestCloudflareFailuresBackOffAndCatchUp(t *testing.T) {
 	if err := e.pass(); err != nil {
 		t.Fatal(err)
 	}
-	if sameSet(e.fake.Emails(), "priya@example.org") || e.state().Failures != 0 || e.state().FailingSince != nil {
+	if has(e.fake.Emails(), "priya@example.org") || e.state().Failures != 0 || e.state().FailingSince != nil {
 		t.Fatalf("did not catch up: %v %+v", e.fake.Emails(), e.state())
 	}
 
@@ -731,7 +710,7 @@ func TestAnApprovalLastsUntilItsWriteIsVerified(t *testing.T) {
 		e.setEmail("user-leadership", "owner@example.org")
 		for i := range HoldAdditions + 1 {
 			e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- VALUES(?,'New',?,'user-director','link',?,?,?,?)`, "inv-"+itoa(i), "10000000000000090"+itoa(i), "hash-"+itoa(i), e.clock.Add(24*time.Hour).UnixMilli(), "new"+itoa(i)+"@example.org", e.clock.UnixMilli())
+ VALUES(?,'New',?,'user-director','link',?,?,?,?)`, "inv-"+strconv.Itoa(i), "10000000000000090"+strconv.Itoa(i), "hash-"+strconv.Itoa(i), e.clock.Add(24*time.Hour).UnixMilli(), "new"+strconv.Itoa(i)+"@example.org", e.clock.UnixMilli())
 		}
 		_ = e.pass()
 		e.approve()

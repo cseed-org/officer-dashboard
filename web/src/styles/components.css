@@ -101,7 +101,6 @@
 .permissions-notice > span {flex:1 1 240px;}
 .check-ok {color:var(--positive);}
 .check-bad {color:var(--negative);}
-.flag {display:block;font-size:12px;color:var(--attention);}
 .eyebrow {display:block;font-size:12px;color:var(--muted);}
 .page-sub {margin:0;color:var(--muted);}
 .subhead {font-size:12px;color:var(--muted);font-weight:500;margin:12px 0 4px;}
@@ -116,33 +115,17 @@
 .dt th {text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap;}
 .dt td {padding:var(--row) 10px;border-bottom:1px solid var(--line);vertical-align:top;}
 .dt th.num, .dt td.num {text-align:right;}
-.dt tfoot td {font-weight:600;border-bottom:0;}
-.dt tr.is-subtotal td {font-weight:600;}
-.dt--dense td {padding-top:5px;padding-bottom:5px;}
-.dt-caption {caption-side:top;text-align:left;font-weight:600;padding-bottom:6px;}
 .cell-title {display:block;font-weight:600;color:var(--text);text-decoration:none;}
 a.cell-title:hover {text-decoration:underline;}
 .cell-sub {display:block;font-size:12px;color:var(--muted);}
-.rate-cell {display:inline-flex;align-items:center;gap:8px;}
-.meter {display:inline-block;width:56px;height:6px;border-radius:3px;background:var(--sunken);overflow:hidden;}
-.meter-fill {display:block;height:100%;background:var(--chart-1);}
 @media (max-width:639px) {
   .dt thead {display:none;}
-  .dt, .dt tbody, .dt tfoot, .dt tr, .dt td {display:block;width:100%;}
+  .dt, .dt tbody, .dt tr, .dt td {display:block;width:100%;}
   .dt tr {padding:10px 0;border-bottom:1px solid var(--line);}
   .dt td {display:flex;justify-content:space-between;gap:12px;padding:2px 0;border:0;text-align:right;}
   .dt td::before {content:attr(data-label);color:var(--muted);font-size:12px;text-align:left;}
   .dt td.dt-primary {display:block;text-align:left;}
   .dt td.dt-primary::before, .dt td[data-label='']::before {content:none;}
-  .dt td.dt-hide-phone {display:none;}
-}
-@media (max-width:1099px) {
-  .dt--wide thead {display:none;}
-  .dt--wide, .dt--wide tbody, .dt--wide tr, .dt--wide td {display:block;width:100%;}
-  .dt--wide tr {padding:10px 0;border-bottom:1px solid var(--line);}
-  .dt--wide td {display:flex;justify-content:space-between;gap:12px;padding:2px 0;border:0;}
-  .dt--wide td::before {content:attr(data-label);color:var(--muted);font-size:12px;}
-  .dt--wide td.dt-primary::before {content:none;}
 }
 .form {display:grid;gap:16px;}
 .fieldset {border:0;padding:0;margin:0;display:grid;gap:10px;min-width:0;}
@@ -159,7 +142,6 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .textarea {min-height:110px;resize:vertical;}
 [aria-invalid='true'] {border-color:var(--negative);}
 .grid-fields {display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;align-items:start;}
-.field--wide {grid-column:1 / -1;}
 .field.field--sm {max-width:200px;}
 .field.field--md {max-width:280px;}
 .form-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;min-width:0;}
@@ -328,7 +310,6 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 }
 
 /* Builder follow-ups (owned by the builder tab after the design handoff). */
-.rate-cell {white-space:nowrap;}
 .detail-sub {display:block;}
 .detail-sub .badge {margin-left:4px;}
 /* Programmatic focus targets (headings, status regions): no decorative ring or accent. */
@@ -362,7 +343,7 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .block .table-wrap {border-radius:8px;}
 .dt thead th:first-child {border-top-left-radius:8px;}
 .dt thead th:last-child {border-top-right-radius:8px;}
-.meter, .progress, .funnel-track, .budget-track {border-radius:999px;overflow:hidden;}
+.progress, .funnel-track, .budget-track {border-radius:999px;overflow:hidden;}
 
 /* Palette hooks: any element with data-hue exposes --hue for its marks. */
 [data-hue="blue"] {--hue:var(--c-blue);}
@@ -394,7 +375,6 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .sparkline-dot {fill:var(--hue);stroke:var(--surface);stroke-width:2;}
 .progress {display:block;width:100%;min-width:64px;height:6px;background:var(--sunken);}
 .progress-fill {display:block;height:100%;background:var(--hue);border-radius:inherit;}
-.meter-fill {background:var(--hue, var(--chart-1));}
 .funnel-bar {background:var(--hue, var(--chart-1));}
 
 /* Budget bars: spent solid, committed the same hue lighter; hue = usage threshold. */
@@ -450,7 +430,7 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 
 /* Motion: bars grow from zero on first view */
 @keyframes grow {from {transform:scaleX(0);} to {transform:scaleX(1);}}
-.progress-fill, .meter-fill, .funnel-bar, .budget-spent, .budget-committed {transform-origin:0 50%;animation:grow 560ms var(--ease-out) both;}
+.progress-fill, .funnel-bar, .budget-spent, .budget-committed {transform-origin:0 50%;animation:grow 560ms var(--ease-out) both;}
 .budget-committed {animation-delay:80ms;}
 
 /* Motion: skeleton shimmer (a soft band sliding across; opacity + transform only) */
@@ -475,12 +455,6 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .dot-label {display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text);}
 .dot-label::before {content:'';flex:none;width:7px;height:7px;border-radius:50%;background:var(--hue, var(--muted));}
 .dot-labels {display:flex;flex-wrap:wrap;gap:4px 12px;}
-
-/* Secondary identifier, copy on click */
-.copy-text {display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;font-size:11px;color:var(--muted);cursor:copy;border-radius:4px;transition:color var(--dur-1) ease;}
-.copy-text:hover {color:var(--text);}
-.copy-text .mono {font-size:11px;}
-.copy-text-state {color:var(--positive);}
 
 /* Row ⋯ menu */
 .row-menu {position:relative;display:inline-block;}
@@ -516,10 +490,8 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
   .audit-row {grid-template-columns:24px minmax(0,1fr);}
   .audit-action {display:none;}
 }
-.copy-text {white-space:nowrap;}
 /* Round only the header corners: a rounded bottom clipped the last row's full-width rule. */
 .table-wrap, .block .table-wrap {border-radius:8px 8px 0 0;}
-.people-title + .copy-text::before {content:"·";margin-right:4px;color:var(--muted);}
 
 /* Placeholder text meets 4.5:1 in both themes (the browser default measured 3.61:1 on the dark surface). */
 .input::placeholder, .textarea::placeholder {color:var(--muted);opacity:1;}

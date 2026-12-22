@@ -119,7 +119,7 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client *http.Cl
 	cfg := api.Config{DB: db, DriveRootEnv: s.DriveRoot, SealingKey: s.SealingKey, LiveTypingOff: true}
 	_, cfg.Alerts = discordSenders(s, slog.Default())
 	if s.GoogleClientID != "" && s.GoogleSecret != "" {
-		cfg.Google = calendar.NewGoogle(s.GoogleClientID, s.GoogleSecret, "")
+		cfg.Google = calendar.NewGoogle(s.GoogleClientID, s.GoogleSecret)
 		cfg.Google.HTTP.Timeout = time.Minute
 	}
 	if client != nil {

@@ -228,6 +228,8 @@ test('the coordinator sets the due day and an officer without the permission can
   expect(errors).toEqual([]);
 });
 
+const still = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+
 for (const theme of THEMES) {
   test(`screenshots and layout: ${theme}`, async ({ page }, info) => {
     test.skip(info.project.name === 'tablet', 'desktop and phone evidence');
@@ -236,13 +238,13 @@ for (const theme of THEMES) {
     await devLogin(page, 'coordinator');
     for (const [name, path] of [['people', '/buildspace-launchpad'], ['board', '/buildspace-launchpad?tab=projects&view=board'], ['drawer', '/buildspace-launchpad?person=bs-person-01']] as const) {
       await open(page, path);
-      await page.waitForTimeout(400);
+      await still(page);
       expect(await overflow(page)).toEqual([]);
       await page.screenshot({ path: `../${SHOTS}/${name}-${width}-${theme}.png`, fullPage: name !== 'drawer' });
     }
     await open(page);
     await page.getByText('Check-in schedule', { exact: true }).click();
-    await page.waitForTimeout(300);
+    await still(page);
     expect(await overflow(page)).toEqual([]);
     const box = await page.locator('.bs-schedule-panel').boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -285,8 +287,13 @@ test('builder opens the shared person drawer without navigating and keeps edit a
 
 test('project check-in authors open the person drawer in place', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const activity = await page.request.post('/api/buildspace-launchpad/activity', { data: { projectId: 'bs-moss', personId: 'bs-person-01', kind: 'weekly', date: '2026-11-13', body: 'Drawer check-in fixture', status: 'on-track' } });
-  expect(activity.ok()).toBe(true);
+  // Entries can't be deleted, so every viewport and run shares one.
+  const body = 'Drawer check-in fixture';
+  const { activity } = await (await page.request.get('/api/buildspace-launchpad')).json();
+  if (!activity.some((a: { body: string }) => a.body === body)) {
+    const added = await page.request.post('/api/buildspace-launchpad/activity', { data: { projectId: 'bs-moss', personId: 'bs-person-01', kind: 'weekly', date: '2026-11-13', body, status: 'on-track' } });
+    expect(added.ok()).toBe(true);
+  }
   await open(page, '/buildspace-launchpad?project=bs-moss');
   const project = page.locator('#buildspace-detail');
   await project.getByRole('tab', { name: 'Timeline', exact: true }).click();

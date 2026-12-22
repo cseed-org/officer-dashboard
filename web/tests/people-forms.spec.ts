@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { devLogin, discordId, openDialog, settle } from './helpers';
+import { devLogin, discordId, keepDesignDraft, openDialog, settle } from './helpers';
 
 /**
  * The forms on Officers and External Contacts never lose typed text unasked: not to a search
@@ -8,6 +8,8 @@ import { devLogin, discordId, openDialog, settle } from './helpers';
  */
 const ask = (page: Page) => page.getByRole('alertdialog', { name: 'Leave without saving?' });
 const addButton = (page: Page) => page.locator('.page-actions').getByRole('button', { name: 'Add contact', exact: true });
+// A press on a panel still sliding in can land beside the button it was meant for.
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
 const unique = (prefix: string) => `${prefix} ${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
 
 /** Ctrl+K, the record's name, and its result. */
@@ -267,6 +269,67 @@ test('saving a contact keeps what another officer saved meanwhile', async ({ pag
   }
 });
 
+test('the first notes on a contact stay in view for a colleague, and are not their unsaved change', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop', 'Two browser contexts, once, at desktop size.');
+  const [first, second] = [await (await browser.newContext()).newPage(), await (await browser.newContext()).newPage()];
+  await devLogin(first, 'coordinator');
+  await devLogin(second, 'officer');
+  const c = await makeContact(first, unique('First notes'));
+  const view = (page: Page) => page.locator('#contact [data-rich-text-view]');
+  const form = (page: Page) => page.locator('#contact-edit');
+  const notes = (page: Page) => form(page).getByRole('textbox', { name: 'General notes' });
+  const edit = async (page: Page) => {
+    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await expect(notes(page)).toHaveAttribute('contenteditable', 'true');
+  };
+  const close = (page: Page) => form(page).getByRole('button', { name: 'Close', exact: true }).click();
+  const save = async (page: Page, text: string) => {
+    await notes(page).fill(text);
+    await form(page).getByRole('button', { name: 'Save contact' }).click();
+    await expect(form(page).getByRole('status').filter({ hasText: 'Contact saved.' })).toBeVisible();
+    await close(page);
+    await expect(form(page)).toBeHidden();
+  };
+  try {
+    // A save made before the colleague's page has joined the record is not sent to it.
+    const joined = second.waitForResponse((r) => r.ok() && r.request().method() === 'POST' && r.url().endsWith('/api/live') &&
+      r.request().postDataJSON().op === 'join' && r.request().postDataJSON().record === `contact:${c.id}`);
+    for (const page of [first, second]) {
+      await page.goto(`/contacts?person=${c.id}`);
+      await expect(page.locator('#contact').getByRole('heading', { name: 'Spoke at' })).toBeVisible();
+      await expect(view(page)).toHaveCount(0);
+    }
+    await joined;
+    await edit(first);
+    await save(first, 'Prefers mornings');
+    // Nobody is in the field any more: what stays is the saved text.
+    await expect(second.locator('#contact [data-rt-peers]')).toHaveCount(0);
+    await expect(view(second)).toHaveText('Prefers mornings');
+
+    // Taken into the form, it is nothing to ask about; an edit on top of it is.
+    await edit(second);
+    await expect(notes(second)).toHaveText('Prefers mornings');
+    await close(second);
+    await expect(form(second)).toBeHidden();
+    await edit(second);
+    await notes(second).fill('Prefers mornings, brings a mic');
+    await close(second);
+    await expect(ask(second)).toBeVisible();
+    await ask(second).getByRole('button', { name: 'Keep editing' }).click();
+    await save(second, 'Prefers mornings, brings a mic');
+    for (const page of [first, second]) await expect(view(page)).toHaveText('Prefers mornings, brings a mic');
+    expect((await (await first.request.get(`/api/contacts/${c.id}`)).json()).contact.notes).toBe('Prefers mornings, brings a mic');
+
+    // Cleared by a colleague, the section goes.
+    await edit(first);
+    await save(first, '');
+    await expect(view(second)).toHaveCount(0);
+  } finally {
+    await removeContact(first, c.id);
+    for (const page of [first, second]) await page.context().close();
+  }
+});
+
 test('Load more events keeps the events already listed, while loading and after a failure', async ({ page }) => {
   await devLogin(page, 'officer');
   let release = () => {};
@@ -431,7 +494,7 @@ test('a former officer’s sign-in column says access ended, not a warning chip'
 
 test('editing an invite asks before closing, and only when something changed', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const digits = `9${Date.now()}${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`;
+  const digits = discordId();
   const made = await page.request.post('/api/invites', { data: { name: 'Edited Invite', discordId: digits, schoolEmail: `edit.${digits}@example.org`, subteamIds: ['team-events'], method: 'link' } });
   expect(made.ok()).toBe(true);
   await page.goto('/officers?tab=invites');
@@ -465,7 +528,7 @@ test('editing an invite asks before closing, and only when something changed', a
 
 test('after a search result and Keep editing, typing goes on where it was', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const digits = `9${Date.now()}${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`;
+  const digits = discordId();
   const made = await page.request.post('/api/invites', { data: { name: 'Typed Invite', discordId: digits, schoolEmail: `typed.${digits}@example.org`, subteamIds: ['team-events'], method: 'link' } });
   expect(made.ok()).toBe(true);
   const other = await makeContact(page, unique('Other'));
@@ -700,7 +763,43 @@ test('an officer sees their own phone, and only their own', async ({ page }) => 
   await expect(page.locator('#profile [data-phone]')).toHaveCount(0);
 });
 
-test('signing out forgets a contact kept as a draft', async ({ page }) => {
+test('saving a start term keeps the title another officer set meanwhile', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const riley = async () => (await (await page.request.get('/api/officers/user-riley')).json()).officer as { title: string | null; startTerm: string | null };
+  const before = await riley();
+  try {
+    await page.goto('/officers?person=user-riley');
+    await page.locator('#profile').getByRole('tab', { name: 'Manage' }).click();
+    await page.locator('#pd-term').fill('Spring 2025');
+    expect((await page.request.patch('/api/officers/user-riley', { data: { title: 'Set meanwhile' } })).ok()).toBe(true);
+    await page.locator('[data-officer-edit]').getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('[data-officer-edit]')).toContainText('Saved ✓');
+    expect(await riley()).toMatchObject({ title: 'Set meanwhile', startTerm: 'Spring 2025' });
+  } finally {
+    await page.request.patch('/api/officers/user-riley', { data: { title: before.title, startTerm: before.startTerm } });
+  }
+});
+
+test('confirming a change to an officer stays open until it is known how it went', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await broken(page, '**/api/admin/users/user-riley', 'PATCH');
+  const patch = await holdRequest(page, '**/api/admin/users/user-riley', 'PATCH');
+  await page.goto('/officers?person=user-riley');
+  await page.locator('#profile').getByRole('tab', { name: 'Manage' }).click();
+  await page.locator('#profile').getByRole('button', { name: 'Deactivate officer' }).click();
+  const dialog = page.locator('#confirm');
+  await dialog.locator('[data-confirm-go]').click();
+  await expect.poll(patch.count).toBe(1);
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  for (let n = 0; n < 4; n++) await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  patch.release();
+  await expect(dialog.getByRole('alert')).toContainText('The server had a problem.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('signing out forgets a contact and a design request kept as drafts', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/contacts');
   await addButton(page).click();
@@ -708,11 +807,13 @@ test('signing out forgets a contact kept as a draft', async ({ page }) => {
   await page.getByRole('button', { name: 'Keep draft' }).click();
   const kept = () => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('cseed-contact-draft')).length);
   expect(await kept()).toBe(1);
+  const design = await keepDesignDraft(page);
   await page.goto('/settings');
   await settle(page);
   await page.locator('[data-sign-out]').click();
   await expect(page).toHaveURL(/\/login/);
   expect(await kept()).toBe(0);
+  expect(await design()).toBeNull();
 });
 
 test('reloading the invite form still ticks Discord message when the bot is set up', async ({ page }) => {

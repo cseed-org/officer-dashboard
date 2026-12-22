@@ -201,8 +201,7 @@ type Worker struct {
 	WorkersDev, PreviewURLs *bool
 	SubdomainUnknown        string
 	// Revision is the text of the plain-text binding setup uploads with the Worker
-	// (sinkbundle.RevisionBinding); "" when the Worker has none, because setup did not
-	// upload it.
+	// (sinkbundle.RevisionBinding); "" when setup did not upload it.
 	Revision string
 	// CompatibilityDate, CompatibilityFlags and HasModules are as the scripts list shows
 	// them ("" or nil when it does not).
@@ -213,6 +212,7 @@ type Worker struct {
 	// sets (sinkbundle.SetupUploadBinding).
 	SetupUpload bool
 	Domain      WorkerDomain
+	Scripts     int // how many Workers the account has
 }
 
 // Tables is what a read-only D1 query showed: the names in sqlite_master (Read), or why it
@@ -238,9 +238,9 @@ type WorkerDomain struct {
 
 // check collects findings for one action; its Kind is the worst of them.
 type check struct {
-	a                      Action
-	drift, unknown, notes  []string
-	create, manual, absent bool
+	a                     Action
+	drift, unknown, notes []string
+	create, manual        bool
 	// todo are the ways forward, printed as one "What to do:" line when the action ends up
 	// drift, unknowable or manual.
 	todo []string
@@ -859,15 +859,6 @@ func deleteDatabaseStep(d Desired, o Observed) string {
 // separateInstall is offered last, and says what it does not do.
 const separateInstall = "start a separate install with --name-prefix and its own APP_URL and backup hostname: it makes a fresh database and Worker beside these, and does not fix this install's backups."
 
-func nameOfToken(d Desired, key string) string {
-	for _, t := range d.ServiceTokens {
-		if t.Key == key {
-			return t.Name
-		}
-	}
-	return key
-}
-
 func sameSet(a, b []string) bool {
 	x, y := append([]string(nil), a...), append([]string(nil), b...)
 	sort.Strings(x)
@@ -1065,7 +1056,7 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 	c := &check{a: Action{ID: "access.app." + spec.Key, Resource: "Access application", Name: spec.Name}}
 	if spec.Key == AppBackups {
 		c.todof("setup never edits an Access application. Fix it in Zero Trust → Access controls → Applications → the application on %s: "+
-			"its only policy should be Service Auth for the service token %s, with no Allow or Bypass policy (docs/deploy/fresh-install.md step 4.4).", spec.Destinations[0], nameOfToken(d, spec.Policy.ServiceToken))
+			"its only policy should be Service Auth for the service token %s, with no Allow or Bypass policy (docs/deploy/fresh-install.md step 4.4).", spec.Destinations[0], TokenName(d, spec.Policy.ServiceToken))
 		c.todof("protect a new hostname instead with --backup-hostname, leaving this application as it is.")
 	}
 	others := overlapping(spec, o)
@@ -1379,7 +1370,7 @@ func wantIncludes(d Desired, p PolicySpec, o Observed) includes {
 	}
 	if p.ServiceToken != "" {
 		in.keys = append(in.keys, "service_token:"+o.ServiceTokens[p.ServiceToken].ID)
-		in.labels = append(in.labels, "service token "+nameOfToken(d, p.ServiceToken)+" ("+orNew(o.ServiceTokens[p.ServiceToken].ID)+")")
+		in.labels = append(in.labels, "service token "+TokenName(d, p.ServiceToken)+" ("+orNew(o.ServiceTokens[p.ServiceToken].ID)+")")
 	}
 	sort.Strings(in.keys)
 	return in

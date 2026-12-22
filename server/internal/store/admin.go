@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"strconv"
 	"strings"
 )
 
@@ -32,14 +34,7 @@ func scanToken(s interface{ Scan(...any) error }) (*ServiceToken, error) {
 	if err := json.Unmarshal([]byte(scopes), &t.Scopes); err != nil {
 		return nil, err
 	}
-	conv := func(m *Ms) *int64 {
-		if m == nil {
-			return nil
-		}
-		v := int64(*m)
-		return &v
-	}
-	t.LastUsedAt, t.ExpiresAt, t.RevokedAt = conv(used), conv(exp), conv(rev)
+	t.LastUsedAt, t.ExpiresAt, t.RevokedAt = msPtr(used), msPtr(exp), msPtr(rev)
 	return &t, nil
 }
 
@@ -65,26 +60,21 @@ func (q *Queries) TokenByID(ctx context.Context, id string) (*ServiceToken, erro
 
 // Tokens lists tokens in creation order.
 func (q *Queries) Tokens(ctx context.Context) ([]ServiceToken, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+tokenCols+` FROM service_tokens ORDER BY rowid`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []ServiceToken
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+tokenCols+` FROM service_tokens ORDER BY rowid`)).each(func(rows *sql.Rows) error {
 		t, err := scanToken(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *t)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // RevokeToken marks a token revoked (the row stays for the audit trail).
 func (q *Queries) RevokeToken(ctx context.Context, id string, now int64) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE service_tokens SET revoked_at = ? WHERE id = ?`, now, id)
-	return err
+	return q.Exec(ctx, `UPDATE service_tokens SET revoked_at = ? WHERE id = ?`, now, id)
 }
 
 // RevokeUserTokens revokes every live token a user created (deactivation or demotion).
@@ -98,8 +88,7 @@ func (q *Queries) RevokeUserTokens(ctx context.Context, userID string, now int64
 
 // TouchToken records that a token was used.
 func (q *Queries) TouchToken(ctx context.Context, id string, now int64) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE service_tokens SET last_used_at = ? WHERE id = ?`, now, id)
-	return err
+	return q.Exec(ctx, `UPDATE service_tokens SET last_used_at = ? WHERE id = ?`, now, id)
 }
 
 // AuditEntry is an audit_log row.
@@ -119,9 +108,8 @@ type AuditEntry struct {
 
 // InsertAudit appends to the audit log.
 func (q *Queries) InsertAudit(ctx context.Context, a AuditEntry) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO audit_log (id, actor_user_id, actor_token_id, actor_agent_id, action, entity_type, entity_id, before_json, after_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+	return q.Exec(ctx, `INSERT INTO audit_log (id, actor_user_id, actor_token_id, actor_agent_id, action, entity_type, entity_id, before_json, after_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
 		a.ID, a.ActorUserID, a.ActorToken, a.ActorAgent, a.Action, a.EntityType, a.EntityID, a.BeforeJSON, a.AfterJSON, int64(a.CreatedAt))
-	return err
 }
 
 // AuditFilter selects audit rows, newest first.
@@ -160,44 +148,24 @@ func (q *Queries) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error
 	}
 	query += " ORDER BY created_at DESC, id DESC"
 	if f.Limit > 0 {
-		query += " LIMIT " + itoa(f.Limit)
+		query += " LIMIT " + strconv.Itoa(f.Limit)
 	}
-	rows, err := q.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []AuditEntry
-	for rows.Next() {
-		var a AuditEntry
-		if err := rows.Scan(&a.ID, &a.ActorUserID, &a.ActorToken, &a.ActorAgent, &a.Action, &a.EntityType, &a.EntityID, &a.BeforeJSON, &a.AfterJSON, &a.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return q.auditRows(ctx, query, args...)
 }
 
 // AuditAfter lists audit rows created after a cutoff (ms), newest first. Reports use it to
 // reconstruct request statuses as of a past date from the immutable before-images.
 func (q *Queries) AuditAfter(ctx context.Context, cutoff int64) ([]AuditEntry, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id, NULL, NULL, NULL, action, entity_type, entity_id, before_json, NULL, created_at FROM audit_log WHERE entity_type IN ('purchase_request','fulfillment_job') AND created_at > ? ORDER BY created_at DESC, rowid DESC`, cutoff)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []AuditEntry
-	for rows.Next() {
-		var a AuditEntry
-		if err := rows.Scan(&a.ID, &a.ActorUserID, &a.ActorToken, &a.ActorAgent, &a.Action, &a.EntityType, &a.EntityID, &a.BeforeJSON, &a.AfterJSON, &a.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return q.auditRows(ctx, `SELECT id, NULL, NULL, NULL, action, entity_type, entity_id, before_json, NULL, created_at FROM audit_log WHERE entity_type IN ('purchase_request','fulfillment_job') AND created_at > ? ORDER BY created_at DESC, rowid DESC`, cutoff)
 }
 
-func itoa(n int) string {
-	b, _ := json.Marshal(n)
-	return string(b)
+func (q *Queries) auditRows(ctx context.Context, query string, args ...any) ([]AuditEntry, error) {
+	var out []AuditEntry
+	err := iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
+		var a AuditEntry
+		err := rows.Scan(&a.ID, &a.ActorUserID, &a.ActorToken, &a.ActorAgent, &a.Action, &a.EntityType, &a.EntityID, &a.BeforeJSON, &a.AfterJSON, &a.CreatedAt)
+		out = append(out, a)
+		return err
+	})
+	return out, err
 }

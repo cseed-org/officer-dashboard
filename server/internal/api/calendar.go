@@ -2,15 +2,11 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 
 	"officerdashboard/internal/auth"
-	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
 )
@@ -132,7 +128,7 @@ func (c *Ctx) calendarPut() error {
 			return err
 		}
 		if email.Set {
-			if next != nil && !personalGuest.Attends(*next) {
+			if next != nil && !orgAttends(*next) {
 				return badRequest("Use an address that can receive invitations.")
 			}
 			if next != nil && (before == nil || *before != *next) {
@@ -168,58 +164,6 @@ func (c *Ctx) calendarPut() error {
 	return nil
 }
 
-func pkceChallenge(verifier string) string {
-	sum := sha256.Sum256([]byte(verifier))
-	return base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
-// googleCallback was the personal Google Calendar consent's return address. It stays for
-// one release so a consent tab left open lands on Settings, which explains the change.
-func (c *Ctx) googleCallback() error {
-	for _, n := range []string{googleStateName, googleVerifier, googleNextName, googleClientName} {
-		c.S.clearCookie(c.W, c.S.hostPrefixed(n))
-	}
-	http.Redirect(c.W, c.R, "/settings?google=retired", http.StatusFound)
-	return nil
-}
-
-// googleAccess returns a live access token for a personal grant, refreshing and
-// re-sealing it when needed. Nothing delivers with it since 0.21; it stays, with the
-// google_calendar_tokens table and the token sealing tests that read through it, until
-// the legacy tables are dropped.
-func (s *Server) googleAccess(ctx context.Context, userID string) (string, error) {
-	t, err := s.db.Read().GoogleTokenFor(ctx, userID)
-	if err != nil {
-		return "", err
-	}
-	now := s.nowMs()
-	sl, g := s.sealer(), s.google() // each read once: an owner can replace or remove them
-	if !grantBound(t.ClientID, g) {
-		return "", calendar.ErrGoogleRevoked // issued by another OAuth client: reconnect
-	}
-	if t.SealedAccess != nil && t.AccessExpires != nil && *t.AccessExpires-60_000 > now {
-		if a, err := s.openToken(ctx, sl, *t.SealedAccess); err == nil {
-			return a, nil
-		}
-	}
-	refresh, err := s.openToken(ctx, sl, t.SealedRefresh)
-	if err != nil {
-		return "", err
-	}
-	if g == nil {
-		return "", errGoogleNotConfigured
-	}
-	tok, err := g.Refresh(ctx, refresh)
-	if err != nil {
-		return "", err
-	}
-	exp := now + tok.ExpiresIn*1000
-	err = s.sealedWrite(ctx, func(sl *calendar.Sealer, q *store.Queries) error {
-		return q.UpdateGoogleAccess(ctx, userID, sl.Seal(tok.AccessToken), exp)
-	})
-	return tok.AccessToken, err
-}
-
 const (
 	calendarRetryMin = time.Minute
 	calendarRetryMax = time.Hour
@@ -250,7 +194,9 @@ func (s *Server) ResumeCalendar() {
 //
 // Each stored personal grant is revoked at Google, then its row is deleted and the
 // officer's audit trail gets calendar.google_retired {accountEmail, revoked}, which
-// GET /api/me/calendar reads for a one-time notice. A failed revoke keeps the row for the
+// GET /api/me/calendar reads for a one-time notice. When the club calendar or Drive uses the
+// same Google account, or the grant's account is unknown, the row is only deleted
+// (accessKept: true): a revoke would end their access too. A failed revoke keeps the row for the
 // next hourly run; after a week of failures the row is deleted anyway (revoked: false).
 // Nothing on the officers' calendars is deleted and no cancellations are sent, so copies
 // of upcoming Events made by the old sync stay until their dates pass.
@@ -271,6 +217,10 @@ func (s *Server) retirePersonalGoogle(ctx context.Context) {
 		return
 	}
 	for _, t := range toks {
+		if t.AccountSub == nil || s.googleAccountInUse(ctx, *t.AccountSub) {
+			s.retireAudit(ctx, retiredAction, t, map[string]any{"accountEmail": t.AccountEmail, "revoked": false, "accessKept": true}, true)
+			continue
+		}
 		revokeErr := s.revokePersonalGoogle(ctx, t)
 		if revokeErr != nil {
 			first, err := s.db.Read().FirstAuditAt(ctx, retireFailedAction, t.UserID)

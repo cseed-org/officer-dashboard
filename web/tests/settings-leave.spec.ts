@@ -236,19 +236,24 @@ test('closing Settings opened by its address goes to Home', async ({ page }) => 
 });
 
 test.describe('where the sign-ins return to', () => {
-  // The addresses the server really sends (drive.go, orgcal_oauth.go, calendar.go): no fragment.
+  // The addresses the server really sends (drive.go, orgcal_oauth.go): no fragment.
   const cases: [address: string, panel: string, says: string | RegExp][] = [
     ['/settings?drive=connected', 'google-accounts', 'Google account connected'],
     ['/settings?drive=failed', 'google-accounts', 'Google sign-in was cancelled or failed'],
     ['/settings?orgGoogle=connected', 'google-accounts', /connected/i],
+    ['/settings?drive=scope_required_kept', 'google-accounts', 'remove it at myaccount.google.com/connections'],
+    ['/settings?drive=scope_required_shared', 'google-accounts', 'This dashboard’s access stays at Google'],
+    ['/settings?drive=connected_kept', 'google-accounts', 'Google account connected. Google didn’t confirm'],
+    ['/settings?drive=connected_shared', 'google-accounts', 'could stop the club calendar'],
+    ['/settings?orgGoogle=connected_kept', 'google-accounts', 'Org Google account connected. Google didn’t confirm'],
+    ['/settings?orgGoogle=connected_shared', 'google-accounts', 'could stop Google Drive here'],
     ['/settings?orgGoogle=scope_required', 'google-accounts', 'didn’t grant calendar access'],
-    ['/settings?google=retired', 'calendar', 'Personal Google Calendar sync has been replaced'],
+    ['/settings?orgGoogle=scope_required_shared', 'google-accounts', 'This dashboard’s access stays at Google'],
   ];
   for (const [address, panel, says] of cases) {
     test(`${address} says what happened, once`, async ({ page }) => {
-      const owner = panel === 'google-accounts';
-      test.skip(owner && !ownerLoginAvailable, 'Requires local owner sign-in');
-      await devLoginSkipTour(page, owner ? 'owner' : 'officer');
+      test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
+      await devLoginSkipTour(page, 'owner');
       await page.goto(address);
       await expect(settingsPanel(page, panel)).toBeVisible();
       const note = settingsPanel(page, panel).getByRole('status').filter({ hasText: says });

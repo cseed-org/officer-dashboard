@@ -89,6 +89,54 @@ the plan again and waits for you to type the hostname), and `scripts/setup kit`
 to see the recovery kit's values. Fix a `drift` or `conflict` line by hand as it
 says; setup leaves it to you. Run `scripts/setup verify` again at the end.
 
+## Upgrading from 1.2.2 or older: renamed settings
+
+Do this **before** updating (with automatic updates on, before a maintainer approves the
+release). The new version no longer knows these old names:
+
+| Old name | New name |
+| --- | --- |
+| `BOOTSTRAP_DIRECTOR_DISCORD_ID` | `BOOTSTRAP_OWNER_DISCORD_ID` |
+| `GOOGLE_DRIVE_FOLDER_ID` | `DRIVE_ROOT_FOLDER_ID` |
+
+1. Look for them. With Docker, in `server/deploy`:
+
+   ```sh
+   sudo sh -c '
+   file=dashboard.env
+   grep -nE "^[^#]*(BOOTSTRAP_DIRECTOR_DISCORD_ID|GOOGLE_DRIVE_FOLDER_ID)[[:space:]]*[=:]." "$file"
+   case $? in
+     0) echo "Rename the lines above in $file" ;;
+     1) echo "Nothing to rename in $file" ;;
+     *) echo "NOT CHECKED: could not read $file" ;;
+   esac'
+   ```
+
+   Without Docker, use `file=/etc/officer-dashboard/env` in the second line.
+
+   *Only if it says `Nothing to rename`,* you are done.
+2. In each line printed, change only the name. If the new name has a value too, delete the old
+   line: the new one already counts. The running version knows both names, so nothing needs a restart.
+
+If you skip it, nothing is lost: the new version does not start, and its log says which name to
+change. An old name without a value, or beside the new one, is ignored. What the updater does
+depends on its scripts on the host:
+
+- **Refreshed after this change** ([Update the dashboard, step 5](updating.md#5-refresh-the-scripts-on-the-host)):
+  the update ends before anything is stopped. Discord gets the same message, at most every six hours.
+- **Older:** the dashboard is stopped for a moment, the new version refuses to start on a copy of
+  the database, and the previous version comes back with its data. The Discord alert says that the
+  update failed, but not why. That image is not tried again: rename the settings, then run
+  `scripts/update --retry`.
+
+Without Docker there is no updater to stop or go back: the dashboard stays down until the settings
+are renamed.
+
+Programs that call the API: the addresses `/api/buildspace…` and `/api/ingest/buildspace` are gone
+(use `/api/buildspace-launchpad…` and `/api/ingest/buildspace-launchpad`), and a write that sends
+`accessEmail` or `subteamId` for a person or an invite is refused (send `schoolEmail`, and
+`subteamIds` with a list).
+
 ## Upgrading to 0.21: org calendar invitations
 
 0.21 sends org calendar invitations from the org Google account and stops the per-officer
@@ -142,8 +190,15 @@ stops the app and backup service to freeze writes, and requires a fresh
 encrypted D1 snapshot plus download verification. Snapshot failure restarts the old app.
 It keeps a temporary local SQLite checkpoint, applies candidate migrations to a second
 copy, starts the candidate, and checks the real `/api/health` via `dashboard healthcheck`.
-The backup service starts on the candidate only after app health succeeds, then the persistent image pin changes. Neither the tunnel nor
-cloudflared is replaced by this command.
+The first good health check commits the update: the candidate and what was saved in it stay,
+whatever fails later. The persistent image pin changes; if it cannot be written, the updater
+keeps the recovery marker and asks for an operator. Then the backup service starts
+on the candidate, and the updater waits up to a minute until its log says `Backup loop started.`
+and it runs without a restart (an image without that line: for that whole minute). If not,
+Discord says so and the updater ends with an error. When that alert cannot be delivered, or is
+switched off, the marker stays: updates wait and the alert about it is repeated daily. Neither
+the tunnel nor cloudflared is replaced by this command. The site is reachable meanwhile, so what
+somebody saves between the start of the candidate and that health check is lost if the check fails.
 
 If startup or health fails after migrations could run, it stops the candidate, restores
 the pre-update local checkpoint, starts the
@@ -179,8 +234,8 @@ subprocess logs. When a backup, sink check or checkpoint failed, that message gi
 reason, and the backup service sends its own alert too; a failed rollback, or a failed
 clean-up after the update, sends its reason in a message of its own. After successful rollback the rejected digest is recorded; the timer
 skips it until `:prod` changes, protecting scheduled backups from repeated failed-update
-snapshots. A failure that does not reject the image, such as a failed pull, backup or start
-of the new backup service, is tried again: at the next poll, then 1 hour after the second
+snapshots. A failure that does not reject the image, such as a failed pull or backup, is
+tried again: at the next poll, then 1 hour after the second
 failure in a row and 6 hours after each later one. `update-retry.json` in the deploy
 directory keeps the count; a newly approved image starts from zero. Use
 `scripts/update --retry` only after resolving the cause: it overrides both the rejection and
@@ -549,7 +604,17 @@ is verified. Never delete the marker just to make another poll proceed.
 A marker in phase `original-ready` after an alert that the previous image is running and
 the update files could not be removed needs only step 6. Check health first; stop nothing.
 
-1. **Stop.** Disable the update timer and stop both the dashboard and backup services.
+1. **Stop.** Disable the update timer. From `server/deploy`, write down for step 3, and for
+   whoever may go on after you, whether the dashboard runs the candidate and is `healthy`, and
+   whether the updater said that `prod-image.env could not be written` (in the journal, in
+   Discord or, for an update started by hand, in its terminal):
+
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps -a --no-trunc dashboard
+   journalctl -u officer-dashboard-update.service --since "$(date -r update-recovery-required.json '+%F %T')" | grep 'could not be written'
+   ```
+
+   Then stop both the dashboard and backup services, and start neither before step 5.
    If this host still has the scripts of 1.0.0 or older, refresh them now
    ([step 5 of the update guide](updating.md#5-refresh-the-scripts-on-the-host)): the
    commands below need them. While the marker exists, no update can start.
@@ -564,13 +629,44 @@ the update files could not be removed needs only step 6. Check health first; sto
    | There is no `phase` | An updater from 1.0.0 or older wrote the marker, and the image pin proves nothing. Follow [Markers from 1.0.0 and older](#markers-from-100-and-older) |
    | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
    | `phase` is `rolling-back` | The update failed and the restore may not have finished. Run the rollback in step 4, then use the previous image, even if `prod-image.env` pins the candidate |
-   | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate |
-   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have changed the live database. Run the rollback in step 4, then use the previous image |
+   | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate. Its backup service may not have been started yet: step 5 does |
+   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have been live, with changes saved in it. Decide by the list below: either **do not restore** and keep the candidate, or run the rollback in step 4 and use the previous image |
    | `phase` is `started` | The candidate never opened the live database. **Do not restore.** Use the previous image |
+
+   For `candidate-started` with the previous image pinned, take the first that holds:
+
+   - **The restore already finished:** this prints the `transaction` of the marker and
+     `"restored":true`. Run the rollback in step 4 again, which then changes nothing, and
+     record it there.
+
+     ```sh
+     docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml \
+       run --rm --no-deps --entrypoint cat backup /data/.update-before.json
+     ```
+
+   - **Step 1 found the candidate `healthy`, or the message that `prod-image.env could not be
+     written`:** it was live. Do not restore; keep the candidate, whatever its state is now.
+   - **Neither:** compare the databases with steps 1 and 2 of
+     [Markers from 1.0.0 and older](#markers-from-100-and-older). If `dashboard.db` is not
+     usable, run the rollback. If the checkpoint is not usable, do what the table there says.
+     Otherwise look for changes that people saved since the update began. If there are any, or
+     you are not sure, do not restore and keep the candidate. If there are none, run the
+     rollback. The candidate changes rows by itself when it starts. These prove nothing:
+     - `schema_migrations`, and rows of other tables that differ only by what a migration of
+       the new version does;
+     - tables named `luma_…`, `cloudflare_…`, `org_cal_…`, `access_sync_…`, `…_mirror` or
+       `calendar_…` (but `calendar_widget_settings` is what people save), and `audit_log` rows
+       whose three `actor_…` columns are all `None`;
+     - `members_generation` and `drive_export_state`, and rows of the `…_google_account` tables
+       that differ only in `sealed_access` and `expires_at`;
+     - rows missing from `dashboard.db` whose `expires_at` has passed.
+
+     An `audit_log` row with an actor, or a new or changed row in `sessions` or
+     `buildspace_launchpad_sessions`, does show that people used it.
 
 4. **Restore**, only if step 3 says so. The restore discards whatever was saved in the
    candidate since it started, so first copy `/data/dashboard.db` and its `-wal` file
-   somewhere safe. Then, from `server/deploy`, with the values from the marker:
+   somewhere safe, never over an earlier copy. Then, from `server/deploy`, with the values from the marker:
 
    ```sh
    DASHBOARD_IMAGE='<maintenance>' docker compose --env-file .env --env-file prod-image.env \
@@ -600,8 +696,16 @@ the update files could not be removed needs only step 6. Check health first; sto
    interrupted later, even after the checkpoint is gone, step 3 then says not to restore
    again.
 
-5. **Start** the chosen image's services, check health and data, and make sure
-   `prod-image.env` pins that image.
+5. **Start** the chosen image's services. First make `prod-image.env` pin that image
+   (`DASHBOARD_IMAGE=<image>`; if the disk is full, free space before). Then, from
+   `server/deploy`, use `up`, not `start`, which would start the old container whatever the pin says:
+
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --no-deps dashboard backup
+   ```
+
+   Check health, data and the log of the backup service. A candidate that you keep and that
+   does not become healthy needs its cause fixed, not a rollback.
 6. **Finish.** Only after recovery is verified, copy `/data/.update-before.db` and
    `/data/.update-before.json`, those that exist, out of `/data` to a place where you keep
    private data. Do this for every marker: the `maintenance` image can be 1.1.0, whose
@@ -687,7 +791,8 @@ the database with an incomplete copy.
    PY
    ```
 
-   A checkpoint older than the marker is from an earlier update. Treat it as not usable.
+   Only for a marker without `phase`: a checkpoint older than the marker is from an earlier
+   update. Treat it as not usable.
 3. Take the first row that matches:
 
    | What you find | What to do |

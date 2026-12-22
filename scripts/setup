@@ -93,8 +93,8 @@ NO_DOCKER_LOGS = ['--log-driver', 'none']
 
 
 def no_docker_logs(args):
-    """args for `docker run` with Docker's logging turned off, unless the caller chose a log
-    driver explicitly (none does today)."""
+    """args for `docker run` with Docker's logging turned off, unless they choose a log
+    driver themselves, as container()'s do."""
     args = list(args)
     if args[:2] == ['docker', 'run'] and '--log-driver' not in args:
         args[2:2] = NO_DOCKER_LOGS
@@ -121,12 +121,12 @@ def quiet_errors(parser):
     return parser
 
 
-def interactive(args, input=None, stdout=None, log=False):
+def interactive(args, input=None, stdout=None):
     """Run a container with the terminal attached; its output is the user's to read, or,
     with stdout, goes straight to that open file (never through this process). Docker
-    keeps none of it (no_docker_logs) unless the caller passes log=True."""
+    keeps none of it (no_docker_logs)."""
     sys.stdout.flush()
-    return subprocess.run(args if log else no_docker_logs(args), input=input, text=True, stdout=stdout).returncode
+    return subprocess.run(no_docker_logs(args), input=input, text=True, stdout=stdout).returncode
 
 
 def selinux_enforcing():
@@ -240,6 +240,13 @@ def image_pin(deploy, image):
     return pinned, pinned
 
 
+def pinned_image(deploy, missing='No image pin yet (prod-image.env). Run `scripts/setup host --yes` first (docs/deploy/fresh-install.md).'):
+    """The image prod-image.env pins; missing says what to do when there is none yet."""
+    if not (deploy / 'prod-image.env').exists():
+        raise SetupError(missing)
+    return image_pin(deploy, None)[0]
+
+
 def write_pin(deploy, pinned):
     state = deploy / 'prod-image.env'
     if state.exists():
@@ -259,8 +266,7 @@ def mount(source, target, readonly):
     return out.getvalue()
 
 
-def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=None, tty=False, stdout=None, limits=(),
-              log=False):
+def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=None, tty=False, stdout=None, limits=()):
     """Run `dashboard setup <setup_args>` from image. Every phase starts from nothing:
     --cap-drop ALL, read-only root filesystem, no-new-privileges, and only the mounts and
     capabilities the caller names. Secrets reach it only on stdin or as a read-only file
@@ -268,12 +274,7 @@ def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=N
     args = ['docker', 'run', '--rm', '--network', 'bridge' if network else 'none', '--user', user, '--cap-drop', 'ALL']
     for cap in caps:
         args += ['--cap-add', cap]
-    args += ['--security-opt', 'no-new-privileges:true', '--read-only'] + list(limits)
-    if not log:
-        # Docker's logging driver would copy the container's output, terminal included, under
-        # /var/lib/docker or into the journal (NO_DOCKER_LOGS). log=True is the explicit
-        # opt-out; no phase uses it.
-        args += NO_DOCKER_LOGS
+    args += ['--security-opt', 'no-new-privileges:true', '--read-only'] + list(limits) + NO_DOCKER_LOGS
     for source, target, readonly in mounts:
         args += ['--mount', mount(source, target, readonly=readonly)]
     for pair in env:
@@ -283,9 +284,7 @@ def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=N
     elif tty:
         args += ['-i', '-t']
     args += ['--entrypoint', '/app/dashboard', image, 'setup'] + list(setup_args)
-    extra = {'log': True} if log else {}  # args already carry NO_DOCKER_LOGS otherwise
-    if stdout is not None:
-        extra['stdout'] = stdout
+    extra = {} if stdout is None else {'stdout': stdout}
     return interactive(args, input=stdin, **extra)
 
 
@@ -471,25 +470,37 @@ def flag_name(arg):
     return '--' + arg.split('=', 1)[0].lstrip('-')
 
 
+def plain_file(flag, value, unreadable='{}: cannot read {}'):
+    """A file given on the command line, relative to the current directory: it must exist
+    and not be a symbolic link (Docker would mount whatever it points at)."""
+    path = Path(value).absolute()
+    if path.is_symlink():
+        raise SetupError(f'{flag} {path} is a symbolic link; give the file itself')
+    if not path.is_file():
+        raise SetupError(unreadable.format(flag, path) + ': it is not a file')
+    return path
+
+
+def warn_shared(path, name=''):
+    """Warn when users other than its owner can read the secret file at path."""
+    mode = path.stat().st_mode & 0o777
+    if mode & 0o077:
+        print(f'setup: warning: {name}{path} can be read by other users (mode {mode:04o}); chmod 600 it, and delete it '
+              f'when setup is done', file=sys.stderr)
+
+
 def token_file(deploy, flag_value, settings):
     """The Cloudflare API token file, or None. --token-file is relative to the current
-    directory; CLOUDFLARE_SETUP_TOKEN_FILE in .env, to the deploy directory. A symbolic
-    link is refused (Docker would mount whatever it points at), and a file other users
-    can read gets a warning."""
+    directory; CLOUDFLARE_SETUP_TOKEN_FILE in .env, to the deploy directory. A file other
+    users can read gets a warning."""
     if flag_value:
-        path = Path(flag_value).absolute()
+        path = flag_value
     elif settings.get('CLOUDFLARE_SETUP_TOKEN_FILE'):
         path = deploy / settings['CLOUDFLARE_SETUP_TOKEN_FILE']
     else:
         return None
-    if path.is_symlink():
-        raise SetupError(f'the Cloudflare token file {path} is a symbolic link; give the file itself')
-    if not path.is_file():
-        raise SetupError(f'cannot read the Cloudflare token file {path}: it is not a file')
-    mode = path.stat().st_mode & 0o777
-    if mode & 0o077:
-        print(f'setup: warning: the Cloudflare token file {path} can be read by other users (mode {mode:04o}); '
-              f'chmod 600 it, and delete it when setup is done', file=sys.stderr)
+    path = plain_file('the Cloudflare token file', path, 'cannot read {} {}')
+    warn_shared(path, 'the Cloudflare token file ')
     return path
 
 
@@ -550,10 +561,8 @@ def cmd_apply(deploy, opts, rest):
         if flag_name(arg) == '--access-sync-token-file':
             # Only the single-dash spelling gets here; Go would look for the path in the container.
             raise SetupError('write --access-sync-token-file with two dashes, so the file is mounted into the container.')
-    if not (deploy / 'prod-image.env').exists():
-        raise SetupError('No image pin yet (prod-image.env). Run `scripts/setup host --yes` first: it pins the image and '
+    image = pinned_image(deploy, 'No image pin yet (prod-image.env). Run `scripts/setup host --yes` first: it pins the image and '
                          'writes the env files and secret directories the apply writes into (docs/deploy/fresh-install.md).')
-    image, _ = image_pin(deploy, None)
     settings, backup = dotenv(deploy / '.env'), dotenv(deploy / 'backup.env')
     env = [f'{key}={source[key]}' for key, source in (('APP_URL', settings), ('BACKUP_SINK_URL', backup)) if source.get(key)]
     mounts = [(deploy, CONTAINER_DEPLOY, False)]
@@ -580,17 +589,10 @@ FLAG_NAME = re.compile(r'--?[a-z][a-z0-9]*(-[a-z0-9]+)*')
 
 
 def value_file(flag, value):
-    """A value file on this host (a Discord value, or the sync's Cloudflare token): relative to the current directory, not a symbolic
-    link (Docker would mount whatever it points at); one other users can read gets a warning."""
-    path = Path(value).absolute()
-    if path.is_symlink():
-        raise SetupError(f'{flag} {path} is a symbolic link; give the file itself')
-    if not path.is_file():
-        raise SetupError(f'{flag}: cannot read {path}: it is not a file')
-    mode = path.stat().st_mode & 0o777
-    if mode & 0o077:
-        print(f'setup: warning: {path} can be read by other users (mode {mode:04o}); chmod 600 it, and delete it '
-              f'when setup is done', file=sys.stderr)
+    """A value file on this host (a Discord value, or the sync's Cloudflare token); one other
+    users can read gets a warning."""
+    path = plain_file(flag, value)
+    warn_shared(path)
     return path
 
 
@@ -613,10 +615,8 @@ def cmd_discord(deploy, opts, rest):
         raise SetupError(f'discord does not take {what}: Discord values are read from files '
                          '(--client-id-file, --client-secret-file, --bot-token-file) or typed hidden, never given '
                          'as arguments. See `scripts/setup discord -h`.')
-    if not (deploy / 'prod-image.env').exists():
-        raise SetupError('No image pin yet (prod-image.env). Run `scripts/setup host --yes` first: it pins the image and '
+    image = pinned_image(deploy, 'No image pin yet (prod-image.env). Run `scripts/setup host --yes` first: it pins the image and '
                          'writes the env files Discord setup adds to (docs/deploy/fresh-install.md).')
-    image, _ = image_pin(deploy, None)
     connect = opts.step == 'connect'
     files = {name: getattr(opts, name.replace('-', '_') + '_file') for name in DISCORD_FILES}
     if connect and any(files.values()):
@@ -657,17 +657,6 @@ def inside(path, directory):
         return False
 
 
-def plain_file(flag, value):
-    """A file given on the command line, relative to the current directory: it must exist
-    and not be a symbolic link (Docker would mount whatever it points at)."""
-    path = Path(value).absolute()
-    if path.is_symlink():
-        raise SetupError(f'{flag} {path} is a symbolic link; give the file itself')
-    if not path.is_file():
-        raise SetupError(f'{flag}: cannot read {path}: it is not a file')
-    return path
-
-
 def export_paths(deploy, original):
     """What export needs from the host's side, since it runs at /deploy: the deploy
     directory as the host's absolute paths name it, and CLOUDFLARE_SETUP_TOKEN_FILE resolved
@@ -692,9 +681,7 @@ def cmd_export(deploy, opts):
     existing file is never replaced. The passphrase goes from the container straight to
     this terminal's standard error; this launcher never sees it."""
     check(deploy)
-    if not (deploy / 'prod-image.env').exists():
-        raise SetupError('No image pin (prod-image.env): this deploy directory holds no set-up install to export.')
-    image, _ = image_pin(deploy, None)
+    image = pinned_image(deploy, 'No image pin (prod-image.env): this deploy directory holds no set-up install to export.')
     if not opts.to_recipient and not stderr_is_tty():
         raise SetupError('export shows the bundle passphrase once, on the terminal, and standard error is not a terminal. '
                          'Run it in a terminal, or pass --to-recipient age1... (an age public key, such as the offline backup key).')
@@ -795,9 +782,7 @@ def cmd_kit(deploy, opts, rest):
                          'key age-keygen -pq=false prints.')
     if opts.only_list and opts.age_recipient:
         raise SetupError('--only-list writes nothing, so it takes no --age-recipient')
-    if not (deploy / 'prod-image.env').exists():
-        raise SetupError('No image pin yet (prod-image.env). Run `scripts/setup host --yes` first (docs/deploy/fresh-install.md).')
-    image, _ = image_pin(deploy, None)
+    image = pinned_image(deploy)
     writes = not opts.only_list
     go = ['kit', '--deploy-dir', CONTAINER_DEPLOY]
     go += ['--only-list'] if opts.only_list else []
@@ -806,7 +791,7 @@ def cmd_kit(deploy, opts, rest):
     # screen, whose history keeps what is shown (review F-3 of #133).
     go.append('--in-multiplexer=' + ('true' if in_multiplexer() else 'false'))
     return container(image, go, user='0:0', caps=WRITE_CAPS if writes else READ_CAPS, network=False,
-                     mounts=[(deploy, CONTAINER_DEPLOY, not writes)], tty=stdin_is_tty() and stdout_is_tty(), log=False)
+                     mounts=[(deploy, CONTAINER_DEPLOY, not writes)], tty=stdin_is_tty() and stdout_is_tty())
 
 
 def compose_ps(deploy):
@@ -840,9 +825,7 @@ def cmd_verify(deploy, opts):
     Cloudflare token. Its exit code is verify's: 0 all ok, 1 a problem, 3 something could
     not be checked."""
     check(deploy)
-    if not (deploy / 'prod-image.env').exists():
-        raise SetupError('No image pin yet (prod-image.env). Run `scripts/setup host --yes` first (docs/deploy/fresh-install.md).')
-    image, _ = image_pin(deploy, None)
+    image = pinned_image(deploy)
     stdin = json.dumps(compose_ps(deploy))
     return container(image, ['verify', '--deploy-dir', CONTAINER_DEPLOY, '--services-stdin'], user='0:0', caps=READ_CAPS,
                      network=True, mounts=[(deploy, CONTAINER_DEPLOY, True)], stdin=stdin)

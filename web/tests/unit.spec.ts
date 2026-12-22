@@ -17,12 +17,12 @@ import { normalizeHref } from '../src/lib/routes';
 import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../src/lib/records';
 import { sanitizeResults } from '../src/lib/search';
 import { internalPath, internalRoute, safeImageUrl, safeUrl } from '../src/lib/url';
-import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/layout';
+import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/grid/layout';
 import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog';
 import { mergeActivity } from '../src/ui/components/LoadHistory';
 import { blankWhen, endsNextDay, endsOf, splitWhen, startsOf } from '../src/lib/eventWhen';
 import { byDay, cascade, clipSpan, daySlot, dayTime, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
-import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
+import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, repeatText, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
 import { check, draftOf, endDay, meetingBody } from '../src/ui/views/calendar/meeting';
@@ -35,7 +35,7 @@ test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit t
 const O = 'http://localhost:4340';
 
 test('M-012: API failures including oversized MCP bodies match the contract', () => {
-  for (const code of ['bad_request', 'unauthenticated', 'forbidden', 'not_found', 'conflict', 'invalid_transition', 'import_failed', 'internal', 'onboarding_required', 'over_tolerance', 'archived', 'rate_limited', 'not_configured', 'too_large', 'storage_quota', 'org_setup_required', 'org_setup_incomplete', 'team_name_taken', 'design_team_protected', 'team_in_use', 'last_team']) {
+  for (const code of ['bad_request', 'unauthenticated', 'forbidden', 'not_found', 'conflict', 'invalid_transition', 'import_failed', 'internal', 'onboarding_required', 'over_tolerance', 'archived', 'rate_limited', 'not_configured', 'too_large', 'storage_quota', 'org_setup_required', 'org_setup_incomplete', 'team_name_taken', 'team_in_use', 'last_team']) {
     for (const error of [{ code, message: 'Server failure' }, { code, message: 'Server failure', details: {} }]) {
       expect(ApiError.safeParse({ error }).success, code).toBe(true);
     }
@@ -149,7 +149,7 @@ test('URLs: stored links accept http(s) only, like the server (validate.IsURL)',
 });
 
 test('V0.4: V0.3 widget layouts migrate to block sizes in place', () => {
-  const { layout, changed } = migrateLayout([
+  const layout = migrateLayout([
     { id: 'activity', size: 'L' },
     { id: 'kpis', size: 'M' },
     { id: 'my-action', size: 'S' },
@@ -157,7 +157,6 @@ test('V0.4: V0.3 widget layouts migrate to block sizes in place', () => {
     { id: 'kpi-budget', size: '1x1' }, // already produced by kpis: dropped, not duplicated
     { id: 'unknown', size: 'S' },
   ]);
-  expect(changed).toBe(true);
   expect(layout).toEqual([
     { id: 'activity', size: '4x2' },
     { id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'kpi-reflection', size: '1x1' }, { id: 'kpi-budget', size: '1x1' }, { id: 'kpi-pending', size: '1x1' },
@@ -166,8 +165,8 @@ test('V0.4: V0.3 widget layouts migrate to block sizes in place', () => {
     { id: 'unknown', size: '1x1' },
   ]);
   // A saved V0.4 layout passes through untouched; an unsupported size snaps to the nearest.
-  expect(migrateLayout(defaultWidgetLayout)).toEqual({ layout: defaultWidgetLayout, changed: false });
-  expect(migrateLayout([{ id: 'kpi-pending', size: '4x2' }]).layout).toEqual([{ id: 'kpi-pending', size: '2x1' }]);
+  expect(migrateLayout(defaultWidgetLayout)).toEqual(defaultWidgetLayout);
+  expect(migrateLayout([{ id: 'kpi-pending', size: '4x2' }])).toEqual([{ id: 'kpi-pending', size: '2x1' }]);
   expect(nearestSize(['1x1', '2x2'], '2x1')).toBe('1x1');
   expect(nearestSize(['2x2', '4x2'], '4x1')).toBe('2x2');
 });
@@ -686,6 +685,16 @@ test('org calendar: moving a series to another weekday or toggling all day resen
   expect(meetingBody({ ...ub, allDay: true, endDate: ub.date }, until, ub)).toMatchObject({ allDay: true, rrule: 'RRULE:FREQ=WEEKLY;UNTIL=20270601' });
 });
 
+test('org calendar: an event that repeats by added dates only is edited as a series', () => {
+  const added = orgEvent({ startsAt: '2027-04-01T01:00:00Z', endsAt: '2027-04-01T02:00:00Z', seriesStartsAt: '2027-03-11T02:00:00Z', seriesEndsAt: '2027-03-11T03:00:00Z' });
+  const base = draftOf(added, '1', 'internal');
+  expect(base).toMatchObject({ date: '2027-03-10', start: '18:00', repeat: 'none' });
+  expect(repeatText(added.rrule, added.seriesStartsAt)).toBe('Repeats');
+  expect(repeatText(null, null)).toBeNull();
+  expect(meetingBody({ ...base, date: '2027-03-17' }, added, base, true)).toMatchObject({ moveSeriesStart: true });
+  expect(meetingBody({ ...base, mode: 'tentative' }, added, base)).toMatchObject({ rrule: null });
+});
+
 test('org calendar: an edit sends calendarKey only when the meeting moves calendars (#188)', () => {
   const ev = orgEvent({});
   const base = draftOf(ev, '1', 'internal');
@@ -709,8 +718,8 @@ test('org calendar: a deadline starts without guests or reminders and emails add
   expect(base.kind).toBe('deadline');
   expect(base.sendInvites).toBe(false);
   expect(meetingBody({ ...base, date: '2027-03-15' }, due, base)).toEqual({ startsAt: '2027-03-15', endsAt: '2027-03-16', allDay: true, tentativeFrom: null, tentativeTo: null });
-  // On the grid it is a day item with a flag and a "Due" line.
-  expect(orgEntry(due, 'blue', 'Internal Meetings')).toMatchObject({ deadline: true, from: '2027-03-12', to: '2027-03-12', agendaWhen: 'Due · Mar 12' });
+  // On the grid it is a day item with a flag.
+  expect(orgEntry(due, 'blue', 'Internal Meetings')).toMatchObject({ deadline: true, from: '2027-03-12', to: '2027-03-12' });
 });
 
 test('org calendar: the remembered view and the overlap cascade', () => {

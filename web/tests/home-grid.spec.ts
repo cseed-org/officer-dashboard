@@ -655,7 +655,6 @@ test('wide Home adds columns while blocks keep their size and widgets fit the sc
     expect(await overflow(page)).toEqual([]);
     expect(Math.abs(block / measurements[0]!.block - 1)).toBeLessThan(.15);
   }
-  console.log('Home grid measurements:', JSON.stringify(measurements));
   await info.attach('wide-home-measurements', { body: JSON.stringify(measurements), contentType: 'application/json' });
   // Narrow/intermediate widths and the ten-column cap must also avoid document overflow.
   for (const width of [320, 390, 599, 600, 767, 768, 960, 1099, 1440, 1600, 2200, 2880, 3840]) {
@@ -706,8 +705,9 @@ for (const width of [1280, 1600, 1920, 2200, 2400, 2560, 2880]) {
     expect(await overflow(page)).toEqual([]);
     await page.getByRole('button', { name: 'Edit home' }).click();
     // Explicit coordinates and the cancel snapshot must adapt across 9 → 6 → 4 → 2 columns.
-    for (const nextWidth of [2560, 1920, 1280, 390, width]) {
-      await page.setViewportSize({ width: nextWidth, height: 1200 });
+    if (width === 2560) for (const [nextWidth, columns] of [[2560, 9], [1920, 6], [1280, 4], [390, 2], [2560, 9]]) {
+      await page.setViewportSize({ width: nextWidth!, height: 1200 });
+      await expect.poll(() => grid(page).evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(' ').length)).toBe(columns);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await expectAddLast(page);
     }

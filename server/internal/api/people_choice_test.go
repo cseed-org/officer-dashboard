@@ -2,14 +2,8 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"officerdashboard/internal/cfsync"
-	"officerdashboard/internal/cloudflare"
 )
 
 // "Import into that event" is remembered for later imports of that Luma event. These are the
@@ -307,28 +301,11 @@ func TestAnEventHasOneLumaID(t *testing.T) {
 // An officer types a guest's address into a member's record, then takes it out again. The
 // events stay with the member, and the answer says so.
 func TestRemovingAWrongEmailSaysWhatStays(t *testing.T) {
-	uw := "ann@uw.example"
-	p := cloudflare.Person{ID: "m-ann", FirstName: "Ann", LastName: "Lee", UWEmail: &uw, JoinDate: "2026-01-01"}
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var b struct {
-			Params []any  `json:"params"`
-			SQL    string `json:"sql"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&b)
-		if p.PersonalEmail = nil; !strings.Contains(b.SQL, "personal_email=NULL") {
-			email := b.Params[0].(string)
-			p.PersonalEmail = &email
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": []any{map[string]any{"success": true, "results": []any{p}}}})
-	}))
-	defer fake.Close()
-	e := newEnv(t, func(cfg *Config) {
-		client := cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
-		client.BaseURL = fake.URL
-		cfg.Cloudflare = &cfsync.Service{Client: client, DB: cfg.DB}
-	})
+	e := newEnv(t)
 	e.mustOK(e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...))
-	e.member("m-ann", "Ann", "Lee", uw)
+	d1 := newFakeD1(t)
+	d1.exec(`INSERT INTO People(person_id,first_name,last_name,uw_email,join_date,agreed_to_membership_agreement) VALUES('m-ann','Ann','Lee','ann@uw.example','2026-01-01',1)`)
+	connectD1(t, e, d1)
 	edit := func(email any) reply {
 		t.Helper()
 		return e.mustOK(e.do("PATCH", "/api/members/m-ann", map[string]any{"personal_email": email, "auditNote": "fix"}, e.director()))
@@ -422,25 +399,10 @@ func TestAFileThatIsThereAlreadyStillSaysTheChoiceWasSaved(t *testing.T) {
 
 // An officer corrects Ann's email to one that Bob's record still has.
 func TestACorrectedEmailOnAnotherRecordIsNamed(t *testing.T) {
-	uw, wrong := "ann@uw.example", "old@mail.example"
-	p := cloudflare.Person{ID: "m-ann", FirstName: "Ann", LastName: "Lee", UWEmail: &uw, PersonalEmail: &wrong, JoinDate: "2026-01-01"}
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var b struct {
-			Params []any `json:"params"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&b)
-		if email := b.Params[0].(string); strings.Contains(email, "@") {
-			p.PersonalEmail = &email
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": []any{map[string]any{"success": true, "results": []any{p}}}})
-	}))
-	defer fake.Close()
-	e := newEnv(t, func(cfg *Config) {
-		client := cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
-		client.BaseURL = fake.URL
-		cfg.Cloudflare = &cfsync.Service{Client: client, DB: cfg.DB}
-	})
-	e.member("m-ann", "Ann", "Lee", uw)
+	e := newEnv(t)
+	d1 := newFakeD1(t)
+	d1.exec(`INSERT INTO People(person_id,first_name,last_name,uw_email,personal_email,join_date,agreed_to_membership_agreement) VALUES('m-ann','Ann','Lee','ann@uw.example','old@mail.example','2026-01-01',1)`)
+	connectD1(t, e, d1)
 	e.member("m-bob", "Bob", "Ray", "Bob@Mail.example")
 	edit := func(body map[string]any) reply {
 		t.Helper()
@@ -456,5 +418,10 @@ func TestACorrectedEmailOnAnotherRecordIsNamed(t *testing.T) {
 	}
 	if r := edit(map[string]any{"personal_email": "free@mail.example"}); r.at("emailsShared") == nil || len(r.list("emailsShared")) != 0 {
 		t.Errorf("nobody else's: %s", r.Raw)
+	}
+	e.member("m-cy", "Cy", "Ito", "cy@cs.washington.edu")
+	both := edit(map[string]any{"cs_email": "cy@cs.washington.edu", "personal_email": "cy@cs.washington.edu"})
+	if l := both.list("emailsShared"); len(l) != 1 || both.str("emailsShared", 0, "member") != "Cy Ito" {
+		t.Errorf("one address in two fields: %s", both.Raw)
 	}
 }

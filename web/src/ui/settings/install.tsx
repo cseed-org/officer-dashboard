@@ -4,16 +4,15 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { needWords, type Attention } from '../../lib/advancedAttention';
+import { accessSyncState, needWords, type Attention } from '../../lib/advancedAttention';
 import { useApi } from '../../lib/api/useApi';
 import type { AccessSyncStatus, Connection, ConnectionName, ConnectionsResponse, DriveStatus, OrgGoogleStatus, SetupStatus, SetupStep } from '../../lib/contracts';
 import type { CurrentUser } from '../../lib/session';
 import { CountBadge } from '../components/CountBadge';
 import { ErrorState, errorMessage, Loading } from '../components/states';
 import { AllAgentConnections } from '../views/AgentsPanel';
-import { accessSyncState } from '../views/AccessSyncPanel';
 import { BackupScheduleForm } from '../views/BackupScheduleForm';
-import { ConnectionRow } from '../views/ConnectionsPanel';
+import { ConnectionRow, MANAGED } from '../views/ConnectionsPanel';
 import { DrivePanel } from '../views/DrivePanel';
 import { OrgGooglePanel } from '../views/OrgGooglePanel';
 import { CopyLine, PanelHeading, SettingFold, SettingRow } from './parts';
@@ -198,12 +197,12 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
   const duringSetup = me.isOwner && me.orgSetupRequired;
 
   /** One server-managed integration from the install status, at its `#key` address. */
-  const server = (key: string, label: string, purpose: string, source: string, setting: string, command?: string, alwaysDetail = false) => {
+  const server = (key: string, label: string, source: string, setting: string, command = MANAGED[key]!.command, alwaysDetail = false) => {
     const i = integrations.find((x) => x.key === key);
     if (!i) return null;
     // The server's own hint repeats the setting; it is shown only when something is to be done.
     const detail = alwaysDetail || (i.state !== 'configured' && i.state !== 'connected') ? i.detail : undefined;
-    return <Connector id={key} data={key} managed={key} label={label} purpose={purpose} source={source} status={integrationStatus(i)} setting={setting} command={command} detail={detail} />;
+    return <Connector id={key} data={key} managed={key} label={label} purpose={MANAGED[key]!.purpose} source={source} status={integrationStatus(i)} setting={setting} command={command} detail={detail} />;
   };
   const keys = (names: ConnectionName[]) => <HeldKeys names={names} held={held} isOwner={me.isOwner} integrations={integrations} />;
 
@@ -222,15 +221,15 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
           <PanelHeading id="discord-connectors">Discord</PanelHeading>
           <div class="folds" data-connector-group="discord">
             {keys(['discord-bot', 'discord-webhook'])}
-            {server('discord-login', 'Discord login', 'Officers sign in with their Discord account.', 'Discord OAuth application',
-              'dashboard.env: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET_FILE', 'scripts/setup discord --yes')}
-            {server('bootstrap-owner', 'Bootstrap owner', 'The Discord account that became the first owner of this dashboard.', 'A Discord account ID',
-              'dashboard.env: BOOTSTRAP_OWNER_DISCORD_ID, BOOTSTRAP_OWNER_NAME', 'scripts/setup discord connect')}
+            {server('discord-login', 'Discord login', 'Discord OAuth application',
+              'dashboard.env: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET_FILE')}
+            {server('bootstrap-owner', 'Bootstrap owner', 'A Discord account ID',
+              'dashboard.env: BOOTSTRAP_OWNER_DISCORD_ID, BOOTSTRAP_OWNER_NAME')}
           </div>
           <PanelHeading id="google-connectors">Google</PanelHeading>
           <div class="folds" data-connector-group="google">
             {keys(['google-oauth', 'google-service-account'])}
-            {server('sealing-key', 'Token sealing key', 'Protects the stored Google sign-ins of connected accounts.', 'A secret on the server',
+            {server('sealing-key', 'Token sealing key', 'A secret on the server',
               'Server secret file, written by scripts/setup host', 'scripts/setup host --yes')}
           </div>
           <p class="snote">
@@ -238,9 +237,9 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
           </p>
           <PanelHeading id="cloudflare-connectors">Cloudflare</PanelHeading>
           <div class="folds" data-connector-group="cloudflare">
-            {server('cloudflare', 'Cloudflare API token', 'Reads the membership mirror and the analytics widgets from Cloudflare.', 'Cloudflare API',
+            {server('cloudflare', 'Cloudflare API token', 'Cloudflare API',
               'dashboard.env: CLOUDFLARE_API_TOKEN_FILE, CLOUDFLARE_ACCOUNT_ID and the resource IDs', 'scripts/setup apply', true)}
-            {server('d1-backups', 'D1 backups', 'Encrypted copies of the database, made by the backup service.', 'Cloudflare D1, through the backup container',
+            {server('d1-backups', 'D1 backups', 'Cloudflare D1, through the backup container',
               'backup.env (the backup container)')}
             {syncStep && (
               <Connector id="cloudflare-access-sync" data="access-sync" label="Access sign-in sync" purpose="Keeps the Cloudflare Access sign-in group in step with officers’ sign-in emails." source="Cloudflare Access group"
@@ -259,7 +258,7 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
             <>
               <PanelHeading id="email-connectors">Email</PanelHeading>
               <div class="folds" data-connector-group="email">
-                {server('smtp', 'SMTP email', 'Sends .ics calendar invitations and Launchpad invitations by email.', 'Your mail server (SMTP)',
+                {server('smtp', 'SMTP email', 'Your mail server (SMTP)',
                   'dashboard.env: SMTP_HOST, SMTP_FROM, SMTP_USERNAME_FILE, SMTP_PASSWORD_FILE')}
               </div>
             </>

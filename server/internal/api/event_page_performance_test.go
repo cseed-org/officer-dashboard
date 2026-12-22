@@ -8,6 +8,7 @@ import (
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/store"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -45,19 +46,22 @@ func TestEventSQLPageParityAcrossOffsetsAndDST(t *testing.T) {
 	ctx := context.Background()
 	who := e.officer()
 	q := e.db.Read()
-	for i := 0; i < 151; i++ {
-		start := fmt.Sprintf("2026-11-%02dT%02d:15:00-08:00", 1+i%25, i%24)
-		location := "Seattle"
-		name := fmt.Sprintf("History %d", i)
-		if i%3 == 0 {
-			start = fmt.Sprintf("2026-11-%02dT%02d:15:00Z", 1+i%25, i%24)
-			location = "東京"
+	if err := e.db.Write(ctx, func(q *store.Queries) error {
+		for i := 0; i < 151; i++ {
+			start := fmt.Sprintf("2026-11-%02dT%02d:15:00-08:00", 1+i%25, i%24)
+			location := "Seattle"
+			name := fmt.Sprintf("History %d", i)
+			if i%3 == 0 {
+				start = fmt.Sprintf("2026-11-%02dT%02d:15:00Z", 1+i%25, i%24)
+				location = "東京"
+			}
+			if err := q.InsertEvent(ctx, store.Event{ID: fmt.Sprintf("perf-event-%03d", i), Name: name, StartsAt: start, Location: &location}); err != nil {
+				return err
+			}
 		}
-		if err := e.db.Write(ctx, func(q *store.Queries) error {
-			return q.InsertEvent(ctx, store.Event{ID: fmt.Sprintf("perf-event-%03d", i), Name: name, StartsAt: start, Location: &location})
-		}); err != nil {
-			t.Fatal(err)
-		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	all, err := q.Events(ctx)
 	if err != nil {
@@ -116,4 +120,28 @@ func TestEventSQLPageParityAcrossOffsetsAndDST(t *testing.T) {
 			t.Fatalf("%+v\ngot %v\nwant %v", tc, gotIDs, wantIDs)
 		}
 	}
+}
+
+// paginate is the reference for the paging in SQL: it sorts descending by key, applies the
+// cursor and the limit. The cursor is the key of the last item of the previous page.
+func paginate[T any](items []T, key func(T) string, cursor string, limit int) page[T] {
+	sorted := append([]T(nil), items...)
+	sort.SliceStable(sorted, func(i, j int) bool { return key(sorted[i]) > key(sorted[j]) })
+	if cursor != "" {
+		kept := sorted[:0:0]
+		for _, it := range sorted {
+			if key(it) < cursor {
+				kept = append(kept, it)
+			}
+		}
+		sorted = kept
+	}
+	p := page[T]{Items: []T{}}
+	if len(sorted) > limit {
+		last := key(sorted[limit-1])
+		p.NextCursor = &last
+		sorted = sorted[:limit]
+	}
+	p.Items = append(p.Items, sorted...)
+	return p
 }

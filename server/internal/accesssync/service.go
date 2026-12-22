@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -38,7 +39,7 @@ type Service struct {
 
 	runMu sync.Mutex // held for a whole pass
 	kick  chan struct{}
-	// unmanagedSeen are the unmanaged emails already reported (newUnmanaged).
+	// unmanagedSeen are the unmanaged emails already reported (newUnmanaged; runMu).
 	unmanagedSeen map[string]bool
 	// aborts counts passes in a row that found the group changed just before the write (runMu).
 	aborts int
@@ -281,7 +282,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 
 	// Bookkeeping that needs no Cloudflare write, plus the held plan.
 	newMissing, quickRemovals := 0, 0
-	newUnmanaged := s.newUnmanaged(plan)
+	newUnmanaged, unmanaged := s.newUnmanaged(plan)
 	err = s.DB.Write(ctx, func(w *store.Queries) error {
 		if err := s.step("bookkeeping"); err != nil { // inside the write transaction
 			return err
@@ -375,8 +376,9 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	if err != nil {
 		return gen, false, err
 	}
+	s.unmanagedSeen = unmanaged // only now that their audit rows are saved
 	if len(newUnmanaged) > 0 {
-		s.alert(ctx, "access-sync-unmanaged", itoa(len(newUnmanaged))+" email(s) in the Cloudflare Access group aren't the dashboard's, so it won't remove them. Remove them in Cloudflare by hand if they no longer belong.")
+		s.alert(ctx, "access-sync-unmanaged", strconv.Itoa(len(newUnmanaged))+" email(s) in the Cloudflare Access group aren't the dashboard's, so it won't remove them. Remove them in Cloudflare by hand if they no longer belong.")
 	}
 	s.alertQuick(ctx, quickRemovals)
 	if newMissing > 0 {
@@ -402,8 +404,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	// Write: intents first, committed, so a crash after the PUT can't lose who is ours.
 	rules := g.Change(add, remove)
 	expected := g.FingerprintWith(rules)
-	err = s.writeIntents(ctx, in, plan, add, remove, expected, lifted, nowMs)
-	if err != nil {
+	if err := s.writeIntents(ctx, in, plan, add, remove, expected, lifted, nowMs); err != nil {
 		return gen, false, err
 	}
 	if err := s.step("intents"); err != nil {
@@ -537,18 +538,16 @@ func (s *Service) removed(ctx context.Context, w *store.Queries, email string, m
 
 func (s *Service) alertQuick(ctx context.Context, n int) {
 	if n > 0 {
-		s.alert(ctx, "access-sync-quick-removal", itoa(n)+" email(s) were removed from the Cloudflare Access group within 10 minutes of being added. Check the audit log for who set them.")
+		s.alert(ctx, "access-sync-quick-removal", strconv.Itoa(n)+" email(s) were removed from the Cloudflare Access group within 10 minutes of being added. Check the audit log for who set them.")
 	}
 }
 
 // newUnmanaged returns the emails in the group the dashboard doesn't manage that this
-// process hasn't reported yet, once the sync is running (F-1). The set is remembered so each
+// process hasn't reported yet, once the sync is running (F-1), and the set to remember so each
 // is alerted and audited once; a restart reports what is still there once more.
-func (s *Service) newUnmanaged(plan *Plan) []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) newUnmanaged(plan *Plan) ([]string, map[string]bool) {
 	if plan.Preview {
-		return nil
+		return nil, s.unmanagedSeen
 	}
 	cur := map[string]bool{}
 	out := []string{}
@@ -558,8 +557,7 @@ func (s *Service) newUnmanaged(plan *Plan) []string {
 			out = append(out, e)
 		}
 	}
-	s.unmanagedSeen = cur
-	return out
+	return out, cur
 }
 
 // boundApproval is the approval only while it names the plan that is held now: an
@@ -627,28 +625,15 @@ func (s *Service) saveHeld(ctx context.Context, w *store.Queries, st store.Acces
 	return w.PatchAccessSyncState(ctx, patch)
 }
 
-// HeldPlan is what access_sync_state.held_plan stores.
-type HeldPlan struct {
-	Plan  *Plan  `json:"plan"`
-	Holds []Hold `json:"holds"`
-}
-
-// HeldFingerprint reads the fingerprint of a stored held plan ("" for none).
-func HeldFingerprint(raw *string) string {
-	if raw == nil {
-		return ""
-	}
-	var h HeldPlan
-	if json.Unmarshal([]byte(*raw), &h) != nil || h.Plan == nil {
-		return ""
-	}
-	return h.Plan.Fingerprint
-}
-
 func (s *Service) audit(ctx context.Context, w *store.Queries, action, entity string, after any, now int64) error {
+	return s.auditBy(ctx, w, nil, action, entity, after, now)
+}
+
+// auditBy audits what a person did; actor is their user id, nil for the sync itself.
+func (s *Service) auditBy(ctx context.Context, w *store.Queries, actor *string, action, entity string, after any, now int64) error {
 	raw, _ := json.Marshal(after)
 	body := string(raw)
-	return w.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), Action: action, EntityType: "access_sync", EntityID: &entity, AfterJSON: &body, CreatedAt: store.Ms(now)})
+	return w.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: action, EntityType: "access_sync", EntityID: &entity, AfterJSON: &body, CreatedAt: store.Ms(now)})
 }
 
 // backoffFor is 1 minute, 5, 15, then hourly (plan §6).
@@ -714,7 +699,7 @@ func (s *Service) failed(ctx context.Context, op string, err error) error {
 		}
 	}
 	if failures >= 3 {
-		s.alert(ctx, "access-sync-failing", "The Cloudflare access sync has failed "+itoa(failures)+" times in a row. Changes are saved and go through when it recovers.")
+		s.alert(ctx, "access-sync-failing", "The Cloudflare access sync has failed "+strconv.Itoa(failures)+" times in a row. Changes are saved and go through when it recovers.")
 	}
 	s.mu.Lock()
 	s.retryAt = now.Add(wait)

@@ -46,7 +46,7 @@ func scanInvite(s interface{ Scan(...any) error }) (*Invite, error) {
 }
 
 const inviteTeamsQuery = `SELECT m.invite_id, m.subteam_id FROM invite_subteams m JOIN subteams t ON t.id = m.subteam_id`
-const inviteTeamsOrder = ` ORDER BY t.name COLLATE NOCASE, t.id`
+const teamsOrder = ` ORDER BY t.name COLLATE NOCASE, t.id`
 
 // oneInvite scans a single invite and reads its teams.
 func (q *Queries) oneInvite(ctx context.Context, row *sql.Row) (*Invite, error) {
@@ -54,7 +54,7 @@ func (q *Queries) oneInvite(ctx context.Context, row *sql.Row) (*Invite, error) 
 	if err != nil {
 		return nil, notFound(err)
 	}
-	sets, err := q.teamSets(ctx, inviteTeamsQuery+` WHERE m.invite_id = ?`+inviteTeamsOrder, i.ID)
+	sets, err := q.teamSets(ctx, inviteTeamsQuery+` WHERE m.invite_id = ?`+teamsOrder, i.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -66,15 +66,7 @@ func (q *Queries) oneInvite(ctx context.Context, row *sql.Row) (*Invite, error) 
 
 // setInviteSubteams replaces an invite's teams with ids.
 func (q *Queries) setInviteSubteams(ctx context.Context, inviteID string, ids []string) error {
-	if err := q.Exec(ctx, `DELETE FROM invite_subteams WHERE invite_id=?`, inviteID); err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err := q.Exec(ctx, `INSERT OR IGNORE INTO invite_subteams(invite_id,subteam_id) VALUES(?,?)`, inviteID, id); err != nil {
-			return err
-		}
-	}
-	return nil
+	return q.replaceTeams(ctx, "invite_subteams", "invite_id", inviteID, ids)
 }
 
 func msPtr(m *Ms) *int64 {
@@ -128,23 +120,18 @@ func (q *Queries) InviteForUser(ctx context.Context, userID string) (*Invite, er
 
 // Invites lists the newest invites first.
 func (q *Queries) Invites(ctx context.Context, limit int) ([]Invite, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+inviteCols+` FROM invites ORDER BY created_at DESC, id LIMIT ?`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []Invite{}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT `+inviteCols+` FROM invites ORDER BY created_at DESC, id LIMIT ?`, limit)).each(func(rows *sql.Rows) error {
 		i, err := scanInvite(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *i)
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	sets, err := q.teamSets(ctx, inviteTeamsQuery+inviteTeamsOrder)
+	sets, err := q.teamSets(ctx, inviteTeamsQuery+teamsOrder)
 	if err != nil {
 		return nil, err
 	}
@@ -186,9 +173,7 @@ func oneRow(res sql.Result, err error) error {
 }
 
 func (q *Queries) SubteamExists(ctx context.Context, id string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM subteams WHERE id=?`, id).Scan(&n)
-	return n > 0, err
+	return q.exists(ctx, `subteams WHERE id=?`, id)
 }
 
 // UpdateInviteDetails changes the name and teams of an invite that hasn't finished

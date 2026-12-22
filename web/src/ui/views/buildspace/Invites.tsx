@@ -10,6 +10,7 @@ import { useMemo, useState } from "preact/hooks";
 import type { BuildspaceData, LaunchpadAccount } from "../../../lib/contracts";
 import { api } from "../../../lib/api/client";
 import type { ResponseOf } from "../../../lib/api/client";
+import { copyText } from "../../../lib/clipboard";
 import { Drawer } from "../../components/Drawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
 import { DataTable, type Column } from "../../components/kit";
@@ -19,7 +20,6 @@ import { Toolbar, ToolbarSearch } from "../../components/Toolbar";
 import {
   ACCOUNT_HUE,
   accountLabel,
-  copyText,
   INVITE_STATE_LABEL,
   msDate,
   parseInvites,
@@ -85,11 +85,10 @@ export function InvitesPanel({
     try {
       const res = await api("launchpadAccountResend", { params: { id: a.id } });
       reload();
-      if (res.link) {
-        addLinks({ [a.id]: res.link.url });
-        const ok = await copyText(res.link.url);
-        setNotice(`New invite link for ${a.email}${ok ? " copied to your clipboard" : ""}. The old link no longer works.`);
-      } else setNotice(`A new invite email is on its way to ${a.email}. The old link no longer works.`);
+      const { url } = res.link!;
+      addLinks({ [a.id]: url });
+      const ok = await copyText(url);
+      setNotice(`New invite link for ${a.email}${ok ? " copied to your clipboard" : ""}.${res.emailConfigured ? " It is being emailed too." : ""} The old link no longer works.`);
     } catch (e) {
       setError(errorMessage(e));
     }

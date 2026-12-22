@@ -29,10 +29,11 @@ type Google struct {
 	HTTP                                  *http.Client
 }
 
-// NewGoogle configures the Google OAuth client (GOOGLE_OAUTH_CLIENT_ID / _SECRET).
-func NewGoogle(clientID, secret, redirect string) *Google {
+// NewGoogle configures the Google OAuth client (GOOGLE_OAUTH_CLIENT_ID / _SECRET). A consent
+// sets its own RedirectURL.
+func NewGoogle(clientID, secret string) *Google {
 	return &Google{
-		ClientID: clientID, ClientSecret: secret, RedirectURL: redirect,
+		ClientID: clientID, ClientSecret: secret,
 		AuthURL:   "https://accounts.google.com/o/oauth2/v2/auth",
 		TokenURL:  "https://oauth2.googleapis.com/token",
 		APIBase:   "https://www.googleapis.com/calendar/v3",
@@ -106,7 +107,7 @@ func (g *Google) Refresh(ctx context.Context, refreshToken string) (*Token, erro
 	return g.token(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}})
 }
 
-// Revoke withdraws a grant. Disconnects call it best effort, once; the
+// Revoke withdraws a grant. Disconnecting or replacing an account calls it best effort, once; the
 // personal-sync retire job retries until it succeeds. A token Google no longer knows
 // (400 invalid_token) is already revoked, so it counts as success.
 func (g *Google) Revoke(ctx context.Context, token string) error {

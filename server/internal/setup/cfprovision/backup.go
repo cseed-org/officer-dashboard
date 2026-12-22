@@ -183,7 +183,6 @@ func (e *Engine) createD1(ctx context.Context, s Step) (string, error) {
 	if r.UUID == "" {
 		return "", &ShapeError{Step: s.Title, Missing: "the database uuid", Recovery: "Run setup again: it finds the database by its name"}
 	}
-	e.created["d1:"+r.UUID] = true
 	return r.UUID, e.verify(ctx, s, r.UUID)
 }
 
@@ -483,32 +482,16 @@ func (e *Engine) workerDomain(ctx context.Context, s Step) (string, error) {
 	return r.ID, e.verify(ctx, s, r.ID)
 }
 
-// backupCounts reads what the Free-plan limits cap, before any write: every D1 database
-// in the account (GET /accounts/{account_id}/d1/database,
-// https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/list/)
-// and every Worker (GET /accounts/{account_id}/workers/scripts,
-// https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/list/).
-func (e *Engine) backupCounts(ctx context.Context, f *Facts, actions []plan.Action) {
-	by := map[string]plan.Kind{}
-	for _, a := range actions {
-		by[a.ID] = a.Kind
+// d1Count counts every D1 database in the account, which the Free plan caps, before any
+// write: GET /accounts/{account_id}/d1/database
+// https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/list/
+func (e *Engine) d1Count(ctx context.Context, f *Facts) {
+	type db struct{ UUID string }
+	all, err := cfapi.ListAll[db](ctx, e.read, e.accountPath("/d1/database"), nil)
+	if err != nil {
+		f.D1CountUnknown = err.Error()
 	}
-	if by["d1"] == plan.Create {
-		type db struct{ UUID string }
-		all, err := cfapi.ListAll[db](ctx, e.read, e.accountPath("/d1/database"), nil)
-		if err != nil {
-			f.D1CountUnknown = err.Error()
-		}
-		f.D1Count = len(all)
-	}
-	if by["worker"] == plan.Create {
-		type script struct{ ID string }
-		all, err := cfapi.ListAll[script](ctx, e.read, e.accountPath("/workers/scripts"), nil)
-		if err != nil {
-			f.ScriptCountUnknown = err.Error()
-		}
-		f.ScriptCount = len(all)
-	}
+	f.D1Count = len(all)
 }
 
 // bearerFacts reads the host's backup bearer: whether it is there and fit to upload.

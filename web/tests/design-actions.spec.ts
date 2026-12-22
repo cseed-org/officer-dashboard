@@ -1,16 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { create, lane, remove } from './design-helpers';
+import { create, lane, remove, showLane, stage } from './design-helpers';
+import { shotsDir } from './shots';
 import { openFilters, overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors, devSignIn, ownerLoginAvailable } from './helpers';
 
 async function login(page: Page, account: string) {
   test.skip(account === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
   await devSignIn(page, account === 'owner' ? { as: 'owner' } : { user: account }, '/design');
   await settle(page);
-}
-/** On phones only the chosen lane shows: open its tab first. */
-async function showLane(page: Page, l: 'todo' | 'doing' | 'review' | 'done') {
-  const tab = page.locator(`.board-tab[data-lane="${l}"]`);
-  if (await tab.isVisible()) await tab.click();
 }
 
 for (const account of ['owner', 'user-riley']) {
@@ -83,7 +79,7 @@ for (const account of ['owner', 'user-riley']) {
         await card.dragTo(lane(page, 'todo'), { targetPosition: { x: 60, y: 25 } });
         expect((await nativeMove).ok()).toBe(true);
         // Dropping in To do from later work sets Accepted.
-        await expect.poll(async () => (await (await page.request.get(`/api/design-requests/${id}`)).json()).request.stage).toBe('accepted');
+        await expect.poll(() => stage(page, id)).toBe('accepted');
       }
     } finally {
       const path = `/api/design-requests/${id}`;
@@ -108,8 +104,10 @@ test('a failed optimistic move rolls back with a visible error', async ({ page }
   await remove(page, id);
 });
 
+// The theme changes no behaviour: one per account, both on every size. SHOTS runs every pair.
+const shots = shotsDir('design-actions');
 for (const theme of THEMES) {
-  for (const who of ['owner', 'user-director', 'user-ava', 'user-riley', 'user-priya']) {
+  for (const who of ['owner', 'user-director', 'user-ava', 'user-riley', 'user-priya'].filter((w) => shots || (theme === 'dark') === ['user-director', 'user-riley'].includes(w))) {
     test(`design flows ${who} ${theme}`, async ({ page }, info) => {
       const errors = watchErrors(page);
       await useTheme(page, theme);
@@ -122,7 +120,7 @@ for (const theme of THEMES) {
       expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1);
       await form.getByLabel('Title', { exact: true }).fill(title);
       await form.getByLabel('Brief', { exact: true }).fill('Include date, place and RSVP.');
-      await page.screenshot({ path: `test-results/design-form-${who}-${info.project.name}-${theme}.png`, fullPage: true });
+      if (shots) await page.screenshot({ path: `${shots}/form-${who}-${info.project.name}-${theme}.png`, fullPage: true });
       await form.getByRole('button', { name: 'Send request' }).click();
       const detail = page.locator('[data-design-detail]');
       await expect(detail).toBeVisible();
@@ -174,7 +172,7 @@ for (const theme of THEMES) {
         await actions.getByRole('button', { name: 'Update request' }).click();
         await expect(detail).toHaveAttribute('data-stage', 'new');
       }
-      await page.screenshot({ path: `test-results/design-detail-${who}-${info.project.name}-${theme}.png`, fullPage: true });
+      if (shots) await page.screenshot({ path: `${shots}/detail-${who}-${info.project.name}-${theme}.png`, fullPage: true });
       page.once('dialog', d => d.accept());
       await detail.getByRole('button', { name: 'Withdraw request' }).click();
       await expect(detail).toHaveCount(0);
@@ -214,7 +212,7 @@ for (const theme of THEMES) {
       for (const view of ['board', 'list', 'mine']) {
         await page.locator(`[data-view="${view}"]`).click();
         expect(await overflow(page)).toEqual([]);
-        await page.screenshot({ path: `test-results/design-${view}-${who}-${info.project.name}-${theme}.png`, fullPage: true });
+        if (shots) await page.screenshot({ path: `${shots}/${view}-${who}-${info.project.name}-${theme}.png`, fullPage: true });
       }
       expect(errors).toEqual([]);
     });

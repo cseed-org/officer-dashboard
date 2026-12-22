@@ -58,9 +58,12 @@ const SCRIPT = `(function(){function safe(r){if(!r||r.charAt(0)!=='/'||r.charAt(
 </AppLayout>
 
 <script>
+  import { forgetDrafts } from '../lib/drafts';
   import { markGreetingSignedOut } from '../ui/views/home/browserGreeting';
   document.querySelector<HTMLFormElement>('[data-invite-signed-in] form')?.addEventListener('submit', (event) => {
     const id = (event.currentTarget as HTMLFormElement).dataset.greetingUserId;
-    if (id) markGreetingSignedOut(id);
+    if (!id) return;
+    markGreetingSignedOut(id);
+    forgetDrafts(id);
   });
 </script>

@@ -15,10 +15,9 @@ import (
 // for byte; a write replaces only the value of its "include" key and sends every other byte
 // back unchanged, so fields and rule types this code has never heard of survive.
 type Group struct {
-	Raw       []byte
-	ID        string
-	Name      string
-	UpdatedAt string
+	Raw  []byte
+	ID   string
+	Name string
 	// Include is the include array, each rule as received.
 	Include []Rule
 	// fields maps each top-level key to its raw value; span is the include value's byte range.
@@ -86,7 +85,6 @@ func ParseGroup(raw []byte) (*Group, error) {
 	}
 	_ = json.Unmarshal(g.fields["id"], &g.ID)
 	_ = json.Unmarshal(g.fields["name"], &g.Name)
-	_ = json.Unmarshal(g.fields["updated_at"], &g.UpdatedAt)
 	return g, nil
 }
 

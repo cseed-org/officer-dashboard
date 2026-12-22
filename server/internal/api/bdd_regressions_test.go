@@ -12,7 +12,7 @@ func TestInviteeSubteamMoveSurvivesSetupSave(t *testing.T) {
 	e, alex, _ := newInvitee(t, nil)
 	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
 	id := e.mustOK(e.get("/api/me", alex)).str("user", "id")
-	e.mustOK(e.do("PATCH", "/api/officers/"+id, map[string]any{"subteamId": "team-design"}, e.as("user-leadership")))
+	e.mustOK(e.do("PATCH", "/api/officers/"+id, map[string]any{"subteamIds": []string{"team-design"}}, e.as("user-leadership")))
 	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
 	if got := e.mustOK(e.get("/api/me", alex)).str("onboarding", "subteams", 0, "id"); got != "team-design" {
 		t.Fatalf("subteam after setup save = %q, want team-design", got)
@@ -22,7 +22,7 @@ func TestInviteeSubteamMoveSurvivesSetupSave(t *testing.T) {
 // An expired invite no longer blocks adding the same Discord account from Access.
 func TestAdminCreateReplacesExpiredInvite(t *testing.T) {
 	e := newEnv(t)
-	body := map[string]any{"name": "Kim", "discordId": "100000000000000888", "accessEmail": "kim@signin.example", "subteamId": "team-events"}
+	body := map[string]any{"name": "Kim", "discordId": "100000000000000888", "schoolEmail": "kim@signin.example", "subteamIds": []string{"team-events"}}
 	e.mustOK(e.post("/api/invites", body, e.director()))
 	expectStatus(t, "pending invite", e.post("/api/admin/users", body, e.director()), 409)
 	if _, err := e.db.W.Exec(`UPDATE invites SET expires_at=1 WHERE discord_id='100000000000000888'`); err != nil {
@@ -154,4 +154,14 @@ func TestDeletingAnAssignedMentorExplainsWhy(t *testing.T) {
 	if !strings.Contains(r.str("error", "message"), "Buildspace") {
 		t.Fatalf("message %s", r.Raw)
 	}
+	e.exec(`DELETE FROM buildspace_launchpad_mentors WHERE contact_id='bs-mentor-maya'`)
+	r = e.do("DELETE", "/api/contacts/bs-mentor-maya", nil, e.officer())
+	expectStatus(t, "mentor with check-ins", r, 409)
+	if !strings.Contains(r.str("error", "message"), "check-ins") {
+		t.Fatalf("message %s", r.Raw)
+	}
+	// Only this contact's check-ins are read: a row that cannot be read stands in for the history.
+	e.exec(`INSERT INTO buildspace_launchpad_activity(id,project_id,person_id,kind,date,body,status,source,created_at) SELECT 'unreadable',project_id,id,'absence','2026-01-01','x','resolved','manual','x' FROM buildspace_launchpad_people WHERE id='bs-person-13'`)
+	id := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "type": "speaker"}, e.officer())).str("contact", "id")
+	expectStatus(t, "contact without check-ins", e.do("DELETE", "/api/contacts/"+id, nil, e.officer()), 200)
 }

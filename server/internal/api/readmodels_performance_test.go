@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,7 +40,11 @@ func TestJobDetailsConstantQueriesAndParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &Ctx{S: e.srv, R: httptest.NewRequest("GET", "http://localhost:8090", nil)}
-	// Existing seed covers receipts, approvals, posted entries and held settlements.
+	// The seed gives req-0002 an approval and two posted entries; add two receipts, a draft entry and a hold.
+	e.exec(`INSERT INTO attachments(id,request_id,kind,filename,mime_type,size_bytes,storage,storage_key,uploaded_by) VALUES('known-receipt','req-0002','receipt','kits.pdf','application/pdf',9,'local','known','user-ava')`)
+	e.exec(`INSERT INTO attachments(id,request_id,kind,filename,mime_type,size_bytes,storage,storage_key,uploaded_by,created_at) VALUES('earlier-receipt','req-0002','receipt','snacks.pdf','application/pdf',9,'local','earlier','user-ava',1)`)
+	e.exec(`INSERT INTO journal_entries(id,entry_date,memo,status,source,purchase_request_id) VALUES('je-draft','2026-10-20','Not posted','draft','manual','req-0002')`)
+	e.exec(`UPDATE fulfillment_jobs SET status='held', last_error='Over the estimate', result_json='{"actualTotalCents":30000}' WHERE request_id='req-0002'`)
 	requests, err := q.AllRequests(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -48,11 +53,22 @@ func TestJobDetailsConstantQueriesAndParity(t *testing.T) {
 	for _, r := range requests {
 		jobs = append(jobs, store.Job{ID: r.ID, RequestID: r.ID, Status: "held"})
 	}
-	got, err := c.jobViews(cat, q, jobs, "")
+	got, err := c.jobViews(cat, q, jobs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i, j := range jobs {
+		r := got[i].Request
+		if j.RequestID != "req-0002" {
+			if len(r.Attachments) != 0 || r.SettlementHold != nil {
+				t.Errorf("%s shows another request's receipt or hold: %+v", j.ID, r)
+			}
+		} else if len(r.Approvals) != 1 || r.Approvals[0].ID != "req-0002-decision" || r.Approvals[0].Decision != "approved" || r.Approvals[0].Director.ID != "user-director" ||
+			len(r.Attachments) != 2 || r.Attachments[0].ID != "earlier-receipt" || r.Attachments[1].ID != "known-receipt" || r.Attachments[1].Filename != "kits.pdf" || r.Attachments[1].UploadedBy.ID != "user-ava" ||
+			!reflect.DeepEqual(r.JournalEntryIDs, []string{"je-0007", "je-0009"}) ||
+			r.SettlementHold == nil || r.SettlementHold.AttemptedCents != 30000 || r.SettlementHold.ApprovedCents != 18640 || r.SettlementHold.Reason != "Over the estimate" {
+			t.Errorf("req-0002: %+v", r)
+		}
 		want, err := c.jobView(cat, q, &j)
 		if err != nil {
 			t.Fatal(err)
@@ -74,7 +90,11 @@ func TestJobDetailsConstantQueriesAndParity(t *testing.T) {
 			if _, err := q.InsertRequest(ctx, r, 2027); err != nil {
 				return err
 			}
-			jobs = append(jobs, store.Job{ID: r.ID, RequestID: r.ID, Status: "queued"})
+			j := store.Job{ID: r.ID, RequestID: r.ID, Status: "queued"}
+			if err := q.InsertJob(ctx, j); err != nil {
+				return err
+			}
+			jobs = append(jobs, j)
 		}
 		return nil
 	}); err != nil {
@@ -83,13 +103,21 @@ func TestJobDetailsConstantQueriesAndParity(t *testing.T) {
 	jobs = jobs[len(jobs)-200:]
 	for _, n := range []int{1, 50, 200} {
 		counted := &countQueries{Q: e.db.R}
-		out, err := c.jobViews(cat, store.On(counted), jobs[:n], "user-director")
+		out, err := c.jobViews(cat, store.On(counted), jobs[:n])
 		if err != nil || len(out) != n || counted.calls != 5 {
 			t.Fatalf("n=%d calls=%d rows=%d err=%v", n, counted.calls, len(out), err)
 		}
-		own, err := c.jobViews(cat, q, jobs[:n], "user-priya")
-		if err != nil || len(own) != 0 {
-			t.Fatalf("creator filter: %d %v", len(own), err)
+	}
+	for creator, want := range map[string]int{"user-director": 200, "user-priya": 0} {
+		queued, err := q.JobsByStatus(ctx, "queued", creator)
+		n := 0
+		for _, j := range queued {
+			if strings.HasPrefix(j.RequestID, "perf-request-") {
+				n++
+			}
+		}
+		if err != nil || n != want {
+			t.Fatalf("creator filter: %s is offered %d of Priya's jobs, want %d (%v)", creator, n, want, err)
 		}
 	}
 }

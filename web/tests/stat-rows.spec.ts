@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { devLogin, devSignIn, settle, watchErrors } from './helpers';
+import { draftRequest, removeRequest } from './request-helpers';
 
 // V0.9: Buildspace + Launchpad, Events, Design and Finance requests share one layout: a StatRow of
 // summary tiles on top, the list underneath.
@@ -100,12 +101,7 @@ test('Finance: a failed budget summary says unavailable and retries instead of s
 
 test('Finance: the budget tile refetches after a request in the drawer changes', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const lookups = await (await page.request.get('/api/lookups')).json();
-  const res = await page.request.post('/api/requests', {
-    data: { type: 'club_purchase', title: `stat-e2e ${Date.now()}`, vendor: 'E2E', quantity: 1, unitCostCents: 500, taxShipCents: 0, expenseAccountId: lookups.expenseAccounts[0].id, fundId: lookups.funds[0].id, justification: 'stat tile e2e', neededBy: null },
-  });
-  expect(res.ok(), await res.text()).toBe(true);
-  const id = (await res.json()).request.id as string;
+  const { id } = await draftRequest(page);
   let summaries = 0;
   page.on('request', (r) => r.url().includes('/api/finance/summary') && summaries++);
   page.on('dialog', (d) => d.accept());
@@ -117,6 +113,6 @@ test('Finance: the budget tile refetches after a request in the drawer changes',
     await page.getByRole('button', { name: /delete/i }).first().click();
     await expect.poll(() => summaries).toBeGreaterThan(before);
   } finally {
-    await page.request.delete(`/api/requests/${id}`).catch(() => {});
+    await removeRequest(page, id);
   }
 });

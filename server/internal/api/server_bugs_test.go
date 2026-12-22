@@ -44,7 +44,7 @@ func TestRestrictedAvailabilityIgnoresFutureDatedGifts(t *testing.T) {
 // M-020: the first profile save during setup keeps the title a director gave the account.
 func TestFirstProfileSaveKeepsDirectorTitle(t *testing.T) {
 	e := newEnv(t)
-	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000098", "accessEmail": "u100000000000000098@signin.example", "name": "Tess Reyes", "subteamId": "team-events", "title": "Treasurer"}, e.director()))
+	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000098", "schoolEmail": "u100000000000000098@signin.example", "name": "Tess Reyes", "subteamIds": []string{"team-events"}, "title": "Treasurer"}, e.director()))
 	id := created.str("user", "id")
 	if id == "" {
 		t.Fatalf("created %s", created.Raw)
@@ -202,7 +202,7 @@ func TestDraftsArePrivateToRequesterAndDirectors(t *testing.T) {
 			t.Errorf("%s does not find the draft in search", name)
 		}
 	}
-	// The calendar feed and its MCP tool (calendar_feed) follow the same rule (R-06).
+	// The calendar feed and its MCP tool (calendar_feed) follow the same rule (R-06, D-22).
 	onMCPCalendar := func(userID string) bool {
 		_, tok := connectAgent(t, e, userID, "Claude Code")
 		text, isErr := toolCall(e, tok.str("access_token"), "calendar_feed", map[string]any{"start": "2026-11-09", "end": "2026-11-16", "sources": "purchase-deadlines"})
@@ -223,17 +223,4 @@ func TestDraftsArePrivateToRequesterAndDirectors(t *testing.T) {
 			t.Errorf("%s sees the draft through MCP calendar_feed: %v, want %v", name, got, c.want)
 		}
 	}
-}
-
-// R-06: a director sees an officer's dated draft on their calendar (D-22).
-func TestReviewDirectorSeesDraftOnCalendar(t *testing.T) {
-	e := newEnv(t)
-	id := e.mustOK(e.post("/api/requests", with(purchase, "neededBy", "2026-11-12"), e.officer())).str("request", "id")
-	r := e.mustOK(e.get("/api/calendar/feed?start=2026-11-09&end=2026-11-16&sources=purchase-deadlines", e.director()))
-	for _, it := range r.list("items") {
-		if it.(map[string]any)["id"] == id {
-			return
-		}
-	}
-	t.Fatalf("director cannot see officer draft %s on calendar: %s", id, r.Raw)
 }

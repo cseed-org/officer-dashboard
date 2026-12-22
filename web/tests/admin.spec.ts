@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, devLoginOwner, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
+import { devLogin, devLoginOwner, discordId, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
 
 /** Admin flows (adopted from the integration QA run). Each run adds an officer and a revoked token. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'creates records; one viewport is enough'));
@@ -18,11 +18,11 @@ test('admin: add an officer in the drawer, deactivate and reactivate them', asyn
   const drawer = page.locator('#add-officer[open]');
   await expect(drawer.getByRole('heading', { name: 'add an officer' })).toBeVisible();
   const name = `agent-e2e officer ${stamp()}`;
-  const discordId = `9${Date.now()}${Math.floor(1000 + Math.random() * 9000)}`; // 18 digits
+  const id = discordId();
   // Empty submit: the first field is flagged and focused.
   await drawer.getByRole('button', { name: 'add officer' }).click();
   await expect(drawer.getByLabel('Discord user id')).toBeFocused();
-  await drawer.getByLabel('Discord user id').fill(discordId);
+  await drawer.getByLabel('Discord user id').fill(id);
   await drawer.getByLabel('Name', { exact: true }).fill(name);
   // A team is required: the new account goes through setup like an invitee.
   await drawer.getByRole('button', { name: 'add officer' }).click();

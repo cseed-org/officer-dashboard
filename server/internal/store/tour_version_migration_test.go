@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"strings"
 	"testing"
 )
 
@@ -11,38 +9,7 @@ import (
 func TestTourVersionMigrationResetsFinishedTours(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	db, err := sql.Open(driverName, "file:"+t.TempDir()+"/upgrade.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	must := func(query string, args ...any) {
-		t.Helper()
-		if _, err := db.Exec(query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	must(`CREATE TABLE schema_migrations(name TEXT PRIMARY KEY,applied_at INTEGER NOT NULL)`)
-	entries, err := migrationFS.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.Name() >= "0062" {
-			continue
-		}
-		raw, err := migrationFS.ReadFile("migrations/" + entry.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, statement := range strings.Split(string(raw), "--> statement-breakpoint") {
-			if strings.TrimSpace(statement) != "" {
-				must(statement)
-			}
-		}
-		must(`INSERT INTO schema_migrations VALUES(?,0)`, entry.Name())
-	}
+	db, must := upgradeFrom(t, "0062")
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active) VALUES
 		('u-done','100000000000000001','Done','officer',0,1),('u-new','100000000000000002','New','officer',0,1)`)
 	must(`INSERT INTO user_prefs(user_id,widget_layout,updated_at,dashboard_tutorial_seen,sidebar_width) VALUES
@@ -53,15 +20,15 @@ func TestTourVersionMigrationResetsFinishedTours(t *testing.T) {
 	q := &Queries{q: db}
 	seen := func(id string, want bool) {
 		t.Helper()
-		if got, err := q.DashboardTutorialSeen(ctx, id); err != nil || got != want {
-			t.Fatalf("%s: seen %v, %v; want %v", id, got, err, want)
+		if got, err := q.UserPrefs(ctx, id); err != nil || got.TutorialSeen != want {
+			t.Fatalf("%s: seen %v, %v; want %v", id, got.TutorialSeen, err, want)
 		}
 	}
 	seen("u-done", false)
 	seen("u-new", false)
 	seen("u-nobody", false)
-	if w, err := q.SidebarWidth(ctx, "u-done"); err != nil || w != 280 {
-		t.Fatalf("the rest of their preferences changed: width %d, %v", w, err)
+	if p, err := q.UserPrefs(ctx, "u-done"); err != nil || p.SidebarWidth != 280 {
+		t.Fatalf("the rest of their preferences changed: width %d, %v", p.SidebarWidth, err)
 	}
 	if err := q.SaveDashboardTutorialSeen(ctx, "u-done", true); err != nil {
 		t.Fatal(err)

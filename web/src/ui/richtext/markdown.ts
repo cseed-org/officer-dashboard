@@ -214,7 +214,7 @@ function nextToSameList(state: MarkdownSerializerState, node: Node, parent: Node
   return run % 2 === 1;
 }
 
-export const serializer = new MarkdownSerializer(
+const serializer = new MarkdownSerializer(
   {
     blockquote: (state, node) => state.wrapBlock('> ', null, node, () => state.renderContent(node)),
     code_block: (state, node) => {

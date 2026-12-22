@@ -156,7 +156,7 @@ func (c *Ctx) officersList() error {
 	if err != nil {
 		return err
 	}
-	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged, "canChangeRoles": false}
+	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged}
 	// Approve sign-in changes also exposes the short list in the browser of people who cannot be sent a
 	// sign-in code: anyone active with no sign-in email, or with a conflict to settle.
 	if c.has(auth.ApproveSignInChanges) && c.Agent == "" {
@@ -220,13 +220,19 @@ func signInAttention(ctx context.Context, q *store.Queries, users []store.User) 
 	return out, nil
 }
 
-func (c *Ctx) loadOfficer(ctx context.Context, q *store.Queries, id string, privileged bool) (*OfficerDTO, error) {
+// visibleOfficer reads an officer's account. A former officer's is only for the privileged.
+func visibleOfficer(ctx context.Context, q *store.Queries, id string, privileged bool) (*store.User, error) {
 	u, err := q.UserByID(ctx, id)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, err
-	}
-	if err != nil || !u.Active && !privileged {
+	if errors.Is(err, store.ErrNotFound) || err == nil && !u.Active && !privileged {
 		return nil, notFoundErr("Officer not found")
+	}
+	return u, err
+}
+
+func (c *Ctx) loadOfficer(ctx context.Context, q *store.Queries, id string, privileged bool) (*OfficerDTO, error) {
+	u, err := visibleOfficer(ctx, q, id, privileged)
+	if err != nil {
+		return nil, err
 	}
 	p, err := q.ProfileByUser(ctx, id)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -320,7 +326,6 @@ func (c *Ctx) officerUpdate() error {
 				return err
 			}
 		}
-		patch := store.ProfilePatch{}
 		// Until setup is finished the invite holds the teams (each setup save copies them back),
 		// so a director's change goes on the invite too or the next save would undo it.
 		if teamsSet {
@@ -335,8 +340,10 @@ func (c *Ctx) officerUpdate() error {
 				return err
 			}
 		}
-		if before.ProfileComplete {
-			patch.Title = optOf(title)
+		if before.ProfileComplete && title.Set {
+			if err := q.SetProfileTitle(ctx, before.ID, optOf(title)); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
 		}
 		if startTerm.Set {
 			// Only admins reach this handler; officers never edit their own start term.
@@ -350,9 +357,6 @@ func (c *Ctx) officerUpdate() error {
 			if err := q.SetStartTerm(ctx, before.ID, term); err != nil {
 				return err
 			}
-		}
-		if err := q.PatchProfile(ctx, before.ID, patch); err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
 		}
 		out, err = c.loadOfficer(ctx, q, before.ID, true)
 		if err != nil {
@@ -613,24 +617,20 @@ func (c *Ctx) profilePut() error {
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
+		cur, err := q.UserByID(ctx, u.ID)
+		if err != nil {
+			return err
+		}
 		// A director may have titled the account (Settings → Accounts) before the person ever
 		// saved a profile. Setup's first stage doesn't show the title field, so a new profile
 		// without one keeps that title instead of erasing it.
 		if before == nil && p.Title == nil {
-			cur, err := q.UserByID(ctx, u.ID)
-			if err != nil {
-				return err
-			}
 			if cur.Title != nil && strings.TrimSpace(*cur.Title) != "" {
 				p.Title = cur.Title
 			}
 		}
 		if before != nil && keepTeamText {
 			p.Team = before.Team
-		}
-		cur, err := q.UserByID(ctx, u.ID)
-		if err != nil {
-			return err
 		}
 		inv, invErr := q.InviteForUser(ctx, u.ID)
 		if invErr != nil && !errors.Is(invErr, store.ErrNotFound) {
@@ -844,6 +844,8 @@ func (s *Server) onboardingState(ctx context.Context, q *store.Queries, userID s
 		if p.StartTerm != nil {
 			st.StartTerm = *p.StartTerm
 		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return nil, err
 	}
 	return st, nil
 }
@@ -861,7 +863,7 @@ func (c *Ctx) onboardingSave() error {
 	}
 	ctx := c.Context()
 	var st *OnboardingState
-	err := c.S.db.Write(ctx, func(q *store.Queries) error {
+	if err := c.S.db.Write(ctx, func(q *store.Queries) error {
 		cur, err := c.S.onboardingState(ctx, q, c.User.ID)
 		if err != nil {
 			return err
@@ -874,34 +876,37 @@ func (c *Ctx) onboardingSave() error {
 		}
 		st, err = c.S.onboardingState(ctx, q, c.User.ID)
 		return err
-	})
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"onboarding": st})
 	return nil
 }
 
-// onboardingComplete finishes setup once the required profile is saved. Repeating it
-// after success is harmless.
+// onboardingComplete finishes setup once the required profile is saved; repeating it is harmless.
 func (c *Ctx) onboardingComplete() error {
 	u, err := c.officer()
 	if err != nil {
 		return err
 	}
 	ctx := c.Context()
-	err = c.S.db.Write(ctx, func(q *store.Queries) error {
+	if err := c.S.db.Write(ctx, func(q *store.Queries) error {
 		version, _, err := q.OnboardingProgress(ctx, u.ID)
 		if err != nil {
 			return err
 		}
-		inv, invErr := q.InviteForUser(ctx, u.ID)
-		invPending := invErr == nil && inv.OnboardedAt == nil
+		inv, err := q.InviteForUser(ctx, u.ID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		invPending := err == nil && inv.OnboardedAt == nil
 		if version >= OnboardingVersion && !invPending {
 			return nil
 		}
-		if _, err := q.ProfileByUser(ctx, u.ID); err != nil {
+		if _, err := q.ProfileByUser(ctx, u.ID); errors.Is(err, store.ErrNotFound) {
 			return conflict("Add your phone and birthday before finishing")
+		} else if err != nil {
+			return err
 		}
 		if err := q.SetOnboardingVersion(ctx, u.ID, OnboardingVersion); err != nil {
 			return err
@@ -913,8 +918,7 @@ func (c *Ctx) onboardingComplete() error {
 			return c.audit(ctx, q, "onboarding.completed", "invite", inv.ID, nil, map[string]any{"userId": u.ID})
 		}
 		return c.audit(ctx, q, "onboarding.completed", "user", u.ID, nil, map[string]any{"version": OnboardingVersion})
-	})
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"user": currentUser(u), "onboarding": nil})
@@ -926,17 +930,15 @@ func (c *Ctx) onboardingComplete() error {
 // submitted. Every officer can already see these rows on the Events, Design and Finance pages;
 // ex-officers stay director-only, like GET /api/officers/{id}.
 func (c *Ctx) officerActivity() error {
-	_, err := c.officer()
-	if err != nil {
+	if _, err := c.officer(); err != nil {
 		return err
 	}
-	ctx := c.Context()
+	ctx, id := c.Context(), c.R.PathValue("id")
 	q := c.S.db.Read()
-	o, err := c.loadOfficer(ctx, q, c.R.PathValue("id"), c.has(auth.EditOfficers))
-	if err != nil {
+	if _, err := visibleOfficer(ctx, q, id, c.has(auth.EditOfficers)); err != nil {
 		return err
 	}
-	s, items, err := q.PersonActivity(ctx, o.ID, c.S.now().UnixMilli(), 8)
+	s, items, err := q.PersonActivity(ctx, id, c.S.now().UnixMilli(), 8)
 	if err != nil {
 		return err
 	}
@@ -951,16 +953,12 @@ func (c *Ctx) officerActivity() error {
 		case "purchase":
 			href = "/finance?id=" + url.QueryEscape(it.ID)
 		}
-		var role any
-		if it.Role != "" {
-			role = it.Role
-		}
 		// A tentative event follows EventListItem: "at" is "" and the range is set.
 		at := it.At.UTC().Format(time.RFC3339)
 		if it.TentativeFrom != nil {
 			at = ""
 		}
-		out = append(out, map[string]any{"kind": it.Kind, "id": it.ID, "title": it.Title, "status": it.Status, "role": role, "at": at, "tentativeFrom": it.TentativeFrom, "tentativeTo": it.TentativeTo, "href": href})
+		out = append(out, map[string]any{"kind": it.Kind, "id": it.ID, "title": it.Title, "status": it.Status, "role": nilIfEmpty(it.Role), "at": at, "tentativeFrom": it.TentativeFrom, "tentativeTo": it.TentativeTo, "href": href})
 	}
 	writeJSON(c.W, 200, map[string]any{
 		"stats": map[string]any{"eventsHosted": s.EventsHosted, "openDesign": s.OpenDesign, "openPurchases": s.OpenPurchases},

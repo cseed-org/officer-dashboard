@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { devLogin, devLoginSkipTour, isPhone, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devLoginSkipTour, devSession, isPhone, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /** The dashboard tour: six stops on their own pages, once for everyone, again from Settings (ui/tour/). */
 
@@ -153,7 +153,7 @@ test('finished on another device, it neither goes on nor starts here', async ({ 
 });
 
 test('another officer signing in, in a second tab, ends the tour here and is not marked as having had it', async ({ page }) => {
-  const signIn = (as: string) => page.request.post('/auth/dev', { form: { as, ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+  const signIn = (as: string) => devSession(page, as);
   await openTour(page);
   await button(page, 'Next').click();
   await atStop(page, 2);

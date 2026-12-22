@@ -14,8 +14,8 @@ import {
   type DesignStage,
   type UserSummary,
 } from '../../lib/contracts';
-import { DESIGN_LANES, dueText, firstName, fmtDueLong, LANE_LABEL, laneOf, STAGE_LABEL } from '../../lib/design';
-import { bytes, fmtDateTime, fmtShort, todayPacific } from '../../lib/format';
+import { confirmDelivery, DESIGN_LANES, dueText, LANE_LABEL, laneOf, STAGE_LABEL } from '../../lib/design';
+import { bytes, firstName, fmtDate, fmtDateTime, fmtShort, todayPacific } from '../../lib/format';
 import { href } from '../../lib/routes';
 import { safeUrl } from '../../lib/url';
 import { Confetti } from '../components/Confetti';
@@ -181,7 +181,7 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
   const you = (u: UserSummary) => (u.id === me.id ? `${u.name} (you)` : u.name);
   // The approver's only move on a delivered request is taking the approval back (Undo), not designer work.
   const approverUndoOnly = r.stage === 'delivered' && p.moveTo.length === 1 && p.moveTo[0] === 'in-review' && !p.canAssign;
-  const works = p.canAssign || p.canAssignSelf || (p.moveTo.length > 0 && !p.canRequestChanges && !approverUndoOnly);
+  const works = p.canAssign || (p.moveTo.length > 0 && !p.canRequestChanges && !approverUndoOnly);
   const wrong = trouble(r);
 
   return (
@@ -237,7 +237,7 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
       </div>
 
       {works && <DesignerActions r={r} designers={data.designers} me={me} busy={!!busy} run={run} onStep={onUpdate} onChosen={setChosen} failed={failedAt('worker')} />}
-      {!p.canAssign && !p.canAssignSelf && p.moveTo.length === 0 && <p class="tidy-note">Only designers and owners can move requests. The requester can approve or request changes during review.</p>}
+      {!p.canAssign && p.moveTo.length === 0 && <p class="tidy-note">Only designers and owners can move requests. The requester can approve or request changes during review.</p>}
 
       <dl class="design-facts">
         <div>
@@ -253,7 +253,7 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
         <div>
           <dt>Due</dt>
           <dd>
-            <Due item={r}>{dueText(r, todayPacific(), fmtDueLong)}</Due>
+            <Due item={r}>{dueText(r, todayPacific(), fmtDate)}</Due>
             {r.urgency === 'high' && (
               <>
                 {' '}
@@ -392,11 +392,11 @@ function DesignerActions({
   // Past New a card keeps its designer, so "Unassigned + New" moves first, then unassigns.
   const unassignAfterMove = !assignee && current !== '' && stage === 'new' && r.stage !== 'new';
   const apply = () => {
-    if (stage === 'delivered' && stage !== r.stage && !confirm('Deliver without the requester’s approval? This owner override will be recorded in the audit log.')) return;
+    if (stage === 'delivered' && stage !== r.stage && !confirmDelivery()) return;
     const done = [
       assignee !== current ? (assignee ? `Assigned to ${designers.find((d) => d.id === assignee)?.name ?? 'the designer'}` : 'Unassigned') : '',
       stage !== r.stage ? `Moved to ${STAGE_LABEL[stage]}` : '',
-      due !== (r.dueDate ?? '') ? (due ? `Due ${fmtDueLong(due)}` : 'Due date removed') : '',
+      due !== (r.dueDate ?? '') ? (due ? `Due ${fmtDate(due)}` : 'Due date removed') : '',
     ].filter(Boolean);
     return run(
       'Updating…',
@@ -424,7 +424,7 @@ function DesignerActions({
     <section class="design-worker" aria-label="Designer, stage and due date" data-designer-actions>
       <div class="design-worker-fields">
         <Field id="dr-assignee" label="Designer">
-          <select class="select" {...describe('dr-assignee')} aria-describedby={keepsDesigner ? 'dr-worker-hint' : undefined} value={assignee} disabled={busy || (!p.canAssign && !p.canAssignSelf)} onChange={(e) => setAssignee(e.currentTarget.value)}>
+          <select class="select" {...describe('dr-assignee')} aria-describedby={keepsDesigner ? 'dr-worker-hint' : undefined} value={assignee} disabled={busy || !p.canAssign} onChange={(e) => setAssignee(e.currentTarget.value)}>
             <option value="">Nobody yet</option>
             {options.map((d) => (
               <option value={d.id} key={d.id}>

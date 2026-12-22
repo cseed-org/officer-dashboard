@@ -69,7 +69,7 @@ func TestOfficerRefreshDuringRotationIsSealedUnderTheNewSecret(t *testing.T) {
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connOldSecret}))
 	old := calendar.NewSealer(connOldSecret)
 	if err := ce.db.Write(ctx, func(q *store.Queries) error {
-		return q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-priya", SealedRefresh: old.Seal("user-refresh"), ConnectedAt: 1})
+		return saveGoogleToken(ctx, q, store.GoogleToken{UserID: "user-priya", SealedRefresh: old.Seal("user-refresh"), ConnectedAt: 1})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -103,8 +103,12 @@ func TestClearingTheGoogleClientDuringRefreshesDoesNotPanic(t *testing.T) {
 	saveOrgAccount(t, ce, connOldSecret)
 	old := calendar.NewSealer(connOldSecret)
 	if err := ce.db.Write(ctx, func(q *store.Queries) error {
-		return q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-priya", SealedRefresh: old.Seal("user-refresh"), ConnectedAt: 1})
+		return saveGoogleToken(ctx, q, store.GoogleToken{UserID: "user-priya", SealedRefresh: old.Seal("user-refresh"), ConnectedAt: 1})
 	}); err != nil {
+		t.Fatal(err)
+	}
+	// Bound to this client, the grants keep being refreshed after it is removed and put back.
+	if err := ce.srv.AdoptGoogleGrants(ctx); err != nil {
 		t.Fatal(err)
 	}
 	stop := make(chan struct{})
@@ -140,8 +144,7 @@ func TestClearingTheGoogleClientDuringRefreshesDoesNotPanic(t *testing.T) {
 			return q.Exec(ctx, `UPDATE google_calendar_tokens SET access_expires_at=1`)
 		})
 	})
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && len(panics) == 0 {
+	for i := 0; i < 100 && len(panics) == 0; i++ {
 		ce.do("DELETE", "/api/settings/connections/google-oauth?reconnect=true", nil, ce.owner)
 		ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connOldSecret}, "reconnect", true)
 	}
@@ -151,5 +154,34 @@ func TestClearingTheGoogleClientDuringRefreshesDoesNotPanic(t *testing.T) {
 	case p := <-panics:
 		t.Fatalf("a refresh panicked when the client was removed: %v", p)
 	default:
+	}
+}
+
+// The same, in a forced order: orgAccess asks the time after it has read the client and before
+// it uses it, and the client is removed right then.
+func TestARefreshKeepsTheGoogleClientItRead(t *testing.T) {
+	var atClock func()
+	ce := newConnEnv(t, nil, func(c *Config) {
+		now := c.Now
+		c.Now = func() time.Time {
+			if fn := atClock; fn != nil {
+				atClock = nil
+				fn()
+			}
+			return now()
+		}
+	})
+	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connOldSecret}))
+	saveOrgAccount(t, ce, connOldSecret)
+	asked := false
+	ce.fake.mu.Lock()
+	ce.fake.onToken = func() { asked = true }
+	ce.fake.mu.Unlock()
+	atClock = func() {
+		ce.mustOK(ce.do("DELETE", "/api/settings/connections/google-oauth?reconnect=true", nil, ce.owner))
+	}
+	_, _ = ce.srv.orgAccess(context.Background())
+	if ce.srv.google() != nil || !asked {
+		t.Fatalf("client removed: %v, Google asked: %v; want both", ce.srv.google() == nil, asked)
 	}
 }

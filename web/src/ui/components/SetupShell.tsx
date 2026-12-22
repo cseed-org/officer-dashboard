@@ -109,6 +109,36 @@ export function StepHead({
   );
 }
 
+export type StepError = { text: string; action?: { label: string; run: () => void } };
+
+/** What went wrong in a step, with a button that may mend it. */
+export const StepNotice = ({ error, busy }: { error: StepError | null; busy: boolean }) =>
+  error && (
+    <div class="notice notice--negative" role="alert" data-step-error>
+      {error.text}{' '}
+      {error.action && (
+        <button class="btn btn--small" type="button" onClick={error.action.run} disabled={busy}>
+          {error.action.label}
+        </button>
+      )}
+    </div>
+  );
+
+/** A step's footer: Back, the second button (`children`), the main button, then a note. */
+export const StepFoot = (p: { busy: boolean; back: () => void; backLabel: string; noBack: boolean; next: () => void; nextLabel: string; note: ComponentChildren; children: ComponentChildren }) => (
+  <footer class="onb-foot">
+    <button class="btn" type="button" onClick={p.back} disabled={p.noBack || p.busy} data-onb-back>
+      {p.backLabel}
+    </button>
+    <span class="onb-foot-spacer" />
+    {p.children}
+    <button class="btn btn--primary" type="button" onClick={p.next} disabled={p.busy} data-onb-next>
+      {p.busy ? 'Saving…' : p.nextLabel}
+    </button>
+    {p.note}
+  </footer>
+);
+
 /** A ruled section of a step: a heading, an optional action beside it, then its content. */
 export function StepSection({ title, action, note, children, ...rest }: { title: ComponentChildren; action?: ComponentChildren; note?: ComponentChildren; children?: ComponentChildren; [attr: `data-${string}`]: unknown }) {
   return (

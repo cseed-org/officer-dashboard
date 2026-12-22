@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { devLogin, devSignIn, openDialog, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
-import { openSection, openSettings, settingsDialog } from './settings-helpers';
+import { devLogin, devSignIn, keepDesignDraft, openDialog, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { drawn, focusAtOnce, openSection, openSettings, settingsDialog } from './settings-helpers';
 import { columnOverflow, expectStep, ORG, OWNER_EMAIL, restoreInstall, type ClubBefore } from './org-setup-helpers';
 import { shotsDir } from './shots';
 
@@ -101,9 +101,12 @@ for (const theme of shots ? THEMES : (['light'] as const)) {
       await next(page).click();
       await expect(page.locator('#org-signInEmail-error')).toContainText('Enter your school email');
       await expect(signIn).toBeFocused();
-      await signIn.fill('owner');
-      await next(page).click();
-      await expect(page.locator('#org-signInEmail-error')).toHaveText('That isn’t an email address.');
+      for (const wrong of ['owner', 'a@b.c']) {
+        await signIn.fill(wrong);
+        await expect(page.locator('#org-signInEmail-error')).toHaveCount(0);
+        await next(page).click();
+        await expect(page.locator('#org-signInEmail-error')).toHaveText('That isn’t an email address.');
+      }
       await signIn.fill(` ${OWNER_EMAIL.toUpperCase()} `);
       expect(await columnOverflow(page)).toEqual([]);
       await shot('1-organization');
@@ -165,6 +168,17 @@ for (const theme of shots ? THEMES : (['light'] as const)) {
       await page.goBack();
       await expectStep(page, 'Organization', 1);
       await page.goForward();
+      await expectStep(page, 'Teams', 2);
+      // A field used as soon as the step shows keeps the focus and the text.
+      await focusAtOnce(page, '#org-orgName');
+      await back(page).click();
+      await expect(page.locator('#step-title')).toHaveText('Organization');
+      await drawn(page);
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.type('Typed at once');
+      await expect(page.locator('#org-orgName')).toHaveValue('Typed at once');
+      await page.locator('#org-orgName').fill(ORG);
+      await next(page).click();
       await expectStep(page, 'Teams', 2);
       // A step not reached yet cannot be opened by its address.
       await page.goto('/org-setup?step=review');
@@ -387,10 +401,12 @@ test('an owner who leaves at any step lands back on it in a new browser, with ev
     // Save and finish later at step 1 with half the fields: it says they are not saved, and
     // leaving without them is one press. Signing in again returns to step 1.
     await page.locator('#org-orgName').fill(ORG);
+    const draft = await keepDesignDraft(page);
     await page.locator('[data-org-finish-later]').click();
     await expect(page.locator('[data-step-error]')).toContainText('not saved yet');
     await page.locator('[data-step-error]').getByRole('button', { name: 'Leave without saving' }).click();
     await expect(page).toHaveURL(/\/login/);
+    expect(await draft()).toBeNull();
     await devSignIn(page, { as: 'owner' });
     await expect(page).toHaveURL(/\/org-setup\?step=organization$/);
     await settle(page);
@@ -530,6 +546,29 @@ test('organization setup: Save and finish later says why step 1 could not be sav
     await expect(error).toContainText(reason);
     await expect(error).not.toContainText('marked fields');
     await error.getByRole('button', { name: 'Leave without saving' }).click();
+    await expect(page).toHaveURL(/\/login/);
+  } finally {
+    await devSignIn(page, { as: 'owner' }).catch(() => {});
+    await restoreInstall(page.request, before);
+  }
+});
+
+test('organization setup: on a new install, a changed time zone alone is an unsaved change', async ({ page }) => {
+  await devSignIn(page, { as: 'owner' });
+  const before = (await (await page.request.get('/api/club/settings')).json()) as ClubBefore;
+  try {
+    await devSignIn(page, { as: 'owner', orgsetup: 'reset' });
+    await settle(page);
+    const zone = page.locator('#org-clubTimezone');
+    await expect(zone).not.toHaveValue('');
+    await zone.fill((await zone.inputValue()) === 'America/Chicago' ? 'America/Denver' : 'America/Chicago');
+    await page.locator('[data-org-finish-later]').click();
+    await expect(page.locator('[data-step-error]')).toContainText('not saved yet');
+    await expect(page).toHaveURL(/\/org-setup/);
+    // Left untouched, nothing is unsaved: it signs out at once.
+    await page.reload();
+    await settle(page);
+    await page.locator('[data-org-finish-later]').click();
     await expect(page).toHaveURL(/\/login/);
   } finally {
     await devSignIn(page, { as: 'owner' }).catch(() => {});

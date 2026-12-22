@@ -1,7 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { copyText } from '../../../lib/clipboard';
 import { api } from '../../../lib/api/client';
-import { addDays, longDay, pacificParts, timeRange } from '../../../lib/calendar';
+import { addDays, isDate, longDay, pacificParts, timeRange } from '../../../lib/calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgInvitee } from '../../../lib/contracts';
 import { canRSVP, hueColor, overlayTitle, rangeText, repeatText, zoneName } from '../../../lib/orgcal';
 import { internalPath } from '../../../lib/url';
@@ -12,9 +13,7 @@ import { InviteesField, SendInvitesCheck, useInviteeNames, usePendingEmail, with
 import { usePeers, usePresence, type Presence } from '../../../lib/live';
 import { RichTextView } from '../../richtext/RichTextView';
 
-type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined; hue?: string };
-
-const isDate = (s: string | null | undefined) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+export type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined; hue?: string };
 
 /** One property row: an icon (named for screen readers) and its value. */
 function Prop({ icon, label, children }: { icon: IconName; label: string; children: ComponentChildren }) {
@@ -76,14 +75,7 @@ function Actions({ onEdit, onDelete, google, onClose }: { onEdit?: () => void; o
         aria-label="Copy link"
         title="Copy link"
         data-copy-link
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(location.href);
-            setCopied('Link copied');
-          } catch {
-            setCopied('Copy the address bar to share it');
-          }
-        }}
+        onClick={async () => setCopied((await copyText(location.href)) ? 'Link copied' : 'Copy the address bar to share it')}
       >
         <Icon name="link" size={16} />
       </button>
@@ -229,6 +221,7 @@ export function ItemCard({
               ? 'Weekly Programs is locked. Change sessions from the Buildspace Programs tab; who is invited is set here.'
               : 'The Events calendar is locked. Change this from the Events page; who is invited is set here. Drafts and tentative Events invite nobody until they are published with a date.'}
           </p>
+          {e.invitees.length > 0 && !e.sendInvites && <p class="oc-det-note" data-emails-off>Invitation emails are off: guests get no email about changes or a cancellation.</p>}
           {audience ? (
             <AudienceForm event={e} onCancel={() => setAudience(false)} onSaved={(saved) => (setAudience(false), onChanged?.(saved))} />
           ) : (
@@ -262,7 +255,7 @@ export function ItemCard({
 function Facts({ event: e, calendar, meId, organizer, descLive }: { event: OrgCalendarEvent; calendar: OrgCalendar; meId?: string; organizer?: string; descLive?: Presence | null }) {
   // The description row also shows while someone types one in (#213's live presence).
   const typing = usePeers(descLive).length > 0 || !!descLive?.lastSaved();
-  const repeat = repeatText(e.rrule, e.startsAt);
+  const repeat = repeatText(e.rrule, e.seriesStartsAt);
   const tz = effectiveTimezone();
   const deadline = e.kind === 'deadline' && !!e.startsAt;
   const [day, ...rest] = (deadline ? `Due ${longDay(e.startsAt!.slice(0, 10))}` : whenText(e))

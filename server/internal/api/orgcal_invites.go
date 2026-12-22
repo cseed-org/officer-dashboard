@@ -84,7 +84,7 @@ func orgPersonLabel(a store.OrgAttendee) string {
 	if a.Name != nil && strings.TrimSpace(*a.Name) != "" {
 		return *a.Name
 	}
-	if !personalGuest.Attends(a.Email) { // never show the dashboard-only key
+	if !orgAttends(a.Email) { // never show the dashboard-only key
 		return a.RealEmail
 	}
 	return a.Email
@@ -155,7 +155,7 @@ func (p orgPush) beforeSwaps(e store.OrgEvent, cals map[string]store.OrgCalendar
 			return
 		}
 		emails = append(emails, email)
-		if personalGuest.Attends(email) {
+		if orgAttends(email) {
 			p.Body.Attendees = append(p.Body.Attendees, orgcal.Attendee{Email: email})
 		}
 	}
@@ -230,7 +230,7 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 		}
 	}
 	for _, p := range people {
-		if personalGuest.Attends(p.Email) { // CSEED calendar officers get copies instead
+		if orgAttends(p.Email) { // CSEED calendar officers get copies instead
 			body.Attendees = append(body.Attendees, orgcal.Attendee{Email: p.Email, ResponseStatus: status[p.Email]})
 		}
 	}
@@ -410,7 +410,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 	for attempt := 0; ; attempt++ {
 		var cur *orgcal.Event
 		if existing != "" {
-			g, err := personalGuest.Read(ctx, client, token, calID, existing)
+			g, err := client.Get(ctx, token, calID, existing)
 			switch {
 			case err == nil:
 				cur = &g
@@ -455,7 +455,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			if change.Status != nil && !invited[address] && invited[change.OldAddress] {
 				address = change.OldAddress
 			}
-			if address != change.OldAddress && (!personalGuest.Attends(address) || !personalGuest.Attends(change.OldAddress)) {
+			if address != change.OldAddress && (!orgAttends(address) || !orgAttends(change.OldAddress)) {
 				swapped[address] = change.OldAddress // switched delivery mode: not a new guest
 			}
 			answer := status[change.OldAddress]
@@ -466,9 +466,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 				answer = *change.Status
 			}
 			if answer != "" {
-				a := orgcal.Attendee{}
-				personalGuest.Answer(&a, answer)
-				status[address] = a.ResponseStatus
+				status[address] = answer
 			}
 		}
 		want, err := s.orgGoogleEvent(ctx, e, cals, status)
@@ -488,7 +486,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		}
 		var out orgcal.Event
 		if cur != nil {
-			out, err = personalGuest.Write(ctx, client, token, calID, cur, want.Body, send)
+			out, err = client.Patch(ctx, token, calID, cur.ID, cur.ETag, want.Body, send)
 			if orgcal.IsStatus(err, 412) && attempt == 0 {
 				continue
 			}
@@ -503,7 +501,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			if err := s.db.Write(ctx, func(q *store.Queries) error { return q.SetOrgCopyUnconfirmed(ctx, e.ID, want.Body.ID, e.CalendarKey) }); err != nil {
 				return orgPushResult{}, err
 			}
-			out, err = personalGuest.Write(ctx, client, token, calID, nil, want.Body, send)
+			out, err = client.Insert(ctx, token, calID, want.Body, send)
 			if orgcal.IsStatus(err, 409) && attempt == 0 {
 				// Inserted before, its answer lost: read it and patch it like any other.
 				existing = want.Body.ID
@@ -515,7 +513,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		}
 		r := orgPushResult{Event: out, Status: orgAttendeeStatus(want.Body.Attendees), Owned: want.Owned}
 		for _, p := range want.People {
-			if v := status[p.Email]; v != "" && !personalGuest.Attends(p.Email) {
+			if v := status[p.Email]; v != "" && !orgAttends(p.Email) {
 				r.Status[p.Email] = v
 			}
 		}
@@ -567,7 +565,7 @@ func (s *Server) orgRequeueRoster(ctx context.Context, cals map[string]store.Org
 		}
 		inGoogle := []string{}
 		for email := range e.AttendeeStatus {
-			if personalGuest.Attends(email) {
+			if orgAttends(email) {
 				inGoogle = append(inGoogle, email)
 			}
 		}
@@ -615,8 +613,16 @@ func orgEnded(e store.OrgEvent, now time.Time) bool {
 }
 
 // orgOver is orgEnded for a new invitation: a rule with UNTIL or COUNT is over after its last
-// occurrence, wherever single ones were moved.
+// occurrence, wherever single ones were moved, and after the last date Google added (RDATE).
 func orgOver(e store.OrgEvent, now time.Time) bool {
+	for _, t := range orgListedDates(e, "RDATE") {
+		start, _ := orgStartInZone(e)
+		one := e
+		one.RRule, one.Recurrence = nil, nil
+		if !orgEnded(one, now.Add(start.Sub(t))) {
+			return false
+		}
+	}
 	if e.RRule != nil && e.StartsAt != nil && (strings.Contains(*e.RRule, "UNTIL=") || strings.Contains(*e.RRule, "COUNT=")) {
 		if start, err := orgStartInZone(e); err == nil {
 			if all := orgcal.Occurrences(start, *e.RRule, "", "9999"); len(all) > 0 {
@@ -625,6 +631,114 @@ func orgOver(e store.OrgEvent, now time.Time) bool {
 		}
 	}
 	return orgEnded(e, now)
+}
+
+// orgListedDates returns the starts that e's RDATE (dates added in Google) or EXDATE lines name.
+func orgListedDates(e store.OrgEvent, property string) []time.Time {
+	out := []time.Time{}
+	for _, line := range e.Recurrence {
+		name, dates, _ := strings.Cut(line, ":")
+		if e.StartsAt == nil || !strings.HasPrefix(name, property) {
+			continue
+		}
+		start, err := orgStartInZone(e)
+		if err != nil {
+			continue
+		}
+		loc := start.Location()
+		if _, zone, ok := strings.Cut(name, "TZID="); ok {
+			if z, err := time.LoadLocation(zone); err == nil {
+				loc = z
+			}
+		}
+		for _, date := range strings.Split(dates, ",") {
+			t, err := time.Parse("20060102T150405Z", date)
+			if err != nil {
+				t, err = time.ParseInLocation("20060102T150405"[:min(len(date), 15)], date, loc)
+			}
+			if err == nil && len(date) == 8 && property == "EXDATE" { // the series' own time that day
+				t = time.Date(t.Year(), t.Month(), t.Day(), start.Hour(), start.Minute(), start.Second(), 0, start.Location())
+			}
+			if err == nil {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+// orgRepeats: e has a rule or added dates.
+func orgRepeats(e store.OrgEvent) bool {
+	return e.StartsAt != nil && (e.RRule != nil || len(orgListedDates(e, "RDATE")) > 0)
+}
+
+// orgKeepDates keeps the dates added (RDATE) and removed (EXDATE) in Google through an edit of the
+// series; when the regular dates move they move with them (orgcal.MoveDates).
+func orgKeepDates(e *store.OrgEvent, before store.OrgEvent, ruleSent bool) {
+	if len(e.Recurrence) == 0 || before.StartsAt == nil {
+		return
+	}
+	if e.StartsAt == nil || e.Kind == "deadline" { // neither can repeat
+		e.Recurrence = nil
+		return
+	}
+	from, err := orgStartInZone(before)
+	to, err2 := orgStartInZone(*e)
+	moved := !from.Equal(to) || e.AllDay != before.AllDay
+	if err != nil || err2 != nil || !ruleSent && !moved {
+		return
+	}
+	lines := []string{}
+	if e.RRule != nil {
+		lines = append(lines, *e.RRule)
+	}
+	for _, line := range e.Recurrence {
+		date := strings.HasPrefix(line, "RDATE") || strings.HasPrefix(line, "EXDATE")
+		if strings.HasPrefix(line, "RRULE") || moved && date {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	e.Recurrence = lines
+	if !moved {
+		return
+	}
+	was, now := "", ""
+	if before.RRule != nil {
+		was = *before.RRule
+	}
+	if e.RRule != nil {
+		now = *e.RRule
+	}
+	added, removed := orgListedDates(before, "RDATE"), orgListedDates(before, "EXDATE")
+	name, layout := ";TZID="+to.Location().String(), "20060102T150405"
+	if e.AllDay {
+		name, layout = ";VALUE=DATE", "20060102"
+		removed = slices.DeleteFunc(removed, func(t time.Time) bool { // at another time it excluded nothing
+			return t.In(from.Location()).Format("1504") != from.Format("1504") && !slices.ContainsFunc(added, t.Equal)
+		})
+		midnight := func(t time.Time) time.Time {
+			y, m, d := t.In(from.Location()).Date()
+			return time.Date(y, m, d, 0, 0, 0, 0, from.Location())
+		}
+		for _, dates := range [][]time.Time{added, removed} {
+			for i, t := range dates {
+				dates[i] = midnight(t)
+			}
+		}
+		from = midnight(from)
+	}
+	added, removed = orgcal.MoveDates(from, to, was, now, added, removed)
+	for i, dates := range [][]time.Time{added, removed} {
+		if len(dates) == 0 {
+			continue
+		}
+		text := []string{}
+		for _, t := range dates {
+			text = append(text, t.Format(layout))
+		}
+		e.Recurrence = append(e.Recurrence, []string{"RDATE", "EXDATE"}[i]+name+":"+strings.Join(text, ","))
+	}
 }
 
 // orgStatusChanged reports whether two answer maps differ.

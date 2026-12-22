@@ -1,7 +1,7 @@
 /**
- * The tidy line handle (RichText `handle="menu"`): a grip in the margin beside the line under
- * the pointer, or the line the cursor is on. It opens a menu (move, duplicate, delete, turn
- * into) and drags the line elsewhere. Alt+↑ and Alt+↓ move the line from the keyboard.
+ * The line handle: a grip in the margin beside the line under the pointer, or the line the
+ * cursor is on. It opens a menu (add below, move, duplicate, delete, turn into) and drags the
+ * line elsewhere. Alt+↑ and Alt+↓ move the line from the keyboard.
  *
  * A "line" is a block at the top level, or one item of a list there. An item dropped or moved
  * away from its list keeps its kind, in a list of its own; any other block passes a list whole.
@@ -38,7 +38,7 @@ function linesOf(doc: Node): Line[] {
 }
 
 /** The line holding a document position. */
-export function lineAt(doc: Node, pos: number): number {
+function lineAt(doc: Node, pos: number): number {
   const lines = linesOf(doc);
   let found = 0;
   lines.forEach((l, i) => {
@@ -96,6 +96,15 @@ export function stepLine(state: EditorState, k: number, dir: -1 | 1): Transactio
     if (tr) return tr;
   }
   return null;
+}
+
+/** A new line below, a list item in a list, with the "/" menu open. */
+export function addLine(state: EditorState, k: number): Transaction {
+  const { pos, node, list } = linesOf(state.doc)[k]!;
+  const at = pos + node.nodeSize;
+  const text = n.paragraph!.create(null, schema.text('/'));
+  const tr = state.tr.insert(at, list ? n.list_item!.create({ checked: node.attrs.checked === null ? null : false }, text) : text);
+  return tr.setSelection(TextSelection.create(tr.doc, at + (list ? 3 : 2))).scrollIntoView();
 }
 
 export function duplicateLine(state: EditorState, k: number): Transaction {

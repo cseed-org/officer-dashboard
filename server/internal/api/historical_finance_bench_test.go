@@ -59,14 +59,5 @@ func TestHistoricalFinanceDecodeBudget(t *testing.T) {
 	seedHistoricalFinance(e, 30, 600)
 	req := httptest.NewRequest("GET", "http://localhost:8090/api/finance/summary?asOf=2026-09-30", nil)
 	req.AddCookie(e.login("user-director"))
-	allocations := testing.AllocsPerRun(2, func() {
-		rec := httptest.NewRecorder()
-		e.h.ServeHTTP(rec, req)
-		if rec.Code != 200 {
-			t.Fatal(rec.Code)
-		}
-	})
-	if allocations > 25000 {
-		t.Fatalf("historical finance repeatedly decoded before images: %.0f allocations", allocations)
-	}
+	assertBudget(t, 25000, "historical finance repeatedly decoded before images", e.serve(req))
 }

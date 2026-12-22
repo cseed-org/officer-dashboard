@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devSession, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { defaultWidgetLayout, widgetCatalog, widgetDef } from '../src/ui/widgets/registry';
 
 /** V0.7 widget cards (web/design/mockups/home-v07-notes.md): icon chips, whole-card links, rows, calendar. */
 test.beforeEach(async ({ page }) => {
-  await page.request.post('/auth/dev', { form: { as: 'coordinator', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+  await devSession(page, 'coordinator');
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, widgetLayout: defaultWidgetLayout } });
 });
 
@@ -135,7 +135,8 @@ test('Budget at 1×1: a donut with a compact legend, linking to budgets', async 
 /** Every 1×1 in web/design/mockups/home-v07.html, plus budget (V0.7 follow-up). */
 const ONE_BY_ONE = ['kpi-upcoming', 'kpi-checkin', 'kpi-reflection', 'kpi-budget', 'kpi-pending', 'web-analytics', 'traffic-security', 'performance', 'workers-d1', 'member-signups', 'budget'];
 for (const role of ['coordinator', 'officer'] as const) {
-  test(`every mockup 1×1 widget can be added from the gallery and shows at 1×1 · ${role}`, async ({ page }) => {
+  test(`every mockup 1×1 widget can be added from the gallery and shows at 1×1 · ${role}`, async ({ page }, info) => {
+    test.skip(role === 'officer' && info.project.name !== 'desktop', 'the gallery offers officers the same widgets on every size');
     const errors = watchErrors(page);
     await devLogin(page, role);
     await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, widgetLayout: [] } });

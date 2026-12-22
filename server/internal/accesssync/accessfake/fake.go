@@ -50,9 +50,6 @@ type Fake struct {
 	clock    int
 	inFlight int
 	maxInFl  int
-	// BeforePut runs just before a PUT is applied, with the lock released: a hand edit made
-	// while the sync's write is in flight (the window no read can close: no ETag).
-	BeforePut func(f *Fake)
 	// AfterGet runs after the n-th group GET has been answered (n counts from 1), with the lock
 	// released: a hand edit made between the sync's planning read and its write.
 	AfterGet func(f *Fake, n int)
@@ -60,14 +57,10 @@ type Fake struct {
 	// DropOnPut names a top-level field the fake silently drops when it stores a PUT
 	// (a PUT that clears an omitted or unknown field).
 	DropOnPut string
-	// NoUpdatedAt leaves updated_at out of every answer.
-	NoUpdatedAt bool
 	// TokenExpires is the verify call's expires_on ("" for none).
 	TokenExpires string
 	// UserTokenOnly makes the account verify call answer 401, as for a user-owned token.
 	UserTokenOnly bool
-	// RevokeResult is the boolean revoke_user answers (default true).
-	RevokeResult *bool
 	// Delay holds every answer this long (for the concurrency test).
 	Delay time.Duration
 }
@@ -222,7 +215,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == group && r.Method == http.MethodGet:
 		f.mu.Lock()
 		x := f.takeFailure("get", "")
-		raw := f.answerGroup()
+		raw := f.group
 		f.mu.Unlock()
 		if f.fail(w, x) {
 			return
@@ -241,14 +234,10 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == group && r.Method == http.MethodPut:
 		f.mu.Lock()
 		x := f.takeFailure("put", "")
-		before := f.BeforePut
 		f.mu.Unlock()
 		if x != nil && !x.ApplyThenFail {
 			f.fail(w, x)
 			return
-		}
-		if before != nil {
-			before(f)
 		}
 		var check map[string]json.RawMessage
 		if json.Unmarshal(body, &check) != nil || check["name"] == nil || check["include"] == nil {
@@ -257,7 +246,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		f.store(body)
-		raw := f.answerGroup()
+		raw := f.group
 		f.mu.Unlock()
 		if x != nil {
 			f.fail(w, x)
@@ -271,10 +260,6 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(body, &b)
 		f.mu.Lock()
 		x := f.takeFailure("revoke", b.Email)
-		result := true
-		if f.RevokeResult != nil {
-			result = *f.RevokeResult
-		}
 		f.mu.Unlock()
 		if f.fail(w, x) {
 			return
@@ -282,7 +267,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.revoked = append(f.revoked, b.Email)
 		f.mu.Unlock()
-		fmt.Fprintf(w, `{"result":%t,"success":true}`, result)
+		fmt.Fprint(w, `{"result":true,"success":true}`)
 	case (r.URL.Path == "/accounts/"+f.AccountID+"/tokens/verify" || r.URL.Path == "/user/tokens/verify") && r.Method == http.MethodGet:
 		f.mu.Lock()
 		x := f.takeFailure("verify", "")
@@ -345,15 +330,4 @@ func (f *Fake) store(body []byte) {
 		body, _ = json.Marshal(check)
 	}
 	f.group = append([]byte(nil), body...)
-}
-
-func (f *Fake) answerGroup() []byte {
-	if !f.NoUpdatedAt {
-		return f.group
-	}
-	var g map[string]json.RawMessage
-	_ = json.Unmarshal(f.group, &g)
-	delete(g, "updated_at")
-	raw, _ := json.Marshal(g)
-	return raw
 }

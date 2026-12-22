@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -68,7 +67,7 @@ func driveEnv(t *testing.T) (*testEnv, *drivefake.Fake, *alertLog) {
 		w.WriteHeader(204)
 	}))
 	t.Cleanup(hook.Close)
-	g := calendar.NewGoogle("synthetic-client", "synthetic-client-secret", "http://localhost:8090/auth/google/callback")
+	g := calendar.NewGoogle("synthetic-client", "synthetic-client-secret")
 	g.HTTP = &http.Client{Transport: doerTransport{fake}}
 	e := newEnv(t, func(c *Config) {
 		c.Google, c.DriveHTTP, c.Files = g, fake, files.Unavailable{}
@@ -180,6 +179,42 @@ func TestDriveConnectWithoutTheDriveScopeIsRejected(t *testing.T) {
 	}
 }
 
+// When Google doesn't confirm that it forgot the grant, the disconnect still works here, and
+// the answer and the audit log say so without the token or Google's answer.
+func TestDriveSaysWhenGoogleKeepsTheGrant(t *testing.T) {
+	e, fake, _ := driveEnv(t)
+	owner := connectDrive(t, e)
+	fake.Fail = func(r *http.Request) *http.Response {
+		if r.URL.Path == "/revoke" {
+			return drivefake.Error(503, "googleSaysNo")
+		}
+		return nil
+	}
+	const failed = `SELECT count(*) FROM audit_log WHERE action='drive.google_revoke_failed'`
+	gone := e.mustOK(e.do("DELETE", "/api/settings/drive", nil, owner))
+	if gone.at("connected") != false || !strings.HasSuffix(gone.str("error"), "myaccount.google.com/connections.") {
+		t.Errorf("after a disconnect Google did not confirm: %s", gone.Raw)
+	}
+	if n := e.scalar(failed); n != int64(1) {
+		t.Errorf("%v audit rows for the failed revoke, want 1", n)
+	}
+	audits := e.scalar(`SELECT group_concat(coalesce(before_json,'')||coalesce(after_json,''),' ') FROM audit_log WHERE action LIKE 'drive.%'`).(string)
+	for _, secret := range []string{"fake-refresh-token", "googleSaysNo"} {
+		if strings.Contains(string(gone.Raw)+audits, secret) {
+			t.Errorf("%s is in the answer or the audit log", secret)
+		}
+	}
+	// A grant without the Drive scope is refused, and may remain at Google too.
+	fake.GrantScope = "openid https://www.googleapis.com/auth/userinfo.email"
+	r := e.get("/api/settings/drive/connect", owner)
+	u, _ := url.Parse(r.Header.Get("Location"))
+	owner.cookies = (&http.Response{Header: r.Header}).Cookies()
+	r = e.get("/auth/drive-google/callback?state="+url.QueryEscape(u.Query().Get("state"))+"&code=synthetic-code", owner)
+	if !strings.HasSuffix(r.Header.Get("Location"), "drive=scope_required_kept") || e.scalar(failed) != int64(2) {
+		t.Errorf("a refused grant Google kept: %v", r.Header)
+	}
+}
+
 func TestDriveStatusRootAndDisconnectNeverExposeTokens(t *testing.T) {
 	e, fake, _ := driveEnv(t)
 	owner := e.as("user-leadership")
@@ -284,7 +319,7 @@ func TestEventDesignUploadsGoUnderTheEventFolder(t *testing.T) {
 	linked := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")
 	up := e.mustOK(e.post("/api/design-requests/"+linked+"/files", formBody{fields: map[string]string{"kind": "reference"}, files: []formFile{png}}, priya))
 	ev, _ := e.db.Read().EventByID(context.Background(), "event-hack-night")
-	want := files.EventFolderName(eventStartMs(ev), ev.Name, ev.ID)
+	want := files.EventFolderName(eventStartMs(ev), e.srv.clubZone(context.Background()), ev.Name, ev.ID)
 	if fake.Path("Events", want, "Design", linked, "ref.png") == nil {
 		t.Errorf("event design file not under Events/%s/Design/%s", want, linked)
 	}
@@ -537,13 +572,10 @@ func TestAServiceAccountsFilesAreTrashedAfterAnotherAccountIsConnected(t *testin
 	}
 }
 
-// newServiceAccount makes a throwaway service-account key JSON (generated per test run).
+// newServiceAccount makes a throwaway service-account key JSON.
 func newServiceAccount(t *testing.T) (*rsa.PrivateKey, string) {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testRSAKeys()[0]
 	der, _ := x509.MarshalPKCS8PrivateKey(key)
 	acct, _ := json.Marshal(map[string]string{"client_email": "synthetic@example.iam.gserviceaccount.com",
 		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))})

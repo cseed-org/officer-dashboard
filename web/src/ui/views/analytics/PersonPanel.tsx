@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useApi } from '../../../lib/api/useApi';
 import type { PersonProfile } from '../../../lib/contracts';
 import { fmtDate, pct } from '../../../lib/format';
+import { plainClick } from '../../../lib/nav';
 import { href } from '../../../lib/routes';
 import { PersonDrawer, PersonFacts, PersonSection, usePersonParam } from '../../components/PersonDrawer';
 import { ErrorState, Loading } from '../../components/states';
@@ -15,7 +16,7 @@ export function PersonLink({ id, className, children }: { id: string; className:
       class={className}
       href={href.person(id)}
       onClick={(e) => {
-        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (!plainClick(e)) return;
         e.preventDefault();
         person.open(id);
       }}

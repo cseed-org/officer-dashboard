@@ -79,14 +79,14 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 		}
 		users := []string{}
 		for _, p := range people {
-			if p.UserID != nil && !personalGuest.Attends(p.Email) && ready[*p.UserID] != "" {
+			if p.UserID != nil && !orgAttends(p.Email) && ready[*p.UserID] != "" {
 				users = append(users, *p.UserID)
 			}
 		}
 		if len(users) == 0 {
 			continue
 		}
-		if orgEnded(e, s.now()) {
+		if orgEnded(e, s.now()) && orgOver(e, s.now()) {
 			for _, u := range users {
 				ended[e.ID+"\x00"+u] = true
 			}

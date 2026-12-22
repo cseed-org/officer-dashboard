@@ -75,7 +75,7 @@ func TestP2PrivilegedMutationsReloadAuthorityAtCommit(t *testing.T) {
 				switch name {
 				case "budgets":
 					method, path = http.MethodPut, "/api/finance/budgets"
-					body = map[string]any{"fiscalYear": 2030, "lines": []any{}}
+					body = map[string]any{"fiscalYear": 2030, "version": e.budgetVersion(2030, e.director()), "lines": []any{}}
 				case "periods_create":
 					path, body = "/api/finance/periods", map[string]any{"fiscalYear": 2030}
 				case "period_close":

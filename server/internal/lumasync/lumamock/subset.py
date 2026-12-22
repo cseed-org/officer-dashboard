@@ -1,4 +1,4 @@
-"""Trim Luma's OpenAPI spec to the operations and webhooks the dashboard uses.
+"""Trim Luma's OpenAPI spec to the operations the dashboard calls.
 
 Run from this directory:
   curl -sS https://public-api.luma.com/openapi.json -o /tmp/luma-openapi.json
@@ -20,7 +20,6 @@ OPS = {
     '/v1/webhooks/list': 'get',
     '/v1/webhooks/delete': 'post',
 }
-HOOKS = ['event.updated', 'event.canceled', 'guest.registered', 'guest.updated']
 DROP = ('example', 'examples', 'description', 'summary', 'tags', 'x-mint', 'deprecated')
 
 spec = json.load(open(sys.argv[1], encoding='utf8'))
@@ -51,12 +50,10 @@ def refs(o, found):
 
 
 out = {'openapi': spec['openapi'], 'info': {'title': spec['info']['title'], 'version': spec['info']['version']},
-       'servers': spec['servers'], 'paths': {}, 'webhooks': {}, 'components': {'securitySchemes': spec['components']['securitySchemes'], 'schemas': {}}}
+       'servers': spec['servers'], 'paths': {}, 'components': {'securitySchemes': spec['components']['securitySchemes'], 'schemas': {}}}
 for path, method in OPS.items():
     op = spec['paths'][path][method]
     out['paths'][path] = {method: strip({k: op[k] for k in ('parameters', 'requestBody', 'responses') if k in op})}
-for hook in HOOKS:
-    out['webhooks'][hook] = strip(spec['webhooks'][hook])
 found = set()
 refs(out, found)
 out['components']['schemas'] = {n: strip(schemas[n]) for n in sorted(found)}

@@ -41,6 +41,8 @@ STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 # What dashboard-backup says about a checkpoint that it keeps because it cannot attribute it.
 UNOWNED = 'an earlier copy of the database, .update-before.db, could not be matched to the update that saved it; it was kept'
 
+LOOP_STARTED = 'Backup loop started.'
+
 
 class DiscordSettingsTests(unittest.TestCase):
     def test_muted_updater_does_not_post(self):
@@ -69,7 +71,7 @@ class UpdateTests(unittest.TestCase):
         self.calls = []
         self.failure = None
         self.rollback_failure = False
-        self.alerts = []
+        self.alerts, self.alert_ids = [], []
         self.delivered = True  # what notify says about each alert
         self.containers = ''  # one-off containers of this update that still run
         self.container_filters, self.stopped_containers, self.stop_fails = [], [], False
@@ -80,9 +82,13 @@ class UpdateTests(unittest.TestCase):
         self.checkpoint_version = {OLD: '1', NEW: '1', NEWER: '1'}  # what the binary itself answers
         self.update_tool = {OLD: '1', NEW: '1', NEWER: '1'}  # the label, '' on images whose cleanup trusts any checkpoint
         self.update_tool_version = {OLD: '1', NEW: '1', NEWER: '1'}
+        self.backup_log = LOOP_STARTED  # of the backup service of the new version
+        self.backup_label = '1'  # '' on images whose loop does not say that it started
+        self.backup_state = 'running 0'  # its container: status and restarts
         self.foreign = False  # the checkpoint has no record of the update that saved it
         self.probes = []
         self.managed_source = None  # the managed bind source `docker compose config` reports
+        self.environment = {}  # the dashboard's, as `docker compose config` reports it
         def killed(*_):
             raise SystemExit('killed')  # what a signal does to a script that does not handle it
         for number in STOP_SIGNALS:
@@ -94,6 +100,8 @@ class UpdateTests(unittest.TestCase):
                 'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--verify-discord']):
             update.main()
         self.assertIn('TEST', notify.call_args.args[0])
+        for call in compose.call_args_list:
+            self.assertEqual(call.args[0][:-5], ['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env', '-f', 'compose.cloudflare.yml'])
         self.assertEqual([call.args[0][-5:] for call in compose.call_args_list], [
             ['exec', '-T', 'dashboard', '/app/dashboard', 'verify-discord'],
             ['exec', '-T', 'backup', '/app/dashboard-backup', 'verify-discord']])
@@ -150,7 +158,7 @@ class UpdateTests(unittest.TestCase):
         volumes = [{'type': 'bind', 'source': str(self.deploy / 'secrets' / 'app'), 'target': '/run/secrets/app', 'read_only': True}]
         if self.managed_source is not None:
             volumes.append({'type': 'bind', 'source': str(self.managed_source), 'target': '/run/secrets/app-managed'})
-        return json.dumps({'services': {'dashboard': {'volumes': volumes}}})
+        return json.dumps({'services': {'dashboard': {'volumes': volumes, 'environment': self.environment}}})
 
     def run_command(self, args, env=None, limit=None):
         if args[:3] == ['docker', 'buildx', 'imagetools']:
@@ -174,9 +182,14 @@ class UpdateTests(unittest.TestCase):
                 return self.safe_checkpoint[args[3]]
             if 'officerdashboard.update-tool' in args[5]:
                 return self.update_tool[args[3]]
+            if 'officerdashboard.backup-loop' in args[5]:
+                return self.backup_label
             if 'org.opencontainers.image.version' in args[5]:
                 return self.new_version if args[3] == NEW else '0.17.0'
             return self.revision
+        if args[:2] == ['docker', 'inspect']:
+            self.assertEqual(args[2], 'backup-container')
+            return self.backup_state
         if args[:2] == ['docker', 'run']:
             self.probes.append(args)
             if args[-1] == 'update-tool-version':
@@ -190,6 +203,10 @@ class UpdateTests(unittest.TestCase):
         self.calls.append((args, env['DASHBOARD_IMAGE']))
         if args[0] == 'config':
             return self.compose_config()
+        if args[0] == 'logs':
+            return 'an earlier line\n' + self.backup_log
+        if args[0] == 'ps':
+            return 'backup-container'
         command = next(arg for arg in reversed(args) if not arg.startswith('--'))
         if args[0] == 'stop' and self.failure == 'partial-stop':
             self.failure = None
@@ -213,7 +230,7 @@ class UpdateTests(unittest.TestCase):
         if args == ['up', '-d', '--no-deps', 'backup'] and self.failure == 'sidecar':
             self.failure = None
             raise RuntimeError('backup service infrastructure failed')
-        if args[0] == 'up' and env['DASHBOARD_IMAGE'] == NEW:
+        if args[0] == 'up' and 'dashboard' in args and env['DASHBOARD_IMAGE'] == NEW:
             self.db = 'migrated'
             if self.failure == 'startup':
                 raise RuntimeError('candidate startup failed after migration')
@@ -227,10 +244,10 @@ class UpdateTests(unittest.TestCase):
             self.checkpoint = None
         return ''
 
-    def poll(self, *options, image=NEW):
+    def poll(self, *options, image=NEW, command=None):
         cwd = Path.cwd()
         try:
-            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg) or self.delivered), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), *(['--image', image] if image else []), *options]):
+            with patch.object(update, 'run', command or self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg) or self.alert_ids.append(message_id) or self.delivered), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), *(['--image', image] if image else []), *options]):
                 update.main()
         finally:
             os.chdir(cwd)
@@ -278,18 +295,15 @@ class UpdateTests(unittest.TestCase):
                 return '{"digest":"sha256:' + 'b' * 64 + '"}'
             if args[:3] == ['docker', 'image', 'inspect']:
                 return '1' if 'officerdashboard.' in args[5] else '0.18.0'
+            if args[:2] == ['docker', 'inspect']:
+                return 'running 0'
             if args[:2] == ['docker', 'run']:
                 return '1'
             if args[8:9] == ['config']:
                 return self.compose_config()
             self.assertEqual(args[2:8], ['--env-file', str(self.deploy / '.env'), '--env-file', str(self.state), '-f', str(self.deploy / 'compose.cloudflare.yml')])
-            return ''
-        cwd = Path.cwd()
-        try:
-            with patch.object(update, 'run', command), patch.object(update, 'notify'), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy)]):
-                update.main()
-        finally:
-            os.chdir(cwd)
+            return LOOP_STARTED if args[8] == 'logs' else ''
+        self.poll(image=None, command=command)
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], 'registry.example.org/club/dashboard@sha256:' + 'b' * 64)
 
     def test_two_polls_after_failed_rollback_preserve_checkpoint(self):
@@ -324,27 +338,20 @@ class UpdateTests(unittest.TestCase):
                         return self.compose_config()
                     if 'officerdashboard.' in args[-1] or args[:2] == ['docker', 'run']:
                         return '1'
-                    return ''
-                cwd = Path.cwd()
-                try:
-                    with patch.object(update, 'run', command), patch.object(update, 'notify'), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy)]):
-                        update.main()
-                finally:
-                    os.chdir(cwd)
+                    if args[:2] == ['docker', 'inspect']:
+                        return 'running 0'
+                    return LOOP_STARTED if args[8:9] == ['logs'] else ''
+                self.poll(image=None, command=command)
                 self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], repository + '@sha256:' + 'b' * 64)
 
     def test_poll_rejects_unpinned_or_missing_image_before_docker(self):
         for contents in ['DASHBOARD_IMAGE=repo:prod\n', '', 'DASHBOARD_IMAGE=\n']:
             with self.subTest(contents=contents):
                 self.state.write_text(contents)
-                cwd = Path.cwd()
-                try:
-                    with patch.object(update, 'run') as command, patch('sys.argv', ['update', '--deploy-dir', str(self.deploy)]):
-                        with self.assertRaisesRegex(ValueError, 'previous image must be pinned by digest'):
-                            update.main()
-                        command.assert_not_called()
-                finally:
-                    os.chdir(cwd)
+                command = unittest.mock.Mock()
+                with self.assertRaisesRegex(ValueError, 'previous image must be pinned by digest'):
+                    self.poll(image=None, command=command)
+                command.assert_not_called()
 
     def test_sink_outage_retries_same_image_automatically(self):
         self.failure = 'backup'
@@ -377,14 +384,151 @@ class UpdateTests(unittest.TestCase):
                 self.assertIn(' Reason: backup sink returned status 403.', message)
                 self.assertNotIn('private-detail', message)
 
-    def test_sidecar_failure_does_not_reject_candidate(self):
-        self.failure = 'sidecar'
-        with self.assertRaises(RuntimeError):
-            self.poll()
-        self.assertEqual(self.db, 'before')
-        self.assertFalse((self.deploy / 'rejected-prod-image').exists())
-        self.poll()
+    def assert_live_without_backups(self):
+        """The new version and what was saved in it stay; the one alert says that backups are off."""
+        self.assertEqual(self.db, 'migrated + new write')
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+        self.assertNotIn('rollback', [self.step(args) for args, _ in self.calls])
+        self.assertIsNone(self.checkpoint)
+        for name in ('update-recovery-required.json', 'rejected-prod-image', 'update-retry.json'):
+            self.assertFalse((self.deploy / name).exists(), name)
+        message, = self.alerts
+        self.assertIn('0.18.0 is live and stays. Its backup service did not start', message)
+
+    def write_after_health(self, args, env=None, limit=None):
+        result = self.run_command(args, env, limit)
+        if args[-1] == 'healthcheck' and env['DASHBOARD_IMAGE'] == NEW:
+            self.db += ' + new write'  # the tunnel is online
+        return result
+
+    def test_backup_service_that_does_not_start_keeps_the_new_version_and_its_writes(self):
+        self.failure = 'sidecar'
+        with self.assertRaises(SystemExit) as stopped:
+            self.poll(command=self.write_after_health)
+        self.assertEqual(stopped.exception.code, 1)
+        self.assert_live_without_backups()
+        calls = len(self.calls)
+        self.poll()
+        self.assertEqual(len(self.calls), calls, 'the update is done')
+
+    def test_backup_loop_that_never_starts_is_no_success(self):
+        # `up -d` succeeds each time. An older image cannot say that its loop started.
+        silent = 'cannot read backup secret file'
+        for label, state, log in (('1', 'running 0', silent), ('1', 'restarting 3', silent), ('', 'restarting 3', silent), ('', 'running 3', silent),
+                                  ('', 'exited 0', silent), ('1', 'restarting 1', LOOP_STARTED), ('1', 'exited 0', LOOP_STARTED)):
+            with self.subTest(label=label, state=state, log=log), patch.object(update.time, 'sleep') as sleep:
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.db, self.backup_log, self.backup_label, self.backup_state = 'before', log, label, state
+                self.alerts.clear()
+                with self.assertRaises(SystemExit):
+                    self.poll(command=self.write_after_health)
+                self.assert_live_without_backups()
+                self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 60 if log == silent else 0)
+
+    def test_backup_loop_that_starts_late_is_a_success(self):
+        logs = iter((subprocess.CalledProcessError(1, 'docker'), '', LOOP_STARTED))
+        def command(args, env=None, limit=None):
+            result = self.run_command(args, env, limit)
+            if args[8:9] != ['logs']:
+                return result
+            if isinstance(log := next(logs), Exception):
+                raise log
+            return log
+        with patch.object(update.time, 'sleep'):
+            self.poll(command=command)
+        self.assertEqual(self.alerts, ['Production update succeeded: 0.18.0'])
+
+    def test_older_image_whose_backup_container_keeps_running_is_a_success(self):
+        self.backup_log = self.backup_label = ''
+        with patch.object(update.time, 'sleep'):
+            self.poll()
+        self.assertEqual(self.alerts, ['Production update succeeded: 0.18.0'])
+
+    def test_release_image_says_that_its_backup_loop_started(self):
+        dockerfile = (ROOT / 'server/Dockerfile').read_text()
+        self.assertIn('LABEL ' + update.LOOP_LABEL + '="1"\n', dockerfile[dockerfile.index(' AS runtime\n'):])
+        self.assertEqual(update.LOOP_STARTED, LOOP_STARTED)
+        self.assertIn('const loopStarted = "' + LOOP_STARTED + '"', (ROOT / 'server/cmd/dashboard-backup/version.go').read_text(encoding='utf-8'))
+
+    def test_alert_about_missing_backups_is_sent_before_the_marker_is_removed(self):
+        self.failure = 'sidecar'
+        def command(args, env=None, limit=None):
+            if 'cleanup' in args and '--leftover' not in args:
+                raise KeyboardInterrupt  # a power cut
+            return self.write_after_health(args, env, limit)
+        with self.assertRaises(KeyboardInterrupt):
+            self.poll(command=command)
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        self.assertIn('backup service did not start', self.alerts[0])
+
+    def assert_waits_for_the_operator(self):
+        """The new version runs with what was saved in it; the marker blocks and reports every later update."""
+        self.assertEqual(self.db, 'migrated + new write')
+        self.assertEqual(self.checkpoint, 'before')
+        self.assertNotIn('rollback', [self.step(args) for args, _ in self.calls])
+        self.assertEqual(self.recovery_marker()['phase'], 'candidate-started')
+        self.assertFalse((self.deploy / 'rejected-prod-image').exists())
+        self.assertIn('keep the candidate', self.recovery_decision('candidate-started', 'previous' if OLD in self.state.read_text() else 'candidate'))
+        calls = len(self.calls)
+        self.alerts.clear()
+        with self.assertRaisesRegex(RuntimeError, 'operator recovery'):
+            self.poll()
+        self.assertEqual(len(self.calls), calls)
+        self.assertIn('recovery required', self.alerts[0])
+        self.assertEqual(self.alert_ids[-1], 'host.update.blocked')
+
+    def test_undelivered_alert_about_missing_backups_keeps_the_marker(self):
+        webhook = 'DISCORD_WEBHOOK_URL=https://discord.invalid/private\n'
+        for name, contents, enabled in (('refused', webhook, True), ('missing', '', True), ('switched off', webhook, False)):
+            with self.subTest(webhook=name):
+                (self.deploy / 'dashboard.env').write_text(contents)
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.db, self.checkpoint, self.failure = 'before', None, 'sidecar'
+                with patch.object(update, 'run', self.write_after_health), patch.object(update, 'discord_enabled', return_value=enabled), patch.object(
+                        update.urllib.request, 'urlopen', side_effect=OSError('403')), patch(
+                        'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                        self.deploy), self.assertRaises(SystemExit):
+                    update.main()
+                self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+                self.assert_waits_for_the_operator()
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def test_healthy_version_whose_pin_cannot_be_written_stays(self):
+        real = update.persist
+        for replaced, failure in ((False, None), (True, None), (False, 'sidecar')):  # replaced: only syncing the directory fails
+            with self.subTest(replaced=replaced, failure=failure):
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.db, self.checkpoint, self.failure = 'before', None, failure
+                self.alerts.clear()
+                self.calls.clear()
+                def persist(path, value, mode=None):
+                    if path != self.state or replaced:
+                        real(path, value, mode)
+                    if path == self.state:
+                        raise OSError('disk full')
+                with patch.object(update, 'persist', persist), self.assertRaises(SystemExit) as stopped:
+                    self.poll(command=self.write_after_health)
+                self.assertEqual(stopped.exception.code, 1)
+                self.assertIn((['up', '-d', '--no-deps', 'backup'], NEW), self.calls)
+                message, = self.alerts
+                self.assertIn('prod-image.env could not be written', message)
+                self.assertEqual(self.alert_ids[-1], 'host.update.failed', 'not the switch of the daily repeat')
+                self.assertEqual('no backups are taken' in message, failure == 'sidecar')
+                self.assert_waits_for_the_operator()
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def test_power_cut_before_the_backup_service_starts_keeps_the_new_version(self):
+        for step in (['up', '-d', '--no-deps', 'backup'], ['logs', '--no-log-prefix', 'backup']):
+            with self.subTest(step=step):
+                self.lose_power(lambda args, env: args == step)
+                self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+                self.assertEqual(self.recovery_marker()['phase'], 'candidate-started')
+                self.assertIn('keep the candidate', self.recovery_decision('candidate-started', 'candidate'))
+                with self.assertRaisesRegex(RuntimeError, 'operator recovery'):
+                    self.poll()
+                (self.deploy / 'update-recovery-required.json').unlink()
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.db, self.checkpoint = 'before', None
 
     def poll_at(self, minute, *options, failure=None, image=NEW):
         """One poll at that minute; True when it tried to update."""
@@ -507,7 +651,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_each_new_try_after_a_lasting_failure_waits_longer(self):
         # The timer polls every five minutes; the cause lasts all day.
-        for failure in ('backup', 'sidecar', 'sink'):
+        for failure in ('backup', 'sink'):
             with self.subTest(failure=failure):
                 self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
                 self.db = 'before'
@@ -553,7 +697,7 @@ class UpdateTests(unittest.TestCase):
     def test_failed_retry_of_a_rejected_image_asks_for_another_retry(self):
         # What rejected the image still holds, so no later poll tries it again by itself.
         (self.deploy / 'rejected-prod-image').write_text(NEW + '\n')
-        for minute, failure in ((0, 'backup'), (5, 'sink'), (10, 'sidecar')):
+        for minute, failure in ((0, 'backup'), (5, 'sink')):
             with self.subTest(failure=failure):
                 self.assertTrue(self.poll_at(minute, '--retry', failure=failure))
                 self.assertIn('not tried again automatically', self.alerts[-1])
@@ -674,7 +818,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_failed_cleanup_after_a_good_rollback_keeps_the_marker_and_is_no_failed_rollback(self):
         # Unless the clean-up ran, nothing says whose the checkpoint is: the next update could remove another's.
-        for failure in ('migrate', 'startup', 'sidecar'):
+        for failure in ('migrate', 'startup'):
             with self.subTest(failure=failure):
                 self.failure, self.checkpoint, self.db = failure, None, 'before'
                 def command(args, env=None, limit=None):
@@ -788,7 +932,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_stop_request_during_an_update_brings_the_previous_version_back(self):
         for number, (step, image) in itertools.product(STOP_SIGNALS, (
-                ('stop', OLD), ('backup', OLD), ('checkpoint', OLD), ('migrate', NEW), ('up', NEW), ('healthcheck', NEW))):
+                ('stop', OLD), ('backup', OLD), ('checkpoint', OLD), ('migrate', NEW), ('up', NEW))):
             with self.subTest(signal=number, step=step):
                 self.calls.clear()
                 self.assertEqual(self.stop_at(step, image, number), ['host.update.reverted'])
@@ -1014,7 +1158,7 @@ class UpdateTests(unittest.TestCase):
     def test_stop_request_at_the_commit_does_not_undo_it(self):
         def command(args, env=None, limit=None):
             result = self.run_command(args, env)
-            if args[-1] == 'backup' and args[8] == 'up' or args[-1].startswith('--transaction=') and 'cleanup' in args:
+            if args[-1] == 'healthcheck' or args[-1] == 'backup' and args[8] == 'up' or args[-1].startswith('--transaction=') and 'cleanup' in args:
                 for number in STOP_SIGNALS:
                     signal.raise_signal(number)
             return result
@@ -1153,22 +1297,6 @@ class UpdateTests(unittest.TestCase):
         self.assertNotIn(['up', '-d', '--no-deps', 'dashboard', 'backup'], [args for args, _ in self.calls],
                          'the previous version was started on a migrated database')
 
-    def test_rollback_phase_survives_a_candidate_pin_that_was_not_synced(self):
-        # The pin is replaced, then syncing its directory fails, and power is lost after the
-        # database is restored but before the marker says so.
-        real = update.persist
-        def persist(path, value, mode=None):
-            if 'original-ready' in value:
-                raise KeyboardInterrupt
-            real(path, value, mode)
-            if path == self.state and NEW in value:
-                raise OSError('cannot sync the deploy directory')
-        with patch.object(update, 'persist', persist), self.assertRaises(KeyboardInterrupt):
-            self.poll()
-        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
-        self.assertEqual(self.db, 'before')
-        self.assertEqual(self.recovery_marker()['phase'], 'rolling-back')
-
     def recovery_steps(self):
         steps = (ROOT / 'docs/deploy/upgrade-existing.md').read_text(encoding='utf-8')
         return steps[steps.index('## Interrupted update recovery'):steps.index('Complete the [live Free-plan CPU')]
@@ -1203,7 +1331,10 @@ class UpdateTests(unittest.TestCase):
             self.assertIn('Run the rollback', self.recovery_decision('rolling-back', pin))
             self.assertIn('previous image', self.recovery_decision('started', pin))
             self.assertIn('Do not restore', self.recovery_decision('started', pin))
-        self.assertIn('Run the rollback', self.recovery_decision('candidate-started', 'previous'))
+        self.assertIn('run the rollback', self.recovery_decision('candidate-started', 'previous'))
+        steps = self.recovery_steps()
+        self.assertLess(steps.index('`"restored":true`'), steps.index('it was live. Do not restore'), 'a finished restore comes first')
+        self.assertLess(steps.index('it was live. Do not restore'), steps.index('compare the databases'))
         self.assertIn('keep the candidate', self.recovery_decision('candidate-started', 'candidate'))
 
     def operator(self, *arguments):
@@ -1238,7 +1369,7 @@ class UpdateTests(unittest.TestCase):
     def follow_recovery_steps(self):
         """Steps 3 to 6 for a failed update, up to a crash just before the marker is removed."""
         phase = self.recovery_marker().get('phase')
-        if 'Run the rollback' in self.recovery_decision(phase, 'previous'):
+        if 'run the rollback' in self.recovery_decision(phase, 'previous').lower():
             if self.checkpoint is None:
                 self.db = 'before'  # restored off-box
             else:
@@ -1476,15 +1607,8 @@ class UpdateTests(unittest.TestCase):
         update.ensure_managed_dir(self.compose_config())
 
     def assert_refused_before_stopping(self, reason, fix='scripts/setup host --yes'):
-        messages = []
-        with patch.object(update, 'notify', lambda message, settings, message_id=None: messages.append(message)):
-            with self.assertRaises(update.ManagedDirError) as raised:
-                with patch.object(update, 'run', self.run_command), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]):
-                    cwd = Path.cwd()
-                    try:
-                        update.main()
-                    finally:
-                        os.chdir(cwd)
+        with self.assertRaises(update.ManagedDirError) as raised:
+            self.poll()
         # Nothing was pulled, stopped or started (only the configuration was read), and the
         # running image stays pinned.
         self.assertEqual([c[0][0] for c in self.calls], ['config'], reason)
@@ -1492,7 +1616,7 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
         self.assertIn(fix, str(raised.exception))
         self.assertIn('Nothing was stopped', str(raised.exception))
-        self.assertTrue(any(fix in m for m in messages), messages)
+        self.assertTrue(any(fix in m for m in self.alerts), self.alerts)
         return str(raised.exception)
 
     def test_update_refuses_a_dangling_managed_directory_symlink(self):
@@ -1549,6 +1673,27 @@ class UpdateTests(unittest.TestCase):
             raise subprocess.CalledProcessError(1, ['docker', 'compose', 'config'])
         self.compose_config = broken
         self.assert_refused_before_stopping('config failed', fix='docker compose config')
+
+    def test_update_stops_nothing_while_a_setting_has_only_its_old_name(self):
+        source = (ROOT / 'server/cmd/dashboard/secret_files.go').read_text()
+        for old, new in update.RENAMED.items():
+            with self.subTest(old=old):
+                self.assertIn(f'"{old}", ', source)  # the server refuses the same names
+                self.calls, self.alerts, self.environment = [], [], {old: 'private-value', new: ' '}
+                (self.deploy / '.update.lock').unlink(missing_ok=True)
+                with self.assertRaises(update.RenamedSettingError):
+                    self.poll()
+                self.assertEqual([args[0] for args, _ in self.calls], ['config'])
+                self.assertIn(OLD, self.state.read_text())
+                self.assertEqual(self.alerts, [f'Production update not started: {old} is now named {new}. '
+                                               'Rename it in dashboard.env and keep the value. Nothing was stopped.'])
+        # Renamed, both set, or an old name without a value: the update goes on.
+        for environment in ({new: 'x' for new in update.RENAMED.values()}, {name: 'x' for pair in update.RENAMED.items() for name in pair},
+                            dict.fromkeys(update.RENAMED, ''), dict.fromkeys(update.RENAMED)):
+            self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+            self.environment = environment
+            self.poll()
+            self.assertIn(NEW, self.state.read_text())
 
     def test_dotenv_quotes_comments_and_literal_hash(self):
         self.state.write_text('export DASHBOARD_IMAGE = "' + OLD + '" # pin\nA=foo#bar\nB=hello # note\nC=\'quoted value\'\n')

@@ -45,15 +45,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /api/portal/mentor", (*Ctx).portalMentor)
 	h("POST /api/portal/mentor/activity", (*Ctx).portalMentorActivity)
 
-	// Legacy API aliases preserve request bodies and existing integrations.
-	h("GET /api/buildspace", (*Ctx).buildspaceList)
-	h("PUT /api/buildspace/projects/{id}", (*Ctx).buildspaceProjectSave)
-	h("PUT /api/buildspace/people/{id}", (*Ctx).buildspacePersonSave)
-	h("POST /api/buildspace/activity", (*Ctx).buildspaceActivityCreate)
-	h("POST /api/buildspace/activity/{id}/resolve", (*Ctx).buildspaceActivityResolve)
-	h("POST /api/ingest/buildspace", (*Ctx).buildspaceIngest)
-	h("PUT /api/buildspace/schedule", (*Ctx).buildspaceSchedulePut)
-
 	h("GET /api/members", (*Ctx).membersList)
 	h("GET /api/members/export", (*Ctx).membersExport)
 	h("GET /api/members/{id}", (*Ctx).memberDetail)
@@ -135,6 +126,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("DELETE /api/orgcal/events/{id}", (*Ctx).orgEventDelete)
 	h("GET /api/program-tracks", (*Ctx).programTracks)
 	h("POST /api/program-tracks", (*Ctx).programTrackCreate)
+	h("PATCH /api/program-tracks/{id}", (*Ctx).programTrackUpdate)
 	h("GET /api/programs", (*Ctx).programsList)
 	h("POST /api/programs", (*Ctx).programWrite)
 	h("PATCH /api/programs/{id}", (*Ctx).programWrite)
@@ -224,7 +216,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("POST /api/me/onboarding/complete", (*Ctx).onboardingComplete)
 	h("GET /api/me/calendar", (*Ctx).calendarGet)
 	h("PUT /api/me/calendar", (*Ctx).calendarPut)
-	h("GET /auth/google/callback", (*Ctx).googleCallback)
 	h("POST /api/admin/owners/{userId}", (*Ctx).ownerAdd)
 	h("DELETE /api/admin/owners/{userId}", (*Ctx).ownerRemove)
 	h("POST /api/admin/owners/transfer", (*Ctx).ownerTransfer)

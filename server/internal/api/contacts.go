@@ -227,7 +227,7 @@ func (c *Ctx) contactDelete() error {
 		}
 		// Buildspace keeps mentor assignments and check-ins pointing at the contact: say so
 		// instead of failing on the foreign key.
-		b, err := q.Buildspace(ctx)
+		b, err := q.BuildspaceRoster(ctx)
 		if err != nil {
 			return err
 		}
@@ -238,10 +238,10 @@ func (c *Ctx) contactDelete() error {
 				}
 			}
 		}
-		for _, a := range b.Activity {
-			if a.MentorID != nil && *a.MentorID == id {
-				return conflict(v.Name + " has mentor check-ins in Buildspace + Launchpad, so the contact can't be deleted.")
-			}
+		if has, err := q.BuildspaceMentorHasActivity(ctx, id); err != nil {
+			return err
+		} else if has {
+			return conflict(v.Name + " has mentor check-ins in Buildspace + Launchpad, so the contact can't be deleted.")
 		}
 		// A portal account and its sessions go with the contact, so that takes the same permission
 		// as any other account change. Roster settings alone are no account.
