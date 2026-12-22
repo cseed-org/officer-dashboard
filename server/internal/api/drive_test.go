@@ -391,7 +391,7 @@ func TestADownloadWithoutItsStorageNamesTheFix(t *testing.T) {
 			e.mustOK(e.do("DELETE", "/api/settings/drive", nil, owner))
 			refused("Google Drive is not connected. Someone with Manage connections must connect it in Settings.")
 			exec(`UPDATE attachments SET storage='local'`)
-			exec(`UPDATE design_files SET storage='local'`)
+			exec(`UPDATE design_request_files SET storage='local'`)
 			refused("The storage for this file is not set up. Someone with Manage connections can check Google Drive in Settings.")
 		})
 	}
