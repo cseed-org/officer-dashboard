@@ -337,6 +337,11 @@ func kindOf(st files.Store) string {
 func (s *Server) storedFile(ctx context.Context, storage, key string) (*files.File, error) {
 	sts := s.storesFor(ctx, storage)
 	if len(sts) == 0 {
+		if storage == "drive" {
+			if _, err := s.Drive(ctx); err != nil {
+				return nil, err
+			}
+		}
 		return nil, files.ErrUnavailable
 	}
 	for _, st := range sts {
