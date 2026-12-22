@@ -19,6 +19,7 @@ import (
 	"officerdashboard/internal/setup/discord/discordfake"
 	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/kit"
+	"officerdashboard/internal/setup/sinkbundle"
 	"officerdashboard/internal/setup/verify"
 	"officerdashboard/internal/setup/verify/verifytest"
 )
@@ -260,7 +261,7 @@ func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
 		"Host files:", "Services:", "Dashboard and Access:", "Backups:", "Service tokens:", "Discord:",
 		"the site without signing in: Access stops it (HTTP 302 to https://club.cloudflareaccess.com/cdn-cgi/access/login/dash.club.example)",
 		"backup store without Access credentials: Access stops it", `backup store without the bearer: the Worker's 401 {"error":"unauthorized"}`,
-		"backup Worker revision: revision 6", "last backup: 2026-11-28 11:20 UTC (40m0s ago)", "officer-dashboard services: expires on 2027-09-24, in 300 days",
+		fmt.Sprintf("backup Worker revision: revision %d", sinkbundle.Revision), "last backup: 2026-11-28 11:20 UTC (40m0s ago)", "officer-dashboard services: expires on 2027-09-24, in 300 days",
 		"client ID and secret: accepted", "dashboard: running healthy",
 		"POST /api/ingest/luma", "Access let the service token through",
 		"Access sync:", "state: off: not configured in dashboard.env (it is optional)",
