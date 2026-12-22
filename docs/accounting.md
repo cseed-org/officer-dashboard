@@ -20,8 +20,9 @@ all $100 of commitment. Club purchases credit checking (1000); reimbursements cr
 reimbursements payable (2100). **Closing a reimbursement confirms it has been paid**
 and posts Dr 2100 / Cr 1000. Closing a club purchase only archives it. Free settlements
 (actual cost zero) retain the lifecycle/audit evidence and post no zero-value journal.
-Receipts selected at settlement link to its expense entry; files added to a club purchase
-in the dashboard before it is approved are quotes and do not. Draft deletion records its
+Every receipt of a settled request links to its expense entry, also one added later; the link is
+on the attachment, so the posted entry does not change. Files added to a club purchase
+in the dashboard before it is approved are quotes and do not link. Draft deletion records its
 attachment metadata in the immutable audit log; stored bytes are retained.
 
 Posting requires a matching open fiscal period, at least two one-sided balanced lines,

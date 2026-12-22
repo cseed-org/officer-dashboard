@@ -519,6 +519,9 @@ func (c *Ctx) requestAttach() error {
 		if err := w.InsertAttachment(ctx, a); err != nil {
 			return err
 		}
+		if err := w.LinkReceipts(ctx, id); err != nil {
+			return err
+		}
 		if err := c.audit(ctx, w, "request.attachment", "attachment", a.ID, nil, map[string]any{"id": a.ID, "requestId": id, "kind": a.Kind, "filename": a.Filename, "mimeType": a.MimeType, "sizeBytes": a.SizeBytes, "storage": a.Storage, "uploadedBy": u.ID}); err != nil {
 			return err
 		}
@@ -735,14 +738,14 @@ func (c *Ctx) settleWrites(ctx context.Context, w *store.Queries, r *store.Reque
 			return err
 		}
 	}
-	if len(receipts) > 0 {
-		ids := make([]string, len(receipts))
-		for i, a := range receipts {
-			ids[i] = a.ID
-		}
-		return w.LinkAttachments(ctx, ids, entry.ID)
+	ids := make([]string, len(receipts))
+	for i, a := range receipts {
+		ids[i] = a.ID
 	}
-	return nil
+	if err := w.LinkAttachments(ctx, ids, entry.ID); err != nil {
+		return err
+	}
+	return w.LinkReceipts(ctx, r.ID)
 }
 
 func engineContext(accounts []accounting.Account, funds []accounting.Fund, periods []store.FiscalPeriod) accounting.Context {

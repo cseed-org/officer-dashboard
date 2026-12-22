@@ -354,6 +354,14 @@ func (q *Queries) LinkAttachments(ctx context.Context, ids []string, entryID str
 	return nil
 }
 
+// LinkReceipts ties a settled request's remaining receipts to its expense entry. Only the
+// attachment rows change; before settlement there is no entry and nothing to do.
+func (q *Queries) LinkReceipts(ctx context.Context, requestID string) error {
+	_, err := q.q.ExecContext(ctx, `UPDATE attachments SET journal_entry_id = (SELECT id FROM journal_entries WHERE settlement_key = request_id)
+		WHERE request_id = ? AND kind = 'receipt' AND journal_entry_id IS NULL`, requestID)
+	return err
+}
+
 // EntryLinks tie a posted entry to what produced it.
 type EntryLinks struct {
 	PurchaseRequestID string

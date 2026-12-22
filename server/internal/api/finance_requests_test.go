@@ -357,3 +357,36 @@ func TestAttachmentUsesTheUploadersAuthorityAtCommit(t *testing.T) {
 		})
 	}
 }
+
+// 05-finance-V005: every receipt of a settled request is linked to its expense entry, also one
+// left out of the settlement or added after it. Quotes are not.
+func TestLateReceiptsLinkToTheSettlementEntry(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
+	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
+	var sent []string
+	for i := 0; i < 22; i++ {
+		kind, file := "receipt", fmt.Sprintf("file-%d", i)
+		if i == 0 {
+			kind = "quote"
+		}
+		if i > 1 { // the page sends the last 20 receipts
+			sent = append(sent, file)
+		}
+		e.exec(fmt.Sprintf(`INSERT INTO attachments(id,request_id,kind,filename,mime_type,size_bytes,storage,storage_key,uploaded_by) VALUES('%s','%s','%s','f.pdf','application/pdf',9,'local','%s','user-priya')`, file, id, kind, file))
+	}
+	linked := func(kind string) any {
+		return e.scalar(`SELECT count(*) FROM attachments WHERE request_id = ? AND kind = ? AND journal_entry_id = (SELECT id FROM journal_entries WHERE settlement_key = request_id)`, id, kind)
+	}
+	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilling"}, e.director()))
+	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilled", "actualTotalCents": 9_500, "attachmentIds": sent}, e.director()))
+	if n := linked("receipt"); n != int64(21) {
+		t.Errorf("%v receipts linked at settlement, want all 21", n)
+	}
+	for _, kind := range []string{"receipt", "quote"} {
+		e.mustOK(e.do("POST", "/api/requests/"+id+"/attachments", formBody{fields: map[string]string{"kind": kind}, files: []formFile{{"file", "late.pdf", "application/pdf", "%PDF-1.4\nTest"}}}, e.officer()))
+	}
+	if receipts, quotes := linked("receipt"), linked("quote"); receipts != int64(22) || quotes != int64(0) {
+		t.Errorf("after a late receipt and quote: %v receipts and %v quotes linked, want 22 and 0", receipts, quotes)
+	}
+}
