@@ -26,6 +26,7 @@ import { currentParams, setParams, useSearch } from '../../lib/nav';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, useCopied, usePersonParam, type PersonTab } from '../components/PersonDrawer';
 import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from '../components/PeopleTable';
 import { fmtDate, fmtDateTime, fmtShort, safeUrl } from '../../lib/format';
+import { isEmail } from '../../lib/profileRules';
 import { EmailInUse } from '../components/EmailInUse';
 import { Fold, Folds } from '../components/Fold';
 import { FootError, SaveNote } from '../components/FormNote';
@@ -45,7 +46,6 @@ const birthday = (md: string | null) => {
   const [m, d] = md.split('-');
   return `${MONTHS[+m! - 1]} ${+d!}`;
 };
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const errText = (e: unknown, fallback: string) => (e instanceof ApiCallError || e instanceof Error ? e.message : fallback);
 
 const statusOf = (o: Officer): [string, Hue | null] =>
@@ -306,10 +306,10 @@ export function InviteDialog({
     if (!/^\d{17,20}$/.test(discordId.trim())) errs.discordId = 'Enter the Discord user ID: a number of 17 to 20 digits';
     if (!subteamIds.length) errs.subteamIds = 'Choose at least one team';
     else if (subteams.some((team) => subteamIds.includes(team.id) && teamAssignmentReason(me, team))) errs.subteamIds = 'Choose teams whose permissions you hold.';
-    if (schoolEmail.trim() && !EMAIL_RE.test(schoolEmail.trim())) errs.schoolEmail = 'That isn’t an email address';
+    if (schoolEmail.trim() && !isEmail(schoolEmail.trim())) errs.schoolEmail = 'That isn’t an email address';
     // Everyone has a school email (a re-invite keeps the one the invite already has).
     else if (!schoolEmail.trim() && !prefill?.schoolEmail) errs.schoolEmail = SCHOOL_EMAIL_REQUIRED;
-    if (personalEmail.trim() && !EMAIL_RE.test(personalEmail.trim())) errs.personalEmail = 'That isn’t an email address';
+    if (personalEmail.trim() && !isEmail(personalEmail.trim())) errs.personalEmail = 'That isn’t an email address';
     if (!dm && !link) errs.method = 'Choose one or both';
     setErrors(errs);
     setError(null);
@@ -580,12 +580,12 @@ function InviteEditDialog({ me, invite, subteams, officers, onClose, onSaved }: 
     }
     // The email can be changed, never removed. An invite from before it was required may
     // have none: then it has to be given before anything else is saved.
-    if (!emailLocked && (!schoolEmail.trim() || !EMAIL_RE.test(schoolEmail.trim()))) {
+    if (!emailLocked && (!schoolEmail.trim() || !isEmail(schoolEmail.trim()))) {
       setErrors({ schoolEmail: schoolEmail.trim() ? 'That isn’t an email address' : SCHOOL_EMAIL_REQUIRED });
       document.getElementById('inv-edit-school')?.focus();
       return;
     }
-    if (!emailLocked && personalEmail.trim() && !EMAIL_RE.test(personalEmail.trim())) {
+    if (!emailLocked && personalEmail.trim() && !isEmail(personalEmail.trim())) {
       setErrors({ personalEmail: 'That isn’t an email address' });
       document.getElementById('inv-edit-personal')?.focus();
       return;
@@ -989,7 +989,7 @@ function OfficerDrawer({
   const emailsChanged = schoolChanged || personalChanged || usePersonal !== base.usePersonal;
   const saveAccess = async () => {
     if (!o) return;
-    if ((nextSchool && !EMAIL_RE.test(nextSchool)) || (nextPersonal && !EMAIL_RE.test(nextPersonal))) {
+    if ((nextSchool && !isEmail(nextSchool)) || (nextPersonal && !isEmail(nextPersonal))) {
       setAccessNote({ ok: false, text: 'That isn’t an email address.' });
       return;
     }

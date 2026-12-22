@@ -189,6 +189,14 @@ test('Manage: another admin’s change fills only the fields not typed in', asyn
   await expect(field('Personal email')).not.toHaveValue('second@mail.example');
 });
 
+test('Manage: an address the server would refuse is not sent', async ({ page }) => {
+  const { sent, field, signIn } = await managePriya(page);
+  await field('School email').fill('priya@school..example');
+  await signIn.getByRole('button', { name: 'Save sign-in' }).click();
+  await expect(signIn.getByRole('alert')).toHaveText('That isn’t an email address.');
+  expect(sent).toEqual([]);
+});
+
 test('Board Members: a deep link opens the drawer and closing keeps you on the page', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/officers?person=user-riley');
