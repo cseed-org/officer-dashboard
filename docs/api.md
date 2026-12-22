@@ -1004,8 +1004,9 @@ no permission adds event powers except changing a host and marking design not ne
 ## Membership and Cloudflare
 
 Members use SQL search, exact campus/graduation/officer filters and offset pagination
-(default 50, maximum 200). `total` is the filtered count. CSV exports every matching
-row, ignores offset/limit, neutralizes spreadsheet formulas, and records an audit event.
+(default 50, maximum 200). `total` is the filtered count. The CSV export holds
+every matching row, or the page that `limit` and `offset` ask for; it neutralizes spreadsheet
+formulas and records an audit event.
 Member fields retain the source D1 column names and nulls. Detail is read from the local
 mirror; submission payloads are stored locally but are not exposed by this API.
 
