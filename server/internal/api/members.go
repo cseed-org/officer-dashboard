@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -456,26 +457,26 @@ func (c *Ctx) membersExport() error {
 	}); err != nil {
 		return err
 	}
-	c.W.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	c.W.Header().Set("Content-Disposition", `attachment; filename="cseed-members.csv"`)
-	c.W.Header().Set("Cache-Control", "no-store")
-	c.W.WriteHeader(http.StatusOK) // withRecover must see the answer as started
-	w := csv.NewWriter(c.W)
-	w.UseCRLF = true
-	if err = w.Write([]string{"Person ID", "First name", "Last name", "Preferred name", "UW email", "CS email", "Personal email", "Major", "Graduation year", "Campus", "Join date", "Has been officer"}); err != nil {
-		return err
-	}
+	rows := [][]string{{"Person ID", "First name", "Last name", "Preferred name", "UW email", "CS email", "Personal email", "Major", "Graduation year", "Campus", "Join date", "Has been officer"}}
 	for _, p := range items {
 		row := []string{p.ID, p.FirstName, p.LastName, deref(p.PreferredName), deref(p.UWEmail), deref(p.CSEmail), deref(p.PersonalEmail), deref(p.Major), deref(p.GradYear), deref(p.Campus), p.JoinDate, fmt.Sprint(p.HasBeenOfficer == 1)}
 		for i := range row {
 			row[i] = accounting.CSVCell(row[i]) // neutralizes spreadsheet formulas
 		}
-		if err = w.Write(row); err != nil {
-			return err
-		}
+		rows = append(rows, row)
 	}
-	w.Flush()
-	return w.Error()
+	var body bytes.Buffer
+	w := csv.NewWriter(&body)
+	w.UseCRLF = true
+	if err = w.WriteAll(rows); err != nil {
+		return err
+	}
+	c.W.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	c.W.Header().Set("Content-Disposition", `attachment; filename="cseed-members.csv"`)
+	c.W.Header().Set("Cache-Control", "no-store")
+	c.W.WriteHeader(http.StatusOK)
+	_, _ = c.W.Write(body.Bytes())
+	return nil
 }
 func (c *Ctx) cloudflareWidgets() error {
 	if _, err := c.officer(); err != nil {

@@ -347,7 +347,7 @@ func (w *crashingWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// A crash in the middle of the rows leaves the CSV short, with no error JSON after it.
+// A crash after the first bytes are sent adds no error JSON to the CSV.
 func TestMembersExportCrashAddsNoJSON(t *testing.T) {
 	e := newEnv(t)
 	req := httptest.NewRequest(http.MethodGet, "http://localhost:8090/api/members/export", nil)
