@@ -8,7 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -85,6 +87,72 @@ func TestCancelledRequestDoesNotDelaySigningKeyFetch(t *testing.T) {
 		t.Fatal("cancelled key fetch succeeded")
 	}
 	expectStatus(t, "next request fetches keys", e.get("/api/me", through(e.officer(), assertion)), 200)
+}
+
+// One request reads the keys; the rest go on with the keys read earlier, and wait only without one.
+func TestAccessKeyRefreshHoldsUpOnlyWhoNeedsIt(t *testing.T) {
+	signer := newAccessSigner(t)
+	v, upstream := signer.verifier, signer.verifier.client.Transport
+	log := slog.New(slog.DiscardHandler)
+	started, release := make(chan struct{}, 10), make(chan error)
+	v.client.Transport = accessTransport(func(r *http.Request) (*http.Response, error) {
+		started <- struct{}{}
+		if err := <-release; err != nil {
+			return nil, err
+		}
+		return upstream.RoundTrip(r)
+	})
+	ask := func(kid string, now time.Time) chan *rsa.PublicKey {
+		got := make(chan *rsa.PublicKey, 1)
+		go func() { got <- v.key(context.Background(), kid, now, log) }()
+		return got
+	}
+	waits := func(name string, got chan *rsa.PublicKey) {
+		t.Helper()
+		select {
+		case <-got:
+			t.Errorf("%s was answered before the keys were read", name)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+
+	first := ask("key", testNow)
+	<-started
+	second := ask("key", testNow)
+	waits("a request before any key was read", second)
+	release <- nil
+	if <-first == nil || <-second == nil {
+		t.Fatal("no key after the first read")
+	}
+
+	later := testNow.Add(2 * time.Hour)
+	refresher := ask("key", later)
+	<-started
+	unknown := ask("new", later)
+	waits("a request with a key not read yet", unknown)
+	select {
+	case key := <-ask("key", later):
+		if key == nil {
+			t.Error("the earlier key was refused during a refresh")
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("a request with an earlier key waited for the refresh")
+	}
+	release <- errors.New("offline")
+	if <-refresher == nil {
+		t.Error("the earlier key was refused after a failed refresh")
+	}
+	if <-unknown != nil {
+		t.Error("a key that was never read was accepted")
+	}
+	// 5 s after a failure the keys are read again for a key not read yet, also while an earlier one verifies.
+	unknown = ask("new", later.Add(5*time.Second))
+	select {
+	case <-started:
+		release <- nil
+	case <-unknown:
+		t.Error("a key not read yet was refused 5 s after a failure without a new read")
+	}
 }
 
 func TestAccessAssertionGatesPrivateRoutesWithoutReplacingAppAuth(t *testing.T) {

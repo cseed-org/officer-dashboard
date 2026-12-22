@@ -69,3 +69,25 @@ func TestReaderQueryAndObjects(t *testing.T) {
 		t.Errorf("nested issues %+v", r.Issues.Field)
 	}
 }
+
+func TestObjectsInvalidItem(t *testing.T) {
+	r := FromJSON([]byte(`{"items":[null,5,{}]}`))
+	r.Objects("items", true, 0, func(i int, sub *Reader) {
+		if i != 2 {
+			t.Errorf("callback for invalid item %d", i)
+		}
+	})
+	for _, key := range []string{"items.0", "items.1"} {
+		if got := r.Issues.Field[key]; len(got) != 1 || got[0] != "Invalid input: expected object" {
+			t.Errorf("%s: %v", key, got)
+		}
+	}
+}
+
+func TestStrTrimsURL(t *testing.T) {
+	r := FromJSON([]byte(`{"link":" https://example.org/path "}`))
+	got := r.Str("link", S{Format: "url"})
+	if got.V != "https://example.org/path" || r.Issues.Any() {
+		t.Fatalf("got %q, issues %v", got.V, r.Issues)
+	}
+}

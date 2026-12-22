@@ -73,6 +73,9 @@ func TestSetupStatusConfigurationAndExportHistory(t *testing.T) {
 		c.Mailer = &calendar.SMTP{Host: "smtp.invalid", Sender: "test@example.invalid", Password: "synthetic-smtp-value"}
 		c.Cloudflare = &cfsync.Service{Client: cloudflare.New(cloudflare.Config{Token: "synthetic-cloudflare-value"})}
 	})
+	if err := backupstatus.Record(filepath.Dir(e.db.Path), testNow, true, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.db.Write(context.Background(), func(q *store.Queries) error {
 		return q.Exec(context.Background(), `INSERT INTO drive_export_state(path,sha256,exported_at) VALUES('event.json','synthetic-sha',1795550400000),('older.json','synthetic-sha',1795464000000);
    INSERT INTO cloudflare_sync_state(kind,last_success) VALUES('members',1795550400000);`)
@@ -146,7 +149,7 @@ func TestSetupStatusBackupOutbox(t *testing.T) {
 				i := v.(map[string]any)
 				if i["key"] == "drive" {
 					detail := i["detail"].(string)
-					if !strings.Contains(detail, want) || !strings.Contains(detail, "Last verified backup upload: managed by the backup container") {
+					if !strings.Contains(detail, want) || strings.Contains(detail, "Last verified backup upload") {
 						t.Fatalf("backup status: %s", detail)
 					}
 					// Nothing waiting is nothing to say.
@@ -303,6 +306,24 @@ func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
 		}
 		if strings.Join(order, ",") != "settings,owner,notifications,backups,tokens,access-sync" {
 			t.Fatalf("steps %v", order)
+		}
+		found := false
+		for _, v := range r.list("integrations") {
+			entry := v.(map[string]any)
+			if entry["key"] == "d1-backups" {
+				found = true
+				// No status note yet (unknown) is not an alarm.
+				want := map[string]string{"done": "configured", "todo": "error"}[out["backups"]["state"].(string)]
+				if want == "" {
+					want = "missing"
+				}
+				if entry["detail"] != out["backups"]["detail"] || entry["state"] != want {
+					t.Fatal(entry)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing D1 backups")
 		}
 		return out
 	}

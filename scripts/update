@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Poll approved :prod and update one Docker Compose host. Linux, Python 3.11+."""
 import argparse
+import builtins
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import signal
 import stat
 import subprocess
 import sys
@@ -15,7 +17,56 @@ import urllib.parse
 
 sys.dont_write_bytecode = True  # never leave __pycache__ in the production checkout
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hostlib import PINNED, dotenv, persist, repository, run, sync_directory  # noqa: E402  (shared with scripts/setup)
+from hostlib import PINNED, dotenv, persist, repository, sync_directory  # noqa: E402  (shared with scripts/setup)
+
+stop_requested_at = None  # time.monotonic() of the first stop request (signal)
+protected = False  # in the commit and the recovery: a stop request ends them only at RECOVERY_LIMIT
+STEP_GRACE = 60  # seconds a command has to end after SIGTERM
+# After the stop request. Then STEP_GRACE, stop_containers (3 min for one container at most), the
+# version lookup (1 min) and the alert (half a minute) stay within TimeoutStopSec=15min.
+RECOVERY_LIMIT = 9 * 60
+REGISTRY_LIMIT = 4 * 60  # for reading :prod, below the poll interval
+
+
+def stop_due():
+    """When the running command is to be ended because a stop was requested, or None."""
+    if stop_requested_at is not None:
+        return stop_requested_at + (RECOVERY_LIMIT if protected else 0)
+
+
+def run(args, env=None, limit=None):
+    """hostlib.run for a command that a stop request ends. docker gets SIGTERM and passes it on to
+    the container. The command is away from the terminal: Ctrl-C must not end one of the recovery.
+    One with a limit is killed after that many seconds instead."""
+    with subprocess.Popen(args, text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          env=env, start_new_session=True) as child:
+        kill_at, began = None, time.monotonic()
+        while True:
+            try:
+                output, errors = child.communicate(timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                now, due = time.monotonic(), None if limit else stop_due()
+                if kill_at is None and due is not None and now >= due:
+                    kill_at = now + STEP_GRACE
+                    os.killpg(child.pid, signal.SIGTERM)
+                elif (kill_at and now > kill_at) or (limit and now - began > limit):
+                    os.killpg(child.pid, signal.SIGKILL)
+            except BaseException:
+                child.kill()
+                raise
+    if child.returncode:
+        if kill_at:
+            raise RuntimeError('a stop was requested')
+        raise subprocess.CalledProcessError(child.returncode, args, output, errors)
+    return output.strip()
+
+
+def print(*values, **options):
+    try:
+        builtins.print(*values, **options)
+    except OSError:
+        pass  # a closed terminal must not turn a finished step into a failed one
 
 
 def discord_enabled(message_id):
@@ -33,13 +84,13 @@ def discord_enabled(message_id):
 def notify(message, settings, message_id='host.update.failed'):
     print(message)
     if not discord_enabled(message_id):
-        return True
+        return 'muted'
     url = settings.get('DISCORD_WEBHOOK_URL')
     if settings.get('DISCORD_WEBHOOK_URL_FILE'):
         try:
             name = Path(settings['DISCORD_WEBHOOK_URL_FILE']).name
             url = (Path.cwd() / 'secrets/app' / name).read_text().strip()
-        except OSError:
+        except (OSError, ValueError):
             print('Cannot read host Discord webhook file', file=sys.stderr)
     if url:
         try:
@@ -57,6 +108,37 @@ def notify(message, settings, message_id='host.update.failed'):
             print('Discord notification failed', file=sys.stderr)
 
 
+# When each alert that every poll would repeat was last sent. The times are in .update.lock,
+# which only the poll that holds the lock uses. Without a usable time the alert is sent.
+ALERT_REPEAT, RECOVERY_REPEAT = 6 * 3600, 24 * 3600
+REGISTRY_GRACE = 10 * 60  # three polls: a short registry outage stays quiet
+
+
+def alert_times(path):
+    try:
+        now = time.time()
+        return {alert: at for alert, at in json.loads(path.read_text()).items() if 0 <= now - at < RECOVERY_REPEAT}
+    except Exception:
+        return {}
+
+
+def save_alert_times(path, times):
+    try:
+        path.write_text(json.dumps(times))
+        return True
+    except Exception:
+        print('Cannot record when an alert was sent; the next poll may repeat it', file=sys.stderr)
+
+
+def notify_again(path, message, settings, message_id, alert=None, every=ALERT_REPEAT):
+    """Sends a message that every poll would repeat, at most once in that many seconds."""
+    times, alert = alert_times(path), alert or message
+    if time.time() - times.get(alert, 0) < every:
+        print(message)
+    elif notify(message, settings, message_id) is True:
+        save_alert_times(path, {**times, alert: time.time()})
+
+
 # Compose can mix deployment settings into its diagnostics. Only relay complete
 # sender lines from the delivery commands, with a fixed reason or HTTP status.
 WEBHOOK_FAILURE = (r'invalid Discord webhook|Discord webhook request failed|'
@@ -69,6 +151,7 @@ DELIVERY_FAILURES = {
     'dashboard': re.compile(rf'(?:purchase notification|operations alert): (?:{WEBHOOK_FAILURE})|dashboard webhook is unconfigured'),
     'backup': re.compile(rf'Backup service delivery test: (?:{WEBHOOK_FAILURE})|Worker delivery test: (?:{WORKER_FAILURE})'),
 }
+SETTINGS_UNREAD = 'message settings could not be read; muted messages are tested too'  # server/cmd/dashboard/main.go
 
 
 SAFE_CHECKPOINT = 'officerdashboard.checkpoint'  # server/Dockerfile: 1.0.0 and older lack this label
@@ -161,13 +244,13 @@ def earlier_failures(path, candidate):
 
 def record_failure(path, candidate, failures):
     """Saves that this candidate failed that often in a row. Returns what the alert says about
-    the next try."""
+    the next try, or None when it could not be saved."""
     failures = min(failures, MAX_FAILURES)
     try:
         persist(path, json.dumps({'candidate': candidate, 'failures': failures, 'failed_at': time.time()}) + '\n')
     except Exception:
         print('Cannot record the failed try; the next poll tries again', file=sys.stderr)
-        return ''
+        return None
     hours = retry_wait(failures) // 3600
     return f' Next try in {hours} h at the earliest; scripts/update --retry tries at once.' if hours else ''
 
@@ -212,7 +295,7 @@ def image_version(image):
     def label(key):
         template = '{{index .Config.Labels "org.opencontainers.image.' + key + '"}}'
         try:
-            return run(['docker', 'image', 'inspect', image, '--format', template])
+            return run(['docker', 'image', 'inspect', image, '--format', template], limit=30)
         except (OSError, subprocess.CalledProcessError):
             return ''
 
@@ -323,6 +406,8 @@ def clear_transaction(marker):
 
 
 def main():
+    global protected, stop_requested_at
+    stop_requested_at, protected = None, False
     parser = argparse.ArgumentParser()
     parser.add_argument('--deploy-dir', default=str(Path(__file__).resolve().parents[1] / 'server/deploy'))
     parser.add_argument('--image', help='explicit immutable image for isolated rehearsal')
@@ -345,6 +430,8 @@ def main():
         for service, binary in [('dashboard', '/app/dashboard'), ('backup', '/app/dashboard-backup')]:
             result = subprocess.run(compose + [service, binary, 'verify-discord'], capture_output=True,
                                     text=True, errors='replace')
+            if SETTINGS_UNREAD in result.stderr.splitlines():
+                print(f'{service}: {SETTINGS_UNREAD}', file=sys.stderr)
             if result.returncode:
                 failed.append(service)
                 reasons = [line for line in result.stderr.splitlines() if DELIVERY_FAILURES[service].fullmatch(line)]
@@ -353,10 +440,11 @@ def main():
         if failed:
             print('Discord delivery check failed for ' + ', '.join(failed), file=sys.stderr)
             raise SystemExit(1)
-        print('Discord delivery checks completed; muted checks were skipped.')
+        print('Discord delivery checks completed.')
         return
     import fcntl
-    with open(deploy / '.update.lock', 'a') as lock:
+    alerts = deploy / '.update.lock'
+    with open(alerts, 'a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -367,7 +455,8 @@ def main():
         if args.mark_original_ready:
             return mark_original_ready(marker, deploy / 'prod-image.env')
         if marker.exists():
-            notify('Production update blocked: recovery required. Preserve /data/.update-before.db; follow the update recovery runbook.', settings, 'host.update.blocked')
+            notify_again(alerts, 'Production update blocked: recovery required. Preserve /data/.update-before.db; follow the update recovery runbook.', settings, 'host.update.blocked',
+                         f'recovery {marker.stat().st_mtime_ns}', RECOVERY_REPEAT)
             raise RuntimeError('incomplete update requires operator recovery')
         state = deploy / 'prod-image.env'
         if not state.exists():
@@ -379,8 +468,23 @@ def main():
         if args.image:
             candidate = args.image
         else:
-            inspection = json.loads(run(['docker', 'buildx', 'imagetools', 'inspect', image_name + ':prod', '--format', '{{json .Manifest}}']))
-            candidate = image_name + '@' + inspection['digest']
+            times = alert_times(alerts)
+            message = 'Production updates are paused: the approved image cannot be read from the registry. Check `docker login` and the network on the host.'
+            try:
+                inspection = json.loads(run(['docker', 'buildx', 'imagetools', 'inspect', image_name + ':prod', '--format', '{{json .Manifest}}'],
+                                            limit=REGISTRY_LIMIT))
+                candidate = image_name + '@' + inspection['digest']
+                if not re.fullmatch(r'sha256:[a-f0-9]{64}', inspection['digest']):
+                    raise ValueError('the registry named no digest')
+            except Exception:
+                failing_since = times.setdefault('registry', time.time())
+                if time.time() - failing_since < REGISTRY_GRACE and save_alert_times(alerts, times):
+                    print(message)
+                else:
+                    notify_again(alerts, message, settings, 'host.update.preflight')
+                raise
+            if [times.pop(key) for key in ('registry', message) if key in times]:
+                save_alert_times(alerts, times)
         if not re.fullmatch(r'[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}', candidate):
             raise ValueError('candidate must be pinned by digest')
         # Before any early return, so that approving another image always ends the wait.
@@ -397,11 +501,40 @@ def main():
                   'scripts/update --retry tries at once.', file=sys.stderr)
             return
         base = ['docker', 'compose', '--env-file', str(deploy / '.env'), '--env-file', str(state), '-f', str(deploy / 'compose.cloudflare.yml')]
+        # A stop request: SIGTERM from systemd, at the time limit of the service or when the host
+        # shuts down, SIGHUP from a lost SSH connection, or Ctrl-C. It ends the running step, and
+        # with it the update; the recovery follows if something was stopped. The commit and the
+        # recovery are ended only at RECOVERY_LIMIT, so that the alert is still sent.
+        def received(*_):
+            global stop_requested_at
+            try:
+                os.write(2, b'Stop requested. The updater ends safely first; do not kill it.\n')  # print is not reentrant
+            except OSError:
+                pass
+            if stop_requested_at is None:  # a repeated signal does not move the deadline
+                stop_requested_at = time.monotonic()
+        def check_stop_request():
+            due = stop_due()
+            if due is not None and time.monotonic() >= due:
+                raise RuntimeError('a stop was requested')
         def compose(*arguments, image=None):
+            check_stop_request()
             env = dict(os.environ, DASHBOARD_IMAGE=image or previous)
             return run(base + list(arguments), env)
         def backup_tool(*command, image=None):
-            return compose('run', '--rm', '--no-deps', '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
+            return compose('run', '--rm', '--no-deps', '--label', label, '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
+        def stop_containers():
+            """Stops the one-off containers of this update that outlived their killed docker command:
+            they can hold the backup lock. Returns what the alert says if one may still run."""
+            find = ['docker', 'ps', '-q', '--filter', 'label=' + label]
+            try:
+                for container in run(find, limit=60).split():
+                    run(['docker', 'stop', container], limit=60)
+                if not run(find, limit=60):
+                    return ''
+            except Exception:
+                pass
+            return f' A container of this update may still run and hold the backup lock: docker ps --filter label={label}'
         def next_try():
             if was_rejected:  # it still is: every poll returns above
                 return ' This version was rejected before, so it is not tried again automatically. Fix the cause, then run scripts/update --retry again.'
@@ -425,6 +558,7 @@ def main():
         #   original-ready     it is back and the previous app may write: never restore again
         transaction = {'previous': previous, 'candidate': candidate, 'transaction': secrets.token_hex(16)}
         owner = '--transaction=' + transaction['transaction']
+        label = 'officerdashboard.update=' + transaction['transaction']
         def enter(phase):
             transaction['phase'] = phase
             persist(marker, json.dumps(transaction) + '\n')
@@ -440,9 +574,12 @@ def main():
             ensure_managed_dir(config)
         except ManagedDirError as error:
             print(str(error), file=sys.stderr)
-            notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
+            notify_again(alerts, 'Production update not started: ' + str(error), settings, 'host.update.preflight')
             raise
         try:
+            for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+                if signal.getsignal(number) != signal.SIG_IGN:  # nohup
+                    signal.signal(number, received)
             compose('pull', 'dashboard', image=candidate)
             candidate_version = image_version(candidate)
             maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
@@ -453,6 +590,7 @@ def main():
             # data volume is a leftover. Remove it first: one found beside the marker is then always
             # this update's. A copy that no update recorded is kept, and ends the update here.
             backup_tool('cleanup', '--leftover', image=maintenance)
+            check_stop_request()
             enter('started')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
@@ -463,9 +601,9 @@ def main():
             backup_tool('checkpoint', owner, image=maintenance)
             checkpoint = True
             try:
-                compose('run', '--rm', '--no-deps', '-e', 'DB_PATH=/data/.migration-check.db', '--entrypoint', '/app/dashboard', 'dashboard', 'migrate', image=candidate)
+                compose('run', '--rm', '--no-deps', '--label', label, '-e', 'DB_PATH=/data/.migration-check.db', '--entrypoint', '/app/dashboard', 'dashboard', 'migrate', image=candidate)
             except Exception:
-                candidate_owned = True
+                candidate_owned = stop_requested_at is None
                 raise
             enter('candidate-started')
             swapped = True  # app startup can migrate even when compose up fails
@@ -473,62 +611,70 @@ def main():
                 compose('up', '-d', '--no-deps', 'dashboard', image=candidate)
                 health(candidate)
             except Exception:
-                candidate_owned = True
+                candidate_owned = stop_requested_at is None
                 raise
             compose('up', '-d', '--no-deps', 'backup', image=candidate)
+            protected = True
             persist(state, 'DASHBOARD_IMAGE=' + candidate + '\n')
-            # The update is committed. Cleanup failure must not initiate a rollback after
-            # its checkpoint may already have been removed.
-            try:
-                clear_transaction(marker)
-                rejected.unlink(missing_ok=True)
-                backup_tool('cleanup', owner, image=maintenance)
-            except Exception:
-                notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
-            forget_failures(waiting)
-            notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
         except Exception as error:
+            protected = True
+            survivors = stop_containers()  # the recovery needs the backup lock
             if stopped:
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
                     if checkpoint and swapped:
                         enter('rolling-back')
                         backup_tool('rollback', owner, image=maintenance)
+                    # From here the marker forbids restoring again, so the checkpoint can wait for the restart.
                     enter('original-ready')
-                    if saving and not swapped:
-                        # The candidate never opened the live database, so its checkpoint has no
-                        # use left. The cleanup below reports a failure; do not delay the restart.
-                        try:
-                            backup_tool('cleanup', owner, image=maintenance)
-                        except Exception:
-                            pass
                     compose('up', '-d', '--no-deps', 'dashboard', 'backup')
                     health(previous)
                     persist(state, 'DASHBOARD_IMAGE=' + previous + '\n')
                     if candidate_owned:
                         persist(rejected, candidate + '\n')
+                    files_note = ''
                     if saving:
-                        backup_tool('cleanup', owner, image=maintenance)
-                    clear_transaction(marker)
+                        try:
+                            backup_tool('cleanup', owner, image=maintenance)
+                        except Exception:  # unless it ran, the checkpoint may be another update's: keep the marker
+                            files_note = (' Temporary update files could not be removed, so updates wait: follow the update'
+                                          ' recovery runbook, phase original-ready.')
+                    if not files_note:
+                        clear_transaction(marker)
                     # The previous version is back. When the image is not to blame it is tried again,
                     # but not on every poll.
-                    retry_note = '' if candidate_owned else next_try()
+                    retry_note = '' if candidate_owned else next_try() or ''
+                    survivors = stop_containers()
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
-                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{retry_note}', settings, 'host.update.reverted')
+                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{files_note}{retry_note}{survivors}', settings, 'host.update.reverted')
                 except Exception:
-                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings, 'host.update.rollback-failed')
+                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.{stop_containers()}', settings, 'host.update.rollback-failed')
                     raise
             elif isinstance(error, NoSafeCheckpointError):
                 # A refused preflight costs production nothing and names its fix, so it does not wait.
-                notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
+                notify_again(alerts, 'Production update not started: ' + str(error) + survivors, settings, 'host.update.preflight')
             else:
                 kept = ''
                 if UNOWNED_CHECKPOINT in str(getattr(error, 'stderr', '')):
                     kept = (' /data/.update-before.db is a copy of the database of unknown origin and was kept. '
                             'See "A checkpoint of unknown origin" in the update recovery runbook.')
-                notify(f'Production update to {candidate_version} failed before stopping the application.{kept}{next_try()}', settings, 'host.update.failed')
+                message, retry_note = f'Production update to {candidate_version} failed before stopping the application.{kept}{survivors}', next_try()
+                if retry_note is None:  # every poll tries again, but does not repeat the alert
+                    notify_again(alerts, message, settings, 'host.update.failed')
+                else:
+                    notify(message + retry_note, settings, 'host.update.failed')
             raise
+        # The update is committed. Cleanup failure must not initiate a rollback after
+        # its checkpoint may already have been removed.
+        try:
+            clear_transaction(marker)
+            rejected.unlink(missing_ok=True)
+            backup_tool('cleanup', owner, image=maintenance)
+        except Exception:
+            notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
+        forget_failures(waiting)
+        notify('Production update succeeded: ' + candidate_version + stop_containers(), settings, 'host.update.success')
 
 if __name__ == '__main__':
     try:

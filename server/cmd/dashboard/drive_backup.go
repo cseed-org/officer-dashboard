@@ -112,9 +112,10 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 }
 
 // connectDrive builds the Drive the dashboard currently stores files in, the same choice
-// api.storeSwitch makes: the member account an owner connected in Settings, else the
-// service-account fallback, else ErrNotConnected (never connected) or ErrReconnect (Google
-// refused the grant; an owner must reconnect). client is nil in production (default HTTP).
+// api.storeSwitch makes: the member account an owner connected in Settings while the OAuth
+// client is configured, else the service-account fallback, else ErrNotConnected (never
+// connected) or ErrReconnect (Google refused the grant; an owner must reconnect). client is
+// nil in production (default HTTP).
 func connectDrive(ctx context.Context, s settings, db *store.DB, client files.Doer) (*files.Drive, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 60 * time.Second}
@@ -132,7 +133,7 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client files.Do
 		}
 		return files.NewDrive(s.ServiceAccountJSON, s.DriveRoot, client)
 	}
-	if a != nil && a.Connected() {
+	if a != nil && a.Connected() && s.GoogleClientID != "" && s.GoogleSecret != "" {
 		root := s.DriveRoot // the environment wins when set, as in the app
 		if root == "" {
 			root = a.RootFolderID

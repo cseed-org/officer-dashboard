@@ -34,12 +34,15 @@ type AccessVerifier struct {
 	// client only carries the Transport (tests swap it). The fetch policy (5 s timeout,
 	// no redirects) lives in cloudflare.FetchAccessSigningKeys; setting Timeout or
 	// CheckRedirect here has no effect.
-	client    *http.Client
-	mu        sync.Mutex
-	keys      map[string]*rsa.PublicKey
-	fetched   time.Time
-	nextFetch time.Time
-	refusals  refusalLog
+	client *http.Client
+	// refreshing is held while the keys are read, so one request reads them at a time; mu only
+	// guards the fields below.
+	refreshing sync.Mutex
+	mu         sync.Mutex
+	keys       map[string]*rsa.PublicKey
+	fetched    time.Time
+	nextFetch  time.Time
+	refusals   refusalLog
 	// mode is enforce or report (CLOUDFLARE_ACCESS_MODE); off never makes a verifier.
 	mode cloudflare.AccessMode
 }
@@ -129,30 +132,42 @@ func (v *AccessVerifier) Mode() cloudflare.AccessMode {
 func (v *AccessVerifier) Enforcing() bool { return v != nil && v.mode != cloudflare.AccessReport }
 
 func (v *AccessVerifier) key(ctx context.Context, kid string, now time.Time, log *slog.Logger) *rsa.PublicKey {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if now.Sub(v.fetched) < time.Hour && v.keys[kid] != nil {
-		return v.keys[kid]
-	}
-	// What an earlier read says, while it is recent enough to trust without a new one.
-	earlier := func() *rsa.PublicKey {
-		if !v.fetched.IsZero() && now.Sub(v.fetched) < accessKeyStaleLimit {
-			return v.keys[kid]
+	// cached is what an earlier read says, while it is recent enough to trust, and whether that
+	// is the answer without a new read.
+	cached := func() (key *rsa.PublicKey, final bool) {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		age := now.Sub(v.fetched)
+		if age < accessKeyStaleLimit {
+			key = v.keys[kid]
 		}
-		return nil
+		// Unknown key IDs cannot turn requests into an unbounded JWKS fetch flood.
+		return key, key != nil && age < time.Hour || now.Before(v.nextFetch)
 	}
-	// Unknown key IDs cannot turn requests into an unbounded JWKS fetch flood.
-	if now.Before(v.nextFetch) {
-		return earlier()
+	key, final := cached()
+	if final {
+		return key
+	}
+	// With an earlier key, go on with it while another request reads the keys; without one, wait.
+	if key == nil {
+		v.refreshing.Lock()
+	} else if !v.refreshing.TryLock() {
+		return key
+	}
+	defer v.refreshing.Unlock()
+	if key, final = cached(); final {
+		return key
 	}
 	keys, err := cloudflare.FetchAccessSigningKeys(ctx, v.domain, v.client)
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	if err != nil {
 		// A disconnected caller must not put the verifier in cooldown.
 		if ctx.Err() == nil {
 			v.nextFetch = now.Add(5 * time.Second)
 			log.Warn("Cloudflare Access signing key refresh failed", "reason", err.Error())
 		}
-		return earlier()
+		return key
 	}
 	v.nextFetch = now.Add(time.Minute)
 	v.keys, v.fetched = keys, now
