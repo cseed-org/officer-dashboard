@@ -125,20 +125,13 @@ func (q *Queries) MemberStatus(ctx context.Context, personID string) (MemberStat
 
 // RemovedMembers lists every removal still kept, newest first.
 func (q *Queries) RemovedMembers(ctx context.Context) ([]MemberStatus, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+memberStatusCols+` FROM member_status ORDER BY removed_at DESC,person_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []MemberStatus{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+memberStatusCols+` FROM member_status ORDER BY removed_at DESC,person_id`)).each(func(rows *sql.Rows) error {
 		m, err := scanMemberStatus(rows)
-		if err != nil {
-			return nil, err
-		}
 		out = append(out, m)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // DeleteMemberStatus forgets a removal (undone, refused by D1, or the member was deleted).
@@ -293,20 +286,12 @@ const attendanceRows = `SELECT 'reflections' AS tbl,id,lower(email) AS email FRO
 func (q *Queries) AttendanceRows(ctx context.Context, emails []string) ([]AttendanceRow, error) {
 	out := []AttendanceRow{}
 	for _, email := range emails {
-		rows, err := q.q.QueryContext(ctx, `SELECT tbl,id FROM (`+attendanceRows+`) WHERE email=? ORDER BY tbl,id`, strings.ToLower(strings.TrimSpace(email)))
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+		if err := iter(q.q.QueryContext(ctx, `SELECT tbl,id FROM (`+attendanceRows+`) WHERE email=? ORDER BY tbl,id`, strings.ToLower(strings.TrimSpace(email)))).each(func(rows *sql.Rows) error {
 			var r AttendanceRow
-			if err := rows.Scan(&r.Table, &r.ID); err != nil {
-				rows.Close()
-				return nil, err
-			}
+			err := rows.Scan(&r.Table, &r.ID)
 			out = append(out, r)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
+			return err
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -353,20 +338,14 @@ func (q *Queries) MemberAuditEmails(ctx context.Context, personID string) ([]str
 
 // texts runs a query for one text column.
 func (q *Queries) texts(ctx context.Context, query string, args ...any) ([]string, error) {
-	rows, err := q.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []string{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
 		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&s)
 		out = append(out, s)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 func (q *Queries) execCount(ctx context.Context, query string, args ...any) (int, error) {
@@ -414,20 +393,14 @@ func (q *Queries) SaveMemberFlag(ctx context.Context, f MemberFlag) error {
 
 // MemberFlags maps every flagged member's id to their flags.
 func (q *Queries) MemberFlags(ctx context.Context) (map[string]MemberFlag, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT person_id,potential_alum_at,potential_alum_by,note,name FROM member_flags`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]MemberFlag{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT person_id,potential_alum_at,potential_alum_by,note,name FROM member_flags`)).each(func(rows *sql.Rows) error {
 		var f MemberFlag
-		if err := rows.Scan(&f.PersonID, &f.PotentialAlumAt, &f.PotentialAlumBy, &f.Note, &f.Name); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&f.PersonID, &f.PotentialAlumAt, &f.PotentialAlumBy, &f.Note, &f.Name)
 		out[f.PersonID] = f
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // DeleteMemberFlag clears a member's flags.
@@ -452,41 +425,31 @@ func (q *Queries) SaveMemberSubmission(ctx context.Context, s cloudflare.Submiss
 
 // MemberSubmissions lists a member's submissions in the local mirror.
 func (q *Queries) MemberSubmissions(ctx context.Context, personID string) ([]cloudflare.Submission, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT submission_id,person_id,payload_json,received_at FROM members_submissions_mirror WHERE person_id=? ORDER BY submission_id`, personID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []cloudflare.Submission{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT submission_id,person_id,payload_json,received_at FROM members_submissions_mirror WHERE person_id=? ORDER BY submission_id`, personID)).each(func(rows *sql.Rows) error {
 		var s cloudflare.Submission
-		if err := rows.Scan(&s.ID, &s.PersonID, &s.Payload, &s.ReceivedAt); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&s.ID, &s.PersonID, &s.Payload, &s.ReceivedAt)
 		out = append(out, s)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // OtherMemberEmails is the set of folded emails on every mirrored member but one, so removing a
 // duplicate record never touches what still belongs to the person's other record.
 func (q *Queries) OtherMemberEmails(ctx context.Context, personID string) (map[string]bool, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT coalesce(uw_email,''),coalesce(json_extract(record_json,'$.cs_email'),''),coalesce(json_extract(record_json,'$.personal_email'),'') FROM members_mirror WHERE person_id<>?`, personID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]bool{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT coalesce(uw_email,''),coalesce(json_extract(record_json,'$.cs_email'),''),coalesce(json_extract(record_json,'$.personal_email'),'') FROM members_mirror WHERE person_id<>?`, personID)).each(func(rows *sql.Rows) error {
 		var emails [3]string
 		if err := rows.Scan(&emails[0], &emails[1], &emails[2]); err != nil {
-			return nil, err
+			return err
 		}
 		for _, e := range emails {
 			if e = Fold(strings.TrimSpace(e)); e != "" {
 				out[e] = true
 			}
 		}
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }

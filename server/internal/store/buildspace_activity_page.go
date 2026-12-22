@@ -158,39 +158,33 @@ func (q *Queries) activityPageWhere(ctx context.Context, scope string, args []an
 		done = map[string]bool{}
 	}
 	query += ` ORDER BY date DESC,created_at DESC,id`
-	rows, err := q.query(ctx, query, queryArgs...)
-	if err != nil {
-		return nil, nil, nil, err
-	}
 	activities := []BuildspaceActivity{}
 	historyRows := 0
 	var next *string
 	var last string
-	for rows.Next() {
+	err := iter(q.query(ctx, query, queryArgs...)).each(func(rows *sql.Rows) error {
 		var a BuildspaceActivity
 		var rowKind int
 		if err := rows.Scan(&a.ID, &a.ProjectID, &a.PersonID, &a.MentorID, &a.Kind, &a.Date, &a.Body, &a.Status, &a.PurchaseID, &a.Source, &a.ExternalID, &a.CreatedAt, &a.PurchaseTitle, &a.PurchaseStatus, &a.PurchaseNeededBy, &a.Visibility, &a.AuthorAccountID, &a.AuthorName, &rowKind); err != nil {
-			rows.Close()
-			return nil, nil, nil, err
+			return err
 		}
 		if rowKind == 2 {
 			done[a.ID] = true
-			continue
+			return nil
 		}
 		if rowKind == 1 {
 			historyRows++
 			if historyRows > 200 {
 				next = &last
-				continue
+				return nil
 			}
 			if historyRows == 200 {
 				last = fmt.Sprintf("%s|%d|%s", a.Date, a.CreatedAt, a.ID)
 			}
 		}
 		activities = append(activities, a)
-	}
-	err = rows.Err()
-	rows.Close()
+		return nil
+	})
 	if err != nil {
 		return nil, nil, nil, err
 	}

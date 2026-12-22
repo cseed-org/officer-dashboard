@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 
 	"officerdashboard/internal/auth"
 )
@@ -80,25 +81,21 @@ func (q *Queries) DesignCounts(ctx context.Context, ids []string) (comments, fil
 		return comments, files, nil
 	}
 	list := jsonList(ids)
-	rows, err := q.query(ctx, `SELECT request_id,count(*),0 FROM design_request_comments WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id
- UNION ALL SELECT request_id,count(*),1 FROM design_request_files WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id`, list, list)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	err = iter(q.query(ctx, `SELECT request_id,count(*),0 FROM design_request_comments WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id
+ UNION ALL SELECT request_id,count(*),1 FROM design_request_files WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id`, list, list)).each(func(rows *sql.Rows) error {
 		var id string
 		var n, kind int
 		if err := rows.Scan(&id, &n, &kind); err != nil {
-			return nil, nil, err
+			return err
 		}
 		if kind == 0 {
 			comments[id] = n
 		} else {
 			files[id] = n
 		}
-	}
-	return comments, files, rows.Err()
+		return nil
+	})
+	return comments, files, err
 }
 
 // DesignComment is a design_request_comments row.
@@ -115,20 +112,14 @@ func (q *Queries) InsertDesignComment(ctx context.Context, c DesignComment) erro
 }
 
 func (q *Queries) DesignComments(ctx context.Context, requestID string) ([]DesignComment, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,request_id,author_id,body,created_at FROM design_request_comments WHERE request_id=? ORDER BY created_at, id`, requestID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []DesignComment{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT id,request_id,author_id,body,created_at FROM design_request_comments WHERE request_id=? ORDER BY created_at, id`, requestID)).each(func(rows *sql.Rows) error {
 		var c DesignComment
-		if err := rows.Scan(&c.ID, &c.RequestID, &c.AuthorID, &c.Body, &c.CreatedAt); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&c.ID, &c.RequestID, &c.AuthorID, &c.Body, &c.CreatedAt)
 		out = append(out, c)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
 
 // DesignFile is a design_request_files row.
@@ -161,20 +152,16 @@ func (q *Queries) InsertDesignFile(ctx context.Context, f DesignFile) error {
 }
 
 func (q *Queries) DesignFiles(ctx context.Context, requestID string) ([]DesignFile, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+designFileCols+` FROM design_request_files WHERE request_id=? ORDER BY created_at, id`, requestID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []DesignFile{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+designFileCols+` FROM design_request_files WHERE request_id=? ORDER BY created_at, id`, requestID)).each(func(rows *sql.Rows) error {
 		f, err := scanDesignFile(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *f)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 func (q *Queries) DesignFileByID(ctx context.Context, id string) (*DesignFile, error) {
@@ -184,20 +171,7 @@ func (q *Queries) DesignFileByID(ctx context.Context, id string) (*DesignFile, e
 
 // DesignTeamIDs returns the ids of active people on any team whose design switch is on.
 func (q *Queries) DesignTeamIDs(ctx context.Context) ([]string, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT u.id FROM users u
+	return q.texts(ctx, `SELECT u.id FROM users u
  WHERE u.active = 1 AND EXISTS(SELECT 1 FROM officer_subteams m JOIN team_permissions p ON p.subteam_id = m.subteam_id WHERE m.user_id = u.id AND p.permission = ?)
  ORDER BY u.name, u.id`, auth.HandlesDesign)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }

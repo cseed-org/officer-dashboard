@@ -2,24 +2,21 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 )
 
 func (q *Queries) designRows(ctx context.Context, where string, args ...any) ([]DesignRequest, error) {
-	rows, err := q.query(ctx, `SELECT `+designCols+` FROM design_requests `+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []DesignRequest{}
-	for rows.Next() {
+	err := iter(q.query(ctx, `SELECT `+designCols+` FROM design_requests `+where, args...)).each(func(rows *sql.Rows) error {
 		d, err := scanDesign(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *d)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // DesignBoard retains every active card. Completed work has a separate cursor.
@@ -41,24 +38,17 @@ func (q *Queries) DesignDeliveredPage(ctx context.Context, hasCursor bool, at in
 		args = append(args, at, at, id)
 	}
 	args = append(args, limit)
-	rows, err := q.query(ctx, `SELECT (SELECT count(*) FROM design_requests WHERE stage='delivered'),`+designCols+` FROM design_requests `+where+` ORDER BY updated_at DESC,id LIMIT ?`, args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
 	out := []DesignRequest{}
 	total := 0
-	for rows.Next() {
+	err := iter(q.query(ctx, `SELECT (SELECT count(*) FROM design_requests WHERE stage='delivered'),`+designCols+` FROM design_requests `+where+` ORDER BY updated_at DESC,id LIMIT ?`, args...)).each(func(rows *sql.Rows) error {
 		d, err := scanDesign(rows, &total)
 		if err != nil {
-			return nil, 0, err
+			return err
 		}
 		out = append(out, *d)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	if len(out) == 0 {
+		return nil
+	})
+	if err == nil && len(out) == 0 {
 		total, err = q.DesignDeliveredTotal(ctx)
 	}
 	return out, total, err
@@ -69,24 +59,18 @@ func (q *Queries) DesignRequestsForEvents(ctx context.Context, ids []string) ([]
 		return []DesignRequest{}, nil
 	}
 	raw, _ := json.Marshal(ids)
+	out := []DesignRequest{}
 	// The rail needs summaries, not briefs/references. Retain all active links and
 	// six delivered links per event; the board's history cursor covers the rest.
-	rows, err := q.query(ctx, `WITH ranked AS (
+	err := iter(q.query(ctx, `WITH ranked AS (
  SELECT id,title,event_id,stage,assignee_id,created_at,updated_at,
  row_number() OVER(PARTITION BY event_id,(stage='delivered') ORDER BY updated_at DESC,id) rn
  FROM design_requests WHERE event_id IN (SELECT value FROM json_each(?))
- ) SELECT id,title,event_id,stage,assignee_id,created_at FROM ranked WHERE stage<>'delivered' OR rn<=6 ORDER BY updated_at DESC,id`, string(raw))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []DesignRequest{}
-	for rows.Next() {
+ ) SELECT id,title,event_id,stage,assignee_id,created_at FROM ranked WHERE stage<>'delivered' OR rn<=6 ORDER BY updated_at DESC,id`, string(raw))).each(func(rows *sql.Rows) error {
 		var d DesignRequest
-		if err := rows.Scan(&d.ID, &d.Title, &d.EventID, &d.Stage, &d.AssigneeID, &d.CreatedAt); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&d.ID, &d.Title, &d.EventID, &d.Stage, &d.AssigneeID, &d.CreatedAt)
 		out = append(out, d)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }
