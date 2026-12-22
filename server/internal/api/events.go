@@ -414,8 +414,7 @@ func (c *Ctx) eventUpdate() error {
 		}
 		// Once an event has a host, only that host or an Organization settings holder hands it to someone else;
 		// otherwise any officer could make themselves host and then rule out design.
-		// Clearing the host (null) counts as a change too.
-		if in.HostUserID.Set && e.HostUserID != nil && (in.HostUserID.Null || in.HostUserID.V != *e.HostUserID) && !canSkipDesign(c.User, c.hasIn(w, auth.OrganizationSettings), e.HostUserID) {
+		if in.HostUserID.Set && e.HostUserID != nil && in.HostUserID.V != *e.HostUserID && !canSkipDesign(c.User, c.hasIn(w, auth.OrganizationSettings), e.HostUserID) {
 			return forbidden("Only the current host or someone with Organization settings can change the host")
 		}
 		// Ruling an event out of design is the host's call (the host as it was) or a Handles design requests holder's.
