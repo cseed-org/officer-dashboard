@@ -186,6 +186,18 @@ func TestOfficerAndPortalSessionLimits(t *testing.T) {
 	}
 }
 
+// A token of one side is nothing to the other, even under the other side's cookie name.
+func TestOfficerAndPortalSessionsDoNotCross(t *testing.T) {
+	e := newEnv(t)
+	officer, builder := e.officer(), e.portalLogin("lp-account-alex")
+	for _, name := range []string{e.srv.sessionCookieName(), e.srv.portalCookieName()} {
+		expectStatus(t, "officer session in the portal as "+name, e.get("/api/portal/me", actor{cookie: &http.Cookie{Name: name, Value: officer.cookie.Value}}), 401)
+		expectStatus(t, "portal session on the officer API as "+name, e.get("/api/me", actor{cookie: &http.Cookie{Name: name, Value: builder.cookie.Value}}), 401)
+	}
+	expectStatus(t, "officer session", e.get("/api/me", officer), 200)
+	expectStatus(t, "portal session", e.get("/api/portal/me", builder), 200)
+}
+
 // A fresh sign-in sets a cookie that ends exactly 30 days later.
 func TestNewSessionCookieEndsAtDay30(t *testing.T) {
 	e := newEnv(t)
