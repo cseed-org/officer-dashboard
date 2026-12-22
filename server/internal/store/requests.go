@@ -432,20 +432,15 @@ func (q *Queries) InsertJob(ctx context.Context, j Job) error {
 	return err
 }
 
-// JobsByStatus lists jobs in a status, oldest first.
-func (q *Queries) JobsByStatus(ctx context.Context, status string, excludeRequester ...string) ([]Job, error) {
+// JobsByStatus lists jobs in a status, oldest first, without those for excludeRequester's own requests.
+func (q *Queries) JobsByStatus(ctx context.Context, status, excludeRequester string) ([]Job, error) {
 	// A queued job is only claimable while its request is approved (a director may have moved
 	// it to "buying" by hand), so the agent's queue leaves the rest out.
-	where := ` WHERE status = ?`
+	where := ` WHERE status = ? AND request_id IN (SELECT id FROM purchase_requests WHERE requester_id <> ?)`
 	if status == "queued" {
 		where += ` AND request_id IN (SELECT id FROM purchase_requests WHERE status = 'approved')`
 	}
-	args := []any{status}
-	if len(excludeRequester) > 0 {
-		where += ` AND request_id IN (SELECT id FROM purchase_requests WHERE requester_id<>?)`
-		args = append(args, excludeRequester[0])
-	}
-	rows, err := q.q.QueryContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs`+where+` ORDER BY created_at, rowid`, args...)
+	rows, err := q.q.QueryContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs`+where+` ORDER BY created_at, rowid`, status, excludeRequester)
 	if err != nil {
 		return nil, err
 	}

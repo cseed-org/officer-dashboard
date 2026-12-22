@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,7 +53,7 @@ func TestJobDetailsConstantQueriesAndParity(t *testing.T) {
 	for _, r := range requests {
 		jobs = append(jobs, store.Job{ID: r.ID, RequestID: r.ID, Status: "held"})
 	}
-	got, err := c.jobViews(cat, q, jobs, "")
+	got, err := c.jobViews(cat, q, jobs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,11 @@ func TestJobDetailsConstantQueriesAndParity(t *testing.T) {
 			if _, err := q.InsertRequest(ctx, r, 2027); err != nil {
 				return err
 			}
-			jobs = append(jobs, store.Job{ID: r.ID, RequestID: r.ID, Status: "queued"})
+			j := store.Job{ID: r.ID, RequestID: r.ID, Status: "queued"}
+			if err := q.InsertJob(ctx, j); err != nil {
+				return err
+			}
+			jobs = append(jobs, j)
 		}
 		return nil
 	}); err != nil {
@@ -98,13 +103,21 @@ func TestJobDetailsConstantQueriesAndParity(t *testing.T) {
 	jobs = jobs[len(jobs)-200:]
 	for _, n := range []int{1, 50, 200} {
 		counted := &countQueries{Q: e.db.R}
-		out, err := c.jobViews(cat, store.On(counted), jobs[:n], "user-director")
+		out, err := c.jobViews(cat, store.On(counted), jobs[:n])
 		if err != nil || len(out) != n || counted.calls != 5 {
 			t.Fatalf("n=%d calls=%d rows=%d err=%v", n, counted.calls, len(out), err)
 		}
-		own, err := c.jobViews(cat, q, jobs[:n], "user-priya")
-		if err != nil || len(own) != 0 {
-			t.Fatalf("creator filter: %d %v", len(own), err)
+	}
+	for creator, want := range map[string]int{"user-director": 200, "user-priya": 0} {
+		queued, err := q.JobsByStatus(ctx, "queued", creator)
+		n := 0
+		for _, j := range queued {
+			if strings.HasPrefix(j.RequestID, "perf-request-") {
+				n++
+			}
+		}
+		if err != nil || n != want {
+			t.Fatalf("creator filter: %s is offered %d of Priya's jobs, want %d (%v)", creator, n, want, err)
 		}
 	}
 }
