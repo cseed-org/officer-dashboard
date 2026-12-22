@@ -13,9 +13,9 @@ This reuses the existing Google OAuth credentials, PKCE and AES-GCM token sealer
 separate user-bound state cookies and the full Calendar scope. Register
 `APP_URL/auth/org-google/callback` as an additional Google redirect URI. Status and
 disconnect (**Manage connections** only) retain local data and calendar IDs. Reconnecting the same account reuses
-its calendars; changing accounts creates four new calendars without deleting the old ones.
+its calendars, except those deleted in Google, which it creates again; changing accounts creates four new calendars without deleting the old ones.
 The status response adds `needsReconnect` (the org refresh token was revoked: connect again)
-and `lastSyncError` (the last pass failed, or a meeting is waiting to be sent again; null when healthy). Connect and disconnect
+and `lastSyncError` (the last pass failed, a calendar is missing in Google, or a meeting is waiting to be sent again; null when healthy). Connect and disconnect
 cancel a running sync pass instead of waiting for it.
 
 `GET /api/orgcal/calendars` gives every officer (and calendar:read/write tokens) two booleans,
@@ -72,7 +72,7 @@ Listed occurrences of a recurring meeting share the series id and carry their ow
 recurring); edit against the series times. A PATCH that changes a recurring master's
 `startsAt`/`endsAt` keeps the series on its original date and applies the new times of day and
 duration there, so editing from a later occurrence never drops earlier ones (locally or in
-Google). For a series lasting over 24 hours, `endsAt` alone is the end of its first occurrence. Send `"moveSeriesStart": true` to move the series' first date deliberately.
+Google). For a series lasting 24 hours or more, `endsAt` alone is the end of its first occurrence. Send `"moveSeriesStart": true` to move the series' first date deliberately.
 
 Tentative meetings use `startsAt:null` plus inclusive `tentativeFrom`/`tentativeTo` dates.
 Google receives an all-day `[Tentative]` entry, ending the day after tentativeTo. Setting a
@@ -107,10 +107,11 @@ nothing (filing an invitation) moves a waiting push to the new revision and keep
 
 Every five minutes, paginated incremental pulls use stored sync tokens. HTTP 410 performs
 a full resync. On a 404 for one of the four calendars (deleted in Google), the pass goes on with
-the others, `lastSyncError` names it, and every pass looks again. A 404 can be temporary, so only a
+the others, `lastSyncError` names it, and the calendars are read every minute until it is back. A 404 can be temporary, so only a
 person has it created again: after **Reconnect** with the same account, the callback checks the four
 calendars and creates those still missing, with their meetings. Guests of meetings that send
-invites are invited again. Internal/External edits/deletes update local records; pending dashboard
+invites are invited again, unless the meeting (a series: its last occurrence) is over. Changes made
+in Google to single occurrences are lost. Internal/External edits/deletes update local records; pending dashboard
 writes win. A queued guest list refresh isn't one: an edit or deletion made in Google meanwhile
 is kept, and the refresh emails nobody about it. Locked calendars never import source changes:
 drift queues a re-push (a push that already failed keeps its retry time) and extra Google events

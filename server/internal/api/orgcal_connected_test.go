@@ -78,6 +78,30 @@ func TestOrgCalendarsGoogleRevoked(t *testing.T) {
 	}
 }
 
+func (f *orgFake) setMissing(cal string) { f.mu.Lock(); f.missing = cal; f.mu.Unlock() }
+
+func orgReported(t *testing.T, e *testEnv, when, calendar string, want bool) {
+	t.Helper()
+	r := e.mustOK(e.get("/api/settings/org-google/status", e.owner()))
+	if got := strings.HasPrefix(r.str("lastSyncError"), calendar+" can't be found in Google."); got != want {
+		t.Fatalf("%s: reported %v, want %v: %s", when, got, want, r.Raw)
+	}
+}
+
+// reconnectOrg presses Reconnect and signs in with the same account.
+func reconnectOrg(t *testing.T, e *testEnv) {
+	t.Helper()
+	who := e.owner()
+	r := e.get("/api/settings/org-google/connect", who)
+	u, _ := url.Parse(r.Header.Get("Location"))
+	who.cookies = (&http.Response{Header: r.Header}).Cookies()
+	r = e.get("/auth/org-google/callback?state="+url.QueryEscape(u.Query().Get("state"))+"&code=code", who)
+	if !strings.HasSuffix(r.Header.Get("Location"), "=connected") {
+		t.Fatal(r.Status, r.Header)
+	}
+	e.srv.WaitBackground()
+}
+
 // A calendar deleted in Google is reported while the others go on. Only a person's Reconnect
 // makes it again: a 404 may be temporary.
 func TestOrgCalendarDeletedInGoogle(t *testing.T) {
@@ -85,19 +109,8 @@ func TestOrgCalendarDeletedInGoogle(t *testing.T) {
 	inside := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"})
 	outside := e.meeting(map[string]any{"calendarKey": "external", "title": "Sponsor call", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"})
 	e.syncOrg(0)
-	leader := e.as("user-leadership")
-	missing := func(cal string) {
-		f.mu.Lock()
-		f.missing = cal
-		f.mu.Unlock()
-	}
-	reported := func(when string, want bool) {
-		t.Helper()
-		r := e.mustOK(e.get("/api/settings/org-google/status", leader))
-		if got := strings.HasPrefix(r.str("lastSyncError"), "Internal Meetings can't be found in Google."); got != want {
-			t.Fatalf("%s: reported %v, want %v: %s", when, got, want, r.Raw)
-		}
-	}
+	missing := f.setMissing
+	reported := func(when string, want bool) { t.Helper(); orgReported(t, e, when, "Internal Meetings", want) }
 	f.clear()
 	missing("internal")
 	f.edit("external", e.orgGoogleID(outside), func(g *orgcal.Event) { g.Location = "Room 4" })
@@ -118,11 +131,7 @@ func TestOrgCalendarDeletedInGoogle(t *testing.T) {
 	missing("internal")
 	e.syncOrg(6 * time.Minute)
 	f.clear()
-	r := e.get("/api/settings/org-google/connect", leader)
-	u, _ := url.Parse(r.Header.Get("Location"))
-	leader.cookies = (&http.Response{Header: r.Header}).Cookies()
-	expectStatus(t, "callback", e.get("/auth/org-google/callback?state="+url.QueryEscape(u.Query().Get("state"))+"&code=code", leader), 302)
-	e.srv.WaitBackground()
+	reconnectOrg(t, e)
 	made := []string{}
 	for _, w := range f.writes("POST", "/calendars") {
 		made = append(made, w.Path)
@@ -134,4 +143,86 @@ func TestOrgCalendarDeletedInGoogle(t *testing.T) {
 		t.Fatal("the meeting is not on the new calendar")
 	}
 	reported("reconnected", false)
+}
+
+// The report stays while the calendar is gone, whatever ends a pass, and costs one read a minute.
+func TestOrgCalendarMissingStaysReported(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	e.srv.orgHookDebounce = time.Millisecond
+	e.syncOrg(0)
+	f.setMissing("external")
+	e.syncOrg(6 * time.Minute)
+	orgReported(t, e, "deleted", "External Meetings", true)
+	f.clear()
+	for range 3 {
+		e.syncOrg(10 * time.Second)
+		orgReported(t, e, "within the minute", "External Meetings", true)
+	}
+	if n := len(f.writes("GET", "/calendars/external")); n != 0 {
+		t.Error("read again within the minute:", n)
+	}
+	f.mu.Lock()
+	f.failList = "internal"
+	f.mu.Unlock()
+	e.srv.orgMarkDirty("internal") // read before External, and fails
+	e.srv.WaitBackground()
+	e.syncOrg(2 * time.Minute)
+	orgReported(t, e, "after a failed pass", "External Meetings", true)
+}
+
+// Of two people reconnecting at once, the second finds the calendar already created again.
+func TestOrgCalendarRecreatedOnlyOnce(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	e.syncOrg(0)
+	f.setMissing("internal")
+	f.onMissing = func() { e.exec(`UPDATE org_calendars SET google_calendar_id='internal-2' WHERE key='internal'`) }
+	f.clear()
+	reconnectOrg(t, e)
+	if n := len(f.writes("POST", "/calendars")); n != 0 || e.scalar(`SELECT google_calendar_id FROM org_calendars WHERE key='internal'`) != "internal-2" {
+		t.Fatal("created a second calendar:", n)
+	}
+}
+
+// Recreating a calendar invites guests again, but not to meetings that are over.
+func TestOrgCalendarRecreatedInvitesOnlyToMeetingsToCome(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	want := map[string]string{"Over": "none", "Series over": "none", "Series on": "all", "To come": "all"}
+	for title, v := range map[string][2]string{"Over": {"2026-09-01", ""}, "Series over": {"2026-09-01", "RRULE:FREQ=WEEKLY;COUNT=3"}, "Series on": {"2026-09-01", "RRULE:FREQ=WEEKLY;COUNT=20"}, "To come": {"2026-11-24", ""}} {
+		body := map[string]any{"calendarKey": "internal", "title": title, "startsAt": v[0] + "T18:00:00Z", "endsAt": v[0] + "T19:00:00Z", "invitees": []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}}
+		if v[1] != "" {
+			body["rrule"] = v[1]
+		}
+		e.meeting(body)
+	}
+	f.setMissing("internal")
+	e.syncOrg(6 * time.Minute)
+	if r := e.mustOK(e.get("/api/settings/org-google/status", e.owner())); !strings.Contains(r.str("lastSyncError"), "invites their guests again") {
+		t.Error("the card does not say that guests are invited again:", r.str("lastSyncError"))
+	}
+	f.clear()
+	reconnectOrg(t, e)
+	made := f.writes("POST", "/calendars/internal/events")
+	if len(made) != len(want) {
+		t.Fatal("created", len(made))
+	}
+	for _, w := range made {
+		title := strings.TrimPrefix(w.Body["summary"].(string), "[Internal] ")
+		if w.Query != "sendUpdates="+want[title] {
+			t.Errorf("%s: %s, want %s", title, w.Query, want[title])
+		}
+	}
+}
+
+func TestOrgCalendarPastSessionMoveEmailsNobody(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	original := orgcal.Time{DateTime: "2026-09-08T10:00:00-07:00", TimeZone: "America/Los_Angeles"}
+	f.instances = []orgcal.Event{{ID: "instance-8", Start: original, End: orgcal.Time{DateTime: "2026-09-08T11:00:00-07:00"}, OriginalStartTime: &original, Status: "confirmed"}}
+	r := e.mustOK(e.post("/api/programs", map[string]any{"trackId": "buildspace", "name": "Program", "weekday": 2, "startTime": "10:00", "durationMin": 60, "startsOn": "2026-09-01", "endsOn": "2026-12-01"}, e.officer()))
+	id := r.str("program", "id")
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/program-"+id, map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}}, e.officer()))
+	e.mustOK(e.post("/api/programs/"+id+"/exceptions", map[string]any{"onDate": "2026-09-08", "kind": "move", "newStartsAt": "2026-09-09T17:00:00Z", "newEndsAt": "2026-09-09T18:00:00Z"}, e.officer()))
+	e.srv.WaitBackground()
+	if w := lastWrite(t, f, "PATCH", "/calendars/programs/events/instance-8"); w.Query != "sendUpdates=none" {
+		t.Fatal(w.Query)
+	}
 }

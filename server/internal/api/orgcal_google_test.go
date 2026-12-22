@@ -173,6 +173,10 @@ type orgFake struct {
 	incremental bool
 	// missing answers everything about this calendar 404, until it is created again.
 	missing string
+	// onMissing runs (locked) when that calendar itself is looked up.
+	onMissing func()
+	// failList answers the next read of this calendar's events 500.
+	failList string
 }
 
 type orgWatch struct{ Cal, Resource, Token, Address string }
@@ -312,6 +316,9 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	pp := strings.Split(r.URL.Path, "/")
 	if len(pp) >= 3 && pp[1] == "calendars" && pp[2] == f.missing {
+		if len(pp) == 3 && f.onMissing != nil {
+			f.onMissing()
+		}
 		w.WriteHeader(404)
 		return
 	}
@@ -431,6 +438,11 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		id = parts[4]
 	}
 	if r.Method == "GET" && id == "" {
+		if f.failList == key {
+			f.failList = ""
+			w.WriteHeader(500)
+			return
+		}
 		if f.gone && r.URL.Query().Get("syncToken") != "" {
 			f.gone = false
 			w.WriteHeader(410)

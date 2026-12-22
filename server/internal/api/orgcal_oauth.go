@@ -155,10 +155,10 @@ func (c *Ctx) orgGoogleCallback() error {
 	if err != nil {
 		return err
 	}
-	missing := []string{}
+	missing := map[string]string{}
 	for _, cal := range cals {
 		if cal.GoogleCalendarID != nil && orgcal.IsStatus((orgcal.Client{OAuth: g}).Request(c.Context(), tok.AccessToken, "GET", orgcal.CalendarPath(*cal.GoogleCalendarID), nil, nil), 404) {
-			missing = append(missing, cal.Key)
+			missing[cal.Key] = *cal.GoogleCalendarID
 		}
 	}
 	c.S.cancelOrgPass()
@@ -181,8 +181,8 @@ func (c *Ctx) orgGoogleCallback() error {
 				return err
 			}
 		} else {
-			for _, key := range missing {
-				if err = q.ResetOrgCalendar(c.Context(), key, c.S.nowMs()); err != nil {
+			for key, id := range missing {
+				if err = q.ResetOrgCalendar(c.Context(), key, id, c.S.nowMs()); err != nil {
 					return err
 				}
 			}

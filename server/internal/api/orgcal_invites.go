@@ -379,7 +379,7 @@ type orgPushResult struct {
 // orgPushEvent writes one live dashboard row to Google: a pending move first, then a read
 // of the live copy so the answers guests gave since the last pull are kept, then a
 // conditional PATCH (or an insert). A 412 (someone answered between the read and the
-// write) repeats the read once. On an unlocked calendar a guest list refresh leaves what
+// write) repeats the read once. Inserting a meeting that is over emails nobody. On an unlocked calendar a guest list refresh leaves what
 // changed in Google to the pull, and emails nobody.
 func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token string, ids map[string]string, cals map[string]store.OrgCalendar, e store.OrgEvent) (orgPushResult, error) {
 	calID := ids[e.CalendarKey]
@@ -483,7 +483,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			news = want.beforeSwaps(e, cals, swapped)
 		}
 		send := orgSendUpdates(e, news, cur)
-		if refresh && orgEmailSet(cur.Attendees) == orgEmailSet(want.Body.Attendees) {
+		if cur == nil && orgEnded(e, s.now()) || refresh && orgEmailSet(cur.Attendees) == orgEmailSet(want.Body.Attendees) {
 			send = orgcal.SendNone
 		}
 		var out orgcal.Event
@@ -583,35 +583,35 @@ func (s *Server) orgRequeueRoster(ctx context.Context, cals map[string]store.Org
 	return nil
 }
 
-// orgEnded: the row's last occurrence is over. Unbounded or COUNT rules never end here.
+// orgEnded: the row's last occurrence is over. A rule without UNTIL or COUNT never ends.
 func orgEnded(e store.OrgEvent, now time.Time) bool {
-	if e.RRule != nil {
-		for _, part := range strings.Split(strings.TrimPrefix(*e.RRule, "RRULE:"), ";") {
-			if v, ok := strings.CutPrefix(part, "UNTIL="); ok {
-				if t, err := time.Parse("20060102T150405Z", v); err == nil {
-					return t.Before(now)
-				}
-				if t, err := time.Parse("20060102", v); err == nil {
-					return t.AddDate(0, 0, 1).Before(now)
-				}
-			}
-		}
-		return false
-	}
-	end := ""
+	raw := ""
 	switch {
 	case e.EndsAt != nil:
-		end = *e.EndsAt
+		raw = *e.EndsAt
 	case e.TentativeTo != nil:
-		end = *e.TentativeTo
+		raw = *e.TentativeTo
 	}
-	if t, err := time.Parse(time.RFC3339Nano, end); err == nil {
-		return t.Before(now)
+	end, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		if end, err = time.Parse("2006-01-02", raw); err != nil {
+			return false
+		}
+		end = end.AddDate(0, 0, 1)
 	}
-	if t, err := time.Parse("2006-01-02", end); err == nil {
-		return t.AddDate(0, 0, 1).Before(now)
+	if e.RRule != nil && e.StartsAt != nil {
+		if !strings.Contains(*e.RRule, "UNTIL=") && !strings.Contains(*e.RRule, "COUNT=") {
+			return false
+		}
+		start, err := orgStartInZone(e)
+		if err != nil {
+			return false
+		}
+		if all := orgcal.Occurrences(start, *e.RRule, "", "9999"); len(all) > 0 {
+			end = end.Add(all[len(all)-1].Sub(start))
+		}
 	}
-	return false
+	return end.Before(now)
 }
 
 // orgStatusChanged reports whether two answer maps differ.
