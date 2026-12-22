@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 )
@@ -128,20 +129,13 @@ func BuildspaceDueMoment(due string, dueTime *string, loc *time.Location) time.T
 }
 
 func (q *Queries) BuildspaceWeekRules(ctx context.Context) ([]BuildspaceWeekRule, error) {
-	rows, err := q.query(ctx, `SELECT effective_from,due_weekday,due_time,updated_at,updated_by FROM buildspace_launchpad_week_rules ORDER BY effective_from`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []BuildspaceWeekRule{}
-	for rows.Next() {
+	if err := iter(q.query(ctx, `SELECT effective_from,due_weekday,due_time,updated_at,updated_by FROM buildspace_launchpad_week_rules ORDER BY effective_from`)).each(func(rows *sql.Rows) error {
 		var r BuildspaceWeekRule
-		if err := rows.Scan(&r.EffectiveFrom, &r.DueWeekday, &r.DueTime, &r.UpdatedAt, &r.UpdatedBy); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&r.EffectiveFrom, &r.DueWeekday, &r.DueTime, &r.UpdatedAt, &r.UpdatedBy)
 		out = append(out, r)
-	}
-	if err := rows.Err(); err != nil {
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if len(out) == 0 {
@@ -172,22 +166,15 @@ func (q *Queries) BuildspaceClock(ctx context.Context, now time.Time) (Buildspac
 
 // BuildspaceScheduleInput loads the due rules and club zone in one read.
 func (q *Queries) BuildspaceScheduleInput(ctx context.Context, now time.Time) ([]BuildspaceWeekRule, BuildspaceClock, error) {
-	rows, err := q.query(ctx, `SELECT r.effective_from,r.due_weekday,r.due_time,r.updated_at,r.updated_by,s.club_timezone
- FROM buildspace_launchpad_week_rules r CROSS JOIN club_settings s WHERE s.id=1 ORDER BY r.effective_from`)
-	if err != nil {
-		return nil, BuildspaceClock{}, err
-	}
-	defer rows.Close()
 	out := []BuildspaceWeekRule{}
 	zone := ""
-	for rows.Next() {
+	if err := iter(q.query(ctx, `SELECT r.effective_from,r.due_weekday,r.due_time,r.updated_at,r.updated_by,s.club_timezone
+ FROM buildspace_launchpad_week_rules r CROSS JOIN club_settings s WHERE s.id=1 ORDER BY r.effective_from`)).each(func(rows *sql.Rows) error {
 		var r BuildspaceWeekRule
-		if err := rows.Scan(&r.EffectiveFrom, &r.DueWeekday, &r.DueTime, &r.UpdatedAt, &r.UpdatedBy, &zone); err != nil {
-			return nil, BuildspaceClock{}, err
-		}
+		err := rows.Scan(&r.EffectiveFrom, &r.DueWeekday, &r.DueTime, &r.UpdatedAt, &r.UpdatedBy, &zone)
 		out = append(out, r)
-	}
-	if err := rows.Err(); err != nil {
+		return err
+	}); err != nil {
 		return nil, BuildspaceClock{}, err
 	}
 	if len(out) == 0 {
