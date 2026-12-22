@@ -106,7 +106,7 @@ class LauncherCase(unittest.TestCase):
         self.selinux = self.deploy.parent / 'selinux-enforce'  # absent: SELinux off
         self.unit_install = '/srv/club dashboard'  # systemd cannot hold the quote in self.install
 
-    def launch(self, *argv, tty=False):
+    def launch(self, *argv, tty=False, deploy=None):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(setup, 'run', self.docker.run))
@@ -118,7 +118,8 @@ class LauncherCase(unittest.TestCase):
             stack.enter_context(patch.object(setup, 'stdin_is_tty', lambda: tty))
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            args = ['--deploy-dir', str(self.deploy)] if self.deploy else []
+            deploy = deploy or self.deploy
+            args = ['--deploy-dir', str(deploy)] if deploy else []
             code = setup.main(args + list(argv))
         self.out, self.err = out.getvalue(), err.getvalue()
         return code
@@ -446,17 +447,7 @@ class SetupTests(LauncherCase):
         # And the other way round: setup reached through the symlink.
         self.docker.containers.clear()
         self.docker.compose_containers[0]['com.docker.compose.project.working_dir'] = str(self.deploy)
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.ExitStack() as stack:
-            for name, value in [('run', self.docker.run), ('interactive', self.docker.interactive),
-                                ('is_linux', lambda: True), ('is_root', lambda: True),
-                                ('which', lambda name: '/usr/bin/' + name), ('SELINUX_ENFORCE', self.selinux),
-                                ('stdin_is_tty', lambda: False)]:
-                stack.enter_context(patch.object(setup, name, value))
-            stack.enter_context(contextlib.redirect_stdout(out))
-            stack.enter_context(contextlib.redirect_stderr(err))
-            code = setup.main(['--deploy-dir', str(link / 'server/deploy'), 'host', '--yes'])
-        self.assertEqual(code, 0, err.getvalue())
+        self.assertEqual(self.launch('host', '--yes', deploy=link / 'server/deploy'), 0, self.err)
 
     def test_moved_checkout_stops_instead_of_renaming(self):
         # The stack was created from the old path, which no longer exists.
