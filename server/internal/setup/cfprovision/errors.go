@@ -138,37 +138,27 @@ func orNone(s string) string {
 	return s
 }
 
-// LastCheckError means every step was written and read back ok, but the last reading of
-// the whole account failed or no longer shows it so.
-type LastCheckError struct {
-	Steps int
-	Cause error
-}
-
-func (e *LastCheckError) Error() string {
-	return fmt.Sprintf("all %d steps were written and each read back ok, but the last check of the whole account failed: %v\n"+
-		"So setup did not write the Access and backup settings on this host. Nothing needs undoing: run setup again, which reads the account first and does only what is missing", e.Steps, e.Cause)
-}
-
-func (e *LastCheckError) Unwrap() error { return e.Cause }
-
-// lastCheck compares the last reading with the plan before the run: every line that was ok
-// then, or that a step made ok, must be ok now.
+// lastCheck compares the last reading with the plan before the run. A line a step made ok
+// must be ok still. A line no step touched must not be gone; when it is only unreadable or
+// drift, the closing report lists it. Without the zone nothing else was read.
 func lastCheck(steps []Step, before, final []plan.Action) error {
 	var got, unread []string
 	for _, a := range before {
 		// worker.secret never reads back ok: Cloudflare does not return its value.
-		made := func(s Step) bool {
+		made := slices.ContainsFunc(steps, func(s Step) bool {
 			return s.ActionID == a.ID || slices.Contains(s.Fulfils, a.ID) && a.ID != "worker.secret"
-		}
-		if a.Kind != plan.OK && !slices.ContainsFunc(steps, made) {
+		})
+		if !made && a.Kind != plan.OK {
 			continue
 		}
 		i := slices.IndexFunc(final, func(f plan.Action) bool { return f.ID == a.ID })
-		if i < 0 {
+		switch {
+		case i < 0:
 			unread = append(unread, a.Resource+" "+a.Name)
-		} else if now := final[i]; now.Kind != plan.OK {
-			got = append(got, fmt.Sprintf("%s %s %q%s", now.Kind, now.Resource, now.Name, firstDetail(now)))
+		case final[i].Kind == plan.Create:
+			got = append(got, fmt.Sprintf("missing %s %q%s", final[i].Resource, final[i].Name, firstDetail(final[i])))
+		case final[i].Kind != plan.OK && (made || a.ID == "zone"):
+			got = append(got, fmt.Sprintf("%s %s %q%s", final[i].Kind, final[i].Resource, final[i].Name, firstDetail(final[i])))
 		}
 	}
 	if len(unread) > 0 {

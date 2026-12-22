@@ -179,8 +179,7 @@ func (e *Engine) apply(ctx context.Context, reviewed Reviewed) (Outputs, error) 
 		}
 		e.verified = nil
 		for _, a := range plan.Diff(e.d, e.o) {
-			unread := a.ID == s.ActionID && a.Kind == plan.Unknowable // not the same as absent
-			if unread || slices.Contains(s.Needs, a.ID) && a.Kind != plan.OK {
+			if a.ID == s.ActionID && a.Kind == plan.Unknowable || slices.Contains(s.Needs, a.ID) && a.Kind != plan.OK {
 				return e.outputs, fmt.Errorf("%s: not started, because %s %q is %s now%s; run setup again", s.Title, a.Resource, a.Name, a.Kind, firstDetail(a))
 			}
 		}
@@ -195,13 +194,14 @@ func (e *Engine) apply(ctx context.Context, reviewed Reviewed) (Outputs, error) 
 		e.outputs.Done = append(e.outputs.Done, Done{Step: s.Title, ID: id})
 	}
 	if len(ap.Steps) > 0 {
-		if err := e.discover(ctx); err != nil {
-			return e.outputs, &LastCheckError{Steps: len(ap.Steps), Cause: err}
-		}
+		err = e.discover(ctx)
 	}
-	e.outputs.Final = plan.Diff(e.d, e.o)
-	if err := lastCheck(ap.Steps, fresh, e.outputs.Final); err != nil {
-		return e.outputs, &LastCheckError{Steps: len(ap.Steps), Cause: err}
+	if err == nil {
+		e.outputs.Final = plan.Diff(e.d, e.o)
+		err = lastCheck(ap.Steps, fresh, e.outputs.Final)
+	}
+	if err != nil {
+		return e.outputs, fmt.Errorf("all %d steps were written and each read back ok, but the last check of the whole account failed: %w\nSo setup did not write the Access and backup settings on this host. Nothing needs undoing: run setup again, which reads the account first and does only what is missing", len(ap.Steps), err)
 	}
 	fmt.Fprintf(e.out, "\nDone: %d steps, %d writes.\n", len(ap.Steps), len(e.outputs.Writes))
 	return e.outputs, nil

@@ -610,7 +610,6 @@ func TestFreshApplySendsFewRequests(t *testing.T) {
 	if _, err := r.apply(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d requests", len(r.acct.Requests()))
 	if n := len(r.acct.Requests()); n > 250 {
 		t.Errorf("preview and apply sent %d requests for %d writes", n, len(r.acct.Writes()))
 	}
@@ -683,31 +682,46 @@ func TestAStepStopsWhenItsOwnLineCannotBeRead(t *testing.T) {
 	}
 }
 
-// The last reading is judged: what a step made, or what was ok before, must still be ok.
+// The last reading is judged: what a step made must be ok still, and what was ok before
+// must not be gone.
 func TestTheLastReadingIsJudged(t *testing.T) {
+	idps := acctPath + "/access/identity_providers"
+	unread := func(path string) func(*rig) {
+		return func(r *rig) {
+			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: path, Status: http.StatusTooManyRequests, Times: 99})
+		}
+	}
 	for _, c := range []struct {
-		name, line string
-		spoil      func(*rig)
+		name  string
+		rig   *rig
+		last  string // the path of the run's last write
+		spoil func(*rig)
+		want  string // in the error; "" when the run ends well
 	}{
-		{"identity provider gone", "Identity provider", func(r *rig) {
-			r.acct.Set(acctPath+"/access/identity_providers", cffake.Response{Result: []any{}})
-		}},
-		{"zone unreadable", "Zone", func(r *rig) {
-			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/zones", Status: http.StatusTooManyRequests, Times: 99})
-		}},
-		{"a list without a step unreadable", "Bot Fight Mode", func(r *rig) {
-			r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/zones/" + cffake.ZoneID + "/bot_management", Status: http.StatusTooManyRequests, Times: 99})
-		}},
+		{"a step's resource gone", newRig(t, cffake.Fresh()), "/workers/domains",
+			func(r *rig) { r.acct.Set(idps, cffake.Response{Result: []any{}}) }, "missing Identity provider"},
+		{"a step's list unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread(idps), "unknowable Identity provider"},
+		{"zone unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread("/zones"), "unknowable Zone"},
+		{"an untouched line gone", existingRig(t, cffake.BeforeSignIn()), acctPolicies + "/pol-site",
+			func(r *rig) {
+				r.deleteNamed(acctPath+"/access/service_tokens", plan.TokenName(r.d, plan.TokenServices))
+			}, "missing Service token"},
+		{"an untouched line unreadable", newRig(t, cffake.Fresh()), "/workers/domains", unread(zonePath + "/bot_management"), ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r := newRig(t, cffake.Fresh())
-			r.acct.OnWrite(func(req cffake.Request) {
-				if strings.HasSuffix(req.Path, "/workers/domains") {
-					c.spoil(r)
+			c.rig.acct.OnWrite(func(req cffake.Request) {
+				if strings.HasSuffix(req.Path, c.last) {
+					c.spoil(c.rig)
 				}
 			})
-			out, err := r.apply(context.Background())
-			if err == nil || !strings.Contains(err.Error(), c.line) || !strings.Contains(err.Error(), "run setup again") {
+			out, err := c.rig.apply(context.Background())
+			if c.want == "" {
+				if a := byID(out.Final)["zone.bot_fight_mode"]; err != nil || a.Kind != plan.Unknowable {
+					t.Fatalf("err = %v, line %s", err, a.Kind)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "run setup again") {
 				t.Fatalf("err = %v", err)
 			}
 			if len(out.Final) == 0 || len(out.Done) == 0 {

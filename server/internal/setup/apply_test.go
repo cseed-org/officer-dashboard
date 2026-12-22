@@ -1009,6 +1009,19 @@ func TestAnUnreadableLastCheckIsNoSuccess(t *testing.T) {
 	}
 }
 
+func TestAnUnreadableBackupDomainSaysBackupEnvIsNotWritten(t *testing.T) {
+	r := newApplyRig(t, cffake.Fresh())
+	if res := r.run(append([]string{"--yes"}, groupArgs...)...); res.code != 0 {
+		t.Fatalf("first run: exit %d\n%s", res.code, res.stderr)
+	}
+	before := r.file("backup.env")
+	r.acct.Inject(cffake.Injection{Method: http.MethodGet, Path: "/accounts/" + cffake.AccountID + "/workers/domains", Status: http.StatusForbidden, Times: 99})
+	res := r.run(append([]string{"--yes"}, groupArgs...)...)
+	if !strings.Contains(res.stdout, "Backup settings: not written to backup.env") || r.file("backup.env") != before {
+		t.Errorf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+	}
+}
+
 func TestTheReportNamesAResourceCreatedButNotConfirmed(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
 	providers := "/accounts/" + cffake.AccountID + "/access/identity_providers"
