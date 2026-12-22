@@ -61,7 +61,7 @@ func (q *Queries) Profiles(ctx context.Context) (map[string]Profile, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	teams, err := q.teamSets(ctx, `SELECT m.user_id, m.subteam_id FROM officer_subteams m JOIN subteams t ON t.id = m.subteam_id ORDER BY t.name COLLATE NOCASE, t.id`)
+	teams, err := q.teamSets(ctx, `SELECT m.user_id, m.subteam_id FROM officer_subteams m JOIN subteams t ON t.id = m.subteam_id`+teamsOrder)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (q *Queries) teamSets(ctx context.Context, query string, args ...any) (map[
 
 // UserSubteams lists a person's team ids, ordered by team name. Empty for none.
 func (q *Queries) UserSubteams(ctx context.Context, userID string) ([]string, error) {
-	sets, err := q.teamSets(ctx, `SELECT m.user_id, m.subteam_id FROM officer_subteams m JOIN subteams t ON t.id = m.subteam_id WHERE m.user_id = ? ORDER BY t.name COLLATE NOCASE, t.id`, userID)
+	sets, err := q.teamSets(ctx, `SELECT m.user_id, m.subteam_id FROM officer_subteams m JOIN subteams t ON t.id = m.subteam_id WHERE m.user_id = ?`+teamsOrder, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -107,11 +107,15 @@ func (q *Queries) UserSubteams(ctx context.Context, userID string) ([]string, er
 
 // SetUserSubteams replaces a person's teams with ids. Call it inside a write transaction.
 func (q *Queries) SetUserSubteams(ctx context.Context, userID string, ids []string) error {
-	if err := q.Exec(ctx, `DELETE FROM officer_subteams WHERE user_id=?`, userID); err != nil {
+	return q.replaceTeams(ctx, "officer_subteams", "user_id", userID, ids)
+}
+
+func (q *Queries) replaceTeams(ctx context.Context, table, ownerCol, owner string, ids []string) error {
+	if err := q.Exec(ctx, `DELETE FROM `+table+` WHERE `+ownerCol+`=?`, owner); err != nil {
 		return err
 	}
 	for _, id := range ids {
-		if err := q.Exec(ctx, `INSERT OR IGNORE INTO officer_subteams(user_id,subteam_id) VALUES(?,?)`, userID, id); err != nil {
+		if err := q.Exec(ctx, `INSERT OR IGNORE INTO `+table+`(`+ownerCol+`,subteam_id) VALUES(?,?)`, owner, id); err != nil {
 			return err
 		}
 	}

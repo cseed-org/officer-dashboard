@@ -2,9 +2,7 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"officerdashboard/internal/cloudflare"
@@ -379,47 +377,9 @@ func TestHostingCountsTheSameFromBothSources(t *testing.T) {
 	}
 }
 
-// before0058 is a database as it was before the people migration.
-func before0058(t *testing.T) (*sql.DB, func(string, ...any)) {
-	t.Helper()
-	db, err := sql.Open(driverName, "file:"+t.TempDir()+"/upgrade.db?_foreign_keys=on")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	db.SetMaxOpenConns(1)
-	must := func(query string, args ...any) {
-		t.Helper()
-		if _, err := db.Exec(query, args...); err != nil {
-			t.Fatalf("%.80s: %v", query, err)
-		}
-	}
-	must(`CREATE TABLE schema_migrations(name TEXT PRIMARY KEY,applied_at INTEGER NOT NULL)`)
-	entries, err := migrationFS.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.Name() >= "0058" {
-			continue
-		}
-		raw, err := migrationFS.ReadFile("migrations/" + entry.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, statement := range strings.Split(string(raw), "--> statement-breakpoint") {
-			if strings.TrimSpace(statement) != "" {
-				must(statement)
-			}
-		}
-		must(`INSERT INTO schema_migrations VALUES(?,0)`, entry.Name())
-	}
-	return db, must
-}
-
 func TestMigrationFollowsTheSameRules(t *testing.T) {
 	t.Parallel()
-	db, must := before0058(t)
+	db, must := upgradeFrom(t, "0058")
 	must(`INSERT INTO events(id,name,starts_at) VALUES('e','E','2026-12-01T19:00:00Z'),('f','F','2026-12-02T19:00:00Z')`)
 	must(`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES
 		('m-ava','Ava','Romero','ava@uw.example','2025-01-01',0,'{}'), ('m-late','Zed','Later',NULL,'2026-12-01',0,'{"personal_email":"ava@uw.example"}'),

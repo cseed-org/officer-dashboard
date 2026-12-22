@@ -13,38 +13,7 @@ import (
 
 func TestEventTimestampMigrationBackfillsExactInstants(t *testing.T) {
 	t.Parallel()
-	db, err := sql.Open(driverName, "file:"+t.TempDir()+"/upgrade.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	must := func(query string, args ...any) {
-		t.Helper()
-		if _, err := db.Exec(query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	must(`CREATE TABLE schema_migrations(name TEXT PRIMARY KEY,applied_at INTEGER NOT NULL)`)
-	entries, err := migrationFS.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.Name() >= "0028" {
-			continue
-		}
-		raw, err := migrationFS.ReadFile("migrations/" + entry.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, statement := range strings.Split(string(raw), "--> statement-breakpoint") {
-			if strings.TrimSpace(statement) != "" {
-				must(statement)
-			}
-		}
-		must(`INSERT INTO schema_migrations VALUES(?,0)`, entry.Name())
-	}
+	db, must := upgradeFrom(t, "0028")
 	starts := []string{"2026-11-01T01:30:00.123999999-0700", "1969-12-31T23:59:59.999999999Z", "1500-01-01T00:00:00Z", "invalid"}
 	for i, start := range starts {
 		must(`INSERT INTO events(id,name,starts_at) VALUES(?, 'Legacy', ?)`, fmt.Sprint(i), start)
