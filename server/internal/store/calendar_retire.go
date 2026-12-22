@@ -8,8 +8,11 @@ import (
 )
 
 // The personal Google Calendar sync is retired (0.21): the org calendar invites officers
-// instead. These queries serve the job that revokes the stored grants; the legacy tables
-// are dropped in the next release.
+// instead. These queries serve the job that revokes the stored grants. Their table,
+// google_calendar_tokens, stays until no install can still hold an unrevoked one: an install can
+// skip versions, and a grant dropped unrevoked stays alive at Google. calendar_deliveries,
+// calendar_outbox and calendar_emails, which only older migrations read, are kept with it and go
+// in the same later migration.
 
 // GoogleTokens lists the personal grants still stored.
 func (q *Queries) GoogleTokens(ctx context.Context) ([]GoogleToken, error) {
