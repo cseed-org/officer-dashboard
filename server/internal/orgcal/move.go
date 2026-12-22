@@ -24,7 +24,7 @@ func MoveDates(from, to time.Time, before, after string, added, removed []time.T
 		return dateOf(t).Add(clockOf(t))
 	}
 	shift := dateOf(to).Sub(dateOf(from))
-	if before != "" && after != "" {
+	if after != "" {
 		shift = seriesShift(from, to, before, after)
 	}
 	shift += clockOf(to) - clockOf(from)
