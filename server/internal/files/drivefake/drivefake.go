@@ -54,8 +54,8 @@ type Fake struct {
 	DriveID string
 	// PageSize caps every list page (default 100), so pagination can be exercised.
 	PageSize int
-	// QuotaLimit and QuotaUsage are returned by about.storageQuota.
-	QuotaLimit, QuotaUsage int64
+	// QuotaUsage is returned by about.storageQuota.
+	QuotaUsage int64
 	// Grant is what the OAuth token endpoint answers to an authorization_code exchange:
 	// the scope string and the account in the ID token. Defaults: the Drive scope and
 	// a synthetic member account.
@@ -282,7 +282,7 @@ func (f *Fake) route(req *http.Request, body []byte) *http.Response {
 	}
 	switch {
 	case req.Method == http.MethodGet && u.Path == "/drive/v3/about":
-		return js(200, map[string]any{"storageQuota": map[string]string{"limit": strconv.FormatInt(f.QuotaLimit, 10), "usage": strconv.FormatInt(f.QuotaUsage, 10)}})
+		return js(200, map[string]any{"storageQuota": map[string]string{"usage": strconv.FormatInt(f.QuotaUsage, 10)}})
 	case req.Method == http.MethodGet && u.Path == "/drive/v3/files":
 		return f.list(q)
 	case req.Method == http.MethodGet && u.Path == "/drive/v3/files/generateIds":

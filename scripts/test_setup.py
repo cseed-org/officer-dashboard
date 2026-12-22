@@ -118,7 +118,8 @@ class LauncherCase(unittest.TestCase):
             stack.enter_context(patch.object(setup, 'stdin_is_tty', lambda: tty))
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            code = setup.main(['--deploy-dir', str(self.deploy)] + list(argv))
+            args = ['--deploy-dir', str(self.deploy)] if self.deploy else []
+            code = setup.main(args + list(argv))
         self.out, self.err = out.getvalue(), err.getvalue()
         return code
 
@@ -131,6 +132,17 @@ class LauncherCase(unittest.TestCase):
 
 
 class SetupTests(LauncherCase):
+    def test_bad_pin_encoding(self):
+        (self.deploy / 'prod-image.env').write_bytes(b'X=\xff')
+        self.assertEqual(self.launch('check'), 1)
+        self.assertIn('prod-image.env: not UTF-8', self.err)
+
+    def test_bad_pin_quote(self):
+        self.pin('"SENTINEL')
+        self.assertEqual(self.launch('check'), 1)
+        self.assertIn('prod-image.env:1', self.err)
+        self.assertNotIn('SENTINEL', self.err)
+
     # ── prerequisites ──────────────────────────────────────────────────────────────
 
     def assert_stops(self, *fragments):
@@ -1123,6 +1135,53 @@ class BundleTests(LauncherCase):
         _, _, go = docker_flags(self.container()[0])
         self.assertNotIn('--exclude', go)
 
+    def test_export_default_through_symlink(self):
+        self.pin()
+        link = self.install.parent / 'shortcut'
+        link.symlink_to(self.install)
+        self.deploy = None
+        with patch.object(setup, '__file__', str(link / 'scripts/setup')):
+            self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'a.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertIn(str(link / 'server/deploy'), go)
+        self.assertIn(str(self.install.resolve() / 'server/deploy'), go)
+
+    def test_export_relative_from_symlinked_deploy_dir(self):
+        # upgrade-existing.md: `cd <install>/server/deploy; ../../scripts/setup export`, with the
+        # install reached through a symlink. Python builds __file__ from getcwd(), which names the
+        # resolved path; only $PWD names the link.
+        self.pin()
+        link = self.install.parent / 'shortcut'
+        link.symlink_to(self.install)
+        cwd = os.getcwd()
+        os.chdir(link / 'server/deploy')
+        self.addCleanup(os.chdir, cwd)
+        self.deploy = None
+        with patch.dict(os.environ, {'PWD': str(link / 'server/deploy')}), \
+                patch.object(setup, '__file__', os.path.join(os.getcwd(), '../../scripts/setup')):
+            self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'a.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertIn(str(link / 'server/deploy'), go)
+        self.assertIn(str(self.install.resolve() / 'server/deploy'), go)
+        # A stale $PWD that names another directory is ignored.
+        self.docker.containers.clear()
+        with patch.dict(os.environ, {'PWD': str(self.out_dir)}), \
+                patch.object(setup, '__file__', os.path.join(os.getcwd(), '../../scripts/setup')):
+            self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'b.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertEqual(go.count('--host-deploy-dir'), 1)
+        self.assertNotIn(str(self.out_dir), go)
+
+    def test_export_through_symlink(self):
+        self.pin()
+        link = self.install / 'link'
+        link.symlink_to(self.deploy)
+        self.deploy = link
+        self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'a.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertIn(str(link), go)
+        self.assertIn(str(link.resolve()), go)
+
     def test_export_never_replaces_a_file(self):
         self.pin()
         out = self.out_dir / 'existing.age'
@@ -1145,6 +1204,14 @@ class BundleTests(LauncherCase):
         self.assertEqual(self.launch('export', '--out', str(self.deploy / 'secrets.age')), 1)
         self.assertIn('inside the deploy directory', self.err)
         self.assertFalse((self.deploy / 'secrets.age').exists())
+
+    def test_export_cleanup_failure(self):
+        self.pin()
+        self.docker.exit = 1
+        with patch.object(Path, 'unlink', side_effect=PermissionError('cannot remove')):
+            self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'club.age')), 1)
+        self.assertNotIn('no bundle was kept', self.err)
+        self.assertIn('cannot remove', self.err)
 
     def test_failed_export_keeps_no_file(self):
         self.pin()

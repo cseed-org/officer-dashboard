@@ -69,8 +69,8 @@ func TestEventDeleteRefusesWhenRequestsPointAtIt(t *testing.T) {
 
 func TestEventDeleteCascadesGuests(t *testing.T) {
 	e := newEnv(t)
-	if n := e.scalar(`SELECT count(*) FROM purchase_requests WHERE event_id = 'event-resume'`); n != int64(0) {
-		t.Skip("seed links requests to event-resume")
+	if n := e.scalar(`SELECT count(*) FROM event_guests WHERE event_id = 'event-resume'`); n == int64(0) {
+		t.Fatal("event-resume has no guests to delete")
 	}
 	e.mustOK(e.do("DELETE", "/api/events/event-resume", nil, e.officer()))
 	if n := e.scalar(`SELECT count(*) FROM event_guests WHERE event_id = 'event-resume'`); n != int64(0) {

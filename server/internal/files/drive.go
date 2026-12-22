@@ -34,7 +34,6 @@ import (
 type ServiceAccount struct {
 	ClientEmail string `json:"client_email"`
 	PrivateKey  string `json:"private_key"`
-	TokenURI    string `json:"token_uri,omitempty"`
 }
 
 var b64 = base64.RawURLEncoding
@@ -142,7 +141,6 @@ func apiError(res *http.Response) *APIError {
 			Errors []struct {
 				Reason string `json:"reason"`
 			} `json:"errors"`
-			Status string `json:"status"`
 		} `json:"error"`
 	}
 	e := &APIError{Status: res.StatusCode, retryAfter: res.Header.Get("Retry-After")}
@@ -562,7 +560,7 @@ func escapeQ(s string) string {
 const folderMIME = "application/vnd.google-apps.folder"
 
 // entryFields is the partial-response field list every Entry is decoded from.
-const entryFields = "id,name,mimeType,size,createdTime,modifiedTime,appProperties"
+const entryFields = "id,name,mimeType,size,createdTime,appProperties"
 
 // Entry is one Drive item as List, FindChild, Upsert and UploadStream return it.
 type Entry struct {
@@ -571,7 +569,6 @@ type Entry struct {
 	MimeType      string
 	Size          int64 // 0 for folders
 	Created       time.Time
-	Modified      time.Time
 	AppProperties map[string]string
 }
 
@@ -584,7 +581,6 @@ type wireEntry struct {
 	MimeType      string            `json:"mimeType"`
 	Size          string            `json:"size"`
 	CreatedTime   string            `json:"createdTime"`
-	ModifiedTime  string            `json:"modifiedTime"`
 	AppProperties map[string]string `json:"appProperties"`
 }
 
@@ -592,7 +588,6 @@ func (w wireEntry) entry() Entry {
 	e := Entry{ID: w.ID, Name: w.Name, MimeType: w.MimeType, AppProperties: w.AppProperties}
 	e.Size, _ = strconv.ParseInt(w.Size, 10, 64)
 	e.Created, _ = time.Parse(time.RFC3339Nano, w.CreatedTime)
-	e.Modified, _ = time.Parse(time.RFC3339Nano, w.ModifiedTime)
 	if e.AppProperties == nil {
 		e.AppProperties = map[string]string{}
 	}
@@ -1155,10 +1150,6 @@ type Usage struct {
 	// UsedBytes: on a shared drive, the sum of every file's size in it, trashed files
 	// included (they count until purged); otherwise the service account's own usage.
 	UsedBytes int64
-	// Files is the number of files summed (shared drive only).
-	Files int
-	// LimitBytes is Drive's own limit when it reports one (0 = unknown or unlimited).
-	LimitBytes int64
 	// SharedDrive says which way UsedBytes was measured.
 	SharedDrive bool
 }
@@ -1174,7 +1165,7 @@ func (d *Drive) About(ctx context.Context) (Usage, error) {
 		if err != nil {
 			return Usage{}, err
 		}
-		u := Usage{SharedDrive: true, Files: len(found)}
+		u := Usage{SharedDrive: true}
 		for _, f := range found {
 			u.UsedBytes += f.Size
 		}
@@ -1182,15 +1173,13 @@ func (d *Drive) About(ctx context.Context) (Usage, error) {
 	}
 	var out struct {
 		StorageQuota struct {
-			Limit string `json:"limit"`
 			Usage string `json:"usage"`
 		} `json:"storageQuota"`
 	}
-	if err := d.callJSON(ctx, http.MethodGet, "/drive/v3/about?fields=storageQuota(limit,usage)", nil, &out); err != nil {
+	if err := d.callJSON(ctx, http.MethodGet, "/drive/v3/about?fields=storageQuota(usage)", nil, &out); err != nil {
 		return Usage{}, err
 	}
 	u := Usage{}
 	u.UsedBytes, _ = strconv.ParseInt(out.StorageQuota.Usage, 10, 64)
-	u.LimitBytes, _ = strconv.ParseInt(out.StorageQuota.Limit, 10, 64)
 	return u, nil
 }
