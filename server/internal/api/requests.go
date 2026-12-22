@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -548,8 +547,6 @@ func (c *Ctx) requestAttach() error {
 	return nil
 }
 
-var unsafeFilename = regexp.MustCompile(`[^\w.\- ]+`)
-
 func (c *Ctx) attachmentDownload() error {
 	u, err := c.officer()
 	if err != nil {
@@ -1077,5 +1074,3 @@ func (c *Ctx) payout(ctx context.Context, w *store.Queries, r *store.Request) er
 	}
 	return w.InsertPostedEntry(ctx, entry, store.EntryLinks{PurchaseRequestID: r.ID, CreatedBy: userID, PostedBy: userID}, c.S.nowMs(), auth.UUID)
 }
-
-var _ = errors.New
