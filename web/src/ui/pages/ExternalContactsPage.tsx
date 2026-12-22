@@ -157,6 +157,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const [saved, setSaved] = useState(false);
   const [contact, setContact] = useState<Contact | null>(null);
   const [detailError, setDetailError] = useState<unknown>(null);
+  const [detailTry, setDetailTry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -192,7 +193,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         if (!ctrl.signal.aborted) setDetailError(e);
       });
     return () => ctrl.abort();
-  }, [openId]);
+  }, [openId, detailTry]);
   useEffect(() => {
     if (!outreach && returnToLog.current) {
       returnToLog.current = false;
@@ -676,7 +677,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
               ]
             : []
         }
-        status={detailError ? <div class="person-body"><ErrorState error={detailError} /></div> : !contact ? <div class="person-body"><p role="status">Loading contact…</p></div> : undefined}
+        status={detailError ? <div class="person-body"><ErrorState error={detailError} onRetry={() => setDetailTry((n) => n + 1)} /></div> : !contact ? <div class="person-body"><p role="status">Loading contact…</p></div> : undefined}
         tabs={tabs}
       />
       <Drawer

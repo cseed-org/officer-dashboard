@@ -277,6 +277,22 @@ test('Load more events keeps the events already listed, while loading and after 
   await expect(first).toBeChecked();
 });
 
+test('a contact that fails to load can be tried again', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const c = await makeContact(page, unique('Retry'));
+  try {
+    await broken(page, `**/api/contacts/${c.id}`, 'GET');
+    await page.goto(`/contacts?person=${c.id}`);
+    const again = page.locator('#contact').getByRole('button', { name: 'Try again' });
+    await expect(again).toBeVisible();
+    await page.unroute(`**/api/contacts/${c.id}`);
+    await again.click();
+    await expect(page.locator('#contact').getByRole('heading', { level: 2, name: c.name })).toBeVisible();
+  } finally {
+    await removeContact(page, c.id);
+  }
+});
+
 test('an officer invite asks before a search result takes it, and waits while it is sent', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
