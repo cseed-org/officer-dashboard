@@ -158,6 +158,8 @@ SAFE_CHECKPOINT = 'officerdashboard.checkpoint'  # server/Dockerfile: 1.0.0 and 
 CHECKPOINT_VERSION = '1'  # checkpointVersion in server/cmd/dashboard-backup
 UPDATE_TOOL = 'officerdashboard.update-tool'  # server/Dockerfile: cleanup keeps what it cannot attribute, and sink-check
 UPDATE_TOOL_VERSION = '1'  # updateToolVersion in server/cmd/dashboard-backup
+LOOP_LABEL = 'officerdashboard.backup-loop'  # server/Dockerfile: 1.2.2 and older lack it, and do not say LOOP_STARTED
+LOOP_STARTED = 'Backup loop started.'  # loopStarted in server/cmd/dashboard-backup
 # unownedCheckpoint in server/cmd/dashboard-backup
 UNOWNED_CHECKPOINT = 'an earlier copy of the database, .update-before.db, could not be matched to the update that saved it; it was kept'
 
@@ -547,6 +549,18 @@ def main():
                 except subprocess.CalledProcessError:
                     time.sleep(2)
             raise RuntimeError('health check failed')
+        def start_backups():
+            """Starts the new version's backup service and waits up to a minute until it says that its
+            loop runs. An older image does not say so: its container must run without a restart then."""
+            compose('up', '-d', '--no-deps', 'backup', image=candidate)
+            for _ in range(30):
+                if LOOP_STARTED in compose('logs', '--no-log-prefix', 'backup', image=candidate).splitlines():
+                    return
+                time.sleep(2)
+            says_so = run(['docker', 'image', 'inspect', candidate, '--format', '{{index .Config.Labels "' + LOOP_LABEL + '"}}']) == '1'
+            container = compose('ps', '-q', 'backup', image=candidate)
+            if says_so or run(['docker', 'inspect', container, '--format', '{{.State.Status}} {{.RestartCount}}']) != 'running 0':
+                raise RuntimeError('the backup loop did not start')
         # The previous image must include the backup client; bootstrap upgrades are manual.
         stopped = swapped = saving = checkpoint = candidate_owned = False
         # The recovery marker, completed with the maintenance image below. The checkpoint records
@@ -667,10 +681,10 @@ def main():
                     notify(message + retry_note, settings, 'host.update.failed')
             raise
         # The update is committed: a rollback would now discard what was saved in the new version.
-        # The marker stays until the backup service was started, so that a crash before is reported.
+        # The marker stays until the backup loop runs, so that a crash before is reported.
         backups = True
         try:
-            compose('up', '-d', '--no-deps', 'backup', image=candidate)
+            start_backups()
         except Exception:
             backups = False
         try:

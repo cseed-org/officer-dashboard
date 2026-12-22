@@ -144,7 +144,9 @@ It keeps a temporary local SQLite checkpoint, applies candidate migrations to a 
 copy, starts the candidate, and checks the real `/api/health` via `dashboard healthcheck`.
 At the first good health check the persistent image pin changes, which commits the update: the
 candidate and what was saved in it stay, whatever fails later. Then the backup service starts
-on the candidate. If it does not, Discord says so and the updater ends with an error. Neither
+on the candidate, and the updater waits up to a minute until its log says `Backup loop started.`
+(an image without that line must run for that minute without a restart). If it does not start,
+Discord says so and the updater ends with an error. Neither
 the tunnel nor cloudflared is replaced by this command. The site is reachable meanwhile, so what
 somebody saves between the start of the candidate and that health check is lost if the check fails.
 

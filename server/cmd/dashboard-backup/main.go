@@ -1238,8 +1238,7 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 	// unfinished is the stored snapshot whose follow-up work failed. Only that work is tried
 	// again, every hour until the next backup is due.
 	unfinished := ""
-	current := backupcadence.DefaultSettings()
-	loaded := false
+	current, loaded := backupcadence.DefaultSettings(), false
 	for {
 		settings, hasDB, err := readSettings()
 		now := clock()
@@ -1257,6 +1256,7 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 			if settings.D1() != current.D1() {
 				retryAt, lastAlert = time.Time{}, time.Time{}
 			}
+			sayStarted(loaded)
 			current, loaded = settings, true
 			if prunedFor != current.DriveSchedule {
 				prunedFor = ""

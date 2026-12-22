@@ -796,7 +796,8 @@ For the curious, and for reading its messages. `scripts/update`:
 6. Tries the new version's database changes on a second copy.
 7. Starts the new version and checks its health for up to a minute.
 8. Records the new image in `prod-image.env`. From here it never goes back.
-9. Starts the backup service and cleans up.
+9. Starts the backup service, waits up to a minute until its log says `Backup loop started.`,
+   and cleans up.
 10. On any failure in steps 4 to 8, goes back as described in step 6 above.
 
 The tunnel is not restarted by an update.
