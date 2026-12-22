@@ -1,5 +1,5 @@
 import { createContext, type ComponentChildren } from 'preact';
-import { useContext, useState } from 'preact/hooks';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { AccessState, AccessSyncItem, AccessSyncStatus } from '../../lib/contracts';
@@ -38,26 +38,28 @@ const PAUSED_REASON: Record<string, string> = {
 /**
  * The sync's state in one word and colour, the same in the panel's summary, the "Access sign-in
  * sync" row of Cloudflare connectors and the Access sync install step. Red for what the attention
- * rules count (paused, waiting for approval, failing, token expiring within 30 days); green when
+ * rules count (paused, waiting for approval, failing, changed by hand, token expiring within 30 days); green when
  * it runs; grey "To do" when the sync is not configured.
  */
-export type SyncState = { key: 'off' | 'paused' | 'waiting' | 'failing' | 'token' | 'on'; word: string; badge: string; attention: boolean };
+export type SyncState = { key: 'off' | 'paused' | 'waiting' | 'failing' | 'drift' | 'token' | 'on'; word: string; badge: string; attention: boolean };
 export function accessSyncState(s: AccessSyncStatus): SyncState {
   if (!s.configured) return { key: 'off', word: 'To do', badge: 'badge--neutral', attention: false };
   if (s.paused) return { key: 'paused', word: 'Paused', badge: 'badge--negative', attention: true };
   if (s.held || !s.started) return { key: 'waiting', word: 'Waiting for approval', badge: 'badge--negative', attention: true };
   if (s.failing) return { key: 'failing', word: 'Failing', badge: 'badge--negative', attention: true };
+  if (s.drift) return { key: 'drift', word: 'Changed by hand', badge: 'badge--negative', attention: true };
   if (s.token?.expiringSoon) return { key: 'token', word: 'Token expiring', badge: 'badge--negative', attention: true };
   return { key: 'on', word: 'On', badge: 'badge--positive', attention: false };
 }
 
-/** Why the sync needs someone, in a few words each: paused, changes held, failing, token expiring. Empty when it does not. */
+/** Why the sync needs someone, in a few words each: paused, changes held, failing, changed by hand, token expiring. Empty when it does not. */
 export function accessSyncAttention(s: AccessSyncStatus | null | undefined): string[] {
   if (!s?.configured) return [];
   const why: string[] = [];
   if (s.paused) why.push('paused');
   if (s.held) why.push(s.held.plan.preview ? 'ready to start, waiting for approval' : 'changes waiting for approval');
   if (s.failing) why.push(`failing since ${fmtDateTime(s.failingSince!)}`);
+  if (s.drift && !s.held) why.push('its group was changed in Cloudflare by hand');
   if (s.token?.expiringSoon) why.push('its token expires within 30 days');
   return why;
 }
@@ -174,6 +176,16 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
       setBusy(false);
     }
   };
+  // The status an approval was sent from: until the sync has acted on it, say so instead of offering it again.
+  const [approved, setApproved] = useState<AccessSyncStatus | null>(null);
+  const syncing = !!approved && !s.paused && s.lastSuccessAt === approved.lastSuccessAt && s.failures === approved.failures && (!s.held || s.held.fingerprint === approved.held?.fingerprint);
+  const latestOnChanged = useRef(onChanged);
+  latestOnChanged.current = onChanged;
+  useEffect(() => {
+    if (!syncing) return;
+    const again = setTimeout(() => latestOnChanged.current(), 3000);
+    return () => clearTimeout(again);
+  }, [syncing, s]);
   const state = accessSyncState(s);
   const held = s.held;
   const takeOverHint = isOwner ? 'Remove them by hand, or take them over below.' : 'Remove them by hand; only an owner can take them over.';
@@ -216,10 +228,10 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
           </p>
         </>
       )}
-      {s.canManage ? (
+      {syncing ? null : s.canManage ? (
         held.approvable ? (
           <div class="action-row">
-            <button class="btn btn--primary" disabled={busy} data-access-approve onClick={() => run(() => api('accessSyncApprove', { body: { fingerprint: held.fingerprint } }))}>
+            <button class="btn btn--primary" disabled={busy} data-access-approve onClick={() => run(async () => { await api('accessSyncApprove', { body: { fingerprint: held.fingerprint } }); setApproved(s); })}>
               {held.plan.preview ? 'Start syncing' : 'Approve these changes'}
             </button>
           </div>
@@ -230,6 +242,23 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
         <p class="small muted">Only someone with Approve sign-in changes can approve held changes.</p>
       )}
     </section>
+  );
+  // Approving held changes settles the hand edit too, so this waits for nothing held.
+  const plan = s.plan;
+  const drift = s.drift && !held && (
+    <div class="notice notice--negative" role="status" data-access-drift>
+      <p>Someone changed this group in Cloudflare by hand. Check who is in it; until then the sync holds any removal.</p>
+      {plan && (
+        <p data-access-drift-unlisted>
+          Include rules that aren’t plain emails, such as everyone or an email domain: <strong>{plan.nonEmailRules}</strong>. Those, exclude rules, require rules and the group’s name aren’t listed here: check them in Cloudflare.
+        </p>
+      )}
+      {s.canManage && plan && (
+        <button class="btn" disabled={busy} data-access-drift-checked onClick={() => run(() => api('accessSyncDriftChecked', { body: { fingerprint: plan.groupFingerprint } }))}>
+          I have checked it
+        </button>
+      )}
+    </div>
   );
   const nextPass = s.plan && !held && (
     <section class="stack" data-access-plan>
@@ -296,10 +325,12 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
         Pause sync
       </button>
     ));
-  const failed = error && (
+  const failed = error ? (
     <p class="notice notice--negative" role="alert">
       {error}
     </p>
+  ) : syncing && (
+    <p class="notice" role="status" data-access-syncing>Approved, syncing…</p>
   );
   if (plain) {
     const others = s.plan && !s.plan.preview ? s.plan.unrecorded.length + s.plan.byHand.length : 0;
@@ -314,6 +345,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
             {control}
           </SettingRow>
           {failed}
+          {drift}
           {heldReview}
           {nextPass}
           {missing}
@@ -341,6 +373,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
         </summary>
         <div class="stack">
           {facts}
+          {drift}
           {heldReview}
           {nextPass}
           {missing}

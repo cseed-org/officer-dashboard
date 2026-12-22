@@ -176,7 +176,6 @@ func (c *Ctx) accessSyncStatus() error {
 		out.Plan = p
 		iso := isoMs(at.UnixMilli())
 		out.PlannedAt = &iso
-		out.Drift = out.Drift || p.Drift
 	}
 	grants, err := q.AccessInviteGrants(ctx)
 	if err != nil {
@@ -459,6 +458,35 @@ func (c *Ctx) accessSyncApprove() error {
 	}
 	c.S.cfg.AccessSync.ClearBackoff()
 	c.S.kickAccessSync()
+	writeJSON(c.W, 200, map[string]any{"ok": true})
+	return nil
+}
+
+// accessSyncDriftChecked is "I have checked it" on a group changed in Cloudflare by hand. It names
+// the group that person saw; 409 if it has changed since.
+func (c *Ctx) accessSyncDriftChecked() error {
+	if _, err := c.can(auth.ApproveSignInChanges); err != nil {
+		return err
+	}
+	var fingerprint string
+	if err := c.jsonBody(func(r *validate.Reader) {
+		fingerprint = r.Str("fingerprint", validate.S{Req: true, Min: 1, Max: 128}).V
+	}); err != nil {
+		return err
+	}
+	svc, err := c.accessSyncConfigured()
+	if err != nil {
+		return err
+	}
+	if err := svc.DriftChecked(c.Context(), fingerprint, func(w *store.Queries) (string, error) {
+		u, err := c.canIn(w, auth.ApproveSignInChanges)
+		if err != nil {
+			return "", err
+		}
+		return u.ID, nil
+	}); err != nil {
+		return takeOverErr(err)
+	}
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil
 }

@@ -183,6 +183,7 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/admin/audit` | `audit_log_and_tokens` | `AuditLogQuery` | — | `AuditLogResponse` |
 | GET | `/api/admin/access-sync` | `approve_sign_in_changes` | — | — | `AccessSyncStatus` |
 | POST | `/api/admin/access-sync/approve` | `approve_sign_in_changes` | — | `AccessSyncApproveRequest` | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/drift-checked` | `approve_sign_in_changes` | — | `AccessSyncDriftCheckedRequest` | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/pause` | `approve_sign_in_changes` | — | — | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/resume` | `approve_sign_in_changes` | — | — | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/restore` | `approve_sign_in_changes` | — | `AccessSyncRestoreRequest` | `AccessSyncOkResponse` |
@@ -744,10 +745,17 @@ call is made.
   held: a pass that would empty the
   group or runs on a database with no active owner or account, and removals while the group has
   changed outside the dashboard (additions still go through). POST `/approve` names the held
-  plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan: if the
-  plan changes before the pass, it is spent (`access.approval_expired`). Taking the group past
+  plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan, and lasts
+  until its write to Cloudflare is verified: a failed write is retried without asking again, but if
+  the plan changes first, the approval is spent (`access.approval_expired`). Taking the group past
   900 rules, and a preview on a group named `Officers` or `Launchpad` or already holding rules
   that aren't plain emails, can't be approved.
+- **Checked by hand:** after the group changed outside the dashboard (`drift`) with nothing held,
+  POST `/drift-checked` names the group the person saw (`plan.groupFingerprint`) and takes it as the
+  dashboard's own last state; 409 if it changed since. That covers the whole group, while the plan
+  lists only plain emails: `plan.nonEmailRules` counts the other include rules, and the exclude and
+  require rules and the name are only in Cloudflare. It is audited as `access.drift_checked`, and
+  a later hand edit sets `drift` again. With changes held, approving them settles it instead.
 - **Take over** (owners only, in the browser: never anyone else, an agent or a service token). The
   one exception to "only emails it added": after a restore an owner may record emails that are in
   the group with no record as the dashboard's own. `takeOver` in the status lists the candidates
@@ -788,10 +796,12 @@ call is made.
   The real responses are recorded by `access_sync_contract_test.go` and parsed with both
   contracts by `scripts/access-sync-contract.test.mjs`. Plan items carry `takenOver`, and `access.removed` rows `takenOver: true`.
 - **Pause:** POST `/pause` and `/resume` (owners) switch every Cloudflare call off and on, and
-  survive restarts. The worker pauses itself when a write doesn't read back as planned, the
+  survive restarts. A pass that is running stops before its next write or session ending; a write
+  already sent is still read back. The worker pauses itself when a write doesn't read back as planned, the
   group is gone (404), Cloudflare refuses a write as malformed (400), or the worker hits an
   internal error (`internal_error`: a panic is caught, the rest of the dashboard keeps running).
-- **Failures:** retried after 1, 5 and 15 minutes, then hourly; a 429 waits for `retry-after`
+- **Failures:** retried after 1, 5 and 15 minutes, then hourly (each queued session ending at its
+  own time); a 429 waits for `retry-after`
   (at most an hour); a
   401 or 403 retries hourly and alerts. A revoke refused with 403 is expected (the sync token
   has Access: Groups Edit only, so it can't end sessions): it is skipped and audited as
@@ -804,7 +814,9 @@ call is made.
   failure and `access-sync-group-changing` alerts. Each Restore access is alerted on its own.
 - **Status:** GET `/api/admin/access-sync` (`approve_sign_in_changes`; `canManage` is true for
   the same permission) shows the last plan, what is held, sessions still to end, failures and
-  the token's expiry. `edit_officers` sees each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
+  the token's expiry. The token is checked daily; a check that fails is retried after 1, 5 and 15
+  minutes, then hourly, and the setup page calls the token refused only for a 401, a 403 or a
+  status other than `active`. `edit_officers` sees each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
   on `Invite`, under the same rule as `accessEmail`; officers and agents never do. The reply to
   POST `/api/invites` carries the new invite's `access` too, so the dialog can say whether the
   invitee gets a code yet: until someone with `approve_sign_in_changes` approves the first sync (`not_started`), while a
@@ -821,7 +833,7 @@ call is made.
 - **Audit** (`entity_type` `access_sync`, readable on `/api/admin/audit`): `access.added`,
   `access.removed`, `access.revoked`, `access.revoke_skipped`, `access.revoke_failed`,
   `access.revoke_cancelled`, `access.held`, `access.approved`, `access.paused`,
-  `access.resumed`, `access.drift`, `access.readded_by_hand`, `access.restore_requested`,
+  `access.resumed`, `access.drift`, `access.drift_checked`, `access.readded_by_hand`, `access.restore_requested`,
   `access.unmanaged`, `access.grant_extended`, `access.approval_expired`, `access.taken_over`,
   `access.released`,
   `access.failing` and `access.recovered` (on change only). Alerts go through the failure

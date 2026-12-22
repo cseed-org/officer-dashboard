@@ -337,7 +337,8 @@ var (
 
 // memberAccess says where a removed member's Cloudflare Access stands. With fresh it plans from
 // the group as it is now (one read of Cloudflare, no write), so a removal that will be held is
-// reported as held at once; otherwise, or when that read fails, it goes by the sync's records.
+// reported as held at once; otherwise, when that read fails, or while the sync is paused or
+// failing, it goes by the sync's records.
 // An account that stays on is always said too: nothing about it is revoked.
 func (c *Ctx) memberAccess(ctx context.Context, q *store.Queries, emails []string, accounts []MemberAccountDTO, undo memberUndo, fresh bool) (MemberAccessDTO, error) {
 	out, err := c.revokedAccess(ctx, q, emails, undo, fresh)
@@ -388,7 +389,12 @@ func (c *Ctx) revokedAccess(ctx context.Context, q *store.Queries, memberEmails 
 	if svc == nil {
 		return accessNoSync, nil
 	}
-	if fresh {
+	st, err := q.AccessSyncState(ctx)
+	if err != nil {
+		return MemberAccessDTO{}, err
+	}
+	// Paused or backing off, the sync calls nothing, so neither does this.
+	if fresh && !st.Paused && st.Failures == 0 {
 		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if plan, snap, err := svc.Preview(readCtx); err == nil {
