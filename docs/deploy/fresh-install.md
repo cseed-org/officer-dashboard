@@ -275,11 +275,8 @@ approved image, and stores the Discord values. Each command is run twice: first 
 *You should see* a list of `create` lines for `.env`, `dashboard.env`, `backup.env`,
 `prod-image.env` and the `secrets/` folders, then several lines marked `missing`.
 
-**The `missing` lines are expected. Do nothing about them here.** Each comes with
-advice such as "pass --discord-client-id" or "give tunnel-token with `scripts/setup
-host --secret …`", and after writing it says to run `npx wrangler secret put
-BACKUP_BEARER_SECRET`. That advice is for the manual route. On this route, later steps
-fill each one:
+**The `missing` lines are expected.** The host command names the steps that fill
+them. Continue with the guided setup below.
 
 | `missing` line | Filled by |
 | --- | --- |
@@ -316,6 +313,7 @@ Without a bot token, leave out the `--bot-token-file` lines and add `--no-bot-to
 and, with a bot token, whether that redirect is registered and a link that adds the
 bot to your server. *If Discord refuses a value,* nothing is written: paste the value
 into its file again (a stray space or a second line is the usual cause) and re-run.
+If an earlier run already stored the value, the message gives the command that replaces it.
 *If the redirect is reported as not registered,* add it in the Developer Portal
 (item 6) and re-run.
 

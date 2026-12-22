@@ -206,8 +206,12 @@ func (c *Ctx) jsonBody(fn func(r *validate.Reader)) error {
 
 func readBody(c *Ctx, max int64) ([]byte, error) {
 	b, err := io.ReadAll(http.MaxBytesReader(c.W, c.R.Body, max))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return nil, fail(http.StatusRequestEntityTooLarge, "too_large", "Request body too large")
+	}
 	if err != nil {
-		return nil, badRequest("Request body too large")
+		return nil, badRequest("Could not read the request")
 	}
 	return b, nil
 }

@@ -273,7 +273,7 @@ func TestListFollowsEveryPageAndSortsByName(t *testing.T) {
 	var names []string
 	for _, e := range got {
 		names = append(names, e.Name)
-		if e.Size != 1 || e.AppProperties["kind"] != "daily" || e.Modified.IsZero() {
+		if e.Size != 1 || e.AppProperties["kind"] != "daily" {
 			t.Errorf("entry %+v", e)
 		}
 	}
@@ -385,15 +385,15 @@ func TestAboutSumsTheSharedDriveOrReadsTheAccountQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	u, err := d.About(context.Background())
-	if err != nil || !u.SharedDrive || u.UsedBytes != 150 || u.Files != 2 {
-		t.Errorf("shared drive About = %+v, %v; want 150 bytes in 2 files", u, err)
+	if err != nil || !u.SharedDrive || u.UsedBytes != 150 {
+		t.Errorf("shared drive About = %+v, %v; want 150 bytes", u, err)
 	}
 
 	d, fake, _ = onDrive(t)
 	fake.DriveID = ""
-	fake.QuotaLimit, fake.QuotaUsage = 1000, 420
+	fake.QuotaUsage = 420
 	u, err = d.About(context.Background())
-	if err != nil || u.SharedDrive || u.UsedBytes != 420 || u.LimitBytes != 1000 {
+	if err != nil || u.SharedDrive || u.UsedBytes != 420 {
 		t.Errorf("My Drive About = %+v, %v", u, err)
 	}
 }

@@ -20,10 +20,10 @@ type HostingStats struct {
 	LastEvent    *HostedEvent
 }
 
-// hostedWhere defines "hosted": the user is the event's host_user_id, the event is published
-// or completed (not a draft or cancelled) and it has already started. Tentative events (no
-// fixed start) are left out of every time-based count.
-const hostedWhere = `e.starts_at IS NOT NULL AND e.host_user_id = ? AND e.status IN ('published','completed') AND julianday(e.starts_at) <= julianday(?, 'unixepoch')`
+// hostedWhere defines "hosted": the user is the event's lead or one of its host officers, the
+// event is published or completed (not a draft or cancelled) and it has already started.
+// Tentative events (no fixed start) are left out of every time-based count.
+const hostedWhere = `e.starts_at IS NOT NULL AND ? IN (SELECT e.host_user_id UNION ALL SELECT h.user_id FROM event_host_officers h WHERE h.event_id = e.id) AND e.status IN ('published','completed') AND julianday(e.starts_at) <= julianday(?, 'unixepoch')`
 
 // MyHostingStats returns events hosted, checked-in attendees across them and the most recent
 // one. nowMs is the current time in Unix milliseconds.

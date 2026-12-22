@@ -3,6 +3,7 @@ package cfapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,53 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
+
+func TestRetryAfter(t *testing.T) {
+	for _, hint := range []string{"60", time.Now().Add(time.Minute).UTC().Format(http.TimeFormat)} {
+		s, _ := server(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", hint)
+			w.WriteHeader(http.StatusTooManyRequests)
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(300*time.Millisecond, cancel)
+		err := New("test", WithBaseURL(s.URL), WithRetry(0)).Get(ctx, "/test", nil, nil)
+		cancel()
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Retry-After %s: %v", hint, err)
+		}
+	}
+}
+
+func TestRetryAfterTooLong(t *testing.T) {
+	for hint, deadline := range map[string]time.Duration{"30": time.Second, "301": 10 * time.Minute, "99999999999": 10 * time.Minute} {
+		s, _ := server(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", hint)
+			w.WriteHeader(http.StatusTooManyRequests)
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), deadline)
+		time.AfterFunc(time.Second, cancel)
+		err := New("test", WithBaseURL(s.URL), WithRetry(0)).Get(ctx, "/test", nil, nil)
+		cancel()
+		if !statusIs(err, 429) || !strings.Contains(err.Error(), "retry after "+hint+" seconds") {
+			t.Errorf("Retry-After %s: %v", hint, err)
+		}
+	}
+}
+
+func TestRetryAfterPast(t *testing.T) {
+	s, methods := server(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "Mon, 02 Jan 2006 15:04:05 GMT")
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	err := New("test", WithBaseURL(s.URL), WithRetry(0)).Get(ctx, "/test", nil, nil)
+	if !statusIs(err, 429) || len(*methods) != 2 {
+		t.Errorf("past date: %v, methods %v", err, *methods)
+	}
+}
 
 const secretToken = "tok_SUPER-secret-value-123"
 

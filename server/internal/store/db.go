@@ -7,9 +7,11 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/validate"
@@ -181,6 +183,14 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	sort.Strings(names)
+	shipped, _ := json.Marshal(names)
+	var unknown string
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(group_concat(name, ', '), '') FROM (SELECT name FROM schema_migrations WHERE name NOT IN (SELECT value FROM json_each(?)) ORDER BY name)`, string(shipped)).Scan(&unknown); err != nil {
+		return err
+	}
+	if unknown != "" { // only a warning: going back to an older version on purpose must work
+		slog.Warn("a newer version has changed this database; this version may not work with it", "unknown_migrations", unknown)
+	}
 	// Restore enforcement even if a migration fails. Open uses one writer connection.
 	defer db.ExecContext(context.Background(), `PRAGMA foreign_keys=ON`)
 	for _, name := range names {
@@ -213,17 +223,9 @@ func migrate(ctx context.Context, db *sql.DB) error {
 				return fmt.Errorf("migration %s statement %d: %w", name, i+1, err)
 			}
 		}
-		check, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
-		if err != nil {
+		if err := foreignKeyCheck(ctx, tx); err != nil {
 			_ = tx.Rollback()
-			return err
-		}
-		broken := check.Next()
-		checkErr := check.Err()
-		check.Close()
-		if broken || checkErr != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("migration %s: foreign_key_check failed: %v", name, checkErr)
+			return fmt.Errorf("migration %s: %w", name, err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)`, name, time.Now().UnixMilli()); err != nil {
 			_ = tx.Rollback()
@@ -238,15 +240,23 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	}
 	// 0003 rebuilds a table with foreign_keys=OFF, which SQLite ignores inside a transaction;
 	// verify nothing was left dangling.
-	rows, err := db.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err := foreignKeyCheck(ctx, db); err != nil {
+		return fmt.Errorf("after migrations: %w", err)
+	}
+	return nil
+}
+
+// foreignKeyCheck names the first row that refers to a missing one.
+func foreignKeyCheck(ctx context.Context, q Q) error {
+	var table, row, parent string
+	err := q.QueryRowContext(ctx, `SELECT "table", COALESCE(rowid, '(no row id)'), parent FROM pragma_foreign_key_check LIMIT 1`).Scan(&table, &row, &parent)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("foreign_key_check: %w", err)
 	}
-	defer rows.Close()
-	if rows.Next() {
-		return errors.New("foreign_key_check failed after migrations")
-	}
-	return rows.Err()
+	return fmt.Errorf("foreign_key_check failed: %s row %s refers to a missing row in %s", table, row, parent)
 }
 
 // Q is what both *sql.DB and *sql.Tx offer; store methods run on either.
@@ -263,22 +273,39 @@ type Queries struct {
 	cache *queryCache
 }
 
+// prepared returns the cached statement for query. Preparing can wait for a free
+// connection, so it happens outside the lock.
+func (q *Queries) prepared(ctx context.Context, query string) (*sql.Stmt, error) {
+	q.cache.mu.Lock()
+	stmt := q.cache.stmts[query]
+	q.cache.mu.Unlock()
+	if stmt != nil {
+		return stmt, nil
+	}
+	stmt, err := q.q.PrepareContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	q.cache.mu.Lock()
+	first := q.cache.stmts[query]
+	if first == nil {
+		q.cache.stmts[query] = stmt
+	}
+	q.cache.mu.Unlock()
+	if first != nil {
+		defer stmt.Close() // can wait for a busy connection too
+		return first, nil
+	}
+	return stmt, nil
+}
+
 // query reuses selected read-only statements. Transaction-bound Queries have no
 // cache, keeping every statement on that transaction's snapshot/connection.
 func (q *Queries) query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	if q.cache == nil {
 		return q.q.QueryContext(ctx, query, args...)
 	}
-	q.cache.mu.Lock()
-	stmt := q.cache.stmts[query]
-	var err error
-	if stmt == nil {
-		stmt, err = q.q.PrepareContext(ctx, query)
-		if err == nil {
-			q.cache.stmts[query] = stmt
-		}
-	}
-	q.cache.mu.Unlock()
+	stmt, err := q.prepared(ctx, query) //nolint:sqlclosecheck // cached; DB.Close closes it
 	if err != nil {
 		return nil, err
 	}
@@ -289,16 +316,7 @@ func (q *Queries) queryRow(ctx context.Context, query string, args ...any) *sql.
 	if q.cache == nil {
 		return q.q.QueryRowContext(ctx, query, args...)
 	}
-	q.cache.mu.Lock()
-	stmt := q.cache.stmts[query]
-	var err error
-	if stmt == nil {
-		stmt, err = q.q.PrepareContext(ctx, query)
-		if err == nil {
-			q.cache.stmts[query] = stmt
-		}
-	}
-	q.cache.mu.Unlock()
+	stmt, err := q.prepared(ctx, query) //nolint:sqlclosecheck // cached; DB.Close closes it
 	if err != nil {
 		return q.q.QueryRowContext(ctx, query, args...)
 	}

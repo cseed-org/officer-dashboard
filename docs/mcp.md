@@ -61,7 +61,9 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
   copy leaked: the grant is revoked at once and `agent.revoked_token_reuse` is audited
   (RFC 9700). Within 10 seconds of the rotation it is instead the same client refreshing
   twice at once (two windows sharing a sign-in): that request gets `invalid_grant` and the
-  agent stays connected. Reconnecting the same client replaces its previous grant.
+  agent stays connected. Rotated tokens are remembered for 30 days, as long as they could
+  have been valid; an older one is refused without revoking the grant. Reconnecting the same
+  client replaces its previous grant.
 - **Sign-in round trip.** A signed-out officer goes to `/login?next=<authorize URL>`, which
   rides in a cookie; an authorize URL over 3,000 bytes gets a "sign in first, then connect
   again" page instead of being dropped silently.
