@@ -126,13 +126,17 @@ func TestImportAndIngestValidateEventsAndStoreMatchedLumaID(t *testing.T) {
 		"event": map[string]any{"lumaId": "evt-n", "name": long, "startsAt": "2026-11-01T10:00:00Z"}, "guests": guests}, tok), 400)
 
 	// An officer pasted the lu.ma/event link before any import.
-	linked := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Linked first", "startsAt": "2026-11-05T18:00:00-08:00", "lumaUrl": "https://lu.ma/event/evt-linked1"}, e.officer())).str("event", "id")
-	got := e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": "evt-linked1", "name": "Linked first", "startsAt": "2026-11-06T02:00:00Z"}, "guests": guests}, tok))
+	linked := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Linked first", "startsAt": "2026-11-05T18:00:00-08:00", "lumaUrl": "https://lu.ma/event/evt-Linked1"}, e.officer())).str("event", "id")
+	before := e.scalar(`SELECT count(*) FROM events`)
+	got := e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": "evt-Linked1", "name": "Linked first", "startsAt": "2026-11-06T02:00:00Z"}, "guests": guests}, tok))
 	if got.str("eventId") != linked {
 		t.Fatalf("ingest made a new event %s instead of %s", got.str("eventId"), linked)
 	}
-	if ev, err := e.db.Read().EventByLumaID(context.Background(), "evt-linked1"); err != nil || ev.ID != linked {
-		t.Fatalf("EventByLumaID after ingest: %v %v", ev, err)
+	if after := e.scalar(`SELECT count(*) FROM events`); after != before {
+		t.Fatalf("events %v → %v: ingest created a duplicate", before, after)
+	}
+	if ev, err := e.db.Read().EventByLumaID(context.Background(), "evt-Linked1"); err != nil || ev.ID != linked || ev.Status != "published" {
+		t.Fatalf("EventByLumaID after ingest: %+v %v", ev, err)
 	}
 	// The CSV path stores it too.
 	csvLinked := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "CSV linked", "startsAt": "2026-11-07T18:00:00-08:00", "lumaUrl": "https://lu.ma/event/evt-csv01"}, e.officer())).str("event", "id")
