@@ -108,19 +108,7 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 			e.UpdatedAt = s.nowMs()
 			e.GoogleEventID = &g.ID
 			e.GoogleETag = &g.ETag
-			e.StartsAt = nil
-			e.EndsAt = nil
-			e.TentativeFrom = nil
-			e.TentativeTo = nil
-			e.AllDay = g.Start.Date != ""
-			if e.AllDay {
-				e.StartsAt = &g.Start.Date
-				e.EndsAt = &g.End.Date
-			} else {
-				e.StartsAt = &g.Start.DateTime
-				e.EndsAt = &g.End.DateTime
-			}
-			if *e.StartsAt == "" || *e.EndsAt == "" {
+			if !orgTakeTimes(e, g) {
 				continue
 			}
 			// A tentative range never repeats: a series with that title keeps its title and start.
@@ -135,18 +123,6 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 				e.TentativeTo = &last
 				e.StartsAt = nil
 				e.EndsAt = nil
-			}
-			e.RRule = nil
-			e.Recurrence = g.Recurrence
-			e.TimeZone = g.Start.TimeZone
-			if e.TimeZone == "" {
-				e.TimeZone = "America/Los_Angeles"
-			}
-			for _, rule := range g.Recurrence {
-				if strings.HasPrefix(rule, "RRULE:") {
-					e.RRule = &rule
-					break
-				}
 			}
 			// A deadline Google moved to a time or several days, or made repeat, is a meeting now.
 			if e.Kind == "deadline" && (len(e.Recurrence) > 0 || validateOrgKind(e) != nil) {
@@ -188,6 +164,29 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 		}
 		return q.SetOrgSyncToken(ctx, cal.Key, next)
 	})
+}
+
+// orgTakeTimes copies when g is, its repeat and its zone onto e; false when Google sent no times.
+func orgTakeTimes(e *store.OrgEvent, g orgcal.Event) bool {
+	e.TentativeFrom, e.TentativeTo = nil, nil
+	e.AllDay = g.Start.Date != ""
+	if e.AllDay {
+		e.StartsAt, e.EndsAt = &g.Start.Date, &g.End.Date
+	} else {
+		e.StartsAt, e.EndsAt = &g.Start.DateTime, &g.End.DateTime
+	}
+	if *e.StartsAt == "" || *e.EndsAt == "" {
+		return false
+	}
+	e.Recurrence, e.RRule = g.Recurrence, nil
+	for _, rule := range g.Recurrence {
+		if strings.HasPrefix(rule, "RRULE:") {
+			e.RRule = &rule
+			break
+		}
+	}
+	e.TimeZone = cmp.Or(g.Start.TimeZone, "America/Los_Angeles")
+	return true
 }
 
 // Locked calendars never import Google edits. An edit made in Google (the event differs
