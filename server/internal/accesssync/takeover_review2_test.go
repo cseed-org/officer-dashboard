@@ -69,7 +69,7 @@ func TestTheNoReadReasonIsTrueAfterAFailedWrite(t *testing.T) {
 	}
 }
 
-// R2-8: every way a write can fail at or after the PUT leaves no read to take over from.
+// F-2, R2-8: every way a write can fail at or after the PUT leaves no read to take over from.
 func TestEveryFailureAtOrAfterThePutForgetsTheRead(t *testing.T) {
 	cases := map[string]func(e *env){
 		"the PUT fails": func(e *env) { e.fake.Fail(accessfake.Failure{Op: "put", Status: 503}) },
@@ -111,8 +111,12 @@ func TestEveryFailureAtOrAfterThePutForgetsTheRead(t *testing.T) {
 			if _, g, _ := e.svc.lastRead(); g != nil {
 				t.Fatal("a read from before a write that failed part-way is still kept")
 			}
-			if _, err := e.preview("stranger@example.org"); err == nil {
-				t.Fatal("take-over allowed with no read after a failed write")
+			want := RefusedNoRead
+			if name == "the verify read differs" {
+				want = RefusedPaused // the sync pauses itself
+			}
+			if _, err := e.preview("stranger@example.org"); code(err) != want {
+				t.Fatalf("take-over with no read after a failed write: %v, want %s", err, want)
 			}
 		})
 	}
