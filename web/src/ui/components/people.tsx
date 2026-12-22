@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { personHue, type Hue } from '../../lib/colors';
 import { initials } from '../../lib/session';
 import { safeImageUrl } from '../../lib/url';
@@ -89,7 +89,7 @@ export function RowMenu({
   const id = useId();
   const enabled = items.filter((i) => !i.disabled);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const first = menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])');
     first?.focus();
