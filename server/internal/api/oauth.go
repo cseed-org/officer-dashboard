@@ -112,7 +112,6 @@ func (c *Ctx) oauthServerMetadata() error {
 // oauthError is the RFC 6749 §5.2 JSON error.
 func (c *Ctx) oauthError(status int, code, desc string) error {
 	allowCORS(c.W)
-	c.W.Header().Set("Cache-Control", "no-store")
 	writeJSON(c.W, status, map[string]string{"error": code, "error_description": desc})
 	return nil
 }
@@ -482,7 +481,6 @@ func (s *Server) newTokenPair() (tokenPair, string, string) {
 
 func (c *Ctx) writeTokens(t tokenPair, expiresIn int64) error {
 	allowCORS(c.W)
-	c.W.Header().Set("Cache-Control", "no-store")
 	writeJSON(c.W, 200, map[string]any{
 		"access_token":  t.access,
 		"token_type":    "Bearer",
