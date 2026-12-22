@@ -364,7 +364,7 @@ class UpdateTests(unittest.TestCase):
             def command(args, env=None, limit=None):
                 output = real(args, env)
                 if args[8:9] == ['run'] and '/app/dashboard-backup' in args:
-                    self.assertNotIn('-e', args, 'the updater has no webhook, so the tool must send its own alert')
+                    self.assertNotIn('-e', args, 'the tool must send its own alert too: it has its own webhook and switches')
                     if args[-1] == 'backup':
                         raise subprocess.CalledProcessError(1, args, stderr='private-detail\nBackup backup failed: backup sink returned status 403\n')
                 if restart_fails and args[8:9] == ['up']:
@@ -378,23 +378,6 @@ class UpdateTests(unittest.TestCase):
                 self.assertIn(outcome, message)
                 self.assertIn(' Reason: backup sink returned status 403.', message)
                 self.assertNotIn('private-detail', message)
-
-    def test_backup_tool_is_quiet_only_when_the_updater_can_report_its_failure(self):
-        quiet = ['-e', 'DISCORD_WEBHOOK_URL=', '-e', 'DISCORD_WEBHOOK_URL_FILE=']
-        (self.deploy / 'secrets/app').mkdir(parents=True)
-        (self.deploy / 'secrets/app/webhook').write_text('https://discord.invalid/private')
-        inline, file = 'DISCORD_WEBHOOK_URL=https://discord.invalid/private\n', 'DISCORD_WEBHOOK_URL_FILE=/run/secrets/app/%s\n'
-        for contents, muted, expected in ((inline, None, True), (file % 'webhook', None, True), (file % 'missing', None, False), ('', None, False),
-                                          (inline, 'host.update.failed', False), (inline, 'host.update.reverted', False)):
-            with self.subTest(contents=contents, muted=muted), patch.object(update, 'discord_enabled', lambda message_id: message_id != muted):
-                (self.deploy / 'dashboard.env').write_text(contents)
-                self.calls.clear()
-                self.failure = 'startup'
-                with self.assertRaises(RuntimeError):
-                    self.poll('--retry')
-                tools = {self.step(args): quiet == args[5:9] for args, _ in self.calls if '/app/dashboard-backup' in args and '--leftover' not in args}
-                # The updater's alert gives no reason for a failed rollback or a failed last clean-up.
-                self.assertEqual(tools, {'sink-check': expected, 'backup': expected, 'checkpoint': expected, 'rollback': False, 'cleanup': False})
 
     def assert_live_without_backups(self):
         """The new version and what was saved in it stay; the one alert says that backups are off."""

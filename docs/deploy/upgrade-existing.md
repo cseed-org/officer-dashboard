@@ -181,8 +181,7 @@ sink check runs from the same image.
 
 Discord receives success, rollback or rollback-failed status without credentials or
 subprocess logs. When a backup, sink check or checkpoint failed, that message gives the
-reason. The backup service sends its own alert about it only when the updater has no webhook
-or its alerts are switched off. A failed rollback, or a failed
+reason, and the backup service sends its own alert too; a failed rollback, or a failed
 clean-up after the update, sends its reason in a message of its own. After successful rollback the rejected digest is recorded; the timer
 skips it until `:prod` changes, protecting scheduled backups from repeated failed-update
 snapshots. A failure that does not reject the image, such as a failed pull or backup, is
