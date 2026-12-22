@@ -345,6 +345,8 @@ test('Default widgets fill a complete rectangle without an oversized actions car
   await openHome(page);
   await expect(widget(page, 'my-action')).toHaveAttribute('data-size', '2x1');
   await expect(widget(page, 'activity')).toHaveAttribute('data-size', '2x1');
+  // The entrance moves the cards one after another. It plays here when sign-in left Home before it could.
+  await expect(grid(page)).not.toHaveClass(/is-entering/);
   const box = (await grid(page).boundingBox())!;
   const rects = await grid(page).locator(':scope > li[data-widget]').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { x:r.x, y:r.y, right:r.right, bottom:r.bottom, area:r.width*r.height }; }));
   const leftBottom = Math.max(...rects.filter(r => Math.abs(r.x-box.x)<2).map(r=>r.bottom));
