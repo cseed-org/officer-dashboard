@@ -148,7 +148,7 @@ func (c *Ctx) orgGoogleCallback() error {
 		hasScope = hasScope || scope == "https://www.googleapis.com/auth/calendar"
 	}
 	if !hasScope {
-		return back("scope_required")
+		return back("scope_required" + c.S.revokeGrant(c.Context(), g, account.Sub, tok.RefreshToken))
 	}
 	// Calendars deleted in Google are created again, but only here, where a person asked.
 	cals, err := c.S.db.Read().OrgCalendars(c.Context())

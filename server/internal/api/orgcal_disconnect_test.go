@@ -84,6 +84,11 @@ func TestAGrantIsRevokedOnlyWhenNothingElseUsesTheAccount(t *testing.T) {
 		"Drive sign-in, the connected Drive's":     {does: driveSignIn, drive: "org-sub", setup: otherCalendar, says: "drive=scope_required_shared"},
 		"Drive sign-in, another account":           {does: driveSignIn, drive: "drive-sub", setup: otherCalendar, revokes: 1, says: "drive=scope_required"},
 		"Drive sign-in, calendar unreadable":       {does: driveSignIn, setup: noCalendarRead, says: "drive=scope_required_shared"},
+		"calendar sign-in, the calendar's account": {does: calendarSignIn, says: "orgGoogle=scope_required_shared"},
+		"calendar sign-in, Drive's account":        {does: calendarSignIn, drive: "org-sub", setup: otherCalendar, says: "orgGoogle=scope_required_shared"},
+		"calendar sign-in, another account":        {does: calendarSignIn, drive: "drive-sub", setup: otherCalendar, revokes: 1, says: "orgGoogle=scope_required"},
+		"calendar sign-in, Drive unreadable":       {does: calendarSignIn, setup: otherCalendar + `; ` + noDriveRead, says: "orgGoogle=scope_required_shared"},
+		"calendar sign-in, Google refuses":         {does: calendarSignIn, setup: otherCalendar, refuse: true, revokes: 1, says: "orgGoogle=scope_required_kept"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, f := orgGoogleEnv(t)
