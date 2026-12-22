@@ -5,7 +5,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { Icon } from './Icon';
 import { LeaveQuestion } from './LeaveQuestion';
 import { copyText } from '../../lib/clipboard';
-import { holdHistory, navigate, useSearch } from '../../lib/nav';
+import { holdHistory, navigate, plainClick, useSearch } from '../../lib/nav';
 import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../../lib/records';
 import { useUnsavedEdits } from '../../lib/unsaved';
 
@@ -499,7 +499,7 @@ export function Drawer({
           href={back()}
           data-record-back
           onClick={(e) => {
-            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            if (!plainClick(e)) return;
             e.preventDefault();
             navigate(back());
           }}
