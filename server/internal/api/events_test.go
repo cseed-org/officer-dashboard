@@ -68,6 +68,7 @@ func TestEventReadFailureIsNotNotFound(t *testing.T) {
 		{"PATCH", "", map[string]any{"name": "Renamed"}},
 		{"GET", "/metrics", nil},
 		{"GET", "/cover", nil},
+		{"GET", "/luma/guests", nil},
 		{"PUT", "/design-need", map[string]any{"designNeed": "needed"}},
 	}
 	officer := e.officer()

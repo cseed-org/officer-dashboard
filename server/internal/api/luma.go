@@ -196,7 +196,7 @@ func (c *Ctx) lumaEvent() (*store.Event, error) {
 	}
 	e, err := c.S.db.Read().EventByID(c.Context(), c.R.PathValue("id"))
 	if err != nil {
-		return nil, notFoundErr("Record not found")
+		return nil, err
 	}
 	return e, nil
 }
