@@ -358,7 +358,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         params: { id: openId! },
         body: { ...outDraft, date },
       });
-      setContact(d.contact);
+      setContact((c) => c && { ...c, outreach: d.contact.outreach, lastOutreach: d.contact.lastOutreach }); // the rest as loaded: save() compares with it
       list.reload();
       setNotice("Outreach logged.");
       setOutreach(false);
