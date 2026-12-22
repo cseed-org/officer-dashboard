@@ -284,7 +284,7 @@ func TestEventDesignUploadsGoUnderTheEventFolder(t *testing.T) {
 	linked := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")
 	up := e.mustOK(e.post("/api/design-requests/"+linked+"/files", formBody{fields: map[string]string{"kind": "reference"}, files: []formFile{png}}, priya))
 	ev, _ := e.db.Read().EventByID(context.Background(), "event-hack-night")
-	want := files.EventFolderName(eventStartMs(ev), ev.Name, ev.ID)
+	want := files.EventFolderName(eventStartMs(ev), e.srv.clubZone(context.Background()), ev.Name, ev.ID)
 	if fake.Path("Events", want, "Design", linked, "ref.png") == nil {
 		t.Errorf("event design file not under Events/%s/Design/%s", want, linked)
 	}
@@ -365,6 +365,40 @@ func TestWithoutAConnectionUploadsAnswer503AndDownloadsOfAnotherBackendAreRefuse
 		return q.Exec(context.Background(), `UPDATE attachments SET storage='local' WHERE request_id=?`, id)
 	})
 	expectStatus(t, "other backend", e.get(ok.str("attachment", "url"), e.officer()), 503)
+}
+
+func TestADownloadWithoutItsStorageNamesTheFix(t *testing.T) {
+	for _, u := range uploads {
+		t.Run(u.create, func(t *testing.T) {
+			e, _, _ := driveEnv(t)
+			owner := connectDrive(t, e)
+			priya := e.officer()
+			id := e.mustOK(e.post(u.create, u.body, priya)).str("request", "id")
+			url := e.mustOK(e.post(u.create+"/"+id+u.files, formBody{files: []formFile{{"file", "ref.png", "image/png", "\x89PNG\r\n\x1a\nsynthetic"}}}, priya)).str(u.url...)
+			exec := func(sql string) {
+				if err := e.db.Write(context.Background(), func(q *store.Queries) error { return q.Exec(context.Background(), sql) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			refused := func(message string) {
+				t.Helper()
+				if r := e.get(url, priya); r.Status != 503 || r.str("error", "code") != "not_configured" || r.str("error", "message") != message {
+					t.Errorf("%d %s; want 503 not_configured %q", r.Status, r.Raw, message)
+				}
+			}
+			exec(`UPDATE drive_google_account SET revoked_at=1`)
+			revoked := "Google Drive access was revoked. Someone with Manage connections must reconnect it in Settings."
+			refused(revoked)
+			e.srv.cfg.Files.(*storeSwitch).setFallback(files.Local{Root: t.TempDir()})
+			refused(revoked)
+			e.srv.cfg.Files.(*storeSwitch).setFallback(files.Unavailable{})
+			e.mustOK(e.do("DELETE", "/api/settings/drive", nil, owner))
+			refused("Google Drive is not connected. Someone with Manage connections must connect it in Settings.")
+			exec(`UPDATE attachments SET storage='local'`)
+			exec(`UPDATE design_request_files SET storage='local'`)
+			refused("The place this file was stored in is no longer set up. Ask an owner to set it up again.")
+		})
+	}
 }
 
 func TestTheDailyQuotaCheckAlertsAtSeventyPercent(t *testing.T) {

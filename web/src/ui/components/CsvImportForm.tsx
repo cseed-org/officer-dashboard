@@ -9,7 +9,7 @@ import { bytes, fmtDate, fmtEventDate, pacificIso, pct, plural } from '../../lib
 import { Icon } from './Icon';
 import { describe, Field } from './kit';
 import { HoldQuestion, NameMatches, waitingText } from './PeopleReviews';
-import { errorMessage, Notice } from './states';
+import { errorMessage, ErrorState, Notice } from './states';
 
 type Kind = 'luma_guests' | 'reflections';
 
@@ -33,6 +33,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
   const [errors, setErrors] = useState<Record<string, string>>({});
   const idp = eventId ? `imp-${eventId}` : 'imp';
   const creating = !eventId && target === '__new';
+  const lookups = useApi('lookups', {}, null, !eventId);
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -114,9 +115,12 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
             <Field id={`${idp}-event`} label="Event" error={errors.eventId}>
               <select class="select" {...describe(`${idp}-event`, errors.eventId)} value={target} onChange={(e) => setTarget(e.currentTarget.value)}>
                 <option value="">Choose an event…</option>
-                <EventOptions />
+                {lookups.status === 'ready' && lookups.data.events.map((ev) => (
+                  <option value={ev.id} key={ev.id}>{ev.name} — {fmtEventDate(ev)}</option>
+                ))}
                 <option value="__new">A new event from this export</option>
               </select>
+              {lookups.status === 'error' && <ErrorState error={lookups.error} onRetry={lookups.reload} title="Couldn’t load the events" />}
             </Field>
             {creating && (
               <>
@@ -347,12 +351,4 @@ function RowErrors({ r }: { r: CsvImportResponse }) {
       {r.errors.length > 8 && <li>…and {r.errors.length - 8} more</li>}
     </ul>
   );
-}
-
-// Mounted only when the import is not already attached to an event.
-function EventOptions() {
-  const lookups = useApi('lookups');
-  return <>{lookups.status === 'ready' && lookups.data.events.map((ev) => (
-    <option value={ev.id} key={ev.id}>{ev.name} — {fmtEventDate(ev)}</option>
-  ))}</>;
 }

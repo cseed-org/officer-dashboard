@@ -38,6 +38,19 @@ func (c *Ctx) officerIn(q *store.Queries) error {
 	return err
 }
 
+// officerWrite is db.Write for an officer who is still active then (officerIn). A service token's
+// caller checks the token and its creator with serviceTokenIn.
+func (c *Ctx) officerWrite(fn func(w *store.Queries) error) error {
+	return c.S.db.Write(c.Context(), func(w *store.Queries) error {
+		if c.Token == nil {
+			if err := c.officerIn(w); err != nil {
+				return err
+			}
+		}
+		return fn(w)
+	})
+}
+
 func checkPermission(ctx context.Context, q *store.Queries, u *store.User, permission auth.Permission) (*store.User, error) {
 	if !permission.Valid() {
 		return nil, forbidden("Unknown permission")

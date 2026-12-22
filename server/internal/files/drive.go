@@ -21,6 +21,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -294,11 +295,11 @@ func (s *ServiceAccountSource) Token(ctx context.Context) (string, time.Time, er
 }
 
 // ErrNotConnected: no Google account is connected for Drive (the API answers 503).
-var ErrNotConnected = errors.New("Google Drive is not connected. An owner must connect it in Settings.")
+var ErrNotConnected = errors.New("Google Drive is not connected. Someone with Manage connections must connect it in Settings.") //nolint:staticcheck // officers read it as a sentence
 
 // ErrReconnect: Google refused the stored refresh token (invalid_grant: revoked, expired or
-// the password changed). The account is treated as disconnected until an owner reconnects.
-var ErrReconnect = errors.New("Google Drive access was revoked. An owner must reconnect it in Settings.")
+// the password changed). The account is treated as disconnected until someone reconnects it.
+var ErrReconnect = errors.New("Google Drive access was revoked. Someone with Manage connections must reconnect it in Settings.") //nolint:staticcheck // officers read it as a sentence
 
 // OAuthToken is one refresh-token grant result.
 type OAuthToken struct {
@@ -776,7 +777,7 @@ func (d *Drive) Put(ctx context.Context, in PutInput) (Stored, error) {
 	var parent string
 	var err error
 	if in.Event != nil {
-		parent, err = EventFolder(ctx, d, in.Event.StartsAtMs, in.Event.Name, in.Event.ID)
+		parent, err = EventFolder(ctx, d, in.Event.StartsAtMs, in.Event.Zone, in.Event.Name, in.Event.ID)
 		for _, part := range in.Folder {
 			if err != nil {
 				break
@@ -875,7 +876,9 @@ func (d *Drive) CheckRoot(ctx context.Context) (RootInfo, error) {
 
 // UpsertInput is one generated file (an export, a manifest) to write under Folder.
 type UpsertInput struct {
-	Folder        []string // below the root folder; created when missing
+	Folder []string // below the root folder; created when missing
+	// Parent, when set, is the folder's id, and Folder is not looked up.
+	Parent        string
 	Name          string
 	MimeType      string
 	Body          []byte
@@ -902,18 +905,15 @@ func (d *Drive) Upsert(ctx context.Context, in UpsertInput) (Entry, error) {
 	if int64(len(in.Body)) > in.MaxBytes {
 		return Entry{}, fmt.Errorf("%w: %s is %d bytes, the limit is %d", ErrTooLarge, in.Name, len(in.Body), in.MaxBytes)
 	}
-	if len(in.AllowedMIME) > 0 {
-		ok := false
-		for _, m := range in.AllowedMIME {
-			ok = ok || m == in.MimeType
-		}
-		if !ok {
-			return Entry{}, fmt.Errorf("Upsert: MIME type %q is not allowed", in.MimeType)
-		}
+	if len(in.AllowedMIME) > 0 && !slices.Contains(in.AllowedMIME, in.MimeType) {
+		return Entry{}, fmt.Errorf("Upsert: MIME type %q is not allowed", in.MimeType)
 	}
-	parent, err := d.EnsureFolder(ctx, in.Folder)
-	if err != nil {
-		return Entry{}, err
+	parent := in.Parent
+	if parent == "" {
+		var err error
+		if parent, err = d.EnsureFolder(ctx, in.Folder); err != nil {
+			return Entry{}, err
+		}
 	}
 	q := fmt.Sprintf("'%s' in parents and name = '%s' and mimeType != '%s' and trashed = false", escapeQ(parent), escapeQ(in.Name), folderMIME)
 	found, err := d.query(ctx, q, "id,createdTime")

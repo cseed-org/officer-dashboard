@@ -161,7 +161,7 @@ function holdMessage(h: EventHold, r: CsvImportResponse) {
 }
 
 /** Members → Needs review. Nothing shows while nothing waits. A new `version` reads it again. */
-export function NeedsReview({ onChanged, version = 0 }: { onChanged?: () => void; version?: number }) {
+export function NeedsReview({ version = 0 }: { version?: number }) {
   const state = useApi('peopleReviews');
   const seen = useRef(version);
   useEffect(() => {
@@ -183,7 +183,6 @@ export function NeedsReview({ onChanged, version = 0 }: { onChanged?: () => void
   const changed = (message: string) => {
     setToast(message);
     state.reload();
-    onChanged?.();
   };
   return (
     <>

@@ -39,7 +39,7 @@ All session endpoints require officer or above and use the existing origin prote
 | `GET /api/buildspace-launchpad` | Full small-cohort register: projects, people, mentor summaries, activity, current `weekStart`/`weekDue` and `today` in the club time zone, and `schedule` (current rule, pending change and its first week, `dueAt`, `pastDue`). |
 | `PUT /api/buildspace-launchpad/projects/{id}` | Full project form: `name`, `description`, `track`, `stage`, `links` (HTTP/S only), `mentorIds` (0–2 distinct contacts). Creates or replaces. |
 | `PUT /api/buildspace-launchpad/people/{id}` | `name`, `projectId`, `joinedOn` (date), optional nullable `memberId`, `discordId`. Creates or replaces. |
-| `POST /api/buildspace-launchpad/activity` | `projectId`, optional `personId`, `mentorId`, `purchaseId`, `kind` (weekly/mentor/request/purchase/absence), `date`, `body`, `status` (open/resolved/on-track/needs-help). Returns `{ok, week: {start, due}}`. |
+| `POST /api/buildspace-launchpad/activity` | `projectId`, optional `personId`, `mentorId`, `purchaseId`, `kind` (weekly/mentor/request/purchase/absence), `date`, `body`, `status` (request and purchase: open/resolved; weekly, mentor and absence: on-track/needs-help/resolved; any other pair is a 400). Returns `{ok, week: {start, due}}`. |
 | `PUT /api/buildspace-launchpad/schedule` | **Organization settings** only, audited. `dueWeekday` (0 = Sunday … 6), optional nullable `dueTime` (`HH:MM`, 24-hour; null = end of day). Returns the schedule as in the list response. |
 | `POST /api/buildspace-launchpad/activity/{id}/resolve` | No body. Only unlinked general requests and purchase needs. |
 | `POST /api/ingest/buildspace-launchpad` | Bearer service token with **only** the needed `ingest:buildspace` scope; weekly payload below. No session login required. Returns `{ok, week}`: the check-in week the entry was assigned to. |
@@ -64,7 +64,7 @@ Contracts live in both contract files; the contract checker exercises every rout
 }
 ```
 
-The API derives builder and project from `discordId`; caller-supplied person/project IDs cannot override it. Unlinked authors get 400. Only weekly entries are accepted. Identical retries succeed without another entry; reusing a message ID with different content gets 409. Message edits need a deliberate future correction policy, rather than silently rewriting the activity history. Retry network/5xx failures with backoff; surface 400/401/403/409 to the operator. The bot adapter intentionally leaves scheduling, Discord events, command registration and retry persistence to the actual bot integration.
+The API derives builder and project from `discordId`; caller-supplied person/project IDs cannot override it. Unlinked authors get 400. Only weekly entries are accepted, with status `on-track`, `needs-help` or `resolved`; `open` is a 400. Identical retries succeed without another entry; reusing a message ID with different content gets 409. Message edits need a deliberate future correction policy, rather than silently rewriting the activity history. Retry network/5xx failures with backoff; surface 400/401/403/409 to the operator. The bot adapter intentionally leaves scheduling, Discord events, command registration and retry persistence to the actual bot integration.
 
 Manual check-ins use the Add entry tab of a builder or project and share the same timeline. Bot secrets are never sent to the browser. Ingestion tokens can write weekly updates for any registered Discord ID, so scope the token to this bot and keep it out of client-side code.
 

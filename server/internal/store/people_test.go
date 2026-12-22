@@ -408,9 +408,16 @@ func TestLikelyDuplicateComparesTitleAndClubDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.write(func(q *Queries) error {
+		// The clocks go back on November 1: 24 hours and 50 minutes in one day.
+		if err := q.InsertEvent(e.ctx, Event{ID: "late", Name: "Late night", StartsAt: "2026-11-01T23:55:00-08:00", Status: "published"}); err != nil {
+			return err
+		}
 		// 10 pm on the 13th in Seattle is already the 14th in UTC.
 		return q.InsertEvent(e.ctx, Event{ID: "hack", Name: "Hack night", StartsAt: "2026-11-14T06:00:00Z", Status: "published"})
 	})
+	if got, err := e.db.Read().LikelyDuplicates(e.ctx, "Late night", "2026-11-01T00:05:00-07:00", la); err != nil || len(got) != 1 {
+		t.Errorf("on the longest day: %v %v", got, err)
+	}
 	for _, c := range []struct {
 		name, starts string
 		want         bool

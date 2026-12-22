@@ -289,7 +289,8 @@ An event folder is named by `files.EventFolderName`: the start date in the club 
 (`undated` for a tentative or undated event), the event name with `/\:*?"<>|` and control
 characters replaced and capped at 80 characters, and the event id in brackets. The folder
 is found by that trailing `[<event id>]`, so when an event is renamed or rescheduled its
-folder is renamed in place and keeps its contents. Files uploaded before this layout stay
+folder is renamed in place and keeps its contents. A folder already named with the event's date in
+Pacific time, as older versions did for every club, keeps that name. Files uploaded before this layout stay
 where they are; only new uploads use it.
 
 ### How the client behaves

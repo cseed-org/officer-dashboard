@@ -522,7 +522,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
             {/* The three profile stages share one mounted form, so nothing typed is lost between them. */}
             <div hidden={!section} data-onb-profile>
               <StepSection title={section === 'about' ? 'Name and contact' : section === 'role' ? 'Role' : 'Contact and teams'}>
-                <ProfileForm data={profile} brand showSave={false} handle={profileRef} onSaved={setProfile} section={section ?? 'basics'} />
+                <ProfileForm data={profile} handle={profileRef} onSaved={setProfile} section={section ?? 'basics'} />
                 {step === 3 && (
                   <p class="field-hint" data-start-term>
                     Start term: {ob.startTerm}. It is set automatically when you join; an administrator can change it later.

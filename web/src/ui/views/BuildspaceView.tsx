@@ -776,7 +776,7 @@ function BuildspaceContent({
             { label: "Edit builder", icon: "pen" as const, onClick: () => pushEntry({ edit: "person" }) },
           ] : []),
           ...(detailPerson.memberId ? [{ label: "Member record", icon: "user" as const, href: `/members?person=${encodeURIComponent(detailPerson.memberId)}` }] : []),
-          ...lifecycleActions({ kind: "person", record: detailPerson }, b, lifecycleOpts).map((l) => ({
+          ...lifecycleActions({ kind: "person", record: detailPerson }, lifecycleOpts).map((l) => ({
             label: l.label,
             data: `lifecycle-${l.data}`,
             onClick: l.disabled ? () => setLifecycleError(l.reason ?? "Not available.") : l.run,
@@ -849,7 +849,7 @@ function BuildspaceContent({
             onPerson={personDrawer.open}
             readOnly={readOnly}
             lifecycleError={lifecycleError}
-            lifecycle={lifecycleActions({ kind: "project", record: detailProject }, b, lifecycleOpts)}
+            lifecycle={lifecycleActions({ kind: "project", record: detailProject }, lifecycleOpts)}
           />
           </DrawerBody>
         ) : (

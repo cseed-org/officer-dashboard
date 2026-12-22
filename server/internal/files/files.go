@@ -20,8 +20,8 @@ const MaxBytes = 10 * 1024 * 1024
 // AllowedMIME are the receipt types accepted by POST /api/requests/:id/attachments.
 var AllowedMIME = []string{"application/pdf", "image/png", "image/jpeg", "image/heic", "image/webp"}
 
-// ErrUnavailable means no receipt storage is configured (the API answers 503).
-var ErrUnavailable = errors.New("Receipt storage requires Google Drive credentials and DRIVE_ROOT_FOLDER_ID")
+// ErrUnavailable means no file storage is configured (the API answers 503).
+var ErrUnavailable = errors.New("File storage is not set up. Someone with Manage connections can connect Google Drive in Settings.") //nolint:staticcheck // officers read it as a sentence
 
 // ErrInvalidUpload is returned by ValidateUpload; the API answers 400.
 var ErrInvalidUpload = errors.New("invalid upload")
@@ -64,7 +64,8 @@ type PutInput struct {
 
 // EventRef names an event for EventFolder.
 type EventRef struct {
-	StartsAtMs *int64 // nil for a tentative or undated event
+	StartsAtMs *int64         // nil for a tentative or undated event
+	Zone       *time.Location // the club's
 	Name, ID   string
 }
 

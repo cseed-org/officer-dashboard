@@ -9,6 +9,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/calendar"
+	"officerdashboard/internal/drivebackup"
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/files/drivefake"
 	"officerdashboard/internal/store"
@@ -52,12 +55,20 @@ func insertDriveAccount(t *testing.T, db *store.DB) {
 	}
 }
 
+type fakeTransport struct{ *drivefake.Fake }
+
+func (f fakeTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f.Do(r) }
+
+func fakeHTTP(fake *drivefake.Fake) *http.Client {
+	return &http.Client{Transport: fakeTransport{fake}}
+}
+
 func TestConnectDriveUsesStoredAccount(t *testing.T) {
 	db := testDB(t)
 	insertDriveAccount(t, db)
 	fake := drivefake.New()
 	s := settings{GoogleClientID: "synthetic-client-id", GoogleSecret: testClientSecret, DriveRoot: fake.RootID}
-	drive, err := connectDrive(context.Background(), s, db, fake)
+	drive, err := connectDrive(context.Background(), s, db, fakeHTTP(fake))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +103,14 @@ func TestConnectDriveRevokedMarksDisconnected(t *testing.T) {
 	insertDriveAccount(t, db)
 	fake := drivefake.New()
 	fake.RefreshError = "invalid_grant"
-	s := settings{GoogleClientID: "synthetic-client-id", GoogleSecret: testClientSecret, DriveRoot: fake.RootID}
-	drive, err := connectDrive(context.Background(), s, db, fake)
+	alerts := 0
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		alerts++
+		_, _ = io.WriteString(w, `{"id":"1"}`)
+	}))
+	defer hook.Close()
+	s := settings{WebhookURL: hook.URL, GoogleClientID: "synthetic-client-id", GoogleSecret: testClientSecret, DriveRoot: fake.RootID}
+	drive, err := connectDrive(context.Background(), s, db, fakeHTTP(fake))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +126,13 @@ func TestConnectDriveRevokedMarksDisconnected(t *testing.T) {
 	if refresh != "" || revoked == nil {
 		t.Fatalf("account not marked disconnected: refresh=%q revoked=%v", refresh, revoked)
 	}
+	if alerts != 1 {
+		t.Fatalf("%d alerts about the revoked grant, want 1", alerts)
+	}
 }
 
-func TestConnectDriveServiceAccountFallback(t *testing.T) {
-	db := testDB(t) // no member account connected
+func serviceAccountJSON(t *testing.T) string {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -125,9 +145,15 @@ func TestConnectDriveServiceAccountFallback(t *testing.T) {
 		"client_email": "synthetic@example.invalid",
 		"private_key":  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
 	})
+	return string(account)
+}
+
+func TestConnectDriveServiceAccountFallback(t *testing.T) {
+	db := testDB(t) // no member account connected
+	account := serviceAccountJSON(t)
 	fake := drivefake.New()
-	s := settings{ServiceAccountJSON: string(account), DriveRoot: fake.RootID}
-	drive, err := connectDrive(context.Background(), s, db, fake)
+	s := settings{ServiceAccountJSON: account, DriveRoot: fake.RootID}
+	drive, err := connectDrive(context.Background(), s, db, fakeHTTP(fake))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,16 +167,87 @@ func TestConnectDriveServiceAccountFallback(t *testing.T) {
 	insertDriveAccount(t, db)
 	for _, s := range []settings{{}, {GoogleClientID: "synthetic-client-id"}, {GoogleSecret: testClientSecret}} {
 		s.DriveRoot = fake.RootID
-		if _, err := connectDrive(context.Background(), s, db, fake); !errors.Is(err, files.ErrNotConnected) {
+		if _, err := connectDrive(context.Background(), s, db, fakeHTTP(fake)); !errors.Is(err, files.ErrNotConnected) {
 			t.Fatalf("without a service account: %v, want ErrNotConnected", err)
 		}
-		s.ServiceAccountJSON = string(account)
-		drive, err := connectDrive(context.Background(), s, db, fake)
+		s.ServiceAccountJSON = account
+		drive, err := connectDrive(context.Background(), s, db, fakeHTTP(fake))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := drive.EnsureFolder(context.Background(), []string{"Backups"}); err != nil {
 			t.Fatalf("the service account the uploader uses was not chosen: %v", err)
+		}
+	}
+}
+
+func TestDriveBackupListWritesNothing(t *testing.T) {
+	db := testDB(t)
+	insertDriveAccount(t, db)
+	ctx := context.Background()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := db.Write(ctx, func(q *store.Queries) error { return q.Exec(ctx, sql, args...) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE drive_google_account SET expires_at=?`, time.Now().Add(time.Hour).UnixMilli())
+	exec(`INSERT INTO org_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at) VALUES(1,'org','org@example.org','sealed','sealed',0)`)
+	exec(`INSERT INTO users(id,discord_id,name) VALUES('u1','100000000000000001','Sam Rivera')`)
+	exec(`INSERT INTO google_calendar_tokens(user_id,sealed_refresh_token,connected_at) VALUES('u1','sealed',1)`)
+	count := func(sql string) (n int) {
+		t.Helper()
+		if err := db.W.QueryRow(sql).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	list := func(s settings, fake *drivefake.Fake) {
+		t.Helper()
+		before := count(`SELECT total_changes()`)
+		drive, err := connectDrive(ctx, s, db, fakeHTTP(fake))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := drivebackup.List(ctx, drive, "monthly"); err != nil {
+			t.Fatal(err)
+		}
+		if n := count(`SELECT total_changes()`) - before; n != 0 {
+			t.Errorf("%d rows written", n)
+		}
+		for _, table := range []string{"drive_google_account", "org_google_account", "google_calendar_tokens"} {
+			if count(`SELECT count(*) FROM `+table+` WHERE oauth_client_id IS NULL`) != 1 {
+				t.Errorf("%s: the grant was bound to a client", table)
+			}
+		}
+		if count(`SELECT count(*) FROM token_sealing_key_check`) != 0 {
+			t.Error("a sealing key fingerprint was recorded")
+		}
+	}
+	fake := drivefake.New()
+	list(settings{GoogleClientID: "synthetic-client-id", GoogleSecret: testClientSecret, DriveRoot: fake.RootID}, fake)
+	exec(`DELETE FROM drive_google_account`)
+	exec(`INSERT INTO drive_google_account(id) VALUES(1)`)
+	list(settings{GoogleClientID: "synthetic-client-id", GoogleSecret: testClientSecret, DriveRoot: fake.RootID,
+		ServiceAccountJSON: serviceAccountJSON(t), SealingKey: hostKey}, fake)
+}
+
+func TestConnectDriveSaysWhatToFix(t *testing.T) {
+	db := testDB(t)
+	insertDriveAccount(t, db)
+	s := settings{GoogleClientID: "synthetic-client-id", GoogleSecret: testClientSecret}
+	if _, err := connectDrive(context.Background(), s, db, nil); err == nil || !strings.Contains(err.Error(), "DRIVE_ROOT_FOLDER_ID") {
+		t.Errorf("no folder: %v", err)
+	}
+	if err := db.Write(context.Background(), func(q *store.Queries) error {
+		_, err := q.MarkDriveGoogleRevoked(context.Background(), "sub-test", 1, 1)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []settings{s, {}} {
+		if _, err := connectDrive(context.Background(), s, db, nil); !errors.Is(err, files.ErrReconnect) {
+			t.Errorf("revoked: %v, want ErrReconnect", err)
 		}
 	}
 }

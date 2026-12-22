@@ -2,6 +2,7 @@
 package driveexport
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -259,7 +260,7 @@ type pendingFile struct {
 func stateKey(d *files.Drive, key string) string { return "Drive/" + d.RootID() + "/" + key }
 func digest(body []byte) string                  { return fmt.Sprintf("%x", sha256.Sum256(body)) }
 
-var coverExtensions = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/heic": "heic"}
+var coverExtensions = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 
 // Render using the last successful export time first. A changed document gets a
 // fresh time and hash; unchanged bytes keep their time and cause no upload.
@@ -270,7 +271,7 @@ func (s *Service) upload(ctx context.Context, drive *files.Drive, states map[str
 	if err != nil || p == nil {
 		return err
 	}
-	return s.uploadPrepared(ctx, drive, states, folder, p)
+	return s.uploadPrepared(ctx, drive, states, folder, "", p)
 }
 
 func prepare(states map[string]store.DriveExportState, key, name, mime string, render func(int64) ([]byte, error)) (*pendingFile, error) {
@@ -290,8 +291,8 @@ func prepare(states map[string]store.DriveExportState, key, name, mime string, r
 	return &pendingFile{State: store.DriveExportState{Path: key, SHA256: digest(body), ExportedAt: now}, Name: name, MIME: mime, Body: body}, nil
 }
 
-func (s *Service) uploadPrepared(ctx context.Context, drive *files.Drive, states map[string]store.DriveExportState, folder []string, p *pendingFile) error {
-	entry, err := drive.Upsert(ctx, files.UpsertInput{Folder: folder, Name: p.Name, MimeType: p.MIME, Body: p.Body, MaxBytes: 16 << 20, AllowedMIME: []string{p.MIME}})
+func (s *Service) uploadPrepared(ctx context.Context, drive *files.Drive, states map[string]store.DriveExportState, folder []string, parent string, p *pendingFile) error {
+	entry, err := drive.Upsert(ctx, files.UpsertInput{Folder: folder, Parent: parent, Name: p.Name, MimeType: p.MIME, Body: p.Body, MaxBytes: 16 << 20, AllowedMIME: []string{p.MIME}})
 	if err != nil {
 		return err
 	}
@@ -313,7 +314,6 @@ func (s *Service) exportEvent(ctx context.Context, drive *files.Drive, states ma
 	var pending []*pendingFile
 	var coverSource *store.DriveExportState
 	var coverPath string
-	folder := []string{"Events", files.EventFolderName(eventStart(e.Event), e.Event.Name, e.Event.ID)}
 	for _, name := range []string{"event.json", "summary.md"} {
 		mime := "application/json"
 		if name == "summary.md" {
@@ -354,13 +354,22 @@ func (s *Service) exportEvent(ctx context.Context, drive *files.Drive, states ma
 		coverSource = &store.DriveExportState{Path: stateKey(drive, "Events/"+e.Event.ID+"/cover.source"), SHA256: coverVersion(c.UpdatedAt), ExportedAt: time.Now().UnixMilli()}
 	}
 	if len(pending) > 0 {
-		if _, err := files.EventFolder(ctx, drive, eventStart(e.Event), e.Event.Name, e.Event.ID); err != nil {
+		settings, err := s.DB.Read().ClubSettings(ctx)
+		if err != nil {
 			return err
 		}
-	}
-	for _, p := range pending {
-		if err := s.uploadPrepared(ctx, drive, states, folder, p); err != nil {
+		zone, err := time.LoadLocation(cmp.Or(settings.ClubTimezone, store.DefaultTimezone))
+		if err != nil {
 			return err
+		}
+		folder, err := files.EventFolder(ctx, drive, eventStart(e.Event), zone, e.Event.Name, e.Event.ID)
+		if err != nil {
+			return err
+		}
+		for _, p := range pending {
+			if err := s.uploadPrepared(ctx, drive, states, nil, folder, p); err != nil {
+				return err
+			}
 		}
 	}
 	if coverSource != nil {

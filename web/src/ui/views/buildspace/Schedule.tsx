@@ -3,34 +3,19 @@ import type { BuildspaceSchedule } from "../../../lib/contracts";
 import { api } from "../../../lib/api/client";
 import { fmtShort } from "../../../lib/format";
 import { errorMessage, Notice } from "../../components/states";
+import { WEEKDAYS } from "./programSchedule";
 
-export const WEEKDAYS = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
 type Rule = BuildspaceSchedule["current"];
 
 /** Club wall-clock "18:00" → "6:00 PM"; no zone conversion (it is already club time). */
-export const clock = (t: string) => {
+const clock = (t: string) => {
   const [h, m] = t.split(":").map(Number) as [number, number];
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 };
-export const ruleLabel = (r: Rule) =>
+const ruleLabel = (r: Rule) =>
   `${WEEKDAYS[r.dueWeekday]}s, ${r.dueTime ? clock(r.dueTime) : "end of day"}`;
 const range = (w: { start: string; due: string }) =>
   `${fmtShort(w.start)} – ${fmtShort(w.due)}`;
-
-export function scheduleSummary(s: BuildspaceSchedule) {
-  const pending = s.pending
-    ? ` From ${fmtShort(s.pending.effectiveFrom)}, due ${ruleLabel(s.pending)}.`
-    : "";
-  return `Weekly check-ins are due ${ruleLabel(s.current)} (${s.timezone}); this week runs ${range(s.week)}.${pending}`;
-}
 
 /**
  * The due-day setting lives on the Buildspace + Launchpad page. Every officer can read it. Organization settings

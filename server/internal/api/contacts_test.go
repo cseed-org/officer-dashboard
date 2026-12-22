@@ -112,7 +112,7 @@ func TestContactSpeakingHistory(t *testing.T) {
 		t.Fatal("cannot clear flag")
 	}
 	search := e.mustOK(e.get("/api/search?q=Spoken%20contact", e.officer()))
-	if !strings.Contains(string(search.Raw), "/contacts?id="+v.Contact.ID) {
+	if !strings.Contains(string(search.Raw), "/contacts?person="+v.Contact.ID) {
 		t.Fatalf("wrong search link: %s", search.Raw)
 	}
 	var before, after string

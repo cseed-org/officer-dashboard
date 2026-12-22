@@ -442,7 +442,7 @@ function EntryForm({ kind: initial, today, done }: { kind: "weekly" | "request";
         </div>
       )}
       <label>
-        {kind === "weekly" ? "Your update" : kind === "absence" ? "When and why (optional detail)" : "What do you need?"}
+        {kind === "weekly" ? "Your update" : kind === "absence" ? "When and why" : "What do you need?"}
         <RichText name="body" required maxLength={10000} size={kind === "weekly" ? "normal" : "short"} />
       </label>
       <div class="portal-entry-row">
