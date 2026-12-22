@@ -194,12 +194,12 @@ func NewDesired(in Inputs) (Desired, error) {
 		// fresh-install.md §4.2: "Create a D1 database named `dashboard-backups`."
 		D1Database: n("dashboard-backups"),
 		Worker: WorkerSpec{
-			// server/deploy/backup-sink/wrangler.toml: name = "dashboard-backup-sink"
-			Script: n("dashboard-backup-sink"),
+			// server/deploy/backup-sink/wrangler.toml: name
+			Script: n(sinkbundle.ScriptName),
 			// fresh-install.md §4.6: routes = [{ pattern = "backups.example.org", custom_domain = true }]
 			Hostname: backup,
-			// wrangler.toml: binding = "BACKUPS"
-			D1Binding: "BACKUPS",
+			// wrangler.toml: [[d1_databases]] binding
+			D1Binding: sinkbundle.D1Binding,
 			// fresh-install.md §4.5: "npx wrangler secret put BACKUP_BEARER_SECRET"
 			Secret: "BACKUP_BEARER_SECRET",
 			// The revision this image's Worker bundle carries (SINK_REVISION in src/index.ts).
