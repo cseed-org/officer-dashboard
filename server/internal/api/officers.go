@@ -613,24 +613,20 @@ func (c *Ctx) profilePut() error {
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
+		cur, err := q.UserByID(ctx, u.ID)
+		if err != nil {
+			return err
+		}
 		// A director may have titled the account (Settings → Accounts) before the person ever
 		// saved a profile. Setup's first stage doesn't show the title field, so a new profile
 		// without one keeps that title instead of erasing it.
 		if before == nil && p.Title == nil {
-			cur, err := q.UserByID(ctx, u.ID)
-			if err != nil {
-				return err
-			}
 			if cur.Title != nil && strings.TrimSpace(*cur.Title) != "" {
 				p.Title = cur.Title
 			}
 		}
 		if before != nil && keepTeamText {
 			p.Team = before.Team
-		}
-		cur, err := q.UserByID(ctx, u.ID)
-		if err != nil {
-			return err
 		}
 		inv, invErr := q.InviteForUser(ctx, u.ID)
 		if invErr != nil && !errors.Is(invErr, store.ErrNotFound) {
