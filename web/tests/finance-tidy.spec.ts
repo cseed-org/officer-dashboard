@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { devLogin, devSignIn, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
+import { draftRequest, laDate, removeRequest } from './request-helpers';
 
 /**
  * The Tidy Requests & Finance page (web/design/spec.md § Tidy): the same figures, toolbar and
@@ -8,22 +9,11 @@ import { devLogin, devSignIn, openDialog, openFilters, openFold, overflow, settl
  */
 const form = (page: Page) => openDialog(page).locator('[data-request-form]');
 const leaving = (page: Page) => page.getByRole('alertdialog', { name: 'Leave without saving?' });
-const laDate = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date(Date.now() + days * 86_400_000));
-
-async function draft(page: Page, data: Record<string, unknown> = {}) {
-  const lookups = await (await page.request.get('/api/lookups')).json();
-  const res = await page.request.post('/api/requests', {
-    data: { type: 'club_purchase', title: `tidy-e2e ${Date.now()}`, vendor: 'Tidy vendor', quantity: 1, unitCostCents: 1234, taxShipCents: 0, expenseAccountId: lookups.expenseAccounts[0].id, fundId: lookups.funds[0].id, justification: 'Tidy e2e', ...data },
-  });
-  expect(res.ok(), await res.text()).toBe(true);
-  return (await res.json()).request as { id: string; number: string; title: string };
-}
-const remove = (page: Page, id: string) => page.request.delete(`/api/requests/${id}`).catch(() => {});
 
 test('a request is one row that says what, who, when and how much, and opens on a click', async ({ page }, info) => {
   const errors = watchErrors(page);
   await devLogin(page, 'officer');
-  const r = await draft(page, { type: 'reimbursement', neededBy: laDate(3) });
+  const r = await draftRequest(page, { type: 'reimbursement', vendor: 'Tidy vendor', neededBy: laDate(3) });
   try {
     await page.goto('/finance?scope=mine');
     await settle(page);
@@ -52,7 +42,7 @@ test('a request is one row that says what, who, when and how much, and opens on 
     expect(await overflow(page)).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
-    await remove(page, r.id);
+    await removeRequest(page, r.id);
   }
 });
 
@@ -280,7 +270,7 @@ test('while a request is being saved, the form stays open, then shows the reques
   await expect(page).toHaveURL(/[?&]id=/);
   await expect(openDialog(page).getByText('Saved as a draft. Submit it when you are ready.')).toBeVisible();
   await expect(openDialog(page).locator('.timeline-title').first()).toHaveText('Created as a draft');
-  await remove(page, new URL(page.url()).searchParams.get('id')!);
+  await removeRequest(page, new URL(page.url()).searchParams.get('id')!);
 });
 
 test('the budget is edited in the pop-up at its own address, with its total in view', async ({ page }, info) => {
@@ -336,7 +326,7 @@ test('officers who cannot approve see the budget but no way to change it', async
 
 test('a typed decision comment is not lost by closing the panel', async ({ page }) => {
   await devLogin(page, 'officer');
-  const r = await draft(page);
+  const r = await draftRequest(page);
   expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
   await devLogin(page, 'coordinator');
   await page.goto(`/finance?id=${r.id}`);
@@ -358,7 +348,7 @@ const refuse = (page: Page, url: string, method: string) =>
 
 test('a decision that fails says so by its button, and keeps the comment', async ({ page }) => {
   await devLogin(page, 'officer');
-  const r = await draft(page);
+  const r = await draftRequest(page);
   expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
   await devLogin(page, 'coordinator');
   page.on('dialog', (d) => void d.accept());
@@ -380,7 +370,7 @@ test('a decision that fails says so by its button, and keeps the comment', async
 
 test('a new needed-by date in the panel is not dropped unasked', async ({ page }) => {
   await devLogin(page, 'officer');
-  const r = await draft(page, { neededBy: laDate(3) });
+  const r = await draftRequest(page, { neededBy: laDate(3) });
   try {
     await page.goto('/finance?scope=mine');
     await settle(page);
@@ -406,7 +396,7 @@ test('a new needed-by date in the panel is not dropped unasked', async ({ page }
     await expect(openDialog(page)).toHaveCount(0);
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await remove(page, r.id);
+    await removeRequest(page, r.id);
   }
 });
 

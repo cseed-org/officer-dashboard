@@ -1,5 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { devLogin, devSignIn, openFilters, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { draftRequest, laDate, removeRequest } from './request-helpers';
 import { shotsDir } from './shots';
 import { defaultWidgetLayout } from '../src/ui/widgets/catalog';
 
@@ -14,20 +15,6 @@ import { defaultWidgetLayout } from '../src/ui/widgets/catalog';
 const shotDir = shotsDir('purchase-deadlines');
 const SHOTS = !!shotDir;
 const FIXED = new Date('2026-11-04T10:00:00-08:00');
-
-/** YYYY-MM-DD `days` after today in Los Angeles (the tests' time zone). */
-const laDate = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date(Date.now() + days * 86_400_000));
-
-async function draft(page: Page, title: string, neededBy: string | null) {
-  const lookups = await (await page.request.get('/api/lookups')).json();
-  const account = lookups.expenseAccounts.find((a: { budgetable?: boolean }) => a.budgetable !== false) ?? lookups.expenseAccounts[0];
-  const res = await page.request.post('/api/requests', {
-    data: { type: 'club_purchase', title, vendor: 'E2E vendor', quantity: 1, unitCostCents: 1234, taxShipCents: 0, expenseAccountId: account.id, fundId: lookups.funds[0].id, justification: 'Deadline e2e', neededBy },
-  });
-  expect(res.ok(), await res.text()).toBe(true);
-  return (await res.json()).request as { id: string; number: string };
-}
-const remove = (page: Page, id: string) => page.request.delete(`/api/requests/${id}`).catch(() => {});
 
 test('the form rejects a past needed-by date and offers today as the earliest', async ({ page }) => {
   const errors = watchErrors(page);
@@ -46,8 +33,8 @@ test('the form rejects a past needed-by date and offers today as the earliest', 
 test('Finance lists due hints, sorts by deadline, and the requester edits a draft deadline', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'officer');
-  const soon = await draft(page, `deadline-e2e soon ${Date.now()}`, laDate(3));
-  const later = await draft(page, `deadline-e2e later ${Date.now()}`, laDate(20));
+  const soon = await draftRequest(page, { title: `deadline-e2e soon ${Date.now()}`, neededBy: laDate(3) });
+  const later = await draftRequest(page, { title: `deadline-e2e later ${Date.now()}`, neededBy: laDate(20) });
   try {
     await page.goto('/finance?scope=mine');
     const row = page.locator('tr, li').filter({ hasText: soon.number }).first();
@@ -75,8 +62,8 @@ test('Finance lists due hints, sorts by deadline, and the requester edits a draf
     await expect(page.locator('.due-fact')).toContainText('due in 10 days');
     expect(errors).toEqual([]);
   } finally {
-    await remove(page, soon.id);
-    await remove(page, later.id);
+    await removeRequest(page, soon.id);
+    await removeRequest(page, later.id);
   }
 });
 
@@ -84,7 +71,7 @@ test('Finance lists due hints, sorts by deadline, and the requester edits a draf
 // open it nor edit its deadline.
 test('another officer cannot open or edit someone else’s draft', async ({ page }) => {
   await devLogin(page, 'officer');
-  const mine = await draft(page, `deadline-e2e private ${Date.now()}`, laDate(5));
+  const mine = await draftRequest(page, { title: `deadline-e2e private ${Date.now()}`, neededBy: laDate(5) });
   try {
     await devSignIn(page, { as: 'officer', user: 'user-marcus' });
     await page.goto(`/finance?id=${mine.id}`);
@@ -92,7 +79,7 @@ test('another officer cannot open or edit someone else’s draft', async ({ page
     await expect(page.locator('.due-fact')).toHaveCount(0);
   } finally {
     await devLogin(page, 'officer');
-    await remove(page, mine.id);
+    await removeRequest(page, mine.id);
   }
 });
 
