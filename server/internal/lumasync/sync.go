@@ -82,6 +82,14 @@ func (s *Service) Pass(ctx context.Context) {
 				s.d.Log.Warn("luma: sending an event failed", "event", id, "error", err)
 			}
 		}
+		s.covers.Range(func(id, v any) bool {
+			if c := v.(cover); c.retry != 0 && c.retry <= now {
+				if err := s.resendCover(ctx, id.(string)); err != nil {
+					s.d.Log.Warn("luma: reading an event failed", "event", id, "error", err)
+				}
+			}
+			return true
+		})
 	}
 	for _, id := range s.ids(ctx, `SELECT event_id FROM luma_status WHERE next_check_at <= ? ORDER BY next_check_at LIMIT ?`, now, perPass) {
 		if err := s.check(ctx, id); err != nil && !errors.Is(err, ErrOff) {
@@ -126,6 +134,15 @@ func (s *Service) eventOf(ctx context.Context, e *store.Event) Event {
 	if e.CoverUpdatedAt != nil {
 		id := e.ID
 		out.CoverAt = *e.CoverUpdatedAt
+		out.CoverFailed = func(err error) {
+			err = fmt.Errorf("the cover was not sent (%w)", err)
+			c := cover{at: out.CoverAt, problem: short(err)}
+			if !final(err) {
+				c.retry = s.ms() + retryPush.Milliseconds()
+			}
+			s.covers.Store(id, c)
+			s.d.Log.Warn("luma: sending a cover failed", "event", id, "error", err)
+		}
 		out.Cover = func(ctx context.Context) (string, []byte, error) {
 			c, err := s.d.DB.Read().EventCover(ctx, id)
 			if err != nil {
@@ -178,11 +195,8 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 	p := s.provider(plan)
 	ev := s.eventOf(ctx, e)
 	ev.Created = func(lumaID string) error { return s.saveCreated(ctx, eventID, lumaID) }
-	var coverErr error
-	var coverNote any
-	ev.CoverFailed = func(err error) {
-		coverErr = fmt.Errorf("the cover was not sent (%w)", err)
-		coverNote = short(coverErr)
+	if s.cover(eventID).retry != 0 {
+		s.covers.Delete(eventID) // this push sends it, or adopts an event that keeps its own
 	}
 	out := Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
 	if l.lumaID != "" {
@@ -220,8 +234,7 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		})
 		return errors.Join(err, werr)
 	}
-	// A cover that failed for now keeps the event queued: it exists on Luma, so the next try updates it.
-	return cmp.Or(s.d.DB.Write(ctx, func(w *store.Queries) error {
+	return s.d.DB.Write(ctx, func(w *store.Queries) error {
 		cur, err := w.EventByID(ctx, eventID)
 		if err != nil {
 			return err
@@ -229,8 +242,8 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		if deref(cur.LumaURL) != deref(e.LumaURL) || deref(cur.LumaID) != deref(e.LumaID) {
 			return nil // linked elsewhere or unlinked meanwhile: the next push goes by that
 		}
-		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = (pushed_at IS NOT ? OR url IS '' OR ?), sync_error = ? WHERE event_id = ?`,
-			out.LumaEventID, out.URL, claim, coverErr != nil && !final(coverErr), coverNote, eventID); err != nil {
+		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = (pushed_at IS NOT ? OR url IS ''), sync_error = NULL WHERE event_id = ?`,
+			out.LumaEventID, out.URL, claim, eventID); err != nil {
 			return err
 		}
 		if err := checkSoon(ctx, w, eventID, now); err != nil || ev.Capacity == nil || l.lumaID == "" && (ev.LumaURL != "" || ev.LumaID != "") {
@@ -239,7 +252,32 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		// The limit sent is what Luma has now (an adoption sends none), also before a status read.
 		_, err = w.Conn().ExecContext(ctx, `UPDATE luma_status SET capacity = nullif(?, 0) WHERE event_id = ?`, *ev.Capacity, eventID)
 		return err
-	}), coverErr)
+	})
+}
+
+// resendCover sends a cover that failed for now, and nothing else: an edit made on Luma since stays.
+func (s *Service) resendCover(ctx context.Context, eventID string) error {
+	q := s.d.DB.Read()
+	e, err := q.EventByID(ctx, eventID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	var l link
+	if err == nil {
+		if l, err = linkOf(ctx, q, eventID); err != nil {
+			return err
+		}
+	}
+	if l.lumaID == "" || l.noLuma || l.pending || !wantsPush(e, l) || e.CoverUpdatedAt == nil {
+		s.covers.Delete(eventID) // nothing to send, or a push that waits sends it
+		return nil
+	}
+	ev := s.eventOf(ctx, e)
+	ev.CoverOnly = true
+	if err := s.provider(PlanPlus).Update(ctx, Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}, ev); err != nil {
+		ev.CoverFailed(err)
+	}
+	return nil
 }
 
 // final reports a failure that another try of the same change cannot mend.

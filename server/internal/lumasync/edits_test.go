@@ -555,53 +555,160 @@ func TestPlusUploadsACoverOnce(t *testing.T) {
 	}
 }
 
+// coverEnv has ev-1 on Luma Plus, first sent while Luma answers the cover's upload with status.
+func coverEnv(t *testing.T, mime string, status int) (*env, *lumamock.Server) {
+	e, mock := plusEnv(t)
+	e.plan(PlanPlus)
+	e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
+	e.cover(mime)
+	mock.After = func(op string) int {
+		if op == uploadCover {
+			return status
+		}
+		return 0
+	}
+	e.s.Pass(e.ctx)
+	return e, mock
+}
+
+const (
+	uploadCover = "POST /v1/images/create-upload-url"
+	updateEvent = "POST /v1/events/update"
+)
+
+// cover saves a new cover of ev-1.
+func (e *env) cover(mime string) {
+	e.t.Helper()
+	e.write(func(w *store.Queries) error {
+		return w.PutEventCover(e.ctx, store.Cover{EventID: "ev-1", MimeType: mime, Bytes: []byte("cover"), Filename: "c", UpdatedAt: e.now.UnixMilli()})
+	})
+	e.saved("ev-1", nil)
+}
+
+// passes runs a Pass a minute for the time a waiting retry takes, twice.
+func (e *env) passes() {
+	for range 2 * int(retryPush/time.Minute+1) {
+		e.now = e.now.Add(time.Minute)
+		e.s.Pass(e.ctx)
+	}
+}
+
+var failedCovers = []struct {
+	name, mime string
+	status     int  // Luma's answer to the upload
+	uploads    int  // at first
+	again      bool // sent again by itself
+}{
+	{"busy", "image/png", 429, 1, true},
+	{"down", "image/png", 503, 1, true},
+	{"refused", "image/png", 400, 1, false},
+	{"unreadable WebP", "image/webp", 0, 0, false},
+}
+
 // A cover that does not reach Luma never holds the event back or makes it twice. The event says so,
-// and the cover is sent again by itself unless it was refused for good.
+// and the cover alone is sent again after a while, unless it was refused for good.
 func TestPlusKeepsAFailedCover(t *testing.T) {
-	const upload = "POST /v1/images/create-upload-url"
-	for _, c := range []struct {
-		name, mime     string
-		status         int // Luma's answer to the upload
-		uploads, after int // at first, and once Luma takes covers again
-	}{
-		{"busy", "image/png", 429, 1, 2},
-		{"down", "image/png", 503, 1, 2},
-		{"refused", "image/png", 400, 1, 1},
-		{"unreadable WebP", "image/webp", 0, 0, 0},
-	} {
+	for _, c := range failedCovers {
 		t.Run(c.name, func(t *testing.T) {
-			e, mock := plusEnv(t)
-			e.plan(PlanPlus)
-			e.event("ev-1", "published", "", e.now.Add(96*time.Hour))
-			e.write(func(w *store.Queries) error {
-				return w.PutEventCover(e.ctx, store.Cover{EventID: "ev-1", MimeType: c.mime, Bytes: []byte("cover"), Filename: "c", UpdatedAt: e.now.UnixMilli()})
-			})
-			e.saved("ev-1", nil)
-			mock.After = func(op string) int {
-				if op == upload {
-					return c.status
-				}
-				return 0
-			}
-			e.s.Pass(e.ctx)
-			mock.After = nil
+			e, mock := coverEnv(t, c.mime, c.status)
 			e.now = e.now.Add(time.Minute)
 			e.s.Pass(e.ctx) // too soon to try again
-			if v := e.view("ev-1"); v.URL == nil || v.SyncError == nil || !strings.Contains(*v.SyncError, "cover") || mock.Called(upload) != c.uploads {
-				t.Fatalf("after the failure: %+v, %d uploads", v, mock.Called(upload))
+			if v := e.view("ev-1"); v.URL == nil || v.SyncError == nil || !strings.Contains(*v.SyncError, "cover") || mock.Called(uploadCover) != c.uploads {
+				t.Fatalf("after the failure: %+v, %d uploads", v, mock.Called(uploadCover))
 			}
-			for range 2 {
-				e.now = e.now.Add(retryPush + time.Minute)
+			if c.again {
+				// The upload works and the update does not: the cover still waits.
+				mock.After = func(op string) int {
+					if op == updateEvent {
+						return 503
+					}
+					return 0
+				}
+				e.now = e.now.Add(retryPush)
 				e.s.Pass(e.ctx)
+				if v := e.view("ev-1"); v.SyncError == nil {
+					t.Error("the cover did not reach the event, which does not say so")
+				}
 			}
-			sent := mock.Last("POST /v1/events/update")["cover_url"] != nil
-			if v, again := e.view("ev-1"), c.after > c.uploads; sent != again || (v.SyncError == nil) != again || mock.Called(upload) != c.after {
-				t.Errorf("later: cover sent %v, %+v, %d uploads", sent, v, mock.Called(upload))
+			mock.After = nil
+			before := mock.Called(updateEvent)
+			e.passes()
+			sent, updates := mock.Last(updateEvent), mock.Called(updateEvent)-before
+			if v := e.view("ev-1"); (sent["cover_url"] != nil) != c.again || (v.SyncError == nil) != c.again || updates != boolInt(c.again) || sent["name"] != nil {
+				t.Errorf("later: %+v, %d updates, the last %v", v, updates, sent)
+			}
+			if !c.again && mock.Called(uploadCover) != c.uploads {
+				t.Errorf("%d uploads of a refused cover", mock.Called(uploadCover))
 			}
 			if n := mock.Called("POST /v1/events/create"); n != 1 {
 				t.Errorf("made %d Luma events", n)
 			}
 		})
+	}
+}
+
+// Luma has the event's details when only the cover failed: what is changed there is taken over, and
+// nothing but the cover is sent.
+func TestAFailedCoverLeavesLumaEditsAlone(t *testing.T) {
+	for _, c := range failedCovers {
+		t.Run(c.name, func(t *testing.T) {
+			e, mock := coverEnv(t, c.mime, c.status)
+			id := *e.view("ev-1").LumaEventID
+			e.now = e.now.Add(time.Minute)
+			if got := e.apply("name", "event.updated", map[string]any{"id": id, "name": "Renamed on Luma"}, e.now); got != "updated" || e.get("ev-1").Name != "Renamed on Luma" {
+				t.Errorf("name: %s, %q", got, e.get("ev-1").Name)
+			}
+			e.now = e.now.Add(time.Minute)
+			if got := e.apply("limit", "event.updated", map[string]any{"id": id, "max_capacity": 40}, e.now); got != "updated" {
+				t.Errorf("limit: %s", got)
+			}
+			e.s.Pass(e.ctx)
+			if n := mock.Called(updateEvent); n != 0 || mock.Called(uploadCover) != c.uploads {
+				t.Errorf("%d updates, %d uploads after an edit on Luma", n, mock.Called(uploadCover))
+			}
+		})
+	}
+}
+
+// The note of a failed cover ends with the next edit. A refused cover is not sent again with it, a
+// new one is.
+func TestAnEditEndsTheNoteOfAFailedCover(t *testing.T) {
+	e, mock := coverEnv(t, "image/png", 400)
+	e.now = e.now.Add(time.Minute)
+	e.edit("ev-1", store.EventPatch{Name: text("Edited")})
+	if got := e.view("ev-1").SyncError; got != nil {
+		t.Errorf("an edit that waits still says %q", *got)
+	}
+	e.s.Pass(e.ctx)
+	if v := e.view("ev-1"); mock.Last(updateEvent)["name"] != "Edited" || mock.Called(uploadCover) != 1 || v.SyncError == nil {
+		t.Errorf("after the edit: %d uploads, %+v", mock.Called(uploadCover), v)
+	}
+	mock.After = nil
+	e.now = e.now.Add(time.Minute)
+	e.cover("image/png")
+	e.s.Pass(e.ctx)
+	if v := e.view("ev-1"); v.SyncError != nil || mock.Last(updateEvent)["cover_url"] == nil {
+		t.Errorf("a new cover: %+v", v)
+	}
+}
+
+// A failure of the event itself is what the event shows, and it keeps the edit from a change on Luma.
+func TestAFailedEventWinsOverItsCover(t *testing.T) {
+	e, mock := coverEnv(t, "image/png", 400)
+	mock.After = func(op string) int {
+		if op == updateEvent {
+			return 422
+		}
+		return 0
+	}
+	e.now = e.now.Add(time.Minute)
+	e.edit("ev-1", store.EventPatch{Name: text("Edited")})
+	e.s.Pass(e.ctx)
+	if v := e.view("ev-1"); v.SyncError == nil || strings.Contains(*v.SyncError, "cover") {
+		t.Errorf("shows %+v", v)
+	}
+	if got := e.apply("name", "event.updated", map[string]any{"id": *e.view("ev-1").LumaEventID, "name": "On Luma"}, e.now.Add(time.Second)); got != "dashboard newer" || e.get("ev-1").Name != "Edited" {
+		t.Errorf("%s, %q", got, e.get("ev-1").Name)
 	}
 }
 

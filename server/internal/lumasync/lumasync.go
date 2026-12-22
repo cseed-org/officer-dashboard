@@ -60,6 +60,8 @@ type Event struct {
 	// Created saves the id of the Luma event Publish just made. Publish calls it before
 	// anything else can fail, so a later try never makes a second one.
 	Created func(lumaEventID string) error
+	// CoverOnly makes Update send the cover and nothing else.
+	CoverOnly bool
 	// CoverFailed hears why the cover did not reach Luma. The rest of the event is sent without it.
 	CoverFailed func(error)
 }
@@ -139,14 +141,24 @@ type Service struct {
 	refreshMu sync.Mutex
 	refreshed map[string]time.Time // event id → last forced refresh
 
-	// covers are the uploads to Luma's CDN by event id, used by the worker only. A restart forgets
-	// them: the next push of an event uploads its cover once more.
-	covers map[string]sentCover
+	// covers has the cover of each event id last sent to Luma. Only the worker changes it. A restart
+	// forgets it: the next push of an event uploads its cover once more.
+	covers sync.Map
 }
 
-type sentCover struct {
-	at  int64
-	url string
+// cover is an upload to Luma's CDN, or why it failed. That is not the event's sync_error: Luma has
+// the rest of the event, so an edit made there counts.
+type cover struct {
+	at      int64  // Event.CoverAt
+	url     string // "" when it failed
+	problem string
+	retry   int64 // when to send it again; 0 for one refused for good
+}
+
+func (s *Service) cover(eventID string) cover {
+	v, _ := s.covers.Load(eventID)
+	c, _ := v.(cover)
+	return c
 }
 
 // New builds the Service. Nothing runs until Run.
@@ -167,7 +179,7 @@ func New(d Deps) *Service {
 	if gap == 0 {
 		gap = 5 * time.Second
 	}
-	return &Service{d: d, free: &free.Reader{HTTP: d.FreeHTTP, MinGap: gap}, kick: make(chan struct{}, 1), refreshed: map[string]time.Time{}, covers: map[string]sentCover{}}
+	return &Service{d: d, free: &free.Reader{HTTP: d.FreeHTTP, MinGap: gap}, kick: make(chan struct{}, 1), refreshed: map[string]time.Time{}}
 }
 
 func (s *Service) now() time.Time { return s.d.Now() }
@@ -215,7 +227,7 @@ func (s *Service) provider(plan string) Provider {
 	case PlanFree:
 		return freeProvider{r: s.free}
 	case PlanPlus:
-		return plusProvider{c: s.client(), covers: s.covers}
+		return plusProvider{c: s.client(), covers: &s.covers}
 	}
 	return noneProvider{}
 }

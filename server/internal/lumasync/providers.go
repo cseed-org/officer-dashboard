@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"officerdashboard/internal/luma"
@@ -52,7 +53,7 @@ func (freeProvider) SetGuest(context.Context, Link, string, string) error { retu
 // plusProvider is Luma Plus: the official API.
 type plusProvider struct {
 	c      *plus.Client
-	covers map[string]sentCover
+	covers *sync.Map // Service.covers
 }
 
 func (p plusProvider) ready() error {
@@ -119,27 +120,47 @@ func (p plusProvider) input(ctx context.Context, e Event) plus.EventInput {
 	if loc := strings.TrimSpace(e.Location); loc != "" {
 		in.Location = &plus.Address{Type: "manual", Address: loc}
 	}
-	if sent := p.covers[e.ID]; e.Cover != nil && sent.at == e.CoverAt {
-		in.CoverURL = &sent.url
-	} else if e.Cover != nil {
-		mime, body, err := e.Cover(ctx)
-		var u string
-		if err == nil {
-			u, err = p.c.UploadCover(ctx, mime, body)
-		}
-		if err != nil {
-			e.CoverFailed(err)
-			return in
-		}
-		in.CoverURL = &u
-		p.covers[e.ID] = sentCover{e.CoverAt, u}
-	}
+	in.CoverURL = p.coverURL(ctx, e)
 	return in
+}
+
+// coverURL uploads the event's cover, unless Luma has it or refused it. It is nil without one.
+func (p plusProvider) coverURL(ctx context.Context, e Event) *string {
+	if e.Cover == nil {
+		return nil
+	}
+	v, _ := p.covers.Load(e.ID)
+	if c, _ := v.(cover); c.at == e.CoverAt {
+		if c.url != "" {
+			return &c.url
+		}
+		if c.retry == 0 {
+			return nil
+		}
+	}
+	mime, body, err := e.Cover(ctx)
+	var u string
+	if err == nil {
+		u, err = p.c.UploadCover(ctx, mime, body)
+	}
+	if err != nil {
+		e.CoverFailed(err)
+		return nil
+	}
+	p.covers.Store(e.ID, cover{at: e.CoverAt, url: u})
+	return &u
 }
 
 func (p plusProvider) Update(ctx context.Context, l Link, e Event) error {
 	if err := p.ready(); err != nil {
 		return err
+	}
+	if e.CoverOnly {
+		u := p.coverURL(ctx, e)
+		if u == nil {
+			return nil
+		}
+		return p.c.UpdateEvent(ctx, l.LumaEventID, plus.EventInput{CoverURL: u})
 	}
 	in := p.input(ctx, e)
 	// A description Luma has over the limit is kept here cut (and trimmed by the editor): Luma keeps

@@ -195,6 +195,9 @@ func (s *Service) View(ctx context.Context, q *store.Queries, e *store.Event) (*
 	if plan == PlanNone || l.noLuma {
 		return v, nil
 	}
+	if c := s.cover(e.ID); plan == PlanPlus && l.syncError == nil && !l.pending && wantsPush(e, l) && c.problem != "" && e.CoverUpdatedAt != nil && c.at == *e.CoverUpdatedAt {
+		v.SyncError = &c.problem
+	}
 	var reg, phaseStart, phaseEnd, lastErr, guestsErr sql.NullString
 	var registered, capacity, approval sql.NullInt64
 	err = q.Conn().QueryRowContext(ctx, `SELECT registered, capacity, registration, approval_required, starts_at, ends_at, ok_at, checked_at, error, guests_error FROM luma_status WHERE event_id = ?`, e.ID).
