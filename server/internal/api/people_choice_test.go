@@ -431,6 +431,9 @@ func TestACorrectedEmailOnAnotherRecordIsNamed(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&b)
 		if email := b.Params[0].(string); strings.Contains(email, "@") {
 			p.PersonalEmail = &email
+			if len(b.Params) == 3 { // cs_email and personal_email, one address
+				p.CSEmail = &email
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": []any{map[string]any{"success": true, "results": []any{p}}}})
 	}))
@@ -456,5 +459,10 @@ func TestACorrectedEmailOnAnotherRecordIsNamed(t *testing.T) {
 	}
 	if r := edit(map[string]any{"personal_email": "free@mail.example"}); r.at("emailsShared") == nil || len(r.list("emailsShared")) != 0 {
 		t.Errorf("nobody else's: %s", r.Raw)
+	}
+	e.member("m-cy", "Cy", "Ito", "cy@cs.washington.edu")
+	both := edit(map[string]any{"cs_email": "cy@cs.washington.edu", "personal_email": "cy@cs.washington.edu"})
+	if l := both.list("emailsShared"); len(l) != 1 || both.str("emailsShared", 0, "member") != "Cy Ito" {
+		t.Errorf("one address in two fields: %s", both.Raw)
 	}
 }

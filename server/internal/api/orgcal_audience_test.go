@@ -150,6 +150,62 @@ func TestOrgAudienceCancelledEventTellsGuests(t *testing.T) {
 	}
 }
 
+// Changing who a published Event invites emails them, so a token or an agent has to choose that itself.
+func TestOrgAudienceAgentsChangeLockedGuestsOnlyWithSendInvites(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := "event-" + e.newEvent("Workshop")
+	e.mustOK(e.do("PATCH", "/api/events/"+strings.TrimPrefix(id, "event-"), map[string]any{"status": "published"}, e.officer()))
+	e.srv.WaitBackground()
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "calendar", "scopes": []string{"calendar:write"}}, e.director())).str("plaintext")
+	_, agent := connectAgent(t, e, "user-priya", "Claude Code")
+	guest := func(ref string) []any { return []any{map[string]any{"kind": "email", "ref": ref}} }
+	for name, patch := range map[string]func(body map[string]any) bool{
+		"token": func(body map[string]any) bool {
+			return e.do("PATCH", "/api/orgcal/events/"+id, body, bearer(token)).Status == 200
+		},
+		"agent": func(body map[string]any) bool {
+			_, isError := toolCall(e, agent.str("access_token"), "orgcal_update", map[string]any{"id": id, "body": body})
+			return !isError
+		},
+	} {
+		person := map[string]any{"invitees": guest(name + "-first@example.org"), "sendInvites": true}
+		e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, person, e.officer()))
+		e.srv.WaitBackground()
+		f.clear()
+		if patch(map[string]any{"invitees": guest(name + "-second@example.org")}) || patch(map[string]any{"invitees": guest(name + "-second@example.org"), "sendInvites": nil}) {
+			t.Errorf("%s: changed the guests without sendInvites", name)
+		}
+		e.srv.WaitBackground()
+		if n := len(f.writes("PATCH", "/calendars/events/")); n != 0 || e.scalar(`SELECT send_invites FROM org_cal_events WHERE id=?`, id) != int64(1) {
+			t.Errorf("%s: a refused change was sent, or turned the emails off", name)
+		}
+		for send, query := range map[bool]string{true: "sendUpdates=all", false: "sendUpdates=none"} {
+			f.clear()
+			if !patch(map[string]any{"invitees": guest(name + "-" + query + "@example.org"), "sendInvites": send}) {
+				t.Fatalf("%s: refused with sendInvites:%v", name, send)
+			}
+			e.srv.WaitBackground()
+			if w := lastWrite(t, f, "PATCH", "/calendars/events/"); w.Query != query {
+				t.Errorf("%s: sendInvites:%v sent %s", name, send, w.Query)
+			}
+		}
+	}
+}
+
+// The audit entry keeps the old guests and reminders when one is swapped for another.
+func TestOrgAuditKeepsTheGuestsBeforeASwap(t *testing.T) {
+	e := newEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Swap", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "email", "ref": "old@example.org"}}, "reminders": []any{map[string]any{"method": "popup", "minutes": 10}}})
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "new@example.org"}}, "reminders": []any{map[string]any{"method": "email", "minutes": 60}}}, e.officer()))
+	const entry = ` FROM audit_log WHERE entity_id=? AND action='orgcal.saved' ORDER BY rowid DESC LIMIT 1`
+	for column, want := range map[string]string{"before_json": "old@example.org popup 10", "after_json": "new@example.org email 60"} {
+		got := e.scalar(`SELECT json_extract(`+column+`,'$.invitees[0].ref')||' '||json_extract(`+column+`,'$.reminders[0].method')||' '||json_extract(`+column+`,'$.reminders[0].minutes')`+entry, id)
+		if got != want {
+			t.Errorf("%s: %v, want %s", column, got, want)
+		}
+	}
+}
+
 func (e *testEnv) newEvent(name string) string {
 	e.t.Helper()
 	return e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": name, "startsAt": "2026-11-20T18:00:00-08:00", "location": "Room 101"}, e.officer())).str("event", "id")

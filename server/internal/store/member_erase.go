@@ -304,7 +304,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 		named(n)
 	}
 	var err error
-	if p.members, err = q.calledNames(ctx); err != nil {
+	if p.members, err = q.memberNames(ctx, true); err != nil {
 		return nil, err
 	}
 	for k, ids := range p.members {

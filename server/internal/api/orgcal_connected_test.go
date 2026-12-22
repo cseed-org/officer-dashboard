@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/orgcal"
+	"officerdashboard/internal/store"
 )
 
 // GET /api/orgcal/calendars tells every officer whether Google sync is live, without the
@@ -212,6 +213,38 @@ func TestOrgCalendarRecreatedInvitesOnlyToMeetingsToCome(t *testing.T) {
 		title := strings.TrimPrefix(strings.TrimPrefix(w.Body["summary"].(string), "[Internal] "), orgTentativePrefix)
 		if w.Query != "sendUpdates="+want[title] {
 			t.Errorf("%s: %s, want %s", title, w.Query, want[title])
+		}
+	}
+}
+
+// Dates Google added to a series (RDATE) count too when it decides whether the series is over.
+func TestOrgOverCountsAddedDates(t *testing.T) {
+	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		allDay     bool
+		rrule      string
+		recurrence string
+		over       bool
+	}{
+		"added date to come":          {recurrence: "RDATE;TZID=America/Los_Angeles:20260908T100000,20261201T100000"},
+		"in UTC":                      {recurrence: "RDATE:20261201T180000Z"},
+		"running now":                 {recurrence: "RDATE:20261124T113000Z"},
+		"in UTC, over":                {recurrence: "RDATE:20261124T103000Z", over: true},
+		"after the rule's last":       {rrule: "RRULE:FREQ=WEEKLY;COUNT=3", recurrence: "RDATE;TZID=America/Los_Angeles:20261201T100000"},
+		"all-day":                     {allDay: true, recurrence: "RDATE;VALUE=DATE:20261201"},
+		"every added date over":       {recurrence: "RDATE;TZID=America/Los_Angeles:20260908T100000", over: true},
+		"rule and added date over":    {rrule: "RRULE:FREQ=WEEKLY;COUNT=3", recurrence: "RDATE:20261001T180000Z", over: true},
+		"an excluded date is no date": {recurrence: "EXDATE:20261201T180000Z", over: true},
+	} {
+		e := store.OrgEvent{StartsAt: strPtr("2026-09-01T10:00:00-07:00"), EndsAt: strPtr("2026-09-01T11:00:00-07:00"), Recurrence: []string{c.recurrence}}
+		if c.allDay {
+			e.AllDay, e.StartsAt, e.EndsAt = true, strPtr("2026-09-01"), strPtr("2026-09-02")
+		}
+		if c.rrule != "" {
+			e.RRule, e.Recurrence = &c.rrule, append(e.Recurrence, c.rrule)
+		}
+		if got := orgOver(e, now); got != c.over {
+			t.Errorf("%s: over %v, want %v", name, got, c.over)
 		}
 	}
 }

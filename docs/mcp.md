@@ -179,5 +179,5 @@ The consent flow uses the normal login page, so the dev sign-in panel works ther
 - With `SHOTS=mcp-agents`, every test saves a screenshot to `web/tmp/shots/mcp-agents` (git-ignored). An earlier run, with a guide to each picture, is in [the v1.1.1 tree](https://github.com/cseed-org/officer-dashboard/blob/v1.1.1/docs/evidence/mcp-agents/README.md).
 
 Org calendar tools are orgcal_list, orgcal_create, orgcal_update, orgcal_delete and
-programs_list. Calendar writes are confined to Internal/External meetings; locked source
-items are read-only here. See [Organization calendar](org-calendar.md).
+programs_list. Calendar writes are confined to Internal/External meetings; on locked source
+items only `invitees` and `sendInvites` can change. See [Organization calendar](org-calendar.md).

@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/orgcal"
@@ -82,7 +84,7 @@ func (c *Ctx) orgEvents() error {
 			keys[k] = true
 		}
 	}
-	all, err := c.S.db.Read().OrgEvents(c.Context())
+	all, err := c.S.db.Read().OrgEventsNear(c.Context(), from, to)
 	if err != nil {
 		return err
 	}
@@ -199,16 +201,21 @@ func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
 	if c.User != nil {
 		me = c.User.ID
 	}
+	ids := make([]string, len(list))
+	for i := range list {
+		ids[i] = list[i].ID
+	}
+	invited, err := c.S.db.Read().OrgInviteePeopleOf(c.Context(), ids)
+	if err != nil {
+		return err
+	}
 	cache := map[string][]store.OrgAttendee{}
 	var index map[string]store.OfficerRef
 	for i := range list {
 		e := &list[i]
 		people, ok := cache[e.ID]
 		if !ok {
-			var err error
-			if people, err = c.S.db.Read().OrgInviteePeople(c.Context(), e.ID); err != nil {
-				return err
-			}
+			people = invited[e.ID]
 			status := e.AttendeeStatus
 			if e.Origin == "inbound" {
 				if index == nil {
@@ -258,16 +265,26 @@ func (c *Ctx) mergeOrgJSON(dst any) error {
 // orgTentativePrefix leads the Google title of a tentative date range; a pull reads it back.
 const orgTentativePrefix = "[Tentative] "
 
-func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
-	if e.CalendarKey != "internal" && e.CalendarKey != "external" {
-		return forbidden("Weekly Programs and Events calendars are locked; edit the source program or event")
+// validateOrgText checks the text this write changes against before, the stored item (blank on
+// create): what it leaves alone may come from Google and break the dashboard's limits.
+func validateOrgText(e *store.OrgEvent, before store.OrgEvent, create bool) error {
+	badTitle := false
+	if create || e.Title != before.Title {
+		e.Title = strings.TrimSpace(e.Title)
+		badTitle = e.Title == "" || utf8.RuneCountInString(e.Title) > 200
 	}
-	e.Title = strings.TrimSpace(e.Title)
-	if e.Title == "" || len(e.Title) > 200 || len(e.Description) > 10000 || len(e.Location) > 500 {
+	if badTitle || e.Description != before.Description && utf8.RuneCountInString(e.Description) > 10000 || e.Location != before.Location && utf8.RuneCountInString(e.Location) > 500 {
 		return badRequest("Title is required (at most 200 characters); description/location too long")
 	}
+	return nil
+}
+
+func validateOrgEvent(e *store.OrgEvent, before store.OrgEvent, create, checkRecurrence bool) error {
 	if e.CalendarKey != "internal" && e.CalendarKey != "external" {
 		return forbidden("Weekly Programs and Events calendars are locked; edit the source program or event")
+	}
+	if err := validateOrgText(e, before, create); err != nil {
+		return err
 	}
 	if e.StartsAt != nil {
 		if e.EndsAt == nil {
@@ -483,10 +500,7 @@ func (c *Ctx) orgEventWrite() error {
 			out = e
 			return q.SetOrgEventDone(ctx, *e)
 		}
-		// Unmarshal writes through existing pointers, so the audit snapshot needs its own copies.
-		before := *e
-		before.StartsAt, before.EndsAt, before.RRule = clonePtr(e.StartsAt), clonePtr(e.EndsAt), clonePtr(e.RRule)
-		before.TentativeFrom, before.TentativeTo = clonePtr(e.TentativeFrom), clonePtr(e.TentativeTo)
+		before := orgSnapshot(*e)
 		oldRule := ""
 		if e.RRule != nil {
 			oldRule = *e.RRule
@@ -508,11 +522,14 @@ func (c *Ctx) orgEventWrite() error {
 		}
 		// Meetings people make invite their guests by default (#188). Service tokens and
 		// MCP agents (D-6) send invites only when the request sets sendInvites itself.
-		if agent := c.Token != nil || c.Agent != ""; fields["sendInvites"] == nil {
+		agent := c.Token != nil || c.Agent != ""
+		if raw := string(fields["sendInvites"]); raw == "" || agent && raw == "null" {
 			if create {
 				e.SendInvites = !agent
 			} else if agent && e.SourceKind == "manual" {
 				e.SendInvites = false
+			} else if agent && e.SendInvites && fields["invitees"] != nil {
+				return badRequest("Changing who this invites emails them: send sendInvites:true with invitees, or sendInvites:false, which also silences later changes and cancellations until somebody turns it on")
 			}
 		}
 		// A calendarKey change (Internal ⇄ External) moves the meeting in Google too
@@ -526,7 +543,7 @@ func (c *Ctx) orgEventWrite() error {
 			if err := validateOrgInvitees(e.Invitees); err != nil {
 				return err
 			}
-		} else if err := validateOrgEvent(e, checkRule); err != nil {
+		} else if err := validateOrgEvent(e, before, create, checkRule); err != nil {
 			return err
 		}
 		// A title pulled from Google may have it (a repeating event): only typing it is refused.
@@ -703,6 +720,14 @@ func withSeries(e store.OrgEvent) store.OrgEvent {
 	if e.RRule != nil && e.StartsAt != nil {
 		e.SeriesStartsAt, e.SeriesEndsAt = clonePtr(e.StartsAt), clonePtr(e.EndsAt)
 	}
+	return e
+}
+
+// orgSnapshot is e with its own copies of what json.Unmarshal writes through: pointers and slices.
+func orgSnapshot(e store.OrgEvent) store.OrgEvent {
+	e.StartsAt, e.EndsAt, e.RRule = clonePtr(e.StartsAt), clonePtr(e.EndsAt), clonePtr(e.RRule)
+	e.TentativeFrom, e.TentativeTo = clonePtr(e.TentativeFrom), clonePtr(e.TentativeTo)
+	e.Invitees, e.Reminders = slices.Clone(e.Invitees), slices.Clone(e.Reminders)
 	return e
 }
 

@@ -169,8 +169,8 @@ func (s *Server) cancelOrgPass() {
 	}
 }
 func (s *Server) syncOrgLocked(ctx context.Context) error {
-	// A quota holdback only defers writes: the officer-calendar reconcile and the outbox
-	// check orgQuotaUntil themselves, so pulls and channel upkeep keep running.
+	// A quota holdback only defers writes: the officer calendars, the outbox and the copies
+	// check orgQuotaHeld themselves, so pulls and channel upkeep keep running.
 	token, err := s.orgAccess(ctx)
 	if err != nil {
 		return err
@@ -370,6 +370,9 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 			return nil
 		}
 		for _, job := range jobs {
+			if s.orgQuotaHeld() {
+				return nil // the rest waits, with its attempts and times as they are
+			}
 			e, err := s.db.Read().OrgEvent(ctx, job.EventID)
 			if err != nil {
 				return err
@@ -388,6 +391,20 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 			}
 			result := store.OrgPushResult{CalendarKey: e.CalendarKey}
 			var status map[string]string
+			save := func(done func(*store.Queries, context.Context, store.OrgCalendarJob, store.OrgPushResult) error) error {
+				return s.db.Write(ctx, func(q *store.Queries) error {
+					current, err := q.OrgEvent(ctx, e.ID)
+					if err != nil {
+						return err
+					}
+					if status != nil && current.Revision == job.Revision {
+						if err := q.SetOrgAttendeeStatus(ctx, e.ID, status); err != nil {
+							return err
+						}
+					}
+					return done(q, ctx, job, result)
+				})
+			}
 			if e.GoogleEventID != nil && e.GoogleETag == nil {
 				gkey, err = orgCopyCalendar(ctx, client, token, ids, gkey, *e.GoogleEventID)
 				e.GoogleCalendarKey = &gkey
@@ -410,28 +427,20 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 					result.ID, result.ETag, result.PushedHash, result.InviteHash = r.Event.ID, r.Event.ETag, r.Owned, r.Invite
 					status = r.Status
 					if e.SourceKind == "program" {
-						err = s.orgPushExceptions(ctx, client, token, ids[e.CalendarKey], result.ID, *e, byKey)
+						// Its guests were told: a retry for the sessions must not tell them again.
+						if err = save((*store.Queries).SaveOrgPush); err == nil {
+							err = s.orgPushExceptions(ctx, client, token, ids[e.CalendarKey], result.ID, *e, byKey)
+						}
 					}
 				}
 			}
-			if orgcal.IsReason(err, "quotaExceeded") {
+			if quotaError(err) {
 				s.orgRunMu.Lock() // Settings reads it
 				s.orgQuotaUntil = s.now().Add(time.Hour)
 				s.orgRunMu.Unlock()
 			}
 			if err == nil {
-				err = s.db.Write(ctx, func(q *store.Queries) error {
-					current, err := q.OrgEvent(ctx, e.ID)
-					if err != nil {
-						return err
-					}
-					if status != nil && current.Revision == job.Revision {
-						if err := q.SetOrgAttendeeStatus(ctx, e.ID, status); err != nil {
-							return err
-						}
-					}
-					return q.FinishOrgJob(ctx, job, result)
-				})
+				err = save((*store.Queries).FinishOrgJob)
 			} else {
 				sendErr := err
 				next := s.now().Add(calendarBackoff(job.Attempts + 1))
