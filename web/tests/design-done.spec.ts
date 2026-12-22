@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { create, lane, remove } from './design-helpers';
+import { create, lane, remove, showLane, stage } from './design-helpers';
 import { devSignIn, ownerLoginAvailable, settle } from './helpers';
 
 /**
@@ -7,14 +7,8 @@ import { devSignIn, ownerLoginAvailable, settle } from './helpers';
  * the request to the stage it came from on the server, and a failed Undo shows the server's
  * truth instead of a stale lane.
  */
-const stage = async (page: Page, id: string) => (await (await page.request.get(`/api/design-requests/${id}`)).json()).request.stage as string;
 async function moveTo(page: Page, id: string, to: string) {
   expect((await page.request.post(`/api/design-requests/${id}/move`, { data: { stage: to } })).ok()).toBe(true);
-}
-/** Phones show one lane at a time. */
-async function showLane(page: Page, l: 'todo' | 'doing' | 'review' | 'done') {
-  const tab = page.locator(`.board-tab[data-lane="${l}"]`);
-  if (await tab.isVisible()) await tab.click();
 }
 
 test('a rejected Undo keeps the card where the server has it, with an error', async ({ page }) => {
