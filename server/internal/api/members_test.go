@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"officerdashboard/internal/accounting"
 	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
@@ -327,5 +329,32 @@ func TestMembersMatchAnOfficerWithoutAProfile(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprint(r.at("officers")), "marcus.new@uw.example") {
 		t.Errorf("shows the email before there is a profile: %v", r.at("officers"))
+	}
+}
+
+// crashingWriter panics once, after the first bytes of the body are sent.
+type crashingWriter struct {
+	*httptest.ResponseRecorder
+	crashed bool
+}
+
+func (w *crashingWriter) Write(b []byte) (int, error) {
+	n, err := w.ResponseRecorder.Write(b)
+	if !w.crashed {
+		w.crashed = true
+		panic("boom")
+	}
+	return n, err
+}
+
+// A crash in the middle of the rows leaves the CSV short, with no error JSON after it.
+func TestMembersExportCrashAddsNoJSON(t *testing.T) {
+	e := newEnv(t)
+	req := httptest.NewRequest(http.MethodGet, "http://localhost:8090/api/members/export", nil)
+	req.AddCookie(e.director().cookie)
+	w := &crashingWriter{ResponseRecorder: httptest.NewRecorder()}
+	e.h.ServeHTTP(w, req)
+	if body := w.Body.String(); !w.crashed || w.Code != 200 || !strings.HasPrefix(body, "Person ID,") || strings.Contains(body, "Operation failed") {
+		t.Fatalf("crashed %v, %d: %s", w.crashed, w.Code, body)
 	}
 }

@@ -459,6 +459,7 @@ func (c *Ctx) membersExport() error {
 	c.W.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	c.W.Header().Set("Content-Disposition", `attachment; filename="cseed-members.csv"`)
 	c.W.Header().Set("Cache-Control", "no-store")
+	c.W.WriteHeader(http.StatusOK) // withRecover must see the answer as started
 	w := csv.NewWriter(c.W)
 	w.UseCRLF = true
 	if err = w.Write([]string{"Person ID", "First name", "Last name", "Preferred name", "UW email", "CS email", "Personal email", "Major", "Graduation year", "Campus", "Join date", "Has been officer"}); err != nil {
