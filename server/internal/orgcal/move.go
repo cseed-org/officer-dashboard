@@ -56,7 +56,7 @@ func MoveDates(from, to time.Time, before, after string, added, removed []time.T
 		if stays || !moves {
 			movedRemoved = append(movedRemoved, w.Add(clock))
 		}
-		if m := move(w); moves && !(stays && m.Equal(w.Add(clock))) {
+		if m := move(w); moves && (!stays || !m.Equal(w.Add(clock))) {
 			movedRemoved = append(movedRemoved, m)
 		}
 	}
