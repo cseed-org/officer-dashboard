@@ -120,7 +120,7 @@ func (c *Ctx) lumaKeyPut() error {
 	}
 	if err := c.S.luma.SaveKey(c.Context(), key.V, c.lumaCommit(c.ownerIn, "luma.key_saved", nil, map[string]any{"key": "saved"})); err != nil {
 		if errors.Is(err, lumasync.ErrBadKey) {
-			return badRequest(err.Error())
+			return badRequest("Paste the API key from Luma (Calendar → Settings → Developer)")
 		}
 		return err
 	}

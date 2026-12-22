@@ -117,7 +117,7 @@ func (s *Service) queueUnread(ctx context.Context) error {
 }
 
 // ErrBadKey means what was pasted cannot be a key.
-var ErrBadKey = errors.New("Paste the API key from Luma (Calendar → Settings → Developer)")
+var ErrBadKey = errors.New("not a Luma API key")
 
 // SaveKey saves the Plus API key as a file in the managed directory. It is never read back
 // out, logged or put in a backup. When Plus was waiting for a key, Plus starts. commit is
