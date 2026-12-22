@@ -12,6 +12,18 @@ import (
 	"officerdashboard/internal/store"
 )
 
+func (f *orgFake) revokes() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, q := range f.requests {
+		if q.Path == "/revoke" {
+			n++
+		}
+	}
+	return n
+}
+
 // Disconnecting the club calendar revokes its grant at Google, except while Drive uses the
 // same Google account, or that can't be read. The answer then says it may remain.
 func TestOrgGoogleDisconnectRevokesOnlyAnUnsharedGrant(t *testing.T) {
@@ -42,14 +54,7 @@ func TestOrgGoogleDisconnectRevokesOnlyAnUnsharedGrant(t *testing.T) {
 				}
 			}
 			r := e.mustOK(e.do("DELETE", "/api/settings/org-google", nil, e.owner()))
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			revokes := 0
-			for _, q := range f.requests {
-				if q.Path == "/revoke" {
-					revokes++
-				}
-			}
+			revokes := f.revokes()
 			if r.at("connected") != false || revokes != c.revokes || r.at("grantKept") != c.kept {
 				t.Errorf("%d revokes, want %d; grantKept want %v: %s", revokes, c.revokes, c.kept, r.Raw)
 			}
@@ -74,21 +79,21 @@ func TestAGrantIsRevokedOnlyWhenNothingElseUsesTheAccount(t *testing.T) {
 		setup   string
 		refuse  bool
 		revokes int
-		says    string
+		says    string // part of the text or, for a sign-in, of its return address; "$" is the end
 	}{
 		"Drive disconnect, the calendar's account": {drive: "org-sub", says: "This dashboard’s access stays at Google"},
 		"Drive disconnect, another account":        {drive: "drive-sub", revokes: 1},
 		"Drive disconnect, calendar unreadable":    {drive: "drive-sub", setup: noCalendarRead, says: "This dashboard’s access stays at Google"},
 		"Drive disconnect, Google refuses":         {drive: "drive-sub", refuse: true, revokes: 1, says: "Remove it at myaccount.google.com/connections."},
-		"Drive sign-in, the calendar's account":    {does: driveSignIn, says: "drive=scope_required_shared"},
-		"Drive sign-in, the connected Drive's":     {does: driveSignIn, drive: "org-sub", setup: otherCalendar, says: "drive=scope_required_shared"},
-		"Drive sign-in, another account":           {does: driveSignIn, drive: "drive-sub", setup: otherCalendar, revokes: 1, says: "drive=scope_required"},
-		"Drive sign-in, calendar unreadable":       {does: driveSignIn, setup: noCalendarRead, says: "drive=scope_required_shared"},
-		"calendar sign-in, the calendar's account": {does: calendarSignIn, says: "orgGoogle=scope_required_shared"},
-		"calendar sign-in, Drive's account":        {does: calendarSignIn, drive: "org-sub", setup: otherCalendar, says: "orgGoogle=scope_required_shared"},
-		"calendar sign-in, another account":        {does: calendarSignIn, drive: "drive-sub", setup: otherCalendar, revokes: 1, says: "orgGoogle=scope_required"},
-		"calendar sign-in, Drive unreadable":       {does: calendarSignIn, setup: otherCalendar + `; ` + noDriveRead, says: "orgGoogle=scope_required_shared"},
-		"calendar sign-in, Google refuses":         {does: calendarSignIn, setup: otherCalendar, refuse: true, revokes: 1, says: "orgGoogle=scope_required_kept"},
+		"Drive sign-in, the calendar's account":    {does: driveSignIn, says: "?drive=scope_required_shared$"},
+		"Drive sign-in, the connected Drive's":     {does: driveSignIn, drive: "org-sub", setup: otherCalendar, says: "?drive=scope_required_shared$"},
+		"Drive sign-in, another account":           {does: driveSignIn, drive: "drive-sub", setup: otherCalendar, revokes: 1, says: "?drive=scope_required$"},
+		"Drive sign-in, calendar unreadable":       {does: driveSignIn, setup: noCalendarRead, says: "?drive=scope_required_shared$"},
+		"calendar sign-in, the calendar's account": {does: calendarSignIn, says: "?orgGoogle=scope_required_shared$"},
+		"calendar sign-in, Drive's account":        {does: calendarSignIn, drive: "org-sub", setup: otherCalendar, says: "?orgGoogle=scope_required_shared$"},
+		"calendar sign-in, another account":        {does: calendarSignIn, drive: "drive-sub", setup: otherCalendar, revokes: 1, says: "?orgGoogle=scope_required$"},
+		"calendar sign-in, Drive unreadable":       {does: calendarSignIn, setup: otherCalendar + `; ` + noDriveRead, says: "?orgGoogle=scope_required_shared$"},
+		"calendar sign-in, Google refuses":         {does: calendarSignIn, setup: otherCalendar, refuse: true, revokes: 1, says: "?orgGoogle=scope_required_kept$"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, f := orgGoogleEnv(t)
@@ -118,21 +123,8 @@ func TestAGrantIsRevokedOnlyWhenNothingElseUsesTheAccount(t *testing.T) {
 				r = e.get("/auth/"+c.does+"-google/callback?state="+url.QueryEscape(u.Query().Get("state"))+"&code=code", who)
 				says = r.Header.Get("Location")
 			}
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			revokes := 0
-			for _, q := range f.requests {
-				if q.Path == "/revoke" {
-					revokes++
-				}
-			}
-			ok := says == c.says
-			if c.does != disconnect {
-				ok = strings.HasSuffix(says, "?"+c.says)
-			} else if c.says != "" {
-				ok = strings.Contains(says, c.says)
-			}
-			if revokes != c.revokes || !ok {
+			revokes := f.revokes()
+			if revokes != c.revokes || (says == "") != (c.says == "") || !strings.Contains(says+"$", c.says) {
 				t.Errorf("%d revokes, want %d; says %q, want %q", revokes, c.revokes, says, c.says)
 			}
 			failed := int64(0)
