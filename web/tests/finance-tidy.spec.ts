@@ -253,7 +253,8 @@ test('the request form keeps its total in view and never loses typed text unaske
   expect(errors).toEqual([]);
 });
 
-test('while a request is being saved, the form stays open, then shows the request', async ({ page }) => {
+test('while a request is being saved, the form stays open, then shows the request', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the form is the same on every screen');
   await devLogin(page, 'officer');
   await page.goto('/finance?new=1');
   const f = form(page);
