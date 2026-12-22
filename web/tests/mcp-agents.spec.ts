@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, expect, request as pwRequest, type APIRequestContext, type Page } from '@playwright/test';
@@ -15,8 +15,8 @@ import { shotsDir } from './shots';
  * browser, every tool for every role, the transport and OAuth edge cases, the security
  * review's findings, and the Settings and audit UI. Every test leaves a screenshot:
  * UI tests capture the page; protocol tests render each request, its answer and the checks
- * as an evidence card; the Go tests (which need a fake clock: expiry, purge, rate limits)
- * are run and their `go test -v` output captured.
+ * as an evidence card. What needs a fake clock (expiry, purge, refill) is in
+ * server/internal/api/mcp_test.go.
  *
  * Needs the Go server with DEV_AUTH=1 on a freshly seeded database (cd server && make dev),
  * reached directly (WEB_ORIGIN=http://127.0.0.1:8090) or through the dev server's proxy.
@@ -42,8 +42,6 @@ type Check = { text: string; ok: boolean };
 class Evidence {
   steps: Step[] = [];
   checks: Check[] = [];
-  /** Plain bullets: what a Go test asserts (its failure messages, cleaned up). */
-  notes: string[] = [];
   constructor(readonly name: string, readonly title: string, readonly about: string) {}
   step(s: Step) {
     this.steps.push(s);
@@ -79,7 +77,6 @@ class Evidence {
       pre{margin:6px 0 0;background:#f7f7f5;border-radius:8px;padding:8px 10px;white-space:pre-wrap;word-break:break-all;max-height:440px;overflow:hidden}
       ul{margin:14px 0 0;padding:0;list-style:none;border-top:2px solid #16181d}
       li{padding:6px 0;border-bottom:1px solid #f0f0ec}
-      ol.notes{margin:6px 0 0;padding-left:22px;color:#3b4250}ol.notes li{border:0;padding:2px 0}
       .ok::before{content:"✓ ";color:#1f7a4d;font-weight:700}.no::before{content:"✗ ";color:#b42318;font-weight:700}
     </style></head><body><main>
       <div class="top"><div><p class="eyebrow">MCP agents · ${esc(this.name)}</p><h1>${esc(this.title)}</h1></div>
@@ -91,7 +88,6 @@ class Evidence {
           return `<div class="step"><div class="label">${esc(s.label)}</div><div>${s.request ? `<div class="req">${s.status !== undefined ? `<span class="st ${good ? 'good' : 'bad'}">${esc(s.status)}</span>` : ''}<code>${esc(s.request)}</code></div>` : ''}${s.body !== undefined ? `<pre>${esc(short(s.body))}</pre>` : ''}</div></div>`;
         })
         .join('')}
-      ${this.notes.length ? `<p class="eyebrow" style="margin-top:16px">What this test asserts (each line is a way it would fail)</p><ol class="notes">${this.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ol>` : ''}
       <ul>${this.checks.map((c) => `<li class="${c.ok ? 'ok' : 'no'}">${esc(c.text)}</li>`).join('')}</ul>
     </main></body></html>`;
     await page.setViewportSize({ width: 1200, height: 800 });
@@ -834,69 +830,6 @@ test('revocation: disconnect and deactivation cut the agent off at once', async 
     await ev.render(page);
   }
 });
-
-// ───────────────────────────── the Go tests ─────────────────────────────
-
-/**
- * The Go tests fix the clock (code/token expiry, refresh expiry, purge) and control the
- * client IP (rate limits), which a live server can't. Run each and keep its output.
- */
-const GO_TESTS = [
-  'TestMCPDiscoveryAndUnauthenticated',
-  'TestOAuthRegisterValidatesRedirects',
-  'TestOAuthAuthorizeFlowAndConsent',
-  'TestOAuthTokenExchangeAndRefresh',
-  'TestMCPToolsActAsTheOfficer',
-  'TestMCPUploadTool',
-  'TestConnectedAgentsAndRevocation',
-  'TestMCPToolsMatchRoutes',
-  'TestMCPArgumentChecks',
-  'TestMCPTransportDetails',
-  'TestOAuthHardening',
-  'TestConnectedAgentsListStaysClean',
-  'TestPurgeOAuth',
-  'TestMCPReviewFixes',
-  'TestOAuthRefreshReuseRevokes',
-  'TestMCPRateLimitPerAgent',
-  'TestMCPLaunchpadTools',
-  'TestMCPLaunchpadInviteNeedsMailer',
-  'TestOAuthCodeReplayRevokes',
-  'TestOAuthAuthorizeLongRequestWhileSignedOut',
-];
-
-for (const name of GO_TESTS) {
-  test(`go test ${name}`, async ({ page }) => {
-    desktopOnly();
-    test.skip(!!process.env.MCP_SKIP_GO, 'MCP_SKIP_GO set');
-    test.skip(!existsSync(`${ROOT}/server/go.mod`), 'Go source is absent in this Playwright environment. CI runs these cases with go test ./...');
-    const go = spawnSync('go', ['version'], { encoding: 'utf8', env: plainEnv, timeout: 10_000 });
-    test.skip((go.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT', 'Go is absent in this Playwright environment. CI runs these cases with go test ./...');
-    expect(go.status, go.error?.message ?? go.stderr).toBe(0);
-    const src = readFileSync(`${ROOT}/server/internal/api/mcp_test.go`, 'utf8');
-    const at = src.indexOf(`func ${name}(`);
-    expect(at, `${name} exists in mcp_test.go`).toBeGreaterThan(-1);
-    // The comment block right above the function says what it proves.
-    const doc = src.slice(0, at).split('\n').reverse();
-    const lines: string[] = [];
-    for (const l of doc.slice(1)) {
-      if (!l.startsWith('//')) break;
-      lines.unshift(l.replace(/^\/\/ ?/, ''));
-    }
-    const body = src.slice(at, src.indexOf('\n}\n', at) + 2);
-    const res = spawnSync('go', ['test', '-count=1', '-v', '-run', `^${name}$`, './internal/api'], { cwd: `${ROOT}/server`, encoding: 'utf8', env: plainEnv, timeout: 300_000 });
-    const output = stripAnsi(res.stdout + res.stderr).trim();
-    const ev = new Evidence(`go-${name}`, name, lines.join(' ') || 'Go test in server/internal/api/mcp_test.go.');
-    ev.step({ label: 'command', request: `cd server && go test -count=1 -v -run '^${name}$' ./internal/api`, status: res.status === 0 ? 'PASS' : 'FAIL', ok: res.status === 0, body: output });
-    // Its assertions, from the messages it would fail with: "reuse not audited: %v" → "reuse not audited".
-    const asserts = [...body.matchAll(/(?:t\.Fatalf?\(|expectStatus\(t, )"([^"]{4,100})"/g)].map((m) => (m[1] ?? '').replace(/(%[vsdqT][\s:,]*)+/g, '… ').replace(/\s+/g, ' ').trim());
-    ev.notes.push(...[...new Set(asserts)].slice(0, 30));
-    try {
-      ev.check(res.status === 0 && /--- PASS/.test(output), `${name} passes`);
-    } finally {
-      await ev.render(page);
-    }
-  });
-}
 
 // ───────────────────────────── real clients (optional) ─────────────────────────────
 

@@ -178,7 +178,7 @@ The consent flow uses the normal login page, so the dev sign-in panel works ther
 
 - `server/internal/api/mcp_test.go` contains the Go tests: OAuth, transport, permissions, revocation, purge and the security-review fixes.
 - `scripts/contract-check.mjs` runs the OAuth → MCP → Connected agents → audit flow.
-- `web/tests/mcp-agents.spec.ts` runs everything end to end against a live server: the browser connect flow, every tool with and without its permission, protocol edge cases and the real clients. It also runs each Go test.
+- `web/tests/mcp-agents.spec.ts` runs everything end to end against a live server: the browser connect flow, every tool with and without its permission, protocol edge cases and the real clients.
 - With `SHOTS=mcp-agents`, every test saves a screenshot to `web/tmp/shots/mcp-agents` (git-ignored). An earlier run, with a guide to each picture, is in [the v1.1.1 tree](https://github.com/cseed-org/officer-dashboard/blob/v1.1.1/docs/evidence/mcp-agents/README.md).
 
 Org calendar tools are orgcal_list, orgcal_create, orgcal_update, orgcal_delete and
