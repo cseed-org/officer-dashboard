@@ -206,7 +206,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
         const cap = me.onboarding.hasProfile ? TOTAL : 1;
         const s = Math.min(me.onboarding.step, cap);
         setStep(s);
-        setReached(me.onboarding.hasProfile ? Math.max(s, Math.min(me.onboarding.step, TOTAL)) : 1);
+        setReached(s);
         history.replaceState({ step: s }, '', location.pathname);
         // The intro is the first thing a person sees, not something to sit through again on resume.
         onIntroStart(s === 1, me.user.id);
