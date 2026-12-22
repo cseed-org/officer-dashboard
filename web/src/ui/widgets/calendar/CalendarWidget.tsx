@@ -116,19 +116,18 @@ function ViewerCalendar({ size, me, viewer }: WidgetProps & { viewer: string }) 
   const visible = [...new Set(range.flatMap(itemsOn))];
   const inRange = visible.filter((item) => !isDraft(item));
   const next = inRange.find((item) => !item.done && (item.startsAt ? Date.parse(item.startsAt) > Date.now() : item.date >= today));
-  const period = monthView ? 'this month' : 'this week';
   const noun = inRange.every((item) => item.source === 'events') ? (inRange.length === 1 ? 'event' : 'events') : inRange.length === 1 ? 'item' : 'items';
-  // A one-line summary when the calendar is sparse (a few items) or empty.
+  // A one-line summary when the week is sparse (a few items) or empty.
   const summary = error
-    ? <>Couldn’t load the calendar. <button type="button" class="btn btn--small" onClick={() => { cache.delete(JSON.stringify([start, end, zone, viewer])); setTick((t) => t + 1); }}>Retry</button></>
-    : !feed ? null
-      : !visible.length ? `Nothing scheduled ${period}`
-        : inRange.length <= (monthView ? 6 : 4) ? `${inRange.length} ${noun} ${period}${next ? ` · next: ${next.title}, ${weekdayShort(next.date)} ${shortTime(next.startsAt)}` : ''}` : null;
+    ? <>Couldn’t load the calendar. <button type="button" class="btn btn--small" onClick={() => setTick((t) => t + 1)}>Retry</button></>
+    : monthView || !feed ? null
+      : !visible.length ? 'Nothing scheduled this week'
+        : inRange.length <= 4 ? `${inRange.length} ${noun} this week${next ? ` · next: ${next.title}, ${weekdayShort(next.date)} ${shortTime(next.startsAt)}` : ''}` : null;
   const label = monthView ? monthLabel(month) : weekLabel(monday);
   return (
     <WidgetCard id="calendar" me={me} class={`cw cw--${monthView ? 'month' : 'week'}`} busy={!feed && !error}
       aside={monthView ? `${monthLabel(month)}${feed && !error && inRange.length <= 6 ? ` · ${visible.length ? `${inRange.length} ${noun}` : 'nothing scheduled'}` : ''}` : weekRange(monday)}
-      foot={(error || !monthView) && summary && <span class="cal-summary" role={error ? 'alert' : undefined}>{summary}</span>}>
+      foot={summary && <span class="cal-summary" role={error ? 'alert' : undefined}>{summary}</span>}>
       {monthView
         ? <MonthView dates={dates} month={month} today={today} itemsOn={itemsOn} sources={sources} label={label} />
         : <WeekView monday={monday} today={today} tall={size !== '2x1'} itemsOn={itemsOn} sources={sources} label={label} />}

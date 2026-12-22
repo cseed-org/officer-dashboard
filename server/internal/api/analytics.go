@@ -83,8 +83,19 @@ type analyticsQuery struct {
 	officers bool // leave them out
 }
 
-func readAnalyticsQuery(r *validate.Reader) analyticsQuery {
-	return analyticsQuery{months: int(r.Int("months", validate.I{Min: validate.Lo(1), Max: validate.Lo(analytics.MaxMonths), HasDef: true, Def: analytics.DefaultMonths}).V), officers: r.Str("officers", validate.S{Enum: []string{"out"}}).V == "out"}
+// analyticsQuery lets officers in and reads the page's filters; more reads a part's own.
+func (c *Ctx) analyticsQuery(more func(r *validate.Reader)) (f analyticsQuery, err error) {
+	if _, err = c.officer(); err != nil {
+		return f, err
+	}
+	err = c.query(func(r *validate.Reader) {
+		f.months = int(r.Int("months", validate.I{Min: validate.Lo(1), Max: validate.Lo(analytics.MaxMonths), HasDef: true, Def: analytics.DefaultMonths}).V)
+		f.officers = r.Str("officers", validate.S{Enum: []string{"out"}}).V == "out"
+		if more != nil {
+			more(r)
+		}
+	})
+	return f, err
 }
 
 // analyticsView reads what every part needs, from one moment of the database.
@@ -220,11 +231,8 @@ func countKinds(people []*analytics.Person, by time.Time) map[string]any {
 const lapsedShown = 5
 
 func (c *Ctx) analyticsAttendance() error {
-	if _, err := c.officer(); err != nil {
-		return err
-	}
-	var f analyticsQuery
-	if err := c.query(func(r *validate.Reader) { f = readAnalyticsQuery(r) }); err != nil {
+	f, err := c.analyticsQuery(nil)
+	if err != nil {
 		return err
 	}
 	return c.analyticsView(f, func(v *analyticsView) (any, error) {
@@ -253,11 +261,8 @@ func (c *Ctx) analyticsAttendance() error {
 }
 
 func (c *Ctx) analyticsGrowth() error {
-	if _, err := c.officer(); err != nil {
-		return err
-	}
-	var f analyticsQuery
-	if err := c.query(func(r *validate.Reader) { f = readAnalyticsQuery(r) }); err != nil {
+	f, err := c.analyticsQuery(nil)
+	if err != nil {
 		return err
 	}
 	return c.analyticsView(f, func(v *analyticsView) (any, error) {
@@ -322,11 +327,8 @@ type AnalyticsHostDTO struct {
 }
 
 func (c *Ctx) analyticsEvents() error {
-	if _, err := c.officer(); err != nil {
-		return err
-	}
-	var f analyticsQuery
-	if err := c.query(func(r *validate.Reader) { f = readAnalyticsQuery(r) }); err != nil {
+	f, err := c.analyticsQuery(nil)
+	if err != nil {
 		return err
 	}
 	return c.analyticsView(f, func(v *analyticsView) (any, error) {
@@ -510,10 +512,6 @@ var analyticsLists = []string{"active", "returned", "not-returned", "visits", "l
 	"event-registered", "event-attended", "event-no-show", "event-first-timers", "event-reflected"}
 
 func (c *Ctx) analyticsPeople() error {
-	if _, err := c.officer(); err != nil {
-		return err
-	}
-	var f analyticsQuery
 	var list, kind, visits, term, joined, event string
 	var from, to string
 	var limit, offset int
@@ -521,8 +519,7 @@ func (c *Ctx) analyticsPeople() error {
 	for _, b := range analytics.VisitBuckets {
 		buckets = append(buckets, b.Key)
 	}
-	if err := c.query(func(r *validate.Reader) {
-		f = readAnalyticsQuery(r)
+	f, err := c.analyticsQuery(func(r *validate.Reader) {
 		list = r.Str("list", validate.S{Req: true, Enum: analyticsLists}).V
 		kind = r.Str("kind", validate.S{Enum: []string{"member", "attendee"}}).V
 		visits = r.Str("visits", validate.S{Enum: buckets}).V
@@ -533,7 +530,8 @@ func (c *Ctx) analyticsPeople() error {
 		event = r.Str("event", validate.S{Max: 200}).V
 		limit = int(r.Int("limit", validate.I{Min: validate.Lo(1), Max: validate.Lo(200), HasDef: true, Def: 50}).V)
 		offset = int(r.Int("offset", validate.I{Min: validate.Lo(0), Max: validate.Lo(1000000), HasDef: true, Def: 0}).V)
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	if strings.HasPrefix(list, "event-") && event == "" {

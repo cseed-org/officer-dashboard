@@ -230,6 +230,40 @@ func TestHomeAveragesStartTheFiscalYearInPacificTime(t *testing.T) {
 	}
 }
 
+// 10-home-V002: best and low are the whole fiscal year's, as the average is, not the listed events'.
+func TestHomeBestAndLowCoverTheFiscalYear(t *testing.T) {
+	e := newEnv(t)
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
+	add := func(name, at string, registered int) { // one of them checked in
+		guests := []any{map[string]any{"email": "g0@example.org", "checkedInAt": at}}
+		for i := 1; i < registered; i++ {
+			guests = append(guests, map[string]any{"email": fmt.Sprintf("g%d@example.org", i)})
+		}
+		e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": name, "name": name, "startsAt": at}, "guests": guests}, bearer(token)))
+	}
+	add("last year", "2026-06-15T18:00:00Z", 40)
+	add("best", "2026-07-02T18:00:00Z", 1)
+	add("lowest", "2026-07-03T18:00:00Z", 30)
+	for i := range 11 {
+		add(fmt.Sprintf("later %d", i), fmt.Sprintf("2026-08-%02dT18:00:00Z", i+1), 2)
+	}
+	r := e.mustOK(e.get("/api/overview", e.officer()))
+	for i := range r.list("recentEvents") {
+		if name := r.str("recentEvents", i, "name"); name == "best" || name == "lowest" {
+			t.Fatalf("%s is among the listed events", name)
+		}
+	}
+	best, low, avg := r.at("kpis", "bestCheckIn", "rate").(float64), r.at("kpis", "lowCheckIn", "rate").(float64), r.at("kpis", "avgCheckInRate").(float64)
+	if r.str("kpis", "bestCheckIn", "name") != "best" || best != 1 || r.str("kpis", "lowCheckIn", "name") != "lowest" || low != 1.0/30 || avg < low || avg > best {
+		t.Error(string(r.Raw))
+	}
+	e.exec(`UPDATE event_guests SET checked_in_at = NULL`)
+	r = e.mustOK(e.get("/api/overview", e.officer()))
+	if b, l := r.at("kpis", "bestCheckIn"), r.at("kpis", "lowCheckIn"); b != nil || l != nil {
+		t.Errorf("without check-ins: best %v, low %v", b, l)
+	}
+}
+
 // 10-home-002: a long calendar neither hides the soonest events nor pushes out the past ones.
 func TestHomeListsTheNextEventsAndThePastOnes(t *testing.T) {
 	e := newEnv(t)

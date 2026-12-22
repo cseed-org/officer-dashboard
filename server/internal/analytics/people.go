@@ -331,12 +331,7 @@ type Score struct {
 
 // Score works out an event's attendance.
 func (b *Book) Score(eventID string) Score {
-	s := Score{Attended: len(b.checked[eventID])}
-	for _, p := range b.checked[eventID] {
-		if p != nil && p.Attended[0].EventID == eventID {
-			s.FirstTimers++
-		}
-	}
+	s := Score{Attended: len(b.checked[eventID]), FirstTimers: len(b.FirstTimers(eventID))}
 	who := SplitBy(b.CheckedIn(eventID), b.DayAfter(eventID))
 	s.Members = ShareOf(who.Members, who.Total())
 	return s

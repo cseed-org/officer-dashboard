@@ -53,15 +53,15 @@ func TestTourVersionMigrationResetsFinishedTours(t *testing.T) {
 	q := &Queries{q: db}
 	seen := func(id string, want bool) {
 		t.Helper()
-		if got, err := q.DashboardTutorialSeen(ctx, id); err != nil || got != want {
-			t.Fatalf("%s: seen %v, %v; want %v", id, got, err, want)
+		if got, err := q.UserPrefs(ctx, id); err != nil || got.TutorialSeen != want {
+			t.Fatalf("%s: seen %v, %v; want %v", id, got.TutorialSeen, err, want)
 		}
 	}
 	seen("u-done", false)
 	seen("u-new", false)
 	seen("u-nobody", false)
-	if w, err := q.SidebarWidth(ctx, "u-done"); err != nil || w != 280 {
-		t.Fatalf("the rest of their preferences changed: width %d, %v", w, err)
+	if p, err := q.UserPrefs(ctx, "u-done"); err != nil || p.SidebarWidth != 280 {
+		t.Fatalf("the rest of their preferences changed: width %d, %v", p.SidebarWidth, err)
 	}
 	if err := q.SaveDashboardTutorialSeen(ctx, "u-done", true); err != nil {
 		t.Fatal(err)

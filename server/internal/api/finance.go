@@ -797,8 +797,7 @@ func (c *Ctx) overview() error {
 	fyStart, _ := fiscal.YearRange(p.FiscalYear, fiscal.DefaultStartMonth)
 	start := func(it EventListItem) time.Time { t, _ := luma.ParseInstant(it.StartsAt); return t }
 	sort.SliceStable(items, func(i, j int) bool { return start(items[i]).After(start(items[j])) })
-	tentative := 0
-	next, past := []EventListItem{}, []EventListItem{}
+	next, past, tentative := []EventListItem{}, []EventListItem{}, 0
 	var checkIn, reflect []*float64
 	for _, it := range items {
 		// Drafts and cancelled events are not on the calendar (as on the Events page).
@@ -823,6 +822,7 @@ func (c *Ctx) overview() error {
 			}
 		}
 	}
+	best, low := bestAndLow(past[:len(checkIn)]) // newest first, so the fiscal year's
 	recent := append(next[max(0, len(next)-4):], past...)
 	reqs, err := q.Requests(ctx, store.RequestFilter{Status: "submitted"})
 	if err != nil {
@@ -835,7 +835,7 @@ func (c *Ctx) overview() error {
 	writeJSON(c.W, 200, map[string]any{
 		"fiscalYear": p.FiscalYear,
 		"kpis": map[string]any{
-			"upcomingEvents": len(next) + tentative, "avgCheckInRate": avg(checkIn), "avgReflectionRate": avg(reflect),
+			"upcomingEvents": len(next) + tentative, "avgCheckInRate": avg(checkIn), "avgReflectionRate": avg(reflect), "bestCheckIn": best, "lowCheckIn": low,
 			"budgetCents": sum.Totals.BudgetCents, "spentCents": sum.Totals.SpentCents, "committedCents": sum.Totals.CommittedCents, "remainingCents": sum.Totals.RemainingCents,
 			"pendingRequests": len(reqs), "pendingRequestsCents": pendingCents,
 		},
