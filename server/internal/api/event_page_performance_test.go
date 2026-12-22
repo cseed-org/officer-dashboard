@@ -123,8 +123,7 @@ func TestEventSQLPageParityAcrossOffsetsAndDST(t *testing.T) {
 }
 
 // paginate is the reference for the paging in SQL: it sorts descending by key, applies the
-// cursor and the limit. The cursor is the
-// key of the last item of the previous page, so it stays stable when newer rows arrive.
+// cursor and the limit. The cursor is the key of the last item of the previous page.
 func paginate[T any](items []T, key func(T) string, cursor string, limit int) page[T] {
 	sorted := append([]T(nil), items...)
 	sort.SliceStable(sorted, func(i, j int) bool { return key(sorted[i]) > key(sorted[j]) })

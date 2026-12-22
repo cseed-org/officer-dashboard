@@ -555,7 +555,7 @@ func (c *Ctx) driveConnect() error {
 	for name, v := range map[string]string{"drive_google_state": state, "drive_google_verifier": verifier, "drive_google_user": c.User.ID, "drive_google_client": g.ClientID} {
 		c.S.setCookie(c.W, c.S.hostPrefixed(name), v, c.S.now().Add(10*time.Minute), 600)
 	}
-	consent, err := url.Parse(g.ConsentURL(state, pkceChallenge(verifier)))
+	consent, err := url.Parse(g.ConsentURL(state, auth.Challenge(verifier)))
 	if err != nil {
 		return err
 	}

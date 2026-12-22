@@ -102,7 +102,7 @@ func (c *Ctx) orgGoogleConnect() error {
 	for name, v := range map[string]string{"org_google_state": state, "org_google_verifier": verifier, "org_google_user": c.User.ID, "org_google_client": g.ClientID} {
 		c.S.setCookie(c.W, c.S.hostPrefixed(name), v, c.S.now().Add(10*time.Minute), 600)
 	}
-	http.Redirect(c.W, c.R, (orgcal.Client{OAuth: g}).ConsentURL(state, pkceChallenge(verifier)), http.StatusFound)
+	http.Redirect(c.W, c.R, (orgcal.Client{OAuth: g}).ConsentURL(state, auth.Challenge(verifier)), http.StatusFound)
 	return nil
 }
 func (c *Ctx) orgGoogleCallback() error {
