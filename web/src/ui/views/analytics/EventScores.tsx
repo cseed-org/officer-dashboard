@@ -45,7 +45,6 @@ export function EventScores({ d, search }: { d: AnalyticsEventsResponse; search:
 
   const head = (key: SortKey) => ({
     key,
-    cardLabel: SORTS[key],
     sortDirection: sort?.key === key ? (sort.dir === 'asc' ? ('ascending' as const) : ('descending' as const)) : ('none' as const),
     label: (
       <button type="button" class="people-sort" data-dir={sort?.key === key ? sort.dir : undefined} onClick={() => writeSort(nextSort(sort, key))}>

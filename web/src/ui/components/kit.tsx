@@ -105,8 +105,6 @@ export interface Column<T> {
   num?: boolean;
   /** The row's name. */
   primary?: boolean;
-  /** Plain-text label for the phone card (defaults to label when it is a string). */
-  cardLabel?: string;
   /** Compact tables: the column's share of the width (`27%`), or its width (`96px`). */
   width?: string;
   /** Compact tables: the full text, for a cell that may be cut short. */
