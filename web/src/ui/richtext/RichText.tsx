@@ -350,6 +350,8 @@ export function RichText(props: RichTextProps) {
 
   const keepMine = () => {
     const form = root.current?.closest('form');
+    // Answered: only other text asks again, also when this save fails.
+    baseline.current = conflictRef.current?.text ?? baseline.current;
     setConflictBoth(null);
     if (form) form.requestSubmit(submitter.current && form.contains(submitter.current) ? (submitter.current as HTMLButtonElement) : undefined);
   };

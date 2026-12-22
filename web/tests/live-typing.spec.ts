@@ -435,7 +435,7 @@ for (const [newest, then] of [['yours', ''], ['theirs', ''], ['theirs', 'yours k
     }
   });
 
-for (const when of ['before', 'during'] as const)
+for (const when of ['before', 'during', 'before and during', 'before and after'] as const)
   test(`notes typed before Log outreach stay, and ask about a save made ${when} it`, async ({ browser }) => {
     const a = await officer(browser, 'coordinator');
     const b = await officer(browser, 'officer');
@@ -450,19 +450,32 @@ for (const when of ['before', 'during'] as const)
         await b.page.goto(`/contacts?person=${c.id}`);
         await openContactEditor(b.page);
         await editorIn(openDialog(b.page), 'General notes').fill('Saved meanwhile');
+        await save();
+      };
+      const save = async () => {
         const read = a.page.waitForResponse((r) => r.url().endsWith(`/api/contacts/${c.id}`) && r.request().method() === 'GET');
         await openDialog(b.page).getByRole('button', { name: 'Save contact' }).click();
         await (await read).finished();
+        await a.page.waitForTimeout(200); // for what A's page makes of it
       };
-      if (when === 'before') {
+      const again = async () => {
+        await openDialog(b.page).getByLabel('Organization').fill('Another field');
+        await save();
+      };
+      if (when !== 'during') {
         await theirs();
         await expect(edit).toContainText('saved a newer version while you were editing');
       }
       await edit.getByRole('button', { name: 'Log outreach' }).click();
       if (when === 'during') await theirs();
+      if (when === 'before and during') await again();
       await a.page.locator('#outreach').getByRole('button', { name: 'Cancel' }).click();
 
       await expect(edit).toContainText('saved a newer version while you were editing');
+      if (when === 'before and after') {
+        await again();
+        await expect(edit).toContainText('saved a newer version while you were editing');
+      }
       await expect(notes).toHaveText('Typed, not saved');
       await edit.getByRole('button', { name: 'Save contact' }).click();
       await edit.getByRole('button', { name: 'Keep yours' }).click();
