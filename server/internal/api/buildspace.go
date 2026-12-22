@@ -192,7 +192,7 @@ func (c *Ctx) buildspaceProjectSave() error {
 	if len(p.ID) > 64 || p.ID == "" {
 		return badRequest("Invalid project ID")
 	}
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
@@ -314,7 +314,7 @@ func (c *Ctx) buildspacePersonSave() error {
 	if p.ID == "" || len(p.ID) > 64 {
 		return badRequest("Invalid builder ID")
 	}
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err
@@ -467,7 +467,7 @@ func (c *Ctx) buildspaceActivitySave(ingest bool) error {
 	// Every entry belongs to the check-in week containing its date under the due-day rules
 	// (club time zone). The response tells the caller (and the Discord bot) which week.
 	var week store.BuildspaceWeek
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		if ingest {
 			if _, err := c.serviceTokenIn(q, "ingest:buildspace"); err != nil {
 				return err
@@ -573,7 +573,7 @@ func (c *Ctx) buildspaceActivityResolve() error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
 			return err

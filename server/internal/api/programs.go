@@ -130,7 +130,7 @@ func (c *Ctx) programWrite() error {
 		return badRequest("weekday is required (Sunday=0 to Saturday=6)")
 	}
 	var out *store.Program
-	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err = c.officerWrite(func(q *store.Queries) error {
 		p := &store.Program{ID: id, CreatedAt: c.S.nowMs(), Exceptions: []store.ProgramException{}}
 		var before any
 		if !create {
@@ -193,7 +193,7 @@ func (c *Ctx) programDelete() error {
 		return err
 	}
 	id := c.R.PathValue("id")
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		p, err := q.Program(c.Context(), id)
 		if err != nil {
 			return err
@@ -261,7 +261,7 @@ func (c *Ctx) programExceptionWrite() error {
 		}
 	}
 	var out *store.Program
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		p, err := q.Program(c.Context(), id)
 		if err != nil {
 			return err
