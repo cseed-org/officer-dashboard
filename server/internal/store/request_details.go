@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 )
 
-// RequestDetails batches the five lookups used for job DTOs. Each query is restricted
-// to the selected jobs' requests; unrelated purchase/attachment history stays in SQLite.
+// RequestDetails batches the five lookups used for request and job DTOs. Each query is
+// restricted to the selected requests; unrelated purchase/attachment history stays in SQLite.
 type RequestDetails struct {
 	Requests    map[string]*Request
 	Approvals   map[string][]Approval

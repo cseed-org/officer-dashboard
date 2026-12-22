@@ -8,7 +8,6 @@ import (
 )
 
 func TestCommitmentHistoryInterleaved(t *testing.T) {
-	s := &Server{}
 	cutoff := time.Date(2026, 9, 30, 23, 59, 59, 0, time.UTC)
 	id, other := "req", "other"
 	approved, closed, job := `{"status":"approved"}`, `{"status":"closed"}`, `{"requestId":"req"}`
@@ -26,7 +25,7 @@ func TestCommitmentHistoryInterleaved(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &store.Request{ID: id, Status: "approved", CreatedAt: 1}
-			if got := s.committedAt(r, commitmentHistory(tc.history)[id], "", "2026-09-30", cutoff); got != tc.want {
+			if got := committedAt(r, commitmentHistory(tc.history)[id], "", "2026-09-30", cutoff); got != tc.want {
 				t.Fatal(got)
 			}
 		})
@@ -40,7 +39,6 @@ func BenchmarkCommitmentHistory(b *testing.B) {
 		before := `{"status":"approved"}`
 		history = append(history, store.AuditEntry{EntityType: "purchase_request", EntityID: &id, BeforeJSON: &before})
 	}
-	s := &Server{}
 	cutoff := time.Now()
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -48,7 +46,7 @@ func BenchmarkCommitmentHistory(b *testing.B) {
 		grouped := commitmentHistory(history)
 		for n := 0; n < 300; n++ {
 			id := fmt.Sprintf("req-%d", n)
-			s.committedAt(&store.Request{ID: id, Status: "fulfilled"}, grouped[id], "", "2026-09-30", cutoff)
+			committedAt(&store.Request{ID: id, Status: "fulfilled"}, grouped[id], "", "2026-09-30", cutoff)
 		}
 	}
 }

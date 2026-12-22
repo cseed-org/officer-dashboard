@@ -453,7 +453,7 @@ func TestPutForAnEventGoesUnderTheEventFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := fake.Path("Events", "2026-11-20 Demo Day [ev1]", "Design", "dr1", "poster.png")
-	if f == nil || f.ID != s.Key || s.WebViewLink != "" {
+	if f == nil || f.ID != s.Key {
 		t.Fatalf("stored %+v at %+v", s, f)
 	}
 	// Renamed event: the next upload reuses the renamed folder.

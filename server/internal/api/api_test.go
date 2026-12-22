@@ -702,12 +702,13 @@ func TestAdminSurfaceBudgetsLookupsAuditAndNotifications(t *testing.T) {
 		t.Errorf("budget lines %d", len(budgets.list("lines")))
 	}
 	expectStatus(t, "officer replaces budgets", e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "lines": []any{}}, e.officer()), 403)
-	expectStatus(t, "overlapping lines", e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "lines": []any{
+	version := budgets.str("version")
+	expectStatus(t, "overlapping lines", e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "version": version, "lines": []any{
 		map[string]any{"accountId": "acct-5100", "fundId": nil, "amountCents": 100},
 		map[string]any{"accountId": "acct-5100", "fundId": "fund-general", "amountCents": 100},
 	}}, e.director()), 400)
-	expectStatus(t, "non-expense account", e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "lines": []any{map[string]any{"accountId": "acct-1000", "fundId": nil, "amountCents": 1}}}, e.director()), 400)
-	put := e.mustOK(e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "lines": []any{
+	expectStatus(t, "non-expense account", e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "version": version, "lines": []any{map[string]any{"accountId": "acct-1000", "fundId": nil, "amountCents": 1}}}, e.director()), 400)
+	put := e.mustOK(e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "version": version, "lines": []any{
 		map[string]any{"accountId": "acct-5100", "fundId": nil, "amountCents": 12345, "notes": "all funds"},
 	}}, e.director()))
 	if len(put.list("lines")) != 1 || put.num("lines", 0, "amountCents") != 12345 {

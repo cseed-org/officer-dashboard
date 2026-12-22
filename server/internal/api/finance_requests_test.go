@@ -15,12 +15,17 @@ import (
 	"officerdashboard/internal/files"
 )
 
+func (e *testEnv) budgetVersion(year int, who actor) string {
+	e.t.Helper()
+	return e.mustOK(e.get(fmt.Sprintf("/api/finance/budgets?fiscalYear=%d", year), who)).str("version")
+}
+
 // 05-finance-002: with a fund chosen, an all-funds line keeps its own figures, outside the
 // fund's totals, while the fund's spending still counts in full.
 func TestSummaryKeepsAllFundsBudgetsOutsideAFundsTotals(t *testing.T) {
 	e := newEnv(t)
 	d := e.director()
-	e.mustOK(e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "lines": []any{
+	e.mustOK(e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "version": e.budgetVersion(2027, d), "lines": []any{
 		map[string]any{"accountId": "acct-5100", "fundId": nil, "amountCents": 50_000},
 		map[string]any{"accountId": "acct-5200", "fundId": "fund-general", "amountCents": 7_000},
 	}}, d))
@@ -44,7 +49,7 @@ func TestSummaryKeepsAllFundsBudgetsOutsideAFundsTotals(t *testing.T) {
 	}
 }
 
-// 05-finance-012: a save made from an older copy of the year's budget is refused.
+// 05-finance-012: a save made from an older copy of the year's budget, or from none, is refused.
 func TestBudgetSaveRefusesAnOlderCopy(t *testing.T) {
 	e := newEnv(t)
 	a, b := e.director(), e.owner()
@@ -53,7 +58,7 @@ func TestBudgetSaveRefusesAnOlderCopy(t *testing.T) {
 			map[string]any{"accountId": "acct-5100", "fundId": nil, "amountCents": cents},
 		}}, who)
 	}
-	opened := e.mustOK(e.get("/api/finance/budgets?fiscalYear=2027", a)).str("version")
+	opened := e.budgetVersion(2027, a)
 	if opened == "" {
 		t.Error("no version to save from")
 	}
@@ -65,15 +70,38 @@ func TestBudgetSaveRefusesAnOlderCopy(t *testing.T) {
 	if late.Status != 409 || !strings.Contains(late.str("error", "message"), "budget changed") {
 		t.Errorf("late save → %d %s", late.Status, late.Raw)
 	}
+	unseen := map[string]any{"fiscalYear": 2027, "lines": []any{}}
+	blind := e.do("PUT", "/api/finance/budgets", unseen, a)
+	if blind.Status != 400 || !strings.Contains(blind.str("error", "message"), "send its version") {
+		t.Errorf("save without a version → %d %s", blind.Status, blind.Raw)
+	}
+	_, tokens := connectAgent(t, e, "user-director", "Budget agent")
+	agent := tokens.str("access_token")
+	if text, isErr := toolCall(e, agent, "set_budgets", map[string]any{"body": unseen}); !isErr || !strings.Contains(text, "send its version") {
+		t.Errorf("agent save without a version → %v %s", isErr, text)
+	}
+	stale := map[string]any{"fiscalYear": 2027, "version": opened, "lines": []any{}}
+	if text, isErr := toolCall(e, agent, "set_budgets", map[string]any{"body": stale}); !isErr || !strings.Contains(text, "budget changed") {
+		t.Errorf("agent save of an older copy → %v %s", isErr, text)
+	}
 	if got := e.scalar(`SELECT group_concat(amount_cents) FROM budgets WHERE fiscal_year = 2027`); got != "100" {
 		t.Errorf("stored lines %v, want the first save's", got)
 	}
 	// The answer to a save is the next copy to save from.
 	e.mustOK(save(b, first.str("version"), 300))
 	// An empty year has a version too.
-	empty := e.mustOK(e.get("/api/finance/budgets?fiscalYear=2030", a)).str("version")
+	empty := e.budgetVersion(2030, a)
 	if empty == "" || empty == opened {
 		t.Errorf("empty year's version %q", empty)
+	}
+	next := map[string]any{"fiscalYear": 2030, "lines": []any{map[string]any{"accountId": "acct-5100", "fundId": nil, "amountCents": 400}}}
+	expectStatus(t, "first budget of a year without a version", e.do("PUT", "/api/finance/budgets", next, a), 400)
+	if n := e.scalar(`SELECT count(*) FROM budgets WHERE fiscal_year = 2030`); n != int64(0) {
+		t.Errorf("%v lines stored without a version", n)
+	}
+	next["version"] = empty
+	if made := e.mustOK(e.do("PUT", "/api/finance/budgets", next, a)); len(made.list("lines")) != 1 || made.num("lines", 0, "amountCents") != 400 {
+		t.Errorf("first budget of a year: %s", made.Raw)
 	}
 }
 
@@ -160,7 +188,7 @@ func TestApprovalStoresNoInvalidJobPayload(t *testing.T) {
 func TestFinanceAuditBeforeImagesUseTheAPIsKeys(t *testing.T) {
 	e := newEnv(t)
 	d := e.director()
-	e.mustOK(e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "lines": []any{}}, d))
+	e.mustOK(e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "version": e.budgetVersion(2027, d), "lines": []any{}}, d))
 	if n := e.scalar(`SELECT json_array_length(before_json, '$.lines') FROM audit_log WHERE action = 'budget.replaced'`); n != int64(10) {
 		t.Errorf("before lines %v, want the 10 seeded ones", n)
 	}
