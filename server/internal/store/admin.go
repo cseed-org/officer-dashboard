@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 )
 
@@ -160,7 +161,7 @@ func (q *Queries) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error
 	}
 	query += " ORDER BY created_at DESC, id DESC"
 	if f.Limit > 0 {
-		query += " LIMIT " + itoa(f.Limit)
+		query += " LIMIT " + strconv.Itoa(f.Limit)
 	}
 	rows, err := q.q.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -195,9 +196,4 @@ func (q *Queries) AuditAfter(ctx context.Context, cutoff int64) ([]AuditEntry, e
 		out = append(out, a)
 	}
 	return out, rows.Err()
-}
-
-func itoa(n int) string {
-	b, _ := json.Marshal(n)
-	return string(b)
 }

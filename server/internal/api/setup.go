@@ -157,7 +157,6 @@ func (c *Ctx) setupStatus() error {
 	} else {
 		add("sealing-key", "Token sealing key", len(s.cfg.SealingKey) > 0, "Run scripts/setup host --yes on the host, then recreate the dashboard container. Until then the Google OAuth client can't be changed in Settings.")
 	}
-	c.W.Header().Set("Cache-Control", "no-store")
 	writeJSON(c.W, http.StatusOK, map[string]any{"integrations": entries, "steps": steps})
 	return nil
 }
