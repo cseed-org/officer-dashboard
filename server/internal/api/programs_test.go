@@ -66,6 +66,7 @@ func TestProgramTrackIsChecked(t *testing.T) {
 	if r.Status != 409 || !strings.Contains(r.str("error", "message"), "key") {
 		t.Errorf("duplicate key: %d %s", r.Status, r.Raw)
 	}
+	expectStatus(t, "200 accented letters", e.post("/api/program-tracks", with(track, "key", "long", "name", strings.Repeat("é", 200)), who), 200)
 	// A track stored before the checks still takes programs.
 	e.exec(`INSERT INTO program_tracks VALUES('old','A b',' ','zzz')`)
 	expectStatus(t, "program on an old track", e.post("/api/programs", with(weeklyProgram, "trackId", "old"), who), 200)

@@ -39,7 +39,7 @@ func (c *Ctx) programTrackCreate() error {
 		return err
 	}
 	v.ID, v.Key, v.Name = auth.UUID(), strings.TrimSpace(v.Key), strings.TrimSpace(v.Name)
-	if v.Name == "" || len(v.Name) > 200 {
+	if v.Name == "" || utf8.RuneCountInString(v.Name) > 200 {
 		return badRequest("Track name is required (at most 200 characters)")
 	}
 	if !trackKey.MatchString(v.Key) {

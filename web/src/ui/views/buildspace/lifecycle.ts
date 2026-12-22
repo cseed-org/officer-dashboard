@@ -43,7 +43,7 @@ export function lifecycleActions(
             label: "Archive project",
             data: "archive",
             run: () => {
-              if (!confirm(`Archive ${record.name}? Its ${builders === 1 ? "builder is" : `${builders} builders are`} archived too and lose portal access. Mentors stop seeing it. You can restore it later.`)) return;
+              if (!confirm(`Archive ${record.name}?${builders ? " Its builders are archived too and lose portal access." : ""} Mentors stop seeing it. You can restore it later.`)) return;
               void run(() => api("launchpadProjectArchive", { params: { id } }), `${record.name} archived.`);
             },
           },

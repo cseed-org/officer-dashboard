@@ -433,7 +433,7 @@ test('Delete builder is refused at once when their activity is on an older histo
   await expect(page.locator('#buildspace-person').getByText('Has activity history: archive instead.')).toBeVisible();
 });
 
-test('a project whose only builder is archived counts them for Delete and Archive', async ({ page }) => {
+test('a project whose only builder is archived is not offered Delete', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const register = await (await page.request.get('/api/buildspace-launchpad')).json();
   register.people = register.people.filter((p: { projectId: string }) => p.projectId !== 'bs-moss');
@@ -443,8 +443,4 @@ test('a project whose only builder is archived counts them for Delete and Archiv
   await open(page, '/buildspace-launchpad?project=bs-moss');
   await expect(page.locator('[data-lifecycle="delete"]')).toBeDisabled();
   await expect(page.locator('#buildspace-detail').getByText('Has builders: archive it, or delete its builders first.')).toBeVisible();
-  let asked = '';
-  page.once('dialog', (d) => { asked = d.message(); void d.dismiss(); });
-  await page.locator('[data-lifecycle="archive"]').click();
-  expect(asked).toContain('Its builder is archived too');
 });

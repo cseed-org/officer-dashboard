@@ -142,8 +142,8 @@ func TestLaunchpadInvitesEmailLinksAndAccounts(t *testing.T) {
 	}
 	accID := links.str("accounts", 0, "id")
 	resent := e.mustOK(e.post("/api/buildspace-launchpad/accounts/"+accID+"/resend", nil, director))
-	if resent.str("link", "url") == "" {
-		t.Fatal("resend returns a link")
+	if resent.str("link", "url") == "" || resent.at("emailConfigured") != true {
+		t.Fatalf("resend returns a link and says it is emailed: %s", resent.Raw)
 	}
 	if e.mustOK(e.get("/api/portal/invite?token="+token, anon)).at("valid") != false {
 		t.Fatal("resend must rotate the token")
