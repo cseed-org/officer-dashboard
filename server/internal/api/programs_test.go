@@ -1,6 +1,9 @@
 package api
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestProgramWeekdayMustBeSent(t *testing.T) {
 	e := newEnv(t)
@@ -11,4 +14,26 @@ func TestProgramWeekdayMustBeSent(t *testing.T) {
 	id := e.mustOK(e.post("/api/programs", with(p, "weekday", 0), who)).str("program", "id")
 	expectStatus(t, "null weekday on an edit", e.do("PATCH", "/api/programs/"+id, map[string]any{"weekday": nil}, who), 400)
 	e.mustOK(e.do("PATCH", "/api/programs/"+id, map[string]any{"name": "Renamed"}, who))
+}
+
+var weeklyProgram = map[string]any{"trackId": "buildspace", "name": "Weekly", "weekday": 0, "startTime": "10:00", "durationMin": 60, "startsOn": "2026-10-25", "endsOn": "2026-11-08"}
+
+func TestProgramExceptionLimits(t *testing.T) {
+	e := newEnv(t)
+	who := e.officer()
+	id := e.mustOK(e.post("/api/programs", weeklyProgram, who)).str("program", "id")
+	path := "/api/programs/" + id + "/exceptions"
+	move := map[string]any{"onDate": "2026-11-01", "kind": "move", "newStartsAt": "2026-11-02T23:00:00-08:00", "newEndsAt": "2026-11-03T01:00:00-08:00", "newLocation": "Hall"}
+	expectStatus(t, "long location", e.post(path, with(move, "newLocation", strings.Repeat("x", 501)), who), 400)
+	expectStatus(t, "over 24 hours", e.post(path, with(move, "newEndsAt", "2026-11-03T23:01:00-08:00"), who), 400)
+	expectStatus(t, "unknown field", e.post(path, with(move, "location", "Hall"), who), 400)
+	expectStatus(t, "overnight move", e.post(path, move, who), 200)
+	expectStatus(t, "skip", e.post(path, with(move, "kind", "skip"), who), 200)
+	if e.scalar(`SELECT count(*) FROM program_exceptions WHERE program_id=? AND kind='skip' AND new_starts_at IS NULL AND new_ends_at IS NULL AND new_location IS NULL`, id) != int64(1) {
+		t.Error("skip kept the fields of a move")
+	}
+	// A move stored before the limits does not block the program or its own undo.
+	e.exec(`UPDATE program_exceptions SET kind='move', new_starts_at='2026-11-02T10:00:00Z', new_ends_at='2026-11-05T10:00:00Z', new_location=? WHERE program_id=?`, strings.Repeat("x", 600), id)
+	expectStatus(t, "edit with an old move", e.do("PATCH", "/api/programs/"+id, map[string]any{"name": "Renamed"}, who), 200)
+	expectStatus(t, "undo an old move", e.do("DELETE", path+"?onDate=2026-11-01", nil, who), 200)
 }

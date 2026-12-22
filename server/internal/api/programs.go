@@ -1,9 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
@@ -201,8 +203,14 @@ func (c *Ctx) programExceptionWrite() error {
 	if deleting {
 		v.OnDate = c.R.URL.Query().Get("onDate")
 	} else {
-		if err := c.mergeOrgJSON(&v); err != nil {
+		raw, err := readBody(c, 1<<20)
+		if err != nil {
 			return err
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if !json.Valid(raw) || dec.Decode(&v) != nil {
+			return badRequest("Invalid or unknown field")
 		}
 		v.ProgramID = id
 	}
@@ -213,7 +221,9 @@ func (c *Ctx) programExceptionWrite() error {
 		if v.Kind != "skip" && v.Kind != "move" {
 			return badRequest("Exception kind must be skip or move")
 		}
-		if v.Kind == "move" {
+		if v.Kind == "skip" {
+			v.NewStartsAt, v.NewEndsAt, v.NewLocation = nil, nil, nil
+		} else {
 			if v.NewStartsAt == nil || v.NewEndsAt == nil || !orgInstant(*v.NewStartsAt) || !orgInstant(*v.NewEndsAt) {
 				return badRequest("Moved session needs start and end instants")
 			}
@@ -221,6 +231,12 @@ func (c *Ctx) programExceptionWrite() error {
 			b, _ := time.Parse(time.RFC3339Nano, *v.NewEndsAt)
 			if !b.After(a) {
 				return badRequest("End must follow start")
+			}
+			if b.Sub(a) > 24*time.Hour {
+				return badRequest("Moved session must be at most 24 hours")
+			}
+			if v.NewLocation != nil && utf8.RuneCountInString(*v.NewLocation) > 500 {
+				return badRequest("Location must be at most 500 characters")
 			}
 		}
 	}
