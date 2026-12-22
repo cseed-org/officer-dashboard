@@ -436,19 +436,3 @@ func isExample(examples *EnvFile, key, value string) bool {
 	v, ok := examples.Get(key)
 	return ok && v == value
 }
-
-// RenderFromTemplate reads an *.example file and sets values in it, keeping every
-// comment and example line it does not change.
-func RenderFromTemplate(templatePath string, values []KV) (*EnvFile, error) {
-	raw, err := os.ReadFile(templatePath)
-	if err != nil {
-		return nil, fmt.Errorf("template %s: %w", templatePath, Pathless(err))
-	}
-	f := ParseEnv(raw)
-	for _, kv := range values {
-		if err := f.Set(kv.Key, kv.Value); err != nil {
-			return nil, err
-		}
-	}
-	return f, nil
-}

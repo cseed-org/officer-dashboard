@@ -11,19 +11,10 @@ import (
 	"time"
 )
 
-// SecretSink stores one named secret on the host the moment it is known. The Cloudflare
-// apply engine calls it right after the API returns a secret it will never show again
-// (a tunnel token, a service token's client secret), before its next API call, so a
-// crash cannot lose the value (plan risk 5).
-//
-// The interface is deliberately one method. The Cloudflare apply engine declares its own
-// SecretSink (cfprovision.SecretSink: Store and Has); the setup command adapts HostSink
-// to it (server/internal/setup/apply_sink.go), so neither package imports the other.
-type SecretSink interface {
-	StoreSecret(name, value string) error
-}
-
-// HostSink is the SecretSink backed by the deploy directory at Root.
+// HostSink stores a named secret in the deploy directory at Root the moment it is known:
+// the Cloudflare apply engine hands over each secret the API shows once, before its next
+// API call, so a crash cannot lose it (plan risk 5). The setup command adapts it to the
+// engine's own SecretSink (apply_sink.go), so neither package imports the other.
 //
 //   - A name in Secrets goes to its documented file (for example "tunnel-token" to
 //     secrets/tunnel-token, owned by UID 65532), creating the secrets directories when

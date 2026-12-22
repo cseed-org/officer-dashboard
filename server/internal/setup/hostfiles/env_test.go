@@ -148,18 +148,13 @@ func TestByteOrderMarkIsNotPartOfTheFirstKey(t *testing.T) {
 	}
 }
 
-func TestUnsetCommentsTheLine(t *testing.T) {
-	f := ParseEnv([]byte("A=1\r\nB=2\r\n"))
-	f.Unset("A")
-	f.Unset("MISSING")
-	if got := string(f.Bytes()); got != "#A=1\r\nB=2\r\n" {
-		t.Fatalf("got %q", got)
-	}
+func TestSetUncommentsInPlace(t *testing.T) {
+	f := ParseEnv([]byte("#A=1\r\nB=2\r\n"))
 	if f.Has("A") {
-		t.Fatal("A still active")
+		t.Fatal("a commented key is active")
 	}
 	if err := f.Set("A", "1"); err != nil || string(f.Bytes()) != "A=1\r\nB=2\r\n" {
-		t.Fatalf("Set after Unset should uncomment in place: %q %v", f.Bytes(), err)
+		t.Fatalf("got %q %v", f.Bytes(), err)
 	}
 }
 

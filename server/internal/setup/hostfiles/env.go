@@ -243,15 +243,6 @@ func (f *EnvFile) Set(key, value string) error {
 	return nil
 }
 
-// Unset turns the key's active lines back into commented-out examples.
-func (f *EnvFile) Unset(key string) {
-	for i, l := range f.lines {
-		if k, _, ok := splitAssignment(l.text); ok && k == key {
-			f.lines[i].text = "#" + strings.TrimLeft(l.text, " \t")
-		}
-	}
-}
-
 // lineEnding is the ending of the file's first line, so appended lines match it.
 func (f *EnvFile) lineEnding() string {
 	for _, l := range f.lines {
