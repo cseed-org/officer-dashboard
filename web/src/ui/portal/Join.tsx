@@ -22,10 +22,7 @@ const JOIN_ERRORS: Record<string, string> = {
 };
 const LOGIN_ERRORS: Record<string, string> = {
   not_found: "That Discord account isn’t linked to Launchpad yet. Open the invite link from your email first.",
-  no_account: "That Discord account isn’t linked to Launchpad yet. Open the invite link from your email first.",
-  not_allowlisted: "That Discord account isn’t linked to Launchpad yet. Open the invite link from your email first.",
   disabled: "Your Launchpad account is disabled. Ask an officer if you think that’s a mistake.",
-  inactive: "Your Launchpad account is disabled. Ask an officer if you think that’s a mistake.",
   archived: "Your Launchpad access is paused because your builder record was archived. Ask an officer to restore it.",
   failed: "Sign-in failed. Try again in a minute.",
   state: "The sign-in took too long. Try again.",

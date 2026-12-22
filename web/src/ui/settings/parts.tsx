@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useState } from 'preact/hooks';
 import { Hn } from '../components/Hn';
 import { Icon } from '../components/Icon';
-import { copyText } from '../views/buildspace/launchpad';
+import { copyText } from '../../lib/clipboard';
 
 /** One setting: its name and a muted line on the left, its control on the right. */
 export function SettingRow({ title, sub, children, ...rest }: { title: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; [attr: `data-${string}`]: unknown }) {

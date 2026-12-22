@@ -18,6 +18,7 @@ import {
   signInUsesText,
 } from '../../lib/accessEmail';
 import { AccessChip, AccessSyncAttentionLine } from './AccessSyncPanel';
+import { copyText } from '../../lib/clipboard';
 import type { Hue } from '../../lib/colors';
 import { can, type CurrentUser } from '../../lib/session';
 import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
@@ -143,15 +144,6 @@ function SignInAttentionList({ items, onOpen }: { items: SignInIssue[]; onOpen: 
   );
 }
 
-async function copy(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 // ─────────────────────────── confirm ───────────────────────────
 
 interface Confirm {
@@ -232,7 +224,7 @@ function InviteLink({ link }: { link: string }) {
   return (
     <div class="invite-link" data-invite-link>
       <code>{link}</code>
-      <button type="button" class="btn" onClick={async () => setCopied(await copy(link))}>
+      <button type="button" class="btn" onClick={async () => setCopied(await copyText(link))}>
         Copy link
       </button>
       {copied === true && <span class="invite-copied">Link copied ✓</span>}
@@ -791,7 +783,7 @@ function InvitesSection({
       const r = await api('inviteCreate', { body: { name: i.name, discordId: i.discordId, method } });
       if (method === 'link') {
         setFreshLink({ id: i.id, link: r.link });
-        const ok = await copy(r.link);
+        const ok = await copyText(r.link);
         setNote(ok ? `New link for ${i.name} copied ✓. Earlier links for this invite stopped working.` : `New link for ${i.name} is below. Earlier links stopped working.`);
       } else setNote(r.dm.status === 'sent' ? `DM sent ✓ to ${i.name}, ${fmtDateTime(r.dm.sentAt)}.` : `${r.dm.message ?? 'Discord couldn’t deliver the invite.'} Use Copy link instead.`);
       onChanged();

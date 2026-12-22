@@ -131,6 +131,14 @@ func TestOfficerWritesRecheckTheAccountAtCommit(t *testing.T) {
 	if request == "" || design == "" || meeting == "" {
 		t.Fatalf("request %q, design %q, meeting %q", request, design, meeting)
 	}
+	program := e.mustOK(e.post("/api/programs", weeklyProgram, e.officer())).str("program", "id")
+	if program == "" {
+		t.Fatal("no program id")
+	}
+	const register = "/api/buildspace-launchpad"
+	project := map[string]any{"name": "Late", "description": "", "track": "Software", "stage": "Building", "links": []string{}, "mentorIds": []string{}}
+	builder := map[string]any{"name": "Late", "projectId": "bs-moss", "joinedOn": "2026-10-05"}
+	entry := map[string]any{"projectId": "bs-moss", "kind": "absence", "date": "2026-10-30", "body": "Late", "status": "on-track"}
 	cover := formBody{files: []formFile{{"file", "c.png", "image/png", "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 64)}}}
 	guests := formBody{fields: map[string]string{"kind": "luma_guests", "eventId": id}, files: []formFile{{"file", "guests.csv", "text/csv", "Name,Email\nAnn,ann@example.org\n"}}}
 	for _, c := range []struct {
@@ -159,6 +167,19 @@ func TestOfficerWritesRecheckTheAccountAtCommit(t *testing.T) {
 		{"PATCH", "/api/orgcal/events/" + meeting, map[string]any{"title": "Late"}},
 		{"POST", "/api/orgcal/events/" + meeting + "/rsvp", map[string]any{"status": "accepted"}},
 		{"DELETE", "/api/orgcal/events/" + meeting, nil},
+		{"PUT", register + "/projects/bs-moss", project},
+		{"PUT", register + "/people/late", builder},
+		{"POST", register + "/activity", entry},
+		{"POST", register + "/activity/bs-a2/resolve", nil},
+		{"POST", register + "/people/bs-person-01/archive", nil},
+		{"POST", register + "/people/bs-person-01/restore", nil},
+		{"POST", register + "/projects/bs-moss/archive", nil},
+		{"POST", register + "/projects/bs-moss/restore", nil},
+		{"POST", "/api/programs", weeklyProgram},
+		{"PATCH", "/api/programs/" + program, map[string]any{"name": "Late"}},
+		{"POST", "/api/programs/" + program + "/exceptions", map[string]any{"onDate": "2026-11-01", "kind": "skip"}},
+		{"DELETE", "/api/programs/" + program + "/exceptions?onDate=2026-11-01", nil},
+		{"DELETE", "/api/programs/" + program, nil},
 	} {
 		e.exec(`UPDATE users SET active = 1 WHERE id = 'user-priya'`)
 		officer := e.officer()
