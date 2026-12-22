@@ -7,9 +7,6 @@ import (
 	"strings"
 )
 
-// CreateURL is where an officer starts a new Luma event by hand (there is no Luma API).
-const CreateURL = "https://lu.ma/create"
-
 // ErrEventURL explains what a pasted Luma link must look like.
 var ErrEventURL = errors.New("Use the HTTPS link to a Luma event page, like https://lu.ma/your-event")
 
@@ -29,10 +26,10 @@ var (
 	}
 )
 
-// CanonicalHost is the host every stored Luma link uses: lu.ma, www.lu.ma, luma.com and
+// canonicalHost is the host every stored Luma link uses: lu.ma, www.lu.ma, luma.com and
 // www.luma.com serve the same event pages, so one spelling keeps the one-event-per-page
 // check honest.
-const CanonicalHost = "lu.ma"
+const canonicalHost = "lu.ma"
 
 // NormalizeEventURL checks that s is an HTTPS lu.ma or luma.com event page and returns it
 // on the canonical host without query, fragment or trailing slash. It accepts /<slug> and
@@ -54,5 +51,5 @@ func NormalizeEventURL(s string) (string, error) {
 	default:
 		return "", ErrEventURL
 	}
-	return "https://" + CanonicalHost + "/" + strings.Join(parts, "/"), nil
+	return "https://" + canonicalHost + "/" + strings.Join(parts, "/"), nil
 }
