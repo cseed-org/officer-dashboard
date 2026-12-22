@@ -62,15 +62,11 @@ test('cohort switcher drives the register and keeps the URL', async ({ page }, i
   expect(errors).toEqual([]);
 });
 
-test('officers cannot manage cohorts', async ({ page }) => {
+test('officers without Manage Launchpad see cohorts, invites and mentors without the controls', async ({ page }) => {
   await devLogin(page, 'officer');
   await open(page);
   await expect(page.locator('[data-cohort-select]')).toBeVisible();
   await expect(page.locator('[data-new-cohort]')).toHaveCount(0);
-});
-
-test('officers without Manage Launchpad see invites and mentors without the controls', async ({ page }) => {
-  await devLogin(page, 'officer');
   await open(page, '/buildspace-launchpad?tab=invites');
   await expect(page.locator('[data-invites-table] tr[data-status="invited"]').first()).toBeVisible();
   await expect(page.locator('[data-invite-builders], [data-invites-table] [aria-haspopup="menu"]')).toHaveCount(0);
@@ -106,12 +102,17 @@ test('invite dialog previews pasted rows before sending', async ({ page }, info)
   }
   // Send as links so nothing depends on SMTP; the result lists one copyable link per invite.
   await page.getByLabel('Just give me the links to share').check();
-  await page.locator('[data-invite-send]').click();
-  await expect(page.locator('[data-invite-result]')).toBeVisible();
-  await expect(page.locator('[data-invite-links] li')).toHaveCount(2);
-  await page.keyboard.press('Escape');
-  await expect(page.locator('[data-invites-table] tr[data-status="invited"]').first()).toBeVisible();
-  await expect(page.locator('[data-copy-link]').first()).toBeVisible();
+  try {
+    await page.locator('[data-invite-send]').click();
+    await expect(page.locator('[data-invite-result]')).toBeVisible();
+    await expect(page.locator('[data-invite-links] li')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-invites-table] tr[data-status="invited"]').first()).toBeVisible();
+    await expect(page.locator('[data-copy-link]').first()).toBeVisible();
+  } finally {
+    const { accounts } = await (await page.request.get('/api/buildspace-launchpad')).json();
+    for (const a of accounts) if (a.email.includes(run)) await page.request.delete(`/api/buildspace-launchpad/accounts/${a.id}`);
+  }
   expect(errors).toEqual([]);
 });
 
