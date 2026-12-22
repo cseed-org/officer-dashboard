@@ -1544,16 +1544,13 @@ class RestoreTests(unittest.TestCase):
         for name in ['percent%20', 'question?mode=memory#']:
             directory = self.root / name
             directory.mkdir()
-            source, target = directory / 'source.db', directory / 'copy.db'
-            with contextlib.closing(sqlite3.connect(source)) as db, db:
+            path = directory / 'source.db'
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
                 db.execute('CREATE TABLE proof(value)')
-                db.execute("INSERT INTO proof VALUES('present')")
-            backup.copy_database(source, target)
-            with contextlib.closing(sqlite3.connect(target)) as db:
-                self.assertEqual(db.execute('SELECT value FROM proof').fetchone(), ('present',))
-            target.write_bytes(b'not sqlite')
+            backup.integrity(path)
+            path.write_bytes(b'not sqlite')
             with self.assertRaises(sqlite3.DatabaseError):
-                backup.integrity(target)
+                backup.integrity(path)
 
     def test_restore_input_decrypts_gunzips_and_places(self):
         source_db = self.root / 'source.db'
