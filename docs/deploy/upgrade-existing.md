@@ -582,7 +582,7 @@ the update files could not be removed needs only step 6. Check health first; sto
    | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
    | `phase` is `rolling-back` | The update failed and the restore may not have finished. Run the rollback in step 4, then use the previous image, even if `prod-image.env` pins the candidate |
    | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate. Its backup service may not have been started yet: step 5 does |
-   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have been live, with changes saved in it. Decide by the list below: either **do not restore** and keep the candidate, or Run the rollback in step 4 and use the previous image |
+   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have been live, with changes saved in it. Decide by the list below: either **do not restore** and keep the candidate, or run the rollback in step 4 and use the previous image |
    | `phase` is `started` | The candidate never opened the live database. **Do not restore.** Use the previous image |
 
    For `candidate-started` with the previous image pinned, take the first that holds:
@@ -609,6 +609,8 @@ the update files could not be removed needs only step 6. Check health first; sto
      - tables named `luma_…`, `cloudflare_…`, `org_cal_…`, `access_sync_…`, `…_mirror` or
        `calendar_…` (but `calendar_widget_settings` is what people save), and `audit_log` rows
        whose three `actor_…` columns are all `None`;
+     - `members_generation` and `drive_export_state`, and rows of the `…_google_account` tables
+       that differ only in `sealed_access` and `expires_at`;
      - rows missing from `dashboard.db` whose `expires_at` has passed.
 
      An `audit_log` row with an actor, or a new or changed row in `sessions` or

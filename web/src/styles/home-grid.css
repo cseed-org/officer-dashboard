@@ -74,7 +74,6 @@ a.tile:hover {border-color: var(--control);}
 .tile-title {flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
 /* Empty states inside a tile sit on the tile, without their own (dashed) frame. */
 .tile .state {border: 0; padding: 8px 0; background: none;}
-.tile .table-wrap {border-radius: 8px;}
 /* Narrow tiles: a long status wraps under the title instead of squeezing it. */
 .tile .list-row {flex-wrap: wrap; row-gap: 4px;}
 .tile .list-main {flex: 1 1 10em;}

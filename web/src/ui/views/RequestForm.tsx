@@ -3,15 +3,15 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { LookupsResponse } from '../../lib/contracts';
 import {
   ATTACHMENT_MAX_BYTES,
-  ATTACHMENT_MIME_TYPES,
   FUNCTIONAL_CLASSES,
   type FunctionalClass,
   type PurchaseType,
 } from '../../core/constants';
-import { api, fieldErrors as apiFieldErrors, isStorageUnavailable, loadContracts } from '../../lib/api/client';
+import { api, fieldErrors as apiFieldErrors, loadContracts } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
 import { Fold, Folds } from '../components/Fold';
+import { FileInput, PickedFiles, uploadFiles, useFilePicks } from '../components/forms';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
 import { errorMessage, ErrorState, Loading, Notice } from '../components/states';
@@ -126,8 +126,8 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
     justification: '',
   });
   const [f, setF] = useState(initial);
-  const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { files, setFiles, addFiles } = useFilePicks('Up to 10 files per request', setErrors);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const saving = useRef(false);
@@ -146,23 +146,6 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
     if (!Number.isInteger(q) || q < 1 || u === null || Number.isNaN(u) || Number.isNaN(t)) return null;
     return q * u + t;
   }, [f.quantity, f.unitCost, f.taxShip]);
-
-  const addFiles = (list: FileList | null) => {
-    if (!list) return;
-    const next = [...files];
-    const problems: string[] = [];
-    for (const file of Array.from(list)) {
-      if (!(ATTACHMENT_MIME_TYPES as readonly string[]).includes(file.type)) problems.push(`${file.name}: use PDF, PNG, JPEG, HEIC or WebP`);
-      else if (file.size > ATTACHMENT_MAX_BYTES) problems.push(`${file.name} is ${bytes(file.size)}; the limit is ${bytes(ATTACHMENT_MAX_BYTES)}`);
-      else if (next.length >= 10) problems.push('Up to 10 files per request');
-      else if (!next.some((x) => x.name === file.name && x.size === file.size)) next.push(file);
-    }
-    setFiles(next);
-    setErrors((e) => {
-      const { files: _drop, ...rest } = e;
-      return problems.length ? { ...rest, files: problems.join('. ') + '.' } : rest;
-    });
-  };
 
   // After a refused save the first field with a mistake takes the focus (its section opens).
   const [refused, setRefused] = useState(0);
@@ -200,25 +183,8 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
       }
       setErrors({});
       const { request } = await api('requestCreate', { body: parsed.data });
-      let failed = 0;
-      let storageOff = false;
-      for (const [i, file] of files.entries()) {
-        setBusy(`Uploading ${i + 1} of ${files.length}…`);
-        const form = new FormData();
-        form.set('kind', f.type === 'reimbursement' ? 'receipt' : 'quote');
-        form.set('file', file);
-        try {
-          await api('requestAttach', { params: { id: request.id }, body: form });
-        } catch (err) {
-          failed++;
-          if (isStorageUnavailable(err)) {
-            storageOff = true;
-            failed = files.length - i; // the rest would fail the same way
-            break;
-          }
-        }
-      }
-      if (alive.current) onCreated(request.id, { created: submit ? 'submitted' : 'draft', uploadFailed: failed, storageOff });
+      const { uploadFailed, storageOff } = await uploadFiles(files, f.type === 'reimbursement' ? 'receipt' : 'quote', setBusy, (body) => api('requestAttach', { params: { id: request.id }, body }));
+      if (alive.current) onCreated(request.id, { created: submit ? 'submitted' : 'draft', uploadFailed, storageOff });
     } catch (err) {
       const fe = apiFieldErrors(err);
       const friendly = Object.fromEntries(Object.keys(fe).map((k) => [k, FRIENDLY[k] ?? fe[k]!]));
@@ -325,26 +291,10 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
             hint={`PDF or photo, up to ${bytes(ATTACHMENT_MAX_BYTES)} each. ${f.type === 'reimbursement' ? 'Reimbursements are paid once a receipt is attached.' : 'You can add the receipt once the request is approved.'}`}
           >
             <FileDrop onFiles={addFiles}>
-              <input type="file" multiple accept={ATTACHMENT_MIME_TYPES.join(',')} {...describe('rq-files', errors.files, true)} onChange={(e) => {
-                addFiles(e.currentTarget.files);
-                e.currentTarget.value = '';
-              }} />
+              <FileInput {...describe('rq-files', errors.files, true)} onFiles={addFiles} />
             </FileDrop>
           </Field>
-          {files.length > 0 && (
-            <ul class="fin-files" aria-label="Files to upload">
-              {files.map((file, i) => (
-                <li key={`${file.name}-${file.size}`}>
-                  <Icon name="file" size={14} />
-                  <span class="file-name">{file.name}</span>
-                  <span class="file-meta">{bytes(file.size)}</span>
-                  <button type="button" class="linkish linkish--danger" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${file.name}`}>
-                    Remove
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <PickedFiles class="fin-files" icon files={files} setFiles={setFiles} />
           <Folds>
             <Fold id="fold-more" title="More details" summary={[event?.name ?? 'No event', cap(FUNCTIONAL_LABEL[f.functionalClass]), f.itemUrl.trim() && 'link added'].filter(Boolean).join(', ')} openOn={foldedErrors}>
               <Field id="rq-url" label="Item link" error={errors.itemUrl}>

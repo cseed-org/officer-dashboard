@@ -4,14 +4,11 @@
  */
 
 export const ROLES = ['leadership', 'director', 'officer'] as const;
-export type Role = (typeof ROLES)[number];
 
 export const ACCOUNT_TYPES = ['asset', 'liability', 'net_asset', 'revenue', 'expense'] as const;
-export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
 /** Form 990 parts an account can map to: VIII revenue, IX functional expenses, X balance sheet. */
 export const FORM990_PARTS = ['VIII', 'IX', 'X'] as const;
-export type Form990Part = (typeof FORM990_PARTS)[number];
 
 export const FUND_KINDS = ['general', 'grant', 'sponsor', 'other'] as const;
 export type FundKind = (typeof FUND_KINDS)[number];
@@ -43,7 +40,6 @@ export type PurchaseStatus = (typeof PURCHASE_STATUSES)[number];
 export const APPROVAL_DECISIONS = ['approved', 'denied'] as const;
 
 export const ATTACHMENT_KINDS = ['receipt', 'invoice', 'quote', 'other'] as const;
-export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 
 export const STORAGE_BACKENDS = ['drive', 'local'] as const;
 
@@ -51,14 +47,12 @@ export const STORAGE_BACKENDS = ['drive', 'local'] as const;
 export const FULFILLMENT_JOB_STATUSES = ['queued', 'claimed', 'held', 'done', 'failed', 'cancelled'] as const;
 
 export const FISCAL_PERIOD_STATUSES = ['open', 'closed', 'locked'] as const;
-export type FiscalPeriodStatus = (typeof FISCAL_PERIOD_STATUSES)[number];
 
 /** Scopes a director can grant to a service token (agents / scrapers). */
 export const SERVICE_TOKEN_SCOPES = ['ingest:luma', 'ingest:buildspace', 'agent:jobs', 'calendar:read', 'calendar:write'] as const;
 export type ServiceTokenScope = (typeof SERVICE_TOKEN_SCOPES)[number];
 
 export const CSV_IMPORT_KINDS = ['luma_guests', 'reflections'] as const;
-export type CsvImportKind = (typeof CSV_IMPORT_KINDS)[number];
 
 export const FINANCE_REPORTS = [
   'trial-balance',
