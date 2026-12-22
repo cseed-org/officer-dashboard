@@ -1,66 +1,8 @@
-import type { EventListItem, PurchaseRequestListItem } from '../../lib/contracts';
-import { fmtDate, fmtShort, fmtWeekday, formatCents, pct, TYPE_LABEL } from '../../lib/format';
+import type { PurchaseRequestListItem } from '../../lib/contracts';
+import { fmtShort, formatCents, TYPE_LABEL } from '../../lib/format';
 import { href } from '../../lib/routes';
-import type { Hue } from '../../lib/colors';
-import { type Column, Meter } from '../components/kit';
+import type { Column } from '../components/kit';
 import { Status } from './finance/pieces';
-
-const upcoming = (e: EventListItem, now: number) => new Date(e.startsAt).getTime() > now;
-
-export function RateCell({ rate, label, hue }: { rate: number | null; label: string; hue?: Hue }) {
-  return (
-    <span class="rate-cell">
-      <span class="num">{pct(rate)}</span>
-      <Meter value={rate} label={label} hue={hue} />
-    </span>
-  );
-}
-
-export function eventColumns(now = Date.now(), opts: { compact?: boolean } = {}): Column<EventListItem>[] {
-  return [
-    {
-      key: 'name',
-      label: 'event',
-      primary: true,
-      render: (e) => (
-        <>
-          <a class="cell-title" href={href.event(e.id)} data-event-link={e.id}>
-            {e.name}
-          </a>
-          <span class="cell-sub">
-            {fmtWeekday(e.startsAt)} {fmtDate(e.startsAt)}
-            {e.location ? ` · ${e.location}` : ''}
-            {upcoming(e, now) ? ' · upcoming' : ''}
-          </span>
-        </>
-      ),
-    },
-    ...(opts.compact ? [] : [{ key: 'host', label: 'host', hideOnPhone: true, render: (e: EventListItem) => e.host?.name ?? <span class="muted">—</span> }]),
-    { key: 'reg', label: 'registered', num: true, render: (e) => e.metrics.registered },
-    {
-      key: 'checkin',
-      label: 'checked in',
-      render: (e) => (upcoming(e, now) ? <span class="muted small">not yet</span> : <RateCell rate={e.metrics.checkInRate} label={`${e.name} check-in rate`} hue="teal" />),
-    },
-    {
-      key: 'refl',
-      label: 'reflected',
-      render: (e) =>
-        upcoming(e, now) ? (
-          <span class="muted small">not yet</span>
-        ) : (
-          <span>
-            <RateCell rate={e.metrics.reflectionRate} label={`${e.name} reflection rate`} hue="violet" />
-            {e.metrics.unmatchedReflections > 0 && (
-              <span class="flag" title="Reflections from emails that never checked in">
-                ⚠ {e.metrics.unmatchedReflections} unmatched
-              </span>
-            )}
-          </span>
-        ),
-    },
-  ];
-}
 
 /** An event's purchase requests: one compact row each. */
 export const requestColumns: Column<PurchaseRequestListItem>[] = [
