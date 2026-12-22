@@ -113,7 +113,7 @@ func (c *Ctx) membersList() error {
 	// Paging past the first page is how a bulk copy of the member list happens; leave a trace.
 	if f.Offset > 0 {
 		if err := c.S.db.Write(c.Context(), func(w *store.Queries) error {
-			return c.audit(c.Context(), w, "members.paged", "members", "", nil, map[string]any{"offset": f.Offset, "limit": f.Limit, "returned": len(items), "filters": auditFilters(f)})
+			return c.audit(c.Context(), w, "members.paged", "members", "", nil, map[string]any{"offset": f.Offset, "limit": f.Limit, "returned": len(items) + len(page), "filters": auditFilters(f)})
 		}); err != nil {
 			return err
 		}
