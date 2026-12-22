@@ -29,6 +29,9 @@ export async function openSettings(page: Page, id: string) {
   return settingsPanel(page, id);
 }
 
+/** Two frames: whatever the last press or answer led to has been drawn. */
+export const drawn = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
 /** Open a closed section of the open panel by its name. */
 export async function openSection(page: Page, name: string | RegExp) {
   const button = settingsDialog(page).locator('.fold-btn').filter({ has: page.locator('.fold-title', { hasText: name }) }).first();
