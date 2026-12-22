@@ -28,19 +28,9 @@ func (q *Queries) DesignBoard(ctx context.Context) ([]DesignRequest, error) {
 }
 
 func (q *Queries) DesignDeliveredTotal(ctx context.Context) (int, error) {
-	rows, err := q.query(ctx, `SELECT count(*) FROM design_requests WHERE stage='delivered'`)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		return 0, rows.Err()
-	}
 	var total int
-	if err := rows.Scan(&total); err != nil {
-		return 0, err
-	}
-	return total, rows.Err()
+	err := q.queryRow(ctx, `SELECT count(*) FROM design_requests WHERE stage='delivered'`).Scan(&total)
+	return total, err
 }
 
 func (q *Queries) DesignDeliveredPage(ctx context.Context, hasCursor bool, at int64, id string, limit int) ([]DesignRequest, int, error) {
