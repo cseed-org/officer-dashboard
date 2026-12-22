@@ -1,12 +1,16 @@
 import { expect, test } from '@playwright/test';
 import { front, openIntro, overlay, pressAnywhere } from './intro-helpers';
 
-/** The main thread's CPU time per frame, in ms: the nightly runners need 0.8 at most, and 3.3 with the CPU 4× slower. */
+/** The main thread's CPU time per frame, in ms: the nightly runners need 1.1 at most, and 3.7 with the CPU 4× slower. */
 const FRAME_WORK_MS = 1.5;
+/** The nightly runners' own pauses reach 77 ms and cost up to 12 of the 93 frames. */
+const LONGEST_FRAME_MS = 80;
+const FEWEST_FRAMES = 76;
 
 /**
  * V0.12 hello intro: light enough for 60 fps while it plays, also with the CPU four times slower (B-11, B-23).
- * It checks the page's own work, which a pause of the test machine or a missing graphics card doesn't change.
+ * It checks the page's own work, which a pause of the test machine or a missing graphics card doesn't change,
+ * and that no hitch or steady slowness (45 fps is 70 frames) shows beyond what the test machine adds.
  * Separate from onboarding-intro.spec.ts because Playwright's trace records the page as it runs and
  * costs frames itself; it can only be switched off for a whole file.
  */
@@ -80,7 +84,8 @@ for (const throttle of [1, 4] as const) {
     const { writeFile } = await import('node:fs/promises');
     await writeFile(info.outputPath('frame-times.json'), evidence);
     await info.attach('frame-times.json', { body: evidence, contentType: 'application/json' });
-    expect(dt.length).toBeGreaterThan(60);
+    expect(dt.length, 'frames drawn').toBeGreaterThanOrEqual(FEWEST_FRAMES);
+    expect(sorted.at(-1)!, `longest frame (ms); long ones at ${long.join(', ')}`).toBeLessThanOrEqual(LONGEST_FRAME_MS);
     expect(mainThread.LayoutCount, 'layouts: the press and the landing only').toBeLessThanOrEqual(6);
     expect(mainThread.RecalcStyleCount, 'style updates: one a frame').toBeLessThanOrEqual(dt.length + 2);
     expect((mainThread.TaskDuration! * 1000) / dt.length, 'main-thread work per frame (ms)').toBeLessThanOrEqual(FRAME_WORK_MS * throttle);
