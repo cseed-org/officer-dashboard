@@ -198,7 +198,7 @@ func TestOfficersDirectoryPhoneVisibilityAndSubteamEdits(t *testing.T) {
 		t.Error("birthday should be visible to officers")
 	}
 	dirView := e.mustOK(e.get("/api/officers", e.director()))
-	if !strings.Contains(string(dirView.Raw), `"phone":"+1206555`) || dirView.at("canManage") != true || dirView.at("canChangeRoles") != false {
+	if !strings.Contains(string(dirView.Raw), `"phone":"+1206555`) || dirView.at("canManage") != true {
 		t.Fatalf("director view %s", dirView.Raw)
 	}
 	detail := e.mustOK(e.get("/api/officers/user-priya", e.officer()))

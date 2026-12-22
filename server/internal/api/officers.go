@@ -156,7 +156,7 @@ func (c *Ctx) officersList() error {
 	if err != nil {
 		return err
 	}
-	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged, "canChangeRoles": false}
+	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged}
 	// Approve sign-in changes also exposes the short list in the browser of people who cannot be sent a
 	// sign-in code: anyone active with no sign-in email, or with a conflict to settle.
 	if c.has(auth.ApproveSignInChanges) && c.Agent == "" {
@@ -326,7 +326,6 @@ func (c *Ctx) officerUpdate() error {
 				return err
 			}
 		}
-		patch := store.ProfilePatch{}
 		// Until setup is finished the invite holds the teams (each setup save copies them back),
 		// so a director's change goes on the invite too or the next save would undo it.
 		if teamsSet {
@@ -341,8 +340,10 @@ func (c *Ctx) officerUpdate() error {
 				return err
 			}
 		}
-		if before.ProfileComplete {
-			patch.Title = optOf(title)
+		if before.ProfileComplete && title.Set {
+			if err := q.SetProfileTitle(ctx, before.ID, optOf(title)); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
 		}
 		if startTerm.Set {
 			// Only admins reach this handler; officers never edit their own start term.
@@ -356,9 +357,6 @@ func (c *Ctx) officerUpdate() error {
 			if err := q.SetStartTerm(ctx, before.ID, term); err != nil {
 				return err
 			}
-		}
-		if err := q.PatchProfile(ctx, before.ID, patch); err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
 		}
 		out, err = c.loadOfficer(ctx, q, before.ID, true)
 		if err != nil {

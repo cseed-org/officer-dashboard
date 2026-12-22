@@ -233,7 +233,7 @@ literal) against:
 | --- | --- | --- | --- | --- |
 | `event` | all officers | name, location, Luma id | name / `<date in the viewer's time zone> · <location>` | `/events?id=<id>` |
 | `request` | all officers; other officers' drafts only with `approve_purchases` | number, title, vendor | title / `<number> · <vendor> · <status>` | `/finance?id=<id>` |
-| `contact` | all officers | name, organization, role, email, topics | name / `<org> · <role> · <type>` | `/contacts?id=<id>` |
+| `contact` | all officers | name, organization, role, email, topics | name / `<org> · <role> · <type>` | `/contacts?person=<id>` |
 | `user` | `edit_officers` or `deactivate_accounts` | name, email, title | name / `<title> · <email>` | `/officers?person=<id>` |
 | `account` | `approve_purchases` only | code, name | `<code> <name>` / account type | `/finance?tab=reports&report=trial-balance` |
 
@@ -895,7 +895,7 @@ already hold (403 otherwise; in practice, teams with no permissions). `GET /api/
 
 **Officers directory.** GET `/api/officers` lists active officers (`edit_officers` also sees
 deactivated accounts) with their `subteams`, profile fields and onboarding state, plus
-`subteams`, `canManage` (`edit_officers`) and `canChangeRoles` (always false since 0.18.0).
+`subteams` and `canManage` (`edit_officers`).
 **Phone is only present for `edit_officers` viewers.** Birthday (month-day) is visible to every officer. PATCH
 `/api/officers/:id` (`edit_officers`) changes `subteamIds` (the whole list) and `title`; editing
 an owner requires an owner, and added teams must carry only permissions the caller holds.
@@ -1174,7 +1174,7 @@ was passed on: the row is the new person's from then on, under the new name.
 - `access` says where revoking Cloudflare Access stands: `removed`, `queued`, `held` (waits for
   approval on the Officers page), `by_hand`, `kept` (their account stays on), or `none` when
   there was none to revoke.
-- `GET /api/members?removed=yes` lists removed members, for `edit_officers` or `admin` only.
+- `GET /api/members?removed=yes` lists removed members, for `edit_officers` or `admin` only. There `officer` reads only the member record (`has_been_cseed_officer`), not who is an officer now.
   Connected agents never get it, or a removed member's copy.
 - After a Delete the audit log keeps who did what and when, with the member's ID and the IDs of
   the accounts turned off, but no snapshot. The schema allows blanking only for a member with a
@@ -1290,7 +1290,7 @@ Dates are normalized to UTC; the latest dated entry wins, with creation time the
  tie breakers. Backdated entries remain in the history. `lastOutreach` is null before outreach is logged.
 General contact edits never change the derived last outreach. Outreach is append-only.
 
-`GET /api/search` also returns `kind: "contact"` for all officers, linking to `/contacts?id=…`.
+`GET /api/search` also returns `kind: "contact"` for all officers, linking to `/contacts?person=…`.
 
 External Contacts lives at `/contacts`; `/speakers` permanently redirects to its Speakers tab, keeping the other query parameters. Existing `/api/contacts` endpoints remain unchanged. Migration 0011 initializes `has_spoken_for_us` from linked events whose start time is before migration time. Later event-link edits do not override this manually maintained field. Create/PATCH accepts optional `hasSpokenForUs`; omission on PATCH preserves the value, and changes appear in contact audit before/after records. Types remain `speaker`, `mentor`, and `both`; adding `other` is deferred because the existing database CHECK constraint requires a table rebuild.
 

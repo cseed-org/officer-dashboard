@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { LookupsResponse } from '../../../lib/contracts';
 import { Icon } from '../../components/Icon';
 import { Avatar } from '../../components/people';
@@ -55,7 +55,7 @@ export function OfficerPicker({
     .sort((a, b) => Number(b.id === lead) - Number(a.id === lead));
   const at = Math.min(active, Math.max(shown.length - 1, 0));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // However it closes (outside click, Tab, Escape), it reopens with an empty search.
     if (!open) {
       setQ('');

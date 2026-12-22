@@ -367,7 +367,7 @@ test('a hand edit of the group is a red item for Approve sign-in changes alone, 
 });
 
 /** An Officers page with no officers: enough for the page to render its directory. */
-const OFFICERS = { '/api/officers': { officers: [], subteams: [], canManage: true, canChangeRoles: true }, '/api/invites': { invites: [], dmConfigured: false, accessSync: true }, '/api/contacts': { items: [] } };
+const OFFICERS = { '/api/officers': { officers: [], subteams: [], canManage: true }, '/api/invites': { invites: [], dmConfigured: false, accessSync: true }, '/api/contacts': { items: [] } };
 
 test('Officers keeps no sync panel: one red line links to Sign-in list when the sync needs someone, and nothing otherwise', async ({ page }) => {
   await mockAdvanced(page, 'owner', { overrides: {

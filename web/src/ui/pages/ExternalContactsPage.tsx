@@ -207,7 +207,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   useEffect(() => {
     if (!adding && !editing && openId && contact?.id && !outreach) {
       requestAnimationFrame(() => {
-        if (document.activeElement?.closest('#contact') && document.activeElement?.getAttribute('data-person-action') === 'log-outreach') return;
+        if (document.activeElement?.closest('#contact')) return;
         document.getElementById('contact-title')?.focus();
       });
     }

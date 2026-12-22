@@ -4,53 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"officerdashboard/internal/accounting"
 	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestMembersRolesValidationAndAudit(t *testing.T) {
-	p := cloudflare.Person{ID: "p1", FirstName: "Ada", LastName: "Lovelace", JoinDate: "2026-01-01", HasBeenOfficer: 1}
-	calls := 0
-	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		var b struct {
-			SQL    string `json:"sql"`
-			Params []any  `json:"params"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&b)
-		if !strings.HasPrefix(b.SQL, "UPDATE People SET major=? WHERE person_id=? RETURNING *") && !strings.HasPrefix(b.SQL, "UPDATE People SET major=NULL WHERE person_id=? RETURNING *") {
-			t.Errorf("unexpected SQL %s", b.SQL)
-		}
-		for _, param := range b.Params {
-			if param == nil {
-				t.Error("D1 params must not contain JSON null")
-			}
-		}
-		if strings.Contains(b.SQL, "major=NULL") {
-			p.Major = nil
-		} else {
-			major := b.Params[0].(string)
-			p.Major = &major
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": []any{map[string]any{"success": true, "results": []any{p}}}})
-	}))
-	defer fake.Close()
-	e := newEnv(t, func(cfg *Config) {
-		client := cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
-		client.BaseURL = fake.URL
-		cfg.Cloudflare = &cfsync.Service{Client: client, DB: cfg.DB}
-	})
+	e := newEnv(t)
+	d1 := newFakeD1(t)
+	d1.exec(`INSERT INTO People(person_id,first_name,last_name,join_date,agreed_to_membership_agreement,has_been_cseed_officer) VALUES('p1','Ada','Lovelace','2026-01-01',1,1)`)
+	connectD1(t, e, d1)
+	synced := len(d1.seen)
 	ctx := context.Background()
-	if err := e.db.Write(ctx, func(q *store.Queries) error { return q.SaveMember(ctx, p) }); err != nil {
-		t.Fatal(err)
-	}
 	officer, director := e.officer(), e.director()
 	expectStatus(t, "anonymous", e.do("GET", "/api/members", nil, anon), 401)
 	expectStatus(t, "list", e.do("GET", "/api/members?q=ada&officer=yes", nil, officer), 200)
@@ -63,7 +33,7 @@ func TestMembersRolesValidationAndAudit(t *testing.T) {
 	for _, b := range []map[string]any{{"major": "CS"}, {"auditNote": "why", "uw_email": "a@example.com"}, {"auditNote": "why", "cs_email": "a@uw.example"}, {"auditNote": "why", "join_date": "2026-02-01"}, {"auditNote": "why", "has_been_cseed_officer": 0}} {
 		expectStatus(t, "validation", e.do("PATCH", "/api/members/p1", b, director), 400)
 	}
-	if calls != 0 {
+	if len(d1.seen) != synced {
 		t.Fatal("invalid/unauthorized writes reached D1")
 	}
 	expectStatus(t, "director write", e.do("PATCH", "/api/members/p1", map[string]any{"major": "CS", "auditNote": "Correct major"}, director), 200)
@@ -88,7 +58,10 @@ func TestMembersRolesValidationAndAudit(t *testing.T) {
 	if err != nil || cleared.Major != nil {
 		t.Fatal("nullable field not cleared")
 	}
-
+	set, null := "UPDATE People SET major=? WHERE person_id=? RETURNING *", "UPDATE People SET major=NULL WHERE person_id=? RETURNING *"
+	if got := d1.seen[synced:]; !slices.Equal(got, []string{set, set, null}) {
+		t.Errorf("sent to D1: %q", got)
+	}
 }
 func TestMembersNotConnectedAndCSV(t *testing.T) {
 	e := newEnv(t)
