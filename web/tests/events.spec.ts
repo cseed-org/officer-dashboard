@@ -33,6 +33,8 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   await devLogin(page, 'officer');
   await page.goto('/events');
   await settle(page);
+  // The line under the list names the time zone.
+  await expect(page.locator('#view-list .list-foot')).toHaveText(/^\d+ events · \d+ upcoming · Times in America\/Los_Angeles$/);
   const name = `E2E founder stories ${info.project.name} ${Date.now().toString(36)}`;
 
   await page.locator('[data-new-event]').click();
@@ -398,13 +400,6 @@ test.describe('events review screenshots', () => {
       }
     });
   }
-});
-
-test('events: the line under the list names the time zone', async ({ page }) => {
-  await devLogin(page, 'officer');
-  await page.goto('/events');
-  await settle(page);
-  await expect(page.locator('#view-list .list-foot')).toHaveText(/^\d+ events · \d+ upcoming · Times in America\/Los_Angeles$/);
 });
 
 test('events: between a phone and a desktop the list keeps every status whole', async ({ page }, info) => {
