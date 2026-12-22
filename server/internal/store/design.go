@@ -85,21 +85,15 @@ func (q *Queries) DeleteDesignRequest(ctx context.Context, id string) error {
 	return q.Exec(ctx, `DELETE FROM design_requests WHERE id=?`, id)
 }
 
-// DesignCounts returns comment and file counts per request.
-func (q *Queries) DesignCounts(ctx context.Context, selected ...[]string) (comments, files map[string]int, err error) {
+// DesignCounts returns the comment and file counts of these requests.
+func (q *Queries) DesignCounts(ctx context.Context, ids []string) (comments, files map[string]int, err error) {
 	comments, files = map[string]int{}, map[string]int{}
-	where := ""
-	var args []any
-	if len(selected) > 0 {
-		if len(selected[0]) == 0 {
-			return comments, files, nil
-		}
-		where = ` WHERE request_id IN (SELECT value FROM json_each(?))`
-		args = []any{jsonList(selected[0])}
+	if len(ids) == 0 {
+		return comments, files, nil
 	}
-	queryArgs := append(append([]any{}, args...), args...)
-	rows, err := q.query(ctx, `SELECT request_id,count(*),0 FROM design_request_comments`+where+` GROUP BY request_id
- UNION ALL SELECT request_id,count(*),1 FROM design_request_files`+where+` GROUP BY request_id`, queryArgs...)
+	list := jsonList(ids)
+	rows, err := q.query(ctx, `SELECT request_id,count(*),0 FROM design_request_comments WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id
+ UNION ALL SELECT request_id,count(*),1 FROM design_request_files WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id`, list, list)
 	if err != nil {
 		return nil, nil, err
 	}
