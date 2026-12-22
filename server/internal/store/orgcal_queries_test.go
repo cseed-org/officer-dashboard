@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -102,6 +103,22 @@ func TestProgramReadsOnlyThatProgram(t *testing.T) {
 		t.Error(p, err, len(rec.statements), "queries")
 	}
 	if _, err := q.Program(ctx, "none"); !errors.Is(err, ErrNotFound) {
+		t.Error(err)
+	}
+}
+
+func TestOfficerCalendarReadsOnlyThatOfficer(t *testing.T) {
+	x := newTDB(t)
+	ctx := context.Background()
+	rec := &recordingQ{Q: x.db}
+	q := On(rec)
+	if c, err := q.OfficerCalendar(ctx, "u1"); err != nil || c.UserID != "u1" || len(rec.statements) != 1 {
+		t.Fatal(c, err, len(rec.statements), "queries")
+	}
+	if plan := explain(t, x.db, rec.statements[0], rec.arguments[0]...); strings.Contains(plan, "SCAN u") {
+		t.Error("reads every officer:", plan)
+	}
+	if _, err := q.OfficerCalendar(ctx, "none"); !errors.Is(err, ErrNotFound) {
 		t.Error(err)
 	}
 }
