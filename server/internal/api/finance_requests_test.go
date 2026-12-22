@@ -390,3 +390,31 @@ func TestLateReceiptsLinkToTheSettlementEntry(t *testing.T) {
 		t.Errorf("after a late receipt and quote: %v receipts and %v quotes linked, want 22 and 0", receipts, quotes)
 	}
 }
+
+// 05-finance-021: a draft you can't open answers as a missing request does, whatever you try.
+func TestADraftYouCannotOpenAnswersLikeAMissingRequest(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/requests", purchase, e.officer())).str("request", "id")
+	other, director := e.as("user-ava"), e.director()
+	file := formBody{files: []formFile{{"file", "r.pdf", "application/pdf", "%PDF-1.4\nTest"}}}
+	for _, c := range []struct {
+		method, path string
+		body         any
+		director     int // may read the draft, but only add files to it
+	}{
+		{"GET", "", nil, 200},
+		{"PATCH", "", map[string]any{"title": "x"}, 403},
+		{"DELETE", "", nil, 403},
+		{"POST", "/submit", nil, 403},
+		{"POST", "/attachments", file, 200},
+	} {
+		what := c.method + " " + c.path
+		hidden, missing := e.do(c.method, "/api/requests/"+id+c.path, c.body, other), e.do(c.method, "/api/requests/nope"+c.path, c.body, other)
+		if hidden.Status != 404 || string(hidden.Raw) != string(missing.Raw) {
+			t.Errorf("%s: %d %s, want the 404 of a missing request: %s", what, hidden.Status, hidden.Raw, missing.Raw)
+		}
+		expectStatus(t, what+" as an approver", e.do(c.method, "/api/requests/"+id+c.path, c.body, director), c.director)
+	}
+	e.mustOK(e.post("/api/requests/"+id+"/submit", nil, e.officer()))
+	expectStatus(t, "another officer edits a submitted request", e.do("PATCH", "/api/requests/"+id, map[string]any{"title": "x"}, other), 403)
+}

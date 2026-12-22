@@ -28,7 +28,8 @@ so it doesn't rely on colour: amber for due within 7 days, red for due today or 
   unchanged date that has since passed may stay, so you can still edit a late draft's
   other fields.
 - **Who edits.** The existing request rule applies: only the requester, only while it's a
-  draft (403 for others, 409 after submission). Clearing the date (`null`) is allowed.
+  draft (404 for a draft you can't open, 403 for others' requests you can, 409 after submission).
+  Clearing the date (`null`) is allowed.
 - **Audited.** Changes are recorded in the `request.updated` audit entry's before/after
   snapshots, like every other request field.
 

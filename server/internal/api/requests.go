@@ -111,6 +111,16 @@ func (c *Ctx) requestsList() error {
 	return nil
 }
 
+// request reads the request in the path. Drafts are private to their requester and purchase
+// approvers; for anyone else one is as good as missing.
+func (c *Ctx) request(q *store.Queries) (*store.Request, error) {
+	r, err := q.RequestByID(c.Context(), c.R.PathValue("id"))
+	if err == nil && r.Status == "draft" && r.RequesterID != c.User.ID && !c.hasIn(q, auth.ApprovePurchases) {
+		return nil, store.ErrNotFound
+	}
+	return r, err
+}
+
 func (c *Ctx) requestDetail() error {
 	u, err := c.officer()
 	if err != nil {
@@ -118,14 +128,9 @@ func (c *Ctx) requestDetail() error {
 	}
 	ctx := c.Context()
 	q := c.S.db.Read()
-	r, err := q.RequestByID(ctx, c.R.PathValue("id"))
+	r, err := c.request(q)
 	if err != nil {
 		return err
-	}
-	// Drafts are private to their requester and directors; anyone else gets the same 404 as a
-	// missing request.
-	if r.Status == "draft" && r.RequesterID != u.ID && !c.has(auth.ApprovePurchases) {
-		return notFoundErr("Record not found")
 	}
 	cat, err := loadCatalog(ctx, q, true)
 	if err != nil {
@@ -297,7 +302,7 @@ func (c *Ctx) requestUpdate() error {
 	ctx := c.Context()
 	var detail RequestDetail
 	err = c.officerWrite(func(w *store.Queries) error {
-		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
+		r, err := c.request(w)
 		if err != nil {
 			return err
 		}
@@ -404,7 +409,7 @@ func (c *Ctx) requestDelete() error {
 	}
 	ctx := c.Context()
 	err = c.officerWrite(func(w *store.Queries) error {
-		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
+		r, err := c.request(w)
 		if err != nil {
 			return err
 		}
@@ -443,7 +448,7 @@ func (c *Ctx) requestAttach() error {
 	}
 	ctx := c.Context()
 	id := c.R.PathValue("id")
-	r, err := c.S.db.Read().RequestByID(ctx, id)
+	r, err := c.request(c.S.db.Read())
 	if err != nil {
 		return err
 	}
@@ -884,7 +889,7 @@ func (c *Ctx) lifecycle(action string) error {
 				return err
 			}
 		}
-		r, err := w.RequestByID(ctx, c.R.PathValue("id"))
+		r, err := c.request(w)
 		if err != nil {
 			return err
 		}
