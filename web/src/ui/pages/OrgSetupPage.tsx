@@ -312,13 +312,10 @@ export default function OrgSetupPage() {
   /** Leaves the wizard for good once setup is finished: the owner's own profile is next, or Home. */
   const leave = async () => {
     setBusy(true);
-    // Only an owner closes setup for everyone.
-    if (data?.user.isOwner) {
-      try {
-        await api('orgSetupProgressPut', { body: { step: 'done' } });
-      } catch {
-        /* The page still leaves: /org-setup would show this step once more, nothing else. */
-      }
+    try {
+      await api('orgSetupProgressPut', { body: { step: 'done' } });
+    } catch {
+      /* The page still leaves: /org-setup would show this step once more, nothing else. */
     }
     location.assign(data?.onboarding ? '/onboarding' : '/');
   };
@@ -505,9 +502,7 @@ export default function OrgSetupPage() {
             <Field
               id="org-signInEmail"
               label="Your school email"
-              hint={`This is the address you signed in with, and your sign-in email: you will receive a one-time code at this address each time you sign in. ${
-                user.isOwner ? 'As an owner you can change it, or sign in with a personal email instead, on your own record on the Officers page.' : 'An owner can change it later on the Officers page.'
-              }`}
+              hint="This is the address you signed in with, and your sign-in email: you will receive a one-time code at this address each time you sign in. As an owner you can change it, or sign in with a personal email instead, on your own record on the Officers page."
             >
               <input id="org-signInEmail" aria-describedby="org-signInEmail-hint" class="input" type="email" value={data.signIn.email} readOnly data-org-sign-in-email="verified" />
             </Field>
@@ -534,7 +529,7 @@ export default function OrgSetupPage() {
     );
   if (key === 'teams') body = <TeamsPanel me={user} ruled keepLast={false} onChange={(list) => { setTeams(list); if (list.length) setStepError(null); }} />;
   if (key === 'connections')
-    body = user.isOwner ? (
+    body = (
       <>
         <StepSection title="Connections">
           <ConnectionsPanel />
@@ -543,12 +538,6 @@ export default function OrgSetupPage() {
           <OwnerInstall part="managed" />
         </StepSection>
       </>
-    ) : (
-      <StepSection title="Connections">
-        <p class="onb-sec-note" data-org-connections-owner-only>
-          Only the owner of this dashboard can add or replace its Discord and Google keys. There is nothing to do on this step.
-        </p>
-      </StepSection>
     );
   if (key === 'review')
     body = (
@@ -579,32 +568,26 @@ export default function OrgSetupPage() {
             <p class="onb-sec-note">No teams yet. At least one is required.</p>
           )}
         </StepSection>
-        <StepSection title="Connections" action={editAction(2, 'connections') ?? (user.isOwner ? settingsLink('/settings#connections', 'Change in Settings') : null)} data-org-summary="connections">
-          {user.isOwner ? <ConnectionsSummary /> : <p class="onb-sec-note">Managed by the owner of this dashboard.</p>}
+        <StepSection title="Connections" action={editAction(2, 'connections') ?? settingsLink('/settings#connections', 'Change in Settings')} data-org-summary="connections">
+          <ConnectionsSummary />
         </StepSection>
-        {user.isOwner ? (
-          <StepSection
-            title="Install checklist"
-            note={
-              <>
-                This reports on the server installation. Nothing here has to be done before finishing. The same checklist, the Google accounts and the keys are also in{' '}
-                <a href="/settings#install-steps" data-org-setup-link>
-                  Settings
-                </a>
-                , which you can open at any time.
-              </>
-            }
-            data-org-install
-          >
-            <OwnerInstall part="steps" />
-          </StepSection>
-        ) : (
-          <StepSection title="Install checklist">
-            <p class="onb-sec-note">The install checklist (Google accounts, backups, server configuration) is in the owner’s Settings.</p>
-          </StepSection>
-        )}
+        <StepSection
+          title="Install checklist"
+          note={
+            <>
+              This reports on the server installation. Nothing here has to be done before finishing. The same checklist, the Google accounts and the keys are also in{' '}
+              <a href="/settings#install-steps" data-org-setup-link>
+                Settings
+              </a>
+              , which you can open at any time.
+            </>
+          }
+          data-org-install
+        >
+          <OwnerInstall part="steps" />
+        </StepSection>
         <div class="onb-sec" data-org-sign-in-sync>
-          <SignInListSetup isOwner={data.user.isOwner} />
+          <SignInListSetup isOwner />
         </div>
         {completed && data.onboarding && (
           <p class="notice notice--info" role="status" data-org-settings-later>
