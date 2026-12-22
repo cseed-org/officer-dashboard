@@ -403,6 +403,11 @@ func TestLumaWebhookRechecksPermission(t *testing.T) {
 			if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='luma.webhook_replacing'`); n != int64(1-wantHooks) {
 				t.Errorf("%v removals of the old webhook audited, want %d", n, 1-wantHooks)
 			}
+			// It can be registered again from here.
+			mock.After = nil
+			if r := e.mustOK(e.post(lumaSettingsPath+"/webhook", nil, e.owner())); r.at("settings", "webhookRegistered") != true || len(mock.Webhooks) != 1 {
+				t.Errorf("registering again: %s, webhooks at Luma: %v", r.Raw, mock.Webhooks)
+			}
 		})
 	}
 	e, mock, dir := lumaEnv(t, func(c *Config) { c.AppURL = "https://dash.example.org" })
@@ -438,6 +443,38 @@ func TestLumaWebhookRechecksPermission(t *testing.T) {
 	e.exec(`DROP TABLE audit_log`)
 	if r := e.post(lumaSettingsPath+"/webhook", nil, e.owner()); r.Status != 500 || strings.Contains(string(r.Raw), "audit_log") || len(mock.Webhooks) != 0 {
 		t.Errorf("webhook without its audit row: %d %s, webhooks at Luma: %v", r.Status, r.Raw, mock.Webhooks)
+	}
+}
+
+// Without a directory it can write to, the dashboard offers to save no key, and refuses to
+// change the key or the webhook before anything is deleted at Luma.
+func TestLumaKeepsAWorkingWebhookWhenKeysCannotBeSaved(t *testing.T) {
+	e, mock, dir := lumaEnv(t, func(c *Config) {
+		c.AppURL = "https://dash.example.org"
+		c.Connections.Host[managed.LumaAPIKey] = "secret-key-1"
+	})
+	e.mustOK(e.post(lumaSettingsPath+"/webhook", nil, e.owner()))
+	old := e.scalar(`SELECT webhook_id FROM luma_settings`).(string)
+	if err := os.Rename(dir, dir+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.mustOK(e.get(lumaSettingsPath, e.owner())); got.at("settings", "canSaveKey") != false {
+		t.Errorf("offers to save a key: %s", got.Raw)
+	}
+	for _, call := range []struct {
+		method, path string
+		body         any
+	}{
+		{"PUT", "/key", map[string]any{"apiKey": "secret-key-2"}},
+		{"DELETE", "/key", nil},
+		{"POST", "/webhook", nil},
+	} {
+		if r := e.do(call.method, lumaSettingsPath+call.path, call.body, e.owner()); r.Status != 409 || !strings.Contains(string(r.Raw), "Settings > Connections") {
+			t.Errorf("%s %s: %d %s", call.method, call.path, r.Status, r.Raw)
+		}
+	}
+	if len(mock.Webhooks) != 1 || mock.Webhooks[old] == nil || e.scalar(`SELECT webhook_id FROM luma_settings`) != old {
+		t.Errorf("the working webhook %s was replaced: %v", old, mock.Webhooks)
 	}
 }
 

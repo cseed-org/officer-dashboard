@@ -128,12 +128,12 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
       await expect(page.locator('[data-luma-plan-in-use]')).toContainText('In use: Luma Free');
       await expect(page.locator('[data-luma-plan-in-use]')).toContainText("Luma Plus isn't connected yet");
       await expect(page.locator('[data-luma-no-key]')).toContainText('Luma Plus is chosen but not connected, so events use Luma Free');
-      // The notice points to where the key can be added: here, or on the host.
+      // The notice points to where the key can be added: here, or in Connections.
       const here = 'Add the Plus API key below to switch.';
-      const host = 'Set LUMA_API_KEY_FILE on the host to switch to Luma Plus.';
+      const connections = 'An owner can see how to add the Plus API key in Settings > Connections.';
       const noKey = page.locator('[data-luma-no-key]');
-      await expect(noKey).toContainText(plusSettings.canSaveKey ? here : host);
-      await expect(noKey).not.toContainText(plusSettings.canSaveKey ? host : here);
+      await expect(noKey).toContainText(plusSettings.canSaveKey ? here : connections);
+      await expect(noKey).not.toContainText(plusSettings.canSaveKey ? connections : here);
       await page.route('**/api/settings/luma', async (route) => {
         if (route.request().method() !== 'GET') return route.continue();
         const res = await route.fetch();
@@ -142,8 +142,8 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
       });
       await page.reload();
       await settle(page);
-      await expect(noKey).toContainText(plusSettings.canSaveKey ? host : here);
-      await expect(noKey).not.toContainText(plusSettings.canSaveKey ? here : host);
+      await expect(noKey).toContainText(plusSettings.canSaveKey ? connections : here);
+      await expect(noKey).not.toContainText(plusSettings.canSaveKey ? here : connections);
       await page.unroute('**/api/settings/luma');
       await asPlus(page);
     }

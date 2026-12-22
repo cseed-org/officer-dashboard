@@ -8,16 +8,16 @@ import { overlay, pressAnywhere, shellLogo } from './intro-helpers';
  * plays the full V0.12 hello screen over Settings, lands on the real shell logo, and leaves the account
  * and its onboarding state exactly as they were.
  */
-test('Tour and intro has "Replay welcome intro" for every role', async ({ page }) => {
-  for (const role of ['officer', 'coordinator', 'owner'] as const) {
-    if (role === 'owner' && !ownerLoginAvailable) continue; // Requires local owner sign-in
+for (const role of ['officer', 'coordinator', 'owner'] as const) {
+  test(`Tour and intro has "Replay welcome intro" for the ${role}`, async ({ page }) => {
+    test.skip(role === 'owner' && !ownerLoginAvailable, 'owner dev login requires an unkeyed loopback server');
     await devLoginSkipTour(page, role);
     await page.goto('/settings#tour');
-    await expect(settingsPanel(page, 'tour'), role).toBeVisible();
-    await expect(page.locator('[data-replay-intro]'), role).toBeVisible();
-    await expect(page.locator('[data-replay-intro]'), role).toHaveAccessibleName('Replay welcome intro');
-  }
-});
+    await expect(settingsPanel(page, 'tour')).toBeVisible();
+    await expect(page.locator('[data-replay-intro]')).toBeVisible();
+    await expect(page.locator('[data-replay-intro]')).toHaveAccessibleName('Replay welcome intro');
+  });
+}
 
 test('the replay plays the full intro, lands on the shell logo and changes nothing', async ({ page }, info) => {
   await devLoginSkipTour(page, 'officer');
@@ -53,7 +53,8 @@ test('the replay plays the full intro, lands on the shell logo and changes nothi
     };
     requestAnimationFrame(tick);
   });
-  await page.waitForTimeout(400);
+  // The greeting has been recorded before the press.
+  await page.waitForFunction(() => (window as unknown as { __rows: unknown[] }).__rows.length > 1);
   await pressAnywhere(page, info);
   await expect(overlay(page)).toHaveAttribute('data-state', 'playing');
   await expect(overlay(page)).toHaveCount(0, { timeout: 15_000 });

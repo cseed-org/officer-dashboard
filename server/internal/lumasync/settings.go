@@ -45,7 +45,7 @@ func (s *Service) Settings(ctx context.Context, q *store.Queries) (Settings, err
 	} else if strings.TrimSpace(s.d.Host(managed.LumaAPIKey)) != "" {
 		out.KeySaved, out.KeyFromHost = true, true
 	}
-	out.CanSaveKey = s.d.Dir.Configured()
+	out.CanSaveKey = s.d.Dir.Writable() == nil
 	out.WebhookRegistered = webhook != nil
 	out.WebhookURL = strings.TrimRight(s.d.AppURL, "/") + HookPath
 	return out, nil

@@ -48,6 +48,14 @@ func Unauthorized(err error) bool {
 	return errors.As(err, &e) && (e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden)
 }
 
+// sameHost keeps the client on Luma's host: a redirect to any other is an error, with its status.
+func sameHost(req *http.Request, via []*http.Request) error {
+	if first := via[0].URL; req.URL.Host != first.Host || req.URL.Scheme != first.Scheme || len(via) >= 10 {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
 	base := c.Base
 	if base == "" {
@@ -76,7 +84,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	}
 	client := c.HTTP
 	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
+		client = &http.Client{Timeout: 20 * time.Second, CheckRedirect: sameHost}
 	}
 	res, err := client.Do(req)
 	if err != nil {

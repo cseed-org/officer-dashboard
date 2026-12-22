@@ -191,6 +191,7 @@ const SENTENCES: Record<string, Sentence> = {
   'luma.webhook_replacing': 'started to replace Luma’s webhook',
   'drive.google_connected': 'connected Google Drive',
   'drive.google_disconnected': 'disconnected Google Drive',
+  'drive.google_revoke_failed': 'could not confirm that Google removed the dashboard’s Drive access',
   'drive.root_set': 'chose the shared drive folder',
   'orgcal.google_connected': 'connected the club calendar’s Google account',
   'orgcal.google_disconnected': 'disconnected the club calendar’s Google account',

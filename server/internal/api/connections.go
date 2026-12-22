@@ -715,7 +715,7 @@ func (s *Server) testConnection(ctx context.Context, name string, values map[str
 			src.URL = cn.GoogleTokenURL
 		}
 		if _, _, err := src.Token(ctx); err != nil {
-			if strings.Contains(err.Error(), "Drive token failed") {
+			if errors.Is(err, files.ErrTokenRefused) {
 				return connTest{false, "Google rejected the service account key. Create a new key in the Google Cloud console."}
 			}
 			return connTest{false, "Google could not be reached to check the key."}
