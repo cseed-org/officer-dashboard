@@ -315,6 +315,7 @@ func RestoreCommand(sinkURL string) string {
 		"  BACKUP_ACCESS_CLIENT_SECRET_FILE=<dir>/access-client-secret \\\n" +
 		"  DB_PATH=./restore-lock.db scripts/restore-from-d1 --snapshot latest \\\n" +
 		"    --identity <your age key file> --output ./restored.db\n" +
+		"This proves that the snapshot is intact, not who made it: check the date and ID it prints, and who the owners in restored.db are, before you use it.\n" +
 		"Then set up the new host with docs/deploy/fresh-install.md and install restored.db as its step 6 says"
 }
 

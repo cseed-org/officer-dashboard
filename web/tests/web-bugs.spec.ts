@@ -239,6 +239,16 @@ test('M-078: design comment and upload mutations share the stage-action busy sta
   await expect(page.getByRole('button', { name: 'Approve this version', exact: true })).toBeDisabled(); await expect(page.locator('#dr-upload-file')).toBeDisabled(); hold.resolve();
   await expect(page.getByRole('button', { name: 'Approve this version', exact: true })).toBeEnabled();
 });
+test('reassigning delivered work asks for no delivery override', async ({ page }) => {
+  const d = clone(design), asked: string[] = [], calls: string[] = []; const [a, z] = [{ id: 'a', name: 'Ada', avatarUrl: null }, { id: 'z', name: 'Zoe', avatarUrl: null }];
+  d.designers = [a, z]; Object.assign(d.request, { stage: 'delivered', assignee: a }); Object.assign(d.request.permissions, { canEdit: false, canAssign: true, moveTo: ['in-review'] });
+  page.on('dialog', (x) => asked.push(x.message()));
+  await page.route('**/api/design-requests/' + d.request.id, (r) => json(r, d));
+  await page.route('**/api/design-requests/*/assign', (r) => { calls.push(r.request().postDataJSON().assigneeId); return json(r, { ...d, request: { ...d.request, assignee: z } }); });
+  await mount(page, 'DesignDetail', { id: d.request.id, me: { ...me, isOwner: true } });
+  await page.getByLabel('Designer', { exact: true }).selectOption('z'); await page.getByRole('button', { name: 'Update request', exact: true }).click();
+  await expect(page.getByText('Assigned to Zoe.')).toBeVisible(); expect(calls).toEqual(['z']); expect(asked).toEqual([]);
+});
 test('M-066: Search close and drawer unmount retain scroll locking for the remaining dialog', async ({ page }) => {
   await mount(page, 'Drawers'); await expect(page.locator('#first[open]')).toBeVisible(); await expect(page.locator('#second[open]')).toBeVisible();
   await page.keyboard.press('Control+k'); await expect(page.locator('.palette[open]')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('html')).toHaveClass(/has-modal/);

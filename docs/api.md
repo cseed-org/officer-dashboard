@@ -950,7 +950,8 @@ no permission adds event powers except changing a host and marking design not ne
   current member is named "A former officer", without a picture, title or teams, here and on the
   Design board; their id stays, so saving the event keeps them.
 - **Luma plan.** `noLuma: true` gives any event No Luma whatever the plan. On Luma Free a new
-  event needs `lumaUrl` otherwise (400 on `lumaUrl`). The detail's `luma` block is the plan,
+  event needs `lumaUrl` otherwise (400 on `lumaUrl`). On Luma Plus an event already on Luma
+  refuses another `lumaUrl` (400). The detail's `luma` block is the plan,
   the link and the last status read; `unavailable` means the latest read failed and the
   figures are the last good ones. `registered` is the guests holding a spot (approved,
   checked in or not), here and in the Plus guest counts. `guestsError` is set when the Plus
@@ -981,7 +982,6 @@ no permission adds event powers except changing a host and marking design not ne
   instead of creating a second event.
 - **Deactivated host.** Re-sending an event's current host is accepted even after that officer
   was deactivated, so others can still edit or cancel the event; picking an inactive host is 400.
-  Clearing the host (`hostUserId: null`) is a host change (host or `organization_settings` only).
 - **Cancelled events and design.** `DesignEventRef.status` carries the linked event's status; the
   board marks a cancelled event and its design deadline leaves the Home calendar. A card whose due
   date falls after a (moved) event shows "After the event"; the due date itself is not changed.

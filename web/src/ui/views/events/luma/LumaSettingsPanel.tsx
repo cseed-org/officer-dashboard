@@ -19,8 +19,8 @@ export const lumaPlanLabel = (plan: LumaPlan) => PLANS.find((p) => p.key === pla
 const lumaPlanWhy = (s: LumaSettings) =>
   s.planReason === 'default' ? 'No plan has been chosen yet.' : s.planReason === 'no_key' ? "Luma Plus isn't connected yet." : '';
 
-/** Settings > Luma (Manage connections): the plan, the Plus API key, Test and the webhook. */
-export function LumaSettingsPanel() {
+/** Settings > Luma (Manage connections): the plan, the Plus API key (an owner's to change), Test and the webhook. */
+export function LumaSettingsPanel({ isOwner }: { isOwner: boolean }) {
   const res = useApi('lumaSettingsGet');
   const [plan, setPlan] = useState<LumaPlan | null>(null);
   const [key, setKey] = useState('');
@@ -32,6 +32,7 @@ export function LumaSettingsPanel() {
   if (res.status === 'loading') return <Loading rows={4} label="Loading Luma settings" />;
   if (res.status === 'error') return <ErrorState error={res.error} onRetry={res.reload} />;
   if (!s) return null;
+  const canSaveKey = isOwner && s.canSaveKey;
 
   async function run(what: string, call: () => Promise<{ settings: LumaSettings } | { ok: boolean; message: string }>, done?: string) {
     setBusy(what);
@@ -77,7 +78,7 @@ export function LumaSettingsPanel() {
       {s.planReason === 'no_key' && (
         <p class="notice notice--attention" data-luma-no-key>
           Luma Plus is chosen but not connected, so events use Luma Free: paste each event's Luma link.{' '}
-          {s.canSaveKey ? 'Add the Plus API key below to switch.' : 'Set LUMA_API_KEY_FILE on the host to switch to Luma Plus.'}
+          {canSaveKey ? 'Add the Plus API key below to switch.' : s.canSaveKey ? 'An owner can add the Plus API key here.' : 'Set LUMA_API_KEY_FILE on the host to switch to Luma Plus.'}
         </p>
       )}
 
@@ -91,7 +92,7 @@ export function LumaSettingsPanel() {
             <button class="btn btn--small" type="button" disabled={busy !== null || !s.keySaved} onClick={() => void run('test', () => api('lumaTest', {}))} data-luma-test>
               {busy === 'test' ? 'Testing…' : 'Test'}
             </button>
-            {s.canSaveKey && s.keySaved && !s.keyFromHost && (
+            {canSaveKey && s.keySaved && !s.keyFromHost && (
               <button class="btn btn--small btn--danger" type="button" disabled={busy !== null} onClick={() => {
                 if (confirm('Remove the saved Luma key? It can’t be shown again: to use Luma Plus later, paste a key from Luma.')) void run('remove', () => api('lumaKeyDelete', {}), 'Key removed.');
               }}>
@@ -99,7 +100,7 @@ export function LumaSettingsPanel() {
               </button>
             )}
           </SettingRow>
-          {s.canSaveKey ? (
+          {canSaveKey ? (
             <form
               class="sadd"
               onSubmit={(ev) => {
@@ -120,7 +121,7 @@ export function LumaSettingsPanel() {
               </button>
             </form>
           ) : (
-            <p class="field-hint">This install cannot save keys here. Set LUMA_API_KEY_FILE on the host.</p>
+            <p class="field-hint">{s.canSaveKey ? 'Only an owner can change the key.' : 'This install cannot save keys here. Set LUMA_API_KEY_FILE on the host.'}</p>
           )}
           <SettingRow
             title="Webhook"

@@ -112,11 +112,6 @@ func (q *Queries) UpdateSubteam(ctx context.Context, id string, p SubteamPatch) 
 	return cur, nil
 }
 
-// RenameSubteam renames a team. See UpdateSubteam.
-func (q *Queries) RenameSubteam(ctx context.Context, id, name string) (*Subteam, error) {
-	return q.UpdateSubteam(ctx, id, SubteamPatch{Name: &name})
-}
-
 // SubteamUsage counts the people, invites, events and calendar invitees on a team.
 func (q *Queries) SubteamUsage(ctx context.Context, id string) (SubteamUse, error) {
 	var u SubteamUse

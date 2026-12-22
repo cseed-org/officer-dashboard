@@ -108,6 +108,12 @@ GET /api/org-setup/progress
 PUT /api/org-setup/progress
 POST /api/org-setup/complete
 GET /api/org-setup/sign-in-email
+GET /api/settings/luma
+PUT /api/settings/luma
+POST /api/settings/luma/test
+POST /api/settings/luma/webhook
+GET /api/settings/officer-calendars
+POST /api/settings/officer-calendars/missing/repair
 `},
 		{auth.ApproveSignInChanges, `
 GET /api/admin/access-sync
@@ -129,6 +135,8 @@ GET /api/settings/connections
 PUT /api/settings/connections/discord-bot
 DELETE /api/settings/connections/discord-bot
 POST /api/settings/connections/discord-bot/test
+PUT /api/settings/luma/key
+DELETE /api/settings/luma/key
 POST /api/admin/owners/missing
 DELETE /api/admin/owners/missing
 POST /api/admin/owners/transfer

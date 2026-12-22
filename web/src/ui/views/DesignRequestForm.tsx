@@ -9,6 +9,7 @@ import {
   DesignRequestCreateRequest,
   type DesignRequestDetail,
   type DesignRequestDraft,
+  type DesignRequestUpdateRequest,
   type DesignType,
   type LookupsResponse,
 } from '../../lib/contracts';
@@ -68,6 +69,13 @@ function toBody(f: FormState) {
     eventId: f.link && f.link !== PROGRAM ? f.link : null,
     program: f.link === PROGRAM && f.program.trim() ? f.program : null,
   };
+}
+
+/** What an edit changed. The event and the program are one choice here, so they go together. */
+function changes(from: FormState, body: DesignRequestCreateRequest): DesignRequestUpdateRequest {
+  const a = toBody(from);
+  const linked = a.eventId !== body.eventId || a.program !== body.program;
+  return Object.fromEntries(Object.entries(body).filter(([k, v]) => (k === 'eventId' || k === 'program' ? linked : v !== a[k as keyof typeof a])));
 }
 
 const readDraft = (userId: string): FormState | null => {
@@ -227,10 +235,12 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
       return showErrors(e);
     }
     if (f.link === PROGRAM && !f.program.trim()) return showErrors({ program: 'Name the program, or choose None.' });
+    // "Keep yours" after a colleague's save: the text goes even when it is back to what the form opened with.
+    const edit = changes({ ...clean, brief: briefLive?.lastSaved()?.text ?? clean.brief, references: refsLive?.lastSaved()?.text ?? clean.references }, parsed.data);
     setErrors({});
     setBusy(editing ? 'Saving…' : 'Sending…');
     try {
-      let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: parsed.data }) : await api('designRequestCreate', { body: parsed.data });
+      let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: edit }) : await api('designRequestCreate', { body: parsed.data });
       // Sent: a reload while the files upload must not bring the text back to be sent again.
       if (draftOf) writeDraft(draftOf, null);
       briefLive?.saved(request.brief);
