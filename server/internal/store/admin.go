@@ -60,20 +60,16 @@ func (q *Queries) TokenByID(ctx context.Context, id string) (*ServiceToken, erro
 
 // Tokens lists tokens in creation order.
 func (q *Queries) Tokens(ctx context.Context) ([]ServiceToken, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT `+tokenCols+` FROM service_tokens ORDER BY rowid`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []ServiceToken
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+tokenCols+` FROM service_tokens ORDER BY rowid`)).each(func(rows *sql.Rows) error {
 		t, err := scanToken(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out = append(out, *t)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // RevokeToken marks a token revoked (the row stays for the audit trail).
