@@ -244,7 +244,7 @@ test.describe('settings-panels', () => {
       await openSettings(page, 'sign-in-list');
       await shot(page, 'cloudflare');
       // Officers: the one red line that links here.
-      await page.route('**/api/officers', (r) => r.fulfill({ json: { officers: [], subteams: [], canManage: true, canChangeRoles: true } }));
+      await page.route('**/api/officers', (r) => r.fulfill({ json: { officers: [], subteams: [], canManage: true } }));
       await page.route('**/api/invites', (r) => r.fulfill({ json: { invites: [], dmConfigured: false, accessSync: true } }));
       await page.route('**/api/contacts*', (r) => r.fulfill({ json: { items: [] } }));
       await page.goto('/officers');

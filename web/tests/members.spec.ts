@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { devLogin, devLoginSkipTour, openFilters, useTheme, overflow, THEMES } from "./helpers";
+import { directory } from "./person-fixture";
 import { defaultWidgetLayout } from "../src/ui/widgets/catalog";
 
 const makeMember = (n: number) => ({
@@ -126,22 +127,7 @@ for (const theme of THEMES) {
     await devLogin(page, "coordinator");
     const member = makeMember(1);
     let writes = 0;
-    await page.route("**/api/members?*", (route) =>
-      route.fulfill({
-        json: {
-          officers: [],
-          officerRows: [],
-          items: [member],
-          total: 1,
-          limit: 50,
-          offset: 0,
-          connected: true,
-          lastSync: Date.now(),
-          syncError: "",
-          facets: { campus: ["Seattle"], grad_year: ["2028"] },
-        },
-      }),
-    );
+    await directory(page, [member]);
     await page.route("**/api/members/person-1", async (route) => {
       if (route.request().method() === "PATCH") {
         writes++;
@@ -256,9 +242,7 @@ for (const theme of THEMES) {
 test("Members: removing an email says which events stay with the member", async ({ page }) => {
   const member = { ...makeMember(1), first_name: "Ann", personal_email: "wrong@mail.example" as string | null };
   await devLogin(page, "coordinator");
-  await page.route("**/api/members?*", (route) =>
-    route.fulfill({ json: { officers: [], officerRows: [], items: [member], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } }),
-  );
+  await directory(page, [member]);
   await page.route("**/api/members/person-1", (route) => {
     if (route.request().method() !== "PATCH") return route.fulfill({ json: { member } });
     expect(route.request().postDataJSON().personal_email).toBeNull();
@@ -282,9 +266,7 @@ test("Members: removing an email says which events stay with the member", async 
 test("Members: a corrected email that another member has too is named", async ({ page }) => {
   const member = { ...makeMember(1), first_name: "Ann", personal_email: "old@mail.example" };
   await devLogin(page, "coordinator");
-  await page.route("**/api/members?*", (route) =>
-    route.fulfill({ json: { officers: [], officerRows: [], items: [member], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } }),
-  );
+  await directory(page, [member]);
   await page.route("**/api/members/person-1", (route) => {
     if (route.request().method() !== "PATCH") return route.fulfill({ json: { member } });
     member.personal_email = route.request().postDataJSON().personal_email;
@@ -305,23 +287,18 @@ test("Members: a corrected email that another member has too is named", async ({
 
 test("Members: sync problems keep their full notice, and nothing found offers Clear filters", async ({ page }, info) => {
   await devLogin(page, "officer");
-  let more: object = { lastSync: new Date("2026-12-09T14:00:00Z").getTime(), syncError: "D1 did not answer" };
-  await page.route("**/api/members?*", (route) => {
-    const q = new URL(route.request().url()).searchParams.get("q");
-    return route.fulfill({
-      json: { officers: [], officerRows: [], items: q ? [] : [makeMember(1)], total: q ? 0 : 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] }, ...more },
-    });
-  });
+  const sync = { connected: true, lastSync: new Date("2026-12-09T14:00:00Z").getTime() as number | null, syncError: "D1 did not answer" };
+  await directory(page, [makeMember(1)], sync);
   const notice = page.locator("[data-sync-notice]");
   await page.goto("/members");
   await expect(notice).toContainText("The latest sync failed. Showing the last successful mirror, from Dec 9");
-  more = { lastSync: Date.now() - 3 * 86_400_000 };
+  Object.assign(sync, { lastSync: Date.now() - 3 * 86_400_000, syncError: "" });
   await page.reload();
   await expect(notice).toContainText("It should run every day, so this list may be out of date.");
-  more = { connected: false, lastSync: null };
+  Object.assign(sync, { connected: false, lastSync: null });
   await page.reload();
   await expect(notice).toContainText("Not connected.");
-  more = {};
+  Object.assign(sync, { connected: true, lastSync: Date.now() });
   await page.reload();
   await expect(page.locator("tbody tr")).toHaveCount(1);
   await expect(notice).toHaveCount(0);
@@ -337,17 +314,13 @@ test("Members: sync problems keep their full notice, and nothing found offers Cl
 
 test("Members: a failed Sync now keeps its reason on screen", async ({ page }) => {
   await devLoginSkipTour(page, "coordinator");
-  let lists = 0;
-  await page.route("**/api/members?*", (route) => {
-    lists++;
-    return route.fulfill({ json: { officers: [], officerRows: [], items: [makeMember(1)], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } });
-  });
+  const lists = await directory(page, [makeMember(1)]);
   await page.route("**/api/cloudflare/sync", (route) => route.fulfill({ status: 409, json: { error: { code: "conflict", message: "A sync or member update is already running" } } }));
   await page.goto("/members");
   await expect(page.locator("tbody tr")).toHaveCount(1);
-  const before = lists;
+  const before = lists.length;
   await page.getByRole("button", { name: "Sync now" }).click();
-  await expect.poll(() => lists).toBeGreaterThan(before);
+  await expect.poll(() => lists.length).toBeGreaterThan(before);
   await expect(page.locator("[data-people-card='members']")).not.toHaveAttribute("aria-busy", "true");
   await expect(page.getByRole("alert")).toHaveText("A sync or member update is already running");
 });
@@ -355,12 +328,10 @@ test("Members: a failed Sync now keeps its reason on screen", async ({ page }) =
 test("Members: a person link shows why the list failed, and tries again", async ({ page }) => {
   await devLogin(page, "officer");
   let fail = true;
+  await directory(page, [makeMember(1)]);
   await page.route("**/api/members?*", (route) =>
-    fail
-      ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "The list failed." } } })
-      : route.fulfill({ json: { officers: [], officerRows: [], items: [makeMember(1)], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } }),
+    fail ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "The list failed." } } }) : route.fallback(),
   );
-  await page.route("**/api/members/person-1", (route) => route.fulfill({ json: { member: makeMember(1) } }));
   await page.goto("/members?person=person-1");
   const drawer = page.locator("#member-detail[open]");
   await expect(drawer.getByRole("alert")).toContainText("The list failed.");

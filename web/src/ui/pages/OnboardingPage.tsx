@@ -253,13 +253,16 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
     if (intro) wasIntro.current = true;
     else if (wasIntro.current) {
       wasIntro.current = false;
-      requestAnimationFrame(() => document.getElementById('step-title')?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => {
+        // Not from a field already in use: what is typed next would be lost.
+        if (!document.activeElement?.closest('[data-onb-profile]')) document.getElementById('step-title')?.focus({ preventScroll: true });
+      });
     }
   }, [intro]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (focusNext.current && !intro) {
       focusNext.current = false;
-      requestAnimationFrame(() => titleRef.current?.focus());
+      titleRef.current?.focus();
     }
   }, [step, intro]);
 

@@ -98,11 +98,6 @@ Check each of these, and don't release until it is settled:
 5. **Columns.** None of these tables has a generated column. The dashboard refuses Remove if the
    member has rows in one that does.
 
-The structure can be tried out before the release. Save the answer of the first query, as the D1 API
-gives it on one line, in `.pane/prompts/d1-structure.txt`, which git must ignore because this
-repository is public. Then `go test ./internal/api -run TestMemberRemoveOnTheRealStructure` removes,
-restores and deletes a made-up member in a local copy of it. Without the file that test is skipped.
-
 Then check that the real D1 API answers the two reads the dashboard makes before every removal.
 If it refuses either, Remove refuses everyone:
 
