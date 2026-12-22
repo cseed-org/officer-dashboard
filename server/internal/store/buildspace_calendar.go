@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"net/url"
@@ -18,7 +19,8 @@ func loadBuildspaceMentorCheckIns(ctx context.Context, q *Queries, window Calend
 	return loadBuildspaceCalendarActivity(ctx, q, window, "mentor", "Mentor check-in")
 }
 func loadBuildspaceCalendarActivity(ctx context.Context, q *Queries, window CalendarRange, kind, label string) ([]CalendarItem, error) {
-	rows, err := q.q.QueryContext(ctx, `WITH entries AS (
+	out := []CalendarItem{}
+	err := iter(q.q.QueryContext(ctx, `WITH entries AS (
  SELECT a.id,a.date,p.id project_id,p.name project_name,coalesce(b.name,'') person_name,p.cohort_id
  FROM buildspace_launchpad_activity a JOIN buildspace_launchpad_projects p ON p.id=a.project_id
  LEFT JOIN buildspace_launchpad_people b ON b.id=a.person_id JOIN buildspace_launchpad_cohorts c ON c.id=p.cohort_id
@@ -27,18 +29,12 @@ func loadBuildspaceCalendarActivity(ctx context.Context, q *Queries, window Cale
  SELECT e.*,t.n FROM entries e JOIN totals t USING(cohort_id,date) WHERE t.n<=20
  UNION ALL
  SELECT min(e.id),e.date,'','','',e.cohort_id,t.n FROM entries e JOIN totals t USING(cohort_id,date) WHERE t.n>20 GROUP BY e.cohort_id,e.date
- ORDER BY date,id`, kind, window.FirstDate, window.EndDate)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []CalendarItem{}
-	for rows.Next() {
+ ORDER BY date,id`, kind, window.FirstDate, window.EndDate)).each(func(rows *sql.Rows) error {
 		var v CalendarItem
 		var projectID, projectName, personName, cohortID string
 		var count int
 		if err := rows.Scan(&v.ID, &v.Date, &projectID, &projectName, &personName, &cohortID, &count); err != nil {
-			return nil, err
+			return err
 		}
 		v.ID = "buildspace-" + kind + "-" + v.ID
 		v.Type = kind
@@ -56,8 +52,9 @@ func loadBuildspaceCalendarActivity(ctx context.Context, q *Queries, window Cale
 			v.Detail = &detail
 		}
 		out = append(out, v)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // Weekly due items follow the configurable due-day rules (buildspace_schedule.go): one
@@ -77,40 +74,24 @@ func loadBuildspaceWeeklyDue(ctx context.Context, q *Queries, window CalendarRan
 		return out, nil
 	}
 	type builder struct{ id, name, project, joined, cohort string }
-	rows, err := q.q.QueryContext(ctx, `SELECT b.id,b.name,p.name,b.joined_on,p.cohort_id FROM buildspace_launchpad_people b
- JOIN buildspace_launchpad_projects p ON p.id=b.project_id JOIN buildspace_launchpad_cohorts c ON c.id=p.cohort_id
- WHERE p.stage<>'Shipped' AND p.archived_at IS NULL AND b.archived_at IS NULL AND c.status='active' ORDER BY b.id`)
-	if err != nil {
-		return nil, err
-	}
 	builders := []builder{}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT b.id,b.name,p.name,b.joined_on,p.cohort_id FROM buildspace_launchpad_people b
+ JOIN buildspace_launchpad_projects p ON p.id=b.project_id JOIN buildspace_launchpad_cohorts c ON c.id=p.cohort_id
+ WHERE p.stage<>'Shipped' AND p.archived_at IS NULL AND b.archived_at IS NULL AND c.status='active' ORDER BY b.id`)).each(func(rows *sql.Rows) error {
 		var v builder
-		if err := rows.Scan(&v.id, &v.name, &v.project, &v.joined, &v.cohort); err != nil {
-			rows.Close()
-			return nil, err
-		}
+		err := rows.Scan(&v.id, &v.name, &v.project, &v.joined, &v.cohort)
 		builders = append(builders, v)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows, err = q.q.QueryContext(ctx, `SELECT DISTINCT a.person_id,a.date FROM buildspace_launchpad_activity a JOIN buildspace_launchpad_people b ON b.id=a.person_id JOIN buildspace_launchpad_projects p ON p.id=b.project_id JOIN buildspace_launchpad_cohorts c ON c.id=p.cohort_id WHERE a.kind='weekly' AND a.date>=? AND a.date<=? AND b.archived_at IS NULL AND p.archived_at IS NULL AND p.stage<>'Shipped' AND c.status='active'`, weeks[0].Start, weeks[len(weeks)-1].Due)
-	if err != nil {
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	done := map[string]bool{}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT DISTINCT a.person_id,a.date FROM buildspace_launchpad_activity a JOIN buildspace_launchpad_people b ON b.id=a.person_id JOIN buildspace_launchpad_projects p ON p.id=b.project_id JOIN buildspace_launchpad_cohorts c ON c.id=p.cohort_id WHERE a.kind='weekly' AND a.date>=? AND a.date<=? AND b.archived_at IS NULL AND p.archived_at IS NULL AND p.stage<>'Shipped' AND c.status='active'`, weeks[0].Start, weeks[len(weeks)-1].Due)).each(func(rows *sql.Rows) error {
 		var person, date string
-		if err := rows.Scan(&person, &date); err != nil {
-			rows.Close()
-			return nil, err
-		}
+		err := rows.Scan(&person, &date)
 		done[person+"|"+BuildspaceWeekOf(rules, date).Due] = true
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	for _, w := range weeks {
