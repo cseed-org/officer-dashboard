@@ -532,6 +532,48 @@ test('a failed save tells no one; a peer takes the text only once the write succ
   }
 });
 
+test('Keep yours is asked once, also when that save fails and a colleague then saves another field', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  try {
+    for (const p of [a.page, b.page]) {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openContactEditor(p);
+      await expect(editorIn(openDialog(p), 'General notes')).toHaveAttribute('contenteditable', 'true');
+    }
+    const [aForm, bForm] = [openDialog(a.page), openDialog(b.page)];
+    const theySave = async () => {
+      const read = a.page.waitForResponse((r) => r.url().endsWith(`/api/contacts/${c.id}`) && r.request().method() === 'GET');
+      await bForm.getByRole('button', { name: 'Save contact' }).click();
+      await (await read).finished();
+    };
+    await editorIn(aForm, 'General notes').fill('Mine');
+    await editorIn(bForm, 'General notes').fill('Theirs');
+    await theySave();
+    await expect(aForm).toContainText('saved a newer version while you were editing');
+
+    const contactUrl = `**/api/contacts/${c.id}`;
+    await a.page.route(contactUrl, (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 503, json: { error: 'unavailable' } }) : r.fallback()));
+    await aForm.getByRole('button', { name: 'Save contact' }).click();
+    await aForm.getByRole('button', { name: 'Keep yours' }).click();
+    await expect(aForm.locator('.drawer-foot [role=alert]')).toBeVisible();
+    await a.page.unroute(contactUrl);
+
+    await bForm.getByLabel('Organization').fill('Another field');
+    await theySave();
+    await a.page.waitForTimeout(200); // no question shows nothing to wait for
+    await expect(aForm).not.toContainText('saved a newer version while you were editing');
+    await aForm.getByRole('button', { name: 'Save contact' }).click();
+    await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    expect((await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact).toMatchObject({ notes: 'Mine', org: 'Another field' });
+  } finally {
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
 test('create-only fields show who is typing, but saving one never asks or replaces the other', async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');
