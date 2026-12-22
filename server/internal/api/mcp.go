@@ -276,6 +276,10 @@ func (c *Ctx) mcpPostBody(g *store.OAuthGrant, u *store.User, smallBody bool) er
 		writeJSON(c.W, 400, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "Parse error"}})
 		return nil
 	}
+	if len(msgs) == 0 {
+		writeJSON(c.W, 400, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32600, "Empty batch"}})
+		return nil
+	}
 	if len(msgs) > mcpMaxBatch {
 		writeJSON(c.W, 400, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32600, fmt.Sprintf("Batch too large: at most %d messages", mcpMaxBatch)}})
 		return nil

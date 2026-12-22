@@ -566,6 +566,9 @@ func TestMCPTransportDetails(t *testing.T) {
 	if r := e.do("POST", "/mcp", "{nope", bearer(at)); r.Status != 400 || r.at("error", "code").(float64) != -32700 {
 		t.Fatalf("parse error: %d %s", r.Status, r.Raw)
 	}
+	if r := e.do("POST", "/mcp", "[]", bearer(at)); r.Status != 400 || r.at("error", "code") != float64(-32600) || r.at("id") != nil {
+		t.Fatalf("empty batch: %d %s", r.Status, r.Raw)
+	}
 	r := e.do("POST", "/mcp", []any{ping, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}, map[string]any{"jsonrpc": "2.0", "id": "s", "method": "ping"}}, bearer(at))
 	var batch []map[string]any
 	if err := json.Unmarshal(r.Raw, &batch); err != nil || len(batch) != 2 || batch[1]["id"] != "s" {

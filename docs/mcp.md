@@ -84,7 +84,7 @@ extend that deadline. Reconnect the agent to start a new connection.
   unregistered redirect URI gets an error page, never a redirect. One registration may list 1 to
   10 URIs, 2 KB in total.
 - **Transport.** Streamable HTTP, stateless: each POST carries a JSON-RPC message or batch
-  (at most 20 messages) and gets a JSON reply. An unsupported `MCP-Protocol-Version` header is
+  (1 to 20 messages) and gets a JSON reply. An unsupported `MCP-Protocol-Version` header is
   a 400. `/mcp/` works too. No SSE stream, no sessions (`GET /mcp` is 405). CORS is open on the
   bearer-only endpoints (no cookies are accepted there).
 - **Rate limits.** Each agent connection (one OAuth grant; a token refresh keeps it) may make
