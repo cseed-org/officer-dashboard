@@ -35,7 +35,7 @@ import { Icon } from '../components/Icon';
 import { DataTable, PageActions, type Column } from '../components/kit';
 import { Toolbar, ToolbarSearch, ToolbarSelect } from '../components/Toolbar';
 import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
-import { ErrorState, Loading } from '../components/states';
+import { ErrorState, errorMessage, Loading, Notice } from '../components/states';
 import { CalendarInvitesPanel } from './CalendarInvitesPanel';
 import { ProfileForm } from './ProfileForm';
 import { focusTeamPicker, sameTeamIds, teamNames, TeamPicker } from '../components/TeamPicker';
@@ -1304,7 +1304,6 @@ function OfficerDrawer({
             <section class="fields" data-access>
               <h3>Workspace access</h3>
               <div class="action-row">
-
                     <button
                       class={`btn${o.active ? ' btn--danger' : ''}`}
                       onClick={() =>
@@ -1566,7 +1565,11 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
   const supportList = useApi('contactsList', { query: { clubSupport: 'true' } });
-  const officers = list.status === 'ready' ? list.data.officers : [];
+  // A list that fails to load again stays as it was, since an open panel may hold something typed; not when access is refused.
+  const last = useRef(list.data);
+  const refused = list.error instanceof ApiCallError && [401, 403].includes(list.error.status);
+  if (list.data || refused) last.current = list.data;
+  const officers = last.current?.officers ?? [];
   const needle = q.trim().toLowerCase();
   const filtered = useMemo(
     () =>
@@ -1584,20 +1587,12 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
     (c) => c.name,
   );
 
-  if (list.status === 'loading') return <Loading rows={8} label="Loading officers" />;
-  if (list.status === 'error') return <ErrorState error={list.error} onRetry={list.reload} />;
-  if (teams.status === 'loading') return <Loading rows={3} label="Loading team permissions" />;
-  if (teams.status === 'error') return <ErrorState error={teams.error} onRetry={teams.reload} />;
+  const failed = list.status === 'error' ? list : teams.status === 'error' ? teams : null;
+  if (!last.current || !teams.data) return failed ? <ErrorState error={failed.error} onRetry={failed.reload} /> : <Loading rows={8} label="Loading officers" />;
   const { subteams } = teams.data;
-  const { canManage, signInAttention = [] } = list.data;
-  const signInIssues: SignInIssue[] = [...signInAttention];
-  if (canSync) {
-    for (const officer of officers) {
-      if (officer.active && officer.access?.state === 'removed_by_hand') {
-        signInIssues.push({ kind: 'removed', userId: officer.id, name: officer.name });
-      }
-    }
-  }
+  const { canManage, signInAttention = [] } = last.current;
+  const removed = canSync ? officers.filter((o) => o.active && o.access?.state === 'removed_by_hand') : [];
+  const signInIssues: SignInIssue[] = [...signInAttention, ...removed.map((o) => ({ kind: 'removed' as const, userId: o.id, name: o.name }))];
   const activeRows = sortOfficers(filtered.filter((o) => o.active), sort);
   const ex = sortOfficers(filtered.filter((o) => !o.active), sort);
   const active = officers.filter((o) => o.active).length;
@@ -1615,7 +1610,6 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
     if (canInvite) loadInvites();
     if (canSync) syncState.reload();
   };
-  const openInvite = () => setParams({ invite: 'new' });
   const clearFilters = () => {
     setQ('');
     setTeam('');
@@ -1649,11 +1643,17 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
     <div class="tidy tidy-people" data-officers>
       <PageActions>
         {canInvite && (
-          <button type="button" class="btn btn--primary" data-open-invite onClick={openInvite}>
+          <button type="button" class="btn btn--primary" data-open-invite onClick={() => setParams({ invite: 'new' })}>
             <Icon name="plus" size={16} /><span>Invite officer</span>
           </button>
         )}
       </PageActions>
+      {failed && (
+        <Notice tone="negative">
+          The officers could not be loaded again, so this page may be out of date: {errorMessage(failed.error)}{' '}
+          <button type="button" class="btn btn--small" onClick={refresh}>Try again</button>
+        </Notice>
+      )}
       {section === 'directory' && <SignInAttentionList items={signInIssues} onOpen={person.open} />}
       {canSync && section === 'directory' && <AccessSyncAttentionLine s={sync} />}
       {section === 'directory' && (

@@ -12,6 +12,8 @@ type Note = { tone: 'positive' | 'negative' | 'info'; text: string };
 /** `?drive=` after Google consent returns (server/internal/api/drive.go). */
 const RESULT: Record<string, Note> = {
   connected: { tone: 'positive', text: 'Google account connected. Choose the shared drive folder below if it isn’t set yet.' },
+  connected_kept: { tone: 'info', text: 'Google account connected. Google didn’t confirm that the account used before lost this dashboard’s access: remove it at myaccount.google.com/connections, signed in as that account.' },
+  connected_shared: { tone: 'info', text: 'Google account connected. The account used before keeps this dashboard’s access at Google: the club calendar uses it too, or that couldn’t be checked. Removing it at myaccount.google.com/connections, signed in as that account, could stop the club calendar.' },
   failed: { tone: 'negative', text: 'Google sign-in was cancelled or failed. Nothing changed; try Connect again.' },
   scope_required: { tone: 'negative', text: 'Google didn’t grant Drive access. Connect again and allow access to your Drive files.' },
   scope_required_kept: { tone: 'negative', text: 'Google didn’t grant Drive access, and didn’t confirm that this dashboard’s access was removed. Connect again and allow access to your Drive files, or remove it at myaccount.google.com/connections.' },

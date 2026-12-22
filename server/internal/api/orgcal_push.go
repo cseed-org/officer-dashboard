@@ -242,7 +242,7 @@ func (s *Server) orgSyncChannels(ctx context.Context, client orgcal.Client, toke
 	}
 }
 
-// orgStopChannels stops every channel at Google before the account is disconnected (a
+// orgStopChannels stops every channel at Google before the account is disconnected or replaced (a
 // channel can only be stopped with the account that opened it). Best effort.
 func (s *Server) orgStopChannels(ctx context.Context) {
 	chans, err := s.db.Read().OrgAllChannels(ctx)
@@ -262,7 +262,7 @@ func (s *Server) orgStopChannels(ctx context.Context) {
 	client := orgcal.Client{OAuth: g}
 	for _, ch := range chans {
 		if err := client.StopChannel(ctx, token, ch.ChannelID, ch.ResourceID); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-			s.log.Warn("google calendar push channel not stopped on disconnect; it expires by itself", "calendar", ch.CalendarRef)
+			s.log.Warn("google calendar push channel of the old account not stopped; it expires by itself", "calendar", ch.CalendarRef)
 		}
 	}
 }

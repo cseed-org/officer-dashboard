@@ -472,16 +472,6 @@ default Home layout (five stat tiles, My actions, Recent events, Budget vs actua
 Unknown IDs survive round trips for forward compatibility. Theme and density remain
 in localStorage. All preference writes are audit logged.
 
-Calendar email routes operate only on the signed-in user's collection. Up to five
-addresses are allowed; the sixth returns 409 with “You can save at most 5 calendar
-emails”. SQLite enforces the same limit on inserts and user reassignment. Addresses
-are trimmed, lowercased and unique per user. The first is active automatically;
-selecting another switches atomically, and deleting the active address selects the
-oldest remaining one. A partial unique index prevents multiple active addresses.
-Mutations audit the entire before/after collection. Calendar delivery mode is stored
-on `officer_profiles` as `ics` (default) or `google`; delivery and OAuth belong to the
-officers/onboarding feature.
-
 See "V0.3 officers" below for invites, profiles, onboarding and calendar delivery.
 
 Dashboard ownership: `CurrentUser` and `AdminUser` include `isOwner`, and `GET /api/me` also
@@ -853,7 +843,7 @@ an invite link must carry the invite's current token: a re-invite makes older li
 complete, every sign-in lands on `/onboarding`.
 
 **Setup gate.** Until onboarding is complete, the server answers every API call outside
-`/api/me` and `/api/me/*` (profile, prefs, calendar, calendar emails, onboarding),
+`/api/me` and `/api/me/*` (profile, prefs, calendar, onboarding),
 `GET /api/club/settings`, the welcome pictures (`GET /api/club/welcome-pictures` and each
 picture) and `/api/health` with **403 `onboarding_required`**. The web
 client sends the browser to `/onboarding` when it sees that code. Accounts with no invite

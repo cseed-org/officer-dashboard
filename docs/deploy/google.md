@@ -154,7 +154,8 @@ dashboard's access (best effort). Google removes it for every connection of that
 so it isn't asked while Drive uses the same account. Settings says when the access may remain:
 once Drive no longer uses the account, check
 [myaccount.google.com/connections](https://myaccount.google.com/connections). Reconnecting the same account
-reuses its four calendars; a different account gets new calendars. See [Organization calendar](../org-calendar.md)
+reuses its four calendars; a different account gets new calendars, and the dashboard's access to the old
+account is removed by the same rules. See [Organization calendar](../org-calendar.md)
 for sync semantics and [MCP agents](../mcp.md#connecting) for officer-agent access.
 Agents use `orgcal_list`, `orgcal_create`, `orgcal_update`, `orgcal_delete` and `programs_list`,
 acting as their officer. Guest email requires `sendInvites: true`. Service tokens can use

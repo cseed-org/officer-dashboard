@@ -144,6 +144,78 @@ func TestAGrantIsRevokedOnlyWhenNothingElseUsesTheAccount(t *testing.T) {
 	}
 }
 
+// Another account taking a connection over ends the old one's access at Google, unless the other
+// connection uses it. Sign-ins here are by org-sub.
+func TestAReplacedGoogleAccountLosesItsAccess(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		old, other string // the accounts connected before, for what is signed in to and for the other connection
+		setup      string
+		refuse     bool
+		revokes    int
+		says       string // the end of the return address
+	}{
+		"another account":               {old: "old-sub", other: "third-sub", revokes: 1, says: "=connected"},
+		"the other connection's":        {old: "old-sub", other: "org-sub", revokes: 1, says: "=connected"},
+		"the same account":              {old: "org-sub", other: "third-sub", says: "=connected"},
+		"old one still used":            {old: "old-sub", other: "old-sub", says: "=connected_shared"},
+		"Google refuses":                {old: "old-sub", other: "third-sub", refuse: true, revokes: 1, says: "=connected_kept"},
+		"old one disconnected":          {old: "old-sub", other: "third-sub", setup: `UPDATE org_google_account SET sealed_refresh=''; UPDATE drive_google_account SET sealed_refresh=''`, says: "=connected"},
+		"the new one can't be recorded": {old: "old-sub", other: "third-sub", setup: `CREATE TRIGGER no_audit BEFORE INSERT ON audit_log WHEN NEW.action LIKE '%google_connected' BEGIN SELECT RAISE(ABORT,'no'); END`},
+	} {
+		for _, does := range []string{"org", "drive"} {
+			t.Run(does+", "+name, func(t *testing.T) {
+				e, f := orgGoogleEnv(t)
+				f.refuseRevoke = c.refuse
+				org, drive := c.old, c.other
+				if does == "drive" {
+					org, drive = c.other, c.old
+				}
+				if err := e.db.Write(ctx, func(q *store.Queries) error {
+					sealed := e.srv.sealer().Seal(does + "-old-refresh")
+					return errors.Join(
+						q.ConnectDriveGoogle(ctx, store.DriveGoogleAccount{Subject: drive, Email: "x@example.org", SealedRefresh: sealed, SealedAccess: "x"}),
+						q.Exec(ctx, `UPDATE org_google_account SET subject=?,sealed_refresh=?`, org, sealed),
+						q.Exec(ctx, c.setup))
+				}); err != nil {
+					t.Fatal(err)
+				}
+				who := e.owner()
+				r := e.get("/api/settings/"+map[string]string{"drive": "drive", "org": "org-google"}[does]+"/connect", who)
+				u, _ := url.Parse(r.Header.Get("Location"))
+				who.cookies = (&http.Response{Header: r.Header}).Cookies()
+				r = e.get("/auth/"+does+"-google/callback?state="+url.QueryEscape(u.Query().Get("state"))+"&code=code", who)
+				e.srv.WaitBackground()
+				if says := r.Header.Get("Location"); (says == "") != (c.says == "") || !strings.HasSuffix(says, c.says) {
+					t.Errorf("returned to %q, want %q", says, c.says)
+				}
+				if n := f.revokes(); n != c.revokes || n > 0 && f.revokedToken != does+"-old-refresh" {
+					t.Errorf("%d revokes, want %d; the last of %q", n, c.revokes, f.revokedToken)
+				}
+				want := "org-sub"
+				if c.says == "" {
+					want = c.old
+				}
+				if got := e.scalar(`SELECT subject FROM ` + does + `_google_account`); got != want {
+					t.Errorf("connected as %v, want %s", got, want)
+				}
+			})
+		}
+	}
+}
+
+// Only the account being replaced can stop its live-update channels.
+func TestAReplacedCalendarAccountStopsItsChannels(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	f.watched = map[string]orgWatch{"chan": {}}
+	e.exec(`UPDATE org_google_account SET subject='old-sub'`)
+	e.exec(`INSERT INTO org_cal_channels(calendar_ref,channel_id,resource_id,token_hash,address,expires_at,created_at) VALUES('internal','chan','res','x','x',9999999999999,0)`)
+	reconnectOrg(t, e)
+	if !slices.Equal(f.stopped, []string{"chan"}) {
+		t.Errorf("stopped %v, want the old account's channel", f.stopped)
+	}
+}
+
 // Connecting the same account after a disconnect goes on with its calendars; another gets new ones.
 func TestOrgGoogleDisconnectThenConnectReusesTheCalendars(t *testing.T) {
 	e, f := orgGoogleEnv(t)

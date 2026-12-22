@@ -141,6 +141,7 @@ type orgFake struct {
 	revoked                  bool
 	refuseRevoke             bool
 	noScope                  bool // sign-ins grant only the email
+	revokedToken             string
 	gone                     bool
 	instances                []orgcal.Event
 	pauseWrite, enteredWrite chan struct{}
@@ -267,6 +268,7 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	_ = r.ParseForm()
 	var b map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&b)
 	f.requests = append(f.requests, orgRequest{r.Method, r.URL.Path, r.URL.RawQuery, b, r.Header.Get("If-Match")})
@@ -277,6 +279,7 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/revoke" {
+		f.revokedToken = r.PostForm.Get("token")
 		if f.refuseRevoke {
 			w.WriteHeader(503)
 		}
@@ -284,7 +287,7 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/token" {
 		claims := base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"org-sub","email":"org@example.org"}`))
-		scope := " https://www.googleapis.com/auth/calendar"
+		scope := " https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/drive"
 		if f.noScope {
 			scope = ""
 		}
