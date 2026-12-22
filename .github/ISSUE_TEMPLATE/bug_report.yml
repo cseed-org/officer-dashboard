@@ -12,16 +12,21 @@ body:
       label: Area
       options:
         - Home
+        - Buildspace + Launchpad
         - Events
-        - Officers
+        - Calendar
+        - Requests & Finance
+        - Design
+        - Analytics
+        - Board/Officers
         - Members
-        - Speakers & Mentors
-        - Design Requests
-        - Finance
-        - Admin
-        - Onboarding
+        - External Contacts
         - Settings
+        - Onboarding
         - Sign-in
+        - Launchpad portal
+        - AI agents
+        - Installation
         - Other
     validations:
       required: false

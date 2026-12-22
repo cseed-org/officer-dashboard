@@ -222,10 +222,10 @@ func signInAttention(ctx context.Context, q *store.Queries, users []store.User) 
 
 func (c *Ctx) loadOfficer(ctx context.Context, q *store.Queries, id string, privileged bool) (*OfficerDTO, error) {
 	u, err := q.UserByID(ctx, id)
-	if err != nil {
-		return nil, notFoundErr("Officer not found")
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
 	}
-	if !u.Active && !privileged {
+	if err != nil || !u.Active && !privileged {
 		return nil, notFoundErr("Officer not found")
 	}
 	p, err := q.ProfileByUser(ctx, id)
@@ -331,7 +331,7 @@ func (c *Ctx) officerUpdate() error {
 			} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
-			if err := q.SetUserSubteams(ctx, before.ID, teams); err != nil {
+			if err := c.setTeams(q, before.ID, teams); err != nil {
 				return err
 			}
 		}
@@ -709,7 +709,7 @@ func (c *Ctx) profilePut() error {
 		if messages, err = c.savedTeamDMs(q, u, p.SubteamIDs); err != nil {
 			return err
 		}
-		if err := q.SetUserSubteams(ctx, u.ID, p.SubteamIDs); err != nil {
+		if err := c.setTeams(q, u.ID, p.SubteamIDs); err != nil {
 			return err
 		}
 		// The profile title is the officer's display title too.

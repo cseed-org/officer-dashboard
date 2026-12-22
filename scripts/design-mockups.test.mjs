@@ -103,4 +103,7 @@ test("tracked design shots are exactly the ones the repo references (M-108)", { 
   const unreferenced = [...tracked].filter((p) => !referenced.has(p) && !/\/validation[\w-]*\.json$/.test(p));
   assert.deepEqual(missing, [], "shots that docs or scripts name but git does not track");
   assert.deepEqual(unreferenced, [], "tracked shots nothing references (regenerate locally; they are git-ignored)");
+  const pictures = git("ls-files", "--", "web/design").filter((f) => !f.startsWith(shotsDir) && /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(f));
+  const texts = designText.map(read);
+  assert.deepEqual(pictures.filter((f) => !texts.some((text) => text.includes(f.slice("web/design/".length)))), [], "other tracked pictures nothing in web/design names");
 });

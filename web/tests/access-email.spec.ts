@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { devLogin, devLoginOwner, devSignIn, discordId, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { shotsDir } from './shots';
+
+const shots = shotsDir('access-email');
 
 /**
  * The sign-in email: where a person's one-time code goes. Nobody types it as such: it is the
@@ -207,12 +210,12 @@ for (const theme of THEMES) {
     await page.locator('[data-open-invite]').click();
     await expect(openDialog(page).locator('[data-invite-school-email]')).toBeVisible();
     expect(await overflow(page)).toEqual([]);
-    if (process.env.SHOTS) await page.screenshot({ path: `test-results/shots/access-email/invite-${info.project.name}-${theme}.png`, fullPage: true });
+    if (shots) await page.screenshot({ path: `${shots}/invite-${info.project.name}-${theme}.png`, fullPage: true });
     await openDialog(page).getByRole('button', { name: 'Cancel' }).click();
     await openManage(page, 'user-priya');
     await expect(openDialog(page).locator('[data-use-personal-email]')).toBeVisible();
     expect(await overflow(page)).toEqual([]);
-    if (process.env.SHOTS) await page.screenshot({ path: `test-results/shots/access-email/drawer-${info.project.name}-${theme}.png`, fullPage: true });
+    if (shots) await page.screenshot({ path: `${shots}/drawer-${info.project.name}-${theme}.png`, fullPage: true });
   });
 }
 

@@ -2,11 +2,12 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { devLogin, devSignIn, overflow, settle, useTheme } from './helpers';
+import { shotsDir } from './shots';
 
 async function shot(page:Page,name:string,width:number,theme:string) {
   expect(await overflow(page)).toEqual([]);
-  if (!process.env.EVIDENCE) return;
-  const dir=resolve(process.env.PANE_SCRATCH_DIR ?? '../.pane/scratch','calendar-mode-shots');
+  const dir=shotsDir('calendar-mode');
+  if (!dir) return;
   mkdirSync(dir,{recursive:true});
   await page.screenshot({path:resolve(dir,`${name}-${width}-${theme}.png`)});
 }
@@ -34,6 +35,17 @@ async function answer(page:Page,label:string) {
   for(const other of ['Going','Maybe','Not going'].filter((l)=>l!==label))
     await expect(buttons.getByRole('button',{name:other,exact:true})).toHaveAttribute('aria-pressed','false');
 }
+
+test('calendar settings use the club name', async ({page}) => {
+  await devLogin(page,'officer');
+  test.skip(!await modeAvailable(page), 'Personal calendars disabled');
+  await page.route('**/api/club/settings', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), orgName: 'Chess Club' } });
+  });
+  await page.goto('/settings#calendar');
+  await expect(page.locator('[data-calendar-invites]')).toContainText('Your own Chess Club calendar');
+});
 
 for(const theme of ['light','dark'] as const) {
   test(`calendar mode hidden while off (${theme})`,async({page},info)=>{

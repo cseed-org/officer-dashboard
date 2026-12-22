@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"officerdashboard/internal/drivebackup"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -117,14 +118,14 @@ func TestRelativeDatabasePathsAndCheckpointPreservation(t *testing.T) {
 	if err = run([]string{"checkpoint"}); err != nil {
 		t.Fatal(err)
 	}
-	before, _, _ := digest(".update-before.db")
+	before, _, _ := drivebackup.Digest(".update-before.db")
 	if err = run([]string{"checkpoint"}); err == nil {
 		t.Fatal("existing checkpoint overwritten")
 	}
 	if err = run([]string{"rollback"}); err != nil {
 		t.Fatal(err)
 	}
-	after, _, err := digest(".update-before.db")
+	after, _, err := drivebackup.Digest(".update-before.db")
 	if err != nil || before != after {
 		t.Fatal("rollback consumed original checkpoint")
 	}
@@ -272,7 +273,7 @@ func TestSIGTERMCleansPlaintextAndRestartReclaimsAbandonedWork(t *testing.T) {
 func TestKilledPublishAndStatusFilesAreReclaimed(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
-	outbox := driveOutboxDir()
+	outbox := drivebackup.OutboxDir(dbPath())
 	if err := os.Mkdir(outbox, 0750); err != nil {
 		t.Fatal(err)
 	}

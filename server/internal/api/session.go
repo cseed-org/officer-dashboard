@@ -162,6 +162,10 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 				writeError(w, toAPIError(err, s.log))
 				return
 			default:
+				if strings.HasPrefix(assetPath, "/api/") && auth.RequiresOfficerSession(assetPath) {
+					writeError(w, toAPIError(err, s.log))
+					return
+				}
 				s.log.Error("session lookup failed", "error", err)
 			}
 		}

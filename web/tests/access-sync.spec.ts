@@ -2,6 +2,9 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiError, InvitesResponse, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
 import { devLogin, devSignIn, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
+import { shotsDir } from './shots';
+
+const shots = shotsDir('access-sync');
 
 /**
  * The Cloudflare access sync. Its panel is Settings › Sign-in list,
@@ -710,7 +713,7 @@ for (const theme of THEMES) {
     await settle(page);
     await expect(page.locator('[data-access-held]')).toBeVisible();
     expect(await overflow(page)).toEqual([]);
-    if (process.env.SHOTS) await page.screenshot({ path: `test-results/shots/access-sync/panel-${info.project.name}-${theme}.png`, fullPage: true });
+    if (shots) await page.screenshot({ path: `${shots}/panel-${info.project.name}-${theme}.png`, fullPage: true });
   });
 
   test(`the take-over section and its confirmation fit and read clearly (${theme})`, async ({ page }, info) => {
@@ -735,12 +738,12 @@ for (const theme of THEMES) {
     await openOthers(page);
     await expect(page.locator('[data-access-takeover]')).toBeVisible();
     expect(await overflow(page)).toEqual([]);
-    if (process.env.SHOTS) await page.screenshot({ path: `test-results/shots/access-sync/takeover-${info.project.name}-${theme}.png`, fullPage: true });
+    if (shots) await page.screenshot({ path: `${shots}/takeover-${info.project.name}-${theme}.png`, fullPage: true });
     for (const e of ['marcus@example.org', 'stranger@example.org', 'riley.hand@example.org']) await page.locator(`[data-takeover-pick="${e}"]`).check();
     await page.locator('[data-takeover-review]').click();
     await expect(page.locator('[data-takeover-confirm]')).toBeVisible();
     expect(await overflow(page)).toEqual([]);
     await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running')); // the dialog has finished opening
-    if (process.env.SHOTS) await page.screenshot({ path: `test-results/shots/access-sync/takeover-confirm-${info.project.name}-${theme}.png` });
+    if (shots) await page.screenshot({ path: `${shots}/takeover-confirm-${info.project.name}-${theme}.png` });
   });
 }

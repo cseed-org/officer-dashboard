@@ -57,12 +57,7 @@ func TestOnboardingVersionRollout(t *testing.T) {
 
 func TestNewProfileGetsCurrentTerm(t *testing.T) {
 	e := newEnv(t)
-	ctx := context.Background()
-	if err := e.db.Write(ctx, func(q *store.Queries) error {
-		return q.Exec(ctx, `DELETE FROM officer_profiles WHERE user_id='user-priya'`)
-	}); err != nil {
-		t.Skipf("cannot reset profile: %v", err)
-	}
+	e.exec(`DELETE FROM officer_profiles WHERE user_id='user-priya'`)
 	p := e.mustOK(e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0111", "birthday": "03-04", "subteamId": "team-events", "startTerm": "Spring 1999"}, e.officer()))
 	want := e.srv.clubTerm(context.Background(), e.db.Read())
 	if p.str("profile", "startTerm") != want {

@@ -36,7 +36,7 @@ func IsDateTime(s string) bool {
 // IsURL accepts absolute http(s) URLs with a host. Stored URLs end up in links and image
 // sources, so javascript:, data:, file: and every other scheme are refused.
 func IsURL(s string) bool {
-	u, err := url.Parse(strings.TrimSpace(s))
+	u, err := url.Parse(s)
 	if err != nil || u.Host == "" {
 		return false
 	}

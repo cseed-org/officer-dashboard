@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -132,6 +133,7 @@ type Server struct {
 	authLimit, uploadLimit      *rateLimiter
 	hookLimit                   *rateLimiter
 	refreshLimit, registerLimit *rateLimiter
+	registerIPLimit             *rateLimiter
 	mcpLimit                    *rateLimiter  // keyed by OAuth grant id
 	mcpInFlight                 chan struct{} // global upload/body memory budget
 	mcpGrantMu                  sync.Mutex
@@ -233,6 +235,7 @@ func New(cfg Config) *Server {
 	s.authLimit = newRateLimiter(orDefault(cfg.AuthRateLimit, defaultAuthRateLimit), cfg.Now)
 	s.refreshLimit = newRateLimiter(120, cfg.Now)
 	s.registerLimit = newRateLimiter(60, cfg.Now)
+	s.registerIPLimit = newRateLimiter(5, cfg.Now)
 	s.uploadLimit = newRateLimiter(orDefault(cfg.UploadRateLimit, defaultUploadRateLimit), cfg.Now)
 	s.hookLimit = newRateLimiter(120, cfg.Now)
 	s.orgHookDebounce = 3 * time.Second
@@ -333,18 +336,27 @@ func (s *Server) wrap(fn handlerFunc) http.HandlerFunc {
 	}
 }
 
+// withRecover logs a handler's panic with its stack and answers 500, unless the response has
+// started with WriteHeader or a flush. A handler that panics after an implicit-200 Write still
+// gets the error JSON appended to its body.
 func (s *Server) withRecover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sw, ok := w.(*statusWriter)
+		if !ok {
+			sw = &statusWriter{ResponseWriter: w}
+		}
 		defer func() {
 			if v := recover(); v != nil {
 				if v == http.ErrAbortHandler {
 					panic(v)
 				}
-				s.log.Error("panic serving request", "path", r.URL.Path, "panic", v)
-				writeError(w, fail(500, "internal", "Operation failed"))
+				s.log.Error("panic serving request", "path", r.URL.Path, "panic", v, "stack", string(debug.Stack()))
+				if sw.status == 0 {
+					writeError(sw, fail(500, "internal", "Operation failed"))
+				}
 			}
 		}()
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(sw, r)
 	})
 }
 

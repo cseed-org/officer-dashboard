@@ -96,6 +96,18 @@ updates:
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: npm
+    directory: /.github/release-please
+    commit-message:
+      prefix: deps
+      prefix-development: deps-dev
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
     directory: /web
     commit-message:
       prefix: deps
@@ -114,6 +126,8 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+        # Needs the Compose image moved with it (see above), so it must not hold up the rest.
+        exclude-patterns: ["@playwright/test"]
   - package-ecosystem: github-actions
     directory: /
     commit-message:

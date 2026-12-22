@@ -25,6 +25,10 @@ const maxDecoded = 200 << 20
 // wide and not high each row would be as large as all of it. It is also the longest a WebP can be.
 const maxSide = 16384
 
+// maxScans is the most passes a JPG may be stored in. Each one can take as long to read as the whole
+// picture, and photos use about ten.
+const maxScans = 100
+
 // Error says, for the person who uploaded it, why a file can't be used.
 type Error string
 
@@ -108,6 +112,9 @@ func decode(mime string, body []byte) (img image.Image, turn int, err error) {
 	case "image/png":
 		r = reader{func() (image.Config, error) { return png.DecodeConfig(src()) }, func() (image.Image, error) { return png.Decode(src()) }}
 	case "image/jpeg":
+		if bytes.Count(body, []byte{0xff, 0xda}) > maxScans {
+			return nil, 1, errUnread
+		}
 		r = reader{func() (image.Config, error) { return jpeg.DecodeConfig(src()) }, func() (image.Image, error) { return jpeg.Decode(src()) }}
 		turn = jpegTurn(body)
 		// A progressive one also holds its coefficients until the end. The decoder finds that marker

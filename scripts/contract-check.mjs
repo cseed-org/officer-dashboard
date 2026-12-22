@@ -47,9 +47,9 @@ signal.throwIfAborted();
 const { ApiError, LINK_ICONS, ...contracts } = await import(pathToFileURL(bundle).href);
 const ENDPOINTS = { ...contracts.ENDPOINTS, ...contracts.DEV_ENDPOINTS };
 // M-012: every code the server emits must fit the published ApiError schema.
-for (const name of readdirSync(join(root, 'server/internal/api')).filter((n) => n.endsWith('.go') && !n.endsWith('_test.go'))) {
-  const source = readFileSync(join(root, 'server/internal/api', name), 'utf8');
-  for (const match of source.matchAll(/fail\([^,\n]+,\s*"([a-z_]+)"/g)) {
+for (const dir of ['server/internal/api', 'server/internal/live']) for (const name of readdirSync(join(root, dir)).filter((n) => n.endsWith('.go') && !n.endsWith('_test.go'))) {
+  const source = readFileSync(join(root, dir, name), 'utf8');
+  for (const match of source.matchAll(/(?:fail\([^,\n]+,|writeErr\([^,\n]+,[^,\n]+,|\bCode:|"code":|\bcode :?=)\s*"([^"\n]+)"/g)) {
     const payload = { error: { code: match[1], message: 'Server failure' } };
     if (!ApiError.safeParse(payload).success) throw new Error(`Undocumented ApiError code ${match[1]} in ${name}`);
   }
@@ -66,7 +66,7 @@ let bin = option('--bin');
 if (!bin) {
   bin = join(work, executableName('dashboard'));
   process.stdout.write('building the Go server… ');
-  const built = spawnSync(process.env.GO ?? 'go', ['build', '-o', bin, './cmd/dashboard'], { cwd: join(root, 'server'), stdio: ['ignore', 'inherit', 'inherit'] });
+  const built = spawnSync(process.env.GO ?? 'go', ['build', '-trimpath', '-ldflags', '-s -w -X main.version=contract-check', '-o', bin, './cmd/dashboard'], { cwd: join(root, 'server'), stdio: ['ignore', 'inherit', 'inherit'] });
   if (built.status !== 0) throw new Error(spawnFailure('go build', built));
   console.log('done');
 }

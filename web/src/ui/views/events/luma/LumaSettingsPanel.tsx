@@ -92,7 +92,9 @@ export function LumaSettingsPanel() {
               {busy === 'test' ? 'Testing…' : 'Test'}
             </button>
             {s.canSaveKey && s.keySaved && !s.keyFromHost && (
-              <button class="btn btn--small btn--danger" type="button" disabled={busy !== null} onClick={() => void run('remove', () => api('lumaKeyDelete', {}), 'Key removed.')}>
+              <button class="btn btn--small btn--danger" type="button" disabled={busy !== null} onClick={() => {
+                if (confirm('Remove the saved Luma key? It can’t be shown again: to use Luma Plus later, paste a key from Luma.')) void run('remove', () => api('lumaKeyDelete', {}), 'Key removed.');
+              }}>
                 Remove key
               </button>
             )}
@@ -102,7 +104,11 @@ export function LumaSettingsPanel() {
               class="sadd"
               onSubmit={(ev) => {
                 ev.preventDefault();
-                if (key.trim()) void run('key', () => api('lumaKeyPut', { body: { apiKey: key.trim() } }), 'Key saved.').then(() => setKey(''));
+                if (key.trim()) void run('key', async () => {
+                  const saved = await api('lumaKeyPut', { body: { apiKey: key.trim() } });
+                  setKey('');
+                  return saved;
+                }, 'Key saved.');
               }}
             >
               <label class="visually-hidden" for="luma-key">

@@ -236,3 +236,17 @@ test('Buildspace builder: every drawer tab is reachable, with a visible cue when
   expect(await overflow(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('Members: an officer summary says when the activity cannot be loaded', async ({ page }) => {
+  const officer = { id: 'user-solo', name: 'Sol Okafor', title: 'VP Outreach', subteams: ['Outreach'], email: 'sol@uw.example', memberId: null };
+  await page.route('**/api/members?*', (route) =>
+    route.fulfill({ json: { officers: [officer], officerRows: [officer], items: [], total: 1, offset: 0, limit: 25, connected: true, lastSync: Date.now(), syncError: '', facets: { campus: [], grad_year: [] } } }),
+  );
+  await page.route('**/api/officers/user-solo/activity', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The activity failed.' } } }));
+  await devLogin(page, 'officer');
+  await page.goto('/members?person=user-solo');
+  const d = openDialog(page);
+  await expect(d.locator('[data-person-stats]').locator('div', { hasText: 'Events hosted' }).locator('dd')).toHaveText('—');
+  await d.getByRole('tab', { name: 'Activity' }).click();
+  await expect(d.getByRole('alert')).toContainText('The activity failed.');
+});
