@@ -202,6 +202,27 @@ func TestHomeAveragesStartTheFiscalYearInPacificTime(t *testing.T) {
 	}
 }
 
+// 10-home-002: a long calendar neither hides the soonest events nor pushes out the past ones.
+func TestHomeListsTheNextEventsAndThePastOnes(t *testing.T) {
+	e := newEnv(t)
+	for i := 1; i <= 11; i++ {
+		status := "published"
+		if i == 1 {
+			status = "draft"
+		}
+		e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": fmt.Sprintf("Nov %d", i), "startsAt": fmt.Sprintf("2026-11-%02dT18:00:00-08:00", i), "status": status}, e.director()))
+	}
+	r := e.mustOK(e.get("/api/overview", e.officer()))
+	var got []string
+	for i := range r.list("recentEvents") {
+		got = append(got, r.str("recentEvents", i, "name"))
+	}
+	want := "Nov 5, Nov 4, Nov 3, Nov 2, Founder Fireside, BuildHer: Intro to Web Apps, Buildspace + Launchpad Demo Night, Resume Workshop, Fall Kickoff"
+	if strings.Join(got, ", ") != want {
+		t.Errorf("recent events %q, want %q", strings.Join(got, ", "), want)
+	}
+}
+
 // 17-security-006: an attachment is stored with the uploader's authority at commit.
 func TestAttachmentUsesTheUploadersAuthorityAtCommit(t *testing.T) {
 	for _, c := range []struct {

@@ -376,6 +376,7 @@ export const OverviewResponse = z.object({
     pendingRequests: z.number().int().nonnegative(),
     pendingRequestsCents: NonNegCents,
   }),
+  /** Newest first: the next four events on the calendar, then the latest past ones. */
   recentEvents: z.array(EventListItem).max(10),
 });
 export type OverviewResponse = z.infer<typeof OverviewResponse>;
