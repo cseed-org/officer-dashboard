@@ -61,10 +61,10 @@ type portalSession struct {
 	account store.LaunchpadAccount
 }
 
-// portal authenticates the portal cookie. kind is "builder", "mentor" or "" (either). It
-// slides the expiry like officer sessions, refuses cross-site writes, and refuses builders
-// whose record was archived (their sessions were already ended; this covers races).
-func (c *Ctx) portal(kind string) (*portalSession, error) {
+// portalAnyone authenticates the portal cookie and refuses cross-site writes. It slides the
+// expiry like officer sessions. Only the sign-out uses it directly: portal also refuses
+// archived builders.
+func (c *Ctx) portalAnyone() (*portalSession, error) {
 	ck, err := c.R.Cookie(c.S.portalCookieName())
 	if err != nil || ck.Value == "" {
 		return nil, fail(401, "unauthenticated", "Sign in to Launchpad first")
@@ -89,19 +89,6 @@ func (c *Ctx) portal(kind string) (*portalSession, error) {
 	if !c.S.originOK(c.R) {
 		return nil, forbidden("Cross-origin request blocked")
 	}
-	a := sess.Account
-	if kind != "" && a.Kind != kind {
-		return nil, forbidden("This page is for " + kind + "s")
-	}
-	if a.Kind == "builder" && a.PersonID != nil {
-		archived, err := c.S.db.Read().LaunchpadPersonArchived(ctx, *a.PersonID)
-		if err != nil {
-			return nil, err
-		}
-		if archived {
-			return nil, fail(403, "archived", "Your Launchpad access is paused. Contact an officer.")
-		}
-	}
 	if time.UnixMilli(sess.ExpiresAt).Sub(c.S.now()) < renewWhenLeft {
 		exp := c.S.now().Add(sessionTTL)
 		if exp.After(hardStop) {
@@ -113,7 +100,30 @@ func (c *Ctx) portal(kind string) (*portalSession, error) {
 			}
 		}
 	}
-	return &portalSession{id: id, account: a}, nil
+	return &portalSession{id: id, account: sess.Account}, nil
+}
+
+// portal is portalAnyone for one kind, "builder", "mentor" or "" (either). It refuses builders
+// whose record was archived (their sessions were already ended; this covers races).
+func (c *Ctx) portal(kind string) (*portalSession, error) {
+	s, err := c.portalAnyone()
+	if err != nil {
+		return nil, err
+	}
+	a := s.account
+	if kind != "" && a.Kind != kind {
+		return nil, forbidden("This page is for " + kind + "s")
+	}
+	if a.Kind == "builder" && a.PersonID != nil {
+		archived, err := c.S.db.Read().LaunchpadPersonArchived(c.Context(), *a.PersonID)
+		if err != nil {
+			return nil, err
+		}
+		if archived {
+			return nil, fail(403, "archived", "Your Launchpad access is paused. Contact an officer.")
+		}
+	}
+	return s, nil
 }
 
 // portalIn revalidates the session in a mutation's write transaction. Authentication may
@@ -362,7 +372,7 @@ func (c *Ctx) portalMe() error {
 }
 
 func (c *Ctx) portalLogout() error {
-	s, err := c.portal("")
+	s, err := c.portalAnyone()
 	if err != nil {
 		return err
 	}

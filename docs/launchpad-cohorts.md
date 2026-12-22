@@ -56,7 +56,7 @@ One person can hold an officer session and a portal session in the same browser.
    - Discord ID belongs to an officer `users` row: allowed. They are separate identities.
    - Because `discord_id` is unique across portal accounts, one Discord account cannot be both a builder and a mentor.
 5. Later sign-ins happen at `/launchpad/login`, which uses `/auth/login?portal=1`. The callback looks up an active account by Discord ID; failures redirect to `/launchpad/login?error=not_found|disabled|archived|failed`. The ordinary `/login` also falls through to a portal session when the Discord ID has no officer account but has an active portal account, so people who pick the wrong button still get in.
-6. Disabling an account, archiving a builder (or their project), or deleting either deletes that account's portal sessions. The next request answers 401. While a builder is archived, sign-in is refused and any session answers 403 `archived`; the account's status is left unchanged so restoring brings access back.
+6. Disabling an account, archiving a builder (or their project), or deleting either deletes that account's portal sessions. The next request answers 401. While a builder is archived, sign-in is refused and any session answers 403 `archived` to everything but the sign-out; the account's status is left unchanged so restoring brings access back.
 
 Portal sessions use the same TTL, sliding renewal and absolute lifetime as officer sessions. Unsafe portal requests use the same Origin check (`originOK`). `/api/portal` is listed alongside the service-token prefixes so `RequiredRoleForPath` returns no officer requirement. It is also added to `onboardingOpenPath`, because portal handlers never consult the officer identity. `RedirectSections` gains `launchpad`.
 
@@ -147,7 +147,7 @@ Portal endpoints (`/api/portal`, portal cookie):
 | --- | --- | --- |
 | `GET /api/portal/invite?token=` | public | Invite preview for the join page. |
 | `GET /api/portal/me` | any account | Account, kind, cohort, onboarding state, `officer: boolean` (an officer session is also present). |
-| `POST /api/portal/logout` | any account | Ends the portal session. |
+| `POST /api/portal/logout` | any account, archived builders too | Ends the portal session. |
 | `GET /api/portal/builder` | builder | Dashboard: cohort, person, project, teammates, mentors (name, org, topics), team-visible activity, schedule/week, own this-week status (an entry dated ahead counts from its date), and `joinable` projects while not onboarded. |
 | `POST /api/portal/builder/onboarding` | builder, not onboarded, cohort active | See Onboarding. |
 | `PATCH /api/portal/builder/profile` | builder | Name, pronouns, designation, bio. |
