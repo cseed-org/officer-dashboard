@@ -410,3 +410,10 @@ test('Escape closes the member search list and leaves the builder form open', as
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(search).toHaveValue('nobody');
 });
+
+test('a failed invite check says so instead of checking on', async ({ page }) => {
+  await page.route('**/api/portal/invite?*', (r) => r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Operation failed' } } }));
+  await page.goto('/launchpad/join?token=abc');
+  await expect(page.getByRole('heading', { name: 'We couldn’t check this invite' })).toBeVisible();
+  await expect(page.getByText('Checking your invite')).toHaveCount(0);
+});
