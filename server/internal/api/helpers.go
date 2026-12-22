@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -261,6 +262,16 @@ func (s *Server) savedEvent(ctx context.Context, w *store.Queries, cat *catalog,
 		return EventListItem{}, err
 	}
 	return items[0], nil
+}
+
+// importZone is the club's time zone. Unlike clubZone it fails on a wrong one, which would move an
+// import's times.
+func importZone(ctx context.Context, q *store.Queries) (*time.Location, error) {
+	settings, err := q.ClubSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return time.LoadLocation(cmp.Or(settings.ClubTimezone, store.DefaultTimezone))
 }
 
 func eventHosts(ctx context.Context, q *store.Queries, events []store.Event) (map[string]*store.EventHosts, error) {

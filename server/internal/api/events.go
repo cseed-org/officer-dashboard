@@ -883,15 +883,7 @@ func (c *Ctx) eventsImport() error {
 	if err := csvText(text); err != nil {
 		return err
 	}
-	settings, err := c.S.db.Read().ClubSettings(c.Context())
-	if err != nil {
-		return err
-	}
-	zone := settings.ClubTimezone
-	if zone == "" {
-		zone = store.DefaultTimezone
-	}
-	location, err := time.LoadLocation(zone)
+	location, err := importZone(c.Context(), c.S.db.Read())
 	if err != nil {
 		return err
 	}
@@ -1214,15 +1206,7 @@ func (c *Ctx) ingestLuma() error {
 
 // likelyDuplicates compares with the events on the same day in the club's time zone.
 func likelyDuplicates(ctx context.Context, w *store.Queries, name, startsAt string) ([]store.EventRef, error) {
-	settings, err := w.ClubSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	zone := settings.ClubTimezone
-	if zone == "" {
-		zone = store.DefaultTimezone
-	}
-	location, err := time.LoadLocation(zone)
+	location, err := importZone(ctx, w)
 	if err != nil {
 		return nil, err
 	}
