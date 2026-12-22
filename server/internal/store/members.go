@@ -56,24 +56,20 @@ func (q *Queries) Members(ctx context.Context, f MemberFilter) ([]cloudflare.Per
 		return nil, 0, err
 	}
 	args = append(args, f.Limit, f.Offset)
-	rows, err := q.q.QueryContext(ctx, "SELECT record_json FROM members_mirror"+where+" ORDER BY join_date DESC,person_id LIMIT ? OFFSET ?", args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
 	out := []cloudflare.Person{}
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, "SELECT record_json FROM members_mirror"+where+" ORDER BY join_date DESC,person_id LIMIT ? OFFSET ?", args...)).each(func(rows *sql.Rows) error {
 		var raw string
 		var p cloudflare.Person
-		if err = rows.Scan(&raw); err != nil {
-			return nil, 0, err
+		if err := rows.Scan(&raw); err != nil {
+			return err
 		}
-		if err = json.Unmarshal([]byte(raw), &p); err != nil {
-			return nil, 0, err
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			return err
 		}
 		out = append(out, p)
-	}
-	return out, total, rows.Err()
+		return nil
+	})
+	return out, total, err
 }
 func (q *Queries) Member(ctx context.Context, id string) (cloudflare.Person, error) {
 	var p cloudflare.Person
@@ -193,24 +189,15 @@ func (q *Queries) Snapshot(ctx context.Context, kind string) (json.RawMessage, e
 func (q *Queries) MemberFacets(ctx context.Context) (map[string][]string, error) {
 	out := map[string][]string{}
 	for _, col := range []string{"campus", "grad_year"} {
-		rows, err := q.q.QueryContext(ctx, "SELECT DISTINCT "+col+" FROM members_mirror WHERE "+col+" IS NOT NULL ORDER BY "+col)
-		if err != nil {
-			return nil, err
-		}
 		out[col] = []string{}
-		for rows.Next() {
+		if err := iter(q.q.QueryContext(ctx, "SELECT DISTINCT "+col+" FROM members_mirror WHERE "+col+" IS NOT NULL ORDER BY "+col)).each(func(rows *sql.Rows) error {
 			var v string
-			if err = rows.Scan(&v); err != nil {
-				rows.Close()
-				return nil, err
-			}
+			err := rows.Scan(&v)
 			if strings.TrimSpace(v) != "" {
 				out[col] = append(out[col], v)
 			}
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
+			return err
+		}); err != nil {
 			return nil, err
 		}
 	}
