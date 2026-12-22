@@ -269,6 +269,8 @@ type calc struct {
 	fund    map[string]*Fund
 	all     []ReportLine
 	current []ReportLine
+	balance map[string]int64        // of all, by account
+	byAcct  map[string][]ReportLine // current, by account
 }
 
 func (c *calc) isOpening(l ReportLine) bool {
@@ -305,10 +307,6 @@ func (c *calc) withDonor(l ReportLine) bool {
 	return f != nil && f.Restriction == "with_donor"
 }
 
-func (c *calc) balance(lines []ReportLine, accountID string) int64 {
-	return sumLines(lines, func(l ReportLine) bool { return l.AccountID == accountID }, amount)
-}
-
 func (c *calc) netAssets(lines []ReportLine) Split {
 	var r Split
 	for _, l := range lines {
@@ -336,7 +334,7 @@ func newCalc(d *ReportData, q Query) *calc {
 	if gen == "" {
 		gen = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	}
-	c := &calc{d: d, q: q, from: from, acct: map[string]*Account{}, fund: map[string]*Fund{}}
+	c := &calc{d: d, q: q, from: from, acct: map[string]*Account{}, fund: map[string]*Fund{}, balance: map[string]int64{}, byAcct: map[string][]ReportLine{}}
 	for i := range d.Accounts {
 		c.acct[d.Accounts[i].ID] = &d.Accounts[i]
 	}
@@ -352,8 +350,10 @@ func newCalc(d *ReportData, q Query) *calc {
 	for _, l := range d.Lines {
 		if l.EntryDate <= q.AsOf && (q.FundID == "" || l.FundID == q.FundID) {
 			c.all = append(c.all, l)
+			c.balance[l.AccountID] += amount(l)
 			if !c.isOpening(l) {
 				c.current = append(c.current, l)
+				c.byAcct[l.AccountID] = append(c.byAcct[l.AccountID], l)
 			}
 		}
 	}
@@ -385,7 +385,7 @@ func Make(report string, d *ReportData, q Query) (any, error) {
 func (c *calc) trialBalance() *TrialBalance {
 	r := &TrialBalance{ReportMeta: c.meta, Report: "trial-balance", Rows: []TBRow{}}
 	for _, a := range c.d.Accounts {
-		n := c.balance(c.all, a.ID)
+		n := c.balance[a.ID]
 		row := TBRow{Account: a.Ref()}
 		if n > 0 {
 			row.DebitCents = n
@@ -405,11 +405,11 @@ func (c *calc) position() *FinancialPosition {
 	for _, a := range c.d.Accounts {
 		switch a.Type {
 		case "asset":
-			b := c.balance(c.all, a.ID)
+			b := c.balance[a.ID]
 			r.Assets = append(r.Assets, BalanceRow{Account: a.Ref(), BalanceCents: b})
 			assets += b
 		case "liability":
-			b := -c.balance(c.all, a.ID)
+			b := -c.balance[a.ID]
 			r.Liabilities = append(r.Liabilities, BalanceRow{Account: a.Ref(), BalanceCents: b})
 			liabilities += b
 		}
@@ -430,10 +430,7 @@ func (c *calc) activities() *Activities {
 				continue
 			}
 			row := ActivityRow{Account: a.Ref()}
-			for _, l := range c.current {
-				if l.AccountID != a.ID {
-					continue
-				}
+			for _, l := range c.byAcct[a.ID] {
 				if c.withDonor(l) {
 					row.WithDonorCents += sign * amount(l)
 				} else {
@@ -471,12 +468,7 @@ func (c *calc) functional() *FunctionalExpenses {
 		if a.Type != "expense" {
 			continue
 		}
-		var lines []ReportLine
-		for _, l := range c.current {
-			if l.AccountID == a.ID {
-				lines = append(lines, l)
-			}
-		}
+		lines := c.byAcct[a.ID]
 		n := func(class string) int64 {
 			return sumLines(lines, func(l ReportLine) bool { return l.FunctionalClass == class }, amount)
 		}
@@ -554,9 +546,7 @@ func (c *calc) budgetRow(b Budget) BudgetRow {
 	if b.FundID != nil {
 		bf = *b.FundID
 	}
-	actual := sumLines(c.current, func(l ReportLine) bool {
-		return l.AccountID == b.AccountID && (bf == "" || l.FundID == bf)
-	}, amount)
+	actual := sumLines(c.byAcct[b.AccountID], func(l ReportLine) bool { return bf == "" || l.FundID == bf }, amount)
 	committed := c.committed(b.AccountID, bf, c.q.FundID)
 	row := BudgetRow{BudgetCents: b.AmountCents, ActualCents: actual, CommittedCents: committed, VarianceCents: b.AmountCents - actual - committed}
 	if a := c.acct[b.AccountID]; a != nil {
@@ -612,13 +602,7 @@ func (c *calc) budgetVsActual() *BudgetVsActual {
 			if budgeted {
 				continue
 			}
-			var fl []ReportLine
-			for _, l := range c.current {
-				if l.FundID == f.ID {
-					fl = append(fl, l)
-				}
-			}
-			actual := c.balance(fl, a.ID)
+			actual := sumLines(c.byAcct[a.ID], func(l ReportLine) bool { return l.FundID == f.ID }, amount)
 			committed := c.committed(a.ID, f.ID, "")
 			if actual != 0 || committed != 0 {
 				brief := f.Brief()
