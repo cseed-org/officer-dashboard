@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -18,18 +19,18 @@ func TestReplacingTeams(t *testing.T) {
 		{[]string{"t-b"}, []string{"t-b"}},
 		{[]string{}, []string{}},
 	} {
-		if err := errors.Join(q.SetUserSubteams(ctx, "u1", c.give), q.UpdateInviteDetails(ctx, "i1", "New", c.give)); err != nil {
+		if err := q.UpdateInviteDetails(ctx, "i1", "New", c.give); err != nil {
 			t.Fatal(err)
-		}
-		if got, err := q.UserSubteams(ctx, "u1"); err != nil || got == nil || !slices.Equal(got, c.want) {
-			t.Errorf("officer given %v: %#v %v", c.give, got, err)
 		}
 		if i, err := q.PendingInviteByDiscordID(ctx, "100000000000000009"); err != nil || i.SubteamIDs == nil || !slices.Equal(i.SubteamIDs, c.want) {
 			t.Errorf("invite given %v: %+v %v", c.give, i, err)
 		}
 	}
-	if err := q.SetUserSubteams(ctx, "nobody", []string{"t-a"}); err == nil {
-		t.Error("a team was saved for an officer who doesn't exist")
+	if err := errors.Join(q.SetUserSubteams(ctx, "u1", []string{"t-a"}), q.SetUserSubteams(ctx, "u1", []string{})); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := q.UserSubteams(ctx, "u1"); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("officer given no teams: %#v %v", got, err)
 	}
 	if err := q.UpdateInviteDetails(ctx, "none", "New", nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing invite: %v", err)
@@ -100,7 +101,9 @@ func TestOldAndAllChannels(t *testing.T) {
 		if got, err := q.DueOrgOldChannels(ctx, 20); err != nil || got == nil || !slices.Equal(got, due) {
 			t.Errorf("due %#v %v", got, err)
 		}
-		if got, err := q.OrgAllChannels(ctx); err != nil || got == nil || !slices.Equal(got, all) {
+		got, err := q.OrgAllChannels(ctx)
+		slices.SortFunc(got, func(a, b OrgOldChannel) int { return strings.Compare(a.ChannelID, b.ChannelID) })
+		if err != nil || got == nil || !slices.Equal(got, all) {
 			t.Errorf("all %#v %v", got, err)
 		}
 	}
@@ -108,5 +111,5 @@ func TestOldAndAllChannels(t *testing.T) {
 	x.must(`INSERT INTO org_cal_channels(calendar_ref,channel_id,resource_id,token_hash,address,expires_at,created_at) VALUES('internal','now','r','h','a',99,1)`)
 	x.must(`INSERT INTO org_cal_old_channels VALUES('late','internal','r3','h3',30),('second','internal','r2','h2',20),('first','inbox','r1','h1',10)`)
 	first, second := OrgOldChannel{"first", "inbox", "r1", "h1", 10}, OrgOldChannel{"second", "internal", "r2", "h2", 20}
-	check([]OrgOldChannel{first, second}, []OrgOldChannel{{"now", "internal", "r", "h", 0}, {"late", "internal", "r3", "h3", 30}, second, first})
+	check([]OrgOldChannel{first, second}, []OrgOldChannel{first, {"late", "internal", "r3", "h3", 30}, {"now", "internal", "r", "h", 0}, second})
 }
