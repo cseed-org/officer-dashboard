@@ -104,7 +104,7 @@ release). The new version no longer knows these old names:
    ```sh
    sudo sh -c '
    file=dashboard.env
-   grep -nE "^[[:space:]]*(export[[:space:]]+)?(BOOTSTRAP_DIRECTOR_DISCORD_ID|GOOGLE_DRIVE_FOLDER_ID)[[:space:]]*=." "$file"
+   grep -nE "^[^#]*(BOOTSTRAP_DIRECTOR_DISCORD_ID|GOOGLE_DRIVE_FOLDER_ID)[[:space:]]*[=:]." "$file"
    case $? in
      0) echo "Rename the lines above in $file" ;;
      1) echo "Nothing to rename in $file" ;;
