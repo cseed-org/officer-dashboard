@@ -223,6 +223,22 @@ func TestHomeListsTheNextEventsAndThePastOnes(t *testing.T) {
 	}
 }
 
+// 03-events-024: Home counts a tentative event until its last day ends, as the Events page does.
+func TestHomeCountsTentativeEvents(t *testing.T) {
+	e := newEnv(t)
+	count := func() int64 { return e.mustOK(e.get("/api/overview", e.officer())).num("kpis", "upcomingEvents") }
+	base := count()
+	for _, c := range []struct {
+		to, status string
+		want       int64
+	}{{"2026-10-30", "published", 0}, {"2026-10-31", "published", 1}, {"2026-12-05", "published", 2}, {"2026-12-05", "draft", 2}, {"2026-12-05", "cancelled", 2}} {
+		e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Tentative", "startsAt": nil, "tentativeFrom": "2026-10-29", "tentativeTo": c.to, "status": c.status}, e.director()))
+		if got := count() - base; got != c.want {
+			t.Errorf("after a %s event tentative until %s: %d more upcoming, want %d", c.status, c.to, got, c.want)
+		}
+	}
+}
+
 // 10-home-V001: an event that did not happen, or whose check-ins are unknown, is not a 0%.
 func TestHomeAveragesLeaveOutUnknownRates(t *testing.T) {
 	e := newEnv(t)
