@@ -41,7 +41,6 @@
 .rt-field {display:grid;gap:4px;}
 .rt-editor {position:relative;min-height:calc(3 * 1.5em);cursor:text;}
 .rt-field--short .rt-editor {min-height:calc(2 * 1.5em);}
-.rt-field--page .rt-editor {min-height:max(40vh, 240px);}
 .rt-field .rt-doc {min-height:inherit;padding:2px 0;}
 /* No box: keyboard focus shows as a thin rule in the margin instead. */
 .rt-field .rt-doc:focus-visible {outline:none;box-shadow:none;}

@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { VNode } from 'preact';
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { EditorState, TextSelection, type Transaction } from 'prosemirror-state';
 import { __test } from '../src/lib/live';
 import { lengthCap } from '../src/ui/richtext/editor';
 import { deleteLine, duplicateLine, lineCount, moveLine, stepLine, turnLine } from '../src/ui/richtext/lines';
 import { parseMarkdown, safeHref, schema, toMarkdown } from '../src/ui/richtext/markdown';
 import { plainText } from '../src/ui/richtext/plain';
 import { renderMarkdown } from '../src/ui/richtext/render';
-import { typeInto } from '../src/ui/richtext/shortcuts';
+import { SHORTCUTS } from '../src/ui/richtext/shortcuts';
 import { filterSlash, runSlash, SLASH_ITEMS, slashKey, slashPlugin } from '../src/ui/richtext/slash';
 
 /** Rich text editor and live client logic (no browser); run once, in the desktop project. */
@@ -17,6 +17,23 @@ const fresh = (md = '') => {
   const state = EditorState.create({ doc: parseMarkdown(md), plugins: [slashPlugin()] });
   return state.apply(state.tr.setSelection(TextSelection.atEnd(state.doc)));
 };
+
+/** Type `text` one character at a time, as the editor's input rules would. */
+function typeInto(state: EditorState, text: string): EditorState {
+  for (const ch of text) {
+    const { from, to, $from } = state.selection;
+    const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 500), $from.parentOffset, null, '￼') + ch;
+    let tr: Transaction | null = null;
+    for (const rule of SHORTCUTS) {
+      // Never in a code block; inline rules not in inline code.
+      if ($from.parent.type.spec.code || (rule.inline && schema.marks.code!.isInSet($from.marks()))) continue;
+      const mt = rule.match.exec(before);
+      if (mt && (tr = rule.handler(state, mt, from - (mt[0].length - ch.length), to, ch))) break;
+    }
+    state = state.apply(tr ?? state.tr.insertText(ch, from, to));
+  }
+  return state;
+}
 
 test.describe('Markdown storage', () => {
   test('every essential block and mark round-trips without loss', () => {

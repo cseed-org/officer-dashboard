@@ -38,7 +38,7 @@ function linesOf(doc: Node): Line[] {
 }
 
 /** The line holding a document position. */
-export function lineAt(doc: Node, pos: number): number {
+function lineAt(doc: Node, pos: number): number {
   const lines = linesOf(doc);
   let found = 0;
   lines.forEach((l, i) => {
