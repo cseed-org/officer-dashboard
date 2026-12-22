@@ -279,7 +279,7 @@ func (c *Ctx) eventCreate() error {
 		if err := c.refsOK(ctx, w, cat, in, id); err != nil {
 			return err
 		}
-		if msg, err := c.S.luma.CheckSave(ctx, w, id, lumasync.SaveCheck{Create: true, NoLuma: boolIf(in.NoLuma), LumaURL: in.LumaURL.V}); err != nil {
+		if msg, err := c.S.luma.CheckNew(ctx, w, in.NoLuma.V, in.LumaURL.V); err != nil {
 			return err
 		} else if msg != "" {
 			return fieldIssue("lumaUrl", msg)

@@ -172,29 +172,28 @@ func TestFreeNeedsALinkOnCreate(t *testing.T) {
 		}
 		return ""
 	}})
-	check := func(in SaveCheck) string {
-		msg, err := e.s.CheckSave(e.ctx, e.db.Read(), "", in)
+	check := func(noLuma bool, url string) string {
+		msg, err := e.s.CheckNew(e.ctx, e.db.Read(), noLuma, url)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return msg
 	}
-	yes := true
 	freeRule := func(why string) {
 		t.Helper()
-		if check(SaveCheck{Create: true}) == "" || check(SaveCheck{Create: true, NoLuma: &yes}) != "" || check(SaveCheck{Create: true, LumaURL: "https://lu.ma/x"}) != "" || check(SaveCheck{}) != "" {
+		if check(false, "") == "" || check(true, "") != "" || check(false, "https://lu.ma/x") != "" {
 			t.Fatal(why)
 		}
 	}
 	freeRule("default Free link rule")
 	e.plan(PlanNone)
-	if check(SaveCheck{Create: true}) != "" {
+	if check(false, "") != "" {
 		t.Fatal("No Luma plan asked for a link")
 	}
 	e.plan(PlanFree)
 	freeRule("Free link rule")
 	e.plan(PlanPlus)
-	if check(SaveCheck{Create: true}) != "" {
+	if check(false, "") != "" {
 		t.Fatal("Plus asked for a link")
 	}
 }

@@ -40,22 +40,12 @@ type GuestCounts struct {
 	CheckedIn  int `json:"checkedIn"`
 }
 
-// SaveCheck is what the events code knows about an event being saved.
-type SaveCheck struct {
-	Create  bool
-	NoLuma  *bool  // nil: unchanged
-	LumaURL string // the link in effect after the save
-}
-
-// CheckSave returns a problem with the save, for the lumaUrl field, or "". On Free a new
-// event needs its Luma link unless it is No Luma.
-func (s *Service) CheckSave(ctx context.Context, q *store.Queries, eventID string, in SaveCheck) (string, error) {
+// CheckNew returns a problem with a new event, for the lumaUrl field, or "". On Free it needs its
+// Luma link unless it is No Luma.
+func (s *Service) CheckNew(ctx context.Context, q *store.Queries, noLuma bool, lumaURL string) (string, error) {
 	plan, err := s.planOf(ctx, q)
-	if err != nil || plan != PlanFree || !in.Create || in.LumaURL != "" {
+	if err != nil || plan != PlanFree || noLuma || lumaURL != "" {
 		return "", err
-	}
-	if in.NoLuma != nil && *in.NoLuma {
-		return "", nil
 	}
 	return "Paste the event's Luma link, or choose No Luma", nil
 }
