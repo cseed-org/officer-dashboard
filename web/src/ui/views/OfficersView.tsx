@@ -891,6 +891,17 @@ function InvitesSection({
 
 // ─────────────────────────── profile drawer ───────────────────────────
 
+/** What the Manage tab's fields hold for a person. */
+const manageValues = (o: Officer | null) => ({
+  id: o?.id,
+  team: o?.subteams.map((t) => t.id) ?? [],
+  title: o?.title ?? '',
+  term: o?.startTerm ?? '',
+  schoolEmail: o?.schoolEmail ?? '',
+  personalEmail: o?.personalEmail ?? '',
+  usePersonal: o?.signInUses === 'personal',
+});
+
 function OfficerDrawer({
   officer,
   me,
@@ -915,37 +926,24 @@ function OfficerDrawer({
   syncOn: boolean;
   syncPhase: 'off' | 'paused' | 'not_started' | 'held' | 'running';
 }) {
-  const [team, setTeam] = useState<string[]>([]);
-  const [title, setTitle] = useState('');
-  const [term, setTerm] = useState('');
-  const [schoolEmail, setSchoolEmail] = useState('');
-  const [personalEmail, setPersonalEmail] = useState('');
-  const [usePersonal, setUsePersonal] = useState(false);
+  const [typed, setTyped] = useState(() => manageValues(null));
+  const { team, title, term, schoolEmail, personalEmail, usePersonal } = typed;
+  const type = (change: Partial<typeof typed>) => setTyped((v) => ({ ...v, ...change }));
   const [accessNote, setAccessNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [activity, setActivity] = useState<OfficerActivityResponse | null>(null);
   const [activityError, setActivityError] = useState<unknown>(null);
   const [copied, copyText] = useCopied();
-  /** Each half as last saved, until the list says the same: a save is not unsaved work. */
-  const [savedRole, setSavedRole] = useState('');
-  const [savedEmails, setSavedEmails] = useState('');
-  /** Whose values the fields hold. */
-  const [loaded, setLoaded] = useState<string>();
-  // Two effects: saving one half must not put back what is typed in the other.
+  /** The fields as last loaded or saved: one that differs was changed here. */
+  const [base, setBase] = useState(() => manageValues(null));
+  // The list came again, perhaps while someone types: only fields not changed here take its values.
   useEffect(() => {
-    setTeam(officer?.subteams.map((t) => t.id) ?? []);
-    setTitle(officer?.title ?? '');
-    setTerm(officer?.startTerm ?? '');
-    setSavedRole('');
-  }, [officer?.id, officer?.subteams.map((t) => t.id).join(','), officer?.title, officer?.startTerm]);
-  useEffect(() => {
-    setSchoolEmail(officer?.schoolEmail ?? '');
-    setPersonalEmail(officer?.personalEmail ?? '');
-    setUsePersonal(officer?.signInUses === 'personal');
-    setSavedEmails('');
-    setLoaded(officer?.id);
-  }, [officer?.id, officer?.schoolEmail, officer?.personalEmail, officer?.signInUses]);
+    const now = manageValues(officer);
+    const edits = (v: typeof typed) => Object.fromEntries(Object.entries(v).filter(([k, x]) => (k === 'team' ? !sameTeamIds(v.team, base.team) : x !== base[k as keyof typeof v])));
+    setTyped((v) => (base.id === now.id ? { ...now, ...edits(v) } : now));
+    setBase(now);
+  }, [officer]);
   // Someone without Edit officers gets nobody's phone in the list: their own comes from their profile.
   const [ownPhone, setOwnPhone] = useState<string | null>();
   const needsOwnPhone = officer && officer.id === me.id && officer.phone === undefined ? officer : null;
@@ -986,9 +984,9 @@ function OfficerDrawer({
 
   const nextSchool = normalizeAccessEmail(schoolEmail);
   const nextPersonal = normalizeAccessEmail(personalEmail);
-  const emailsChanged =
-    !!o && (nextSchool !== (o.schoolEmail ?? null) || nextPersonal !== (o.personalEmail ?? null) || usePersonal !== (o.signInUses === 'personal'));
-  const typedEmails = JSON.stringify([schoolEmail, personalEmail, usePersonal]);
+  const schoolChanged = nextSchool !== normalizeAccessEmail(base.schoolEmail);
+  const personalChanged = nextPersonal !== normalizeAccessEmail(base.personalEmail);
+  const emailsChanged = schoolChanged || personalChanged || usePersonal !== base.usePersonal;
   const saveAccess = async () => {
     if (!o) return;
     if ((nextSchool && !EMAIL_RE.test(nextSchool)) || (nextPersonal && !EMAIL_RE.test(nextPersonal))) {
@@ -1009,12 +1007,12 @@ function OfficerDrawer({
     try {
       // Only what changed is sent, so a save never puts back what another admin changed.
       const body = {
-        ...(nextSchool !== (o.schoolEmail ?? null) ? { schoolEmail: nextSchool } : {}),
-        ...(nextPersonal !== (o.personalEmail ?? null) ? { personalEmail: nextPersonal } : {}),
-        ...(usePersonal !== (o.signInUses === 'personal') ? { usePersonalEmail: usePersonal } : {}),
+        ...(schoolChanged ? { schoolEmail: nextSchool } : {}),
+        ...(personalChanged ? { personalEmail: nextPersonal } : {}),
+        ...(usePersonal !== base.usePersonal ? { usePersonalEmail: usePersonal } : {}),
       };
       await api('adminUserUpdate', { params: { id: o.id }, body });
-      setSavedEmails(typedEmails);
+      setBase((b) => ({ ...b, schoolEmail, personalEmail, usePersonal }));
       setAccessNote({
         ok: true,
         text: syncOn
@@ -1071,17 +1069,18 @@ function OfficerDrawer({
     }
   };
 
-  const teamsChanged = !!o && !sameTeamIds(team, o.subteams.map((t) => t.id));
-  const roleChanged = !!o && (teamsChanged || title.trim() !== (o.title ?? '') || term.trim() !== (o.startTerm ?? ''));
-  const typedRole = JSON.stringify([team, title, term]);
-  const dirty = loaded === o?.id && ((roleChanged && typedRole !== savedRole) || (emailsChanged && typedEmails !== savedEmails));
+  const teamsChanged = !sameTeamIds(team, base.team);
+  const titleChanged = title.trim() !== base.title.trim();
+  const termChanged = term.trim() !== base.term.trim();
+  const roleChanged = teamsChanged || titleChanged || termChanged;
+  const dirty = base.id === o?.id && (roleChanged || emailsChanged);
   const saveTeam = async () => {
     if (!o) return;
     setBusy(true);
     setNote(null);
     try {
-      await api('officerUpdate', { params: { id: o.id }, body: { ...(teamsChanged ? { subteamIds: team } : {}), ...(title.trim() !== (o.title ?? '') ? { title: title.trim() || null } : {}), ...(term.trim() !== (o.startTerm ?? '') ? { startTerm: term.trim() || null } : {}) } });
-      setSavedRole(typedRole);
+      await api('officerUpdate', { params: { id: o.id }, body: { ...(teamsChanged ? { subteamIds: team } : {}), ...(titleChanged ? { title: title.trim() || null } : {}), ...(termChanged ? { startTerm: term.trim() || null } : {}) } });
+      setBase((b) => ({ ...b, team, title, term }));
       setNote({ ok: true, text: 'Saved ✓' });
       onChanged();
     } catch (e) {
@@ -1195,17 +1194,17 @@ function OfficerDrawer({
                   <label class="field-label" for="pd-title">
                     Title
                   </label>
-                  <input class="input" id="pd-title" value={title} maxLength={100} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />
+                  <input class="input" id="pd-title" value={title} maxLength={100} onInput={(e) => type({ title: (e.target as HTMLInputElement).value })} />
                 </div>
                 <div class="field">
                   <label class="field-label" for="pd-term">
                     Start term
                   </label>
-                  <input class="input" id="pd-term" value={term} maxLength={40} placeholder="Fall 2026" onInput={(e) => setTerm((e.target as HTMLInputElement).value)} />
+                  <input class="input" id="pd-term" value={term} maxLength={40} placeholder="Fall 2026" onInput={(e) => type({ term: (e.target as HTMLInputElement).value })} />
                   <p class="field-hint">Set automatically at first sign-in. Changing it requires Edit officers.</p>
                 </div>
               </div>
-              <TeamPicker chips id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={setTeam} error={team.length ? undefined : 'Choose at least one team'} />
+              <TeamPicker chips id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={(team) => type({ team })} error={team.length ? undefined : 'Choose at least one team'} />
               <div class="action-row">
                 <button class="btn btn--primary" onClick={saveTeam} disabled={busy || team.length === 0 || !roleChanged}>
                   Save changes
@@ -1250,7 +1249,7 @@ function OfficerDrawer({
                     value={schoolEmail}
                     maxLength={254}
                     aria-describedby="pd-access-hint"
-                    onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
+                    onInput={(e) => type({ schoolEmail: (e.target as HTMLInputElement).value })}
                     data-drawer-school-email
                   />
                 </div>
@@ -1265,7 +1264,7 @@ function OfficerDrawer({
                     autocomplete="off"
                     value={personalEmail}
                     maxLength={254}
-                    onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
+                    onInput={(e) => type({ personalEmail: (e.target as HTMLInputElement).value })}
                     data-drawer-personal-email
                   />
                 </div>
@@ -1277,7 +1276,7 @@ function OfficerDrawer({
                     checked={usePersonal}
                     disabled={self && !me.isOwner}
                     aria-describedby="pd-use-personal-hint"
-                    onChange={(e) => setUsePersonal((e.target as HTMLInputElement).checked)}
+                    onChange={(e) => type({ usePersonal: (e.target as HTMLInputElement).checked })}
                     data-use-personal-email
                   />
                   <span class="choice-title">{USE_PERSONAL_LABEL}</span>
@@ -1293,7 +1292,7 @@ function OfficerDrawer({
                 <button class="btn btn--primary" onClick={saveAccess} disabled={busy || !emailsChanged} data-access-email-save>
                   Save sign-in
                 </button>
-                {!o.accessEmail && !!o.schoolEmail && !emailsChanged && !(self && !me.isOwner) && (
+                {!o.accessEmail && !!o.schoolEmail && schoolEmail === o.schoolEmail && !emailsChanged && !(self && !me.isOwner) && (
                   <button class="btn" onClick={confirmAccess} disabled={busy} data-access-email-confirm>
                     Confirm {o.schoolEmail} for sign-in
                   </button>
