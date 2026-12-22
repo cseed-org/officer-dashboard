@@ -323,7 +323,7 @@ func (v *verifyRun) services(fromStdin bool) {
 		v.add(verify.Check{Section: sec, Name: "the stack", Status: verify.Unchecked, Found: found,
 			Expected: "dashboard healthy, backup and cloudflared running",
 			Do: []string{"run `scripts/setup verify` on the host, which reads them with docker compose", "or look yourself: " +
-				"`docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps` in the deploy directory"}})
+				"`" + composeCmd + " ps` in the deploy directory"}})
 	}
 	if !fromStdin {
 		unchecked("not given (`dashboard setup verify` runs in a container, which cannot run Compose)")
@@ -346,9 +346,9 @@ func (v *verifyRun) services(fromStdin bool) {
 		return
 	}
 	logs := func(name string) string {
-		return "read its log: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --tail 50 " + name + "` in the deploy directory"
+		return "read its log: `" + composeCmd + " logs --tail 50 " + name + "` in the deploy directory"
 	}
-	up := "start the stack: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d` in the deploy directory (docs/deploy/fresh-install.md step 6)"
+	up := "start the stack: `" + composeCmd + " up -d` in the deploy directory (docs/deploy/fresh-install.md step 6)"
 	for _, want := range []struct{ name, needs string }{
 		{"dashboard", "running and healthy (its health check)"},
 		{"backup", "running (it has no health check)"},

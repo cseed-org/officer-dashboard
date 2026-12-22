@@ -43,6 +43,9 @@ import (
 // TokenFileEnv names the file holding the Cloudflare API token used by setup.
 const TokenFileEnv = "CLOUDFLARE_SETUP_TOKEN_FILE"
 
+// composeCmd starts every Compose command setup tells the admin to run in the deploy directory.
+const composeCmd = "docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
+
 const usage = `usage: dashboard setup --dry-run [flags]
        dashboard setup [--yes] --deploy-dir DIR [flags]
        dashboard setup host [--dry-run | --yes] [flags]   (see dashboard setup host -h)

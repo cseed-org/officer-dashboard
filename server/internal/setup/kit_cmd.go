@@ -100,7 +100,7 @@ the configured schedule. The first scheduled backup encrypted to
 this recipient can happen after any of these:
   - any ` + "`docker compose … up -d`" + ` in the deploy directory (server/deploy), which recreates a service
     whose env file changed, for example:
-      docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate backup
+      ` + composeCmd + ` up -d --force-recreate backup
   - the stack starts for the first time (docs/deploy/fresh-install.md step 6);
   - the updater, if you turned it on, installs a new image (it takes a backup first).
 A backup container that is already running keeps its old settings until it is recreated.`

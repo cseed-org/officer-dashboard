@@ -32,8 +32,6 @@ var Version = "dev"
 // (2^18, about a second and 256 MiB). Tests lower it.
 var scryptWorkFactor = 0
 
-const composeCmd = "docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
-
 const exportUsage = `usage: dashboard setup export --out FILE|- [--to-recipient age1…] [--deploy-dir DIR]
 
 Writes one encrypted file holding this install's host files, to move it to another

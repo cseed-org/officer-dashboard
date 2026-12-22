@@ -571,7 +571,7 @@ func printRestart(deps Deps, restart map[string]bool, ownerWritten bool, app str
 	}
 	if len(services) > 0 {
 		fmt.Fprintf(deps.Stdout, "\nSetup restarts nothing. To load the new settings, run in the deploy directory (server/deploy):\n"+
-			"  docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate %s\n", strings.Join(services, " "))
+			"  %s up -d --force-recreate %s\n", composeCmd, strings.Join(services, " "))
 	}
 	if ownerWritten {
 		fmt.Fprintf(deps.Stdout, "When it starts with no owner yet, the dashboard makes that Discord account the owner. Then sign in at %s.\n", app)
