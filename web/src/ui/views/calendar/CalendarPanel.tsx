@@ -41,12 +41,17 @@ export function CalendarPanel({
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!sheet) return;
+    const panel = body.current;
     requestAnimationFrame(() => {
-      if (!body.current?.contains(document.activeElement)) body.current?.querySelector<HTMLElement>('[data-panel-title]')?.focus();
+      if (!panel?.contains(document.activeElement)) panel?.querySelector<HTMLElement>('[data-panel-title]')?.focus();
     });
     const key = (e: KeyboardEvent) => e.key === 'Escape' && onSheet(false);
     document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('keydown', key);
+      const at = document.activeElement;
+      if (at === document.body || panel?.contains(at)) document.querySelector<HTMLElement>('.oc-sheet-btn')?.focus();
+    };
   }, [sheet]);
   return (
     <aside class="oc-panel" id="orgcal-panel" aria-label="Calendars" data-folded={folded ? 'true' : undefined} data-sheet={sheet ? 'true' : undefined}>

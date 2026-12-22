@@ -701,6 +701,8 @@ test('calendar: a field used as soon as the editor or the panel sheet opens keep
   await expect(page.locator('.oc-panel-close')).toBeFocused();
   await drawn(page);
   await expect(page.locator('.oc-panel-close')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.oc-sheet-btn')).toBeFocused();
 });
 
 test('calendar: Create Meeting in the current week starts at the next hour', async ({ page }, info) => {

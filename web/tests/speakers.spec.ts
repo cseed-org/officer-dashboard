@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { devLogin, escapeSaved, openDialog, overflow, settle, useTheme, watchErrors } from './helpers';
+import { drawn } from './settings-helpers';
 
 /**
  * External Contacts against the real API: an officer adds a contact, edits it, logs outreach
@@ -314,6 +315,30 @@ test('contacts: two officers with one first name are told apart by the last one'
     await page.goto('/contacts');
     await settle(page);
     await expect(entry(page, name)).toContainText(`${firstName} ${surname.at(-1)![0]}., Oct 30 · Interested`);
+  } finally {
+    await page.request.delete(`/api/contacts/${contact.id}`);
+  }
+});
+
+test('contacts: a contact that loads late does not pull the focus back to its heading', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const { contact } = await (await page.request.post('/api/contacts', { data: { name: `Late ${Date.now().toString(36)}`, type: 'speaker' } })).json();
+  try {
+    let answer = () => {};
+    const held = new Promise<void>((done) => (answer = done));
+    await page.route(`**/api/contacts/${contact.id}`, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto(`/contacts?person=${contact.id}`);
+    const d = openDialog(page);
+    await expect(d.locator('#contact-title')).toBeFocused();
+    const close = d.getByRole('button', { name: 'Close', exact: true });
+    await close.focus();
+    answer();
+    await expect(d.locator('[data-person-stats]')).toContainText('Outreach logged');
+    await drawn(page);
+    await expect(close).toBeFocused();
   } finally {
     await page.request.delete(`/api/contacts/${contact.id}`);
   }
