@@ -227,10 +227,13 @@ The updater is built to leave you where you were:
   Discord, with the snapshot ID of the backup it took.
 - **It then skips that version** until a different one is approved, so a bad version
   is not retried every five minutes.
-- **If the version is not to blame,** because the backup or the new backup service failed,
-  it tries the same version again: at the next check, then after 1 hour, then every
-  6 hours. Discord says when the next try is. The same happens when the update takes longer
-  than 30 minutes or the host shuts down meanwhile.
+- **Once the new version is healthy, it stays.** The site was online meanwhile, so going back
+  would lose what was saved in it. If its backup service then does not start, Discord says that
+  the version is live without backups, and the update service ends `failed`.
+- **If the version is not to blame,** because the backup failed for example, it
+  tries the same version again: at the next check, then after 1 hour, then every 6 hours.
+  Discord says when the next try is. The same happens when the update takes longer than 30
+  minutes or the host shuts down meanwhile.
 
 What to do:
 
@@ -238,6 +241,7 @@ What to do:
 | --- | --- |
 | Discord says the update failed and was rolled back | Nothing urgent: the old version is running. Get the problem fixed and a new version approved. To try the same version again after fixing a cause on the host: `python3 <install-dir>/scripts/update --retry` |
 | Discord says "This version was rejected before, so it is not tried again automatically" | A `--retry` failed because of the host, not the version. Fix the cause, then run `python3 <install-dir>/scripts/update --retry` again: the timer keeps skipping this version |
+| Discord says the new version "is live, but its backup service did not start" | The site works, but no backups are taken. In `<install-dir>/server/deploy`, `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --tail 20 backup` says why. Fix it, then run the same command with `up -d --no-deps backup` in place of `logs --tail 20 backup` |
 | Discord says that `/data/.update-before.db` is of unknown origin | Nothing was stopped. Keep the file until you have copied it: [A checkpoint of unknown origin](upgrade-existing.md#a-checkpoint-of-unknown-origin) |
 | Discord says "Next try in … h at the earliest" | The backup or something else on the host keeps failing, and the old version is running. Fix the cause; when the backup failed, the same message names it after "Reason:". Then wait for the next try, or start it: `python3 <install-dir>/scripts/update --retry` |
 | The journal says `Update failed: RuntimeError`, and Discord says "recovery required" or "rollback FAILED" | The update was interrupted halfway. **Do not delete any file to make it go again.** Follow [Interrupted update recovery](upgrade-existing.md#interrupted-update-recovery) |
@@ -791,7 +795,8 @@ For the curious, and for reading its messages. `scripts/update`:
 5. Takes an encrypted backup and a local copy of the database, and checks the copy.
 6. Tries the new version's database changes on a second copy.
 7. Starts the new version and checks its health for up to a minute.
-8. Starts the backup service, records the new image in `prod-image.env`, and cleans up.
-9. On any failure after step 4, goes back as described in step 6 above.
+8. Records the new image in `prod-image.env`. From here it never goes back.
+9. Starts the backup service and cleans up.
+10. On any failure in steps 4 to 8, goes back as described in step 6 above.
 
 The tunnel is not restarted by an update.

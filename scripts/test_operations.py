@@ -227,10 +227,10 @@ class UpdateTests(unittest.TestCase):
             self.checkpoint = None
         return ''
 
-    def poll(self, *options, image=NEW):
+    def poll(self, *options, image=NEW, command=None):
         cwd = Path.cwd()
         try:
-            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg) or self.delivered), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), *(['--image', image] if image else []), *options]):
+            with patch.object(update, 'run', command or self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg) or self.delivered), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), *(['--image', image] if image else []), *options]):
                 update.main()
         finally:
             os.chdir(cwd)
@@ -377,14 +377,40 @@ class UpdateTests(unittest.TestCase):
                 self.assertIn(' Reason: backup sink returned status 403.', message)
                 self.assertNotIn('private-detail', message)
 
-    def test_sidecar_failure_does_not_reject_candidate(self):
-        self.failure = 'sidecar'
-        with self.assertRaises(RuntimeError):
-            self.poll()
-        self.assertEqual(self.db, 'before')
-        self.assertFalse((self.deploy / 'rejected-prod-image').exists())
-        self.poll()
+    def assert_live_without_backups(self):
+        """The new version and what was saved in it stay; the one alert says that backups are off."""
+        self.assertEqual(self.db, 'migrated + new write')
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+        self.assertNotIn('rollback', [self.step(args) for args, _ in self.calls])
+        self.assertIsNone(self.checkpoint)
+        for name in ('update-recovery-required.json', 'rejected-prod-image', 'update-retry.json'):
+            self.assertFalse((self.deploy / name).exists(), name)
+        message, = self.alerts
+        self.assertIn('0.18.0 is live, but its backup service did not start', message)
+
+    def write_after_health(self, args, env=None, limit=None):
+        result = self.run_command(args, env, limit)
+        if args[-1] == 'healthcheck' and env['DASHBOARD_IMAGE'] == NEW:
+            self.db += ' + new write'  # the tunnel is online
+        return result
+
+    def test_backup_service_that_does_not_start_keeps_the_new_version_and_its_writes(self):
+        self.failure = 'sidecar'
+        with self.assertRaises(SystemExit) as stopped:
+            self.poll(command=self.write_after_health)
+        self.assertEqual(stopped.exception.code, 1)
+        self.assert_live_without_backups()
+        calls = len(self.calls)
+        self.poll()
+        self.assertEqual(len(self.calls), calls, 'the update is done')
+
+    def test_power_cut_before_the_backup_service_starts_keeps_the_new_version(self):
+        self.lose_power(lambda args, env: args == ['up', '-d', '--no-deps', 'backup'])
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+        self.assertEqual(self.recovery_marker()['phase'], 'candidate-started')
+        self.assertIn('keep the candidate', self.recovery_decision('candidate-started', 'candidate'))
+        with self.assertRaisesRegex(RuntimeError, 'operator recovery'):
+            self.poll()
 
     def poll_at(self, minute, *options, failure=None, image=NEW):
         """One poll at that minute; True when it tried to update."""
@@ -507,7 +533,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_each_new_try_after_a_lasting_failure_waits_longer(self):
         # The timer polls every five minutes; the cause lasts all day.
-        for failure in ('backup', 'sidecar', 'sink'):
+        for failure in ('backup', 'sink'):
             with self.subTest(failure=failure):
                 self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
                 self.db = 'before'
@@ -553,7 +579,7 @@ class UpdateTests(unittest.TestCase):
     def test_failed_retry_of_a_rejected_image_asks_for_another_retry(self):
         # What rejected the image still holds, so no later poll tries it again by itself.
         (self.deploy / 'rejected-prod-image').write_text(NEW + '\n')
-        for minute, failure in ((0, 'backup'), (5, 'sink'), (10, 'sidecar')):
+        for minute, failure in ((0, 'backup'), (5, 'sink')):
             with self.subTest(failure=failure):
                 self.assertTrue(self.poll_at(minute, '--retry', failure=failure))
                 self.assertIn('not tried again automatically', self.alerts[-1])
@@ -674,7 +700,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_failed_cleanup_after_a_good_rollback_keeps_the_marker_and_is_no_failed_rollback(self):
         # Unless the clean-up ran, nothing says whose the checkpoint is: the next update could remove another's.
-        for failure in ('migrate', 'startup', 'sidecar'):
+        for failure in ('migrate', 'startup'):
             with self.subTest(failure=failure):
                 self.failure, self.checkpoint, self.db = failure, None, 'before'
                 def command(args, env=None, limit=None):
@@ -788,7 +814,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_stop_request_during_an_update_brings_the_previous_version_back(self):
         for number, (step, image) in itertools.product(STOP_SIGNALS, (
-                ('stop', OLD), ('backup', OLD), ('checkpoint', OLD), ('migrate', NEW), ('up', NEW), ('healthcheck', NEW))):
+                ('stop', OLD), ('backup', OLD), ('checkpoint', OLD), ('migrate', NEW), ('up', NEW))):
             with self.subTest(signal=number, step=step):
                 self.calls.clear()
                 self.assertEqual(self.stop_at(step, image, number), ['host.update.reverted'])
@@ -1014,7 +1040,7 @@ class UpdateTests(unittest.TestCase):
     def test_stop_request_at_the_commit_does_not_undo_it(self):
         def command(args, env=None, limit=None):
             result = self.run_command(args, env)
-            if args[-1] == 'backup' and args[8] == 'up' or args[-1].startswith('--transaction=') and 'cleanup' in args:
+            if args[-1] == 'healthcheck' or args[-1] == 'backup' and args[8] == 'up' or args[-1].startswith('--transaction=') and 'cleanup' in args:
                 for number in STOP_SIGNALS:
                     signal.raise_signal(number)
             return result

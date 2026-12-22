@@ -142,8 +142,11 @@ stops the app and backup service to freeze writes, and requires a fresh
 encrypted D1 snapshot plus download verification. Snapshot failure restarts the old app.
 It keeps a temporary local SQLite checkpoint, applies candidate migrations to a second
 copy, starts the candidate, and checks the real `/api/health` via `dashboard healthcheck`.
-The backup service starts on the candidate only after app health succeeds, then the persistent image pin changes. Neither the tunnel nor
-cloudflared is replaced by this command.
+At the first good health check the persistent image pin changes, which commits the update: the
+candidate and what was saved in it stay, whatever fails later. Then the backup service starts
+on the candidate. If it does not, Discord says so and the updater ends with an error. Neither
+the tunnel nor cloudflared is replaced by this command. The site is reachable meanwhile, so what
+somebody saves between the start of the candidate and that health check is lost if the check fails.
 
 If startup or health fails after migrations could run, it stops the candidate, restores
 the pre-update local checkpoint, starts the
@@ -179,8 +182,8 @@ subprocess logs. When a backup, sink check or checkpoint failed, that message gi
 reason, and the backup service sends its own alert too; a failed rollback, or a failed
 clean-up after the update, sends its reason in a message of its own. After successful rollback the rejected digest is recorded; the timer
 skips it until `:prod` changes, protecting scheduled backups from repeated failed-update
-snapshots. A failure that does not reject the image, such as a failed pull, backup or start
-of the new backup service, is tried again: at the next poll, then 1 hour after the second
+snapshots. A failure that does not reject the image, such as a failed pull or backup, is
+tried again: at the next poll, then 1 hour after the second
 failure in a row and 6 hours after each later one. `update-retry.json` in the deploy
 directory keeps the count; a newly approved image starts from zero. Use
 `scripts/update --retry` only after resolving the cause: it overrides both the rejection and
@@ -564,7 +567,7 @@ the update files could not be removed needs only step 6. Check health first; sto
    | There is no `phase` | An updater from 1.0.0 or older wrote the marker, and the image pin proves nothing. Follow [Markers from 1.0.0 and older](#markers-from-100-and-older) |
    | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
    | `phase` is `rolling-back` | The update failed and the restore may not have finished. Run the rollback in step 4, then use the previous image, even if `prod-image.env` pins the candidate |
-   | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate |
+   | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate. Its backup service may not have been started yet: step 5 does |
    | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have changed the live database. Run the rollback in step 4, then use the previous image |
    | `phase` is `started` | The candidate never opened the live database. **Do not restore.** Use the previous image |
 

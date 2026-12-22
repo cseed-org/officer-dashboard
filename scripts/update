@@ -613,7 +613,6 @@ def main():
             except Exception:
                 candidate_owned = stop_requested_at is None
                 raise
-            compose('up', '-d', '--no-deps', 'backup', image=candidate)
             protected = True
             persist(state, 'DASHBOARD_IMAGE=' + candidate + '\n')
         except Exception as error:
@@ -667,8 +666,13 @@ def main():
                 else:
                     notify(message + retry_note, settings, 'host.update.failed')
             raise
-        # The update is committed. Cleanup failure must not initiate a rollback after
-        # its checkpoint may already have been removed.
+        # The update is committed: a rollback would now discard what was saved in the new version.
+        # The marker stays until the backup service was started, so that a crash before is reported.
+        backups = True
+        try:
+            compose('up', '-d', '--no-deps', 'backup', image=candidate)
+        except Exception:
+            backups = False
         try:
             clear_transaction(marker)
             rejected.unlink(missing_ok=True)
@@ -676,6 +680,10 @@ def main():
         except Exception:
             notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
         forget_failures(waiting)
+        if not backups:
+            notify(f'Production update to {candidate_version} is live, but its backup service did not start, so no backups are taken. '
+                   'The new version stays. See "When an update fails" in the update guide.' + stop_containers(), settings, 'host.backup.failed')
+            raise SystemExit(1)
         notify('Production update succeeded: ' + candidate_version + stop_containers(), settings, 'host.update.success')
 
 if __name__ == '__main__':
