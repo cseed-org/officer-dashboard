@@ -90,7 +90,7 @@ type Error struct {
 	OAuth      string // the token endpoint's OAuth2 error code (RFC 6749 §5.2), if any
 	Code       int    // Discord's JSON error code, if any
 	RetryAfter time.Duration
-	Err        error // a transport error (no body, no credential)
+	Err        error // a transport error, or what a 2xx answer lacked (no body, no credential)
 }
 
 func (e *Error) Error() string {
@@ -106,6 +106,9 @@ func (e *Error) Error() string {
 	}
 	if e.Code != 0 {
 		s += fmt.Sprintf(" (code %d)", e.Code)
+	}
+	if e.Status/100 == 2 && e.Err != nil {
+		s += ": " + e.Err.Error()
 	}
 	return s
 }

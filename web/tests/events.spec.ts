@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { devLogin, fillWhen, openDialog, openFold, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { shotsDir } from './shots';
 
 /** YYYY-MM-DD n days from today (the browser runs in America/Los_Angeles). */
 const day = (n: number) => {
@@ -375,7 +376,8 @@ test('events: a tentative date range stands in for the date until it is set', as
   }
 });
 test.describe('events review screenshots', () => {
-  test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture review screenshots');
+  const dir = shotsDir('events');
+  test.skip(!dir, 'set SHOTS=1 or SHOTS=events to capture review screenshots');
   for (const theme of THEMES) {
     test(`events screenshots, ${theme}`, async ({ page }, info) => {
       await useTheme(page, theme);
@@ -392,7 +394,7 @@ test.describe('events review screenshots', () => {
         await settle(page);
         await page.waitForTimeout(700);
         const dialog = await page.locator('dialog[open]').count();
-        await page.screenshot({ path: `tmp/shots/events-${info.project.name}-${theme}-${shot}.png`, fullPage: !dialog });
+        await page.screenshot({ path: `${dir}/events-${info.project.name}-${theme}-${shot}.png`, fullPage: !dialog });
       }
     });
   }

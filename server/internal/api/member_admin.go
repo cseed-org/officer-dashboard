@@ -426,10 +426,7 @@ func (c *Ctx) memberDelete() error {
 		return err
 	}
 	if lost != nil {
-		at := time.UnixMilli(*lost).Add(store.RemovalSettles + time.Minute - time.Millisecond)
-		if zone, err := time.LoadLocation("America/Los_Angeles"); err == nil {
-			at = at.In(zone)
-		}
+		at := time.UnixMilli(*lost).Add(store.RemovalSettles + time.Minute - time.Millisecond).In(c.S.clubLocation(c.Context(), c.S.db.Read()))
 		return conflict("Nothing was changed. Cloudflare never answered a recent Undo and could still make it, which would put them back after you delete them. Try again at " + at.Format("3:04 PM MST") + ".")
 	}
 	// Accounts an earlier Remove turned off still count, here and in the log.

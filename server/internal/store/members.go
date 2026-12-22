@@ -2,10 +2,13 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"officerdashboard/internal/analytics"
 	"officerdashboard/internal/cloudflare"
 	"reflect"
 	"strings"
+	"time"
 )
 
 type MemberFilter struct {
@@ -212,15 +215,31 @@ func (q *Queries) MemberFacets(ctx context.Context) (map[string][]string, error)
 	return out, nil
 }
 
-// MemberSignupCounts uses the last successful sync as the reporting boundary.
-func (q *Queries) MemberSignupCounts(ctx context.Context, at int64) (map[string]int, error) {
-	counts := map[string]int{}
-	var total, week, month, today int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(date(join_date) >= date(?/1000,'unixepoch','-6 days') AND datetime(join_date) <= datetime(?/1000,'unixepoch')),0),coalesce(sum(date(join_date) >= date(?/1000,'unixepoch','-29 days') AND datetime(join_date) <= datetime(?/1000,'unixepoch')),0)  ,coalesce(sum(date(join_date)=date(?/1000,'unixepoch') AND datetime(join_date)<=datetime(?/1000,'unixepoch')),0) FROM members_mirror`, at, at, at, at, at, at).Scan(&total, &week, &month, &today)
-	counts["today"] = today
-	counts["members"] = total
-	counts["last7Days"] = week
-	counts["last30Days"] = month
+// MemberSignupCounts uses the last successful sync as the reporting boundary, and the calendar
+// days of at's zone.
+func (q *Queries) MemberSignupCounts(ctx context.Context, at time.Time) (map[string]int, error) {
+	counts := map[string]int{"today": 0, "members": 0, "last7Days": 0, "last30Days": 0}
+	since := map[string]time.Time{}
+	for key, days := range map[string]int{"today": 0, "last7Days": 6, "last30Days": 29} {
+		since[key] = time.Date(at.Year(), at.Month(), at.Day()-days, 0, 0, 0, 0, at.Location())
+	}
+	err := iter(q.q.QueryContext(ctx, `SELECT join_date FROM members_mirror`)).each(func(rows *sql.Rows) error {
+		var date string
+		if err := rows.Scan(&date); err != nil {
+			return err
+		}
+		counts["members"]++
+		joined, ok := analytics.ParseJoined(date, at.Location())
+		if !ok || joined.At.After(at) {
+			return nil
+		}
+		for key, from := range since {
+			if !joined.At.Before(from) {
+				counts[key]++
+			}
+		}
+		return nil
+	})
 	return counts, err
 }
 

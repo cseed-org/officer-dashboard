@@ -308,8 +308,8 @@ Someone with **Manage connections** connects the dedicated org Gmail once, from 
   **Reconnect** (the same consent link), with Disconnect still available.
 
 Tests: `web/tests/settings-org-google.spec.ts` mocks the status for each state (a dev server has
-no org account) and checks the real status loads. Screenshots:
-`docs/evidence/org-calendar/settings-org-google-*.png`.
+no org account) and checks the real status loads. Screenshots (`settings-org-google-*.png`):
+[org-calendar at v1.1.1](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/org-calendar).
 
 Code: `web/src/pages/calendar.astro` → `ui/pages/CalendarPage.tsx` → `ui/views/calendar/*`
 (`CalendarView`, `CalendarPanel`, `WeekGrid`, `MonthGrid`, `MonthPhone`, `AgendaView`, `ItemCard`, `MeetingForm`,
@@ -317,8 +317,10 @@ Code: `web/src/pages/calendar.astro` → `ui/pages/CalendarPage.tsx` → `ui/vie
 `styles/org-calendar.css`, and pure helpers in `lib/orgcal.ts` and `ui/components/calendar/layout.ts`
 (`cascade`, span clipping, bucketing). The Events page keeps its own `MonthView`/`WeekView` and
 `styles/calendar.css`. Tests: `web/tests/calendar.spec.ts` (phone, tablet, desktop) and the "org
-calendar" cases in `tests/unit.spec.ts`. Screenshots: `docs/evidence/org-calendar/`,
-`docs/evidence/calendar-redesign/` and `docs/evidence/calendar-polish/`.
+calendar" cases in `tests/unit.spec.ts`. Screenshots at v1.1.1:
+[org-calendar](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/org-calendar),
+[calendar-redesign](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/calendar-redesign) and
+[calendar-polish](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/calendar-polish).
 
 ## Retired personal sync
 

@@ -10,18 +10,13 @@ limited uses described there. This policy does not change the Apache license.
 These files under `web/public/` are reserved brand assets:
 
 - `images/cseed-logo.png`
-- `images/cseed-logo-white.png`
 - `images/cseed-wordmark.png` and `images/cseed-wordmark-white.png` (the same logos at 2× display size, 156×36)
 - `favicon.svg`
 - `favicon.ico`
 - `apple-touch-icon.png`
-- `icon-192.png`
-- `icon-512.png`
-- `images/brand/buildher-tall.webp`
-- `images/brand/buildher-wide.webp`
-- `images/brand/community-tall.webp`
 
-All imagery in `web/public/images/brand/` is reserved, including future additions.
+`docs/images/cseed-logo-white.png` and all imagery in `web/design/images/brand/`,
+including future additions, are reserved too.
 This exclusion does not apply to the fonts in `web/public/fonts/`; respect any
 applicable third-party font licenses.
 

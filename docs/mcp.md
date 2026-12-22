@@ -61,7 +61,9 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
   copy leaked: the grant is revoked at once and `agent.revoked_token_reuse` is audited
   (RFC 9700). Within 10 seconds of the rotation it is instead the same client refreshing
   twice at once (two windows sharing a sign-in): that request gets `invalid_grant` and the
-  agent stays connected. Reconnecting the same client replaces its previous grant.
+  agent stays connected. Rotated tokens are remembered for 30 days, as long as they could
+  have been valid; an older one is refused without revoking the grant. Reconnecting the same
+  client replaces its previous grant.
 - **Sign-in round trip.** A signed-out officer goes to `/login?next=<authorize URL>`, which
   rides in a cookie; an authorize URL over 3,000 bytes gets a "sign in first, then connect
   again" page instead of being dropped silently.
@@ -167,7 +169,7 @@ The consent flow uses the normal login page, so the dev sign-in panel works ther
 - `server/internal/api/mcp_test.go` contains the Go tests: OAuth, transport, permissions, revocation, purge and the security-review fixes.
 - `scripts/contract-check.mjs` runs the OAuth → MCP → Connected agents → audit flow.
 - `web/tests/mcp-agents.spec.ts` runs everything end to end against a live server: the browser connect flow, every tool with and without its permission, protocol edge cases and the real clients. It also runs each Go test.
-- With `MCP_SHOTS=1`, every test saves a screenshot to [docs/evidence/mcp-agents](evidence/mcp-agents/README.md).
+- With `SHOTS=mcp-agents`, every test saves a screenshot to `web/tmp/shots/mcp-agents` (git-ignored). An earlier run, with a guide to each picture, is in [the v1.1.1 tree](https://github.com/cseed-org/officer-dashboard/blob/v1.1.1/docs/evidence/mcp-agents/README.md).
 
 Org calendar tools are orgcal_list, orgcal_create, orgcal_update, orgcal_delete and
 programs_list. Calendar writes are confined to Internal/External meetings; locked source

@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -303,13 +304,12 @@ func (v *verifyRun) stateFile() {
 		c.Status, c.Found = verify.OK, "not there: `scripts/setup apply` writes it (an install made by hand has none)"
 	default:
 		path := filepath.Join(v.dir, kit.StateFile)
-		info, _ := os.Lstat(path)
-		owner := v.deps.Owner
-		if owner == nil {
-			owner = hostfiles.SystemOwner()
-		}
-		ids, err := owner.Owner(path)
-		if err == nil && info.Mode().Perm() == 0o600 && ids == hostfiles.Root {
+		info, err := os.Lstat(path)
+		if err != nil {
+			c.Status, c.Found = verify.Problem, "stat failed: "+unwrapPath(err).Error()
+		} else if ids, err := cmp.Or(v.deps.Owner, hostfiles.SystemOwner()).Owner(path); err != nil {
+			c.Status, c.Found = verify.Problem, "owner lookup failed: "+unwrapPath(err).Error()
+		} else if info.Mode().Perm() == 0o600 && ids == hostfiles.Root {
 			c.Status, c.Found = verify.OK, "mode 0600, owner root"
 		} else {
 			c.Status = verify.Problem
@@ -548,9 +548,9 @@ func (v *verifyRun) backupReach(ctx context.Context) {
 // tokens checks the service tokens' expiry dates that `setup apply` recorded.
 func (v *verifyRun) tokens() {
 	state, err := v.readState()
-	for _, t := range []struct{ label, nameKey, expiryKey, def string }{
-		{"services token", kit.StateServicesName, kit.StateServicesExpiry, "officer-dashboard services"},
-		{"backups token", kit.StateBackupsName, kit.StateBackupsExpiry, "officer-dashboard backups"},
+	for _, t := range []struct{ nameKey, expiryKey, def string }{
+		{kit.StateServicesName, kit.StateServicesExpiry, kit.ServicesTokenName},
+		{kit.StateBackupsName, kit.StateBackupsExpiry, kit.BackupsTokenName},
 	} {
 		name := t.def
 		if s, ok := state[t.nameKey].(string); ok && s != "" {

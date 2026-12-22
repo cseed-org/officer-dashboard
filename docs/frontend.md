@@ -133,8 +133,12 @@ confirms **Manage connections** (`<html data-manage-connections>`).
 npm run lint           # hooks rules and import boundaries
 npm run check          # astro check, 0 errors
 npx playwright test    # phone 390×844, tablet 820×1180, desktop 1440×900; light + dark
-SHOTS=1 npx playwright test shots --project=desktop --project=phone   # tmp/shots/*.png
+SHOTS=1 npx playwright test tests/shots.spec.ts --project=desktop --project=phone   # tmp/shots/<set>/*.png
 ```
+
+`SHOTS=1` takes every screenshot set, `SHOTS=<set>` one (`SHOTS=admin`). For a set in another spec, run
+that spec: `SHOTS=calendar-redesign npx playwright test tests/calendar.spec.ts`. Pictures go to
+`web/tmp/shots/<set>/`, which is git-ignored.
 
 Playwright reuses a dev server already on :4340 (otherwise it starts one). The backend
 behind it needs seed data; the lifecycle tests create new requests titled `agent-e2e-…`.
@@ -171,7 +175,7 @@ External Contacts uses `/contacts`. The legacy `/speakers` route redirects to it
 **Reduced motion.** There is no video, centring or glide. The stand-in (or poster) stands still, the languages cross-fade slowly, and a press fades to the logo in about half a second.
 
 Specs:
-- `tests/onboarding-intro.spec.ts`: only intro layers show, first paint, early presses, keys, swipe, all 15 languages in the glass with no ink lost, the video slot, exact landing with no double draw at every width in light and dark, and reduced motion. `INTRO_FRAMES=<dir>` saves frame strips.
+- `tests/onboarding-intro.spec.ts`: only intro layers show, first paint, early presses, keys, swipe, all 15 languages in the glass with no ink lost, the video slot, exact landing with no double draw at every width in light and dark, and reduced motion. `SHOTS=onboarding-intro` saves frame strips.
 - `tests/onboarding-intro-frames.spec.ts`: frame times, also under a 4× CPU throttle. It runs without tracing.
 - `tests/csp.spec.ts`: an invitee plays the intro under the page policy.
 - `tests/settings-replay-intro.spec.ts`: the Settings replay (below).
@@ -220,7 +224,7 @@ it follows the user across devices. `lib/sidebar.ts` mirrors it into localStorag
 value applies on the next navigation (`__cseedSidebarLate`). A new or cleared device waits for
 `/api/me/prefs`, capped at 300 ms. Phones keep the menu sheet and have no handle.
 
-**Directory.** Board Members (`/officers`) has three sub-sections under one search: *Officers* (active accounts), *Club Support Contacts* (external contacts with `clubSupport`, managed from `/contacts`; migration `0021_contact_club_support.sql`) and *Ex-Officers* (deactivated accounts; only officers with **Edit officers** receive those from `/api/officers`). Members (`/members`) also lists current officers with an Officer badge: `GET /api/members` returns `officers` (active users, with `memberId` when a member row shares one of their emails), and the page shows only the unmatched ones as extra first-page rows and badges the matched member rows. Display only: no member record is written.
+**Directory.** Board Members (`/officers`) has three sub-sections under one search: *Officers* (active accounts), *Club Support Contacts* (external contacts with `clubSupport`, managed from `/contacts`; migration `0021_contact_club_support.sql`) and *Ex-Officers* (deactivated accounts; only officers with **Edit officers** receive those from `/api/officers`). Members (`/members`) also lists current officers with an Officer badge: `GET /api/members` returns `officers` (active users, with `memberId` when a member row shares one of their account's emails, saved profile or not), and the page shows only the unmatched ones as extra first-page rows and badges the matched member rows. Display only: no member record is written.
 
 **People pages and PersonDrawer.** Board Members, Members and External Contacts each show one card with the toolbar inside it over a Tidy table (`DataTable compact="people"`, `styles/tidy-people.css`; the name cell, chips and sorting are in `components/PeopleTable.tsx`), whose rows are 48px with a 32px avatar (64px and 36px on phones, in two lines). Board Members keeps its club support contacts in a second card, beside the officers when the page has room for every column and under them otherwise. Clicking a person opens `components/PersonDrawer.tsx` instead of navigating: a modal `Drawer` in `bare` mode with a hero (band in the person's colour, avatar, chips, quick actions, up to three stats) and Overview / Activity / Manage tabs that the page supplies. `usePersonParam()` keeps the open person in `?person=` (Back closes a drawer opened from the list; a deep link closes in place). Officer stats and activity come from `GET /api/officers/{id}/activity` (events hosted, open design requests, purchases in flight, recent items), computed from existing rows only. An officer listed on Members without a membership record opens there as a read-only officer summary (stats, activity, a link to their Board Members profile). Buildspace can reuse the drawer by passing its own tabs.
 

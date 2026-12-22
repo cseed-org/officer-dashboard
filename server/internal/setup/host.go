@@ -165,8 +165,8 @@ func runHost(_ context.Context, args []string, deps Deps) int {
 		}
 		fmt.Fprintf(deps.Stdout, "Wrote %d changes.\n", p.Changes())
 		if generatedBearer && wrote(p, "secrets/backup/bearer") {
-			fmt.Fprintln(deps.Stdout, "The backup bearer secret is new: give the backup Worker the same value from secrets/backup/bearer\n"+
-				"(npx wrangler secret put BACKUP_BEARER_SECRET, fresh-install.md step 4.5), or it refuses the backups.")
+			fmt.Fprintln(deps.Stdout, "The backup bearer is new. scripts/setup apply gives it to the new backup Worker.\n"+
+				"For an existing Worker, set it from secrets/backup/bearer with npx wrangler secret put BACKUP_BEARER_SECRET.")
 		}
 	}
 	return 0
@@ -198,6 +198,12 @@ type usageError struct{ msg string }
 func (e usageError) Error() string { return e.msg }
 
 func usagef(format string, a ...any) error { return usageError{fmt.Sprintf(format, a...)} }
+
+// hostSecretSteps names the setup step that writes a secret, ahead of its --secret hint.
+var hostSecretSteps = map[string]string{
+	"discord-client-secret": "run scripts/setup discord, or ", "tunnel-token": "run scripts/setup apply, or ",
+	"backup-access-client-id": "run scripts/setup apply, or ", "backup-access-client-secret": "run scripts/setup apply, or ",
+}
 
 // planHost plans the host files from in. It reads the deploy directory and writes
 // nothing; generatedBearer says the plan holds a backup bearer made now.
@@ -300,9 +306,9 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 	}
 	pl.Hint("APP_URL", "pass --app-url https://<dashboard hostname>")
 	pl.Hint("BACKUP_SINK_URL", "pass --app-url or --backup-hostname")
-	pl.Hint("DISCORD_CLIENT_ID", "pass --discord-client-id (Discord Developer Portal → your app → OAuth2)")
-	pl.Hint("BOOTSTRAP_OWNER_DISCORD_ID", "pass --owner-discord-id (fresh-install.md step 3)")
-	pl.Hint("BACKUP_AGE_RECIPIENT", "pass --age-recipient age1… (age-keygen -pq=false on the recovery workstation, fresh-install.md step 4)")
+	pl.Hint("DISCORD_CLIENT_ID", "run scripts/setup discord, or pass --discord-client-id (Discord Developer Portal → your app → OAuth2)")
+	pl.Hint("BOOTSTRAP_OWNER_DISCORD_ID", "run scripts/setup discord connect, or pass --owner-discord-id (fresh-install.md step 3)")
+	pl.Hint("BACKUP_AGE_RECIPIENT", "run scripts/setup kit, or pass --age-recipient age1… (age-keygen -pq=false on the recovery workstation, fresh-install.md step 4)")
 
 	// BACKUP_AGE_RECIPIENT is read the strict way the recovery kit reads it (review F-2 of
 	// #133): a recipient already there, in any spelling, is never planned over, and a line
@@ -383,7 +389,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		}
 		planned = append(planned, hostfiles.Secret{
 			Path: s.Path, Value: value, Owner: s.Owner, Rotate: rotate[s.Name], Optional: optional,
-			Hint: fmt.Sprintf("give %s with `scripts/setup host --secret %s=FILE`", s.Name, s.Name),
+			Hint: hostSecretSteps[s.Name] + fmt.Sprintf("give %s with `scripts/setup host --secret %s=FILE`", s.Name, s.Name),
 		})
 	}
 	// The sign-in sync's token (hostfiles.AccessSyncToken): only its file is checked here,

@@ -27,10 +27,7 @@ import (
 )
 
 // Retention: how many copies stay in Drive after a verified upload.
-const (
-	WeeklyKeep  = 12
-	MonthlyKeep = 12
-)
+const Keep = 12
 
 // stuckAfter is how long a snapshot may wait in the outbox before uploads are considered
 // stuck and an alert goes out. The alert applies only to snapshots queued for upload.
@@ -213,18 +210,10 @@ func (s *Service) RunOnce(ctx context.Context) error {
 	}
 	var store Store
 	if s.Drive != nil {
-		st, err := s.Drive(ctx)
-		if err != nil {
-			s.log().Info("Google Drive backups waiting, but Drive is not connected", "count", len(waiting), "error", err)
-			for _, p := range waiting {
-				alertStuck(p)
-			}
-			return nil
-		}
-		store = st
+		store, err = s.Drive(ctx)
 	}
-	if store == nil {
-		s.log().Info("Google Drive backups waiting, but Drive is not connected", "count", len(waiting))
+	if err != nil || store == nil {
+		s.log().Info("Google Drive backups waiting, but Drive is not connected", "count", len(waiting), "error", err)
 		for _, p := range waiting {
 			alertStuck(p)
 		}
@@ -296,7 +285,8 @@ func (s *Service) Hourly(ctx context.Context) {
 	}
 }
 
-func digest(path string) (string, int64, error) {
+// Digest returns a file's SHA-256 (hex) and size.
+func Digest(path string) (string, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", 0, err
@@ -322,28 +312,14 @@ func findByName(ctx context.Context, store Store, folderID, name string) (*files
 
 // upload sends the snapshot to its configured Drive destinations.
 func (s *Service) upload(ctx context.Context, store Store, p pending, schedule backupcadence.Drive) error {
-	sha, size, err := digest(p.path)
+	sha, size, err := Digest(p.path)
 	if err != nil {
 		return err
 	}
 	if sha != p.manifest.SHA256 || size != p.manifest.Size {
 		return fmt.Errorf("outbox file %s does not match its manifest: %w", p.name, errPermanent)
 	}
-	return s.uploadCopy(ctx, store, p, string(schedule))
-}
-
-func (s *Service) removeUploaded(p pending) error {
-	// The sidecar's outbox cap may have evicted the pair while it uploaded; that is fine.
-	if err := os.Remove(p.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := os.Remove(p.manifestPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		s.log().Warn("uploaded snapshot's manifest not removed", "path", p.manifestPath(), "error", err)
-	}
-	return nil
-}
-
-func (s *Service) uploadCopy(ctx context.Context, store Store, p pending, kind string) error {
+	kind := string(schedule)
 	folder := []string{"Backups", kind}
 	id, err := store.EnsureFolder(ctx, folder)
 	if err != nil {
@@ -353,13 +329,18 @@ func (s *Service) uploadCopy(ctx context.Context, store Store, p pending, kind s
 	if err != nil {
 		return err
 	}
-	sha, size := p.manifest.SHA256, p.manifest.Size
 	if existing != nil {
 		// Preserve the first copy of this period, including older monthly backups.
 		return checkExistingCopy(ctx, store, *existing)
 	}
 	props := map[string]string{"sha256": sha, "size": strconv.FormatInt(size, 10), "kind": kind}
-	if err := s.uploadStream(ctx, store, folder, p, size, props); err != nil {
+	f, err := os.Open(p.path)
+	if err != nil {
+		return err
+	}
+	_, err = store.UploadStream(ctx, folder, p.name, backupMIME, f, size, props)
+	f.Close()
+	if err != nil {
 		return err
 	}
 	if err := verify(ctx, store, id, p.name, size, sha); err != nil {
@@ -374,6 +355,17 @@ func (s *Service) uploadCopy(ctx context.Context, store Store, p pending, kind s
 				_ = os.Remove(strings.TrimSuffix(path, ".db.gz.age.rejected") + ".json.rejected")
 			}
 		}
+	}
+	return nil
+}
+
+func (s *Service) removeUploaded(p pending) error {
+	// The sidecar's outbox cap may have evicted the pair while it uploaded; that is fine.
+	if err := os.Remove(p.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Remove(p.manifestPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		s.log().Warn("uploaded snapshot's manifest not removed", "path", p.manifestPath(), "error", err)
 	}
 	return nil
 }
@@ -397,16 +389,6 @@ func checkExistingCopy(ctx context.Context, store Store, e files.Entry) error {
 	return nil
 }
 
-func (s *Service) uploadStream(ctx context.Context, store Store, folder []string, p pending, size int64, props map[string]string) error {
-	f, err := os.Open(p.path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = store.UploadStream(ctx, folder, p.name, backupMIME, f, size, props)
-	return err
-}
-
 // verify confirms Drive shows the uploaded name with the expected size and sha.
 func verify(ctx context.Context, store Store, folderID, name string, size int64, sha string) error {
 	e, err := findByName(ctx, store, folderID, name)
@@ -424,10 +406,6 @@ func verify(ctx context.Context, store Store, folderID, name string, size int64,
 
 // retention keeps the newest copies in the selected folder.
 func (s *Service) retention(ctx context.Context, store Store, schedule backupcadence.Drive) error {
-	keep := MonthlyKeep
-	if schedule == backupcadence.DriveWeekly {
-		keep = WeeklyKeep
-	}
 	id, err := store.EnsureFolder(ctx, []string{"Backups", string(schedule)})
 	if err != nil {
 		return err
@@ -443,7 +421,7 @@ func (s *Service) retention(ctx context.Context, store Store, schedule backupcad
 		}
 	}
 	sort.Slice(copies, func(i, j int) bool { return copies[i].Name < copies[j].Name })
-	for len(copies) > keep {
+	for len(copies) > Keep {
 		if err := store.DeleteByID(ctx, copies[0].ID); err != nil {
 			return err
 		}

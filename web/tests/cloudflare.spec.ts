@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
+import { shotsDir } from './shots';
 import { CloudflareWidget } from '../src/lib/contracts';
 
 test('the contract validates security status while preserving legacy and other widget data', () => {
@@ -15,6 +16,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/__cloudflare');
 });
 
+const shots = shotsDir('cloudflare');
 for (const theme of ['light', 'dark']) {
   test(`traffic survives unavailable security events (${theme})`, async ({ page }) => {
     await page.evaluate(async (theme) => {
@@ -29,8 +31,8 @@ for (const theme of ['light', 'dark']) {
     await expect(widget.getByText('Security events need a paid Cloudflare plan')).toBeVisible();
     await expect(widget).not.toContainText('Sync unavailable');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    if (process.env.CF_SCREENSHOTS) {
-      await page.screenshot({ path: join(process.env.CF_SCREENSHOTS, `traffic-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
+    if (shots) {
+      await page.screenshot({ path: join(shots, `traffic-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
     }
     await page.evaluate(async () => {
       const path = '/tests/cloudflare.fixture.tsx';
@@ -38,8 +40,8 @@ for (const theme of ['light', 'dark']) {
     });
     await expect(widget.getByText('Security events unavailable right now')).toBeVisible();
     await expect(widget).not.toContainText('paid');
-    if (process.env.CF_SCREENSHOTS) {
-      await page.screenshot({ path: join(process.env.CF_SCREENSHOTS, `security-error-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
+    if (shots) {
+      await page.screenshot({ path: join(shots, `security-error-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
     }
   });
 }

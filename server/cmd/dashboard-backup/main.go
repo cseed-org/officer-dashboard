@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -207,16 +208,6 @@ func notifyFor(id, message string) {
 	}
 }
 
-func digest(path string) (string, int64, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", 0, err
-	}
-	defer f.Close()
-	hash := sha256.New()
-	size, err := io.Copy(hash, f)
-	return hex.EncodeToString(hash.Sum(nil)), size, err
-}
 func (s *sink) download(m snapshot, path string) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".dashboard-download-*")
 	if err != nil {
@@ -256,7 +247,7 @@ func (s *sink) download(m snapshot, path string) error {
 	return os.Link(temporary, path)
 }
 func (s *sink) upload(path, kind string, schedule backupcadence.D1) (snapshot, error) {
-	sha, size, err := digest(path)
+	sha, size, err := drivebackup.Digest(path)
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -555,7 +546,7 @@ func savedByUpdate(record checkpointRecord) bool {
 	if err != nil || !info.Mode().IsRegular() || !transactionID.MatchString(record.Transaction) {
 		return false
 	}
-	sha, _, err := digest(checkpointPath())
+	sha, _, err := drivebackup.Digest(checkpointPath())
 	return err == nil && sha == record.SHA256
 }
 
@@ -654,7 +645,7 @@ func publishCheckpoint(transaction string) error {
 	if err = syncPath(partial); err != nil {
 		return err
 	}
-	sha, _, err := digest(partial)
+	sha, _, err := drivebackup.Digest(partial)
 	if err != nil {
 		return err
 	}
@@ -702,7 +693,7 @@ func restoreCheckpoint(transaction string) error {
 			fmt.Println("The original database was already restored; the live database was not touched.")
 			return nil
 		}
-		sha, _, err := digest(checkpointPath())
+		sha, _, err := drivebackup.Digest(checkpointPath())
 		if err != nil {
 			return err
 		}
@@ -714,7 +705,7 @@ func restoreCheckpoint(transaction string) error {
 		return diagnostic(".update-before.db could not be verified as a complete dashboard database; the live database was not touched")
 	}
 	if record == nil {
-		sha, _, err := digest(checkpointPath())
+		sha, _, err := drivebackup.Digest(checkpointPath())
 		if err != nil {
 			return err
 		}
@@ -825,22 +816,6 @@ func backupWithPublish(schedule backupcadence.D1, kind string, publish func(stri
 	return s.upload(encrypted, kind, schedule)
 }
 
-// outboxManifest is the sidecar's description of one ciphertext waiting for the Drive
-// uploader. The data file lands first, the manifest last, so the uploader's hourly pass
-// never acts on a half-published pair.
-type outboxManifest struct {
-	SHA256  string `json:"sha256"`
-	Size    int64  `json:"size"`
-	Created string `json:"created"`
-	Kind    string `json:"kind"`
-}
-
-// driveOutboxDir is the handoff directory the dashboard container reads. Both containers
-// mount the same data volume (compose.cloudflare.yml), so it needs no new volume.
-func driveOutboxDir() string {
-	return filepath.Join(filepath.Dir(dbPath()), "drive-outbox")
-}
-
 // The marker survives the uploader deleting the files for a completed period.
 func driveOutboxMarker(schedule backupcadence.Drive) string {
 	period := "month"
@@ -872,7 +847,7 @@ func driveOutboxPublisher(schedule backupcadence.Drive, now time.Time) func(stri
 	case period:
 		// Replace a pair that the uploader set aside as damaged, but only once: a cause that
 		// repeats must not publish at every backup.
-		pair := filepath.Join(driveOutboxDir(), "dashboard-"+period)
+		pair := filepath.Join(drivebackup.OutboxDir(dbPath()), "dashboard-"+period)
 		_, rejected := os.Stat(pair + ".db.gz.age.rejected")
 		_, waiting := os.Stat(pair + ".json")
 		if rejected != nil || waiting == nil {
@@ -884,17 +859,17 @@ func driveOutboxPublisher(schedule backupcadence.Drive, now time.Time) func(stri
 		if err := publishDriveOutbox(encrypted, period, now, schedule); err != nil {
 			return err
 		}
-		return publishBytes([]byte(marker+"\n"), driveOutboxMarker(schedule), 0600)
+		return backupstatus.Publish([]byte(marker+"\n"), driveOutboxMarker(schedule), 0600)
 	}
 }
 
 // publishDriveOutbox hands a snapshot and its manifest to the Drive uploader.
 func publishDriveOutbox(encrypted, period string, now time.Time, schedule backupcadence.Drive) error {
-	dir := driveOutboxDir()
+	dir := drivebackup.OutboxDir(dbPath())
 	if err := os.MkdirAll(dir, 0750); err != nil {
 		return err
 	}
-	sha, size, err := digest(encrypted)
+	sha, size, err := drivebackup.Digest(encrypted)
 	if err != nil {
 		return err
 	}
@@ -908,11 +883,11 @@ func publishDriveOutbox(encrypted, period string, now time.Time, schedule backup
 	if err = publishFile(encrypted, filepath.Join(dir, name)); err != nil {
 		return err
 	}
-	manifest, err := json.Marshal(outboxManifest{SHA256: sha, Size: size, Created: now.UTC().Format(time.RFC3339), Kind: string(schedule)})
+	manifest, err := json.Marshal(drivebackup.Manifest{SHA256: sha, Size: size, Created: now.UTC().Format(time.RFC3339), Kind: string(schedule)})
 	if err != nil {
 		return err
 	}
-	if err = publishBytes(manifest, sidecar, 0640); err != nil {
+	if err = backupstatus.Publish(manifest, sidecar, 0640); err != nil {
 		return err
 	}
 	return capDriveOutbox(dir, len(period), 3)
@@ -959,32 +934,6 @@ func publishFile(source, target string) error {
 	return os.Rename(name, target)
 }
 
-// publishBytes writes data to target atomically (same-directory temp, fsync, rename).
-func publishBytes(data []byte, target string, mode os.FileMode) error {
-	temp, err := os.CreateTemp(filepath.Dir(target), ".publish-*")
-	if err != nil {
-		return err
-	}
-	name := temp.Name()
-	defer os.Remove(name)
-	if _, err := temp.Write(data); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Chmod(mode); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, target)
-}
-
 // capDriveOutbox keeps at most keep ciphertext files, deleting the oldest (their names
 // sort chronologically) together with their manifests. A file evicted while it still
 // waits for the Drive upload is called out: Drive backups are silently falling behind.
@@ -1013,7 +962,7 @@ func capDriveOutbox(dir string, periodLength, keep int) error {
 // pairs are being removed. Clearing an evicted period's marker allows a later
 // switch back to publish again within that period.
 func evictInactiveDriveOutbox(active backupcadence.Drive) error {
-	dir := driveOutboxDir()
+	dir := drivebackup.OutboxDir(dbPath())
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return nil
@@ -1155,7 +1104,7 @@ func scheduled(schedule backupcadence.D1, drive backupcadence.Drive, now time.Ti
 			return err
 		}
 		// A staged file is trusted only if it still matches a committed manifest.
-		if sha, size, err := digest(output); err == nil {
+		if sha, size, err := drivebackup.Digest(output); err == nil {
 			for _, m := range all {
 				if m.Kind != "d1-weekly" && m.Size == size && m.SHA256 == sha {
 					return nil
@@ -1280,8 +1229,10 @@ func initialBackupSettings() (backupcadence.Settings, error) {
 
 func loop() error {
 	ctx, cancel := context.WithCancel(operationContext)
+	var relay sync.WaitGroup
+	relay.Go(func() { relayDiscordSettings(ctx) })
+	defer relay.Wait()
 	defer cancel()
-	go relayDiscordSettings(ctx)
 	return runBackupLoop(func() (backupcadence.Settings, bool, error) {
 		return currentBackupSettings(true)
 	}, time.Now, pause, notify)
@@ -1550,7 +1501,7 @@ func pause(duration time.Duration) error {
 // Called only while holding the backup lock. MkdirTemp and CreateTemp use numeric suffixes;
 // never follow symlinks or remove unrelated directories in the application volume.
 func reclaimWork() error {
-	_ = reclaimIn(driveOutboxDir(), `^\.publish-[0-9]+$`) // trouble in the outbox never stops a backup
+	_ = reclaimIn(drivebackup.OutboxDir(dbPath()), `^\.publish-[0-9]+$`) // trouble in the outbox never stops a backup
 	return reclaimIn(filepath.Dir(dbPath()), `^(backup-|membership-|\.dashboard-download-|\.publish-|\.backup-status-)[0-9]+$`)
 }
 

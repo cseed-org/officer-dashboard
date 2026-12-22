@@ -252,8 +252,7 @@ don't belong in `dashboard.env`.
 | `DOCKER_DEV_AUTH_KEY` | `local-docker-development-only` | Compose-only override for the app's `DEV_AUTH_KEY` and the test runner's `E2E_DEV_AUTH_KEY` |
 | `E2E_DEV_AUTH_KEY` | empty | Playwright's developer-login key for a keyed test deployment |
 | `DEV_ALLOWED_HOSTS` | empty | comma-separated extra hostnames for Astro/Vite's dev server; Compose sets `dashboard` |
-| `INTRO_FRAMES` | empty | output directory for the onboarding intro frame captures |
-| `SHOTS` | – | turns on screenshot capture in the shots tests |
+| `SHOTS` | – | screenshot capture in the browser tests: `1` for every set, or one set's name ([frontend](frontend.md#check-and-test)) |
 | `BENCH_LATENCY` | – | turns on the Go latency-report test |
 
 `GO` and `VERSION` are Make overrides (defaults `go` and `git describe --always --dirty`);
@@ -518,8 +517,11 @@ There is one exception to "never changes what exists". On an install whose
 allow policy lacks that group, and `apply` adds it: one more include, beside the
 groups already there. It does that only when the policy is exactly the one the guide
 describes (Allow, including Officers and Launchpad and nothing else), sends every
-other field back as it read it, compares the policy before and after, and saves a
-restore record if anything else changed. It never removes an include. A reusable
+other field back as it read it, and compares the policy before and after. It saves
+the old values to a `cloudflare-restore-*.json` record in the deploy directory before
+the write, and removes it when nothing else changed. If the write could not be
+checked, the next run compares the record with Cloudflare: it goes on when nothing
+else changed, and stops with the record's path otherwise. It never removes an include. A reusable
 policy that other Access applications also use is not edited (the group would be let
 into those too): the plan prints the step to do by hand instead. Any other policy
 shows as `drift` with what to add yourself.
@@ -544,6 +546,13 @@ How it runs:
   Start the stack only after `apply` reports that every step read back `ok`: it
   creates the Access applications before anything that publishes the hostname,
   but cloudflared must not run before they exist.
+- **Old settings.** The tunnel route is added by replacing the tunnel's whole
+  configuration, so `apply` saves the old one to a `cloudflare-restore-*.json` record
+  first, in the same way as for the allow policy above. If another route or setting
+  changed, it prints the old values and later runs stop while anything is still
+  wrong. A later run that finds the configuration in order removes the record.
+  Only one `apply` runs at a time in a deploy directory: a second one stops
+  before it reads or changes anything.
 - **Confirmation.** It reads the account, prints the plan and the numbered
   steps, and asks you to type the dashboard hostname. `--yes` skips the question
   (the plan is still printed). Without a terminal and without `--yes` it changes
@@ -831,7 +840,7 @@ application, and registering its redirect `<APP_URL>/auth/callback` under
 | --- | --- |
 | `scripts/setup discord --dry-run` | checks the values with Discord and prints the plan. The deploy directory is mounted read-only |
 | `scripts/setup discord [--yes]` | the same checks, then, with `--yes`, writes `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET_FILE` and `DISCORD_BOT_TOKEN_FILE` (only with a bot token) to `dashboard.env`, and the two secret files. Without `--yes` it writes nothing |
-| `scripts/setup discord connect [--dry-run]` | once the dashboard runs: prints one Discord link and reads back the setup code the dashboard shows. Then writes `BOOTSTRAP_OWNER_DISCORD_ID`, `BOOTSTRAP_OWNER_NAME` (when unset) and the webhook. `--dry-run` only says what it would ask for |
+| `scripts/setup discord connect [--dry-run]` | once the dashboard runs: prints one Discord link and reads back the setup code the dashboard shows. Then writes `BOOTSTRAP_OWNER_DISCORD_ID`, `BOOTSTRAP_OWNER_NAME` (when unset, and only a name an env file can hold) and the webhook. `--dry-run` only says what it would ask for |
 
 **Values.** The client ID, client secret and bot token come from
 `--client-id-file`, `--client-secret-file` and `--bot-token-file`, which are files on
