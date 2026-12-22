@@ -345,7 +345,9 @@ calendar" cases in `tests/unit.spec.ts`. Screenshots at v1.1.1:
 Before 0.21 each officer could connect their own Google Calendar, or get `.ics` emails, and
 the dashboard copied every club Event into it. 0.21 replaces both with invitations from the
 org account. At startup and hourly the server revokes each stored personal grant at Google,
-deletes it and audits `calendar.google_retired` (`{accountEmail, revoked}`). A revoke that
+deletes it and audits `calendar.google_retired` (`{accountEmail, revoked}`). When the club
+calendar or Drive uses the same Google account, or the grant's account is unknown, it is only
+deleted (`accessKept: true`): a revoke would end their access too. A revoke that
 fails is retried hourly and the grant is deleted anyway after a week. Nothing is deleted from
 anyone's calendar and no cancellations are sent, so **people who used the old sync may see
 upcoming Events twice until those dates pass** (the old copy, and the invitation). They can

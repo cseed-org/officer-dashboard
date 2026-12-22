@@ -247,16 +247,20 @@ const (
 	grantShared = "_shared" // not asked
 )
 
-// revokeGrant asks Google to forget the grant of account subject. Revoking ends every grant that
-// Google account gave this OAuth project, so nothing is revoked while the club calendar or Drive
-// uses the same account, or when that can't be read. A disconnect removes its own account first.
-// A sign-in under way at that moment is not seen.
-func (s *Server) revokeGrant(ctx context.Context, g *calendar.Google, subject, refresh string) string {
-	ctx = context.WithoutCancel(ctx)
+// googleAccountInUse: the club calendar or Drive uses the Google account subject, or that can't be
+// read. Revoking ends every grant that account gave this OAuth project, so ask this first. A
+// disconnect removes its own account first. A sign-in under way at that moment is not seen.
+func (s *Server) googleAccountInUse(ctx context.Context, subject string) bool {
 	org, orgErr := s.db.Read().OrgGoogleAccount(ctx)
 	drive, err := s.driveAccount(ctx)
-	if err != nil || orgErr != nil && !errors.Is(orgErr, store.ErrNotFound) ||
-		org.Subject == subject || drive != nil && drive.Connected() && drive.Subject == subject {
+	return err != nil || orgErr != nil && !errors.Is(orgErr, store.ErrNotFound) ||
+		org.Subject == subject || drive != nil && drive.Connected() && drive.Subject == subject
+}
+
+// revokeGrant asks Google to forget the grant of account subject, unless the account is in use.
+func (s *Server) revokeGrant(ctx context.Context, g *calendar.Google, subject, refresh string) string {
+	ctx = context.WithoutCancel(ctx)
+	if s.googleAccountInUse(ctx, subject) {
 		return grantShared
 	}
 	if g == nil || refresh == "" || g.Revoke(ctx, refresh) != nil {

@@ -914,7 +914,9 @@ on the next sync pass.
 
 The personal Google Calendar sync and `.ics` email delivery were retired in 0.21. At
 startup and hourly the server revokes each stored personal grant at Google, deletes it and
-audits `calendar.google_retired` (`{accountEmail, revoked}`); a revoke that fails is retried
+audits `calendar.google_retired` (`{accountEmail, revoked}`). When the club calendar or Drive
+uses the same Google account, or the grant's account is unknown, it is only deleted
+(`accessKept: true`): a revoke would end their access too. A revoke that fails is retried
 hourly (`calendar.google_retire_failed` is audited once) and the grant is deleted anyway
 after a week. Nothing on anyone's calendar is deleted and no cancellations are sent, so
 copies of upcoming Events made by the old sync stay until their dates pass.
