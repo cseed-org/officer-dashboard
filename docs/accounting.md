@@ -21,7 +21,9 @@ reimbursements payable (2100). **Closing a reimbursement confirms it has been pa
 and posts Dr 2100 / Cr 1000. Closing a club purchase only archives it. Free settlements
 (actual cost zero) retain the lifecycle/audit evidence and post no zero-value journal.
 Every receipt of a settled request links to its expense entry, also one added later; the link is
-on the attachment, so the posted entry does not change. Files added to a club purchase
+on the attachment, so the posted entry does not change. A receipt that an earlier release left
+unlinked links at that request's next upload; a closed request takes no uploads, so its stay
+unlinked. A free settlement has no entry to link to. Files added to a club purchase
 in the dashboard before it is approved are quotes and do not link. Draft deletion records its
 attachment metadata in the immutable audit log; stored bytes are retained.
 

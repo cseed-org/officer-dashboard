@@ -288,8 +288,8 @@ their existing names and limits.
 
   Example: a $100.00 approved request bought for $95.00 shows $100.00 committed until
   settlement, then $95.00 spent and $0 committed. The actual amount may be higher or lower
-  than the estimate; both stay on the request. `attachmentIds` links receipts already
-  uploaded to the request.
+  than the estimate; both stay on the request. `attachmentIds` links files already
+  uploaded to the request; its other receipts are linked too.
 - **Approve** enqueues a `fulfillment_jobs` row for club purchases and sends a Discord
   notification; submit / deny / fulfilled also notify.
 - **Back to approved.** A holder of `approve_purchases` other than the requester can send a request being bought
