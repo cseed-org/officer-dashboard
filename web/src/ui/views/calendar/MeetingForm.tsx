@@ -1,10 +1,10 @@
 import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
-import { diffDays, longDay, shortDay, weekdayShort } from '../../../lib/calendar';
+import { diffDays, isDate, longDay, pad, shortDay, weekdayShort } from '../../../lib/calendar';
 import type { OrgCalendar, OrgCalendarEvent, OrgEventWriteRequest } from '../../../lib/contracts';
 import { InviteesField, useInviteeNames, withPendingEmail } from './InviteesField';
-import { check, draftOf, endDay, isDate, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
+import { check, draftOf, endDay, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
 import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, zoneName, type Repeat } from '../../../lib/orgcal';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { describe } from '../../components/kit';
@@ -406,13 +406,12 @@ function Row({ icon, children }: { icon: IconName; children: ComponentChildren }
   );
 }
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
 /** "13:30" → "1:30 PM" */
 const timeText = (v: string) => {
   const m = /^(\d{1,2}):(\d{2})/.exec(v);
   if (!m) return 'Time';
   const h = +m[1]!;
-  return `${h % 12 === 0 ? 12 : h % 12}:${pad2(+m[2]!)} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${h % 12 === 0 ? 12 : h % 12}:${pad(+m[2]!)} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
 /**

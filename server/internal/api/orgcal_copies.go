@@ -79,7 +79,7 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 		}
 		users := []string{}
 		for _, p := range people {
-			if p.UserID != nil && !personalGuest.Attends(p.Email) && ready[*p.UserID] != "" {
+			if p.UserID != nil && !orgAttends(p.Email) && ready[*p.UserID] != "" {
 				users = append(users, *p.UserID)
 			}
 		}

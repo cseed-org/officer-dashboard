@@ -241,7 +241,10 @@ test.describe('where the sign-ins return to', () => {
     ['/settings?drive=connected', 'google-accounts', 'Google account connected'],
     ['/settings?drive=failed', 'google-accounts', 'Google sign-in was cancelled or failed'],
     ['/settings?orgGoogle=connected', 'google-accounts', /connected/i],
+    ['/settings?drive=scope_required_kept', 'google-accounts', 'remove it at myaccount.google.com/connections'],
+    ['/settings?drive=scope_required_shared', 'google-accounts', 'This dashboard’s access stays at Google'],
     ['/settings?orgGoogle=scope_required', 'google-accounts', 'didn’t grant calendar access'],
+    ['/settings?orgGoogle=scope_required_shared', 'google-accounts', 'This dashboard’s access stays at Google'],
     ['/settings?google=retired', 'calendar', 'Personal Google Calendar sync has been replaced'],
   ];
   for (const [address, panel, says] of cases) {

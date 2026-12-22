@@ -274,7 +274,7 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 		attendees := append([]orgcal.Attendee{}, g.Attendees...)
 		for _, guest := range want {
 			email := guest.Email
-			if !personalGuest.Attends(email) {
+			if !orgAttends(email) {
 				email = guest.RealEmail // copies are of club meetings only; "" for an unknown address
 			}
 			email = strings.ToLower(strings.TrimSpace(email))

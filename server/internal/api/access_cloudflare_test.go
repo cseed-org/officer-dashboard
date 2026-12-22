@@ -2,10 +2,7 @@ package api
 
 import (
 	"bytes"
-	"crypto"
-	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -43,14 +40,8 @@ type cloudflareAccess struct {
 
 func newCloudflareAccess(t *testing.T) *cloudflareAccess {
 	t.Helper()
-	c := &cloudflareAccess{t: t}
-	for _, k := range []**rsa.PrivateKey{&c.current, &c.former} {
-		key, err := rsa.GenerateKey(rand.Reader, 2048)
-		if err != nil {
-			t.Fatal(err)
-		}
-		*k = key
-	}
+	keys := testRSAKeys()
+	c := &cloudflareAccess{t: t, current: keys[0], former: keys[1]}
 	v, err := NewAccessVerifier(cfTeamDomain, cfSiteAUD, cfServicesAUD)
 	if err != nil {
 		t.Fatal(err)
@@ -78,14 +69,7 @@ func newCloudflareAccess(t *testing.T) *cloudflareAccess {
 // sign makes a token with Cloudflare's header ({"alg","kid","typ"}) and claims.
 func (c *cloudflareAccess) sign(key *rsa.PrivateKey, kid string, claims map[string]any) string {
 	c.t.Helper()
-	enc := func(v any) string { raw, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(raw) }
-	message := enc(map[string]any{"alg": "RS256", "kid": kid, "typ": "JWT"}) + "." + enc(claims)
-	digest := sha256.Sum256([]byte(message))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
-	if err != nil {
-		c.t.Fatal(err)
-	}
-	return message + "." + base64.RawURLEncoding.EncodeToString(sig)
+	return signAssertion(c.t, key, map[string]any{"alg": "RS256", "kid": kid, "typ": "JWT"}, claims)
 }
 
 // person is an identity (one-time PIN) sign-in's application token, issued an hour ago.

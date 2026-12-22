@@ -56,7 +56,7 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | Method | Path | Auth | Query | Body | Response |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/members` | officer | `MembersQuery` | — | `MembersResponse` |
-| GET | `/api/members/export` | `edit_officers` | `MembersQuery` | — | CSV |
+| GET | `/api/members/export` | `edit_officers` | `MembersExportQuery` (`limit` and `offset` honoured when sent) | — | CSV |
 | GET | `/api/members/:id` | officer | — | — | `MemberDetailResponse` |
 | PATCH | `/api/members/:id` | `edit_officers` | — | `MemberUpdateRequest` | `MemberResponse` |
 | POST | `/api/members/:id/remove` | `edit_officers` | — | `MemberRemoveRequest` | `MemberRemovedResponse` |
@@ -1004,8 +1004,9 @@ no permission adds event powers except changing a host and marking design not ne
 ## Membership and Cloudflare
 
 Members use SQL search, exact campus/graduation/officer filters and offset pagination
-(default 50, maximum 200). `total` is the filtered count. CSV exports every matching
-row, ignores offset/limit, neutralizes spreadsheet formulas, and records an audit event.
+(default 50, maximum 200). `total` is the filtered count. The CSV export holds
+every matching row, or the page that `limit` and `offset` ask for; it neutralizes spreadsheet
+formulas and records an audit event.
 Member fields retain the source D1 column names and nulls. Detail is read from the local
 mirror; submission payloads are stored locally but are not exposed by this API.
 
@@ -1341,7 +1342,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   `syncProblem` (needs reconnect, last pass failed, a calendar is missing in Google, or a
   meeting is waiting to be sent again after a failure); no email or error text.
 - Officer or calendar:write token: POST /api/orgcal/events; PATCH/DELETE /api/orgcal/events/:id.
-  Internal/External only; locked Programs/Events return 403. Responses are {event} or {ok:true}.
+  Internal/External only; locked Programs/Events return 403, except a PATCH of only `invitees`
+  and `sendInvites`. Responses are {event} or {ok:true}.
   `rrule` accepts `RRULE:FREQ=DAILY|WEEKLY|MONTHLY` with optional INTERVAL=1..52, BYDAY
   (weekly only) and one of UNTIL/COUNT=1..500; anything else is 400 (see org-calendar.md).
   `kind` is `meeting` (default) or `deadline`: a task due on one all-day date (`startsAt`

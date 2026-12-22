@@ -1,17 +1,17 @@
-import { useEffect, useState } from 'preact/hooks';
 import { api, endpointUrl } from '../../lib/api/client';
 import type { OrgGoogleStatus } from '../../lib/contracts';
 import { fmtDateTime, fmtTime } from '../../lib/format';
-import { Drawer } from '../components/Drawer';
 import { errorMessage } from '../components/states';
 import { SettingRow } from '../settings/parts';
-import { NeedsClient } from './DrivePanel';
+import { DisconnectDialog, NeedsClient, useGoogleAccount } from './DrivePanel';
 
 /** `?orgGoogle=` after Google consent returns (server/internal/api/orgcal_oauth.go). */
-const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: string }> = {
+const RESULT: Parameters<typeof useGoogleAccount>[1] = {
   connected: { tone: 'positive', text: 'Org Google account connected. The four calendars are being set up; officers get their invitations from this account.' },
   failed: { tone: 'negative', text: 'Google sign-in was cancelled or failed. Nothing changed; try Connect again.' },
   scope_required: { tone: 'negative', text: 'Google didn’t grant calendar access. Connect again and allow access to the calendars.' },
+  scope_required_kept: { tone: 'negative', text: 'Google didn’t grant calendar access, and didn’t confirm that this dashboard’s access was removed. Connect again and allow access to the calendars, or remove it at myaccount.google.com/connections.' },
+  scope_required_shared: { tone: 'negative', text: 'Google didn’t grant calendar access. Connect again and allow access to the calendars. This dashboard’s access stays at Google: the club calendar or Drive uses the same Google account, or that couldn’t be checked.' },
   not_configured: { tone: 'info', text: 'Google Calendar OAuth is not configured on this dashboard yet.' },
 };
 
@@ -21,52 +21,20 @@ const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: str
  * Events calendars in it. Connect and Reconnect are navigations to Google consent, not fetches.
  */
 export function OrgGooglePanel({ onStatus }: { onStatus: (st: OrgGoogleStatus) => void }) {
-  const [st, setSt] = useState<OrgGoogleStatus | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ tone: 'positive' | 'negative' | 'info'; text: string } | null>(() => {
-    if (typeof location === 'undefined') return null;
-    const url = new URL(location.href);
-    const r = url.searchParams.get('orgGoogle');
-    if (!r) return null;
-    // Report it once: a reload or a shared link must not repeat "connected" or "failed".
-    url.searchParams.delete('orgGoogle');
-    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
-    return RESULT[r] ?? RESULT.failed!;
-  });
-  const load = () => {
-    setError(null);
-    api('orgGoogleStatus').then(setSt, setError);
-  };
-  useEffect(load, []);
-  useEffect(() => {
-    if (st) onStatus(st);
-  }, [st]);
+  const account = useGoogleAccount('orgGoogle', RESULT, () => api('orgGoogleStatus'), onStatus);
+  const { st, error, note, busy, setConfirming, load, run } = account;
 
   const connectHref = endpointUrl('orgGoogleConnect');
 
-  const disconnect = async () => {
-    setBusy(true);
-    try {
-      const after = await api('orgGoogleDisconnect');
-      setSt(after);
-      setConfirming(false);
-      setNote({
-        tone: 'info',
-        text:
-          'Org Google account disconnected. Meetings stay on the dashboard; nothing syncs until it is connected again.' +
-          (after.grantKept
-            ? ' This dashboard’s access may remain at Google, because Drive uses the same account or Google didn’t confirm the removal. Once Drive no longer uses that account, check myaccount.google.com/connections.'
-            : ''),
-      });
-    } catch (e) {
-      setNote({ tone: 'negative', text: errorMessage(e) });
-      setConfirming(false);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const disconnect = () =>
+    run(
+      () => api('orgGoogleDisconnect'),
+      (after) =>
+        'Org Google account disconnected. Meetings stay on the dashboard; nothing syncs until it is connected again.' +
+        (after.grantKept
+          ? ' This dashboard’s access may remain at Google, because Drive uses the same account or Google didn’t confirm the removal. Once Drive no longer uses that account, check myaccount.google.com/connections.'
+          : ''),
+    );
 
   let body;
   if (error) {
@@ -141,22 +109,10 @@ export function OrgGooglePanel({ onStatus }: { onStatus: (st: OrgGoogleStatus) =
           {note.text}
         </p>
       )}
-      <Drawer id="org-google-disconnect" kind="dialog" dismissible={!busy} open={confirming} onClose={() => setConfirming(false)} title="Disconnect the org Google account?">
-        <div class="stack">
-          <p>
-            Syncing with {st?.email ?? 'the org account'} stops: new and changed meetings stay on the dashboard only, and Google edits aren’t pulled. The four calendars
-            and their events stay in the Google account, and connecting the same account again picks them up.
-          </p>
-          <div class="action-row">
-            <button type="button" class="btn btn--danger" onClick={disconnect} disabled={busy} data-confirm-org-disconnect>
-              {busy ? 'Disconnecting…' : 'Disconnect'}
-            </button>
-            <button type="button" class="btn" onClick={() => setConfirming(false)} disabled={busy}>
-              Keep connected
-            </button>
-          </div>
-        </div>
-      </Drawer>
+      <DisconnectDialog id="org-google-disconnect" title="Disconnect the org Google account?" confirm={{ 'data-confirm-org-disconnect': true }} account={account} onDisconnect={disconnect}>
+        Syncing with {st?.email ?? 'the org account'} stops: new and changed meetings stay on the dashboard only, and Google edits aren’t pulled. The four calendars and
+        their events stay in the Google account, and connecting the same account again picks them up.
+      </DisconnectDialog>
     </div>
   );
 }

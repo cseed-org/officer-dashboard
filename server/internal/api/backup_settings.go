@@ -22,7 +22,6 @@ func (c *Ctx) backupSettingsGet() error {
 	if err != nil {
 		return err
 	}
-	c.W.Header().Set("Cache-Control", "no-store")
 	writeJSON(c.W, http.StatusOK, s)
 	return nil
 }
@@ -71,7 +70,6 @@ func (c *Ctx) backupSettingsPut() error {
 	}); err != nil {
 		return err
 	}
-	c.W.Header().Set("Cache-Control", "no-store")
 	writeJSON(c.W, http.StatusOK, s)
 	return nil
 }

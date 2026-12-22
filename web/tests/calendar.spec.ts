@@ -371,8 +371,9 @@ test('calendar: Events items are locked and link to their event', async ({ page 
       await expect(silent).toHaveCount(on ? 0 : 1);
     }
     // A locked item can't be opened in the editor through the URL either.
-    await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}&edit=${event.id}`);
+    await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}&edit=event-${event.id}`);
     await settle(page);
+    await expect(page.getByText('Weekly Programs and Events items are read-only here.')).toBeVisible();
     await expect(page.locator('dialog#orgcal-editor')).toBeHidden();
   } finally {
     await page.request.delete(`/api/events/${event.id}`);
@@ -1107,11 +1108,13 @@ test('calendar: a meeting with notes over the limit can still be edited', async 
     await expect(editor.locator('[data-rich-text="mt-description"]')).toHaveAttribute('data-state', 'ready');
     await editor.getByLabel('Location').fill('Room 5');
     const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith(`/api/orgcal/events/${m.id}`));
+    const listed = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().includes('/api/orgcal/events?'));
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
     expect((await sent).postDataJSON()).toEqual({ location: 'Room 5' });
     await expect(editor).toBeHidden();
+    await listed; // the save reloads the list through the route
   } finally {
-    await page.unrouteAll({ behavior: 'wait' }); // the save reloads the list through the route
+    await page.unrouteAll({ behavior: 'wait' });
     await removeMeeting(page, m.id);
   }
 });
