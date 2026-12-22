@@ -220,11 +220,11 @@ func (q *Queries) InsertRequest(ctx context.Context, r Request, fiscalYear int) 
 }
 
 // UpdateDraftFields rewrites the editable fields of a request (drafts only; the caller checks).
-func (q *Queries) UpdateDraftFields(ctx context.Context, r Request, now int64) error {
+func (q *Queries) UpdateDraftFields(ctx context.Context, r Request) error {
 	_, err := q.q.ExecContext(ctx, `UPDATE purchase_requests SET type=?, title=?, vendor=?, item_url=?, quantity=?, unit_cost_cents=?, tax_ship_cents=?, total_cents=?,
 		expense_account_id=?, fund_id=?, event_id=?, functional_class=?, justification=?, needed_by=?, updated_at=? WHERE id = ?`,
 		r.Type, r.Title, r.Vendor, r.ItemURL, r.Quantity, r.UnitCostCents, r.TaxShipCents, r.TotalCents,
-		r.ExpenseAccountID, r.FundID, r.EventID, r.FunctionalClass, r.Justification, r.NeededBy, now, r.ID)
+		r.ExpenseAccountID, r.FundID, r.EventID, r.FunctionalClass, r.Justification, r.NeededBy, int64(r.UpdatedAt), r.ID)
 	return err
 }
 

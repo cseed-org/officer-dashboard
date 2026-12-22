@@ -9,6 +9,7 @@ import (
 	"net/textproto"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -417,4 +418,18 @@ func TestADraftYouCannotOpenAnswersLikeAMissingRequest(t *testing.T) {
 	}
 	e.mustOK(e.post("/api/requests/"+id+"/submit", nil, e.officer()))
 	expectStatus(t, "another officer edits a submitted request", e.do("PATCH", "/api/requests/"+id, map[string]any{"title": "x"}, other), 403)
+}
+
+// 05-finance-020: an edit answers with the time it stored.
+func TestAnEditReturnsTheTimeItStored(t *testing.T) {
+	var ticks atomic.Int64
+	e := newEnv(t, func(cfg *Config) {
+		now := cfg.Now
+		cfg.Now = func() time.Time { return now().Add(time.Duration(ticks.Add(1)) * time.Millisecond) }
+	})
+	id := e.mustOK(e.post("/api/requests", purchase, e.officer())).str("request", "id")
+	got := e.mustOK(e.do("PATCH", "/api/requests/"+id, map[string]any{"title": "Edited"}, e.officer())).str("request", "updatedAt")
+	if stored := isoMs(e.scalar(`SELECT updated_at FROM purchase_requests WHERE id = ?`, id).(int64)); got != stored {
+		t.Errorf("answered %s, stored %s", got, stored)
+	}
 }

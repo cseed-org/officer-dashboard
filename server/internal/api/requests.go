@@ -366,7 +366,7 @@ func (c *Ctx) requestUpdate() error {
 			return err
 		}
 		next.UpdatedAt = store.Ms(c.S.nowMs())
-		if err := w.UpdateDraftFields(ctx, next, c.S.nowMs()); err != nil {
+		if err := w.UpdateDraftFields(ctx, next); err != nil {
 			return err
 		}
 		if err := c.audit(ctx, w, "request.updated", "purchase_request", r.ID, before, requestSnapshot(&next)); err != nil {
