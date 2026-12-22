@@ -158,7 +158,6 @@ type EventPatch struct {
 	Capacity      Opt[int64]
 	HostSubteamID Opt[string]
 	LumaURL       Opt[string]
-	NotionURL     Opt[string]
 	DesignNeed    Opt[string]
 }
 
@@ -208,7 +207,6 @@ func (q *Queries) UpdateEvent(ctx context.Context, id string, p EventPatch, now 
 	add("capacity", p.Capacity.Set, p.Capacity.val())
 	str("host_subteam_id", p.HostSubteamID)
 	str("luma_url", p.LumaURL)
-	str("notion_url", p.NotionURL)
 	str("design_need", p.DesignNeed)
 	sets = append(sets, "updated_at = ?")
 	args = append(args, now, id)
