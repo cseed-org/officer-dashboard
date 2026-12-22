@@ -93,6 +93,8 @@ test("It's them and back: the guest's page, the member's profile, and Undo after
   await page.reload();
   await expect(events).toHaveCount(4);
   await openFold(page.locator('.profile'), /^About/);
+  // Unfolded: until then the section is clipped, and scrolling to Undo inside it moves the button mid-click.
+  await expect(page.locator('#profile-about .fold-body')).toHaveCSS('overflow', 'visible');
   await page.getByRole('button', { name: /^Undo: / }).click();
   const dialog = page.getByRole('dialog', { name: "Undo It's them" });
   await expect(dialog).toContainText(`2 events under ${other} leave Maya ${last}’s timeline.`);
