@@ -397,9 +397,10 @@ export function RichText(props: RichTextProps) {
                 aria-selected={i === menu.s.index}
                 class="rt-slash-item"
                 data-slash={it.id}
-                onMouseEnter={() => {
+                // Not mouseenter: the menu opening or scrolling under a pointer at rest fires that too.
+                onMouseMove={() => {
                   const v = ed.current?.view;
-                  if (v && mod.current) v.dispatch(v.state.tr.setMeta(mod.current.slashKey, mod.current.pickMeta(i)));
+                  if (i !== menu.s.index && v && mod.current) v.dispatch(v.state.tr.setMeta(mod.current.slashKey, mod.current.pickMeta(i)));
                 }}
                 onClick={() => ed.current?.runSlash(it)}
               >

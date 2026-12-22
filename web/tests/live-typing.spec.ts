@@ -5,12 +5,12 @@ import { devSignIn, openDialog, watchErrors } from './helpers';
  * The Notion-style editor in a real browser, and live typing between two officers in two
  * browser contexts: an event description and a contact's notes. See docs/live-typing.md.
  */
-test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'Two browser contexts, once, at desktop size.'));
+test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop' && !info.tags.includes(`@${info.project.name}`), 'Two browser contexts, once, at desktop size.'));
 
 const tag = () => Date.now().toString(36);
 
 async function officer(browser: Browser, as: 'coordinator' | 'officer') {
-  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
   const page = await ctx.newPage();
   await devSignIn(page, { as });
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
@@ -557,7 +557,7 @@ test('create-only fields show who is typing, but saving one never asks or replac
   }
 });
 
-test('near the bottom of the screen the slash menu opens above the caret, fits, and keeps the pick in view', async ({ browser }) => {
+test('near the bottom of the screen the slash menu opens above the caret, fits, and keeps the pick in view', { tag: '@phone' }, async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const ev = await newEvent(a.page);
   try {
