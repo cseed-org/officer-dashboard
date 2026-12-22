@@ -168,12 +168,14 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     return () => { alive = false; };
   }, [tick]);
 
-  // Keep focus on the control the person used after Preact moves or removes nodes.
-  useEffect(() => {
+  // Keep focus on the control the person used after Preact moves or removes nodes; on the tile's move
+  // handle when an edge is gone at the new size. A layout effect: a passive one left over from the
+  // render before would run first, on the old nodes.
+  useLayoutEffect(() => {
     const sel = focusAfter.current;
     if (!sel) return;
     focusAfter.current = null;
-    document.querySelector<HTMLElement>(sel)?.focus();
+    (document.querySelector<HTMLElement>(sel) ?? document.querySelector<HTMLElement>(sel.replace(/\S+$/, '.blk-handle')))?.focus();
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -231,8 +233,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
       if (target) {
         resize(id, target);
         const control = (e.currentTarget as HTMLElement).classList;
-        const tile = `[data-widget="${CSS.escape(id)}"]`, used = `.${control.item(control.length - 1)}`;
-        focusAfter.current = `${tile} ${used}, ${tile}:not(:has(${used})) .blk-handle`; // an edge may be gone at the new size
+        focusAfter.current = `[data-widget="${CSS.escape(id)}"] .${control.item(control.length - 1)}`;
       }
       else setLive('No allowed size in that direction. Use the corner grip for other shapes.');
       return;

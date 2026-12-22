@@ -908,6 +908,24 @@ test.describe('home', () => {
     }
   });
 
+  test('10-home-011: a keyboard resize keeps the focus right after another change, before the page painted', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    prefs.widgetLayout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'calendar', size: '2x2' }];
+    await home(page, false);
+    const edit = page.getByRole('button', { name: 'Edit home' });
+    await expect(edit).toBeEnabled();
+    await edit.evaluate(async (button: HTMLElement) => {
+      button.click();
+      const grip = () => document.querySelector<HTMLElement>('[data-widget="calendar"] .blk-resize--both');
+      for (let i = 0; i < 20 && !grip(); i++) await null; // the grid renders, and nothing is painted yet
+      grip()!.focus();
+      grip()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+    });
+    const tile = page.locator('[data-widget="calendar"]');
+    await expect(tile).toHaveAttribute('data-size', '4x2');
+    await expect(tile.locator('.blk-resize--both')).toBeFocused();
+  });
+
   test('10-home-011: the move handle takes the focus of an edge that is gone after a keyboard resize', async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 900 });
     prefs.widgetLayout = [{ id: 'kpi-upcoming', size: '1x1' }, { id: 'kpi-checkin', size: '1x1' }, { id: 'links', size: '1x2' }];
