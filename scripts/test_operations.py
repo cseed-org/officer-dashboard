@@ -356,6 +356,27 @@ class UpdateTests(unittest.TestCase):
         self.poll()
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
 
+    def test_alerts_give_the_reason_of_a_failed_backup(self):
+        real = self.run_command
+        for restart_fails, outcome in ((False, 'Original database retained.'), (True, 'rollback FAILED')):
+            def command(args, env=None, limit=None):
+                output = real(args, env)
+                if args[8:9] == ['run'] and '/app/dashboard-backup' in args:
+                    self.assertNotIn('-e', args, 'the tool must send its own alert too: it has its own webhook and switches')
+                    if args[-1] == 'backup':
+                        raise subprocess.CalledProcessError(1, args, stderr='private-detail\nBackup backup failed: backup sink returned status 403\n')
+                if restart_fails and args[8:9] == ['up']:
+                    raise RuntimeError('cannot restart')
+                return output
+            self.alerts.clear()
+            with self.subTest(restart_fails=restart_fails), patch.object(self, 'run_command', command):
+                with self.assertRaises((subprocess.CalledProcessError, RuntimeError)):
+                    self.poll('--retry')
+                message, = self.alerts
+                self.assertIn(outcome, message)
+                self.assertIn(' Reason: backup sink returned status 403.', message)
+                self.assertNotIn('private-detail', message)
+
     def test_sidecar_failure_does_not_reject_candidate(self):
         self.failure = 'sidecar'
         with self.assertRaises(RuntimeError):
@@ -1544,28 +1565,29 @@ class RestoreTests(unittest.TestCase):
         for name in ['percent%20', 'question?mode=memory#']:
             directory = self.root / name
             directory.mkdir()
-            source, target = directory / 'source.db', directory / 'copy.db'
-            with contextlib.closing(sqlite3.connect(source)) as db, db:
+            path = directory / 'source.db'
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
                 db.execute('CREATE TABLE proof(value)')
-                db.execute("INSERT INTO proof VALUES('present')")
-            backup.copy_database(source, target)
-            with contextlib.closing(sqlite3.connect(target)) as db:
-                self.assertEqual(db.execute('SELECT value FROM proof').fetchone(), ('present',))
-            target.write_bytes(b'not sqlite')
+            backup.integrity(path)
+            path.write_bytes(b'not sqlite')
             with self.assertRaises(sqlite3.DatabaseError):
-                backup.integrity(target)
+                backup.integrity(path)
 
-    def test_restore_input_decrypts_gunzips_and_places(self):
+    def drive_copy(self):
+        """A downloaded ciphertext, where to restore it, and the stand-in for age that decrypts it."""
         source_db = self.root / 'source.db'
         with contextlib.closing(sqlite3.connect(source_db)) as db, db:
             db.execute('CREATE TABLE proof(value)')
             db.execute("INSERT INTO proof VALUES('present')")
         ciphertext = self.root / 'dashboard-2026-11-20.db.gz.age'
         ciphertext.write_bytes(b'drive ciphertext')
-        target = self.root / 'restored.db'
         def decrypt(args, **kwargs):
             with gzip.open(args[args.index('-o') + 1], 'wb') as output:
                 output.write(source_db.read_bytes())
+        return ciphertext, self.root / 'restored.db', decrypt
+
+    def test_restore_input_decrypts_gunzips_and_places(self):
+        ciphertext, target, decrypt = self.drive_copy()
         with patch.object(backup.subprocess, 'run', decrypt):
             backup.restore_local(ciphertext, target, 'offline-identity')
         with contextlib.closing(sqlite3.connect(target)) as db:
@@ -1577,16 +1599,7 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse((self.root / 'other.db').exists())
 
     def test_restore_input_falls_back_to_copy_across_filesystems(self):
-        source_db = self.root / 'source.db'
-        with contextlib.closing(sqlite3.connect(source_db)) as db, db:
-            db.execute('CREATE TABLE proof(value)')
-            db.execute("INSERT INTO proof VALUES('present')")
-        ciphertext = self.root / 'dashboard-2026-11-20.db.gz.age'
-        ciphertext.write_bytes(b'drive ciphertext')
-        target = self.root / 'restored.db'
-        def decrypt(args, **kwargs):
-            with gzip.open(args[args.index('-o') + 1], 'wb') as output:
-                output.write(source_db.read_bytes())
+        ciphertext, target, decrypt = self.drive_copy()
         real_link = os.link
         def exdev(src, dst):
             if str(dst).endswith('snapshot.age'):
@@ -1616,6 +1629,44 @@ class RestoreTests(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     backup.restore('latest', target, 'offline-identity', encrypted_only)
             self.assertEqual(target.read_bytes(), b'competing output')
+
+    def test_membership_export_is_downloaded_only_when_named(self):
+        listed = [{'id': name, 'kind': kind, 'created_at': '2026-12-01T03:00:00Z', 'sha256': 'ab' * 32} for name, kind in
+                  [('sql-new', 'd1-weekly'), ('database', 'daily'), ('sql-old', 'd1-weekly')]]
+        class Sink:
+            def list(inner):
+                return listed
+            def download(inner, snapshot, path):
+                path.write_bytes(snapshot['id'].encode())
+        with patch.object(backup, 'Sink', Sink), patch.object(backup, 'place') as place:
+            for wanted, got in [('latest', 'database'), ('database', 'database'), ('d1-weekly', 'sql-new'), ('sql-old', 'sql-old')]:
+                with self.subTest(wanted=wanted):
+                    backup.restore(wanted, self.root / wanted, None, encrypted_only=True)
+                    self.assertEqual((self.root / wanted).read_text(), got)
+            for wanted in ('d1-weekly', 'sql-old'):
+                with self.subTest(restore=wanted), self.assertRaisesRegex(ValueError, 'no committed snapshot matches'):
+                    backup.restore(wanted, self.root / 'restored.db', 'offline-identity')
+            place.assert_not_called()
+
+    def test_restore_says_what_it_restored_and_that_the_origin_is_unproven(self):
+        ciphertext, target, decrypt = self.drive_copy()
+        snapshot = {'id': 'planted', 'kind': 'daily', 'created_at': '2026-12-01T03:00:00Z', 'sha256': 'ab' * 32}
+        class Sink:
+            def list(inner):
+                return [snapshot]
+            def download(inner, snapshot, path):
+                path.write_bytes(b'ciphertext')
+        def printed(restore, *args):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                restore(*args)
+            return out.getvalue()
+        with patch.object(backup, 'Sink', Sink), patch.object(backup.subprocess, 'run', decrypt):
+            for output in (printed(backup.restore, 'latest', target, 'offline-identity'),
+                           printed(backup.restore, 'latest', self.root / 'copy.age', None, True)):
+                for value in snapshot.values():
+                    self.assertIn(value, output)
+                self.assertIn('not who made it', output)
+            self.assertIn('not who made it', printed(backup.restore_local, ciphertext, self.root / 'local.db', 'offline-identity'))
 
 
 if __name__ == '__main__':
