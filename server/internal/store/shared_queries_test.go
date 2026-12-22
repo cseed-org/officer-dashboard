@@ -1,0 +1,64 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+)
+
+func TestListsOfIDs(t *testing.T) {
+	t.Parallel()
+	x := newTDB(t)
+	q, ctx := On(x.db), context.Background()
+	x.must(`INSERT INTO members_mirror(person_id,first_name,last_name,join_date,has_been_officer,record_json) VALUES('m1','A','A','2026-01-01',0,'{}'),('m2','B','B','2026-01-01',0,'{}'),('m3','C','C','2026-01-01',1,'{}')`)
+	for _, c := range []struct {
+		ids     []string
+		yes, no int
+	}{{nil, 1, 2}, {[]string{}, 1, 2}, {[]string{"m1", "m1", "gone"}, 2, 1}} {
+		for officer, want := range map[string]int{"yes": c.yes, "no": c.no} {
+			got, total, err := q.Members(ctx, MemberFilter{Officer: officer, CurrentOfficerIDs: c.ids, Limit: 9})
+			if err != nil || total != want || len(got) != want {
+				t.Errorf("officer=%s with %#v: %d of %d, want %d (%v)", officer, c.ids, len(got), total, want, err)
+			}
+		}
+	}
+
+	// A resync that read nothing removes every row; one without a list removes none.
+	for _, c := range []struct {
+		ids  []string
+		left int64
+	}{{nil, 2}, {[]string{"g1", "g1", "gone"}, 1}, {[]string{}, 0}} {
+		x.must(`DELETE FROM org_cal_events`)
+		x.must(`INSERT INTO org_cal_events(id,calendar_key,title,starts_at,ends_at,google_event_id,created_at,updated_at) VALUES('e1','internal','A','a','b','g1',1,1),('e2','internal','B','a','b','g2',1,1)`)
+		x.must(`INSERT INTO org_cal_events(id,calendar_key,title,starts_at,ends_at,origin,source_kind,inbound_google_id,created_at,updated_at) VALUES('i1','external','A','a','b','inbound','manual','g1',1,1),('i2','external','B','a','b','inbound','manual','g2',1,1)`)
+		if err := errors.Join(q.OrgFullResync(ctx, "internal", c.ids, 5), q.OrgInboxFullResync(ctx, c.ids, 5)); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"internal", "external"} {
+			if got := x.scalar(`SELECT count(*) FROM org_cal_events WHERE deleted_at IS NULL AND calendar_key=?`, key); got != c.left {
+				t.Errorf("%s resync with %#v left %v, want %d", key, c.ids, got, c.left)
+			}
+		}
+	}
+}
+
+func TestOldAndAllChannels(t *testing.T) {
+	t.Parallel()
+	x := newTDB(t)
+	q, ctx := On(x.db), context.Background()
+	check := func(due, all []OrgOldChannel) {
+		t.Helper()
+		if got, err := q.DueOrgOldChannels(ctx, 20); err != nil || got == nil || !slices.Equal(got, due) {
+			t.Errorf("due %#v %v", got, err)
+		}
+		if got, err := q.OrgAllChannels(ctx); err != nil || got == nil || !slices.Equal(got, all) {
+			t.Errorf("all %#v %v", got, err)
+		}
+	}
+	check(nil, nil)
+	x.must(`INSERT INTO org_cal_channels(calendar_ref,channel_id,resource_id,token_hash,address,expires_at,created_at) VALUES('internal','now','r','h','a',99,1)`)
+	x.must(`INSERT INTO org_cal_old_channels VALUES('late','internal','r3','h3',30),('second','internal','r2','h2',20),('first','inbox','r1','h1',10)`)
+	first, second := OrgOldChannel{"first", "inbox", "r1", "h1", 10}, OrgOldChannel{"second", "internal", "r2", "h2", 20}
+	check([]OrgOldChannel{first, second}, []OrgOldChannel{{"now", "internal", "r", "h", 0}, {"late", "internal", "r3", "h3", 30}, second, first})
+}

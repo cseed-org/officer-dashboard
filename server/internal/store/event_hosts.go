@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 )
 
 // EventHosts are an event's host teams and host officers, in the order they were picked.
@@ -23,7 +22,7 @@ func (q *Queries) EventHostsFor(ctx context.Context, ids []string) (map[string]*
 		}
 		return h
 	}
-	raw, _ := json.Marshal(ids)
+	list := jsonList(ids)
 	for _, t := range []struct {
 		sql string
 		add func(h *EventHosts, v string)
@@ -33,7 +32,7 @@ func (q *Queries) EventHostsFor(ctx context.Context, ids []string) (map[string]*
 		{`SELECT event_id, user_id FROM event_host_officers WHERE event_id IN (SELECT value FROM json_each(?)) ORDER BY event_id, position, user_id`,
 			func(h *EventHosts, v string) { h.Officers = append(h.Officers, v) }},
 	} {
-		rows, err := q.q.QueryContext(ctx, t.sql, string(raw))
+		rows, err := q.q.QueryContext(ctx, t.sql, list)
 		if err != nil {
 			return nil, err
 		}

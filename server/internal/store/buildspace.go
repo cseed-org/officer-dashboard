@@ -266,8 +266,7 @@ func activityIDScope(column string, ids []string) (string, []any) {
 	if len(ids) == 0 {
 		return " AND 0", nil
 	}
-	raw, _ := json.Marshal(ids)
-	return ` AND a.` + column + ` IN (SELECT value FROM json_each(?))`, []any{string(raw)}
+	return ` AND a.` + column + ` IN (SELECT value FROM json_each(?))`, []any{jsonList(ids)}
 }
 
 func (q *Queries) buildspace(ctx context.Context, cohortID *string, page *BuildspaceActivityPage) (Buildspace, error) {

@@ -385,8 +385,7 @@ func (q *Queries) OrgRosterInviteRows(ctx context.Context) ([]string, error) {
 // Full resync removes only Google-origin rows absent remotely. Locally pending writes win; a
 // queued guest-list refresh isn't one.
 func (q *Queries) OrgFullResync(ctx context.Context, key string, ids []string, now int64) error {
-	raw, _ := json.Marshal(ids)
-	if err := q.Exec(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE calendar_key=? AND source_kind='manual' AND google_event_id IS NOT NULL AND google_event_id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT event_id FROM org_cal_outbox WHERE NOT `+orgIsRefresh+`)`, now, now, key, string(raw)); err != nil {
+	if err := q.Exec(ctx, `UPDATE org_cal_events SET deleted_at=?,updated_at=? WHERE calendar_key=? AND source_kind='manual' AND google_event_id IS NOT NULL AND google_event_id NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT event_id FROM org_cal_outbox WHERE NOT `+orgIsRefresh+`)`, now, now, key, jsonList(ids)); err != nil {
 		return err
 	}
 	return q.Exec(ctx, `DELETE FROM org_cal_outbox WHERE `+orgIsRefresh+` AND event_id IN (SELECT id FROM org_cal_events WHERE calendar_key=? AND deleted_at IS NOT NULL)`, key)
