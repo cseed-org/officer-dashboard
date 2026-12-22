@@ -1781,7 +1781,7 @@ export const SignInAttention = z.object({
 });
 export type SignInAttention = z.infer<typeof SignInAttention>;
 /** signInAttention is present only for leadership in the browser (never an agent). */
-export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), canChangeRoles: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
+export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
 export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });

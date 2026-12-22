@@ -191,7 +191,10 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
     const all = [...[...forms.current.values()].map((f) => f.form()), ...drafts()];
     for (const form of all) form?.requestSubmit();
   };
-  const focusTitle = () => requestAnimationFrame(() => title.current?.focus({ preventScroll: true }));
+  // Not from a field already in use: what is typed next would be lost.
+  const focusTitle = () => requestAnimationFrame(() => {
+    if (!body.current?.contains(document.activeElement)) title.current?.focus({ preventScroll: true });
+  });
   const discard = () => {
     forms.current.clear();
     setBar({ open: false, busy: false });

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MIME_TYPES } from '../../core/constants';
 import type { PurchaseRequestDetail } from '../../lib/contracts';
 import type { PurchaseStatus } from '../../lib/domain';
@@ -216,7 +216,7 @@ function NeededBy({ r, onSaved, onTyped, onSaving }: { r: PurchaseRequestDetail;
   useTell(busy, onSaving);
   useSeen('rq-needed-edit-error', error);
   useFieldBack('rq-needed-edit', !!error && !busy);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (editing) input.current?.focus();
   }, [editing]);
   if (!editing)

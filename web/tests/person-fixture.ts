@@ -37,7 +37,7 @@ export const maya = (more: Partial<PersonProfile> = {}): PersonProfile => ({
 });
 
 /** The directory: `items`, whatever is asked for, and each one's record. */
-export async function directory(page: Page, items: ReturnType<typeof person>[], more: object = {}) {
+export async function directory(page: Page, items: Pick<ReturnType<typeof person>, 'person_id' | 'first_name' | 'last_name'>[], more: object = {}) {
   const queries: URLSearchParams[] = [];
   await page.route('**/api/people/reviews', (route) => route.fulfill({ json: { matches: [], holds: [] } }));
   await page.route(/\/api\/members(\/|\?|$)/, (route) => {

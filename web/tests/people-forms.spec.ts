@@ -8,6 +8,8 @@ import { devLogin, discordId, openDialog, settle } from './helpers';
  */
 const ask = (page: Page) => page.getByRole('alertdialog', { name: 'Leave without saving?' });
 const addButton = (page: Page) => page.locator('.page-actions').getByRole('button', { name: 'Add contact', exact: true });
+// A press on a panel still sliding in can land beside the button it was meant for.
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
 const unique = (prefix: string) => `${prefix} ${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
 
 /** Ctrl+K, the record's name, and its result. */
