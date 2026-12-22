@@ -6,7 +6,7 @@ import type { Contact, CurrentUser, EventListItem } from "../../lib/contracts";
 import { api, fieldErrors, type BodyOf } from "../../lib/api/client";
 import { useApi } from "../../lib/api/useApi";
 import { usePersonParam, PersonDrawer, PersonFacts, PersonSection, type PersonTab } from "../components/PersonDrawer";
-import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from "../components/PeopleTable";
+import { ContactLinks, PeopleChip, PersonCell, sortBy, sortHeaders, type Sort } from "../components/PeopleTable";
 import { DataTable, PageActions, Tabs, type Column } from "../components/kit";
 import { EmailInUse } from "../components/EmailInUse";
 import { Icon } from "../components/Icon";
@@ -544,12 +544,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
     setTopic("");
   };
   const hasFilters = !!(q || spoken || topic);
-  const sortHeader = (key: "name" | "last", title: string) => ({
-    sortDirection: sort?.key === key ? (sort.dir === "asc" ? "ascending" as const : "descending" as const) : "none" as const,
-    label: <button type="button" class="people-sort" data-dir={sort?.key === key ? sort.dir : undefined} onClick={() => setSort(nextSort(sort, key))}>
-      {title}<Icon name={sort?.key === key ? "chevron-down" : "chevrons-up-down"} size={12} />
-    </button>,
-  });
+  const sortHeader = sortHeaders(sort, setSort);
   const pastEvents = (c: Contact) => c.events.filter((e) => eventIsPast(e)).map((event) => event.name).join(", ");
   const organization = (c: Contact) => [c.org, c.role].filter(Boolean).join(" · ");
   const namesByFirst = new Map<string, Set<string>>();
