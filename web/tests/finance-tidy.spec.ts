@@ -272,6 +272,7 @@ test('while a request is being saved, the form stays open, then shows the reques
   release();
   await expect(page).toHaveURL(/[?&]id=/);
   await expect(openDialog(page).getByText('Saved as a draft. Submit it when you are ready.')).toBeVisible();
+  await expect(openDialog(page).locator('.timeline-title').first()).toHaveText('Created as a draft');
   await remove(page, new URL(page.url()).searchParams.get('id')!);
 });
 

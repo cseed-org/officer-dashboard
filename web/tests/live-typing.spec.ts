@@ -280,6 +280,14 @@ test('a colleague who saves the same text as yours and then restores the old one
     await bSaves('Old text');
     await expect(aNotes).toHaveText('Newer text');
     await expect(openDialog(a.page)).toContainText('saved a newer version while you were editing');
+
+    // Back to the text A's form loaded: Keep yours saves that too.
+    await bSaves('Their text');
+    await aNotes.fill('Old text');
+    await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
+    await openDialog(a.page).getByRole('button', { name: 'Keep yours' }).click();
+    await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    expect((await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.notes).toBe('Old text');
   } finally {
     await a.page.request.delete(`/api/contacts/${c.id}`);
     await a.ctx.close();
@@ -336,8 +344,8 @@ test('a colleague’s newer save that arrives before your own write is answered 
   }
 });
 
-for (const newest of ['yours', 'theirs'])
-  test(`a save that crosses a colleague’s asks before the next one until the record tells: ${newest} is newest`, async ({ browser }) => {
+for (const [newest, then] of [['yours', ''], ['theirs', ''], ['theirs', 'yours kept'], ['theirs', 'theirs taken'], ['yours', 'theirs taken']])
+  test(`a save that crosses a colleague’s asks before the next one until the record tells: ${newest} is newest${then && `, ${then}`}`, async ({ browser }) => {
     const a = await officer(browser, 'coordinator');
     const b = await officer(browser, 'officer');
     const c = await newContact(a.page);
@@ -392,10 +400,31 @@ for (const newest of ['yours', 'theirs'])
       await expect(aNotes).toHaveAttribute('contenteditable', 'true');
       await save.click();
       await expect(ask).toBeVisible();
+      const stored = async () => (await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.notes;
+      if (then === 'yours kept') {
+        await ask.getByRole('button', { name: 'Keep yours' }).click();
+        await expect.poll(stored).toBe('First version');
+      } else if (then) {
+        await ask.getByRole('button', { name: 'Take theirs' }).click();
+        if (newest === 'theirs') {
+          // The record holds theirs: nothing to send.
+          const patch = a.page.waitForRequest((r) => r.method() === 'PATCH');
+          await save.click();
+          expect((await patch).postDataJSON()).not.toHaveProperty('notes');
+        } else {
+          // Once read, the record holds A's own text: theirs has to be sent.
+          const read = a.page.waitForResponse((r) => r.url().endsWith(`/api/contacts/${c.id}`) && r.request().method() === 'GET' && r.ok());
+          down = false;
+          await (await read).finished();
+          await a.page.waitForTimeout(200);
+          await save.click();
+          await expect.poll(stored).toBe('Second version');
+        }
+      }
 
       down = false;
       await expect(ask).toHaveCount(0);
-      await expect(aNotes).toHaveText(newest === 'yours' ? 'First version' : 'Second version');
+      await expect(aNotes).toHaveText(`${then || newest}`.startsWith('yours') ? 'First version' : 'Second version');
       await expect(openDialog(a.page)).not.toContainText('saved a newer version');
     } finally {
       release();

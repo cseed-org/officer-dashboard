@@ -187,7 +187,7 @@ func TestHomeAveragesStartTheFiscalYearInPacificTime(t *testing.T) {
 	add := func(id, at string) {
 		e.mustOK(e.post("/api/ingest/luma", map[string]any{
 			"event":  map[string]any{"lumaId": id, "name": id, "startsAt": at},
-			"guests": []any{map[string]any{"email": "nobody-came@example.org"}},
+			"guests": []any{map[string]any{"email": "guest@example.org", "checkedInAt": at}},
 		}, bearer(token)))
 	}
 	rate := func() any { return e.mustOK(e.get("/api/overview", e.officer())).at("kpis", "avgCheckInRate") }
@@ -199,6 +199,73 @@ func TestHomeAveragesStartTheFiscalYearInPacificTime(t *testing.T) {
 	add("july-1", "2026-07-01T07:00:00Z")
 	if got := rate(); got == before {
 		t.Errorf("midnight on July 1 Pacific is not in this year's average (%v)", got)
+	}
+}
+
+// 10-home-002: a long calendar neither hides the soonest events nor pushes out the past ones.
+func TestHomeListsTheNextEventsAndThePastOnes(t *testing.T) {
+	e := newEnv(t)
+	for i := 1; i <= 11; i++ {
+		status := "published"
+		if i == 1 {
+			status = "draft"
+		}
+		e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": fmt.Sprintf("Nov %d", i), "startsAt": fmt.Sprintf("2026-11-%02dT18:00:00-08:00", i), "status": status}, e.director()))
+	}
+	r := e.mustOK(e.get("/api/overview", e.officer()))
+	var got []string
+	for i := range r.list("recentEvents") {
+		got = append(got, r.str("recentEvents", i, "name"))
+	}
+	want := "Nov 5, Nov 4, Nov 3, Nov 2, Founder Fireside, BuildHer: Intro to Web Apps, Buildspace + Launchpad Demo Night, Resume Workshop, Fall Kickoff"
+	if strings.Join(got, ", ") != want {
+		t.Errorf("recent events %q, want %q", strings.Join(got, ", "), want)
+	}
+}
+
+// 03-events-024: Home counts a tentative event until its last day ends, as the Events page does.
+func TestHomeCountsTentativeEvents(t *testing.T) {
+	e := newEnv(t)
+	count := func() int64 { return e.mustOK(e.get("/api/overview", e.officer())).num("kpis", "upcomingEvents") }
+	base := count()
+	for _, c := range []struct {
+		to, status string
+		want       int64
+	}{{"2026-10-30", "published", 0}, {"2026-10-31", "published", 1}, {"2026-12-05", "published", 2}, {"2026-12-05", "draft", 2}, {"2026-12-05", "cancelled", 2}} {
+		e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Tentative", "startsAt": nil, "tentativeFrom": "2026-10-29", "tentativeTo": c.to, "status": c.status}, e.director()))
+		if got := count() - base; got != c.want {
+			t.Errorf("after a %s event tentative until %s: %d more upcoming, want %d", c.status, c.to, got, c.want)
+		}
+	}
+}
+
+// 10-home-V001: an event that did not happen, or whose check-ins are unknown, is not a 0%.
+func TestHomeAveragesLeaveOutUnknownRates(t *testing.T) {
+	e := newEnv(t)
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
+	overview := func() reply { return e.mustOK(e.get("/api/overview", e.officer())) }
+	before := overview()
+	for i, name := range []string{"no check-ins", "draft", "cancelled"} {
+		at := fmt.Sprintf("2026-10-%dT18:00:00Z", 25+i)
+		guests := []any{map[string]any{"email": "a@example.org"}, map[string]any{"email": "b@example.org"}}
+		if name != "no check-ins" {
+			guests[0] = map[string]any{"email": "a@example.org", "checkedInAt": at}
+		}
+		e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": name, "name": name, "startsAt": at}, "guests": guests}, bearer(token)))
+	}
+	e.exec(`UPDATE events SET status = name WHERE name IN ('draft', 'cancelled')`)
+	after := overview()
+	for _, kpi := range []string{"avgCheckInRate", "avgReflectionRate"} {
+		if got, want := after.at("kpis", kpi), before.at("kpis", kpi); got != want {
+			t.Errorf("%s moved from %v to %v", kpi, want, got)
+		}
+	}
+	// The chart and the best and lowest event on Home are drawn from the listed rates.
+	for i := range after.list("recentEvents") {
+		name, rate := after.str("recentEvents", i, "name"), after.at("recentEvents", i, "metrics", "checkInRate")
+		if (name == "no check-ins" || name == "draft" || name == "cancelled") && rate != nil {
+			t.Errorf("%s is listed with a check-in rate of %v", name, rate)
+		}
 	}
 }
 

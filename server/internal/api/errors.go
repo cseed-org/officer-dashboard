@@ -82,10 +82,8 @@ func toAPIError(err error, log *slog.Logger) *APIError {
 		// Drive is full or throttling us after retries, on an upload or a download: say so
 		// plainly (storeFile also alerts the owners about refused uploads).
 		return fail(507, "storage_quota", "Google Drive is full or busy, so the file could not be stored or opened. Try again later.")
-	case errors.Is(err, files.ErrNotConnected), errors.Is(err, files.ErrReconnect):
+	case errors.Is(err, files.ErrNotConnected), errors.Is(err, files.ErrReconnect), errors.Is(err, files.ErrUnavailable):
 		return fail(503, "not_configured", err.Error())
-	case errors.Is(err, files.ErrUnavailable):
-		return fail(503, "internal", err.Error())
 	case errors.Is(err, files.ErrInvalidUpload):
 		return badRequest(err.Error())
 	case errors.Is(err, store.ErrNotFound):

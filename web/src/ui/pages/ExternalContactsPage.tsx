@@ -112,13 +112,14 @@ function LinkedEvents({ draft, contact, onChange }: { draft: Draft; contact: Con
     if (events.status === "ready")
       setEventOptions((prev) => [...new Map([...prev, ...events.data.items].map((e) => [e.id, e])).values()]);
   }, [events.status === "ready" ? events.data : null]);
+  const next = events.status === "ready" ? events.data.nextCursor ?? undefined : eventCursor;
   const toggle = (id: string, checked: boolean) => onChange({
     ...draft,
     eventIds: checked ? [...draft.eventIds, id] : draft.eventIds.filter((eventId) => eventId !== id),
   });
   return <fieldset class="speakers-fieldset stack">
     <legend class="field-label">Linked events</legend>
-    {events.status === "ready" ? <>
+    {eventOptions.length > 0 && <>
       {eventOptions.map((ev) => <label class="choice" key={ev.id}>
         <input type="checkbox" checked={draft.eventIds.includes(ev.id)} onChange={(e) => toggle(ev.id, e.currentTarget.checked)} />
         <span>{ev.name} · {fmtEventDate(ev)}</span>
@@ -127,8 +128,9 @@ function LinkedEvents({ draft, contact, onChange }: { draft: Draft; contact: Con
         <input type="checkbox" checked={draft.eventIds.includes(ev.id)} onChange={(e) => toggle(ev.id, e.currentTarget.checked)} />
         <span>{ev.name}</span>
       </label>)}
-      {events.data.nextCursor && <button type="button" class="btn" onClick={() => setEventCursor(events.data.nextCursor ?? undefined)}>Load more events</button>}
-    </> : events.status === "error" ? <ErrorState error={events.error} onRetry={events.reload} /> : <p>Loading events…</p>}
+    </>}
+    {next && events.status !== "error" && <button type="button" class="btn" onClick={() => setEventCursor(next)}>Load more events</button>}
+    {events.status === "error" ? <ErrorState error={events.error} onRetry={events.reload} /> : events.status === "loading" && <p>Loading events…</p>}
   </fieldset>;
 }
 
@@ -155,6 +157,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const [saved, setSaved] = useState(false);
   const [contact, setContact] = useState<Contact | null>(null);
   const [detailError, setDetailError] = useState<unknown>(null);
+  const [detailTry, setDetailTry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -190,7 +193,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         if (!ctrl.signal.aborted) setDetailError(e);
       });
     return () => ctrl.abort();
-  }, [openId]);
+  }, [openId, detailTry]);
   useEffect(() => {
     if (!outreach && returnToLog.current) {
       returnToLog.current = false;
@@ -294,17 +297,14 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       return;
     }
     setBusy(true);
-    const body = {
-      ...draft,
-      topics: draft.topics
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean),
-    };
+    const body = { ...draft, topics: draft.topics.split(",").map((t) => t.trim()).filter(Boolean) };
+    // An edit sends only what changed: another officer may have saved the rest since it was loaded. Notes go too when they differ from what a save that crossed left there.
+    const before = contact && draftOf(contact);
+    const changed = Object.fromEntries(Object.entries(body).filter(([key]) => !same(draft[key as keyof Draft], before?.[key as keyof Draft]) || (key === "notes" && ((notesLive?.ownSave()?.asks ?? notesLive?.ownSave())?.text ?? draft.notes) !== draft.notes))) as Partial<typeof body>;
     try {
       const d = adding
         ? await api("contactCreate", { body })
-        : await api("contactUpdate", { params: { id: openId! }, body });
+        : await api("contactUpdate", { params: { id: openId! }, body: changed });
       list.reload();
       if (adding) {
         setNotice("Contact added.");
@@ -358,7 +358,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         params: { id: openId! },
         body: { ...outDraft, date },
       });
-      setContact(d.contact);
+      setContact((c) => c && { ...c, outreach: d.contact.outreach, lastOutreach: d.contact.lastOutreach }); // the rest as loaded: save() compares with it
       list.reload();
       setNotice("Outreach logged.");
       setOutreach(false);
@@ -677,7 +677,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
               ]
             : []
         }
-        status={detailError ? <div class="person-body"><ErrorState error={detailError} /></div> : !contact ? <div class="person-body"><p role="status">Loading contact…</p></div> : undefined}
+        status={detailError ? <div class="person-body"><ErrorState error={detailError} onRetry={() => setDetailTry((n) => n + 1)} /></div> : !contact ? <div class="person-body"><p role="status">Loading contact…</p></div> : undefined}
         tabs={tabs}
       />
       <Drawer
@@ -725,7 +725,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                 >
                   {["email", "linkedin", "discord", "phone", "in_person"].map(
                     (x) => (
-                      <option value={x}>{label(x)}</option>
+                      <option key={x} value={x}>{label(x)}</option>
                     ),
                   )}
                 </select>
@@ -750,7 +750,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                     "declined",
                     "follow_up",
                   ].map((x) => (
-                    <option value={x}>{outcomeLabel(x)}</option>
+                    <option key={x} value={x}>{outcomeLabel(x)}</option>
                   ))}
                 </select>
               </label>
@@ -833,7 +833,7 @@ function Past({ c }: { c: Contact }) {
     <>
       <span class="cell-sub">Has done an event with us</span>
       {past.map((ev) => (
-        <span class="cell-sub">
+        <span class="cell-sub" key={ev.id}>
           <a href={`/events?id=${encodeURIComponent(ev.id)}`}>{ev.name}</a>
           {!ev.startsAt && ev.tentativeFrom && <> · {fmtEventDate(ev)}</>}
         </span>

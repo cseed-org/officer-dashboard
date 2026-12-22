@@ -25,7 +25,10 @@ type OfficerCalendar struct {
 }
 
 func (q *Queries) OfficerCalendars(ctx context.Context) ([]OfficerCalendar, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT u.id,u.name,u.calendar_mode,u.active,coalesce(u.calendar_email,lower(trim(u.email))),c.google_calendar_id,c.acl_rule_id,c.shared_to,coalesce(c.name,''),coalesce(c.owner_subject,''),coalesce(c.state,'creating'),c.offboarded_at,c.delete_after,coalesce(c.next_attempt_at,0),coalesce(c.attempts,0) FROM users u LEFT JOIN officer_calendars c ON c.user_id=u.id ORDER BY u.name,u.id`)
+	return q.officerCalendars(ctx, "")
+}
+func (q *Queries) officerCalendars(ctx context.Context, where string, args ...any) ([]OfficerCalendar, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT u.id,u.name,u.calendar_mode,u.active,coalesce(u.calendar_email,lower(trim(u.email))),c.google_calendar_id,c.acl_rule_id,c.shared_to,coalesce(c.name,''),coalesce(c.owner_subject,''),coalesce(c.state,'creating'),c.offboarded_at,c.delete_after,coalesce(c.next_attempt_at,0),coalesce(c.attempts,0) FROM users u LEFT JOIN officer_calendars c ON c.user_id=u.id `+where+` ORDER BY u.name,u.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -41,16 +44,14 @@ func (q *Queries) OfficerCalendars(ctx context.Context) ([]OfficerCalendar, erro
 	return out, rows.Err()
 }
 func (q *Queries) OfficerCalendar(ctx context.Context, id string) (*OfficerCalendar, error) {
-	all, err := q.OfficerCalendars(ctx)
+	found, err := q.officerCalendars(ctx, "WHERE u.id=?", id)
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range all {
-		if c.UserID == id {
-			return &c, nil
-		}
+	if len(found) == 0 {
+		return nil, ErrNotFound
 	}
-	return nil, ErrNotFound
+	return &found[0], nil
 }
 func (q *Queries) SaveOfficerCalendar(ctx context.Context, c OfficerCalendar) error {
 	// A roster edit may commit while Google is in flight. Do not hide its reconcile
@@ -59,13 +60,7 @@ func (q *Queries) SaveOfficerCalendar(ctx context.Context, c OfficerCalendar) er
 	if err != nil {
 		return err
 	}
-	address := func(v *string) string {
-		if v == nil {
-			return ""
-		}
-		return *v
-	}
-	if current.Active != c.Active || current.Name != c.Name || current.Mode != c.Mode || address(current.Email) != address(c.Email) {
+	if current.Active != c.Active || current.Name != c.Name || current.Mode != c.Mode || deref(current.Email) != deref(c.Email) {
 		c.NextAttempt = 0
 	}
 	return q.Exec(ctx, `INSERT INTO officer_calendars(user_id,google_calendar_id,acl_rule_id,shared_to,name,owner_subject,state,offboarded_at,delete_after,next_attempt_at,attempts) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET google_calendar_id=excluded.google_calendar_id,acl_rule_id=excluded.acl_rule_id,shared_to=excluded.shared_to,name=excluded.name,owner_subject=excluded.owner_subject,state=excluded.state,offboarded_at=excluded.offboarded_at,delete_after=excluded.delete_after,next_attempt_at=excluded.next_attempt_at,attempts=excluded.attempts`, c.UserID, c.GoogleCalendarID, c.ACLRuleID, c.SharedTo, c.CalendarName, c.OwnerSubject, c.State, c.OffboardedAt, c.DeleteAfter, c.NextAttempt, c.Attempts)
