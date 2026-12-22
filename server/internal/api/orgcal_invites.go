@@ -692,9 +692,10 @@ func orgKeepDates(e *store.OrgEvent, before store.OrgEvent, ruleSent bool) {
 	}
 	for _, line := range e.Recurrence {
 		date := strings.HasPrefix(line, "RDATE") || strings.HasPrefix(line, "EXDATE")
-		if !strings.HasPrefix(line, "RRULE") && !(moved && date) {
-			lines = append(lines, line)
+		if strings.HasPrefix(line, "RRULE") || moved && date {
+			continue
 		}
+		lines = append(lines, line)
 	}
 	e.Recurrence = lines
 	if !moved {
