@@ -186,14 +186,18 @@ func TestOrgCalendarRecreatedOnlyOnce(t *testing.T) {
 // Recreating a calendar invites guests again, but not to meetings that are over.
 func TestOrgCalendarRecreatedInvitesOnlyToMeetingsToCome(t *testing.T) {
 	e, f := orgGoogleEnv(t)
-	want := map[string]string{"Over": "none", "Series over": "none", "Series on": "all", "To come": "all"}
-	for title, v := range map[string][2]string{"Over": {"2026-09-01", ""}, "Series over": {"2026-09-01", "RRULE:FREQ=WEEKLY;COUNT=3"}, "Series on": {"2026-09-01", "RRULE:FREQ=WEEKLY;COUNT=20"}, "To come": {"2026-11-24", ""}} {
+	want := map[string]string{"Over": "none", "Series over": "none", "Series moved": "all", "Series on": "all", "To come": "all"}
+	for title, v := range map[string][2]string{"Over": {"2026-09-01", ""}, "Series over": {"2026-09-01", "RRULE:FREQ=WEEKLY;COUNT=3"}, "Series moved": {"2026-09-01", "RRULE:FREQ=WEEKLY;COUNT=3"}, "Series on": {"2026-09-01", "RRULE:FREQ=WEEKLY;COUNT=20"}, "To come": {"2026-11-24", ""}} {
 		body := map[string]any{"calendarKey": "internal", "title": title, "startsAt": v[0] + "T18:00:00Z", "endsAt": v[0] + "T19:00:00Z", "invitees": []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}}
 		if v[1] != "" {
 			body["rrule"] = v[1]
 		}
-		e.meeting(body)
+		id := e.meeting(body)
+		if title == "Series moved" {
+			f.moveOccurrence("internal", e.orgGoogleID(id), "2026-09-15T18:00:00Z", "2026-11-17T18:00:00Z")
+		}
 	}
+	e.syncOrg(6 * time.Minute)
 	f.setMissing("internal")
 	e.syncOrg(6 * time.Minute)
 	if r := e.mustOK(e.get("/api/settings/org-google/status", e.owner())); !strings.Contains(r.str("lastSyncError"), "invites their guests again") {

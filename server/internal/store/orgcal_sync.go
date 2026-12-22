@@ -45,7 +45,9 @@ func (q *Queries) ResetOrgCalendar(ctx context.Context, key, id string, now int6
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
-	if err := q.ClearOrgOverrides(ctx, key); err != nil {
+	// The next full pull clears the moved occurrences. Until then they are filed under the row's own
+	// id: whether a series is over depends on them.
+	if err := q.Exec(ctx, `UPDATE org_cal_overrides SET master_google_id=e.id FROM org_cal_events e WHERE org_cal_overrides.calendar_key=? AND e.google_event_id=org_cal_overrides.master_google_id AND e.origin='dashboard'`, key); err != nil {
 		return err
 	}
 	if err := q.RetireOrgChannel(ctx, key, now); err != nil {
