@@ -57,7 +57,7 @@ Flags:
 // Seams for tests: the real ones are used in production.
 var (
 	kitNewKey         = kit.NewKey
-	kitProve          = func(recipient string, id age.Identity) error { return kit.Prove(recipient, id) }
+	kitProve          = kit.Prove
 	kitHardenFn       = kitHarden
 	kitHideInput      = hideInput
 	kitStdoutTerminal = func(w io.Writer) bool {

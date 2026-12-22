@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -340,20 +341,13 @@ func (v *verifyRun) services(fromStdin bool) {
 		case want.name == "dashboard" && s.Health == "starting":
 			c.Status, c.Found, c.Do = verify.Unchecked, "running, health check still starting", []string{"run `scripts/setup verify` again in a minute"}
 		case want.name == "dashboard" && s.Health != "healthy":
-			c.Status, c.Found = verify.Problem, "running, health "+or(s.Health, "unknown")
+			c.Status, c.Found = verify.Problem, "running, health "+cmp.Or(s.Health, "unknown")
 			c.Do = []string{logs(want.name)}
 		default:
 			c.Status, c.Found = verify.OK, strings.TrimSpace(s.State+" "+s.Health)
 		}
 		v.add(c)
 	}
-}
-
-func or(s, def string) string {
-	if s == "" {
-		return def
-	}
-	return s
 }
 
 // parseComposePS reads `docker compose ps --format json`: a JSON array (Compose before

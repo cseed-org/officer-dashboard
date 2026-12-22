@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -250,7 +251,7 @@ func runDiscord(ctx context.Context, args []string, deps Deps) int {
 		switch {
 		case !a.RedirectURIsKnown:
 			redirectState = "Setup could not check it: Discord did not return the app's redirects. Check it by hand."
-		case contains(a.RedirectURIs, redirect):
+		case slices.Contains(a.RedirectURIs, redirect):
 			redirectState = "It is registered (read from Discord with the bot token)."
 		default:
 			redirectState = "It is NOT registered yet: add it under Redirects, then Save Changes. Sign-in and `setup discord connect` fail until it is."
@@ -317,15 +318,6 @@ func runDiscord(ctx context.Context, args []string, deps Deps) int {
 	}
 	fmt.Fprintln(deps.Stdout, "\nNext: start the dashboard (docs/deploy/fresh-install.md step 6), then run `scripts/setup discord connect`\nto make your Discord account the first owner and add a notification webhook.")
 	return 0
-}
-
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }
 
 const pasteAttempts = 3
@@ -464,7 +456,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 			if err != nil {
 				return nil, err
 			}
-			if contains(scopes, "webhook.incoming") {
+			if slices.Contains(scopes, "webhook.incoming") {
 				fmt.Fprintln(deps.Stdout, "Discord asks you to pick the channel for dashboard notifications.")
 			}
 			fmt.Fprintf(deps.Stdout, "\n  %s\n\nThe link works for %d minutes. The dashboard then shows a setup code, once (behind the usual Cloudflare sign-in).\n"+
@@ -489,7 +481,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 		var got []string
 		// The webhook first: Discord made it already, so it is on disk before the owner
 		// question, where the admin may stop the run.
-		if contains(scopes, "webhook.incoming") && tok.Webhook != nil {
+		if slices.Contains(scopes, "webhook.incoming") && tok.Webhook != nil {
 			pl := hostfiles.NewPlanner(dir, owner)
 			for _, d := range hostfiles.Dirs {
 				pl.Dir(d.Path, d.Mode, d.Owner)
@@ -519,7 +511,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 				return fail("%v", err)
 			}
 		}
-		if contains(scopes, "identify") {
+		if slices.Contains(scopes, "identify") {
 			// Asked once: a declined or failed owner is not asked for again in this run.
 			got = append(got, "identify")
 			u, err := dc.CurrentUser(ctx, tok.AccessToken)
@@ -549,7 +541,7 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 		}
 		var left []string
 		for _, s := range scopes {
-			if !contains(got, s) {
+			if !slices.Contains(got, s) {
 				left = append(left, s)
 			}
 		}
