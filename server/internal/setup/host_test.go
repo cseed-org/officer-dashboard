@@ -329,7 +329,7 @@ func TestHostRejectsBadInput(t *testing.T) {
 	}
 }
 
-// fullInstall makes a complete install, as TestHostCompleteInstallIsANoOp does.
+// fullInstall makes a complete install.
 func fullInstall(t *testing.T) (string, *memOwner) {
 	t.Helper()
 	dir := deployDir(t)
