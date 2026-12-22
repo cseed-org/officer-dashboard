@@ -6,14 +6,13 @@ export const ROW_2 = 44;
 export const ROW_1 = 34;
 
 /** A compact row: title line plus muted meta line, an optional side (amount, status). It links to its own item. */
-export function Row({ href, title, meta, side, sideClass, lead, external, attrs }: {
+export function Row({ href, title, meta, side, sideClass, lead, attrs }: {
   href?: string | null;
   title: ComponentChildren;
   meta?: ComponentChildren;
   side?: ComponentChildren;
   sideClass?: string;
   lead?: ComponentChildren;
-  external?: boolean;
   attrs?: Record<string, string | undefined>;
 }) {
   const body = <>
@@ -22,7 +21,7 @@ export function Row({ href, title, meta, side, sideClass, lead, external, attrs 
     {side && <span class={`row-side${sideClass ? ` ${sideClass}` : ''}`}>{side}</span>}
   </>;
   return <li>{href
-    ? <a class="row" href={href} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})} {...attrs}>{body}</a>
+    ? <a class="row" href={href} {...attrs}>{body}</a>
     : <div class="row" {...attrs}>{body}</div>}</li>;
 }
 
@@ -36,7 +35,7 @@ export function Meta({ parts }: { parts: ComponentChildren[] }) {
  * A list that shows as many rows as fit the card, then "+n more". Height is measured once and then
  * by ResizeObserver, so resizing a tile re-fits without measuring on every render.
  */
-export function FitList<T>({ items, row, render, fallback, columns = 1, hiddenBeyond = 0, more, gap = 2 }: {
+export function FitList<T>({ items, row, render, fallback, columns = 1, hiddenBeyond = 0, more }: {
   items: T[];
   /** Height of one row in px. */
   row: number;
@@ -48,10 +47,9 @@ export function FitList<T>({ items, row, render, fallback, columns = 1, hiddenBe
   hiddenBeyond?: number;
   /** The overflow line, given the hidden items; defaults to "+n more". */
   more?: (hidden: T[], count: number) => ComponentChildren;
-  gap?: number;
 }) {
   const [ref, box] = useBox();
-  const n = fitRows({ height: box.height, total: items.length + (hiddenBeyond ? 1 : 0), row, gap, more: 16, columns, fallback });
+  const n = fitRows({ height: box.height, total: items.length + (hiddenBeyond ? 1 : 0), row, more: 16, columns, fallback });
   const shown = items.slice(0, Math.min(n, items.length));
   const hidden = items.slice(shown.length);
   const count = hidden.length + hiddenBeyond;

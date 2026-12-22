@@ -132,8 +132,8 @@ const itemText = (i: PersonActivityItem) =>
       : `Purchase request · ${label(i.status)}`;
 
 /** Recent activity as a dotted timeline of links. */
-export function ActivityList({ items, empty = 'No recent activity.' }: { items: PersonActivityItem[]; empty?: string }) {
-  if (!items.length) return <p class="muted">{empty}</p>;
+export function ActivityList({ items }: { items: PersonActivityItem[] }) {
+  if (!items.length) return <p class="muted">No recent activity.</p>;
   return (
     <ul class="person-timeline" data-person-activity>
       {items.map((i) => (

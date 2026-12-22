@@ -203,12 +203,12 @@ function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () => void 
 
 // ─────────────────────────── invite dialog ───────────────────────────
 
-function DMStatus({ dm, at }: { dm: DMResult; at?: string | null }) {
+function DMStatus({ dm }: { dm: DMResult }) {
   if (dm.status === 'sent')
     return (
       <div class="invite-status invite-status--sent" role="status" data-dm-status="sent">
         <span class="invite-status-text">DM sent ✓</span>
-        <time dateTime={dm.sentAt ?? at ?? undefined}>{fmtDateTime(dm.sentAt ?? at ?? null)}</time>
+        <time dateTime={dm.sentAt ?? undefined}>{fmtDateTime(dm.sentAt)}</time>
       </div>
     );
   if (dm.status === 'skipped') return null;

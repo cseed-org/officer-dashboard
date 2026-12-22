@@ -62,9 +62,9 @@ export interface ColumnMark {
 }
 
 /** Columns from one zero line, stacked when they have several parts. Of many, only some have a label. */
-export function Columns({ marks, label, max: top, low }: { marks: ColumnMark[]; label: string; max?: number; low?: boolean }) {
+export function Columns({ marks, label, low }: { marks: ColumnMark[]; label: string; low?: boolean }) {
   const total = (m: ColumnMark) => m.parts.reduce((s, p) => s + p.value, 0);
-  const max = top ?? Math.max(1, ...marks.map(total));
+  const max = Math.max(1, ...marks.map(total));
   const chosen = marks.findIndex((m) => m.on);
   const keys = useMarks(marks.length, chosen < 0 ? marks.length - 1 : chosen);
   const every = Math.ceil(marks.length / 6);
@@ -179,10 +179,10 @@ export function Legend({ items }: { items: { name: string; hue: Hue | 'ink'; sha
 }
 
 /** One view: what it is, how it is counted, the chart, and its table folded away. */
-export function Card({ title, note, legend, aside, table, wide, children }: { title: string; note?: ComponentChildren; legend?: ComponentChildren; aside?: ComponentChildren; table?: ComponentChildren; wide?: boolean; children: ComponentChildren }) {
+export function Card({ title, note, legend, aside, table, children }: { title: string; note?: ComponentChildren; legend?: ComponentChildren; aside?: ComponentChildren; table?: ComponentChildren; children: ComponentChildren }) {
   const id = useId();
   return (
-    <section class={`ana-card${wide ? ' ana-card--wide' : ''}`} aria-labelledby={id}>
+    <section class="ana-card" aria-labelledby={id}>
       <header class="ana-card-head">
         <h2 class="tidy-h" id={id}>{title}</h2>
         {legend}

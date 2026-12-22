@@ -322,7 +322,6 @@ export function Field({
   error,
   children,
   optional,
-  wide,
 }: {
   id: string;
   label: ComponentChildren;
@@ -330,10 +329,9 @@ export function Field({
   error?: string;
   children: ComponentChildren;
   optional?: boolean;
-  wide?: boolean;
 }) {
   return (
-    <div class={`field${error ? ' field--error' : ''}${wide ? ' field--wide' : ''}`}>
+    <div class={`field${error ? ' field--error' : ''}`}>
       <label class="field-label" for={id}>
         {label}
         {optional && <span class="field-optional"> (optional)</span>}
@@ -360,13 +358,11 @@ export const describe = (id: string, error?: string, hint?: boolean) => ({
   'aria-describedby': error ? `${id}-error` : hint ? `${id}-hint` : undefined,
 });
 
-/** `level` 3: a section nested under another heading, such as a Settings section. */
-export function Section({ title, children, actions, id, level = 2 }: { title: ComponentChildren; children: ComponentChildren; actions?: ComponentChildren; id?: string; level?: 2 | 3 }) {
-  const Heading = level === 3 ? 'h3' : 'h2';
+export function Section({ title, children, actions, id }: { title: ComponentChildren; children: ComponentChildren; actions?: ComponentChildren; id?: string }) {
   return (
     <section class="section" aria-labelledby={id}>
       <div class="section-head">
-        <Heading id={id}>{title}</Heading>
+        <h2 id={id}>{title}</h2>
         {actions && <div class="section-actions">{actions}</div>}
       </div>
       {children}
