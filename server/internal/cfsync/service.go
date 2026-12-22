@@ -184,7 +184,20 @@ func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 			if gone := store.MismatchGone; lacks.PersonGone || len(lacks.Missing) > 0 || lacks.Changed > 0 {
 				mismatch = &gone
 			}
-			if err := s.DB.Write(ctx, func(q *store.Queries) error { return q.SetMemberMismatch(ctx, st.PersonID, mismatch) }); err != nil {
+			if err := s.DB.Write(ctx, func(q *store.Queries) error {
+				if st.Mismatch != nil && mismatch == nil && lacks.SameMember() {
+					// Back after the pull: the next sync clears the flag, with them in the directory.
+					if _, err := q.Member(ctx, st.PersonID); errors.Is(err, store.ErrNotFound) {
+						return nil
+					} else if err != nil {
+						return err
+					}
+					if err := q.RelinkBuilders(ctx, st.PersonID); err != nil {
+						return err
+					}
+				}
+				return q.SetMemberMismatch(ctx, st.PersonID, mismatch)
+			}); err != nil {
 				return err
 			}
 			continue
@@ -194,6 +207,18 @@ func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 			action = "member.restore_settled"
 		}
 		if err := s.DB.Write(ctx, func(q *store.Queries) error {
+			// D1 got them back after the pull: the next sync settles it, with them in the directory.
+			if _, err := q.Member(ctx, st.PersonID); errors.Is(err, store.ErrNotFound) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			// After an Undo that worked, a builder without a member was unlinked by an officer.
+			if !restored || st.Mismatch != nil {
+				if err := q.RelinkBuilders(ctx, st.PersonID); err != nil {
+					return err
+				}
+			}
 			if err := q.DeleteMemberStatus(ctx, st.PersonID); err != nil {
 				return err
 			}
