@@ -42,7 +42,12 @@ test('a request is one row that says what, who, when and how much, and opens on 
     await expect(rows).toHaveCount(1);
     await page.getByRole('searchbox', { name: 'Search requests' }).fill('no such purchase');
     await expect(page.getByText('No requests match.')).toBeVisible();
+    // It clears the scope and the order too: either can be why nothing matches.
+    await page.goto('/finance?scope=all&status=draft&sort=deadline');
+    await settle(page);
+    await page.getByRole('searchbox', { name: 'Search requests' }).fill('no such purchase');
     await page.locator('[data-state="empty"]').getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).toHaveURL(/\/finance$/);
     await expect(row).toBeVisible();
     expect(await overflow(page)).toEqual([]);
     expect(errors).toEqual([]);
