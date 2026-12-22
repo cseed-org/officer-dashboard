@@ -385,20 +385,11 @@ func (q *Queries) DeleteMember(ctx context.Context, personID string) error {
 
 // MemberBuilders lists the Launchpad builders linked to a member.
 func (q *Queries) MemberBuilders(ctx context.Context, personID string) ([]string, error) {
-	out := []string{}
-	err := iter(q.query(ctx, `SELECT id FROM buildspace_launchpad_people WHERE member_id=? ORDER BY id`, personID)).each(func(rows *sql.Rows) error {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return err
-		}
-		out = append(out, id)
-		return nil
-	})
-	return out, err
+	return q.texts(ctx, `SELECT id FROM buildspace_launchpad_people WHERE member_id=? ORDER BY id`, personID)
 }
 
 // RelinkBuilders links the builders a removal kept to the member again, except those linked to
-// somebody else since.
+// somebody else since. The member has to be in the directory.
 func (q *Queries) RelinkBuilders(ctx context.Context, personID string) error {
 	return q.Exec(ctx, `UPDATE buildspace_launchpad_people SET member_id=?1 WHERE member_id IS NULL
  AND id IN (SELECT b.value FROM member_status s, json_each(s.undo_json,'$.builders') b WHERE s.person_id=?1)`, personID)

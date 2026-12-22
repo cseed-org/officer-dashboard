@@ -1030,7 +1030,7 @@ Nobody can remove or delete the record their own account belongs to.
 | Action | Cloudflare D1 | Dashboard |
 | --- | --- | --- |
 | **Remove** | Deletes the `People` row, its `Membership_submissions` and the member's rows in linked tables | Keeps a private copy for 30 days, hides the member, turns the linked officer account off |
-| **Undo** (30 days) | Puts back every saved row D1 doesn't have | Puts the member and the officer account back (ownership too); they sign in again |
+| **Undo** (30 days) | Puts back every saved row D1 doesn't have | Puts the member and the officer account back (ownership too); they sign in again. Links their Launchpad builders again, unless linked to someone else since |
 | **Delete** (type their name) | Deletes the rows, if Remove hasn't | Erases the local rows, the private copy and the potential alum mark; turns the linked account off; replaces their name and email on past guest, survey and Luma rows with a random address, so event totals don't move (but see **Whose attendance** below); takes them off Luma host lists, out of files that wait for an answer and out of Needs review; blanks their older audit snapshots |
 
 **The saved copy is never dropped until D1 is shown to hold every row in it.** In practice:

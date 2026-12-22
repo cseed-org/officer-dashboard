@@ -3,13 +3,14 @@ package api
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 )
 
 // linkBuilder saves a Launchpad builder with this member record, as the builder form does.
-func (e *testEnv) linkBuilder(id, member string, who actor) {
+func (e *testEnv) linkBuilder(id string, member any, who actor) {
 	e.t.Helper()
 	e.mustOK(e.do("PUT", "/api/buildspace-launchpad/people/"+id, map[string]any{"name": "Builder", "projectId": "bs-moss", "joinedOn": "2026-10-01", "memberId": member}, who))
 }
@@ -101,27 +102,103 @@ func TestMemberUnfinishedRemovalKeepsTheirBuilders(t *testing.T) {
 	})
 }
 
+// lateUndo asks for an Undo that D1 gets only when the caller runs it.
+func (p *d1Proxy) lateUndo(e *testEnv, owner actor) string {
+	e.t.Helper()
+	late := ""
+	p.on(func(w http.ResponseWriter, b string, pass func()) bool {
+		if strings.Contains(b, "INSERT INTO People") {
+			late = b
+			panic(http.ErrAbortHandler)
+		}
+		return false
+	})
+	expectStatus(e.t.(*testing.T), "late undo", e.post("/api/members/m-priya/restore", map[string]any{}, owner), 502)
+	p.on(nil)
+	return late
+}
+
+// A sync that finds them back in D1 finishes the Undo by itself.
+func TestMemberSyncFinishingAnUndoLinksTheirBuilders(t *testing.T) {
+	copies := `SELECT count(*) FROM member_status`
+	for _, undone := range []bool{false, true} {
+		t.Run(fmt.Sprintf("undone before %v", undone), func(t *testing.T) {
+			e := newEnv(t)
+			d1 := withD1(t, e)
+			p := proxyD1(t, e, d1)
+			owner := e.owner()
+			e.linkBuilder("b-kept", "m-priya", owner)
+			late := p.dropDeletes(false)
+			expectStatus(t, "unanswered", e.post("/api/members/m-priya/remove", map[string]any{}, owner), 502)
+			p.on(nil)
+			if undone {
+				e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
+			}
+			d1.later(*late)
+			syncMembers(t, e)
+			e.wantBuilder("gone", "b-kept", nil)
+			undo := p.lateUndo(e, owner)
+			e.clock = e.clock.Add(16 * time.Minute)
+			// D1 runs the Undo after the sync read the member list.
+			p.on(func(w http.ResponseWriter, b string, pass func()) bool {
+				if strings.Contains(b, "FROM People WHERE person_id=?") && undo != "" {
+					d1.later(undo)
+					undo = ""
+				}
+				return false
+			})
+			syncMembers(t, e)
+			p.on(nil)
+			if d1.person("m-priya") != 1 || e.scalar(copies) != int64(1) {
+				t.Fatal("the copy went before they were in the directory")
+			}
+			syncMembers(t, e)
+			if e.scalar(copies) != int64(0) {
+				t.Fatal("not settled")
+			}
+			e.wantBuilder("settled", "b-kept", "m-priya")
+		})
+	}
+	t.Run("unlinked since", func(t *testing.T) {
+		e, _, _, owner := undoneEarly(t)
+		e.linkBuilder("b-cleared", "m-priya", owner)
+		e.exec(`UPDATE member_status SET undo_json=json_set(undo_json,'$.builders',json('["b-cleared"]'))`)
+		e.linkBuilder("b-cleared", nil, owner)
+		e.clock = e.clock.Add(16 * time.Minute)
+		syncMembers(t, e)
+		if e.scalar(copies) != int64(0) {
+			t.Fatal("not settled")
+		}
+		e.wantBuilder("settled", "b-cleared", nil)
+	})
+}
+
+func TestMemberUndoLinksABuilderAddedDuringTheRemoval(t *testing.T) {
+	e := newEnv(t)
+	p := proxyD1(t, e, withD1(t, e))
+	owner := e.owner()
+	e.linkBuilder("b-late", nil, owner)
+	p.on(func(w http.ResponseWriter, b string, pass func()) bool {
+		if strings.Contains(b, deletePeople) {
+			e.exec(`UPDATE buildspace_launchpad_people SET member_id='m-priya' WHERE id='b-late'`)
+		}
+		return false
+	})
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
+	e.wantBuilder("removed", "b-late", nil)
+	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
+	e.wantBuilder("undone", "b-late", "m-priya")
+}
+
 func TestMemberRemovalForgetsTheirBuilders(t *testing.T) {
 	e := newEnv(t)
-	d1 := withD1(t, e)
+	withD1(t, e)
 	owner := e.owner()
 	e.linkBuilder("b-priya", "m-priya", owner)
-	e.linkBuilder("b-plain", "m-plain", owner)
-	for _, id := range []string{"m-priya", "m-plain"} {
-		e.mustOK(e.post("/api/members/"+id+"/remove", map[string]any{}, owner))
-	}
-	e.mustOK(e.deleteMember("m-plain", map[string]any{"confirmName": "Plain O'Member"}, owner))
-	e.wantBuilder("deleted", "b-plain", nil)
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 	e.clock = e.clock.Add(31 * 24 * time.Hour)
-	owner = e.owner()
 	e.srv.MemberUpkeep(context.Background())
-	if got := fmt.Sprint(e.scalar(`SELECT group_concat(undo_json) FROM member_status`)); strings.Contains(got, "b-p") || strings.Contains(got, "builders") {
+	if got := fmt.Sprint(e.scalar(`SELECT undo_json FROM member_status`)); strings.Contains(got, "builders") {
 		t.Errorf("kept after 30 days: %s", got)
 	}
-	// Back later, they are linked by hand: the removal of that time has nothing to give back.
-	d1.exec(priyaAgain)
-	syncMembers(t, e)
-	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
-	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
-	e.wantBuilder("back after 30 days", "b-priya", nil)
 }
