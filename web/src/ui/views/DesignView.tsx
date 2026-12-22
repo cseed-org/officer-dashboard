@@ -12,7 +12,6 @@ import {
   dueState,
   dueThisWeek,
   FILTER_LABEL,
-  fmtDue,
   LANE_LABEL,
   placeLabel,
   laneOf,
@@ -25,6 +24,7 @@ import {
   type DesignFilter,
   type DesignLane,
 } from '../../lib/design';
+import { shortDay } from '../../lib/calendar';
 import { plural, todayPacific } from '../../lib/format';
 import { setParams, useSearch } from '../../lib/nav';
 import { recordAt } from '../../lib/records';
@@ -515,7 +515,7 @@ function ThisWeek({ items, today }: { items: DesignRequestItem[]; today: string 
                 <span class="thisweek-title">{i.title}</span>
                 {dueThisWeek(i, today) ? (
                   <Due item={i}>
-                    {fmtDue(i.dueDate!)}
+                    {shortDay(i.dueDate!)}
                     {dueState(i) === 'overdue' && <span class="visually-hidden">, overdue</span>}
                   </Due>
                 ) : (

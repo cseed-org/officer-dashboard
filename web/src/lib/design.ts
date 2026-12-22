@@ -3,6 +3,7 @@
  * The server is the authority (DesignRequestDetail.permissions); the board menus use
  * designMoveTargets so a card offers the same moves before its detail is loaded.
  */
+import { shortDay } from './calendar';
 import type { Hue } from './colors';
 import type { DesignIndicator, DesignRequestItem, DesignRequestsListResponse, DesignStage, DesignType, DesignUpcomingEvent } from './contracts';
 import { DESIGN_STAGES } from './contracts';
@@ -44,12 +45,6 @@ export const TYPE_HUE: Record<DesignType, Hue> = {
   other: 'green',
 };
 
-const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const longDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-
-export const fmtDue = (d: string) => shortDate.format(new Date(`${d}T00:00:00Z`));
-export const fmtDueLong = (d: string) => longDate.format(new Date(`${d}T00:00:00Z`));
-
 export type DueState = 'overdue' | 'soon' | 'ok' | 'none';
 
 /** Overdue or due within three days (selected-zone dates), unless already delivered. */
@@ -62,8 +57,8 @@ export function dueState(item: Pick<DesignRequestItem, 'dueDate' | 'stage'>, tod
   return 'ok';
 }
 
-/** "Nov 1, overdue", "Nov 4, in 2 days", "Nov 20", "No date"; with `fmtDueLong`, the year too. */
-export function dueText(item: Pick<DesignRequestItem, 'dueDate' | 'stage'>, today = todayPacific(), fmt: (d: string) => string = fmtDue): string {
+/** "Nov 1, overdue", "Nov 4, in 2 days", "Nov 20", "No date"; with `fmtDate`, the year too. */
+export function dueText(item: Pick<DesignRequestItem, 'dueDate' | 'stage'>, today = todayPacific(), fmt: (d: string) => string = shortDay): string {
   if (!item.dueDate) return 'No date';
   const s = dueState(item, today);
   const days = daysUntil(item.dueDate, today);

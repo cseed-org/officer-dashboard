@@ -7,7 +7,7 @@
  * Fixed all-day meetings carry YYYY-MM-DD dates with an exclusive end; tentative items carry an
  * inclusive tentativeFrom/tentativeTo range and no start.
  */
-import { addDays, addMonths, isDate, monthGrid, monthOf, mondayOf, pacificParts, pad, weekdayIndex } from './calendar';
+import { addDays, addMonths, isDate, monthGrid, monthOf, mondayOf, pacificParts, pad, shortDay, weekdayIndex } from './calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgCalendarKey } from './contracts';
 import { pacificIso } from './format';
 import type { CalEntry } from '../ui/components/calendar/layout';
@@ -241,10 +241,8 @@ export function overlayEntry(group: CalendarFeedItem[], source: CalendarFeedSour
   return { ...base, from: item.date, to: item.date, agendaSuffix: suffix };
 }
 
-const fmtShort = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const shortOf = (d: string) => fmtShort.format(new Date(`${d}T12:00:00Z`));
 /** "Nov 12" or "Nov 12 – Nov 20". */
-export const rangeText = (from: string, to: string) => (from === to ? shortOf(from) : `${shortOf(from)} – ${shortOf(to)}`);
+export const rangeText = (from: string, to: string) => (from === to ? shortDay(from) : `${shortDay(from)} – ${shortDay(to)}`);
 
 export type Repeat = 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'custom';
 export const REPEAT_LABEL: Record<Repeat, string> = {
@@ -333,7 +331,7 @@ export function repeatText(rule: string | null | undefined, start?: string | nul
   const { repeat, until } = parseRepeat(rule, start);
   if (repeat === 'none') return null;
   const label = repeat === 'custom' ? 'Repeats' : REPEAT_LABEL[repeat];
-  return until ? `${label} until ${shortOf(until)}` : label;
+  return until ? `${label} until ${shortDay(until)}` : label;
 }
 
 export const REMINDER_MINUTES = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080];

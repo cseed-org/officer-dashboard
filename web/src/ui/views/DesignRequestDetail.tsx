@@ -14,8 +14,8 @@ import {
   type DesignStage,
   type UserSummary,
 } from '../../lib/contracts';
-import { confirmDelivery, DESIGN_LANES, dueText, fmtDueLong, LANE_LABEL, laneOf, STAGE_LABEL } from '../../lib/design';
-import { bytes, firstName, fmtDateTime, fmtShort, todayPacific } from '../../lib/format';
+import { confirmDelivery, DESIGN_LANES, dueText, LANE_LABEL, laneOf, STAGE_LABEL } from '../../lib/design';
+import { bytes, firstName, fmtDate, fmtDateTime, fmtShort, todayPacific } from '../../lib/format';
 import { href } from '../../lib/routes';
 import { safeUrl } from '../../lib/url';
 import { Confetti } from '../components/Confetti';
@@ -253,7 +253,7 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
         <div>
           <dt>Due</dt>
           <dd>
-            <Due item={r}>{dueText(r, todayPacific(), fmtDueLong)}</Due>
+            <Due item={r}>{dueText(r, todayPacific(), fmtDate)}</Due>
             {r.urgency === 'high' && (
               <>
                 {' '}
@@ -396,7 +396,7 @@ function DesignerActions({
     const done = [
       assignee !== current ? (assignee ? `Assigned to ${designers.find((d) => d.id === assignee)?.name ?? 'the designer'}` : 'Unassigned') : '',
       stage !== r.stage ? `Moved to ${STAGE_LABEL[stage]}` : '',
-      due !== (r.dueDate ?? '') ? (due ? `Due ${fmtDueLong(due)}` : 'Due date removed') : '',
+      due !== (r.dueDate ?? '') ? (due ? `Due ${fmtDate(due)}` : 'Due date removed') : '',
     ].filter(Boolean);
     return run(
       'Updating…',
