@@ -112,7 +112,7 @@ func eventSortMillis(raw string, tentative *string) *int64 {
 	if tentative == nil {
 		return nil
 	}
-	loc, _ := time.LoadLocation("America/Los_Angeles")
+	loc, _ := time.LoadLocation(DefaultTimezone)
 	t, err := time.ParseInLocation("2006-01-02", *tentative, loc)
 	if err != nil {
 		return nil

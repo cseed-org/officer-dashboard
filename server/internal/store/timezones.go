@@ -10,8 +10,6 @@ import (
 const DefaultTimezone = "America/Los_Angeles"
 
 const DefaultWebsiteURL = "https://cseed.co"
-const DefaultNotionURL = ""
-const DefaultDriveURL = ""
 
 type ClubSettings struct {
 	WebsiteURL   string `json:"websiteUrl"`
@@ -31,12 +29,6 @@ type ClubSettings struct {
 func (s ClubSettings) WithDefaultLinks() ClubSettings {
 	if s.WebsiteURL == "" {
 		s.WebsiteURL = DefaultWebsiteURL
-	}
-	if s.NotionURL == "" {
-		s.NotionURL = DefaultNotionURL
-	}
-	if s.DriveURL == "" {
-		s.DriveURL = DefaultDriveURL
 	}
 	return s
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -15,16 +16,12 @@ import (
 type Issues struct {
 	Form  []string
 	Field map[string][]string
-	order []string
 }
 
 // Add records a field error.
 func (i *Issues) Add(field, msg string) {
 	if i.Field == nil {
 		i.Field = map[string][]string{}
-	}
-	if _, ok := i.Field[field]; !ok {
-		i.order = append(i.order, field)
 	}
 	i.Field[field] = append(i.Field[field], msg)
 }
@@ -127,13 +124,13 @@ func (r *Reader) Str(key string, s S) Field[string] {
 	if r.isForm {
 		v, ok := r.formValue(key)
 		if !ok {
-			return r.missing(key, s.Req, s.HasDef, s.Default, &f)
+			return r.missing(key, s.Req, s.HasDef, s.Default)
 		}
 		f.Set, val = true, v
 	} else {
 		raw, ok, isNull := r.lookup(key)
 		if !ok {
-			return r.missing(key, s.Req, s.HasDef, s.Default, &f)
+			return r.missing(key, s.Req, s.HasDef, s.Default)
 		}
 		f.Set = true
 		if isNull {
@@ -160,16 +157,8 @@ func (r *Reader) Str(key string, s S) Field[string] {
 	if s.Max > 0 && n > s.Max {
 		r.Issues.Add(r.key(key), fmt.Sprintf("Too big: expected string to have <=%d characters", s.Max))
 	}
-	if len(s.Enum) > 0 {
-		found := false
-		for _, e := range s.Enum {
-			if e == val {
-				found = true
-			}
-		}
-		if !found {
-			r.Issues.Add(r.key(key), "Invalid option: expected one of "+strings.Join(quoteAll(s.Enum), "|"))
-		}
+	if len(s.Enum) > 0 && !slices.Contains(s.Enum, val) {
+		r.Issues.Add(r.key(key), "Invalid option: expected one of "+strings.Join(quoteAll(s.Enum), "|"))
 	}
 	if s.Format != "" && !formatOK(s.Format, val) {
 		r.Issues.Add(r.key(key), "Invalid "+s.Format)
@@ -177,15 +166,14 @@ func (r *Reader) Str(key string, s S) Field[string] {
 	return f
 }
 
-func (r *Reader) missing(key string, req, hasDef bool, def string, f *Field[string]) Field[string] {
+func (r *Reader) missing(key string, req, hasDef bool, def string) Field[string] {
 	if hasDef {
-		f.V = def
-		return *f
+		return Field[string]{V: def}
 	}
 	if req {
 		r.Issues.Add(r.key(key), "Invalid input: expected string, received undefined")
 	}
-	return *f
+	return Field[string]{}
 }
 
 // I describes an integer field.
@@ -208,7 +196,7 @@ func (r *Reader) Int(key string, s I) Field[int64] {
 	if r.isForm {
 		v, ok := r.formValue(key)
 		if !ok {
-			return r.missingInt(key, s, &f)
+			return r.missingInt(key, s)
 		}
 		f.Set = true
 		p, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
@@ -220,7 +208,7 @@ func (r *Reader) Int(key string, s I) Field[int64] {
 	} else {
 		raw, ok, isNull := r.lookup(key)
 		if !ok {
-			return r.missingInt(key, s, &f)
+			return r.missingInt(key, s)
 		}
 		f.Set = true
 		if isNull {
@@ -250,15 +238,14 @@ func (r *Reader) Int(key string, s I) Field[int64] {
 	return f
 }
 
-func (r *Reader) missingInt(key string, s I, f *Field[int64]) Field[int64] {
+func (r *Reader) missingInt(key string, s I) Field[int64] {
 	if s.HasDef {
-		f.V = s.Def
-		return *f
+		return Field[int64]{V: s.Def}
 	}
 	if s.Req {
 		r.Issues.Add(r.key(key), "Invalid input: expected number, received undefined")
 	}
-	return *f
+	return Field[int64]{}
 }
 
 // Bool reads a boolean field with an optional default.
@@ -310,7 +297,7 @@ func (r *Reader) Strings(key string, req bool, min, max int, enum []string, item
 		r.Issues.Add(r.key(key), fmt.Sprintf("Too big: expected array to have <=%d items", max))
 	}
 	for _, s := range out {
-		if len(enum) > 0 && !contains(enum, s) {
+		if len(enum) > 0 && !slices.Contains(enum, s) {
 			r.Issues.Add(r.key(key), "Invalid option: expected one of "+strings.Join(quoteAll(enum), "|"))
 			break
 		}
@@ -397,15 +384,6 @@ func formatOK(format, v string) bool {
 		return IsDiscordID(v)
 	}
 	return true
-}
-
-func contains(list []string, s string) bool {
-	for _, e := range list {
-		if e == s {
-			return true
-		}
-	}
-	return false
 }
 
 func quoteAll(in []string) []string {

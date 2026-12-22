@@ -119,16 +119,6 @@ func (q *Queries) SetUserSubteams(ctx context.Context, userID string, ids []stri
 	return nil
 }
 
-// AddUserSubteam puts a person on one more team; already being on it changes nothing.
-func (q *Queries) AddUserSubteam(ctx context.Context, userID, subteamID string) error {
-	return q.Exec(ctx, `INSERT OR IGNORE INTO officer_subteams(user_id,subteam_id) VALUES(?,?)`, userID, subteamID)
-}
-
-// RemoveUserSubteam takes a person off one team; not being on it changes nothing.
-func (q *Queries) RemoveUserSubteam(ctx context.Context, userID, subteamID string) error {
-	return q.Exec(ctx, `DELETE FROM officer_subteams WHERE user_id=? AND subteam_id=?`, userID, subteamID)
-}
-
 // SaveProfile inserts or replaces the whole row. The person's teams are not part of it:
 // see SetUserSubteams.
 func (q *Queries) SaveProfile(ctx context.Context, p Profile) error {
