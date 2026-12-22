@@ -7,7 +7,7 @@
  * Fixed all-day meetings carry YYYY-MM-DD dates with an exclusive end; tentative items carry an
  * inclusive tentativeFrom/tentativeTo range and no start.
  */
-import { addDays, addMonths, monthGrid, monthOf, mondayOf, pacificParts, weekdayIndex } from './calendar';
+import { addDays, addMonths, isDate, monthGrid, monthOf, mondayOf, pacificParts, pad, weekdayIndex } from './calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgCalendarKey } from './contracts';
 import { pacificIso } from './format';
 import type { CalEntry } from '../ui/components/calendar/layout';
@@ -144,7 +144,6 @@ export function viewRange(view: 'month' | 'week', month: string, monday: string)
 }
 
 const isMonthParam = (s: string | null | undefined): s is string => !!s && /^\d{4}-\d{2}$/.test(s);
-const isDateParam = (s: string | null | undefined): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 /**
  * `?m=` and `?w=` → the month and the week (its Monday) the page shows. Navigation always writes
@@ -152,8 +151,8 @@ const isDateParam = (s: string | null | undefined): s is string => !!s && /^\d{4
  * other: a month's week is its first (or today's, for this month), a week's month holds its Thursday.
  */
 export function periodFromParams(m: string | null | undefined, w: string | null | undefined, today: string): { month: string; monday: string } {
-  const month = isMonthParam(m) ? m : isDateParam(w) ? monthOf(addDays(mondayOf(w), 3)) : monthOf(today);
-  const monday = isDateParam(w) ? mondayOf(w) : isMonthParam(m) && m !== monthOf(today) ? mondayOf(`${m}-01`) : mondayOf(today);
+  const month = isMonthParam(m) ? m : isDate(w) ? monthOf(addDays(mondayOf(w), 3)) : monthOf(today);
+  const monday = isDate(w) ? mondayOf(w) : isMonthParam(m) && m !== monthOf(today) ? mondayOf(`${m}-01`) : mondayOf(today);
   return { month, monday };
 }
 
@@ -176,12 +175,10 @@ export function stepView(view: 'month' | 'week', month: string, monday: string, 
 /** One displayed occurrence. Recurring meetings repeat their master id, so key by id + start. */
 export const occurrenceKey = (e: Pick<OrgCalendarEvent, 'id' | 'startsAt' | 'tentativeFrom'>) => `${e.id}~${e.startsAt ?? e.tentativeFrom ?? ''}`;
 
-export const isTentative = (e: Pick<OrgCalendarEvent, 'startsAt'>) => e.startsAt === null;
 /** Mirrors orgInvitesHeld (server/internal/api/orgcal_invites.go): draft and tentative Events invite nobody yet. */
 export const invitesHeld = (e: Pick<OrgCalendarEvent, 'sourceKind' | 'startsAt' | 'title'>) => e.sourceKind === 'event' && (e.startsAt === null || e.title.startsWith('[Draft] '));
 /** Whether POST /api/orgcal/events/{id}/rsvp accepts the viewer's answer (orgRSVP's checks). */
 export const canRSVP = (e: Pick<OrgCalendarEvent, 'origin' | 'myStatus' | 'sourceKind' | 'startsAt' | 'title'>) => e.origin === 'dashboard' && e.myStatus !== null && !invitesHeld(e);
-const isDateOnly = (s: string | null | undefined) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 /** The shared calendar's entry for an org calendar item. */
 export function orgEntry(e: OrgCalendarEvent, hue: string, calendarName: string): CalEntry {
@@ -202,9 +199,9 @@ export function orgEntry(e: OrgCalendarEvent, hue: string, calendarName: string)
     const to = e.tentativeTo ?? from;
     return { ...base, from, to, tentative: true, note: ' · Tentative', agendaWhen: `Tentative · ${rangeText(from, to)}`, agendaSuffix: ` · ${calendarName}` };
   }
-  if (e.allDay || isDateOnly(e.startsAt)) {
+  if (e.allDay || isDate(e.startsAt)) {
     const from = e.startsAt;
-    const to = e.endsAt && isDateOnly(e.endsAt) ? addDays(e.endsAt, -1) : from;
+    const to = e.endsAt && isDate(e.endsAt) ? addDays(e.endsAt, -1) : from;
     return { ...base, from, to: to < from ? from : to, agendaSuffix: ` · ${calendarName}` };
   }
   return { ...base, location: e.location || undefined, startsAt: e.startsAt, endsAt: e.endsAt, agendaSuffix: ` · ${calendarName}` };
@@ -300,7 +297,7 @@ const orgDayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Ange
  * PT). Google reads BYDAY in the event's zone, which is the org's.
  */
 export function orgDateOf(start: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(start)) return start;
+  if (isDate(start)) return start;
   return orgDayFmt.format(new Date(start));
 }
 
@@ -353,7 +350,6 @@ export function reminderText(minutes: number): string {
  * comes from a month day, a date with a time from a week slot, and `…T14:00-15:30` from a drag.
  */
 export function prefill(param: string, now = new Date()): { date: string; start: string; end: string } {
-  const pad = (n: number) => String(n).padStart(2, '0');
   const clock = (min: number) => `${pad(Math.floor(min / 60) % 24)}:${pad(min % 60)}`;
   const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2})(?:-(\d{2}):(\d{2}))?)?$/.exec(param);
   if (m && m[2]) {

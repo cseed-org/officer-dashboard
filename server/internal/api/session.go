@@ -24,12 +24,6 @@ const (
 	oauthVerifier    = "cseed_oauth_verifier"
 	nextCookieName   = "cseed_next"
 	inviteCookieName = "cseed_invite"
-	googleStateName  = "cseed_google_state"
-	googleVerifier   = "cseed_google_verifier"
-	googleNextName   = "cseed_google_next"
-	// googleClientName holds the OAuth client ID a Google consent started with; the
-	// callback is refused when the client changed meanwhile (bindsClient).
-	googleClientName = "cseed_google_client"
 )
 
 type principalKey struct{}

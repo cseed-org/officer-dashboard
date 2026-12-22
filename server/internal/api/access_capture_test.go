@@ -12,8 +12,33 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
+
+// testRSAKeys are two keys, made once for all the tests.
+var testRSAKeys = sync.OnceValue(func() (keys [2]*rsa.PrivateKey) {
+	for i := range keys {
+		var err error
+		if keys[i], err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
+			panic(err)
+		}
+	}
+	return keys
+})
+
+// signAssertion signs a token with key by RS256, whatever its header says.
+func signAssertion(t *testing.T, key *rsa.PrivateKey, header, claims map[string]any) string {
+	t.Helper()
+	enc := func(v any) string { raw, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(raw) }
+	message := enc(header) + "." + enc(claims)
+	digest := sha256.Sum256([]byte(message))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return message + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
 
 // accessSigner is a Cloudflare Access team for tests: a verifier that trusts its key, and
 // assertions signed with it.
@@ -31,10 +56,7 @@ const (
 
 func newAccessSigner(t *testing.T) *accessSigner {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testRSAKeys()[0]
 	v, err := NewAccessVerifier("test-team.cloudflareaccess.com", captureAud, captureSvcAud)
 	if err != nil {
 		t.Fatal(err)
@@ -50,21 +72,7 @@ func newAccessSigner(t *testing.T) *accessSigner {
 func (a *accessSigner) sign(aud string, extra map[string]any) string {
 	a.t.Helper()
 	claims := map[string]any{"iss": captureIssuer, "aud": []string{aud}, "exp": testNow.Unix() + 3600, "iat": testNow.Unix() - 10, "nbf": testNow.Unix() - 10, "type": "app"}
-	for k, v := range extra {
-		if v == nil {
-			delete(claims, k)
-			continue
-		}
-		claims[k] = v
-	}
-	enc := func(v any) string { raw, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(raw) }
-	message := enc(map[string]any{"alg": "RS256", "kid": "key"}) + "." + enc(claims)
-	digest := sha256.Sum256([]byte(message))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, a.key, crypto.SHA256, digest[:])
-	if err != nil {
-		a.t.Fatal(err)
-	}
-	return message + "." + base64.RawURLEncoding.EncodeToString(sig)
+	return signAssertion(a.t, a.key, map[string]any{"alg": "RS256", "kid": "key"}, merge(claims, extra))
 }
 
 // person is the assertion Cloudflare issues after a one-time code sign-in as email.
@@ -128,8 +136,8 @@ func TestBootstrapOwnerGetsTheirSignInEmailAtFirstSignIn(t *testing.T) {
 	if got.str("email") != "first.owner@example.org" || got.at("verified") != true {
 		t.Fatalf("org setup sign-in email = %s", got.Raw)
 	}
-	expectStatus(t, "typing over a verified sign-in email", e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"accessEmail": "typed@example.org"}, through(owner, a.person("first.owner@example.org"))), 409)
-	e.mustOK(e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"accessEmail": "first.owner@example.org"}, through(owner, a.person("first.owner@example.org"))))
+	expectStatus(t, "typing over a verified sign-in email", e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"schoolEmail": "typed@example.org"}, through(owner, a.person("first.owner@example.org"))), 409)
+	e.mustOK(e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"schoolEmail": "first.owner@example.org"}, through(owner, a.person("first.owner@example.org"))))
 }
 
 // An account made before the email was required is filled the same way, whatever its role.
@@ -150,7 +158,8 @@ func TestCaptureFillsAnExistingAccountOnce(t *testing.T) {
 // Nothing but a verified assertion for the site application, naming a person, is believed.
 func TestCaptureIgnoresUnverifiedServiceAndAgentIdentities(t *testing.T) {
 	a := newAccessSigner(t)
-	stranger := newAccessSigner(t) // another team's key: its assertions do not verify here
+	stranger := newAccessSigner(t)
+	stranger.key = testRSAKeys()[1] // another team's key: its assertions do not verify here
 
 	t.Run("verification off: a header is never trusted", func(t *testing.T) {
 		e := newEnv(t)
@@ -248,7 +257,7 @@ func TestCaptureConflictIsReportedToLeadershipNotOverwritten(t *testing.T) {
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	lead := through(e.as("user-leadership"), a.sign(captureAud, map[string]any{"sub": "s"}))
 	director := through(e.director(), a.sign(captureAud, map[string]any{"sub": "s"}))
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"accessEmail": "shared@example.org"}, director))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"schoolEmail": "shared@example.org"}, director))
 
 	for range 3 {
 		e.mustOK(e.get("/api/me", through(e.officer(), a.person("Shared@example.org"))))
@@ -299,13 +308,13 @@ func TestCaptureConflictIsReportedToLeadershipNotOverwritten(t *testing.T) {
 		t.Fatalf("an officer sees the sign-in attention list: %s", raw)
 	}
 	// An open invite's address conflicts the same way, and names the invite.
-	e.mustOK(e.post("/api/invites", map[string]any{"name": "Kai Ito", "discordId": "100000000000000779", "subteamId": "team-events", "accessEmail": "kai@example.org"}, director))
+	e.mustOK(e.post("/api/invites", map[string]any{"name": "Kai Ito", "discordId": "100000000000000779", "subteamIds": []string{"team-events"}, "schoolEmail": "kai@example.org"}, director))
 	e.mustOK(e.get("/api/me", through(e.as("user-ava"), a.person("kai@example.org"))))
 	if got := find(e.mustOK(e.get("/api/officers", lead)), "user-ava"); got == nil || got["kind"] != "conflict" || got["heldBy"] != "invite" || got["heldByName"] != "Kai Ito" {
 		t.Fatalf("Ava's entry after signing in with an invite's address = %v", got)
 	}
 	// Leadership settles it by hand, and the entry goes away.
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya.own@example.org"}, director))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya.own@example.org"}, director))
 	if got := find(e.mustOK(e.get("/api/officers", lead)), "user-priya"); got != nil {
 		t.Fatalf("still listed after the email was set by hand: %v", got)
 	}
@@ -325,9 +334,9 @@ func TestLeadershipSetsAMissingSignInEmailByHand(t *testing.T) {
 		t.Fatalf("%d people need a sign-in email, want every seeded account: %s", n, before.Raw)
 	}
 	// Directors set officers'; leadership sets directors' and their own; the owner sets the owner's.
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@example.org"}, e.director()))
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", map[string]any{"accessEmail": "jordan@example.org"}, lead))
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, lead))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@example.org"}, e.director()))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", map[string]any{"schoolEmail": "jordan@example.org"}, lead))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@example.org"}, lead))
 	after := e.mustOK(e.get("/api/officers", lead))
 	if raw := string(after.Raw); len(after.at("signInAttention").([]any)) != len(before.at("signInAttention").([]any))-3 {
 		t.Fatalf("attention list after setting three by hand: %s", raw)
@@ -340,14 +349,14 @@ func TestCaptureUsesAnAddressOnceItIsFree(t *testing.T) {
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	director := through(e.director(), a.sign(captureAud, map[string]any{"sub": "s"}))
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"accessEmail": "shared@example.org"}, director))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"schoolEmail": "shared@example.org"}, director))
 	signIn := func() { e.mustOK(e.get("/api/me", through(e.officer(), a.person("shared@example.org")))) }
 	signIn()
 	if n := auditActions(e, "access_email.conflict", "user-priya"); n != 1 {
 		t.Fatalf("setup: %d conflicts", n)
 	}
 	gen := e.scalar(`SELECT generation FROM access_sync_state`)
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"accessEmail": "marcus@example.org"}, director))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"schoolEmail": "marcus@example.org"}, director))
 	e.exec(`UPDATE access_sync_state SET generation=?`, gen) // as if nothing had changed
 	signIn()
 	if got := accessEmailOf(e, "user-priya"); got != nil {

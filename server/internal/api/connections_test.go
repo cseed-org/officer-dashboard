@@ -3,8 +3,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -148,7 +146,7 @@ func newConnEnv(t *testing.T, host map[string]string, mutate ...func(*Config)) *
 		c.Connections = &Connections{Dir: managed.Dir{Path: ce.dir}, Host: host, BaseFiles: c.Files, HTTP: &http.Client{Transport: ce.fake}}
 		c.SealingKey = connKey
 		if id, secret := host[managed.GoogleClientID], host[managed.GoogleClientSecret]; id != "" && secret != "" {
-			c.Google = calendar.NewGoogle(id, secret, "http://localhost:8090/auth/google/callback")
+			c.Google = calendar.NewGoogle(id, secret)
 		}
 		if token := host[managed.DiscordBotToken]; token != "" {
 			c.DM = notify.NewDiscordBot(token)
@@ -182,10 +180,7 @@ func (ce *connEnv) conn(name string) map[string]any {
 
 func serviceAccountJSON(t *testing.T) string {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testRSAKeys()[0]
 	der, _ := x509.MarshalPKCS8PrivateKey(key)
 	raw, _ := json.Marshal(map[string]string{
 		"type": "service_account", "client_email": "sentinel-sa@club-project.iam.gserviceaccount.com",

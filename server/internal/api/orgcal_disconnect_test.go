@@ -2,12 +2,31 @@ package api
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"officerdashboard/internal/store"
 )
+
+func (f *orgFake) revokes() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, q := range f.requests {
+		if q.Path == "/revoke" {
+			n++
+		}
+	}
+	return n
+}
+
+// driveRefused is a Drive account whose access Google ended: it holds no grant any more.
+const driveRefused = `UPDATE drive_google_account SET revoked_at=1,sealed_refresh='',sealed_access=''`
 
 // Disconnecting the club calendar revokes its grant at Google, except while Drive uses the
 // same Google account, or that can't be read. The answer then says it may remain.
@@ -27,6 +46,7 @@ func TestOrgGoogleDisconnectRevokesOnlyAnUnsharedGrant(t *testing.T) {
 		"only connection":          {revokes: 1},
 		"Drive uses another":       {setup: drive("drive-sub"), revokes: 1},
 		"Drive uses it":            {setup: drive("org-sub"), kept: true},
+		"Drive used it, refused":   {setup: func(q *store.Queries) error { return errors.Join(drive("org-sub")(q), q.Exec(ctx, driveRefused)) }, revokes: 1},
 		"Drive cannot be read":     {setup: func(q *store.Queries) error { return q.Exec(ctx, `DROP TABLE drive_google_account`) }, kept: true},
 		"Google refuses to revoke": {refuse: true, revokes: 1, kept: true},
 	} {
@@ -39,16 +59,86 @@ func TestOrgGoogleDisconnectRevokesOnlyAnUnsharedGrant(t *testing.T) {
 				}
 			}
 			r := e.mustOK(e.do("DELETE", "/api/settings/org-google", nil, e.owner()))
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			revokes := 0
-			for _, q := range f.requests {
-				if q.Path == "/revoke" {
-					revokes++
-				}
-			}
+			revokes := f.revokes()
 			if r.at("connected") != false || revokes != c.revokes || r.at("grantKept") != c.kept {
 				t.Errorf("%d revokes, want %d; grantKept want %v: %s", revokes, c.revokes, c.kept, r.Raw)
+			}
+		})
+	}
+}
+
+// Revoking ends every grant of a Google account, so Google is asked only when neither the club
+// calendar nor Drive uses the account of the grant. Sign-ins here are by org-sub.
+func TestAGrantIsRevokedOnlyWhenNothingElseUsesTheAccount(t *testing.T) {
+	const (
+		otherCalendar  = `UPDATE org_google_account SET subject='other-sub'`
+		noCalendarRead = `DROP TABLE org_google_account`
+		noDriveRead    = `DROP TABLE drive_google_account`
+		disconnect     = ""
+		driveSignIn    = "drive"
+		calendarSignIn = "org"
+	)
+	for name, c := range map[string]struct {
+		does    string
+		drive   string // the account connected for Drive
+		setup   string
+		refuse  bool
+		revokes int
+		says    string // part of the text or, for a sign-in, of its return address; "$" is the end
+	}{
+		"Drive disconnect, the calendar's account": {drive: "org-sub", says: "This dashboard’s access stays at Google"},
+		"Drive disconnect, another account":        {drive: "drive-sub", revokes: 1},
+		"Drive disconnect, calendar unreadable":    {drive: "drive-sub", setup: noCalendarRead, says: "This dashboard’s access stays at Google"},
+		"Drive disconnect, Google refuses":         {drive: "drive-sub", refuse: true, revokes: 1, says: "Remove it at myaccount.google.com/connections."},
+		"Drive sign-in, the calendar's account":    {does: driveSignIn, says: "?drive=scope_required_shared$"},
+		"Drive sign-in, the connected Drive's":     {does: driveSignIn, drive: "org-sub", setup: otherCalendar, says: "?drive=scope_required_shared$"},
+		"Drive sign-in, a refused Drive's":         {does: driveSignIn, drive: "org-sub", setup: otherCalendar + `; ` + driveRefused, revokes: 1, says: "?drive=scope_required$"},
+		"Drive sign-in, another account":           {does: driveSignIn, drive: "drive-sub", setup: otherCalendar, revokes: 1, says: "?drive=scope_required$"},
+		"Drive sign-in, calendar unreadable":       {does: driveSignIn, setup: noCalendarRead, says: "?drive=scope_required_shared$"},
+		"calendar sign-in, the calendar's account": {does: calendarSignIn, says: "?orgGoogle=scope_required_shared$"},
+		"calendar sign-in, Drive's account":        {does: calendarSignIn, drive: "org-sub", setup: otherCalendar, says: "?orgGoogle=scope_required_shared$"},
+		"calendar sign-in, another account":        {does: calendarSignIn, drive: "drive-sub", setup: otherCalendar, revokes: 1, says: "?orgGoogle=scope_required$"},
+		"calendar sign-in, Drive unreadable":       {does: calendarSignIn, setup: otherCalendar + `; ` + noDriveRead, says: "?orgGoogle=scope_required_shared$"},
+		"calendar sign-in, Google refuses":         {does: calendarSignIn, setup: otherCalendar, refuse: true, revokes: 1, says: "?orgGoogle=scope_required_kept$"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f := orgGoogleEnv(t)
+			f.noScope, f.refuseRevoke = true, c.refuse
+			ctx := context.Background()
+			if err := e.db.Write(ctx, func(q *store.Queries) error {
+				if c.drive != "" {
+					if err := q.ConnectDriveGoogle(ctx, store.DriveGoogleAccount{Subject: c.drive, Email: "x@example.org", SealedRefresh: e.srv.sealer().Seal("drive-refresh"), SealedAccess: "x"}); err != nil {
+						return err
+					}
+				}
+				return q.Exec(ctx, c.setup)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			who, says := e.owner(), ""
+			if c.does == disconnect {
+				r := e.mustOK(e.do("DELETE", "/api/settings/drive", nil, who))
+				if r.at("connected") != false {
+					t.Errorf("still connected: %s", r.Raw)
+				}
+				says, _ = r.at("error").(string)
+			} else {
+				r := e.get("/api/settings/"+map[string]string{driveSignIn: "drive", calendarSignIn: "org-google"}[c.does]+"/connect", who)
+				u, _ := url.Parse(r.Header.Get("Location"))
+				who.cookies = (&http.Response{Header: r.Header}).Cookies()
+				r = e.get("/auth/"+c.does+"-google/callback?state="+url.QueryEscape(u.Query().Get("state"))+"&code=code", who)
+				says = r.Header.Get("Location")
+			}
+			revokes := f.revokes()
+			if revokes != c.revokes || (says == "") != (c.says == "") || !strings.Contains(says+"$", c.says) {
+				t.Errorf("%d revokes, want %d; says %q, want %q", revokes, c.revokes, says, c.says)
+			}
+			failed := int64(0)
+			if c.refuse && c.does != calendarSignIn {
+				failed = 1
+			}
+			if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='drive.google_revoke_failed'`); n != failed {
+				t.Errorf("%v failed revokes audited, want %d", n, failed)
 			}
 		})
 	}

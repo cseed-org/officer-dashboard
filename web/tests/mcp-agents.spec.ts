@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, expect, request as pwRequest, type APIRequestContext, type Page } from '@playwright/test';
@@ -15,8 +15,8 @@ import { shotsDir } from './shots';
  * browser, every tool for every role, the transport and OAuth edge cases, the security
  * review's findings, and the Settings and audit UI. Every test leaves a screenshot:
  * UI tests capture the page; protocol tests render each request, its answer and the checks
- * as an evidence card; the Go tests (which need a fake clock: expiry, purge, rate limits)
- * are run and their `go test -v` output captured.
+ * as an evidence card. What needs a fake clock (expiry, purge, refill) is in
+ * server/internal/api/mcp_test.go.
  *
  * Needs the Go server with DEV_AUTH=1 on a freshly seeded database (cd server && make dev),
  * reached directly (WEB_ORIGIN=http://127.0.0.1:8090) or through the dev server's proxy.
@@ -42,8 +42,6 @@ type Check = { text: string; ok: boolean };
 class Evidence {
   steps: Step[] = [];
   checks: Check[] = [];
-  /** Plain bullets: what a Go test asserts (its failure messages, cleaned up). */
-  notes: string[] = [];
   constructor(readonly name: string, readonly title: string, readonly about: string) {}
   step(s: Step) {
     this.steps.push(s);
@@ -79,7 +77,6 @@ class Evidence {
       pre{margin:6px 0 0;background:#f7f7f5;border-radius:8px;padding:8px 10px;white-space:pre-wrap;word-break:break-all;max-height:440px;overflow:hidden}
       ul{margin:14px 0 0;padding:0;list-style:none;border-top:2px solid #16181d}
       li{padding:6px 0;border-bottom:1px solid #f0f0ec}
-      ol.notes{margin:6px 0 0;padding-left:22px;color:#3b4250}ol.notes li{border:0;padding:2px 0}
       .ok::before{content:"✓ ";color:#1f7a4d;font-weight:700}.no::before{content:"✗ ";color:#b42318;font-weight:700}
     </style></head><body><main>
       <div class="top"><div><p class="eyebrow">MCP agents · ${esc(this.name)}</p><h1>${esc(this.title)}</h1></div>
@@ -91,7 +88,6 @@ class Evidence {
           return `<div class="step"><div class="label">${esc(s.label)}</div><div>${s.request ? `<div class="req">${s.status !== undefined ? `<span class="st ${good ? 'good' : 'bad'}">${esc(s.status)}</span>` : ''}<code>${esc(s.request)}</code></div>` : ''}${s.body !== undefined ? `<pre>${esc(short(s.body))}</pre>` : ''}</div></div>`;
         })
         .join('')}
-      ${this.notes.length ? `<p class="eyebrow" style="margin-top:16px">What this test asserts (each line is a way it would fail)</p><ol class="notes">${this.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ol>` : ''}
       <ul>${this.checks.map((c) => `<li class="${c.ok ? 'ok' : 'no'}">${esc(c.text)}</li>`).join('')}</ul>
     </main></body></html>`;
     await page.setViewportSize({ width: 1200, height: 800 });
@@ -383,7 +379,7 @@ test('authorize: open redirect closed, PKCE and resource enforced', async ({ pag
 
 test('tokens: PKCE, single-use codes, refresh rotation, reuse revokes', async ({ page, baseURL }) => {
   desktopOnly();
-  const ev = new Evidence('tokens', 'Code exchange and refresh', 'Codes are single use (even after a failed try) and bound to the client and PKCE verifier; replaying a redeemed code revokes its tokens. Refresh rotates both tokens; replaying an old refresh token revokes the connection (RFC 9700), except within 10 seconds of the rotation (a concurrent refresh).');
+  const ev = new Evidence('tokens', 'Code exchange and refresh', 'Codes are single use (even after a failed try) and bound to the client and PKCE verifier; replaying a redeemed code revokes its tokens. Refresh rotates both tokens; the old refresh token again at once (a concurrent refresh) is refused and the agent stays connected.');
   const officer = await session(baseURL!, 'officer');
   try {
     const reg = await register(officer, 'Token test');
@@ -425,13 +421,6 @@ test('tokens: PKCE, single-use codes, refresh rotation, reuse revokes', async ({
     const during = await rpc(officer, t3.access_token, { jsonrpc: '2.0', id: 1, method: 'ping' });
     ev.step({ label: 'same token again at once (two windows refreshing)', request: 'POST /oauth/token, then POST /mcp', status: `${race.status()}, ${during.status}` });
     ev.check(race.status() === 400 && during.status === 200, 'a concurrent refresh loses the race but does not disconnect the agent');
-    await new Promise((r) => setTimeout(r, 10_500)); // past the 10-second race window
-    const replay = await refresh(t2.refresh_token);
-    ev.step({ label: 'replay a rotated refresh token later', request: 'POST /oauth/token', status: replay.status(), body: await replay.json() });
-    ev.check(replay.status() === 400, 'the replay is refused');
-    const after = await rpc(officer, t3.access_token, { jsonrpc: '2.0', id: 1, method: 'ping' });
-    ev.step({ label: 'current token after the replay', request: 'POST /mcp', status: after.status });
-    ev.check(after.status === 401, 'the whole connection is revoked: someone else held a copy');
     const c4 = await code(p.challenge);
     const t4 = await (await exchange(c4, p.verifier)).json();
     const codeReplay = await exchange(c4, p.verifier);
@@ -635,8 +624,8 @@ async function sweep(baseURL: string, api: APIRequestContext, token: string, rol
   await call('save_buildspace_project', { id: `bs-sweep-del-${role}`, body: { name: 'Sweep Delete', description: 'd', track: 'Software', stage: 'Ideating', links: [], mentorIds: [], cohortId: 'cohort-fall-2026' } });
   await call('delete_launchpad_project', { id: `bs-sweep-del-${role}` });
   await call('delete_launchpad_cohort', { id: cohortId });
-  const prof = await call('get_my_profile');
-  await call('update_my_profile', { body: { phone: '+1 206 555 0100', birthday: '01-15', subteamId: prof.json?.profile?.subteamId ?? undefined } }, /subteam/i);
+  await call('get_my_profile');
+  await call('update_my_profile', { body: { phone: '+1 206 555 0100', birthday: '01-15' } }, /subteam/i);
   await call('delete_event', { id: evId });
   return out;
 }
@@ -834,69 +823,6 @@ test('revocation: disconnect and deactivation cut the agent off at once', async 
     await ev.render(page);
   }
 });
-
-// ───────────────────────────── the Go tests ─────────────────────────────
-
-/**
- * The Go tests fix the clock (code/token expiry, refresh expiry, purge) and control the
- * client IP (rate limits), which a live server can't. Run each and keep its output.
- */
-const GO_TESTS = [
-  'TestMCPDiscoveryAndUnauthenticated',
-  'TestOAuthRegisterValidatesRedirects',
-  'TestOAuthAuthorizeFlowAndConsent',
-  'TestOAuthTokenExchangeAndRefresh',
-  'TestMCPToolsActAsTheOfficer',
-  'TestMCPUploadTool',
-  'TestConnectedAgentsAndRevocation',
-  'TestMCPToolsMatchRoutes',
-  'TestMCPArgumentChecks',
-  'TestMCPTransportDetails',
-  'TestOAuthHardening',
-  'TestConnectedAgentsListStaysClean',
-  'TestPurgeOAuth',
-  'TestMCPReviewFixes',
-  'TestOAuthRefreshReuseRevokes',
-  'TestMCPRateLimitPerAgent',
-  'TestMCPLaunchpadTools',
-  'TestMCPLaunchpadInviteNeedsMailer',
-  'TestOAuthCodeReplayRevokes',
-  'TestOAuthAuthorizeLongRequestWhileSignedOut',
-];
-
-for (const name of GO_TESTS) {
-  test(`go test ${name}`, async ({ page }) => {
-    desktopOnly();
-    test.skip(!!process.env.MCP_SKIP_GO, 'MCP_SKIP_GO set');
-    test.skip(!existsSync(`${ROOT}/server/go.mod`), 'Go source is absent in this Playwright environment. CI runs these cases with go test ./...');
-    const go = spawnSync('go', ['version'], { encoding: 'utf8', env: plainEnv, timeout: 10_000 });
-    test.skip((go.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT', 'Go is absent in this Playwright environment. CI runs these cases with go test ./...');
-    expect(go.status, go.error?.message ?? go.stderr).toBe(0);
-    const src = readFileSync(`${ROOT}/server/internal/api/mcp_test.go`, 'utf8');
-    const at = src.indexOf(`func ${name}(`);
-    expect(at, `${name} exists in mcp_test.go`).toBeGreaterThan(-1);
-    // The comment block right above the function says what it proves.
-    const doc = src.slice(0, at).split('\n').reverse();
-    const lines: string[] = [];
-    for (const l of doc.slice(1)) {
-      if (!l.startsWith('//')) break;
-      lines.unshift(l.replace(/^\/\/ ?/, ''));
-    }
-    const body = src.slice(at, src.indexOf('\n}\n', at) + 2);
-    const res = spawnSync('go', ['test', '-count=1', '-v', '-run', `^${name}$`, './internal/api'], { cwd: `${ROOT}/server`, encoding: 'utf8', env: plainEnv, timeout: 300_000 });
-    const output = stripAnsi(res.stdout + res.stderr).trim();
-    const ev = new Evidence(`go-${name}`, name, lines.join(' ') || 'Go test in server/internal/api/mcp_test.go.');
-    ev.step({ label: 'command', request: `cd server && go test -count=1 -v -run '^${name}$' ./internal/api`, status: res.status === 0 ? 'PASS' : 'FAIL', ok: res.status === 0, body: output });
-    // Its assertions, from the messages it would fail with: "reuse not audited: %v" → "reuse not audited".
-    const asserts = [...body.matchAll(/(?:t\.Fatalf?\(|expectStatus\(t, )"([^"]{4,100})"/g)].map((m) => (m[1] ?? '').replace(/(%[vsdqT][\s:,]*)+/g, '… ').replace(/\s+/g, ' ').trim());
-    ev.notes.push(...[...new Set(asserts)].slice(0, 30));
-    try {
-      ev.check(res.status === 0 && /--- PASS/.test(output), `${name} passes`);
-    } finally {
-      await ev.render(page);
-    }
-  });
-}
 
 // ───────────────────────────── real clients (optional) ─────────────────────────────
 

@@ -3,6 +3,9 @@ package plus_test
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +38,35 @@ func TestSignature(t *testing.T) {
 	two := header + ",v1=" + strings.Repeat("0", 64)
 	if _, err := plus.Verify("whsec_abc", two, body, now); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The client stays on Luma's host: it follows a redirect there, and none to another host.
+func TestClientStaysOnLumasHost(t *testing.T) {
+	calls := 0
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer other.Close()
+	to := ""
+	luma := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/moved" {
+			_, _ = io.WriteString(w, `{}`)
+			return
+		}
+		http.Redirect(w, r, to, http.StatusTemporaryRedirect)
+	}))
+	defer luma.Close()
+	c := &plus.Client{Base: luma.URL, Key: "test-key"}
+	to = other.URL
+	var e *plus.Error
+	if _, err := c.KeySelf(context.Background()); !errors.As(err, &e) || e.Status != http.StatusTemporaryRedirect || calls != 0 {
+		t.Errorf("redirect to another host: %v, %d calls there", err, calls)
+	}
+	to = "/moved"
+	if _, err := c.KeySelf(context.Background()); err != nil {
+		t.Errorf("redirect on the same host: %v", err)
 	}
 }
 

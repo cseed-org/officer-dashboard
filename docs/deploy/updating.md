@@ -23,6 +23,9 @@ host, restore drills and moving machines, see
 **Host scripts from 1.2.2 or older?** Do [step 5](#5-refresh-the-scripts-on-the-host) once,
 before the next approval or manual start: their update service gives the rollback too little time.
 
+**Updating from 1.2.2 or older?** Two settings have a new name. Rename them *before* the update
+if you use the old ones: see [the step](upgrade-existing.md#upgrading-from-122-or-older-renamed-settings).
+
 **Updating to 0.19.0?** One step has to happen *before* the update:
 [choose the backup schedule](#1-before-updating-choose-the-backup-schedule), or an install
 that backs up every hour backs up once a day afterwards. With automatic updates on, do it

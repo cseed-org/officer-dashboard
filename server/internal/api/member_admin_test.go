@@ -227,9 +227,9 @@ func TestMemberRemoveAndUndoWithAccessSync(t *testing.T) {
 	s := newSyncEnv(t)
 	owner := s.owner()
 	d1 := withD1(t, s.testEnv)
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	for id, email := range map[string]string{"user-priya": "priya@uw.example", "user-ava": "ava@example.org", "user-riley": "riley@example.org", "user-marcus": "marcus@example.org"} {
-		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"accessEmail": email}, owner))
+		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"schoolEmail": email}, owner))
 	}
 	s.pass()
 	s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": s.mustOK(s.get("/api/admin/access-sync", owner)).str("held", "fingerprint")}, owner))
@@ -325,9 +325,9 @@ func TestMemberRemoveHeldForApproval(t *testing.T) {
 	s := newSyncEnv(t)
 	owner := s.owner()
 	withD1(t, s.testEnv)
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	for id, email := range map[string]string{"user-priya": "priya@uw.example", "user-ava": "ava@example.org", "user-riley": "riley@example.org", "user-marcus": "marcus@example.org"} {
-		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"accessEmail": email}, owner))
+		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"schoolEmail": email}, owner))
 	}
 	s.pass()
 	s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": s.mustOK(s.get("/api/admin/access-sync", owner)).str("held", "fingerprint")}, owner))
@@ -674,7 +674,7 @@ func TestMemberRemoveNamesAPendingInvite(t *testing.T) {
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()
-	e.mustOK(e.post("/api/invites", map[string]any{"name": "Priya Member", "discordId": "100000000000000777", "subteamId": "team-events", "accessEmail": "priya@uw.example"}, owner))
+	e.mustOK(e.post("/api/invites", map[string]any{"name": "Priya Member", "discordId": "100000000000000777", "subteamIds": []string{"team-events"}, "schoolEmail": "priya@uw.example"}, owner))
 	r := e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 	if r.str("removal", "access", "state") != "by_hand" || !strings.Contains(r.str("removal", "access", "message"), "invite") {
 		t.Fatalf("remove: %s", r.Raw)
@@ -694,8 +694,8 @@ func TestMemberRemoveMakesNoCloudflareCallWhileTheSyncMakesNone(t *testing.T) {
 			s := newSyncEnv(t)
 			owner := s.owner()
 			withD1(t, s.testEnv)
-			s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
-			s.mustOK(s.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@uw.example"}, owner))
+			s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
+			s.mustOK(s.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@uw.example"}, owner))
 			s.pass()
 			s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": s.mustOK(s.get("/api/admin/access-sync", owner)).str("held", "fingerprint")}, owner))
 			s.pass()

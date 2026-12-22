@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ACCESSIBLE_GREETING, GREETINGS, type Greeting } from './greetings';
-import { LogoImages } from './LogoMark';
+import { LogoImages, logoTarget } from './LogoMark';
 import { buildPlan, retargetPlan, sampleAt, skipPlan, type Box, type Input, type Plan, type Sample, type Target } from './introPlan';
 import { startKey, type EarlyInput } from './introEarly';
 import { WelcomePictures } from './WelcomePictures';
@@ -189,14 +189,14 @@ export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media
     const host = document.querySelector<HTMLElement>(targetSelector);
     // The image (or the rail's mark) the page shows, not its wrapper: the box the timeline lands on.
     const el = host && (Array.from(host.querySelectorAll<HTMLElement>('.wordmark-logo, .wordmark-mark')).find((e) => e.getBoundingClientRect().width > 0) ?? host);
-    const r = el?.getBoundingClientRect();
-    if (!host || !el || !r || r.width <= 0 || r.height <= 0) return null;
-    return { x: r.left, y: r.top, w: r.width, h: r.height, kind: host.dataset.kind === 'mark' || el.classList.contains('wordmark-mark') ? 'mark' : 'wordmark' };
+    if (!el) return null;
+    const t = logoTarget(el);
+    return t.w > 0 && t.h > 0 ? { ...t, kind: host.dataset.kind === 'mark' ? 'mark' : t.kind } : null;
   };
   const NOWHERE: Target = { x: 0, y: 0, w: 1, h: 1, kind: 'wordmark' };
   const input = (wordBox: Box, target: Target): Input => {
     const el = root.current!;
-    return { viewport: { w: el.clientWidth, h: el.clientHeight, dpr: window.devicePixelRatio || 1 }, word: wordBox, target, motion: reduced.current ? 'reduced' : 'full' };
+    return { viewport: { w: el.clientWidth, h: el.clientHeight }, word: wordBox, target, motion: reduced.current ? 'reduced' : 'full' };
   };
 
   const finish = () => {
@@ -346,7 +346,7 @@ export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media
     const r = run.current;
     if (!r || phaseRef.current !== 'playing') return;
     if (!r.retargeted) retarget(r);
-    const ff = r.plan.ffTo;
+    const ff = r.plan.timeline.swapStart;
     if (performance.now() - r.t0 < ff) r.t0 = performance.now() - ff;
   };
 
@@ -361,7 +361,7 @@ export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media
       if (!r || phaseRef.current !== 'playing') return;
       if (r.plan.input.motion === 'reduced') { fastForward(); return; }
       // Escape during travel freezes the current pose and takes the same short
-      // fade. Seeking to ffTo here would visibly teleport the word to the corner.
+      // fade. Seeking to the swap here would visibly teleport the word to the corner.
       const now = performance.now();
       const held = sampleAt(r.plan, now - r.t0);
       const draw = r.draw;
@@ -434,14 +434,14 @@ export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media
     document.fonts?.load?.('500 1em "cseed Hello"', GREETINGS.map((g) => g.text).join('')).catch(() => {});
     // The landing logo's images are decoded now, not on the frame they first show.
     el?.querySelectorAll<HTMLImageElement>('[data-wi-logo] img').forEach((i) => i.decode?.().catch(() => {}));
-    // A rotation or resize mid-run: jump to the end state (done, not ffTo), onto the freshly measured logo (D-15).
+    // A rotation or resize mid-run: jump to the end state (done, not the swap), onto the freshly measured logo (D-15).
     const onResize = () => {
       const r = run.current;
       if (!r || phaseRef.current !== 'playing') return;
       // The shell's resize listener may run after ours. Measure on the next
       // animation frame, after all resize handlers have placed the shell logo.
       r.retargeted = false;
-      r.t0 = Math.min(r.t0, performance.now() - r.plan.done);
+      r.t0 = Math.min(r.t0, performance.now() - r.plan.timeline.done);
     };
     window.addEventListener('resize', onResize);
     return () => {

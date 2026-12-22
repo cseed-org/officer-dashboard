@@ -46,7 +46,7 @@ for(const theme of ['light','dark'])for(const width of [1440,390]){
  assert(new URL(dir.url()).pathname==='/',`${tag}: director lands on Home`);
  assert((await dir.request.put('/api/me/prefs',{data:{dashboardTutorialSeen:true}})).ok(),`${tag}: director tour marked seen`);
  const id=discordId();
- const inv=await dir.request.post('/api/invites',{data:{name:'Casey McKenzie',discordId:id,subteamId:'team-events',method:'link'}});
+ const inv=await dir.request.post('/api/invites',{data:{name:'Casey McKenzie',discordId:id,subteamIds:['team-events'],method:'link'}});
  assert(inv.ok(),`${tag}: invite created`);
 
  // The invitee signs in in their own browser and gets the intro first.

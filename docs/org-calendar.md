@@ -311,7 +311,9 @@ Someone with **Manage connections** connects the dedicated org Gmail once, from 
 - **Not connected:** **Connect**, a plain link (navigation, not a fetch) to
   `GET /api/settings/org-google/connect`. Google consent returns to
   `/settings?orgGoogle=connected|failed|scope_required|not_configured`, which opens this
-  panel, and it says once what happened.
+  panel, and it says once what happened. A grant without the calendar scope is revoked at Google,
+  unless the connected calendar or Drive uses the same account, or that can't be read
+  (`scope_required_shared`); `scope_required_kept` means Google didn't confirm it.
 - **Connected:** the account email and **Disconnect**, behind a confirmation dialog
   (`DELETE /api/settings/org-google`; local meetings and the Google calendars are kept). The
   grant is revoked at Google, best effort, unless Drive uses the same account;

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 
 	"officerdashboard/internal/auth"
 )
@@ -95,9 +94,8 @@ func (q *Queries) DesignCounts(ctx context.Context, selected ...[]string) (comme
 		if len(selected[0]) == 0 {
 			return comments, files, nil
 		}
-		raw, _ := json.Marshal(selected[0])
 		where = ` WHERE request_id IN (SELECT value FROM json_each(?))`
-		args = []any{string(raw)}
+		args = []any{jsonList(selected[0])}
 	}
 	queryArgs := append(append([]any{}, args...), args...)
 	rows, err := q.query(ctx, `SELECT request_id,count(*),0 FROM design_request_comments`+where+` GROUP BY request_id

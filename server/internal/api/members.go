@@ -444,8 +444,9 @@ func (c *Ctx) membersExport() error {
 	if _, err := c.withCurrentOfficers(c.Context(), q, &f); err != nil {
 		return err
 	}
-	f.Limit = -1
-	f.Offset = 0
+	if c.R.URL.Query().Get("limit") == "" {
+		f.Limit = -1 // the whole list, not the directory's default page
+	}
 	items, _, err := q.Members(c.Context(), f)
 	if err != nil {
 		return err

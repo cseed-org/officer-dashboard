@@ -363,8 +363,8 @@ func runDiscordConnect(ctx context.Context, args []string, deps Deps) int {
 		return fail("connect needs the client ID in dashboard.env and the client secret in secrets/app/discord-client-secret: run `scripts/setup discord --yes` first")
 	}
 	ownerID := hostfiles.RealValue(dir, "dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID")
-	if ownerID == "" {
-		ownerID = hostfiles.RealValue(dir, "dashboard.env", "BOOTSTRAP_DIRECTOR_DISCORD_ID")
+	if ownerID == "" && hostfiles.RealValue(dir, "dashboard.env", "BOOTSTRAP_DIRECTOR_DISCORD_ID") != "" {
+		return fail("BOOTSTRAP_DIRECTOR_DISCORD_ID is now named BOOTSTRAP_OWNER_DISCORD_ID. Rename it in dashboard.env and keep the value. Nothing was written")
 	}
 	hook, err := storedSecret(dir, "discord-webhook-url")
 	if err != nil {

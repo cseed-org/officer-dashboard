@@ -175,7 +175,7 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	g := s.orgGoogle(s.cfg.AppURL)
+	g := s.googleAt(s.cfg.AppURL, orgGoogleCallback)
 	if g == nil {
 		return errGoogleNotConfigured // removed since the token was read
 	}

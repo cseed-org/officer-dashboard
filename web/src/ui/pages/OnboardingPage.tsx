@@ -2,7 +2,7 @@ import { markGreetingSignedOut } from '../views/home/browserGreeting';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
 import type { CalendarSettings, OnboardingState, ProfileResponse, WidgetPlacement, CurrentUser } from '../../lib/contracts';
-import { clearCachedSession } from '../../lib/session';
+import { postSignOut } from '../../lib/session';
 import { applyChoices, choiceOf, layoutForChoices, onboardingChoices } from '../widgets/catalog';
 import { ProfileForm, type ProfileFormHandle, type ProfileSection } from '../views/ProfileForm';
 import { StepHead, StepSection, Stepper, type StepItem } from '../components/SetupShell';
@@ -206,7 +206,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
         const cap = me.onboarding.hasProfile ? TOTAL : 1;
         const s = Math.min(me.onboarding.step, cap);
         setStep(s);
-        setReached(me.onboarding.hasProfile ? Math.max(s, Math.min(me.onboarding.step, TOTAL)) : 1);
+        setReached(s);
         history.replaceState({ step: s }, '', location.pathname);
         // The intro is the first thing a person sees, not something to sit through again on resume.
         onIntroStart(s === 1, me.user.id);
@@ -333,12 +333,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
       return;
     }
     markGreetingSignedOut(data.user.id);
-    clearCachedSession();
-    const f = document.createElement('form');
-    f.method = 'post';
-    f.action = '/auth/logout';
-    document.body.append(f);
-    f.submit();
+    postSignOut();
   };
 
   const finish = async () => {

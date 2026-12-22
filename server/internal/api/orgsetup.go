@@ -62,7 +62,9 @@ func (s *Server) landing(ctx context.Context, userID, next string) string {
 			return "/org-setup"
 		}
 	}
-	if st, err := s.onboardingState(ctx, q, userID); err == nil && st != nil {
+	if st, err := s.onboardingState(ctx, q, userID); err != nil {
+		s.log.Error("read onboarding at sign-in failed", "error", err)
+	} else if st != nil {
 		return "/onboarding"
 	}
 	return next
@@ -266,7 +268,7 @@ func (c *Ctx) orgSetupSignInEmailPut() error {
 	}
 	email := emailPtr(ch.School)
 	if email == nil {
-		return fieldIssue(ch.schoolKey, "Required: you will receive a one-time code at this address each time you sign in")
+		return fieldIssue("schoolEmail", "Required: you will receive a one-time code at this address each time you sign in")
 	}
 	ctx := c.Context()
 	var out SignInEmailDTO

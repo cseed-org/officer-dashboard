@@ -269,6 +269,67 @@ test('saving a contact keeps what another officer saved meanwhile', async ({ pag
   }
 });
 
+test('the first notes on a contact stay in view for a colleague, and are not their unsaved change', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop', 'Two browser contexts, once, at desktop size.');
+  const [first, second] = [await (await browser.newContext()).newPage(), await (await browser.newContext()).newPage()];
+  await devLogin(first, 'coordinator');
+  await devLogin(second, 'officer');
+  const c = await makeContact(first, unique('First notes'));
+  const view = (page: Page) => page.locator('#contact [data-rich-text-view]');
+  const form = (page: Page) => page.locator('#contact-edit');
+  const notes = (page: Page) => form(page).getByRole('textbox', { name: 'General notes' });
+  const edit = async (page: Page) => {
+    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await expect(notes(page)).toHaveAttribute('contenteditable', 'true');
+  };
+  const close = (page: Page) => form(page).getByRole('button', { name: 'Close', exact: true }).click();
+  const save = async (page: Page, text: string) => {
+    await notes(page).fill(text);
+    await form(page).getByRole('button', { name: 'Save contact' }).click();
+    await expect(form(page).getByRole('status').filter({ hasText: 'Contact saved.' })).toBeVisible();
+    await close(page);
+    await expect(form(page)).toBeHidden();
+  };
+  try {
+    // A save made before the colleague's page has joined the record is not sent to it.
+    const joined = second.waitForResponse((r) => r.ok() && r.request().method() === 'POST' && r.url().endsWith('/api/live') &&
+      r.request().postDataJSON().op === 'join' && r.request().postDataJSON().record === `contact:${c.id}`);
+    for (const page of [first, second]) {
+      await page.goto(`/contacts?person=${c.id}`);
+      await expect(page.locator('#contact').getByRole('heading', { name: 'Spoke at' })).toBeVisible();
+      await expect(view(page)).toHaveCount(0);
+    }
+    await joined;
+    await edit(first);
+    await save(first, 'Prefers mornings');
+    // Nobody is in the field any more: what stays is the saved text.
+    await expect(second.locator('#contact [data-rt-peers]')).toHaveCount(0);
+    await expect(view(second)).toHaveText('Prefers mornings');
+
+    // Taken into the form, it is nothing to ask about; an edit on top of it is.
+    await edit(second);
+    await expect(notes(second)).toHaveText('Prefers mornings');
+    await close(second);
+    await expect(form(second)).toBeHidden();
+    await edit(second);
+    await notes(second).fill('Prefers mornings, brings a mic');
+    await close(second);
+    await expect(ask(second)).toBeVisible();
+    await ask(second).getByRole('button', { name: 'Keep editing' }).click();
+    await save(second, 'Prefers mornings, brings a mic');
+    for (const page of [first, second]) await expect(view(page)).toHaveText('Prefers mornings, brings a mic');
+    expect((await (await first.request.get(`/api/contacts/${c.id}`)).json()).contact.notes).toBe('Prefers mornings, brings a mic');
+
+    // Cleared by a colleague, the section goes.
+    await edit(first);
+    await save(first, '');
+    await expect(view(second)).toHaveCount(0);
+  } finally {
+    await removeContact(first, c.id);
+    for (const page of [first, second]) await page.context().close();
+  }
+});
+
 test('Load more events keeps the events already listed, while loading and after a failure', async ({ page }) => {
   await devLogin(page, 'officer');
   let release = () => {};

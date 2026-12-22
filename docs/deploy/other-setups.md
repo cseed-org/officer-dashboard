@@ -106,7 +106,12 @@ while stopped and restart. Never copy the age private identity onto the service 
 ### Upgrade under systemd
 
 Use this order: build while the old one serves, test on a copy, stop,
-back up, install, start. In `server/`:
+back up, install, start.
+
+**Upgrading from 1.2.2 or older?** First rename two settings if you use their old names, or the new
+version does not start: see [the step](upgrade-existing.md#upgrading-from-122-or-older-renamed-settings).
+
+In `server/`:
 
 1. **Build:**
    ```sh

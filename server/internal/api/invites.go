@@ -225,7 +225,7 @@ func (c *Ctx) inviteCreate() error {
 		// Every invite carries the invitee's school email, whether or not the Access sync is
 		// on: their sign-in code goes there, and it moves to the account when they accept.
 		if set.School == nil {
-			return fieldIssue(emails.schoolKey, schoolEmailRequiredMsg)
+			return fieldIssue("schoolEmail", schoolEmailRequiredMsg)
 		}
 		if err := emails.check(had, set, true); err != nil {
 			return err

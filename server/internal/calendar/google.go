@@ -29,10 +29,11 @@ type Google struct {
 	HTTP                                  *http.Client
 }
 
-// NewGoogle configures the Google OAuth client (GOOGLE_OAUTH_CLIENT_ID / _SECRET).
-func NewGoogle(clientID, secret, redirect string) *Google {
+// NewGoogle configures the Google OAuth client (GOOGLE_OAUTH_CLIENT_ID / _SECRET). A consent
+// sets its own RedirectURL.
+func NewGoogle(clientID, secret string) *Google {
 	return &Google{
-		ClientID: clientID, ClientSecret: secret, RedirectURL: redirect,
+		ClientID: clientID, ClientSecret: secret,
 		AuthURL:   "https://accounts.google.com/o/oauth2/v2/auth",
 		TokenURL:  "https://oauth2.googleapis.com/token",
 		APIBase:   "https://www.googleapis.com/calendar/v3",

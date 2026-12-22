@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'preact/hooks';
 import { effectiveTimezone } from '../../../lib/timezone';
 import {
   addDays,
@@ -13,43 +12,19 @@ import {
 } from '../../../lib/calendar';
 import type { CalEntry, TimedSlot } from './layout';
 import { clipSpan, daySlot, dayTime, entryClass, entryDays, hourRange, hueStyle, isSpan, overlapLanes } from './layout';
-
-function Nav({ label, onPrev, onToday, onNext }: { label: string; onPrev: () => void; onToday: () => void; onNext: () => void }) {
-  return (
-    <div class="cal-nav" role="group" aria-label={`Change ${label}`}>
-      <button type="button" class="btn btn--small" onClick={onPrev} aria-label={`Previous ${label}`}>
-        ‹ <span class="visually-hidden">Previous {label}</span>
-      </button>
-      <button type="button" class="btn btn--small" onClick={onToday}>
-        Today
-      </button>
-      <button type="button" class="btn btn--small" onClick={onNext} aria-label={`Next ${label}`}>
-        › <span class="visually-hidden">Next {label}</span>
-      </button>
-    </div>
-  );
-}
+import { Nav } from './MonthView';
 
 export function WeekView({
   monday,
   entries,
   onOpen,
   onWeek,
-  title,
-  onSlotClick,
-  nowLine = false,
 }: {
   monday: string;
   entries: CalEntry[];
   onOpen: (e: CalEntry) => void;
   /** Provided when the view carries its own ‹ › Today navigation (the Events page). */
   onWeek?: (monday: string) => void;
-  /** Heading above the grid when onWeek is set (Events: week + time zone). */
-  title?: string;
-  /** Clicking an empty slot starts a new item at that day and 30-minute step. */
-  onSlotClick?: (date: string, minutes: number) => void;
-  /** Draw the current-time line on today's column. */
-  nowLine?: boolean;
 }) {
   const today = pacificToday();
   const days = weekDays(monday);
@@ -70,17 +45,7 @@ export function WeekView({
   const inWeek = days.flatMap((d) => timedByDay.get(d) ?? []);
   const [first, last] = hourRange(inWeek);
   const rows = (last - first) * 2;
-  const label = title ?? `${weekLabel(monday)} · ${effectiveTimezone()}`;
-
-  // The now-line's row within the visible hours, live to the minute.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!nowLine) return;
-    const t = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(t);
-  }, [nowLine]);
-  const nowParts = pacificParts(new Date(now));
-  const nowRow = (nowParts.minutes - first * 60) / 30;
+  const label = `${weekLabel(monday)} · ${effectiveTimezone()}`;
 
   return (
     <section class="cal" id="view-week" aria-label={`Events in the week of ${weekLabel(monday)}`}>
@@ -141,16 +106,6 @@ export function WeekView({
               style={{ '--rows': rows, gridRow: spans.length > 0 ? 3 : 2 } as Record<string, string | number>}
               key={d}
               data-date={d}
-              onClick={
-                onSlotClick
-                  ? (ev) => {
-                      if ((ev.target as HTMLElement).closest('button')) return;
-                      const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-                      const row = Math.floor(((ev.clientY - rect.top) / rect.height) * rows);
-                      onSlotClick(d, first * 60 + Math.max(0, Math.min(rows - 1, row)) * 30);
-                    }
-                  : undefined
-              }
             >
               {slots.map((s, i) => (
                 <button
@@ -170,7 +125,6 @@ export function WeekView({
                   <span class="cal-block-time">{dayTime(s.entry, d)}</span>
                 </button>
               ))}
-              {nowLine && d === nowParts.date && nowRow >= 0 && nowRow <= rows && <div class="cal-now" style={{ '--now': nowRow } as Record<string, string | number>} aria-hidden="true" />}
             </div>
           );
         })}

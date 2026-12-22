@@ -89,6 +89,54 @@ the plan again and waits for you to type the hostname), and `scripts/setup kit`
 to see the recovery kit's values. Fix a `drift` or `conflict` line by hand as it
 says; setup leaves it to you. Run `scripts/setup verify` again at the end.
 
+## Upgrading from 1.2.2 or older: renamed settings
+
+Do this **before** updating (with automatic updates on, before a maintainer approves the
+release). The new version no longer knows these old names:
+
+| Old name | New name |
+| --- | --- |
+| `BOOTSTRAP_DIRECTOR_DISCORD_ID` | `BOOTSTRAP_OWNER_DISCORD_ID` |
+| `GOOGLE_DRIVE_FOLDER_ID` | `DRIVE_ROOT_FOLDER_ID` |
+
+1. Look for them. With Docker, in `server/deploy`:
+
+   ```sh
+   sudo sh -c '
+   file=dashboard.env
+   grep -nE "^[^#]*(BOOTSTRAP_DIRECTOR_DISCORD_ID|GOOGLE_DRIVE_FOLDER_ID)[[:space:]]*[=:]." "$file"
+   case $? in
+     0) echo "Rename the lines above in $file" ;;
+     1) echo "Nothing to rename in $file" ;;
+     *) echo "NOT CHECKED: could not read $file" ;;
+   esac'
+   ```
+
+   Without Docker, use `file=/etc/officer-dashboard/env` in the second line.
+
+   *Only if it says `Nothing to rename`,* you are done.
+2. In each line printed, change only the name. If the new name has a value too, delete the old
+   line: the new one already counts. The running version knows both names, so nothing needs a restart.
+
+If you skip it, nothing is lost: the new version does not start, and its log says which name to
+change. An old name without a value, or beside the new one, is ignored. What the updater does
+depends on its scripts on the host:
+
+- **Refreshed after this change** ([Update the dashboard, step 5](updating.md#5-refresh-the-scripts-on-the-host)):
+  the update ends before anything is stopped. Discord gets the same message, at most every six hours.
+- **Older:** the dashboard is stopped for a moment, the new version refuses to start on a copy of
+  the database, and the previous version comes back with its data. The Discord alert says that the
+  update failed, but not why. That image is not tried again: rename the settings, then run
+  `scripts/update --retry`.
+
+Without Docker there is no updater to stop or go back: the dashboard stays down until the settings
+are renamed.
+
+Programs that call the API: the addresses `/api/buildspace…` and `/api/ingest/buildspace` are gone
+(use `/api/buildspace-launchpad…` and `/api/ingest/buildspace-launchpad`), and a write that sends
+`accessEmail` or `subteamId` for a person or an invite is refused (send `schoolEmail`, and
+`subteamIds` with a list).
+
 ## Upgrading to 0.21: org calendar invitations
 
 0.21 sends org calendar invitations from the org Google account and stops the per-officer
@@ -582,7 +630,7 @@ the update files could not be removed needs only step 6. Check health first; sto
    | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
    | `phase` is `rolling-back` | The update failed and the restore may not have finished. Run the rollback in step 4, then use the previous image, even if `prod-image.env` pins the candidate |
    | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate. Its backup service may not have been started yet: step 5 does |
-   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have been live, with changes saved in it. Decide by the list below: either **do not restore** and keep the candidate, or Run the rollback in step 4 and use the previous image |
+   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have been live, with changes saved in it. Decide by the list below: either **do not restore** and keep the candidate, or run the rollback in step 4 and use the previous image |
    | `phase` is `started` | The candidate never opened the live database. **Do not restore.** Use the previous image |
 
    For `candidate-started` with the previous image pinned, take the first that holds:
@@ -609,6 +657,8 @@ the update files could not be removed needs only step 6. Check health first; sto
      - tables named `luma_…`, `cloudflare_…`, `org_cal_…`, `access_sync_…`, `…_mirror` or
        `calendar_…` (but `calendar_widget_settings` is what people save), and `audit_log` rows
        whose three `actor_…` columns are all `None`;
+     - `members_generation` and `drive_export_state`, and rows of the `…_google_account` tables
+       that differ only in `sealed_access` and `expires_at`;
      - rows missing from `dashboard.db` whose `expires_at` has passed.
 
      An `audit_log` row with an actor, or a new or changed row in `sessions` or

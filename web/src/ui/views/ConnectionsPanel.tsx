@@ -433,7 +433,7 @@ type Integration = SetupStatus['integrations'][number];
 const NOT_SERVER_MANAGED = new Set(['discord-bot', 'discord-webhook', 'drive', 'org-calendar']);
 
 /** What each server-managed service is for, and the scripts/setup command that changes it where the server names one (setup.go). */
-const MANAGED: Record<string, { purpose: string; command?: string }> = {
+export const MANAGED: Record<string, { purpose: string; command?: string }> = {
   'discord-login': { purpose: 'Officers sign in with their Discord account.', command: 'scripts/setup discord --yes' },
   smtp: { purpose: 'Sends .ics calendar invitations and Launchpad invitations by email.' },
   cloudflare: { purpose: 'Reads the membership mirror and the analytics widgets from Cloudflare.' },

@@ -50,11 +50,11 @@ func TestAccessSyncOffMakesNoRequestAndChangesNothing(t *testing.T) {
 		t.Fatal("a server without settings has an Access sync")
 	}
 	d, owner := e.director(), e.as("user-leadership")
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@example.org"}, d))
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya.new@example.org"}, d))
-	e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamId": "team-events", "accessEmail": "sam@example.org"}, d))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@example.org"}, d))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya.new@example.org"}, d))
+	e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamIds": []string{"team-events"}, "schoolEmail": "sam@example.org"}, d))
 	// With the sync off an invite still needs its sign-in email: it is stored for the day the sync is on.
-	if r := e.post("/api/invites", map[string]any{"name": "No Email", "discordId": "100000000000000778", "subteamId": "team-events"}, d); r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
+	if r := e.post("/api/invites", map[string]any{"name": "No Email", "discordId": "100000000000000778", "subteamIds": []string{"team-events"}}, d); r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
 		t.Fatalf("invite without an email, sync off: %d %s", r.Status, r.Raw)
 	}
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, d))
@@ -130,9 +130,9 @@ func (s *syncEnv) pass() {
 func TestAccessSyncThroughTheAPI(t *testing.T) {
 	s := newSyncEnv(t)
 	d, owner, officer := s.director(), s.as("user-leadership"), s.officer()
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	for id, email := range map[string]string{"user-priya": "priya@example.org", "user-ava": "ava@example.org", "user-riley": "riley@example.org", "user-marcus": "marcus@example.org"} {
-		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"accessEmail": email}, d))
+		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"schoolEmail": email}, d))
 	}
 	s.pass()
 
@@ -167,10 +167,10 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 
 	// An invite always needs the email; with it, the invitee gets access,
 	// audited as an invite grant.
-	if r := s.post("/api/invites", map[string]any{"name": "No Email", "discordId": "100000000000000778", "subteamId": "team-events"}, d); r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
+	if r := s.post("/api/invites", map[string]any{"name": "No Email", "discordId": "100000000000000778", "subteamIds": []string{"team-events"}}, d); r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
 		t.Fatalf("invite without an email: %d %s", r.Status, r.Raw)
 	}
-	inv := s.mustOK(s.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamId": "team-events", "accessEmail": "sam@example.org"}, d))
+	inv := s.mustOK(s.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamIds": []string{"team-events"}, "schoolEmail": "sam@example.org"}, d))
 	s.pass()
 	if !strings.Contains(strings.Join(s.fake.Emails(), ","), "sam@example.org") {
 		t.Fatalf("invite email not granted: %v", s.fake.Emails())
@@ -192,7 +192,7 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 	}
 	s.later(15 * 24 * time.Hour)
 	d, owner = s.director(), s.as("user-leadership")
-	s.mustOK(s.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamId": "team-events"}, d))
+	s.mustOK(s.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamIds": []string{"team-events"}}, d))
 	if a := s.scalar(`SELECT after_json FROM audit_log WHERE action='access.grant_extended'`).(string); !strings.Contains(a, `"email":"sam@example.org"`) || !strings.Contains(a, inv.str("invite", "id")) {
 		t.Fatalf("grant_extended audit = %s", a)
 	}
@@ -288,11 +288,11 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 func TestAccessSyncAddAccountAndOwnerTurnedOffByAnotherOwner(t *testing.T) {
 	s := newSyncEnv(t)
 	d, owner := s.director(), s.as("user-leadership")
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	s.mustOK(s.post("/api/admin/owners/user-director", nil, owner))
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"accessEmail": "second.owner@example.org"}, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"schoolEmail": "second.owner@example.org"}, owner))
 	for id, email := range map[string]string{"user-priya": "priya@example.org", "user-ava": "ava@example.org", "user-riley": "riley@example.org"} {
-		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"accessEmail": email}, owner))
+		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"schoolEmail": email}, owner))
 	}
 	s.pass()
 	st := s.mustOK(s.get("/api/admin/access-sync", owner))
@@ -302,7 +302,7 @@ func TestAccessSyncAddAccountAndOwnerTurnedOffByAnotherOwner(t *testing.T) {
 		t.Fatalf("group = %v", s.fake.Emails())
 	}
 
-	created := s.mustOK(s.post("/api/admin/users", map[string]any{"discordId": "100000000000000901", "name": "Noor Ali", "subteamId": "team-events", "accessEmail": "noor@example.org"}, d))
+	created := s.mustOK(s.post("/api/admin/users", map[string]any{"discordId": "100000000000000901", "name": "Noor Ali", "subteamIds": []string{"team-events"}, "schoolEmail": "noor@example.org"}, d))
 	s.pass()
 	if !strings.Contains(strings.Join(s.fake.Emails(), ","), "noor@example.org") {
 		t.Fatalf("add account didn't grant access: %v", s.fake.Emails())
@@ -342,7 +342,7 @@ func TestInviteChipUsesTheWorkersExpiryRule(t *testing.T) {
 func TestAccessSyncDriftCheckedThroughTheAPI(t *testing.T) {
 	s := newSyncEnv(t)
 	d, owner := s.director(), s.as("user-leadership")
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	s.pass()
 	s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": s.mustOK(s.get("/api/admin/access-sync", owner)).str("held", "fingerprint")}, owner))
 	s.pass()

@@ -140,6 +140,7 @@ type orgFake struct {
 	failACLInsert            bool
 	revoked                  bool
 	refuseRevoke             bool
+	noScope                  bool // sign-ins grant only the email
 	gone                     bool
 	instances                []orgcal.Event
 	pauseWrite, enteredWrite chan struct{}
@@ -283,7 +284,11 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/token" {
 		claims := base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"org-sub","email":"org@example.org"}`))
-		_, _ = fmt.Fprintf(w, `{"access_token":"access","refresh_token":"refresh","expires_in":3600,"id_token":"x.%s.x","scope":"openid email https://www.googleapis.com/auth/calendar"}`, claims)
+		scope := " https://www.googleapis.com/auth/calendar"
+		if f.noScope {
+			scope = ""
+		}
+		_, _ = fmt.Fprintf(w, `{"access_token":"access","refresh_token":"refresh","expires_in":3600,"id_token":"x.%s.x","scope":"openid email%s"}`, claims, scope)
 		return
 	}
 	if r.URL.Path == "/calendars" {
@@ -627,7 +632,7 @@ func orgGoogleEnv(t *testing.T, opts ...func(*Config)) (*testEnv, *orgFake) {
 	f := &orgFake{events: map[string][]orgcal.Event{}}
 	httpSrv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(httpSrv.Close)
-	g := calendar.NewGoogle("cid", "secret", "http://localhost:8090/auth/google/callback")
+	g := calendar.NewGoogle("cid", "secret")
 	g.APIBase = httpSrv.URL
 	g.TokenURL = httpSrv.URL + "/token"
 	g.AuthURL = httpSrv.URL + "/consent"

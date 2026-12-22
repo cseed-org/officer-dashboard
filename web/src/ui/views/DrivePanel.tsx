@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, endpointUrl } from '../../lib/api/client';
 import type { DriveStatus } from '../../lib/contracts';
@@ -6,16 +7,84 @@ import { errorMessage } from '../components/states';
 import { fmtDateTime } from '../../lib/format';
 import { SettingRow } from '../settings/parts';
 
+type Note = { tone: 'positive' | 'negative' | 'info'; text: string };
+
 /** `?drive=` after Google consent returns (server/internal/api/drive.go). */
-const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: string }> = {
+const RESULT: Record<string, Note> = {
   connected: { tone: 'positive', text: 'Google account connected. Choose the shared drive folder below if it isn’t set yet.' },
   failed: { tone: 'negative', text: 'Google sign-in was cancelled or failed. Nothing changed; try Connect again.' },
   scope_required: { tone: 'negative', text: 'Google didn’t grant Drive access. Connect again and allow access to your Drive files.' },
+  scope_required_kept: { tone: 'negative', text: 'Google didn’t grant Drive access, and didn’t confirm that this dashboard’s access was removed. Connect again and allow access to your Drive files, or remove it at myaccount.google.com/connections.' },
+  scope_required_shared: { tone: 'negative', text: 'Google didn’t grant Drive access. Connect again and allow access to your Drive files. This dashboard’s access stays at Google: the club calendar or Drive uses the same Google account, or that couldn’t be checked.' },
   not_configured: { tone: 'info', text: 'Google OAuth is not configured on this dashboard yet.' },
 };
 
 /** Neither account can be connected before this. The server's own names for it are in Setup details. */
 export const NeedsClient = () => <> Add the <a href="#connection-google-oauth">Google OAuth client</a> in Connections first.</>;
+
+/** A Google account's status, the note after its sign-in returns to `?param=`, and what runs on it. */
+export function useGoogleAccount<T>(param: string, results: Record<string, Note>, read: () => Promise<T>, onStatus: (st: T) => void) {
+  const [st, setSt] = useState<T | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Note | null>(() => {
+    if (typeof location === 'undefined') return null;
+    const url = new URL(location.href);
+    const r = url.searchParams.get(param);
+    if (!r) return null;
+    // Report it once: a reload or a shared link must not repeat "connected" or "failed".
+    url.searchParams.delete(param);
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    return results[r] ?? results.failed!;
+  });
+  const show = (now: T) => {
+    setSt(now);
+    onStatus(now);
+  };
+  const load = () => {
+    setError(null);
+    read().then(show, setError);
+  };
+  useEffect(load, []);
+  const run = async (fn: () => Promise<T>, done: (after: T) => string) => {
+    setBusy(true);
+    try {
+      const after = await fn();
+      show(after);
+      setNote({ tone: 'info', text: done(after) });
+    } catch (e) {
+      setNote({ tone: 'negative', text: errorMessage(e) });
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  };
+  return { st, error, note, busy, confirming, setConfirming, load, run };
+}
+
+/** Asks before a Google account is disconnected. It can't be closed while that runs. */
+export function DisconnectDialog({ id, title, confirm, account, onDisconnect, children }: {
+  id: string; title: string; confirm: Record<`data-${string}`, boolean>; account: Pick<ReturnType<typeof useGoogleAccount>, 'busy' | 'confirming' | 'setConfirming'>;
+  onDisconnect: () => void; children: ComponentChildren;
+}) {
+  const { busy, confirming, setConfirming } = account;
+  return (
+    <Drawer id={id} kind="dialog" dismissible={!busy} open={confirming} onClose={() => setConfirming(false)} title={title}>
+      <div class="stack">
+        <p>{children}</p>
+        <div class="action-row">
+          <button type="button" class="btn btn--danger" onClick={onDisconnect} disabled={busy} {...confirm}>
+            {busy ? 'Disconnecting…' : 'Disconnect'}
+          </button>
+          <button type="button" class="btn" onClick={() => setConfirming(false)} disabled={busy}>
+            Keep connected
+          </button>
+        </div>
+      </div>
+    </Drawer>
+  );
+}
 
 const gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
 
@@ -25,49 +94,16 @@ const gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
  * Officers never need access to the drive: files open through the dashboard.
  */
 export function DrivePanel({ onStatus }: { onStatus: (st: DriveStatus) => void }) {
-  const [st, setSt] = useState<DriveStatus | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const account = useGoogleAccount('drive', RESULT, () => api('driveStatus'), onStatus);
+  const { st, error, note, busy, setConfirming, load, run } = account;
   const [folder, setFolder] = useState('');
-  const [note, setNote] = useState<{ tone: 'positive' | 'negative' | 'info'; text: string } | null>(() => {
-    if (typeof location === 'undefined') return null;
-    const url = new URL(location.href);
-    const r = url.searchParams.get('drive');
-    if (!r) return null;
-    // Report it once: a reload or a shared link must not repeat "connected" or "failed".
-    url.searchParams.delete('drive');
-    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
-    return RESULT[r] ?? RESULT.failed!;
-  });
-  const load = () => {
-    setError(null);
-    api('driveStatus').then(setSt, setError);
-  };
-  useEffect(load, []);
-  useEffect(() => {
-    if (st) onStatus(st);
-  }, [st]);
 
   const connectHref = endpointUrl('driveConnect');
-
-  const run = async (fn: () => Promise<DriveStatus>, done: string) => {
-    setBusy(true);
-    try {
-      setSt(await fn());
-      setNote({ tone: 'info', text: done });
-    } catch (e) {
-      setNote({ tone: 'negative', text: errorMessage(e) });
-    } finally {
-      setBusy(false);
-      setConfirming(false);
-    }
-  };
-  const refreshUsage = () => run(() => api('driveStatus', { query: { refresh: '1' } }), 'Storage use measured again.');
-  const disconnect = () => run(() => api('driveDisconnect'), 'Google account disconnected. Uploads fail until one is connected again; stored files stay in Drive.');
+  const refreshUsage = () => run(() => api('driveStatus', { query: { refresh: '1' } }), () => 'Storage use measured again.');
+  const disconnect = () => run(() => api('driveDisconnect'), () => 'Google account disconnected. Uploads fail until one is connected again; stored files stay in Drive.');
   const saveRoot = (e: Event) => {
     e.preventDefault();
-    run(() => api('driveRootPut', { body: { folderId: folder.trim() } }), 'Folder saved. New receipts and design files go there.');
+    run(() => api('driveRootPut', { body: { folderId: folder.trim() } }), () => 'Folder saved. New receipts and design files go there.');
   };
 
   let body;
@@ -164,22 +200,9 @@ export function DrivePanel({ onStatus }: { onStatus: (st: DriveStatus) => void }
           {note.text}
         </p>
       )}
-      <Drawer id="drive-disconnect" kind="dialog" dismissible={!busy} open={confirming} onClose={() => setConfirming(false)} title="Disconnect Google Drive?">
-        <div class="stack">
-          <p>
-            Uploads stop until a Google account is connected again, and stored receipts and design files can’t be opened in the meantime. Nothing is deleted from
-            Drive.
-          </p>
-          <div class="action-row">
-            <button type="button" class="btn btn--danger" onClick={disconnect} disabled={busy} data-confirm-drive-disconnect>
-              {busy ? 'Disconnecting…' : 'Disconnect'}
-            </button>
-            <button type="button" class="btn" onClick={() => setConfirming(false)} disabled={busy}>
-              Keep connected
-            </button>
-          </div>
-        </div>
-      </Drawer>
+      <DisconnectDialog id="drive-disconnect" title="Disconnect Google Drive?" confirm={{ 'data-confirm-drive-disconnect': true }} account={account} onDisconnect={disconnect}>
+        Uploads stop until a Google account is connected again, and stored receipts and design files can’t be opened in the meantime. Nothing is deleted from Drive.
+      </DisconnectDialog>
     </div>
   );
 }

@@ -25,23 +25,18 @@ type TeamDTO struct {
 const maxTeamsPerPerson = 50
 
 // teamIDsField reads the teams of a person or invite: "subteamIds", an array of team ids.
-// The single "subteamId" this replaced is still accepted for one release, as a list of
-// one, when "subteamIds" is absent. set is false when neither key was sent. The list is
-// returned without repeats, in the order sent.
+// set is false when it was not sent. The list is returned without repeats, in the order sent.
 func teamIDsField(r *validate.Reader, req bool) (ids []string, set bool) {
-	switch {
-	case r.Has("subteamIds"):
-		ids = r.Strings("subteamIds", true, 1, maxTeamsPerPerson, nil, 64)
-	case r.Has("subteamId"):
-		if one := r.Str("subteamId", validate.S{Req: true, Min: 1, Max: 64}); one.Has() {
-			ids = []string{one.V}
-		}
-	default:
+	if r.Has("subteamId") { // the single team before 0.17
+		r.Issues.Add("subteamId", "No longer accepted. Send subteamIds, a list of team ids")
+	}
+	if !r.Has("subteamIds") {
 		if req {
 			r.Issues.Add("subteamIds", "Choose at least one team")
 		}
 		return nil, false
 	}
+	ids = r.Strings("subteamIds", true, 1, maxTeamsPerPerson, nil, 64)
 	out := make([]string, 0, len(ids))
 	for _, id := range ids {
 		if !slices.Contains(out, id) {

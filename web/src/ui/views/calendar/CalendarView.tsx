@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { addDays, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel } from '../../../lib/calendar';
-import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgCalendarKey } from '../../../lib/contracts';
+import type { OrgCalendarEvent, OrgCalendarKey } from '../../../lib/contracts';
 import { setParams, useSearch } from '../../../lib/nav';
 import { can, type CurrentUser } from '../../../lib/session';
 import {
@@ -40,7 +40,7 @@ import { ErrorState, errorMessage, Loading, Notice } from '../../components/stat
 import { AgendaView, stripDay } from './AgendaView';
 import { CalendarPanel } from './CalendarPanel';
 import { CreateMenu } from './CreateMenu';
-import { ItemCard } from './ItemCard';
+import { ItemCard, type Item } from './ItemCard';
 import { MeetingForm } from './MeetingForm';
 import type { ItemKind } from './meeting';
 import { MonthGrid } from './MonthGrid';
@@ -55,8 +55,6 @@ const VIEW_LABEL: Record<View, string> = { week: 'Week', month: 'Month', agenda:
 const NARROW_PANEL = '(max-width: 1099px)';
 /** The calendar's scrolling panes: thin scrollbars that show on hover or while scrolling. */
 const SCROLLERS = '.oc-wk-scroll, .oc-wk-ad, .oc-mo-grid, .oc-ag-list, .oc-panel-body';
-
-type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined; hue?: string };
 
 const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const byAttr = (name: string, value: string | null | undefined) => (value ? document.querySelector<HTMLElement>(`[${name}="${CSS.escape(value)}"]`) : null);

@@ -89,6 +89,7 @@ func (c *Ctx) orgEvents() error {
 		return err
 	}
 	out := []store.OrgEvent{}
+	var programs []store.Program
 	for _, e := range all {
 		if len(keys) > 0 && !keys[e.CalendarKey] {
 			continue
@@ -96,10 +97,16 @@ func (c *Ctx) orgEvents() error {
 		// Every occurrence below is a copy of e, so all carry the master's times.
 		e = withSeries(e)
 		if e.SourceKind == "program" && e.SourceID != nil {
-			p, err := c.S.db.Read().Program(c.Context(), *e.SourceID)
-			if err != nil {
-				return err
+			if programs == nil {
+				if programs, err = c.S.db.Read().Programs(c.Context()); err != nil {
+					return err
+				}
 			}
+			i := slices.IndexFunc(programs, func(p store.Program) bool { return p.ID == *e.SourceID })
+			if i < 0 {
+				return store.ErrNotFound
+			}
+			p := programs[i]
 			for _, v := range expandOrgEvent(e, from, to) {
 				date := (*v.StartsAt)[:10]
 				skip := false
@@ -229,7 +236,7 @@ func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
 				if people[j].Status = status[people[j].Email]; people[j].Status == "" {
 					people[j].Status = "needsAction"
 				}
-				if !personalGuest.Attends(people[j].Email) { // never show the dashboard-only key
+				if !orgAttends(people[j].Email) { // never show the dashboard-only key
 					people[j].Email = people[j].RealEmail
 				}
 			}

@@ -185,7 +185,7 @@ func (s *Server) applyConnection(name string, values map[string]string) {
 		id, secret := values[managed.GoogleClientID], values[managed.GoogleClientSecret]
 		next.google, next.sealer = nil, s.sealerFor("")
 		if id != "" && secret != "" {
-			g := calendar.NewGoogle(id, secret, strings.TrimRight(s.cfg.AppURL, "/")+"/auth/google/callback")
+			g := calendar.NewGoogle(id, secret)
 			if cn != nil && cn.HTTP != nil {
 				g.HTTP = &http.Client{Timeout: 10 * time.Second, Transport: cn.HTTP.Transport}
 			}

@@ -168,37 +168,26 @@ func TestBuildspaceDiscordScopedReplayAndIdentity(t *testing.T) {
 	expectStatus(t, "revoked", e.post("/api/ingest/buildspace-launchpad", payload, actor), 401)
 }
 
-func TestBuildspaceLegacyAPIAlias(t *testing.T) {
+// The addresses from before the rename are gone: they answer like any unknown route, also to
+// the token and the permissions that open the current ones.
+func TestBuildspaceOldAddressesAreGone(t *testing.T) {
 	e := newEnv(t)
-	testBuildspaceLegacyWrites(t, e)
-	expectStatus(t, "legacy anonymous", e.get("/api/buildspace", anon), 401)
-	legacy := e.mustOK(e.get("/api/buildspace", e.officer()))
-	canonical := e.mustOK(e.get("/api/buildspace-launchpad", e.officer()))
-	if string(legacy.Raw) != string(canonical.Raw) {
-		t.Fatal("legacy and canonical responses differ")
+	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "Old bot", "scopes": []string{"ingest:buildspace"}, "expiresInDays": 30}, e.director()))
+	bot, owner := bearer(issued.str("plaintext")), e.owner()
+	for _, rt := range []struct {
+		method, path string
+		who          actor
+	}{
+		{"GET", "/api/buildspace", owner},
+		{"PUT", "/api/buildspace/projects/bs-moss", owner},
+		{"PUT", "/api/buildspace/people/bs-person-1", owner},
+		{"POST", "/api/buildspace/activity", owner},
+		{"POST", "/api/buildspace/activity/missing/resolve", owner},
+		{"PUT", "/api/buildspace/schedule", owner},
+		{"POST", "/api/ingest/buildspace", bot},
+	} {
+		expectStatus(t, rt.method+" "+rt.path, e.do(rt.method, rt.path, map[string]any{}, rt.who), 404)
 	}
-}
-
-func testBuildspaceLegacyWrites(t *testing.T, e *testEnv) {
-	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "Legacy bot", "scopes": []string{"ingest:buildspace"}, "expiresInDays": 30}, e.director()))
-	payload := map[string]any{"discordId": "100000000000000001", "externalId": "legacy-message", "kind": "weekly", "date": "2026-10-31", "body": "Legacy progress", "status": "on-track"}
-	expectStatus(t, "legacy ingest rejects session", e.post("/api/ingest/buildspace", payload, e.officer()), 401)
-	actor := bearer(issued.at("plaintext").(string))
-	e.mustOK(e.post("/api/ingest/buildspace", payload, actor))
-	e.mustOK(e.post("/api/ingest/buildspace-launchpad", payload, actor))
-	count := 0
-	for _, a := range readBuildspace(t, e).Activity {
-		if a.ExternalID != nil && *a.ExternalID == "legacy-message" {
-			count++
-			if a.Body != "Legacy progress" {
-				t.Fatal("legacy ingest body changed")
-			}
-		}
-	}
-	if count != 1 {
-		t.Fatalf("legacy replay created %d entries", count)
-	}
-	expectStatus(t, "legacy schedule enforces leadership", e.do("PUT", "/api/buildspace/schedule", map[string]any{"dueWeekday": 3, "dueTime": nil}, e.officer()), 403)
 }
 
 // A returning builder's old record in an archived cohort gives up its Discord ID when an

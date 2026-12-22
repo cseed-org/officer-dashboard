@@ -551,6 +551,29 @@ test('organization setup: Save and finish later says why step 1 could not be sav
   }
 });
 
+test('organization setup: on a new install, a changed time zone alone is an unsaved change', async ({ page }) => {
+  await devSignIn(page, { as: 'owner' });
+  const before = (await (await page.request.get('/api/club/settings')).json()) as ClubBefore;
+  try {
+    await devSignIn(page, { as: 'owner', orgsetup: 'reset' });
+    await settle(page);
+    const zone = page.locator('#org-clubTimezone');
+    await expect(zone).not.toHaveValue('');
+    await zone.fill((await zone.inputValue()) === 'America/Chicago' ? 'America/Denver' : 'America/Chicago');
+    await page.locator('[data-org-finish-later]').click();
+    await expect(page.locator('[data-step-error]')).toContainText('not saved yet');
+    await expect(page).toHaveURL(/\/org-setup/);
+    // Left untouched, nothing is unsaved: it signs out at once.
+    await page.reload();
+    await settle(page);
+    await page.locator('[data-org-finish-later]').click();
+    await expect(page).toHaveURL(/\/login/);
+  } finally {
+    await devSignIn(page, { as: 'owner' }).catch(() => {});
+    await restoreInstall(page.request, before);
+  }
+});
+
 test('officers and directors are not sent to organization setup and cannot manage teams', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/org-setup');

@@ -28,6 +28,13 @@ type Service struct {
 	settleTried atomic.Int64
 }
 
+func (s *Service) logger() *slog.Logger {
+	if s.Log == nil {
+		return slog.Default()
+	}
+	return s.Log
+}
+
 func (s *Service) Lock() bool { return s.mu.TryLock() }
 func (s *Service) Unlock()    { s.mu.Unlock() }
 func (s *Service) Run(ctx context.Context, actor *string) error {
@@ -37,10 +44,7 @@ func (s *Service) Run(ctx context.Context, actor *string) error {
 	defer s.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	log := s.Log
-	if log == nil {
-		log = slog.Default()
-	}
+	log := s.logger()
 	now := time.Now().UTC()
 	var failures []error
 	if !s.Client.D1Connected() {

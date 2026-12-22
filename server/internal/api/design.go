@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"reflect"
 	"slices"
@@ -795,28 +794,11 @@ func (c *Ctx) designUpload() error {
 	if !slices.Contains(dc.permissions(r).UploadKinds, kind.V) {
 		return forbidden("You cannot add " + kind.V + " files to this request")
 	}
-	fhs := c.R.MultipartForm.File["file"]
-	if len(fhs) == 0 {
-		return badRequest("File required")
-	}
-	fh := fhs[0]
-	mime := strings.ToLower(strings.TrimSpace(strings.SplitN(fh.Header.Get("Content-Type"), ";", 2)[0]))
-	if err := files.ValidateUpload(mime, fh.Size); err != nil {
+	filename, mime, body, err := c.uploadedFile()
+	if err != nil {
 		return err
 	}
-	f, err := fh.Open()
-	if err != nil {
-		return badRequest("File required")
-	}
-	body, err := io.ReadAll(f)
-	f.Close()
-	if err != nil {
-		return badRequest("File required")
-	}
-	if err := files.CheckContent(mime, body); err != nil {
-		return err
-	}
-	name := strings.TrimSpace(fh.Filename)
+	name := strings.TrimSpace(filename)
 	if name == "" || utf8.RuneCountInString(name) > 255 {
 		return badRequest("File name must be 1 to 255 characters")
 	}
@@ -875,20 +857,7 @@ func (c *Ctx) designFileDownload() error {
 		return notFoundErr("Record not found")
 	}
 	// Drive files are streamed through here too: officers never need access to the drive.
-	file, err := c.S.storedFile(ctx, f.Storage, f.StorageKey)
-	if err != nil {
-		return err
-	}
-	if file == nil {
-		return notFoundErr("Record not found")
-	}
-	h := c.W.Header()
-	h.Set("Content-Type", file.MimeType)
-	h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+encodeRFC5987(f.Filename))
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Cache-Control", "private, no-store")
-	_, _ = c.W.Write(file.Body)
-	return nil
+	return c.serveStored(f.Storage, f.StorageKey, f.Filename)
 }
 
 // ─── prefill from an event (used by the Events page's "Request design") ───
