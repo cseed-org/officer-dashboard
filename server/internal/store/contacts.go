@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 )
 
@@ -46,27 +47,21 @@ type ContactOutreach struct {
 
 func (q *Queries) Contacts(ctx context.Context) ([]Contact, error) { return q.contacts(ctx, "") }
 func (q *Queries) contacts(ctx context.Context, id string) ([]Contact, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,name,org,role,type,topics,email,linkedin,notes,created_at,updated_at,has_spoken_for_us,club_support FROM contacts WHERE (?1='' OR id=?1) ORDER BY name COLLATE NOCASE,id`, id)
-	if err != nil {
-		return nil, err
-	}
 	out := []Contact{}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT id,name,org,role,type,topics,email,linkedin,notes,created_at,updated_at,has_spoken_for_us,club_support FROM contacts WHERE (?1='' OR id=?1) ORDER BY name COLLATE NOCASE,id`, id)).each(func(rows *sql.Rows) error {
 		var c Contact
 		var topics string
 		if err := rows.Scan(&c.ID, &c.Name, &c.Org, &c.Role, &c.Type, &topics, &c.Email, &c.LinkedIn, &c.Notes, &c.CreatedAt, &c.UpdatedAt, &c.HasSpokenForUs, &c.ClubSupport); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		if err := json.Unmarshal([]byte(topics), &c.Topics); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		c.Events = []ContactEvent{}
 		c.Outreach = []ContactOutreach{}
 		out = append(out, c)
-	}
-	if err := closeRows(rows); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	// Load relations in two queries rather than issuing queries per contact.
@@ -74,40 +69,30 @@ func (q *Queries) contacts(ctx context.Context, id string) ([]Contact, error) {
 	for i := range out {
 		byID[out[i].ID] = &out[i]
 	}
-	rows, err = q.q.QueryContext(ctx, `SELECT ce.contact_id,e.id,e.name,coalesce(e.starts_at,''),e.tentative_from,e.tentative_to FROM contact_events ce JOIN events e ON e.id=ce.event_id WHERE (?1='' OR ce.contact_id=?1) ORDER BY e.starts_at_ms DESC,e.id`, id)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT ce.contact_id,e.id,e.name,coalesce(e.starts_at,''),e.tentative_from,e.tentative_to FROM contact_events ce JOIN events e ON e.id=ce.event_id WHERE (?1='' OR ce.contact_id=?1) ORDER BY e.starts_at_ms DESC,e.id`, id)).each(func(rows *sql.Rows) error {
 		var contactID string
 		var e ContactEvent
 		if err := rows.Scan(&contactID, &e.ID, &e.Name, &e.StartsAt, &e.TentativeFrom, &e.TentativeTo); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		if c := byID[contactID]; c != nil {
 			c.Events = append(c.Events, e)
 		}
-	}
-	if err := closeRows(rows); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	rows, err = q.q.QueryContext(ctx, `SELECT o.contact_id,o.id,o.officer_id,u.name,o.date,o.channel,o.outcome,o.note,o.created_at FROM contact_outreach o JOIN users u ON u.id=o.officer_id WHERE (?1='' OR o.contact_id=?1) ORDER BY o.date DESC,o.created_at DESC,o.id DESC`, id)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
+	if err := iter(q.q.QueryContext(ctx, `SELECT o.contact_id,o.id,o.officer_id,u.name,o.date,o.channel,o.outcome,o.note,o.created_at FROM contact_outreach o JOIN users u ON u.id=o.officer_id WHERE (?1='' OR o.contact_id=?1) ORDER BY o.date DESC,o.created_at DESC,o.id DESC`, id)).each(func(rows *sql.Rows) error {
 		var contactID string
 		var o ContactOutreach
 		if err := rows.Scan(&contactID, &o.ID, &o.OfficerID, &o.OfficerName, &o.Date, &o.Channel, &o.Outcome, &o.Note, &o.CreatedAt); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		if c := byID[contactID]; c != nil {
 			c.Outreach = append(c.Outreach, o)
 		}
-	}
-	if err := closeRows(rows); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	for i := range out {
