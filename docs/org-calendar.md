@@ -70,6 +70,9 @@ without that day (for example the 31st) are skipped. Occurrences keep their loca
 DST in the meeting timezone (America/Los_Angeles). Other parts return 400. The rule is pushed
 to Google unchanged. Pulled Google daily/weekly/monthly/yearly rules (including WKST),
 exclusions, added dates (`RDATE`) and instance overrides are retained and expanded locally.
+Added and removed dates (`EXDATE`) stay when the dashboard changes how a series repeats. When it
+moves the series, they move with the regular dates, in local time. `rrule:null` makes a single
+event and drops them.
 An event can also repeat by added dates alone: `rrule` is then null, `seriesStartsAt` is set.
 Nobody is invited because of an added date: once the last regular date is over, a roster change
 sends nothing, and an officer adds a new team member by hand.

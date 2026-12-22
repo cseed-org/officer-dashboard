@@ -508,17 +508,13 @@ func (c *Ctx) orgEventWrite() error {
 			return q.SetOrgEventDone(ctx, *e)
 		}
 		before := orgSnapshot(*e)
-		oldRule := ""
-		if e.RRule != nil {
-			oldRule = *e.RRule
-		}
 		if err := json.Unmarshal(raw, e); err != nil {
 			return badRequest("Invalid field type")
 		}
 		if e.Kind != "deadline" {
 			e.Done = false
 		}
-		if fields["rrule"] != nil {
+		if fields["rrule"] != nil && e.RRule == nil {
 			e.Recurrence = nil
 		}
 		if fields["startsAt"] != nil && fields["allDay"] == nil && e.StartsAt != nil {
@@ -527,6 +523,7 @@ func (c *Ctx) orgEventWrite() error {
 		if !create && !moveSeries && orgRepeats(before) && orgRepeats(*e) && (fields["startsAt"] != nil || fields["endsAt"] != nil) {
 			keepSeriesDate(e, before, fields["startsAt"] == nil)
 		}
+		orgKeepDates(e, before, fields["rrule"] != nil)
 		// Meetings people make invite their guests by default (#188). Service tokens and
 		// MCP agents (D-6) send invites only when the request sets sendInvites itself.
 		agent := c.Token != nil || c.Agent != ""
@@ -541,7 +538,7 @@ func (c *Ctx) orgEventWrite() error {
 		}
 		// A calendarKey change (Internal ⇄ External) moves the meeting in Google too
 		// (events.move, in the drain); validateOrgEvent refuses the locked calendars.
-		checkRule := create || (fields["rrule"] != nil && e.RRule != nil && *e.RRule != oldRule)
+		checkRule := create || (fields["rrule"] != nil && e.RRule != nil && (before.RRule == nil || *e.RRule != *before.RRule))
 		// A moved start must still fall on a manual rule's BYDAY; pulled rules outside the subset are kept.
 		if !checkRule && fields["startsAt"] != nil && e.RRule != nil && validateOrgRecurrence(*e.RRule, nil) == nil {
 			checkRule = true

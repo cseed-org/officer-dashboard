@@ -103,6 +103,79 @@ func TestOrgCalendarAddedDatesChangedInGoogle(t *testing.T) {
 	}
 }
 
+// An edit of a series here keeps the dates added and removed in Google, there too, and moves them
+// with the series. It is one call that mails the same guests as any change of the time or repeat.
+func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
+	const weekly = "RRULE:FREQ=WEEKLY"
+	utc, ny, gone := "RDATE:20261006T170000Z", "RDATE;TZID=America/New_York:20261201T130000", "EXDATE;TZID=America/Los_Angeles:20260908T100000"
+	timed := []string{utc, ny, gone} // Tuesdays at 10:00; December is after the clock change
+	allDay := []string{"RDATE;VALUE=DATE:20261101", "EXDATE;VALUE=DATE:20260908"}
+	at := func(start, end string, more ...any) map[string]any {
+		m := map[string]any{"startsAt": start, "endsAt": end}
+		for i := 0; i < len(more); i += 2 {
+			m[more[i].(string)] = more[i+1]
+		}
+		return m
+	}
+	for name, c := range map[string]struct {
+		lines []string
+		patch map[string]any
+		want  []string
+	}{
+		"repeat changed": {timed, map[string]any{"rrule": weekly + ";COUNT=5"}, []string{weekly + ";COUNT=5", utc, ny, gone}},
+		"an hour later": {timed, at("2026-09-01T18:00:00Z", "2026-09-01T19:00:00Z"),
+			[]string{weekly, "RDATE;TZID=America/Los_Angeles:20261006T110000,20261201T110000", "EXDATE;TZID=America/Los_Angeles:20260908T110000"}},
+		"an hour later, from a date in winter": {timed, at("2026-12-01T19:00:00Z", "2026-12-01T20:00:00Z"),
+			[]string{weekly, "RDATE;TZID=America/Los_Angeles:20261006T110000,20261201T110000", "EXDATE;TZID=America/Los_Angeles:20260908T110000"}},
+		"repeat and time": {timed, at("2026-09-01T18:00:00Z", "2026-09-01T19:00:00Z", "rrule", weekly+";INTERVAL=2"),
+			[]string{weekly + ";INTERVAL=2", "RDATE;TZID=America/Los_Angeles:20261006T110000,20261201T110000", "EXDATE;TZID=America/Los_Angeles:20260908T110000"}},
+		"to another weekday": {timed, at("2026-09-02T17:00:00Z", "2026-09-02T18:00:00Z", "moveSeriesStart", true),
+			[]string{weekly, "RDATE;TZID=America/Los_Angeles:20261007T100000,20261202T100000", "EXDATE;TZID=America/Los_Angeles:20260909T100000"}},
+		"starts two weeks later": {timed, at("2026-09-15T17:00:00Z", "2026-09-15T18:00:00Z", "moveSeriesStart", true),
+			[]string{weekly, "RDATE;TZID=America/Los_Angeles:20261006T100000,20261201T100000", "EXDATE;TZID=America/Los_Angeles:20260908T100000"}},
+		"starts a week earlier": {timed, at("2026-08-25T17:00:00Z", "2026-08-25T18:00:00Z", "moveSeriesStart", true),
+			[]string{weekly, "RDATE;TZID=America/Los_Angeles:20261006T100000,20261201T100000", "EXDATE;TZID=America/Los_Angeles:20260908T100000"}},
+		"to all-day": {timed, at("2026-09-01", "2026-09-02", "allDay", true),
+			[]string{weekly, "RDATE;VALUE=DATE:20261006,20261201", "EXDATE;VALUE=DATE:20260908"}},
+		"all-day, repeat changed": {allDay, map[string]any{"rrule": weekly + ";COUNT=5"}, []string{weekly + ";COUNT=5", allDay[0], allDay[1]}},
+		"all-day, a day later": {allDay, at("2026-09-02", "2026-09-03", "moveSeriesStart", true),
+			[]string{weekly, "RDATE;VALUE=DATE:20261102", "EXDATE;VALUE=DATE:20260909"}},
+		"no longer repeats": {timed, map[string]any{"rrule": nil}, []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f := orgGoogleEnv(t)
+			body := map[string]any{"calendarKey": "internal", "title": "Weekly", "startsAt": "2026-09-01T17:00:00Z", "endsAt": "2026-09-01T18:00:00Z", "rrule": weekly,
+				"invitees": []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}}
+			if strings.Contains(c.lines[0], "VALUE=DATE") {
+				body["startsAt"], body["endsAt"], body["allDay"] = "2026-09-01", "2026-09-02", true
+			}
+			id := e.meeting(body)
+			gid := e.orgGoogleID(id)
+			f.edit("internal", gid, func(g *orgcal.Event) { g.Recurrence = append(g.Recurrence, c.lines...) })
+			e.syncOrg(6 * time.Minute)
+			was, _ := f.event("internal", gid)
+			f.clear()
+			e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, c.patch, e.officer()))
+			e.srv.WaitBackground()
+			now, _ := f.event("internal", gid)
+			if !slices.Equal(now.Recurrence, c.want) {
+				t.Errorf("Google has %v, want %v", now.Recurrence, c.want)
+			}
+			sent := f.writes("PATCH", "/calendars/internal/events/")
+			if len(sent) != 1 || sent[0].Query != "sendUpdates=all" || len(f.writes("POST", "/calendars/internal/events")) != 0 {
+				t.Error("sent", sent)
+			}
+			if orgEmailSet(now.Attendees) != orgEmailSet(was.Attendees) {
+				t.Error("guests", now.Attendees, "were", was.Attendees)
+			}
+			e.syncOrg(6 * time.Minute)
+			if n := len(f.writes("PATCH", "/calendars/internal/events/")); n != 1 {
+				t.Error("sent again by the next sync:", n)
+			}
+		})
+	}
+}
+
 // addedDate makes a weekly meeting whose last regular date is over and adds a date to come in Google.
 func addedDate(e *testEnv, f *orgFake, invitees ...any) (gid string) {
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly", "startsAt": "2026-09-01T17:00:00Z", "endsAt": "2026-09-01T18:00:00Z", "rrule": "RRULE:FREQ=WEEKLY;UNTIL=20260915T235959Z", "invitees": invitees})
