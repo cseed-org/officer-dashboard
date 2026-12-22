@@ -180,9 +180,13 @@ var (
 		}
 		return nil
 	}
-	// G4: hold a pass that would empty the group, or runs on a database with no active owner or account.
+	// G4: hold a pass that would empty the group (the setup placeholder aside), or runs on a database with no active owner or account.
 	g4Empty = func(in *Input, p *Plan) *Hold {
-		if len(p.Removes) > 0 && p.RulesAfter == 0 {
+		left := p.RulesAfter
+		if in.Group.Emails()[SetupPlaceholderEmail] {
+			left--
+		}
+		if len(p.Removes) > 0 && left == 0 {
 			return &Hold{Guard: "G4", Scope: "all", Approvable: true, Reason: "This pass would leave the dashboard's Access group empty."}
 		}
 		if len(p.Adds)+len(p.Removes) > 0 && (in.ActiveOwners == 0 || in.ActiveUsers == 0) {
