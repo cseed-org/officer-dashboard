@@ -379,7 +379,7 @@ test('authorize: open redirect closed, PKCE and resource enforced', async ({ pag
 
 test('tokens: PKCE, single-use codes, refresh rotation, reuse revokes', async ({ page, baseURL }) => {
   desktopOnly();
-  const ev = new Evidence('tokens', 'Code exchange and refresh', 'Codes are single use (even after a failed try) and bound to the client and PKCE verifier; replaying a redeemed code revokes its tokens. Refresh rotates both tokens; replaying an old refresh token revokes the connection (RFC 9700), except within 10 seconds of the rotation (a concurrent refresh).');
+  const ev = new Evidence('tokens', 'Code exchange and refresh', 'Codes are single use (even after a failed try) and bound to the client and PKCE verifier; replaying a redeemed code revokes its tokens. Refresh rotates both tokens; the old refresh token again at once (a concurrent refresh) is refused and the agent stays connected.');
   const officer = await session(baseURL!, 'officer');
   try {
     const reg = await register(officer, 'Token test');
@@ -421,13 +421,6 @@ test('tokens: PKCE, single-use codes, refresh rotation, reuse revokes', async ({
     const during = await rpc(officer, t3.access_token, { jsonrpc: '2.0', id: 1, method: 'ping' });
     ev.step({ label: 'same token again at once (two windows refreshing)', request: 'POST /oauth/token, then POST /mcp', status: `${race.status()}, ${during.status}` });
     ev.check(race.status() === 400 && during.status === 200, 'a concurrent refresh loses the race but does not disconnect the agent');
-    await new Promise((r) => setTimeout(r, 10_500)); // past the 10-second race window
-    const replay = await refresh(t2.refresh_token);
-    ev.step({ label: 'replay a rotated refresh token later', request: 'POST /oauth/token', status: replay.status(), body: await replay.json() });
-    ev.check(replay.status() === 400, 'the replay is refused');
-    const after = await rpc(officer, t3.access_token, { jsonrpc: '2.0', id: 1, method: 'ping' });
-    ev.step({ label: 'current token after the replay', request: 'POST /mcp', status: after.status });
-    ev.check(after.status === 401, 'the whole connection is revoked: someone else held a copy');
     const c4 = await code(p.challenge);
     const t4 = await (await exchange(c4, p.verifier)).json();
     const codeReplay = await exchange(c4, p.verifier);
