@@ -103,8 +103,8 @@ func TestMemberUnfinishedRemovalKeepsTheirBuilders(t *testing.T) {
 }
 
 // lateUndo asks for an Undo that D1 gets only when the caller runs it.
-func (p *d1Proxy) lateUndo(e *testEnv, owner actor) string {
-	e.t.Helper()
+func lateUndo(t *testing.T, e *testEnv, p *d1Proxy, owner actor) string {
+	t.Helper()
 	late := ""
 	p.on(func(w http.ResponseWriter, b string, pass func()) bool {
 		if strings.Contains(b, "INSERT INTO People") {
@@ -113,9 +113,23 @@ func (p *d1Proxy) lateUndo(e *testEnv, owner actor) string {
 		}
 		return false
 	})
-	expectStatus(e.t.(*testing.T), "late undo", e.post("/api/members/m-priya/restore", map[string]any{}, owner), 502)
+	expectStatus(t, "late undo", e.post("/api/members/m-priya/restore", map[string]any{}, owner), 502)
 	p.on(nil)
 	return late
+}
+
+// syncBeforeUndo runs a sync, and the late Undo right after that sync read the member list.
+func syncBeforeUndo(t *testing.T, e *testEnv, p *d1Proxy, undo string) {
+	t.Helper()
+	p.on(func(w http.ResponseWriter, b string, pass func()) bool {
+		if strings.Contains(b, "FROM People WHERE person_id=?") && undo != "" {
+			p.d1.later(undo)
+			undo = ""
+		}
+		return false
+	})
+	syncMembers(t, e)
+	p.on(nil)
 }
 
 // A sync that finds them back in D1 finishes the Undo by itself.
@@ -137,18 +151,9 @@ func TestMemberSyncFinishingAnUndoLinksTheirBuilders(t *testing.T) {
 			d1.later(*late)
 			syncMembers(t, e)
 			e.wantBuilder("gone", "b-kept", nil)
-			undo := p.lateUndo(e, owner)
+			undo := lateUndo(t, e, p, owner)
 			e.clock = e.clock.Add(16 * time.Minute)
-			// D1 runs the Undo after the sync read the member list.
-			p.on(func(w http.ResponseWriter, b string, pass func()) bool {
-				if strings.Contains(b, "FROM People WHERE person_id=?") && undo != "" {
-					d1.later(undo)
-					undo = ""
-				}
-				return false
-			})
-			syncMembers(t, e)
-			p.on(nil)
+			syncBeforeUndo(t, e, p, undo)
 			if d1.person("m-priya") != 1 || e.scalar(copies) != int64(1) {
 				t.Fatal("the copy went before they were in the directory")
 			}
@@ -159,6 +164,39 @@ func TestMemberSyncFinishingAnUndoLinksTheirBuilders(t *testing.T) {
 			e.wantBuilder("settled", "b-kept", "m-priya")
 		})
 	}
+	t.Run("back before it can settle", func(t *testing.T) {
+		e := newEnv(t)
+		d1 := withD1(t, e)
+		p := proxyD1(t, e, d1)
+		owner := e.owner()
+		e.linkBuilder("b-kept", "m-priya", owner)
+		e.linkBuilder("b-cleared", "m-priya", owner)
+		late := p.dropDeletes(false)
+		expectStatus(t, "unanswered", e.post("/api/members/m-priya/remove", map[string]any{}, owner), 502)
+		p.on(nil)
+		e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
+		d1.later(*late)
+		syncMembers(t, e)
+		e.wantBuilder("gone", "b-kept", nil)
+		flag := `SELECT mismatch FROM member_status`
+		syncBeforeUndo(t, e, p, lateUndo(t, e, p, owner))
+		if got := e.scalar(flag); got != "gone" {
+			t.Fatalf("flag %v before they were in the directory", got)
+		}
+		syncMembers(t, e)
+		if got := e.scalar(flag); got != nil {
+			t.Fatalf("flag %v once they are back", got)
+		}
+		e.wantBuilder("back", "b-kept", "m-priya")
+		e.wantBuilder("back", "b-cleared", "m-priya")
+		e.linkBuilder("b-cleared", nil, owner)
+		e.clock = e.clock.Add(16 * time.Minute)
+		syncMembers(t, e)
+		if e.scalar(copies) != int64(0) {
+			t.Fatal("not settled")
+		}
+		e.wantBuilder("settled", "b-cleared", nil)
+	})
 	t.Run("unlinked since", func(t *testing.T) {
 		e, _, _, owner := undoneEarly(t)
 		e.linkBuilder("b-cleared", "m-priya", owner)
