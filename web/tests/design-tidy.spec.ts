@@ -348,7 +348,8 @@ test('"Keep yours" keeps the text the form opened with over a colleague\'s', asy
 
 test('delivered work loaded with "Load more" stays after a change', async ({ page }) => {
   await open(page, 'user-riley');
-  const id = await create(page, `Tidy history ${Date.now()}`);
+  const title = `Tidy history ${Date.now()}`;
+  const id = await create(page, title);
   const real = await (await page.request.get('/api/design-requests')).json();
   const done = (n: number) => ({ ...real.items[0], id: `done-${n}`, title: `Delivered ${n}`, stage: 'delivered', updatedAt: `2026-01-${30 - n}T00:00:00Z` });
   let reloads = 0;
@@ -368,11 +369,14 @@ test('delivered work loaded with "Load more" stays after a change', async ({ pag
     await expect(rows.filter({ hasText: 'Delivered 8' })).toHaveCount(1);
     const all = await rows.count();
     const before = reloads;
-    const row = rows.filter({ hasText: 'Tidy history' });
-    await row.getByRole('button', { name: /^Actions for / }).click();
-    await page.getByRole('menuitem', { name: 'Move to Accepted' }).click();
+    const row = rows.filter({ hasText: title });
+    // From its panel: phones have no actions menu in the list.
+    await row.getByRole('link').click();
+    await openDialog(page).getByRole('button', { name: 'Accept request' }).click();
     await expect.poll(() => reloads).toBeGreaterThan(before);
-    await expect(row).toContainText('Riley Park'); // the reload's answer is in
+    await page.keyboard.press('Escape');
+    await expect(openDialog(page)).toHaveCount(0);
+    await expect(row).toContainText('Riley'); // the reload's answer is in
     await expect(rows).toHaveCount(all);
     await expect(page.getByRole('button', { name: 'Load more delivered work' })).toHaveCount(0);
   } finally {
