@@ -176,7 +176,6 @@ export function stepView(view: 'month' | 'week', month: string, monday: string, 
 /** One displayed occurrence. Recurring meetings repeat their master id, so key by id + start. */
 export const occurrenceKey = (e: Pick<OrgCalendarEvent, 'id' | 'startsAt' | 'tentativeFrom'>) => `${e.id}~${e.startsAt ?? e.tentativeFrom ?? ''}`;
 
-export const isTentative = (e: Pick<OrgCalendarEvent, 'startsAt'>) => e.startsAt === null;
 /** Mirrors orgInvitesHeld (server/internal/api/orgcal_invites.go): draft and tentative Events invite nobody yet. */
 export const invitesHeld = (e: Pick<OrgCalendarEvent, 'sourceKind' | 'startsAt' | 'title'>) => e.sourceKind === 'event' && (e.startsAt === null || e.title.startsWith('[Draft] '));
 /** Whether POST /api/orgcal/events/{id}/rsvp accepts the viewer's answer (orgRSVP's checks). */

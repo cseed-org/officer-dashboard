@@ -2,7 +2,6 @@ import {
   addDays,
   addMonths,
   dayNumber,
-  longDay,
   monthGrid,
   monthLabel,
   monthOf,
@@ -39,7 +38,6 @@ export function MonthView({
   onOpen,
   onMonth,
   onWeek,
-  onDayClick,
 }: {
   month: string;
   entries: CalEntry[];
@@ -48,8 +46,6 @@ export function MonthView({
   onMonth?: (ym: string) => void;
   /** "+n more" jumps to that day's week. */
   onWeek: (monday: string) => void;
-  /** Clicking an empty part of a day (or its number) starts a new item on it. */
-  onDayClick?: (date: string) => void;
 }) {
   const today = pacificToday();
   const days = byDay(entries);
@@ -83,18 +79,11 @@ export function MonthView({
           const list = outside ? [] : (days.get(date) ?? []);
           return (
             <div
-              class={`cal-day${outside ? ' is-outside' : ''}${date === today ? ' is-today' : ''}${onDayClick ? ' is-create' : ''}`}
+              class={`cal-day${outside ? ' is-outside' : ''}${date === today ? ' is-today' : ''}`}
               key={date}
               data-date={date}
-              onClick={onDayClick ? (e) => { if (!(e.target as HTMLElement).closest('button')) onDayClick(date); } : undefined}
             >
-              {onDayClick && !outside ? (
-                <button type="button" class="cal-date" onClick={() => onDayClick(date)} aria-label={`New meeting on ${longDay(date)}`}>
-                  {dayNumber(date)}
-                </button>
-              ) : (
-                <span class="cal-date">{outside ? '' : dayNumber(date)}</span>
-              )}
+              <span class="cal-date">{outside ? '' : dayNumber(date)}</span>
               {list.slice(0, PER_DAY).map((e) => (
                 <button
                   type="button"
