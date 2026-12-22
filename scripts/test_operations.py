@@ -99,6 +99,8 @@ class UpdateTests(unittest.TestCase):
                 'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--verify-discord']):
             update.main()
         self.assertIn('TEST', notify.call_args.args[0])
+        for call in compose.call_args_list:
+            self.assertEqual(call.args[0][:-5], ['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env', '-f', 'compose.cloudflare.yml'])
         self.assertEqual([call.args[0][-5:] for call in compose.call_args_list], [
             ['exec', '-T', 'dashboard', '/app/dashboard', 'verify-discord'],
             ['exec', '-T', 'backup', '/app/dashboard-backup', 'verify-discord']])

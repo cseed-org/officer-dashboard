@@ -69,12 +69,16 @@ def print(*values, **options):
         pass  # a closed terminal must not turn a finished step into a failed one
 
 
+def compose_command(deploy=Path()):
+    return ['docker', 'compose', '--env-file', str(deploy / '.env'), '--env-file', str(deploy / 'prod-image.env'),
+            '-f', str(deploy / 'compose.cloudflare.yml')]
+
+
 def discord_enabled(message_id):
     # The read-only helper uses the backup service's existing shared database.
     # A stopped container, old image, timeout or unreadable DB must fail open.
     try:
-        result = subprocess.run(['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env',
-            '-f', 'compose.cloudflare.yml', 'exec', '-T', 'backup', '/app/dashboard-backup',
+        result = subprocess.run(compose_command() + ['exec', '-T', 'backup', '/app/dashboard-backup',
             'discord-setting', message_id], capture_output=True, text=True, timeout=8)
         return result.returncode != 0 or json.loads(result.stdout).get('enabled') is not False
     except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
@@ -433,7 +437,7 @@ def main():
         failed = []
         if not notify('TEST: Host updater alert delivery test.', settings, 'host.test.update'):
             failed.append('host updater')
-        compose = ['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env', '-f', 'compose.cloudflare.yml', 'exec', '-T']
+        compose = compose_command() + ['exec', '-T']
         for service, binary in [('dashboard', '/app/dashboard'), ('backup', '/app/dashboard-backup')]:
             result = subprocess.run(compose + [service, binary, 'verify-discord'], capture_output=True,
                                     text=True, errors='replace')
@@ -469,7 +473,7 @@ def main():
         if not state.exists():
             raise ValueError('initialize prod-image.env with the currently running immutable image')
         previous = dotenv(state).get('DASHBOARD_IMAGE', '')
-        if not re.fullmatch(r'[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}', previous):
+        if not PINNED.fullmatch(previous):
             raise ValueError('previous image must be pinned by digest')
         image_name = repository(previous)
         if args.image:
@@ -492,7 +496,7 @@ def main():
                 raise
             if [times.pop(key) for key in ('registry', message) if key in times]:
                 save_alert_times(alerts, times)
-        if not re.fullmatch(r'[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}', candidate):
+        if not PINNED.fullmatch(candidate):
             raise ValueError('candidate must be pinned by digest')
         # Before any early return, so that approving another image always ends the wait.
         waiting = deploy / 'update-retry.json'
@@ -507,7 +511,7 @@ def main():
             print(f'The approved image failed to update {failures} times in a row. Next try in {left / 3600:.1f} h at the earliest; '
                   'scripts/update --retry tries at once.', file=sys.stderr)
             return
-        base = ['docker', 'compose', '--env-file', str(deploy / '.env'), '--env-file', str(state), '-f', str(deploy / 'compose.cloudflare.yml')]
+        base = compose_command(deploy)
         # A stop request: SIGTERM from systemd, at the time limit of the service or when the host
         # shuts down, SIGHUP from a lost SSH connection, or Ctrl-C. It ends the running step, and
         # with it the update; the recovery follows if something was stopped. The commit and the
