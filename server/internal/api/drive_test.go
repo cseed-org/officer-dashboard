@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -464,6 +465,44 @@ func TestADisconnectedAccountsFilesAreTrashedThroughTheServiceAccountFallback(t 
 	}
 }
 
+func TestAServiceAccountsFilesAreTrashedAfterAnotherAccountIsConnected(t *testing.T) {
+	e, _, _ := driveEnv(t)
+	_, acct := newServiceAccount(t)
+	old := drivefake.New()
+	sa, err := files.NewDrive(acct, old.RootID, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.cfg.Files.(*storeSwitch).setFallback(sa)
+	priya := e.officer()
+	upload := func() (string, string) {
+		id := e.mustOK(e.post("/api/design-requests", with(designBody(), "eventId", nil), priya)).str("request", "id")
+		e.mustOK(e.post("/api/design-requests/"+id+"/files", formBody{files: []formFile{{"file", "ref.png", "image/png", "\x89PNG\r\n\x1a\nsynthetic"}}}, priya))
+		return id, old.Path("Design requests", id, "ref.png").ID
+	}
+	id, key := upload()
+	failing, failingKey := upload()
+	connectDrive(t, e) // another Drive, without the files
+	e.mustOK(e.do("DELETE", "/api/design-requests/"+id, nil, priya))
+	if f := old.Get(key); f == nil || !f.Trashed {
+		t.Errorf("file %+v not trashed through the service account", f)
+	}
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='design_request.files_orphaned'`); n != int64(0) {
+		t.Errorf("%v orphan audits", n)
+	}
+	old.Fail = func(r *http.Request) *http.Response {
+		if r.Method != "PATCH" {
+			return nil
+		}
+		return drivefake.Error(403, "insufficientFilePermissions")
+	}
+	e.mustOK(e.do("DELETE", "/api/design-requests/"+failing, nil, priya))
+	after := e.scalar(`SELECT coalesce(max(after_json),'') FROM audit_log WHERE action='design_request.files_orphaned' AND entity_id=?`, failing).(string)
+	if !strings.Contains(after, failingKey) || !strings.Contains(after, "delete failed") {
+		t.Errorf("orphan audit %q", after)
+	}
+}
+
 // newServiceAccount makes a throwaway service-account key JSON (generated per test run).
 func newServiceAccount(t *testing.T) (*rsa.PrivateKey, string) {
 	t.Helper()
@@ -475,4 +514,136 @@ func newServiceAccount(t *testing.T) (*rsa.PrivateKey, string) {
 	acct, _ := json.Marshal(map[string]string{"client_email": "synthetic@example.iam.gserviceaccount.com",
 		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))})
 	return key, string(acct)
+}
+
+func TestFilesOfAnEarlierStorageDownloadWhileItIsSetUp(t *testing.T) {
+	for _, u := range uploads {
+		t.Run(u.create, func(t *testing.T) {
+			e, fake, _ := driveEnv(t)
+			w := e.srv.cfg.Files.(*storeSwitch)
+			w.setFallback(files.Local{Root: t.TempDir()})
+			priya := e.officer()
+			id := e.mustOK(e.post(u.create, u.body, priya)).str("request", "id")
+			const png = "\x89PNG\r\n\x1a\nsynthetic"
+			url := e.mustOK(e.post(u.create+"/"+id+u.files, formBody{files: []formFile{{"file", "ref.png", "image/png", png}}}, priya)).str(u.url...)
+			connectDrive(t, e) // new files go to Drive from here on
+			calls := len(fake.Calls())
+			if r := e.get(url, priya); r.Status != 200 || string(r.Raw) != png {
+				t.Errorf("local file after connecting Drive: %d %s", r.Status, r.Raw)
+			}
+			w.setFallback(files.Unavailable{})
+			expectStatus(t, "local storage no longer set up", e.get(url, priya), 503)
+			if n := len(fake.Calls()) - calls; n != 0 {
+				t.Errorf("Drive was asked %d times for a local file", n)
+			}
+		})
+	}
+}
+
+func TestFilesOfTheServiceAccountDownloadAfterAnAccountIsConnected(t *testing.T) {
+	_, acct := newServiceAccount(t)
+	serviceAccount := func(fake *drivefake.Fake) files.Store {
+		d, err := files.NewDrive(acct, fake.RootID, fake)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	for _, u := range uploads {
+		t.Run(u.create, func(t *testing.T) {
+			e, fake, _ := driveEnv(t)
+			w := e.srv.cfg.Files.(*storeSwitch)
+			w.setFallback(serviceAccount(drivefake.New()))
+			priya := e.officer()
+			id := e.mustOK(e.post(u.create, u.body, priya)).str("request", "id")
+			const png = "\x89PNG\r\n\x1a\nsynthetic"
+			url := e.mustOK(e.post(u.create+"/"+id+u.files, formBody{files: []formFile{{"file", "ref.png", "image/png", png}}}, priya)).str(u.url...)
+			connectDrive(t, e) // another Drive, without the file
+			if r := e.get(url, priya); r.Status != 200 || string(r.Raw) != png {
+				t.Errorf("after connecting an account: %d %s", r.Status, r.Raw)
+			}
+			fake.Fail = func(r *http.Request) *http.Response {
+				if r.URL.Query().Get("alt") != "media" {
+					return nil
+				}
+				return drivefake.Error(403, "insufficientFilePermissions")
+			}
+			expectStatus(t, "an error is not a missing file", e.get(url, priya), 500)
+			fake.Fail = nil
+			w.setFallback(serviceAccount(drivefake.New()))
+			expectStatus(t, "in neither Drive", e.get(url, priya), 404)
+		})
+	}
+}
+
+func TestARefusedUploadIsRemovedFromTheStorageThatTookIt(t *testing.T) {
+	_, acct := newServiceAccount(t)
+	for _, u := range uploads {
+		for _, storage := range []string{"local disk", "service account"} {
+			t.Run(u.create+" "+storage, func(t *testing.T) {
+				fallback, stored := uploadFallback(t, acct, storage)
+				refuseUpload(t, u.create, u.files, u.body, fallback, stored)
+			})
+		}
+	}
+}
+
+// uploadFallback is local disk or a service-account Drive, and how many files it holds.
+func uploadFallback(t *testing.T, acct, storage string) (files.Store, func() int) {
+	root := t.TempDir()
+	if storage == "local disk" {
+		return files.Local{Root: root}, func() int { l, _ := os.ReadDir(root); return len(l) / 2 } // the file and its type
+	}
+	old := drivefake.New()
+	sa, err := files.NewDrive(acct, old.RootID, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sa, func() int { return old.Count("POST", "/upload/") - old.Count("PATCH", "/drive/v3/files/") }
+}
+
+// refuseUpload stores an upload in the fallback, then connects an account and refuses the upload.
+func refuseUpload(t *testing.T, create, path string, req map[string]any, fallback files.Store, stored func() int) {
+	e, fake, _ := driveEnv(t)
+	e.srv.cfg.Files.(*storeSwitch).setFallback(fallback)
+	priya := e.officer()
+	id := e.mustOK(e.post(create, req, priya)).str("request", "id")
+	connectDrive(t, e)
+	ctx := context.Background()
+	revoke := func(at any) {
+		if err := e.db.Write(ctx, func(q *store.Queries) error { return q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=?`, at) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke(1) // uploads go to the fallback
+	calls := len(fake.Calls())
+	up := make(chan reply)
+	// The writer is held until the file is stored; then the account is back and the uploader is off.
+	err := e.db.Write(ctx, func(q *store.Queries) error {
+		go func() {
+			up <- e.post(create+"/"+id+path, formBody{files: []formFile{{"file", "ref.png", "image/png", "\x89PNG\r\n\x1a\nsynthetic"}}}, priya)
+		}()
+		for i := 0; stored() < 1 && i < 500; i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if stored() < 1 {
+			t.Error("the upload never reached the fallback")
+		}
+		if err := q.Exec(ctx, `UPDATE drive_google_account SET revoked_at=NULL`); err != nil {
+			return err
+		}
+		return q.Exec(ctx, `UPDATE users SET active=0 WHERE id='user-priya'`)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "upload by an inactive officer", <-up, 403)
+	if n := stored(); n != 0 {
+		t.Errorf("%d files left", n)
+	}
+	for _, c := range fake.Calls()[calls:] {
+		if c.Method == "DELETE" || c.Method == "PATCH" {
+			t.Errorf("the account's Drive got the key: %s %s", c.Method, c.URL.Path)
+		}
+	}
 }
