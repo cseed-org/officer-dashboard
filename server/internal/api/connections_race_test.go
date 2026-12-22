@@ -69,7 +69,7 @@ func TestOfficerRefreshDuringRotationIsSealedUnderTheNewSecret(t *testing.T) {
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connOldSecret}))
 	old := calendar.NewSealer(connOldSecret)
 	if err := ce.db.Write(ctx, func(q *store.Queries) error {
-		return q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-priya", SealedRefresh: old.Seal("user-refresh"), ConnectedAt: 1})
+		return saveGoogleToken(ctx, q, store.GoogleToken{UserID: "user-priya", SealedRefresh: old.Seal("user-refresh"), ConnectedAt: 1})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestClearingTheGoogleClientDuringRefreshesDoesNotPanic(t *testing.T) {
 	saveOrgAccount(t, ce, connOldSecret)
 	old := calendar.NewSealer(connOldSecret)
 	if err := ce.db.Write(ctx, func(q *store.Queries) error {
-		return q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-priya", SealedRefresh: old.Seal("user-refresh"), ConnectedAt: 1})
+		return saveGoogleToken(ctx, q, store.GoogleToken{UserID: "user-priya", SealedRefresh: old.Seal("user-refresh"), ConnectedAt: 1})
 	}); err != nil {
 		t.Fatal(err)
 	}

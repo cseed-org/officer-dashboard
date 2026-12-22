@@ -112,11 +112,13 @@ const orgEventCols = `id,calendar_key,title,description,location,starts_at,ends_
 
 func scanOrgEvent(s interface{ Scan(...any) error }) (*OrgEvent, error) {
 	var e OrgEvent
-	var rem, rec string
-	err := s.Scan(&e.ID, &e.CalendarKey, &e.Title, &e.Description, &e.Location, &e.StartsAt, &e.EndsAt, &e.AllDay, &e.TentativeFrom, &e.TentativeTo, &e.RRule, &rem, &e.SendInvites, &e.SourceKind, &e.SourceID, &e.GoogleEventID, &e.GoogleETag, &e.CreatedBy, &e.UpdatedBy, &e.CreatedAt, &e.UpdatedAt, &e.DeletedAt, &e.Revision, &rec, &e.TimeZone, &e.GoogleCalendarKey, &e.PushedHash, &e.InviteHash, &e.Origin, &e.InboundGoogleID, &e.OrganizerEmail, &e.GuestsCanInvite, &e.Kind, &e.Done)
+	var rem, rec, status string
+	err := s.Scan(&e.ID, &e.CalendarKey, &e.Title, &e.Description, &e.Location, &e.StartsAt, &e.EndsAt, &e.AllDay, &e.TentativeFrom, &e.TentativeTo, &e.RRule, &rem, &e.SendInvites, &e.SourceKind, &e.SourceID, &e.GoogleEventID, &e.GoogleETag, &e.CreatedBy, &e.UpdatedBy, &e.CreatedAt, &e.UpdatedAt, &e.DeletedAt, &e.Revision, &rec, &e.TimeZone, &e.GoogleCalendarKey, &e.PushedHash, &e.InviteHash, &e.Origin, &e.InboundGoogleID, &e.OrganizerEmail, &e.GuestsCanInvite, &e.Kind, &e.Done, &status)
 	if err != nil {
-		return nil, notFound(err)
+		return nil, err
 	}
+	e.AttendeeStatus = map[string]string{}
+	_ = json.Unmarshal([]byte(status), &e.AttendeeStatus)
 	if e.Kind != "deadline" {
 		e.Done = false
 	}
@@ -144,59 +146,60 @@ func scanOrgEvent(s interface{ Scan(...any) error }) (*OrgEvent, error) {
 	return &e, nil
 }
 func (q *Queries) OrgEvent(ctx context.Context, id string) (*OrgEvent, error) {
-	e, err := scanOrgEvent(q.q.QueryRowContext(ctx, `SELECT `+orgEventCols+` FROM org_cal_events WHERE id=?`, id))
+	list, err := q.orgEvents(ctx, `id=?`, id)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.q.QueryContext(ctx, `SELECT kind,ref FROM org_cal_invitees WHERE event_id=? ORDER BY kind,ref`, id)
+	if len(list) == 0 {
+		return nil, ErrNotFound
+	}
+	return &list[0], nil
+}
+func (q *Queries) OrgEvents(ctx context.Context) ([]OrgEvent, error) {
+	return q.orgEvents(ctx, `deleted_at IS NULL`)
+}
+
+// OrgEventsNear is OrgEvents without the single events well outside from..to (dates). The two
+// days around them cover every time zone; series and programs are all returned.
+func (q *Queries) OrgEventsNear(ctx context.Context, from, to string) ([]OrgEvent, error) {
+	return q.orgEvents(ctx, `deleted_at IS NULL AND (rrule IS NOT NULL OR source_kind='program'
+ OR (substr(coalesce(starts_at,tentative_from),1,10)<=date(?,'+2 days') AND substr(coalesce(ends_at,tentative_to),1,10)>=date(?,'-2 days')))`, to, from)
+}
+
+func (q *Queries) orgEvents(ctx context.Context, where string, args ...any) ([]OrgEvent, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT `+orgEventCols+`,attendee_status FROM org_cal_events WHERE `+where+` ORDER BY coalesce(starts_at,tentative_from),id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out, at := []OrgEvent{}, map[string]int{}
+	for rows.Next() {
+		e, err := scanOrgEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		at[e.ID] = len(out)
+		out = append(out, *e)
+	}
+	if err = closeRows(rows); err != nil {
+		return nil, err
+	}
+	rows, err = q.q.QueryContext(ctx, `SELECT event_id,kind,ref FROM org_cal_invitees WHERE event_id IN (SELECT id FROM org_cal_events WHERE `+where+`) ORDER BY event_id,kind,ref`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var v OrgInvitee
-		if err = rows.Scan(&v.Kind, &v.Ref); err != nil {
-			return nil, err
-		}
-		e.Invitees = append(e.Invitees, v)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	var status string
-	if err = q.q.QueryRowContext(ctx, `SELECT attendee_status FROM org_cal_events WHERE id=?`, id).Scan(&status); err != nil {
-		return nil, err
-	}
-	e.AttendeeStatus = map[string]string{}
-	_ = json.Unmarshal([]byte(status), &e.AttendeeStatus)
-	return e, nil
-}
-func (q *Queries) OrgEvents(ctx context.Context) ([]OrgEvent, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id FROM org_cal_events WHERE deleted_at IS NULL ORDER BY coalesce(starts_at,tentative_from),id`)
-	if err != nil {
-		return nil, err
-	}
-	ids := []string{}
-	for rows.Next() {
 		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
+		var v OrgInvitee
+		if err = rows.Scan(&id, &v.Kind, &v.Ref); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
-	}
-	if err = closeRows(rows); err != nil {
-		return nil, err
-	}
-	out := []OrgEvent{}
-	for _, id := range ids {
-		e, err := q.OrgEvent(ctx, id)
-		if err != nil {
-			return nil, err
+		if i, ok := at[id]; ok {
+			out[i].Invitees = append(out[i].Invitees, v)
 		}
-		out = append(out, *e)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // Completion is local. Changing revision would replay a Google push already in flight.
@@ -386,7 +389,10 @@ func (q *Queries) SaveProgramTrack(ctx context.Context, t ProgramTrack) error {
 	return err
 }
 func (q *Queries) Programs(ctx context.Context) ([]Program, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id,track_id,name,weekday,start_time,duration_min,location,starts_on,ends_on,description,created_at,updated_at FROM programs ORDER BY starts_on,name`)
+	return q.programs(ctx, "")
+}
+func (q *Queries) programs(ctx context.Context, where string, args ...any) ([]Program, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT id,track_id,name,weekday,start_time,duration_min,location,starts_on,ends_on,description,created_at,updated_at FROM programs `+where+` ORDER BY starts_on,name`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -413,16 +419,14 @@ func (q *Queries) Programs(ctx context.Context) ([]Program, error) {
 	return out, nil
 }
 func (q *Queries) Program(ctx context.Context, id string) (*Program, error) {
-	all, err := q.Programs(ctx)
+	list, err := q.programs(ctx, `WHERE id=?`, id)
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range all {
-		if p.ID == id {
-			return &p, nil
-		}
+	if len(list) == 0 {
+		return nil, ErrNotFound
 	}
-	return nil, ErrNotFound
+	return &list[0], nil
 }
 func (q *Queries) SaveProgram(ctx context.Context, p Program) error {
 	_, err := q.q.ExecContext(ctx, `INSERT INTO programs VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET track_id=excluded.track_id,name=excluded.name,weekday=excluded.weekday,start_time=excluded.start_time,duration_min=excluded.duration_min,location=excluded.location,starts_on=excluded.starts_on,ends_on=excluded.ends_on,description=excluded.description,updated_at=excluded.updated_at`, p.ID, p.TrackID, p.Name, p.Weekday, p.StartTime, p.DurationMin, p.Location, p.StartsOn, p.EndsOn, p.Description, p.CreatedAt, p.UpdatedAt)

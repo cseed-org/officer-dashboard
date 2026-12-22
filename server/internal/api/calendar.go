@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"officerdashboard/internal/auth"
-	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
 )
@@ -181,43 +180,6 @@ func (c *Ctx) googleCallback() error {
 	}
 	http.Redirect(c.W, c.R, "/settings?google=retired", http.StatusFound)
 	return nil
-}
-
-// googleAccess returns a live access token for a personal grant, refreshing and
-// re-sealing it when needed. Nothing delivers with it since 0.21; it stays, with the
-// google_calendar_tokens table and the token sealing tests that read through it, until
-// the legacy tables are dropped.
-func (s *Server) googleAccess(ctx context.Context, userID string) (string, error) {
-	t, err := s.db.Read().GoogleTokenFor(ctx, userID)
-	if err != nil {
-		return "", err
-	}
-	now := s.nowMs()
-	sl, g := s.sealer(), s.google() // each read once: an owner can replace or remove them
-	if !grantBound(t.ClientID, g) {
-		return "", calendar.ErrGoogleRevoked // issued by another OAuth client: reconnect
-	}
-	if t.SealedAccess != nil && t.AccessExpires != nil && *t.AccessExpires-60_000 > now {
-		if a, err := s.openToken(ctx, sl, *t.SealedAccess); err == nil {
-			return a, nil
-		}
-	}
-	refresh, err := s.openToken(ctx, sl, t.SealedRefresh)
-	if err != nil {
-		return "", err
-	}
-	if g == nil {
-		return "", errGoogleNotConfigured
-	}
-	tok, err := g.Refresh(ctx, refresh)
-	if err != nil {
-		return "", err
-	}
-	exp := now + tok.ExpiresIn*1000
-	err = s.sealedWrite(ctx, func(sl *calendar.Sealer, q *store.Queries) error {
-		return q.UpdateGoogleAccess(ctx, userID, sl.Seal(tok.AccessToken), exp)
-	})
-	return tok.AccessToken, err
 }
 
 const (

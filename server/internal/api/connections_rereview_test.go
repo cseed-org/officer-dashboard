@@ -55,7 +55,7 @@ func TestAHostSecretChangeAfterStartStrandsNoUnreadLegacyRow(t *testing.T) {
 	sealTokens(t, ce, calendar.NewSealer(connOldSecret), nil)
 	// A row that opens under neither key is left as it is.
 	if err := ce.db.Write(ctx, func(q *store.Queries) error {
-		return q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-marcus", SealedRefresh: calendar.NewSealer("some other secret").Seal("lost"), ConnectedAt: 1})
+		return saveGoogleToken(ctx, q, store.GoogleToken{UserID: "user-marcus", SealedRefresh: calendar.NewSealer("some other secret").Seal("lost"), ConnectedAt: 1})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestAnotherSealingKeyIsDetectedAndNothingIsRewritten(t *testing.T) {
 	sealTokens(t, ce, ce.srv.sealer(), strp(connClientID))
 	// A row written after the first start under the legacy key (as by an older image).
 	if err := ce.db.Write(ctx, func(q *store.Queries) error {
-		return q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-marcus", SealedRefresh: calendar.NewSealer(connOldSecret).Seal("legacy"), ConnectedAt: 1, ClientID: strp(connClientID)})
+		return saveGoogleToken(ctx, q, store.GoogleToken{UserID: "user-marcus", SealedRefresh: calendar.NewSealer(connOldSecret).Seal("legacy"), ConnectedAt: 1, ClientID: strp(connClientID)})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestAnotherSealingKeyIsDetectedAndNothingIsRewritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := ce.db.Write(ctx, func(q *store.Queries) error {
-		return q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-marcus", SealedRefresh: calendar.NewSealer(connOldSecret).Seal("legacy"), ConnectedAt: 1, ClientID: strp(connClientID)})
+		return saveGoogleToken(ctx, q, store.GoogleToken{UserID: "user-marcus", SealedRefresh: calendar.NewSealer(connOldSecret).Seal("legacy"), ConnectedAt: 1, ClientID: strp(connClientID)})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestGrantsWithNoRecordedClientAreNotAdoptedByANewClient(t *testing.T) {
 	}
 	// A grant connected afterwards through this client needs nothing.
 	if err := ce.db.Write(ctx, func(q *store.Queries) error {
-		return q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-marcus", SealedRefresh: ce.srv.sealer().Seal("r"), ConnectedAt: 2, ClientID: strp(connClientID)})
+		return saveGoogleToken(ctx, q, store.GoogleToken{UserID: "user-marcus", SealedRefresh: ce.srv.sealer().Seal("r"), ConnectedAt: 2, ClientID: strp(connClientID)})
 	}); err != nil {
 		t.Fatal(err)
 	}
