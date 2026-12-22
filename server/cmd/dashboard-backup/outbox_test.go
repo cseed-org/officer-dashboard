@@ -652,6 +652,16 @@ func TestFailedBackupSendsOneAlert(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sink, messages := backupRig(t)
+			db, err := openDB(dbPath(), "rw")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			// The switches of the updater's own messages must not mute the tool's.
+			if _, err = db.Exec(`CREATE TABLE discord_message_settings(message_id TEXT, enabled INTEGER);
+				INSERT INTO discord_message_settings VALUES('host.update.failed', 0), ('host.update.reverted', 0)`); err != nil {
+				t.Fatal(err)
+			}
 			url := usageSink(t, sink, func() (int, string) { return tc.status, tc.body })
 			proc := exec.Command(os.Args[0], "-test.run=^TestBackupSignalHelper$")
 			proc.Env = append(os.Environ(), "BACKUP_SIGNAL_HELPER=1", "BACKUP_SIGNAL_COMMAND=backup", "BACKUP_SINK_URL="+url)
