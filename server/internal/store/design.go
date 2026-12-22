@@ -219,11 +219,3 @@ func (q *Queries) DesignTeamIDs(ctx context.Context) ([]string, error) {
 	}
 	return out, rows.Err()
 }
-
-// IsDesigner reports whether the user is active and on any team whose design switch is on.
-func (q *Queries) IsDesigner(ctx context.Context, userID string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM users u WHERE u.id = ? AND u.active = 1
- AND EXISTS(SELECT 1 FROM officer_subteams m JOIN team_permissions p ON p.subteam_id = m.subteam_id WHERE m.user_id = u.id AND p.permission = ?)`, userID, auth.HandlesDesign).Scan(&n)
-	return n > 0, err
-}

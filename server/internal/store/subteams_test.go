@@ -186,11 +186,6 @@ func TestDesignerComesFromAnySwitchedOnTeam(t *testing.T) {
 		if got := designers(); got != "u3,u2" { // ordered by name: Three, Two
 			t.Errorf("designers = %q, want u3,u2", got)
 		}
-		for user, want := range map[string]bool{"u1": false, "u2": true, "u3": true, "u4": false} {
-			if got, err := w.IsDesigner(ctx, user); err != nil || got != want {
-				t.Errorf("IsDesigner(%s) = %v %v, want %v", user, got, err, want)
-			}
-		}
 		// The former Design team is an ordinary team: renamed, switched off, and removed.
 		if team, err := w.UpdateSubteam(ctx, "t-design", SubteamPatch{Name: new("Creative")}); err != nil || team.Name != "Creative" || !team.HandlesDesign {
 			t.Errorf("rename Design: %+v %v", team, err)
@@ -202,8 +197,8 @@ func TestDesignerComesFromAnySwitchedOnTeam(t *testing.T) {
 		if err := w.SetUserSubteams(ctx, "u1", []string{"t-ops", "t-d2"}); err != nil {
 			return err
 		}
-		if got, _ := w.IsDesigner(ctx, "u1"); got {
-			t.Error("the name Design alone gave design powers")
+		if got := designers(); got != "u3,u2" {
+			t.Errorf("designers = %q, want u3,u2: the name Design alone gives no powers", got)
 		}
 		if _, err := w.UpdateSubteam(ctx, "t-events", SubteamPatch{HandlesDesign: &off}); err != nil {
 			return err
