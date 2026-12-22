@@ -878,7 +878,7 @@ func (e *Engine) createGroup(ctx context.Context, s Step) (string, error) {
 // special value `forever`"; the response has id, client_id, client_secret.)
 // The client secret goes to the sink before any other API call.
 func (e *Engine) serviceToken(ctx context.Context, s Step) (string, error) {
-	name := nameOf(e.d, s.Key)
+	name := plan.TokenName(e.d, s.Key)
 	body := map[string]any{"name": name, "duration": e.opt.ServiceTokenDuration}
 	var r struct {
 		ID           string `json:"id"`
@@ -1450,7 +1450,7 @@ func (e *Engine) rawObject(ctx context.Context, perm, path string) (map[string]j
 // after the write (a default it fills in, for example), which are reported, not failed.
 func changedKeys(before, after map[string]json.RawMessage, skip ...string) (changed, added []string) {
 	for k, v := range before {
-		if contains(skip, k) {
+		if slices.Contains(skip, k) {
 			continue
 		}
 		if w, ok := after[k]; !ok || !jsonEqual(v, w) {
@@ -1458,22 +1458,13 @@ func changedKeys(before, after map[string]json.RawMessage, skip ...string) (chan
 		}
 	}
 	for k := range after {
-		if _, ok := before[k]; !ok && !contains(skip, k) {
+		if _, ok := before[k]; !ok && !slices.Contains(skip, k) {
 			added = append(added, k)
 		}
 	}
 	sort.Strings(changed)
 	sort.Strings(added)
 	return changed, added
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func jsonEqual(a, b any) bool {

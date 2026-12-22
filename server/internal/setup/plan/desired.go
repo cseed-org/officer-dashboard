@@ -396,3 +396,13 @@ func NormalizeDestination(uri string) string {
 	}
 	return host + "/" + path
 }
+
+// TokenName is the name of the service token key, or key itself when d has none.
+func TokenName(d Desired, key string) string {
+	for _, t := range d.ServiceTokens {
+		if t.Key == key {
+			return t.Name
+		}
+	}
+	return key
+}

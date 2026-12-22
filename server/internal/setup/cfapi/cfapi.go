@@ -178,9 +178,9 @@ func (t readOnlyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return next.RoundTrip(r)
 }
 
-// envelope is the v4 response wrapper (https://developers.cloudflare.com/api/:
+// Envelope is the v4 response wrapper (https://developers.cloudflare.com/api/:
 // "success", "errors", "messages", "result", "result_info").
-type envelope struct {
+type Envelope struct {
 	Success bool `json:"success"`
 	Errors  []struct {
 		Code    int    `json:"code"`
@@ -267,7 +267,7 @@ func (c *Client) List(ctx context.Context, path string, query url.Values, each f
 	}
 }
 
-func (c *Client) get(ctx context.Context, path string, query url.Values) (*envelope, error) {
+func (c *Client) get(ctx context.Context, path string, query url.Values) (*Envelope, error) {
 	for attempt := 0; ; attempt++ {
 		env, retry, err := c.getOnce(ctx, path, query)
 		if !retry || attempt >= len(c.retries) {
@@ -296,7 +296,7 @@ func (c *Client) get(ctx context.Context, path string, query url.Values) (*envel
 
 // getOnce sends one request. retry is true for a failure worth repeating: a 5xx, a 429
 // or a transport error.
-func (c *Client) getOnce(ctx context.Context, path string, query url.Values) (env *envelope, retry bool, err error) {
+func (c *Client) getOnce(ctx context.Context, path string, query url.Values) (env *Envelope, retry bool, err error) {
 	if !strings.HasPrefix(path, "/") {
 		return nil, false, fmt.Errorf("cloudflare: path %q must start with /", path)
 	}
@@ -327,13 +327,8 @@ func (c *Client) getOnce(ctx context.Context, path string, query url.Values) (en
 	if err != nil {
 		return nil, true, fmt.Errorf("cloudflare: GET %s: reading the response failed", path)
 	}
-	env = &envelope{}
-	jsonErr := json.Unmarshal(raw, env)
-	if res.StatusCode < 200 || res.StatusCode >= 300 || jsonErr != nil || !env.Success {
-		e := &Error{Method: http.MethodGet, Path: path}
-		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			e.Status = res.StatusCode
-		}
+	env, e := ParseEnvelope(http.MethodGet, path, c.token, res.StatusCode, raw)
+	if e != nil {
 		if e.Status == http.StatusTooManyRequests {
 			hint := res.Header.Get("Retry-After")
 			if seconds, err := strconv.ParseUint(hint, 10, 64); err == nil {
@@ -342,22 +337,38 @@ func (c *Client) getOnce(ctx context.Context, path string, query url.Values) (en
 				e.retryAfterSeconds = uint64(max(0, at.Unix()-time.Now().Unix()))
 			}
 		}
-		if jsonErr == nil {
-			for _, x := range env.Errors {
-				e.Codes = append(e.Codes, x.Code)
-				e.Messages = append(e.Messages, c.scrub(x.Message))
-			}
-		} else if e.Status == 0 {
-			e.Messages = []string{"response was not valid JSON"}
-		}
 		return nil, e.Status >= 500 || e.Status == http.StatusTooManyRequests, e
 	}
 	return env, false, nil
 }
 
-func (c *Client) scrub(s string) string {
-	if c.token != "" {
-		s = strings.ReplaceAll(s, c.token, "[redacted]")
+// ParseEnvelope reads the answer to a request sent with token: its envelope, or the
+// failure it reports, with the token removed from Cloudflare's text.
+func ParseEnvelope(method, path, token string, status int, raw []byte) (*Envelope, *Error) {
+	env := &Envelope{}
+	jsonErr := json.Unmarshal(raw, env)
+	failed := status < 200 || status >= 300
+	if !failed && jsonErr == nil && env.Success {
+		return env, nil
+	}
+	e := &Error{Method: method, Path: path}
+	if failed {
+		e.Status = status
+	}
+	if jsonErr == nil {
+		for _, x := range env.Errors {
+			e.Codes = append(e.Codes, x.Code)
+			e.Messages = append(e.Messages, scrub(x.Message, token))
+		}
+	} else if e.Status == 0 {
+		e.Messages = []string{"response was not valid JSON"}
+	}
+	return nil, e
+}
+
+func scrub(s, token string) string {
+	if token != "" {
+		s = strings.ReplaceAll(s, token, "[redacted]")
 	}
 	if len(s) > 300 {
 		s = s[:300] + "…"

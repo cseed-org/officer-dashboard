@@ -75,7 +75,7 @@ func (x *discovery) read(ctx context.Context, o *plan.Observed, want func(part) 
 	for _, p := range []part{
 		{[]string{"token"}, func() (err error) { o.Token, err = x.token(ctx); return }},
 		{[]string{"zero_trust"}, func() (err error) { o.Org, err = x.org(ctx); return }},
-		{[]string{"dns", "tunnel"}, func() (err error) { o.DNS, err = x.dns(ctx); return }},
+		{[]string{"dns", "tunnel"}, func() (err error) { o.DNS, err = x.dns(ctx, x.d.Hostname, "DNS records"); return }},
 		{[]string{"tunnel"}, func() (err error) { o.Tunnel, err = x.tunnel(ctx, o.DNS); return }},
 		{[]string{"access.idp"}, func() (err error) { o.IdP, err = x.idp(ctx); return }},
 		{[]string{"access.group."}, func() error { return x.groups(ctx, o.Groups) }},
@@ -123,6 +123,17 @@ func unreadable(what string, err error) (string, error) {
 func ambiguous(resource, name string, ids []string) error {
 	sort.Strings(ids)
 	return &AmbiguousError{Resource: resource, Name: name, IDs: ids}
+}
+
+// atMostOne is the resource the matching ids name: none, the one, or an AmbiguousError.
+func atMostOne(resource, name string, ids []string) (plan.Seen, error) {
+	switch len(ids) {
+	case 0:
+		return plan.Seen{}, nil
+	case 1:
+		return plan.Seen{Found: true, ID: ids[0]}, nil
+	}
+	return plan.Seen{}, ambiguous(resource, name, ids)
 }
 
 // zone: GET /zones?name=<name>
@@ -339,7 +350,7 @@ func cnameTunnelID(dns plan.DNS) string {
 // https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/list/
 // Fields: id, name, type, content, proxied. (name and type are confirmed for CNAME in the
 // reference; content and proxied are confirmed on other record types: see PR questions.)
-func (x *discovery) dns(ctx context.Context) (plan.DNS, error) {
+func (x *discovery) dns(ctx context.Context, host, what string) (plan.DNS, error) {
 	type record struct {
 		ID      string `json:"id"`
 		Name    string `json:"name"`
@@ -347,14 +358,14 @@ func (x *discovery) dns(ctx context.Context) (plan.DNS, error) {
 		Content string `json:"content"`
 		Proxied *bool  `json:"proxied"`
 	}
-	recs, err := cfapi.ListAll[record](ctx, x.api, x.zonePath("/dns_records"), url.Values{"name.exact": {x.d.Hostname}})
+	recs, err := cfapi.ListAll[record](ctx, x.api, x.zonePath("/dns_records"), url.Values{"name.exact": {host}})
 	if err != nil {
-		why, err := unreadable("DNS records", err)
+		why, err := unreadable(what, err)
 		return plan.DNS{Unknown: why}, err
 	}
 	var out plan.DNS
 	for _, r := range recs {
-		if strings.EqualFold(strings.TrimSuffix(r.Name, "."), x.d.Hostname) {
+		if strings.EqualFold(strings.TrimSuffix(r.Name, "."), host) {
 			out.Records = append(out.Records, plan.DNSRecord{ID: r.ID, Type: r.Type, Content: r.Content, Proxied: r.Proxied})
 		}
 	}
@@ -377,13 +388,7 @@ func (x *discovery) idp(ctx context.Context) (plan.Seen, error) {
 			ids = append(ids, p.ID)
 		}
 	}
-	switch len(ids) {
-	case 0:
-		return plan.Seen{}, nil
-	case 1:
-		return plan.Seen{Found: true, ID: ids[0]}, nil
-	}
-	return plan.Seen{}, ambiguous("identity provider", x.d.IdentityProvider, ids)
+	return atMostOne("identity provider", x.d.IdentityProvider, ids)
 }
 
 // byName lists path?name=<name> and keeps exact matches (the reference does not say
@@ -408,13 +413,7 @@ func byName(ctx context.Context, api cfapi.Reader, path, resource, name string, 
 		why, err := unreadable(resource+"s", err)
 		return plan.Seen{Unknown: why}, err
 	}
-	switch len(ids) {
-	case 0:
-		return plan.Seen{}, nil
-	case 1:
-		return plan.Seen{Found: true, ID: ids[0]}, nil
-	}
-	return plan.Seen{}, ambiguous(resource, name, ids)
+	return atMostOne(resource, name, ids)
 }
 
 // groups: GET /accounts/{account_id}/access/groups?name=<name>
@@ -796,13 +795,7 @@ func (x *discovery) d1(ctx context.Context) (plan.Seen, error) {
 			ids = append(ids, d.UUID)
 		}
 	}
-	switch len(ids) {
-	case 0:
-		return plan.Seen{}, nil
-	case 1:
-		return plan.Seen{Found: true, ID: ids[0]}, nil
-	}
-	return plan.Seen{}, ambiguous("D1 database", x.d.D1Database, ids)
+	return atMostOne("D1 database", x.d.D1Database, ids)
 }
 
 // worker reads the script, its D1 binding, its secret names and its custom domain.
@@ -940,22 +933,5 @@ func (x *discovery) backupDNS(ctx context.Context, w plan.Worker, zoneName strin
 	if w.Domain.Found || w.Domain.Unknown != "" || (host != strings.ToLower(zoneName) && !strings.HasSuffix(host, "."+strings.ToLower(zoneName))) {
 		return plan.DNS{}, nil
 	}
-	type record struct {
-		ID      string `json:"id"`
-		Name    string `json:"name"`
-		Type    string `json:"type"`
-		Content string `json:"content"`
-	}
-	recs, err := cfapi.ListAll[record](ctx, x.api, x.zonePath("/dns_records"), url.Values{"name.exact": {host}})
-	if err != nil {
-		why, err := unreadable("the backup hostname's DNS records", err)
-		return plan.DNS{Unknown: why}, err
-	}
-	var out plan.DNS
-	for _, r := range recs {
-		if strings.EqualFold(strings.TrimSuffix(r.Name, "."), host) {
-			out.Records = append(out.Records, plan.DNSRecord{ID: r.ID, Type: r.Type, Content: r.Content})
-		}
-	}
-	return out, nil
+	return x.dns(ctx, host, "the backup hostname's DNS records")
 }

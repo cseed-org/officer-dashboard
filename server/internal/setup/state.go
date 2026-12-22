@@ -47,8 +47,8 @@ func writeSetupState(dir string, owner hostfiles.Owner, d plan.Desired, services
 		}
 	}
 	state[kit.StateNamePrefix] = d.NamePrefix
-	set(kit.StateServicesName, tokenName(d, plan.TokenServices))
-	set(kit.StateBackupsName, tokenName(d, plan.TokenBackups))
+	set(kit.StateServicesName, plan.TokenName(d, plan.TokenServices))
+	set(kit.StateBackupsName, plan.TokenName(d, plan.TokenBackups))
 	set(kit.StateServicesExpiry, servicesExpiry)
 	set(kit.StateBackupsExpiry, backupsExpiry)
 	set(stateSignInGroup, signInGroup)

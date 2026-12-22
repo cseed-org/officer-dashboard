@@ -144,7 +144,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 		owner = hostfiles.SystemOwner()
 	}
 	sink := newHostSecretSink(a.dir, owner, map[cfprovision.SecretName]string{
-		cfprovision.SecretServicesToken: tokenName(desired, plan.TokenServices), cfprovision.SecretBackupsToken: tokenName(desired, plan.TokenBackups)})
+		cfprovision.SecretServicesToken: plan.TokenName(desired, plan.TokenServices), cfprovision.SecretBackupsToken: plan.TokenName(desired, plan.TokenBackups)})
 	bundle := deps.Bundle
 	if bundle == nil {
 		if b, ok := sinkbundle.Embedded(); ok {
@@ -480,15 +480,6 @@ func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision
 		"    (docs/deploy/cloudflare.md step 6.1). It is zone-wide, so setup leaves it unless --allow-bot-fight-mode-off is given.\n")
 	_, _ = io.WriteString(w, b.String())
 	return left
-}
-
-func tokenName(d plan.Desired, key string) string {
-	for _, t := range d.ServiceTokens {
-		if t.Key == key {
-			return t.Name
-		}
-	}
-	return key
 }
 
 // applyNotReady is apply's exit code when every step read back ok but a line it leaves

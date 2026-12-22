@@ -221,11 +221,11 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 	}
 	tokenID := "access.service_token." + plan.TokenServices
 	if creating(tokenID) {
-		add(Step{Kind: StepServiceToken, ActionID: tokenID, Key: plan.TokenServices, Title: "create service token " + nameOf(d, plan.TokenServices)})
+		add(Step{Kind: StepServiceToken, ActionID: tokenID, Key: plan.TokenServices, Title: "create service token " + plan.TokenName(d, plan.TokenServices)})
 	}
 	backupTokenID := "access.service_token." + plan.TokenBackups
 	if creating(backupTokenID) {
-		add(Step{Kind: StepServiceToken, ActionID: backupTokenID, Key: plan.TokenBackups, Title: "create service token " + nameOf(d, plan.TokenBackups) + " for the backup service"})
+		add(Step{Kind: StepServiceToken, ActionID: backupTokenID, Key: plan.TokenBackups, Title: "create service token " + plan.TokenName(d, plan.TokenBackups) + " for the backup service"})
 	}
 
 	// 2. The Access applications, each with its reusable policy.
@@ -462,14 +462,14 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 	}
 	if kind(tokenID+".secret") == plan.Unknowable && kind(tokenID) == plan.OK && !f.ServicesSecretKept {
 		p.Covers = append(p.Covers, tokenID+".secret")
-		p.Manual = append(p.Manual, "the host has no client secret for service token "+nameOf(d, plan.TokenServices)+
+		p.Manual = append(p.Manual, "the host has no client secret for service token "+plan.TokenName(d, plan.TokenServices)+
 			" (Cloudflare shows it once, when the token is made, and it was made outside setup). If the bots and agents that call the dashboard still have it, nothing is wrong. "+
-			"If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → "+nameOf(d, plan.TokenServices)+" → Rotate; this replaces the secret, so give the new one to every bot")
+			"If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → "+plan.TokenName(d, plan.TokenServices)+" → Rotate; this replaces the secret, so give the new one to every bot")
 	}
 	if kind(backupTokenID+".secret") == plan.Unknowable && kind(backupTokenID) == plan.OK && !f.BackupsSecretKept {
 		p.Covers = append(p.Covers, backupTokenID+".secret")
-		p.Manual = append(p.Manual, "the host has no client secret for service token "+nameOf(d, plan.TokenBackups)+" in secrets/backup/access-client-secret; "+
-			"if it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → "+nameOf(d, plan.TokenBackups)+
+		p.Manual = append(p.Manual, "the host has no client secret for service token "+plan.TokenName(d, plan.TokenBackups)+" in secrets/backup/access-client-secret; "+
+			"if it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → "+plan.TokenName(d, plan.TokenBackups)+
 			" → Rotate, then write the new secret and its Client ID to secrets/backup/access-client-secret and secrets/backup/access-client-id (owner 10001, mode 0400)")
 	}
 	return p
@@ -478,15 +478,6 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 // noBundle blocks a run that would create the Worker or its tables in a build without the
 // embedded bundle.
 const noBundle = "this build of setup carries no backup Worker bundle (it was built without the embedsink tag), so it cannot create the Worker or its tables: run setup from the release image (scripts/setup)"
-
-func nameOf(d plan.Desired, tokenKey string) string {
-	for _, t := range d.ServiceTokens {
-		if t.Key == tokenKey {
-			return t.Name
-		}
-	}
-	return tokenKey
-}
 
 func firstDetail(a plan.Action) string {
 	if len(a.Detail) == 0 {
