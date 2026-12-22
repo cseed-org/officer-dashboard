@@ -263,7 +263,7 @@ func diffEvent(e *store.Event, ev hookEvent) (store.EventPatch, map[string]any, 
 		if ev.GeoAddress.FullAddress != nil && strings.TrimSpace(*ev.GeoAddress.FullAddress) != "" {
 			addr = strings.TrimSpace(*ev.GeoAddress.FullAddress)
 		}
-		addr = clip(addr, 200)
+		addr = luma.Clip(addr, 200)
 		if addr != "" && addr != deref(e.Location) {
 			p.Location = store.Opt[string]{Set: true, V: addr}
 			before["location"], after["location"] = e.Location, addr

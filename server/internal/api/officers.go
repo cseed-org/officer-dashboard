@@ -220,13 +220,19 @@ func signInAttention(ctx context.Context, q *store.Queries, users []store.User) 
 	return out, nil
 }
 
-func (c *Ctx) loadOfficer(ctx context.Context, q *store.Queries, id string, privileged bool) (*OfficerDTO, error) {
+// visibleOfficer reads an officer's account. A former officer's is only for the privileged.
+func visibleOfficer(ctx context.Context, q *store.Queries, id string, privileged bool) (*store.User, error) {
 	u, err := q.UserByID(ctx, id)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, err
-	}
-	if err != nil || !u.Active && !privileged {
+	if errors.Is(err, store.ErrNotFound) || err == nil && !u.Active && !privileged {
 		return nil, notFoundErr("Officer not found")
+	}
+	return u, err
+}
+
+func (c *Ctx) loadOfficer(ctx context.Context, q *store.Queries, id string, privileged bool) (*OfficerDTO, error) {
+	u, err := visibleOfficer(ctx, q, id, privileged)
+	if err != nil {
+		return nil, err
 	}
 	p, err := q.ProfileByUser(ctx, id)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -613,24 +619,20 @@ func (c *Ctx) profilePut() error {
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
+		cur, err := q.UserByID(ctx, u.ID)
+		if err != nil {
+			return err
+		}
 		// A director may have titled the account (Settings → Accounts) before the person ever
 		// saved a profile. Setup's first stage doesn't show the title field, so a new profile
 		// without one keeps that title instead of erasing it.
 		if before == nil && p.Title == nil {
-			cur, err := q.UserByID(ctx, u.ID)
-			if err != nil {
-				return err
-			}
 			if cur.Title != nil && strings.TrimSpace(*cur.Title) != "" {
 				p.Title = cur.Title
 			}
 		}
 		if before != nil && keepTeamText {
 			p.Team = before.Team
-		}
-		cur, err := q.UserByID(ctx, u.ID)
-		if err != nil {
-			return err
 		}
 		inv, invErr := q.InviteForUser(ctx, u.ID)
 		if invErr != nil && !errors.Is(invErr, store.ErrNotFound) {
@@ -926,17 +928,15 @@ func (c *Ctx) onboardingComplete() error {
 // submitted. Every officer can already see these rows on the Events, Design and Finance pages;
 // ex-officers stay director-only, like GET /api/officers/{id}.
 func (c *Ctx) officerActivity() error {
-	_, err := c.officer()
-	if err != nil {
+	if _, err := c.officer(); err != nil {
 		return err
 	}
-	ctx := c.Context()
+	ctx, id := c.Context(), c.R.PathValue("id")
 	q := c.S.db.Read()
-	o, err := c.loadOfficer(ctx, q, c.R.PathValue("id"), c.has(auth.EditOfficers))
-	if err != nil {
+	if _, err := visibleOfficer(ctx, q, id, c.has(auth.EditOfficers)); err != nil {
 		return err
 	}
-	s, items, err := q.PersonActivity(ctx, o.ID, c.S.now().UnixMilli(), 8)
+	s, items, err := q.PersonActivity(ctx, id, c.S.now().UnixMilli(), 8)
 	if err != nil {
 		return err
 	}

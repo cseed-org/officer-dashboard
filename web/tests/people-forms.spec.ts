@@ -700,6 +700,42 @@ test('an officer sees their own phone, and only their own', async ({ page }) => 
   await expect(page.locator('#profile [data-phone]')).toHaveCount(0);
 });
 
+test('saving a start term keeps the title another officer set meanwhile', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const riley = async () => (await (await page.request.get('/api/officers/user-riley')).json()).officer as { title: string | null; startTerm: string | null };
+  const before = await riley();
+  try {
+    await page.goto('/officers?person=user-riley');
+    await page.locator('#profile').getByRole('tab', { name: 'Manage' }).click();
+    await page.locator('#pd-term').fill('Spring 2025');
+    expect((await page.request.patch('/api/officers/user-riley', { data: { title: 'Set meanwhile' } })).ok()).toBe(true);
+    await page.locator('[data-officer-edit]').getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.locator('[data-officer-edit]')).toContainText('Saved ✓');
+    expect(await riley()).toMatchObject({ title: 'Set meanwhile', startTerm: 'Spring 2025' });
+  } finally {
+    await page.request.patch('/api/officers/user-riley', { data: { title: before.title, startTerm: before.startTerm } });
+  }
+});
+
+test('confirming a change to an officer stays open until it is known how it went', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await broken(page, '**/api/admin/users/user-riley', 'PATCH');
+  const patch = await holdRequest(page, '**/api/admin/users/user-riley', 'PATCH');
+  await page.goto('/officers?person=user-riley');
+  await page.locator('#profile').getByRole('tab', { name: 'Manage' }).click();
+  await page.locator('#profile').getByRole('button', { name: 'Deactivate officer' }).click();
+  const dialog = page.locator('#confirm');
+  await dialog.locator('[data-confirm-go]').click();
+  await expect.poll(patch.count).toBe(1);
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  for (let n = 0; n < 4; n++) await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  patch.release();
+  await expect(dialog.getByRole('alert')).toContainText('The server had a problem.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
 test('signing out forgets a contact kept as a draft', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/contacts');

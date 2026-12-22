@@ -434,7 +434,7 @@ func (c *Ctx) orgEventWrite() error {
 		}
 	}
 	var out *store.OrgEvent
-	err = c.S.db.Write(ctx, func(q *store.Queries) error {
+	err = c.officerWrite(func(q *store.Queries) error {
 		e := &store.OrgEvent{ID: id, SourceKind: "manual", Origin: "dashboard", CreatedBy: &c.User.ID, UpdatedBy: &c.User.ID, CreatedAt: c.S.nowMs(), Reminders: []store.OrgReminder{}, Invitees: []store.OrgInvitee{}}
 		if !create {
 			var err error
@@ -587,7 +587,7 @@ func (c *Ctx) orgEventDelete() error {
 		return err
 	}
 	id := c.R.PathValue("id")
-	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err := c.officerWrite(func(q *store.Queries) error {
 		if c.Token != nil {
 			if _, err := c.serviceTokenIn(q, "calendar:write"); err != nil {
 				return err

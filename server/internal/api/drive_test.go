@@ -284,7 +284,7 @@ func TestEventDesignUploadsGoUnderTheEventFolder(t *testing.T) {
 	linked := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")
 	up := e.mustOK(e.post("/api/design-requests/"+linked+"/files", formBody{fields: map[string]string{"kind": "reference"}, files: []formFile{png}}, priya))
 	ev, _ := e.db.Read().EventByID(context.Background(), "event-hack-night")
-	want := files.EventFolderName(eventStartMs(ev), ev.Name, ev.ID)
+	want := files.EventFolderName(eventStartMs(ev), e.srv.clubZone(context.Background()), ev.Name, ev.ID)
 	if fake.Path("Events", want, "Design", linked, "ref.png") == nil {
 		t.Errorf("event design file not under Events/%s/Design/%s", want, linked)
 	}

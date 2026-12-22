@@ -122,7 +122,7 @@ func (c *Ctx) orgRSVP() error {
 		return err
 	}
 	id := c.R.PathValue("id")
-	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	err = c.officerWrite(func(q *store.Queries) error {
 		e, err := q.OrgEvent(c.Context(), id)
 		if err != nil {
 			return err

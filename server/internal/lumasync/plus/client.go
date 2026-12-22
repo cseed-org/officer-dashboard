@@ -14,7 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
+
+	"officerdashboard/internal/luma"
 )
 
 // BaseURL is Luma's API.
@@ -91,7 +92,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal(raw, &e)
-		return &Error{Status: res.StatusCode, Message: trim(e.Message)}
+		return &Error{Status: res.StatusCode, Message: luma.Clip(e.Message, 200)}
 	}
 	if out == nil {
 		return nil
@@ -102,22 +103,8 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	return nil
 }
 
-// trim shortens s to at most 200 bytes without splitting a UTF-8 character.
-func trim(s string) string {
-	n := 200
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
-}
-
 // KeySelf is GET /v1/api-keys/get-self: what the key can reach.
 type KeySelf struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
 	Calendar *struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
@@ -187,24 +174,19 @@ type Count struct {
 
 // Event is the part of GET /v1/events/get the dashboard reads.
 type Event struct {
-	ID               string   `json:"id"`
-	Name             string   `json:"name"`
-	StartAt          string   `json:"start_at"`
-	EndAt            string   `json:"end_at"`
-	Timezone         string   `json:"timezone"`
-	URL              string   `json:"url"`
-	DescriptionMD    *string  `json:"description_md"`
-	MaxCapacity      *float64 `json:"max_capacity"`
-	RegistrationOpen *bool    `json:"registration_open"`
-	RequireApproval  *bool    `json:"require_approval"`
-	WaitlistStatus   string   `json:"waitlist_status"`
-	SpotsRemaining   *float64 `json:"spots_remaining"`
-	GeoAddress       *struct {
-		Address     string  `json:"address"`
-		FullAddress *string `json:"full_address"`
-	} `json:"geo_address_json"`
-	GuestCounts map[string]Count `json:"guest_counts"`
-	Hosts       []Host           `json:"hosts"`
+	ID               string           `json:"id"`
+	Name             string           `json:"name"`
+	StartAt          string           `json:"start_at"`
+	EndAt            string           `json:"end_at"`
+	URL              string           `json:"url"`
+	DescriptionMD    *string          `json:"description_md"`
+	MaxCapacity      *float64         `json:"max_capacity"`
+	RegistrationOpen *bool            `json:"registration_open"`
+	RequireApproval  *bool            `json:"require_approval"`
+	WaitlistStatus   string           `json:"waitlist_status"`
+	SpotsRemaining   *float64         `json:"spots_remaining"`
+	GuestCounts      map[string]Count `json:"guest_counts"`
+	Hosts            []Host           `json:"hosts"`
 }
 
 // Host is one of an event's hosts.
@@ -238,8 +220,7 @@ func (c *Client) Lookup(ctx context.Context, slug string) (*Entity, error) {
 type Entity struct {
 	Type  string `json:"type"`
 	Event *struct {
-		ID   string `json:"id"`
-		Slug string `json:"slug"`
+		ID string `json:"id"`
 	} `json:"event"`
 }
 
@@ -332,6 +313,9 @@ func (c *Client) UploadCover(ctx context.Context, mime string, body []byte) (str
 	}
 	res, err := client.Do(req)
 	if err != nil {
+		if at := (*url.Error)(nil); errors.As(err, &at) {
+			err = at.Err // without the address, which is signed
+		}
 		return "", fmt.Errorf("the cover upload failed: %w", err)
 	}
 	res.Body.Close()

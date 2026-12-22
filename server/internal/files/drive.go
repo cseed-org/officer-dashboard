@@ -777,7 +777,7 @@ func (d *Drive) Put(ctx context.Context, in PutInput) (Stored, error) {
 	var parent string
 	var err error
 	if in.Event != nil {
-		parent, err = EventFolder(ctx, d, in.Event.StartsAtMs, in.Event.Name, in.Event.ID)
+		parent, err = EventFolder(ctx, d, in.Event.StartsAtMs, in.Event.Zone, in.Event.Name, in.Event.ID)
 		for _, part := range in.Folder {
 			if err != nil {
 				break

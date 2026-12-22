@@ -4,7 +4,8 @@ Generic tracks are seeded with buildspace and buildher (display name buildHER). 
 can manage programs, matching Buildspace project editing. **Organization settings** adds tracks.
 
 `GET /api/program-tracks` returns `{tracks}`; POST (**Organization settings**) takes `{key,name,hue}` and
-returns `{track}`. `GET /api/programs` returns `{programs}` including exceptions. POST and
+returns `{track}`. A key is 1–64 lowercase letters, digits or dashes and a hue is blue, amber, teal, coral, violet or
+green; anything else is a 400, and a key already in use a 409. `GET /api/programs` returns `{programs}` including exceptions. POST and
 PATCH `/api/programs/:id` return `{program}` and accept:
 
 ```json
@@ -19,6 +20,8 @@ DELETE `/api/programs/:id` returns `{ok:true}` and withdraws its recurring maste
 
 POST `/api/programs/:id/exceptions` replaces one exception; DELETE on the same path with
 `?onDate=YYYY-MM-DD` restores it. Both return `{program}`. OnDate must be a scheduled session.
+A move lasts at most 24 hours with a `newLocation` of at most 500 characters, a skip drops the `new*` fields, and an
+unknown field is a 400.
 
 ```json
 {"onDate":"2026-11-24","kind":"skip"}
