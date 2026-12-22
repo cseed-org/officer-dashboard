@@ -2531,7 +2531,7 @@
     {
       "name": "set_budgets",
       "title": "Set budgets",
-      "description": "Replace all budget lines of a fiscal year. Read the budget first with get_budgets and send its version; without fundId, or other funds lose their lines. Confirm with the officer first. Requires the approve_purchases permission.",
+      "description": "Replace all budget lines of a fiscal year. Read the budget first with get_budgets, without fundId or other funds lose their lines, and send its version. Confirm with the officer first. Requires the approve_purchases permission.",
       "endpoint": "budgetsPut",
       "method": "PUT",
       "path": "/api/finance/budgets",
