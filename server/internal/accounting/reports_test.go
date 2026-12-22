@@ -295,7 +295,9 @@ func TestReversalOfOpeningBalanceIsBeginningNetAssets(t *testing.T) {
 }
 
 func TestReportCSVNeutralisesFormulasAndKeepsOrder(t *testing.T) {
-	made := CSV(map[string]any{"vendor": "=1+1", "memo": `A,"B"`})
+	named := baseData()
+	named.Accounts[0].Name, named.Accounts[1].Name = "=1+1", `A,"B"`
+	made := CSV(mustReport[*TrialBalance](t, "trial-balance", named, q))
 	if !strings.Contains(made, "'=1+1") || !strings.Contains(made, `"A,""B"""`) {
 		t.Errorf("csv %q", made)
 	}
@@ -390,7 +392,9 @@ func TestForm990TreatsOpeningReversalsAsOpening(t *testing.T) {
 
 func TestCSVNeutralizesWhitespacePrefixedFormulas(t *testing.T) {
 	for _, raw := range []string{" =1+1", " \t+SUM(A1)", "\n@evil", " \r-1"} {
-		out := CSV(map[string]any{"vendor": raw})
+		d := baseData()
+		d.Accounts[0].Name = raw
+		out := CSV(mustReport[*TrialBalance](t, "trial-balance", d, q))
 		if !strings.Contains(out, "'"+raw) {
 			t.Fatalf("formula not guarded: %q", out)
 		}

@@ -80,7 +80,7 @@ const TOOLS = {
   financeSummary: { name: 'finance_summary', title: 'Finance summary', hint: 'read', description: 'Club finance summary for a fiscal year: balances, spending by budget, pending requests.' },
   financeReport: { name: 'finance_report', title: 'Finance report', hint: 'read', description: 'A financial report by name. Officers may read budget-vs-actual and fund-balances; the others require permission to approve purchases.' },
   budgetsGet: { name: 'get_budgets', title: 'Get budgets', hint: 'read', description: 'Budget lines for a fiscal year.' },
-  budgetsPut: { name: 'set_budgets', title: 'Set budgets', hint: 'destructive', idempotent: true, description: 'Replace all budget lines of a fiscal year: start from get_budgets without fundId, or other funds lose theirs. Confirm with the officer first.' },
+  budgetsPut: { name: 'set_budgets', title: 'Set budgets', hint: 'destructive', idempotent: true, description: 'Replace all budget lines of a fiscal year. Read the budget first with get_budgets, without fundId or other funds lose their lines, and send its version. Confirm with the officer first.' },
   periods: { name: 'list_fiscal_periods', title: 'List fiscal periods', hint: 'read', description: 'Fiscal periods and whether each is closed.' },
   periodsCreate: { name: 'create_fiscal_periods', title: 'Create fiscal periods', description: "Create a fiscal year's periods." },
   periodClose: { name: 'close_fiscal_period', title: 'Close fiscal period', hint: 'destructive', description: 'Close a fiscal period so no more entries post to it. Cannot be undone here; confirm first.' },

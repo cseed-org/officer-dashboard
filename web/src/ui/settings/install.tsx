@@ -4,14 +4,13 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { needWords, type Attention } from '../../lib/advancedAttention';
+import { accessSyncState, needWords, type Attention } from '../../lib/advancedAttention';
 import { useApi } from '../../lib/api/useApi';
 import type { AccessSyncStatus, Connection, ConnectionName, ConnectionsResponse, DriveStatus, OrgGoogleStatus, SetupStatus, SetupStep } from '../../lib/contracts';
 import type { CurrentUser } from '../../lib/session';
 import { CountBadge } from '../components/CountBadge';
 import { ErrorState, errorMessage, Loading } from '../components/states';
 import { AllAgentConnections } from '../views/AgentsPanel';
-import { accessSyncState } from '../views/AccessSyncPanel';
 import { BackupScheduleForm } from '../views/BackupScheduleForm';
 import { ConnectionRow } from '../views/ConnectionsPanel';
 import { DrivePanel } from '../views/DrivePanel';

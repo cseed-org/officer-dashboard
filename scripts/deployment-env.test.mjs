@@ -108,10 +108,10 @@ test("every env key `dashboard setup host` writes is documented and templated", 
   }
 });
 
-test("the env templates keep LF in a Windows checkout", () => {
+test("the env templates and the scripts that run on the host keep LF in a Windows checkout", () => {
   const cwd = new URL("../", import.meta.url);
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim().split("\n");
-  const templates = git("ls-files", "server/deploy/*.example");
-  const wrong = git("check-attr", "eol", "--", ...templates).filter((line) => !line.endsWith(": eol: lf"));
+  const files = git("ls-files", "server/deploy/*.example", "scripts/setup", "scripts/update", "scripts/restore-from-d1");
+  const wrong = git("check-attr", "eol", "--", ...files).filter((line) => !line.endsWith(": eol: lf"));
   assert.deepEqual(wrong, []);
 });

@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"sort"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -169,20 +171,24 @@ var (
 		// This pass on its own: everything waits for someone with Approve sign-in changes.
 		if (r > 0 && (r > HoldRemovals || r*HoldQuarterDen > atLeast(managed))) || a > HoldAdditions {
 			return &Hold{Guard: "G3", Scope: "all", Approvable: true,
-				Reason: "This pass would add " + itoa(a) + " and remove " + itoa(r) + " at once, over the limit (3 removals or a quarter of the dashboard's emails, or 10 additions). It waits for someone with Approve sign-in changes."}
+				Reason: "This pass would add " + strconv.Itoa(a) + " and remove " + strconv.Itoa(r) + " at once, over the limit (3 removals or a quarter of the dashboard's emails, or 10 additions). It waits for someone with Approve sign-in changes."}
 		}
 		// Counted over the last 24 hours as well, so turning people off one at a time is held at
 		// the same point. Only those removals wait: additions and invite emails leaving go on.
 		window := r + in.RecentRemovals
 		if r > 0 && (window > HoldRemovals || window*HoldQuarterDen > atLeast(managed+in.RecentRemovals)) {
 			return &Hold{Guard: "G3", Scope: "account_removals", Approvable: true,
-				Reason: countNoun(r, "removal is", "removals are") + " waiting for approval: " + itoa(window) + " in 24 hours would pass the limit (3, or a quarter of the dashboard's emails). Someone with Approve sign-in changes can approve " + pick(r, "it", "them") + ", or " + pick(r, "it goes", "they go") + " through once earlier removals are 24 hours old."}
+				Reason: countNoun(r, "removal is", "removals are") + " waiting for approval: " + strconv.Itoa(window) + " in 24 hours would pass the limit (3, or a quarter of the dashboard's emails). Someone with Approve sign-in changes can approve " + pick(r, "it", "them") + ", or " + pick(r, "it goes", "they go") + " through once earlier removals are 24 hours old."}
 		}
 		return nil
 	}
-	// G4: hold a pass that would empty the group, or runs on a database with no active owner or account.
+	// G4: hold a pass that would empty the group (the setup placeholder aside), or runs on a database with no active owner or account.
 	g4Empty = func(in *Input, p *Plan) *Hold {
-		if len(p.Removes) > 0 && p.RulesAfter == 0 {
+		left := p.RulesAfter
+		if in.Group.Emails()[SetupPlaceholderEmail] {
+			left--
+		}
+		if len(p.Removes) > 0 && left == 0 {
 			return &Hold{Guard: "G4", Scope: "all", Approvable: true, Reason: "This pass would leave the dashboard's Access group empty."}
 		}
 		if len(p.Adds)+len(p.Removes) > 0 && (in.ActiveOwners == 0 || in.ActiveUsers == 0) {
@@ -203,7 +209,7 @@ var (
 		if p.Preview {
 			reason := "The sync hasn't started for this group yet. Review who it would add, then press Start syncing."
 			if in.State.GroupID != nil && *in.State.GroupID != in.GroupID {
-				reason += " This is a new group: starting drops " + itoa(in.QueuedRevocations) +
+				reason += " This is a new group: starting drops " + strconv.Itoa(in.QueuedRevocations) +
 					" queued session endings, and the old group keeps its emails until you remove them by hand."
 			}
 			return &Hold{Guard: "G7", Scope: "all", Approvable: true, Reason: reason}
@@ -220,7 +226,7 @@ var (
 		name := strings.ToLower(strings.TrimSpace(in.Group.Name))
 		if name == "officers" || name == "launchpad" || p.NonEmailRules > 0 {
 			return &Hold{Guard: "group", Scope: "all", Approvable: false,
-				Reason: "The configured group \"" + in.Group.Name + "\" isn't the sync's own (" + itoa(len(in.Group.Include)) + " entries, " + itoa(p.NonEmailRules) +
+				Reason: "The configured group \"" + in.Group.Name + "\" isn't the sync's own (" + strconv.Itoa(len(in.Group.Include)) + " entries, " + strconv.Itoa(p.NonEmailRules) +
 					" not plain emails). Set the group ID in dashboard.env to a new group, never Officers or Launchpad."}
 		}
 		return nil
@@ -228,7 +234,7 @@ var (
 	gLimit = func(in *Input, p *Plan) *Hold {
 		if p.RulesAfter > MaxRules && len(p.Adds) > 0 {
 			return &Hold{Guard: "limit", Scope: "all", Approvable: false,
-				Reason: "This would take the Access group past " + itoa(MaxRules) + " rules (Cloudflare's limit is 1,000). Remove rules by hand first."}
+				Reason: "This would take the Access group past " + strconv.Itoa(MaxRules) + " rules (Cloudflare's limit is 1,000). Remove rules by hand first."}
 		}
 		return nil
 	}
@@ -282,7 +288,7 @@ func Build(in *Input) *Plan {
 		}
 	}
 	managed := 0
-	for _, email := range sortedSet(present) {
+	for _, email := range sortedKeys(present) {
 		if email == SetupPlaceholderEmail {
 			continue
 		}
@@ -308,7 +314,7 @@ func Build(in *Input) *Plan {
 			p.Removes = append(p.Removes, it)
 		}
 	}
-	for _, email := range sortedMembers(in.Members) {
+	for _, email := range sortedKeys(in.Members) {
 		if present[email] {
 			continue
 		}
@@ -401,6 +407,32 @@ func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 	return add, remove, held
 }
 
+// HeldPlan is what access_sync_state.held_plan stores.
+type HeldPlan struct {
+	Plan  *Plan  `json:"plan"`
+	Holds []Hold `json:"holds"`
+}
+
+// ParseHeld reads a stored held plan: nil for none, or one it can't read.
+func ParseHeld(raw *string) *HeldPlan {
+	if raw == nil {
+		return nil
+	}
+	var h HeldPlan
+	if json.Unmarshal([]byte(*raw), &h) != nil || h.Plan == nil {
+		return nil
+	}
+	return &h
+}
+
+// HeldFingerprint reads the fingerprint of a stored held plan ("" for none).
+func HeldFingerprint(raw *string) string {
+	if h := ParseHeld(raw); h != nil {
+		return h.Plan.Fingerprint
+	}
+	return ""
+}
+
 func planFingerprint(p *Plan) string {
 	var adds, removes []string
 	for _, it := range p.Adds {
@@ -409,7 +441,13 @@ func planFingerprint(p *Plan) string {
 	for _, it := range p.Removes {
 		removes = append(removes, it.Email)
 	}
-	raw, _ := json.Marshal(map[string]any{"add": adds, "remove": removes, "group": p.GroupFingerprint, "preview": p.Preview})
+	return shortHash(map[string]any{"add": adds, "remove": removes, "group": p.GroupFingerprint, "preview": p.Preview})
+}
+
+// shortHash names a value by its JSON. Stored held plans and approvals are compared by it, so its
+// output must never change.
+func shortHash(v any) string {
+	raw, _ := json.Marshal(v)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:16])
 }
@@ -442,35 +480,10 @@ func aliasIndex(wanted map[string]Person) map[string][]string {
 	return byKey
 }
 
-func sortedKeys(m map[string]Person) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func sortedSet(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func sortedMembers(m map[string]store.AccessMember) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
+func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
 
 // countNoun writes n with the singular or plural phrase after it ("1 removal is", "2 removals are").
-func countNoun(n int, one, many string) string { return itoa(n) + " " + pick(n, one, many) }
+func countNoun(n int, one, many string) string { return strconv.Itoa(n) + " " + pick(n, one, many) }
 
 // pick returns one when n is 1, otherwise many.
 func pick(n int, one, many string) string {
@@ -478,9 +491,4 @@ func pick(n int, one, many string) string {
 		return one
 	}
 	return many
-}
-
-func itoa(n int) string {
-	b, _ := json.Marshal(n)
-	return string(b)
 }

@@ -153,32 +153,31 @@ func (q *Queries) DesignComments(ctx context.Context, requestID string) ([]Desig
 
 // DesignFile is a design_request_files row.
 type DesignFile struct {
-	ID          string
-	RequestID   string
-	Kind        string
-	Filename    string
-	MimeType    string
-	SizeBytes   int64
-	Storage     string
-	StorageKey  string
-	WebViewLink *string
-	UploadedBy  string
-	CreatedAt   int64
+	ID         string
+	RequestID  string
+	Kind       string
+	Filename   string
+	MimeType   string
+	SizeBytes  int64
+	Storage    string
+	StorageKey string
+	UploadedBy string
+	CreatedAt  int64
 }
 
-const designFileCols = `id,request_id,kind,filename,mime_type,size_bytes,storage,storage_key,web_view_link,uploaded_by,created_at`
+const designFileCols = `id,request_id,kind,filename,mime_type,size_bytes,storage,storage_key,uploaded_by,created_at`
 
 func scanDesignFile(s interface{ Scan(...any) error }) (*DesignFile, error) {
 	var f DesignFile
-	if err := s.Scan(&f.ID, &f.RequestID, &f.Kind, &f.Filename, &f.MimeType, &f.SizeBytes, &f.Storage, &f.StorageKey, &f.WebViewLink, &f.UploadedBy, &f.CreatedAt); err != nil {
+	if err := s.Scan(&f.ID, &f.RequestID, &f.Kind, &f.Filename, &f.MimeType, &f.SizeBytes, &f.Storage, &f.StorageKey, &f.UploadedBy, &f.CreatedAt); err != nil {
 		return nil, err
 	}
 	return &f, nil
 }
 
 func (q *Queries) InsertDesignFile(ctx context.Context, f DesignFile) error {
-	return q.Exec(ctx, `INSERT INTO design_request_files(`+designFileCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		f.ID, f.RequestID, f.Kind, f.Filename, f.MimeType, f.SizeBytes, f.Storage, f.StorageKey, f.WebViewLink, f.UploadedBy, f.CreatedAt)
+	return q.Exec(ctx, `INSERT INTO design_request_files(`+designFileCols+`) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		f.ID, f.RequestID, f.Kind, f.Filename, f.MimeType, f.SizeBytes, f.Storage, f.StorageKey, f.UploadedBy, f.CreatedAt)
 }
 
 func (q *Queries) DesignFiles(ctx context.Context, requestID string) ([]DesignFile, error) {

@@ -292,12 +292,11 @@ func TestCaptureConflictIsReportedToLeadershipNotOverwritten(t *testing.T) {
 		t.Fatalf("someone with an email is listed: %v", got)
 	}
 	// Only officers with Approve sign-in changes get the list, and never an agent.
-	for name, who := range map[string]actor{"officer": through(e.as("user-ava"), a.sign(captureAud, map[string]any{"sub": "s"}))} {
-		// (Marcus's school email is shared@example.org and is his sign-in email: officers see
-		// school emails in the directory, as they always have. The list itself stays hidden.)
-		if raw := string(e.mustOK(e.get("/api/officers", who)).Raw); strings.Contains(raw, "signInAttention") {
-			t.Fatalf("%s sees the sign-in attention list: %s", name, raw)
-		}
+	// (Marcus's school email is shared@example.org and is his sign-in email: officers see
+	// school emails in the directory, as they always have. The list itself stays hidden.)
+	officer := through(e.as("user-ava"), a.sign(captureAud, map[string]any{"sub": "s"}))
+	if raw := string(e.mustOK(e.get("/api/officers", officer)).Raw); strings.Contains(raw, "signInAttention") {
+		t.Fatalf("an officer sees the sign-in attention list: %s", raw)
 	}
 	// An open invite's address conflicts the same way, and names the invite.
 	e.mustOK(e.post("/api/invites", map[string]any{"name": "Kai Ito", "discordId": "100000000000000779", "subteamId": "team-events", "accessEmail": "kai@example.org"}, director))

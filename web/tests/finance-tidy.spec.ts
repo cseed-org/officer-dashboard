@@ -148,11 +148,12 @@ test('no amount is cut off in any report or budget, from a small tablet up', asy
   });
   const reports = ['budget-vs-actual', 'fund-balances', 'statement-of-activities', 'statement-of-financial-position', 'statement-of-functional-expenses', 'form-990', 'trial-balance'];
   for (times of [1, 10])
-    for (const width of [768, 820, 1024, 1440]) {
-      await page.setViewportSize({ width, height: 1000 });
-      for (const path of ['/finance?tab=budgets', ...reports.map((r) => `/finance?tab=reports&report=${r}`)]) {
-        await page.goto(path);
-        await settle(page);
+    for (const path of ['/finance?tab=budgets', ...reports.map((r) => `/finance?tab=reports&report=${r}`)]) {
+      await page.setViewportSize({ width: 768, height: 1000 });
+      await page.goto(path);
+      await settle(page);
+      for (const width of [768, 820, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 1000 });
         await expect(page.locator('#fin-panel .fin-table td.num').first()).toBeVisible();
         const cut = await page.locator('#fin-panel .fin-wrap').evaluateAll((wraps) =>
           wraps.flatMap((w) => [

@@ -27,14 +27,6 @@ type CurrentUser struct {
 	Title     *string `json:"title"`
 }
 
-type AccountOption struct {
-	ID          string  `json:"id"`
-	Code        string  `json:"code"`
-	Name        string  `json:"name"`
-	Type        string  `json:"type"`
-	Form990Line *string `json:"form990Line"`
-}
-
 type EventCounts struct {
 	Registered           int      `json:"registered"`
 	CheckedIn            int      `json:"checkedIn"`
@@ -244,10 +236,6 @@ func currentUser(u *store.User) CurrentUser {
 
 func adminUser(u *store.User) AdminUser {
 	return AdminUser{CurrentUser: currentUser(u), Email: u.Email, SchoolEmail: u.SchoolEmail, PersonalEmail: u.PersonalEmail, UsePersonalEmail: u.AccessUsePersonal, AccessEmail: u.AccessEmail, Active: u.Active, LastLoginAt: isoPtr(u.LastLoginAt), CreatedAt: isoMs(int64(u.CreatedAt))}
-}
-
-func accountOption(a accounting.Account) AccountOption {
-	return AccountOption{ID: a.ID, Code: a.Code, Name: a.Name, Type: a.Type, Form990Line: a.Form990Line}
 }
 
 func ratio(num, den int) *float64 {
