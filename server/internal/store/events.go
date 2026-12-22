@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -325,8 +324,7 @@ func (q *Queries) EventCounts(ctx context.Context, eventID string, onlyIDs ...[]
 		if len(onlyIDs[0]) == 0 {
 			return out, nil
 		}
-		raw, _ := json.Marshal(onlyIDs[0])
-		where, args = " WHERE event_id IN (SELECT value FROM json_each(?))", []any{string(raw)}
+		where, args = " WHERE event_id IN (SELECT value FROM json_each(?))", []any{jsonList(onlyIDs[0])}
 	}
 	rows, err := q.q.QueryContext(ctx, `SELECT event_id, approval_status, checked_in_at IS NOT NULL, count(*) FROM event_guests`+where+` GROUP BY event_id, approval_status, checked_in_at IS NOT NULL`, args...)
 	if err != nil {

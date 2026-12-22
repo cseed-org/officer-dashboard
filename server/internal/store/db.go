@@ -174,9 +174,8 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	sort.Strings(names)
-	shipped, _ := json.Marshal(names)
 	var unknown string
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(group_concat(name, ', '), '') FROM (SELECT name FROM schema_migrations WHERE name NOT IN (SELECT value FROM json_each(?)) ORDER BY name)`, string(shipped)).Scan(&unknown); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(group_concat(name, ', '), '') FROM (SELECT name FROM schema_migrations WHERE name NOT IN (SELECT value FROM json_each(?)) ORDER BY name)`, jsonList(names)).Scan(&unknown); err != nil {
 		return err
 	}
 	if unknown != "" { // only a warning: going back to an older version on purpose must work

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -153,37 +154,22 @@ func (q *Queries) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error
 	if f.Limit > 0 {
 		query += " LIMIT " + strconv.Itoa(f.Limit)
 	}
-	rows, err := q.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []AuditEntry
-	for rows.Next() {
-		var a AuditEntry
-		if err := rows.Scan(&a.ID, &a.ActorUserID, &a.ActorToken, &a.ActorAgent, &a.Action, &a.EntityType, &a.EntityID, &a.BeforeJSON, &a.AfterJSON, &a.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return q.auditRows(ctx, query, args...)
 }
 
 // AuditAfter lists audit rows created after a cutoff (ms), newest first. Reports use it to
 // reconstruct request statuses as of a past date from the immutable before-images.
 func (q *Queries) AuditAfter(ctx context.Context, cutoff int64) ([]AuditEntry, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT id, NULL, NULL, NULL, action, entity_type, entity_id, before_json, NULL, created_at FROM audit_log WHERE entity_type IN ('purchase_request','fulfillment_job') AND created_at > ? ORDER BY created_at DESC, rowid DESC`, cutoff)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	return q.auditRows(ctx, `SELECT id, NULL, NULL, NULL, action, entity_type, entity_id, before_json, NULL, created_at FROM audit_log WHERE entity_type IN ('purchase_request','fulfillment_job') AND created_at > ? ORDER BY created_at DESC, rowid DESC`, cutoff)
+}
+
+func (q *Queries) auditRows(ctx context.Context, query string, args ...any) ([]AuditEntry, error) {
 	var out []AuditEntry
-	for rows.Next() {
+	err := iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
 		var a AuditEntry
-		if err := rows.Scan(&a.ID, &a.ActorUserID, &a.ActorToken, &a.ActorAgent, &a.Action, &a.EntityType, &a.EntityID, &a.BeforeJSON, &a.AfterJSON, &a.CreatedAt); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&a.ID, &a.ActorUserID, &a.ActorToken, &a.ActorAgent, &a.Action, &a.EntityType, &a.EntityID, &a.BeforeJSON, &a.AfterJSON, &a.CreatedAt)
 		out = append(out, a)
-	}
-	return out, rows.Err()
+		return err
+	})
+	return out, err
 }

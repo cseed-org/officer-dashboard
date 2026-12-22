@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -41,8 +40,7 @@ func activityVisibility(p BuildspaceActivityPage) (string, []any) {
 	if len(p.Visibility) == 0 {
 		return "", nil
 	}
-	raw, _ := json.Marshal(p.Visibility)
-	return ` AND a.visibility IN (SELECT value FROM json_each(?))`, []any{string(raw)}
+	return ` AND a.visibility IN (SELECT value FROM json_each(?))`, []any{jsonList(p.Visibility)}
 }
 
 // lastActivityFromRows avoids another query when the response already contains
