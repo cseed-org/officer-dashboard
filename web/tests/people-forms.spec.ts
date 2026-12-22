@@ -224,6 +224,25 @@ test('saving a contact says so inside the form', async ({ page }) => {
   }
 });
 
+test('saving a contact keeps what another officer saved meanwhile', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const c = await makeContact(page, unique('Shared'), { org: 'Old org', role: 'Old role' });
+  try {
+    await page.goto(`/contacts?person=${c.id}`);
+    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    const edit = page.locator('#contact-edit');
+    await edit.getByLabel('Organization').fill('New org');
+    expect((await page.request.patch(`/api/contacts/${c.id}`, { data: { role: 'Their role', topics: ['Theirs'] } })).ok()).toBe(true);
+    await edit.getByRole('button', { name: 'Save contact' }).click();
+    await expect(edit.getByRole('status')).toHaveText('Contact saved.');
+    await expect(edit.getByLabel('Role')).toHaveValue('Their role');
+    const { contact } = await (await page.request.get(`/api/contacts/${c.id}`)).json();
+    expect(contact).toMatchObject({ org: 'New org', role: 'Their role', topics: ['Theirs'] });
+  } finally {
+    await removeContact(page, c.id);
+  }
+});
+
 test('an officer invite asks before a search result takes it, and waits while it is sent', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.goto('/officers');

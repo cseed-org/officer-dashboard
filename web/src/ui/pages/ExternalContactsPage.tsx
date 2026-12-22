@@ -294,17 +294,14 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       return;
     }
     setBusy(true);
-    const body = {
-      ...draft,
-      topics: draft.topics
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean),
-    };
+    const body = { ...draft, topics: draft.topics.split(",").map((t) => t.trim()).filter(Boolean) };
+    // An edit sends only what changed: another officer may have saved the rest since it was loaded.
+    const before = contact && draftOf(contact);
+    const changed = Object.fromEntries(Object.entries(body).filter(([key]) => !same(draft[key as keyof Draft], before?.[key as keyof Draft]))) as Partial<typeof body>;
     try {
       const d = adding
         ? await api("contactCreate", { body })
-        : await api("contactUpdate", { params: { id: openId! }, body });
+        : await api("contactUpdate", { params: { id: openId! }, body: changed });
       list.reload();
       if (adding) {
         setNotice("Contact added.");
