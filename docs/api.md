@@ -1342,7 +1342,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   `syncProblem` (needs reconnect, last pass failed, a calendar is missing in Google, or a
   meeting is waiting to be sent again after a failure); no email or error text.
 - Officer or calendar:write token: POST /api/orgcal/events; PATCH/DELETE /api/orgcal/events/:id.
-  Internal/External only; locked Programs/Events return 403. Responses are {event} or {ok:true}.
+  Internal/External only; locked Programs/Events return 403, except a PATCH of only `invitees`
+  and `sendInvites`. Responses are {event} or {ok:true}.
   `rrule` accepts `RRULE:FREQ=DAILY|WEEKLY|MONTHLY` with optional INTERVAL=1..52, BYDAY
   (weekly only) and one of UNTIL/COUNT=1..500; anything else is 400 (see org-calendar.md).
   `kind` is `meeting` (default) or `deadline`: a task due on one all-day date (`startsAt`

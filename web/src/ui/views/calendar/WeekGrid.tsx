@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { dayNumber, minuteRange, pacificParts, pacificToday, weekDays, weekdayShort, weekLabel } from '../../../lib/calendar';
+import { dayNumber, minuteRange, pacificParts, pacificToday, pad, weekDays, weekdayShort, weekLabel } from '../../../lib/calendar';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { zoneAbbr, zoneName } from '../../../lib/orgcal';
 import { cascade, clipSpan, daySlot, dayTime, entryDays, hueStyle, isSpan, overlapLanes, startsOn, weekOpensAt, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
@@ -7,7 +7,6 @@ import { Icon } from '../../components/Icon';
 
 /** 13 → "1 PM". */
 export const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 || h === 24 ? 'AM' : 'PM'}`;
-const pad = (n: number) => String(n).padStart(2, '0');
 export const clockParam = (min: number) => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
 
 /** The draft block a new meeting shows while its card is open: a day and [start, end) minutes. */

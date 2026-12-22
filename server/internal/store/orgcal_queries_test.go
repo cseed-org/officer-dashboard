@@ -87,7 +87,7 @@ func TestOrgEventQueriesDoNotGrowWithTheCalendar(t *testing.T) {
 	}
 }
 
-func TestProgramReadsOnlyThatProgram(t *testing.T) {
+func TestProgramReadsTakeTwoQueries(t *testing.T) {
 	x := newTDB(t)
 	ctx := context.Background()
 	rec := &recordingQ{Q: x.db}
@@ -98,9 +98,25 @@ func TestProgramReadsOnlyThatProgram(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, v := range [][2]string{{"p1", "2026-12-01"}, {"p3", "2026-12-08"}, {"p3", "2026-11-24"}} {
+		if err := q.SaveProgramException(ctx, ProgramException{ProgramID: v[0], OnDate: v[1], Kind: "skip"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	rec.statements = nil
-	if p, err := q.Program(ctx, "p3"); err != nil || p.ID != "p3" || len(rec.statements) != 2 {
+	p, err := q.Program(ctx, "p3")
+	if err != nil || p.ID != "p3" || len(p.Exceptions) != 2 || p.Exceptions[0].OnDate != "2026-11-24" || len(rec.statements) != 2 {
 		t.Error(p, err, len(rec.statements), "queries")
+	}
+	rec.statements = nil
+	all, err := q.Programs(ctx)
+	if err != nil || len(all) != 5 || len(rec.statements) != 2 {
+		t.Error(len(all), "programs", err, len(rec.statements), "queries")
+	}
+	for _, v := range all {
+		if one, err := q.Program(ctx, v.ID); err != nil || !reflect.DeepEqual(*one, v) {
+			t.Errorf("%s: listed %+v, alone %+v (%v)", v.ID, v, one, err)
+		}
 	}
 	if _, err := q.Program(ctx, "none"); !errors.Is(err, ErrNotFound) {
 		t.Error(err)

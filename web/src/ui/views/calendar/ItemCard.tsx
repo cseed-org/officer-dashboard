@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { copyText } from '../../../lib/clipboard';
 import { api } from '../../../lib/api/client';
-import { addDays, longDay, pacificParts, timeRange } from '../../../lib/calendar';
+import { addDays, isDate, longDay, pacificParts, timeRange } from '../../../lib/calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgInvitee } from '../../../lib/contracts';
 import { canRSVP, hueColor, overlayTitle, rangeText, repeatText, zoneName } from '../../../lib/orgcal';
 import { internalPath } from '../../../lib/url';
@@ -13,9 +13,7 @@ import { InviteesField, SendInvitesCheck, useInviteeNames, usePendingEmail, with
 import { usePeers, usePresence, type Presence } from '../../../lib/live';
 import { RichTextView } from '../../richtext/RichTextView';
 
-type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined; hue?: string };
-
-const isDate = (s: string | null | undefined) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+export type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined; hue?: string };
 
 /** One property row: an icon (named for screen readers) and its value. */
 function Prop({ icon, label, children }: { icon: IconName; label: string; children: ComponentChildren }) {

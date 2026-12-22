@@ -84,7 +84,7 @@ func orgPersonLabel(a store.OrgAttendee) string {
 	if a.Name != nil && strings.TrimSpace(*a.Name) != "" {
 		return *a.Name
 	}
-	if !personalGuest.Attends(a.Email) { // never show the dashboard-only key
+	if !orgAttends(a.Email) { // never show the dashboard-only key
 		return a.RealEmail
 	}
 	return a.Email
@@ -155,7 +155,7 @@ func (p orgPush) beforeSwaps(e store.OrgEvent, cals map[string]store.OrgCalendar
 			return
 		}
 		emails = append(emails, email)
-		if personalGuest.Attends(email) {
+		if orgAttends(email) {
 			p.Body.Attendees = append(p.Body.Attendees, orgcal.Attendee{Email: email})
 		}
 	}
@@ -230,7 +230,7 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 		}
 	}
 	for _, p := range people {
-		if personalGuest.Attends(p.Email) { // CSEED calendar officers get copies instead
+		if orgAttends(p.Email) { // CSEED calendar officers get copies instead
 			body.Attendees = append(body.Attendees, orgcal.Attendee{Email: p.Email, ResponseStatus: status[p.Email]})
 		}
 	}
@@ -410,7 +410,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 	for attempt := 0; ; attempt++ {
 		var cur *orgcal.Event
 		if existing != "" {
-			g, err := personalGuest.Read(ctx, client, token, calID, existing)
+			g, err := client.Get(ctx, token, calID, existing)
 			switch {
 			case err == nil:
 				cur = &g
@@ -455,7 +455,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			if change.Status != nil && !invited[address] && invited[change.OldAddress] {
 				address = change.OldAddress
 			}
-			if address != change.OldAddress && (!personalGuest.Attends(address) || !personalGuest.Attends(change.OldAddress)) {
+			if address != change.OldAddress && (!orgAttends(address) || !orgAttends(change.OldAddress)) {
 				swapped[address] = change.OldAddress // switched delivery mode: not a new guest
 			}
 			answer := status[change.OldAddress]
@@ -466,9 +466,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 				answer = *change.Status
 			}
 			if answer != "" {
-				a := orgcal.Attendee{}
-				personalGuest.Answer(&a, answer)
-				status[address] = a.ResponseStatus
+				status[address] = answer
 			}
 		}
 		want, err := s.orgGoogleEvent(ctx, e, cals, status)
@@ -488,7 +486,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		}
 		var out orgcal.Event
 		if cur != nil {
-			out, err = personalGuest.Write(ctx, client, token, calID, cur, want.Body, send)
+			out, err = client.Patch(ctx, token, calID, cur.ID, cur.ETag, want.Body, send)
 			if orgcal.IsStatus(err, 412) && attempt == 0 {
 				continue
 			}
@@ -503,7 +501,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			if err := s.db.Write(ctx, func(q *store.Queries) error { return q.SetOrgCopyUnconfirmed(ctx, e.ID, want.Body.ID, e.CalendarKey) }); err != nil {
 				return orgPushResult{}, err
 			}
-			out, err = personalGuest.Write(ctx, client, token, calID, nil, want.Body, send)
+			out, err = client.Insert(ctx, token, calID, want.Body, send)
 			if orgcal.IsStatus(err, 409) && attempt == 0 {
 				// Inserted before, its answer lost: read it and patch it like any other.
 				existing = want.Body.ID
@@ -515,7 +513,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		}
 		r := orgPushResult{Event: out, Status: orgAttendeeStatus(want.Body.Attendees), Owned: want.Owned}
 		for _, p := range want.People {
-			if v := status[p.Email]; v != "" && !personalGuest.Attends(p.Email) {
+			if v := status[p.Email]; v != "" && !orgAttends(p.Email) {
 				r.Status[p.Email] = v
 			}
 		}
@@ -567,7 +565,7 @@ func (s *Server) orgRequeueRoster(ctx context.Context, cals map[string]store.Org
 		}
 		inGoogle := []string{}
 		for email := range e.AttendeeStatus {
-			if personalGuest.Attends(email) {
+			if orgAttends(email) {
 				inGoogle = append(inGoogle, email)
 			}
 		}
