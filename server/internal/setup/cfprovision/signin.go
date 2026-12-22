@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"reflect"
 	"sort"
 	"strings"
@@ -158,8 +159,8 @@ func (e *Engine) signInShared(ctx context.Context) (string, error) {
 // signInInclude adds the sign-in group to the allow policy by read-modify-write: every
 // writable field goes back exactly as it was read, and include gains one rule at its end,
 // {"group":{"id":…}} ("GroupRule object { group }: Matches an Access group."). The policy
-// is read back and compared field by field; any other difference is saved to a restore
-// record, which stops later runs until it is dealt with.
+// is saved to a restore record first, read back and compared field by field; any other
+// difference keeps a record, which stops later runs until it is dealt with.
 func (e *Engine) signInInclude(ctx context.Context, s Step) error {
 	t, ok := e.signInTarget()
 	gid := e.o.Groups[plan.GroupSignIn].ID
@@ -200,20 +201,18 @@ func (e *Engine) signInInclude(ctx context.Context, s Step) error {
 			Cause: fmt.Sprintf("the policy changed in Cloudflare while setup was preparing its write (%s); nothing was sent. Check the change, then run setup again", strings.Join(append(changed, added...), ", "))}
 	}
 	read := func() (map[string]json.RawMessage, error) { return e.rawPolicy(ctx, t) }
-	after, err := e.modifyAndCompare(ctx, s, t.path, read, "Access: Policies Edit", t.ref, "access-policy", before, body, "include", "updated_at")
+	after, saved, err := e.modifyAndCompare(ctx, s, t.path, read, "Access: Policies Edit", t.ref, "access-policy", before, body, "include", "updated_at")
 	if err != nil {
 		return err
 	}
 	if !jsonEqual(after["include"], json.RawMessage(wantInclude)) {
-		file, ferr := e.saveRestore("access-policy", t.path, before, after, []string{"include"})
 		got := []string{"the policy's include rules are not the old ones plus the sign-in group:",
-			fmt.Sprintf("  include: was %s, now %s", orMissing(before["include"]), orMissing(after["include"]))}
-		if ferr != nil {
-			got = append(got, "the restore record could not be saved ("+ferr.Error()+"); copy the old value above")
-		} else {
-			got = append(got, "old values saved to "+file+"; setup will not run again until you have checked the policy and deleted that file")
-		}
+			fmt.Sprintf("  include: was %s, now %s", orMissing(before["include"]), orMissing(after["include"])),
+			"old values saved to " + saved + "; the next run compares them with Cloudflare and stops if anything is still wrong"}
 		return &VerifyError{Step: s.Title, ResourceID: t.pol.ID, Expected: "the include rules as they were, with the sign-in group added", Got: got}
+	}
+	if err := os.Remove(saved); err != nil {
+		return err
 	}
 	return e.verify(ctx, s, "")
 }

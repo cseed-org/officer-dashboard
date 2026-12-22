@@ -11,4 +11,8 @@ Type=oneshot
 WorkingDirectory=@INSTALL_DIR@/server/deploy
 ExecStart=/usr/bin/python3 "@INSTALL_DIR@/scripts/update"
 UMask=0077
-TimeoutStartSec=15min
+TimeoutStartSec=30min
+# At the limit, or when the host shuts down, scripts/update finishes its step and brings the
+# previous version back. Only it gets the signal: the commands it runs for that must go on.
+KillMode=mixed
+TimeoutStopSec=15min

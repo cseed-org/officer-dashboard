@@ -20,6 +20,9 @@ host, restore drills and moving machines, see
 3. The updater backs up, tests the new version, switches to it, and goes back by
    itself if the new version is unhealthy.
 
+**Host scripts from 1.2.2 or older?** Do [step 5](#5-refresh-the-scripts-on-the-host) once,
+before the next approval or manual start: their update service gives the rollback too little time.
+
 **Updating to 0.19.0?** One step has to happen *before* the update:
 [choose the backup schedule](#1-before-updating-choose-the-backup-schedule), or an install
 that backs up every hour backs up once a day afterwards. With automatic updates on, do it
@@ -157,12 +160,20 @@ host, so you know the updater can reach the image registry unattended.
 The scripts in `<install-dir>` (`scripts/setup`, `scripts/update`, the unit files and
 this documentation) are a copy of the repository, separate from the image. Refresh
 them when the [release notes](https://github.com/cseed-org/officer-dashboard/releases)
-mention the scripts or the updater, or twice a year:
+mention the scripts or the updater, or twice a year. No update may run meanwhile: the
+new script would run under the old unit file.
 
 ```sh
+timer=$(systemctl is-active officer-dashboard-update.timer)
+systemctl stop officer-dashboard-update.timer
+until systemctl show -p ActiveState --value officer-dashboard-update.service | grep -qxE 'inactive|failed'; do sleep 5; done
+systemctl is-failed officer-dashboard-update.service && journalctl -u officer-dashboard-update.service -n 20 --no-pager
 git -C <install-dir> pull
 <install-dir>/scripts/setup install-units --no-enable-updates
 ```
+
+The loop waits for an update that is still running. If the service ended `failed`, the
+journal lines say why: see [step 6](#6-when-an-update-fails) before you go on.
 
 *You should see* `exists` for both unit files when nothing changed. A `conflict` line
 means the installed unit differs from the new one; it is left alone and the line says
@@ -177,6 +188,26 @@ site is unreachable for a few seconds:
 ```sh
 cd <install-dir>/server/deploy
 docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --no-deps cloudflared
+```
+
+The service file of 1.2.2 and older gives an update 15 minutes and the rollback after that
+only the host's default stop time, usually 90 seconds. If `officer-dashboard-update.service`
+shows `conflict` and you never changed it yourself, remove it and run `install-units` again:
+
+```sh
+rm /etc/systemd/system/officer-dashboard-update.service
+<install-dir>/scripts/setup install-units --no-enable-updates
+systemctl show -p KillMode -p TimeoutStartUSec -p TimeoutStopUSec officer-dashboard-update.service
+```
+
+*You should see* `KillMode=mixed`, `TimeoutStartUSec=30min` and `TimeoutStopUSec=15min`. A
+service file you changed yourself needs these three settings too; run `systemctl daemon-reload`
+after you edit it, then the `systemctl show` line again.
+
+Last, in the same shell, start the timer again if it was running:
+
+```sh
+[ "$timer" = active ] && systemctl start officer-dashboard-update.timer
 ```
 
 Installed from a release package instead of git? See
@@ -198,7 +229,8 @@ The updater is built to leave you where you were:
   is not retried every five minutes.
 - **If the version is not to blame,** because the backup or the new backup service failed,
   it tries the same version again: at the next check, then after 1 hour, then every
-  6 hours. Discord says when the next try is.
+  6 hours. Discord says when the next try is. The same happens when the update takes longer
+  than 30 minutes or the host shuts down meanwhile.
 
 What to do:
 
@@ -209,7 +241,7 @@ What to do:
 | Discord says that `/data/.update-before.db` is of unknown origin | Nothing was stopped. Keep the file until you have copied it: [A checkpoint of unknown origin](upgrade-existing.md#a-checkpoint-of-unknown-origin) |
 | Discord says "Next try in … h at the earliest" | The backup or something else on the host keeps failing, and the old version is running. Fix the cause; the "Backup … failed" message just before it usually names it. Then wait for the next try, or start it: `python3 <install-dir>/scripts/update --retry` |
 | The journal says `Update failed: RuntimeError`, and Discord says "recovery required" or "rollback FAILED" | The update was interrupted halfway. **Do not delete any file to make it go again.** Follow [Interrupted update recovery](upgrade-existing.md#interrupted-update-recovery) |
-| The journal shows a registry or login error | Root's registry login expired: `docker login ghcr.io --username <your GitHub user>`, then step 3 again |
+| The journal or Discord says "the approved image cannot be read from the registry" | Discord says so once it has lasted about ten minutes. Usually root's registry login expired: `docker login ghcr.io --username <your GitHub user>`, then step 3 again |
 | The dashboard is down and nothing was reported | `cd <install-dir>/server/deploy`, then `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps`, then [Troubleshooting](troubleshooting.md) |
 
 ## 7. Going back to an older version on purpose
@@ -220,7 +252,8 @@ That path is the tested one.
 Going back by approving an older commit (step 2 with an older SHA, then step 3) is
 possible but **has not been tested**, and it is only safe when no database change
 was made between the two versions. Database changes only go forward: an older version
-may not understand a database a newer one has changed. If you must go back across a
+may not understand a database a newer one has changed. It starts anyway and logs a warning
+that names the changes it does not know (`unknown_migrations`). If you must go back across a
 database change, the safe route is a restore from a backup taken before the update
 ([Updates and recovery](upgrade-existing.md)), which loses what was entered since.
 

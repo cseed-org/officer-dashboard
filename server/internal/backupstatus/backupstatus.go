@@ -67,21 +67,31 @@ func Record(dataDir string, now time.Time, succeeded, recipientSet bool) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dataDir, ".backup-status-*")
+	return Publish(append(data, '\n'), filepath.Join(dataDir, File), 0o600)
+}
+
+// Publish writes data to target atomically (same-directory temp, fsync, rename).
+func Publish(data []byte, target string, mode os.FileMode) error {
+	temp, err := os.CreateTemp(filepath.Dir(target), ".publish-*")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
+	name := temp.Name()
+	defer os.Remove(name)
+	if _, err := temp.Write(data); err != nil {
+		temp.Close()
 		return err
 	}
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
+	if err := temp.Chmod(mode); err != nil {
+		temp.Close()
 		return err
 	}
-	if err := tmp.Close(); err != nil {
+	if err := temp.Sync(); err != nil {
+		temp.Close()
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(dataDir, File))
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, target)
 }

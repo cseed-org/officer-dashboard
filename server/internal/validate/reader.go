@@ -149,7 +149,7 @@ func (r *Reader) Str(key string, s S) Field[string] {
 			return f
 		}
 	}
-	if s.Trim {
+	if s.Trim || s.Format == "url" {
 		val = strings.TrimSpace(val)
 	}
 	f.V = val
@@ -346,6 +346,10 @@ func (r *Reader) Objects(key string, req bool, max int, fn func(i int, sub *Read
 	}
 	for i, it := range items {
 		sub := FromJSON(it)
+		if sub.Issues.Any() {
+			r.Issues.Add(fmt.Sprintf("%s.%d", r.key(key), i), sub.Issues.Form[0])
+			continue
+		}
 		sub.Issues = r.Issues
 		sub.prefix = fmt.Sprintf("%s%s.%d.", r.prefix, key, i)
 		fn(i, sub)

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, openSync, writeFileSync, readFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 const root=resolve(import.meta.dirname,'..');
@@ -70,7 +70,8 @@ const stopWorker=()=>{
  if(process.platform!=='win32') worker.kill('SIGTERM');
  else try { execFileSync('taskkill',['/pid',String(worker.pid),'/T','/F'],{stdio:'ignore'}); } catch {}
 };
-let started=false, isolated=false;
+let started=false, isolated=false, passed=false;
+const built=[];
 try {
  await startWorker();
  docker('run','-d','--name',registry,'-p','127.0.0.1:5003:5000','registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c');
@@ -105,6 +106,7 @@ USER dashboard
 LABEL rehearsal="${version}"
 ${version==='A'?'LABEL officerdashboard.checkpoint=""\n':''}`);
   const tag=`localhost:5003/dashboard:${version}`;
+  built.push(tag);
   docker('build','-t',tag,work);
   docker('push',tag);
   const [image]=JSON.parse(docker('image','inspect',tag));
@@ -112,6 +114,7 @@ ${version==='A'?'LABEL officerdashboard.checkpoint=""\n':''}`);
   images[version]=image.RepoDigests.find(s=>s.startsWith('localhost:5003/dashboard@'));
  }
  save('Dockerfile.driver','FROM docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c\nRUN apk add --no-cache python3\n');
+ built.push(id+'-driver');
  docker('build','-f',resolve(work,'Dockerfile.driver'),'-t',id+'-driver',work);
  save('.env','');
  save('prod-image.env','DASHBOARD_IMAGE='+images.A+'\n');
@@ -207,6 +210,7 @@ COMPOSE_PROJECT_NAME=${id}
  assert.equal(result.code,0,result.output);
  assert.equal(probe(),marker);
  console.log('rejected C is skipped on subsequent polls');
+ passed=true;
 } finally {
  stopWorker();
  if(started) {
@@ -221,4 +225,8 @@ COMPOSE_PROJECT_NAME=${id}
   docker('rm','-f',registry);
   for(const name of [id+'-app-secrets',id+'-backup-secrets']) {try {docker('volume','rm',name);} catch {}}
  }
+ if(passed && !process.exitCode) {
+  try { docker('image','rm',...built); rmSync(work,{recursive:true,force:true,maxRetries:10}); }
+  catch(error) { console.error(`Could not remove ${built.join(', ')} or ${work}: ${error.message}`); }
+ } else console.error(`Kept to find the cause: ${work}${built.length?` and the images ${built.join(', ')}`:''}`);
 }
