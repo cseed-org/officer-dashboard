@@ -300,12 +300,7 @@ class UpdateTests(unittest.TestCase):
                 return self.compose_config()
             self.assertEqual(args[2:8], ['--env-file', str(self.deploy / '.env'), '--env-file', str(self.state), '-f', str(self.deploy / 'compose.cloudflare.yml')])
             return LOOP_STARTED if args[8] == 'logs' else ''
-        cwd = Path.cwd()
-        try:
-            with patch.object(update, 'run', command), patch.object(update, 'notify'), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy)]):
-                update.main()
-        finally:
-            os.chdir(cwd)
+        self.poll(image=None, command=command)
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], 'registry.example.org/club/dashboard@sha256:' + 'b' * 64)
 
     def test_two_polls_after_failed_rollback_preserve_checkpoint(self):
@@ -341,26 +336,17 @@ class UpdateTests(unittest.TestCase):
                     if 'officerdashboard.' in args[-1] or args[:2] == ['docker', 'run']:
                         return '1'
                     return LOOP_STARTED if args[8:9] == ['logs'] else ''
-                cwd = Path.cwd()
-                try:
-                    with patch.object(update, 'run', command), patch.object(update, 'notify'), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy)]):
-                        update.main()
-                finally:
-                    os.chdir(cwd)
+                self.poll(image=None, command=command)
                 self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], repository + '@sha256:' + 'b' * 64)
 
     def test_poll_rejects_unpinned_or_missing_image_before_docker(self):
         for contents in ['DASHBOARD_IMAGE=repo:prod\n', '', 'DASHBOARD_IMAGE=\n']:
             with self.subTest(contents=contents):
                 self.state.write_text(contents)
-                cwd = Path.cwd()
-                try:
-                    with patch.object(update, 'run') as command, patch('sys.argv', ['update', '--deploy-dir', str(self.deploy)]):
-                        with self.assertRaisesRegex(ValueError, 'previous image must be pinned by digest'):
-                            update.main()
-                        command.assert_not_called()
-                finally:
-                    os.chdir(cwd)
+                command = unittest.mock.Mock()
+                with self.assertRaisesRegex(ValueError, 'previous image must be pinned by digest'):
+                    self.poll(image=None, command=command)
+                command.assert_not_called()
 
     def test_sink_outage_retries_same_image_automatically(self):
         self.failure = 'backup'
@@ -1572,15 +1558,8 @@ class UpdateTests(unittest.TestCase):
         update.ensure_managed_dir(self.compose_config())
 
     def assert_refused_before_stopping(self, reason, fix='scripts/setup host --yes'):
-        messages = []
-        with patch.object(update, 'notify', lambda message, settings, message_id=None: messages.append(message)):
-            with self.assertRaises(update.ManagedDirError) as raised:
-                with patch.object(update, 'run', self.run_command), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]):
-                    cwd = Path.cwd()
-                    try:
-                        update.main()
-                    finally:
-                        os.chdir(cwd)
+        with self.assertRaises(update.ManagedDirError) as raised:
+            self.poll()
         # Nothing was pulled, stopped or started (only the configuration was read), and the
         # running image stays pinned.
         self.assertEqual([c[0][0] for c in self.calls], ['config'], reason)
@@ -1588,7 +1567,7 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
         self.assertIn(fix, str(raised.exception))
         self.assertIn('Nothing was stopped', str(raised.exception))
-        self.assertTrue(any(fix in m for m in messages), messages)
+        self.assertTrue(any(fix in m for m in self.alerts), self.alerts)
         return str(raised.exception)
 
     def test_update_refuses_a_dangling_managed_directory_symlink(self):
