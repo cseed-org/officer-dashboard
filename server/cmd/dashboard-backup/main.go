@@ -1232,14 +1232,13 @@ func loop() error {
 }
 
 func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), clock func() time.Time, wait func(time.Duration) error, alert func(id, message string)) error { //nolint:gocognit // one loop: the schedule, retries and alerts share its state
-	var lastAlert, retryAt, lastSnapshot, lastRecovery time.Time
-	var lastSettingsAlert, lastOutboxAlert time.Time
+	var lastAlert, retryAt, lastSnapshot, lastRecovery, lastSettingsAlert, lastOutboxAlert time.Time
+	sayStarted := sync.OnceFunc(func() { fmt.Println(loopStarted) })
 	var prunedFor backupcadence.Drive
 	// unfinished is the stored snapshot whose follow-up work failed. Only that work is tried
 	// again, every hour until the next backup is due.
 	unfinished := ""
-	current := backupcadence.DefaultSettings()
-	loaded := false
+	current, loaded := backupcadence.DefaultSettings(), false
 	for {
 		settings, hasDB, err := readSettings()
 		now := clock()
@@ -1271,6 +1270,7 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 				}
 			}
 		}
+		sayStarted()
 		schedule := current.D1()
 		lastSuccess := lastRecovery
 		if hasDB {
