@@ -38,3 +38,21 @@ func TestPlusRefusesANewLumaLink(t *testing.T) {
 	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "free"}, e.owner()))
 	e.mustOK(e.do("PATCH", path, map[string]any{"lumaUrl": "https://lu.ma/another"}, e.officer()))
 }
+
+// 03-events-008: a cover saved after publishing goes to Luma Plus.
+func TestCoverAfterPublishingGoesToLuma(t *testing.T) {
+	e, mock, _ := lumaEnv(t)
+	id := plusEvent(t, e)
+	for n := 1; n <= 2; n++ { // added, then replaced
+		e.mustOK(e.do("PUT", "/api/events/"+id+"/cover", formBody{files: []formFile{{"file", "c.png", "image/png", "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 64)}}}, e.officer()))
+		e.srv.luma.Pass(context.Background())
+		e.clock = e.clock.Add(time.Minute)
+		const update = "POST /v1/events/update"
+		if got := mock.Called(update); got != n {
+			t.Fatalf("%d updates sent to Luma, want %d", got, n)
+		}
+		if url, _ := mock.Last(update)["cover_url"].(string); url == "" {
+			t.Errorf("update without the cover: %v", mock.Last(update))
+		}
+	}
+}

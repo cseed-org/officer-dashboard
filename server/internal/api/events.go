@@ -653,6 +653,9 @@ func (c *Ctx) eventCoverPut() error {
 			map[string]any{"hasCover": true, "mimeType": mime, "sizeBytes": len(body), "filename": name}); err != nil {
 			return err
 		}
+		if err := c.S.luma.Saved(ctx, w, id, nil); err != nil {
+			return err
+		}
 		updated, err := w.EventByID(ctx, id)
 		if err != nil {
 			return err
@@ -671,6 +674,7 @@ func (c *Ctx) eventCoverPut() error {
 	if err != nil {
 		return err
 	}
+	c.S.luma.Kick()
 	writeJSON(c.W, 200, map[string]any{"event": out})
 	return nil
 }
