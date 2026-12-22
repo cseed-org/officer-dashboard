@@ -1331,7 +1331,9 @@ class UpdateTests(unittest.TestCase):
             self.assertIn('previous image', self.recovery_decision('started', pin))
             self.assertIn('Do not restore', self.recovery_decision('started', pin))
         self.assertIn('Run the rollback', self.recovery_decision('candidate-started', 'previous'))
-        self.assertIn('`prod-image.env could not be written`', self.recovery_decision('candidate-started', 'previous'))
+        steps = self.recovery_steps()
+        self.assertLess(steps.index('`"restored":true`'), steps.index('it was live. Do not restore'), 'a finished restore comes first')
+        self.assertLess(steps.index('it was live. Do not restore'), steps.index('compare the databases'))
         self.assertIn('keep the candidate', self.recovery_decision('candidate-started', 'candidate'))
 
     def operator(self, *arguments):

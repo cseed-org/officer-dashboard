@@ -556,28 +556,17 @@ is verified. Never delete the marker just to make another poll proceed.
 A marker in phase `original-ready` after an alert that the previous image is running and
 the update files could not be removed needs only step 6. Check health first; stop nothing.
 
-1. **Stop.** Disable the update timer. If `phase` in the marker is `candidate-started`, look
-   before you stop anything, from `server/deploy`:
+1. **Stop.** Disable the update timer. From `server/deploy`, write down for step 3, and for
+   whoever may go on after you, whether the dashboard runs the candidate and is `healthy`, and
+   whether the updater said that `prod-image.env could not be written` (in the journal, in
+   Discord or, for an update started by hand, in its terminal):
 
    ```sh
    docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps -a --no-trunc dashboard
    journalctl -u officer-dashboard-update.service --since "$(date -r update-recovery-required.json '+%F %T')" | grep 'could not be written'
    ```
 
-   Write down for step 3, and for whoever may go on after you:
-
-   - whether the updater said that `prod-image.env could not be written`: in the journal, in
-     Discord or, for an update started by hand, in its terminal;
-   - whether the dashboard runs the candidate and is `healthy`. While it says
-     `health: starting`, wait, two minutes at most; not healthy by then counts as not healthy.
-
-   If the candidate is stopped and nobody knows whether it was healthy: if the rollback of
-   step 4 was never run for this marker, start it with the first command and `start dashboard` in
-   place of `ps -a --no-trunc dashboard`, and look again. If the rollback may have been run,
-   **do not start the candidate**: run step 4 again, which changes nothing if it had finished,
-   and record it there.
-
-   Then stop both the dashboard and backup services.
+   Then stop both the dashboard and backup services, and start neither before step 5.
    If this host still has the scripts of 1.0.0 or older, refresh them now
    ([step 5 of the update guide](updating.md#5-refresh-the-scripts-on-the-host)): the
    commands below need them. While the marker exists, no update can start.
@@ -593,8 +582,37 @@ the update files could not be removed needs only step 6. Check health first; sto
    | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
    | `phase` is `rolling-back` | The update failed and the restore may not have finished. Run the rollback in step 4, then use the previous image, even if `prod-image.env` pins the candidate |
    | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate. Its backup service may not have been started yet: step 5 does |
-   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | If Discord, the journal or the terminal says that `prod-image.env could not be written`, or step 1 showed the candidate `healthy`: it was live, and somebody may have saved changes in it. **Do not restore**, and keep the candidate, whatever its state is now: step 5 writes the pin and starts its services. Only if neither is so, the candidate may have changed the live database: Run the rollback in step 4, then use the previous image |
+   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have been live, with changes saved in it. Decide by the list below: either **do not restore** and keep the candidate, or Run the rollback in step 4 and use the previous image |
    | `phase` is `started` | The candidate never opened the live database. **Do not restore.** Use the previous image |
+
+   For `candidate-started` with the previous image pinned, take the first that holds:
+
+   - **The restore already finished:** this prints the `transaction` of the marker and
+     `"restored":true`. Run the rollback in step 4 again, which then changes nothing, and
+     record it there.
+
+     ```sh
+     docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml \
+       run --rm --no-deps --entrypoint cat backup /data/.update-before.json
+     ```
+
+   - **Step 1 found the candidate `healthy`, or the message that `prod-image.env could not be
+     written`:** it was live. Do not restore; keep the candidate, whatever its state is now.
+   - **Neither:** compare the databases with steps 1 and 2 of
+     [Markers from 1.0.0 and older](#markers-from-100-and-older). If `dashboard.db` is not
+     usable, run the rollback. If the checkpoint is not usable, do what the table there says.
+     Otherwise look for changes that people saved since the update began. If there are any, or
+     you are not sure, do not restore and keep the candidate. If there are none, run the
+     rollback. The candidate changes rows by itself when it starts. These prove nothing:
+     - `schema_migrations`, and rows of other tables that differ only by what a migration of
+       the new version does;
+     - tables named `luma_…`, `cloudflare_…`, `org_cal_…`, `access_sync_…`, `…_mirror` or
+       `calendar_…` (but `calendar_widget_settings` is what people save), and `audit_log` rows
+       whose three `actor_…` columns are all `None`;
+     - rows missing from `dashboard.db` whose `expires_at` has passed.
+
+     An `audit_log` row with an actor, or a new or changed row in `sessions` or
+     `buildspace_launchpad_sessions`, does show that people used it.
 
 4. **Restore**, only if step 3 says so. The restore discards whatever was saved in the
    candidate since it started, so first copy `/data/dashboard.db` and its `-wal` file
@@ -629,8 +647,8 @@ the update files could not be removed needs only step 6. Check health first; sto
    again.
 
 5. **Start** the chosen image's services. First make `prod-image.env` pin that image
-   (`DASHBOARD_IMAGE=<image>`; if the disk is full, free space before). Then use `up`, not
-   `start`, which would start the old container whatever the pin says:
+   (`DASHBOARD_IMAGE=<image>`; if the disk is full, free space before). Then, from
+   `server/deploy`, use `up`, not `start`, which would start the old container whatever the pin says:
 
    ```sh
    docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --no-deps dashboard backup
@@ -723,7 +741,8 @@ the database with an incomplete copy.
    PY
    ```
 
-   A checkpoint older than the marker is from an earlier update. Treat it as not usable.
+   Only for a marker without `phase`: a checkpoint older than the marker is from an earlier
+   update. Treat it as not usable.
 3. Take the first row that matches:
 
    | What you find | What to do |
