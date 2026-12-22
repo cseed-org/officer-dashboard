@@ -6,7 +6,7 @@
  * clock) or a date span (`from`/`to`, inclusive YYYY-MM-DD): all-day meetings and
  * tentative ranges. Times use the helpers in lib/calendar.ts.
  */
-import { addDays, diffDays, pacificParts } from '../../../lib/calendar';
+import { addDays, diffDays, pacificParts, timeRange, weekSlot } from '../../../lib/calendar';
 import type { Hue } from '../../../lib/colors';
 
 export interface CalEntry {
@@ -109,14 +109,31 @@ export function cascade(slots: { start: number; len: number }[]): { depth: numbe
   return out;
 }
 
-/** Every date an entry appears on, on the selected wall clock: its start day, or each day of a span. */
+/** Whether a timed entry starts on this day, rather than running on from an earlier one. */
+export const startsOn = (e: CalEntry, day: string) => !!e.startsAt && pacificParts(e.startsAt).date === day;
+
+/** Every date an entry appears on, on the selected wall clock: each day it touches. A timed end at midnight belongs to the day before. */
 export function entryDays(e: CalEntry): string[] {
-  if (e.startsAt) return [pacificParts(e.startsAt).date];
-  const from = e.from!;
-  const to = e.to ?? e.from!;
-  const days: string[] = [];
-  for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+  const from = e.startsAt ? pacificParts(e.startsAt).date : e.from!;
+  const to = !e.startsAt ? (e.to ?? from) : e.endsAt ? pacificParts(new Date(Date.parse(e.endsAt) - 1)).date : from;
+  const days = [from];
+  for (let d = addDays(from, 1); d <= to; d = addDays(d, 1)) days.push(d);
   return days;
+}
+
+/** When a timed entry is on one of its days: its own times on the first, then "All day" or "Until 2 AM". */
+export const dayTime = (e: CalEntry, day: string) =>
+  startsOn(e, day) ? timeRange(e.startsAt!, e.endsAt) : entryDays(e).at(-1) === day ? `Until ${timeRange(e.endsAt!)}` : 'All day';
+
+/**
+ * The part of a timed entry drawn on one of its days (entryDays), in 30-minute rows from
+ * `firstHour`: from midnight on a later day, to midnight when it runs on; null outside the hours.
+ */
+export function daySlot(e: CalEntry, day: string, firstHour: number, lastHour: number): { start: number; len: number } | null {
+  if (startsOn(e, day)) return weekSlot(e.startsAt!, e.endsAt, firstHour, lastHour);
+  const lo = firstHour * 60;
+  const b = Math.min(entryDays(e).at(-1) === day ? pacificParts(new Date(Date.parse(e.endsAt!) - 1)).minutes + 1 : 24 * 60, lastHour * 60);
+  return b <= lo ? null : { start: 0, len: Math.ceil((b - lo) / 30) };
 }
 
 /** Day → entries, spans first, then timed by start. Day keys in chronological order. */
@@ -143,9 +160,10 @@ export function hourRange(entries: CalEntry[]): [number, number] {
   for (const e of entries) {
     if (!e.startsAt) continue;
     const s = pacificParts(e.startsAt);
+    if (entryDays(e).length > 1) return [0, 24];
     lo = Math.min(lo, Math.floor(s.minutes / 60));
     const end = e.endsAt ? pacificParts(e.endsAt) : null;
-    const endMin = end && end.date === s.date ? end.minutes : s.minutes + 60;
+    const endMin = !end ? s.minutes + 60 : end.date === s.date ? end.minutes : 24 * 60;
     hi = Math.max(hi, Math.min(24, Math.ceil(endMin / 60)));
   }
   return [lo, hi];

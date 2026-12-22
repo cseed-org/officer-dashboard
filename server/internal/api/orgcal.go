@@ -200,6 +200,7 @@ func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
 		me = c.User.ID
 	}
 	cache := map[string][]store.OrgAttendee{}
+	var index map[string]store.OfficerRef
 	for i := range list {
 		e := &list[i]
 		people, ok := cache[e.ID]
@@ -208,8 +209,17 @@ func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
 			if people, err = c.S.db.Read().OrgInviteePeople(c.Context(), e.ID); err != nil {
 				return err
 			}
+			status := e.AttendeeStatus
+			if e.Origin == "inbound" {
+				if index == nil {
+					if index, err = c.S.db.Read().OfficerEmailIndex(c.Context()); err != nil {
+						return err
+					}
+				}
+				status = orgInboundAnswers(status, people, index)
+			}
 			for j := range people {
-				if people[j].Status = e.AttendeeStatus[people[j].Email]; people[j].Status == "" {
+				if people[j].Status = status[people[j].Email]; people[j].Status == "" {
 					people[j].Status = "needsAction"
 				}
 				if !personalGuest.Attends(people[j].Email) { // never show the dashboard-only key
@@ -494,7 +504,7 @@ func (c *Ctx) orgEventWrite() error {
 			e.AllDay = orgDate(*e.StartsAt)
 		}
 		if !create && !moveSeries && before.RRule != nil && e.RRule != nil && before.StartsAt != nil && (fields["startsAt"] != nil || fields["endsAt"] != nil) {
-			keepSeriesDate(e, before)
+			keepSeriesDate(e, before, fields["startsAt"] == nil)
 		}
 		// Meetings people make invite their guests by default (#188). Service tokens and
 		// MCP agents (D-6) send invites only when the request sets sendInvites itself.
@@ -708,7 +718,7 @@ func clonePtr(s *string) *string {
 // (which would drop every earlier occurrence, in Google too). The new times of day and
 // duration apply on the series' original date; moveSeriesStart:true skips this.
 // Unparseable values are left for validateOrgEvent to reject.
-func keepSeriesDate(e *store.OrgEvent, before store.OrgEvent) {
+func keepSeriesDate(e *store.OrgEvent, before store.OrgEvent, endOnly bool) {
 	if e.StartsAt == nil || e.EndsAt == nil {
 		return
 	}
@@ -737,8 +747,8 @@ func keepSeriesDate(e *store.OrgEvent, before store.OrgEvent) {
 	w := a.In(loc)
 	start := time.Date(y, m, d, w.Hour(), w.Minute(), w.Second(), w.Nanosecond(), loc)
 	end := start.Add(b.Sub(a))
-	if a.Equal(orig) && b.After(a.Add(24*time.Hour)) {
-		// Start untouched but endsAt taken from a later occurrence: use its time on the series date.
+	if endOnly && b.After(a.Add(24*time.Hour)) {
+		// Only endsAt sent, taken from a later occurrence: use its time on the series date.
 		v := b.In(loc)
 		end = time.Date(y, m, d, v.Hour(), v.Minute(), v.Second(), v.Nanosecond(), loc)
 		if !end.After(start) {
