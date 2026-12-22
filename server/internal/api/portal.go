@@ -29,7 +29,7 @@ func (s *Server) portalCookieName() string { return s.hostPrefixed(portalCookieB
 // previous portal session (if any).
 func (s *Server) createPortalSession(ctx context.Context, w http.ResponseWriter, r *http.Request, accountID string) error {
 	token := auth.RandomToken(32)
-	expires := s.now().Add(sessionMaxAge)
+	expires := s.now().Add(min(sessionTTL, sessionMaxAge))
 	ua := r.UserAgent()
 	if len(ua) > 300 {
 		ua = ua[:300]
@@ -61,8 +61,9 @@ type portalSession struct {
 	account store.LaunchpadAccount
 }
 
-// portalAnyone authenticates the portal cookie and refuses cross-site writes. Only
-// the sign-out uses it directly: portal also refuses archived builders.
+// portalAnyone authenticates the portal cookie and refuses cross-site writes. It slides the
+// expiry like officer sessions. Only the sign-out uses it directly: portal also refuses
+// archived builders.
 func (c *Ctx) portalAnyone() (*portalSession, error) {
 	ck, err := c.R.Cookie(c.S.portalCookieName())
 	if err != nil || ck.Value == "" {
@@ -71,9 +72,13 @@ func (c *Ctx) portalAnyone() (*portalSession, error) {
 	id := auth.SHA256Hex(ck.Value)
 	ctx := c.Context()
 	sess, err := c.S.db.Read().LaunchpadSessionByHash(ctx, id, c.S.nowMs())
-	if err == nil && !c.S.now().Before(time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)) {
-		_ = c.S.db.Write(ctx, func(q *store.Queries) error { return q.DeleteLaunchpadSession(ctx, id) })
-		err = store.ErrNotFound
+	hardStop := time.Time{}
+	if err == nil {
+		hardStop = time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)
+		if !c.S.now().Before(hardStop) {
+			_ = c.S.db.Write(ctx, func(q *store.Queries) error { return q.DeleteLaunchpadSession(ctx, id) })
+			err = store.ErrNotFound
+		}
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		c.S.clearCookie(c.W, c.S.portalCookieName())
@@ -83,6 +88,17 @@ func (c *Ctx) portalAnyone() (*portalSession, error) {
 	}
 	if !c.S.originOK(c.R) {
 		return nil, forbidden("Cross-origin request blocked")
+	}
+	if time.UnixMilli(sess.ExpiresAt).Sub(c.S.now()) < renewWhenLeft {
+		exp := c.S.now().Add(sessionTTL)
+		if exp.After(hardStop) {
+			exp = hardStop
+		}
+		if exp.UnixMilli() > sess.ExpiresAt {
+			if werr := c.S.db.Write(ctx, func(q *store.Queries) error { return q.ExtendLaunchpadSession(ctx, id, exp.UnixMilli()) }); werr == nil {
+				c.S.setCookie(c.W, c.S.portalCookieName(), ck.Value, exp, 0)
+			}
+		}
 	}
 	return &portalSession{id: id, account: sess.Account}, nil
 }

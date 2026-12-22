@@ -14,7 +14,11 @@ import (
 )
 
 const (
-	// sessionMaxAge: everyone signs in again 30 days after signing in, however active.
+	sessionTTL    = 30 * 24 * time.Hour
+	renewWhenLeft = 15 * 24 * time.Hour
+	// sessionMaxAge caps a session however often it is renewed: everyone signs in again
+	// 30 days after signing in, however active. Equal to sessionTTL, so the renewal below
+	// never moves the expiry past created_at + 30 days (it only matters if the TTL shrinks).
 	sessionMaxAge    = 30 * 24 * time.Hour
 	oauthStateName   = "cseed_oauth_state"
 	oauthVerifier    = "cseed_oauth_verifier"
@@ -74,7 +78,7 @@ func (c *Ctx) newSession(ctx context.Context, userID string) error {
 // when set, is the hash of the browser's previous session, deleted in the same transaction.
 func (s *Server) createSession(ctx context.Context, w http.ResponseWriter, userID, userAgent, replaces string) error {
 	token := auth.RandomToken(32)
-	expires := s.now().Add(sessionMaxAge)
+	expires := s.now().Add(min(sessionTTL, sessionMaxAge)) // never past created_at + sessionMaxAge
 	if len(userAgent) > 300 {
 		userAgent = userAgent[:300]
 	}
@@ -97,7 +101,7 @@ func (s *Server) createSession(ctx context.Context, w http.ResponseWriter, userI
 // answer 401/403 JSON. Static pages stay public; the data behind them is API-protected.
 func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Public static files never need session state (or a Set-Cookie on a cacheable response).
+		// Public static files never need session state (or a renewal cookie on a cacheable response).
 		assetPath := cleanPath(r.URL.Path)
 		protected := func(prefix string) bool { return assetPath == prefix || strings.HasPrefix(assetPath, prefix+"/") }
 		if !protected("/api") && !protected("/auth") && !protected("/oauth") && !protected("/mcp") && (strings.HasPrefix(assetPath, "/_astro/") || (path.Ext(assetPath) != "" && path.Ext(assetPath) != ".html")) {
@@ -105,7 +109,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			return
 		}
 		// The setup relay page shows a code and nothing else: no session lookup, so no
-		// write and no Set-Cookie (setuprelay.go).
+		// renewal write and no Set-Cookie (setuprelay.go).
 		// The claim is made here, once: a request that loses it to a simultaneous one gets the
 		// whole normal path below, session handling included.
 		if state, code, ok := s.setupRelay(r); ok && s.claimSetupRelay(state) {
@@ -121,10 +125,14 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		} else if ck, err := r.Cookie(s.sessionCookieName()); err == nil && ck.Value != "" {
 			id := auth.SHA256Hex(ck.Value)
 			sess, err := s.db.Read().SessionByHash(r.Context(), id, s.nowMs())
-			if err == nil && !s.now().Before(time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)) {
-				// Past the absolute lifetime: the session is over whatever its stored expiry.
-				_ = s.db.Write(r.Context(), func(q *store.Queries) error { return q.DeleteSession(r.Context(), id) })
-				err = store.ErrNotFound
+			hardStop := time.UnixMilli(0)
+			if err == nil {
+				hardStop = time.UnixMilli(sess.CreatedAt).Add(sessionMaxAge)
+				if !s.now().Before(hardStop) {
+					// Past the absolute lifetime: the session is over however recently used.
+					_ = s.db.Write(r.Context(), func(q *store.Queries) error { return q.DeleteSession(r.Context(), id) })
+					err = store.ErrNotFound
+				}
 			}
 			switch {
 			case err == nil:
@@ -135,6 +143,19 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 					s.captureAccessEmail(r.Context(), &sess.User, email)
 				}
 				w.Header().Set(permVersionHeader, permVersion(sess))
+				// Slide the expiry while used, never past hardStop (created_at + sessionMaxAge),
+				// and write only when it actually moves later.
+				if time.UnixMilli(sess.ExpiresAt).Sub(s.now()) < renewWhenLeft {
+					exp := s.now().Add(sessionTTL)
+					if exp.After(hardStop) {
+						exp = hardStop
+					}
+					if exp.UnixMilli() > sess.ExpiresAt {
+						if werr := s.db.Write(r.Context(), func(q *store.Queries) error { return q.ExtendSession(r.Context(), id, exp.UnixMilli()) }); werr == nil {
+							s.setCookie(w, s.sessionCookieName(), ck.Value, exp, 0)
+						}
+					}
+				}
 			case errors.Is(err, store.ErrNotFound):
 				s.clearCookie(w, s.sessionCookieName())
 			case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):

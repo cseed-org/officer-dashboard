@@ -124,7 +124,8 @@ func TestServiceTokenFollowsItsCreator(t *testing.T) {
 	expectStatus(t, "inactive creator, unrevoked token", e.get("/api/agent/jobs", bearer(kept)), 401)
 }
 
-// A session used every day still ends 30 days after sign-in: day 30 answers 401.
+// A session used every day still ends 30 days after sign-in: the expiry slides while used
+// but never past created_at + 30 days, and day 30 answers 401.
 func TestSessionsHaveAnAbsoluteLifetime(t *testing.T) {
 	if sessionMaxAge != 30*24*time.Hour {
 		t.Fatalf("sessionMaxAge = %v, want 30 days", sessionMaxAge)
@@ -132,13 +133,24 @@ func TestSessionsHaveAnAbsoluteLifetime(t *testing.T) {
 	e := newEnv(t)
 	start := e.clock
 	cap := start.Add(sessionMaxAge)
-	who := e.officer()
+	who := e.officer() // the harness session expires after a day, so the first use renews it
+	renewed := false
 	for day := 0; day < 30; day++ {
 		e.clock = start.Add(time.Duration(day)*24*time.Hour + time.Hour)
-		expectStatus(t, fmt.Sprintf("day %d", day), e.get("/api/me", who), 200)
+		r := e.get("/api/me", who)
+		expectStatus(t, fmt.Sprintf("day %d", day), r, 200)
+		if ck := cookieNamed(setCookies(r), e.srv.sessionCookieName()); ck != nil && ck.MaxAge >= 0 {
+			renewed = true
+			if ck.Expires.After(cap) {
+				t.Errorf("day %d: cookie renewed past day 30: %v", day, ck.Expires)
+			}
+		}
 		if n := e.scalar(`SELECT count(*) FROM sessions WHERE user_id = 'user-priya' AND expires_at > ?`, cap.UnixMilli()); n != int64(0) {
 			t.Errorf("day %d: %v sessions expire after day 30", day, n)
 		}
+	}
+	if !renewed {
+		t.Error("the expiry was never renewed")
 	}
 	e.clock = cap
 	expectStatus(t, "day 30", e.get("/api/me", who), 401)
@@ -147,8 +159,8 @@ func TestSessionsHaveAnAbsoluteLifetime(t *testing.T) {
 	}
 }
 
-// On both sides a session ends at its stored expiry or 30 days after sign-in, whichever comes
-// first, and using it moves neither.
+// On both sides an unused session ends at its stored expiry. A used one slides, and never lasts
+// past 30 days after sign-in, whatever its row says.
 func TestOfficerAndPortalSessionLimits(t *testing.T) {
 	const day = 24 * time.Hour
 	for _, side := range []struct {
@@ -159,25 +171,34 @@ func TestOfficerAndPortalSessionLimits(t *testing.T) {
 		{"portal", "buildspace_launchpad_sessions", "/api/portal/me", func(e *testEnv) actor { return e.portalLogin("lp-account-alex") }},
 	} {
 		for _, limit := range []struct {
-			name          string
-			expires, ends time.Duration
+			name                string
+			expires, used, ends time.Duration // used 0: not used before ends
+			slides              bool
 		}{
-			{"stored expiry", 10 * day, 10 * day},
-			{"30 days after sign-in", 40 * day, 30 * day},
+			{"unused", 10 * day, 0, 10 * day, false},
+			{"used on its last day", 10 * day, 10*day - time.Millisecond, 30 * day, true},
+			{"stored past 30 days", 40 * day, 30*day - time.Millisecond, 30 * day, false},
 		} {
 			t.Run(side.name+"/"+limit.name, func(t *testing.T) {
 				e := newEnv(t)
 				who, start := side.login(e), e.clock
-				expires := start.Add(limit.expires).UnixMilli()
-				e.exec(`UPDATE `+side.table+` SET expires_at = ?`, expires)
-				e.clock = start.Add(limit.ends - time.Millisecond)
-				r := e.get(side.path, who)
-				expectStatus(t, "last moment", r, 200)
-				if cookieNamed(setCookies(r), who.cookie.Name) != nil {
-					t.Error("the cookie was set again")
-				}
-				if got := e.scalar(`SELECT expires_at FROM ` + side.table); got != expires {
-					t.Errorf("stored expiry moved from %d to %v", expires, got)
+				e.exec(`UPDATE `+side.table+` SET expires_at = ?`, start.Add(limit.expires).UnixMilli())
+				if limit.used > 0 {
+					e.clock = start.Add(limit.used)
+					r := e.get(side.path, who)
+					expectStatus(t, "in use", r, 200)
+					ck, want := cookieNamed(setCookies(r), who.cookie.Name), start.Add(limit.expires)
+					if limit.slides {
+						want = start.Add(30 * day)
+						if ck == nil || ck.Value != who.cookie.Value || !ck.Expires.Equal(want) {
+							t.Errorf("cookie %+v, want expiry %v", ck, want)
+						}
+					} else if ck != nil {
+						t.Errorf("the cookie was set again: %+v", ck)
+					}
+					if got := e.scalar(`SELECT expires_at FROM ` + side.table); got != want.UnixMilli() {
+						t.Errorf("stored expiry %v, want %d", got, want.UnixMilli())
+					}
 				}
 				e.clock = start.Add(limit.ends)
 				expectStatus(t, "at the limit", e.get(side.path, who), 401)

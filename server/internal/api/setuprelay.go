@@ -30,8 +30,8 @@ import (
 // handling, and hands the claim to authCallback in the request context.
 //
 // The page does nothing else: no session, no cookie, no token exchange, no database write
-// and no redirect. withAuth skips its session lookup for it (so no cookie or
-// write from there either), and authCallback hands over before touching its cookies. Any other
+// and no redirect. withAuth skips its session lookup for it (so no renewal cookie or
+// write either), and authCallback hands over before touching its cookies. Any other
 // request goes the normal sign-in path, which refuses a `setup.` state as a bad state.
 
 // setupRelay returns the state and code of a setup callback request, or ok false. It

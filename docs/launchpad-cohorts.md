@@ -58,7 +58,7 @@ One person can hold an officer session and a portal session in the same browser.
 5. Later sign-ins happen at `/launchpad/login`, which uses `/auth/login?portal=1`. The callback looks up an active account by Discord ID; failures redirect to `/launchpad/login?error=not_found|disabled|archived|failed`. The ordinary `/login` also falls through to a portal session when the Discord ID has no officer account but has an active portal account, so people who pick the wrong button still get in.
 6. Disabling an account, archiving a builder (or their project), or deleting either deletes that account's portal sessions. The next request answers 401. While a builder is archived, sign-in is refused and any session answers 403 `archived` to everything but the sign-out; the account's status is left unchanged so restoring brings access back.
 
-Portal sessions end 30 days after sign-in, like officer sessions. Unsafe portal requests use the same Origin check (`originOK`). `/api/portal` is listed alongside the service-token prefixes so `RequiredRoleForPath` returns no officer requirement. It is also added to `onboardingOpenPath`, because portal handlers never consult the officer identity. `RedirectSections` gains `launchpad`.
+Portal sessions use the same TTL, sliding renewal and absolute lifetime as officer sessions. Unsafe portal requests use the same Origin check (`originOK`). `/api/portal` is listed alongside the service-token prefixes so `RequiredRoleForPath` returns no officer requirement. It is also added to `onboardingOpenPath`, because portal handlers never consult the officer identity. `RedirectSections` gains `launchpad`.
 
 ## Data model (migration `0024_launchpad_cohorts.sql`)
 

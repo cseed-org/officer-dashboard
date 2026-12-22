@@ -110,7 +110,7 @@ func (e *testEnv) login(userID string) *http.Cookie {
 	e.t.Helper()
 	token := auth.RandomToken(32)
 	err := e.db.Write(context.Background(), func(w *store.Queries) error {
-		return w.InsertSession(context.Background(), auth.SHA256Hex(token), userID, e.clock.Add(sessionMaxAge).UnixMilli(), "test", e.clock.UnixMilli())
+		return w.InsertSession(context.Background(), auth.SHA256Hex(token), userID, e.clock.Add(24*time.Hour).UnixMilli(), "test", e.clock.UnixMilli())
 	})
 	if err != nil {
 		e.t.Fatal(err)

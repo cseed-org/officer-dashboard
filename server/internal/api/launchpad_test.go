@@ -18,7 +18,7 @@ func (e *testEnv) portalLogin(accountID string) actor {
 	e.t.Helper()
 	token := auth.RandomToken(32)
 	err := e.db.Write(context.Background(), func(w *store.Queries) error {
-		return w.InsertLaunchpadSession(context.Background(), auth.SHA256Hex(token), accountID, e.clock.Add(sessionMaxAge).UnixMilli(), "test", e.clock.UnixMilli())
+		return w.InsertLaunchpadSession(context.Background(), auth.SHA256Hex(token), accountID, e.clock.Add(24*time.Hour).UnixMilli(), "test", e.clock.UnixMilli())
 	})
 	if err != nil {
 		e.t.Fatal(err)

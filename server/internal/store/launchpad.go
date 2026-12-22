@@ -166,6 +166,7 @@ func (q *Queries) DeleteLaunchpadAccount(ctx context.Context, id string) error {
 
 type LaunchpadSession struct {
 	ID        string
+	ExpiresAt int64
 	CreatedAt int64
 	Account   LaunchpadAccount
 }
@@ -177,10 +178,10 @@ func (q *Queries) InsertLaunchpadSession(ctx context.Context, idHash, accountID 
 // LaunchpadSessionByHash returns a live session of an active account, or ErrNotFound.
 func (q *Queries) LaunchpadSessionByHash(ctx context.Context, idHash string, now int64) (*LaunchpadSession, error) {
 	var s LaunchpadSession
-	row := q.queryRow(ctx, `SELECT s.id,s.created_at,`+accountColsAliased+` FROM buildspace_launchpad_sessions s JOIN buildspace_launchpad_accounts a ON a.id=s.account_id
+	row := q.queryRow(ctx, `SELECT s.id,s.expires_at,s.created_at,`+accountColsAliased+` FROM buildspace_launchpad_sessions s JOIN buildspace_launchpad_accounts a ON a.id=s.account_id
  WHERE s.id=? AND s.expires_at>? AND a.status='active'`, idHash, now)
 	var a LaunchpadAccount
-	err := row.Scan(&s.ID, &s.CreatedAt, &a.ID, &a.Kind, &a.Email, &a.Name, &a.Status, &a.CohortID, &a.PersonID, &a.ContactID, &a.DiscordID, &a.InviteTokenHash, &a.InviteExpiresAt, &a.InviteSentAt, &a.InviteError, &a.InvitedBy, &a.CreatedAt, &a.UpdatedAt, &a.AcceptedAt, &a.OnboardedAt, &a.LastLoginAt)
+	err := row.Scan(&s.ID, &s.ExpiresAt, &s.CreatedAt, &a.ID, &a.Kind, &a.Email, &a.Name, &a.Status, &a.CohortID, &a.PersonID, &a.ContactID, &a.DiscordID, &a.InviteTokenHash, &a.InviteExpiresAt, &a.InviteSentAt, &a.InviteError, &a.InvitedBy, &a.CreatedAt, &a.UpdatedAt, &a.AcceptedAt, &a.OnboardedAt, &a.LastLoginAt)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -191,6 +192,9 @@ func (q *Queries) LaunchpadSessionByHash(ctx context.Context, idHash string, now
 
 var accountColsAliased = "a." + strings.ReplaceAll(accountCols, ",", ",a.")
 
+func (q *Queries) ExtendLaunchpadSession(ctx context.Context, idHash string, expiresAt int64) error {
+	return q.Exec(ctx, `UPDATE buildspace_launchpad_sessions SET expires_at=? WHERE id=?`, expiresAt, idHash)
+}
 func (q *Queries) DeleteLaunchpadSession(ctx context.Context, idHash string) error {
 	return q.Exec(ctx, `DELETE FROM buildspace_launchpad_sessions WHERE id=?`, idHash)
 }
