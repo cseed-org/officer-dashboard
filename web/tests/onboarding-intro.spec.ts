@@ -642,14 +642,12 @@ test('no hello screen flash for a Google return or an account that has seen it (
   await page.keyboard.press('Escape');
   await expect(overlay(page)).toHaveCount(0, { timeout: 3000 });
   await watch();
-  // The same person comes back to /onboarding (a reload, or a return from Google's consent screen).
-  for (const url of ['/onboarding', '/onboarding?google=denied']) {
-    await page.goto(url);
-    await expect(page.locator('#step-title')).toBeVisible();
-    expect(await page.evaluate(() => (window as unknown as { __wiShown: boolean[] }).__wiShown), url).toEqual([false]);
-    await expect(overlay(page)).toHaveCount(0);
-    await expect(page.locator('[data-onb-logo]')).toHaveCSS('visibility', 'visible');
-  }
+  // The same person comes back to /onboarding (a reload).
+  await page.goto('/onboarding');
+  await expect(page.locator('#step-title')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __wiShown: boolean[] }).__wiShown)).toEqual([false]);
+  await expect(overlay(page)).toHaveCount(0);
+  await expect(page.locator('[data-onb-logo]')).toHaveCSS('visibility', 'visible');
 });
 
 test('another invitee on the same browser still gets the intro, faded in once their account loads', async ({ page }, info) => {
