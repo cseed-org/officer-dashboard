@@ -292,6 +292,15 @@ scripts/restore-from-d1 --snapshot latest \
 
 The command refuses to overwrite, verifies ciphertext SHA-256 and length before age
 decryption, gunzips, and requires `PRAGMA integrity_check = ok` before installing the file.
+It then prints the snapshot's ID, kind, date and SHA-256.
+
+**None of this proves who made the snapshot.** Anyone who can write to the backup store and
+knows the public age recipient can put a valid one there, and `latest` would take it. Before
+you use a restored database, compare the ID and date with what you expect (`backup` prints the
+ID of the snapshot it makes), and check in the database itself who the owners are and that the
+newest records are yours. If in doubt, restore an older snapshot by its ID or the Google Drive
+copy, and compare.
+
 Use an isolated dashboard instance with no production integrations to check representative
 records. Record snapshot ID/date, hash/integrity result and elapsed recovery time; delete
 the drill's plaintext copy and unmount the offline identity.

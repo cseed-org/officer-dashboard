@@ -1610,7 +1610,7 @@ class RestoreTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b'competing output')
 
     def test_membership_export_is_downloaded_only_when_named(self):
-        listed = [{'id': name, 'kind': kind} for name, kind in
+        listed = [{'id': name, 'kind': kind, 'created_at': '2026-12-01T03:00:00Z', 'sha256': 'ab' * 32} for name, kind in
                   [('sql-new', 'd1-weekly'), ('database', 'daily'), ('sql-old', 'd1-weekly')]]
         class Sink:
             def list(inner):
@@ -1626,6 +1626,26 @@ class RestoreTests(unittest.TestCase):
                 with self.subTest(restore=wanted), self.assertRaisesRegex(ValueError, 'no committed snapshot matches'):
                     backup.restore(wanted, self.root / 'restored.db', 'offline-identity')
             place.assert_not_called()
+
+    def test_restore_says_what_it_restored_and_that_the_origin_is_unproven(self):
+        ciphertext, target, decrypt = self.drive_copy()
+        snapshot = {'id': 'planted', 'kind': 'daily', 'created_at': '2026-12-01T03:00:00Z', 'sha256': 'ab' * 32}
+        class Sink:
+            def list(inner):
+                return [snapshot]
+            def download(inner, snapshot, path):
+                path.write_bytes(b'ciphertext')
+        def printed(restore, *args):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                restore(*args)
+            return out.getvalue()
+        with patch.object(backup, 'Sink', Sink), patch.object(backup.subprocess, 'run', decrypt):
+            for output in (printed(backup.restore, 'latest', target, 'offline-identity'),
+                           printed(backup.restore, 'latest', self.root / 'copy.age', None, True)):
+                for value in snapshot.values():
+                    self.assertIn(value, output)
+                self.assertIn('not who made it', output)
+            self.assertIn('not who made it', printed(backup.restore_local, ciphertext, self.root / 'local.db', 'offline-identity'))
 
 
 if __name__ == '__main__':

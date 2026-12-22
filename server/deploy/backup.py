@@ -16,6 +16,8 @@ import urllib.error
 import urllib.request
 
 CHUNK = 1_900_000
+ORIGIN = ('This proves that the snapshot is intact, not who made it: anyone who knows the public age recipient can make '
+          'a valid one. Before you use it, check its date and ID, and who the owners in it are.')
 
 
 class RestoreError(ValueError):
@@ -125,9 +127,11 @@ def restore(snapshot_id, target, identity, encrypted_only=False):
         sink.download(snapshots[0], staged)
         if encrypted_only:
             os.link(staged, target)
-            return
-        place(staged, target, identity)
-    print('sha256 verified; integrity ok')
+        else:
+            place(staged, target, identity)
+    print('sha256 verified' + ('' if encrypted_only else '; integrity ok'))
+    print('Snapshot {id} ({kind}), created {created_at}, sha256 {sha256}'.format(**snapshots[0]))
+    print(ORIGIN)
 
 
 def restore_local(source, target, identity):
@@ -145,6 +149,7 @@ def restore_local(source, target, identity):
             shutil.copy2(source, staged)
         place(staged, target, identity)
     print('decrypted; integrity ok')
+    print(ORIGIN)
 
 
 def main():
