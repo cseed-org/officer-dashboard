@@ -21,9 +21,8 @@ import { Avatar, RowMenu, type MenuItem } from './people';
 import { TimezonePendingNotice } from './TimezonePendingNotice';
 import '../../styles/people.css';
 
-const MARK = 'cseedPersonDrawer';
 /** The history-state key on entries usePersonParam pushed (Buildspace counts them). */
-export const PERSON_MARK = MARK;
+export const PERSON_MARK = 'cseedPersonDrawer';
 
 /**
  * The person open in this page's drawer, from `?person=<id>`. `open` pushes a history entry
@@ -41,13 +40,13 @@ export function usePersonParam(legacy?: string) {
   const open = (id: string) => {
     if (currentParams().get('person') === id) return;
     const replace = currentParams().has('person');
-    const marked = history.state?.[MARK];
+    const marked = history.state?.[PERSON_MARK];
     setParams({ person: id }, { replace });
-    if (!replace || marked) history.replaceState({ ...(history.state ?? {}), [MARK]: true }, '', location.href);
+    if (!replace || marked) history.replaceState({ ...(history.state ?? {}), [PERSON_MARK]: true }, '', location.href);
   };
   const close = () => {
     if (!currentParams().has('person')) return; // Back already closed it
-    if (history.state?.[MARK]) history.back();
+    if (history.state?.[PERSON_MARK]) history.back();
     else setParams({ person: null }, { replace: true });
   };
   return { personId, open, close };

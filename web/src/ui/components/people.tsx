@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { personHue, type Hue } from '../../lib/colors';
 import { initials } from '../../lib/session';
 import { safeImageUrl } from '../../lib/url';
@@ -21,37 +21,6 @@ export function DotLabel({ hue, children }: { hue: Hue; children: ComponentChild
     <span class="dot-label" data-hue={hue}>
       {children}
     </span>
-  );
-}
-
-/** A secondary identifier (Discord id, token prefix) that copies itself on click. */
-export function CopyText({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
-  return (
-    <button
-      type="button"
-      class="copy-text"
-      title={`Copy ${label}`}
-      aria-label={`${label} ${text}, copy`}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          setCopied(true);
-        } catch {
-          /* clipboard blocked: the id is still selectable */
-        }
-      }}
-    >
-      <span class="mono">{text}</span>
-      <span class="copy-text-state" aria-live="polite">
-        {copied ? 'copied' : ''}
-      </span>
-    </button>
   );
 }
 
