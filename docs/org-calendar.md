@@ -72,7 +72,7 @@ Listed occurrences of a recurring meeting share the series id and carry their ow
 recurring); edit against the series times. A PATCH that changes a recurring master's
 `startsAt`/`endsAt` keeps the series on its original date and applies the new times of day and
 duration there, so editing from a later occurrence never drops earlier ones (locally or in
-Google). Send `"moveSeriesStart": true` to move the series' first date deliberately.
+Google). For a series lasting over 24 hours, `endsAt` alone is the end of its first occurrence. Send `"moveSeriesStart": true` to move the series' first date deliberately.
 
 Tentative meetings use `startsAt:null` plus inclusive `tentativeFrom`/`tentativeTo` dates.
 Google receives an all-day `[Tentative]` entry, ending the day after tentativeTo. Setting a
