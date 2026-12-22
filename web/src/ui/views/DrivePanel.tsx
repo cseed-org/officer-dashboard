@@ -14,7 +14,8 @@ const RESULT: Record<string, Note> = {
   connected: { tone: 'positive', text: 'Google account connected. Choose the shared drive folder below if it isn’t set yet.' },
   failed: { tone: 'negative', text: 'Google sign-in was cancelled or failed. Nothing changed; try Connect again.' },
   scope_required: { tone: 'negative', text: 'Google didn’t grant Drive access. Connect again and allow access to your Drive files.' },
-  scope_required_kept: { tone: 'negative', text: 'Google didn’t grant Drive access, and didn’t confirm that this dashboard’s access was removed. Connect again and allow access to your Drive files, or remove it at myaccount.google.com/connections. Removing it also disconnects Drive and the club calendar if they use the same Google account.' },
+  scope_required_kept: { tone: 'negative', text: 'Google didn’t grant Drive access, and didn’t confirm that this dashboard’s access was removed. Connect again and allow access to your Drive files, or remove it at myaccount.google.com/connections.' },
+  scope_required_shared: { tone: 'negative', text: 'Google didn’t grant Drive access. Connect again and allow access to your Drive files. This dashboard’s access stays at Google: the club calendar or Drive uses the same Google account, or that couldn’t be checked.' },
   not_configured: { tone: 'info', text: 'Google OAuth is not configured on this dashboard yet.' },
 };
 

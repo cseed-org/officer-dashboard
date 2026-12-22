@@ -236,23 +236,32 @@ func (c *Ctx) orgGoogleDisconnect() error {
 		return err
 	}
 	c.S.recordOrgSync(nil)
-	return c.orgGoogleAnswer(a.SealedRefresh != "" && !c.S.revokeOrgGrant(c.Context(), a))
+	refresh, _ := c.S.sealer().Open(a.SealedRefresh) // "" when it can't be opened
+	return c.orgGoogleAnswer(a.SealedRefresh != "" && c.S.revokeGrant(c.Context(), c.S.google(), a.Subject, refresh) != grantGone)
 }
 
-// revokeOrgGrant asks Google to forget the grant of a disconnected org account and reports
-// whether it did. Revoking ends every grant that Google account gave this OAuth project, so
-// nothing is revoked while Drive uses the same account, or when that can't be read.
-func (s *Server) revokeOrgGrant(ctx context.Context, a *store.OrgGoogleAccount) bool {
+// What became of a grant at Google; after "scope_required" also the reason a sign-in returns with.
+const (
+	grantGone   = ""
+	grantKept   = "_kept"   // Google didn't confirm
+	grantShared = "_shared" // not asked
+)
+
+// revokeGrant asks Google to forget the grant of account subject. Revoking ends every grant that
+// Google account gave this OAuth project, so nothing is revoked while the club calendar or Drive
+// uses the same account, or when that can't be read. A disconnect removes its own account first.
+func (s *Server) revokeGrant(ctx context.Context, g *calendar.Google, subject, refresh string) string {
+	ctx = context.WithoutCancel(ctx)
+	org, orgErr := s.db.Read().OrgGoogleAccount(ctx)
 	drive, err := s.driveAccount(ctx)
-	if err != nil || drive != nil && drive.Subject == a.Subject {
-		return false
+	if err != nil || orgErr != nil && !errors.Is(orgErr, store.ErrNotFound) ||
+		org.Subject == subject || drive != nil && drive.Subject == subject {
+		return grantShared
 	}
-	g := s.google()
-	if g == nil {
-		return false
+	if g == nil || refresh == "" || g.Revoke(ctx, refresh) != nil {
+		return grantKept
 	}
-	refresh, err := s.sealer().Open(a.SealedRefresh)
-	return err == nil && g.Revoke(context.WithoutCancel(ctx), refresh) == nil
+	return grantGone
 }
 
 // orgMu serializes token refresh with account replacement/disconnect. The OAuth client

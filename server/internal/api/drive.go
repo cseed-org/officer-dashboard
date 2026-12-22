@@ -592,10 +592,7 @@ func (c *Ctx) driveCallback() error {
 		hasScope = hasScope || scope == driveScope
 	}
 	if !hasScope {
-		if !c.revokeDrive(g, tok.RefreshToken) {
-			return back("scope_required_kept")
-		}
-		return back("scope_required")
+		return back("scope_required" + c.revokeDrive(g, account.Sub, tok.RefreshToken))
 	}
 	a := store.DriveGoogleAccount{Subject: account.Sub, Email: account.Email, ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID, ConnectedAt: c.S.nowMs(), ClientID: &g.ClientID}
 	err = c.S.sealedWrite(c.Context(), func(sl *calendar.Sealer, q *store.Queries) error {
@@ -644,32 +641,36 @@ func (c *Ctx) driveDisconnect() error {
 		w.forget()
 	}
 	// Revoke after the row is gone, best effort: Google forgets the grant too.
-	kept := false
+	outcome := grantGone
 	if a != nil && a.SealedRefresh != "" {
 		refresh, _ := c.S.sealer().Open(a.SealedRefresh) // "" when it can't be opened
-		kept = !c.revokeDrive(c.S.driveGoogle(c.baseURL()), refresh)
+		outcome = c.revokeDrive(c.S.driveGoogle(c.baseURL()), a.Subject, refresh)
 	}
 	body := c.S.driveStatusBody(c.Context(), c.baseURL(), false)
-	if kept {
-		body["error"] = "Google didn’t confirm that this dashboard’s access was removed. Remove it at myaccount.google.com/connections. That also disconnects the club calendar if it uses the same Google account."
+	switch outcome {
+	case grantKept:
+		body["error"] = "Google didn’t confirm that this dashboard’s access was removed. Remove it at myaccount.google.com/connections."
+	case grantShared:
+		body["error"] = "This dashboard’s access stays at Google: the club calendar uses the same Google account, or that couldn’t be checked."
 	}
 	writeJSON(c.W, http.StatusOK, body)
 	return nil
 }
 
-// revokeDrive asks Google to forget a grant and reports whether it did. When it didn't, the
-// audit log says so, without Google's answer.
-func (c *Ctx) revokeDrive(g *calendar.Google, refresh string) bool {
+// revokeDrive is revokeGrant for Drive. When Google didn't confirm, the audit log says so,
+// without Google's answer.
+func (c *Ctx) revokeDrive(g *calendar.Google, subject, refresh string) string {
 	ctx := context.WithoutCancel(c.Context())
-	if g != nil && refresh != "" && g.Revoke(ctx, refresh) == nil {
-		return true
+	outcome := c.S.revokeGrant(ctx, g, subject, refresh)
+	if outcome != grantKept {
+		return outcome
 	}
 	if err := c.S.db.Write(ctx, func(q *store.Queries) error {
 		return c.audit(ctx, q, "drive.google_revoke_failed", "drive_google_account", "1", nil, nil)
 	}); err != nil {
 		c.S.log.Error("a failed Drive revoke could not be audited", "error", err)
 	}
-	return false
+	return outcome
 }
 
 var driveFolderURL = regexp.MustCompile(`^https://drive\.google\.com/(?:drive/(?:u/\d+/)?folders/|open\?id=)([A-Za-z0-9_-]+)`)

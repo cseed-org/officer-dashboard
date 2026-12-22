@@ -192,7 +192,7 @@ func TestDriveSaysWhenGoogleKeepsTheGrant(t *testing.T) {
 	}
 	const failed = `SELECT count(*) FROM audit_log WHERE action='drive.google_revoke_failed'`
 	gone := e.mustOK(e.do("DELETE", "/api/settings/drive", nil, owner))
-	if gone.at("connected") != false || !strings.Contains(gone.str("error"), "myaccount.google.com/connections. That also disconnects the club calendar") {
+	if gone.at("connected") != false || !strings.HasSuffix(gone.str("error"), "myaccount.google.com/connections.") {
 		t.Errorf("after a disconnect Google did not confirm: %s", gone.Raw)
 	}
 	if n := e.scalar(failed); n != int64(1) {

@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +52,90 @@ func TestOrgGoogleDisconnectRevokesOnlyAnUnsharedGrant(t *testing.T) {
 			}
 			if r.at("connected") != false || revokes != c.revokes || r.at("grantKept") != c.kept {
 				t.Errorf("%d revokes, want %d; grantKept want %v: %s", revokes, c.revokes, c.kept, r.Raw)
+			}
+		})
+	}
+}
+
+// Revoking ends every grant of a Google account, so Google is asked only when neither the club
+// calendar nor Drive uses the account of the grant. Sign-ins here are by org-sub.
+func TestAGrantIsRevokedOnlyWhenNothingElseUsesTheAccount(t *testing.T) {
+	const (
+		otherCalendar  = `UPDATE org_google_account SET subject='other-sub'`
+		noCalendarRead = `DROP TABLE org_google_account`
+		noDriveRead    = `DROP TABLE drive_google_account`
+		disconnect     = ""
+		driveSignIn    = "drive"
+		calendarSignIn = "org"
+	)
+	for name, c := range map[string]struct {
+		does    string
+		drive   string // the account connected for Drive
+		setup   string
+		refuse  bool
+		revokes int
+		says    string
+	}{
+		"Drive disconnect, the calendar's account": {drive: "org-sub", says: "This dashboard’s access stays at Google"},
+		"Drive disconnect, another account":        {drive: "drive-sub", revokes: 1},
+		"Drive disconnect, calendar unreadable":    {drive: "drive-sub", setup: noCalendarRead, says: "This dashboard’s access stays at Google"},
+		"Drive disconnect, Google refuses":         {drive: "drive-sub", refuse: true, revokes: 1, says: "Remove it at myaccount.google.com/connections."},
+		"Drive sign-in, the calendar's account":    {does: driveSignIn, says: "drive=scope_required_shared"},
+		"Drive sign-in, the connected Drive's":     {does: driveSignIn, drive: "org-sub", setup: otherCalendar, says: "drive=scope_required_shared"},
+		"Drive sign-in, another account":           {does: driveSignIn, drive: "drive-sub", setup: otherCalendar, revokes: 1, says: "drive=scope_required"},
+		"Drive sign-in, calendar unreadable":       {does: driveSignIn, setup: noCalendarRead, says: "drive=scope_required_shared"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f := orgGoogleEnv(t)
+			f.noScope, f.refuseRevoke = true, c.refuse
+			ctx := context.Background()
+			if err := e.db.Write(ctx, func(q *store.Queries) error {
+				if c.drive != "" {
+					if err := q.ConnectDriveGoogle(ctx, store.DriveGoogleAccount{Subject: c.drive, Email: "x@example.org", SealedRefresh: e.srv.sealer().Seal("drive-refresh"), SealedAccess: "x"}); err != nil {
+						return err
+					}
+				}
+				return q.Exec(ctx, c.setup)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			who, says := e.owner(), ""
+			if c.does == disconnect {
+				r := e.mustOK(e.do("DELETE", "/api/settings/drive", nil, who))
+				if r.at("connected") != false {
+					t.Errorf("still connected: %s", r.Raw)
+				}
+				says, _ = r.at("error").(string)
+			} else {
+				r := e.get("/api/settings/"+map[string]string{driveSignIn: "drive", calendarSignIn: "org-google"}[c.does]+"/connect", who)
+				u, _ := url.Parse(r.Header.Get("Location"))
+				who.cookies = (&http.Response{Header: r.Header}).Cookies()
+				r = e.get("/auth/"+c.does+"-google/callback?state="+url.QueryEscape(u.Query().Get("state"))+"&code=code", who)
+				says = r.Header.Get("Location")
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			revokes := 0
+			for _, q := range f.requests {
+				if q.Path == "/revoke" {
+					revokes++
+				}
+			}
+			ok := says == c.says
+			if c.does != disconnect {
+				ok = strings.HasSuffix(says, "?"+c.says)
+			} else if c.says != "" {
+				ok = strings.Contains(says, c.says)
+			}
+			if revokes != c.revokes || !ok {
+				t.Errorf("%d revokes, want %d; says %q, want %q", revokes, c.revokes, says, c.says)
+			}
+			failed := int64(0)
+			if c.refuse && c.does != calendarSignIn {
+				failed = 1
+			}
+			if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='drive.google_revoke_failed'`); n != failed {
+				t.Errorf("%v failed revokes audited, want %d", n, failed)
 			}
 		})
 	}
