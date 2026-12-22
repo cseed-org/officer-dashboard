@@ -725,7 +725,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                 >
                   {["email", "linkedin", "discord", "phone", "in_person"].map(
                     (x) => (
-                      <option value={x}>{label(x)}</option>
+                      <option key={x} value={x}>{label(x)}</option>
                     ),
                   )}
                 </select>
@@ -750,7 +750,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                     "declined",
                     "follow_up",
                   ].map((x) => (
-                    <option value={x}>{outcomeLabel(x)}</option>
+                    <option key={x} value={x}>{outcomeLabel(x)}</option>
                   ))}
                 </select>
               </label>
@@ -833,7 +833,7 @@ function Past({ c }: { c: Contact }) {
     <>
       <span class="cell-sub">Has done an event with us</span>
       {past.map((ev) => (
-        <span class="cell-sub">
+        <span class="cell-sub" key={ev.id}>
           <a href={`/events?id=${encodeURIComponent(ev.id)}`}>{ev.name}</a>
           {!ev.startsAt && ev.tentativeFrom && <> · {fmtEventDate(ev)}</>}
         </span>
