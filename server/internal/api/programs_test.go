@@ -70,3 +70,14 @@ func TestProgramTrackIsChecked(t *testing.T) {
 	e.exec(`INSERT INTO program_tracks VALUES('old','A b',' ','zzz')`)
 	expectStatus(t, "program on an old track", e.post("/api/programs", with(weeklyProgram, "trackId", "old"), who), 200)
 }
+
+func TestProgramCreateAuditHasNoBefore(t *testing.T) {
+	e := newEnv(t)
+	who := e.officer()
+	id := e.mustOK(e.post("/api/programs", weeklyProgram, who)).str("program", "id")
+	e.mustOK(e.do("PATCH", "/api/programs/"+id, map[string]any{"name": "Renamed"}, who))
+	const audits = `SELECT count(*) FROM audit_log WHERE action='program.saved' AND entity_id=? AND `
+	if e.scalar(audits+`before_json IS NULL`, id) != int64(1) || e.scalar(audits+`before_json LIKE '%"Weekly"%'`, id) != int64(1) {
+		t.Error("want one entry without a before state and one with the old name")
+	}
+}

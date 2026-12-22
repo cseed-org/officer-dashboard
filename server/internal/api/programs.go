@@ -132,14 +132,15 @@ func (c *Ctx) programWrite() error {
 	var out *store.Program
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		p := &store.Program{ID: id, CreatedAt: c.S.nowMs(), Exceptions: []store.ProgramException{}}
+		var before any
 		if !create {
 			var err error
 			p, err = q.Program(c.Context(), id)
 			if err != nil {
 				return err
 			}
+			before = *p
 		}
-		before := *p
 		if len(p.StartTime) == 4 {
 			p.StartTime = "0" + p.StartTime // stored as "9:05" before the hour needed two digits
 		}
