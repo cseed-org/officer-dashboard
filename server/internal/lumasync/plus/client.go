@@ -14,7 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
+
+	"officerdashboard/internal/luma"
 )
 
 // BaseURL is Luma's API.
@@ -91,7 +92,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal(raw, &e)
-		return &Error{Status: res.StatusCode, Message: trim(e.Message)}
+		return &Error{Status: res.StatusCode, Message: luma.Clip(e.Message, 200)}
 	}
 	if out == nil {
 		return nil
@@ -100,18 +101,6 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		return fmt.Errorf("unexpected answer from Luma: %w", err)
 	}
 	return nil
-}
-
-// trim shortens s to at most 200 bytes without splitting a UTF-8 character.
-func trim(s string) string {
-	n := 200
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }
 
 // KeySelf is GET /v1/api-keys/get-self: what the key can reach.

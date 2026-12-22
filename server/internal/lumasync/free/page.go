@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"officerdashboard/internal/luma"
 )
 
 // Page is what a public event page says about registration. Nil fields were not on the page.
@@ -163,11 +165,9 @@ const UserAgent = "Mozilla/5.0 (compatible)"
 
 const maxPage = 4 << 20
 
-var lumaHosts = map[string]bool{"lu.ma": true, "www.lu.ma": true, "luma.com": true, "www.luma.com": true}
-
 // Allowed reports whether u is a page the reader may fetch.
 func Allowed(u *url.URL) bool {
-	return u.Scheme == "https" && lumaHosts[strings.ToLower(u.Hostname())] && u.Port() == ""
+	return u.Scheme == "https" && luma.IsHost(u.Hostname()) && u.Port() == ""
 }
 
 // Read fetches and parses one page.

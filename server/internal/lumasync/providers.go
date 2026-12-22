@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"officerdashboard/internal/luma"
 	"officerdashboard/internal/lumasync/free"
 	"officerdashboard/internal/lumasync/plus"
 	"officerdashboard/internal/store"
@@ -145,7 +146,7 @@ func (p plusProvider) Update(ctx context.Context, l Link, e Event) error {
 			return err
 		}
 		whole := deref(ev.DescriptionMD)
-		for _, cut := range []string{clipChars(whole, 5000), clip(whole, 5000)} {
+		for _, cut := range []string{clipChars(whole, 5000), luma.Clip(whole, 5000)} {
 			if cut != whole && strings.TrimSpace(cut) == strings.TrimSpace(e.DescriptionMD) {
 				in.DescriptionMD = nil
 			}

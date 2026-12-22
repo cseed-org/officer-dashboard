@@ -826,12 +826,7 @@ func msOf(s *string) *int64 {
 	if s == nil {
 		return nil
 	}
-	t, err := luma.ParseInstant(*s)
-	if err != nil {
-		return nil
-	}
-	v := t.UnixMilli()
-	return &v
+	return luma.Millis(*s)
 }
 
 // applyReflections upserts survey responses inside the caller's transaction and returns the

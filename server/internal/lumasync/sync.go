@@ -262,7 +262,7 @@ func (s *Service) saveCreated(ctx context.Context, eventID, lumaID string) error
 }
 
 func short(err error) string {
-	return clip(err.Error(), 300)
+	return luma.Clip(err.Error(), 300)
 }
 
 // clipChars shortens s to at most n characters, as the dashboard's field limits count.
@@ -271,17 +271,6 @@ func clipChars(s string, n int) string {
 		return s
 	}
 	return string([]rune(s)[:n])
-}
-
-// clip shortens s to at most n bytes without splitting a UTF-8 character.
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }
 
 // check reads one event's status (and Plus guests), saves it and fires milestones.
@@ -579,7 +568,7 @@ func undoneCheckIns(ctx context.Context, w *store.Queries, eventID string, guest
 			guests[i].CheckedInAt = was.String
 			continue
 		}
-		at := msOf(was.String)
+		at := luma.Millis(was.String)
 		if at == nil {
 			continue
 		}
@@ -632,9 +621,9 @@ func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests 
 		}
 		done[g.Email] = true
 		gid, status := g.ID, g.Status
-		row := store.GuestIn{Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: msOf(g.RegisteredAt)}
+		row := store.GuestIn{Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: luma.Millis(g.RegisteredAt)}
 		if !g.NoTickets {
-			row.CheckedInAt = msOf(g.CheckedInAt)
+			row.CheckedInAt = luma.Millis(g.CheckedInAt)
 		}
 		if g.Name != "" {
 			name := g.Name
@@ -647,18 +636,6 @@ func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests 
 	}
 	_, err := w.AttachGuests(ctx, eventID, in, store.GuestSource{Kind: store.SourceAPI}, now)
 	return err
-}
-
-func msOf(s string) *int64 {
-	if s == "" {
-		return nil
-	}
-	t, err := luma.ParseInstant(s)
-	if err != nil {
-		return nil
-	}
-	v := t.UnixMilli()
-	return &v
 }
 
 func nullStr(s string) any {

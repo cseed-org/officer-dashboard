@@ -11,7 +11,6 @@ import (
 var ErrEventURL = errors.New("Use the HTTPS link to a Luma event page, like https://lu.ma/your-event")
 
 var (
-	eventHosts = map[string]bool{"lu.ma": true, "www.lu.ma": true, "luma.com": true, "www.luma.com": true}
 	// A public event slug (lu.ma/founder-stories, lu.ma/abc123xy) or an event id page
 	// (lu.ma/event/evt-…). Luma slugs are letters, digits and hyphens.
 	slugRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{1,99}$`)
@@ -31,6 +30,15 @@ var (
 // check honest.
 const canonicalHost = "lu.ma"
 
+// IsHost reports whether host serves Luma's event pages.
+func IsHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "lu.ma", "www.lu.ma", "luma.com", "www.luma.com":
+		return true
+	}
+	return false
+}
+
 // NormalizeEventURL checks that s is an HTTPS lu.ma or luma.com event page and returns it
 // on the canonical host without query, fragment or trailing slash. It accepts /<slug> and
 // /event/evt-<id>. Slug case is kept; uniqueness is compared case-insensitively.
@@ -39,8 +47,7 @@ func NormalizeEventURL(s string) (string, error) {
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Opaque != "" {
 		return "", ErrEventURL
 	}
-	host := strings.ToLower(u.Hostname())
-	if !eventHosts[host] {
+	if !IsHost(u.Hostname()) {
 		return "", ErrEventURL
 	}
 	path := strings.TrimSuffix(u.EscapedPath(), "/")

@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"officerdashboard/internal/luma"
 	"officerdashboard/internal/lumasync/lumamock"
 	"officerdashboard/internal/managed"
 	"officerdashboard/internal/notify"
@@ -873,14 +874,14 @@ func TestTentativeEventIsReadDailyThenStops(t *testing.T) {
 // Truncation never splits a character.
 func TestClipKeepsWholeCharacters(t *testing.T) {
 	s := strings.Repeat("a", 4999) + "é" + "tail" // é is 2 bytes and straddles byte 5000
-	got := clip(s, 5000)
+	got := luma.Clip(s, 5000)
 	if !utf8.ValidString(got) || len(got) != 4999 {
 		t.Fatalf("clip gave %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 	if got := short(errors.New(strings.Repeat("x", 299) + "😀")); !utf8.ValidString(got) || len(got) != 299 {
 		t.Fatalf("short gave %q", got[len(got)-3:])
 	}
-	if clip("café", 10) != "café" {
+	if luma.Clip("café", 10) != "café" {
 		t.Fatal("clip changed a short string")
 	}
 }
