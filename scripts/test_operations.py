@@ -71,7 +71,7 @@ class UpdateTests(unittest.TestCase):
         self.calls = []
         self.failure = None
         self.rollback_failure = False
-        self.alerts = []
+        self.alerts, self.alert_ids = [], []
         self.delivered = True  # what notify says about each alert
         self.containers = ''  # one-off containers of this update that still run
         self.container_filters, self.stopped_containers, self.stop_fails = [], [], False
@@ -246,7 +246,7 @@ class UpdateTests(unittest.TestCase):
     def poll(self, *options, image=NEW, command=None):
         cwd = Path.cwd()
         try:
-            with patch.object(update, 'run', command or self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg) or self.delivered), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), *(['--image', image] if image else []), *options]):
+            with patch.object(update, 'run', command or self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg) or self.alert_ids.append(message_id) or self.delivered), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), *(['--image', image] if image else []), *options]):
                 update.main()
         finally:
             os.chdir(cwd)
@@ -474,6 +474,7 @@ class UpdateTests(unittest.TestCase):
             self.poll()
         self.assertEqual(len(self.calls), calls)
         self.assertIn('recovery required', self.alerts[0])
+        self.assertEqual(self.alert_ids[-1], 'host.update.blocked')
 
     def test_undelivered_alert_about_missing_backups_keeps_the_marker(self):
         webhook = 'DISCORD_WEBHOOK_URL=https://discord.invalid/private\n'
@@ -510,6 +511,7 @@ class UpdateTests(unittest.TestCase):
                 self.assertIn((['up', '-d', '--no-deps', 'backup'], NEW), self.calls)
                 message, = self.alerts
                 self.assertIn('prod-image.env could not be written', message)
+                self.assertEqual(self.alert_ids[-1], 'host.update.failed', 'not the switch of the daily repeat')
                 self.assertEqual('no backups are taken' in message, failure == 'sidecar')
                 self.assert_waits_for_the_operator()
                 (self.deploy / 'update-recovery-required.json').unlink()
@@ -1329,6 +1331,7 @@ class UpdateTests(unittest.TestCase):
             self.assertIn('previous image', self.recovery_decision('started', pin))
             self.assertIn('Do not restore', self.recovery_decision('started', pin))
         self.assertIn('Run the rollback', self.recovery_decision('candidate-started', 'previous'))
+        self.assertIn('`prod-image.env could not be written`', self.recovery_decision('candidate-started', 'previous'))
         self.assertIn('keep the candidate', self.recovery_decision('candidate-started', 'candidate'))
 
     def operator(self, *arguments):

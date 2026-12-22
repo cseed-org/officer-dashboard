@@ -701,7 +701,7 @@ def main():
         no_backups = '' if backups else ' Its backup service did not start, so no backups are taken.'
         if not pinned:
             notify(f'Production update to {candidate_version} is live and stays, but prod-image.env could not be written.{no_backups} '
-                   'Operator recovery required: follow the update recovery runbook, and do not roll back.', settings, 'host.update.blocked')
+                   'Operator recovery required: follow the update recovery runbook, and do not roll back.', settings, 'host.update.failed')
             raise SystemExit(1)
         if not backups and notify(f'Production update to {candidate_version} is live and stays.{no_backups} See "When an update fails" in the update guide.',
                                   settings, 'host.backup.failed') is not True:

@@ -556,14 +556,22 @@ is verified. Never delete the marker just to make another poll proceed.
 A marker in phase `original-ready` after an alert that the previous image is running and
 the update files could not be removed needs only step 6. Check health first; stop nothing.
 
-1. **Stop.** Disable the update timer. Then, from `server/deploy`, note which image the
-   dashboard runs and whether it is `healthy`; step 3 may need it:
+1. **Stop.** Disable the update timer. Then, from `server/deploy`, write down which
+   image the dashboard has and whether it is `healthy`, and whether the updater said that
+   `prod-image.env could not be written`; step 3 may need both:
 
    ```sh
-   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps --no-trunc dashboard
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps -a --no-trunc dashboard
+   journalctl -u officer-dashboard-update.service --since "$(date -r update-recovery-required.json '+%F %T')" | grep 'could not be written'
    ```
 
-   Stop both the dashboard and backup services.
+   Look in Discord too: the journal may not reach back over a restart, and an update started
+   by hand prints the message only in its terminal. While the status is `health: starting`,
+   wait. Only if `phase` in the marker is `candidate-started`, the candidate is stopped and you
+   do not know whether it was healthy: start it with the first command and `start dashboard` in
+   place of `ps -a --no-trunc dashboard`, and look again.
+
+   Then stop both the dashboard and backup services.
    If this host still has the scripts of 1.0.0 or older, refresh them now
    ([step 5 of the update guide](updating.md#5-refresh-the-scripts-on-the-host)): the
    commands below need them. While the marker exists, no update can start.
@@ -579,7 +587,7 @@ the update files could not be removed needs only step 6. Check health first; sto
    | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
    | `phase` is `rolling-back` | The update failed and the restore may not have finished. Run the rollback in step 4, then use the previous image, even if `prod-image.env` pins the candidate |
    | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate. Its backup service may not have been started yet: step 5 does |
-   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | If step 1 showed the candidate running and `healthy`, somebody may have saved changes in it, and only the pin is missing: **do not restore**, keep the candidate. Otherwise the candidate may have changed the live database: Run the rollback in step 4, then use the previous image |
+   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | If Discord, the journal or the terminal says that `prod-image.env could not be written`, or step 1 showed the candidate `healthy`: it was live, and somebody may have saved changes in it. **Do not restore**, and keep the candidate, whatever its state is now: step 5 writes the pin and starts its services. Only if neither is so, the candidate may have changed the live database: Run the rollback in step 4, then use the previous image |
    | `phase` is `started` | The candidate never opened the live database. **Do not restore.** Use the previous image |
 
 4. **Restore**, only if step 3 says so. The restore discards whatever was saved in the
