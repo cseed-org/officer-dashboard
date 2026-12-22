@@ -14,8 +14,8 @@ func dateOf(t time.Time) time.Time {
 // MoveDates says where the dates added to and removed from a series go when its start moves and
 // its rule changes from before to after ("": no rule). An added date moves as far as the regular
 // date nearest to it. A removed date stays while the new rule still has it; otherwise the regular
-// date that took its place is removed. A date without a counterpart stays. All take the new time
-// of day. The results are wall times, in UTC.
+// date that took its place is removed, never one that was regular before. A date without a
+// counterpart stays. All take the new time of day. The results are wall times, in UTC.
 func MoveDates(from, to time.Time, before, after string, added, removed []time.Time) (movedAdded, movedRemoved []time.Time) {
 	wall := func(t time.Time) time.Time {
 		t = t.In(from.Location())
@@ -32,7 +32,6 @@ func MoveDates(from, to time.Time, before, after string, added, removed []time.T
 	if before != "" && after != "" {
 		days = seriesShift(was, now, days, before, after)
 	}
-	sameRule := withoutEnd(before) == withoutEnd(after)
 	clock := clockOf(to) - clockOf(from)
 	move := func(t time.Time) time.Time {
 		if len(was) == 0 || len(now) == 0 {
@@ -43,8 +42,7 @@ func MoveDates(from, to time.Time, before, after string, added, removed []time.T
 			return t.Add(clock)
 		}
 		place := nearestDate(now, old.Add(days))
-		// A rule that stays has no new date in the place of an old one.
-		if !nearestDate(was, place.Add(-days)).Equal(old) || sameRule && slices.Contains(was, place) {
+		if !nearestDate(was, place.Add(-days)).Equal(old) || slices.Contains(was, place) {
 			return t.Add(clock)
 		}
 		return t.Add(place.Sub(old) + clock)
@@ -103,8 +101,9 @@ func regularDates(start time.Time, rule string, end time.Time) []time.Time {
 }
 
 // seriesShift is how far the regular dates move. Weekly ones move by days, less the whole periods
-// that change nothing. Others move from the first date both rules could have to the nearest one of
-// the other; a monthly series moved within its month moves by just days.
+// that change nothing; a rule that keeps its weekdays by whole weeks. Others move from the first
+// date both rules could have to the nearest one of the other; a monthly series moved within its
+// month moves by just days.
 func seriesShift(was, now []time.Time, days time.Duration, before, after string) time.Duration {
 	if len(was) == 0 || len(now) == 0 {
 		return 0
@@ -114,7 +113,21 @@ func seriesShift(was, now []time.Time, days time.Duration, before, after string)
 		for rest > 0 { // the greatest common divisor
 			weeks, rest = rest, weeks%rest
 		}
-		period := time.Duration(weeks) * 7 * 24 * time.Hour
+		week := 7 * 24 * time.Hour
+		if strings.Contains(before, "BYDAY=") && withoutEnd(before) == withoutEnd(after) {
+			if days < 0 {
+				week = -week
+			}
+			for n := range time.Duration(weeks) {
+				for _, by := range []time.Duration{n * week, -n * week} {
+					if slices.Contains(now, was[len(was)/2].Add(by)) {
+						return by
+					}
+				}
+			}
+			return 0
+		}
+		period := time.Duration(weeks) * week
 		days %= period
 		if days > period/2 {
 			return days - period
