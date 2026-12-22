@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"officerdashboard/internal/api"
-	"officerdashboard/internal/store"
+	"officerdashboard/internal/store/storetest"
 )
 
 // dashboard starts the real dashboard handler, with APP_URL set to its own URL (or appURL),
@@ -21,7 +21,7 @@ func dashboard(t *testing.T, appURL string, wrap func(http.Handler) http.Handler
 	var h http.Handler
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	t.Cleanup(ts.Close)
-	db, err := store.Open(t.TempDir() + "/d.db")
+	db, err := storetest.Open(t.TempDir() + "/d.db")
 	if err != nil {
 		t.Fatal(err)
 	}
