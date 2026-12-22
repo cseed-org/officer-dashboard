@@ -156,7 +156,7 @@ func (e *Engine) Preview(ctx context.Context) (Reviewed, error) {
 		return Reviewed{Actions: fresh}, e.out.scrubErr(err)
 	}
 	ap := PlanApply(e.d, e.o, fresh, e.opt, facts)
-	ap.Blockers = append(ap.Blockers, e.preflight(ctx, ap)...)
+	ap.Blockers = e.preflight(ctx, ap)
 	return Reviewed{Actions: fresh, Plan: ap}, nil
 }
 
@@ -182,7 +182,7 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 		return e.outputs, err
 	}
 	ap := PlanApply(e.d, e.o, fresh, e.opt, facts)
-	ap.Blockers = append(ap.Blockers, e.preflight(ctx, ap)...)
+	ap.Blockers = e.preflight(ctx, ap)
 	if reviewed != nil {
 		if changes := stepChanges(*reviewed, ap); len(changes) > 0 {
 			return e.outputs, &PlanChangedError{Changes: changes}
@@ -421,40 +421,56 @@ func (e *Engine) accountPath(p string) string {
 func (e *Engine) zonePath(p string) string { return "/zones/" + url.PathEscape(e.o.Zone.ID) + p }
 
 // preflight reads, before any write, everything the steps will read later, so a missing
-// read permission or an unexpected state stops the run while nothing has changed.
+// read permission or an unexpected state stops the run while nothing has changed. It
+// returns the plan's blockers and its own, each problem and missing permission once.
 func (e *Engine) preflight(ctx context.Context, ap ApplyPlan) []string {
 	var out []string
-	for _, s := range ap.Steps {
-		switch s.Kind {
-		case StepApp:
-			spec := e.app(s.Key)
-			if _, problem, err := e.reusablePolicy(ctx, spec); err != nil {
-				out = append(out, err.Error())
-			} else if problem != "" {
-				out = append(out, problem)
-			}
-		case StepPolicyInclude:
-			if t, ok := e.signInTarget(); ok {
-				if _, err := e.rawPolicy(ctx, t); err != nil {
-					out = append(out, err.Error())
+	seen := map[string]bool{}
+	block := func(err error) {
+		if err == nil {
+			return
+		}
+		key := err.Error()
+		var pe *PermissionError
+		if errors.As(err, &pe) {
+			key = pe.Permission
+		}
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, err.Error())
+		}
+	}
+	for _, b := range ap.Blockers {
+		block(errors.New(b))
+	}
+	if slices.ContainsFunc(ap.Steps, func(s Step) bool { return s.Kind == StepApp }) {
+		all, err := e.policies(ctx)
+		block(err)
+		for _, s := range ap.Steps {
+			if s.Kind == StepApp && err == nil {
+				if _, problem := e.reusablePolicy(all, e.app(s.Key)); problem != "" {
+					block(errors.New(problem))
 				}
 			}
-		case StepRoute:
-			if !e.o.Tunnel.Found {
-				continue // created by an earlier step: it has no routes yet
+		}
+	}
+	for _, s := range ap.Steps {
+		var err error
+		switch s.Kind {
+		case StepPolicyInclude:
+			if t, ok := e.signInTarget(); ok {
+				_, err = e.rawPolicy(ctx, t)
 			}
-			if _, err := e.tunnelConfig(ctx); err != nil {
-				out = append(out, err.Error())
+		case StepRoute:
+			if e.o.Tunnel.Found { // else an earlier step creates it: it has no routes yet
+				_, err = e.tunnelConfig(ctx)
 			}
 		case StepSession:
-			if _, err := e.rawObject(ctx, "Access: Organizations Read", e.accountPath("/access/organizations")); err != nil {
-				out = append(out, err.Error())
-			}
+			_, err = e.rawObject(ctx, "Access: Organizations Read", e.accountPath("/access/organizations"))
 		case StepBotFightMode:
-			if _, err := e.rawObject(ctx, "Bot Management Read", e.zonePath("/bot_management")); err != nil {
-				out = append(out, err.Error())
-			}
+			_, err = e.rawObject(ctx, "Bot Management Read", e.zonePath("/bot_management"))
 		}
+		block(err)
 	}
 	return out
 }
@@ -974,17 +990,22 @@ type listedPolicy struct {
 	AppCount *int                         `json:"app_count"`
 }
 
-// reusablePolicy looks for a reusable policy with the spec's policy name, left by an
-// earlier interrupted run: GET /accounts/{account_id}/access/policies (no name filter)
+// policies lists the account's reusable policies:
+// GET /accounts/{account_id}/access/policies (no name filter)
 // https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/policies/methods/list/
-// It returns the ID to reuse when one matches exactly and no application uses it, or a
-// problem when a same-named policy exists that setup must not take over.
-func (e *Engine) reusablePolicy(ctx context.Context, spec plan.AppSpec) (string, string, error) {
+func (e *Engine) policies(ctx context.Context) ([]listedPolicy, error) {
 	path := e.accountPath("/access/policies")
 	all, err := cfapi.ListAll[listedPolicy](ctx, e.read, path, nil)
 	if err != nil {
-		return "", "", e.readErr("Access: Policies Read", "GET", path, err)
+		return nil, e.readErr("Access: Policies Read", "GET", path, err)
 	}
+	return all, nil
+}
+
+// reusablePolicy looks in all for a policy with the spec's policy name, left by an earlier
+// interrupted run. It returns the ID to reuse when one matches exactly and no application
+// uses it, or a problem when a same-named policy exists that setup must not take over.
+func (e *Engine) reusablePolicy(all []listedPolicy, spec plan.AppSpec) (id, problem string) {
 	_, want := e.policyBody(spec.Policy)
 	var hits []listedPolicy
 	for _, p := range all {
@@ -994,9 +1015,9 @@ func (e *Engine) reusablePolicy(ctx context.Context, spec plan.AppSpec) (string,
 	}
 	switch {
 	case len(hits) == 0:
-		return "", "", nil
+		return "", ""
 	case len(hits) > 1:
-		return "", fmt.Sprintf("%d reusable Access policies are named %q; setup will not pick one. Rename the extra ones", len(hits), spec.Policy.Name), nil
+		return "", fmt.Sprintf("%d reusable Access policies are named %q; setup will not pick one. Rename the extra ones", len(hits), spec.Policy.Name)
 	}
 	p := hits[0]
 	var got []string
@@ -1011,11 +1032,11 @@ func (e *Engine) reusablePolicy(ctx context.Context, spec plan.AppSpec) (string,
 	sort.Strings(got)
 	switch {
 	case p.AppCount == nil || *p.AppCount != 0:
-		return "", fmt.Sprintf("a reusable Access policy named %q (%s) already exists and is used by applications; setup will not reuse or change it. Rename it, then run setup again", p.Name, p.ID), nil
+		return "", fmt.Sprintf("a reusable Access policy named %q (%s) already exists and is used by applications; setup will not reuse or change it. Rename it, then run setup again", p.Name, p.ID)
 	case p.Decision != spec.Policy.Decision || !reflect.DeepEqual(got, want) || len(p.Require) > 0 || len(p.Exclude) > 0:
-		return "", fmt.Sprintf("a reusable Access policy named %q (%s) already exists with other rules (%s, %s); setup will not reuse or change it. Rename it, then run setup again", p.Name, p.ID, p.Decision, strings.Join(got, ", ")), nil
+		return "", fmt.Sprintf("a reusable Access policy named %q (%s) already exists with other rules (%s, %s); setup will not reuse or change it. Rename it, then run setup again", p.Name, p.ID, p.Decision, strings.Join(got, ", "))
 	}
-	return p.ID, "", nil
+	return p.ID, ""
 }
 
 // createApp creates (or reuses, after an interrupted run) the app's reusable policy,
@@ -1033,11 +1054,12 @@ func (e *Engine) reusablePolicy(ctx context.Context, spec plan.AppSpec) (string,
 // allowed_idps, auto_redirect_to_identity, aud and the embedded policies with precedence.
 func (e *Engine) createApp(ctx context.Context, s Step) (string, error) {
 	spec := e.app(s.Key)
-	polID, problem, err := e.reusablePolicy(ctx, spec)
-	switch {
-	case err != nil:
+	all, err := e.policies(ctx)
+	if err != nil {
 		return "", err
-	case problem != "":
+	}
+	polID, problem := e.reusablePolicy(all, spec)
+	if problem != "" {
 		return "", &RejectedError{Step: s.Title, Method: "POST", Path: e.accountPath("/access/policies"), Cause: problem}
 	}
 	pbody, want := e.policyBody(spec.Policy)
@@ -1059,10 +1081,11 @@ func (e *Engine) createApp(ctx context.Context, s Step) (string, error) {
 		// The policy exists from here: until the application does too, a failure names it.
 		e.outputs.Unconfirmed = &Done{Step: "create reusable policy " + spec.Policy.Name, ID: polID}
 		// Read the policy back before an application depends on it.
-		id, problem, err := e.reusablePolicy(ctx, spec)
+		all, err := e.policies(ctx)
 		if err != nil {
 			return "", err
 		}
+		id, problem := e.reusablePolicy(all, spec)
 		if id != polID {
 			return "", &VerifyError{Step: s.Title, ResourceID: polID, Expected: fmt.Sprintf("one unused reusable policy %q, %s, including %s", spec.Policy.Name, spec.Policy.Decision, strings.Join(want, ", ")),
 				Got: []string{orNone(problem)}}
