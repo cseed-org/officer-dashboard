@@ -3,7 +3,7 @@ import { createPortal } from 'preact/compat';
 import type { CalendarFeedItem, CalendarFeedSource } from '../../../lib/contracts';
 import { dayNumber, shortDay, weekdayShort } from '../../../lib/calendar';
 import { safeUrl } from '../../../lib/url';
-import { safeHue, shortTime } from './CalendarChip';
+import { isDraft, safeHue, shortTime } from './CalendarChip';
 
 export function DayHeading({ date, list, more, sources, month }: {
   date: string;
@@ -33,7 +33,7 @@ export function DayHeading({ date, list, more, sources, month }: {
     {open && createPortal(<dialog ref={showDialog} class="cal-day-list" aria-label={label}>
       <header><strong>{label}</strong><button type="button" class="btn btn--small" onClick={(event) => event.currentTarget.closest('dialog')?.close()}>Close</button></header>
       {list.map((item) => <a key={item.source + item.id} href={safeUrl(item.href) ?? undefined}>
-        <strong>{item.done && 'Done · '}{item.title}</strong>
+        <strong>{isDraft(item) ? 'Draft: ' : item.done && 'Done · '}{item.title}</strong>
         <span>{shortTime(item.startsAt)} · {sources.get(item.source)?.label ?? item.source}</span>
       </a>)}
     </dialog>, document.body)}
