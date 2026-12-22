@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import type { DesignRequestsListResponse } from '../src/lib/contracts';
 import { devLogin, escapeSaved, openDialog, overflow, settle, watchErrors } from './helpers';
 import { directory } from './person-fixture';
@@ -154,6 +154,56 @@ test('Manage: what is typed after a save stays when the list comes again', async
   await expect(signIn.getByRole('status')).toContainText('Saved ✓');
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(openDialog(page)).toHaveCount(0);
+});
+
+test('Manage: what is typed stays when the list fails to load again', async ({ page }) => {
+  const { server, panel, field, role, signIn, row, hold } = await managePriya(page);
+  let status = 503;
+  const refuse = async (route: Route) => {
+    await gate;
+    await route.fulfill({ status, json: { error: { code: 'internal', message: 'Officers are out.' } } });
+  };
+  let answer = () => {};
+  let gate = new Promise<void>((r) => { answer = r; });
+  await page.route('**/api/officers', refuse);
+  const failed = page.getByText('Officers are out.');
+  await field('Title').fill('VP Events (acting)');
+  await role.getByRole('button', { name: 'Save changes' }).click();
+  await expect(role.getByRole('status')).toHaveText('Saved ✓');
+  await field('Personal email').fill('typed@mail.example');
+  answer();
+  await expect(failed).toBeVisible();
+  await expect(page.locator('[data-officers]')).toContainText('may be out of date');
+  await expect(field('Personal email')).toHaveValue('typed@mail.example');
+  // Nor does another save, or the read after it, take the panel away or call the old list new.
+  gate = new Promise<void>((r) => { answer = r; });
+  await signIn.getByRole('button', { name: 'Save sign-in' }).click();
+  await expect(signIn.getByRole('status')).toContainText('Saved ✓');
+  await field('Start term').fill('Winter 2026');
+  answer();
+  await expect(failed).toBeVisible();
+  await expect(field('Start term')).toHaveValue('Winter 2026');
+
+  await field('Start term').fill('Fall 2025');
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.unroute('**/api/officers', refuse);
+  server.title = 'As the server has it';
+  const release = hold();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(row).toBeVisible();
+  release();
+  await expect(row).toContainText('As the server has it');
+  await expect(failed).toHaveCount(0);
+
+  // Without access any more, nothing of the list stays.
+  await row.getByRole('button', { name: 'Priya Shah' }).click();
+  await panel.getByRole('tab', { name: 'Manage', exact: true }).click();
+  status = 403;
+  await page.route('**/api/officers', refuse);
+  await field('Title').fill('Last');
+  await role.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Not allowed')).toBeVisible();
+  await expect(row).toHaveCount(0);
 });
 
 test('Manage: another admin’s change fills only the fields not typed in', async ({ page }) => {
