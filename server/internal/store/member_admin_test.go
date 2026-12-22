@@ -144,8 +144,8 @@ func TestMemberFlagsRoundTrip(t *testing.T) {
 	}
 }
 
-// ReplaceMembers wipes and refills the mirror; a removed member's own tables survive, and
-// the refill does not bring the person back while their removal stands.
+// ReplaceMembers brings the mirror up to date; a removed member's own tables survive, and
+// the sync does not bring the person back while their removal stands.
 func TestReplaceMembersSkipsRemovedAndKeepsStatus(t *testing.T) {
 	t.Parallel()
 	db := openMemberAdminDB(t)

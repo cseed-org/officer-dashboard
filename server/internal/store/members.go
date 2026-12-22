@@ -99,15 +99,13 @@ func (q *Queries) SaveMember(ctx context.Context, p cloudflare.Person) error {
 }
 
 // ReplaceMembers runs inside one write transaction, so failed pulls never erase the mirror.
+// Listed members keep their row: deleting it would clear the builders linked to them.
 // A removed member is left out while their removal stands, even if D1 lists them again: the
 // removal then says they are back, or registered again when D1's record isn't the one that was
 // removed. A removal that was never confirmed, or was undone, hides nobody; its saved copy is
 // kept (cfsync settles those), and a different record is flagged there too.
 func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person, submissions []cloudflare.Submission, now int64) error {
 	if err := q.Exec(ctx, "DELETE FROM members_submissions_mirror"); err != nil {
-		return err
-	}
-	if err := q.Exec(ctx, "DELETE FROM members_mirror"); err != nil {
 		return err
 	}
 	statuses, err := q.RemovedMembers(ctx)
@@ -120,6 +118,7 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 			kept[s.PersonID] = s
 		}
 	}
+	listed := []string{}
 	for _, p := range people {
 		if s, ok := kept[p.ID]; ok {
 			var rec cloudflare.MemberRecord
@@ -141,6 +140,14 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 		if err := q.SaveMember(ctx, p); err != nil {
 			return err
 		}
+		listed = append(listed, p.ID)
+	}
+	ids, err := json.Marshal(listed)
+	if err != nil {
+		return err
+	}
+	if err := q.Exec(ctx, `DELETE FROM members_mirror WHERE person_id NOT IN (SELECT value FROM json_each(?))`, string(ids)); err != nil {
+		return err
 	}
 	for id, s := range kept {
 		if err := q.SetMemberRegisteredAgain(ctx, id, again[id]); err != nil {
