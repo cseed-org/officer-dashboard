@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'preact/hooks';
 import type { AuditLogEntry } from '../../lib/contracts';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import { fmtDate, fmtDateTime, fmtTime, pacificDate } from '../../lib/format';
+import { fmtDate, fmtDateTime, fmtTime, pacificDate, todayPacific } from '../../lib/format';
 import { Avatar } from '../components/people';
 import { Async, Empty, errorMessage, Loading, Notice } from '../components/states';
 import { PanelHeading } from '../settings/parts';
@@ -54,7 +54,7 @@ export default function AuditLog() {
   const filtered = loaded.filter((e) => (!actor || actorOf(e) === actor) && (!action || auditKind(e) === action) && (!since || pacificDate(e.createdAt) >= since));
   const filtering = !!(actor || action || since);
   const today = fmtDate(new Date().toISOString());
-  const yesterday = fmtDate(new Date(Date.now() - 86_400_000).toISOString());
+  const yesterday = fmtDate(new Date(Date.parse(todayPacific()) - 86_400_000).toISOString().slice(0, 10));
   const days = [...filtered.reduce((m, e) => m.set(fmtDate(e.createdAt), [...(m.get(fmtDate(e.createdAt)) ?? []), e]), new Map<string, AuditLogEntry[]>())];
 
   return (

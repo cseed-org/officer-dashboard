@@ -307,7 +307,7 @@ function Fact({ label, children }: { label: string; children: ComponentChildren 
 
 function Timeline({ r }: { r: PurchaseRequestDetail }) {
   type Item = { key: string; title: string; when: string | null; tone?: string; comment?: string | null; by?: string };
-  const items: Item[] = [{ key: 'created', title: 'Created as a draft', when: r.createdAt, by: r.requester.name }];
+  const items: Item[] = [{ key: 'created', title: r.submittedAt === r.createdAt ? 'Created' : 'Created as a draft', when: r.createdAt, by: r.requester.name }];
   if (r.submittedAt) items.push({ key: 'submitted', title: 'Submitted for approval', when: r.submittedAt, by: r.requester.name, tone: 'attention' });
   for (const a of r.approvals)
     items.push({ key: a.id, title: a.decision === 'approved' ? 'Approved' : 'Denied', when: a.createdAt, by: a.director.name, comment: a.comment, tone: a.decision === 'approved' ? 'positive' : 'negative' });
@@ -318,7 +318,6 @@ function Timeline({ r }: { r: PurchaseRequestDetail }) {
     fulfilled: 'Bought',
     reimbursed: 'Payout approved',
     closed: r.type === 'reimbursement' ? 'Reimbursement paid' : 'Closed',
-    cancelled: 'Cancelled',
   };
   const order: PurchaseStatus[] = ['fulfilling', 'fulfilled', 'reimbursed', 'closed'];
   const reached = order.indexOf(r.status);

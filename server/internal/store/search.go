@@ -56,7 +56,7 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 	if scope.AllDrafts {
 		draftsOf = ""
 	}
-	score := func(primary string, otherMatched bool) int {
+	score := func(primary string) int {
 		p := Fold(primary)
 		switch {
 		case strings.HasPrefix(p, needle):
@@ -69,7 +69,7 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 	var out []SearchHit
 
 	rows, err := q.q.QueryContext(ctx, `SELECT id, name, coalesce(starts_at, ''), coalesce(location, ''),
-		CASE WHEN starts_at IS NULL THEN coalesce(tentative_from || '|' || tentative_to, '') ELSE '' END, created_at FROM events
+		CASE WHEN starts_at IS NULL THEN coalesce(tentative_from || '|' || tentative_to, '') ELSE '' END FROM events
 		WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(coalesce(location, '')) LIKE ?1 ESCAPE '\' OR fold(coalesce(luma_id, '')) LIKE ?1 ESCAPE '\'
 		ORDER BY `+rankSQL("name")+`, starts_at_ms DESC, id LIMIT ?2`, contains, limit, prefix)
 	if err != nil {
@@ -77,12 +77,11 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 	}
 	for rows.Next() {
 		var h SearchHit
-		var created Ms
-		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B, &h.C, &created); err != nil {
+		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B, &h.C); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		h.Kind, h.Score = "event", score(h.Primary, true)
+		h.Kind, h.Score = "event", score(h.Primary)
 		out = append(out, h)
 	}
 	if err := closeRows(rows); err != nil {
@@ -104,9 +103,9 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 			return nil, err
 		}
 		h.Kind, h.Sort = "request", int64(created)
-		h.Score = score(h.A, true) // requests are found by number first
+		h.Score = score(h.A) // requests are found by number first
 		if h.Score == 2 {
-			h.Score = score(h.Primary, true)
+			h.Score = score(h.Primary)
 		}
 		out = append(out, h)
 	}
@@ -125,7 +124,7 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 			return nil, err
 		}
 		h.Kind = "contact"
-		h.Score = score(h.Primary, true)
+		h.Score = score(h.Primary)
 		out = append(out, h)
 	}
 	if err := closeRows(rows); err != nil {
@@ -145,7 +144,7 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 				rows.Close()
 				return nil, err
 			}
-			h.Kind, h.Score = "user", score(h.Primary, true)
+			h.Kind, h.Score = "user", score(h.Primary)
 			out = append(out, h)
 		}
 		if err := closeRows(rows); err != nil {
@@ -169,9 +168,9 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 			return nil, err
 		}
 		h.Kind = "account"
-		h.Score = score(h.A, true)
+		h.Score = score(h.A)
 		if h.Score == 2 {
-			h.Score = score(h.Primary, true)
+			h.Score = score(h.Primary)
 		}
 		out = append(out, h)
 	}

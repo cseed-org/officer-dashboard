@@ -133,7 +133,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	case "luma-check":
 		return lumaCheckCmd(args, getenv, stdout, stderr, "")
 	default:
-		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|accept-sealing-key|provision-leadership|healthcheck|mcp-check|luma-check|drive-backup|access-sync|setup|verify-discord|version]\n", cmd)
+		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|accept-sealing-key|provision-leadership|healthcheck|mcp-check|luma-check|drive-backup|access-sync|setup|verify-discord|version]\n       dashboard calendar-copy-check (dev builds)\n", cmd)
 		return 2
 	}
 	if err != nil {

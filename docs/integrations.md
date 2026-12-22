@@ -226,7 +226,8 @@ prevents future use. Deactivating its creator revokes every service token they c
 same transaction (`token.revoked_with_user` in the audit log). A token acts with its creator's
 permissions, read on every call: it answers 401 while the creator is inactive or lacks
 **Audit log and tokens**, and 403 while they lack the scope's permission (`agent:jobs` needs
-**Approve purchases**, `ingest:buildspace` **Manage Launchpad**).
+**Approve purchases**, `ingest:buildspace` **Manage Launchpad**). `ingest:luma`, `calendar:read` and
+`calendar:write` need nothing more: every officer can add events, guests and meetings.
 
 **Behind Cloudflare Access.** `/api/ingest/*` and `/api/agent/*` sit behind an Access application
 with a Service Auth policy ([Cloudflare setup, step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots)).

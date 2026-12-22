@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 // The Cloudflare Access sync's tables (migrations 0039 and 0040). The rules live in
@@ -345,16 +346,10 @@ type AccessStatePatch struct {
 // PatchAccessSyncState applies a patch to the state row.
 func (q *Queries) PatchAccessSyncState(ctx context.Context, p AccessStatePatch) error {
 	sets, args := []string{}, []any{}
-	str := func(col string, o Opt[string]) {
-		if o.Set {
+	add := func(col string, set bool, v any) {
+		if set {
 			sets = append(sets, col+"=?")
-			args = append(args, o.val())
-		}
-	}
-	num := func(col string, o Opt[int64]) {
-		if o.Set {
-			sets = append(sets, col+"=?")
-			args = append(args, o.val())
+			args = append(args, v)
 		}
 	}
 	if p.Paused != nil {
@@ -365,31 +360,24 @@ func (q *Queries) PatchAccessSyncState(ctx context.Context, p AccessStatePatch) 
 		sets = append(sets, "failures=?")
 		args = append(args, *p.Failures)
 	}
-	str("paused_reason", p.PausedReason)
-	str("group_id", p.GroupID)
-	str("group_name", p.GroupName)
-	str("group_updated_at", p.GroupUpdatedAt)
-	str("group_fingerprint", p.GroupFingerprint)
-	str("pending_fingerprint", p.PendingFingerprint)
-	str("last_error", p.LastError)
-	str("held_plan", p.HeldPlan)
-	str("held_reason", p.HeldReason)
-	str("approved_fingerprint", p.ApprovedFingerprint)
-	num("drift_at", p.DriftAt)
-	num("last_success_at", p.LastSuccessAt)
-	num("failing_since", p.FailingSince)
-	num("held_at", p.HeldAt)
+	add("paused_reason", p.PausedReason.Set, p.PausedReason.val())
+	add("group_id", p.GroupID.Set, p.GroupID.val())
+	add("group_name", p.GroupName.Set, p.GroupName.val())
+	add("group_updated_at", p.GroupUpdatedAt.Set, p.GroupUpdatedAt.val())
+	add("group_fingerprint", p.GroupFingerprint.Set, p.GroupFingerprint.val())
+	add("pending_fingerprint", p.PendingFingerprint.Set, p.PendingFingerprint.val())
+	add("last_error", p.LastError.Set, p.LastError.val())
+	add("held_plan", p.HeldPlan.Set, p.HeldPlan.val())
+	add("held_reason", p.HeldReason.Set, p.HeldReason.val())
+	add("approved_fingerprint", p.ApprovedFingerprint.Set, p.ApprovedFingerprint.val())
+	add("drift_at", p.DriftAt.Set, p.DriftAt.val())
+	add("last_success_at", p.LastSuccessAt.Set, p.LastSuccessAt.val())
+	add("failing_since", p.FailingSince.Set, p.FailingSince.val())
+	add("held_at", p.HeldAt.Set, p.HeldAt.val())
 	if len(sets) == 0 {
 		return nil
 	}
-	query := `UPDATE access_sync_state SET `
-	for i, s := range sets {
-		if i > 0 {
-			query += ","
-		}
-		query += s
-	}
-	res, err := q.q.ExecContext(ctx, query+` WHERE id=1`, args...)
+	res, err := q.q.ExecContext(ctx, `UPDATE access_sync_state SET `+strings.Join(sets, ",")+` WHERE id=1`, args...)
 	return oneRow(res, err)
 }
 

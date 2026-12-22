@@ -522,7 +522,7 @@ test('M-002: switching cohorts hides old forms and actions during the delayed ne
 });
 test('M-120: intake exposes server errors for fields in a hidden profile stage', async ({ page }) => {
   await page.route('**/api/me/profile', (r) => json(r, { error: { code: 'bad_request', message: 'Validation failed', details: { fieldErrors: { personalEmail: ['Enter a valid email'] } } } }, 400));
-  await mount(page, 'ProfileForm', { data: data['/api/me/profile'], section: 'role' }); await page.getByRole('button', { name: 'Save profile', exact: true }).click(); await expect(page.getByRole('alert')).toContainText('personalEmail');
+  await mount(page, 'ProfileForm', { data: data['/api/me/profile'], section: 'role' }); await page.locator('[data-profile-form]').evaluate((form: HTMLFormElement) => form.requestSubmit()); await expect(page.getByRole('alert')).toContainText('personalEmail');
 });
 test('M-099: functional-expenses footer uses accounting parentheses in every negative column', async ({ page }) => {
   const account = lookups.expenseAccounts[0]; const totals = { programCents: -100, mgmtGeneralCents: -200, fundraisingCents: -300, totalCents: -600 };
@@ -546,8 +546,9 @@ test('PR-150 F4: a missing team focuses the first team the person may pick, not 
   const profile = data['/api/me/profile'];
   const teams = [{ id: 'team-a', name: 'Art', handlesDesign: true, members: 1 }, { id: 'team-b', name: 'Build', handlesDesign: false, members: 1 }];
   await mount(page, 'ProfileForm', { data: { ...profile, profile: { ...profile.profile, subteams: [] }, subteams: teams, subteamLocked: false, defaultSubteams: [] } });
+  await expect(page.locator('[data-team-option="Build"]')).toBeEnabled(); // until the teams load, every box is disabled
   await expect(page.locator('[data-team-option="Art"]')).toBeDisabled();
-  await page.getByRole('button', { name: 'Save profile', exact: true }).click();
+  await page.locator('[data-profile-form]').evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect(page.locator('[data-team-option="Build"]')).toBeFocused();
 });
 test('calendar invites: a different address, back to the account email, and the one-time retired-sync notice', async ({ page }) => {
@@ -764,6 +765,14 @@ test.describe('home', () => {
     const overview = { status: 'ready', data: { kpis: { upcomingEvents: 2 }, recentEvents: [at('Second', '2026-12-15T09:00:00-08:00'), at('First', '2026-12-15T10:00:00-05:00')] } };
     await mount(page, 'Kpi', { id: 'kpi-upcoming', size: '1x1', me, overview });
     await expect(page.locator('[data-block="kpi-upcoming"]')).toContainText('next: First');
+  });
+
+  test('10-home-V001: past events without check-ins are not called missing', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    const past = { id: 'past', name: 'Past', status: 'published', startsAt: '2026-12-01T18:00:00-08:00', metrics: { checkInRate: null, reflectionRate: null } };
+    const overview = { status: 'ready', data: { kpis: { avgCheckInRate: null }, recentEvents: [past] } };
+    await mount(page, 'Kpi', { id: 'kpi-checkin', size: '1x1', me, overview });
+    await expect(page.locator('[data-block="kpi-checkin"]')).toContainText('No check-ins yet');
   });
 
   test('10-home-V003: a draft event says so, and is neither counted nor next', async ({ page }) => {
