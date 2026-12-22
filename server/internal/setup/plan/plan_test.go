@@ -74,7 +74,7 @@ func complete(d Desired) Observed {
 		Triggers: []string{"reserve"}, Applied: []string{"0001.sql", "0002.sql", "0003.sql"}, Definitions: migratedDefinitions(d)}
 	o.Worker = Worker{Seen: Seen{Found: true, ID: d.Worker.Script}, D1BindingID: "d1-uuid", Secrets: []string{"BACKUP_BEARER_SECRET"}, WorkersDev: no(), PreviewURLs: no(),
 		CompatibilityDate: d.Worker.CompatibilityDate, CompatibilityFlags: d.Worker.CompatibilityFlags, HasModules: yes(),
-		Revision: "6", SetupUpload: true,
+		Revision: strconv.Itoa(d.Worker.Revision), SetupUpload: true,
 		Domain: WorkerDomain{Seen: Seen{Found: true, ID: "wd1"}, Service: d.Worker.Script}}
 	return o
 }
