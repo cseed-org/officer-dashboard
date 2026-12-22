@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { create, lane, remove, showLane, stage } from './design-helpers';
 import { devSignIn, ownerLoginAvailable, settle } from './helpers';
 
@@ -9,6 +9,14 @@ import { devSignIn, ownerLoginAvailable, settle } from './helpers';
  */
 async function moveTo(page: Page, id: string, to: string) {
   expect((await page.request.post(`/api/design-requests/${id}/move`, { data: { stage: to } })).ok()).toBe(true);
+}
+async function keyToDone(page: Page, card: Locator) {
+  await card.focus();
+  await page.keyboard.press('Space');
+  // Arrows cycle through the allowed lanes; stop on Done.
+  for (let i = 0; i < 4 && !/is-over/.test((await lane(page, 'done').getAttribute('class')) ?? ''); i++) await page.keyboard.press('ArrowRight');
+  await expect(lane(page, 'done')).toHaveClass(/is-over/);
+  await page.keyboard.press('Space');
 }
 
 test('a rejected Undo keeps the card where the server has it, with an error', async ({ page }) => {
@@ -59,12 +67,7 @@ for (const how of ['menu', 'keyboard'] as const) {
         await card.getByRole('button', { name: `Actions for ${title}` }).click();
         await page.getByRole('menuitem', { name: 'Move to Delivered', exact: true }).click();
       } else {
-        await card.focus();
-        await page.keyboard.press('Space');
-        // Arrows cycle through the allowed lanes; stop on Done.
-        for (let i = 0; i < 4 && !/is-over/.test((await lane(page, 'done').getAttribute('class')) ?? ''); i++) await page.keyboard.press('ArrowRight');
-        await expect(lane(page, 'done')).toHaveClass(/is-over/);
-        await page.keyboard.press('Space');
+        await keyToDone(page, card);
       }
       await expect(lane(page, 'done')).toContainText(title);
       await expect.poll(() => stage(page, id)).toBe('delivered');
@@ -124,11 +127,7 @@ for (const [from, how] of [['accepted', 'keyboard'], ['new', 'drag']] as const) 
       const card = page.locator(`[data-request="${id}"]`);
       page.once('dialog', (d) => d.accept()); // the owner delivery override
       if (how === 'keyboard') {
-        await card.focus();
-        await page.keyboard.press('Space');
-        for (let i = 0; i < 4 && !/is-over/.test((await lane(page, 'done').getAttribute('class')) ?? ''); i++) await page.keyboard.press('ArrowRight');
-        await expect(lane(page, 'done')).toHaveClass(/is-over/);
-        await page.keyboard.press('Space');
+        await keyToDone(page, card);
       } else if (info.project.name === 'desktop') {
         // A real pointer drag with steps (dragTo's single jump was flaky right after load).
         await expect(page.locator('[data-board]')).toHaveAttribute('aria-busy', 'false');
