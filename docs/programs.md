@@ -40,8 +40,8 @@ including Pacific DST. Calendar REST cannot bypass the locked source workflow.
 
 Programs live on the **Programs** tab of Buildspace + Launchpad
 (`web/src/ui/views/buildspace/Programs.tsx`, schedule logic in `programSchedule.ts`). The org
-calendar links a locked program item to `/buildspace-launchpad?tab=programs&program=<id>`
-(`href.program(id)` in `web/src/lib/routes.ts`). Programs aren't cohort data: the tab doesn't
+calendar links a locked program item to `/buildspace-launchpad?tab=programs&program=<id>`.
+Programs aren't cohort data: the tab doesn't
 wait for the cohort register, works when there is no cohort, and hides the cohort picker,
 summary tiles and builder/project actions.
 

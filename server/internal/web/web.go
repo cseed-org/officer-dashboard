@@ -156,9 +156,6 @@ func serveFile(w http.ResponseWriter, r *http.Request, pc *policies, root fs.FS,
 	}
 	if status != http.StatusOK {
 		// ServeContent would turn this into a 200; write the fallback by hand.
-		if ct := contentType(name); ct != "" {
-			h.Set("Content-Type", ct)
-		}
 		body, err := io.ReadAll(f)
 		if err != nil {
 			return false
@@ -178,9 +175,6 @@ func serveFile(w http.ResponseWriter, r *http.Request, pc *policies, root fs.FS,
 			if acceptsGzip(r.Header.Get("Accept-Encoding")) && len(a.gzip) > 0 && r.Header.Get("Range") == "" {
 				body = a.gzip
 				h.Set("Content-Encoding", "gzip")
-			}
-			if ct := a.contentType; ct != "" {
-				h.Set("Content-Type", ct)
 			}
 			http.ServeContent(w, r, path.Base(name), time.Time{}, bytes.NewReader(body))
 			return true
@@ -224,10 +218,10 @@ func contentType(name string) string {
 // Prepare text once at startup, rather than compressing on the Raspberry Pi's request path.
 // Large uploads and images are served directly; this cache is only for build output.
 type asset struct {
-	body, gzip        []byte
-	etag, contentType string
-	size              int64
-	modTime           time.Time
+	body, gzip []byte
+	etag       string
+	size       int64
+	modTime    time.Time
 }
 
 func prepareAssets(root fs.FS) map[string]asset {
@@ -249,7 +243,7 @@ func prepareAssets(root fs.FS) map[string]asset {
 		if _, err := io.Copy(hash, f); err != nil {
 			return nil
 		}
-		a := asset{size: info.Size(), modTime: info.ModTime(), etag: fmt.Sprintf("W/\"%x\"", hash.Sum(nil)), contentType: contentType(name)}
+		a := asset{size: info.Size(), modTime: info.ModTime(), etag: fmt.Sprintf("W/\"%x\"", hash.Sum(nil))}
 		assets[name] = a
 		switch path.Ext(name) {
 		case ".html", ".css", ".js", ".svg", ".json":
@@ -270,16 +264,6 @@ func prepareAssets(root fs.FS) map[string]asset {
 		_, _ = z.Write(body)
 		_ = z.Close()
 		a.body = body
-		if a.contentType == "" {
-			switch path.Ext(name) {
-			case ".js":
-				a.contentType = "text/javascript; charset=utf-8"
-			case ".css":
-				a.contentType = "text/css; charset=utf-8"
-			case ".svg":
-				a.contentType = "image/svg+xml"
-			}
-		}
 		if buf.Len() < len(body) {
 			a.gzip = buf.Bytes()
 		}

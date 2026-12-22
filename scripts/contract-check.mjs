@@ -132,7 +132,8 @@ function fail(label, message, detail) {
 
 /**
  * Calls an endpoint by its ENDPOINTS name. `expect` is the status the script is asserting
- * (default 200). Bodies and queries are validated before sending, responses after.
+ * (default 200). Bodies and queries are validated before sending, except when a 400 is
+ * expected, and responses after.
  */
 async function call(name, { who = anon, params = {}, query, body, form, expect = 200, headers = {}, csv = false } = {}) {
   const spec = ENDPOINTS[name];
@@ -141,7 +142,7 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
   const label = `${name} ${spec.method} ${spec.path}${expect === 200 ? '' : ` (expect ${expect})`}`;
   let path = spec.path.replace(/:(\w+)/g, (_, k) => encodeURIComponent(params[k] ?? (fail(label, `missing path param ${k}`), k)));
   if (query !== undefined) {
-    if (spec.query && expect === 200) {
+    if (spec.query && expect !== 400) {
       const r = spec.query.safeParse(query);
       if (!r.success) fail(label, 'script query violates the query schema', r.error.issues);
     }
@@ -154,7 +155,7 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
   if (form) {
     init.body = form;
   } else if (body !== undefined) {
-    if (spec.body && spec.body !== 'multipart' && expect === 200) {
+    if (spec.body && spec.body !== 'multipart' && expect !== 400) {
       const r = spec.body.safeParse(body);
       if (!r.success) fail(label, 'script body violates the request schema', r.error.issues);
     }
@@ -771,7 +772,7 @@ await call('meStats', { who: officer });
   db.prepare('UPDATE oauth_grants SET revoked_at=NULL WHERE id=?').run(agent.id); // connected again
   await call('agentDisconnect', { who: officer, params: { id: agent.id } });
 }
-await call('inviteCreate', { who: officer, body: {}, expect: 403 });
+await call('inviteCreate', { who: officer, body: { name:'New officer',discordId:'100000000000000088',subteamIds:['team-events'] }, expect: 403 });
 // Everyone has a sign-in email: an invite or a new account without one is refused, sync on or off.
 await call('inviteCreate', { who: directorA, body: { name:'New officer',discordId:'100000000000000088',subteamIds:['team-events','team-build'],method:'link' }, expect: 400 });
 await call('adminUserCreate', { who: directorA, body: { name:'No email',discordId:'100000000000000087',subteamIds:['team-events'] }, expect: 400 });
