@@ -385,7 +385,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		log.Warn(".ics calendar invites are not configured (SMTP_HOST / SMTP_FROM)")
 	}
 	if s.GoogleClientID != "" && s.GoogleSecret != "" {
-		cfg.Google = calendar.NewGoogle(s.GoogleClientID, s.GoogleSecret, s.AppURL+"/auth/google/callback")
+		cfg.Google = calendar.NewGoogle(s.GoogleClientID, s.GoogleSecret)
 	} else {
 		log.Warn("Google Calendar sync is not configured (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET)")
 	}

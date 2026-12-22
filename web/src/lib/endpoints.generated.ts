@@ -138,7 +138,6 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   calendarWidgetPut: { method: 'PUT', path: '/api/me/calendar-widget' },
   calendarGet: { method: 'GET', path: '/api/me/calendar' },
   calendarPut: { method: 'PUT', path: '/api/me/calendar' },
-  googleCallback: { method: 'GET', path: '/auth/google/callback' },
   designRequestsList: { method: 'GET', path: '/api/design-requests' },
   designRequestCreate: { method: 'POST', path: '/api/design-requests' },
   designRequestDetail: { method: 'GET', path: '/api/design-requests/:id' },

@@ -103,7 +103,7 @@ func (c *Ctx) adminUserCreate() error {
 		// Nobody is added without a school email: their sign-in code goes there, unless the
 		// request also says to use their personal email.
 		if set.School == nil {
-			return fieldIssue(emails.schoolKey, schoolEmailRequiredMsg)
+			return fieldIssue("schoolEmail", schoolEmailRequiredMsg)
 		}
 		if err := emails.check(carried, set, true); err != nil {
 			return err
@@ -207,7 +207,7 @@ func (c *Ctx) adminUserUpdate() error {
 			nowActive = active.V
 		}
 		if after, _ := emails.apply(userEmails(before)); nowActive && !before.Active && after.School == nil {
-			return fieldIssue(emails.schoolKey, "Give them a school email before turning them back on: it is where their one-time code goes")
+			return fieldIssue("schoolEmail", "Give them a school email before turning them back on: it is where their one-time code goes")
 		}
 		emailPatch, emailsChanged, err := c.userEmailPatch(ctx, w, before, emails, nowActive)
 		if err != nil {

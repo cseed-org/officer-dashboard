@@ -111,7 +111,6 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/me/onboarding/complete` | officer | — | — | `OnboardingCompleteResponse` |
 | GET | `/api/me/calendar` | officer | — | — | `CalendarSettings` |
 | PUT | `/api/me/calendar` | officer | — | `CalendarEmailRequest` | `CalendarSettings` |
-| GET | `/auth/google/callback` | public | — | — | redirect to `/settings?google=retired` |
 | GET | `/api/lookups` | officer | — | — | `LookupsResponse` |
 | GET | `/api/overview` | officer | — | — | `OverviewResponse` |
 | GET | `/api/search` | officer | `SearchQuery` | — | `SearchResponse` |
@@ -537,7 +536,7 @@ SHA-256 is stored. Invites expire after 7 days.
   trigger enforces the same rule.
 - A Discord ID with a pending invite is **re-invited**: same invite id, new token, name,
   teams, inviter and expiry; the old link and DM status are cleared. A re-invite that
-  leaves `subteamIds` (and `subteamId`) out keeps the invite's teams, so resending a link
+  leaves `subteamIds` out keeps the invite's teams, so resending a link
   never puts back a team someone removed; a new invite without them is a 400.
 - GET lists the newest 200 invites with `status` pending | expired | accepted |
   onboarded and `dmConfigured`. DELETE revokes a pending invite (409 once accepted).
@@ -572,9 +571,9 @@ the organization calendar shares events with) are separate and are never used fo
 
 - **Inputs.** POST `/api/invites`, PATCH `/api/invites/:id`, POST `/api/admin/users` and
   PATCH `/api/admin/users/:id` take `schoolEmail`, `personalEmail` (both an address, or
-  `null`/empty for none) and `usePersonalEmail` (boolean). **Deprecated:** for one release
-  these routes, and PUT `/api/org-setup/sign-in-email`, still accept `accessEmail` on writes as
-  another name for `schoolEmail`; field errors then name `accessEmail`. Send `schoolEmail`.
+  `null`/empty for none) and `usePersonalEmail` (boolean). The old
+  name `accessEmail` in one of these bodies, or in PUT `/api/org-setup/sign-in-email`, is a 400:
+  send `schoolEmail`.
 - **School email required** on POST `/api/invites` and POST `/api/admin/users`, whether or not
   the sync is on: without one the answer is 400 with a field error on `schoolEmail`. Two cases
   may leave it out: a re-invite (same Discord ID) keeps each email and the flag the invite
@@ -919,8 +918,7 @@ hourly (`calendar.google_retire_failed` is audited once) and the grant is delete
 after a week. Nothing on anyone's calendar is deleted and no cancellations are sent, so
 copies of upcoming Events made by the old sync stay until their dates pass.
 `retiredGoogle` (`{accountEmail, retiredAt}`, or null) is the officer's newest
-`calendar.google_retired` entry, for a one-time notice. `/auth/google/callback`, the old
-consent's return address, now only redirects to `/settings?google=retired`.
+`calendar.google_retired` entry, for a one-time notice.
 
 ## Events (V0.3)
 
@@ -1464,7 +1462,7 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 - Nobody puts anyone, themselves included, on a team that carries a permission they do not
   hold; owners hold them all. This holds on every route that writes a person's teams: their
   own profile, `POST /api/invites`, `POST /api/admin/users`, `PATCH /api/officers/:id`
-  (`subteamIds` or the old `subteamId`) and `PATCH /api/invites/:id` (403). Teams the person
+  and `PATCH /api/invites/:id` (403). Teams the person
   is already on are not rechecked.
 - An MCP agent changes nobody's teams: through one, `PATCH /api/officers/:id` and
   `PUT /api/me/profile` answer 403 to a team list that differs from the person's teams.
@@ -1474,9 +1472,7 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
 Invites (`POST`, `PATCH /api/invites`), `POST /api/admin/users`, `PATCH /api/officers/:id` and
 `PUT /api/me/profile` take `subteamIds`: an array of one or more team ids (at most 50, repeats
 ignored), which replaces the whole list. An unknown id is a 400. The single `subteamId` these
-requests took before 0.17 is **deprecated** and still accepted for one release as a list of
-one, so the MCP tools and scripts keep working; `subteamIds` wins when both are sent. Responses
-carry `subteams: [{id, name}]`, ordered by name, where they carried one `subteam`: on officers,
+requests took before 0.17 is a 400, also beside `subteamIds`. Responses carry `subteams: [{id, name}]`, ordered by name, where they carried one `subteam`: on officers,
 invites, the own profile and `onboarding`. `GET /api/members` lists each officer's team names
 as `subteams: string[]`.
 

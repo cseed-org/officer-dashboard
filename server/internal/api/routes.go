@@ -216,7 +216,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("POST /api/me/onboarding/complete", (*Ctx).onboardingComplete)
 	h("GET /api/me/calendar", (*Ctx).calendarGet)
 	h("PUT /api/me/calendar", (*Ctx).calendarPut)
-	h("GET /auth/google/callback", (*Ctx).googleCallback)
 	h("POST /api/admin/owners/{userId}", (*Ctx).ownerAdd)
 	h("DELETE /api/admin/owners/{userId}", (*Ctx).ownerRemove)
 	h("POST /api/admin/owners/transfer", (*Ctx).ownerTransfer)

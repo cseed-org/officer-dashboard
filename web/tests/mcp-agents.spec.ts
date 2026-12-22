@@ -624,8 +624,8 @@ async function sweep(baseURL: string, api: APIRequestContext, token: string, rol
   await call('save_buildspace_project', { id: `bs-sweep-del-${role}`, body: { name: 'Sweep Delete', description: 'd', track: 'Software', stage: 'Ideating', links: [], mentorIds: [], cohortId: 'cohort-fall-2026' } });
   await call('delete_launchpad_project', { id: `bs-sweep-del-${role}` });
   await call('delete_launchpad_cohort', { id: cohortId });
-  const prof = await call('get_my_profile');
-  await call('update_my_profile', { body: { phone: '+1 206 555 0100', birthday: '01-15', subteamId: prof.json?.profile?.subteamId ?? undefined } }, /subteam/i);
+  await call('get_my_profile');
+  await call('update_my_profile', { body: { phone: '+1 206 555 0100', birthday: '01-15' } }, /subteam/i);
   await call('delete_event', { id: evId });
   return out;
 }

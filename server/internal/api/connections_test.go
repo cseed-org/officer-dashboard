@@ -146,7 +146,7 @@ func newConnEnv(t *testing.T, host map[string]string, mutate ...func(*Config)) *
 		c.Connections = &Connections{Dir: managed.Dir{Path: ce.dir}, Host: host, BaseFiles: c.Files, HTTP: &http.Client{Transport: ce.fake}}
 		c.SealingKey = connKey
 		if id, secret := host[managed.GoogleClientID], host[managed.GoogleClientSecret]; id != "" && secret != "" {
-			c.Google = calendar.NewGoogle(id, secret, "http://localhost:8090/auth/google/callback")
+			c.Google = calendar.NewGoogle(id, secret)
 		}
 		if token := host[managed.DiscordBotToken]; token != "" {
 			c.DM = notify.NewDiscordBot(token)

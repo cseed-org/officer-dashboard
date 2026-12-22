@@ -304,7 +304,6 @@ await call('driveStatus', {who: leadership});
 await call('driveStatus', {who: leadership, query: {refresh: '1'}});
 await call('driveRootPut', {who: leadership, body: {folderId: 'contractRootFolder01'}, expect: 409});
 await call('driveDisconnect', {who: leadership});
-await call('googleCallback', {expect: 302});
 const deadline = (await call('orgEventCreate', {who: officer, body: {calendarKey:'internal',kind:'deadline',title:'Contract deadline',startsAt:'2026-11-24',endsAt:'2026-11-25',allDay:true}})).json.event;
 await call('orgEventUpdate', {who: officer,params:{id:deadline.id},body:{done:true,title:'Changed'},expect:400});
 const marked = await call('orgEventUpdate', {who: officer,params:{id:deadline.id},body:{done:true}});
@@ -782,17 +781,18 @@ const invited = await call('inviteCreate', { who: directorA, body: { name:'New o
 must(invited.json.invite.access?.state === 'sync_off', 'the invite reply says the sign-in list sync is off', invited.json.invite);
 must(invited.json.invite.subteams.map((t) => t.name).join() === 'Build,Events', 'an invite carries several teams', invited.json.invite);
 // V0.3 officers: invites, directory, profile, onboarding and calendar delivery (no bot, SMTP or Google configured).
-const dmLess = await call('inviteCreate', { who: directorA, body: { name:'DM officer',discordId:'100000000000000089',subteamId:'team-build',method:'both',schoolEmail:'dm.officer@example.org' } });
+const dmLess = await call('inviteCreate', { who: directorA, body: { name:'DM officer',discordId:'100000000000000089',subteamIds:['team-build'],method:'both',schoolEmail:'dm.officer@example.org' } });
 must(dmLess.json.dm.status === 'not_configured' && dmLess.json.link.includes('/login?invite='), 'no bot token falls back to copy-link');
-await call('inviteCreate', { who: directorA, body: { name:'Priya again',discordId:'100000000000000002',subteamId:'team-events' }, expect: 409 });
+await call('inviteCreate', { who: directorA, body: { name:'Priya again',discordId:'100000000000000002',subteamIds:['team-events'] }, expect: 409 });
 // Sign-in email: derived from the school email, or the personal email when an admin ticks the
 // flag. Directors set the inputs; officers never see which one is used; the school email
-// changes but is never emptied. accessEmail is still accepted as the school email.
-const withAccess = await call('inviteCreate', { who: directorA, body: { name:'Access officer',discordId:'100000000000000090',subteamId:'team-events',method:'link',schoolEmail:'Access.Officer@example.org',personalEmail:'access.home@example.org' } });
+// changes but is never emptied.
+const withAccess = await call('inviteCreate', { who: directorA, body: { name:'Access officer',discordId:'100000000000000090',subteamIds:['team-events'],method:'link',schoolEmail:'Access.Officer@example.org',personalEmail:'access.home@example.org' } });
 must(withAccess.json.invite.accessEmail === 'access.officer@example.org' && withAccess.json.invite.schoolEmail === 'access.officer@example.org', 'invite school email stored lower-case and used for sign-in', withAccess.json.invite);
 await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{schoolEmail:'access.officer@example.org'}, expect:409 });
-const marcusAccess = await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{accessEmail:'marcus.access@example.org'} });
-must(marcusAccess.json.user.accessEmail === 'marcus.access@example.org' && marcusAccess.json.user.schoolEmail === 'marcus.access@example.org', 'the accessEmail alias sets the school email', marcusAccess.json.user);
+const marcusAccess = await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{schoolEmail:'marcus.access@example.org'} });
+must(marcusAccess.json.user.accessEmail === 'marcus.access@example.org' && marcusAccess.json.user.schoolEmail === 'marcus.access@example.org', 'the school email is the sign-in email', marcusAccess.json.user);
+await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{accessEmail:'marcus.access@example.org'}, expect:400 }); // its name before 0.17
 const marcusPersonal = await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{personalEmail:'marcus.home@example.org',usePersonalEmail:true} });
 must(marcusPersonal.json.user.accessEmail === 'marcus.home@example.org' && marcusPersonal.json.user.usePersonalEmail === true, 'the flag switches the sign-in email to the personal one', marcusPersonal.json.user);
 await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{personalEmail:null}, expect:400 });

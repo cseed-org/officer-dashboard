@@ -61,7 +61,7 @@ func TestOnboardingVersionRollout(t *testing.T) {
 func TestNewProfileGetsCurrentTerm(t *testing.T) {
 	e := newEnv(t)
 	e.exec(`DELETE FROM officer_profiles WHERE user_id='user-priya'`)
-	p := e.mustOK(e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0111", "birthday": "03-04", "subteamId": "team-events", "startTerm": "Spring 1999"}, e.officer()))
+	p := e.mustOK(e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0111", "birthday": "03-04", "subteamIds": []string{"team-events"}, "startTerm": "Spring 1999"}, e.officer()))
 	want := e.srv.clubTerm(context.Background(), e.db.Read())
 	if p.str("profile", "startTerm") != want {
 		t.Fatalf("startTerm = %s, want %s", p.str("profile", "startTerm"), want)

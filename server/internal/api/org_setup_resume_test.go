@@ -65,7 +65,7 @@ func TestOrgSetupResumesAtTheFurthestStep(t *testing.T) {
 
 	// Step 1 saved, the owner leaves at Teams.
 	e.mustOK(e.do("PUT", "/api/club/settings", map[string]any{"orgName": "Longhorn Builders", "clubTimezone": "America/Chicago", "location": "Austin, TX"}, owner))
-	e.mustOK(e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	e.mustOK(e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"schoolEmail": "owner@example.org"}, owner))
 	if got := e.mustOK(reach("teams")).str("step"); got != "teams" {
 		t.Fatalf("reached %s", got)
 	}

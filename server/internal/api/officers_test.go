@@ -52,7 +52,7 @@ const inviteeID = "100000000000000777"
 const inviteeEmail = "alex.chen@signin.example"
 
 func inviteBody(method string) map[string]any {
-	return map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamId": "team-events", "method": method, "accessEmail": inviteeEmail}
+	return map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamIds": []string{"team-events"}, "method": method, "schoolEmail": inviteeEmail}
 }
 
 func TestInviteDMSentFallbackAndFailure(t *testing.T) {
@@ -99,13 +99,13 @@ func TestInviteWithoutBotIsLinkOnlyAndExistingAccountsAreRefused(t *testing.T) {
 	if r.str("dm", "status") != "not_configured" || !strings.Contains(r.str("dm", "message"), "aren't set up") || r.str("link") == "" {
 		t.Fatalf("no bot %s", r.Raw)
 	}
-	taken := e.post("/api/invites", map[string]any{"name": "Priya", "discordId": "100000000000000002", "accessEmail": "u100000000000000002@signin.example", "subteamId": "team-events"}, e.director())
+	taken := e.post("/api/invites", map[string]any{"name": "Priya", "discordId": "100000000000000002", "schoolEmail": "u100000000000000002@signin.example", "subteamIds": []string{"team-events"}}, e.director())
 	expectStatus(t, "existing user", taken, 409)
 	if !strings.Contains(taken.str("error", "message"), "already belongs") {
 		t.Errorf("message %s", taken.Raw)
 	}
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"active": false}, e.director()))
-	inactive := e.post("/api/invites", map[string]any{"name": "Ava", "discordId": e.scalar(`SELECT discord_id FROM users WHERE id='user-ava'`), "subteamId": "team-events"}, e.director())
+	inactive := e.post("/api/invites", map[string]any{"name": "Ava", "discordId": e.scalar(`SELECT discord_id FROM users WHERE id='user-ava'`), "subteamIds": []string{"team-events"}}, e.director())
 	expectStatus(t, "inactive user", inactive, 409)
 	if !strings.Contains(inactive.str("error", "message"), "Reactivate") {
 		t.Errorf("message %s", inactive.Raw)
@@ -167,7 +167,7 @@ func TestInviteeSignInOnboardingAndProfile(t *testing.T) {
 			t.Errorf("no %s error: %s", f, bad.Raw)
 		}
 	}
-	expectStatus(t, "other subteam", e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "02-29", "subteamId": "team-build"}, alex), 403)
+	expectStatus(t, "other subteam", e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "02-29", "subteamIds": []string{"team-build"}}, alex), 403)
 	p := e.mustOK(e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "02-29", "pronouns": "they/them", "personalEmail": "Alex@Example.org"}, alex))
 	if p.str("profile", "subteams", 0, "id") != "team-events" || p.str("profile", "birthday") != "02-29" || p.str("profile", "personalEmail") != "alex@example.org" {
 		t.Fatalf("profile %s", p.Raw)
@@ -204,14 +204,14 @@ func TestOfficersDirectoryPhoneVisibilityAndSubteamEdits(t *testing.T) {
 	if detail.at("officer", "phone") != nil || detail.str("officer", "subteams", 0, "id") != "team-events" {
 		t.Fatalf("detail %s", detail.Raw)
 	}
-	expectStatus(t, "officer edit", e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamId": "team-build"}, e.officer()), 403)
-	up := e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamId": "team-build", "title": "Build lead"}, e.director()))
+	expectStatus(t, "officer edit", e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"team-build"}}, e.officer()), 403)
+	up := e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"team-build"}, "title": "Build lead"}, e.director()))
 	if up.str("officer", "subteams", 0, "id") != "team-build" || up.str("officer", "title") != "Build lead" {
 		t.Fatalf("update %s", up.Raw)
 	}
 	expectStatus(t, "director edits leadership", e.do("PATCH", "/api/officers/user-leadership", map[string]any{"title": "x"}, e.director()), 403)
-	expectStatus(t, "unknown subteam", e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamId": "nope"}, e.director()), 400)
-	expectStatus(t, "own subteam change", e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "01-15", "subteamId": "team-events"}, e.officer()), 403)
+	expectStatus(t, "unknown subteam", e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"nope"}}, e.director()), 400)
+	expectStatus(t, "own subteam change", e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "01-15", "subteamIds": []string{"team-events"}}, e.officer()), 403)
 }
 
 func TestReissuedInviteLinkReplacesTheOldOne(t *testing.T) {
@@ -236,13 +236,13 @@ func TestReissuedInviteLinkReplacesTheOldOne(t *testing.T) {
 
 func TestDeactivatePermissionAndReactivationEmail(t *testing.T) {
 	e := newEnv(t)
-	second := e.mustOK(e.post("/api/admin/users", map[string]any{"name": "Second Director", "discordId": "100000000000000555", "accessEmail": "u100000000000000555@signin.example", "subteamId": "team-coordination"}, e.as("user-leadership"))).str("user", "id")
+	second := e.mustOK(e.post("/api/admin/users", map[string]any{"name": "Second Director", "discordId": "100000000000000555", "schoolEmail": "u100000000000000555@signin.example", "subteamIds": []string{"team-coordination"}}, e.as("user-leadership"))).str("user", "id")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": false}, e.director()))
 	// Marcus predates the sign-in email rule and has no school email: he needs one to come back.
 	if r := e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": true}, e.director()); r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
 		t.Fatalf("reactivating someone with no school email → %d %s, want a 400 on schoolEmail", r.Status, r.Raw)
 	}
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": true, "accessEmail": "marcus@signin.example"}, e.director()))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": true, "schoolEmail": "marcus@signin.example"}, e.director()))
 	expectStatus(t, "can deactivate other permission holders", e.do("PATCH", "/api/admin/users/"+second, map[string]any{"active": false}, e.director()), 200)
 	expectStatus(t, "director deactivates leadership", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"active": false}, e.director()), 403)
 	e.mustOK(e.do("PATCH", "/api/admin/users/"+second, map[string]any{"active": false}, e.as("user-leadership")))

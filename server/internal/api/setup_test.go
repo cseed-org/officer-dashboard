@@ -188,7 +188,7 @@ func TestSetupOrgCalendarStatePrecedence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t, func(c *Config) {
 				if tc.configured {
-					c.Google = calendar.NewGoogle("synthetic-client", "synthetic-google-secret", "http://localhost/callback")
+					c.Google = calendar.NewGoogle("synthetic-client", "synthetic-google-secret")
 				}
 			})
 			if tc.connected {

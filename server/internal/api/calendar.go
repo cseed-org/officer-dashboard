@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 
@@ -170,16 +169,6 @@ func (c *Ctx) calendarPut() error {
 func pkceChallenge(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
-// googleCallback was the personal Google Calendar consent's return address. It stays for
-// one release so a consent tab left open lands on Settings, which explains the change.
-func (c *Ctx) googleCallback() error {
-	for _, n := range []string{googleStateName, googleVerifier, googleNextName, googleClientName} {
-		c.S.clearCookie(c.W, c.S.hostPrefixed(n))
-	}
-	http.Redirect(c.W, c.R, "/settings?google=retired", http.StatusFound)
-	return nil
 }
 
 const (
