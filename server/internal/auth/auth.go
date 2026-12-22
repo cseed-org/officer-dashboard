@@ -1,4 +1,4 @@
-// Package auth holds permission keys, login decisions, redirect safety, token hashing and the
+// Package auth holds permission keys, redirect safety, token hashing and the
 // Discord OAuth2 (PKCE) client. It has no database access.
 package auth
 
@@ -39,38 +39,6 @@ func RequiresOfficerSession(path string) bool {
 		}
 	}
 	return true
-}
-
-// LoginKind is the outcome of an allowlist check.
-type LoginKind int
-
-const (
-	SignIn LoginKind = iota
-	Deny
-)
-
-// Decision is what to do with a verified Discord account.
-type Decision struct {
-	Kind   LoginKind
-	UserID string
-	Reason string // not_allowlisted | inactive (for Deny)
-}
-
-// KnownUser is the slice of a users row that decides a login.
-type KnownUser struct {
-	ID     string
-	Active bool
-}
-
-// DecideLogin only permits existing active accounts. Startup provisioning creates the owner.
-func DecideLogin(user *KnownUser) Decision {
-	if user != nil {
-		if user.Active {
-			return Decision{Kind: SignIn, UserID: user.ID}
-		}
-		return Decision{Kind: Deny, Reason: "inactive"}
-	}
-	return Decision{Kind: Deny, Reason: "not_allowlisted"}
 }
 
 // RedirectSections are the top-level page sections a post-login redirect may land in (besides "/").
