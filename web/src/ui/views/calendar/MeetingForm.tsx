@@ -290,7 +290,8 @@ export function MeetingForm({
         <label class="visually-hidden" for="mt-description">
           Description
         </label>
-        <RichText maxLength={10000} value={d.description} onChange={(description) => setD((x) => ({ ...x, description }))} id="mt-description" presence={descLive} placeholder="Add notes" />
+        {/* Imported notes over the limit stay as they are: only changed ones have to keep it. */}
+        <RichText maxLength={d.description === base.description && base.description.length > 10000 ? undefined : 10000} value={d.description} onChange={(description) => setD((x) => ({ ...x, description }))} id="mt-description" presence={descLive} placeholder="Add notes" />
       </Row>
 
       {(!deadline || d.invitees.length > 0 || email.trim()) && (

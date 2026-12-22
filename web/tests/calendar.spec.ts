@@ -1050,6 +1050,30 @@ test('calendar: after stepping months on a phone, Week opens on the day picked',
   await expect(picked).toHaveAttribute('data-date', '2027-04-14');
 });
 
+test('calendar: a meeting with notes over the limit can still be edited', async ({ page }) => {
+  const m = await meeting(page, { title: `E2E notes ${stamp()}`, startsAt: '2027-03-10T10:00:00-08:00', endsAt: '2027-03-10T11:00:00-08:00', sendInvites: false });
+  // Only an import from Google can bring notes this long.
+  const notes = 'n'.repeat(10001);
+  await page.route('**/api/orgcal/events?**', async (route) => {
+    const r = await route.fetch();
+    const data = await r.json();
+    await route.fulfill({ response: r, json: { ...data, events: data.events.map((e: Created) => (e.id === m.id ? { ...e, description: notes } : e)) } });
+  });
+  try {
+    await page.goto(`/calendar?w=${WEEK}&edit=${m.id}`);
+    await settle(page);
+    const editor = page.locator('dialog#orgcal-editor');
+    await expect(editor.locator('[data-rich-text="mt-description"]')).toHaveAttribute('data-state', 'ready');
+    await editor.getByLabel('Location').fill('Room 5');
+    const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith(`/api/orgcal/events/${m.id}`));
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await sent).postDataJSON()).toEqual({ location: 'Room 5' });
+    await expect(editor).toBeHidden();
+  } finally {
+    await removeMeeting(page, m.id);
+  }
+});
+
 test('calendar: deleting a meeting just created still warns about Google and its emails', async ({ page }) => {
   // Connected, but the meeting's Google id hasn't reached this page yet.
   await page.route('**/api/orgcal/calendars', async (route) => {
