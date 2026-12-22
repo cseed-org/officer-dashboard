@@ -265,12 +265,9 @@ func (c *Ctx) mergeOrgJSON(dst any) error {
 // orgTentativePrefix leads the Google title of a tentative date range; a pull reads it back.
 const orgTentativePrefix = "[Tentative] "
 
-// before is the stored item (blank on create): text this write leaves alone may come from Google
-// and break the dashboard's limits.
-func validateOrgEvent(e *store.OrgEvent, before store.OrgEvent, create, checkRecurrence bool) error {
-	if e.CalendarKey != "internal" && e.CalendarKey != "external" {
-		return forbidden("Weekly Programs and Events calendars are locked; edit the source program or event")
-	}
+// validateOrgText checks the text this write changes against before, the stored item (blank on
+// create): what it leaves alone may come from Google and break the dashboard's limits.
+func validateOrgText(e *store.OrgEvent, before store.OrgEvent, create bool) error {
 	badTitle := false
 	if create || e.Title != before.Title {
 		e.Title = strings.TrimSpace(e.Title)
@@ -278,6 +275,16 @@ func validateOrgEvent(e *store.OrgEvent, before store.OrgEvent, create, checkRec
 	}
 	if badTitle || e.Description != before.Description && utf8.RuneCountInString(e.Description) > 10000 || e.Location != before.Location && utf8.RuneCountInString(e.Location) > 500 {
 		return badRequest("Title is required (at most 200 characters); description/location too long")
+	}
+	return nil
+}
+
+func validateOrgEvent(e *store.OrgEvent, before store.OrgEvent, create, checkRecurrence bool) error {
+	if e.CalendarKey != "internal" && e.CalendarKey != "external" {
+		return forbidden("Weekly Programs and Events calendars are locked; edit the source program or event")
+	}
+	if err := validateOrgText(e, before, create); err != nil {
+		return err
 	}
 	if e.StartsAt != nil {
 		if e.EndsAt == nil {

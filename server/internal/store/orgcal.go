@@ -171,11 +171,11 @@ func (q *Queries) orgEvents(ctx context.Context, where string, args ...any) ([]O
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	out, at := []OrgEvent{}, map[string]int{}
 	for rows.Next() {
 		e, err := scanOrgEvent(rows)
 		if err != nil {
-			rows.Close()
 			return nil, err
 		}
 		at[e.ID] = len(out)
