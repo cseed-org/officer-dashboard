@@ -135,12 +135,6 @@ func IsInvalidGrant(err error) bool {
 	return e != nil && e.OAuth == "invalid_grant"
 }
 
-// IsRateLimited: Discord answered 429 and the client did not wait it out.
-func IsRateLimited(err error) bool {
-	e := asError(err)
-	return e != nil && e.Status == http.StatusTooManyRequests
-}
-
 var oauthCode = regexp.MustCompile(`^[a-z_]{1,40}$`)
 
 // do sends the request build makes, waiting out up to two 429s, and decodes a 2xx JSON
