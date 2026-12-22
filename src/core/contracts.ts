@@ -2680,9 +2680,9 @@ export const ENDPOINTS = {
   periodClose: { method: 'POST', path: '/api/finance/periods/:id/close', auth: 'approve_purchases', body: FiscalPeriodCloseRequest, response: FiscalPeriodsResponse },
   accounts: { method: 'GET', path: '/api/finance/accounts', auth: 'approve_purchases', response: ChartOfAccountsResponse },
 
-  adminUsers: { method: 'GET', path: '/api/admin/users', auth: 'officer', response: AdminUsersResponse },
+  adminUsers: { method: 'GET', path: '/api/admin/users', auth: 'edit_officers', response: AdminUsersResponse }, // or deactivate_accounts
   adminUserCreate: { method: 'POST', path: '/api/admin/users', auth: 'invite_officers', body: AdminUserCreateRequest, response: AdminUserResponse },
-  adminUserUpdate: { method: 'PATCH', path: '/api/admin/users/:id', auth: 'officer', body: AdminUserUpdateRequest, response: AdminUserResponse },
+  adminUserUpdate: { method: 'PATCH', path: '/api/admin/users/:id', auth: 'edit_officers', body: AdminUserUpdateRequest, response: AdminUserResponse }, // or deactivate_accounts
   adminTokens: { method: 'GET', path: '/api/admin/tokens', auth: 'audit_log_and_tokens', response: ServiceTokensResponse },
   adminTokenCreate: { method: 'POST', path: '/api/admin/tokens', auth: 'audit_log_and_tokens', body: ServiceTokenCreateRequest, response: ServiceTokenCreateResponse },
   adminTokenRevoke: { method: 'DELETE', path: '/api/admin/tokens/:id', auth: 'audit_log_and_tokens', response: OkResponse },
