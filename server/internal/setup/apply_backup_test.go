@@ -13,6 +13,7 @@ import (
 	"officerdashboard/internal/setup/cffake"
 	"officerdashboard/internal/setup/cfprovision"
 	"officerdashboard/internal/setup/hostfiles"
+	"officerdashboard/internal/setup/sinkbundle"
 )
 
 const acctPath = "/accounts/" + cffake.AccountID
@@ -152,7 +153,7 @@ func TestLiveAccountKeepsItsWorkerAndDatabase(t *testing.T) {
 	if !strings.Contains(info, "  - Worker secret BACKUP_BEARER_SECRET: set, but") {
 		t.Errorf("the Wrangler-made Worker's secret line is hidden:\n%s", res.stdout)
 	}
-	if !strings.Contains(info, "  - Worker version revision 6: Cloudflare shows no SINK_REVISION binding") {
+	if !strings.Contains(info, fmt.Sprintf("  - Worker version revision %d: Cloudflare shows no SINK_REVISION binding", sinkbundle.Revision)) {
 		t.Errorf("the Wrangler-made Worker's revision is not reported unknowable:\n%s", res.stdout)
 	}
 }
