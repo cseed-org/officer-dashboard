@@ -1313,11 +1313,11 @@ Pictures are kept in the database (migration 0061) and only as the server made t
 
 ### Buildspace + Launchpad compatibility
 
-Canonical endpoints use `/api/buildspace-launchpad` and `/api/ingest/buildspace-launchpad`. Old paths remain aliases with identical authorization and bodies. `/buildspace` redirects permanently (301) to `/buildspace-launchpad`, preserving query parameters.
+Endpoints use `/api/buildspace-launchpad` and `/api/ingest/buildspace-launchpad`. The page `/buildspace` redirects permanently (301) to `/buildspace-launchpad`, preserving query parameters.
 
 ### Launchpad cohorts and portal (V0.12)
 
-Design, lifecycle rules and the security model: [launchpad-cohorts.md](launchpad-cohorts.md). Contracts: `Launchpad*` and `Portal*` in `src/core/contracts.ts`. The new officer routes exist only under `/api/buildspace-launchpad` (no legacy alias).
+Design, lifecycle rules and the security model: [launchpad-cohorts.md](launchpad-cohorts.md). Contracts: `Launchpad*` and `Portal*` in `src/core/contracts.ts`. The new officer routes exist only under `/api/buildspace-launchpad`.
 
 - `GET /api/buildspace-launchpad?cohort=<id>&archived=1`: the register for one cohort (default: newest active by start date), plus `cohorts` (newest first, with counts), `cohortId`, that cohort's builder `accounts`, and the club-wide mentor roster (`email`, `available`, `maxProjects`, `load`, `account`). Unknown cohort 404; `archived` other than `0`/`1` is a 400.
 - `PUT /projects/:id`: `cohortId` picks the cohort when creating (an archived cohort is 409; older clients that omit it get the newest active cohort; 400 when none exists). Ignored on update. `PUT /people/:id` also takes `designation`, `pronouns`, `bio` and `email`; omitted fields keep their stored values. A `discordId` held by a builder in an archived cohort moves to this one; held in an active cohort it is a 409. A builder cannot move between cohorts (409). `POST /activity` takes `visibility` (`team` | `mentors` | `officers`, default `officers`); Discord ingest writes `team`.

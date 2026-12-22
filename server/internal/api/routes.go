@@ -45,15 +45,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /api/portal/mentor", (*Ctx).portalMentor)
 	h("POST /api/portal/mentor/activity", (*Ctx).portalMentorActivity)
 
-	// Legacy API aliases preserve request bodies and existing integrations.
-	h("GET /api/buildspace", (*Ctx).buildspaceList)
-	h("PUT /api/buildspace/projects/{id}", (*Ctx).buildspaceProjectSave)
-	h("PUT /api/buildspace/people/{id}", (*Ctx).buildspacePersonSave)
-	h("POST /api/buildspace/activity", (*Ctx).buildspaceActivityCreate)
-	h("POST /api/buildspace/activity/{id}/resolve", (*Ctx).buildspaceActivityResolve)
-	h("POST /api/ingest/buildspace", (*Ctx).buildspaceIngest)
-	h("PUT /api/buildspace/schedule", (*Ctx).buildspaceSchedulePut)
-
 	h("GET /api/members", (*Ctx).membersList)
 	h("GET /api/members/export", (*Ctx).membersExport)
 	h("GET /api/members/{id}", (*Ctx).memberDetail)
