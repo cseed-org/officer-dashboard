@@ -135,16 +135,6 @@ type Option func(*Client)
 // WithBaseURL points the client at another API root, such as an httptest server.
 func WithBaseURL(u string) Option { return func(c *Client) { c.baseURL = strings.TrimRight(u, "/") } }
 
-// WithHTTPClient replaces the HTTP client. Its transport is still wrapped so that
-// only GET requests leave the process, and redirects are still refused.
-func WithHTTPClient(h *http.Client) Option {
-	return func(c *Client) {
-		if h != nil {
-			c.http = h
-		}
-	}
-}
-
 // WithRetry sets the waits before each retry of a request that failed with a 5xx, a
 // 429 or a transport error. The default is 0.5s, 1s, 2s; no waits means no retry.
 // A 429 extends the wait to Retry-After unless it exceeds five minutes or reaches the deadline.

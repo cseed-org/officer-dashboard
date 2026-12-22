@@ -118,7 +118,11 @@ func TestSinkErrorTextIsScrubbed(t *testing.T) {
 	r.sink = nil
 	leaky := &leakySink{}
 	e := NewEngine("test-token", r.d, leaky, &r.out, r.opt, WithAPIBase(r.acct.URL), WithReadRetry())
-	_, err := e.Apply(context.Background(), r.preview())
+	reviewed, err := e.Preview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.ApplyReviewed(context.Background(), reviewed)
 	var sinkErr *SinkError
 	if !errors.As(err, &sinkErr) || !strings.Contains(err.Error(), "[redacted]") {
 		t.Fatalf("err = %v (want a scrubbed *SinkError)", err)
@@ -195,11 +199,14 @@ func TestWriteFailuresStopSafely(t *testing.T) {
 func TestOneFlakyReadDoesNotBreakVerification(t *testing.T) {
 	// A live apps list answered 504 once; the read client retries reads (never writes).
 	r := newRig(t, cffake.Fresh())
-	reviewed := r.preview()
+	e := NewEngine("test-token", r.d, r.sink, &r.out, r.opt, WithAPIBase(r.acct.URL), WithReadRetry(0, 0))
+	reviewed, err := e.Preview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Two 504s in a row on the engine's own discovery; the third attempt succeeds.
 	r.acct.Inject(cffake.Injection{Method: "GET", Path: "/accounts/" + cffake.AccountID + "/access/apps", Status: 504, Times: 2})
-	e := NewEngine("test-token", r.d, r.sink, &r.out, r.opt, WithAPIBase(r.acct.URL), WithReadRetry(0, 0))
-	if _, err := e.Apply(context.Background(), reviewed); err != nil {
+	if _, err := e.ApplyReviewed(context.Background(), reviewed); err != nil {
 		t.Fatal(err)
 	}
 }

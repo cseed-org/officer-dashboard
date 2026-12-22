@@ -78,7 +78,10 @@ func (r *rig) apply(ctx context.Context) (Outputs, error) {
 	if err != nil {
 		return Outputs{}, err
 	}
-	return e.Apply(ctx, rev.Actions)
+	if err := rev.Plan.WriteText(&r.out); err != nil {
+		return Outputs{}, err
+	}
+	return e.ApplyReviewed(ctx, rev)
 }
 
 func byID(actions []plan.Action) map[string]plan.Action {
@@ -405,11 +408,14 @@ func TestDriftOrUnknownDependencyBlocksBeforeAnyWrite(t *testing.T) {
 
 func TestReviewedPlanMustStillHold(t *testing.T) {
 	r := newRig(t, cffake.Fresh())
-	reviewed := r.preview()
+	e := r.engine()
+	reviewed, err := e.Preview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Someone adds the Officers group by hand between the preview and the apply.
 	r.acct.Set("/accounts/"+cffake.AccountID+"/access/groups", cffake.Response{Result: []any{map[string]any{"id": "g-hand", "name": "Officers"}}})
-	e := NewEngine("test-token", r.d, r.sink, &r.out, r.opt, WithAPIBase(r.acct.URL), WithReadRetry())
-	_, err := e.Apply(context.Background(), reviewed)
+	_, err = e.ApplyReviewed(context.Background(), reviewed)
 	var changed *PlanChangedError
 	if !errors.As(err, &changed) || !strings.Contains(err.Error(), "access.group.officers") || len(r.acct.Writes()) != 0 {
 		t.Fatalf("err = %v, writes %d", err, len(r.acct.Writes()))

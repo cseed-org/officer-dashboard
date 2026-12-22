@@ -112,17 +112,6 @@ func NewEngine(token string, d plan.Desired, sink SecretSink, out io.Writer, opt
 		out: &redactor{w: out}, opt: opt, created: map[string]bool{}, tables: map[string]plan.Tables{}}
 }
 
-// Apply runs the create actions of actions, the plan the person reviewed. It discovers
-// the account again first and stops if anything changed. It returns what it did even
-// when it stops with an error; a run stopped by any error is safe to start again.
-//
-// The returned error, and every error it wraps, is scrubbed of the secrets the run saw.
-// Print the returned error itself: it carries the whole explanation.
-func (e *Engine) Apply(ctx context.Context, actions []plan.Action) (Outputs, error) {
-	out, err := e.apply(ctx, actions, nil)
-	return out, e.out.scrubErr(err)
-}
-
 // Reviewed is a plan as Preview computed it: the plan lines and the apply steps the
 // person was shown before they confirmed.
 type Reviewed struct {
@@ -130,7 +119,7 @@ type Reviewed struct {
 	Plan    ApplyPlan
 }
 
-// Preview reads the account and the host's secret files and returns what Apply would do
+// Preview reads the account and the host's secret files and returns what ApplyReviewed would do
 // now, blockers included. It changes nothing in Cloudflare and prints nothing.
 func (e *Engine) Preview(ctx context.Context) (Reviewed, error) {
 	e.tables = map[string]plan.Tables{}
@@ -147,21 +136,25 @@ func (e *Engine) Preview(ctx context.Context) (Reviewed, error) {
 	return Reviewed{Actions: fresh, Plan: ap}, nil
 }
 
-// ApplyReviewed is Apply for a plan the person confirmed after Preview. Besides the plan
-// lines, the steps and warnings computed on the fresh discovery must be the ones they
-// were shown, or the run stops before the first write. It does not print the plan again.
+// ApplyReviewed runs the steps of r, the plan the person confirmed after Preview. It
+// discovers the account again first: the plan lines, steps and warnings must still be the
+// ones they were shown, or the run stops before the first write. It returns what it did
+// even when it stops with an error; a run stopped by any error is safe to start again.
+//
+// The returned error, and every error it wraps, is scrubbed of the secrets the run saw.
+// Print the returned error itself: it carries the whole explanation.
 func (e *Engine) ApplyReviewed(ctx context.Context, r Reviewed) (Outputs, error) {
-	out, err := e.apply(ctx, r.Actions, &r.Plan)
+	out, err := e.apply(ctx, r)
 	return out, e.out.scrubErr(err)
 }
 
-func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *ApplyPlan) (Outputs, error) {
+func (e *Engine) apply(ctx context.Context, reviewed Reviewed) (Outputs, error) {
 	e.tables = map[string]plan.Tables{} // a fresh listing, so a table added since the preview is seen
 	if err := e.discover(ctx); err != nil {
 		return e.outputs, err
 	}
 	fresh := plan.Diff(e.d, e.o)
-	if changes := planChanges(actions, fresh); len(changes) > 0 {
+	if changes := planChanges(reviewed.Actions, fresh); len(changes) > 0 {
 		return e.outputs, &PlanChangedError{Changes: changes}
 	}
 	facts, err := e.facts(ctx, fresh)
@@ -170,14 +163,10 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 	}
 	ap := PlanApply(e.d, e.o, fresh, e.opt, facts)
 	ap.Blockers = e.preflight(ctx, ap)
-	if reviewed != nil {
-		if changes := stepChanges(*reviewed, ap); len(changes) > 0 {
-			return e.outputs, &PlanChangedError{Changes: changes}
-		}
-		fmt.Fprintln(e.out, "Cloudflare still matches the plan above.")
-	} else if err := ap.WriteText(e.out); err != nil {
-		return e.outputs, err
+	if changes := stepChanges(reviewed.Plan, ap); len(changes) > 0 {
+		return e.outputs, &PlanChangedError{Changes: changes}
 	}
+	fmt.Fprintln(e.out, "Cloudflare still matches the plan above.")
 	if len(ap.Blockers) > 0 {
 		return e.outputs, &BlockedError{Reasons: ap.Blockers}
 	}

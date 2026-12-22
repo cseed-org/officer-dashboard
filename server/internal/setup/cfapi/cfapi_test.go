@@ -317,6 +317,16 @@ func TestInvalidTokenIsNotAPermissionGap(t *testing.T) {
 	}
 }
 
+// WithHTTPClient replaces the HTTP client. Its transport is still wrapped so that
+// only GET requests leave the process, and redirects are still refused.
+func WithHTTPClient(h *http.Client) Option {
+	return func(c *Client) {
+		if h != nil {
+			c.http = h
+		}
+	}
+}
+
 func TestNilHTTPClientKeepsTheDefault(t *testing.T) {
 	c := New(secretToken, WithHTTPClient(nil))
 	if c.http == nil || c.http.Transport == nil {
