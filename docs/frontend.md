@@ -208,7 +208,7 @@ The full logo is the `cseed-wordmark` images (ink on light, white on dark). The 
 Long text fields use `<RichText>` and `<RichTextView>` from `src/ui/richtext/` (Markdown, a slash
 menu, lazy-loaded) and `src/lib/live.ts` for live typing; see
 [Rich text and live typing](live-typing.md). `richtext.spec.ts` holds its node-side unit tests,
-`live-typing.spec.ts` the two-browser test.
+`live-typing.spec.ts` its browser tests: the line handle, and two officers typing at once.
 
 ## Resizable sidebar
 

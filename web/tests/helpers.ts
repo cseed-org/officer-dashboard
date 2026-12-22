@@ -150,6 +150,24 @@ export async function openFold(scope: Locator, name: string | RegExp) {
   await expect(scope.getByRole('button', { name, expanded: true })).toBeVisible();
 }
 
+/** Create an event through the API: a draft of the Events team on 11 March 2027, unless data says otherwise. */
+export async function makeEvent(page: Page, data: Record<string, unknown> = {}) {
+  const r = await page.request.post('/api/events', {
+    data: { name: `E2E event ${Date.now().toString(36)}`, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00', ...data },
+  });
+  expect(r.ok(), `POST /api/events → ${r.status()} ${await r.text()}`).toBe(true);
+  return (await r.json()).event as { id: string; name: string };
+}
+
+/** Open the event's form, its text editor ready (it loads after the form). */
+export async function editEvent(page: Page, id: string) {
+  await page.goto(`/events?edit=${id}`);
+  await settle(page);
+  const form = page.locator('dialog#editor');
+  await expect(form.getByLabel('Event name')).toBeVisible();
+  await expect(form.locator('.rt-doc')).toHaveAttribute('contenteditable', 'true');
+}
+
 /** The event form's date and times: one day, with an end that may fall on the next one. */
 export async function fillWhen(editor: Locator, date: string, starts: string, ends?: string) {
   await editor.getByLabel('Date', { exact: true }).fill(date);
