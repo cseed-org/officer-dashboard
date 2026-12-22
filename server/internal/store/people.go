@@ -96,36 +96,24 @@ func (q *Queries) MemberMatches(ctx context.Context) (map[string]MemberMatch, er
 	return out, err
 }
 
-// memberNames maps the match key of each member's full name to the members who have it.
-func (q *Queries) memberNames(ctx context.Context) (map[string][]string, error) {
+// memberNames maps the match key of each member's full name to the members who have it, with
+// preferred also under the first name they go by.
+func (q *Queries) memberNames(ctx context.Context, preferred bool) (map[string][]string, error) {
 	out := map[string][]string{}
-	err := iter(q.q.QueryContext(ctx, `SELECT person_id, first_name, last_name FROM members_mirror`)).each(func(rows *sql.Rows) error {
-		var id, first, last string
-		if err := rows.Scan(&id, &first, &last); err != nil {
-			return err
+	err := iter(q.q.QueryContext(ctx, `SELECT person_id, first_name, last_name, coalesce(json_extract(record_json,'$.preferred_name'),'') FROM members_mirror`)).each(func(rows *sql.Rows) error {
+		var id, first, last, called string
+		err := rows.Scan(&id, &first, &last, &called)
+		if !preferred {
+			called = ""
 		}
-		if MatchKey(first) != "" && MatchKey(last) != "" {
-			key := MatchKey(first + " " + last)
-			out[key] = append(out[key], id)
-		}
-		return nil
-	})
-	return out, err
-}
-
-// calledNames is the same with their preferred names too.
-func (q *Queries) calledNames(ctx context.Context) (map[string][]string, error) {
-	out := map[string][]string{}
-	return out, iter(q.q.QueryContext(ctx, `SELECT person_id, first_name, last_name, coalesce(json_extract(record_json,'$.preferred_name'),'') FROM members_mirror`)).each(func(rows *sql.Rows) error {
-		var id, first, last, preferred string
-		err := rows.Scan(&id, &first, &last, &preferred)
-		for _, f := range []string{first, preferred} {
+		for _, f := range []string{first, called} {
 			if key := MatchKey(f + " " + last); MatchKey(f) != "" && MatchKey(last) != "" && !slices.Contains(out[key], id) {
 				out[key] = append(out[key], id)
 			}
 		}
 		return err
 	})
+	return out, err
 }
 
 // registration is one sign-up for an event: one address, as it arrived.
@@ -419,7 +407,7 @@ func (q *Queries) newMatcher(ctx context.Context, batch *string, now int64) (*ma
 	if m.members, err = q.MemberMatches(ctx); err != nil {
 		return nil, err
 	}
-	if m.names, err = q.memberNames(ctx); err != nil {
+	if m.names, err = q.memberNames(ctx, false); err != nil {
 		return nil, err
 	}
 	gone, err := q.RemovedMembers(ctx)
@@ -452,7 +440,7 @@ func (q *Queries) newMatcher(ctx context.Context, batch *string, now int64) (*ma
 	for _, id := range apart {
 		m.apart[id] = true
 	}
-	if m.called, err = q.calledNames(ctx); err != nil {
+	if m.called, err = q.memberNames(ctx, true); err != nil {
 		return nil, err
 	}
 	return m, iter(q.q.QueryContext(ctx, `SELECT attendee_id, candidate_person_id FROM match_reviews WHERE status = 'pending' AND attendee_id IS NOT NULL`)).each(func(rows *sql.Rows) error {
