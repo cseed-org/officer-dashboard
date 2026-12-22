@@ -81,10 +81,7 @@ def discord_enabled(message_id):
         return True
 
 
-def notify(message, settings, message_id='host.update.failed'):
-    print(message)
-    if not discord_enabled(message_id):
-        return 'muted'
+def webhook(settings):
     url = settings.get('DISCORD_WEBHOOK_URL')
     if settings.get('DISCORD_WEBHOOK_URL_FILE'):
         try:
@@ -92,6 +89,14 @@ def notify(message, settings, message_id='host.update.failed'):
             url = (Path.cwd() / 'secrets/app' / name).read_text().strip()
         except (OSError, ValueError):
             print('Cannot read host Discord webhook file', file=sys.stderr)
+    return url
+
+
+def notify(message, settings, message_id='host.update.failed'):
+    print(message)
+    if not discord_enabled(message_id):
+        return 'muted'
+    url = webhook(settings)
     if url:
         try:
             parts = urllib.parse.urlsplit(url)
@@ -524,7 +529,9 @@ def main():
             env = dict(os.environ, DASHBOARD_IMAGE=image or previous)
             return run(base + list(arguments), env)
         def backup_tool(*command, image=None):
-            return compose('run', '--rm', '--no-deps', '--label', label, '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
+            # Until the commit or the recovery, the updater's own alert gives the reason of a failure.
+            quiet = ['-e', 'DISCORD_WEBHOOK_URL=', '-e', 'DISCORD_WEBHOOK_URL_FILE='] if reports and not protected else []
+            return compose('run', '--rm', '--no-deps', '--label', label, *quiet, '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
         def stop_containers():
             """Stops the one-off containers of this update that outlived their killed docker command:
             they can hold the backup lock. Returns what the alert says if one may still run."""
@@ -576,6 +583,9 @@ def main():
         def enter(phase):
             transaction['phase'] = phase
             persist(marker, json.dumps(transaction) + '\n')
+        # Whether the updater can send its alerts, asked while the backup service still runs. If not,
+        # the backup tool sends its own: it has its own webhook and switches.
+        reports = bool(webhook(settings)) and all(map(discord_enabled, ('host.update.failed', 'host.update.reverted')))
         snapshot = ''
         candidate_version = 'unknown version'
         print(f'Production update from {previous} to {candidate}', file=sys.stderr)
