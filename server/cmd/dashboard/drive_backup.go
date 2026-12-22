@@ -156,7 +156,7 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client files.Do
 		}
 		tokenClient := client
 		if tokenClient == nil {
-			tokenClient = http.DefaultClient
+			tokenClient = &http.Client{Timeout: 60 * time.Second}
 		}
 		src := &cliDriveTokens{db: db, client: tokenClient, id: s.GoogleClientID, secret: s.GoogleSecret, key: s.SealingKey, subject: a.Subject, connectedAt: a.ConnectedAt}
 		return files.NewDriveWithTokens(src, root, client), nil

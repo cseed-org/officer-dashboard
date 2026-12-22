@@ -389,12 +389,7 @@ func TestDefaultClientAllowsASlowTransferButNotASilentServer(t *testing.T) {
 				defer server.Wait()
 				d := NewDriveWithTokens(fixedToken{}, "root", nil)
 				d.base, d.tries = "http://drive.test", 1
-				client := d.http.(*http.Client)
-				transport, ok := client.Transport.(*http.Transport)
-				if !ok {
-					transport = &http.Transport{}
-					client.Transport = transport
-				}
+				transport := d.http.(*http.Client).Transport.(*http.Transport)
 				transport.Proxy, transport.DisableKeepAlives = nil, true
 				transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
 					near, far := net.Pipe()
