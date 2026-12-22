@@ -214,6 +214,9 @@ func limitedRoute(r *http.Request) string {
 	if p == orgHookPath || p == lumasync.HookPath {
 		return "hook" // Google's push messages: their own budget, so sign-in never shares it
 	}
+	if p == "/oauth/register" && r.Method == http.MethodPost {
+		return "register"
+	}
 	if strings.HasPrefix(p, "/auth/") || p == "/api/portal/invite" || (strings.HasPrefix(p, "/oauth/") && r.Method == http.MethodPost) {
 		return "auth"
 	}
@@ -253,6 +256,9 @@ func (s *Server) allowRoute(kind string, client *http.Request) (bool, time.Durat
 	if kind == "refresh" {
 		l = s.refreshLimit
 	}
+	if kind == "register" {
+		l = s.registerIPLimit
+	}
 	if kind == "upload" {
 		l = s.uploadLimit
 	}
@@ -266,10 +272,12 @@ func (s *Server) withRateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ok, wait := s.allowRoute(limitedRoute(r), r); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(retryAfter(wait)))
-			if p := cleanPath(r.URL.Path); p == "/oauth/token" || p == "/oauth/register" {
-				// The agent endpoints' 429 is no-store and readable by browser-based clients,
-				// like every other answer there.
+			if p := cleanPath(r.URL.Path); p == "/oauth/register" {
+				// Registration's 429 is no-store and readable by browser-based clients, like
+				// every other answer there. /oauth/token answers its own 429.
 				allowCORS(w)
+				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Too many requests; try again later"})
+				return
 			} else if strings.HasPrefix(p, "/oauth/") {
 				w.Header().Set("Cache-Control", "no-store")
 			}

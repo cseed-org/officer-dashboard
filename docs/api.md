@@ -29,8 +29,9 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
   400 `bad_request` (zod `flatten()` in `details`), 401 `unauthenticated`, 403 `forbidden`,
   404 `not_found`, 409 `conflict` / `invalid_transition` / `over_tolerance`,
   413 `too_large` (a JSON body over the size limit), 422 `import_failed`,
-  429 `rate_limited` (with `Retry-After`). Rate-limited `/auth/*` and `/oauth/*` responses are
-  plain text; `/mcp` rate-limit errors use JSON-RPC.
+  429 `rate_limited` (with `Retry-After`). On 429, `/oauth/token` and `/oauth/register` return
+  `Retry-After` and an OAuth JSON error (`slow_down` and `temporarily_unavailable`, respectively).
+  Other `/auth/*` and `/oauth/*` rate-limit responses are plain text. `/mcp` uses JSON-RPC.
 - Every response to a signed-in session carries `X-Perm-Version`, a 16-hex fingerprint of the
   user's owner flag, team memberships and every team's permissions, computed on each
   request. The web client compares it with
@@ -352,8 +353,9 @@ their existing names and limits.
   (`offset > 0`) writes a `members.paged` audit row (offset, limit, rows returned, filters). It
   and `members.exported` say that there was a search, never its text: usually a name or email.
 - **Health.** `GET /api/health` returns `version` only to signed-in callers.
-- **Rate limits.** Per client IP, `/auth/*`, `GET /api/portal/invite` and every `POST /oauth/*`
-  share a 30-requests-a-minute sign-in budget. `POST /api/hooks/google-calendar` and `POST /api/hooks/luma` have their own budget of
+- **Rate limits.** Per client IP, `/auth/*`, `GET /api/portal/invite` and `POST /oauth/*`
+  share a 30-requests-a-minute sign-in budget, except `POST /oauth/register` (its own 5 a minute, and
+  60 a minute from all addresses together) and refreshes at `/oauth/token` (their own 120). `POST /api/hooks/google-calendar` and `POST /api/hooks/luma` have their own budget of
   120 a minute. The upload/import routes
   (`POST /api/requests/:id/attachments`, `POST /api/design-requests/:id/files`,
   `PUT /api/events/:id/cover`, `PUT /api/club/link-icons/:link`, `POST /api/club/welcome-pictures`,
@@ -1440,6 +1442,8 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
   own profile, `POST /api/invites`, `POST /api/admin/users`, `PATCH /api/officers/:id`
   (`subteamIds` or the old `subteamId`) and `PATCH /api/invites/:id` (403). Teams the person
   is already on are not rechecked.
+- An MCP agent changes nobody's teams: through one, `PATCH /api/officers/:id` and
+  `PUT /api/me/profile` answer 403 to a team list that differs from the person's teams.
 
 ### Teams on a write
 

@@ -129,8 +129,11 @@ func (c *Ctx) mcpAuthenticate() (*store.OAuthGrant, *store.User, error) {
 		return nil, nil, errors.New("invalid")
 	}
 	u, err := q.UserByID(ctx, g.UserID)
-	if err != nil || !u.Active {
+	if errors.Is(err, store.ErrNotFound) || err == nil && !u.Active {
 		return nil, nil, errors.New("invalid")
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	if g.LastUsedAt == nil || now-*g.LastUsedAt > time.Minute.Milliseconds() {
 		_ = c.S.db.Write(ctx, func(w *store.Queries) error { return w.TouchGrant(ctx, g.ID, now) })
@@ -395,7 +398,11 @@ func (c *Ctx) mcpHandle(p principal, m rpcMessage) *rpcResponse {
 		res.Result = map[string]any{}
 	case "tools/list":
 		tools := []map[string]any{}
-		user, permissions := c.mcpPermissions(p)
+		user, permissions, err := c.mcpPermissions(p)
+		if err != nil {
+			res.Error = c.mcpInternal(err)
+			return res
+		}
 		for i := range mcpTools {
 			t := &mcpTools[i]
 			if user == nil || !t.permitted(permissions) {
@@ -418,6 +425,16 @@ func (c *Ctx) mcpHandle(p principal, m rpcMessage) *rpcResponse {
 			res.Error = &rpcError{-32602, "Unknown tool: " + params.Name}
 			return res
 		}
+		user, permissions, err := c.mcpPermissions(p)
+		if err != nil {
+			res.Error = c.mcpInternal(err)
+			return res
+		}
+		if user == nil || !t.permitted(permissions) {
+			res.Result = toolText(fmt.Sprintf("Not allowed: %s requires %s.", t.Name, t.Permission), true)
+			return res
+		}
+		p.user = user
 		res.Result = c.mcpCall(p, t, params.Arguments)
 	case "resources/list":
 		res.Result = map[string]any{"resources": []any{}}
@@ -471,11 +488,6 @@ func argString(raw json.RawMessage) ([]string, bool) {
 
 // mcpCall runs one tool as the officer and turns the API answer into a tool result.
 func (c *Ctx) mcpCall(p principal, t *mcpTool, args map[string]json.RawMessage) map[string]any {
-	user, permissions := c.mcpPermissions(p)
-	if user == nil || !t.permitted(permissions) {
-		return toolText(fmt.Sprintf("Not allowed: %s requires %s.", t.Name, t.Permission), true)
-	}
-	p.user = user
 	if msg := t.checkArgs(args); msg != "" {
 		return toolText(msg, true)
 	}
@@ -719,17 +731,23 @@ func (r *recorder) Write(p []byte) (int, error) {
 	return r.buf.Write(p)
 }
 
-func (c *Ctx) mcpPermissions(p principal) (*store.User, []auth.Permission) {
+// mcpPermissions reloads the officer; a nil user is gone or inactive.
+func (c *Ctx) mcpPermissions(p principal) (*store.User, []auth.Permission, error) {
 	q := c.S.db.Read()
 	user, err := q.UserByID(c.Context(), p.user.ID)
-	if err != nil || !user.Active {
-		return nil, nil
+	if errors.Is(err, store.ErrNotFound) || err == nil && !user.Active {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	permissions, err := q.UserPermissions(c.Context(), user)
-	if err != nil {
-		return nil, nil
-	}
-	return user, permissions
+	return user, permissions, err
+}
+
+func (c *Ctx) mcpInternal(err error) *rpcError {
+	c.S.log.Error("load agent permissions", "error", err)
+	return &rpcError{-32603, "Internal error; try again"}
 }
 
 func (t *mcpTool) permitted(permissions []auth.Permission) bool {
