@@ -94,9 +94,8 @@ func TestStatementsTieAcrossOpeningReleasesAndReversals(t *testing.T) {
 			t.Errorf("fund %s does not roll forward: %+v", row.Fund.ID, row)
 		}
 	}
-	rollup := Rollup990(d, q)
 	found := false
-	for _, r := range rollup.Rows {
+	for _, r := range mustReport[*Form990](t, "form-990", d, q).Rows {
 		if r.Part == "IX" {
 			found = true
 			if r.Line != "24a" || r.TotalCents != 100 || r.ProgramCents != 100 {
