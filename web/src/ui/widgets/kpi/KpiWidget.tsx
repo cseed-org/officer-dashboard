@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import type { EventListItem } from '../../../lib/contracts';
 import { useApi } from '../../../lib/api/useApi';
 import { dollars, pct } from '../../../lib/format';
+import { orgDateOf } from '../../../lib/orgcal';
 import { href } from '../../../lib/routes';
 import { usageHue, type Hue } from '../../../lib/colors';
 import { pacificParts, shortDay, timeRange, weekdayShort, addDays, pacificToday } from '../../../lib/calendar';
@@ -48,8 +49,9 @@ export default function KpiWidget({ id, size, me, overview }: WidgetProps) {
   const d = overview.data;
   const k = d.kpis;
   const now = Date.now();
-  // recentEvents is newest first; past events oldest → newest for the sparklines.
-  const past = d.recentEvents.filter((e) => new Date(e.startsAt).getTime() <= now).reverse();
+  // recentEvents is newest first; the fiscal year's past events, oldest → newest, for the sparklines.
+  // The year starts on July 1, on the organization's clock (server/internal/fiscal).
+  const past = d.recentEvents.filter((e) => new Date(e.startsAt).getTime() <= now && orgDateOf(e.startsAt) >= `${d.fiscalYear - 1}-07-01`).reverse();
   const upcoming = d.recentEvents.filter((e) => e.status !== 'draft' && e.status !== 'cancelled' && new Date(e.startsAt).getTime() > now).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   const empty = (line: string) => card(<WidgetEmpty icon={def?.icon ?? 'blocks'} size={size}>{line}</WidgetEmpty>);
 

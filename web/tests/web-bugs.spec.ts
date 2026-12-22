@@ -872,4 +872,17 @@ test.describe('home', () => {
     await mount(page, 'Analytics', { me }, '?list=active');
     await expect(page.locator('#analytics-people')).toContainText('Nobody here');
   });
+
+  test('10-home-V002: the check-in tile takes its average, best, low and chart from one fiscal year', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    const past = (name: string, startsAt: string, checkInRate: number) => ({ id: name, name, status: 'published', startsAt, metrics: { checkInRate, reflectionRate: null } });
+    // Fiscal year 2027 starts on July 1, 2026, in Seattle: June 30 there is July 1 in UTC.
+    const recentEvents = [past('Panel', '2026-10-08T18:00:00-07:00', 0.6), past('Kickoff', '2026-07-01T00:00:00-07:00', 0.8), past('Gala', '2026-07-01T06:30:00Z', 1), past('Picnic', '2026-05-20T18:00:00-07:00', 0.1)];
+    const overview = { status: 'ready', data: { fiscalYear: 2027, kpis: { avgCheckInRate: 0.7 }, recentEvents } };
+    await mount(page, 'Kpi', { id: 'kpi-checkin', size: '2x1', me, overview });
+    const tile = page.locator('[data-block="kpi-checkin"]');
+    await expect(tile).toContainText('past events, FY2027');
+    await expect(tile).toContainText('best 80% Kickoff · low 60%');
+    await expect(tile.locator('.sparkline-line')).toHaveAttribute('d', /^M[^L]+L[^L]+$/); // two events
+  });
 });
