@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 )
 
 // ErrCodeReused is TakeOAuthCode's answer for a code that was already redeemed; the code it
@@ -321,11 +320,7 @@ func (q *Queries) AgentNames(ctx context.Context, ids []string) (map[string]stri
 	if len(ids) == 0 {
 		return out, nil
 	}
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	rows, err := q.q.QueryContext(ctx, `SELECT g.id, c.name`+grantFrom+` WHERE g.id IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, args...)
+	rows, err := q.q.QueryContext(ctx, `SELECT g.id, c.name`+grantFrom+` WHERE g.id IN (SELECT value FROM json_each(?))`, jsonList(ids))
 	if err != nil {
 		return nil, err
 	}

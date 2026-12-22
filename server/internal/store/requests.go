@@ -308,12 +308,7 @@ func (q *Queries) AttachmentsByIDs(ctx context.Context, ids []string) ([]Attachm
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	return q.attachments(ctx, `SELECT `+attachmentCols+` FROM attachments WHERE id IN (`+marks+`)`, args...)
+	return q.attachments(ctx, `SELECT `+attachmentCols+` FROM attachments WHERE id IN (SELECT value FROM json_each(?))`, jsonList(ids))
 }
 
 func (q *Queries) attachments(ctx context.Context, query string, args ...any) ([]Attachment, error) {
@@ -454,11 +449,5 @@ func (q *Queries) SaveJob(ctx context.Context, j Job) error {
 
 // MoveJobs changes the status of a request's jobs that are currently in one of `from`.
 func (q *Queries) MoveJobs(ctx context.Context, requestID string, from []string, to string, now int64) error {
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(from)), ",")
-	args := []any{to, now, requestID}
-	for _, f := range from {
-		args = append(args, f)
-	}
-	_, err := q.q.ExecContext(ctx, `UPDATE fulfillment_jobs SET status = ?, updated_at = ? WHERE request_id = ? AND status IN (`+marks+`)`, args...)
-	return err
+	return q.Exec(ctx, `UPDATE fulfillment_jobs SET status = ?, updated_at = ? WHERE request_id = ? AND status IN (SELECT value FROM json_each(?))`, to, now, requestID, jsonList(from))
 }
