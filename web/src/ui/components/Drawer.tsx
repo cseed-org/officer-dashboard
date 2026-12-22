@@ -360,7 +360,8 @@ export function Drawer({
   useEffect(() => {
     if (!open || !held) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') e.preventDefault();
+      // This listener outlives the save by a moment: the cleanup waits for a paint.
+      if (saving.current && e.key === 'Escape') e.preventDefault();
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);

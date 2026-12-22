@@ -346,6 +346,41 @@ test('a typed decision comment is not lost by closing the panel', async ({ page 
 const refuse = (page: Page, url: string, method: string) =>
   page.route(url, (route) => (route.request().method() === method ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no' } } }) : route.fallback()));
 
+test('Escape does nothing while a decision is saved, and closes the panel right after', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const r = await draftRequest(page);
+  expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
+  await devLogin(page, 'coordinator');
+  await page.goto(`/finance?id=${r.id}`);
+  await settle(page);
+  const panel = openDialog(page);
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(`**/api/requests/${r.id}/deny`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await panel.getByLabel(/^Comment/).fill('Ask for a quote first.');
+  await panel.getByRole('button', { name: 'Deny' }).click();
+  await expect(panel.getByRole('button', { name: 'Denying…' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeVisible();
+  // A key press from here can come too late to tell: ask the page itself, before it paints the outcome.
+  const heard = page.evaluate(() => new Promise<boolean>((resolve) => {
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector('dialog[open]')?.textContent?.includes('Denied.')) return;
+      seen.disconnect();
+      setTimeout(() => resolve(document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))));
+    });
+    seen.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }));
+  release();
+  expect(await heard, 'nothing stops the first Escape').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+});
+
 test('a decision that fails says so by its button, and keeps the comment', async ({ page }) => {
   await devLogin(page, 'officer');
   const r = await draftRequest(page);
