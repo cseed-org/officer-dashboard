@@ -435,6 +435,45 @@ for (const [newest, then] of [['yours', ''], ['theirs', ''], ['theirs', 'yours k
     }
   });
 
+for (const when of ['before', 'during'] as const)
+  test(`notes typed before Log outreach stay, and ask about a save made ${when} it`, async ({ browser }) => {
+    const a = await officer(browser, 'coordinator');
+    const b = await officer(browser, 'officer');
+    const c = await newContact(a.page);
+    try {
+      await a.page.goto(`/contacts?person=${c.id}`);
+      await openContactEditor(a.page);
+      const edit = a.page.locator('#contact-edit');
+      const notes = editorIn(edit, 'General notes');
+      await notes.fill('Typed, not saved');
+      const theirs = async () => {
+        await b.page.goto(`/contacts?person=${c.id}`);
+        await openContactEditor(b.page);
+        await editorIn(openDialog(b.page), 'General notes').fill('Saved meanwhile');
+        const read = a.page.waitForResponse((r) => r.url().endsWith(`/api/contacts/${c.id}`) && r.request().method() === 'GET');
+        await openDialog(b.page).getByRole('button', { name: 'Save contact' }).click();
+        await (await read).finished();
+      };
+      if (when === 'before') {
+        await theirs();
+        await expect(edit).toContainText('saved a newer version while you were editing');
+      }
+      await edit.getByRole('button', { name: 'Log outreach' }).click();
+      if (when === 'during') await theirs();
+      await a.page.locator('#outreach').getByRole('button', { name: 'Cancel' }).click();
+
+      await expect(edit).toContainText('saved a newer version while you were editing');
+      await expect(notes).toHaveText('Typed, not saved');
+      await edit.getByRole('button', { name: 'Save contact' }).click();
+      await edit.getByRole('button', { name: 'Keep yours' }).click();
+      await expect.poll(async () => (await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.notes).toBe('Typed, not saved');
+    } finally {
+      await a.page.request.delete(`/api/contacts/${c.id}`);
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
 test('a failed save tells no one; a peer takes the text only once the write succeeds', async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');
