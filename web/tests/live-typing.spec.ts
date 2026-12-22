@@ -28,6 +28,15 @@ async function newContact(page: Page) {
   return (await r.json()).contact as { id: string };
 }
 
+/** The saves this page tells peers about, from now on. */
+function savesSent(page: Page) {
+  const saves: unknown[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/live' && r.postDataJSON()?.saved) saves.push(r.postDataJSON());
+  });
+  return saves;
+}
+
 async function openContactEditor(page: Page) {
   await openDialog(page).getByRole('tab', { name: 'Edit', exact: true }).click();
 }
@@ -494,10 +503,7 @@ test('a failed save tells no one; a peer takes the text only once the write succ
     }
     const bNotes = editorIn(openDialog(b.page), 'General notes');
     await expect(bNotes).toHaveAttribute('contenteditable', 'true');
-    const saves: unknown[] = [];
-    a.page.on('request', (r) => {
-      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/live' && r.postDataJSON()?.saved) saves.push(r.postDataJSON());
-    });
+    const saves = savesSent(a.page);
     const aNotes = editorIn(openDialog(a.page), 'General notes');
     await expect(aNotes).toHaveAttribute('contenteditable', 'true');
     await aNotes.click();
@@ -509,7 +515,10 @@ test('a failed save tells no one; a peer takes the text only once the write succ
     await a.page.route(contactUrl, (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }) : r.continue()));
     await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
     await expect(openDialog(a.page).locator('.drawer-foot [role=alert]')).toBeVisible();
-    await a.page.waitForTimeout(1000);
+    // What A types next reaches B after anything the save announced.
+    await aNotes.press('End');
+    await a.page.keyboard.type(', no nuts');
+    await expect(openDialog(b.page).locator('.rt-peer-draft')).toContainText('Vegetarian, no nuts');
     expect(saves).toEqual([]);
     await expect(bNotes).toHaveText('');
     await expect(openDialog(b.page).getByText(/saved changes/)).toHaveCount(0);
@@ -519,7 +528,7 @@ test('a failed save tells no one; a peer takes the text only once the write succ
     await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
     await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
     await expect.poll(() => saves.length).toBe(1);
-    await expect(bNotes).toHaveText('Vegetarian');
+    await expect(bNotes).toHaveText('Vegetarian, no nuts');
     await expect(openDialog(b.page).getByText(/Updated with .+ saved changes\./)).toBeVisible();
   } finally {
     await a.page.request.delete(`/api/contacts/${c.id}`);
@@ -548,9 +557,16 @@ test('create-only fields show who is typing, but saving one never asks or replac
     await b.page.keyboard.type('Called; she prefers mornings');
     await expect(openDialog(b.page).locator('[data-rt-peers]')).toContainText('You are both editing');
 
+    const saves = savesSent(a.page);
     await openDialog(a.page).getByRole('button', { name: 'Save outreach' }).click();
     await expect(a.page.getByRole('status').filter({ hasText: 'Outreach logged.' })).toBeAttached();
-    await b.page.waitForTimeout(1000);
+    // A's next draft reaches B after anything the save announced.
+    await openDialog(a.page).getByRole('button', { name: 'Log outreach' }).click();
+    await expect(aNote).toHaveText('');
+    await aNote.click();
+    await a.page.keyboard.type('Second call');
+    await expect(openDialog(b.page).locator('.rt-peer-draft')).toContainText('Second call');
+    expect(saves).toEqual([]);
     await expect(openDialog(b.page)).not.toContainText('saved a newer version');
     await expect(bNote).toHaveText('Called; she prefers mornings');
     await openDialog(b.page).getByRole('button', { name: 'Save outreach' }).click();

@@ -1,3 +1,4 @@
+import { mock } from 'node:test';
 import { expect, test } from '@playwright/test';
 import type { VNode } from 'preact';
 import { EditorState, TextSelection, type Transaction } from 'prosemirror-state';
@@ -613,13 +614,19 @@ test.describe('Live client', () => {
       calls++;
       return new Response('{}', { status: 404 });
     }) as typeof fetch;
+    // expect.poll would wait on the fake clock too.
+    const settled = () => new Promise((r) => setImmediate(r));
+    mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
     try {
       const client = new __test.LiveClient('/test/live');
       client.subscribe('event:1', () => {});
-      await expect.poll(() => client.disabled).toBe(true);
-      await new Promise((r) => setTimeout(r, 1500));
+      await settled();
+      expect(client.disabled).toBe(true);
+      mock.timers.tick(60_000);
+      await settled();
       expect(calls).toBe(1);
     } finally {
+      mock.timers.reset();
       globalThis.fetch = realFetch;
     }
   });
