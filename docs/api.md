@@ -501,9 +501,8 @@ inactive targets are 400. All changed users receive audit entries. Promotion, tr
 owner removal keep the target's sessions; the next request reads the new owner flag.
 
 Startup provisioning uses `BOOTSTRAP_OWNER_DISCORD_ID` and `BOOTSTRAP_OWNER_NAME`.
-The old `BOOTSTRAP_DIRECTOR_DISCORD_ID` is a deprecated ID alias. If no owner exists,
-the configured user is upserted as an active owner and audited. Name defaults to
-the existing name, or “Dashboard owner” for a new account when unset. Once any owner
+If no owner exists, the configured user is upserted as an active owner and audited.
+Name defaults to the existing name, or “Dashboard owner” for a new account when unset. Once any owner
 exists, the environment is ignored; a mismatch logs a warning. Ownership transfer is
 permanent across restarts with the previous bootstrap configuration.
 

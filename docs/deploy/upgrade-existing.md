@@ -89,6 +89,42 @@ the plan again and waits for you to type the hostname), and `scripts/setup kit`
 to see the recovery kit's values. Fix a `drift` or `conflict` line by hand as it
 says; setup leaves it to you. Run `scripts/setup verify` again at the end.
 
+## Upgrading from 1.2.2 or older: renamed settings
+
+Do this **before** updating (with automatic updates on, before a maintainer approves the
+release). The new version no longer knows these old names:
+
+| Old name | New name |
+| --- | --- |
+| `BOOTSTRAP_DIRECTOR_DISCORD_ID` | `BOOTSTRAP_OWNER_DISCORD_ID` |
+| `GOOGLE_DRIVE_FOLDER_ID` | `DRIVE_ROOT_FOLDER_ID` |
+
+1. Look for them in `server/deploy` (without Docker: in `/etc/officer-dashboard/env`):
+
+   ```sh
+   grep -nE '^(BOOTSTRAP_DIRECTOR_DISCORD_ID|GOOGLE_DRIVE_FOLDER_ID)=.' dashboard.env
+   ```
+
+   *If nothing is printed,* you are done.
+2. In each line printed, change only the name. If the new name has a value too, delete the old
+   line: the new one already counts. The running version knows both names, so nothing needs a restart.
+
+If you skip it, nothing is lost: the new version does not start, and its log says which name to
+change. An old name without a value, or beside the new one, is ignored. What the updater does
+depends on its scripts on the host:
+
+- **Refreshed after this change** ([Update the dashboard, step 5](updating.md#5-refresh-the-scripts-on-the-host)):
+  the update ends before anything is stopped. Discord gets the same message, at most every six hours.
+- **Older:** the dashboard is stopped for a moment, the new version refuses to start on a copy of
+  the database, and the previous version comes back with its data. The Discord alert says that the
+  update failed, but not why. That image is not tried again: rename the settings, then run
+  `scripts/update --retry`.
+
+Programs that call the API: the addresses `/api/buildspace…` and `/api/ingest/buildspace` are gone
+(use `/api/buildspace-launchpad…` and `/api/ingest/buildspace-launchpad`), and a write that sends
+`accessEmail` or `subteamId` for a person or an invite is refused (send `schoolEmail`, and
+`subteamIds` with a list).
+
 ## Upgrading to 0.21: org calendar invitations
 
 0.21 sends org calendar invitations from the org Google account and stops the per-officer
