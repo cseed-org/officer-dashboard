@@ -423,17 +423,16 @@ func (c *Ctx) designList() error {
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 	}
-	now := c.S.now()
-	horizon := now.Add(designHorizon)
-	var upcomingIDs []string
-	for i := range dc.cat.events {
-		e := &dc.cat.events[i]
-		starts, parseErr := luma.ParseInstant(e.StartsAt)
-		if (e.Status == "draft" || e.Status == "published") && parseErr == nil && !starts.Before(now) && !starts.After(horizon) {
-			upcomingIDs = append(upcomingIDs, e.ID)
-		}
+	// More history is only more delivered items: its upcomingEvents stays empty.
+	var planned []*store.Event
+	var plannedIDs []string
+	if !history {
+		planned = dc.plannedEvents(c.S.now())
 	}
-	linked, err := q.DesignRequestsForEvents(ctx, upcomingIDs)
+	for _, e := range planned {
+		plannedIDs = append(plannedIDs, e.ID)
+	}
+	linked, err := q.DesignRequestsForEvents(ctx, plannedIDs)
 	if err != nil {
 		return err
 	}
@@ -449,7 +448,7 @@ func (c *Ctx) designList() error {
 		}
 		items = append(items, it)
 	}
-	writeJSON(c.W, 200, DesignRequestsListResponse{Items: items, Designers: dc.designerSummaries(), Viewer: DesignViewer{IsDesigner: dc.isDesigner(u.ID), CanAssign: dc.worker()}, UpcomingEvents: dc.upcomingEvents(c.S.now(), linked), DeliveredNextCursor: next, DeliveredTotal: deliveredTotal})
+	writeJSON(c.W, 200, DesignRequestsListResponse{Items: items, Designers: dc.designerSummaries(), Viewer: DesignViewer{IsDesigner: dc.isDesigner(u.ID), CanAssign: dc.worker()}, UpcomingEvents: dc.upcomingEvents(planned, linked), DeliveredNextCursor: next, DeliveredTotal: deliveredTotal})
 	return nil
 }
 
