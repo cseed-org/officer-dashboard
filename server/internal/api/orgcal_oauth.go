@@ -164,6 +164,7 @@ func (c *Ctx) orgGoogleCallback() error {
 	c.S.cancelOrgPass()
 	c.S.orgMu.Lock()
 	a := store.OrgGoogleAccount{Subject: account.Sub, Email: account.Email, ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID, ClientID: &g.ClientID}
+	another := false
 	err = c.S.sealedWrite(c.Context(), func(sl *calendar.Sealer, q *store.Queries) error {
 		if err := c.S.bindsClient(startedWith, g); err != nil {
 			return err
@@ -176,7 +177,7 @@ func (c *Ctx) orgGoogleCallback() error {
 		if err != nil {
 			return err
 		}
-		if old != a.Subject {
+		if another = old != a.Subject; another {
 			if err = q.ResetOrgGoogle(c.Context()); err != nil {
 				return err
 			}
@@ -199,6 +200,11 @@ func (c *Ctx) orgGoogleCallback() error {
 	c.S.orgNextACL = time.Time{}
 	c.S.orgNextPull = time.Time{}
 	c.S.orgRetryAt = time.Time{}
+	if another { // the usage limit was the other account's
+		c.S.orgRunMu.Lock()
+		c.S.orgQuotaUntil = time.Time{}
+		c.S.orgRunMu.Unlock()
+	}
 	c.S.orgMu.Unlock()
 	c.S.recordOrgSync(nil)
 	c.S.kickOrgCalendar()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"officerdashboard/internal/store"
 )
@@ -83,10 +84,21 @@ func TestOrgGoogleDisconnectThenConnectReusesTheCalendars(t *testing.T) {
 		t.Error("sent the old meeting again:", n)
 	}
 	disconnect()
+	e.srv.orgRunMu.Lock()
+	e.srv.orgQuotaUntil = e.clock.Add(time.Hour)
+	e.srv.orgRunMu.Unlock()
+	reconnectOrg(t, e)
+	if !e.srv.orgQuotaHeld() {
+		t.Error("the same account: its usage limit was forgotten")
+	}
+	disconnect()
 	e.exec(`UPDATE org_google_account SET subject='another'`)
 	reconnectOrg(t, e)
-	made := slices.DeleteFunc(posts(), func(path string) bool { return path != "/calendars" })
-	if len(made) != 4 {
-		t.Error("another account: calendars created:", len(made))
+	made := map[string]int{}
+	for _, path := range posts() {
+		made[path]++
+	}
+	if made["/calendars"] != 4 || made["/calendars/internal/events"] != 2 {
+		t.Error("another account, after the old one's usage limit: created", made)
 	}
 }

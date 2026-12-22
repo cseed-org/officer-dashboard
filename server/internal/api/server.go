@@ -170,7 +170,7 @@ type Server struct {
 	// this process checked at all (the first pass looks at every row).
 	orgInviteGeneration int64
 	orgInvitesChecked   bool
-	// orgQuotaUntil holds back retries after Google's quotaExceeded (calendar usage limits).
+	// orgQuotaUntil holds back every push after one of Google's usage limits (quotaError).
 	orgQuotaUntil time.Time
 	// Push channels (orgcal_push.go). Guarded by orgRunMu: the calendars push messages
 	// marked dirty, whether a debounced kick is pending, the last refused-message log, and
