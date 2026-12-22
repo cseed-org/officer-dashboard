@@ -20,8 +20,8 @@ const MaxBytes = 10 * 1024 * 1024
 // AllowedMIME are the receipt types accepted by POST /api/requests/:id/attachments.
 var AllowedMIME = []string{"application/pdf", "image/png", "image/jpeg", "image/heic", "image/webp"}
 
-// ErrUnavailable means the storage for a file is not configured (the API answers 503).
-var ErrUnavailable = errors.New("The storage for this file is not set up. Someone with Manage connections can check Google Drive in Settings.") //nolint:staticcheck // officers read it as a sentence
+// ErrUnavailable means no file storage is configured (the API answers 503).
+var ErrUnavailable = errors.New("File storage is not set up. Someone with Manage connections can connect Google Drive in Settings.") //nolint:staticcheck // officers read it as a sentence
 
 // ErrInvalidUpload is returned by ValidateUpload; the API answers 400.
 var ErrInvalidUpload = errors.New("invalid upload")

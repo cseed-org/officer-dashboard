@@ -387,12 +387,16 @@ func TestADownloadWithoutItsStorageNamesTheFix(t *testing.T) {
 				}
 			}
 			exec(`UPDATE drive_google_account SET revoked_at=1`)
-			refused("Google Drive access was revoked. Someone with Manage connections must reconnect it in Settings.")
+			revoked := "Google Drive access was revoked. Someone with Manage connections must reconnect it in Settings."
+			refused(revoked)
+			e.srv.cfg.Files.(*storeSwitch).setFallback(files.Local{Root: t.TempDir()})
+			refused(revoked)
+			e.srv.cfg.Files.(*storeSwitch).setFallback(files.Unavailable{})
 			e.mustOK(e.do("DELETE", "/api/settings/drive", nil, owner))
 			refused("Google Drive is not connected. Someone with Manage connections must connect it in Settings.")
 			exec(`UPDATE attachments SET storage='local'`)
 			exec(`UPDATE design_request_files SET storage='local'`)
-			refused("The storage for this file is not set up. Someone with Manage connections can check Google Drive in Settings.")
+			refused("The place this file was stored in is no longer set up. Ask an owner to set it up again.")
 		})
 	}
 }

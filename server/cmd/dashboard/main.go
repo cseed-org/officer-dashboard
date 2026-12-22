@@ -417,7 +417,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		cfg.Files = files.Unavailable{}
 	case s.ReceiptsDir != "", cfg.DevAuth:
 	case cfg.Google != nil:
-		log.Info("file storage waits for an owner to connect Google Drive in Settings; uploads answer 503 until then")
+		log.Info("file storage waits for someone with Manage connections to connect Google Drive in Settings; uploads answer 503 until then")
 	default:
 		log.Warn("no file storage configured (connect Google Drive in Settings, which needs GOOGLE_OAUTH_CLIENT_ID; or RECEIPTS_DIR for local disk): uploads answer 503")
 	}
