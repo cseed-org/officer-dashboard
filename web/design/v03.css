@@ -2,7 +2,7 @@
    Loaded after tokens.css, base.css and components.css by web/design/mockups/components-v03.html.
    Build Panes move the token block into src/styles/tokens.css, the @font-face block into a new
    src/styles/fonts.css (fonts copied to public/fonts/), and the component rules into components.css.
-   Every class here is part of the contract in spec.md § "V0.3 additions". */
+   For the mock-ups only: spec.md says which classes the app uses. */
 
 /* ───────────── Brand fonts: self-hosted latin subsets (OFL), swap, downloaded only when used ───────────── */
 @font-face {font-family:'Playfair Display';src:url('../public/fonts/playfair-display.woff2') format('woff2');font-weight:400 900;font-style:normal;font-display:swap;}

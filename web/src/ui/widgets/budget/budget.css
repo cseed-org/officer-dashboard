@@ -1,7 +1,7 @@
-/* Budget vs actual: donut + blegend (notes § Per widget, budget). */
+/* Budget vs actual: donut + blegend (web/design/spec.md § Home). */
 .donut-wrap {flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center;}
 .donut-wrap--wide {gap: 32px;}
-/* 1×1: a small donut and a names-only legend (notes § Per widget, budget). */
+/* 1×1: a small donut and a names-only legend. */
 .donut-wrap--compact {gap: 10px;}
 .donut-wrap--compact .donut-center b {font-size: 15px;}
 .donut-wrap--compact .donut-center > span {font-size: 10px;}

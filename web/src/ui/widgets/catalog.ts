@@ -20,7 +20,7 @@ export interface WidgetCatalogItem {
   size: BlockSize;
   /** Widgets offered together as one onboarding choice (the old "Key figures" row). */
   group?: 'kpis';
-  /** Title chip icon and accent (design/mockups/home-v07-notes.md § Per widget). */
+  /** Title chip icon and accent (web/design/spec.md § Home). */
   icon: IconName;
   accent: Hue;
   /** Where the whole card goes; null means the card has no card link (only its rows link). */

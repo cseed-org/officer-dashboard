@@ -3,7 +3,7 @@ import { create, lane, remove, type Lane } from './design-helpers';
 import { devSignIn, isPhone, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
 
 /**
- * The Tidy Design page (web/design/tidy-spec.md § 14): search and filters, compact cards, the
+ * The Tidy Design page (web/design/spec.md § Design board): search and filters, compact cards, the
  * request form in the record pop-up, and the panel's next step. Moving cards is covered in
  * design-actions.spec.ts, design-drag.spec.ts and design-done.spec.ts.
  */
