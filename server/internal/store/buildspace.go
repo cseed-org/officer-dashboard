@@ -196,7 +196,7 @@ func (r rowIter) each(fn func(*sql.Rows) error) error {
 }
 
 // Buildspace reads the whole register: every cohort, project, builder, mentor, account and
-// activity entry. The cohort is small; the API filters by cohort and archive state.
+// activity entry, archived ones included.
 func (q *Queries) Buildspace(ctx context.Context) (Buildspace, error) {
 	return q.buildspace(ctx, nil, nil)
 }

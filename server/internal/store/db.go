@@ -228,8 +228,8 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, `PRAGMA foreign_keys=ON`); err != nil {
 		return err
 	}
-	// 0003 rebuilds a table with foreign_keys=OFF, which SQLite ignores inside a transaction;
-	// verify nothing was left dangling.
+	// Checked on every start, also when no migration ran: it finds a row that refers to a
+	// missing one, whatever left it.
 	if err := foreignKeyCheck(ctx, db); err != nil {
 		return fmt.Errorf("after migrations: %w", err)
 	}

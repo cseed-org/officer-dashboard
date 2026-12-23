@@ -30,7 +30,7 @@ func TestSeededData(t *testing.T) {
 	t.Run("EveryEntryIsBalancedAndTheBooksBalance", func(t *testing.T) { everyEntryIsBalancedAndTheBooksBalance(t, db) })
 	t.Run("DemoInvitesOutliveTheSeedClock", func(t *testing.T) { demoInvitesOutliveTheSeedClock(t, db) })
 	t.Run("RequestNumbersMatchTheAPIScheme", func(t *testing.T) { requestNumbersMatchTheAPIScheme(t, db) })
-	t.Run("GuestListsAreTheTypeScriptSeedByteForByte", func(t *testing.T) { guestListsAreTheTypeScriptSeedByteForByte(t, db) })
+	t.Run("KickoffGuestListIsDeterministic", func(t *testing.T) { kickoffGuestListIsDeterministic(t, db) })
 }
 
 func one(t *testing.T, db *store.DB, q string) int64 {
@@ -137,8 +137,8 @@ func TestIsIdempotent(t *testing.T) {
 	}
 }
 
-func guestListsAreTheTypeScriptSeedByteForByte(t *testing.T, db *store.DB) {
-	// Values computed from the v1 TypeScript seed (mulberry32 + the same arithmetic).
+func kickoffGuestListIsDeterministic(t *testing.T, db *store.DB) {
+	// Fixed values that mulberry32 and the guest arithmetic give.
 	var email string
 	var registered, checkedIn sql.NullInt64
 	if err := db.R.QueryRow(`SELECT email, registered_at, checked_in_at FROM event_guests WHERE id = 'event-kickoff-g0'`).Scan(&email, &registered, &checkedIn); err != nil {

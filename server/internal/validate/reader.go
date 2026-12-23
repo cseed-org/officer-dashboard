@@ -186,7 +186,7 @@ type I struct {
 	HasDef bool
 }
 
-// Min and Max helpers for I literals.
+// Lo returns a pointer to n, for Min and Max in I literals.
 func Lo(n int64) *int64 { return &n }
 
 // Int reads an integer field (JSON number with no fraction, or a decimal string in forms).

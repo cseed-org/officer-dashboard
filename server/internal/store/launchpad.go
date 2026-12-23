@@ -202,7 +202,7 @@ func (q *Queries) DeleteLaunchpadSessionsFor(ctx context.Context, accountID stri
 	return q.Exec(ctx, `DELETE FROM buildspace_launchpad_sessions WHERE account_id=?`, accountID)
 }
 
-// DeleteLaunchpadSessionsForPeople signs out the portal accounts of these builders.
+// DeleteLaunchpadSessionsForProject signs out the portal accounts of the project's builders.
 func (q *Queries) DeleteLaunchpadSessionsForProject(ctx context.Context, projectID string) error {
 	return q.Exec(ctx, `DELETE FROM buildspace_launchpad_sessions WHERE account_id IN (SELECT a.id FROM buildspace_launchpad_accounts a JOIN buildspace_launchpad_people b ON b.id=a.person_id WHERE b.project_id=?)`, projectID)
 }

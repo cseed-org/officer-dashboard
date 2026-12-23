@@ -33,7 +33,8 @@ const Keep = 12
 // stuck and an alert goes out. The alert applies only to snapshots queued for upload.
 const stuckAfter = 36 * time.Hour
 
-// Manifest is the sidecar's description of one published ciphertext (dashboard-<day>.json).
+// Manifest is the sidecar's description of one published ciphertext (dashboard-<period>.json,
+// where the period is a week, a month or a day).
 type Manifest struct {
 	SHA256  string `json:"sha256"`
 	Size    int64  `json:"size"`

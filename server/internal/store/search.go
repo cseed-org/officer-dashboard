@@ -12,6 +12,7 @@ import (
 //	request: Primary=title, A=number, B=vendor, C=status
 //	user:    Primary=name, A=title, C=email
 //	account: Primary=name, A=code, B=type
+//	contact: Primary=name, A=org, B=role, C=type
 type SearchHit struct {
 	Kind    string
 	ID      string

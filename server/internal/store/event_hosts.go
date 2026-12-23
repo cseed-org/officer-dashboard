@@ -12,7 +12,7 @@ type EventHosts struct {
 	Officers []string
 }
 
-// EventHostsFor returns the hosts of each event id ("" for every event).
+// EventHostsFor returns the hosts of the events with these ids. An event without hosts has no entry.
 func (q *Queries) EventHostsFor(ctx context.Context, ids []string) (map[string]*EventHosts, error) {
 	out := map[string]*EventHosts{}
 	get := func(id string) *EventHosts {

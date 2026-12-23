@@ -1,6 +1,6 @@
 // Package seed holds the sample data for local development and tests: a nonprofit chart of
 // accounts mapped to Form 990, funds, fake officers, events with guests, purchase requests,
-// a budget and a few balanced journal entries. It reproduces scripts/seed/data.ts exactly.
+// a budget and a few balanced journal entries.
 //
 // THE CHART OF ACCOUNTS AND 990 MAPPINGS ARE A STARTING POINT, NOT TAX ADVICE.
 // Have CSEED's CPA review them before real books are kept.
