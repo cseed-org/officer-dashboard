@@ -64,8 +64,8 @@ change of title, time, place, repeat or guest list. A new description or reminde
 | `orgcal_create` | it sends `sendInvites: true` |
 | `orgcal_update` | it sends `sendInvites: true` and changes something guests are told about, or they were never told. This includes [adding people to an outside invitation](#invitations-sent-to-the-org-account) |
 | `orgcal_delete` | the meeting's `sendInvites` is on: **every guest gets a cancellation**. To delete quietly, first send `orgcal_update` with `sendInvites: false` |
-| `create_event` | the event has a date that isn't over and a status other than `draft` (the default). It invites every active officer |
-| `update_event` | the event's `sendInvites` is on, as it is from the start, and the edit publishes it, changes its name, time or place, cancels it, or makes it a draft or tentative again |
+| `create_event` | it makes the event as `published` or `completed`, with a date that is not over. It invites every active officer. A draft (the default) or a cancelled event emails nobody |
+| `update_event` | the event's `sendInvites` is on, as it is from the start, and the edit publishes it, changes its name, time or place, cancels it, or makes it a draft or tentative again. Reopening a cancelled event can invite every guest again |
 | `delete_event` | the event's `sendInvites` is on and it isn't a draft or tentative: guests get a cancellation |
 | `import_event_csv` | the file makes a new event that isn't over, or a guest list publishes a draft |
 
@@ -77,6 +77,10 @@ is a draft. A draft invites nobody, and the setting stays when the event is publ
 3. Publish it with `update_event`, or import the CSV into it.
 
 Before changing or deleting an event that is already published, do step 2 first.
+
+A cancelled event has no calendar item (404) until it is reopened. Reopen it as a draft with `update_event`, then do steps
+2 and 3. Unless it was silenced before, the reopening itself can still email its earlier guests, because it takes them off
+the item; it invites nobody.
 
 **Who the guests are.** Events invite the officers, and programs the teams someone picked. People outside the club get
 these emails only as `email` invitees, on any calendar, or as guests of an outside invitation. Three more tools email

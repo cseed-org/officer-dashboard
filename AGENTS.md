@@ -19,7 +19,8 @@ code also follows [server/AGENTS.md](server/AGENTS.md), the front end [web/AGENT
   and `server/internal/archtest/functions.json` may only get shorter: never raise a number.
   Tests, `src/core/contracts.ts`, `scripts/contract-check.mjs` and `Server.routes` are exempt.
 - On Windows `server/internal/managed/` does not build, nor does what imports it (the API, the
-  commands). Use WSL or Docker ([docs/development.md](docs/development.md)), or let CI run it.
+  commands). Run the Go tests and the contract check in WSL, or let CI run them. Docker only runs
+  the app and the browser tests ([docs/development.md](docs/development.md)).
 
 ## Generated files
 

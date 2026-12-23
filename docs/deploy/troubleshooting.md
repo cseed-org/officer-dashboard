@@ -94,6 +94,7 @@ agent bypass rules must not expose it.
 | `ops alert delivery failed`, then `ops alert given up` | An alert failed, and its tries ran out after about five minutes |
 | `Discord notification delivery failed` | A purchase message failed. It is not sent again |
 | `optional Discord DM failed`, `invite DM failed` | A direct message failed. Usually the person must share a server with the bot and allow its messages |
+| Nothing, for an optional direct message | It is turned off, no bot token is set, or the person has no Discord account here. A message about a purchase decision also isn't sent to someone who decided on their own request |
 
 The same alert goes out at most once an hour, and a repeat within it logs nothing. The backup service, the updater and the
 backup Worker use their own webhooks: test them with
