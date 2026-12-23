@@ -87,7 +87,7 @@ swatch_html = '<ul class="demo-swatches">' + ''.join(
     f'<li><span class="demo-swatch" style="background:var({t})"></span><span><code class="mono small">{t}</code><span class="cell-sub">{d}</span></span></li>' for t, d in swatches) + '</ul>'
 typo = section('type', '1 · Brand typography and tokens', 'Brand-forward on brand surfaces, calm on work surfaces',
                '<div class="demo-grid">' + demo('Brand surface', brand_sample) + demo('Work surface', work_sample) + '</div>' + type_table +
-               demo('New tokens (values switch with the theme; ratios in contrast.md)', swatch_html))
+               demo('New tokens (values switch with the theme; ratios: contrast-v03.py)', swatch_html))
 
 # ───────────── 2. Role badges ─────────────
 people_rows = [('JK', 'teal', 'Jordan Kim', 'President · Operations', 'leadership'), ('AC', 'violet', 'Alex Chen', 'Director · Community', 'director'), ('MP', 'amber', 'Maya Patel', 'Events officer · Community', 'officer')]
@@ -324,7 +324,7 @@ DEMO_CSS = '''<style>
 </style>'''
 
 intro = ('<p class="muted" style="max-width:72ch;margin:0">Proposed V0.3 components for the page design Panes (D1–D5). This page loads the three production stylesheets plus '
-         '<code class="mono small">web/design/v03.css</code>; the contract is spec.md § V0.3 additions. Sample data only.</p>'
+         '<code class="mono small">web/design/v03.css</code>; spec.md says what the app uses today. Sample data only.</p>'
          '<nav aria-label="On this page" class="chips">' + ''.join(f'<a class="chip" href="#{a}">{b}</a>' for a, b in [('type', 'Typography'), ('roles', 'Roles'), ('widgets', 'Widgets'), ('board', 'Kanban'), ('calendar', 'Calendar'), ('onboarding', 'Onboarding'), ('picker', 'Email picker'), ('invite', 'Invite')]) + '</nav>')
 body = intro + typo + roles + widgets + work + onb + pick + invite
 dialogs = f'<dialog class="gallery" id="gallery" aria-labelledby="gallery-title-d">{gallery_body().replace("id=\"gallery-title\"", "id=\"gallery-title-d\"")}</dialog>'

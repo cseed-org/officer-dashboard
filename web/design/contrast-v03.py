@@ -1,4 +1,4 @@
-"""Measures the V0.3 token pairs listed in contrast.md. Run: python3 web/design/contrast-v03.py"""
+"""Prints the contrast ratio of each colour pair listed below. Run: python3 web/design/contrast-v03.py"""
 def h(c):c=c.lstrip('#');return [int(c[i:i+2],16)/255 for i in (0,2,4)]
 def lin(v):return v/12.92 if v<=0.03928 else ((v+0.055)/1.055)**2.4
 def L(c):r,g,b=map(lin,h(c));return .2126*r+.7152*g+.0722*b

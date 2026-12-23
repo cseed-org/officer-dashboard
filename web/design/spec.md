@@ -1,362 +1,407 @@
-# CSEED officer dashboard · visual specification
+# Design specification
 
-> **Status.** The base sections (Principles through Alternatives and iteration) describe the V0.2 design. Later sections override earlier ones: V0.3 additions, then the V0.4 Home block grid and Design page. This file stops at V0.4, plus the [Setup ledger](#setup-ledger) section at the end (organization setup, officer onboarding, the invite form and the Setup page), which replaces the onboarding rules of V0.3 for those screens. For later designs, see [mockups/home-v07-notes.md](mockups/home-v07-notes.md) (V0.7 widget cards), [onboarding-notes.md](onboarding-notes.md) (V0.9 onboarding), `shots/v09/settings-after-desktop.png` (V0.9 Settings) and [mockups/v10/design-kanban/README.md](mockups/v10/design-kanban/README.md) (V0.10 Design Kanban). Launchpad and Buildspace have no design section; their behaviour is in [docs/launchpad-cohorts.md](../../docs/launchpad-cohorts.md) and [docs/buildspace.md](../../docs/buildspace.md). Paragraphs marked *Superseded* are kept for history.
+How the dashboard looks and which shared part does which job. The code is the source of truth: styles are in
+`web/src/styles`, components in `web/src/ui`. Paths below are relative to `web/src/` unless they start with
+`web/`. Routes, builds and the dev server are in [docs/frontend.md](../../docs/frontend.md).
 
 ## Principles
 
-A calm working ledger. White is the canvas; structure comes from spacing, typography and one-pixel rules. Square inspires the number density and predictable tables; Notion informs the quiet sidebar, blocks and inline properties. Precision means aligned columns, explicit states, legible metadata and generous separation between tasks—not decoration.
+- A calm working ledger: white ground, structure from spacing, type and one-pixel lines. No ornamental gradients,
+  glow, emoji or stock images.
+- One filled ink button (`.btn--primary`) for the main task on screen. Other actions are hairline buttons or
+  underlined text (`.linkish`).
+- Say every state in words: missing figures, empty lists, closed periods, failed syncs. Never show zero for
+  something that is unavailable or not connected, and never replace a failed sync with an empty list.
+- Never use colour alone. A status is a dot and a written label; a chart has its numbers as text or a table.
+- One shared component per job. Add a class only when no shared part does the job.
+- Copy is in sentence case, short and specific. A button names its action, without an arrow.
+- Every page works in light and dark, at 1440 and 390px, with a keyboard, and without sideways page scroll.
 
-Use a single ink primary action for the current task. Other actions are hairline buttons or underlined text. Status is a five-pixel dot plus a written label; never a coloured capsule. Yellow (#f5d140) appears only in the tiny wordmark underline, active-navigation edge and a secondary focus accent. No gradients, emoji, glow or ornamental illustrations.
+## Which component to use
 
-*Superseded by [Brand typography decision](#brand-typography-decision) (V0.3): work text stays system sans, and three self-hosted brand faces return on a few surfaces.* Use system sans-serif throughout, including headings. This is an intentional choice over the v1 serif: the same letterforms connect a page title to a financial line item, and load immediately without font downloads. System monospace is reserved for identifiers and literal secrets. Numeric columns use the main font with tabular figures. Retain the CSEED wordmark; use the existing brand artwork when integrating, with accessible text and a dark variant as needed.
+| To show | Use | Do not |
+|---|---|---|
+| Page title and its buttons | `AppLayout` with `title`, its `actions` slot, `<PageActions>` (`kit.tsx`) | draw a second `h1` or header |
+| A page of records | `.tidy` around the view, `.tidy-list` around a toolbar and its list | add page margins or a width cap |
+| Figures at the top | `<StatRow>` (`StatRow.tsx`) | build tiles by hand |
+| Sections of a page | `<Tabs>` (`kit.tsx`) | use `.segmented`, which switches a view or filter |
+| Search and filters | `<Toolbar>`, `<ToolbarSearch>`, `<ToolbarSelect>` (`Toolbar.tsx`) | put labels above toolbar controls |
+| A list | `<DataTable compact>` (`kit.tsx`) | write a `<table>` or let cells wrap |
+| A list of people | `<DataTable compact="people">` with `PersonCell`, `PeopleChip`, `ContactLinks` (`PeopleTable.tsx`) | make another person row |
+| Status | `Badge`, `StatusBadge` (`kit.tsx`) | fill a capsule with the status colour |
+| Money or a category | `MoneyTable` (`views/finance/pieces.tsx`), `CategoryDot`, `Progress` | shorten a figure in a table |
+| A record or its form | `<Drawer popup>` (`Drawer.tsx`); a person: `<PersonDrawer>` | open a side panel over another |
+| A confirmation with details, or an import | `<Drawer kind="dialog">` | open a side panel for a question |
+| Form fields | `<Field>` with `describe()` (`kit.tsx`) inside `.fields` | leave an error away from its field |
+| Extra fields | `<Folds>` of `<Fold>` (`Fold.tsx`) | hide a field that has an error |
+| A setting that saves at once | `<Switch>` (`SetupShell.tsx`) | use it for a choice saved with a form: that is a checkbox |
+| Teams | `<TeamPicker>` (`TeamPicker.tsx`) | write another team list |
+| More actions on a row | `<RowMenu>` (`people.tsx`) | line up more than a few buttons |
+| Loading, empty, error | `<Async>`, or `<Loading>`, `<Empty>`, `<ErrorState>` (`states.tsx`) | show a blank page or a bare spinner |
+| A message | `<Notice>` (`states.tsx`); a failed save in a panel: `<Failed>` (`panel.tsx`) | make an error disappear by itself |
+| Long text | `<RichText>`, `<RichTextView>` (`richtext/`) | use a plain `textarea` for a description |
+| Charts | `components/charts.tsx`, `views/analytics/charts.tsx` | add a chart library or a second scale |
+| A Home widget | `<WidgetCard>`, `<WidgetEmpty>`, `<WidgetState>` (`widgets/shell/`) | give a widget its own frame or scrollbar |
+| A setup flow | `SetupShell.tsx` ([Setup ledger](#setup-ledger)) | use it for an everyday page |
 
-Light is the default. Dark is a separately specified neutral palette, not an inversion. Compact density reduces gaps and row padding without shrinking text. Make state explicit in words, including missing metrics, empty lists, closed periods and failed imports. Never imply that zero and unavailable data are equivalent.
+Components without a folder are in `ui/components/`.
 
 ## Tokens and contrast
 
-Import `tokens.css`, then `base.css`, then `components.css`. No framework, external styles or remote fonts. `:root[data-theme="dark"]` explicitly selects dark; `data-theme="system"` follows the OS; missing theme means light. `data-density="compact"` selects compact spacing.
+`AppLayout` loads `tokens.css`, `base.css`, `components.css`, `v03.css`, `ledger.css`, then `tidy.css`. Use tokens
+instead of literal colours, sizes, shadows or durations; their values are in `tokens.css`, and the Home grid's own
+are in `home-grid.css`. No CSS framework and no fonts from another origin.
 
-All exact light/dark colour values are in `tokens.css`; measured WCAG relative-luminance ratios are in [contrast.md](contrast.md). Text and semantic status colours exceed 4.5:1 on their intended surfaces; control boundaries exceed 3:1. Decorative separators intentionally have lower contrast and must not be the sole signifier of an interactive control. Yellow on white fails text contrast: it is never text or a sole focus indicator. Focus has a two-pixel ink outline, three-pixel offset and inner yellow accent; the ink outline provides accessible contrast in both themes. Disabled controls are exempt and visibly disabled, never the only explanation of a restriction.
+- **Themes.** `:root[data-theme]` is `dark` or `system`; without it the page is light. Dark is its own neutral
+  palette, not an inversion. A token that differs in dark needs both the `dark` and the `system` block.
+- **Density.** `data-density="compact"` reduces padding and gaps, never text.
+- **Surfaces.** `--bg` is the page, `--surface` a card or panel, `--sunken` a recessed area, `--hover` a hovered row.
+  `--line` separates; `--control` is the edge of something you can operate.
+- **Text** is `--text` or `--muted`. `--positive`, `--negative`, `--attention` and `--info` carry meaning only.
+- **Categorical colour.** `data-hue` sets `--hue` from the `--c-*` palette for dots, bars, icons and tints
+  (`--tint`). Text beside a mark keeps a text token. `lib/colors.ts` decides which hue a status, budget category or
+  person has, so the same thing has the same colour everywhere.
+- **Yellow** (`--brand`) is decoration: the active navigation edge, the inner focus line, resize handles, the current
+  setup step and the mark on a setting that search found. Never text, a button fill or the only sign of a state.
+- **Type.** System sans, tabular figures in numeric columns, `--mono` only for codes and secrets. Work pages take
+  sizes from `--fs-12` to `--fs-28`. Nothing meant to be read goes under 12px. Playfair Display (`--font-display`)
+  appears only in `.state--brand`, the first-run empty state on `--paper`. No uppercase headings, except the
+  group labels in search.
+- **Shape.** `--radius-card`, `--radius-control`, `--radius-overlay` and, on Home, `--radius-widget`. Circles are for
+  avatars, dots and round controls.
+- **Depth.** Cards have a hairline and the faint `--block-shadow`. Menus, popovers and pop-ups use
+  `--overlay-shadow`; something held by the pointer uses `--block-lift`.
+- **Spacing** steps: 4, 8, 12, 16, 20, 24, 32 and 40px.
+- **Heights.** Buttons `--btn-h`, in a toolbar `--btn-h-tool`, in a list `--btn-h-small`. Controls `--ctl-tool` in a
+  toolbar and `--ctl-form` in a form. On phones the main controls are 44px, toolbar controls 40px, and form text is
+  16px so that iOS does not zoom.
 
-Type scale: 12px metadata, 13px controls/navigation, 14px body, 16px section headings with semibold weight, 28px page title, 32px KPI figures. Body line height 1.5; headings 1.25. Phone titles 21.6px and KPI figures 20.8px. Font weights 400, 500, 600; use 700 only for the wordmark/avatar. No uppercase headings except short command-palette group labels. Work pages take their sizes from `--fs-12`, `--fs-13`, `--fs-14`, `--fs-16`, `--fs-20` and `--fs-28`, and button heights from `--btn-h` (36px), `--btn-h-tool` (32px) and `--btn-h-small` (28px). Nothing meant to be read is smaller than 12px.
+**Contrast.** Text needs 4.5:1 on the surface it sits on (3:1 for large text), and control edges and marks need 3:1.
+Muted text on `--hover` is the tightest text pair: check it first when a neutral changes. Separators may be fainter,
+so they are never the only sign of a control. Disabled controls are exempt, but say in words why something is not
+available. Avatar initials are below 4.5:1, so an avatar always has the full name beside it or as its label.
+`python3 web/design/contrast-v03.py` prints the ratios of a list of token pairs written in that file. After changing
+a colour, update the pairs there and run it.
 
-Spacing: 4, 8, 12, 16, 20, 24, 32, 40px. Comfortable block padding 20, gap 24 and table vertical padding 12px; compact uses 16, 16 and 8px. Optical exceptions are allowed for icon/text separation, small label baselines and one-pixel borders. Main desktop padding 40px top, 48px sides. Radius 4px for panels and controls; 2px for brand mark; circles only for avatars and status dots. One-pixel hairlines. Cards have no elevation. Only overlays have a restrained shadow (6–10% black). Hover transition 140ms, drawer movement 180ms; no skeleton shimmer. Reduced-motion preference removes all transitions and animations.
+**Focus.** One ring everywhere (`:focus-visible` in `base.css`): 2px of ink, 3px out, with a yellow line inside. A
+control may move the ring but not recolour or remove it. A heading that takes focus from code may hide it.
 
-## Component contract
+**Motion** explains a change and is short: `--dur-1` to `--dur-3`, `--ease-out`. Animate `transform` and `opacity`;
+fold rows and hover backgrounds are the exceptions. `base.css` removes every animation and transition under
+`prefers-reduced-motion`; motion started by a script must check `reducedMotion()` (`components/motion.ts`). No state
+may depend on an animation having run.
 
-Use the existing builder markup. These are exact classes, not illustrative names.
+## Layout
 
-| Component | Classes and state contract |
+| Window | Shell |
 |---|---|
-| Shell | `.app`, `.sidebar`, `.main`, `.topbar`, `.nav-scrim`; `.nav-open` on root opens phone sheet. `.skip-link` targets main. |
-| Brand / identity | `.wordmark`, `.wordmark-mark`, `.wordmark-text`, `.wordmark-sub`, `.sidebar-foot`, `.user-chip`, `.user-chip-text`, `.user-chip-name`, `.user-chip-role`, `.avatar`, `.avatar--lg`. |
-| Navigation | `.nav-list`, `.nav-link`, `.nav-label`, `.icon`; active link uses `aria-current="page"`. Icon-only rail must retain an accessible name and tooltip. |
-| Search | `.search-trigger`, `.search-trigger-text`, `.search-trigger-kbd`. Show ⌘K on Mac, Ctrl K elsewhere. Opens native dialog `.palette` with `.palette-inner`, `.palette-search`, `.palette-input`, `.palette-results`, `.palette-group-label`, `.palette-option`, `.palette-option-title`, `.palette-option-sub`, `.palette-status`, `.palette-foot`. Active option uses `aria-selected`. |
-| Page header | `.page-header`, drawn by `AppLayout` on every page: one h1, and the page's buttons in `.page-actions` ([Tidy](#tidy)). `.page-sub` and `.eyebrow` provide context. |
-| Tabs | `.tabs`, `.tab`, `.tab-count`, `.tab-panel`; `role=tab`, `aria-selected`, roving tab index and arrow keys. `.segmented`, `.segment[aria-pressed=true]` for view toggles; `.chips`, `.chip` are rectangular filter controls, never status badges. |
-| KPIs | The info boxes at the top of a page are `<StatRow>` ([Tidy](#tidy)). `.kpi-value` is the figure in a Home card. |
-| Blocks | `.stack`, `.stack--tight`, `.home-grid`, `.block`, `.block-head`, `.block-body`, `.block--full`, `.block--bare`; `.section`, `.section-head`, `.section-actions` for unboxed sections. |
-| Tables | `.table-wrap` scroll container; `.dt`, optional `.dt--edit`. Sticky header in scroll region. `.num` right-aligns tabular figures, `.mono` only for codes. `.cell-title`, `.cell-sub`, `.dt-primary`. Every td gets `data-label` for phone layout. Caption and scoped column headers required. `.visually-hidden` keeps the caption for assistive technology. |
-| Status | `.badge` with `--positive`, `--negative`, `--attention`, `--info` modifiers; always a text label. Pending = attention, approved/settled = positive, denied/failed = negative, draft = neutral. |
-| Buttons | `.btn` secondary, `.btn--primary` ink, `.btn--danger` red text with hairline, `.btn--text` transparent, `.btn--small`, `.btn--block`; `.icon-btn` must have an accessible name; `.linkish`, `.linkish--danger` underlined text. Use native disabled. |
-| Forms | `.form`, `.fieldset`, `.field`, `.field-label`, `.field-hint`, `.field-error`, `.field--inline`, `.grid-fields`, `.input`, `.select`, `.textarea`, `.money`, `.input--money`. Error sets `aria-invalid` and connects text with `aria-describedby`. `.choice-row`, `.choice`, `.choice-title`, `.choice-sub` contain native radios, drawn with a `--control` ring (checked: `--text` ring and dot) so the boundary stays at 3:1 or more in dark. |
-| File import | `.dropzone`, `.dropzone.is-over`, `.files`, `.file-name`, `.file-meta`; retain a keyboard-accessible file input and written supported format. Preview rows and errors before committing import. |
-| Drawer / side panel | Native dialog `.drawer` or `.drawer.drawer--lg`, `.drawer-inner`, `.drawer-head` (`.drawer-tools`: expand, close), `.drawer-body`. Width 560 or 760px by default; full viewport on phone. On desktop and tablet `.drawer-resize`, an 8px `col-resize` strip on the left edge, shows a 2px brand line on hover, focus and drag, and sets `.is-sized` (380px to 85vw, remembered per panel). Dragging past 85% widens it to the content column (`.is-snap`) with a "Release to open as a page" pill pinned at the top over faded content. No left border on phone sheets. A record's full page is `.drawer--page`: the same dialog in the page, 880px max, no border or shadow. Every record page starts with `.record-bar`: `.record-back` ("Back to <list>", replacing the close button) and `.record-btn` Copy link and Open in side panel (labelled from 640px, icons below), then the eyebrow and a 28px title (21.6px on phone) from the same content edge. `.side-layout` / `.side-panel` for persistent desktop master/detail illustration. |
-| Dialog | Native `.dialog`, `.dialog-inner`, `.dialog-head`, `.dialog-body`. Label with heading; focus initial meaningful control, trap focus, Escape closes, restore trigger focus. Prevent background scroll. CSS alone does not implement interaction. |
-| Feedback | `.notice`, `.notice--positive/negative/attention/info`, `.notice-stack`; `.toast` for transient status. Use `role=status` / polite live region for completion, alert for blocking errors. Do not auto-dismiss errors. |
-| States | `.state`, `.state--empty`, `.state--loading`, `.state--error`, `.state-title`, `.state-body`, `.state-action`; `.skel`, `.skel--row`, `.skel--label`, `.skel--kpi`. Loading has accessible text and aria-busy; empty gives an actionable explanation; error keeps retry available. |
-| Properties / activity | `.facts` is a dl, `.report-meta`, `.detail-meta`; `.list`, `.list-row`, `.list-main`, `.list-side`; `.feed`, `.feed-item`, `.feed-text`, `.feed-time`; `.timeline`, `.timeline-title`, `.timeline-meta`, `.timeline-comment`. |
-| Charts | `.chart`, `.chart-grid`, `.chart-axis`, `.chart-label`, `.chart-line`, `.chart-area`, `.chart-dot`, `.chart-col`, `.chart-tooltip`; `.legend`, `.legend-item`, `.swatch`; `.funnel-*` and `.budget-*` support existing components. Muted slate series, grey secondary, direct numeric labels. Include a textual/table equivalent. Never rely on colour alone. |
-| Focus | Global `:focus-visible`, one ring everywhere: 2px of ink, 3px out, with a yellow line inside it. A control may move the ring (`outline-offset`) but not recolour it. Do not remove it on actionable controls, the sidebar's and panels' resize handles included. Programmatically focused headings/main can suppress the decorative outline only when focus placement is intentional. |
-
-## Page composition
-
-*Superseded by the [V0.4 Home block grid](#v04-home-block-grid) and the V0.7 widget cards ([mockups/home-v07-notes.md](mockups/home-v07-notes.md)).* Home: title, reporting-period subtitle, five KPIs; recent events full width; requests needing action and budget/actual in adjacent blocks; chronological activity below. Avoid a second primary CTA where no creation task is present.
-
-Events: search and time filter, one Import CSV button, event table. Detail drawer carries date/location properties, attendance metrics, understated trend chart and guests; import dialog uses the file/preview/error pattern.
-
-Requests & Finance: Requests, Budgets, Reports, Fiscal periods tabs. One New request action opens the form in a pop-up. Detail places amount and status above properties, receipts and history; approve/deny/settle controls follow permission and state. Budgets show allocated/spent/committed/available columns. Reports are statement tables with restrained CSV export. Periods expose close state in text and place destructive close/reopen behind a confirmation.
-
-Officers: Directory (default), Invites, Access, Service tokens, Audit log tabs. All officers see the directory; director+ see the management tabs. Access reuses searchable officer controls; ownership actions live in the row menu. Directors manage officer active status; leadership changes roles and manages director/leadership active status, with owner guards enforced on the server. Tokens reveal their secret once in `.secret` with copy action. Audit retains actor, timestamp and target. *Superseded (V0.9): Settings now has a stats row, then Account, Preferences (appearance, time zone, club location), Club, Calendar & Dashboard and Session sections; see `shots/v09/settings-after-desktop.png`.* Settings: separate Theme, Density, Profile sections with native radio groups and inline properties; save preferences immediately and announce the change.
-
-## Responsive layouts
-
-- 1440px and wider: 232px sidebar; 48px main gutters, and the page fills the rest of the window; five KPI columns where content allows; paired overview blocks. Drawer is 560px (760px for a complex detail). Tables stay tabular and scroll with the page.
-- 820px: 64px icon rail, 24px main gutters. Collapse sidebar labels, preserve accessible names. Overview blocks become one column, KPI grid auto-fits. Wide statements use labelled rows before ordinary tables do.
-- 390px: sticky 52px top bar, menu sheet up to 300px with scrim, 16px main gutters. Two KPI columns; stacked blocks; 44px minimum principal controls. Below 640px table rows become labelled records, with the primary cell first. Important financial values remain visible; only explicitly secondary columns may hide. Drawers occupy the viewport. No page-level horizontal scroll; long identifiers wrap. Tabs may scroll locally.
-
-## Alternatives and iteration
-
-Rejected warm beige canvas (insufficiently white), serif display titles (less coherent with utilitarian rows), coloured status fills (too much visual weight), floating rounded cards/shadows (ornamental), external fonts (network cost without a clear benefit), and a saturated yellow primary button (weak contrast and excessive brand area). Open aesthetic question for a later iteration: preserve the compact system typography or adopt a self-hosted sans after viewing the real content. No choice blocks implementation.
-
-Mockups are local HTML documents referencing exactly the three production stylesheets. They show representative content, not live data or a claim of implemented backend behavior. Their small script only supports preview theme/density, tab examples and menu/dialog controls.
-
-### Integration hooks
-
-`.block-action`, `.section-actions`, `.state-action` wrap action groups; `.block-body`, `.palette-option-title` permit long content to wrap. `.data-link` wraps external URLs; `.funnel-value` keeps tabular totals together. `.is-future` and `.user-chip--loading` use muted text; `.palette-esc` does not shrink; `.state--error` has an error boundary. `.kpis--4` fixes four equal columns at desktop widths, retaining auto-fit and the two-column phone layout below that.
-
-Intentional structural hooks without separate rules: `.line-chart` inherits `.chart`; `.swatch--spent` inherits `.swatch` (the first series colour); `.toolbar--wrap` inherits the wrapping `.toolbar`; `.state--empty` inherits `.state`. These hooks do not need empty CSS declarations.
-
-## V0.3 additions
-
-**What production keeps.** `src/styles/v03.css` has the calendar grid, the invite dialog's states, the brand empty state (`.state--brand`, `--paper*`, `--brand-ink*`, `--brand-control`, `--font-display`) and the shell's logo. The widget grid, its edit bar and gallery, the polaroids, the highlighter, the Poppins and Anonymous Pro roles, the `.display--*` sizes and the tokens only they used were replaced by the [V0.4 Home block grid](#v04-home-block-grid) and the [Setup ledger](#setup-ledger), and are no longer in production. The mockups still use them from [v03.css](v03.css). `--overlay-shadow` is in `tokens.css`.
-
-Status: proposal from design Pane D0, for the page design Panes D1–D5 and the V0.3 build Panes. Reference page: [mockups/components-v03.html](mockups/components-v03.html), with screenshots `shots/components-v03-{1440,390}-{light,dark}.png`. Every new class lives in [v03.css](v03.css). That file loads after the three production stylesheets, and build Panes move it into `src/styles/` as described in its header. The live system is v2 iteration 2: 12px cards, 8px controls, 14px overlays, the `--c-*` categorical palette, and transform/opacity motion. It supersedes the 4px radius and the "no animation" lines above. Everything below builds on iteration 2.
-
-### Brand typography decision
-
-**cseed.co returns as a second register, used on a few surfaces, not as the app's typeface.** The dashboard keeps system sans for all work. Three brand faces come back, each with one job, and only on brand surfaces:
-
-| Role | Token | Face | Rules |
-|---|---|---|---|
-| Display | `--font-display` | Playfair Display 400, with italic for one word at most | 56/36/28/22px (`.display--xl/l/m/s`), tracking −0.035 to −0.01em. Lowercase CSEED voice ("hey alex, welcome in."). Never on buttons, labels, numbers or tables. |
-| Brand body | `--font-brand` | Poppins 400/500 | Running copy at 16px with line height 1.65 (`.brand-lede`), never below 14px. Onboarding and the gallery intro only. Not the landing page's 275 weight, which is too light for UI. |
-| Brand mono | `--font-mono-brand` | Anonymous Pro 400 | 13px lowercase eyebrows, step counters ("02 / 06") and polaroid captions (`.brand-eyebrow`). Identifiers keep the system mono. |
-| Work | `--font` | System sans | Unchanged: tables, forms, Kanban, calendar, widgets, nav, dialogs. |
-
-**Where the brand shows:**
-- **Brand-forward:** the welcome intro that precedes onboarding, the widget gallery sheet (paper, display title, polaroid-framed previews) and first-run empty states (`.state--brand`).
-- **One brand line on a work page:** the Home greeting may set `h1.display`.
-- **Calm:** the Members table, Officers directory, Kanban, calendar, finance and admin use no brand faces, no paper and no polaroids.
-
-**Loading.** The fonts are self-hosted latin-subset woff2 files (OFL), 93 KB for all five. They live in `web/public/fonts/` (the mockups load the same files from there) with `font-display: swap`. Browsers fetch a face only when text uses it, so work pages download nothing. Preload Playfair and Poppins on `/onboarding` only. The old rule against remote fonts still holds, because these files are served from our origin.
-
-**Highlighter.** `.mark` draws a solid `--seed` stroke behind one or two display words, rotated −1.2°. Ink on yellow measures 10.64:1. It is static and never animates. Use at most one per screen.
-
-### New tokens
-
-Both themes are in `v03.css` (`:root`, `[data-theme="dark"]`, and system dark), and the measured ratios are in [contrast.md](contrast.md).
-
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `--paper` | `#e4e3e1` | `#1a1916` | Brand ground: onboarding, gallery, `.state--brand`. Never behind tables. |
-| `--paper-raised` | `#f4f4f4` | `#24231f` | Fields and raised panels on paper |
-| `--brand-ink` / `--brand-ink-soft` | `#141414` / `#3d3d3d` | `#f1efe8` / `#c4c1b8` | Text on paper |
-| `--brand-control` | `#76756f` | `#87847c` | Field and button borders on paper (≥ 3:1) |
-| `--brand-line` | `#c9c8c3` | `#3a3833` | Decorative rules and the progress track |
-| `--seed` | `#f5e530` | same | Highlighter stroke only |
-| `--polaroid`, `--polaroid-shadow` | `#fff` | `#e8e6df` | Photo frames, which stay light in dark mode because they are objects |
-| `--role-leadership-bg` / `-ink` | `#f5d140` / `#202320` | same | Leadership badge |
-| `--widget-cols`, `--widget-row`, `--widget-gap`, `--radius-widget` | 4, 168px, 16px, 16px | phone: 2, 156px, 12px | Widget grid |
-| `--ease-soft`, `--dur-step` 420ms, `--dur-reveal` 900ms, `--stagger` 120ms, `--rise` 24px, `--wiggle` 0.5deg | | | Brand motion, taken from cseed.co `motion.css`: slow, soft, no bounce |
-| `--overlay-shadow` | | | Every menu, popover and pop-up. Something held by the pointer is on `--block-lift`. Both are in `tokens.css`. |
-
-Yellow's role widens slightly. It stays decorative everywhere except where ink text sits on it (the leadership badge and the highlighter). It is never a button fill and never text.
-
-### Component contract (V0.3)
-
-| Component | Classes and state contract |
-|---|---|
-| Role badge | `.role-badge[data-role=officer\|director\|leadership]`, `.role-badge--sm`. Officer has a blue dot and director a violet dot, matching `ROLE_HUE` in `src/lib/colors.ts`. Leadership is an ink label on `--role-leadership-bg` with an ink diamond instead of the dot, so rank never depends on colour alone. The label is always written. `.role-toggle-opt[data-role=leadership]` adds the third option, which is `disabled` with an `aria-describedby` hint for anyone below leadership. Badges go in the people table's role column, the profile drawer and the user chip. |
-| Widget grid | `ul.widget-grid` > `li.widget.widget--s\|m\|l[data-hue]`. S is 1×1, M is 2×1 and L is 2×2 on 4 columns (2 on phone, where S stays half width). The flow is `row dense`. Parts: `.widget-head` > `.widget-icon` + `.widget-title` + optional `.widget-link`, then `.widget-body` (`.widget-figure`, `.widget-sub`, `.widget-split` for figure + sparkline, `.widget-list`), then `.widget-foot`. A disconnected or empty widget uses `.widget-state` > `.widget-state-title` + `.widget-state-body` + a link, saying "Not connected" in words, never "0". Each `li` gets `aria-label` set to the widget name. |
-| Widget edit mode | `.widget-grid.is-editing`, preceded by `.edit-bar` (`.edit-bar-title`, `.edit-bar-hint`, Add widget plus a primary Done button). Each widget holds `.widget-edit` > `button.widget-handle` (grip; its name says "Move …; arrow keys move it, Enter drops it"), `.widget-label`, `button.widget-remove` ("Remove …") and `.widget-sizes[role=group]` > `button.widget-size[aria-pressed]` (sizes the widget does not support are `disabled`). Content dims to 42% and turns inert. `.widget.is-lifted` marks the one being dragged, `li.widget-slot` (with `--span-c` and `--span-r`) its drop target, and `button.widget-add` the add tile that ends the grid. Announce moves in a polite live region ("Next event, position 3 of 6"). Changes save to `user_prefs` on Done. Removing a widget needs no confirmation and shows "Removed Web Analytics · Undo" in a `.toast`. |
-| Widget gallery | Native `dialog.gallery` > `.gallery-inner` > `.gallery-head` (`.brand-eyebrow`, `h2.display.display--l` with an optional `.mark`, close button, `.brand-lede`), `.gallery-cats` (chips), and `.gallery-body` > `ul.gallery-grid` > `li.gallery-item[style=--tilt]`. Each item holds `.gallery-preview` (a polaroid frame around a real `.widget` at M size, `aria-hidden`), `.gallery-name`, `.gallery-sub` and `.gallery-actions` (sizes plus an Add button, or `.gallery-added` "On your home" once `.is-added`). It is a centred 920px sheet on desktop and a bottom sheet at 92dvh on phone. Cloudflare widgets appear even with no token and say so in `.gallery-sub`. |
-| Kanban | `.kanban[role=region][tabindex=0]` (it scrolls locally, never the page) > `section.kanban-col[data-stage=new\|accepted\|in-progress\|in-review\|delivered]` > `.kanban-col-head` (`h3.kanban-col-name`, `.kanban-count`) + `ul.kanban-list` > `li.kanban-card`. A card holds `.kanban-card-title` (a link to the detail drawer), `.kanban-card-meta` (`.kanban-tag[data-hue]` for the type, `.kanban-due` with `.is-soon` or `.is-overdue` and the word "Overdue"), an optional `.kanban-link` to the linked event, and `.kanban-card-foot` (`.kanban-people` avatars or `.kanban-unassigned`, plus a ⋯ menu). States: `.kanban-card.is-dragging`, `li.kanban-drop` placeholder, and `.kanban-empty` text in an empty column. Stage hues are grey, blue, amber, violet and green, shown as dots only. Columns are minmax(200px, 1fr), so five fit at 1440. On phone each column is 84% wide with scroll snap. **Keyboard and touch:** the ⋯ menu has "Move to → stage" and that is the accessible path; dragging is an enhancement. |
-| Calendar month | `.cal` > `.cal-head` (`.cal-nav` with prev/next `icon-btn`, `h3.cal-title`, Today, and `.segmented` Month/Week/List) + `.cal-month[role=grid]` > `.cal-dow` × 7 (Monday first) + `.cal-day[role=gridcell]` with `.is-outside`, `.is-today` (ink disc on the date) and `.is-selected`. Each day holds `.cal-date` and up to two `a.cal-event[data-hue]` (`.cal-event-time`, `.cal-event-title`, `.is-draft` outlined), then `button.cal-more`. Event hue = team. On phone, day cells show `.cal-dots` and the selected day's events list below in `ul.cal-agenda`. Every day cell's `aria-label` includes the date and the event count. |
-| Calendar week | `.cal-week` (52px gutter + 7 columns, `--slot` 22px per 30 minutes, `--rows` set on `.cal-gutter` and `.cal-col`) > `.cal-week-corner`, `.cal-week-day` (`.is-today`), `.cal-gutter` > `.cal-hour`, and `.cal-col` > `.cal-block[data-hue][style=--start;--len]` (`.cal-block-title`, `.cal-block-time`) plus `.cal-now[style=--now]`. The default span is 9 am to 9 pm. On phone the week view is replaced by the agenda. |
-| Org calendar (`/calendar`) | "Ink and Paper", scoped to `.orgcal` in `org-calendar.css` (the rows above stay the Events grid). `.oc-tb` (month title at display size, 46px desktop, 38px tablet, 8vw up to 32px on phones so "September 2026" fits at 360px; Today, ‹ ›; `.oc-tabs` Week/Month/Agenda pill (`ViewSwitch.tsx`, `aria-pressed`): a rounded grey track and a raised `.oc-tabs-ind` that slides under the chosen view, still under reduced motion; ink pill **Create** (`CreateMenu.tsx`) opening `.oc-cm[role=menu]` with Event and Deadline / task), `.oc-body` > `aside.oc-panel` (floating card `.oc-panel-body` or, with `.orgcal[data-folded]`, the `.oc-rail` card of icon buttons and calendar circles that runs to the bottom of the window, with square lower corners; no divider beside the grid; the page's left padding is 14px so the panel sits near the navigation) + `.oc-main`. Toggles are check circles: `input.oc-sw` lies clear over `i.oc-ck` (filled with a white check, empty ring off; overlays a ring with a coloured check). Week `.oc-wk`: 0:00–24:00 scrolling under the sticky `.oc-wk-head`, the zone abbreviation in `.oc-wk-corner`, centred `.oc-dh` headers (weekday over number, today an ink disc), `.oc-col[data-date]` > `.oc-ev` (6px corners, tint + dot + dark text, a 1.5px page-coloured ring; overlaps cascade with `--layer`/`--z`), `.oc-draft`, `.oc-now`. Month `.oc-mo` (centred weekday header) > `.oc-md` > `.oc-mi`, "n more". Agenda `.oc-ag`: `.oc-strip` day strip + `.oc-ag-list`. Phone: the toolbar takes two rows (title, Today, Create; then pill, ‹ ›, Calendars); Agenda is the default, Week keeps the hours still while three days at a time scroll sideways, and Month is `.oc-mp` (`MonthPhone.tsx`): `.oc-sd` day buttons with dots over the picked day's `.oc-ag-list`. Cards: non-modal `dialog.oc-pop` anchored beside the item (`#orgcal-item`, `#orgcal-editor`), bottom sheets under 768px with a one-pill `.oc-rsvp-seg`. An answer shows pressed only once saved; meanwhile `.oc-rsvp-q[role=status]` reads "Saving…" and the pending button holds a `.spinner`. No frame around the grid, no side drawer. The grid keeps the default arrow over empty time (click or drag still creates) and a pointer only over items. Scroll panes (`.oc-wk-scroll`, `.oc-wk-ad`, `.oc-mo-grid`, `.oc-ag-list`, `.oc-panel-body`) have thin scrollbars that show on hover or while scrolling (`[data-scrolling]`), then fade. A deadline (`kind: deadline`, one all-day date) shows an `.oc-flag` in its calendar's colour where a meeting has its dot, and reads "Due" in the agenda and its card. Screenshots: [calendar-polish at v1.1.1](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/calendar-polish). |
-| Onboarding shell | *Superseded by [Setup ledger](#setup-ledger): the shell is white, system sans, with a named stepper.* `.onb` (fixed, full screen, paper, Poppins) > `.onb-top` (wordmark, `ol.onb-progress[aria-label="Setup progress, step N of 6"]` > `li.onb-seg` with `.is-done` or `[aria-current=step]`, and `.onb-count` in brand mono, `aria-hidden`) + `.onb-main` (two columns with `.onb-art`, or `.onb-main--single`) > `.onb-step` (`.brand-eyebrow`, `h1/h2.display.onb-title[tabindex=-1]`, `.brand-lede.onb-lede`, `.onb-form`, `dl.onb-prefill`, `ul.onb-checks`) + `.onb-foot` (Back as `btn--text`, primary Continue, and `.onb-skip` "Finish later" on desktop). `.onb-art` > `figure.polaroid[style=--tilt]` with `img` and `figcaption`. The art is hidden below 1100px. On phone the foot sticks to the bottom with the safe-area inset and the primary button fills it. `.onb--framed` exists for mockups only. Steps: hello → confirm (pre-filled name, subteam and Discord ID are read-only, "Pre-filled by <inviter> when they invited you", corrections go back through the inviter's Discord invite; the inviter may be a director or leadership) → profile (phone and birthday required; phone hint "Visible to directors and leadership only") → calendar (email picker + delivery mode) → widgets (`fieldset` of checkbox `.choice` cards with a polite live count; see D2 note) → done. The invalid-invite screen is `.onb-main--single` with progress, count, art and foot hidden and a single "Return to sign in" button. |
-| Onboarding motion | *Superseded by [Setup ledger](#setup-ledger): a step fades in, nothing slides.* Add `.onb-step.is-entering` / `.is-leaving`, and `.onb[data-dir=back]` to mirror. Content enters with a 420ms rise and slide, staggered 120ms (headline, lede, form). The old step leaves in 240ms. Progress fills in 320ms. Polaroids settle over 900ms with a 120ms stagger. The highlighter never animates. There is no confetti and no loops. **Reduced motion:** `base.css` removes every animation and transition, and `v03.css` restates the end states (opacity 1, final tilt), so steps swap instantly. In both modes, focus moves to the new step's heading after each step change. |
-| Calendar-email picker | `.email-picker` > `.field-label` + `button.email-picker-btn[aria-haspopup=listbox][aria-expanded]` (`.email-picker-value`, `.email-picker-chev`) + `ul.email-picker-list[role=listbox]` (`--float` when overlaying) > `li.email-option[role=option][aria-selected]` (`.email-option-check`, `.email-option-text`, optional `.email-option-tag`) + `li.email-option--add` "Add another…". At 5 saved, the add option is `aria-disabled="true"` and followed by `.email-picker-note` ("5 of 5 saved. Remove one in Settings to add another."). Choosing add swaps it for `form.email-picker-add` (input, Save, Cancel, and a "4 of 5 after saving" note). `.email-picker-count` sits below the button. Keyboard follows the select-only combobox pattern: arrows, Home/End, Enter and Escape. Removal lives in Settings, not in the picker. |
-| Invite dialog | *The Ready state is superseded by [Setup ledger](#setup-ledger); Sending, Sent and Failed are unchanged.* A native `.dialog` with heading "Invite an officer". **Ready:** Name, Teams (`fieldset.team-picker` of `.check` checkboxes, one or more; the same `TeamPicker` is used wherever a person's teams are set), Discord ID (mono, with a hint on how to copy it), and `fieldset` > `.invite-delivery` with two checkbox `.choice` cards, Discord DM and Copy link; at least one must stay checked. **Sending:** a `.facts` summary, then `.invite-status[role=status]` with a `.spinner` and "Sending DM to Taylor…", and the primary button disabled as "Sending…". The spinner turns into a static ring under reduced motion, and the text carries the state. **Sent:** `.invite-status--sent` reading "DM sent ✓ <time>4:12 PM</time>", the `.invite-link` row (mono `code` + Copy link) with `.invite-copied` "Link copied ✓", and the buttons Done and Invite another. **Failed:** `.invite-status--failed[role=alert]` gives the reason in plain words and keeps the link as a fallback, with Retry DM. The Officers table shows the same "DM sent ✓ Nov 1, 4:12 PM" in the invitee's status cell. |
-| Brand empty state | `.state.state--brand` (paper, Playfair 24px `.state-title`) with optional `.state-photos` > two `figure.polaroid`. Use it only for first-run emptiness (no design requests, no speakers, empty home). Filtered-to-nothing results keep the plain `.state`. |
-
-### Rules for D1–D5
-
-- Reuse v2 classes first. Add a class only when a page truly needs one, and add it to `v03.css` and this table in the same PR.
-- Brand register: onboarding (D2) is the most brand-forward surface. The gallery and empty states (D1, D5) come next. Officers, Members, Events, Speakers and the Kanban (D3–D5) stay on the work register.
-- Photos come from cseed.co (`web/design/images/brand/` holds three, for the mockups). The build uses real club photos with `alt=""` when they are decorative. Never use stock imagery.
-- Both themes, 1440 and 390, with no page-level horizontal scroll: `node web/design/capture.mjs <page>` captures just your page and fails on overflow.
-- Phone principal controls stay at least 44px. The widget handle and remove button grow to 40 and 36px on phone, and the size buttons sit in the same 44px row.
-
-### Events V0.3 page contract
-
-Reference: `mockups/events-v03.html`, generated with `python3 web/design/build-events-v03.py` using the v2 builder helpers. The work register applies throughout. `.event-copy` lays out a field/value and its copy button (stacked on phone); `.event-cover` bounds the cover preview to 240px. Both live in `v03.css`. Native dialogs lock background scroll and retain Escape/focus return. Month and week use the shared calendar styling (month is a labelled group rather than an interactive ARIA grid); phone week uses its agenda. The month phone agenda lists the month's scheduled events rather than requiring precision taps on small date cells.
-
-Every officer can create/edit/delete events, import CSV, and request design; directors, leadership and leadership with owner status share those event actions. Ownership adds no event-specific power. The role selector demonstrates that equivalence. Luma publication is manual: field copies, cover download, external create link, and validated HTTPS lu.ma/luma.com URL entry. Linked means URL saved, never attendee sync. Notion is disabled and labelled Coming soon. Event health distinguishes registrations, check-ins and reflections and gives CSV freshness. CSV preview includes a blocking row error; correction precedes import. The design request starts with the event title, formats, due date and brief prefilled. Delete requires confirmation and explains the separate Luma step.
-
-Preview controls are illustrative and have no persistence. Current sample cover is an existing CSEED photo, explicitly awaiting approved event artwork. No Luma or Notion API is called. Calendar navigation is fixed to November 2026 in this fixture. Empty/loading/error examples replace the active populated view; their controls and role selection are review tools outside the intended production layout. Only Founder stories opens the working editor/kit; the remaining records are contextual samples. Cover download is used instead of clipboard image copy because the next Luma step is file upload. Background scroll lock and hidden-state rules are scoped to `.events-v03`.
-
-Events contrast is measured on rendered elements, not tokens: `capture-events-v03.mjs` samples the computed colour of every visible text node and form value/placeholder in each captured state (list, month, week, every dialog, invalid/linked URL, empty/loading/error, deleted) against its composited background, in both themes and at 1440 and 390, and fails below 4.5:1 (3:1 for large text). Disabled controls are exempt. Results are in `shots/validation-events-v03-details.json`. This surfaced one shared defect: the browser-default placeholder colour measured 3.61:1 on the dark surface. `v03.css` now sets `.input::placeholder, .textarea::placeholder` to `--muted`, and production `src/styles` should adopt the same rule.
-
-Fixture details: empty/loading/error hide event health and the view toggle, and they retitle the heading. "Create first event" and "New event" open a blank editor without Delete. After a delete, focus moves to the period heading, every Founder stories entry is hidden (list, month cell, month and week agendas, week block) and a status note repeats the separate Luma step. Contextual calendar events are non-interactive `span.cal-event` (with `cursor:default`) rather than disabled buttons. Day cells carry no `aria-label`. Copy buttons keep their field name ("Copied name ✓") and revert after 2.5s.
-
-Open for implementation: the fixture's Luma check accepts any non-root, non-`/create` path on lu.ma/luma.com (including `/discover` and `/calendar`). The real form needs a stricter event-slug rule or a server-side check.
-
-### D2 onboarding page additions
-
-Reference: [mockups/onboarding-v03.html](mockups/onboarding-v03.html), interaction and state details in [onboarding-notes.md](onboarding-notes.md). Reuses `.onb-*`, `.polaroid`, form, choice, role and feedback contracts above. Page-local `.onb-review` is a wrapping design-preview strip for step/state/role examples and is omitted from production. The page `<style>` holds only the review strip and the four-row grid it needs. Production rules live in `v03.css` under the D2 block: paper `.onb-form .choice` cards (`--paper-raised`, `--brand-control` border, 64px), the `.onb-prefill` definition grid, `.onb-form details/summary` disclosure, 44px `.onb-form .btn`, `.onb .field-hint` in `--brand-ink-soft` (8.47:1 on light paper), the phone single column and 36px title, the two `.onb-art` polaroid sizes, and `[hidden]` overrides for `.onb-art/.onb-foot/.onb-progress/.onb-count`. No new tokens. Widgets use checkbox choice cards instead of polaroid `.gallery-item` previews: real checkboxes give native keyboard and screen-reader semantics, and previews of unconnected widgets would show empty frames. Revisit once widget previews exist. Native `.select` is used for this onboarding email picker so its keyboard behavior comes from the browser; the custom listbox contract remains available for the Officers page.
-
-### D5 page fixtures
-
-`build-speakers-design.py` reuses the shell/helpers from `build-mockups.py` without regenerating the existing pages. It builds `mockups/speakers-v03.html` and `mockups/design-requests-v03.html`; both load `v03.css` after production CSS. No new component classes or tokens are needed. Work pages retain system sans; first-run empty states use `.state--brand`.
-
-Preview controls expose Ready / Empty / Loading / Error and officer / director / leadership / owner. All ranks can edit contacts and log outreach. Ownership is an additional designation, not a new permission tier for these pages. Design assignment follows design-team membership; requester identity controls review approval independently of rank. The detail's “Acting as” selector demonstrates that distinction. Designer actions use a native dialog and stage select, providing the touch/keyboard alternative to dragging. Comments, creation and saving announce prototype confirmation without writing to an API. Delivered filenames are illustrative, not downloadable artifacts.
-
-Contacts show dated outreach independently from general notes and linked past events. “Last reached out by” derives from the latest dated log entry, not the latest profile edit. Reserved `.example` addresses prevent sample contacts being mistaken for real contact information. The board uses all five contracted stages, written urgency, formats and linked events; the List toggle exposes the same requests as labelled phone records. Native dialogs close the previous drawer when opening a nested flow, support Escape and preserve native focus handling. Production must retain drafts across network failure and restore origin focus after nested flows.
-
-Review: `node web/design/capture.mjs speakers-v03 design-requests-v03` captures both themes at 1440/390 and checks 820 as well. Use each page's preview controls and buttons to inspect the remaining states. Open design questions: none; the build should confirm membership in the design team and current requester from authenticated data.
-
-`node web/design/verify-speakers-design.mjs` exercises the role and data-state selectors, contact/add/outreach drawers, request form, requester-only approval and phone list in both themes at 1440/390 (92 checks). It also captures each flow in `shots/` (git-ignored; regenerate them locally). All label controls include explicit accessible names, including selects whose option text would otherwise obscure the label in automation.
-
-**Build notes (Design Requests, Pane F).** The page loads `src/styles/design-requests.css`, which carries the Kanban rules; `.state--brand` is in `src/styles/v03.css`. Page-local additions: `.kanban-card-sub` (formats line), `.kanban-col.is-over` (drop target while dragging), and the drawer helpers `.design-prose` (pre-wrapped brief, references and comments), `.design-actions`, `.design-worker` (Designer actions panel) and `.design-upload`. Phones open on the List view; the board stays one tap away. The mockup's "Acting as" selector is replaced by real permissions from the API (`DesignRequestDetail.permissions`).
-
-### Home V0.3 design fixture (D1)
-
-`python3 web/design/build-home-v03.py` rebuilds `mockups/home-v03.html` using the existing shell builder. `home-v03.css` and `home-v03.js` are design-only assets; no application files change. Run `node web/design/capture.mjs home-v03`, then `node web/design/verify-home-v03.mjs` for interaction checks and the extra captures (`home-v03-<state>-*`, `home-v03-role-<role>-*`, `home-v03-edit-*`, `home-v03-lift-*`, `home-v03-gallery-*`). URL parameters: `role`, `state` (`disconnected|connected|empty|loading|error|mixed`), `mode=edit|gallery`, and `lift=<id>&slot=<index>` for a lifted widget with its drop slot.
-
-**Layout and sizes.** Home uses the shared S/M/L grid and gallery. The default layout is the five existing home cards, Web Analytics (on by default, L) and D1 Member signups (S). S shows one summary (plus the sync time for synced widgets), M the principal metrics, L adds breakdowns: Web Analytics top pages/referrers/countries; Traffic threats by action and requests by country; Performance per-page p75 with an "Insufficient samples" row; Workers/D1 daily request bars (text equivalent in `.visually-hidden`) and storage; My actions the full list. Every widget supports every size. L content fits the 2×2 cell; widget bodies never scroll.
-
-**Sync and connection states.** Cloudflare/D1 start at **Not connected**, never zero. One vocabulary drives the page line under the grid and the widget footers: connected "Synced daily, last 7:02 AM"; not connected "Not connected · syncs daily once leadership connects cseed.co"; loading "Checking today's sync…"; error "Sync failed 7:02 AM · no earlier snapshot"; mixed "Stale · Oct 31, 7:02 AM". A not-connected L widget shows a preview of the metric names it will hold (no numbers), so the default first view is not a blank card. "Connection details" is a `<details>` inside the widget and is role-aware: leadership/owner see which deployment config to set (`CLOUDFLARE_API_TOKEN`, D1 account/database/token); officers and directors are told leadership connects it. There is no token-entry form.
-
-**States.** Loading sets `aria-busy="true"` on each `li` with `.skel--kpi`/`.skel--row` placeholders and visually hidden "Loading <widget>". Error adds `.state--error` on the `li` (negative border) and a `.badge--negative` "Failed"; synced widgets say "Sync failed", club widgets "Couldn't load", both with Retry. **Mixed** is the realistic failure: club cards are normal and synced widgets show the previous snapshot under a "Stale" badge with its timestamp. Empty means connected with no records, never inferred from a missing connection.
-
-**Roles.** My actions differs by role: officer (own follow-ups, design approvals, receipts), director (purchase reviews for their scope, the invite "DM sent ✓" item, member-record fixes), leadership (club-wide approvals, role changes, leadership grants), owner (leadership plus an ownership item). Member signups L links officers to "View members" and director+ to "Edit member records". Owner is leadership plus a written Owner label, not a fourth rank. Analytics are readable by all four. The role explanation is a design annotation inside the dashed `.home-preview` box, not product UI.
-
-**Edit mode.** The `.edit-bar` holds Add widget and Done (the toolbar's Add widget hides while editing). Grips support drag, touch drag and keyboard reorder (arrows move one place, Enter/Space lifts or drops); moves announce position and the preceding neighbour. While dragging, the widget gets `.is-lifted` and an `li.widget-slot` with the dragged widget's `--span-c/--span-r` marks the drop target. Footers hide while editing so the size pill never covers text; on phone, S labels wrap to two lines and S links hide. Size buttons are named Small/Medium/Large. Remove shows an Undo toast that auto-dismisses after 8s and clears on Done. Done simulates saving; production persists `user_prefs` server-side. No localStorage layout.
-
-**Gallery.** Native modal, Escape, focus return and background scroll lock. Each polaroid holds a real `.widget.widget--m` with the S summary of the connected sample, labelled "Sample" for synced widgets; `.gallery-sub` states the token requirement and "Not connected yet". Adding keeps the sheet open and moves focus to the next Add button.
-
-Design-only classes (in `home-v03.css`, no new colour tokens): `.home-preview` and `.home-role-note` (preview controls and role annotation); `.home-widgets` scopes Home density; `.home-details` holds L-only breakdowns and `.home-detail-hint` points to them at smaller sizes; `.home-metrics` (`--3` for three columns) groups numeric pairs; `.home-analytics` (`--2`) lays out breakdown groups with `.home-sub-head`; `.home-bars` is the usage column chart; `.home-connect` is the connection-details disclosure; `.home-ghost`/`.home-ghost-list` the not-connected preview; `.home-add-slot` keeps the add tile inside valid list markup. For the shared gallery's flex column, Home keeps the header and categories from shrinking and gives the body `min-height:0`.
-
-Open design questions: none. Account persistence and connection setup are implementation work.
-
-### V0.4 Home block grid
-
-Supersedes the V0.3 "Widget grid", "Widget edit mode" and "Widget gallery" rows above and the S/M/L sizing in the Home V0.3 fixture. Reference: [mockups/home-v04.html](mockups/home-v04.html) (`?mode=edit`, `?mode=edit&drag=<id>`, `?mode=edit&gallery=1`, `?theme=dark`). Production rules live in `src/styles/home-grid.css`; the mockup loads that file directly, so the mockup and the app cannot drift.
-
-**Grid.** Home is a grid of square-ish base blocks: `.blocks-wrap` (size container) > `ul.blocks[aria-label="Home widgets"]` > `li.blk[data-widget][data-w][data-h]`. Four columns when Home is at least 600px wide, two below that; between 600 and 959px, 2×2 widgets take the full row and 1×2 widgets use a 2×1 footprint so tables and feeds stay readable without leaving a hole beside two stat tiles (the container width decides, not the viewport, so the sidebar never forces four cramped columns). Rows are `minmax(--block-row, auto)`: 152px (136px on two columns) at minimum, growing only if content needs it, so nothing is clipped and widgets never scroll inside. Flow is `row dense`: later small widgets fill holes left by larger ones. On two columns, anything two blocks tall or four wide takes the full row and 1×1 tiles pair up.
-
-**Sizes.** A size is `W×H` blocks: `1x1`, `2x1`, `1x2`, `2x2`, `4x1`, `4x2`. Each widget declares the sizes it supports and a default:
-
-| Widget | Sizes | Default |
-|---|---|---|
-| Stat tiles: upcoming events, avg check-in rate, reflection rate, budget remaining, pending requests (formerly the one "Key figures" row) | 1×1, 2×1 | 1×1 |
-| My actions, Recent events, Budget vs actual | 2×2, 4×2 | 2×2 |
-| Activity | 1×2, 2×2, 4×2 | 1×2 |
-| Web Analytics | 1×1 summary, 2×2 detail, 4×2 detail with breakdowns | 1×1 |
-| Traffic & security, Performance, Workers/D1, Member signups | 1×1 summary, 2×2 detail | 1×1 |
-
-The default layout fills a clean 4×5 rectangle on desktop: four stat tiles; My actions and Recent events (2×2 each); Budget vs actual (2×2), Activity (1×2), Pending requests and Web Analytics (1×1 each).
-
-**Tile.** Every widget is one `.tile` (solid 1px `--line` border, `--radius-widget`, a faint shadow, `--surface`): `.tile-head` (`h2.tile-title`, optional `.tile-link`) then `.tile-body`. Stat tiles are `a.tile.tile--stat` (the whole tile is the link) holding `.kpi-head`, `.kpi-value`, optional `.kpi-trend` and `.kpi-sub`. `.state` empty states inside a tile drop their own frame. Cloudflare widgets render as `.tile.cf-widget` with the detail level taken from the size (1×1 summary, 2×2 principal metrics, 4×2 plus breakdowns).
-
-**No dashed borders on Home**, in view or edit mode. Edit state, drop targets and the add tile use solid edges, soft fills and shadows.
-
-**Edit mode.** "Edit home" turns the toolbar into a sticky `.blocks-bar.is-editing` ("Arrange your home", a hint, Add widget, Cancel, primary Done) and adds `.is-editing` to the grid. Each tile gets a soft blue ring, its content dims to 38% and turns inert, and `.blk-tools` overlays: `button.blk-handle` (grip), `.blk-name`, `button.blk-remove` ("Remove <name>"), and `.blk-sizes[role=group]` > `button.blk-size[aria-pressed]` labelled "1×1" with the accessible name "1 by 1 blocks"; only the widget's allowed sizes appear. Tile surfaces sway ±0.3° over 3.2s with staggered phases while the controls on top hold still; reduced motion removes the sway and keeps every control. The grid ends with `button.blk-add` (solid border, `--sunken` fill, "Add widget · N available"), placed explicitly just past the last occupied cell so it never fills a gap above a widget.
-
-**Reorder.** Pointer drag (mouse, pen and touch) on the grip: the widget's own cell becomes the drop target as a soft filled highlight (`.blk.is-dragging`, `--block-drop` fill with an inset ring) and a lifted `.blk-float` card with the name and size follows the pointer; crossing another widget moves the target there. Escape cancels the drag. Keyboard: on a focused grip, arrow keys move one place (Left/Up earlier, Right/Down later), Home/End to the ends; focus stays on the grip, the moved tile flashes the same fill, and a polite live region says "Recent events, position 3 of 10".
-
-**Add.** Add widget opens `dialog.blk-gallery` (native modal; Escape and focus return): one `.blk-gallery-item` per widget not on Home, with its name, the sizes it supports as text plus decorative `.blk-glyph` footprints, and "Add <name>". Adding uses the widget's smallest allowed size and places it in the free spot closest to the top that fits (rows top to bottom, then left to right; the end of the grid only when no gap fits) without moving any other widget; it is saved last in the order, which Home's dense packing puts in that same spot on reload. The sheet stays open. A bottom sheet on phone.
-
-**Persistence and migration.** Done saves `{widgetLayout: [{id, size}]}` to `PUT /api/me/prefs` (array order is visual order); Cancel restores the saved layout. Layouts saved before V0.4 use S/M/L and the single `kpis` widget; the web client migrates them in code on load: `kpis` expands in place into the five 1×1 stat tiles, S becomes the smallest allowed size, M becomes 2×2 (or the nearest allowed size), L becomes 4×2 (or the largest allowed), and a size a widget does not support snaps to its nearest allowed size. Unknown widget IDs are kept and shown in edit mode as "Unavailable widget". Home automatically saves the converted layout once on first load when the stored format is legacy; ordinary V0.4 loads do not write preferences. If that save fails, an error offers a manual retry through Edit home and Done; the server still accepts S/M/L so an old open tab can save.
-
-### D3 · Officers and Members fixtures
-
-`mockups/officers-v03.html` and `mockups/members-v03.html` are generated with
-`python3 web/design/build-people.py`, which reuses the `build-mockups.py` shell. Rows render
-in `people-preview.js` from one embedded JSON sample, so the directory, drawers, filters and
-confirm steps always agree. `node web/design/check-people.mjs` (from the repo root) asserts the
-contract below at 1440 and 390 in both themes and captures the overlay screenshots.
-No new color tokens or fonts. Brand typography and imagery stay off these work pages.
-
-**Classes added in `v03.css`.** `.people-group` (a subteam section with a fixed column grid at
-desktop widths). `.people-cell` wraps each cell's value and secondary text; on phones it sits
-beside a fixed 90px label. `.prototype-toggle` sets prototype-only switches (such as "make the DM
-fail") apart from real actions with a dashed rule. Row names reuse `.linkish.cell-title`: every
-row opens its record, and on phones the name is a 44px target.
-
-**Roles.** Officer: directory and profiles without phone. Director+: phone, invites, invite list,
-member edit and CSV export. Leadership: role change, deactivate and reactivate, never on their own
-record. An owner's role can only be changed by an owner. Owner: make co-owner (which grants
-leadership), transfer ownership and remove owner status; the last owner cannot be removed. The
-server enforces all of this and omits phone from officer responses.
-
-**Overlays.** Profiles and records are `.drawer`s. Invites and every confirm step are centred
-`.dialog`s with a normal `.action-row`, never a drawer on a drawer. Dialogs are labelled by their
-`h2` (`aria-labelledby`), focus the first useful control, close on Escape, return focus to the
-trigger and lock background scroll. A result is announced once: in the open dialog's
-`[data-result]` status, otherwise in the page notice.
-
-**Officers.** States: ready, no officers yet (only the bootstrap owner, with an Invite CTA for
-director+), loading, error, and filtered to nothing. Filters: text, subteam, role (including Owner)
-and status (Active, Deactivated). The role picker preselects the current role; Review stays
-disabled until it changes. The invite list shows sent time and expiry (7 days), delivery, status
-(Awaiting sign-in, DM failed, Expired, Accepted, Revoked) and Resend, Retry DM, Copy link,
-Revoke or Remove. My profile holds the calendar picker (native select, five-address limit) with the
-saved-address list and its Remove buttons beside it, outside the picker.
-
-**Members.** A 25-row server pagination contract (1,086 in the sample; 8 drawn). Search and
-filters run on the server; CSV covers all matching records and is recorded in the audit log.
-Edit needs a changed field and an audit note. The confirm dialog lists only the changed fields
-(current → new), the write target, the note and the actor. A failed write keeps the dialog
-and the edits, with an alert. A successful write refreshes the mirror. States: ready, empty
-(no matches), loading, page error (table hidden, filters kept), **sync failed** (the last mirror
-stays visible with its date, the banner uses `notice--attention`, and edits pause) and **not
-connected** (no credentials and no mirror: say so, never show a zero count). Never replace a
-failed sync with an empty directory.
-
-## Design page
-
-A compact board in the Tidy style (below), drawn in tidy-spec.md § 14. Rules live in `src/styles/design-requests.css`; the parts are `src/ui/views/design/` (`Board`, `Tables`, `parts`). The V0.4 mockup (`mockups/design-v04.html`, shown in `shots/design-v04-{1440,390}-{light,dark}.png`) is history: it no longer matches the page. Screenshots: [v1-tidy-design-finance at v1.1.1](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/v1-tidy-design-finance).
-
-Order: figures row, "Due this week", toolbar, then the board, list or My work, then "Upcoming events".
-
-| Piece | Use and contract |
-|---|---|
-| Due this week | `.thisweek`: one row of links to open requests due in the next seven days or overdue. On phones it is one line with the count (`.thisweek-toggle`) that opens the list, each request at full width. It says "Nothing due this week." when there is nothing. |
-| Toolbar | Search, `.segmented` All / Mine / No designer / Due soon, type and designer selects, then Board / List / My work at the right. On phones the filters sit behind Filters, which says how many are on. All but the search are in the address (`?filter=`, `?type=`, `?designer=`, `?view=`). `.tools-clear` appears while anything narrows the list. Anything empty because of a search or filter says "No matches". |
-| Board | `.board-lanes` > `.lane`: To do, Doing, Review, Done (`?lane=` on phones). Lanes are as tall as the tallest, so a card can be dropped anywhere in one. Two by two on tablets. Phones show one lane at a time under `.board-tabs`, which stay under the top bar. A refused drop says why in `.lane-refusal`. |
-| Card | `.kanban-card`: the title with "High" when urgent, then type and due date, the event it is for, and the designer with the comment count. `.kanban-trouble` is one line that says what needs attention ("Due after the event", "Event cancelled"), in words, never by colour alone. |
-| Moving a card | Drag it, or use its ⋯ menu: both follow the same rules and ask the same questions. Undo is in the toast for a few seconds. |
-| List, My work, Upcoming events | `DataTable compact`. My work has Assigned to you, Waiting on your approval, Your open requests and Up for grabs, nearest due first. Upcoming events shows whether each event needs design (`.design-need[data-need]`, a dot and the words). |
-| New and edit form, request panel | Record pop-ups at `?new=1`, `?edit=` and `?id=`. The panel has one next step at the top, then the facts, brief, files and comments. Closing asks about a comment, designer, stage or date that isn't saved; while something saves, the pop-up stays open. A failed save is said by its button (`Failed` in `components/panel.tsx`, which scrolls into view) or in the form's footer. |
-
-Times: dates use the `src/lib/format.ts` helpers, which follow the viewer's effective time zone (`src/lib/timezone.ts`). No zones are hard-coded.
-
-## Requests & Finance page
-
-Tidy style, drawn in tidy-spec.md §§ 1 to 8. Rules live in `src/styles/finance.css`; each tab is a file in `src/ui/views/finance/`, and `pieces.tsx` holds what they share. Every tab has a figures row, a toolbar and compact tables, and fills the page. With 1400px of content `.fin-split` puts two tables side by side: Budgets' categories and funds beside its budget lines, the halves of a report that has two, and the fiscal years.
-
-| Piece | Use and contract |
-|---|---|
-| Request list | One 38px row: request, vendor, requester, category and fund, status, needed by, total. The number is in hidden text, so search and screen readers find it. Phones: title and total over "Costco · Priya Shah · by Dec 16" and the status. |
-| Money table | `MoneyTable({caption, name, columns, rows, totals, lead})`. Its columns share the width as a compact table's do, up to 480px each. Figures are right-aligned and tabular; negatives are in brackets and red. Totals are `tfoot` rows on the sunken ground. With under 640px a row is its name and `lead` figure, over the other figures in even columns, each under its column name (`data-label`); a column with `line` (kind, fund, notes) gets a line of its own. Tables of one or two columns (`.is-narrow`) stay tables. |
-| New request | `?new=1` (`&eventId=` chooses the event). Essentials first, "More details" folded; the estimated total stays in the footer. The form stays open while it saves, then opens the new request. |
-| Budget editor | `?tab=budgets&edit=budget`, for purchase approvers. One row per line, the total in the footer. |
-| Request panel | `?id=`. Status and amount, the decision or next step, then details, justification, files and timeline. Unsaved text, running saves and failures work as in the Design panel. |
-
-## Setup ledger
-
-Organization setup (`/org-setup`), officer onboarding (`/onboarding`, after the welcome intro), the invite form and the Setup page (`/setup`, with Connections) share one layout, chosen by the owner from three mockups ("Ledger"). Rules live in `src/styles/ledger.css`; the shared parts are `src/ui/components/SetupShell.tsx`. Screenshots at 1440 and 390 px, light and dark, are in [setup-redesign at v1.1.1](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/setup-redesign).
-
-**What this changes in the house rules.** These screens use the white work register: `--bg`, system sans, hairline rules. The paper ground, Playfair display headlines, Poppins body, brand-mono eyebrows, the highlighter and the lowercase voice are no longer used on them (the V0.3 "Onboarding shell", "Onboarding motion" and D2 rows are superseded here). The welcome intro keeps its own look and now ends on `--bg`. Wording is sentence case, formal and specific: a heading names the step ("Teams"), one short paragraph says what it is for, and a line beginning "Required:" says what must be given. No exclamation marks, no jokes, no arrows in button labels.
-
-| Component | Classes and state contract |
-|---|---|
-| Shell | `.onb` (fixed, full screen, `--bg`) > `.onb-top` (the real logo at the left: inline `.orgsetup-logo` in organization setup, the measured `ShellLogo` in onboarding; `.onb-user` at the right with "Signed in as …" and Sign out as `.linkish`) + `.onb-main` (the only scroller) > `.onb-col` (one centred column, 760px, 28px gaps) > the stepper, `section.onb-step`, `footer.onb-foot`. A `.skip-link` targets `#step-title`. |
-| Stepper | `nav[aria-label]` > `ol.steps-h.onb-progress[aria-label="<flow>, step N of M"]` > `li` with `aria-current="step"` on the current step, `.is-done` on completed ones. Each holds `.step-item` (`.step-n` number or ✓, `aria-hidden`; `.step-name`; `.step-state` in words: Complete, Current, In progress, Not started). A step already reached is a `button.step-item` that opens it; others are spans. Top rule: ink when done, `--brand` yellow for the current step (decorative; the state is written). Below 768px only the current step shows its name; the others keep their number and a visually hidden name. |
-| Step heading | `header.onb-head` > `.eyebrow` "Step N of M", `h1#step-title[tabindex=-1]` (focus moves here on every step change), `p.onb-lede`, `p.onb-required` ("**Required:** …"). |
-| Sections | `section.onb-sec` (20px top padding, hairline rule) > `.onb-sec-head` (`h2`, optional action such as Edit as `.linkish`) + optional `.onb-sec-note` + content. Review steps list values in `dl.review-list` (label column, value column; one column on phone), with "Not provided" or "Not set" in `.review-empty`, never an empty cell. |
-| Footer | `footer.onb-foot`: Back (`.btn`) at the left; at the right "Save and finish later" (`.linkish`) and one primary button. `.onb-foot-note` under them says what Save and finish later does and where setup resumes. On phone the primary button is full width and first. |
-| Switch | `label.switch` > `input[type=checkbox][role=switch]` (visually hidden, keeps focus and keyboard: Space toggles) + `.switch-track` (`aria-hidden`) + `.switch-word` "On"/"Off" (`aria-hidden`; the input's `aria-label` names what is switched, e.g. "Events handles design requests", and `aria-describedby` points at the sentence saying what the state means). 30×18px track, the same as Calendar's: on is ink (`--accent`), off a pale grey. The focus ring is drawn on the track. State is never colour alone. Use it for a setting that takes effect immediately; a choice saved with a form stays a checkbox. |
-| Ledger table | `table.dt.dt--ledger` with a visually hidden caption and scoped headers; the row's name is `th[scope=row]` (`.cell-title`, `.cell-sub`). Status is `.badge` (dot plus word; `.badge--off` is a hollow ring for "Not set"/"off"). Row actions are `.row-actions` of `.linkish` buttons (destructive: `.linkish--danger`), each with an `aria-label` naming its row and `aria-expanded` when it opens a panel. A panel opens in place as the next row: `td.dt-panel[colspan]` > `.ledger-panel` (sunken, 10px radius) with an `h3`, fields, then primary and text buttons. Server commands are `.cmd` (mono, hairline, wraps anywhere). Below 640px each row is a labelled record: the name first, then `data-label` / value pairs in a 104px label column. |
-| Teams | `TeamsPanel`: "Teams added (N)" as a ledger table (Team, Members, Handles design requests as a Switch with its sentence, Actions: Rename, Remove), then "Add a team" (name, Add team, hint). Rename and Remove open a panel under the row. Used in organization setup (`ruled`, `h2` sections) and Settings (`h3`). |
-| Connections | `ConnectionsPanel`: one `tbody[data-connection]` per connection with Connection (label, purpose, fields: a saved secret reads "Saved. Not shown."), Status (Active, Incomplete, Not set), Source (Saved in dashboard, Server file, None), Last changed (date, "by <name>"; "On the server"; "Never") and Actions (Replace or Add, Test, Remove). Replace opens `.ledger-panel` in place: heading, "(required)" fields (secrets are password inputs, never pre-filled), the test's description, Test, then Save / Cancel (and Save anyway after a failed test). `ManagedOnServer` is a second table (Connection, Status, Source "Managed on the server", To change it: the server's own note and, where the server names one, the `scripts/setup` command). |
-| Invite form | `form.invite-form` in a `.dialog`: a line saying fields marked required must be completed; two-column `.grid-fields` (one column on phone): Full name (required), Discord user ID (required, mono, hint on how to copy it), the email fields (required ones marked, help text under each), Teams (required; `TeamPicker` checkboxes with a hint), Role (a plain `select` fed by a list of roles; names are data, not design). "How to send": two `.choice` cards, Discord message and Copy link (checkboxes, because both may be chosen). `.invite-foot`: Cancel (`.btn--text`) then Send invitation (primary), right-aligned over a hairline. Required markers are the words "(required)" in `.field-req`, never an asterisk. Errors sit under their field and focus goes to the first one. The same component is used on the Officers page and in organization setup. |
-
-**Organization setup.** Steps: Organization, Teams, Connections (optional; owner only, others see one line), Review, Invite officers. Review lists every value with an Edit action per section (it opens that step, whose main action becomes "Save and return to review" and whose Back becomes "Back to review"), the owner's install checklist, the sign-in list state and Finish setup. After Finish, Invite officers shows the invitations sent since, and Back returns to Review, which is then read-only with links to Settings. The furthest step reached is stored on the server, the step shown is in the URL (`?step=teams`), and Save and finish later signs out without losing anything.
-
-**Officer onboarding.** Steps: Details, About you, Your role, Calendar, Widgets, Review. The first five save as before; Review lists everything with Edit per section and Finish setup. Save and finish later saves the step and signs out; the note under it says setup resumes there, on any device, including after the invitation link has expired.
-
-**Motion.** A new step fades in over `--dur-2`; nothing slides or staggers. Reduced motion removes it. Focus moves to the step heading and the column scrolls to the top on every step change.
-
-**Responsive.** 1440: the 760px column. 768: the same column with 24px gutters. 390: 16px gutters, 44px controls, the compact stepper, tables as labelled records, the primary action full width.
+| 1100px and wider | sidebar, 232px by default; it resizes and folds to a rail |
+| 768 to 1099px | 64px icon rail; every link keeps its name and tooltip |
+| 767px and under | sticky 52px top bar, navigation in a sheet over a scrim |
+
+- `.main` fills the window beside the sidebar and has the page margins. What is read rather than scanned keeps a
+  centred column: a member's profile 760px, a record's own page 880px.
+- Prefer container queries where the sidebar changes how much room a part has: tables, Home and the board use them.
+- Lists are as long as their rows and scroll with the page. Only tabs, boards and scroll panes may scroll sideways.
+- `.skip-link` targets the main content. The active link has `aria-current="page"`.
+- Search is a native dialog (`.palette`), opened with Ctrl or Cmd+K.
 
 ## Tidy
 
-The look for pages that list records and for the forms that edit them: one line per row, one toolbar, one field size, and a record that opens over its list. Measurements and the plan for the remaining pages are in [tidy-spec.md](tidy-spec.md). Events, Design, Requests & Finance, Officers, External Contacts and Members use it; Settings is still to come. Home and Calendar do not use it. Before and after, at 1440 and 390 px, light and dark: [v1-tidy-events at v1.1.1](https://github.com/cseed-org/officer-dashboard/tree/v1.1.1/docs/evidence/v1-tidy-events).
+The shared look of pages that list records, and of the forms that edit them. The styles are in `styles/tidy.css` and
+apply only under the classes named here. Home and Calendar do not use it.
 
-Rules live in `src/styles/tidy.css`, which loads last on every page. Every rule sits under a class below, so a page that has not adopted them looks as it did. Sizes are the `--ctl-tool`, `--ctl-form`, `--row-h`, `--row-h-people` and `--row-head-h` tokens, which change on phones (767px and below).
+The order on a page is header, figures, tabs, toolbar, list. Finance's figures change with the tab and still go above
+the tabs.
 
-**Adopting it on a page:** give `AppLayout` the page's buttons, wrap the view in `.tidy`, and turn on `compact` for `DataTable`. Nothing else on the page has to move at the same time.
+### Page header
 
-| Piece | Use and contract |
-|---|---|
-| Page header | `AppLayout` draws `header.page-header` > `h1` + `.page-actions` from the page's `title`, so the title is there before sign-in or any data. Buttons every officer has go in its `actions` slot; those that depend on who is signed in, or on what is loaded, come from the page's island in `<PageActions>` (`kit.tsx`). 16px under it (12px on phones, where the buttons take a second line when they don't fit beside the title). A button that is only an icon on phones is `.btn--icon-phone` with its words in a `span`. Only Calendar draws its own (`ownHeader`), because its title is the month. |
-| Order | Header, info boxes, tabs, toolbar, list. Where each tab has its own figures (Requests & Finance) they still go above the tabs. |
-| Page width | Every page fills the window beside the sidebar: `.main` has the `--page-px`, `--page-pt` and `--page-pb` margins and no cap (`--page-max: none`, `tokens.css`). What is read rather than scanned keeps a column in the middle: a member's profile 760px, a record's own page 880px. No column of a table is wider than 480px, so a name stays near its figures: the columns that still have room take the rest, and a table whose columns are all that wide stops there. Room no column can take stays empty after the last one: the rows still end at the edge of the page. No page scrolls sideways at any width. Lists are as long as their rows and scroll with the page. |
-| Page | `.tidy` stacks the figures row and the list 16px apart (12px on phones). `.tidy-list` holds a toolbar with its list, 10px apart. `.tidy-h` is a heading inside the page, `.tidy-note` a line of small print. |
-| Info boxes | `<StatRow>` at the top of a page, the same size on each: label, figure and one line of small print stacked in 96px (padding 12px 14px, chip 22px, label 13px/600, figure 26px/500, small print 12px, 12px corners, 16px apart). Four across from 1100px, two by two below. Phones: 84px with a 22px figure, 8px apart, no chip. The small print is cut off rather than wrapped, so keep it to about 24 characters. `<Loading tiles>` draws the same boxes. A member's profile and the event pop-up have a smaller box. |
-| Toolbar | `<Toolbar note>` with `<ToolbarSearch id label placeholder value onInput>` first, then `.segmented` or selects. Every select in the dashboard has the same arrow (`--select-caret`), drawn by `.select`. Controls are 32px (40px on phones) with a `--line` border. The search label is visually hidden; the placeholder says what it searches. `.tools-title` names the period a month or week shows. `filters={{id, on, controls}}` puts the filters behind one "Filters" button on phones: it shows how many are on, Escape folds them and the focus goes back to it. `end` holds what stays in view on the right, such as the Board / List / My work switch, or Table / Cards / Board on Buildspace. In Finance the report is picked from a list on phones, and from chips on wider screens. |
-| Compact table | `<DataTable compact phoneLine onOpen>`: 38px rows (`--row-h`; at least 56px for the two-line phone row). Lists of people (Members, Officers, External Contacts, and Buildspace's builders, mentors and invites) use `compact="people"` for 48px rows (`--row-h-people`; 64px on phones), with a 32px avatar (36px on phones) and the name at 14px, 10px apart. Both have a fixed layout, one line per cell with an ellipsis. Columns take `width` (a share, `27%`, or a fixed `96px`; `columnWidths` in `kit.tsx` makes them add up to the table at any width and with any columns hidden), `title` (the full text), `hideUnder` (620, 760 or 1000: the table's own width, not the window's) and `phone` (`figure` or `status`). On phones a row is the `primary` cell over `phoneLine(row)`, with the figure and status at the right. `onOpen` makes the whole row clickable; the name stays a real link or button, and a click on any control in the row is left to it. `.list-foot` is the count under the table. |
-| Officers and support contacts | `.officers-split`: the officers' card and the club support card, 16px apart. Side by side once the page has 1400px of content, which leaves the officers' table all of its columns; stacked below that. The support card is 380px, and 480px once there is 1860px. Beside the officers a support contact's role and organization sit under the name. The search narrows both. |
-| Record pop-up | `<Drawer popup>` opens in the centre (680px, or 760px with `size="lg"`), with "In the centre" and "At the side" in its header. The choice is remembered for every pop-up in that browser (`cseed-record-view`). At the side it is the side panel above: the same resize handle and width, and "Open as full page" when it has a `record`. Phones get the full sheet and no choice. Switching keeps what was typed. `<PersonDrawer popup>` is the same for a builder or a mentor (760px). |
-| Cards and board (Buildspace) | `.bs-card`: `--radius-card` corners, a `--line` border and `--block-shadow`, a 36px avatar or mark beside the name, chips, then one line per fact. No colour band: the track is the colour of a project's mark, and a chip on a builder's card. `.bs-lane` is a 12px `--sunken` column for each stage, at least 200px wide, that reaches the bottom of the window however few cards it holds; below 1100px the lanes scroll sideways. |
-| A form in it | Add `flush`, and put `DrawerBody` (the only part that scrolls) and `DrawerFoot` inside the `<form class="drawer-form">`. `DrawerTools` puts an actions menu in the header: an event's view keeps Edit and Luma page as buttons and has the rest (handoff kit, design, purchase, import, delete) there. `.drawer-foot-note` is the line at the left of the buttons, plain text that may end in one short link; `.is-draft` hides it on phones. |
-| Unsaved changes | `useDrawerForm(dirty)` returns `close` and `leave(go)`. While `dirty`, Close, Escape, a click outside, Cancel, Back and any link or search result that would close the form (`navigate()`) ask "Leave without saving?" (`LeaveQuestion`; Keep editing has the focus, and Escape keeps editing); closing the tab asks in the browser's own words. Use `leave` for anything in the form that goes elsewhere. `setParams()` never asks: it is the page's own code. Pass `useDrawerForm(dirty, saving)` while a save that creates the record runs, with `DrawerBody inert`: the form neither closes nor takes typing until it is done. Say "saved" in the footer only while nothing is unsaved. |
-| Fields | `.fields` stacks them 12px apart with 12px labels; `.fields-2` puts two side by side, `.fields-when` a date with its times. 36px controls (44px on phones). Say "(optional)" nowhere: saving names what is missing, under its field, and the first one takes the focus. `<TeamPicker chips>` draws the teams as toggles, all one height; they are still checkboxes, and why a team can't be picked is said under them. `.file-pick` is a file input that looks like a field. |
-| Person's profile | `.profile` (`styles/profile.css`): one 760px column. Back link, a 64px avatar with name, one line of facts and chips, Email and ⋯ at the right; a `StatRow` of smaller boxes, each figure under its label; a timeline by term, one row per event with chips and a `.segmented` filter; `Fold` About. Phones: figures 2 × 2, dates above the event. |
-| Chart cards (Analytics) | `views/analytics/charts.tsx`, `analytics.css`. `<Card title note legend aside table>` holds one view; `table` folds out under it. `<Columns>` draws stacked columns and `<Points>` lines or dots; each mark is a link to its people and has one tooltip for hover and focus, and a chart is one Tab stop with the arrow keys between its marks. Members are `--c-blue` and attendees `--c-amber` everywhere: that pair passes the colour-blind check on both surfaces, blue with teal does not in dark. Never two scales on one chart. |
-| Fold-away sections | `<Folds>` of `<Fold id title summary openOn>`. `summary` says what is inside, at the right, whether it is open or not. Pass the form's errors as `openOn` while one belongs to the section: it opens itself. A closed section keeps its fields mounted but out of reach (`inert`). `.fold-rows` lists records inside one. |
-| Line handle | Every editable `<RichText>`: a grip beside the line under the pointer, or the one the cursor is on. Drag it to move the line; click, Enter or Space opens Add a line below, Move up, Move down, Duplicate, Delete and Turn into. Alt+↑ and Alt+↓ move the line. Escape while dragging puts it back. |
+- `AppLayout` draws `header.page-header` from `title`, so the title is there before any data. Buttons every officer
+  has go in the `actions` slot; those that depend on the person or on loaded data go in `<PageActions>`.
+- A button that is only an icon on phones is `.btn--icon-phone`, with its words in a `span`.
+- Calendar draws its own title with `ownHeader`, because the title is the month. A member's profile has its own too.
+
+### Figures row
+
+- `<StatRow>` takes three or four tiles: label, figure, one line of small print. Four across from 1100px, two by two
+  below that; on phones a third tile of three fills the row.
+- The small print is cut off, not wrapped: keep it to about 24 characters.
+- A tile may be a link or a filter (`pressed`). `<Loading tiles>` holds the same space while data loads.
+
+### Toolbar
+
+- Search first, then `.segmented` or selects, then what belongs at the right in `end`, such as a view switch.
+- The search label is visually hidden and the placeholder says what is searched. The first option of a select names
+  the filter ("All years").
+- Pass filters as `filters={{ id, controls, on, clear, fold }}`: phones put them behind one Filters button that says how
+  many are on, and Escape folds them and returns the focus. `clear` draws "Clear filters".
+- `note` is a short muted line, such as the last sync, hidden on phones. A failed or stale sync also needs a full
+  `Notice` above the list.
+- Filters, tabs, views and open records live in the query string.
+
+### Compact table
+
+- `compact` gives one line per cell with an ellipsis, a sticky header and fixed column widths. Rows are `--row-h`;
+  lists of people use `compact="people"`, `--row-h-people` and a 32px avatar.
+- Give each column a `width` (a share such as `27%`, or a fixed `96px`) and a `title` with the full text. No column
+  grows past 480px; room that is left stays empty after the last one.
+- `hideUnder` (620, 760 or 1000) measures the table, not the window. Hide secondary columns only: an amount or a
+  status stays.
+- On phones a row is the `primary` cell over `phoneLine(row)`, with the columns marked `phone: 'figure'` and
+  `phone: 'status'` at the right.
+- `onOpen` makes the row clickable. The name stays a real link or button, and controls in the row keep their clicks.
+- Numbers use `num`: right-aligned, tabular, never cut off. `sortHeaders` and `sortBy` add sorting with `aria-sort`.
+- `groups` draws several collapsible lists in one table. Every table has a `caption`.
+- `.list-foot` holds the count, and paging where there is some. A filtered list with no rows says so and offers to
+  clear the filters; a list with no records at all says what to do first.
+
+### Record pop-up
+
+- `<Drawer popup>` opens in the centre, 680px wide, or 760px with `size="lg"`. Its header has "In the centre" and "At
+  the side"; the choice is kept for every pop-up in that browser. Switching keeps what was typed.
+- At the side it resizes from 380px to 85% of the window by dragging or with the arrow keys, and each panel remembers
+  its width. Double-click resets it.
+- With `record`, the query parameter that names the record, it also opens as a full page: from its button, with Ctrl
+  or Cmd+Enter, or by dragging past 85%. That page starts with a link back to the list, Copy link and Open in side
+  panel.
+- Phones show a full-screen sheet without these choices.
+- It is a native dialog labelled by its heading. Focus goes in on open and back to the opener on close. Escape and a
+  click outside close it, unless `dismissible` is off while something saves.
+- `<PersonDrawer>` is the same for a person: name, facts, contact buttons, then tabs. Pass `popup` for the centred form.
+
+### Forms
+
+- Add `flush`, and put `<DrawerBody>` (the only part that scrolls) and `<DrawerFoot>` inside
+  `<form class="drawer-form">`. `<DrawerTools>` puts an actions menu in the header; `.drawer-foot-note` is the line
+  beside the buttons.
+- `.fields` stacks fields; `.fields-2` puts two side by side, `.fields-when` a date with its times. Labels are always
+  visible.
+- Everyday forms do not mark fields as optional. Saving names what is missing under its field, and the first mistake
+  takes the focus (`useFirstMistake`). `describe()` links the hint and the error and sets `aria-invalid`. Setup and
+  profile forms write "(required)" (`.field-req`), never an asterisk.
+- Write a hint only where someone can't guess. A control that can't be used says why beside it.
+- `<Fold>` shows in `summary` what is inside, open or closed. Pass the form's errors as `openOn` while one is in that
+  section. A closed section keeps its values and leaves the tab order.
+- `<TeamPicker chips>` draws teams as toggles that are still checkboxes. `blockedReason` says why one can't be chosen.
+- `.choice` cards are native radios or checkboxes with a title and a line of help. Files use `<FileInput>` and
+  `<PickedFiles>`, which keep a real, focusable input.
+
+**Unsaved changes.** `useDrawerForm(dirty, saving)` returns `close` and `leave(go)`. While `dirty`, Close, Escape, a
+click outside, Cancel, Back and `navigate()` ask "Leave without saving?", with the focus on Keep editing. Closing the
+tab asks in the browser's words. Use `leave` for anything in the form that goes elsewhere; `setParams()` never asks.
+Pass `saving` while a record is being created and make `DrawerBody` `inert`: the form then neither closes nor takes
+typing. Say "saved" only while nothing is unsaved. A failed save keeps what was typed.
+
+### Other shared parts
+
+- **Badges.** Pending is attention, approved or settled positive, denied or failed negative, draft neutral.
+  `.badge--off` is a hollow ring for "Not set".
+- **Chips.** `.chip` is a filter button. `PeopleChip` is a tinted label for a person's role or type, with a dot and
+  text in the text colour.
+- **Notices.** `Notice` is an alert when negative and a polite status otherwise. Toasts are for results that need no
+  answer, or for Undo.
+- **Charts.** One scale for each chart, direct labels, and the same numbers in text or a table. A second line is also
+  dashed, so that colour is not the only difference.
+- **Line handle.** An editable `RichText` has a grip beside the current line. Drag it to move the line; click, Enter
+  or Space opens its menu. Alt+↑ and Alt+↓ move the line, and Escape puts a dragged line back.
+- **Ledger table.** `table.dt.dt--ledger` is for a short list edited in place: a hidden caption, scoped headers and
+  `data-label` on every cell. Row actions are `.row-actions` of `.linkish` buttons whose labels name the row. A form
+  opens as the next row (`td.dt-panel` > `.ledger-panel`). Below 640px each row is a labelled record.
+- **Commands** for a server are `.cmd`: mono, and they wrap anywhere.
+
+## Home
+
+Files: `ui/widgets/`, `styles/home-grid.css`, `ui/widgets/shell/widget.css`.
+
+**Add a widget** in `widgets/catalog.ts` (title, sizes, default size, icon, accent, link) and its component in
+`widgets/registry.ts`. The first layout is `widgets/defaultLayout.ts`; it must match the server's default in
+`server/internal/api/preferences.go`.
+
+**Grid.** Sizes are blocks, width × height: `1x1`, `2x1`, `1x2`, `2x2`, `4x2`. The width of Home decides the columns:
+two below 600px, otherwise four to ten. Between 600 and 959px a 2×2 widget takes the full row and a 1×2 widget
+becomes 2×1. Later small widgets fill holes. There are no dashed borders on Home.
+
+**Card.** `WidgetCard` draws the icon chip, title, optional `aside` and `foot`.
+
+- The whole card is one link, stretched from the title (`.wc-link::after`). Never wrap a card in an `<a>`: rows and
+  buttons inside sit above the link and open their own item. A card without a link is `.wc--nolink`.
+- A body never scrolls. `FitList` shows the rows that fit and ends with "+n more". Rows (`Row`, `Meta`) have no
+  column headings.
+- Each size shows more, not larger: 1×1 is one figure and a line, larger sizes add lists, charts and breakdowns.
+- An empty widget is its icon and one line. A widget with no connection says "Not connected yet", an old snapshot
+  says "Stale", and a failed one offers Retry inside the card.
+- Accents follow the subject: events blue, finance green, requests amber, people violet, rates teal, activity and
+  alerts coral. The icon tells apart widgets that share one.
+- Content follows permissions: someone who can't approve purchases sees their own requests in My actions.
+
+**Calendar widget.** It shows this week, or this month at 4×2, and has no controls. A chip opens its own item. The
+month is fetched once, so a new size never blanks it.
+
+**Edit mode.** The bar has Add widget, Cancel and Done. Contents are inert.
+
+- Drag anywhere on a tile after 4px; the card lifts and the cells it can land on are shown. Escape cancels.
+- Edge and corner grips resize to the sizes the widget allows, and neighbours repack.
+- By keyboard, the move handle takes the arrow keys, Home and End to move, and Shift with an arrow to resize. Moves are
+  announced ("Recent events, position 3 of 10").
+- Remove needs no confirmation: "Widget removed" offers Undo.
+- Add widget opens `dialog.blk-gallery`. A new widget gets its smallest size in the first free spot and moves nothing.
+- Done saves to `PUT /api/me/prefs`. Widgets the page doesn't know are kept. Older layouts are converted on load.
+
+**Entrance.** Once per browser session, tiles fade up and figures and charts draw in. `CountUp` renders the final
+text first. It never plays under reduced motion.
+
+## Events
+
+- The list, month and week share one toolbar and the event-health figures. Registered, checked in and reflected are
+  separate counts.
+- `.cal` (`styles/calendar.css`) draws month and week. On phones the month shows dots with an agenda below, and the
+  week becomes the agenda. A draft is outlined and a tentative range dashed.
+- The form puts name, date, place, lead and host teams first, then the folds Details, Budget and Design request, then
+  the description. Without a connected Luma plan the Luma choice stays in view, not in a closed fold.
+- A saved event opens in the pop-up. Edit and the Luma page are buttons; handoff kit, design, purchase, import and
+  delete are in its menu.
+- A linked Luma address means that the address is saved, not that guests sync. The delete question says that the
+  Luma event is separate.
+- CSV import shows a preview and its row errors before anything is saved.
+
+## Calendar
+
+`/calendar` has its own look, scoped to `.orgcal` in `styles/org-calendar.css`, with views in `ui/views/calendar/`.
+
+- The month is the page title, large, with no frame around the grid. The toolbar has Today, ‹ ›, the Week, Month and
+  Agenda pill (`ViewSwitch`) and an ink Create button that offers an event or a deadline.
+- The left panel is a card with a small month and the calendars; it folds to a rail. Calendars toggle with check
+  circles: filled is shown, an empty ring hidden, and an overlay is a coloured ring.
+- An item is a tint of its calendar's hue with a dot and dark text. Overlays are outlined, tentative items dashed, and
+  a deadline has a flag instead of the dot. Overlapping items cascade.
+- An item and the meeting form open in a card anchored beside the item (`.oc-pop`), a bottom sheet on phones; never
+  a side drawer. An answer shows as chosen only once it is saved.
+- Phones open on the agenda until another view is picked. Their month is a grid of days with dots over the chosen
+  day's list, and the week scrolls sideways beside fixed hours.
+
+## Requests & Finance
+
+Files: `ui/views/finance/` (shared parts in `pieces.tsx`), `styles/finance.css`.
+
+- Tabs: Requests, Budgets, Reports, Fiscal periods (for purchase approvers). Each has figures, a toolbar and compact
+  tables. With 1400px of room `.fin-split` puts two tables side by side.
+- `MoneyTable` right-aligns figures and writes negatives in brackets and red. Totals are `tfoot` rows. When narrow, a
+  row is its name and `lead` figure over the other figures, each with its column name; a column with `line` gets its
+  own line. One- and two-column tables stay tables.
+- A request's number is in hidden text in the list, so search and screen readers find it.
+- The request panel shows status and amount, then the decision or next step, then details, files and timeline.
+- The new-request form keeps the total in its footer and the less common fields under "More details". After saving it
+  opens the request.
+- Closing and then locking a period are final: a closed period cannot reopen. Both say so and ask first.
+
+## Design board
+
+Files: `ui/views/design/`, `styles/design-requests.css`. Lanes, filters and address parameters are in
+[docs/frontend.md](../../docs/frontend.md).
+
+- Order: figures, the week's row (`.thisweek`), toolbar, then board, list or My work, then upcoming events.
+- Lanes are as tall as the tallest, so a card can be dropped anywhere in one. They go two by two in a narrow
+  container, and phones show one lane at a time under `.board-tabs`.
+- A card shows type, title, "High" when urgent, due date, event, designer and comment count. `.kanban-trouble` says
+  in words what needs attention.
+- Moving works by drag, by the drag handle on touch, by the card's menu, and by keyboard: Space picks up and drops,
+  arrows choose a lane, Escape cancels, Enter opens. All follow `laneTarget` (`lib/design.ts`). While dragging,
+  allowed lanes are outlined and refused ones fade.
+- A move offers Undo in its toast. Delivering without the requester's approval asks first. A delivery shows a short
+  burst of confetti, off under reduced motion.
+- The request panel has one next step at the top, then facts, brief, files and comments.
+
+## Officers, contacts and members
+
+Files: `styles/people.css`, `styles/tidy-people.css`, `styles/profile.css`.
+
+- **Officers.** The directory groups officers and former officers in one table. Club support contacts are a card
+  beside it from 1400px of room (`.officers-split`) and under it otherwise; the search covers both. Sign-in problems
+  are one line that names each person.
+- **Invitations.** The form is a pop-up. Discord message and Copy link are two choices, and at least one stays on. The
+  result says "DM sent ✓", or gives the reason and leaves the link to copy.
+- **External contacts.** Tabs are Everyone, Speakers, Mentors and Club support; someone who is several things is in
+  each. The panel starts with Log outreach. "Last reached out" comes from the outreach log, not from profile edits.
+- **Members.** Search and filters run on the server. An edit lists each changed field, old and new, before it is
+  saved. If the sync failed, the last copy stays on screen with its date.
+- **Member profile** (`.profile`): one column with a back link, name and facts, a small figures row, a timeline by term
+  and a folded About.
+- Dangerous changes to a person or an account ask in a dialog that names who is affected.
+
+## Buildspace + Launchpad
+
+Files: `ui/views/BuildspaceView.tsx`, `ui/views/buildspace/`, `styles/buildspace.css`. Behaviour is in
+[docs/launchpad-cohorts.md](../../docs/launchpad-cohorts.md).
+
+- Tidy page. People and projects show as Table, Cards or Board, chosen at the end of the toolbar.
+- `.bs-card` is an avatar or mark beside the name, then chips, then one line per fact. The track is a small mark with
+  its name, never a coloured band.
+- `.bs-lane` is a sunken column for each stage that reaches the bottom of the window; narrow windows scroll the lanes
+  sideways.
+- The builders' and mentors' portal (`/launchpad`, `ui/portal/`, `styles/portal.css`) uses the same tokens in a single
+  1120px column without the sidebar.
+
+## Analytics
+
+Files: `ui/views/analytics/`, `styles/analytics.css`.
+
+- Each view is a `<Card>` with a title, a legend and a `table` of the same numbers that folds out under it.
+- `<Columns>` draws stacked columns, `<Points>` lines or dots. A mark links to the people it counts and has the same
+  tooltip on hover and focus. A chart is one Tab stop; arrow keys move between its marks.
+- Members are `--c-blue` and attendees `--c-amber` everywhere. The pair passes a colour-blind check on both surfaces;
+  blue with teal does not in dark.
+
+## Settings
+
+Files: `ui/settings/`, `ui/shell/SettingsHost.tsx`, `styles/settings.css`. The panels, who has them and what search finds
+are in `lib/settingsPanels.ts`.
+
+- Settings is a pop-up over the current page: groups and search on the left, one panel on the right, two screens on a
+  phone. The gear, the profile name, Ctrl or Cmd+`,` and any `/settings#<panel>` link open it.
+- **Add a panel** in `settingsPanels.ts` and `ui/settings/panels.tsx`. Its `id` is its address, so never rename one. Give
+  it search words. A panel shows only to someone who can use something in it.
+- Search covers panel names and the settings in them. A result opens the panel and its closed section, and marks
+  the setting.
+- Switches, theme and spacing save at once. Text fields use `useSettingsForm`: one bar offers Discard and Save, and
+  leaving the panel, Back included, stays there and points at the bar. A secret shown once holds the panel with
+  `useSettingsStep`.
+- Escape closes an open menu, then clears the search, then on a phone goes back to the list, then closes. Back closes
+  only the pop-up on top.
+- Opened by its own address there is no page under it: closing goes to Home.
+- The audit log says each action in words (`ui/views/auditSentence.ts`). `scripts/audit-actions.test.mjs` fails on an
+  action without a sentence.
+
+## Setup ledger
+
+Organization setup (`/org-setup`) and officer onboarding (`/onboarding`) share `SetupShell.tsx` and
+`styles/ledger.css`: a top bar and one 760px column with the stepper, the step and its footer.
+
+- **Stepper.** Every step has a name and its state in words. A step already reached is a button. Phones name only the
+  current one.
+- **`StepHead`** has "Step N of M", the heading, one short paragraph and a "Required:" line. Focus moves to the heading
+  on every step change.
+- **`StepSection`** is a heading over a hairline, with an optional action. Review steps list values in `.review-list`,
+  with "Not provided" or "Not set" for an empty one, and an Edit action that returns to the review.
+- **`StepFoot`** has Back, "Save and finish later" and one main button, with a note that says where setup resumes. On
+  phones the main button is first and full width.
+- **Teams and connections** are ledger tables. A saved secret is never shown or pre-filled. A connection managed on the
+  server says how to change it there.
+- A step fades in; nothing slides. Wording is formal and specific: no jokes or exclamation marks.
+- The welcome intro before onboarding (`ui/onboarding/`) is the one place with its own look and typeface. Any key or
+  press starts it on its way out, and it ends on the page's own ground.
+
+## Mock-ups
+
+`web/design/mockups/` holds static HTML studies with sample data. They are not kept in step with the app: when a page
+and a mock-up differ, the page is right. Some load the production styles, some the older
+[v03.css](v03.css), whose brand faces, widget grid and role badges the app does not use.
+
+- [mockups/index.html](mockups/index.html) lists the base pages. The `build-*.py` scripts write the generated ones:
+  change the script and run it, not the HTML.
+- `node web/design/capture.mjs <page>` takes screenshots at 1440 and 390px in both themes and fails on sideways
+  overflow. `node web/design/verify-mockup-assets.mjs` fails on a file that does not load. Both need Chromium;
+  `CHROMIUM_PATH` names it.
+- `npm run test:scripts` fails on a dead link in a mock-up, on contact details that could be real, and on a tracked
+  picture that nothing names. Use `example.com` addresses.
+- Tracked pictures: `shots/components-v03-{1440,390}-{light,dark}.png`, `shots/design-v04-{1440,390}-{light,dark}.png` and
+  `shots/v09/settings-after-desktop.png`. Other captures are git-ignored.
