@@ -649,8 +649,10 @@ setup](deploy/cloudflare.md).
   removals over a quarter of the dashboard-managed emails in the group (counted as at least four). Only
   account removals wait when they pass the same removal limits together with those of the last 24 hours,
   which then count on both sides of the quarter. Only removals wait when the group changed outside the
-  dashboard. The removal of an email added for an invite isn't an account removal until the invite is
-  accepted. More in [Cloudflare setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers).
+  dashboard. An account removal is the removal of an email that was added for an account, taken over, or
+  recorded without a source, also when the person's address changed; an email added for an invite counts
+  only once the invite is accepted. More in [Cloudflare
+  setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers).
 - **`POST /approve`** names the plan's `fingerprint` (409 if it changed) and covers only that plan, until
   its write is verified: a failed write is retried without asking again, and a changed plan needs another
   approval. Going past 900 rules, or a preview on a group named `Officers` or `Launchpad` or with rules that
