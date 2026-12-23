@@ -167,8 +167,8 @@ SELECT type, name, tbl_name, sql FROM sqlite_master;
 5. **Columns.** None of these tables has a generated column. The dashboard refuses Remove if the
    member has rows in one that does.
 
-The dashboard makes two reads before every removal. If the real D1 API refuses either, Remove refuses
-everyone:
+The dashboard makes two reads before every removal. Run both against the real D1 API: if it refuses
+either, Remove refuses everyone.
 
 ```sql
 PRAGMA table_xinfo("People");

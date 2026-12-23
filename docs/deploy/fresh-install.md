@@ -362,7 +362,8 @@ Go on when it exits 0, or once you made the last check in the table. All options
 Makes the key every backup is encrypted to, and shows everything else a restore needs. **It shows secrets
 on purpose:** open your private storage and make sure nobody can see your screen. Pick one way.
 
-**The simple way: the key is made on the host and shown once.**
+**The simple way: the key is made on the host, in setup's memory, and shown once on this terminal.** Setup
+writes it to no file, but a copy can stay in swap or in a terminal's history.
 
 ```sh
 <install-dir>/scripts/setup kit
@@ -373,7 +374,7 @@ on purpose:** open your private storage and make sure nobody can see your screen
 3. Press Enter, then paste the key back from where you saved it. A copy that is indented, cut or wrapped is
    refused; fix the saved copy and paste again (three tries).
 
-**The stricter way: the private key never touches the host.** On a separate computer with `age`, run
+**The stricter way, which setup recommends: the private key never touches the host.** On a separate computer with `age`, run
 `age-keygen -pq=false -o dashboard.agekey` (age 1.2 and older have no `-pq` flag: leave it out). Keep that
 file offline, with a second copy. Then on the host:
 
@@ -429,7 +430,7 @@ Cloudflare's sign-in page asking for an email, not the dashboard.
 | --- | --- |
 | `dashboard` is not `healthy` | Read the last error: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --tail 50 dashboard`. A missing Discord secret means step B's `discord` command was skipped |
 | A Cloudflare tunnel error | The tunnel token is missing or wrong: run step D again. Log: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --tail 50 cloudflared` |
-| The backup prints 401 or 403 | The backup client ID or secret is wrong: rotate the token as in step C and paste the new values |
+| The backup prints 401 or 403 | Run `<install-dir>/scripts/setup verify`: it tells the two causes apart. If **Access** refused the token, rotate it as in step C and paste the new values. If the **Worker** refused the bearer, first check that `BACKUP_SINK_URL` is this install's own, then give the Worker the value of `secrets/backup/bearer` ([step 4](#4-prepare-encrypted-backups), item 5). Change only the one that is wrong |
 | **The dashboard opens with no sign-in page** | Access is not in front. Stop the stack at once with `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml down`, then run step D again |
 
 More: [Troubleshooting](troubleshooting.md).
@@ -735,8 +736,8 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 ```
 
 **Brand-new installation only:** initialize the empty data volume explicitly.
-If a previous installation existed, restore its verified database using
-[Updates and recovery](upgrade-existing.md) instead.
+If a previous installation existed, [put its restored database on the host](backups.md#put-a-restored-database-on-the-host)
+instead.
 
 ```sh
 docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml \

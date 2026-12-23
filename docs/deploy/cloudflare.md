@@ -201,6 +201,8 @@ pass Access with a Cloudflare **service token**: two values they send as headers
    - **Access policies:** a new policy named `Service token`, Action **Service Auth** (not
      **Allow**, which would show the bot the sign-in page). **Include** → selector **Service Token** →
      `officer-dashboard services`.
+   - Do **not** add `api/orgcal` here. Service tokens with calendar scopes are valid in the dashboard, but at
+     `/api/orgcal/` the browser sign-in policy stops an outside script. Changing that needs the owner's approval.
    - In the application's **Additional settings**, turn on **401 Response for Service Auth
      policies**. A wrong token then gets a plain error instead of the sign-in page.
    - **Create**.
@@ -353,18 +355,21 @@ paused or its token expires, those people still get their sign-in code.
 How it stays safe:
 
 - It writes **one group**, named by its ID in `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, and only removes emails it
-  added itself or that an owner [handed to it](#take-over-emails-after-a-restore).
+  added itself or that an owner [handed to it](#take-over-emails-after-a-restore). It never removes an
+  owner's email.
 - **Large changes are held** until someone with **Approve sign-in changes** (owners have every permission)
   approves them in **Settings → Sign-in list → Cloudflare access**:
 
   | Reason | What waits |
   | --- | --- |
   | One pass would remove over 3 officers' emails or over a quarter of the dashboard's emails, or add over 10 | Everything, additions too |
-  | The group would be left empty (or with only the setup placeholder), or the database has no active owner | Everything, additions too |
+  | The group would be left empty (or with only the setup placeholder), or the database has no active owner or no active accounts | Everything, additions too |
+  | The group would grow past 900 rules (Cloudflare allows 1,000) | Everything, and nobody can approve it: remove rules by hand first |
   | The same removal limits, reached over 24 hours | Only removals of officers' emails; they go through on their own once earlier ones are 24 hours old |
-  | The group was edited outside the dashboard, or the database was restored | All removals; additions go on |
+  | The group is not as the dashboard last recorded it: someone edited it, or a restored database holds an older record | All removals; additions go on, unless a row above holds everything |
 
-  The quarter is taken of at least four emails. Clearing or changing an officer's email counts as a removal;
+  A restore alone holds nothing: when the group still matches the restored record, the next pass removes
+  emails as usual. The quarter is taken of at least four emails. Clearing or changing an officer's email counts as a removal;
   an expired or revoked invite does not.
 - **An email the dashboard has no record of** is never removed on its own. The panel lists it under **Still in
   the group, not managed by the dashboard**, the Officers page marks the person **Still in Cloudflare:
@@ -581,7 +586,8 @@ on first if they were turned off), or by sending an invite.
   stays as it is; remove it from the policy if it should no longer let anyone in.
 - **An emergency removal:** take the person out of the group in Cloudflare **and turn them off in the
   dashboard**. A hand edit alone can be overwritten by a write already in flight; turning them off makes the
-  next pass remove them too, and end their session if the token may.
+  next pass remove them too, and end their session if the token may. An email already taken out by hand does
+  not count toward the 24-hour limit.
 
 **If the token leaks,** its holder can add any email to any Access group in the account, or empty a group; with
 the optional permission, also change the Zero Trust sign-in and session settings and end sessions. It does not

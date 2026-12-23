@@ -68,7 +68,8 @@ The steps of an update are in
   it stay, whatever fails later. The site is reachable before that check, so what somebody saves
   between the new version's start and the check is lost if it fails.
 - **Rollback uses a local checkpoint,** `/data/.update-before.db`, because the key that decrypts a D1
-  snapshot is not on the host. A lost host or disk needs the off-box restore. The checkpoint gets its
+  snapshot is not on the host. A lost host or disk needs the
+  [off-box restore](backups.md#put-a-restored-database-on-the-host). The checkpoint gets its
   final name only after an integrity check, and `.update-before.json` records its checksum and the
   update it belongs to. Rollback checks all of this first and restores in one transaction. If it
   refuses, the live database is unchanged. If it is interrupted, keep the services stopped and run it
@@ -76,11 +77,14 @@ The steps of an update are in
 - **A version that failed is not tried again** until `:prod` changes. A failure that is not the
   version's fault is tried again at the next poll, then after 1 hour, then every 6 hours.
   `scripts/update --retry` overrides both, for one run: use it only after you resolved the cause.
+- **A backup service that does not start** after a good update is reported, and the new version stays. If
+  that alert is turned off or cannot be delivered, the recovery marker stays and updates wait.
 - **Repeated problems alert every 6 hours,** a required recovery once a day. The journal has every
   poll.
 - **A stop request is safe.** At the time limit, a host shutdown, Ctrl-C or a lost SSH connection, the
   updater ends the running step and brings the previous version back, which gets up to 9 more minutes.
-  Wait for the prompt. A host crash halfway needs [recovery](#interrupted-update-recovery).
+  Wait for the prompt. If that is not enough, it keeps the recovery marker and reports a failed rollback.
+  A host crash halfway needs [recovery](#interrupted-update-recovery).
 
 Never push a deliberately broken image to production's `:prod` tag. Rehearse instead.
 
@@ -116,7 +120,7 @@ images and its folder under `.pane/scratch` and prints where they are.
 same store and the same offline key.
 
 The database is not in the bundle; it moves by backup and restore. Neither is the backup age private
-key, which stays offline. **Never run two hosts with the same tunnel token:** Cloudflare would split the
+key. **Never run two hosts with the same tunnel token:** Cloudflare would split the
 traffic between them, and writes would land in two databases.
 
 Both hosts need Docker. Run every block from the install's `server/deploy` directory, as root. Each block
@@ -126,6 +130,9 @@ stops at the first command that fails. Paste one at a time, and read its last li
    take a last backup.**
    - The pinned image must have `setup export`; an older one stops the block before anything is
      stopped (update the install first).
+   - No file under `secrets/` may be larger than 1 MiB, or export stops
+     ([limits](setup.md#export-and-import)). Check before you stop anything:
+     `find secrets -type f -size +1024k` must print nothing.
    - The updater goes off next. Otherwise a newly approved image would start the old dashboard and
      backup service again, and a later restore could pick one of their stale snapshots. The block
      stops if an update is running (wait for it) or must be recovered first.
@@ -181,8 +188,8 @@ stops at the first command that fails. Paste one at a time, and read its last li
    nowhere, and you cannot choose your own. If it is lost, the bundle cannot be
    opened; export again. Export also prints the bundle's SHA-256: note it for step 4.
    The output ends with the import command for the new host, including the `--image`
-   pin. To use the club's offline backup key instead of a passphrase, add
-   `--to-recipient age1…`.
+   pin. To use the club's backup key instead of a passphrase, add `--to-recipient age1…`. Import then needs
+   the private key on the new host; use the passphrase if that key must never reach a host.
 
    Run export in a plain terminal: `script`, tmux or screen logging, and SSH session
    recording all capture the passphrase.
@@ -296,6 +303,10 @@ If the host or rollback fails, every later poll refuses to update, including `--
 Keep this marker, `/data/.update-before.db` and `/data/.update-before.json` until recovery
 is verified. Never delete the marker just to make another poll proceed.
 
+`/data` is the Docker volume `<project>_dashboard-data`; `<project>` is `COMPOSE_PROJECT_NAME` in `.env`,
+or `officer-dashboard`. `docker volume inspect -f '{{ .Mountpoint }}' <project>_dashboard-data` prints its
+folder on the host, where root can copy the files named below.
+
 A marker in phase `original-ready` after an alert that the previous image is running and
 the update files could not be removed needs only step 6. Check health first; stop nothing.
 
@@ -376,7 +387,9 @@ the update files could not be removed needs only step 6. Check health first; sto
      saved, or it could not be verified.** The recovery has failed: the candidate may have
      changed the live database, and the copy from before is not usable. Do not start the
      previous version on it. With the copy you made above kept safe, restore the verified D1
-     ciphertext off-box.
+     ciphertext off-box ([restore drill](backups.md#monthly-restore-drill)). `latest` is normally the
+     updater's own snapshot: the date that the restore prints must be just before this update. Then
+     [put it on the host](backups.md#put-a-restored-database-on-the-host).
 
    Once the restore has succeeded, from the checkpoint or off-box, record that **before**
    you start the previous image:
@@ -487,8 +500,8 @@ the database with an incomplete copy.
 
    | What you find | What to do |
    | --- | --- |
-   | `dashboard.db` is not usable | Restore the verified D1 ciphertext off-box, then use the previous image |
-   | The checkpoint is not usable | Nothing shows yet whether the live database is complete. Restore the newest D1 snapshot off-box, put it in the folder as `.update-before.db`, and run step 2 again |
+   | `dashboard.db` is not usable | Restore the verified D1 ciphertext off-box, [put it on the host](backups.md#put-a-restored-database-on-the-host), then use the previous image |
+   | The checkpoint is not usable | Nothing shows yet whether the live database is complete. Restore the newest D1 snapshot off-box, copy the result into the folder on the host as `.update-before.db`, and run step 2 again |
    | The two databases hold the same data | The live database is the original. Keep it and use the previous image |
    | Any table is listed | **Do not start any version yet.** Keep both copies and reconcile them in step 4 |
 
@@ -506,7 +519,8 @@ the database with an incomplete copy.
      pin the candidate in `prod-image.env` if it is healthy, else restore the copy.
    - **The live database lacks anything the copy has, or has anything the copy shows as
      removed or changed before the update:** restore the copy and use the previous image.
-     The copy is the checkpoint (step 5), or the D1 ciphertext if you compared with that.
+     The copy is the checkpoint (step 5), or the restored D1 snapshot if you compared with that:
+     [put it on the host](backups.md#put-a-restored-database-on-the-host).
    - **You cannot account for a row:** keep the services stopped and both copies safe until
      you can.
 

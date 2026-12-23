@@ -151,7 +151,9 @@ once Drive no longer uses the account, check
 [myaccount.google.com/connections](https://myaccount.google.com/connections). Reconnecting the same account
 reuses its four calendars; a different account gets new calendars, and the dashboard's access to the old
 account is removed by the same rules. How it syncs, and how agents and service tokens use it, is in
-[Organization calendar](../org-calendar.md).
+[Organization calendar](../org-calendar.md). A service token's calendar scope does not get an outside script
+past Cloudflare Access at `/api/orgcal/`, and that path must not go into the bots' Access application
+([Cloudflare step 5](cloudflare.md#5-create-a-service-token-for-bots)).
 
 ## 4. Drive and Shared Drive backups
 

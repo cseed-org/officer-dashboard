@@ -100,13 +100,17 @@ For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or
    `.db.gz.age` files. `BACKUP_REMOTE`, when set, is an executable hook receiving only
    the ciphertext filename as its single argument. Keep remote-copy configuration
    under `/var/lib/officer-dashboard` because the service has `ProtectHome=true`.
+   **Plaintext backups from an older script stay on the disk:** this one neither sends nor deletes them. Move
+   them off the host by hand.
 
 Receipts: Google Drive, or `RECEIPTS_DIR=/var/lib/officer-dashboard/receipts`, which you must back
 up yourself (it is not in the database).
 
-**Restore a nightly backup:** on a recovery workstation, decrypt with the off-box age
-identity, gunzip and require SQLite integrity `ok`. Then stop the service and install
-that verified database, with owner `dashboard` and mode 0600. Remove its stale WAL/SHM
+**Restore a nightly backup:** copy the newest `.db.gz.age` file from
+`/var/lib/officer-dashboard/backups`, or from where `BACKUP_REMOTE` sends it, to a recovery workstation.
+There, at the root of a checkout, `scripts/restore-from-d1 --input <file> --identity <identity file>
+--output ./restored.db` decrypts it and requires SQLite integrity `ok`. Copy `restored.db` to the host, stop
+the service and install it as `/var/lib/officer-dashboard/dashboard.db`, with owner `dashboard` and mode 0600. Remove its stale WAL/SHM
 while stopped and restart. Never copy the age private identity onto the service host.
 
 ### Upgrade under systemd

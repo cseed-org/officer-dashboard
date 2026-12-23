@@ -103,7 +103,7 @@ retention and restore: [Backups](deploy/backups.md).
 | `BACKUP_SINK_URL` | empty | `https` address of the backup Worker. Empty: the database is only in the local data volume |
 | `BACKUP_BEARER_SECRET` | empty | the Worker's bearer secret, at least 32 bytes |
 | `BACKUP_ACCESS_CLIENT_ID`, `BACKUP_ACCESS_CLIENT_SECRET` | empty | Access service token for the backup hostname, separate from the bots' one |
-| `BACKUP_AGE_RECIPIENT` | empty | public age recipient. The private key stays offline |
+| `BACKUP_AGE_RECIPIENT` | empty | public age recipient. It decrypts nothing ([the private key](deploy/backups.md#the-private-key)) |
 | `BACKUP_MEMBERSHIP_ACCOUNT_ID`, `BACKUP_MEMBERSHIP_DATABASE_ID` | empty | account and membership D1 database for the weekly SQL export |
 | `BACKUP_MEMBERSHIP_API_TOKEN` | empty | account-scoped D1 Edit token. It can modify every D1 database in the account; never give it to the Worker |
 | `DB_PATH` | `/data/dashboard.db` | the database to back up |
@@ -218,7 +218,8 @@ and tunnel keys are set on the host.
   files. Change those with [`scripts/setup`](deploy/setup.md#host-files).
 - **Audit.** Each change is logged as `connection.updated` or `connection.cleared`, never with the value.
 
-If the section is read-only, `secrets/app-managed` or the sealing key is missing. As root on the host:
+If the section is read-only, `secrets/app-managed` is missing or not writable. If only the Google OAuth client
+cannot be changed, the [token sealing key](#token-sealing-key) is missing. For both, as root on the host:
 
 ```sh
 <install-dir>/scripts/setup host --yes

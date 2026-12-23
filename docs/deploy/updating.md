@@ -207,8 +207,12 @@ Approving an older commit (step 2 with an older SHA, then step 3) is possible bu
 tested**, and it is only safe when no database change was made between the two versions. Database
 changes only go forward. An older version starts on a newer database and logs a warning that names the
 changes it does not know (`unknown_migrations`), but may not work correctly. To go back across a
-database change, restore a backup taken before the update
-([Updates and recovery](upgrade-existing.md)), which loses what was entered since.
+database change, restore a backup taken before the update and
+[put it on the host](backups.md#put-a-restored-database-on-the-host), which loses what was entered since.
+
+Versions before 0.19.0 ignore `CLOUDFLARE_ACCESS_MODE` and enforce whenever the three
+[Access settings](../configuration.md#core) are set. If the mode is `report` or `off`, comment the three out
+before you go back that far, and do not run `scripts/setup apply` there.
 
 ## Re-enable Access verification
 
@@ -267,7 +271,8 @@ settings: `scripts/setup apply` writes a commented-out setting back, but never c
 `scripts/update`, for reading its messages:
 
 1. Stops if another update is running, or if an earlier one needs recovery.
-2. Reads the approved image. If it is the running one, it is done.
+2. Reads the approved image. It is done if that is the running one, if it was rejected before, or if the
+   wait before the next try is not over. `--retry` overrides the last two.
 3. Checks the Compose settings, creates `secrets/app-managed` if it is missing, and refuses a setting
    that has been renamed.
 4. Downloads the new image and asks the backup Worker whether it would take a backup.

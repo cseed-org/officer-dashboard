@@ -27,7 +27,7 @@ for setup or [Updates and recovery](upgrade-existing.md) for a failed update.
 
 | You see | What to do |
 | --- | --- |
-| `Database missing` | For a brand-new installation, run the explicit [initialization](fresh-install.md#6-initialize-and-start). For existing data, restore a verified database off-host; do not initialize an empty replacement. |
+| `Database missing` | For a brand-new installation, run the explicit [initialization](fresh-install.md#6-initialize-and-start). For existing data, restore a verified database off-host and [put it on the host](backups.md#put-a-restored-database-on-the-host); do not initialize an empty replacement. |
 | Invalid public URL or forwarded host mismatch | Use the same public HTTPS hostname for `APP_URL` and the tunnel route. |
 | Invalid bootstrap Discord ID | Copy the owner's 17–20 digit user ID again; see [Discord setup](fresh-install.md#3-create-the-discord-app). |
 | Missing, empty, or unreadable secret file | Check the path, ownership, mode, and mount. App/backup files use UID 10001; the tunnel token uses UID 65532. Do not set both a direct secret and its `_FILE` variant. |
@@ -77,7 +77,7 @@ agent bypass rules must not expose it.
 | --- | --- |
 | Backup upload refused | Check backup URL, Access service-token expiry, and bearer secret. The Worker and host must use the same bearer. |
 | Backup quota or CPU failure | Inspect usage and alerts using the [capacity limits](backups.md#capacity) and [live rehearsal](backups.md#live-free-plan-rehearsal). Resolve the limit before relying on automatic updates. |
-| `Backup operation failed` from `backup.py` or `scripts/restore-from-d1` | Read the `Reason:` line below it. HTTP 401 or 403 means the sink refused the Access credentials or the bearer. An error without a `Reason:` line shows only its type, because its text could hold an address or a credential. |
+| `Backup operation failed` from `backup.py` or `scripts/restore-from-d1` | Read the `Reason:` line below it. HTTP 401 or 403 means the sink refused the Access credentials or the bearer; `scripts/setup verify` on the host tells which. An error without a `Reason:` line shows only its type, because its text could hold an address or a credential. |
 | Restore cannot decrypt | On the recovery workstation, use the offline age identity matching the configured public recipient. Never copy the identity to production. |
 | Restore integrity or hash check fails | Keep the failed artifact for investigation; select another verified snapshot and repeat the [restore drill](backups.md#monthly-restore-drill). Do not install an unverified database. |
 | Drive copy is missing | Only a scheduled backup makes one. Check the Drive connection, root folder, quota, and backup alerts. See [the Drive copy](backups.md#the-google-drive-copy). |

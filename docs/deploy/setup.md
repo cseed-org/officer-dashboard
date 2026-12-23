@@ -7,9 +7,9 @@ install that already exists, see
 
 `scripts/setup` runs on the Linux host, as root, from any directory. It needs Python 3.11 and
 Docker, checks the host, and runs `dashboard setup` from the pinned image. It never deletes
-anything, never replaces a value or file that exists, and never starts or restarts a service. The
-one exception is `install-units --enable-updates`: the timer it turns on runs the updater, which
-restarts the stack.
+anything. It replaces a value or file that exists only with `--rotate` and in the few cases listed
+under [Apply](#apply). It never starts or restarts a service, with one exception: the timer that
+`install-units --enable-updates` turns on runs the updater, which restarts the stack.
 
 ## Commands
 
@@ -255,6 +255,8 @@ and where, without values.
   `age-keygen` makes a classic key only with `-pq=false`.
 - Setup never replaces a recipient that is set: earlier backups open only with their own key. A
   `BACKUP_AGE_RECIPIENT` line it cannot read as one plain `KEY=value` stops the kit; fix it by hand.
+- Plain `kit` generates the private key in memory on the host, shows it once there and stores it nowhere.
+  With `--age-recipient` the host never has it ([where the key has been](backups.md#the-private-key)).
 - Secrets are printed only to a terminal, after you type `yes`. Never give the private key as an
   argument; if you do, treat it as exposed.
 - A key the host makes can still leave traces: root can read the process's memory, the kernel may
@@ -279,6 +281,10 @@ everything under `secrets/`, with each file's size, SHA-256, mode and owner. A `
 names a file outside `secrets/` gets a warning: copy that file by hand. An absolute path in
 `TUNNEL_TOKEN_FILE` gets one too: point it at `./secrets/…` if the new install lives elsewhere.
 Export stops if it cannot carry the token sealing key or the Google client secret.
+
+**Limits.** One file may have at most 1 MiB, and all of them together 16 MiB, or export stops. Move a larger
+file out of `secrets/` or copy it by hand. Check before you stop the old host. On the new host, a larger file
+at a path the bundle uses is a conflict.
 
 **It never holds:**
 

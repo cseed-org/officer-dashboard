@@ -7,8 +7,9 @@ To set backups up, use [Fresh install](fresh-install.md); settings are in
 
 The backup service takes a consistent copy of the SQLite database, compresses it, encrypts it to
 the age public key and uploads it through the backup Worker to a Cloudflare D1 database of its own.
-On a second schedule the dashboard also stores the same encrypted file in Google Drive. The private
-key never touches the server. Receipts and design files are in Drive, not in these backups.
+On a second schedule the dashboard also stores the same encrypted file in Google Drive. The backup
+service has only the public key; [the private key](#the-private-key) opens the backups. Receipts
+and design files are in Drive, not in these backups.
 
 ## Schedule
 
@@ -74,7 +75,8 @@ without the Access service token never reaches the Worker: it shows only in Clou
 authentication logs.
 
 The backup service sends its own alerts through the webhook in `backup.env`, including one when the
-Worker is older than the image needs. Each alert can be turned off in
+Worker is older than the image needs. That one is sent once per pair of revisions and stops no backup.
+Each alert can be turned off in
 [Discord messages](../configuration.md#discord-messages).
 
 ## Redeploy the backup Worker
@@ -87,8 +89,8 @@ Discord says that the Worker's revision is too old. Backups continue meanwhile.
    **Account** → **Workers Scripts** → **Edit** and **Account** → **D1** → **Edit**. If the deploy
    fails with a routes or permission error, add **Zone** → **Workers Routes** → **Edit** on the
    dashboard's zone and deploy again.
-2. **Get the Worker that belongs to the running release**, on a computer with Node. `<version>` is
-   that release's number:
+2. **Get the Worker that belongs to the running version**, on a computer with Node. `<version>` is
+   the release's number. For a version `…-dev+<commit>`, check out that commit instead:
 
    ```sh
    git clone https://github.com/cseed-org/officer-dashboard.git
@@ -139,9 +141,17 @@ oversized or refused upload alerts and stops. It never falls back to plaintext o
 The backup service warns at 350 MB stored, and at 20,000 reserved writes a day, which is 70% of the
 free plan once 50,000 writes are left for other databases.
 
-**The Worker cannot see the rest of the account.** Membership and other databases share its free
-quota, so check the account's metrics before you rely on a schedule, and compare the limits above
-with Cloudflare's current [D1 limits](https://developers.cloudflare.com/d1/platform/limits/),
+**The Worker cannot see or limit the rest of the account,** which shares the free quota. Over it,
+Cloudflare refuses queries until the next UTC day.
+
+- The limits above assume that membership and all other apps together stay below 50,000 writes, 4 million
+  reads and 80,000 Worker requests a day, and 4.5 GB. Check the account's metrics before you enable
+  backups and after each weekly membership export.
+- The backup service also passes the Discord settings to the Worker every minute: up to 1,440 writes a day
+  that the 40,000 do not count.
+- Never give the Worker the account's API token to measure this.
+
+Compare the limits with Cloudflare's current [D1 limits](https://developers.cloudflare.com/d1/platform/limits/),
 [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) and
 [Workers limits](https://developers.cloudflare.com/workers/platform/limits/).
 
@@ -197,20 +207,31 @@ $dc run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup restor
 
 Both look in the folder of the saved schedule (`monthly` when it is `off`). `--kind weekly`,
 `monthly` or `daily` looks elsewhere, `--kind all` lists every folder, and `--name <file>` restores
-one file. The restore checks the SHA-256, writes the still encrypted file and never overwrites one.
-
-**When the database is lost,** skip these commands, which need its Drive sign-in: open the shared
-drive in a browser and download the newest file from `Backups/monthly` or `Backups/weekly`.
-
-Then, on the recovery workstation, from `server/deploy` in a checkout, with Python 3 and age:
+one file. The restore checks the SHA-256, writes the still encrypted file and never overwrites one. The
+file is now in the Docker volume. Copy it to the host's disk, then remove it from the volume:
 
 ```sh
-python3 backup.py restore --input drive-restore.db.gz.age \
-  --identity <identity file> --output restored.db
+$dc run --rm --no-deps -T --entrypoint cat dashboard /data/drive-restore.db.gz.age > /root/drive-restore.db.gz.age
+$dc run --rm --no-deps --entrypoint rm dashboard /data/drive-restore.db.gz.age
+```
+
+Copy `/root/drive-restore.db.gz.age` to the recovery workstation, for example with `scp`.
+
+**When the database is lost,** skip these commands, which need its Drive sign-in. On the recovery
+workstation, open the shared drive in a browser and download the newest file from `Backups/monthly` or
+`Backups/weekly`.
+
+Then, on the workstation, at the root of a checkout, with Python 3 and age. `<file>` is the copied or
+downloaded file:
+
+```sh
+scripts/restore-from-d1 --input <file> \
+  --identity /offline/dashboard.agekey --output ./restored.db
 ```
 
 It decrypts, unpacks and checks SQLite's integrity before it places the file. If it fails, read the
-`Reason:` line ([Troubleshooting](troubleshooting.md#backups-or-recovery-fail)).
+`Reason:` line ([Troubleshooting](troubleshooting.md#backups-or-recovery-fail)). To use the result, see
+[Put a restored database on the host](#put-a-restored-database-on-the-host).
 
 ## What to keep, and where
 
@@ -220,7 +241,7 @@ bring back the data. The next two keep Google sign-ins and pasted keys working.
 
 | Item | Where it lives | What it is for |
 | --- | --- | --- |
-| Age private key (`AGE-SECRET-KEY-1…`) | Only where you saved it, never on the host | Decrypts every backup. **If it is lost, every backup is lost with it.** Whoever holds it can read them all |
+| Age private key (`AGE-SECRET-KEY-1…`) | Only where you saved it: setup writes it to no file ([where it has been](#the-private-key)) | Decrypts every backup. **If it is lost, every backup is lost with it.** Whoever holds it can read them all |
 | Backup address | `backup.env`, `BACKUP_SINK_URL` | Where backups are uploaded and downloaded |
 | Backup bearer | `secrets/backup/bearer` | The Worker's `BACKUP_BEARER_SECRET`, sent with every request |
 | Backup client ID and secret (`dashboard-backups-host`) | `secrets/backup/access-client-id`, `secrets/backup/access-client-secret` | Get the backup service and a restore past Cloudflare Access |
@@ -230,6 +251,18 @@ bring back the data. The next two keep Google sign-ins and pasted keys working.
 | Services token client ID and secret (`officer-dashboard services`) | `secrets/admin/services-access-client-id`, `secrets/admin/services-access-client-secret` | Let bots and agents past Cloudflare Access. No container reads them: these files are the only copy on the host |
 | Service token expiry dates | Zero Trust → Access controls → Service credentials → Service Tokens | An expired backup token stops every backup |
 
+### The private key
+
+| How you made it | Generated | Shown | Stored |
+| --- | --- | --- | --- |
+| `scripts/setup kit` | on the host, in the memory of setup's process | once, on the host's terminal; you paste it back there | only where you save it |
+| `age-keygen` on another computer, then `kit --age-recipient` or `--age-recipient` of `host` | on that computer | never on the host | in the file `age-keygen` writes on that computer |
+
+With plain `kit`, copies can stay in the host's swap or a terminal's history
+([Recovery kit](setup.md#recovery-kit)). If the key must never reach the host, make it on another computer.
+Decrypt backups on a recovery workstation, never on the host. Only one command takes the key to a host:
+`import` of a bundle that was exported with `--to-recipient` to this key. Use the passphrase to avoid that.
+
 To move a working install, use [export and import](upgrade-existing.md#move-to-another-machine).
 
 ## Monthly restore drill
@@ -237,9 +270,13 @@ To move a working install, use [export and import](upgrade-existing.md#move-to-a
 On an isolated recovery workstation with Python 3 and the age CLI, check out this repository and
 start at its root. Set `BACKUP_SINK_URL`, and `BACKUP_ACCESS_CLIENT_ID_FILE`,
 `BACKUP_ACCESS_CLIENT_SECRET_FILE` and `BACKUP_BEARER_SECRET_FILE` to protected files on that
-workstation, not to the container paths in `backup.env`. Get the offline age identity. Then:
+workstation, not to the container paths in `backup.env`. The values are in
+[the kit](#what-to-keep-and-where); save each as the only line of its own file. Get the offline age
+identity. Then:
 
 ```sh
+export BACKUP_SINK_URL=https://backups.<your-domain>
+export BACKUP_ACCESS_CLIENT_ID_FILE=<file> BACKUP_ACCESS_CLIENT_SECRET_FILE=<file> BACKUP_BEARER_SECRET_FILE=<file>
 scripts/restore-from-d1 --snapshot latest \
   --identity /offline/dashboard.agekey --output ./restored.db
 ```
@@ -261,6 +298,9 @@ within 48 hours, or keep it, still encrypted:
 python3 server/deploy/backup.py download --snapshot <ID> --output ./snapshot.db.gz.age
 ```
 
+Open it later with `scripts/restore-from-d1 --input ./snapshot.db.gz.age` and the same `--identity` and
+`--output`.
+
 Check representative records in an isolated dashboard without production integrations. Record the
 snapshot's ID and date, the result and the time it took. Delete the plaintext copy and unmount the
 identity.
@@ -276,3 +316,56 @@ gunzip ./membership.sql.gz
 
 Import `membership.sql` into a local D1 database, never into the live one, then delete the plaintext
 files.
+
+## Put a restored database on the host
+
+A restore leaves a decrypted `restored.db` on the recovery workstation. Whatever was saved after that
+backup is lost. Run the host's commands as root, from `server/deploy`.
+
+1. **Only if the host is lost, set up a new one.** If the old one could ever start again, rotate the
+   tunnel token at the end, as in step 8 of
+   [Move to another machine](upgrade-existing.md#move-to-another-machine). Follow [Fresh install](fresh-install.md#install-with-scriptssetup) with the same
+   `<your-hostname>`, steps A to D, with these differences:
+   - In step B, add the kit's values to both `host` commands, so that setup makes no new ones:
+     `--backup-hostname <host of the backup address> --age-recipient <the age1… recipient>
+     --secret backup-bearer=<file> --secret backup-access-client-id=<file>
+     --secret backup-access-client-secret=<file> --secret token-sealing-key=<file>`.
+   - Save the kit's services token as `secrets/admin/services-access-client-id` and
+     `secrets/admin/services-access-client-secret`, owner root, mode 0400.
+   - In step D, setup uses the Cloudflare pieces that exist and fetches the tunnel's token.
+   - Skip step E. In step F, run only `pull`. **Do not run `migrate`:** it creates an empty database.
+2. **Copy `restored.db` to the host** as `/root/restored.db`, for example with `scp`.
+3. **Only if the host still has a database,** move it aside. Turn the update timer off first
+   (`systemctl disable --now officer-dashboard-update.timer`) and wait for a running update to end. This
+   deletes nothing:
+
+   ```sh
+   (
+   set -eu
+   dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
+   $dc stop dashboard backup
+   $dc run --rm --no-deps -T --entrypoint /bin/sh dashboard -c '
+     set -eu
+     umask 077
+     old=/data/replaced-$(date -u +%Y%m%dT%H%M%SZ)
+     mkdir "$old"
+     for f in dashboard.db dashboard.db-wal dashboard.db-shm dashboard.db-journal; do
+       if test -e "/data/$f"; then mv "/data/$f" "$old/"; fi
+     done
+     echo "The old database is in $old"'
+   )
+   ```
+
+4. **Install it** with the block in step 5 of
+   [Move to another machine](upgrade-existing.md#move-to-another-machine). It checks the copy and never
+   replaces a database.
+5. **Start.** If the [update recovery](upgrade-existing.md#interrupted-update-recovery) sent you here, go back
+   to it now: it says what to record first and which image to start. Otherwise run
+   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`.
+6. **Check** as in step 7 of [Move to another machine](upgrade-existing.md#move-to-another-machine). On a new
+   host, also paste the [keys saved in the dashboard](../configuration.md#keys-saved-in-the-dashboard) again
+   and do steps [G](fresh-install.md#g-the-first-owner-and-notifications-discord-connect), for the notification
+   webhook, and [H](fresh-install.md#h-check-the-whole-install-verify). The restored owner stays.
+   Look for emails to [take over](cloudflare.md#take-over-emails-after-a-restore) in the sign-in list. Turn the update timer on
+   again if it was on, and delete the plaintext copy on the workstation. Delete the `replaced-…` folder in
+   `/data` once you no longer need it.
