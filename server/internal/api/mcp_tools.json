@@ -802,7 +802,7 @@
     {
       "name": "create_event",
       "title": "Create event",
-      "description": "Plan a new club event. Times are ISO 8601 with offset; use whoami/club_settings for the time zone. Every event needs a host team: include hostTeamIds (team ids from lookups.subteams) or it is refused with 400. A draft (the default status) emails nobody; with another status and a date that is not over, Google emails an invitation to every active officer. To publish quietly, create a draft and send orgcal_update for item event-<event id> with only sendInvites: false, which holds after publishing.",
+      "description": "Plan a new club event. Times are ISO 8601 with offset; use whoami/club_settings for the time zone. Every event needs a host team: include hostTeamIds (team ids from lookups.subteams) or it is refused with 400. A draft (the default status) or a cancelled event emails nobody; for a published or completed event whose date is not over, Google emails an invitation to every active officer. To publish quietly, create a draft and send orgcal_update for item event-<event id> with only sendInvites: false, which holds after publishing.",
       "endpoint": "eventCreate",
       "method": "POST",
       "path": "/api/events",
