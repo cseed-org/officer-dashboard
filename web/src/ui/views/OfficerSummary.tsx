@@ -5,7 +5,7 @@ import { PeopleChip } from '../components/PeopleTable';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection } from '../components/PersonDrawer';
 import { ErrorState, Loading } from '../components/states';
 
-/** An officer without a membership record, opened from Members: read-only; edits stay on Board Members. */
+/** An officer without a membership record, opened from Members: read-only; edits stay on Officers. */
 export function OfficerSummaryDrawer({ officer: o, onClose }: { officer: ResponseOf<"membersList">["officers"][number]; onClose: () => void }) {
   const [activity, setActivity] = useState<OfficerActivityResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -57,7 +57,7 @@ export function OfficerSummaryDrawer({ officer: o, onClose }: { officer: Respons
                 />
               </PersonSection>
               <p class="muted small" data-no-member-record>
-                No membership record matches this officer’s email yet. Edit officer details on Board Members.
+                No membership record matches this officer’s email yet. Edit officer details on the Officers page.
               </p>
             </>
           ),

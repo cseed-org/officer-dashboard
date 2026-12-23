@@ -255,7 +255,7 @@ test('the palette opens Settings in place', async ({ page }, info) => {
   await page.goto('/members');
   await settle(page);
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox', { name: 'Search requests, events and pages' }).fill('officer access');
+  await page.getByRole('combobox', { name: 'Search the dashboard' }).fill('officer access');
   await page.locator('[role="option"][data-href^="/settings"]').first().click();
   await expect(settingsPanel(page, 'accounts')).toBeVisible();
   await expect(page).toHaveURL(/\/members$/);

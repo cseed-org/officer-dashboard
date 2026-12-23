@@ -1440,7 +1440,7 @@ const supportColumns = (open: (id: string) => void): Column<Contact>[] => [
   { key: 'contact', label: 'Contact', width: '92px', render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
 ];
 
-/** A Club Support Contact opened from Board Members: read-only here, edited on Contacts. */
+/** A Club Support Contact opened from Officers: read-only here, edited on Contacts. */
 function SupportDrawer({ contact, onClose }: { contact: Contact | null; onClose: () => void }) {
   if (!contact) return <PersonDrawer open={false} onClose={onClose} personKey="" name="" tabs={[]} />;
   const c = contact;
@@ -1671,7 +1671,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
                   <ToolbarSearch id="officer-search" label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
                 </Toolbar>
               </div>
-              <DataTable<Officer> compact="people" caption="Board Members directory" rows={[]} groups={groups}
+              <DataTable<Officer> compact="people" caption="Officers directory" rows={[]} groups={groups}
                 columns={columns} rowKey={(o) => o.id}
                 rowData={(o) => ({ 'data-person-row': o.id, 'data-officer': o.id })}
                 onOpen={(o) => person.open(o.id)}

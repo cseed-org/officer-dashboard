@@ -82,8 +82,8 @@ type Config struct {
 	AppURL    string
 	// DevAuth enables /auth/dev, but only in binaries built with the `dev` tag.
 	DevAuth bool
-	// DevAuthKey, when set, gates /auth/dev behind ?key=<DevAuthKey> (or the dev_key cookie).
-	// Dev builds only; never logged.
+	// DevAuthKey, when set, gates /auth/dev behind ?key=<DevAuthKey>. Dev builds only;
+	// never logged.
 	DevAuthKey string
 	// AuthRateLimit and UploadRateLimit are the requests per minute one client IP may make
 	// to /auth/* and to the upload/import routes. 0 uses the defaults; negative disables.
@@ -305,7 +305,7 @@ func (c *Ctx) officer() (*store.User, error) {
 	return c.User, nil
 }
 
-// directorWriteHook lets race tests pause before the write rechecks authorization.
+// directorWriteHook lets race tests pause before a write rechecks the caller's permissions.
 var directorWriteHook = func() {}
 
 type handlerFunc func(c *Ctx) error

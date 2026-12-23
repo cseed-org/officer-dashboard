@@ -102,7 +102,7 @@ test('Officers opens and closes whole groups from one directory table', async ({
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
-  const table = page.getByRole('table', { name: 'Board Members directory' });
+  const table = page.getByRole('table', { name: 'Officers directory' });
   await expect(table).toHaveCount(1);
   const officers = table.getByRole('button', { name: /^Officers/ });
   const person = table.getByRole('button', { name: 'Jordan Lee', exact: true });

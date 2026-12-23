@@ -821,7 +821,7 @@ const minDevKeyLen = 16
 //   - listening beyond loopback without APP_URL (the default http://localhost origin would
 //     drop Secure cookies, __Host- and HSTS, and break OAuth redirects);
 //   - a dev build answering DEV_AUTH=1 on a non-loopback APP_URL or listen address without a
-//     DEV_AUTH_KEY of at least 16 characters (anyone reaching it could sign in as leadership).
+//     DEV_AUTH_KEY of at least 16 characters (anyone reaching it could sign in as an officer).
 func checkExposure(s settings, devBuild bool) error {
 	if !s.AppURLSet && !isLoopbackAddr(s.Addr) {
 		return fmt.Errorf("ADDR %q listens beyond loopback but APP_URL is not set; set APP_URL to the public origin, or ADDR=127.0.0.1:<port>", s.Addr)

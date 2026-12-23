@@ -114,7 +114,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await page.keyboard.press('Escape');
   // Only owners can manage another owner. The coordinator also gets the sign-in attention
   // list, which names Sam too, so open him from the directory.
-  await page.getByRole('table', { name: 'Board Members directory' }).getByRole('button', { name: 'Sam Rivera' }).click();
+  await page.getByRole('table', { name: 'Officers directory' }).getByRole('button', { name: 'Sam Rivera' }).click();
   await expect(openDialog(page)).toContainText('Sam Rivera');
   await expect(openDialog(page).getByRole('tab', { name: 'Manage', exact: true })).toHaveCount(0);
   await expect(openDialog(page).getByRole('button', { name: 'Deactivate officer' })).toHaveCount(0);
@@ -159,7 +159,7 @@ test('an unknown account from an invite link sees the unavailable screen', async
   await expect(page.getByRole('link', { name: 'Return to sign in' })).toHaveAttribute('href', '/login');
 });
 
-test('Board Members shows Officers, Club Support Contacts and Ex-Officers', async ({ page }) => {
+test('The Officers page shows Officers, Club Support Contacts and Ex-Officers', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const name = `Support ${Date.now()}`;
   const made = await page.request.post('/api/contacts', { data: { name, org: 'Dept. of Things', role: 'Advisor', type: 'mentor', email: 'adviser@example.org', clubSupport: true } });

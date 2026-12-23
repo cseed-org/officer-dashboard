@@ -191,7 +191,7 @@ type RequestDetail struct {
 	AllowedTransitions []string `json:"allowedTransitions"`
 	CanEdit            bool     `json:"canEdit"`
 	// MaxSettlementCents caps the actual total this viewer may record when settling; null
-	// when they cannot settle or are uncapped (leadership).
+	// when they cannot settle or are uncapped (owners).
 	MaxSettlementCents *int64 `json:"maxSettlementCents"`
 }
 
@@ -209,7 +209,7 @@ type AdminUser struct {
 	Email *string `json:"email"`
 	// The person's school and personal email, and whether the personal one is used for
 	// sign-in. AccessEmail is the result: the address their one-time code goes to. Read-only.
-	// Director-only: this DTO is served only on /api/admin/users.
+	// This DTO is served only on /api/admin/users.
 	SchoolEmail      *string `json:"schoolEmail"`
 	PersonalEmail    *string `json:"personalEmail"`
 	UsePersonalEmail bool    `json:"usePersonalEmail"`

@@ -90,8 +90,8 @@ func (c *Ctx) loginRedirect(reason string) error {
 	return nil
 }
 
-// authCallback completes the sign-in: only allowlisted users (or the bootstrap director)
-// get a session. A setup callback (state with the `setup.` prefix) only shows its code
+// authCallback completes the sign-in: only an active account, or the person a pending invite
+// names, gets a session. A setup callback (state with the `setup.` prefix) only shows its code
 // (setuprelay.go).
 func (c *Ctx) authCallback() error {
 	if p, ok := claimedRelayPage(c.R); ok {
@@ -202,7 +202,7 @@ func (c *Ctx) authCallback() error {
 		c.S.log.Error("create session failed", "error", err)
 		return c.loginRedirect("discord")
 	}
-	// Leadership of a new install sets the organization up first; anyone who hasn't finished
+	// The owner of a new install sets the organization up first; anyone who hasn't finished
 	// the current onboarding flow resumes it.
 	http.Redirect(c.W, c.R, c.S.landing(ctx, userID, next), http.StatusFound)
 	return nil
