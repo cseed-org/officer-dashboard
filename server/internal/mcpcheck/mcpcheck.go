@@ -1,5 +1,5 @@
 // Package mcpcheck checks, from outside, that a deployed dashboard's MCP endpoint is
-// reachable the way agents reach it (docs/deployment.md, "Cloudflare Tunnel + Access"):
+// reachable the way agents reach it (docs/deploy/cloudflare.md):
 // both OAuth discovery documents, the 401 challenge on /mcp, the CORS preflight, the token
 // endpoint and the consent page, and that service callers (POST /api/ingest/luma) pass
 // Access with an Access service token. It names Cloudflare interference specifically: an
@@ -200,7 +200,7 @@ func (c *checker) send(method, path string, body io.Reader, header map[string]st
 	return &response{Response: res, body: raw}, nil
 }
 
-// Kinds of Cloudflare interference, each with the fix in docs/deployment.md.
+// Kinds of Cloudflare interference, each with the fix in docs/deploy/cloudflare.md.
 type interference struct {
 	kind, what string
 }
@@ -215,7 +215,7 @@ const (
 )
 
 var hints = map[string]string{
-	kindAccess:    "add the agent paths to the Cloudflare Access Bypass application (docs/deployment.md, Cloudflare Tunnel + Access, step 4)",
+	kindAccess:    "add the agent paths to the Cloudflare Access Bypass application (docs/deploy/cloudflare.md, step 4)",
 	kindChallenge: "turn off Bot Fight Mode (Free plan: it cannot be skipped), or skip Super Bot Fight Mode and Browser Integrity Check for the agent paths (step 6)",
 	kindBlock:     "a WAF rule blocks this request: find it under Security → Events and skip it for the agent paths (step 6)",
 	kindCache:     "add the cache rule that bypasses the cache for the agent paths (step 7)",

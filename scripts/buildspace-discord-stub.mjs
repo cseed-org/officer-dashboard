@@ -2,7 +2,7 @@
  * Adapter stub for the existing Discord bot. This module opens no Discord connection.
  * Call from a weekly-check-in slash command or a dedicated-channel message handler.
  * Store DASHBOARD_URL and BUILDSPACE_INGEST_TOKEN in the bot's server environment.
- * Behind Cloudflare Access (docs/deployment.md, step 5), also set CF_ACCESS_CLIENT_ID and
+ * Behind Cloudflare Access (docs/deploy/cloudflare.md, step 5), also set CF_ACCESS_CLIENT_ID and
  * CF_ACCESS_CLIENT_SECRET (the Access service token): each request then carries them as
  * CF-Access-Client-Id / CF-Access-Client-Secret. Unset, no Access headers are sent.
  * `date` is the check-in date in the club time zone. Resolves to `{ok, week: {start, due}}`,

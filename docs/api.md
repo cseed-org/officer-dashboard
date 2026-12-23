@@ -1064,7 +1064,7 @@ Nobody can remove or delete the record their own account belongs to.
   foreign key with `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`, a linked table it can't take
   apart (no primary key, two columns that name a member, a table under it), or a trigger that does
   more than check a new row or count in a table of its own. Remove also refuses when a table has a
-  generated or hidden column. See [the release check](releases.md#before-releasing-member-removal)
+  generated or hidden column. See [the release check](releases.md#when-the-membership-databases-structure-changes)
   for the exact rules.
 - It also answers 409 while other records point at this one, for example as its duplicates, and
   names them: D1 would refuse. They have to be removed first.

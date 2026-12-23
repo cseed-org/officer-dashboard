@@ -751,7 +751,7 @@ func healthcheck(args []string, getenv func(string) string) error {
 	return nil
 }
 
-// mcpCheckCmd checks a deployed dashboard's MCP endpoint from outside (docs/deployment.md):
+// mcpCheckCmd checks a deployed dashboard's MCP endpoint from outside (docs/deploy/cloudflare.md):
 // exit 0 when every check passes, 1 when one fails, 2 for bad usage. CF_ACCESS_CLIENT_ID and
 // CF_ACCESS_CLIENT_SECRET (an Access service token) come from the environment, never a flag,
 // so the secret stays out of the process list and shell history.
