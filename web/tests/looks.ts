@@ -140,7 +140,14 @@ function readLooks(): Looks {
   return { props, styles, elements };
 }
 
-export interface Difference { element: string; property: string; before: string; after: string }
+export interface Difference {
+  element: string;
+  property: string;
+  before: string;
+  after: string;
+  /** An origin, on an element whose size differs too: a point in the box moves with it. */
+  follows?: boolean;
+}
 
 /**
  * What differs, without what only follows from it: a colour also shows in every property that takes
@@ -169,12 +176,13 @@ export function compareLooks(a: Looks, b: Looks): Difference[] {
       }
       const colour = a.props.indexOf('color');
       const [was, is] = [p[colour], q[at.get('color')!]];
+      const resized = ['width', 'height'].some((size) => p[a.props.indexOf(size)] !== q[at.get(size) ?? -1]);
       a.props.forEach((property, n) => {
         if (property.startsWith('--')) return;
         const before = p[n]!;
         const after = q[at.get(property) ?? -1] ?? '';
         if (before === after || (property !== 'color' && was !== is && before === was && after === is)) return;
-        add(path + part, { element: element + part, property, before, after });
+        add(path + part, { element: element + part, property, before, after, ...(resized && /^(transform|perspective)-origin$/.test(property) && { follows: true }) });
       });
     }
   }

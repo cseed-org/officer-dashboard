@@ -274,10 +274,7 @@ test.use({ contextOptions: { reducedMotion: 'reduce' }, colorScheme: 'light', tr
 
 /** One line for each change, with how many states and elements it is in. The whole list is in a file. */
 function summary(found: (Difference & { state: string })[], file: string) {
-  // An origin is a point in the box, so it moves with every change of size.
-  const resized = new Set(found.filter((d) => /^(width|height)$/.test(d.property)).map((d) => `${d.state} ${d.element}`));
-  const told = found.filter((d) => !(/^(transform|perspective)-origin$/.test(d.property) && resized.has(`${d.state} ${d.element}`)));
-  const changes = Map.groupBy(told, (d) => `${d.property}: ${d.before} → ${d.after}`);
+  const changes = Map.groupBy(found.filter((d) => !d.follows), (d) => `${d.property}: ${d.before} → ${d.after}`);
   const lines = [...changes].map(([change, all]) => `${all[0]!.state}  ${all[0]!.element}\n    ${change.slice(0, 300)}${all.length > 1 ? `   (and ${all.length - 1} more like it)` : ''}`);
   return [`${found.length} differences, ${changes.size} kinds. All of them: web/${file}`, ...lines.slice(0, 12), ...(lines.length > 12 ? [`… ${lines.length - 12} more kinds`] : [])].join('\n');
 }
