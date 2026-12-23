@@ -18,7 +18,7 @@ import (
 // transaction on the row as it is then:
 //
 //   - the account has a sign-in address: nothing changes. An address that is not it is
-//     recorded as a conflict, which people with Edit officers see on the Officers page;
+//     recorded as a conflict, which people with Approve sign-in changes see on the Officers page;
 //   - no sign-in address and no school email: the address becomes the school email, or,
 //     when it is the personal email on record, that is used for sign-in;
 //   - no sign-in address, and the address is the school email (one the migration could
@@ -122,7 +122,7 @@ func (s *Server) captureAccessEmail(ctx context.Context, u *store.User, email st
 		}
 		if _, _, err := q.AccessEmailHolder(ctx, email, me.DiscordID); err == nil {
 			// Someone else, or an open invite, has this address. Nothing is overwritten;
-			// people with Edit officers see it on the Officers page and settle it by hand.
+			// people with Approve sign-in changes see it on the Officers page and settle it by hand.
 			return report()
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return err
