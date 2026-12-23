@@ -9,7 +9,7 @@ import (
 	"officerdashboard/internal/orgcal"
 )
 
-// Invitations partners send to the org account (design §7.4).
+// Invitations partners send to the org account.
 
 // invite puts an invitation on the org account's own calendar, as Google does when someone
 // invites org@example.org. It returns the event id.

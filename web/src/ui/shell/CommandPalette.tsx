@@ -16,7 +16,7 @@ const GROUP_ORDER: Kind[] = ['page', 'request', 'event', 'user', 'account', 'con
 
 const pages = (accessTab: AdminTab | null): Item[] => [
   { kind: 'page', id: 'design', title: 'Design', subtitle: 'creative requests', href: '/design' },
-  { kind: 'page', id: 'officers', title: 'Board Members', subtitle: 'board, officers, directory', href: '/officers' },
+  { kind: 'page', id: 'officers', title: 'Officers', subtitle: 'board, officers, directory', href: '/officers' },
   { kind: 'page', id: 'members', title: 'Members', subtitle: 'member directory', href: '/members' },
   { kind: 'page', id: 'new-request', title: 'New purchase request', subtitle: 'finance', href: href.newRequest() },
   { kind: 'page', id: 'home', title: 'Home', subtitle: 'overview', href: href.home },
@@ -189,7 +189,7 @@ export default function CommandPalette() {
             aria-controls="cmd-list"
             aria-activedescendant={items.length ? `cmd-opt-${active}` : undefined}
             aria-autocomplete="list"
-            aria-label="Search requests, events and pages"
+            aria-label="Search the dashboard"
             placeholder="Search requests, events, people…"
             autoComplete="off"
             spellcheck={false}
@@ -233,7 +233,7 @@ export default function CommandPalette() {
               : status === 'error'
                 ? 'Search failed. Check your connection and try again.'
                 : term.length >= 2 && results.length === 0
-                  ? `No requests or events match “${term}”.`
+                  ? `No records match “${term}”.`
                   : term.length === 1
                     ? 'Keep typing to search.'
                     : ''}

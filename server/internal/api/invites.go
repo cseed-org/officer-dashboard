@@ -17,7 +17,7 @@ import (
 // inviteTTL is how long an invite link and its Discord ID match stay valid.
 const inviteTTL = 7 * 24 * time.Hour
 
-// InviteDTO is an invite as directors see it. The token is never part of it.
+// InviteDTO is an invite as someone with Invite and add officers sees it. The token is never part of it.
 type InviteDTO struct {
 	ID          string       `json:"id"`
 	Name        string       `json:"name"`
@@ -35,7 +35,7 @@ type InviteDTO struct {
 	UserID      *string      `json:"userId"`
 	// The invitee's school and personal email, and whether the personal one is used for
 	// sign-in. AccessEmail is the result: where their Cloudflare sign-in PIN will go.
-	// Read-only. Invites are director-only.
+	// Read-only.
 	SchoolEmail      *string `json:"schoolEmail"`
 	PersonalEmail    *string `json:"personalEmail"`
 	UsePersonalEmail bool    `json:"usePersonalEmail"`
@@ -386,7 +386,7 @@ func (c *Ctx) inviteUpdate() error {
 		if before.OnboardedAt != nil {
 			return conflict("They've finished setup. Edit them on the Officers page instead.")
 		}
-		// Only leadership edits leadership (and owners), as on PATCH /api/officers/:id.
+		// Only an owner edits an owner, as on PATCH /api/officers/:id.
 		if before.UserID != nil {
 			target, err := q.UserByID(ctx, *before.UserID)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {

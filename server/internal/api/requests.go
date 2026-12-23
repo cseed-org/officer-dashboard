@@ -853,8 +853,8 @@ func (c *Ctx) lifecycle(action string) error {
 	var after *store.Request
 	var decided bool
 	err = c.officerWrite(func(w *store.Queries) error {
-		// Body reads may block across a demotion or deactivation. Financial writes,
-		// including leadership-only tolerance overrides, use authority at commit.
+		// Body reads may block across a permission change or deactivation. Financial writes,
+		// including owner-only tolerance overrides, use authority at commit.
 		if action != "submit" {
 			u, err = c.canIn(w, auth.ApprovePurchases)
 			if err != nil {
@@ -919,7 +919,7 @@ func (c *Ctx) lifecycle(action string) error {
 		switch {
 		case in.To == "cancelled", in.To == "approved" && r.Status == "fulfilling":
 			// Sending a request back to approved cancels its job, a queued one too (never re-queued,
-			// so nothing is bought twice); a director can buy it by hand from there.
+			// so nothing is bought twice); a person can buy it by hand from there.
 			if err := w.MoveJobs(ctx, r.ID, []string{"queued", "claimed", "held"}, "cancelled", now); err != nil {
 				return err
 			}

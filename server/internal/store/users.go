@@ -170,10 +170,9 @@ type Session struct {
 	ExpiresAt int64
 	CreatedAt int64 // sign-in time; bounds the session's absolute lifetime
 	User      User  // without LastLoginAt
-	// Teams is what design powers follow: the user's teams as "<id>:<handles design 0|1>"
-	// joined by ",", then "|", then every team whose design switch is on. Any change to the
-	// user's memberships or to any team's switch changes it, so it is part of the permission
-	// version the API sends.
+	// Teams is two JSON arrays, one after the other: the user's team IDs, then every team's
+	// permissions as [team ID, permission] pairs. Any change to the user's memberships or to
+	// any team's permissions changes it, so it is part of the permission version the API sends.
 	Teams string
 }
 

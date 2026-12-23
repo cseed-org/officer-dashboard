@@ -50,7 +50,7 @@ func TestOwnershipTransferIsAtomicAndFormerOwnerRemainsSignedIn(t *testing.T) {
 		t.Fatal("target not owner")
 	}
 	expectStatus(t, "former owner forbidden", e.post("/api/admin/owners/user-marcus", nil, owner), 403)
-	e.mustOK(e.get("/api/me", owner)) // transfer does not end caller's unchanged leadership session
+	e.mustOK(e.get("/api/me", owner)) // transfer does not end the caller's session
 	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='owner.transferred'`); n != int64(2) {
 		t.Fatalf("audit count %v", n)
 	}

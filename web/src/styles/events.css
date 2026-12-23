@@ -1,5 +1,5 @@
 /* Events V0.3: Luma handoff kit, moved from web/design/v03.css (spec.md § Events). */
-/* The calendar grid lives in calendar.css (shared with the org Calendar page). */
+/* The calendar grid lives in calendar.css. */
 .event-copy {display:flex;align-items:start;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);}
 .event-copy > div {min-width:0;overflow-wrap:anywhere;}
 .event-copy p {margin:4px 0 0;white-space:pre-wrap;}

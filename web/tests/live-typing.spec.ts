@@ -903,11 +903,11 @@ test('in the notes, the link keys link the selected text and do not open search'
     await page.keyboard.press('Control+k');
     await expect(notes.getByRole('link', { name: 'Snacks' })).toHaveAttribute('href', 'https://example.org/menu');
     expect(asked).toEqual(['prompt']);
-    await expect(page.getByRole('combobox', { name: /^Search requests/ })).toBeHidden();
+    await expect(page.getByRole('combobox', { name: 'Search the dashboard' })).toBeHidden();
     // With nothing selected they are the page's search keys, as everywhere.
     await page.keyboard.press('End');
     await page.keyboard.press('Control+k');
-    await expect(page.getByRole('combobox', { name: /^Search requests/ })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Search the dashboard' })).toBeVisible();
   } finally {
     await page.request.delete(`/api/events/${ev.id}`);
   }

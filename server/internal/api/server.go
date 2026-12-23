@@ -31,7 +31,8 @@ import (
 
 // Config wires the server to its collaborators.
 type Config struct {
-	// Setup contains presence flags only, captured after host secret files are resolved.
+	// Setup holds presence flags, captured after host secret files are resolved, and the
+	// documentation URL.
 	Setup SetupConfig
 	// Connections lets an owner replace the Discord and Google keys in Settings; nil (tests,
 	// seed) leaves the page read-only. The clients below are the ones in effect at startup.
@@ -59,7 +60,7 @@ type Config struct {
 	// DM sends invite DMs through the Discord bot; nil when DISCORD_BOT_TOKEN is unset,
 	// and invites fall back to copy-link only.
 	DM notify.DirectMessenger
-	// Mailer sends .ics invitations; nil when SMTP is not configured.
+	// Mailer sends Launchpad invitations; nil when SMTP is not configured.
 	Mailer calendar.Mailer
 	// OrgCalendarPushOff (ORG_CALENDAR_PUSH=off) keeps the org calendar on its five-minute
 	// pull: no push channels are opened even on a public https APP_URL.
@@ -70,7 +71,8 @@ type Config struct {
 	// LiveTypingOff (LIVE_TYPING=off) turns the live typing channel off: /api/live answers 404
 	// and the editors work without presence.
 	LiveTypingOff bool
-	// Google syncs officers' Google Calendars; nil when the OAuth client is not configured.
+	// Google is the OAuth client for the club calendar and Google Drive; nil when it is not
+	// configured.
 	Google *calendar.Google
 	// Notion drafts each event's Notion page. TODO(notion): only the stub exists so far.
 	Notion notion.NotionSync
@@ -81,8 +83,8 @@ type Config struct {
 	AppURL    string
 	// DevAuth enables /auth/dev, but only in binaries built with the `dev` tag.
 	DevAuth bool
-	// DevAuthKey, when set, gates /auth/dev behind ?key=<DevAuthKey> (or the dev_key cookie).
-	// Dev builds only; never logged.
+	// DevAuthKey, when set, gates /auth/dev behind ?key=<DevAuthKey>. Dev builds only;
+	// never logged.
 	DevAuthKey string
 	// AuthRateLimit and UploadRateLimit are the requests per minute one client IP may make
 	// to /auth/* and to the upload/import routes. 0 uses the defaults; negative disables.
@@ -304,7 +306,7 @@ func (c *Ctx) officer() (*store.User, error) {
 	return c.User, nil
 }
 
-// directorWriteHook lets race tests pause before the write rechecks authorization.
+// directorWriteHook lets race tests pause before a write rechecks the caller's permissions.
 var directorWriteHook = func() {}
 
 type handlerFunc func(c *Ctx) error

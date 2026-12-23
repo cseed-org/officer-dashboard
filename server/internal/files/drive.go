@@ -157,7 +157,7 @@ type netError struct{ err error }
 func (e netError) Error() string { return "Drive request failed: " + e.err.Error() }
 func (e netError) Unwrap() error { return e.err }
 
-// Drive stores receipts in a Google shared drive using a service account.
+// Drive stores files in Google Drive, as the connected Google account or a service account.
 type Drive struct {
 	tokens TokenSource
 	rootID string
@@ -889,7 +889,7 @@ type UpsertInput struct {
 	AllowedMIME []string
 }
 
-// ErrTooLarge is returned by Upsert and UploadStream when the body is over the caller's limit.
+// ErrTooLarge is returned by Upsert when the body is over the caller's limit.
 var ErrTooLarge = errors.New("file is larger than allowed")
 
 // Upsert writes Name under Folder: it replaces the content (and merges AppProperties) of an

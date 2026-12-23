@@ -241,7 +241,7 @@ test('what needs attention shows on the nav item, the header, each section and a
   await mockAdvanced(page, 'owner', {
     overrides: {
       '/api/setup/status': {
-        integrations: INTEGRATIONS.map((i) => (i.key === 'drive' ? { ...i, state: 'error', detail: 'Google Drive access expired or was revoked. Reconnect below.' } : i)),
+        integrations: INTEGRATIONS.map((i) => (i.key === 'drive' ? { ...i, state: 'error', detail: 'Google Drive access expired or was revoked. Reconnect it in Settings > Google accounts.' } : i)),
         steps: STEPS.map((s) =>
           s.key === 'backups' ? { ...s, state: 'todo', detail: 'No backup has succeeded yet.' } : s.key === 'access-sync' ? { ...s, state: 'todo', detail: 'Paused after repeated failures.' } : s),
       },

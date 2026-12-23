@@ -55,7 +55,7 @@ func scanRequest(s interface{ Scan(...any) error }) (*Request, error) {
 type RequestFilter struct {
 	RequesterID string // "" = everyone
 	// DraftsOf, when set, hides drafts except this user's own: drafts are private to their
-	// requester and directors (directors leave it empty).
+	// requester and people with Approve purchases (for them it stays empty).
 	DraftsOf string
 	EventID  string
 	Q        string // case-insensitive substring of title, vendor or number
@@ -400,7 +400,7 @@ func (q *Queries) InsertJob(ctx context.Context, j Job) error {
 
 // JobsByStatus lists jobs in a status, oldest first, without those for excludeRequester's own requests.
 func (q *Queries) JobsByStatus(ctx context.Context, status, excludeRequester string) ([]Job, error) {
-	// A queued job is only claimable while its request is approved (a director may have moved
+	// A queued job is only claimable while its request is approved (a person may have moved
 	// it to "buying" by hand), so the agent's queue leaves the rest out.
 	where := ` WHERE status = ? AND request_id IN (SELECT id FROM purchase_requests WHERE requester_id <> ?)`
 	if status == "queued" {

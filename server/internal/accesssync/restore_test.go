@@ -13,7 +13,7 @@ import (
 	"officerdashboard/internal/store/storetest"
 )
 
-// Plan §7, worked through: a backup is restored under a live group. The restored database
+// A backup is restored under a live group. The restored database
 // still lists priya (turned off since, and out of the group) and doesn't know marcus (added
 // since). Nobody is re-granted and nobody is removed on the database's word alone.
 func TestRestoredOlderDatabaseNeitherRemovesNorRegrants(t *testing.T) {

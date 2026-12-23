@@ -1,6 +1,7 @@
-// Package store owns every SQL statement. The rest of the program talks to it through
-// typed methods so another SQL engine could replace SQLite later; nothing here is built
-// for that today.
+// Package store holds the dashboard's SQL behind typed methods, and the migrations. A few
+// other places write SQL on this database: internal/lumasync (its own luma_* tables),
+// internal/seed (the sample data), the development sign-in in internal/api, and small checks
+// in cmd/dashboard and cmd/dashboard-backup. internal/archtest holds the rest to this.
 package store
 
 import (
@@ -228,8 +229,8 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, `PRAGMA foreign_keys=ON`); err != nil {
 		return err
 	}
-	// 0003 rebuilds a table with foreign_keys=OFF, which SQLite ignores inside a transaction;
-	// verify nothing was left dangling.
+	// Checked on every start, also when no migration ran: it finds a row that refers to a
+	// missing one, whatever left it.
 	if err := foreignKeyCheck(ctx, db); err != nil {
 		return fmt.Errorf("after migrations: %w", err)
 	}

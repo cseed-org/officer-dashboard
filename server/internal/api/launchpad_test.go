@@ -161,7 +161,7 @@ func TestLaunchpadInvitesEmailLinksAndAccounts(t *testing.T) {
 	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/accounts/"+accID, nil, director))
 	expectStatus(t, "officer cannot revoke mentor accounts", e.do("DELETE", "/api/buildspace-launchpad/accounts/lp-account-maya", nil, officer), 403)
 
-	// Mentor invites default to the contact's email; directors only.
+	// Mentor invites default to the contact's email and need Manage Launchpad.
 	expectStatus(t, "officer mentor invite", e.post("/api/buildspace-launchpad/mentors/bs-mentor-jordan/invite", map[string]any{}, officer), 403)
 	mi := e.mustOK(e.post("/api/buildspace-launchpad/mentors/bs-mentor-jordan/invite", map[string]any{"method": "both"}, director))
 	if mi.str("account", "email") != "jordan.ellis@example.org" || mi.str("account", "kind") != "mentor" || mi.str("link", "url") == "" {

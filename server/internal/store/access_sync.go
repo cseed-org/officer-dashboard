@@ -7,15 +7,15 @@ import (
 	"strings"
 )
 
-// The Cloudflare Access sync's tables (migrations 0039 and 0040). The rules live in
-// internal/accesssync; these are only its reads and writes.
+// The Cloudflare Access sync's tables. The rules live in internal/accesssync; these are only
+// its reads and writes.
 
 // AccessPerson is an account with an access email.
 type AccessPerson struct {
 	UserID, Name, Email string
 	Active, IsOwner     bool
-	// FromExpiredInvite: the account was added over an expired invite and kept the email a
-	// director had typed on that invite (user.created recorded accessEmailFrom).
+	// FromExpiredInvite: the account was added over an expired invite and kept the email
+	// typed on that invite (user.created recorded accessEmailFrom).
 	FromExpiredInvite bool
 }
 

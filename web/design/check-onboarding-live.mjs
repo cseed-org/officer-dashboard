@@ -2,7 +2,7 @@
 //   intro       the full-screen welcome intro (Escape skips it, as any key or press starts it)
 //   stage 1-5   the intake: basics (with the required-field errors), about you, your role,
 //               calendar (with Finish later failing offline) and widgets
-//   correction  the invitee's subteam comes from the invite; the director fixes it from
+//   correction  the invitee's subteam comes from the invite; a coordinator fixes it from
 //               Officers → Invites → Edit details and the basics stage shows the fix
 //   tour        Go to dashboard lands on Home with the dashboard tour; Skip tour ends it
 // plus the shared-browser sign-in (someone else's invite link) and the unavailable-invite screen.
@@ -40,7 +40,7 @@ const subteamHint=p=>p.locator('.field-hint',{hasText:'come from your invitation
 try{
 for(const theme of ['light','dark'])for(const width of [1440,390]){
  const tag=`${width}-${theme}`;
- // The director (tour marked seen, so it doesn't cover Officers) invites someone to Events.
+ // The coordinator (tour marked seen, so it doesn't cover Officers) invites someone to Events.
  const dc=await context(theme,width);const dir=await dc.newPage();const dirErrors=watch(dir);
  await signIn(dir,{as:'director'},`${tag} director`);
  assert(new URL(dir.url()).pathname==='/',`${tag}: director lands on Home`);
@@ -64,7 +64,7 @@ for(const theme of ['light','dark'])for(const width of [1440,390]){
  assert((await subteamHint(p)).includes('(Events)'),`${tag}: basics shows the invite's subteam`);
  await shot('stage-1-basics');
 
- // Correction loop: the director fixes the subteam; the invitee's basics show the fix.
+ // Correction loop: the coordinator fixes the subteam; the invitee's basics show the fix.
  await dir.goto('/officers?tab=invites');await settle(dir);
  await dir.locator(`[data-invite="${id}"] [data-invite-edit]`).click();
  await dir.locator('#inv-edit-team').selectOption({label:'Build'});
@@ -102,7 +102,7 @@ for(const theme of ['light','dark'])for(const width of [1440,390]){
  assert(profile.birthday==='11-03'&&profile.pronouns==='they/them'&&profile.subteam?.name==='Build',`${tag}: profile saved with the corrected subteam`);
  await p.goto('/onboarding');await p.waitForURL(u=>new URL(u).pathname==='/');assert(true,`${tag}: setup done for good, /onboarding goes Home`);
 
- // Shared browser: the director's browser opens someone else's invite link.
+ // Shared browser: the coordinator's browser opens someone else's invite link.
  await dir.goto('/login?invite=someone-elses-token');await dir.locator('[data-invite-signed-in]').waitFor();
  assert(await dir.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),`${tag} shared login: no horizontal overflow`);
  await dir.screenshot({path:`${out}/login-signed-in-as-someone-else-${tag}.png`});

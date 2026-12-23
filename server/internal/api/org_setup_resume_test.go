@@ -47,7 +47,7 @@ func TestOrgSetupResumesAtTheFurthestStep(t *testing.T) {
 	}
 	returns("organization")
 
-	// Only leadership reads or moves the place.
+	// Without Manage connections nobody reads or moves the place.
 	director := e.addUser("u-director", "100000000000000002", "director")
 	officer := e.addUser("u-officer", "100000000000000003", auth.RoleOfficer)
 	for name, who := range map[string]actor{"director": director, "officer": officer} {

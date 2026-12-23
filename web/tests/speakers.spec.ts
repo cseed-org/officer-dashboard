@@ -388,7 +388,7 @@ test('contacts: Has spoken for CSEED before is saved both ways', async ({ page }
   await page.request.delete(`/api/contacts/${contact.id}`);
 });
 
-test('contacts: marking a contact as club support tags it, filters it and lists it under Board Members', async ({ page }) => {
+test('contacts: marking a contact as club support tags it, filters it and lists it under Officers', async ({ page }) => {
   const name = `Support ${Date.now().toString(36)}`;
   await devLogin(page, 'officer');
   await page.goto('/contacts');
@@ -413,7 +413,7 @@ test('contacts: marking a contact as club support tags it, filters it and lists 
     await page.goto('/officers');
     await settle(page);
     await expect(page.locator('[data-section="club-support"]')).toContainText(name);
-    // Un-tagging removes it from Board Members.
+    // Un-tagging removes it from Officers.
     await page.goto(`/contacts?id=${id}`);
     d = openDialog(page);
     await editContact(page);

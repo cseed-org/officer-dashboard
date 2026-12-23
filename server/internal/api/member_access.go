@@ -350,7 +350,7 @@ var (
 	accessRemoved = MemberAccessDTO{"removed", "Cloudflare: removed."}
 	accessQueued  = MemberAccessDTO{"queued", "Cloudflare: queued. The Access sync removes them on its next run."}
 	accessPaused  = MemberAccessDTO{"queued", "Cloudflare: queued. The Access sync is paused, so they are removed once it is resumed."}
-	accessHeld    = MemberAccessDTO{"held", "Cloudflare: held for approval on the Officers page."}
+	accessHeld    = MemberAccessDTO{"held", "Cloudflare: held for approval in " + accesssync.Where + "."}
 	accessInvited = MemberAccessDTO{"by_hand", "Cloudflare: a pending officer invite still lets them in. Revoke it on the Officers page."}
 	accessNoSync  = MemberAccessDTO{"by_hand", "Cloudflare: the Access sync isn't set up on this server, so remove their email in Cloudflare by hand."}
 	accessForeign = MemberAccessDTO{"by_hand", "Cloudflare: their email wasn't added by the dashboard, so remove it in Cloudflare by hand."}

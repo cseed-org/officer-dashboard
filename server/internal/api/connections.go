@@ -67,7 +67,7 @@ var connDefs = []connDef{
 		Note:     "Backup and update notifications are sent from the host and keep using the host's webhook file. To set it when there is none, run scripts/setup discord connect on the host. To replace it, run scripts/setup host --yes --rotate discord-webhook-url --rotate backup-discord-webhook-url --secret discord-webhook-url=FILE --secret backup-discord-webhook-url=FILE.",
 		TestNote: "The test asks Discord whether the webhook exists. Nothing is posted.",
 		Fields:   []connField{{Name: "url", Key: managed.DiscordWebhookURL, Label: "Webhook URL", Secret: true}}},
-	{Name: connGoogleOAuth, Label: "Google OAuth client", Purpose: "Lets officers connect Google Calendar, and owners connect the organization calendar and Google Drive.",
+	{Name: connGoogleOAuth, Label: "Google OAuth client", Purpose: "Connects the club calendar and Google Drive.",
 		Note:     "Google accounts that are already connected stay connected when the client secret is replaced. A different client ID requires each connected account to reconnect; the dashboard asks before saving one.",
 		TestNote: "Only the format is checked. Google verifies these values when an account connects: reconnect a Google account to confirm them.",
 		Fields: []connField{
@@ -157,7 +157,7 @@ func (s *Server) connection(ctx context.Context, q *store.Queries, d connDef) (c
 		out.State = "incomplete"
 	}
 	if d.Name == connGoogleOAuth && s.sealingMismatch.Load() {
-		out.Note += " The token sealing key does not match the stored Google tokens, so the client can't be changed. Setup says how to fix it."
+		out.Note += " The token sealing key does not match the stored Google tokens, so the client can't be changed. Token sealing key in Settings > Connections says how to fix it."
 	}
 	if d.Name == connGoogleOAuth && len(s.cfg.SealingKey) == 0 {
 		out.Note += " Without a token sealing key, the client can only be changed on the host. Run `scripts/setup host --yes` there and recreate the dashboard container."

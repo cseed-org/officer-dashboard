@@ -19,13 +19,13 @@ type ClubSettings struct {
 	ClubTimezone string `json:"clubTimezone"`
 	Location     string `json:"location"`
 	// OrgName is the organization's own name, shown where the dashboard names it. Empty
-	// until leadership sets it during organization setup.
+	// until it is set during organization setup.
 	OrgName string `json:"orgName"`
 	// The icons of the three links, in a table of their own (club_pictures.go).
 	LinkIcons
 }
 
-// Private workspace links are configured in club_settings by leadership, never in source.
+// Private workspace links are configured in club_settings (Organization settings), never in source.
 // Blank Notion/Drive settings stay empty; only the public website has a default.
 func (s ClubSettings) WithDefaultLinks() ClubSettings {
 	if s.WebsiteURL == "" {
@@ -53,7 +53,7 @@ func (q *Queries) SaveClubSettings(ctx context.Context, s ClubSettings) error {
 	return q.Exec(ctx, `UPDATE club_settings SET club_timezone=?,location=?,website_url=?,notion_url=?,drive_url=?,org_name=? WHERE id=1`, s.ClubTimezone, s.Location, s.WebsiteURL, s.NotionURL, s.DriveURL, s.OrgName)
 }
 
-// OrgSetupCompletedAt is when leadership finished organization setup (ms), or nil while a
+// OrgSetupCompletedAt is when organization setup was finished (ms), or nil while a
 // new install still needs it.
 func (q *Queries) OrgSetupCompletedAt(ctx context.Context) (*int64, error) {
 	var at *int64

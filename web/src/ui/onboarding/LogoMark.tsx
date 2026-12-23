@@ -6,8 +6,8 @@ import type { Target } from './introPlan';
 /**
  * The app shell's logo: the same `cseed-wordmark` images and `.wordmark-logo` classes as
  * `AppLayout.astro` (ink on light, white on dark, swapped by the theme rules in
- * components.css). `ShellLogo` is the onboarding page's copy of it, and the intro's snake lands
- * on it (`data-onb-logo`). The intro overlay renders the same markup via `LogoImages`.
+ * components.css). `ShellLogo` is the onboarding page's copy of it, and the intro's word glides
+ * onto it (`data-onb-logo`). The intro overlay renders the same markup via `LogoImages`.
  *
  * Where it goes is measured, not hard-coded (V0.10, QA Q-1): the ghost is an invisible copy of
  * the shell's top bar and sidebar header with the same classes, laid out by the same CSS (the

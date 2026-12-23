@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { devLogin, devSession, settle } from './helpers';
 
-// Motion checks cover returning users; tutorial behavior is exercised in home-grid.spec.
+// Motion checks cover returning users; the tour is tested in tour.spec.
 test.beforeEach(async ({ page }) => {
   await devSession(page, 'coordinator');
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });

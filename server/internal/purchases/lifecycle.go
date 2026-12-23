@@ -19,7 +19,7 @@ const (
 //	reimbursement:  approved → reimbursed → closed
 //
 // draft, submitted and approved can be cancelled. denied, closed, cancelled are final.
-// Who may perform each move (requester, director, agent) is enforced by the API layer.
+// Who may perform each move (requester, Approve purchases, agent) is enforced by the API layer.
 var common = map[string][]string{
 	"draft":     {"submitted", "cancelled"},
 	"submitted": {"approved", "denied", "cancelled"},
@@ -55,8 +55,8 @@ func CanTransition(typ, from, to string) bool {
 	return false
 }
 
-// Tolerance is how far an automated (agent) settlement may exceed the approved estimate
-// before it is held for director review. The director's own transition path is trusted.
+// Tolerance is how far a settlement may exceed the approved estimate. An agent's above it is
+// held for review; a person's is refused, unless they are an owner.
 type Tolerance struct {
 	Percent float64 // e.g. 10 for 10%
 	Cents   int64   // flat allowance

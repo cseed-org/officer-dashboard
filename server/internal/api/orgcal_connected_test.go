@@ -14,7 +14,7 @@ import (
 )
 
 // GET /api/orgcal/calendars tells every officer whether Google sync is live, without the
-// leadership-only account email or error text (#98 follow-up review N-1).
+// account email or error text, which need Manage connections (#98 follow-up review N-1).
 func orgCalendarFlags(t *testing.T, e *testEnv) (connected, problem any, r reply) {
 	t.Helper()
 	r = e.mustOK(e.get("/api/orgcal/calendars", e.officer()))

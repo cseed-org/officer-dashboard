@@ -1,6 +1,6 @@
 /**
  * Organization calendar (V0.15): the pure parts of the /calendar page. API items become the
- * shared calendar's entries, the create/edit drawer's recurrence round-trips through RRULE
+ * shared calendar's entries, the create/edit form's recurrence round-trips through RRULE
  * text, and the left rail's toggles persist in localStorage. Unit-tested in tests/unit.spec.ts.
  *
  * Times: timed meetings are ISO instants shown on the selected wall clock (lib/calendar.ts).
@@ -254,7 +254,7 @@ export const REPEAT_LABEL: Record<Repeat, string> = {
   custom: 'Custom (kept as is)',
 };
 
-/** "RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=…" → the drawer's choice and its until date (selected time zone). */
+/** "RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=…" → the form's choice and its until date (selected time zone). */
 export function parseRepeat(rule: string | null | undefined, start?: string | null): { repeat: Repeat; until: string } {
   if (!rule) return { repeat: 'none', until: '' };
   const parts = Object.fromEntries(
@@ -307,7 +307,7 @@ function untilDate(v: string): string {
   return pacificParts(new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!))).date;
 }
 
-/** The drawer's choice → RRULE text (null for no repeat). Until is the last day, inclusive. */
+/** The form's choice → RRULE text (null for no repeat). Until is the last day, inclusive. */
 export function buildRepeat(repeat: Repeat, until: string, previous?: string | null, allDay = false): string | null {
   if (repeat === 'none') return null;
   if (repeat === 'custom') return previous ?? null;

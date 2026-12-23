@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// Regressions from persona (BDD) runs: how officers, directors, hosts and tokens hand work to each other.
+// Regressions from persona (BDD) runs: how officers, approvers, hosts and tokens hand work to each other.
 
-// A director moves an invitee to another subteam mid-setup; the invitee's next setup save keeps it.
+// Someone with Edit officers moves an invitee to another subteam mid-setup; the invitee's next setup save keeps it.
 func TestInviteeSubteamMoveSurvivesSetupSave(t *testing.T) {
 	e, alex, _ := newInvitee(t, nil)
 	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
@@ -34,7 +34,7 @@ func TestAdminCreateReplacesExpiredInvite(t *testing.T) {
 	}
 }
 
-// Only the host or a director+ hands an event to another host, so the "host may rule out
+// Only the host or Organization settings hands an event to another host, so the "host may rule out
 // design" rule can't be bypassed by an officer naming themselves host.
 func TestOnlyHostOrDirectorChangesTheHost(t *testing.T) {
 	e := newEnv(t)
@@ -64,7 +64,7 @@ func TestDesignDraftUsesClubZone(t *testing.T) {
 	}
 }
 
-// A settlement amount past what the ledger can safely sum is refused, even for leadership.
+// A settlement amount past what the ledger can safely sum is refused, even for an owner.
 func TestSettlementAmountIsBounded(t *testing.T) {
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
@@ -84,7 +84,7 @@ func TestBuyingRequestGoesBackToApproved(t *testing.T) {
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
 	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
 	jobID := findJob(e.get("/api/agent/jobs", bearer(token)), id)
-	// A director marks it as buying by hand: the agent no longer sees a job it can't claim.
+	// Someone marks it as buying by hand: the agent no longer sees a job it can't claim.
 	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilling"}, e.director()))
 	if findJob(e.get("/api/agent/jobs", bearer(token)), id) != "" {
 		t.Fatal("queued job listed while the request is being bought")

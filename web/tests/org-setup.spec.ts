@@ -576,7 +576,7 @@ test('organization setup: on a new install, a changed time zone alone is an unsa
   }
 });
 
-test('officers and directors are not sent to organization setup and cannot manage teams', async ({ page }) => {
+test('officers and coordinators are not sent to organization setup and cannot manage teams', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/org-setup');
   await expect(page).toHaveURL(/\/$/);

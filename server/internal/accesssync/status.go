@@ -8,7 +8,7 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// Per-person states, shown to directors as a chip on the Officers page.
+// Per-person states, shown to people with Edit officers as a chip on the Officers page.
 const (
 	PersonSyncOff       = "sync_off"           // the sync isn't configured on this server
 	PersonNoEmail       = "no_email"           // Cloudflare is managed by hand for this person

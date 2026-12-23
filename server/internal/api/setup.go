@@ -17,7 +17,8 @@ import (
 // setupStep is one step of installing with scripts/setup, as far as the dashboard can tell
 // by itself: from its settings, its database and the backup service's note in the data
 // volume. It never calls Cloudflare or Discord and never names a credential or a path.
-// State is done, todo or unknown; Command is what to run on the host for it.
+// State is done, todo, unknown or off (the Access sync when it is not configured); Command is
+// what to run on the host for it, or the Settings panel to open.
 type setupStep struct {
 	Key     string `json:"key"`
 	Label   string `json:"label"`
@@ -79,7 +80,7 @@ func (c *Ctx) setupStatus() error {
 		if drive["rootReachable"] == true && drive["canWrite"] == true {
 			state, detail = "connected", fmt.Sprintf("%s ; %s", driveEmail, drive["rootName"])
 		} else if drive["rootFolderId"] != "" {
-			state, detail = "error", "Root folder is unreachable or cannot accept files. Check Drive access below."
+			state, detail = "error", "Root folder is unreachable or cannot accept files. Check Drive access in Settings > Google accounts."
 		}
 	} else if drive["storage"] == "drive" {
 		// No connected account, but the server's service account stores files in Drive.
@@ -87,11 +88,11 @@ func (c *Ctx) setupStatus() error {
 			rootName, _ := drive["rootName"].(string)
 			state, detail = "configured", "Stored with the server's service account ; "+rootName
 		} else {
-			state, detail = "error", "The service account's root folder is unreachable or cannot accept files. Check Drive access below."
+			state, detail = "error", "The service account's root folder is unreachable or cannot accept files. Check Drive access in Settings > Google accounts."
 		}
 	}
 	if drive["needsReconnect"] == true {
-		state, detail = "error", "Google Drive access expired or was revoked. Reconnect below."
+		state, detail = "error", "Google Drive access expired or was revoked. Reconnect it in Settings > Google accounts."
 	}
 	if drive["configured"] != true && drive["connected"] == true {
 		state, detail = "error", "The Google OAuth client is missing. Add it in Settings > Connections to use this account."
@@ -119,7 +120,7 @@ func (c *Ctx) setupStatus() error {
 		state, detail = "connected", "Connected as "+accountEmail
 	}
 	if reconnect || last != "" {
-		state, detail = "error", "Calendar sync needs attention. Check it below."
+		state, detail = "error", "Calendar sync needs attention. Check it in Settings > Google accounts."
 	}
 	if s.google() == nil {
 		if email != nil || reconnect || last != "" {

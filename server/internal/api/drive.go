@@ -249,7 +249,7 @@ func (s *Server) driveRevoked(ctx context.Context, subject string, connectedAt i
 	}
 	if changed {
 		s.log.Warn("Google refused the Drive refresh token; Drive is disconnected until someone with Manage connections reconnects it")
-		s.cfg.Alerts.Alert(ctx, "drive-revoked", "Google Drive access was revoked or expired. Uploads are paused until someone with Manage connections reconnects it in Setup.")
+		s.cfg.Alerts.Alert(ctx, "drive-revoked", "Google Drive access was revoked or expired. Uploads are paused until someone with Manage connections reconnects it in Settings > Google accounts.")
 	}
 }
 

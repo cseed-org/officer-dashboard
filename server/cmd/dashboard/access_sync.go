@@ -31,14 +31,16 @@ func accessSyncSettings(getenv func(string) string) (accesssync.Config, bool, er
 	return cfg, true, nil
 }
 
-// accessSyncCmd is `dashboard access-sync plan|check`. plan reads the database and the group
-// (GET requests only, enforced by a read-only client) and prints what a pass would do. check
-// verifies the token, reads the group, and asks Cloudflare to revoke a reserved address that
-// can't exist, to learn whether the token may end sessions. Neither prints the token.
+// accessSyncCmd is `dashboard access-sync plan|check|status`. plan reads the database and the
+// group (GET requests only, enforced by a read-only client) and prints what a pass would do;
+// it opens the database as serve does, so it applies pending migrations. check verifies the
+// token, reads the group, and asks Cloudflare to revoke a reserved address that can't exist,
+// to learn whether the token may end sessions; it never opens the database. status is
+// accessSyncStatusCmd. None of them prints the token.
 func accessSyncCmd(args []string, getenv func(string) string, stdout, stderr io.Writer, baseURL string) int {
 	usage := func() {
 		fmt.Fprintln(stderr, "usage: dashboard access-sync plan|check|status")
-		fmt.Fprintln(stderr, "  plan   print what the sync would add, remove and hold (GET requests only; changes nothing)")
+		fmt.Fprintln(stderr, "  plan   print what the sync would add, remove and hold (GET requests only, so Cloudflare is unchanged; applies pending database migrations)")
 		fmt.Fprintln(stderr, "  check  verify the token, read the group, and test whether the token may revoke sessions")
 		fmt.Fprintln(stderr, "  status print the sync's saved state as one JSON line (reads the database only; no Cloudflare call)")
 	}
@@ -100,7 +102,7 @@ func printPlan(w io.Writer, p *accesssync.Plan, paused bool) {
 		fmt.Fprintln(w, "the sync is PAUSED: it makes no Cloudflare call until someone with Approve sign-in changes resumes it")
 	}
 	if p.Preview {
-		fmt.Fprintln(w, "not started yet: the first pass is a preview someone with Approve sign-in changes starts on the Officers page")
+		fmt.Fprintln(w, "not started yet: the first pass is a preview someone with Approve sign-in changes starts in "+accesssync.Where)
 	}
 	list := func(title string, items []accesssync.Item) {
 		fmt.Fprintf(w, "%s (%d):\n", title, len(items))
@@ -202,7 +204,7 @@ func accessSyncCheck(ctx context.Context, c *accesssync.Client, w io.Writer) int
 // accessSyncStatusCmd is `dashboard access-sync status`: the sync's state as one JSON line
 // ({"state":…,"detail":…}), for `setup verify`. It opens the database read-only (no
 // writer, no migration), makes no call to Cloudflare, and never prints the token. The token's
-// expiry is known only to the running server, which shows it on the Officers page.
+// expiry is known only to the running server, which shows it in Settings → Sign-in list.
 func accessSyncStatusCmd(getenv func(string) string, stdout, stderr io.Writer) int {
 	cfg, on, err := accessSyncSettings(getenv)
 	if err != nil {

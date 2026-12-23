@@ -1,7 +1,6 @@
-// Package cfprovision reads (and, in a later version, fills in) the Cloudflare side of
-// a dashboard install. This version has only the discovery half: Discover reads an
-// account through a cfapi.Reader, which cannot write, and reports what it found as a
-// plan.Observed for plan.Diff.
+// Package cfprovision reads and fills in the Cloudflare side of a dashboard install.
+// Discover reads an account through a cfapi.Reader, which cannot write, and reports what it
+// found as a plan.Observed for plan.Diff. Engine creates what the plan says is missing.
 //
 // Endpoint shapes come from the Cloudflare API reference
 // (https://developers.cloudflare.com/api/); each request below names its page.
@@ -33,9 +32,10 @@ func (e *AmbiguousError) Error() string {
 	return fmt.Sprintf("%s %q matches more than one resource (%s); rename or delete the extra one, or use --name-prefix", e.Resource, e.Name, strings.Join(e.IDs, ", "))
 }
 
-// Discover reads everything Desired describes. A missing resource, or one the token
-// cannot read, is recorded in Observed; an ambiguous match, a server error or a
-// transport failure is returned as an error.
+// Discover reads everything Desired describes. A missing resource, or one that cannot be
+// read (no permission, or a server error that outlasts the retries), is recorded in
+// Observed; an ambiguous match, an invalid token or a transport failure is returned as an
+// error.
 func Discover(ctx context.Context, api cfapi.Reader, d plan.Desired) (plan.Observed, error) {
 	x := &discovery{api: api, d: d}
 	o := plan.Observed{

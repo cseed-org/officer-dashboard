@@ -30,7 +30,7 @@ const (
 	StateMissing  = "missing" // the dashboard added it and someone removed it by hand
 )
 
-// Limits and thresholds (plan §5 and §7, Q-6).
+// Limits and thresholds.
 const (
 	MaxRules       = 900 // Cloudflare allows 1,000 rules per group; refuse to go past 900
 	HoldRemovals   = 3   // more removals than this in one pass are held

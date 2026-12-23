@@ -1,5 +1,5 @@
 /**
- * PersonDrawer (V0.10): the one panel every people list opens: Board Members, Members and
+ * PersonDrawer (V0.10): the one panel every people list opens: Officers, Members and
  * External Contacts at the side, Buildspace as the record pop-up (`popup`). It sits on Drawer (native modal <dialog>: focus
  * trapped, Esc and the backdrop close it, focus returns to the opener) and adds the profile
  * hero: a band in the person's colour, a large avatar, name, chips, quick actions and up to

@@ -8,7 +8,7 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// Every permission a director or leadership can change applies on the very next request of
+// Every permission change applies on the very next request of
 // an already signed-in person, and the X-Perm-Version header tells their open tab.
 
 func permOf(t *testing.T, r reply) string {

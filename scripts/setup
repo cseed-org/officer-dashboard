@@ -13,8 +13,8 @@
   scripts/setup import FILE [--dry-run] [--image IMAGE] [--identity FILE] [--old-host-stopped HOSTNAME]
   scripts/setup verify
 
-`host`, `preview`, `apply`, `discord`, `export` and `import` run `dashboard setup` from the
-pinned image (export and import move an install to another machine); for
+`host`, `preview`, `apply`, `discord`, `export`, `import`, `kit` and `verify` run `dashboard setup`
+from the pinned image (export and import move an install to another machine); for
 the first three, flags this launcher does not know are passed on to it (listed in `scripts/setup host -h`,
 `scripts/setup apply -h` and docs/deploy/setup.md, "Host files"). The order is host
 --yes, preview, apply, discord, then (with the stack up) discord connect and verify; this
@@ -933,7 +933,7 @@ def parser():
                        epilog='Passed on to `dashboard setup host`: --app-url URL, --backup-hostname HOST, '
                               '--discord-client-id ID, --owner-discord-id ID, --owner-name NAME, '
                               '--age-recipient age1..., --rotate NAME. Secret names for --secret: '
-                              'discord-client-secret, discord-webhook-url, discord-bot-token, backup-discord-webhook-url, tunnel-token, '
+                              'tunnel-token, discord-client-secret, discord-webhook-url, token-sealing-key, discord-bot-token, backup-discord-webhook-url, '
                               'backup-bearer, backup-access-client-id, backup-access-client-secret.')
     mode = h.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='print the plan; read-only mount')

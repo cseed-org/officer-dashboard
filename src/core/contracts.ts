@@ -1,7 +1,7 @@
 /**
  * API contract between the UI and the backend. Every request body, query string and
  * response the UI calls is a zod schema here, with its TS type inferred next to it.
- * Endpoints, methods and roles are listed in docs/api.md and in ENDPOINTS below.
+ * Endpoints, methods and permissions are listed in docs/api.md and in ENDPOINTS below.
  *
  * Conventions
  * - JSON over HTTPS; multipart/form-data only for file uploads (CSV import, attachments).
@@ -103,9 +103,13 @@ export const ApiError = z.object({
       'storage_quota',
       'not_configured',
       'too_large',
-      /** 403 while an invited officer hasn't finished setup; only /api/me* is open. */
+      /**
+       * 403 while an invited or added officer hasn't finished setup. Open to them: /api/me*,
+       * /api/health, GET and HEAD of the club settings and welcome pictures, and
+       * /api/portal*, which checks the portal session, never the officer's.
+       */
       'onboarding_required',
-      /** 409 on adding people (invites, add officer) until leadership finishes organization setup. */
+      /** 409 on adding people (invites, add officer) until organization setup is finished. */
       'org_setup_required',
       /** 409 on POST /api/org-setup/complete; details.missing lists 'orgName', 'teams' and/or 'schoolEmail'. */
       'org_setup_incomplete',
@@ -227,7 +231,7 @@ export const OnboardingState = z.object({
   startTerm: z.string(),
 });
 export type OnboardingState = z.infer<typeof OnboardingState>;
-/** `orgSetupRequired`: the install has not finished organization setup; leadership is sent to /org-setup. */
+/** `orgSetupRequired`: the install has not finished organization setup; an owner is sent to /org-setup. */
 export const MeResponse = z.object({ user: CurrentUser, onboarding: OnboardingState.nullable(), orgSetupRequired: z.boolean(), permissions: z.array(Permission) });
 export type MeResponse = z.infer<typeof MeResponse>;
 
@@ -260,7 +264,7 @@ export const SearchQuery = z.object({
 });
 export type SearchQuery = z.infer<typeof SearchQuery>;
 
-/** `href` is an app path: /events?id=<id>, /finance?id=<id>, /admin or /finance?tab=reports&report=trial-balance. */
+/** `href` is an app path: /events?id=<id>, /finance?id=<id>, /officers?person=<id>, /contacts?person=<id> or /finance?tab=reports&report=trial-balance. */
 export const SearchResult = z.object({
   kind: SearchKind,
   id: Id,
@@ -498,7 +502,7 @@ export const EventUpsertRequest = z.object({
   capacity: z.number().int().min(1).max(100000).nullable().optional(),
   hostSubteamId: Id.nullable().optional(),
   lumaUrl: LumaEventUrl.nullable().optional(),
-  /** Defaults to unknown on create. Setting not_needed is director+ or the event's host (403 otherwise). */
+  /** Defaults to unknown on create. Setting not_needed needs Handles design requests or being the event's host (403 otherwise). */
   designNeed: DesignNeed.optional(),
   /** This event has no Luma page, whatever the plan. On Free a new event needs lumaUrl otherwise. */
   noLuma: z.boolean().optional(),
@@ -846,7 +850,7 @@ export const PurchaseRequestListItem = z.object({
 });
 export type PurchaseRequestListItem = z.infer<typeof PurchaseRequestListItem>;
 
-/** GET /api/requests — every officer can read every request (scope=all); `mine` is the default tab. */
+/** GET /api/requests — every officer can read every submitted request (scope=all); a draft, only its requester and people with Approve purchases. `mine` is the default tab. */
 export const PurchaseRequestsListQuery = PageQuery.extend({
   scope: z.enum(['mine', 'all']).default('mine'),
   status: z
@@ -921,13 +925,13 @@ export const PurchaseRequestDetail = PurchaseRequestListItem.extend({
   canEdit: z.boolean(),
   /**
    * Most this viewer may record as the actual total when settling (approved estimate plus
-   * the agent tolerance). null when they cannot settle, or are leadership (uncapped).
+   * the agent tolerance). null when they cannot settle, or are an owner (uncapped).
    */
   maxSettlementCents: z.number().int().nullable(),
   /**
-   * Set while the purchasing agent's settlement is held for director review (it
-   * reported more than the approved estimate plus tolerance). A director clears it
-   * by settling the request with POST /transition.
+   * Set while the purchasing agent's settlement is held for review (it reported more
+   * than the approved estimate plus tolerance). Someone with Approve purchases clears it
+   * by moving the request with POST /transition; settling above that limit needs an owner.
    */
   settlementHold: z
     .object({ attemptedCents: NonNegCents, approvedCents: NonNegCents, reason: z.string(), heldAt: IsoDateTime })
@@ -939,7 +943,7 @@ export type PurchaseRequestDetail = z.infer<typeof PurchaseRequestDetail>;
 export const PurchaseRequestResponse = z.object({ request: PurchaseRequestDetail });
 export type PurchaseRequestResponse = z.infer<typeof PurchaseRequestResponse>;
 
-/** POST /api/requests/:id/approve | /deny (director). A comment is required to deny. */
+/** POST /api/requests/:id/approve | /deny (Approve purchases). A comment is required to deny. */
 export const PurchaseDecisionRequest = z.object({
   comment: z.string().trim().max(2000).optional(),
 });
@@ -967,7 +971,7 @@ export const PurchaseSettlement = z.object({
 export type PurchaseSettlement = z.infer<typeof PurchaseSettlement>;
 
 /**
- * POST /api/requests/:id/transition — later lifecycle moves (director). The body is
+ * POST /api/requests/:id/transition — later lifecycle moves (Approve purchases). The body is
  * discriminated on `to`: the two posting moves (`fulfilled`, `reimbursed`) require a
  * PurchaseSettlement; the others take an optional comment.
  */
@@ -1175,7 +1179,7 @@ export type BudgetLine = z.infer<typeof BudgetLine>;
 export const BudgetsResponse = z.object({ fiscalYear: FiscalYear, version: z.string(), lines: z.array(BudgetLine) });
 export type BudgetsResponse = z.infer<typeof BudgetsResponse>;
 
-/** PUT /api/finance/budgets (director) — replaces the whole fiscal year's budget: start from GET without `fundId`. */
+/** PUT /api/finance/budgets (Approve purchases) — replaces the whole fiscal year's budget: start from GET without `fundId`. */
 export const BudgetsUpsertRequest = z.object({
   fiscalYear: FiscalYear,
   version: Id.describe('The `version` of the budget these lines were edited from: read the budget first (GET budgets) and send its version. 400 without it, 409 when the budget has changed since; then nothing is saved.'),
@@ -1192,7 +1196,7 @@ export const BudgetsUpsertRequest = z.object({
 });
 export type BudgetsUpsertRequest = z.infer<typeof BudgetsUpsertRequest>;
 
-/** GET /api/finance/periods (director) */
+/** GET /api/finance/periods (Approve purchases) */
 export const FiscalPeriodsResponse = z.object({
   periods: z.array(
     z.object({
@@ -1208,18 +1212,18 @@ export const FiscalPeriodsResponse = z.object({
 export type FiscalPeriodsResponse = z.infer<typeof FiscalPeriodsResponse>;
 export type FinancePeriod = FiscalPeriodsResponse['periods'][number];
 
-/** POST /api/finance/periods (director) — creates the 12 monthly periods of a fiscal year that has none. */
+/** POST /api/finance/periods (Approve purchases) — creates the 12 monthly periods of a fiscal year that has none. */
 export const FiscalYearPeriodsCreateRequest = z.object({ fiscalYear: FiscalYear });
 export type FiscalYearPeriodsCreateRequest = z.infer<typeof FiscalYearPeriodsCreateRequest>;
 
 /**
- * POST /api/finance/periods/:id/close (director) — open → closed or locked, closed → locked.
+ * POST /api/finance/periods/:id/close (Approve purchases) — open → closed or locked, closed → locked.
  * Closed and locked periods reject new entries; neither can reopen.
  */
 export const FiscalPeriodCloseRequest = z.object({ to: z.enum(['closed', 'locked']) });
 export type FiscalPeriodCloseRequest = z.infer<typeof FiscalPeriodCloseRequest>;
 
-/** GET /api/finance/accounts (director) — chart of accounts with 990 mapping. */
+/** GET /api/finance/accounts (Approve purchases) — chart of accounts with 990 mapping. */
 export const ChartOfAccountsResponse = z.object({
   accounts: z.array(
     AccountOption.extend({
@@ -1259,7 +1263,7 @@ const SignInEmailFields = {
   usePersonalEmail: z.boolean().optional(),
 };
 
-/** A person's Cloudflare access as directors see it (Officers page chip). */
+/** A person's Cloudflare access as someone with Edit officers sees it (Officers page chip), or, on an invite, with Invite and add officers. */
 export const AccessStateName = z.enum(['sync_off', 'no_email', 'paused', 'not_started', 'has_access', 'adding', 'removing', 'waiting', 'held', 'removed_by_hand', 'by_hand', 'unmanaged_in_group', 'not_checked', 'none']);
 export type AccessStateName = z.infer<typeof AccessStateName>;
 export const AccessState = z.object({ email: z.string().nullable(), state: AccessStateName, detail: z.string().optional() });
@@ -1407,8 +1411,10 @@ export const AdminUserCreateRequest = z.object({
 export type AdminUserCreateRequest = z.infer<typeof AdminUserCreateRequest>;
 
 /**
- * PATCH /api/admin/users/:id — change role / deactivate. Deactivating ends the user's
- * sessions. 409 when it would leave no active director.
+ * PATCH /api/admin/users/:id — change a person's name, title and emails (Edit officers), or
+ * turn the account off or on (Deactivate accounts). An owner's account needs an owner.
+ * Deactivating ends the person's sessions, disconnects their agents and revokes their service
+ * tokens; it removes an owner's ownership, and the last owner's is refused (409).
  */
 export const AdminUserUpdateRequest = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -1416,8 +1422,7 @@ export const AdminUserUpdateRequest = z.object({
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
   /**
-   * Directors for officers, leadership for directors and leadership, owners for owners.
-   * Reactivating someone who has no school email needs one in the same request (400).
+   * Edit officers, and an owner for an owner. Reactivating someone who has no school email needs one in the same request (400).
    * Nobody but an owner changes their own sign-in address (403); with Cloudflare Access
    * verification on, an owner's own new address must be the one the request was verified
    * for (403). Naming an unconfirmed school email unchanged confirms it as the sign-in email.
@@ -1545,9 +1550,8 @@ export type AgentJobCompleteRequest = z.infer<typeof AgentJobCompleteRequest>;
 export const HealthResponse = z.object({ ok: z.literal(true), db: z.boolean(), version: z.string().optional() });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 
-// ───────────────────────────── Endpoint index ─────────────────────────────
+// ───────────────────────────── Preferences, club settings and organization setup ─────────────────────────────
 
-// V0.3: server-backed Home layout and private calendar addresses.
 /** V0.4 block sizes are W×H in Home grid blocks. S/M/L are V0.3 sizes: still accepted and returned for
  *  layouts saved before V0.4; the web client migrates them on load (web/src/ui/widgets/grid/layout.ts). */
 export const WidgetBlockSize = z.enum(['1x1', '2x1', '1x2', '2x2', '4x1', '4x2']);
@@ -1562,7 +1566,7 @@ const ClubLink = z.string().max(2048).refine(v => { if (!v) return true; try { c
 /** The icon of a club link: '' for none, a built-in one, or 'upload:<when>' for a picture of its own (`linkIconGet`). */
 export const ClubLinkIcon = z.union([z.enum(['', ...LINK_ICONS]), z.string().regex(/^upload:\d+$/)], 'Choose an icon from the list');
 export type ClubLinkIcon = z.infer<typeof ClubLinkIcon>;
-/** `orgName` is the organization's own name: empty until leadership sets it in organization setup. */
+/** `orgName` is the organization's own name: empty until it is set during organization setup. */
 export const ClubSettings = z.object({ websiteUrl: ClubLink.default(''), notionUrl: ClubLink.default(''), driveUrl: ClubLink.default(''), clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80), websiteIcon: ClubLinkIcon.default(''), notionIcon: ClubLinkIcon.default(''), driveIcon: ClubLinkIcon.default('') });
 export type ClubSettings = z.infer<typeof ClubSettings>;
 export const BackupSettings = z.object({
@@ -1627,12 +1631,6 @@ export const TeamUsage = z.object({ profiles: z.number().int(), invites: z.numbe
 export type TeamUsage = z.infer<typeof TeamUsage>;
 export const OrgSetupCompleteResponse = z.object({ orgSetupRequired: z.literal(false) });
 export type OrgSetupCompleteResponse = z.infer<typeof OrgSetupCompleteResponse>;
-/**
- * GET and PUT /api/org-setup/sign-in-email — leadership's own school email, which is their
- * sign-in email unless an admin switched them to their personal one (`usesPersonal`).
- * `verified`: the server checks Cloudflare Access sign-ins, so `email` is the address the
- * caller signed in with and PUT refuses to replace it (409); otherwise the caller types it.
- */
 /** The steps of organization setup, in order. `invite` follows Finish; `done` means the wizard was left. */
 export const OrgSetupStep = z.enum(['organization', 'teams', 'connections', 'review', 'invite', 'done']);
 export type OrgSetupStep = z.infer<typeof OrgSetupStep>;
@@ -1642,6 +1640,13 @@ export type OrgSetupProgress = z.infer<typeof OrgSetupProgress>;
 /** The stored step only moves forward. `invite` is reached by finishing setup; `done` only after it. */
 export const OrgSetupProgressPut = z.object({ step: OrgSetupStep });
 export type OrgSetupProgressPut = z.infer<typeof OrgSetupProgressPut>;
+/**
+ * GET and PUT /api/org-setup/sign-in-email — the caller's own school email, which is their
+ * sign-in email unless they were switched to their personal one (`usesPersonal`). GET needs
+ * Manage connections, PUT an owner.
+ * `verified`: the server checks Cloudflare Access sign-ins, so `email` is the address the
+ * caller signed in with and PUT refuses to replace it (409); otherwise the caller types it.
+ */
 export const SignInEmailResponse = z.object({ email: z.string().nullable(), verified: z.boolean(), usesPersonal: z.boolean() });
 export type SignInEmailResponse = z.infer<typeof SignInEmailResponse>;
 export const SignInEmailPutRequest = z.object({ schoolEmail: AccessEmail });
@@ -1737,14 +1742,14 @@ export const Officer = UserSummary.extend({
   discordId: DiscordId, role: Role, isOwner: z.boolean(), active: z.boolean(), title: z.string().nullable(), subteams: z.array(Subteam),
   preferredName: z.string().nullable(), pronouns: z.string().nullable(), birthday: MonthDay.nullable(),
   personalEmail: z.string().nullable(), schoolEmail: z.string().nullable(), gradDate: z.string().nullable(), startTerm: z.string().nullable(), team: z.string().nullable(), linkedin: z.string().nullable(),
-  /** Director+ viewers only; absent otherwise. */
+  /** For people with Edit officers; absent otherwise (your own is in MyProfile). */
   phone: z.string().optional(),
   profileComplete: z.boolean(),
   onboarding: z.enum(['none', 'pending', 'done']),
   lastLoginAt: IsoDateTime.nullable().optional(),
   /**
-   * The sign-in email, and which of the two emails it is. Director+ in the browser only, and
-   * only when set; never for other officers or agents.
+   * The sign-in email, and which of the two emails it is. For people with Edit officers, in the
+   * browser only and only when set; never for agents.
    */
   accessEmail: z.string().optional(),
   signInUses: z.enum(['school', 'personal']).optional(),
@@ -1770,7 +1775,7 @@ export const SignInAttention = z.object({
   source: z.enum(['cloudflare_access', 'migration']).nullable(),
 });
 export type SignInAttention = z.infer<typeof SignInAttention>;
-/** signInAttention is present only for leadership in the browser (never an agent). */
+/** signInAttention is present only for people with Approve sign-in changes, in the browser (never an agent). */
 export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
@@ -1782,7 +1787,7 @@ export const MyProfile = z.object({
 });
 export type MyProfile = z.infer<typeof MyProfile>;
 export const ProfileResponse = z.object({ profile: MyProfile.nullable(), subteams: z.array(SubteamOption),
-  /** True when the person cannot change their own teams (leadership and owners always can). */
+  /** True when the person cannot change their own teams (owners always can). */
   subteamLocked: z.boolean(),
   /** The invite's teams, before the first save. */
   defaultSubteams: z.array(Subteam),
@@ -1799,7 +1804,7 @@ const optText = (max: number) => z.string().trim().max(max).nullable().optional(
 export const ProfileUpsertRequest = z.object({
   phone: z.string().trim().min(1).max(32), birthday: MonthDay,
   /**
-   * Leadership and owners choose their own teams. Anyone else sends them only without a profile
+   * Owners choose their own teams. Anyone else sends them only without a profile
    * or invite (and never a team that handles design requests); otherwise they must match.
    */
   subteamIds: SubteamIds.optional(),
@@ -1838,7 +1843,7 @@ export type CalendarSettings = z.infer<typeof CalendarSettings>;
 export const CalendarEmailRequest = z.object({ calendarEmail: z.string().trim().email().max(254).nullable().optional(), mode: CalendarMode.optional() }).refine((v) => v.calendarEmail !== undefined || v.mode !== undefined, {message: 'Choose a mode or calendar email'});
 
 // ───────────────────────────── Design requests ─────────────────────────────
-// One board everyone sees. Members of a team that handles design requests (and director+) assign and move work;
+// One board everyone sees. People with Handles design requests assign and move work;
 // only the requester approves in review, which is the only way to reach Delivered.
 
 export const DesignStage = z.enum(DESIGN_STAGES);
@@ -1917,7 +1922,7 @@ export const DesignUpcomingEvent = z.object({
   indicator: DesignIndicator,
   /** Linked requests, open ones first. */
   requests: z.array(z.object({ id: Id, title: z.string(), stage: DesignStage, assignee: UserSummary.nullable() })),
-  /** Director+ or the event's host may mark it not needed. */
+  /** People with Handles design requests or the event's host may mark it not needed. */
   canSetNotNeeded: z.boolean(),
 });
 export type DesignUpcomingEvent = z.infer<typeof DesignUpcomingEvent>;
@@ -1967,7 +1972,7 @@ export type DesignRequestDraft = z.infer<typeof DesignRequestDraft>;
 export const DesignRequestDraftResponse = z.object({ draft: DesignRequestDraft });
 /** POST /api/events/:id/design-requests: every field optional; missing ones come from the draft. The event link is fixed. */
 export const DesignRequestFromEventRequest = DesignRequestCreateRequest.omit({ eventId: true }).partial();
-/** PUT /api/events/:id/design-need: anyone may say needed; not_needed is director+ or the host (403). */
+/** PUT /api/events/:id/design-need: anyone may say needed; not_needed needs Handles design requests or being the host (403). */
 export const EventDesignNeedRequest = z.object({ designNeed: DesignNeed });
 export const EventDesignNeedResponse = z.object({ event: DesignUpcomingEvent });
 export type EventDesignNeedResponse = z.infer<typeof EventDesignNeedResponse>;
@@ -2168,10 +2173,6 @@ export const ContactResponse = z.object({ contact: Contact });
 export const ContactsQuery = z.object({ hasSpokenForUs: z.enum(['true', 'false']).optional(), clubSupport: z.enum(['true', 'false']).optional(), q: z.string().trim().max(100).optional(), type: ContactType.optional(), topic: z.string().trim().max(100).optional() });
 export const OutreachCreateRequest = z.object({ date: IsoDateTime, channel: OutreachChannel, outcome: OutreachOutcome, note: z.string().max(10000).optional() });
 
-/**
- * Machine-readable index of every endpoint; docs/api.md and the feature guides are the
- * human version. scripts/docs.test.mjs checks that every path is documented.
- */
 export const BuildspaceProjectBody = z.object({
  name: z.string().trim().min(1).max(200), description: z.string().max(10000),
  track: z.enum(BUILDSPACE_TRACKS), stage: z.enum(BUILDSPACE_STAGES),
@@ -2463,6 +2464,12 @@ export type DriveStatusQuery = z.infer<typeof DriveStatusQuery>;
 export const DriveRootRequest = z.object({ folderId: z.string().trim().min(1).max(2048) });
 export type DriveRootRequest = z.infer<typeof DriveRootRequest>;
 
+// ───────────────────────────── Endpoint index ─────────────────────────────
+
+/**
+ * Machine-readable index of every endpoint; docs/api.md and the feature guides are the
+ * human version. scripts/docs.test.mjs checks that every path is documented.
+ */
 export const ENDPOINTS = {
   orgRSVP: {method:'POST', path:'/api/orgcal/events/:id/rsvp', auth:'officer', body:OrgRSVPRequest, response:OkResponse},
   officerCalendars: {method:'GET', path:'/api/settings/officer-calendars', auth:'manage_connections', response:OfficerCalendarsResponse},

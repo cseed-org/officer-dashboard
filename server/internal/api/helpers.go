@@ -184,7 +184,7 @@ func readBody(c *Ctx, max int64) ([]byte, error) {
 	return b, nil
 }
 
-// eventsByStart orders events newest first by start instant.
+// eventKey sorts events by start instant, then ID; the events list pages by it, newest first.
 func eventKey(e store.Event) string {
 	if e.StartsAt == "" && e.TentativeFrom != nil {
 		t, err := time.ParseInLocation("2006-01-02", *e.TentativeFrom, orgTZ())
@@ -470,7 +470,7 @@ func optOf[T any](f validate.Field[T]) store.Opt[T] {
 }
 
 // canOpenReceipt: receipts carry card digits and addresses, so the uploader, the request's
-// requester and directors may open them; other officers see only the file's metadata.
+// requester and anyone with Approve purchases may open them; other officers see only the file's metadata.
 func canOpenReceipt(viewer *store.User, approver bool, uploadedBy, requesterID string) bool {
 	if viewer == nil {
 		return false

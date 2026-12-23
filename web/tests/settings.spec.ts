@@ -97,7 +97,7 @@ test('settings shows the signed-in officer\'s own hosting stats and the tour ent
   await expect(page.locator('[data-tour-step]')).toBeVisible();
 });
 
-test('a director who has hosted nothing sees zeros and the empty state', async ({ page }) => {
+test('a coordinator who has hosted nothing sees zeros and the empty state', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.goto('/settings#profile');
   const stats = settingsPanel(page, 'profile').locator('[data-hosting-stats]');

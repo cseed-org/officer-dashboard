@@ -15,8 +15,8 @@ import (
 	"officerdashboard/internal/validate"
 )
 
-// OfficerDTO is one row of the Officers directory. Phone is present only for director+
-// viewers (and on your own profile); birthday is month-day and visible to every officer.
+// OfficerDTO is one row of the Officers directory. Phone is present only for viewers
+// with Edit officers (and on your own profile); birthday is month-day and visible to every officer.
 type OfficerDTO struct {
 	UserSummary
 	DiscordID string  `json:"discordId"`
@@ -41,8 +41,8 @@ type OfficerDTO struct {
 	Onboarding      string  `json:"onboarding"` // none | pending | done
 	LastLoginAt     *string `json:"lastLoginAt,omitempty"`
 	// AccessEmail is their sign-in email: the school email, or the personal email when
-	// SignInUses is "personal". Both are present only for a director+ in the browser (never
-	// an agent, never another officer), and only when the person has a sign-in email.
+	// SignInUses is "personal". Both are present only for a viewer with Edit officers in the
+	// browser (never an agent), and only when the person has a sign-in email.
 	AccessEmail *string `json:"accessEmail,omitempty"`
 	SignInUses  *string `json:"signInUses,omitempty"`
 	// Access is their Cloudflare access state, under the same rule as AccessEmail.
@@ -138,7 +138,7 @@ func (c *Ctx) officersList() error {
 	}
 	for i := range users {
 		u := &users[i]
-		// Officers see the active team; directors also see deactivated accounts.
+		// Officers see the active team; someone with Edit officers also sees deactivated accounts.
 		if !u.Active && !privileged {
 			continue
 		}
@@ -327,7 +327,7 @@ func (c *Ctx) officerUpdate() error {
 			}
 		}
 		// Until setup is finished the invite holds the teams (each setup save copies them back),
-		// so a director's change goes on the invite too or the next save would undo it.
+		// so a change made here goes on the invite too or the next save would undo it.
 		if teamsSet {
 			if inv, err := q.InviteForUser(ctx, before.ID); err == nil && inv.OnboardedAt == nil && !sameTeams(inv.SubteamIDs, teams) {
 				if err := q.UpdateInviteDetails(ctx, inv.ID, inv.Name, teams); err != nil {
@@ -418,7 +418,7 @@ func (c *Ctx) profileResponse(ctx context.Context, q *store.Queries, userID stri
 	if err != nil {
 		return nil, err
 	}
-	// Leadership and owners choose their own teams at any time. Anyone else has theirs from
+	// Owners choose their own teams at any time. Anyone else has theirs from
 	// their invite or their profile and cannot change them; only an account with neither
 	// picks, once.
 	u, err := q.UserByID(ctx, userID)
@@ -503,8 +503,7 @@ func ownEmails(cur *store.User, school, personal validate.Field[string]) (signIn
 	return after, nil
 }
 
-// choosesOwnTeams: leadership and owners set their own teams, including ones that handle
-// design requests.
+// choosesOwnTeams: owners set their own teams, including ones that handle design requests.
 func choosesOwnTeams(u *store.User) bool {
 	return u.IsOwner
 }
@@ -621,7 +620,7 @@ func (c *Ctx) profilePut() error {
 		if err != nil {
 			return err
 		}
-		// A director may have titled the account (Settings → Accounts) before the person ever
+		// Someone with Edit officers may have titled the account (Settings → Accounts) before the person ever
 		// saved a profile. Setup's first stage doesn't show the title field, so a new profile
 		// without one keeps that title instead of erasing it.
 		if before == nil && p.Title == nil {
@@ -641,10 +640,10 @@ func (c *Ctx) profilePut() error {
 		if before != nil {
 			p.DeliveryMode = before.DeliveryMode
 		}
-		// The role is re-read above: a demotion committed mid-request is honoured.
+		// The account is re-read above: an owner flag removed mid-request is honoured.
 		switch {
 		case choosesOwnTeams(cur):
-			// Leadership and owners choose their own teams; leaving them out keeps what they have.
+			// Owners choose their own teams; leaving them out keeps what they have.
 			switch {
 			case teamsSet:
 				if err := teamsExist(ctx, q, teams); err != nil {
@@ -704,8 +703,8 @@ func (c *Ctx) profilePut() error {
 		if err := q.SaveProfile(ctx, p); err != nil {
 			return err
 		}
-		// Compare with the stored memberships, not the profile: a director can
-		// assign teams before the officer ever saves a profile.
+		// Compare with the stored memberships, not the profile: someone with
+		// Edit officers can assign teams before the officer ever saves a profile.
 		if messages, err = c.savedTeamDMs(q, u, p.SubteamIDs); err != nil {
 			return err
 		}
@@ -762,7 +761,8 @@ func deref(s *string) string {
 	return *s
 }
 
-// redactProfile keeps phone out of the audit log, which every director can read in full.
+// redactProfile keeps phone out of the audit log, which anyone with Audit log and
+// tokens can read in full.
 func redactProfile(p *store.Profile) any {
 	if p == nil {
 		return nil
@@ -928,7 +928,7 @@ func (c *Ctx) onboardingComplete() error {
 // officerActivity serves a person drawer's hero stats and recent activity for one officer:
 // events they host, design requests they requested or design, and purchase requests they
 // submitted. Every officer can already see these rows on the Events, Design and Finance pages;
-// ex-officers stay director-only, like GET /api/officers/{id}.
+// ex-officers need Edit officers, like GET /api/officers/{id}.
 func (c *Ctx) officerActivity() error {
 	if _, err := c.officer(); err != nil {
 		return err

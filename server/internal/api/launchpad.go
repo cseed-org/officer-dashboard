@@ -408,7 +408,7 @@ func (c *Ctx) accountAction(fn func(q *store.Queries, a *store.LaunchpadAccount)
 	})
 }
 
-// cohortName returns the account's cohort name (builders), refusing archived cohorts.
+// cohortForInvite returns the account's cohort name ("" for a mentor), refusing an archived cohort.
 func cohortForInvite(ctx context.Context, q *store.Queries, a *store.LaunchpadAccount) (string, error) {
 	if a.CohortID == nil {
 		return "", nil
@@ -951,7 +951,7 @@ func (c *Ctx) launchpadProjectDelete() error {
 			return err
 		}
 		if p.BuilderCount > 0 {
-			return conflict("This project still has builders; delete or archive it instead")
+			return conflict("This project still has builders. Archive it, or delete its builders first.")
 		}
 		if has, err := q.BuildspaceProjectHasActivity(c.Context(), p.ID); err != nil {
 			return err

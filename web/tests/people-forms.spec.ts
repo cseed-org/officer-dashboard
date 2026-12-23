@@ -532,7 +532,7 @@ test('after a search result and Keep editing, typing goes on where it was', asyn
   const made = await page.request.post('/api/invites', { data: { name: 'Typed Invite', discordId: digits, schoolEmail: `typed.${digits}@example.org`, subteamIds: ['team-events'], method: 'link' } });
   expect(made.ok()).toBe(true);
   const other = await makeContact(page, unique('Other'));
-  const people = page.getByRole('table', { name: 'Board Members directory' });
+  const people = page.getByRole('table', { name: 'Officers directory' });
   const forms: [string, string, () => Promise<unknown>, () => Locator][] = [
     ['Invite', '/officers', () => page.locator('[data-open-invite]').click(), () => page.locator('#inv-name')],
     ['Edit invite', '/officers?tab=invites', async () => {
@@ -649,7 +649,7 @@ for (const which of ['Manage', 'My profile'] as const) {
     const panel = page.locator(mine ? '#own-profile' : '#profile');
     const field = panel.getByLabel(mine ? 'Pronouns' : 'Title', { exact: true });
     const who = mine ? 'Jordan Lee' : 'Riley Park';
-    await page.getByRole('table', { name: 'Board Members directory' }).getByRole('button', { name: who }).click();
+    await page.getByRole('table', { name: 'Officers directory' }).getByRole('button', { name: who }).click();
     if (mine) await page.getByRole('button', { name: 'Edit my profile' }).click();
     else await panel.getByRole('tab', { name: 'Manage' }).click();
     const typed = 'typed and not saved';

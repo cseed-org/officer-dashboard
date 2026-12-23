@@ -16,7 +16,7 @@ type DirectMessenger interface {
 	SendDM(ctx context.Context, discordUserID, content string) error
 }
 
-// DMError is a delivery failure with a message safe to show a director.
+// DMError is a delivery failure with a message safe to show in the app.
 type DMError struct {
 	Status int
 	Code   int

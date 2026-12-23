@@ -344,7 +344,7 @@ test.describe('the last panel', () => {
 test.describe('a Ctrl+K result on the page underneath', () => {
   const choose = async (page: Page, words: string, href: string) => {
     await page.keyboard.press('Control+k');
-    await page.getByRole('combobox', { name: 'Search requests, events and pages' }).fill(words);
+    await page.getByRole('combobox', { name: 'Search the dashboard' }).fill(words);
     await page.locator(`[role="option"][data-href^="${href}"]`).first().click();
   };
   test('closes Settings first', async ({ page }, info) => {
@@ -704,7 +704,7 @@ test.describe('over an unsaved event', () => {
   const question = (page: Page) => page.getByRole('alertdialog', { name: 'Leave without saving?' });
   const pick = async (page: Page, words: string, href: string) => {
     await page.keyboard.press('Control+k');
-    await page.getByRole('combobox', { name: 'Search requests, events and pages' }).fill(words);
+    await page.getByRole('combobox', { name: 'Search the dashboard' }).fill(words);
     await page.locator(`[role="option"][data-href^="${href}"]`).first().click();
   };
   async function unsavedEvent(page: Page) {

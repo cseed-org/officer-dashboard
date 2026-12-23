@@ -1,4 +1,3 @@
-import { savingForm } from '../unsaved';
 /**
  * The UI's only way to reach the backend. Every call is named by an ENDPOINTS key from
  * src/core/contracts.ts (web/src/lib/contracts.ts re-exports it),
@@ -18,6 +17,7 @@ import type { ApiError, ENDPOINTS as Contract, EndpointName } from '../contracts
 import ENDPOINTS from '../endpoints.generated';
 import { href } from '../routes';
 import { takeEarly } from '../early';
+import { savingForm } from '../unsaved';
 
 type Spec<N extends EndpointName> = (typeof Contract)[N];
 

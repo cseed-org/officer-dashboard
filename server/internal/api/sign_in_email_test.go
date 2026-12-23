@@ -61,8 +61,8 @@ func TestSignInEmailFollowsSchoolPersonalAndTheFlag(t *testing.T) {
 		t.Fatalf("refused changes moved Priya's emails: %s", got)
 	}
 
-	// The flag follows the sign-in email rules: an officer can't, a director can't for a
-	// director, and only an owner switches their own.
+	// The flag follows the sign-in email rules: it needs Edit officers, and only an owner
+	// switches their own.
 	refused(t, "officer sets the flag", e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"usePersonalEmail": false}, e.officer()), "Requires permission")
 	refused(t, "director sets a director's", e.do("PATCH", "/api/admin/users/user-director", map[string]any{"usePersonalEmail": true}, d), "your own sign-in email")
 	owner := e.as("user-leadership")

@@ -8,7 +8,7 @@ import (
 	"officerdashboard/internal/validate"
 )
 
-// Keep defaults aligned with the web widget registry (web/src/ui/widgets/registry.ts). Unknown
+// Keep defaults aligned with web/src/ui/widgets/defaultLayout.ts. Unknown
 // IDs remain valid so later feature Panes can register widgets without a database migration.
 // Sizes are W×H Home grid blocks; the Links default uses a compact two-block footprint.
 var defaultWidgets = []store.WidgetPlacement{

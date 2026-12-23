@@ -16,7 +16,7 @@ export interface WidgetCatalogItem {
   title: string;
   /** Sizes this widget supports, smallest first. */
   sizes: BlockSize[];
-  /** Size used when the widget is added. */
+  /** Size when onboarding adds a widget that is not in the default layout. Home adds it at its smallest size. */
   size: BlockSize;
   /** Widgets offered together as one onboarding choice (the old "Key figures" row). */
   group?: 'kpis';
@@ -32,7 +32,7 @@ export interface WidgetCatalogItem {
 const CLOUDFLARE = 'https://dash.cloudflare.com';
 const pending = () => href.requests({ scope: 'all', status: 'pending' });
 
-/** Feature Panes can extend this catalog. Keep defaults in step with server/internal/api/preferences.go. */
+/** Every Home widget. Keep the IDs and sizes in step with server/internal/api/preferences.go. */
 export const widgetCatalog: WidgetCatalogItem[] = [
   { id: 'calendar', title: 'Calendar', sizes: ['2x1', '2x2', '4x2'], size: '2x2', icon: 'calendar', accent: 'blue', href: () => href.events() },
   { id: 'links', title: 'Links', sizes: ['2x1', '1x2', '2x2'], size: '2x1', icon: 'link', accent: 'teal', href: (me) => (can(me, 'organization_settings') ? '/settings#club-links' : null) },

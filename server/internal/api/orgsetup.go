@@ -10,9 +10,8 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// Organization setup is the one-time setup of a new install: leadership names the
-// organization and creates its teams before anyone else is added. An install already in
-// use when the feature shipped was marked complete by migration 0043.
+// Organization setup is the one-time setup of a new install: the owner names the
+// organization and creates its teams before anyone else is added.
 
 // orgSetupRequired reports whether the install still needs organization setup.
 func orgSetupRequired(ctx context.Context, q *store.Queries) (bool, error) {
@@ -53,7 +52,7 @@ func orgSetupMissing(ctx context.Context, q *store.Queries) ([]string, error) {
 	return missing, nil
 }
 
-// landing is where a sign-in goes: leadership to organization setup while the install
+// landing is where a sign-in goes: an owner to organization setup while the install
 // needs it, then anyone with the intro and intake ahead to onboarding, else next.
 func (s *Server) landing(ctx context.Context, userID, next string) string {
 	q := s.db.Read()
@@ -234,7 +233,7 @@ func (c *Ctx) signInEmailDTO(u *store.User) SignInEmailDTO {
 	return SignInEmailDTO{Email: u.SchoolEmail, Verified: c.S.cfg.Access.Enforcing(), UsesPersonal: u.AccessUsePersonal}
 }
 
-// orgSetupSignInEmail reads leadership's own school email.
+// orgSetupSignInEmail reads the caller's own school email.
 func (c *Ctx) orgSetupSignInEmail() error {
 	if _, err := c.can(auth.ManageConnections); err != nil {
 		return err

@@ -88,7 +88,7 @@ func (c *Ctx) adminUserCreate() error {
 			if err := w.DeletePendingInvite(ctx, pending.ID); err != nil {
 				return err
 			}
-			// A director typed those emails for this same Discord account: keep them, unless
+			// Someone typed those emails for this same Discord account: keep them, unless
 			// this request sets its own school email.
 			if !emails.School.Set && pending.SchoolEmail != nil {
 				carried, accessFrom = inviteEmails(pending), "expired invite"

@@ -19,7 +19,7 @@ const (
 	SummaryRunning    = "running"     // nothing needs anyone
 )
 
-// Summary is the sync's state for people who are not on the Officers page. It holds no
+// Summary is the sync's state for the install steps and `setup verify`. It holds no
 // email, token or path. Where says where someone with Approve sign-in changes acts on it.
 type Summary struct {
 	State  string `json:"state"`
@@ -27,9 +27,9 @@ type Summary struct {
 }
 
 // Where is where someone with Approve sign-in changes sees and acts on the sync.
-const Where = "the Officers page, Cloudflare access card"
+const Where = "Settings → Sign-in list"
 
-// failingAfter matches the Officers page: a failure counts once it has lasted this long.
+// failingAfter matches the Sign-in list panel: a failure counts once it has lasted this long.
 const failingAfter = 15 * time.Minute
 
 // Summarize turns what the dashboard already knows into one state: whether the sync is
@@ -47,18 +47,18 @@ func Summarize(configured bool, st store.AccessSyncState, groupID string, token 
 	}
 	switch {
 	case st.Paused:
-		return Summary{SummaryPaused, "Paused" + reason(st.PausedReason) + ". Changes wait until someone with Approve sign-in changes resumes it on " + Where + "."}
+		return Summary{SummaryPaused, "Paused" + reason(st.PausedReason) + ". Changes wait until someone with Approve sign-in changes resumes it in " + Where + "."}
 	case st.GroupID == nil || *st.GroupID != groupID:
-		return Summary{SummaryNotStarted, "Configured, waiting for someone with Approve sign-in changes to start it on " + Where + "."}
+		return Summary{SummaryNotStarted, "Configured, waiting for someone with Approve sign-in changes to start it in " + Where + "."}
 	case st.HeldPlan != nil:
-		return Summary{SummaryHeld, "A change is held for someone with Approve sign-in changes to approve" + reason(st.HeldReason) + " on " + Where + "."}
+		return Summary{SummaryHeld, "A change is held for someone with Approve sign-in changes to approve" + reason(st.HeldReason) + " in " + Where + "."}
 	case st.FailingSince != nil && now.Sub(time.UnixMilli(*st.FailingSince)) >= failingAfter:
 		return Summary{SummaryFailing, "Failing since " + time.UnixMilli(*st.FailingSince).UTC().Format("2006-01-02 15:04 UTC") + reason(st.LastError) +
 			". Changes are saved and retried; " + Where + " shows what fails."}
 	case st.DriftAt != nil:
-		return Summary{SummaryDrift, "Someone changed the dashboard's Access group in Cloudflare by hand. Someone with Approve sign-in changes checks the group in Cloudflare, then says so on " + Where + "."}
+		return Summary{SummaryDrift, "Someone changed the dashboard's Access group in Cloudflare by hand. Someone with Approve sign-in changes checks the group in Cloudflare, then says so in " + Where + "."}
 	case strings.Contains(tokenErr, "HTTP 401") || strings.Contains(tokenErr, "HTTP 403") || token != nil && token.Status != "active":
-		return Summary{SummaryToken, "Cloudflare refuses the sync's token. " + Where + " says how to replace it."}
+		return Summary{SummaryToken, "Cloudflare refuses the sync's token. Roll it in Cloudflare and put the new value on the server (docs/deploy/cloudflare.md, \"Pause, roll the token, turn it off\")."}
 	case token != nil && token.ExpiresOn != nil && token.ExpiresOn.Sub(now) < 30*24*time.Hour:
 		return Summary{SummaryToken, "Its token expires on " + token.ExpiresOn.UTC().Format("2006-01-02") + ". Make a new one before then (docs/deploy/cloudflare.md)."}
 	}

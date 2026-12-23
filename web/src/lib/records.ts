@@ -1,9 +1,9 @@
 /**
  * Full-page record links: `/events/<id>` is the same page as `/events?id=<id>`, with the
  * panel laid out as a page. The Go server (server/internal/web) and the dev server
- * (astro.config.mjs) serve the list page's HTML for these paths; lib/nav.ts reads the id
- * back into the query, so pages see the same parameters either way. No imports: the Astro
- * config loads this file.
+ * (web/integrations/records.mjs) serve the list page's HTML for these paths; lib/nav.ts reads the id
+ * back into the query, so pages see the same parameters either way. No imports: that
+ * integration loads this file.
  */
 export interface RecordRoute {
   /** The path before the id: `/events` in `/events/<id>`. */

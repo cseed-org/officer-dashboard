@@ -12,7 +12,7 @@ func swap[T any](p *T, v T) (restore func()) {
 	return func() { *p = old }
 }
 
-// TestGuardMutantsAreCaught is the mutation step (plan §12), run by every `go test` in CI:
+// TestGuardMutantsAreCaught is the mutation step, run by every `go test` in CI:
 // each guard in turn is replaced by a version that always allows, and that guard's scenario
 // must then fail. A guard whose removal no test notices fails this test.
 func TestGuardMutantsAreCaught(t *testing.T) {

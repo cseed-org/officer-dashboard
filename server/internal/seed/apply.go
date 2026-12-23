@@ -29,7 +29,7 @@ func ms(iso string) int64 {
 	return t.UnixMilli()
 }
 
-// mulberry32 is the small deterministic PRNG the TypeScript seed used for guest lists.
+// mulberry32 is a small deterministic PRNG, so every seeded database has the same guest lists.
 func mulberry32(seed uint32) func() float64 {
 	return func() float64 {
 		seed += 0x6d2b79f5

@@ -45,7 +45,7 @@ export const CONNECTIONS = {
     connection('discord-bot', 'Discord bot', 'Sends invitation links to new officers as Discord direct messages.', 'active', 'host', [field('token', 'Bot token', true, true)]),
     connection('discord-webhook', 'Discord notifications', 'Posts purchase request notifications and operational alerts to a Discord channel.', 'unset', 'none', [field('url', 'Webhook URL', true, false)],
       'Backup and update notifications are sent from the host and keep using the host’s webhook file. To set it when there is none, run scripts/setup discord connect on the host.'),
-    connection('google-oauth', 'Google OAuth client', 'Lets officers connect Google Calendar, and owners connect the organization calendar and Google Drive.', 'active', 'dashboard',
+    connection('google-oauth', 'Google OAuth client', 'Connects the club calendar and Google Drive.', 'active', 'dashboard',
       [field('clientId', 'Client ID', false, true, '123456789012-sample.apps.googleusercontent.com'), field('clientSecret', 'Client secret', true, true)]),
     connection('google-service-account', 'Google service account', 'Stores uploaded files in Google Drive when no Google account is connected for Drive.', 'unset', 'none',
       [field('key', 'Key file (JSON)', true, false), field('driveRootFolderId', 'Drive root folder ID', false, false)]),

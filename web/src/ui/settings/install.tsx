@@ -109,7 +109,7 @@ const CONNECTS_TO: Record<ConnectionName, string> = {
 const OWNER_ONLY: Record<ConnectionName, { label: string; purpose: string; integration?: string }> = {
   'discord-bot': { label: 'Discord bot', purpose: 'Sends invitation links to new officers as Discord direct messages.', integration: 'discord-bot' },
   'discord-webhook': { label: 'Discord notifications', purpose: 'Posts purchase request notifications and operational alerts to a Discord channel.', integration: 'discord-webhook' },
-  'google-oauth': { label: 'Google OAuth client', purpose: 'Lets officers connect Google Calendar, and owners connect the organization calendar and Google Drive.' },
+  'google-oauth': { label: 'Google OAuth client', purpose: 'Connects the club calendar and Google Drive.' },
   'google-service-account': { label: 'Google service account', purpose: 'Stores uploaded files in Google Drive when no Google account is connected for Drive.' },
 };
 

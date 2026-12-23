@@ -36,7 +36,7 @@ type NotionSync interface {
 }
 
 // PlaceholderPrefix starts every link the stub hands out. The UI never treats it as a real
-// page: it shows the value in a disabled field next to "Coming soon".
+// page: the handoff kit leaves its disabled field empty, under "Coming soon".
 const PlaceholderPrefix = "https://www.notion.so/placeholder/cseed-event-"
 
 // Stub is the no-op NotionSync: it calls nothing and returns a stable placeholder link.

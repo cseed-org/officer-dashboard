@@ -251,7 +251,7 @@
   }
 }
 
-/* V0.6 motion parity: shared tokens and utilities (docs/motion-performance-v05.md).
+/* V0.6 motion parity: shared tokens and utilities (rules: web/design/spec.md, Motion).
    Views crossfade through the shared .async-outgoing overlay; the incoming view owns
    layout, so the overlay never resizes the page. Lists/cards use .motion-list stagger. */
 .bs-view {position: relative; min-width: 0;}

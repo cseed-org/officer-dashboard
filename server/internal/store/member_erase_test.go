@@ -64,7 +64,7 @@ func TestEraseSplitsARowOfTwoPeople(t *testing.T) {
 	e.want("only Ada is remembered", []string{"g-1"}, `SELECT luma_guest_id FROM erased_guests`)
 }
 
-// A guest with their name whom nobody asked about, or said no to, is somebody else.
+// A guest with their name whom a review said is not them is somebody else, and stays.
 func TestEraseLeavesARejectedGuest(t *testing.T) {
 	t.Parallel()
 	e := newPeopleEnv(t)
@@ -186,7 +186,7 @@ func TestMoveMisplacedWaitsForUndo(t *testing.T) {
 	e.want("after them", []string{"m-new"}, `SELECT member_id FROM event_guests`)
 }
 
-// The plan only reads, and Erase changes nothing that isn't in it.
+// A visit that may be another removed member's is kept, and the plan names it.
 func TestErasePlanNamesSomeoneElsesRemovedMember(t *testing.T) {
 	t.Parallel()
 	e := newPeopleEnv(t)

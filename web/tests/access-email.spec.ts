@@ -301,7 +301,7 @@ test('a fresh link keeps the invite’s emails; Edit invite details refuses to r
 
 test('add account over an expired invite says where the carried-over email came from', async ({ page }) => {
   // The server carries an expired invite's emails over (Go test TestAccessEmailAddAccountOverExpiredInvite);
-  // here the response is shaped that way to check what the director is told.
+  // here the response is shaped that way to check what the page says.
   await page.route('**/api/admin/users', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     const res = await route.fetch({ postData: JSON.stringify({ ...route.request().postDataJSON(), schoolEmail: `carried.${stamp()}@example.org` }) });
@@ -341,7 +341,7 @@ test('with no sign-in email yet, an officer cannot set their own school email', 
 });
 
 // Re-review of #151, N1: a school email the person typed themself (kept by the update, not
-// confirmed) is listed for leadership and confirmed in the drawer by an admin.
+// confirmed) is listed for Approve sign-in changes and confirmed in the drawer by an admin.
 test('an unconfirmed school email is listed and an admin confirms it in the drawer', async ({ page }) => {
   const unconfirmed = (o: Record<string, unknown>) => {
     if (o.id !== 'user-riley') return o;

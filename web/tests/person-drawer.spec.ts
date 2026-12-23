@@ -23,7 +23,7 @@ async function expectFullScreenOnPhone(page: Page) {
   expect(await overflow(page)).toEqual([]);
 }
 
-test('Board Members: open from the list, stats and activity, edit, Esc, Back and Forward', async ({ page }) => {
+test('Officers: open from the list, stats and activity, edit, Esc, Back and Forward', async ({ page }) => {
   const errors = watchErrors(page);
   // Activity lists the newest eight, so look for one Priya has just made, not a seeded one.
   const title = `Recap slides ${Date.now()}`;
@@ -270,7 +270,7 @@ test('Manage: a stored address that breaks the rule does not stop another change
   expect(sent).toEqual([{ personalEmail: 'new@mail.example' }]);
 });
 
-test('Board Members: a deep link opens the drawer and closing keeps you on the page', async ({ page }) => {
+test('Officers: a deep link opens the drawer and closing keeps you on the page', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/officers?person=user-riley');
   const d = openDialog(page);

@@ -23,8 +23,8 @@ import (
 // driveBackupCmd restores or lists the encrypted database snapshots the uploader keeps in
 // Google Drive, e.g.:
 //
-//	docker compose run --rm dashboard drive-backup list
-//	docker compose run --rm dashboard drive-backup restore --latest --output /data/restore.db.gz.age
+//	docker compose run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup list
+//	docker compose run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup restore --latest --output /data/restore.db.gz.age
 //
 // It writes ciphertext only; decryption happens offline (backup.py restore --input).
 func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer) error {
