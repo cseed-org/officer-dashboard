@@ -115,7 +115,8 @@ up yourself (it is not in the database).
    identity onto the service host:
 
    ```sh
-   mkdir restore-1 && scripts/restore-from-d1 --input <file> --identity <identity file> --output restore-1/restored.db
+   try=restore-1
+   mkdir "${try:?}" && scripts/restore-from-d1 --input <file> --identity <identity file> --output "${try:?}/restored.db"
    ```
 
 3. **[Copy](backups.md#copy-a-file-to-or-from-the-host) `restored.db` to the host** as `/root/restored.db`.

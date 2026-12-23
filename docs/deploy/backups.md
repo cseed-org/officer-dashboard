@@ -227,8 +227,9 @@ Then, on the workstation, at the root of a checkout, with Python 3 and age. `<fi
 downloaded file:
 
 ```sh
-mkdir restore-1 && scripts/restore-from-d1 --input <file> \
-  --identity /offline/dashboard.agekey --output restore-1/restored.db
+try=restore-1
+mkdir "${try:?}" && scripts/restore-from-d1 --input <file> \
+  --identity /offline/dashboard.agekey --output "${try:?}/restored.db"
 ```
 
 It decrypts, unpacks and checks SQLite's integrity before it places the file. If it fails, read the
@@ -281,11 +282,15 @@ identity. Then:
 ```sh
 export BACKUP_SINK_URL=https://backups.<your-domain>
 export BACKUP_ACCESS_CLIENT_ID_FILE=<file> BACKUP_ACCESS_CLIENT_SECRET_FILE=<file> BACKUP_BEARER_SECRET_FILE=<file>
-mkdir restore-1 && scripts/restore-from-d1 --snapshot latest \
-  --identity /offline/dashboard.agekey --output restore-1/restored.db
+try=restore-1
+mkdir "${try:?}" && scripts/restore-from-d1 --snapshot latest \
+  --identity /offline/dashboard.agekey --output "${try:?}/restored.db"
 ```
 
-**Another try gets a new folder,** such as `restore-2`. It refuses to overwrite, checks SHA-256 and length before it decrypts, requires
+**Another attempt, or another snapshot, starts with a new name,** `try=restore-2`, in the same terminal. The
+commands that check and copy the file use the same `try`. Go on only when the restore succeeded.
+
+The restore refuses to overwrite, checks SHA-256 and length before it decrypts, requires
 `PRAGMA integrity_check = ok`, and prints the snapshot's ID, kind, date and SHA-256.
 
 **None of this proves who made the snapshot.** Anyone who can write to the backup store and knows
@@ -332,8 +337,13 @@ SELECT id, kind, created_at FROM snapshots WHERE committed = 1 ORDER BY created_
 ```
 
 `created_at` is in UTC. `d1-weekly` is the membership export, not the dashboard's database. **To go back to before
-an update,** take one clearly older than the update's start
-(`journalctl -u officer-dashboard-update.service --utc` on the host), an older one when in doubt, and check it:
+an update,** take the newest one that the check below accepts. The updater takes its own snapshot after it starts
+and before it changes the database, so begin with those around the update's start:
+`journalctl -u officer-dashboard-update.service --utc` on the host, or, for an update started by hand, the terminal
+it ran in. Then check records in the restored file. When in doubt, use an older one.
+
+The check decides, not the clock, with one exception: after an update without a database change every snapshot
+fits, so there the time matters.
 
 ### Check that a backup fits an older version
 
@@ -346,7 +356,7 @@ import os, sqlite3, sys
 version = {os.path.basename(line.strip()) for line in sys.stdin}
 backup = {name for name, in sqlite3.connect(sys.argv[1]).execute("SELECT name FROM schema_migrations")}
 print("Newest migration. Version:", max(version), "Backup:", max(backup))
-sys.exit("TOO NEW: restore an older backup" if backup - version else print("OK: the backup fits"))' restore-1/restored.db
+sys.exit("TOO NEW: restore an older backup" if backup - version else print("OK: the backup fits"))' "${try:?}/restored.db"
 ```
 
 Only `OK` will do. The version adds any migration the backup lacks when it starts.
@@ -479,8 +489,8 @@ Once the dashboard works:
 When root cannot sign in by SSH, go through your own user. To the host:
 
 ```sh
-chmod 600 restore-1/restored.db
-scp -p restore-1/restored.db <user>@<host>:
+chmod 600 "${try:?}/restored.db" &&
+scp -p "${try:?}/restored.db" <user>@<host>: &&
 ssh -t <user>@<host> 'sudo install -m 0600 restored.db /root/restored.db && rm restored.db'
 ```
 

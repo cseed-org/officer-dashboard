@@ -225,7 +225,8 @@ stops at the first command that fails. Paste one at a time, and read its last li
    not use `latest`, which could be an older snapshot if the final one is missing:
 
    ```sh
-   mkdir restore-1 && scripts/restore-from-d1 --snapshot <ID from step 1> --identity … --output restore-1/restored.db
+   try=restore-1
+   mkdir "${try:?}" && scripts/restore-from-d1 --snapshot <ID from step 1> --identity … --output "${try:?}/restored.db"
    ```
 
    If you lost the ID, [find it](backups.md#find-a-snapshots-id): it is `hourly`, and the newest.
@@ -305,14 +306,25 @@ stops at the first command that fails. Paste one at a time, and read its last li
 
 Possible until step 9. After that, move back with the same steps.
 
-- **You never ran step 6:** on the old host, run
-  `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`, then `systemctl enable --now <timer>` for each timer that step 1 said was `enabled`.
-- **You ran step 6, even if it failed:** on the new host, run
-  `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml stop`, and check in
-  Cloudflare that the tunnel lists no connector, as in step 4. If you rotated its token in step 8, put the new one
-  in the old host's token file the same way. Then start the old host as above. **What was saved on the new host is
-  lost.** To keep it, run the block of step 1 on the new host instead of `stop`, and
-  [put the snapshot it prints on the old host](backups.md#put-a-restored-database-on-the-host).
+**You never ran step 6:** on the old host, run
+`docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`, then
+`systemctl enable --now <timer>` for each timer that step 1 said was `enabled`.
+
+**You ran step 6, even if it failed:**
+
+1. Choose what happens to what was saved on the new host:
+   - **Lose it:** on the new host, run
+     `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml stop`.
+   - **Keep it:** run the block of step 1 on the new host and restore the ID it prints. Then do steps 2 to 4 of
+     [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host) on the old host, which
+     is still stopped.
+2. Check in Cloudflare that the tunnel lists no connector, as in step 4 of the move.
+3. If you did step 8 of the move, put the rotated token in the old host's token file the same way.
+4. On the old host, run
+   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`,
+   and check it as in step 7 of the move.
+5. On the old host, run `systemctl enable --now <timer>` for each timer you wrote down as `enabled` in step 1 of
+   the move.
 
 Then [clean up](backups.md#clean-up-after-a-restore).
 
@@ -447,6 +459,9 @@ the update files could not be removed needs only step 6. Check health first; sto
    it, its origin is unknown: it may have been saved by hand or by 1.0.0 or older, or its
    record may be lost or describe another file. Check that your copy opens, remove
    `/data/.update-before.db` and run the same `cleanup` again.
+
+   After an off-box restore, also [clean up](backups.md#clean-up-after-a-restore), but keep the copies you saved
+   during the recovery until the case is closed.
 
 ### A checkpoint of unknown origin
 
