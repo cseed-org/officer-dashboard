@@ -52,7 +52,7 @@ export function CountUp({ value }: { value: string | number }) {
     const text = el?.firstChild;
     if (!el || !(text instanceof Text)) return;
     // Preact skips a value it has already rendered, so a stopped count is written over here.
-    text.data = String(value);
+    if (text.data !== String(value)) text.data = String(value);
     if (entered.current) return;
     entered.current = true;
     if (!el.closest('.is-entering')) return;
