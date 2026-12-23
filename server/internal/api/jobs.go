@@ -44,7 +44,7 @@ func (c *Ctx) serviceTokenIn(q *store.Queries, scope string) (*store.ServiceToke
 		return nil, fail(401, "unauthenticated", "Invalid or expired service token")
 	}
 	// A token acts with its creator's authority: it dies with that authority, even if the
-	// revocation on deactivation/demotion was somehow missed.
+	// revocation when they were deactivated or lost a permission was somehow missed.
 	creator, err := q.UserByID(c.Context(), t.CreatedBy)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err

@@ -1263,7 +1263,7 @@ const SignInEmailFields = {
   usePersonalEmail: z.boolean().optional(),
 };
 
-/** A person's Cloudflare access as someone with Edit officers sees it (Officers page chip). */
+/** A person's Cloudflare access as someone with Edit officers sees it (Officers page chip), or, on an invite, with Invite and add officers. */
 export const AccessStateName = z.enum(['sync_off', 'no_email', 'paused', 'not_started', 'has_access', 'adding', 'removing', 'waiting', 'held', 'removed_by_hand', 'by_hand', 'unmanaged_in_group', 'not_checked', 'none']);
 export type AccessStateName = z.infer<typeof AccessStateName>;
 export const AccessState = z.object({ email: z.string().nullable(), state: AccessStateName, detail: z.string().optional() });
@@ -1566,7 +1566,7 @@ const ClubLink = z.string().max(2048).refine(v => { if (!v) return true; try { c
 /** The icon of a club link: '' for none, a built-in one, or 'upload:<when>' for a picture of its own (`linkIconGet`). */
 export const ClubLinkIcon = z.union([z.enum(['', ...LINK_ICONS]), z.string().regex(/^upload:\d+$/)], 'Choose an icon from the list');
 export type ClubLinkIcon = z.infer<typeof ClubLinkIcon>;
-/** `orgName` is the organization's own name: empty until leadership sets it in organization setup. */
+/** `orgName` is the organization's own name: empty until it is set during organization setup. */
 export const ClubSettings = z.object({ websiteUrl: ClubLink.default(''), notionUrl: ClubLink.default(''), driveUrl: ClubLink.default(''), clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80), websiteIcon: ClubLinkIcon.default(''), notionIcon: ClubLinkIcon.default(''), driveIcon: ClubLinkIcon.default('') });
 export type ClubSettings = z.infer<typeof ClubSettings>;
 export const BackupSettings = z.object({
@@ -1742,14 +1742,14 @@ export const Officer = UserSummary.extend({
   discordId: DiscordId, role: Role, isOwner: z.boolean(), active: z.boolean(), title: z.string().nullable(), subteams: z.array(Subteam),
   preferredName: z.string().nullable(), pronouns: z.string().nullable(), birthday: MonthDay.nullable(),
   personalEmail: z.string().nullable(), schoolEmail: z.string().nullable(), gradDate: z.string().nullable(), startTerm: z.string().nullable(), team: z.string().nullable(), linkedin: z.string().nullable(),
-  /** Director+ viewers only; absent otherwise. */
+  /** For people with Edit officers; absent otherwise (your own is in MyProfile). */
   phone: z.string().optional(),
   profileComplete: z.boolean(),
   onboarding: z.enum(['none', 'pending', 'done']),
   lastLoginAt: IsoDateTime.nullable().optional(),
   /**
-   * The sign-in email, and which of the two emails it is. Director+ in the browser only, and
-   * only when set; never for other officers or agents.
+   * The sign-in email, and which of the two emails it is. For people with Edit officers, in the
+   * browser only and only when set; never for agents.
    */
   accessEmail: z.string().optional(),
   signInUses: z.enum(['school', 'personal']).optional(),
@@ -1775,7 +1775,7 @@ export const SignInAttention = z.object({
   source: z.enum(['cloudflare_access', 'migration']).nullable(),
 });
 export type SignInAttention = z.infer<typeof SignInAttention>;
-/** signInAttention is present only for leadership in the browser (never an agent). */
+/** signInAttention is present only for people with Approve sign-in changes, in the browser (never an agent). */
 export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
@@ -1787,7 +1787,7 @@ export const MyProfile = z.object({
 });
 export type MyProfile = z.infer<typeof MyProfile>;
 export const ProfileResponse = z.object({ profile: MyProfile.nullable(), subteams: z.array(SubteamOption),
-  /** True when the person cannot change their own teams (leadership and owners always can). */
+  /** True when the person cannot change their own teams (owners always can). */
   subteamLocked: z.boolean(),
   /** The invite's teams, before the first save. */
   defaultSubteams: z.array(Subteam),
@@ -1804,7 +1804,7 @@ const optText = (max: number) => z.string().trim().max(max).nullable().optional(
 export const ProfileUpsertRequest = z.object({
   phone: z.string().trim().min(1).max(32), birthday: MonthDay,
   /**
-   * Leadership and owners choose their own teams. Anyone else sends them only without a profile
+   * Owners choose their own teams. Anyone else sends them only without a profile
    * or invite (and never a team that handles design requests); otherwise they must match.
    */
   subteamIds: SubteamIds.optional(),
@@ -1843,7 +1843,7 @@ export type CalendarSettings = z.infer<typeof CalendarSettings>;
 export const CalendarEmailRequest = z.object({ calendarEmail: z.string().trim().email().max(254).nullable().optional(), mode: CalendarMode.optional() }).refine((v) => v.calendarEmail !== undefined || v.mode !== undefined, {message: 'Choose a mode or calendar email'});
 
 // ───────────────────────────── Design requests ─────────────────────────────
-// One board everyone sees. Members of a team that handles design requests (and director+) assign and move work;
+// One board everyone sees. People with Handles design requests assign and move work;
 // only the requester approves in review, which is the only way to reach Delivered.
 
 export const DesignStage = z.enum(DESIGN_STAGES);
@@ -1922,7 +1922,7 @@ export const DesignUpcomingEvent = z.object({
   indicator: DesignIndicator,
   /** Linked requests, open ones first. */
   requests: z.array(z.object({ id: Id, title: z.string(), stage: DesignStage, assignee: UserSummary.nullable() })),
-  /** Director+ or the event's host may mark it not needed. */
+  /** People with Handles design requests or the event's host may mark it not needed. */
   canSetNotNeeded: z.boolean(),
 });
 export type DesignUpcomingEvent = z.infer<typeof DesignUpcomingEvent>;
@@ -1972,7 +1972,7 @@ export type DesignRequestDraft = z.infer<typeof DesignRequestDraft>;
 export const DesignRequestDraftResponse = z.object({ draft: DesignRequestDraft });
 /** POST /api/events/:id/design-requests: every field optional; missing ones come from the draft. The event link is fixed. */
 export const DesignRequestFromEventRequest = DesignRequestCreateRequest.omit({ eventId: true }).partial();
-/** PUT /api/events/:id/design-need: anyone may say needed; not_needed is director+ or the host (403). */
+/** PUT /api/events/:id/design-need: anyone may say needed; not_needed needs Handles design requests or being the host (403). */
 export const EventDesignNeedRequest = z.object({ designNeed: DesignNeed });
 export const EventDesignNeedResponse = z.object({ event: DesignUpcomingEvent });
 export type EventDesignNeedResponse = z.infer<typeof EventDesignNeedResponse>;

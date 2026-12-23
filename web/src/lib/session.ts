@@ -58,7 +58,7 @@ export function loadMe(): Promise<CurrentUser> {
       current = user;
       permissions.accept(me);
       document.documentElement.dataset.manageConnections = String(can(user, 'manage_connections'));
-      // Earlier versions cached the account's rank for a pre-paint nav gate; nothing reads it now.
+      // Clears a cached value that nothing reads.
       try {
         localStorage.removeItem('cseed-role');
       } catch {
