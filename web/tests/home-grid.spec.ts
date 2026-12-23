@@ -3,9 +3,8 @@ import { devLogin, markTourSeen, overflow, THEMES, useTheme, watchErrors } from 
 import { defaultWidgetLayout } from '../src/ui/widgets/catalog';
 
 /**
- * V0.4 Home block grid. Every test starts by writing a known layout, so a failed earlier run (or
- * another spec) can never leave the account in a state that breaks this one. The V0.3 tests
- * relied on cleanup in `finally`, which never ran once an earlier step used up the timeout.
+ * The Home block grid. Every test starts by writing a known layout, so a failed earlier run (or
+ * another spec) can never leave the account in a state that breaks this one.
  */
 type P = { id: string; size: string };
 const DEFAULT_IDS = defaultWidgetLayout.map((w) => w.id);
@@ -109,6 +108,31 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 }
+
+test('a widget moved with the arrow keys is tinted for a moment', async ({ page }) => {
+  await openHome(page);
+  await page.getByRole('button', { name: 'Edit home' }).click();
+  const card = widget(page, 'recent-events').locator('.wc');
+  const plain = await card.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await page.getByRole('button', { name: /^Move Recent events/ }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(card).not.toHaveCSS('background-color', plain, { timeout: 600 });
+  await expect(card).toHaveCSS('background-color', plain);
+});
+
+test('a widget dropped with the pointer is not tinted', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'mouse drag runs once; touch uses the same pointer events');
+  await page.setViewportSize({ width: 1440, height: 1600 });
+  await openHome(page);
+  await page.getByRole('button', { name: 'Edit home' }).click();
+  const plain = await widget(page, 'kpi-pending').locator('.wc').evaluate((el) => getComputedStyle(el).backgroundColor);
+  const to = await cellOf(page, 'kpi-upcoming');
+  await (await dragOver(page, 'kpi-pending'))(to.x, to.y);
+  await page.mouse.up();
+  const dropped = widget(page, 'kpi-pending').and(page.locator('.is-moved'));
+  expect(await dropped.locator('.wc').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(plain);
+  expect(await dropped.locator('.blk-body').evaluate((el) => getComputedStyle(el).animationName), 'the sway waits').toBe('none');
+});
 
 test('Links defaults to a compact card with accessible edit controls', async ({ page }) => {
   // Officers without Organization settings see only configured links.
@@ -235,7 +259,7 @@ test('Pointer drag: the drop target is a soft fill, the move saves', async ({ pa
   await page.getByRole('button', { name: 'Cancel' }).click();
 });
 
-test('V0.3 S/M/L layouts migrate to blocks without losing anything', async ({ page }) => {
+test('older S/M/L layouts migrate to blocks without losing anything', async ({ page }) => {
   await openHome(page, [
     { id: 'budget', size: 'S' },
     { id: 'kpis', size: 'L' },
@@ -244,7 +268,7 @@ test('V0.3 S/M/L layouts migrate to blocks without losing anything', async ({ pa
     { id: 'future-widget', size: 'M' },
   ]);
   expect(await order(page)).toEqual(['budget', 'kpi-upcoming', 'kpi-checkin', 'kpi-reflection', 'kpi-budget', 'kpi-pending', 'web-analytics', 'activity']);
-  // S is the smallest allowed size: budget gained 1×1 in V0.7.
+  // S is the smallest allowed size, and budget has 1×1.
   await expect(widget(page, 'budget')).toHaveAttribute('data-size', '1x1');
   await expect(widget(page, 'kpi-pending')).toHaveAttribute('data-size', '1x1');
   await expect(widget(page, 'web-analytics')).toHaveAttribute('data-size', '4x2');
@@ -486,7 +510,7 @@ test('Whole-tile drag has a threshold, a lifted live card, and native cursors', 
   await expect(clone).toHaveCount(0);
 });
 
-test('M-088: a 20-step pointer drag does not rerender an unchanged widget body', async ({ page }, info) => {
+test('a 20-step pointer drag does not rerender an unchanged widget body', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'mouse drag runs once');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openHome(page, [{ id: 'calendar', size: '2x1' }, { id: 'links', size: '2x1' }]);

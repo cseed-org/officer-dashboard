@@ -11,3 +11,6 @@ export const SETUPS: Record<string, string[]> = {
   /** A stand-in for Cloudflare D1. */
   d1: ['member-delete-d1.spec.ts', 'member-profile-d1.spec.ts'],
 };
+
+/** These take pictures and run only when SHOTS is set, so the nightly run skips every test in them. */
+export const ON_REQUEST = ['looks.spec.ts', 'shots.spec.ts'];

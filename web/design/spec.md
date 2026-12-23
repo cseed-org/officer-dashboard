@@ -83,9 +83,8 @@ and 5.67:1 (dark green). Check those first when a neutral or a hue changes. Sepa
 never the only sign of a control. Disabled controls are exempt, but say in words why something is not available.
 Avatar initials are below 4.5:1, so an avatar always has the full name beside it or as its label.
 
-`python3 web/design/contrast-v03.py` prints the ratios of the pairs listed in that file, muted on `--hover` included.
-It holds copies of the colours and only the amber tint for muted text: after changing a token, update the list, add
-the pair you need, and run it.
+`scripts/contrast.test.mjs` (`npm run test:scripts`) checks the ratios on the colours in `tokens.css` and `v03.css`. Add
+the pair when text or a mark goes on another surface.
 
 **Focus.** One ring everywhere (`:focus-visible` in `base.css`): 2px of ink, 3px out, with a yellow line inside. A
 control may move the ring but not recolour or remove it. A heading that takes focus from code may hide it. One control
@@ -442,19 +441,3 @@ footer. Only that column scrolls. A skip link goes to the step's heading.
 - The welcome intro before onboarding (`ui/onboarding/`) is the one place with its own look and typeface. A press,
   a printable key, Enter or an arrow key starts it on its way out, Escape skips it, and other keys do nothing to it. It
   ends on the page's own ground.
-
-## Mock-ups
-
-`web/design/mockups/` holds static HTML studies with sample data. They are not kept in step with the app: when a page
-and a mock-up differ, the page is right. Some load the production styles, some the older
-[v03.css](v03.css), whose brand faces, widget grid and role badges the app does not use.
-
-- [mockups/index.html](mockups/index.html) lists the base pages. The `build-*.py` scripts write the generated ones:
-  change the script and run it, not the HTML.
-- `node web/design/capture.mjs <page>` takes screenshots at 1440 and 390px in both themes and fails on sideways
-  overflow. `node web/design/verify-mockup-assets.mjs` fails on a file that does not load. Both need Chromium;
-  `CHROMIUM_PATH` names it.
-- `npm run test:scripts` fails on a dead link in a mock-up, on contact details that could be real, and on a tracked
-  picture that nothing names. Use `example.com` addresses.
-- Tracked pictures: `shots/components-v03-{1440,390}-{light,dark}.png`, `shots/design-v04-{1440,390}-{light,dark}.png`
-  and `shots/v09/settings-after-desktop.png`. Other captures are git-ignored.

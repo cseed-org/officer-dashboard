@@ -1,5 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { compareLooks } from './looks';
+import { looksDirs } from './shots';
 import { ApiError } from '../src/lib/contracts';
 import { h } from 'preact';
 import { render } from 'preact-render-to-string';
@@ -917,4 +919,30 @@ test('05-finance-007: a held settlement says why', () => {
     expect(notice(13_000, over + ending, true)).toContain(`so an owner settles it. Reason: ${over}</p>`);
     expect(notice(13_000, over + ending, false)).toContain(`Someone else who may record that amount settles it. Reason: ${over}</p>`);
   }
+});
+
+test('a page comparison never saves over the run it compares with, nor compares nothing', ({}, info) => {
+  const root = info.outputPath('shots');
+  mkdirSync(`${root}/looks-before`, { recursive: true });
+  symlinkSync(`${root}/looks-before`, `${root}/looks-link`, 'junction');
+  const dirs = (SHOTS?: string, AGAINST?: string) => () => looksDirs({ SHOTS, AGAINST }, root);
+  for (const shots of ['looks-before', 'LOOKS-before', 'looks-BEFORE', 'looks-link', 'looks-before/', './looks-before', 'looks-x/../looks-before', 'looks-before.', 'after', '1', '', undefined])
+    expect(dirs(shots, 'looks-before'), `SHOTS=${shots}`).toThrow(/SHOTS/);
+  for (const against of ['before', '../looks-before', 'looks-before/']) expect(dirs('looks-after', against), `AGAINST=${against}`).toThrow(/AGAINST/);
+  expect(dirs('looks-')).toThrow(/SHOTS/);
+  expect(dirs('looks-after', 'looks-before')()).toEqual({ dir: `${root}/looks-after`, base: `${root}/looks-before` });
+  expect(dirs('looks-before')()).toEqual({ dir: `${root}/looks-before`, base: '' });
+  for (const other of ['1', 'finance', undefined]) expect(dirs(other)()).toEqual({ dir: '', base: '' });
+});
+
+test('a page comparison marks an origin that moved with the size, also where the width is inherited', () => {
+  const looks = (parent: string[], child: string[]) => ({ props: ['width', 'height', 'transform-origin'], styles: [parent, child], elements: { main: ['main', 0, -1, -1], 'main > p[1]': ['p', 1, -1, -1] } satisfies Record<string, [string, number, number, number]> });
+  const before = looks(['100px', '50px', '50px 25px'], ['100px', '20px', '50px 10px']);
+  const found = (after: ReturnType<typeof looks>) => compareLooks(before, after).map((d) => [d.element, d.property, !!d.follows]);
+  expect(found(looks(['80px', '50px', '40px 25px'], ['80px', '20px', '40px 10px']))).toEqual([
+    ['main  (main)', 'width', false],
+    ['main  (main)', 'transform-origin', true],
+    ['main > p[1]  (p)', 'transform-origin', true],
+  ]);
+  expect(found(looks(['100px', '50px', '50px 25px'], ['100px', '20px', '0px 10px']))).toEqual([['main > p[1]  (p)', 'transform-origin', false]]);
 });

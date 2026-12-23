@@ -156,6 +156,10 @@ SHOTS=1 npx playwright test tests/shots.spec.ts --project=desktop --project=phon
 spec: `SHOTS=calendar-redesign npx playwright test tests/calendar.spec.ts`. Pictures go to
 `web/tmp/shots/<set>/`, which is git-ignored.
 
+To see what a change does to every page, run `SHOTS=looks-before npx playwright test tests/looks.spec.ts` on the old
+build and `SHOTS=looks-after AGAINST=looks-before npx playwright test tests/looks.spec.ts` on yours (`-g finance` for one
+page). The second lists each changed style and needs no backend: `npm run build`, `npm run preview`, `--workers=3`.
+
 Playwright reuses a dev server already on :4340 (otherwise it starts one). The backend behind it needs seed
 data; the lifecycle tests create new requests titled `agent-e2e-…`.
 

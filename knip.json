@@ -5,11 +5,7 @@
       "entry": ["scripts/{mcp-sdk-e2e,third-party-licenses.astro}.mjs", "src/core/dev-contracts.ts"]
     },
     "web": {
-      "entry": [
-        "design/{capture,capture-events-v03,check-people,verify-home-v03,verify-speakers-design}.mjs",
-        "design/{home-v03,people-preview}.js",
-        "tests/{cloudflare,web-bugs}.fixture.tsx"
-      ]
+      "entry": ["tests/{cloudflare,web-bugs}.fixture.tsx"]
     }
   }
 }

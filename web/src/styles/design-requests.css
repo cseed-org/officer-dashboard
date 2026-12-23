@@ -4,7 +4,6 @@
 /* ───────────── The Tidy Design page (web/design/spec.md § Design board) ─────────────
    The page, figures, toolbar, tables and pop-up come from tidy.css; here is what only Design has:
    the week's row, the board and its cards, and the request panel. */
-.design-page {--tag:color-mix(in srgb, var(--hue, var(--control)) var(--tint), var(--surface));}
 [data-lane="todo"] {--lane:var(--control);}
 [data-lane="doing"] {--lane:var(--c-amber);}
 [data-lane="review"] {--lane:var(--c-violet);}
@@ -43,7 +42,7 @@
 .design-none p {margin:0;}
 
 /* Lanes. Every lane spans the board's height, so a card dragged straight across from low in a
-   tall lane still lands on a drop target (the V0.10 drag regression). */
+   tall lane still lands on a drop target. */
 .board {position:relative;min-width:0;container-type:inline-size;container-name:board;}
 .board-tabs {display:none;}
 .board-lanes {display:grid;grid-template-columns:repeat(4, minmax(0,1fr));align-items:stretch;gap:12px;}

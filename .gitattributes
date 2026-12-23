@@ -12,7 +12,7 @@ web/src/lib/endpoints.generated.ts text eol=lf
 server/internal/store/schema.sql text eol=lf
 # Screenshots stay in the repository but out of release packages and GitHub's
 # "Source code" archives (scripts/release-package.mjs, docs/releases.md).
-# docs/evidence exists only in tags up to v1.1.1, which are packaged with this file.
+# Both are gone from main, but older tags have them and are packaged with this file.
 docs/evidence export-ignore
 web/design/**/*.png export-ignore
 # age files are binary; a CRLF checkout would break their MAC (dashboard-backup testdata).

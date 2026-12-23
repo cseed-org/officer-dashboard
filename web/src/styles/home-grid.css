@@ -1,4 +1,4 @@
-/* CSEED dashboard · V0.4 Home block grid. Contract: web/design/spec.md § Home.
+/* The Home block grid. Contract: web/design/spec.md § Home.
    Home is a grid of square-ish base blocks. Each widget spans W×H blocks (1x1, 2x1, 1x2, 2x2, 4x1, 4x2).
    Solid, subtle edges only: no dashed borders anywhere on Home, in or out of edit mode. */
 
@@ -53,9 +53,8 @@
   .blk[data-w="4"], .blk[data-h="2"] {--w: 2;}
 }
 
-/* A tile is the widget surface. Every widget, including the stat tiles, is one tile.
-   `.kpi.tile` outranks the older `.kpi` card rules. */
-.tile, .kpi.tile {
+/* The place of a saved widget this build doesn't know. Every other widget is a card (.wc, widget.css). */
+.tile {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -70,15 +69,7 @@
   text-decoration: none;
   overflow: hidden;
 }
-a.tile:hover {border-color: var(--control);}
 .tile-title {flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
-/* Empty states inside a tile sit on the tile, without their own (dashed) frame. */
-.tile .state {border: 0; padding: 8px 0; background: none;}
-/* Narrow tiles: a long status wraps under the title instead of squeezing it. */
-.tile .list-row {flex-wrap: wrap; row-gap: 4px;}
-.tile .list-main {flex: 1 1 10em;}
-.tile .list-side {flex: 0 1 auto; margin-left: auto; text-align: right;}
-/* Stat tile (1×1 or 2×1): the old Key figures row, one figure per block. */
 @container blocks (max-width: 599px) {
   .tile {padding: 14px;}
 }
@@ -102,16 +93,15 @@ a.tile:hover {border-color: var(--control);}
 .blocks.is-editing .tile > * {pointer-events: none; user-select: none;}
 .blk-tools {position: absolute; inset: 0; z-index: 2; display: none; flex-direction: column; justify-content: space-between; padding: 8px; pointer-events: none;}
 .blocks.is-editing .blk-tools {display: flex;}
-.blk-tools-top {display: flex; align-items: center; gap: 8px; min-width: 0;}
+.blk-tools-top {display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0;}
 .blk-tools > * > * {pointer-events: auto;}
-.blk-name {flex: 1; min-width: 0; font-size: 12px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none !important;}
 .blk-handle, .blk-remove {flex: none; display: inline-grid; place-items: center; border: 0; font: inherit; cursor: pointer;}
-.blk-handle {width: 32px; height: 32px; border-radius: 9px; background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line), var(--block-shadow); cursor: grab; touch-action: none;}
+.blk-handle {position: absolute; left: 8px; top: 8px; width: 32px; height: 32px; opacity: 0; border-radius: 9px; background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line), var(--block-shadow); cursor: grab; touch-action: none;}
 .blk-handle:hover {background: var(--hover);}
-.blk-remove {width: 28px; height: 28px; border-radius: 50%; background: var(--text); color: var(--bg);}
+.blk-handle:focus-visible {opacity: 1; z-index: 3;}
+.blk-remove {width: 24px; height: 24px; margin: 4px; border-radius: 50%; background: var(--text); color: var(--bg);}
 @media (max-width: 767px) {
   .blk-handle {width: 40px; height: 40px;}
-  .blk-remove {width: 36px; height: 36px;}
 }
 
 /* Dragging: the widget's own cell is the drop target, at its exact size and final packed spot: a
@@ -132,7 +122,7 @@ a.tile:hover {border-color: var(--control);}
 .blk-spot {border-radius: var(--block-radius); background: var(--block-spot); box-shadow: inset 0 0 0 1px var(--block-ring); pointer-events: none; animation: blk-spot-in var(--dur-1, 160ms) ease-out both;}
 @keyframes blk-spot-in {from {opacity: 0;}}
 @media (prefers-reduced-motion: reduce) {.blk-spot {animation: none;}}
-.blk.is-moved .tile {background: var(--block-drop);}
+.blk.is-moved-by-key :is(.wc, .tile) {background: var(--block-drop);}
 /* The add tile ends the grid in edit mode. Solid, soft fill: never a dashed outline. */
 .blk-add {flex: 1; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: var(--block-radius); background: var(--sunken); color: var(--text); font: inherit; font-weight: 500; cursor: pointer; transition: background-color var(--dur-1) ease;}
 .blk-add:hover {background: var(--hover);}
@@ -164,20 +154,15 @@ a.tile:hover {border-color: var(--control);}
 /* Edit overlays preserve each tile's footprint and content context. */
 /* Entrance lives on the tile, sway on its body: toggling edit never restarts entrance. */
 .blk-resize {position: absolute; border: 0; background: transparent; color: var(--text); touch-action: none; pointer-events: auto; padding: 0;}
-.blk-resize--both {right: 0; bottom: 0; width: 44px; height: 44px; cursor: nwse-resize; font-size: 32px; border-radius: 12px; background: var(--surface);}
-.blk-resize--x {right: 0; top: 48px; bottom: 44px; width: 14px; cursor: ew-resize;}
-.blk-resize--y {bottom: 0; left: 16px; right: 44px; height: 14px; cursor: ns-resize;}
+/* The corner brightens on intent; coarse pointers always see it. */
+.blk-resize--both {right: 0; bottom: 0; display: grid; place-items: center; width: 44px; height: 44px; cursor: nwse-resize; font-size: 32px; border-radius: 12px 0 var(--block-radius) 0; background: var(--sunken); color: var(--muted); opacity: .65;}
+.blk-resize--x {right: -6px; top: 48px; bottom: 44px; width: 12px; cursor: ew-resize;}
+.blk-resize--y {bottom: -6px; left: 16px; right: 44px; height: 12px; cursor: ns-resize;}
 .blk.is-resizing {outline: 3px solid var(--c-blue); outline-offset: 3px; background: var(--block-drop);}
 .blk.is-resizing::after {content: attr(data-size-label); position: absolute; bottom: 12px; left: 12px; padding: 4px 8px; background: var(--surface); border-radius: 8px; pointer-events: none;}
-@media (prefers-reduced-motion: no-preference) {
-  .blocks.is-entering > .blk {animation: blk-enter var(--dur-2) var(--ease-out) backwards;}
-  @keyframes blk-enter {from {opacity: .7; transform: scale(.97);} to {opacity: 1; transform: scale(1);}}
-}
 
 /* Compact, top-aligned links with generous hit areas. */
 .club-links {display: grid; gap: 2px; list-style: none; margin: 0; padding: 0;}
-/* Resize controls brighten on intent; coarse pointers always keep them visible. */
-.blk-resize--both {display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px 0 var(--block-radius) 0; background: var(--sunken); color: var(--muted); opacity: .65;}
 .blk:hover .blk-resize--both, .blk:focus-within .blk-resize--both, .blk.is-resizing .blk-resize--both {opacity: 1; color: var(--c-blue); background: var(--block-drop);}
 .blk-resize--x:hover, .blk-resize--x:focus-visible, .blk-resize--y:hover, .blk-resize--y:focus-visible {background: var(--block-ring); border-radius: 8px;}
 @media (pointer: coarse) {.blk-resize--both {opacity: 1;}}
@@ -192,13 +177,6 @@ a.tile:hover {border-color: var(--control);}
 .blocks.is-editing .blk[data-widget] {cursor: grab; touch-action: none; user-select: none;}
 html.is-dragging, html.is-dragging * {cursor: grabbing !important;}
 .blocks.is-editing .blk:hover .tile {box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-blue) 55%, transparent), var(--block-shadow);}
-.blk-tools-top {justify-content: flex-end;}
-.blk-name {display: none;}
-.blk-handle {position: absolute; left: 8px; top: 8px; opacity: 0;}
-.blk-handle:focus-visible {opacity: 1; z-index: 3;}
-.blk-remove {width: 24px; height: 24px; margin: 4px;}
-.blk-resize--x {right: -6px; width: 12px;}
-.blk-resize--y {bottom: -6px; height: 12px;}
 .blk-resize--x::after, .blk-resize--y::after {content: ""; position: absolute; border-radius: 4px; background: color-mix(in srgb, var(--control) 45%, transparent);}
 .blk-resize--x::after {width: 4px; height: 28px; top: calc(50% - 14px); left: 4px;}
 .blk-resize--y::after {height: 4px; width: 28px; left: calc(50% - 14px); top: 4px;}

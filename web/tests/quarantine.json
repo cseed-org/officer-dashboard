@@ -1,7 +1,1 @@
-[
-  {
-    "file": "shots.spec.ts",
-    "reason": "Takes pictures for a pull request and checks nothing; runs only when its environment variable is set.",
-    "date": "2026-12-14"
-  }
-]
+[]

@@ -1,7 +1,5 @@
 /**
- * Small hand-rolled SVG charts (no chart library). Colours are chart tokens only:
- * sky (--chart-2) for a single series, sky + sage (--chart-3) for spent / committed,
- * validated for CVD separation on paper and on #111. Text always uses text tokens; every
+ * Small hand-rolled SVG charts (no chart library). Text always uses text tokens; every
  * chart sits next to a table with the same numbers.
  */
 import type { TargetedPointerEvent } from 'preact';
