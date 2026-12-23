@@ -249,8 +249,8 @@ tests are `tests/tour.spec.ts`.
   and Skip works. The count and the dots leave out what was passed over.
 - **Permissions.** Every officer may use every control pointed at. Those with Approve purchases or
   Organization settings get other words at the last two stops.
-- **Other tabs and devices.** Once finished on another device or in another tab, it neither goes on nor
-  starts here.
+- **Seen elsewhere.** Whether the officer has finished or skipped it is checked before it starts by itself
+  and when a page of a running tour loads. A replay skips the check.
 
 ## Brand marks
 

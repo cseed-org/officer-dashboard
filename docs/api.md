@@ -323,8 +323,9 @@ Routes outside the contract:
 
 ### Developer sign-in
 
-Only in binaries built with the `dev` tag and with `DEV_AUTH=1`; without them, or with a wrong `key` while
-`DEV_AUTH_KEY` is set, the routes answer like any unknown page. Setup is in
+Only in binaries built with the `dev` tag and with `DEV_AUTH=1`; without them the routes answer like any
+unknown page. While `DEV_AUTH_KEY` is set, `GET` and `POST /auth/dev` do the same for a missing or wrong
+`key`, but `GET /auth/dev/info` answers 200 with `keyRequired: true` and `authorized: false`. Setup is in
 [Development](development.md#developer-mode-on-a-test-deployment). The form of `POST /auth/dev` takes `key`,
 `next` and one of:
 
@@ -642,19 +643,14 @@ setup](deploy/cloudflare.md).
   `unmanaged_in_group`): take it out in Cloudflare by hand, or an owner takes it over. The setup placeholder
   `nobody@officer-dashboard.invalid` stays in every write and is never listed. Without a current read of the
   group a state is `not_checked` or `waiting`.
-- **Held for approval** (`held`, with each reason). What waits depends on the reason:
-
-  | Reason | What waits |
-  | --- | --- |
-  | The first pass for a group (a preview) | everything |
-  | More than 3 account removals, or over a quarter of the emails (counting at least four), or more than 10 additions, in one pass | everything, additions included |
-  | The same removal limits over the last 24 hours | only account removals; additions and invite emails leaving go on |
-  | The group would end up empty, or the database has no active owner or account | everything |
-  | The group changed outside the dashboard | only removals |
-
-  An account removal is an email that was added for an account, or taken over, whether the person was turned
-  off or their email changed. An invite's email doesn't count until the invite is accepted; one recorded
-  without a source counts.
+- **Held for approval** (`held`, with each reason). Everything waits on the first pass for a group, when a
+  pass would leave the group empty (the setup placeholder doesn't count) or the database has no active owner
+  or account, and when one pass has more than 10 additions, more than 3 account removals, or account
+  removals over a quarter of the dashboard-managed emails in the group (counted as at least four). Only
+  account removals wait when they pass the same removal limits together with those of the last 24 hours,
+  which then count on both sides of the quarter. Only removals wait when the group changed outside the
+  dashboard. The removal of an email added for an invite isn't an account removal until the invite is
+  accepted. More in [Cloudflare setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers).
 - **`POST /approve`** names the plan's `fingerprint` (409 if it changed) and covers only that plan, until
   its write is verified: a failed write is retried without asking again, and a changed plan needs another
   approval. Going past 900 rules, or a preview on a group named `Officers` or `Launchpad` or with rules that
@@ -668,9 +664,12 @@ setup](deploy/cloudflare.md).
   `/take-over/preview` and `/take-over` name at most 10 `emails` and that `fingerprint`; `/take-over` also
   sends `confirm` and `previewFingerprint` from the preview. It is refused (409) while the sync is paused or
   not started, or has no successful read of the group from the last 15 minutes. It writes nothing to
-  Cloudflare; the next pass acts with every hold, and removes the email when it matches no active officer or
-  invite. `POST /release` undoes it until a pass starts removing the email. A refusal's reason is in
-  `details.reason` (`AccessTakeOverRefusal`).
+  Cloudflare; the next pass acts with every hold, and removes an email that matches no active officer or
+  invite, unless it is a protected owner address (`kept`). `POST /release` can undo it before a pass starts
+  removing the email, but is refused in some states, such as a paused sync for an email someone still holds.
+  The steps and refusals are in [Take over emails after a
+  restore](deploy/cloudflare.md#take-over-emails-after-a-restore). A refusal's reason is in `details.reason`
+  (`AccessTakeOverRefusal`).
 - **Pause and failures.** `/pause` and `/resume` stop and start the worker, across restarts. A running pass
   stops before its next write or session ending, but a write already sent is still read back.
   `access-sync plan` and `check` still call Cloudflare. The worker pauses itself when a write doesn't read

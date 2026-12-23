@@ -306,7 +306,7 @@ Each row is registered by the literal loop at [routes.go](../../server/internal/
 
 ## Conditional development registrations
 
-These exist only in binaries built with the `dev` tag (`devauth_on.go`); the release `devauth_off.go` registerDev is empty. Runtime DevAuth must also be enabled. Failed enable/key checks fall through to static rather than granting access.
+These exist only in binaries built with the `dev` tag (`devauth_on.go`); the release `devauth_off.go` registerDev is empty. Runtime DevAuth must also be enabled. While it is off, all three fall through to static. A missing or wrong key does the same for `GET` and `POST /auth/dev`; `GET /auth/dev/info` still answers, with `authorized: false`.
 
 | Method / path | Handler / source | Authentication | Requires | Object / action guard |
 | --- | --- | --- | --- | --- |
