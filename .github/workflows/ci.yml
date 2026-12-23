@@ -114,6 +114,8 @@ jobs:
       - run: npm ci
       - name: MCP tool list matches the contract
         run: node scripts/gen-mcp-tools.mjs --check
+      - name: API endpoint table matches the contract
+        run: node scripts/gen-api-docs.mjs --check
       - name: Updater and offline restore fault regression tests
         run: python3 -m unittest discover -s scripts -p "test_*.py" -v
       - name: Script regression tests

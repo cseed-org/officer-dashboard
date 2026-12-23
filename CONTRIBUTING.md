@@ -41,6 +41,7 @@ From the repository root:
 ```sh
 npm ci
 node scripts/gen-mcp-tools.mjs --check
+node scripts/gen-api-docs.mjs --check
 npm run test:scripts
 node scripts/contract-check.mjs
 node scripts/check-doc-links.mjs
@@ -60,7 +61,7 @@ python3 -m unittest discover -s scripts -p "test_*.py" -v
 - Read the resulting schema in `server/internal/store/schema.sql`, not in the migrations. It is generated: after adding a migration run `go test ./internal/store -run TestSchemaSnapshot -update` from `server/` and commit the diff with it.
 - Tests derive the migration count with `store.MigrationCount()`; do not hard-code a new count.
 - API schemas live in `src/core/contracts.ts` and shared constants in `src/core/constants.ts`; the web app imports both. Update the Go handlers and contract scenarios when behavior changes, then run `npm run contract-check`.
-- After changing `ENDPOINTS` or `scripts/gen-mcp-tools.mjs`, run `npm run mcp-tools` and commit `server/internal/api/mcp_tools.json`.
+- After changing `ENDPOINTS` or `scripts/gen-mcp-tools.mjs`, run `npm run mcp-tools` and commit `server/internal/api/mcp_tools.json`. After changing `ENDPOINTS`, also run `npm run api-docs` and commit `docs/api.md`.
 
 ## UI changes
 
