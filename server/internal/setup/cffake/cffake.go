@@ -322,8 +322,8 @@ func tunnelAndBackups(r map[string]Response) {
 		map[string]any{"uuid": "d1-members", "name": "membership", "version": "production", "num_tables": 3},
 		map[string]any{"uuid": "d1-backups", "name": "dashboard-backups", "version": "production", "jurisdiction": nil, "num_tables": 2, "file_size": 49152},
 	}}
-	// What `wrangler d1 migrations apply` leaves (fresh-install.md §4.5): the three backup
-	// tables, Wrangler's d1_migrations with its AUTOINCREMENT sequence, and D1's own table.
+	// What `wrangler d1 migrations apply` leaves (fresh-install.md §4.5): the backup
+	// Worker's tables, Wrangler's d1_migrations with its AUTOINCREMENT sequence, and D1's own table.
 	r[D1TablesKey("d1-backups")] = Response{Result: []any{"_cf_KV", "budgets", "chunks", "d1_migrations", "discord_settings", "rejected_alert", "snapshots", "sqlite_sequence"}}
 	r[D1TriggersKey("d1-backups")] = Response{Result: []any{"reserve"}}
 	r[D1MigrationsKey("d1-backups")] = Response{Result: []any{"0001.sql", "0002.sql", "0003.sql"}}

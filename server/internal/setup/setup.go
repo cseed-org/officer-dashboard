@@ -10,6 +10,12 @@
 //     Cloudflare hands out go to the deploy directory's host files (apply_sink.go).
 //   - `dashboard setup host` plans the deployment's host files (env files, secret
 //     directories and files) and writes them only with --yes. It has no network code.
+//   - `dashboard setup discord` checks and stores the Discord values, and `discord connect`
+//     writes the first owner and the notification webhook.
+//   - `dashboard setup kit` makes the recovery kit: the backup age key and what a restore needs.
+//   - `dashboard setup verify` checks the finished install and changes nothing.
+//   - `dashboard setup export` and `import` move the host files to another machine in one
+//     encrypted bundle.
 //
 // scripts/setup runs them from the pinned image on the host, host first.
 package setup
@@ -52,6 +58,8 @@ const usage = `usage: dashboard setup --dry-run [flags]
        dashboard setup discord [connect] [flags]          (see dashboard setup discord -h)
        dashboard setup kit [--age-recipient R | --only-list] (see dashboard setup kit -h)
        dashboard setup verify [--deploy-dir DIR]          (see dashboard setup verify -h)
+       dashboard setup export --out FILE|- [flags]        (see dashboard setup export -h)
+       dashboard setup import [flags] BUNDLE              (see dashboard setup import -h)
 
 With --dry-run, reads your Cloudflare account and prints what the dashboard still
 needs. Nothing is changed. Run it first.
@@ -61,11 +69,18 @@ the missing tunnel, DNS record, Access pieces, rules and backup Worker (with its
 database and custom domain) only once you confirm, by typing
 the dashboard hostname at a terminal, or with --yes. Without a terminal and without
 --yes it changes nothing and exits 1. It writes the secrets Cloudflare hands out into
---deploy-dir, so run ` + "`dashboard setup host --yes`" + ` there first. It never deletes, never
-changes what exists, and never starts a service. One exception to "never changes what
-exists": on an install whose Officer Dashboard application was made before setup managed
-the sign-in group, it adds that one group to the application's allow policy, beside the
-groups already there. It never removes an include and changes nothing else in a policy.
+--deploy-dir, so run ` + "`dashboard setup host --yes`" + ` there first. It never deletes and
+never starts a service. A tunnel, ruleset or policy that exists keeps every route, rule
+and group it has; setup only adds its own beside them. It changes an existing setting only
+in these cases:
+  - the sign-in group is missing from the Officer Dashboard application's allow policy:
+    it adds that one group;
+  - the backup Worker has no Discord webhook secret and the host has the webhook file: it
+    sets that secret;
+  - an interrupted run left workers.dev or preview URLs on, on the backup Worker setup
+    uploaded: it turns them off;
+  - --allow-bot-fight-mode-off: it turns Bot Fight Mode off for the whole zone;
+  - --allow-org-session-write: it sets the global session duration, when none is set.
 Once Cloudflare reads back as planned it also writes the Access settings into
 dashboard.env: the three Access verification values, and, when the sync's own token is on
 the host (--access-sync-token-file), the three sign-in sync values. Each set is written
@@ -139,7 +154,9 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 	})
 }
 
-// Run parses args and runs the preview. Exit codes: 0 done, 1 failed, 2 usage.
+// Run parses args and runs a subcommand, the preview (--dry-run) or the apply. Exit codes:
+// 0 done, 1 failed, 2 usage; an apply can also exit 3 (applyNotReady), and each subcommand
+// documents its own.
 func Run(ctx context.Context, args []string, deps Deps) int {
 	if len(args) > 0 && args[0] == "host" {
 		return runHost(ctx, args[1:], deps)

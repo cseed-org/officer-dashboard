@@ -31,7 +31,8 @@ import (
 
 // Config wires the server to its collaborators.
 type Config struct {
-	// Setup contains presence flags only, captured after host secret files are resolved.
+	// Setup holds presence flags, captured after host secret files are resolved, and the
+	// documentation URL.
 	Setup SetupConfig
 	// Connections lets an owner replace the Discord and Google keys in Settings; nil (tests,
 	// seed) leaves the page read-only. The clients below are the ones in effect at startup.

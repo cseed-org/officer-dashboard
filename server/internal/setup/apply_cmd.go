@@ -473,7 +473,6 @@ func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision
 	}
 	b.WriteString("\nCheck these in the Cloudflare dashboard; setup cannot read them back:\n" +
 		"  - the cache rule \"Agents and services: bypass cache\" (your domain → Caching → Cache Rules) must say Bypass cache.\n" +
-		"    Setup sends cache: false, which no run against real Cloudflare has confirmed yet.\n" +
 		"  - Bot Fight Mode (your domain → Security → Settings → Bot traffic) must be Off, or bots and agents are challenged\n" +
 		"    (docs/deploy/cloudflare.md step 6.1). It is zone-wide, so setup leaves it unless --allow-bot-fight-mode-off is given.\n")
 	_, _ = io.WriteString(w, b.String())

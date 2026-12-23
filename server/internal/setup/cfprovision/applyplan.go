@@ -141,7 +141,7 @@ const (
 	freeWorkers     = 100
 )
 
-// freeLimits are the rule slots per phase by zone plan, from the product pages quoted
+// ruleLimits are the rule slots per phase by zone plan, from the product pages quoted
 // in the spike report: custom rules "5 | 20 | 100 | 1,000"
 // (https://developers.cloudflare.com/waf/custom-rules/), cache rules "10 | 25 | 50 | 300"
 // (https://developers.cloudflare.com/cache/how-to/cache-rules/), configuration rules

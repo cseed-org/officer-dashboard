@@ -54,7 +54,7 @@ var recipientLike = regexp.MustCompile(`(?i)age1[0-9a-z]{10,}`)
 //   - a line Docker Compose and setup both read as one plain setting (hostfiles.ParseEnv,
 //     the reader the write path uses) is a setting;
 //   - any other such line holding something besides the placeholder or nothing (a
-//     commented-out recipient, `KEY: value`, a lower-case key, an unbalanced quote) is
+//     commented-out recipient, `KEY: value`, a lower-case key) is
 //     unclear, and so is more than one setting line. A commented line is unclear only
 //     when it holds something recipient-like (recipientLike); other comments are prose.
 //
@@ -97,7 +97,7 @@ func ReadRecipient(dir string) (string, error) {
 		case commented:
 			why = "holds a commented-out recipient, which may still be the club's key"
 		case why == "":
-			why = "mentions BACKUP_AGE_RECIPIENT in a form setup cannot read as one plain KEY=value setting (for example `KEY: value`, a lower-case key or an unbalanced quote)"
+			why = "mentions BACKUP_AGE_RECIPIENT in a form setup cannot read as one plain KEY=value setting (for example `KEY: value` or a lower-case key)"
 		}
 	}
 	if len(unclear) > 0 {

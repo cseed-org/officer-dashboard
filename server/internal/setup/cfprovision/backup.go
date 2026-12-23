@@ -18,8 +18,8 @@ import (
 )
 
 // The backup Worker's pieces: its D1 database and tables, the Worker itself with its
-// workers.dev switches, and its custom domain. Nothing here has run against real
-// Cloudflare; each body follows the reference page quoted beside it.
+// workers.dev switches, and its custom domain. Each body follows the reference page quoted
+// beside it.
 
 const (
 	schemaSQL  = sinkbundle.SchemaSQL

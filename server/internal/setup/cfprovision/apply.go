@@ -24,11 +24,10 @@ import (
 // order that never publishes the dashboard before its Access applications exist, and it
 // reads every write back before the next one, and the whole account again at the end.
 //
-// No create has been tried against real Cloudflare: the request bodies follow the API
-// reference pages quoted beside each one, and the first real run is the proof. So the
-// engine refuses to start on anything it does not understand, stops at the first
-// surprise, and is safe to run again: every run discovers the account first and matches
-// what an earlier, interrupted run created.
+// The request bodies follow the API reference pages quoted beside each one. The engine
+// refuses to start on anything it does not understand, stops at the first surprise, and is
+// safe to run again: every run discovers the account first and matches what an earlier,
+// interrupted run created.
 type Engine struct {
 	d     plan.Desired
 	read  cfapi.Reader
