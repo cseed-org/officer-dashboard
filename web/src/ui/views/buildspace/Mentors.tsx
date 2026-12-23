@@ -39,7 +39,10 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions,
   // One message, and whose it is: an answer may come once another mentor is open.
   const [said, setSaid] = useState<{ id: string; tone: "positive" | "negative"; text: string } | null>(null);
   const [inviting, setInviting] = useState<LaunchpadMentor | null>(null);
-  const ask = useAsk([canManageLaunchpad, mentors.map((m) => m?.account && [m.account.id, m.account.status])]);
+  const ask = useAsk((of) => {
+    const m = mentors.find((x) => x?.account?.id === of);
+    return [canManageLaunchpad, m?.name, m?.account?.status];
+  });
   const start = () => {
     setSaid(null);
     setNotice("");

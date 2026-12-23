@@ -1,21 +1,26 @@
 /** Shared parts on their own page, for tests/parts.spec.ts. */
 import { render, type ComponentType } from 'preact';
 import { useState } from 'preact/hooks';
+import { AnchoredCard } from '../src/ui/components/calendar/AnchoredCard';
 import { CsvImportForm } from '../src/ui/components/CsvImportForm';
 import { LineChart } from '../src/ui/components/charts';
 import { Drawer } from '../src/ui/components/Drawer';
 import { CountUp } from '../src/ui/components/kit';
+import { LeaveQuestion } from '../src/ui/components/LeaveQuestion';
 import { LoadHistory } from '../src/ui/components/LoadHistory';
 import { NameMatches } from '../src/ui/components/PeopleReviews';
 import { Avatar, RowMenu } from '../src/ui/components/people';
 import CommandPalette from '../src/ui/shell/CommandPalette';
 import { CohortBar } from '../src/ui/views/buildspace/Cohorts';
+import { InvitesPanel } from '../src/ui/views/buildspace/Invites';
 import { MonthView } from '../src/ui/views/events/EventCalendar';
 import '../src/styles/tokens.css';
 import '../src/styles/base.css';
 import '../src/styles/components.css';
+import '../src/styles/v03.css';
 import '../src/styles/tidy.css';
 import '../src/styles/calendar.css';
+import '../src/styles/org-calendar.css';
 import '../src/styles/launchpad.css';
 
 function Menu({ allOff }: { allOff?: boolean }) {
@@ -38,7 +43,18 @@ const Matches = (props: any) => <section><h2 tabIndex={-1}>Needs review</h2><Nam
 const Entering = (props: any) => <div class="is-entering"><CountUp {...props} /></div>;
 const Month = (props: any) => <MonthView onOpen={() => {}} onMonth={() => {}} {...props} />;
 
-const parts: Record<string, ComponentType<any>> = { Menu, Import, History, Panel, Matches, Entering, Month, Avatar, LineChart, CommandPalette, CohortBar };
+/** A page taller than the window, with a calendar card on it or the question on leaving a form. */
+const Long = ({ card, leave }: { card?: boolean; leave?: boolean }) => (
+  <div style="height:4000px">
+    <button type="button" id="day" style="margin-top:300px">A day</button>
+    {card && <AnchoredCard id="card" anchor={() => document.getElementById('day')} onClose={() => {}}><h2 id="card-title" tabIndex={-1} data-pop-title>A meeting</h2></AnchoredCard>}
+    {leave && <LeaveQuestion onStay={() => {}} onLeave={() => {}} />}
+    <CommandPalette />
+  </div>
+);
+const Invites = (props: any) => <InvitesPanel links={{}} addLinks={() => {}} reload={() => {}} setNotice={() => {}} readOnly={false} {...props} />;
+
+const parts: Record<string, ComponentType<any>> = { Menu, Import, History, Panel, Matches, Entering, Month, Avatar, LineChart, CommandPalette, CohortBar, Long, Invites };
 export const mount = (name: string, props: Record<string, unknown>) => {
   const Part = parts[name]!;
   render(<main id="main" tabIndex={-1}><Part {...props} /></main>, document.getElementById('fixture')!);

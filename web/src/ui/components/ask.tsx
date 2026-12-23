@@ -26,6 +26,8 @@ export interface Question {
   danger?: boolean;
   /** Say that the change goes in the audit log. */
   audited?: boolean;
+  /** The record it is about, for a `useAsk` that several records share. */
+  of?: string;
   /** Runs with the question still open, so a failure shows in it and can be tried again. */
   run?: () => Promise<unknown>;
 }
@@ -41,20 +43,23 @@ let current: Open | null = null;
 let count = 0;
 
 /**
- * `about` is what the answer rests on, such as a request's status and amount. When it changes
+ * `about` is what the answer rests on, such as a request's status and amount. In a list it is a
+ * function of the question's `of`, so another row's change doesn't matter. When it changes
  * under an open question, the question can no longer be answered with yes. A question whose
  * component leaves the page is declined.
  */
+export function useAsk(about: (of: string) => unknown): Ask;
+export function useAsk(about?: unknown): Ask;
 export function useAsk(about?: unknown): Ask {
   const mine = useRef<Open | null>(null);
   const gone = useRef(false);
-  const basis = JSON.stringify(about);
-  const seen = useRef(basis);
+  const latest = useRef(about);
+  latest.current = about;
+  const restsOn = (of = '') => JSON.stringify(typeof latest.current === 'function' ? latest.current(of) : latest.current);
+  const asked = useRef<{ of?: string; basis?: string }>({});
   useLayoutEffect(() => {
-    if (seen.current === basis) return;
-    seen.current = basis;
-    mine.current?.outdate();
-  }, [basis]);
+    if (mine.current && restsOn(asked.current.of) !== asked.current.basis) mine.current.outdate();
+  });
   useLayoutEffect(() => {
     gone.current = false;
     return () => {
@@ -64,6 +69,7 @@ export function useAsk(about?: unknown): Ask {
   }, []);
   const ask = useRef<Ask>(async (question) => {
     if (current || gone.current) return false;
+    asked.current = { of: question.of, basis: restsOn(question.of) };
     const { open, answer } = openQuestion(question);
     mine.current = open;
     const yes = await answer;

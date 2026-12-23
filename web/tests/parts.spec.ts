@@ -174,15 +174,63 @@ test('a closing pop-up keeps its content until it has faded, and lets the page s
   await expect(box.getByText('What was in it')).toHaveCount(1);
 });
 
-test('search closed over a card that is not modal lets the page scroll', async ({ page }) => {
-  await open(page, 'CommandPalette');
-  await page.evaluate(() => document.getElementById('main')!.insertAdjacentHTML('beforeend', '<dialog open id="card">A day</dialog>'));
+test('the page scrolls under a calendar card, and not under a modal dialog or a phone sheet @size', async ({ page }, info) => {
+  const wheel = async () => {
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.mouse.move(20, 200);
+    await page.mouse.wheel(0, 100);
+    await page.waitForTimeout(300);
+    return page.evaluate(() => scrollY);
+  };
+  await open(page, 'Long', { card: true });
+  const card = page.locator('#card');
+  const beside = async () => (await card.boundingBox())!.y - (await page.locator('#day').boundingBox())!.y;
+  if (info.project.name === 'phone') {
+    expect(await wheel()).toBe(0);
+    await mount(page, 'Long');
+    return expect(await wheel()).toBe(100);
+  }
+  await card.evaluate((c) => Promise.all(c.getAnimations().map((a) => a.finished)));
+  const before = await beside();
+  expect(await wheel()).toBe(100);
+  expect(Math.abs((await beside()) - before)).toBeLessThanOrEqual(1);
   await page.keyboard.press('Control+k');
-  await expect(page.locator('html')).toHaveClass(/has-modal/);
+  await expect(page.locator('.palette[open]')).toBeVisible();
+  expect(await wheel()).toBe(0);
   await page.keyboard.press('Escape');
   await expect(page.locator('.palette[open]')).toHaveCount(0);
-  await expect(page.locator('#card')).toHaveAttribute('open', '');
-  await expect(page.locator('html')).not.toHaveClass(/has-modal/);
+  await expect(card).toBeVisible();
+  expect(await wheel()).toBe(100);
+  await mount(page, 'Long', { leave: true });
+  expect(await wheel()).toBe(0);
+  await mount(page, 'Long');
+  expect(await wheel()).toBe(100);
+});
+
+test('a question stands when another row changes, and not when its own does', async ({ page }) => {
+  const account = (n: number, status = 'invited') => ({ id: `a${n}`, email: `b${n}@mail.example`, name: `Builder ${n}`, personId: null, status, inviteExpired: false, inviteError: null, inviteSentAt: null, inviteExpiresAt: null, acceptedAt: null, lastLoginAt: null, onboardedAt: null, discordLinked: false });
+  const b = (one: string, two: string) => ({ canManageLaunchpad: true, b: { accounts: [account(1, one), account(2, two)], cohorts: [], cohortId: null, people: [] } });
+  let revoked = 0;
+  await page.route('**/api/buildspace-launchpad/accounts/a1', (r) => { revoked++; return r.fulfill({ json: { ok: true } }); });
+  await open(page, 'Invites', b('invited', 'invited'));
+  const question = page.locator('dialog[data-ask][open]');
+  const revoke = async () => {
+    await page.getByRole('button', { name: 'Actions for b1@mail.example' }).click();
+    await page.getByRole('menuitem', { name: 'Revoke invite' }).click();
+    await expect(question).toContainText('Revoke the invite for Builder 1?');
+  };
+  await revoke();
+  await mount(page, 'Invites', b('active', 'invited'));
+  await expect(question).toContainText('This changed while you were deciding.');
+  await expect(question.locator('[data-confirm-go]')).toHaveCount(0);
+  await question.locator('[data-confirm-no]').click();
+  expect(revoked).toBe(0);
+  await mount(page, 'Invites', b('invited', 'invited'));
+  await revoke();
+  await mount(page, 'Invites', b('invited', 'active'));
+  await expect(page.locator('[data-account="a2"]')).toHaveAttribute('data-status', 'active');
+  await question.locator('[data-confirm-go]').click();
+  await expect.poll(() => revoked).toBe(1);
 });
 
 test('search keeps the chosen result when more arrive above it', async ({ page }) => {

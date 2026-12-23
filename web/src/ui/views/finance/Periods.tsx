@@ -19,7 +19,8 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
   // The server ends a period by the Pacific date, whatever the viewer's time zone.
   const today = orgDateOf(new Date().toISOString());
   const [busy, setBusy] = useState<string | null>(null);
-  const ask = useAsk(state.data?.periods.map((p) => [p.id, p.status]));
+  // One period, or a fiscal year that gets its periods.
+  const ask = useAsk((of) => state.data?.periods.filter((p) => p.id === of || String(p.fiscalYear) === of).map((p) => [p.id, p.status]));
   const [notice, setNotice] = useState<string | null>(null);
   /** Why it failed, said in the year it was asked for (`create-<year>`: by that button). */
   const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
@@ -50,7 +51,7 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
         onClick={async () => {
           const to = p.status === 'open' ? 'closed' : 'locked';
           const verb = to === 'closed' ? 'Close' : 'Lock';
-          if (!(await ask({ title: `${verb} ${p.name}?`, body: to === 'closed' ? 'No new entries can post to it, and it can’t reopen.' : 'This is final.', confirm: `${verb} ${p.name}` }))) return;
+          if (!(await ask({ of: p.id, title: `${verb} ${p.name}?`, body: to === 'closed' ? 'No new entries can post to it, and it can’t reopen.' : 'This is final.', confirm: `${verb} ${p.name}` }))) return;
           void run(p.id, () => api('periodClose', { params: { id: p.id }, body: { to } }), `${p.name} is ${to}.`);
         }}
       >
@@ -91,7 +92,7 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
               disabled={busy !== null}
               data-create-periods={fy}
               onClick={async () => {
-                if (!(await ask({ title: `Create the 12 monthly periods for FY${fy} (Jul ${fy - 1} – Jun ${fy})?`, confirm: 'Create periods' }))) return;
+                if (!(await ask({ of: String(fy), title: `Create the 12 monthly periods for FY${fy} (Jul ${fy - 1} – Jun ${fy})?`, confirm: 'Create periods' }))) return;
                 void run(`create-${fy}`, () => api('periodsCreate', { body: { fiscalYear: fy } }), `FY${fy} periods created.`);
               }}
             >

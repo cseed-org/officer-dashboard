@@ -37,7 +37,10 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [showInactive, setShowInactive] = useState(false);
-  const ask = useAsk([me.isOwner, state.data?.users.map((u) => [u.id, u.active, u.isOwner])]);
+  const ask = useAsk((of) => {
+    const u = state.data?.users.find((x) => x.id === of);
+    return [me.isOwner, canDeactivate, u?.name, u?.active, u?.isOwner];
+  });
 
   const patch = async (u: AdminUser, body: { active?: boolean }, msg: string) => {
     if (state.status !== 'ready' || busyId !== null) return;
@@ -67,7 +70,7 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
       : action === 'add'
         ? [`Make ${u.name} a co-owner?`, 'Owners receive every permission, can transfer ownership and manage other owners. They stay signed in; their open pages switch on their next action.', 'Make co-owner']
         : [`Remove owner access from ${u.name}?`, 'Their teams then determine their permissions. The last owner cannot be removed.', 'Remove owner'];
-    if (!(await ask({ title: title!, body, confirm: button!, danger: action === 'remove' }))) return;
+    if (!(await ask({ of: u.id, title: title!, body, confirm: button!, danger: action === 'remove' }))) return;
     setBusyId(u.id); setNotice(null);
     try {
       if (action === 'transfer') await api('ownerTransfer', { body: { toUserId: u.id } });
@@ -240,14 +243,14 @@ function UserList({
                                 label: 'Deactivate',
                                 danger: true,
                                 onSelect: async () => {
-                                  if (!(await ask({ title: `Deactivate ${u.name}?`, body: "They are signed out everywhere and can't sign in until you reactivate them.", confirm: 'Deactivate', danger: true }))) return;
+                                  if (!(await ask({ of: u.id, title: `Deactivate ${u.name}?`, body: "They are signed out everywhere and can't sign in until you reactivate them.", confirm: 'Deactivate', danger: true }))) return;
                                   void patch(u, { active: false }, `${u.name} is deactivated and signed out.`);
                                 },
                               }
                             : {
                                 label: 'Reactivate',
                                 onSelect: async () => {
-                                  if (!(await ask({ title: `Reactivate ${u.name}?`, body: 'They can sign in with Discord again.', confirm: 'Reactivate' }))) return;
+                                  if (!(await ask({ of: u.id, title: `Reactivate ${u.name}?`, body: 'They can sign in with Discord again.', confirm: 'Reactivate' }))) return;
                                   void patch(u, { active: true }, `${u.name} is active again.`);
                                 },
                               },

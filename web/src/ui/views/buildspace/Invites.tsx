@@ -44,7 +44,7 @@ export function accessItems(a: Pick<LaunchpadAccount, "id" | "status">, who: str
         const question = invited
           ? { title: `Revoke the invite for ${who}?`, body: "Their link stops working.", confirm: "Revoke invite" }
           : { title: `Disable ${who}'s portal access?`, body: "They are signed out at once. Their record and history stay.", confirm: "Disable portal access" };
-        if (!(await ask({ ...question, danger: true }))) return;
+        if (!(await ask({ ...question, of: a.id, danger: true }))) return;
         void act(() => api(invited ? "launchpadAccountRevoke" : "launchpadAccountDisable", { params }), invited ? `Invite for ${who} revoked.` : `${who} disabled.`);
       },
     },
@@ -71,7 +71,10 @@ export function InvitesPanel({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
-  const ask = useAsk(b.accounts.map((a) => [a.id, a.status]));
+  const ask = useAsk((of) => {
+    const a = b.accounts.find((x) => x.id === of);
+    return [canManageLaunchpad, a?.name, a?.email, a?.status];
+  });
   const cohort = b.cohorts.find((c) => c.id === b.cohortId);
   const person = (id: string | null) => (id ? b.people.find((p) => p.id === id) : undefined);
   const rows = b.accounts.filter((a) => !q || `${a.email} ${a.name}`.toLowerCase().includes(q.toLowerCase()));
