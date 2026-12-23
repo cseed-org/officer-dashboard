@@ -1,6 +1,7 @@
 // The verdict on a nightly run, as Markdown: node web/tests/nightly-summary.mjs <directory with the JSON reports>
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ON_REQUEST } from './setups.ts';
 
 const here = import.meta.dirname;
 const dir = process.argv[2];
@@ -36,7 +37,7 @@ const red = {
   'Failed': failed.filter((t) => !quarantine.some((q) => covers(q, t))).map((t) => `[${t.project}] ${name(t)}`),
   'Errors outside a test': reports.flatMap((r) => r.errors.map((e) => e.message.split('\n')[0])),
   'Screen sizes without results': ['phone', 'tablet', 'desktop'].filter((p) => !ran.some((t) => t.project === p)),
-  'Spec files that ran no test': readdirSync(here).filter((f) => f.endsWith('.spec.ts') && !ran.some((t) => t.file === f) && !quarantine.some((q) => !q.test && q.file === f)),
+  'Spec files that ran no test': readdirSync(here).filter((f) => f.endsWith('.spec.ts') && !ON_REQUEST.includes(f) && !ran.some((t) => t.file === f) && !quarantine.some((q) => !q.test && q.file === f)),
   'Quarantine entries that match no test': quarantine.filter((q) => !tests.some((t) => (q.test ? covers(q, t) : q.file === t.file))).map(entry),
 };
 const notes = {
