@@ -1,22 +1,24 @@
 # Updates and recovery
 
-Use this for the current Docker deployment. Complete [Fresh install](fresh-install.md)
-and verify an off-host restore before enabling automatic updates. Host Compose commands
-run from `server/deploy`; every production Compose command needs
+For the Docker install: running `scripts/setup` on an install that exists, what the updater
+guarantees, moving to another machine, and recovering an interrupted update. To update, use
+[Update the dashboard](updating.md). For backups, restores and the recovery kit's contents, use
+[Backups](backups.md). Verify an off-host restore before you turn on automatic updates.
+
+Compose commands run from `server/deploy` and always need
 `--env-file .env --env-file prod-image.env -f compose.cloudflare.yml`.
 
 ## Run `scripts/setup` on an install that already exists
 
-An install made by hand, or by an earlier version of setup, can use `scripts/setup`
-too: to check it, to fill a gap, or to get the recovery kit. To move it to another
-machine, follow [Move to another machine](#move-to-another-machine) below. Setup was built for
-this: it **adopts** what exists and changes none of it. Its Cloudflare and Discord
-steps have so far run only against simulations
-([What setup has and has not been tested against](https://github.com/cseed-org/officer-dashboard/blob/v1.0.0/docs/deploy/setup-testing.md),
-as of 1.0.0), so on a live
-install go one read-only step at a time.
+`scripts/setup` can check an install made by hand, fill a gap, or show the recovery kit. It **adopts**
+what exists: a piece it finds is `ok` and used as it is, or `drift` when it differs from the docs, with
+what was found, what was expected and what to do. Two pieces that both match stop the run. What each
+command writes, and the few things `apply` may change, are in the
+[setup reference](setup.md#commands).
 
-**Read first, in this order.** None of these writes anything:
+A new install has been set up with these commands once, for real. `export`, `import` and the sign-in
+sync had only run against simulations when that was last recorded, at 1.0.0. On a live install, go one
+read-only step at a time. None of these writes anything:
 
 ```sh
 <install-dir>/scripts/setup host --dry-run
@@ -25,404 +27,115 @@ install go one read-only step at a time.
 <install-dir>/scripts/setup verify
 ```
 
-`preview` needs a Cloudflare API token, saved in a file in a folder you choose
-(replace `<values-dir>` with its absolute path); a read-only one is enough for it
-([Fresh install, step C](fresh-install.md#c-preview-cloudflare-preview) lists the
-permissions an apply needs). `verify` needs none.
+`preview` needs a Cloudflare API token in a file; a read-only one is enough.
+[Fresh install, step C](fresh-install.md#c-preview-cloudflare-preview) lists the permissions `apply`
+needs. `verify` needs none.
 
-**What "adopt" means.** Setup finds each piece the docs describe, by what
-identifies it: the zone by `APP_URL`; the tunnel by the ID in the host's tunnel
-token, then the hostname's DNS record, then its name; Access applications by
-hostname and paths, then name; rules by phase and description, then expression;
-the backup database and Worker by name. A piece it finds is `ok` and is used as it
-is, or `drift` when it differs from the docs, with what was found, what was
-expected and what to do. Two pieces that both match stop the run, naming both.
-Only `create` lines are ever written, and only by `scripts/setup apply` after you
-confirm.
-
-**What setup never changes**, on any install:
-
-- anything in Cloudflare that exists: Access applications and their policies, the
-  members of a group, rules, DNS records, tunnel routes, the backup Worker (it is
-  never uploaded again) and what is in the backup database;
-- the global session length, unless it is unset and you pass
-  `--allow-org-session-write`, and Bot Fight Mode, unless you pass
-  `--allow-bot-fight-mode-off`;
-- any value already in `.env`, `dashboard.env` or `backup.env`, any secret file
-  (only `--rotate <name>` replaces one, on purpose), the image pin in
-  `prod-image.env`, the Compose project name and the tunnel subnet;
-- `BACKUP_AGE_RECIPIENT`, in any spelling: the kit shows it and makes no new key.
-
-Setup never deletes, and never starts or restarts a service.
+**Then, only if a line needs it:** `scripts/setup host --yes` adds a missing file or setting,
+`scripts/setup apply` creates a missing Cloudflare piece after you confirm, and `scripts/setup kit`
+shows the recovery kit's values. Fix a `drift` or `conflict` line by hand as it says. Run
+`scripts/setup verify` again at the end.
 
 ### Putting Access in front of a live install
 
-An install that people already sign in to without Cloudflare Access (only the
-dashboard's Discord sign-in in front) is the one case where `apply` changes who gets
-in. It creates the Officers and Launchpad groups with **only** the emails you pass,
-and puts the site behind them; it also puts `/api/ingest` and `/api/agent` behind
-the services token. `preview` and `apply` say so on such an install, and `apply`
-says how many emails each group will hold. Before you run `apply`:
+On an install that people sign in to without Cloudflare Access, `apply` changes who gets in: it creates
+the Officers and Launchpad groups with **only** the emails you pass and puts the site behind them, and
+puts `/api/ingest` and `/api/agent` behind the services token. Before you run it:
 
-1. **List everyone who signs in today.** Pass `--officers-email` for **every**
-   officer, and `--launchpad-email` for every builder and mentor, each once
-   (repeatable). Anyone left out gets no email code at the sign-in, so cannot reach
-   the dashboard. You can add people later in Zero Trust → Access controls →
-   Policies → Rule groups ([Cloudflare setup, step 2](cloudflare.md#2-turn-on-one-time-pin-and-create-the-groups)).
-2. **Prepare the bots and agents.** Right after `apply`, give each program that
-   calls `/api/ingest` or `/api/agent` (the check-in bot, the Luma import, the
-   purchasing agent) the services token from `secrets/admin/` as the
-   `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers
-   ([Cloudflare setup, step 5](cloudflare.md#5-create-a-service-token-for-bots)).
-   Until then they are refused.
-3. **Tell the officers.** From then on, the first visit in a browser asks for their
-   email and a code sent to it, about once a month, before the Discord sign-in.
+1. **List everyone who signs in today.** Pass `--officers-email` for **every** officer and
+   `--launchpad-email` for every builder and mentor. Anyone left out gets no email code, so cannot
+   reach the dashboard. You can add people later
+   ([Cloudflare setup, step 2](cloudflare.md#2-turn-on-one-time-pin-and-create-the-groups)).
+2. **Prepare the bots and agents.** Right after `apply`, give each program that calls `/api/ingest` or
+   `/api/agent` the services token from `secrets/admin/`
+   ([Cloudflare setup, step 5](cloudflare.md#5-create-a-service-token-for-bots)). Until then they are
+   refused.
+3. **Tell the officers.** The first visit in a browser then asks for their email and a code sent to it,
+   about once a month, before the Discord sign-in.
 
-`apply` creates the Access pieces before anything that publishes the hostname, and
-exits 3 ("Do not start the stack yet") if a line that decides who can reach the hostname is
-left. Run `scripts/setup verify` afterwards: it checks that a request without
-sign-in is stopped and that the services token gets through.
-
-**Then, only if a line needs it:** `scripts/setup host --yes` to add a missing file
-or setting, `scripts/setup apply` to create a missing Cloudflare piece (it prints
-the plan again and waits for you to type the hostname), and `scripts/setup kit`
-to see the recovery kit's values. Fix a `drift` or `conflict` line by hand as it
-says; setup leaves it to you. Run `scripts/setup verify` again at the end.
-
-## Upgrading from 1.2.2 or older: renamed settings
-
-Do this **before** updating (with automatic updates on, before a maintainer approves the
-release). The new version no longer knows these old names:
-
-| Old name | New name |
-| --- | --- |
-| `BOOTSTRAP_DIRECTOR_DISCORD_ID` | `BOOTSTRAP_OWNER_DISCORD_ID` |
-| `GOOGLE_DRIVE_FOLDER_ID` | `DRIVE_ROOT_FOLDER_ID` |
-
-1. Look for them. With Docker, in `server/deploy`:
-
-   ```sh
-   sudo sh -c '
-   file=dashboard.env
-   grep -nE "^[^#]*(BOOTSTRAP_DIRECTOR_DISCORD_ID|GOOGLE_DRIVE_FOLDER_ID)[[:space:]]*[=:]." "$file"
-   case $? in
-     0) echo "Rename the lines above in $file" ;;
-     1) echo "Nothing to rename in $file" ;;
-     *) echo "NOT CHECKED: could not read $file" ;;
-   esac'
-   ```
-
-   Without Docker, use `file=/etc/officer-dashboard/env` in the second line.
-
-   *Only if it says `Nothing to rename`,* you are done.
-2. In each line printed, change only the name. If the new name has a value too, delete the old
-   line: the new one already counts. The running version knows both names, so nothing needs a restart.
-
-If you skip it, nothing is lost: the new version does not start, and its log says which name to
-change. An old name without a value, or beside the new one, is ignored. What the updater does
-depends on its scripts on the host:
-
-- **Refreshed after this change** ([Update the dashboard, step 5](updating.md#5-refresh-the-scripts-on-the-host)):
-  the update ends before anything is stopped. Discord gets the same message, at most every six hours.
-- **Older:** the dashboard is stopped for a moment, the new version refuses to start on a copy of
-  the database, and the previous version comes back with its data. The Discord alert says that the
-  update failed, but not why. That image is not tried again: rename the settings, then run
-  `scripts/update --retry`.
-
-Without Docker there is no updater to stop or go back: the dashboard stays down until the settings
-are renamed.
-
-Programs that call the API: the addresses `/api/buildspace…` and `/api/ingest/buildspace` are gone
-(use `/api/buildspace-launchpad…` and `/api/ingest/buildspace-launchpad`), and a write that sends
-`accessEmail` or `subteamId` for a person or an invite is refused (send `schoolEmail`, and
-`subteamIds` with a list).
-
-## Upgrading to 0.21: org calendar invitations
-
-0.21 sends org calendar invitations from the org Google account and stops the per-officer
-Google Calendar sync and `.ics` emails ([org calendar](../org-calendar.md)). Before or right
-after updating, an owner does three things by hand: `scripts/setup` never edits an Access
-application or a rule that exists, so `preview` and `verify` report the first two as `drift`
-until they are done.
-
-1. **Cloudflare Access.** In Zero Trust → Access controls → Applications →
-   `Officer Dashboard: agents (bypass)` → Edit, add two public hostnames with the paths
-   `api/hooks/google-calendar` and `robots.txt` ([Cloudflare step 4](cloudflare.md#4-let-ai-agents-through-on-their-own-paths)).
-   Without them Google's live updates can't reach the dashboard; it then picks up changes
-   made in Google every five minutes instead.
-2. **Cloudflare rules.** In your domain, edit the skip rule `Agents and services: skip bot
-   checks` (Security → Security rules) and the cache rule `Agents and services: bypass cache`
-   (Caching → Cache Rules): replace their expression with the one in
-   [Cloudflare step 6](cloudflare.md#6-turn-off-bot-checks-for-agents), which adds
-   `"/api/hooks/google-calendar" "/robots.txt"` to the list of exact paths.
-3. **The org Gmail.** Signed in as the org account, in Google Calendar → Settings → Event
-   settings → **Add invitations to my calendar**, choose **From everyone**, so invitations
-   partners send it land on its calendar for the dashboard to import
-   ([Google setup](google.md#org-calendar-invitations)).
-
-Then run `mcp-check` ([Cloudflare step 10](cloudflare.md#10-check-it-from-outside)): the
-`POST /api/hooks/google-calendar (Google push)` line passes once step 1 is done, and
-Settings → Google accounts → **Org Google account** says live updates are on.
-
-**What officers notice.** Officers' own Google connections are revoked once, on the first
-start (no events are deleted). Copies the old sync put on their calendars stay there:
-until those dates pass, people may see an upcoming Event twice, once from the old sync and
-once as an invitation from the org account. They can delete the old copy by hand. The
-dashboard also stops sharing the four org calendars with officers (without emails): each
-person now gets invitations for what they are invited to instead.
-
-After the release is live, in the Google Cloud Console (signed in as the org Gmail) →
-Google Auth Platform → Clients → the web client, remove the redirect URI
-`https://<host>/auth/google/callback` (keep `/auth/org-google/callback` and
-`/auth/drive-google/callback`), and under Data access remove the scope
-`…/auth/calendar.events` if nothing else uses it.
+If `apply` exits 3, do not start the stack yet. Run `scripts/setup verify` afterwards: it checks that a
+request without sign-in is stopped and that the services token gets through.
 
 ## Approved updates and rollback
 
-*For the commands to update, see [Update the dashboard](updating.md). This section
-explains what the updater does and why.*
+The steps of an update are in
+[What the updater does](updating.md#what-the-updater-does-step-by-step). What it guarantees:
 
-Every five minutes `scripts/update` compares `:prod` to `prod-image.env`. On change it
-pulls the candidate by digest and asks the backup Worker whether it would take a backup now
-(`dashboard-backup sink-check`: it is reachable, accepts the credentials and has daily budget
-left). If not, the update ends there and nothing is stopped. Otherwise it
-stops the app and backup service to freeze writes, and requires a fresh
-encrypted D1 snapshot plus download verification. Snapshot failure restarts the old app.
-It keeps a temporary local SQLite checkpoint, applies candidate migrations to a second
-copy, starts the candidate, and checks the real `/api/health` via `dashboard healthcheck`.
-The first good health check commits the update: the candidate and what was saved in it stay,
-whatever fails later. The persistent image pin changes; if it cannot be written, the updater
-keeps the recovery marker and asks for an operator. Then the backup service starts
-on the candidate, and the updater waits up to a minute until its log says `Backup loop started.`
-and it runs without a restart (an image without that line: for that whole minute). If not,
-Discord says so and the updater ends with an error. When that alert cannot be delivered, or is
-switched off, the marker stays: updates wait and the alert about it is repeated daily. Neither
-the tunnel nor cloudflared is replaced by this command. The site is reachable meanwhile, so what
-somebody saves between the start of the candidate and that health check is lost if the check fails.
-
-If startup or health fails after migrations could run, it stops the candidate, restores
-the pre-update local checkpoint, starts the
-previous digest and checks health. Keeping the decryption key off-host prevents decrypting a D1
-snapshot automatically on the host, so immediate rollback uses the stopped local
-checkpoint. A host/disk loss still requires the off-box restore. The checkpoint and
-migration copy have the data volume's existing access controls and are removed after
-success; these are temporary local working databases, not unencrypted remote backups.
-
-The checkpoint is written as `.update-before.db.partial` and gets its final name,
-`.update-before.db`, only after it passes an integrity check, is confirmed to be a
-dashboard database and is on disk. `.update-before.json` records its checksum and the ID
-of the update it belongs to. Rollback checks all of this before it changes anything, reads
-only the file the checksum covers, and restores in one SQLite transaction. If it refuses,
-the live database stays as it was. If it is interrupted, the live database is either as it
-was or the complete restored copy: keep the services stopped and run the rollback again
-before anything may write. Files left by an earlier update are never reused: each update
-removes them before it stops the app, once the sink check has passed. A `.update-before.db`
-that does not match the record of an update is kept instead, and the update ends there: see
-[A checkpoint of unknown origin](#a-checkpoint-of-unknown-origin).
-
-The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
-make these checks, so on the first update from one of them the updater uses the approved
-image's `dashboard-backup` instead. It only copies and checks the old database. It does the
-same for 1.1.0, whose tool makes these checks but can still remove a checkpoint that the
-update did not save. So the approved release must be newer than 1.1.0 then. Labels on the image say what its tool can do, and
-the updater asks the tool itself before it relies on that. If neither image can do it
-safely, or an image cannot be checked, the update ends before anything is stopped. The
-sink check runs from the same image.
-
-Discord receives success, rollback or rollback-failed status without credentials or
-subprocess logs. When a backup, sink check or checkpoint failed, that message gives the
-reason, and the backup service sends its own alert too; a failed rollback, or a failed
-clean-up after the update, sends its reason in a message of its own. After successful rollback the rejected digest is recorded; the timer
-skips it until `:prod` changes, protecting scheduled backups from repeated failed-update
-snapshots. A failure that does not reject the image, such as a failed pull or backup, is
-tried again: at the next poll, then 1 hour after the second
-failure in a row and 6 hours after each later one. `update-retry.json` in the deploy
-directory keeps the count; a newly approved image starts from zero. Use
-`scripts/update --retry` only after resolving the cause: it overrides both the rejection and
-the wait, for that one run. If a rejected image then fails for a reason that does not reject
-it, it stays rejected: no poll tries it again, and the alert asks for another `--retry`. A
-failed rollback
-retains the checkpoint for operator recovery. While a poll keeps finding the same problem,
-its alert is repeated every 6 hours, and the one about a required recovery once a day. A
-clean-up that fails after a good rollback keeps the recovery marker, in phase
-`original-ready`, so updates wait for you: only a clean-up that ran tells whose the copy is. The
-journal has it for every poll. When systemd stops the updater, at its time limit or because
-the host shuts down, the running step is ended, after a minute by force, and the previous
-version is brought back. The rollback, or the clean-up after the image pin changed, gets
-9 more minutes; a step still running then is ended too, and the updater keeps the recovery
-marker and reports a failed rollback. Ctrl-C and a lost SSH connection during `scripts/update --retry` do the same: the
-updater says that it got the request, and you wait for the prompt. A host
-crash halfway through an update needs operator inspection before restarting the timer:
-follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an
-exclusive host lock to prevent overlap.
+- **Nothing stops before a backup can be taken.** The backup Worker must be reachable, accept the
+  credentials and have daily budget left. After the app stops, a fresh encrypted D1 snapshot is
+  required and verified by download; if it fails, the old app starts again.
+- **The first good health check commits the update.** From then on the new version and what was saved in
+  it stay, whatever fails later. The site is reachable before that check, so what somebody saves
+  between the new version's start and the check is lost if it fails.
+- **Rollback uses a local checkpoint,** `/data/.update-before.db`, because the key that decrypts a D1
+  snapshot is not on the host. A lost host or disk needs the
+  [off-box restore](backups.md#put-a-restored-database-on-the-host). The checkpoint gets its
+  final name only after an integrity check, and `.update-before.json` records its checksum and the
+  update it belongs to. Rollback checks all of this first and restores in one transaction. If it
+  refuses, the live database is unchanged. If it is interrupted, keep the services stopped and run it
+  again before anything may write.
+- **A version that failed is not tried again** until `:prod` changes. A failure that is not the
+  version's fault is tried again at the next poll, then after 1 hour, then every 6 hours.
+  `scripts/update --retry` overrides both, for one run: use it only after you resolved the cause.
+- **A backup service that does not start** after a good update is reported, and the new version stays. If
+  that alert is turned off or cannot be delivered, the recovery marker stays and updates wait.
+- **Repeated problems alert every 6 hours,** a required recovery once a day. The journal has every
+  poll.
+- **A stop request is safe.** At the time limit, a host shutdown, Ctrl-C or a lost SSH connection, the
+  updater ends the running step and brings the previous version back, which gets up to 9 more minutes.
+  Wait for the prompt. If that is not enough, it keeps the recovery marker and reports a failed rollback.
+  A host crash halfway needs [recovery](#interrupted-update-recovery).
 
 Never push a deliberately broken image to production's `:prod` tag. Rehearse instead.
 
 ### Rehearse an update
 
-`scripts/update-rehearsal.mjs` runs this checkout's updater against real containers and
-synthetic data. It builds images A, B and a deliberately unhealthy C, pushes them to a
-throwaway registry on `127.0.0.1:5003`, and updates A to B and then B to C. A has no label
-for a safe checkpoint tool, like 1.0.0, so the first update uses B's. B must become
-healthy. C overwrites the data before it fails, and must be rejected: B runs again, with
-the data from before C and the image pin intact. CI runs the rehearsal every week, and on
-pull requests that change the update, backup or deploy files
-(`.github/workflows/update-rehearsal.yml`).
+`scripts/update-rehearsal.mjs` runs this checkout's updater against real containers and synthetic data.
+It updates image A to B, which must become healthy, then B to a broken C, which must be rejected with
+B's data and image pin intact. CI runs it every week and on pull requests that change the update, backup
+or deploy files.
 
-Use a development machine, not the production host: the updater's container gets the Docker
-socket. You need Docker with Compose, Node 26, and ports 5003 and 8791 free. From the
-repository root, build the two images it needs and install the backup Worker's tools:
+Use a development machine, not the production host: the updater's container gets the Docker socket. You
+need Docker with Compose, Node 26, and ports 5003 and 8791 free. From the repository root:
 
 ```sh
 docker build -f server/Dockerfile -t dashboard-backup-qa .
 docker build -f server/Dockerfile --target backup-test-image -t dashboard-backup-test .
 npm ci --prefix server/deploy/backup-sink
-```
-
-Then run the rehearsal. On Linux run it as root, because the updater's container writes
-root-only files that the script reads back:
-
-```sh
 sudo "$(command -v node)" scripts/update-rehearsal.mjs
 ```
 
-On Docker Desktop, `node scripts/update-rehearsal.mjs` is enough. It takes a few minutes and
-ends with `rejected C is skipped on subsequent polls`.
+On Docker Desktop, leave out `sudo`. It takes a few minutes and ends with
+`rejected C is skipped on subsequent polls`. It uses its own Compose project (`p3-rehearsal-<number>`),
+backup Worker and database, ignores exported deployment settings, and removes only what is its own.
 
-The script starts its own backup Worker from a copy of `server/deploy/backup-sink`, with a
-new, empty D1 database and a random bearer. It does not use your local D1 data,
-`.dev.vars` or exported settings such as a webhook. The Worker listens on port 8791 of Docker's bridge address, or of loopback
-with Docker Desktop, and stops when the run ends.
-
-Every run has its own Compose project, `p3-rehearsal-<number>`. Exported deployment
-settings, such as `COMPOSE_PROJECT_NAME` and `DASHBOARD_IMAGE`, are ignored. The script asks Compose which project, volumes and
-networks it would act on twice: before it starts the Compose services, and before
-`down -v` removes them. If any is not that run's own, it does not start or remove them. The
-registry and the two volumes with synthetic secrets are outside the Compose project. They
-carry the same `p3-rehearsal-<number>` prefix, are created before the first check, and are
-removed at the end even when a check fails.
-
-If it prints `Teardown of p3-rehearsal-… did not finish`, check what is left with
-`docker compose ls -a` and `docker volume ls --filter name=p3-rehearsal-`, and remove only
-those names. A run that passed also removes the images it built and its folder under
-`.pane/scratch`; any other run keeps them and prints where they are. The two images you built
-for it stay.
-
-## What to keep, and where
-
-Keep these together in offline recovery storage, with a second offline copy.
-`scripts/setup kit` shows each one at the end of setup, and
-`scripts/setup kit --only-list` lists them later without values. A restore on a
-new machine needs the first four rows; the next two keep its Google sign-ins and
-pasted keys working.
-
-| Item | Where it lives | What it is for |
-| --- | --- | --- |
-| Age private key (`AGE-SECRET-KEY-1…`) | Only where you saved it, never on the host | Decrypts every backup. **If it is lost, every backup is lost with it.** Whoever holds it can read them all |
-| Backup sink URL | `backup.env`, `BACKUP_SINK_URL` | Where backups are uploaded and downloaded |
-| Backup bearer | `secrets/backup/bearer` | The Worker's `BACKUP_BEARER_SECRET`, sent with every backup request |
-| Backup Access client ID and secret (`dashboard-backups-host`) | `secrets/backup/access-client-id`, `secrets/backup/access-client-secret` | Get the backup service and a restore past Cloudflare Access on the backup hostname |
-| Token sealing key | `secrets/app/token-sealing-key` | Opens the Google sign-ins stored in the database. A restore without it keeps them only until each is connected again. Never replace it ([Token sealing key](../configuration.md#token-sealing-key)) |
-| Keys saved in the dashboard (Settings → Connections) | `secrets/app-managed/` | The Discord and Google keys an owner pasted. They are files on the host, so no backup holds them: bring them with `scripts/setup export` and `import`, or paste them again |
-| Age public recipient (`age1…`) | `backup.env`, `BACKUP_AGE_RECIPIENT` | The backup service encrypts to it. It decrypts nothing |
-| Services token client ID and secret (`officer-dashboard services`) | `secrets/admin/services-access-client-id`, `secrets/admin/services-access-client-secret` | Let bots and agents past Cloudflare Access. No container reads them, so these files are the only copy on the host |
-| Service token expiry dates | Zero Trust → Access controls → Service credentials → Service Tokens | An expired backup token stops every backup |
-
-On a new machine, restore with the [restore drill](#monthly-restore-drill)
-command, using the items above. To move a working install instead, use
-`scripts/setup export` and `scripts/setup import`. They never carry the age
-private key.
-
-## Monthly restore drill
-
-On an isolated recovery workstation, check out this repository and start at its
-root. Install Python 3 and the age CLI. Configure `BACKUP_SINK_URL` and the sink's
-Access/bearer credentials using `BACKUP_ACCESS_CLIENT_ID_FILE`,
-`BACKUP_ACCESS_CLIENT_SECRET_FILE`, and `BACKUP_BEARER_SECRET_FILE`. These paths
-must point to protected files on the recovery workstation, not the container paths
-from production `backup.env`. Obtain the offline age identity. Run:
-
-```sh
-scripts/restore-from-d1 --snapshot latest \
-  --identity /offline/dashboard.agekey --output ./restored.db
-```
-
-The command refuses to overwrite, verifies ciphertext SHA-256 and length before age
-decryption, gunzips, and requires `PRAGMA integrity_check = ok` before installing the file.
-It then prints the snapshot's ID, kind, date and SHA-256.
-
-**None of this proves who made the snapshot.** Anyone who can write to the backup store and
-knows the public age recipient can put a valid one there, and `latest` would take it. Before
-you use a restored database, compare the ID and date with what you expect (`backup` prints the
-ID of the snapshot it makes), and check in the database itself who the owners are and that the
-newest records are yours. If in doubt, restore an older snapshot by its ID or the Google Drive
-copy, and compare.
-
-Use an isolated dashboard instance with no production integrations to check representative
-records. Record snapshot ID/date, hash/integrity result and elapsed recovery time; delete
-the drill's plaintext copy and unmount the offline identity.
-
-Separately drill the weekly membership export. It is SQL, not a SQLite file, so
-`restore-from-d1` refuses it: download the ciphertext, which checks its SHA-256 and length,
-then decrypt and gunzip it. `d1-weekly` is the newest export; the ID of an older one works too.
-
-```sh
-python3 server/deploy/backup.py download --snapshot d1-weekly --output ./membership.sql.gz.age
-age -d -i /offline/dashboard.agekey -o ./membership.sql.gz ./membership.sql.gz.age
-gunzip ./membership.sql.gz
-```
-
-Import `membership.sql` into a local D1 database, never into the live mirror, then delete the
-plaintext files.
-
-`latest` is the newest snapshot of any kind but the membership export, which can be the
-updater's pre-update snapshot or a hand-run `backup`. Both are stored as kind `hourly`,
-and with the default `daily` schedule the backup Worker (revision 5) deletes hourly
-snapshots once they are 48 hours old. To drill on a particular pre-update snapshot,
-restore it by ID within 48 hours of the update.
-
-The alternative systemd backup script now requires an absolute `BACKUP_DIR`, a public
-`BACKUP_AGE_RECIPIENT` and the age CLI. It sets umask 0077, verifies a private temporary
-SQLite snapshot, and keeps/transmits only `.db.gz.age` artifacts. `BACKUP_REMOTE` is an
-executable hook receiving the ciphertext filename as one argument. Migrate pre-existing
-plaintext backups off-box; the script neither sends nor silently deletes them. See [systemd setup](other-setups.md#pi-under-systemd-without-docker)
-for that alternative deployment.
+If it prints `Teardown of p3-rehearsal-… did not finish`, check what is left with `docker compose ls -a`
+and `docker volume ls --filter name=p3-rehearsal-`, and remove only those names. A failed run keeps its
+images and its folder under `.pane/scratch` and prints where they are.
 
 ## Move to another machine
 
-`scripts/setup export` and `scripts/setup import` carry an install's host files to a
-new host: the three env files, `prod-image.env`, and every file under `secrets/` with
-its owner and mode ([what the bundle holds](../configuration.md#move-to-another-machine-scriptssetup-export-and-import)).
-`backup.env` moves whole, with the backup key's public recipient, the sink URL and
-its credentials, so the new host's backups go to the same offline key and the same
-store, and one identity restores both hosts' snapshots.
+`scripts/setup export` and `import` carry an install's host files to a new host in one encrypted bundle
+([what it holds](setup.md#export-and-import)). `backup.env` moves whole, so the new host backs up to the
+same store and the same offline key.
 
-The database is not in the bundle; it moves by backup and restore. Neither is the
-backup age private key, which stays on the offline recovery media. Never run two
-hosts with the same tunnel token: Cloudflare would split the traffic between them,
-and writes would land in two databases.
+The database is not in the bundle; it moves by backup and restore. Neither is the backup age private
+key. **Never run two hosts with the same tunnel token:** Cloudflare would split the
+traffic between them, and writes would land in two databases.
 
-This procedure moves a Docker install: `scripts/setup` needs Docker on both hosts.
-Run every block from the install's `server/deploy` directory, as root. The launcher
-is then `../../scripts/setup`. Each block runs in a subshell with `set -eu`, so it
-stops at the first command that fails. Paste one block at a time, and read its last
-line before you go on.
+Both hosts need Docker. Run every block from the install's `server/deploy` directory, as root. Each block
+stops at the first command that fails. Paste one at a time, and read its last line before you go on.
 
 1. **On the old host, check the image, turn the updater off, then freeze writes and
    take a last backup.**
-   - The pinned image must have `setup export`; an older one stops the block before
-     anything is stopped (update the install first).
-   - The updater comes next. While its timer runs, a newly approved image makes
-     `scripts/update` back up the old database and start the old dashboard and backup
-     service again. They would upload stale snapshots beside the new host's, with the
-     same credentials, and a later restore could pick one. The block stops if an
-     update is running (wait for it), or if `update-recovery-required.json` says an
-     interrupted update must be recovered first.
-   - Then the block stops the app and the tunnel, takes the final backup, and stops
-     the rest. The backup prints the ID of the snapshot it committed: **write it
-     down**, because step 5 restores exactly that snapshot. It is stored as an
-     hourly snapshot, which the backup Worker deletes after 48 hours on the default
-     `daily` schedule, so finish step 5 within two days.
+   - Check first that `find secrets -type f -size +1024k` prints nothing: export refuses a larger file
+     ([limits](setup.md#export-and-import), also for the whole bundle).
+   - The block checks the image, turns the updater off, so that it cannot start the old stack again, and
+     refuses while an update runs or must be recovered. Then it freezes writes, takes the final backup and
+     stops everything.
+   - From its first run, **write down which timers were `enabled`:** a second run finds them off.
+   - **Write down the snapshot ID it prints:** step 5 restores exactly that one. On the `daily` schedule it
+     can be deleted after 48 hours, so finish step 5 within two days.
 
    ```sh
    (
@@ -433,15 +146,14 @@ line before you go on.
    docker run --rm --log-driver none --network none --entrypoint /app/dashboard "$image" setup export -h >/dev/null 2>&1 ||
      { echo "the pinned image has no 'setup export': update this install first" >&2; exit 1; }
    for unit in officer-dashboard-update.timer dashboard-backup.timer; do
-     if systemctl cat "$unit" >/dev/null 2>&1; then systemctl disable --now "$unit"; fi
+     if systemctl cat "$unit" >/dev/null 2>&1; then
+       echo "$unit was: $(systemctl is-enabled "$unit" || true)"
+       systemctl disable --now "$unit"
+     fi
    done
-   # The updater is a oneshot service: while it runs its state is "activating", not
-   # "active", so read the state itself. Only inactive, failed or no such unit may go on.
-   state=$(systemctl show -p ActiveState --value officer-dashboard-update.service 2>/dev/null || true)
-   case "$state" in
-     inactive|failed|"") ;;
-     *) echo "an update is running ($state): wait for it to finish, then run this block again" >&2; exit 1;;
-   esac
+   # Every update holds this lock, also one started by hand.
+   exec 9>>.update.lock
+   flock -n 9 || { echo "an update is running: wait for it to finish, then run this block again" >&2; exit 1; }
    if test -e update-recovery-required.json; then
      echo "an interrupted update must be recovered first (Interrupted update recovery, below); the stack was not stopped" >&2; exit 1
    fi
@@ -453,14 +165,9 @@ line before you go on.
    )
    ```
 
-   If the backup fails, the block stops with the app and tunnel stopped. Fix the
-   cause, then run the block again; do not go on without a final snapshot ID. Nothing
-   else restarts the stack: Compose's `restart: unless-stopped` leaves containers you
-   stopped alone, even after a reboot, as long as nobody runs `$dc up` there.
-
-   If export (step 2) then refuses and you stop the move, bring the old host back:
-   `$dc up -d`, then `systemctl enable --now officer-dashboard-update.timer` (and
-   `dashboard-backup.timer` if the block disabled it).
+   If the backup fails, the app and tunnel stay stopped, even after a reboot. Fix the cause and run the block
+   again; do not go on without a final snapshot ID, and run no `docker compose … up` there. If the backup keeps failing, export
+   refuses, or you change your mind later: [Give up the move](#give-up-the-move).
 
 2. **Export.** By default the bundle goes to your home directory; any path outside
    the checkout works:
@@ -473,14 +180,13 @@ line before you go on.
    nowhere, and you cannot choose your own. If it is lost, the bundle cannot be
    opened; export again. Export also prints the bundle's SHA-256: note it for step 4.
    The output ends with the import command for the new host, including the `--image`
-   pin. To use the club's offline backup key instead of a passphrase, add
-   `--to-recipient age1…`.
+   pin. To use the club's backup key instead of a passphrase, add `--to-recipient age1…`. Import then needs
+   the private key on the new host; use the passphrase if that key must never reach a host.
 
-   Run export in a plain terminal. Docker keeps none of the container's output (the
-   launcher runs it with `--log-driver none`), but a terminal recorder does: `script`,
-   tmux or screen logging, and SSH session recording all capture the passphrase.
+   Run export in a plain terminal: `script`, tmux or screen logging, and SSH session
+   recording all capture the passphrase.
 
-3. **Copy the bundle** to the new host, for example with `scp`. Carry the passphrase
+3. **[Copy](backups.md#copy-a-file-to-or-from-the-host) the bundle** to the new host. Carry the passphrase
    separately, not in the same message or medium.
 
 4. **On the new host, import.** Install Docker Engine with the Compose plugin, and
@@ -496,23 +202,18 @@ line before you go on.
    ```
 
    Import prints the bundle file's SHA-256 and the image it will pin. **Compare the
-   SHA-256 with the one export printed.** The encryption proves the bundle was not
-   changed after it was made, but not who made it: anyone with the recipient's public
-   key (or the passphrase) can make a valid bundle, and a forged one would pin an
-   image and settings of their choice.
+   SHA-256 with the one export printed.** Encryption does not prove who made the
+   bundle, and a forged one would pin an image and settings of someone else's choice.
 
-   Import checks the whole bundle before it writes anything. If a file here already
-   differs from the bundle, it lists the differences and writes nothing at all. Files
-   here that the bundle does not list are not checked. If a write fails part way (a
-   full disk, say), the files already written are complete and correct; run import
-   again and it writes the rest.
+   If a file here differs from the bundle, import lists the differences and writes
+   nothing. If a write fails part way (a full disk, say), run import again.
 
-   Before it writes the tunnel token, it asks you to type `stopped <hostname>`. It
-   recognises the token by its content as well as by its path. Check first that the
-   old host is stopped:
+   Before it writes the tunnel token, it asks you to type `stopped <hostname>`. Check
+   first that the old host is stopped:
    - Cloudflare → **Zero Trust** → **Networking** → **Tunnels** → your tunnel: it is
      not Healthy and lists no connectors.
-   - `$dc ps` on the old host lists no running container.
+   - On the old host, from `server/deploy`, this lists no running container:
+     `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps`
 
    Without a terminal, pass `--old-host-stopped <hostname>` instead. For a bundle
    exported with `--to-recipient`, pass `--identity <file on the offline media>`. A
@@ -520,23 +221,21 @@ line before you go on.
    make the two checks above yourself, because import cannot ask for them.
 
 5. **Restore the final snapshot.** On the recovery workstation, restore the snapshot
-   step 1 printed, by its ID, as in the [restore drill](#monthly-restore-drill). Do
+   step 1 printed, by its ID, as in the [restore drill](backups.md#monthly-restore-drill). Do
    not use `latest`, which could be an older snapshot if the final one is missing:
 
    ```sh
-   scripts/restore-from-d1 --snapshot <ID from step 1> --identity … --output restored.db
+   try=restore-1
+   mkdir "${try:?}" && scripts/restore-from-d1 --snapshot <ID from step 1> --identity … --output "${try:?}/restored.db"
    ```
 
-   Copy `restored.db` to the new host as `/root/restored.db`, outside the checkout.
-   Then run the block below once, before anything starts. Do **not** run `migrate`,
-   because that would start an empty database.
+   If you lost the ID, [find it](backups.md#find-a-snapshots-id): it is `hourly`, and the newest.
+   [Copy](backups.md#copy-a-file-to-or-from-the-host) `restored.db` to the new host as `/root/restored.db`. Run
+   the block before anything starts, and do **not** run `migrate`, which would create an empty database.
 
-   The block copies the database into the data volume under a temporary name, checks
-   its SHA-256 against the source, and then links it into place as `dashboard.db`. The
-   link never replaces a database that is already there. Only after all of that does
-   it remove `/root/restored.db`. If the block stops part way, run it again: the
-   temporary copy is rewritten, and a copy that already finished is recognised by its
-   SHA-256, so the retry only cleans up the temporary link and the staged file.
+   The block checks the copy's SHA-256 and never replaces a database that is already there. If it stops part way,
+   run it again. If it refuses because of files already in the volume, move them aside with step 3 of
+   [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host).
 
    ```sh
    (
@@ -550,6 +249,9 @@ line before you go on.
    $dc run --rm --no-deps -T -v "$src:/restore/dashboard.db:ro" -e WANT="$want" --entrypoint /bin/sh dashboard -c '
      set -eu
      umask 077
+     for f in dashboard.db-wal dashboard.db-shm dashboard.db-journal; do
+       if test -e "/data/$f"; then echo "/data/$f belongs to another database, or this one was already started; nothing was copied" >&2; exit 1; fi
+     done
      if test -e /data/dashboard.db; then
        if test "$(sha256sum < /data/dashboard.db | cut -d " " -f 1)" = "$WANT"; then
          rm -f /data/.dashboard.db.restoring
@@ -569,30 +271,62 @@ line before you go on.
 
    On a host with SELinux enforcing, the `-v` mount needs `:ro,z`.
 
-6. **Start** the stack. Steps 6 to 8 use
-   `dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"`
-   in this shell: run `$dc up -d`, then `$dc ps`. To install the updater units for
-   this checkout's path, run `../../scripts/setup install-units`.
+6. **Start** the stack:
 
-7. **Verify.** Run `$dc exec dashboard /app/dashboard healthcheck`. Sign in at
-   `APP_URL`, open **Settings** → **Google accounts** as the owner, and check the connections. The
-   bundle carried the token sealing key (`secrets/app/token-sealing-key`), which seals the
-   stored Google tokens, and the Google client secret unchanged. If Setup reports that the
-   token sealing key does not match, the key that sealed this database is not the one on
-   this host: follow [Token sealing key](../configuration.md#token-sealing-key) to put it
-   back. Trigger a backup:
-   `$dc run --rm --no-deps backup backup`.
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps
+   ```
+
+   Do not update the new host before you accept the move in step 9: giving up would be harder.
+
+7. **Verify.** Check the health and trigger a backup:
+
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml exec dashboard /app/dashboard healthcheck
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml run --rm --no-deps backup backup
+   ```
+
+   Sign in at `APP_URL`, open **Settings** → **Google accounts** as the owner, and check the
+   connections. If Settings reports that the token sealing key does not match, follow
+   [Token sealing key](../configuration.md#token-sealing-key).
 
 8. **Rotate the tunnel token** now that only the new host runs the tunnel. Setup does
    not rotate it. Open the tunnel → **Overview** → **Refresh token**. Put the new
    token in the file import's last lines name (`secrets/tunnel-token` by default),
    keeping the owner and mode they show (65532:65532 and 0400 by default). Then run
-   `$dc up -d --force-recreate cloudflared`. Rotating last makes the token in the
-   bundle, and in every copy of it, worthless.
+   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate cloudflared`.
+   Rotating last makes the token in the bundle, and in every copy of it, worthless.
 
-9. **Delete the bundle** from the new host, the old host and anywhere you copied it.
-   Once the new host is verified, remove the old host's `server/deploy/secrets/` and
-   env files. Keep its update timer disabled.
+9. **Accept the move** once the new host is verified: [clean up](backups.md#clean-up-after-a-restore), and keep
+   the old host's update timer disabled. Then run `../../scripts/setup install-units` on the new host. It asks
+   whether to turn on automatic updates.
+
+### Give up the move
+
+Possible until step 9. After that, move back with the same steps.
+
+**You never ran step 6:** on the old host, run
+`docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`, then
+`systemctl enable --now <timer>` for each timer that step 1 said was `enabled`.
+
+**You ran step 6, even if it failed:**
+
+1. Choose what happens to what was saved on the new host:
+   - **Lose it:** on the new host, run
+     `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml stop`.
+   - **Keep it:** run the block of step 1 on the new host and restore the ID it prints. Then do steps 2 to 4 of
+     [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host) on the old host, which
+     is still stopped.
+2. Check in Cloudflare that the tunnel lists no connector, as in step 4 of the move.
+3. If you did step 8 of the move, put the rotated token in the old host's token file the same way.
+4. On the old host, run
+   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`,
+   and check it as in step 7 of the move.
+5. On the old host, run `systemctl enable --now <timer>` for each timer you wrote down as `enabled` in step 1 of
+   the move.
+
+Then [clean up](backups.md#clean-up-after-a-restore).
 
 ## Interrupted update recovery
 
@@ -601,10 +335,15 @@ If the host or rollback fails, every later poll refuses to update, including `--
 Keep this marker, `/data/.update-before.db` and `/data/.update-before.json` until recovery
 is verified. Never delete the marker just to make another poll proceed.
 
+`/data` is the Docker volume `<project>_dashboard-data`; `<project>` is `COMPOSE_PROJECT_NAME` in `.env`,
+or `officer-dashboard`. `docker volume inspect -f '{{ .Mountpoint }}' <project>_dashboard-data` prints its
+folder on the host, where root can copy the files named below.
+
 A marker in phase `original-ready` after an alert that the previous image is running and
 the update files could not be removed needs only step 6. Check health first; stop nothing.
 
-1. **Stop.** Disable the update timer. From `server/deploy`, write down for step 3, and for
+1. **Stop.** Write down whether the update timer is on (`systemctl is-enabled officer-dashboard-update.timer`),
+   then disable it. From `server/deploy`, write down for step 3, and for
    whoever may go on after you, whether the dashboard runs the candidate and is `healthy`, and
    whether the updater said that `prod-image.env could not be written` (in the journal, in
    Discord or, for an update started by hand, in its terminal):
@@ -615,9 +354,7 @@ the update files could not be removed needs only step 6. Check health first; sto
    ```
 
    Then stop both the dashboard and backup services, and start neither before step 5.
-   If this host still has the scripts of 1.0.0 or older, refresh them now
-   ([step 5 of the update guide](updating.md#5-refresh-the-scripts-on-the-host)): the
-   commands below need them. While the marker exists, no update can start.
+   While the marker exists, no update can start.
 2. **Read** the marker and the image pinned in `prod-image.env`. In the marker, `previous`
    and `candidate` are the two images, `maintenance` is the image to run
    `dashboard-backup` from, `transaction` identifies the update and `phase` says how far
@@ -683,7 +420,11 @@ the update files could not be removed needs only step 6. Check health first; sto
      saved, or it could not be verified.** The recovery has failed: the candidate may have
      changed the live database, and the copy from before is not usable. Do not start the
      previous version on it. With the copy you made above kept safe, restore the verified D1
-     ciphertext off-box.
+     ciphertext off-box ([restore drill](backups.md#monthly-restore-drill)). `latest` is normally the
+     snapshot the updater took during this run, before it changed the database. Choose and check it as in
+     [Find a snapshot's ID](backups.md#find-a-snapshots-id) and
+     [Check that a backup fits an older version](backups.md#check-that-a-backup-fits-an-older-version). Use an
+     older one only when that check refuses it or you are in doubt. Then [put it on the host](backups.md#put-a-restored-database-on-the-host).
 
    Once the restore has succeeded, from the checkpoint or off-box, record that **before**
    you start the previous image:
@@ -708,12 +449,10 @@ the update files could not be removed needs only step 6. Check health first; sto
    does not become healthy needs its cause fixed, not a rollback.
 6. **Finish.** Only after recovery is verified, copy `/data/.update-before.db` and
    `/data/.update-before.json`, those that exist, out of `/data` to a place where you keep
-   private data. Do this for every marker: the `maintenance` image can be 1.1.0, whose
-   `cleanup` can remove a copy that the update did not save without saying so. `--check-image`
-   accepts 1.1.0, because it only tells whether an image *restores* safely. Then run
+   private data. Then run
    the command from step 4 with
    `cleanup` in place of `rollback`, remove `update-recovery-required.json`, then re-enable
-   the timer. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
+   the timer if it was on. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
    step 7 of [Markers from 1.0.0 and older](#markers-from-100-and-older). A leftover
    `.update-before.db.partial` is an unfinished copy: never rename or restore it; `cleanup`
    removes it. If `cleanup` says that the copy could not be matched to the update that saved
@@ -721,9 +460,8 @@ the update files could not be removed needs only step 6. Check health first; sto
    record may be lost or describe another file. Check that your copy opens, remove
    `/data/.update-before.db` and run the same `cleanup` again.
 
-A pre-swap sink outage that recovers normally is retried automatically, with a longer wait
-after each failure ([Approved updates and rollback](#approved-updates-and-rollback)); candidate
-migration/startup failures are rejected after successful rollback.
+   After an off-box restore, also [clean up](backups.md#clean-up-after-a-restore), but keep the copies you saved
+   during the recovery until the case is closed.
 
 ### A checkpoint of unknown origin
 
@@ -738,6 +476,9 @@ file. Nothing shows which, so the updater does not remove it.
 3. Run `<install-dir>/scripts/update --retry`.
 
 ### Markers from 1.0.0 and older
+
+If `scripts/update` on this host does not know `--check-image`, refresh the scripts first
+([step 5 of the update guide](updating.md#5-refresh-the-scripts-on-the-host)).
 
 This marker does not say whether the original database was already restored, or whether
 the checkpoint belongs to this update. The pin in `prod-image.env` does not settle it
@@ -797,8 +538,8 @@ the database with an incomplete copy.
 
    | What you find | What to do |
    | --- | --- |
-   | `dashboard.db` is not usable | Restore the verified D1 ciphertext off-box, then use the previous image |
-   | The checkpoint is not usable | Nothing shows yet whether the live database is complete. Restore the newest D1 snapshot off-box, put it in the folder as `.update-before.db`, and run step 2 again |
+   | `dashboard.db` is not usable | Restore the verified D1 ciphertext off-box, [put it on the host](backups.md#put-a-restored-database-on-the-host), then use the previous image |
+   | The checkpoint is not usable | Nothing shows yet whether the live database is complete. Restore the newest D1 snapshot off-box, copy the result into the folder on the host as `.update-before.db`, and run step 2 again |
    | The two databases hold the same data | The live database is the original. Keep it and use the previous image |
    | Any table is listed | **Do not start any version yet.** Keep both copies and reconcile them in step 4 |
 
@@ -816,7 +557,8 @@ the database with an incomplete copy.
      pin the candidate in `prod-image.env` if it is healthy, else restore the copy.
    - **The live database lacks anything the copy has, or has anything the copy shows as
      removed or changed before the update:** restore the copy and use the previous image.
-     The copy is the checkpoint (step 5), or the D1 ciphertext if you compared with that.
+     The copy is the checkpoint (step 5), or the restored D1 snapshot if you compared with that:
+     [put it on the host](backups.md#put-a-restored-database-on-the-host).
    - **You cannot account for a row:** keep the services stopped and both copies safe until
      you can.
 
@@ -842,5 +584,5 @@ the database with an incomplete copy.
    `--transaction '<transaction>'`. It removes `.update-before.db` whoever saved it, so keep
    the copy from step 1 until then, and copy `.update-before.json` too if there is one.
 
-Complete the [live Free-plan CPU and usage rehearsal](../deployment.md#live-free-plan-rehearsal)
+Complete the [live Free-plan CPU and usage rehearsal](backups.md#live-free-plan-rehearsal)
 before enabling unattended backups and updates.

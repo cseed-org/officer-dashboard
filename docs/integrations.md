@@ -253,7 +253,7 @@ share the estimate-plus-tolerance settlement ceiling; only an owner can settle a
 
 ## Files in a Google Shared Drive
 
-Before connecting, complete the [Drive provider setup](deployment.md#file-storage-the-google-shared-drive-person-only-setup),
+Before connecting, complete the [Drive provider setup](deploy/google.md#4-drive-and-shared-drive-backups),
 including enabling the Drive API, adding the Drive OAuth callback URI and publishing the consent screen.
 
 Receipts and design files live in one Google **Shared Drive** (made by a UW advisor). The

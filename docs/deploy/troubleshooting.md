@@ -18,6 +18,7 @@ for setup or [Updates and recovery](upgrade-existing.md) for a failed update.
 | `denied` or `unauthorized` when pulling | Package Read access, token expiry, SSO authorization, and the OS user's Docker credential store. Repeat [registry login](fresh-install.md#sign-in-to-the-private-image-registry). |
 | `manifest unknown` or `not found` | The approved digest in `prod-image.env`. A source checkout or release tag alone does not approve production deployment. |
 | `no matching manifest for linux/arm/v7` | Use a 64-bit OS. `uname -m` should report `aarch64` or `x86_64`. |
+| The dashboard container does not start because `secrets/app-managed` is missing | Run `<install-dir>/scripts/setup host --yes`, then recreate the dashboard. |
 | Missing `DASHBOARD_IMAGE`, `APP_URL`, or `TUNNEL_TOKEN_FILE` | Check [deployment files](fresh-install.md#5-prepare-the-deployment-files) and pass both env files. |
 | Docker socket permission denied | Use the intended deployment OS user and verify its Docker access. |
 | `Pool overlaps` | Set `TUNNEL_NET` in `.env` to an unused private network prefix. |
@@ -26,7 +27,7 @@ for setup or [Updates and recovery](upgrade-existing.md) for a failed update.
 
 | You see | What to do |
 | --- | --- |
-| `Database missing` | For a brand-new installation, run the explicit [initialization](fresh-install.md#6-initialize-and-start). For existing data, restore a verified database off-host; do not initialize an empty replacement. |
+| `Database missing` | For a brand-new installation, run the explicit [initialization](fresh-install.md#6-initialize-and-start). For existing data, restore a verified database off-host and [put it on the host](backups.md#put-a-restored-database-on-the-host); do not initialize an empty replacement. |
 | Invalid public URL or forwarded host mismatch | Use the same public HTTPS hostname for `APP_URL` and the tunnel route. |
 | Invalid bootstrap Discord ID | Copy the owner's 17–20 digit user ID again; see [Discord setup](fresh-install.md#3-create-the-discord-app). |
 | Missing, empty, or unreadable secret file | Check the path, ownership, mode, and mount. App/backup files use UID 10001; the tunnel token uses UID 65532. Do not set both a direct secret and its `_FILE` variant. |
@@ -75,11 +76,11 @@ agent bypass rules must not expose it.
 | You see | What to check |
 | --- | --- |
 | Backup upload refused | Check backup URL, Access service-token expiry, and bearer secret. The Worker and host must use the same bearer. |
-| Backup quota or CPU failure | Inspect usage and alerts using the [capacity reference](../deployment.md#measured-size-and-free-tier-budget) and [live rehearsal](../deployment.md#live-free-plan-rehearsal). Resolve the limit before relying on automatic updates. |
-| `Backup operation failed` from `backup.py` or `scripts/restore-from-d1` | Read the `Reason:` line below it. HTTP 401 or 403 means the sink refused the Access credentials or the bearer. An error without a `Reason:` line shows only its type, because its text could hold an address or a credential. |
+| Backup quota or CPU failure | Inspect usage and alerts using the [capacity limits](backups.md#capacity) and [live rehearsal](backups.md#live-free-plan-rehearsal). Resolve the limit before relying on automatic updates. |
+| `Backup operation failed` from `backup.py` or `scripts/restore-from-d1` | Read the `Reason:` line below it. HTTP 401 or 403 means the sink refused the Access credentials or the bearer; `scripts/setup verify` on the host tells which. An error without a `Reason:` line shows only its type, because its text could hold an address or a credential. |
 | Restore cannot decrypt | On the recovery workstation, use the offline age identity matching the configured public recipient. Never copy the identity to production. |
-| Restore integrity or hash check fails | Keep the failed artifact for investigation; select another verified snapshot and repeat the [restore drill](upgrade-existing.md#monthly-restore-drill). Do not install an unverified database. |
-| Drive copy is missing | Check the owner's Drive connection, root folder, quota, and backup alerts. See [Drive backups](../deployment.md#a-second-copy-in-google-drive). |
+| Restore integrity or hash check fails | Keep the failed artifact for investigation; select another verified snapshot and repeat the [restore drill](backups.md#monthly-restore-drill). Do not install an unverified database. |
+| Drive copy is missing | Only a scheduled backup makes one. Check the Drive connection, root folder, quota, and backup alerts. See [the Drive copy](backups.md#the-google-drive-copy). |
 
 ## Google calendar
 
@@ -92,4 +93,4 @@ An owner or someone with **Manage connections** can inspect the connection in **
 | Reconnect Google | Reconnect the org account and check the OAuth app's publishing status and account permissions. |
 | No Connect button | Configure the Google OAuth Client ID and secret file; see [Google setup](google.md#2-add-the-client-to-the-dashboard). |
 | `redirect_uri_mismatch` | Copy the exact server URI from the relevant Settings panel. Register both [Google callbacks](google.md#1-cloud-console-checklist), including `/auth/drive-google/callback`, in the configured OAuth client. |
-| Sync or calendar-sharing failures | Inspect app logs and the officer's Google email; see [Organization calendar](../org-calendar.md). |
+| Sync fails, or an officer gets no invitations | Read the app logs and check the officer's account email; the calendars are not shared with officers. See [Organization calendar](../org-calendar.md). |

@@ -16,7 +16,7 @@
 `host`, `preview`, `apply`, `discord`, `export` and `import` run `dashboard setup` from the
 pinned image (export and import move an install to another machine); for
 the first three, flags this launcher does not know are passed on to it (listed in `scripts/setup host -h`,
-`scripts/setup apply -h` and docs/configuration.md, "Host files"). The order is host
+`scripts/setup apply -h` and docs/deploy/setup.md, "Host files"). The order is host
 --yes, preview, apply, discord, then (with the stack up) discord connect and verify; this
 launcher never starts or restarts a service. Run as root.
 Works from any directory: the deploy directory defaults to the one beside this script

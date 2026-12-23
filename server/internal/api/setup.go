@@ -231,7 +231,7 @@ func (c *Ctx) setupSteps(backupMaxAge time.Duration) ([]setupStep, error) {
 	}
 	where := accesssync.Where
 	if sum.State == accesssync.SummaryOff {
-		where = "scripts/setup apply --token-file <values-dir>/cloudflare-token --access-sync-token-file <values-dir>/cloudflare-access-sync-token (docs/deploy/updating.md, the one-time sign-in emails step)"
+		where = "scripts/setup apply --token-file <values-dir>/cloudflare-token --access-sync-token-file <values-dir>/cloudflare-access-sync-token (docs/deploy/cloudflare.md, step 11)"
 	}
 	step("tokens", "Service token expiry", "unknown",
 		"Only root can read the expiry dates, so the dashboard can't check them. The command warns 30 days before a token expires.", verify)
