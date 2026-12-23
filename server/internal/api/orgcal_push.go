@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// Google push notifications for the org calendars (design §9). Google POSTs an empty
+// Google push notifications for the org calendars. Google POSTs an empty
 // message to the hook when a watched calendar changes; the hook only marks that calendar
 // dirty and the sync loop pulls it. The pull is the truth: the five-minute pull still runs,
 // and covers any message Google drops.

@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Google push notifications (design §9): channels on the four org calendars and the org
+// Google push notifications: channels on the four org calendars and the org
 // account's own calendar, a public hook
 // that only marks calendars dirty, and renewal before the week-long channels expire.
 

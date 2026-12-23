@@ -12,7 +12,7 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// Invitations someone else sends the org account (design §7.4). They land on the org
+// Invitations someone else sends the org account. They land on the org
 // account's own calendar ("primary"), which the loop reads like the four org calendars and
 // imports as External meetings with origin "inbound". The organizer owns them: the
 // dashboard files them under Internal or External, shows who's going, and can add officers

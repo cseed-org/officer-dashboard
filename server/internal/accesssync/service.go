@@ -636,7 +636,7 @@ func (s *Service) auditBy(ctx context.Context, w *store.Queries, actor *string, 
 	return w.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: action, EntityType: "access_sync", EntityID: &entity, AfterJSON: &body, CreatedAt: store.Ms(now)})
 }
 
-// backoffFor is 1 minute, 5, 15, then hourly (plan §6).
+// backoffFor is 1 minute, 5, 15, then hourly.
 func backoffFor(failures int) time.Duration {
 	switch {
 	case failures <= 1:

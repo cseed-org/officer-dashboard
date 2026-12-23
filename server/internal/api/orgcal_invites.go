@@ -340,7 +340,7 @@ func orgEmailSet(attendees []orgcal.Attendee) string {
 	return orgSortedLower(emails)
 }
 
-// orgSendUpdates picks how a write is announced (design §7.2): "all" for a new invitation
+// orgSendUpdates picks how a write is announced: "all" for a new invitation
 // and for a material change (time, title, place, repeat, cancellation, guests added or
 // removed), "none" for the RSVP block, reminders, the description and moves. A meeting
 // whose sendInvites is off never emails anyone; turning it on announces what guests weren't
@@ -524,7 +524,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 	}
 }
 
-// orgRequeueRoster (design §7.3) requeues upcoming rows whose guest list or body would now
+// orgRequeueRoster requeues upcoming rows whose guest list or body would now
 // differ from what was pushed: someone's email or calendar email changed, they left or
 // joined a team, or were deactivated. all=true checks every live row (the first pass after
 // a start, which also brings rows pushed before this release to the new titles).
