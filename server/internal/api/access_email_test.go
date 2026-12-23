@@ -26,8 +26,8 @@ func onboard(e *testEnv, userID string) {
 }
 
 // The access email is the address Cloudflare Access will send a person's sign-in PIN to
-// (PR 2 syncs it). Edit officers sets it; without it nobody sets it or
-// sees which of the emails it is.
+// (PR 2 syncs it). Changing it on an account needs Edit officers.
+// Other officers see which of the emails it is only for themselves.
 
 func TestAccessEmailOnAddAccountAndEdit(t *testing.T) {
 	e := newEnv(t)

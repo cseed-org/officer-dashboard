@@ -122,7 +122,8 @@ func (s *Server) captureAccessEmail(ctx context.Context, u *store.User, email st
 		}
 		if _, _, err := q.AccessEmailHolder(ctx, email, me.DiscordID); err == nil {
 			// Someone else, or an open invite, has this address. Nothing is overwritten;
-			// people with Approve sign-in changes see it on the Officers page and settle it by hand.
+			// people with Approve sign-in changes see it on the Officers page, and
+			// someone with Edit officers settles it by hand.
 			return report()
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return err

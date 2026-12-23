@@ -84,8 +84,9 @@ func TestDirectorSettlementIsCappedByTolerance(t *testing.T) {
 	e.mustOK(e.post("/api/requests/"+id2+"/transition", map[string]any{"to": "reimbursed", "actualTotalCents": 12500}, dir))
 }
 
-// M2: a service token acts with its creator's authority, so it stops working when the
-// creator is deactivated or loses the permission, and those changes revoke it outright.
+// M2: a service token acts with its creator's authority, so it is refused while the
+// creator lacks the permission and works again once they have it back. Deactivating the
+// creator revokes it outright.
 func TestServiceTokenFollowsItsCreator(t *testing.T) {
 	e := newEnv(t)
 	lead := e.as("user-leadership")

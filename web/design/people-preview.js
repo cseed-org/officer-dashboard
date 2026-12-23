@@ -166,7 +166,7 @@ if (byId('officer-data')) {
     set('pf-pref', p.pref); set('pf-title', p.title); set('pf-personal', p.personal); set('pf-school', p.school);
     set('pf-grad', p.grad); set('pf-linkedin', p.linkedin); set('pf-since', p.since);
 
-    // Workspace access: leadership only, never on your own record.
+    // Workspace access: only for the viewers isLead() accepts, never on your own record.
     const access = byId('pf-access'), note = byId('pf-access-note'), select = byId('new-role'), deactivate = byId('deactivate');
     access.hidden = !isLead() || self;
     note.hidden = true;
