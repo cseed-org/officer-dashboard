@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, devSignIn, markTourSeen, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { answer, devLogin, devSignIn, markTourSeen, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { parseInvites, sendable } from '../src/ui/views/buildspace/launchpad';
 
 // V0.12 Launchpad cohorts, invites, mentor roster and the builder/mentor portals
@@ -228,7 +228,6 @@ test('mentor dashboard lists assigned projects and opens one', async ({ page }, 
 });
 
 test('a mentor portal account is disabled, enabled and revoked from the roster', async ({ page }) => {
-  page.on('dialog', (d) => void d.accept());
   await devLogin(page, 'coordinator');
   const invited = await page.request.post('/api/buildspace-launchpad/mentors/bs-mentor-jordan/invite', { data: { method: 'link' } });
   expect(invited.ok()).toBe(true);
@@ -239,15 +238,16 @@ test('a mentor portal account is disabled, enabled and revoked from the roster',
   };
   const maya = page.locator('tr[data-mentor="bs-mentor-maya"]');
   await pick('bs-mentor-maya', 'Disable portal access');
+  await answer(page);
   await expect(maya).toContainText('Disabled');
   await pick('bs-mentor-maya', 'Enable portal access');
   await expect(maya).toContainText('Active');
   await pick('bs-mentor-jordan', 'Revoke invite');
+  await answer(page);
   await expect(page.locator('tr[data-mentor="bs-mentor-jordan"]')).toContainText('No account');
 });
 
 test('a refused archive or delete says why inside the open record', async ({ page }) => {
-  page.on('dialog', (d) => void d.accept());
   await page.route('**/projects/bs-moss/archive', (r) => r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Archive failed' } } }));
   await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?person=bs-person-02');
@@ -255,6 +255,7 @@ test('a refused archive or delete says why inside the open record', async ({ pag
   await expect(page.locator('#buildspace-person').getByText('Has activity history: archive instead.')).toBeVisible();
   await open(page, '/buildspace-launchpad?project=bs-moss');
   await page.locator('[data-lifecycle="archive"]').click();
+  await answer(page);
   await expect(page.locator('#buildspace-detail').getByText('Archive failed')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByText('Archive failed')).toHaveCount(0);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, devSignIn, officer, openDialog, popupsAtSide, settle, watchErrors } from './helpers';
+import { devLogin, devSignIn, officer, openDialog, popupsAtSide, question, settle, watchErrors } from './helpers';
 
 /**
  * Notion-style side panels (D-50, D-51): every right-hand panel resizes from its left edge
@@ -286,7 +286,7 @@ test('a dialog opened over a full page shows above it, and Cancel returns to the
   await expect.poll(() => pageDialog(page).locator('.tab-indicator').evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(20);
   await pageDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   await pageDialog(page).getByRole('button', { name: 'Deactivate officer' }).click();
-  const confirm = page.locator('dialog#confirm');
+  const confirm = question(page);
   await expect(confirm).toBeVisible();
   await expect.poll(() => confirm.evaluate((d) => d.matches(':modal'))).toBe(true);
   await confirm.getByRole('button', { name: 'Cancel' }).click();

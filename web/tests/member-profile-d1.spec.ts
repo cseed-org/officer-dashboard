@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLoginOwner, openFold, overflow } from './helpers';
+import { answer, devLoginOwner, openFold, overflow } from './helpers';
 import type { fakeD1 } from './fake-d1';
 
 /**
@@ -58,12 +58,8 @@ test("It's them and back: the guest's page, the member's profile, and Undo after
   await expect(page.locator('[data-profile-event]')).toHaveCount(1);
   await page.locator('[data-record-back]').click();
 
-  let asked = '';
-  page.once('dialog', (d) => {
-    asked = d.message();
-    void d.accept();
-  });
   await question.getByRole('button', { name: /^It's them/ }).click();
+  const asked = await answer(page);
   await expect(page.getByText(`Linked to Maya ${last}. 1 event moved.`)).toBeVisible();
   expect(asked).toContain(`You can undo this on Maya ${last}'s profile.`);
 

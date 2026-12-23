@@ -5,6 +5,7 @@
  */
 import type { BuildspacePerson, BuildspaceProject } from "../../../lib/contracts";
 import { api } from "../../../lib/api/client";
+import type { Ask } from "../../components/ask";
 import { errorMessage } from "../../components/states";
 
 export interface LifecycleAction {
@@ -19,7 +20,7 @@ export interface LifecycleAction {
 
 export function lifecycleActions(
   target: { kind: "project"; record: BuildspaceProject } | { kind: "person"; record: BuildspacePerson },
-  opts: { canManageLaunchpad: boolean; readOnly: boolean; done: (message: string, closed?: boolean) => void; fail: (message: string) => void },
+  opts: { canManageLaunchpad: boolean; readOnly: boolean; ask: Ask; done: (message: string, closed?: boolean) => void; fail: (message: string) => void },
 ): LifecycleAction[] {
   if (opts.readOnly) return [];
   const { kind, record } = target;
@@ -42,8 +43,8 @@ export function lifecycleActions(
         : {
             label: "Archive project",
             data: "archive",
-            run: () => {
-              if (!confirm(`Archive ${record.name}?${builders ? " Its builders are archived too and lose portal access." : ""} Mentors stop seeing it. You can restore it later.`)) return;
+            run: async () => {
+              if (!(await opts.ask({ title: `Archive ${record.name}?`, body: `${builders ? "Its builders are archived too and lose portal access. " : ""}Mentors stop seeing it. You can restore it later.`, confirm: "Archive project" }))) return;
               void run(() => api("launchpadProjectArchive", { params: { id } }), `${record.name} archived.`);
             },
           },
@@ -56,8 +57,8 @@ export function lifecycleActions(
         danger: true,
         disabled: !!reason,
         reason,
-        run: () => {
-          if (!confirm(`Delete ${record.name}? This can’t be undone.`)) return;
+        run: async () => {
+          if (!(await opts.ask({ title: `Delete ${record.name}?`, body: "This can’t be undone.", confirm: "Delete project", danger: true }))) return;
           void run(() => api("launchpadProjectDelete", { params: { id } }), `${record.name} deleted.`, true);
         },
       });
@@ -69,8 +70,8 @@ export function lifecycleActions(
         : {
             label: "Archive builder",
             data: "archive",
-            run: () => {
-              if (!confirm(`Archive ${record.name}? They drop out of weekly follow-ups and lose portal access. Their history stays, and you can restore them.`)) return;
+            run: async () => {
+              if (!(await opts.ask({ title: `Archive ${record.name}?`, body: "They drop out of weekly follow-ups and lose portal access. Their history stays, and you can restore them.", confirm: "Archive builder" }))) return;
               void run(() => api("launchpadPersonArchive", { params: { id } }), `${record.name} archived.`);
             },
           },
@@ -83,8 +84,8 @@ export function lifecycleActions(
         danger: true,
         disabled: !!reason,
         reason,
-        run: () => {
-          if (!confirm(`Delete ${record.name}? Their portal account is removed too. This can’t be undone.`)) return;
+        run: async () => {
+          if (!(await opts.ask({ title: `Delete ${record.name}?`, body: "Their portal account is removed too. This can’t be undone.", confirm: "Delete builder", danger: true }))) return;
           void run(() => api("launchpadPersonDelete", { params: { id } }), `${record.name} deleted.`, true);
         },
       });

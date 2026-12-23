@@ -532,6 +532,10 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .due-edit .field-error {flex-basis:100%;}
 
 /* ───────────── StatRow: the info boxes at the top of a page ───────────── */
+/* The shared question (ask.tsx). Its host must not take a place in the dialog it opens over. */
+.ask-host {display:contents;}
+.ask-text {white-space:pre-line;}
+
 /* One size on every page: a Home widget card (.wc, widget.css) 96px high, 84px on phones. A
    member's profile and the event pop-up have a smaller one (tidy.css). */
 .stat-tiles {display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:16px;}

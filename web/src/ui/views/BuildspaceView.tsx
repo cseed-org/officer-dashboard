@@ -13,6 +13,7 @@ import { Async, Empty, Notice } from "../components/states";
 import { Badge, DataTable, PageActions, Tabs, type Column } from "../components/kit";
 import { StatRow } from "../components/StatRow";
 import { Icon } from "../components/Icon";
+import { useAsk } from "../components/ask";
 import { Drawer, DrawerBody } from "../components/Drawer";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
 import { useCrossfade, useFlip } from "../components/motion";
@@ -293,7 +294,9 @@ function BuildspaceContent({
   const personDrawer = usePersonParam();
   const [lifecycleError, setLifecycleError] = useState("");
   const showArchived = qs.get("archived") === "1";
+  const ask = useAsk();
   const lifecycleOpts = {
+    ask,
     canManageLaunchpad,
     readOnly,
     done: (message: string, closed?: boolean) => {
@@ -406,27 +409,22 @@ function BuildspaceContent({
     const activity = projectActivities(projectId, b, personId);
     const counts = [
       {
-        icon: "message",
+        icon: "message" as const,
         label: "open requests",
         singular: "open request",
-        count: activity.filter((a) => a.kind === "request" && openActivity(a))
-          .length,
+        count: activity.filter((a) => a.kind === "request" && openActivity(a)).length,
       },
       {
-        icon: "wallet",
+        icon: "wallet" as const,
         label: "open purchases",
         singular: "open purchase",
-        count: activity.filter((a) => a.kind === "purchase" && openActivity(a))
-          .length,
+        count: activity.filter((a) => a.kind === "purchase" && openActivity(a)).length,
       },
       {
-        icon: "calendar",
+        icon: "calendar" as const,
         label: "absences this week",
         singular: "absence this week",
-        count: activity.filter(
-          (a) =>
-            a.kind === "absence" && a.date >= b.weekStart && a.date <= b.today,
-        ).length,
+        count: activity.filter((a) => a.kind === "absence" && a.date >= b.weekStart && a.date <= b.today).length,
       },
     ];
     return (

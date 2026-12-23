@@ -110,6 +110,7 @@ const promptLink: Command = (state, dispatch) => {
   if (empty) return false;
   if (!dispatch) return true;
   const current = state.doc.rangeHasMark(from, to, m.link!);
+  // eslint-disable-next-line no-restricted-properties -- a link's address has no field of its own
   const raw = window.prompt(current ? 'Link URL (leave empty to remove the link)' : 'Link URL', 'https://');
   if (raw === null) return true;
   const href = raw.trim() ? safeHref(/^[\w-]+(\.[\w-]+)+/.test(raw.trim()) ? `https://${raw.trim()}` : raw.trim()) : null;

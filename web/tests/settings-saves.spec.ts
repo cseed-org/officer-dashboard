@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { answer } from './helpers';
 import { mockAdvanced } from './advanced-fixtures';
 import { openSection, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
@@ -84,11 +85,11 @@ test('the Luma key: removing asks first, and a failed save keeps what was pasted
   await panel.getByRole('button', { name: 'Replace key' }).click();
   await expect(key).toHaveValue('');
 
-  page.once('dialog', (d) => void d.dismiss());
   await panel.getByRole('button', { name: 'Remove key' }).click();
+  await answer(page, false);
   expect(calls).toEqual(['PUT', 'PUT']);
-  page.once('dialog', (d) => void d.accept());
   await panel.getByRole('button', { name: 'Remove key' }).click();
+  await answer(page);
   await expect(panel.locator('[data-luma-settings-note]')).toHaveText('Key removed.');
   expect(calls).toEqual(['PUT', 'PUT', 'DELETE']);
 });

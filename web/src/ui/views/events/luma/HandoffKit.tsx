@@ -5,6 +5,7 @@ import { copyText } from '../../../../lib/clipboard';
 import { whenLong } from '../../../../lib/calendar';
 import { type EventDetailResponse, lumaEventUrlProblem } from '../../../../lib/contracts';
 import { fmtEventDate, safeUrl } from '../../../../lib/format';
+import { useAsk } from '../../../components/ask';
 import { errorMessage, ErrorState, Loading } from '../../../components/states';
 import { hostLabel } from '../shared';
 
@@ -58,6 +59,7 @@ function Kit({ event: e, onSaved }: { event: Detail; onSaved: () => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const ask = useAsk([e.id, e.status, e.startsAt, e.lumaUrl, e.luma]);
   const cover = safeUrl(e.coverUrl);
   const host = hostLabel(e);
   const linked = safeUrl(e.lumaUrl);
@@ -80,10 +82,10 @@ function Kit({ event: e, onSaved }: { event: Detail; onSaved: () => void }) {
     }
   }
 
-  function unlink() {
+  async function unlink() {
     // Luma Plus publishes a published event that has no Luma event (the server's UnlinkPublishes).
     const publishes = e.luma?.plan === 'plus' && !e.luma.noLuma && !e.luma.lumaEventId && !e.lumaId && e.status === 'published' && !!e.startsAt;
-    if (publishes && !confirm('This will publish a new Luma event. Choose No Luma first to avoid that.')) return;
+    if (publishes && !(await ask({ title: 'Unlink and publish?', body: 'This will publish a new Luma event. Choose No Luma first to avoid that.', confirm: 'Unlink and publish' }))) return;
     void patchLink(null);
   }
 

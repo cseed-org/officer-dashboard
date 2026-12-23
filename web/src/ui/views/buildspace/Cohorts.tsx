@@ -8,6 +8,7 @@ import { api, fieldErrors } from "../../../lib/api/client";
 import { pacificToday } from "../../../lib/calendar";
 import { fmtShort } from "../../../lib/format";
 import { setParams } from "../../../lib/nav";
+import { useAsk } from "../../components/ask";
 import { Drawer } from "../../components/Drawer";
 import { RowMenu } from "../../components/people";
 import { errorMessage, Notice } from "../../components/states";
@@ -25,13 +26,16 @@ export function CohortBar({
   changed: (message: string, select?: string | null) => void;
 }) {
   const [dialog, setDialog] = useState<null | "new" | "edit">(null);
+  const [failed, setFailed] = useState("");
   const current = cohorts.find((c) => c.id === cohortId) ?? null;
+  const ask = useAsk([current?.id, current?.name, current?.status, current?.counts]);
   const run = async (fn: () => Promise<unknown>, message: string, select?: string | null) => {
+    setFailed("");
     try {
       await fn();
       changed(message, select);
     } catch (e) {
-      alert(errorMessage(e));
+      setFailed(errorMessage(e));
     }
   };
   const empty = current && !current.counts.projects && !current.counts.builders && !current.counts.invited;
@@ -70,8 +74,8 @@ export function CohortBar({
             current.status === "active"
               ? {
                   label: "Archive cohort",
-                  onSelect: () => {
-                    if (!confirm(`Archive ${current.name}? It becomes read-only: builder portals stop accepting updates and its builders drop out of weekly follow-ups. You can restore it later.`)) return;
+                  onSelect: async () => {
+                    if (!(await ask({ title: `Archive ${current.name}?`, body: "It becomes read-only: builder portals stop accepting updates and its builders drop out of weekly follow-ups. You can restore it later.", confirm: "Archive cohort" }))) return;
                     void run(() => api("launchpadCohortUpdate", { params: { id: current.id }, body: { status: "archived" } }), `${current.name} archived.`);
                   },
                 }
@@ -83,8 +87,8 @@ export function CohortBar({
               label: empty ? "Delete cohort" : "Delete cohort (only when empty)",
               danger: true,
               disabled: !empty,
-              onSelect: () => {
-                if (!confirm(`Delete ${current.name}? This can’t be undone.`)) return;
+              onSelect: async () => {
+                if (!(await ask({ title: `Delete ${current.name}?`, body: "This can’t be undone.", confirm: "Delete cohort", danger: true }))) return;
                 void run(() => api("launchpadCohortDelete", { params: { id: current.id } }), `${current.name} deleted.`, null);
               },
             },
@@ -96,6 +100,7 @@ export function CohortBar({
           New cohort
         </button>
       )}
+      {failed && <Notice tone="negative">{failed}</Notice>}
       <Drawer open={!!dialog} onClose={() => setDialog(null)} id="lp-cohort-dialog" kind="dialog" title={dialog === "edit" ? "Edit cohort" : "New cohort"} eyebrow="Buildspace + Launchpad">
         {dialog && (
           <CohortForm

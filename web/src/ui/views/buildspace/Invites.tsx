@@ -11,6 +11,7 @@ import type { BuildspaceData, LaunchpadAccount } from "../../../lib/contracts";
 import { api } from "../../../lib/api/client";
 import type { ResponseOf } from "../../../lib/api/client";
 import { copyText } from "../../../lib/clipboard";
+import { type Ask, useAsk } from "../../components/ask";
 import { Drawer } from "../../components/Drawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
 import { DataTable, type Column } from "../../components/kit";
@@ -31,7 +32,7 @@ export type InviteLinks = Record<string, string>;
 type Method = "email" | "link" | "both";
 
 /** Ending or restoring portal access, for a builder or a mentor. It works in an archived cohort too. */
-export function accessItems(a: Pick<LaunchpadAccount, "id" | "status">, who: string, act: (fn: () => Promise<unknown>, message: string) => Promise<void>): MenuItem[] {
+export function accessItems(a: Pick<LaunchpadAccount, "id" | "status">, who: string, act: (fn: () => Promise<unknown>, message: string) => Promise<void>, ask: Ask): MenuItem[] {
   const params = { id: a.id };
   if (a.status === "disabled") return [{ label: "Enable portal access", onSelect: () => void act(() => api("launchpadAccountEnable", { params }), `${who} enabled.`) }];
   const invited = a.status === "invited";
@@ -39,8 +40,11 @@ export function accessItems(a: Pick<LaunchpadAccount, "id" | "status">, who: str
     {
       label: invited ? "Revoke invite" : "Disable portal access",
       danger: true,
-      onSelect: () => {
-        if (!confirm(invited ? `Revoke the invite for ${who}? Their link stops working.` : `Disable ${who}'s portal access? They are signed out at once. Their record and history stay.`)) return;
+      onSelect: async () => {
+        const question = invited
+          ? { title: `Revoke the invite for ${who}?`, body: "Their link stops working.", confirm: "Revoke invite" }
+          : { title: `Disable ${who}'s portal access?`, body: "They are signed out at once. Their record and history stay.", confirm: "Disable portal access" };
+        if (!(await ask({ ...question, danger: true }))) return;
         void act(() => api(invited ? "launchpadAccountRevoke" : "launchpadAccountDisable", { params }), invited ? `Invite for ${who} revoked.` : `${who} disabled.`);
       },
     },
@@ -67,6 +71,7 @@ export function InvitesPanel({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
+  const ask = useAsk(b.accounts.map((a) => [a.id, a.status]));
   const cohort = b.cohorts.find((c) => c.id === b.cohortId);
   const person = (id: string | null) => (id ? b.people.find((p) => p.id === id) : undefined);
   const rows = b.accounts.filter((a) => !q || `${a.email} ${a.name}`.toLowerCase().includes(q.toLowerCase()));
@@ -106,7 +111,7 @@ export function InvitesPanel({
     if (linkOf(a)) items.push({ label: "Copy invite link", onSelect: () => copy(a) });
     // The server refuses to enable an account whose builder moved to a newer cohort.
     const moved = a.status === "disabled" && a.acceptedAt && !a.discordLinked;
-    if (canManageLaunchpad && !moved) items.push(...accessItems(a, a.name || a.email, act));
+    if (canManageLaunchpad && !moved) items.push(...accessItems(a, a.name || a.email, act, ask));
     return items;
   };
   const nameOf = (a: LaunchpadAccount) => a.name || person(a.personId)?.name || a.email;

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, openDialog, settle, watchErrors } from './helpers';
+import { answer, devLogin, openDialog, question, settle, watchErrors } from './helpers';
 
 /** CSV import from the Events dialog into a new event: dry run, then import, then the counts. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'creates an event; one viewport is enough'));
@@ -93,19 +93,13 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   await press(renamed.dialog, 'Check file');
   const similar = renamed.result.locator('[data-similar-event]');
   await expect(similar).toContainText(`2 of 2 people in this file are already at “${name}” on Oct 21, 2026.`);
-  let asked = '';
-  const answer = (yes: boolean) =>
-    page.once('dialog', (d) => {
-      asked = d.message();
-      void (yes ? d.accept() : d.dismiss());
-    });
-  answer(false);
   await similar.getByRole('button', { name: 'Import into that event' }).click();
+  const asked = await answer(page, false);
   expect(asked).toContain(`Import this file into “${name}”?`);
   expect(asked).toContain(`Every later import for this Luma event (“agent-e2e renamed ${stamp}”) will go into “${name}” too.`);
   await expect(similar).toBeVisible();
-  answer(true);
   await similar.getByRole('button', { name: 'Import into that event' }).click();
+  await answer(page);
   await expect(renamed.result).toContainText('Nothing changed.');
   await expect(renamed.result).toContainText(`The choice is saved: later imports for this Luma event go into “${name}” too.`);
 
@@ -114,10 +108,10 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   await press(later.dialog, 'Check file');
   const chosen = later.result.locator('[data-chosen-event]');
   await expect(chosen).toContainText(new RegExp(`Goes into “${name}”, as chosen on .+ by .+\\.`));
-  answer(true);
   await chosen.getByRole('button', { name: 'Different event' }).click();
+  const undone = await answer(page);
   await expect(similar).toBeVisible();
-  expect(asked).toContain(`will no longer go into “${name}”`);
+  expect(undone).toContain(`will no longer go into “${name}”`);
   await expect(chosen).toHaveCount(0);
   await expect(later.result).toContainText('2 new, 0 updated');
   const removed = later.dialog.getByText(`Choice removed. Later imports for this Luma event no longer go into “${name}”.`);
@@ -171,7 +165,6 @@ for (const [plan, noLuma] of [['free', false], ['plus', true]] as const) {
       await dialog.getByRole('button', { name: 'Check file', exact: true }).click();
       return dialog;
     };
-    page.on('dialog', (d) => void d.accept());
     try {
       // The choice, as an officer makes it: the same title and day, then "Same event".
       const held = await check(name);
@@ -184,7 +177,10 @@ for (const [plan, noLuma] of [['free', false], ['plus', true]] as const) {
       expect(linked.ok(), await linked.text()).toBe(true);
 
       let dialog = await check();
-      const different = () => dialog.locator('[data-chosen-event]').getByRole('button', { name: 'Different event' }).click();
+      const different = async () => {
+        await dialog.locator('[data-chosen-event]').getByRole('button', { name: 'Different event' }).click();
+        await answer(page);
+      };
       await different();
       await expect(dialog.locator('[data-chosen-event]')).toContainText(`“${name}” is linked to this event on Luma, so its imports still go there. First open its handoff kit and choose Unlink.`);
 
@@ -235,12 +231,6 @@ test('events: Unlink asks first when Luma Plus would publish a new Luma event', 
   const made = await page.request.post('/api/events', { data: { name: `agent-e2e ask ${stamp}`, hostTeamIds: ['team-events'], startsAt: '2026-10-23T18:00:00-07:00', endsAt: '2026-10-23T20:00:00-07:00', status: 'published', lumaUrl } });
   expect(made.ok(), await made.text()).toBe(true);
   const id = (await made.json()).event.id as string;
-  const asked: string[] = [];
-  let accept = false;
-  page.on('dialog', (d) => {
-    asked.push(d.message());
-    void (accept ? d.accept() : d.dismiss());
-  });
   const kit = page.locator('dialog#handoff');
   const unlink = kit.getByRole('button', { name: 'Unlink', exact: true });
   const open = async () => {
@@ -251,19 +241,18 @@ test('events: Unlink asks first when Luma Plus would publish a new Luma event', 
   try {
     await open();
     await unlink.click();
-    expect(asked).toEqual(['This will publish a new Luma event. Choose No Luma first to avoid that.']);
+    expect(await answer(page, false)).toContain('This will publish a new Luma event. Choose No Luma first to avoid that.');
     expect((await (await page.request.get(`/api/events/${id}`)).json()).event.lumaUrl).toBe(lumaUrl);
-    accept = true;
     await unlink.click();
+    await answer(page);
     await expect(kit.locator('#link-state')).toContainText('Unlinked.');
-    expect(asked).toHaveLength(2);
     // With No Luma on nothing is published, so nothing is asked.
     expect((await page.request.patch(`/api/events/${id}`, { data: { lumaUrl } })).ok()).toBe(true);
     noLuma = true;
     await open();
     await unlink.click();
     await expect(kit.locator('#link-state')).toContainText('Unlinked.');
-    expect(asked).toHaveLength(2);
+    await expect(question(page)).toHaveCount(0);
   } finally {
     await page.request.delete(`/api/events/${id}`);
   }
@@ -302,11 +291,8 @@ test('events: files with nothing to import are refused, and a held one can be di
   await dialog.getByLabel('Luma event ID').fill(`evt-refusecopy${stamp}`);
   await send(Buffer.from(`name,email\nAda,ada-${stamp}@example.org\n`));
   await expect(result).toContainText('The import waits until you choose.');
-  page.once('dialog', (d) => {
-    expect(d.message()).toBe("Discard people.csv? Its 1 row won't be imported.");
-    void d.accept();
-  });
   await result.getByRole('button', { name: 'Discard file' }).click();
+  expect(await answer(page)).toMatch(/^Discard people\.csv\?\s+Its 1 row won't be imported\./);
   await expect(result).toContainText('Discarded. Nothing was imported');
   const left = await events();
   expect(left).toHaveLength(1);
@@ -350,21 +336,15 @@ test('members: a name match and duplicate events wait under Needs review until a
   await expect(events.locator('[data-event-hold]').nth(1).getByRole('button')).toHaveCount(4);
 
   await expect(review).toContainText('Is this Jordan Lee, member since Oct 1, 2025 · jordan@uw.example?');
-  let asked = '';
-  const answer = (yes: boolean) =>
-    page.once('dialog', (d) => {
-      asked = d.message();
-      void (yes ? d.accept() : d.dismiss());
-    });
-  answer(false);
   await review.getByRole('button', { name: "It's them" }).click();
+  const asked = await answer(page, false);
   expect(asked).toContain('Guest: Jordan Lee, jlee.dev@mail.example\nMember: Jordan Lee, jordan@uw.example');
   expect(asked).toContain('2 events will move to Jordan Lee');
   expect(asked).toContain("You can undo this on Jordan Lee's profile.");
   await expect(review.getByRole('link', { name: 'Jordan Lee', exact: true })).toHaveAttribute('href', '/members/a-jordan');
   expect(sent).toEqual([]);
-  answer(true);
   await review.getByRole('button', { name: "It's them" }).click();
+  await answer(page);
   await expect(review).toHaveCount(0);
   await expect(page.locator('.toast')).toHaveText('Linked to Jordan Lee. 2 events moved.');
   expect(sent).toEqual([{ decision: 'confirm' }]);
@@ -385,13 +365,13 @@ test('events: the import form says when the events did not load, and tries again
 test('events: a result goes when the form changes or the next try fails', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const metrics = { registered: 2, checkedIn: 0, reflections: 0, matchedReflections: 0, unmatchedReflections: 0, checkInRate: 0, reflectionRate: 0 };
-  let answer: object = { eventId: null, event: null, chosen: null, kind: 'luma_guests', dryRun: true, status: 'previewed', rows: 2, created: 2, updated: 0, skipped: 0, errors: [], metrics, people: null, nameMatches: [], sharedNames: [], similarEvent: { id: 'ev-x', name: 'Event X', startsAt: '2026-10-21T18:00:00-07:00', shared: 2, people: 2 }, hold: null, previousImport: null };
+  let reply: object = { eventId: null, event: null, chosen: null, kind: 'luma_guests', dryRun: true, status: 'previewed', rows: 2, created: 2, updated: 0, skipped: 0, errors: [], metrics, people: null, nameMatches: [], sharedNames: [], similarEvent: { id: 'ev-x', name: 'Event X', startsAt: '2026-10-21T18:00:00-07:00', shared: 2, people: 2 }, hold: null, previousImport: null };
   let fail = false;
   let release = () => {};
   let held = Promise.resolve();
   await page.route('**/api/events/import', async (route) => {
     await held;
-    return fail ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The import failed.' } } }) : route.fulfill({ json: answer });
+    return fail ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The import failed.' } } }) : route.fulfill({ json: reply });
   });
   await page.goto('/events?import=1');
   await settle(page);
@@ -427,15 +407,15 @@ test('events: a result goes when the form changes or the next try fails', async 
   await expect(event).toBeEnabled();
 
   // Nor under "Different event", which ends with another check.
-  answer = { ...answer, event: { id: 'ev-x', name: 'Event X', startsAt: '2026-10-21T18:00:00-07:00' }, chosen: { id: 'hold-1', at: '2026-10-22T18:00:00.000Z', by: null }, similarEvent: null };
+  reply = { ...reply, event: { id: 'ev-x', name: 'Event X', startsAt: '2026-10-21T18:00:00-07:00' }, chosen: { id: 'hold-1', at: '2026-10-22T18:00:00.000Z', by: null }, similarEvent: null };
   await check.click();
   held = new Promise((resolve) => (release = resolve));
   await page.route('**/api/people/holds/hold-1', async (route) => {
     await held;
-    return route.fulfill({ json: answer });
+    return route.fulfill({ json: reply });
   });
-  page.once('dialog', (d) => void d.accept());
   await result.getByRole('button', { name: 'Different event' }).click();
+  await answer(page);
   await expect(event).toBeDisabled();
   release();
   await expect(dialog.getByText('Choice removed.')).toBeVisible();

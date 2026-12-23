@@ -14,10 +14,11 @@ import {
   type DesignStage,
   type UserSummary,
 } from '../../lib/contracts';
-import { confirmDelivery, DESIGN_LANES, dueText, LANE_LABEL, laneOf, STAGE_LABEL } from '../../lib/design';
+import { DELIVERY_QUESTION, DESIGN_LANES, dueText, LANE_LABEL, laneOf, skipsApproval, STAGE_LABEL } from '../../lib/design';
 import { bytes, firstName, fmtDate, fmtDateTime, fmtShort, todayPacific } from '../../lib/format';
 import { href } from '../../lib/routes';
 import { safeUrl } from '../../lib/url';
+import { useAsk } from '../components/ask';
 import { Confetti } from '../components/Confetti';
 import { DesignLinks } from '../components/DesignLinks';
 import { useDrawerForm } from '../components/Drawer';
@@ -111,6 +112,7 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
   const refsLive = usePresence(`design:${r.id}`, 'references');
   const [busy, setBusy] = useState<string | null>(null);
   const locked = useRef(false);
+  const ask = useAsk([r.id, r.title, r.stage, p]);
   const begin = (label: string) => { if (locked.current) return false; locked.current = true; setBusy(label); return true; };
   const end = () => { locked.current = false; setBusy(null); };
   const [message, setMessage] = useState<Flash | null>(flash);
@@ -161,7 +163,8 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
 
   const move = (label: string, stage: DesignStage, done: string) => run(label, () => api('designRequestMove', { params: { id: r.id }, body: { stage } }), done);
   const remove = async () => {
-    if (!confirm(r.stage === 'new' && requesterIsMe ? `Withdraw “${r.title}”?` : `Delete “${r.title}” and its files and comments?`)) return;
+    const withdraw = r.stage === 'new' && requesterIsMe;
+    if (!(await ask({ title: withdraw ? `Withdraw “${r.title}”?` : `Delete “${r.title}” and its files and comments?`, confirm: withdraw ? 'Withdraw request' : 'Delete request', danger: true }))) return;
     if (!begin('Deleting…')) return;
     setMessage(null);
     setFailed(null);
@@ -373,6 +376,7 @@ function DesignerActions({
   failed: ComponentChildren;
 }) {
   const p = r.permissions;
+  const ask = useAsk([r.id, r.stage, r.assignee?.id, r.dueDate, p]);
   const [assignee, setAssignee] = useState(r.assignee?.id ?? '');
   const [stage, setStage] = useState<DesignStage>(r.stage);
   const [due, setDue] = useState(r.dueDate ?? '');
@@ -391,8 +395,8 @@ function DesignerActions({
   const current = r.assignee?.id ?? '';
   // Past New a card keeps its designer, so "Unassigned + New" moves first, then unassigns.
   const unassignAfterMove = !assignee && current !== '' && stage === 'new' && r.stage !== 'new';
-  const apply = () => {
-    if (stage === 'delivered' && stage !== r.stage && !confirmDelivery()) return;
+  const apply = async () => {
+    if (skipsApproval(r.stage, stage) && !(await ask(DELIVERY_QUESTION))) return;
     const done = [
       assignee !== current ? (assignee ? `Assigned to ${designers.find((d) => d.id === assignee)?.name ?? 'the designer'}` : 'Unassigned') : '',
       stage !== r.stage ? `Moved to ${STAGE_LABEL[stage]}` : '',

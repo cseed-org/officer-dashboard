@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { devLogin, devSignIn, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
+import { answer, devLogin, devSignIn, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
 import { draftRequest, laDate, removeRequest } from './request-helpers';
 
 /**
@@ -302,8 +302,8 @@ test('the budget is edited in the pop-up at its own address, with its total in v
   const kept = await notes.inputValue();
   for (const text of [`Tidy note ${Date.now()}`, kept]) {
     await notes.fill(text);
-    page.once('dialog', (d) => void d.accept());
     await editor.getByRole('button', { name: 'Save budget' }).click();
+    await answer(page);
     await expect(editor.getByText(/budget saved\./)).toBeVisible();
     await expect(editor.getByRole('button', { name: 'Save budget' })).toBeDisabled();
   }
@@ -386,13 +386,13 @@ test('a decision that fails says so by its button, and keeps the comment', async
   const r = await draftRequest(page);
   expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
   await devLogin(page, 'coordinator');
-  page.on('dialog', (d) => void d.accept());
   await refuse(page, `**/api/requests/${r.id}/approve`, 'POST');
   await page.goto(`/finance?id=${r.id}`);
   await settle(page);
   const panel = openDialog(page);
   await panel.getByLabel(/^Comment/).fill('Good price.');
   await panel.getByRole('button', { name: /^Approve \$/ }).click();
+  await answer(page);
   const failed = panel.locator('.action-panel [data-failed]');
   await expect(failed).toContainText('The server said no');
   await expect(failed).toBeInViewport({ ratio: 1 });
@@ -465,13 +465,13 @@ test('the budget pop-up says when it cannot load, and tries again', async ({ pag
 
 test('a period that could not be closed says so in view', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  page.on('dialog', (d) => void d.accept());
   await refuse(page, '**/api/finance/periods/*/close', 'POST');
   await page.goto('/finance?tab=periods');
   await settle(page);
   const buttons = page.locator('[data-period-action]');
   test.skip((await buttons.count()) === 0, 'No month can be closed or locked with this data.');
   await buttons.last().click();
+  await answer(page);
   await expect(page.locator('[data-failed]')).toContainText('The server said no');
   await expect(page.locator('[data-failed]')).toBeInViewport({ ratio: 1 });
 });

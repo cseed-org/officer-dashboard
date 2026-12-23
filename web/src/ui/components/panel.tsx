@@ -34,9 +34,13 @@ export function useSeen(id: string, error: string | undefined) {
  */
 export function useFieldBack(id: string, failed: boolean) {
   useEffect(() => {
-    const at = document.activeElement;
-    if (failed && (!at || at === document.body || at instanceof HTMLDialogElement)) document.getElementById(id)?.focus({ preventScroll: true });
+    if (failed && nowhere()) document.getElementById(id)?.focus({ preventScroll: true });
   }, [failed]);
+}
+/** The focus is on nothing in particular: lost to a button that went off, or kept by the dialog's heading while it saved. */
+export function nowhere() {
+  const at = document.activeElement;
+  return !at || at === document.body || at instanceof HTMLDialogElement || at.matches('dialog h2[tabindex="-1"]');
 }
 
 /** Why a save failed. Put it by the button that was pressed; it scrolls itself into view. */

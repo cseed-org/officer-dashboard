@@ -27,6 +27,7 @@ import { ActivityList, PersonDrawer, PersonFacts, PersonSection, useCopied, useP
 import { ContactLinks, PeopleChip, PersonCell, sortBy, sortHeaders, type Sort } from '../components/PeopleTable';
 import { fmtDate, fmtDateTime, fmtShort, safeUrl } from '../../lib/format';
 import { isEmail } from '../../lib/profileRules';
+import { type Ask, type Question, useAsk } from '../components/ask';
 import { EmailInUse } from '../components/EmailInUse';
 import { Fold, Folds } from '../components/Fold';
 import { FootError, SaveNote } from '../components/FormNote';
@@ -144,62 +145,8 @@ function SignInAttentionList({ items, onOpen }: { items: SignInIssue[]; onOpen: 
   );
 }
 
-// ─────────────────────────── confirm ───────────────────────────
-
-interface Confirm {
-  title: string;
-  body: string;
-  go: string;
-  danger?: boolean;
-  run: () => Promise<void>;
-}
-
-const confirmRestore = (email: string, run: () => Promise<void>): Confirm => ({ title: 'Restore Cloudflare access?', go: 'Restore access', run,
+const restoreQuestion = (email: string, run: () => Promise<void>): Question => ({ title: 'Restore Cloudflare access?', confirm: 'Restore access', audited: true, run,
   body: `Someone removed ${email} from the Cloudflare Access group by hand, on purpose. Check with them first: restoring puts it back on the next pass and alerts owners.` });
-
-function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => setError(null), [c]);
-  return (
-    <Drawer open={!!c} onClose={onClose} id="confirm" kind="dialog" dismissible={!busy} title={c?.title ?? 'Confirm change'}>
-      {c && (
-        <div class="stack">
-          <p>{c.body}</p>
-          <p class="field-hint">This change is recorded in the workspace audit log with your name and the time.</p>
-          {error && (
-            <p class="notice notice--negative" role="alert">
-              {error}
-            </p>
-          )}
-          <div class="action-row">
-            <button
-              class={`btn ${c.danger ? 'btn--danger' : 'btn--primary'}`}
-              disabled={busy}
-              data-confirm-go
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  await c.run();
-                  onClose();
-                } catch (e) {
-                  setError(errText(e, 'That change failed.'));
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              {c.go}
-            </button>
-            <button class="btn" disabled={busy} onClick={onClose}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-    </Drawer>
-  );
-}
 
 // ─────────────────────────── invite dialog ───────────────────────────
 
@@ -742,7 +689,7 @@ function InvitesSection({
   dmConfigured,
   onChanged,
   onResend,
-  confirm,
+  ask,
   subteams,
   officers,
   me,
@@ -752,7 +699,7 @@ function InvitesSection({
   dmConfigured: boolean;
   onChanged: () => void;
   onResend: (i: Invite) => void;
-  confirm: (c: Confirm) => void;
+  ask: Ask;
   subteams: Team[];
   me: CurrentUser;
 }) {
@@ -794,17 +741,18 @@ function InvitesSection({
   };
 
   const invite = recent.find((i) => i.id === viewing);
-  const revoke = (i: Invite) => confirm({
+  const revoke = (i: Invite) => ask({
     title: i.status === 'expired' ? 'Remove invite' : 'Revoke invite',
     body: i.name + '’s invite link will stop working, and their Discord account won’t be able to sign up.',
-    go: i.status === 'expired' ? 'Remove' : 'Revoke',
+    confirm: i.status === 'expired' ? 'Remove' : 'Revoke',
     danger: true,
+    audited: true,
     run: async () => {
       await api('inviteRevoke', { params: { id: i.id } });
       onChanged();
     },
   });
-  const restore = (email: string) => confirm(confirmRestore(email, () => api('accessSyncRestore', { body: { accessEmail: email } }).then(onChanged)));
+  const restore = (email: string) => ask(restoreQuestion(email, () => api('accessSyncRestore', { body: { accessEmail: email } }).then(onChanged)));
   const columns: Column<Invite>[] = [
     { key: 'person', label: 'Person', primary: true, width: '24%', title: (i) => i.name, render: (i) => (
       <PersonCell id={i.id} name={i.name} sub={[teamNames(i.subteams), 'sent ' + fmtShort(i.createdAt)].filter(Boolean).join(' · ')} onOpen={() => setViewing(i.id)} />
@@ -906,7 +854,7 @@ function OfficerDrawer({
   subteams,
   onClose,
   onChanged,
-  confirm,
+  ask,
   onEditMine,
   syncOn,
   syncPhase,
@@ -919,7 +867,7 @@ function OfficerDrawer({
   subteams: Team[];
   onClose: () => void;
   onChanged: () => void;
-  confirm: (c: Confirm) => void;
+  ask: Ask;
   onEditMine: () => void;
   syncOn: boolean;
   syncPhase: 'off' | 'paused' | 'not_started' | 'held' | 'running';
@@ -1051,7 +999,7 @@ function OfficerDrawer({
   const restoreAccess = () => {
     if (!o?.accessEmail) return;
     const email = o.accessEmail;
-    confirm(confirmRestore(email, () => doRestore(email)));
+    void ask(restoreQuestion(email, () => doRestore(email)));
   };
   const doRestore = async (email: string) => {
     setBusy(true);
@@ -1307,12 +1255,13 @@ function OfficerDrawer({
                     <button
                       class={`btn${o.active ? ' btn--danger' : ''}`}
                       onClick={() =>
-                        confirm({
+                        void ask({
+                          audited: true,
                           title: o.active ? 'Deactivate officer' : 'Reactivate officer',
                           body: o.active
                             ? `${o.name} is signed out and can't sign in until reactivated. Their profile and history stay.`
                             : `${o.name} can sign in again with their Discord account.`,
-                          go: o.active ? 'Deactivate' : 'Reactivate',
+                          confirm: o.active ? 'Deactivate' : 'Reactivate',
                           danger: o.active,
                           run: async () => {
                             await api('adminUserUpdate', { params: { id: o.id }, body: { active: !o.active } });
@@ -1337,10 +1286,11 @@ function OfficerDrawer({
                     <button
                       class="btn"
                       onClick={() =>
-                        confirm({
+                        void ask({
+                          audited: true,
                           title: 'Make co-owner',
                           body: `${o.name} becomes an owner and receives every permission.`,
-                          go: 'Make co-owner',
+                          confirm: 'Make co-owner',
                           run: async () => {
                             await api('ownerAdd', { params: { userId: o.id } });
                             onChanged();
@@ -1353,10 +1303,11 @@ function OfficerDrawer({
                     <button
                       class="btn"
                       onClick={() =>
-                        confirm({
+                        void ask({
+                          audited: true,
                           title: 'Transfer ownership',
                           body: `${o.name} becomes an owner and you stop being one. Your teams determine your permissions.`,
-                          go: 'Transfer ownership',
+                          confirm: 'Transfer ownership',
                           danger: true,
                           run: async () => {
                             await api('ownerTransfer', { body: { toUserId: o.id } });
@@ -1372,10 +1323,11 @@ function OfficerDrawer({
                   <button
                     class="btn btn--danger"
                     onClick={() =>
-                      confirm({
+                      void ask({
+                        audited: true,
                         title: 'Remove owner status',
                         body: `${o.name} loses owner access. Their teams determine their permissions.`,
-                        go: 'Remove owner status',
+                        confirm: 'Remove owner status',
                         danger: true,
                         run: async () => {
                           await api('ownerRemove', { params: { userId: o.id } });
@@ -1562,7 +1514,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
     setParams({ profile: show ? 'me' : null }, { replace: true });
     history.replaceState(state, '', location.href);
   };
-  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const ask = useAsk();
 
   const supportList = useApi('contactsList', { query: { clubSupport: 'true' } });
   // A list that fails to load again stays as it was, since an open panel may hold something typed; not when access is refused.
@@ -1704,7 +1656,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
           invites={invites.invites}
           dmConfigured={invites.dmConfigured}
           onChanged={refresh}
-          confirm={setConfirm}
+          ask={ask}
           subteams={subteams}
           officers={officers}
           onResend={(i) => setParams({ invite: i.id })}
@@ -1721,7 +1673,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
           subteams={subteams}
           onClose={person.close}
           onChanged={refresh}
-          confirm={setConfirm}
+          ask={ask}
           onEditMine={() => showMine(true)}
           syncOn={syncOn}
           syncPhase={syncPhase}
@@ -1744,7 +1696,6 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
         onClose={() => showMine(false)}
         onSaved={list.reload}
       />
-      <ConfirmDialog c={confirm} onClose={() => setConfirm(null)} />
     </div>
   );
 }

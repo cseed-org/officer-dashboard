@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { BuildspaceData, BuildspaceProject, LaunchpadMentor } from "../../../lib/contracts";
 import { api, ApiCallError, type ResponseOf } from "../../../lib/api/client";
+import { useAsk } from "../../components/ask";
 import { Drawer } from "../../components/Drawer";
 import { DataTable, type Column } from "../../components/kit";
 import { PeopleChip, PersonCell } from "../../components/PeopleTable";
@@ -38,6 +39,7 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
   // One message, and whose it is: an answer may come once another mentor is open.
   const [said, setSaid] = useState<{ id: string; tone: "positive" | "negative"; text: string } | null>(null);
   const [inviting, setInviting] = useState<LaunchpadMentor | null>(null);
+  const ask = useAsk();
   const start = () => {
     setSaid(null);
     setNotice("");
@@ -95,7 +97,7 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
             {m.account ? "Resend" : "Invite"}
           </button>
         )}
-        {canManageLaunchpad && m.account && <RowMenu floating label={`Portal access for ${m.name}`} items={accessItems(m.account, m.name, (fn, text) => act(m, fn, text))} />}
+        {canManageLaunchpad && m.account && <RowMenu floating label={`Portal access for ${m.name}`} items={accessItems(m.account, m.name, (fn, text) => act(m, fn, text), ask)} />}
       </span>
     ),
     available: (m: LaunchpadMentor) => (

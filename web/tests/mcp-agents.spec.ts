@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, expect, request as pwRequest, type APIRequestContext, type Page } from '@playwright/test';
-import { devSignIn, overflow, settle, useTheme, watchErrors, type Theme, ownerLoginAvailable } from './helpers';
+import { answer, devSignIn, overflow, ownerLoginAvailable, settle, type Theme, useTheme, watchErrors } from './helpers';
 import { shotsDir } from './shots';
 
 /**
@@ -252,11 +252,11 @@ for (const theme of ['light', 'dark'] as Theme[]) {
 
     // Cancelling the confirm keeps the agent; accepting removes it.
     const target = rows.filter({ hasText: `Claude Code ${stamp}` });
-    page.once('dialog', (d) => d.dismiss());
     await target.getByRole('button', { name: 'disconnect' }).click();
+    await answer(page, false);
     await expect(target).toHaveCount(1);
-    page.once('dialog', (d) => d.accept());
     await target.getByRole('button', { name: 'disconnect' }).click();
+    await answer(page);
     await expect(target).toHaveCount(0);
     if (SHOTS) await panel.screenshot({ path: `${shotDir}/settings-after-disconnect-${device}-${theme}.png` });
     expect(errors).toEqual([]);

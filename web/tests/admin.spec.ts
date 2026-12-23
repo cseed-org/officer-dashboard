@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, devLoginOwner, discordId, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
+import { answer, devLogin, devLoginOwner, discordId, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
 
 /** Admin flows (adopted from the integration QA run). Each run adds an officer and a revoked token. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'creates records; one viewport is enough'));
@@ -46,15 +46,15 @@ test('admin: add an officer in the drawer, deactivate and reactivate them', asyn
   await expect(page.getByRole('menuitem', { name: 'Make co-owner' })).toHaveCount(ownerLoginAvailable ? 1 : 0);
   await page.keyboard.press('ArrowUp');
   await expect(page.getByRole('menuitem', { name: 'deactivate' })).toBeFocused();
-  page.once('dialog', (d) => void d.accept());
   await page.keyboard.press('Enter');
+  await answer(page);
   await expect(page.getByText(`${name} is deactivated and signed out.`)).toBeVisible();
   await expect(row).toHaveCount(0);
   await page.getByLabel('show deactivated').check();
   await expect(row).toHaveClass(/is-inactive/);
   await row.getByRole('button', { name: `Actions for ${name}` }).click();
-  page.once('dialog', (d) => void d.accept());
   await page.getByRole('menuitem', { name: 'reactivate' }).click();
+  await answer(page);
   await expect(page.getByText(`${name} is active again.`)).toBeVisible();
   expect(await overflow(page)).toEqual([]);
   expect(errors).toEqual([]);
@@ -78,8 +78,8 @@ test('admin: create a service token in the drawer, see the secret once, revoke i
   await expect(page.getByRole('heading', { name: `copy “${name}” now` })).toBeFocused();
   const row = page.locator(`li[data-token="${name}"]`);
   await expect(row.locator('.dot-label')).toContainText('ingest:luma');
-  page.once('dialog', (d) => void d.accept());
   await row.getByRole('button', { name: `Revoke ${name}` }).click();
+  await answer(page);
   await expect(row.getByText('Revoked')).toBeVisible();
   // A revoked token's secret leaves the screen.
   await expect(page.locator('[data-secret]')).toHaveCount(0);

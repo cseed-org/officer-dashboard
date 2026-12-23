@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { create, lane, remove, showLane, stage } from './design-helpers';
-import { devSignIn, ownerLoginAvailable, settle } from './helpers';
+import { answer, devSignIn, ownerLoginAvailable, settle } from './helpers';
 
 /**
  * V0.10 review (#70): every way into Done gets the Done moment (confetti + Undo), Undo returns
@@ -62,13 +62,13 @@ for (const how of ['menu', 'keyboard'] as const) {
       await page.goto('/design?view=board&lane=review');
       await settle(page);
       const card = page.locator(`[data-request="${id}"]`);
-      page.once('dialog', (d) => d.accept()); // the owner delivery override
       if (how === 'menu') {
         await card.getByRole('button', { name: `Actions for ${title}` }).click();
         await page.getByRole('menuitem', { name: 'Move to Delivered', exact: true }).click();
       } else {
         await keyToDone(page, card);
       }
+      await answer(page); // the owner delivery override
       await expect(lane(page, 'done')).toContainText(title);
       await expect.poll(() => stage(page, id)).toBe('delivered');
       await expect(page.locator('[data-confetti]').first()).toBeAttached();
@@ -125,7 +125,6 @@ for (const [from, how] of [['accepted', 'keyboard'], ['new', 'drag']] as const) 
       await page.goto('/design?view=board');
       await settle(page);
       const card = page.locator(`[data-request="${id}"]`);
-      page.once('dialog', (d) => d.accept()); // the owner delivery override
       if (how === 'keyboard') {
         await keyToDone(page, card);
       } else if (info.project.name === 'desktop') {
@@ -144,6 +143,7 @@ for (const [from, how] of [['accepted', 'keyboard'], ['new', 'drag']] as const) 
         await card.getByRole('button', { name: `Actions for ${title}` }).click();
         await page.getByRole('menuitem', { name: 'Move to Delivered', exact: true }).click();
       }
+      await answer(page); // the owner delivery override
       await expect.poll(() => stage(page, id)).toBe('delivered');
       await expect(lane(page, 'done')).toContainText(title);
       await expect(page.locator('[data-confetti]').first()).toBeAttached();
@@ -171,8 +171,8 @@ test('an owner delivering a New request from the detail gets the Done moment, an
     const detail = page.locator('dialog[open] [data-design-detail]');
     const actions = detail.locator('[data-designer-actions]');
     await actions.getByLabel('Stage', { exact: true }).selectOption('delivered');
-    page.once('dialog', (d) => d.accept());
     await actions.getByRole('button', { name: 'Update request' }).click();
+    await answer(page);
     await expect(detail).toHaveAttribute('data-stage', 'delivered');
     const moment = detail.locator('[data-done-moment]');
     await expect(moment.locator('[data-confetti]')).toBeAttached();

@@ -7,6 +7,7 @@ import { useApi } from '../../lib/api/useApi';
 import { copyText } from '../../lib/clipboard';
 import { SCOPE_HUE } from '../../lib/colors';
 import { fmtDate, fmtDateTime, relative } from '../../lib/format';
+import { useAsk } from '../components/ask';
 import { Drawer, useDrawerForm } from '../components/Drawer';
 import { Badge, describe, Field } from '../components/kit';
 import { Icon } from '../components/Icon';
@@ -41,13 +42,14 @@ export default function AdminTokensView() {
   // The secret can't be shown again, so nothing closes the panel until the person says they have it.
   useSettingsStep(created && { say: 'Copy the new token first. It isn’t shown again.', button: 'Done', done: () => setCreated(null) });
 
+  const ask = useAsk();
   const revoke = async (t: ServiceToken) => {
-    if (!confirm(`Revoke “${t.name}”? Anything using it stops working immediately.`)) return;
+    if (!(await ask({ title: `Revoke “${t.name}”?`, body: 'Anything using it stops working immediately.', confirm: 'Revoke token', danger: true }))) return;
     try {
       await api('adminTokenRevoke', { params: { id: t.id } });
-      if (state.status === 'ready') state.set({ tokens: state.data.tokens.map((x) => (x.id === t.id ? { ...x, revokedAt: new Date().toISOString() } : x)) });
+      state.set((d) => ({ tokens: d.tokens.map((x) => (x.id === t.id ? { ...x, revokedAt: new Date().toISOString() } : x)) }));
       // A revoked token's secret must not stay on screen.
-      if (created?.id === t.id) setCreated(null);
+      setCreated((c) => (c?.id === t.id ? null : c));
       setNotice({ tone: 'positive', text: `“${t.name}” is revoked.` });
     } catch (e) {
       setNotice({ tone: 'negative', text: errorMessage(e) });

@@ -5,6 +5,7 @@ import type { PurchaseRequestDetail } from '../../lib/contracts';
 import type { PurchaseStatus } from '../../lib/domain';
 import { api, isStorageUnavailable, STORAGE_UNAVAILABLE_MESSAGE } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
+import { useAsk } from '../components/ask';
 import { useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
@@ -383,6 +384,7 @@ function Actions({
   const [busy, setBusy] = useState<string | null>(null);
   const [actual, setActual] = useState(() => (r.totalCents / 100).toFixed(2));
   const [orderRef, setOrderRef] = useState('');
+  const ask = useAsk([r.id, r.title, r.status, r.totalCents, r.actualTotalCents, r.allowedTransitions, r.canEdit]);
   const [actualError, setActualError] = useState<string | undefined>();
   /** Why the last action failed, said by its button. */
   const [failed, setFailed] = useState<{ label: string; text: string } | null>(null);
@@ -444,8 +446,9 @@ function Actions({
                 type="button"
                 class="btn btn--primary"
                 disabled={!!busy}
-                onClick={() => {
-                  if (!confirm(`Approve ${formatCents(r.totalCents)} for “${r.title}” from ${r.requester.name}? This commits the money in the budget.`)) return;
+                onClick={async () => {
+                  const amount = formatCents(r.totalCents);
+                  if (!(await ask({ title: `Approve ${amount} for “${r.title}” from ${r.requester.name}?`, body: 'This commits the money in the budget.', confirm: `Approve ${amount}` }))) return;
                   void run('approve', () => api('requestApprove', { params: { id: r.id }, body: { comment: comment.trim() || undefined } }), 'Approved.');
                 }}
               >
@@ -553,9 +556,9 @@ function Actions({
               type="button"
               class="btn"
               disabled={!!busy}
-              onClick={() => {
-                if (!confirm('Send this back to approved? Any purchasing-agent job for it is cancelled, so it is not bought twice.')) return;
-                run('unbuy', () => api('requestTransition', { params: { id: r.id }, body: { to: 'approved' } }), 'Back to approved. Buy it by hand, or cancel it.');
+              onClick={async () => {
+                if (!(await ask({ title: 'Send this back to approved?', body: 'Any purchasing-agent job for it is cancelled, so it is not bought twice.', confirm: 'Send back to approved' }))) return;
+                void run('unbuy', () => api('requestTransition', { params: { id: r.id }, body: { to: 'approved' } }), 'Back to approved. Buy it by hand, or cancel it.');
               }}
             >
               {busy === 'unbuy' ? 'Sending back…' : 'Back to approved'}
@@ -568,9 +571,9 @@ function Actions({
                 type="button"
                 class="btn btn--primary"
                 disabled={!!busy}
-                onClick={() => {
+                onClick={async () => {
                   const amount = formatCents(r.actualTotalCents ?? r.totalCents);
-                  if (!confirm(`Confirm ${r.requester.name} has been paid ${amount}? This records the payout in the books and closes the request.`)) return;
+                  if (!(await ask({ title: `Confirm ${r.requester.name} has been paid ${amount}?`, body: 'This records the payout in the books and closes the request.', confirm: 'Confirm payment' }))) return;
                   void run('close', () => api('requestTransition', { params: { id: r.id }, body: { to: 'closed' } }), `Payout of ${amount} to ${r.requester.name} recorded. Request closed.`);
                 }}
               >
@@ -587,8 +590,8 @@ function Actions({
               type="button"
               class="btn btn--danger"
               disabled={!!busy}
-              onClick={() => {
-                if (confirm('Cancel this request? This can’t be undone.')) void run('cancel', () => api('requestTransition', { params: { id: r.id }, body: { to: 'cancelled' } }), 'Cancelled.');
+              onClick={async () => {
+                if (await ask({ title: 'Cancel this request?', body: 'This can’t be undone.', confirm: 'Cancel request', cancel: 'Keep request', danger: true })) void run('cancel', () => api('requestTransition', { params: { id: r.id }, body: { to: 'cancelled' } }), 'Cancelled.');
               }}
             >
               Cancel request
@@ -600,7 +603,7 @@ function Actions({
               class="linkish linkish--danger"
               disabled={!!busy}
               onClick={async () => {
-                if (!confirm('Delete this draft?')) return;
+                if (!(await ask({ title: 'Delete this draft?', confirm: 'Delete draft', danger: true }))) return;
                 setBusy('delete');
                 setFailed(null);
                 try {

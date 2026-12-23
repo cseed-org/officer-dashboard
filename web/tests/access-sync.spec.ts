@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiError, InvitesResponse, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
-import { devLogin, devSignIn, discordId, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devSignIn, discordId, openDialog, overflow, ownerLoginAvailable, question, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
 import { shotsDir } from './shots';
 
@@ -394,7 +394,7 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await expect(d.locator('#pd-access-hint')).not.toContainText('isn’t switched on yet');
   await section.locator('[data-access-restore]').click();
   // Someone removed it on purpose: the coordinator confirms first (review F-4).
-  const ask = page.getByRole('dialog').filter({ hasText: 'on purpose' });
+  const ask = question(page).filter({ hasText: 'on purpose' });
   await expect(ask).toContainText('priya.access@example.org');
   expect(sent).toEqual([]);
   await ask.locator('[data-confirm-go]').click();
@@ -434,7 +434,7 @@ test('an invite’s email removed in Cloudflare by hand is restored from the inv
   const d = openDialog(page);
   await expect(d.locator('[data-invite-access-state="removed_by_hand"]')).toBeVisible();
   await d.locator('[data-invite-restore]').click();
-  const ask = page.getByRole('dialog').filter({ hasText: 'on purpose' });
+  const ask = question(page).filter({ hasText: 'on purpose' });
   await expect(ask).toContainText('sam@example.org');
   expect(sent).toEqual([]);
   state = 'adding';

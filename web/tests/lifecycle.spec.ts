@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { devLogin, openDialog, overflow, settle, watchErrors } from './helpers';
+import { answer, devLogin, openDialog, overflow, settle, watchErrors } from './helpers';
 
 /**
  * The full purchase lifecycle through the v2 UI against the real API: an officer creates a
@@ -73,8 +73,8 @@ test('club purchase: officer submits, an approver approves, records the purchase
   await d.getByRole('button', { name: 'deny' }).click();
   await expect(d.getByText('Say why it is denied')).toBeVisible();
   await d.getByLabel(/Comment/).fill('Approved for Hack Night.');
-  page.once('dialog', (x) => void x.accept());
   await d.getByRole('button', { name: 'approve $159.30' }).click();
+  await answer(page);
   await expect(d.getByText('Approved.', { exact: true })).toBeVisible();
   await expect(badge(page)).toHaveText('Approved');
   await expect(d.locator('.timeline-comment')).toHaveText('Approved for Hack Night.');
@@ -111,15 +111,15 @@ test('reimbursement: an approver approves, approves the payout and confirms it w
   await page.goto(url);
   await settle(page);
   const d = openDialog(page);
-  page.once('dialog', (x) => void x.accept());
   await d.getByRole('button', { name: /^Approve/ }).click();
+  await answer(page);
   await expect(badge(page)).toHaveText('Approved');
   await d.getByLabel('actual total').fill('16.40');
   await d.getByRole('button', { name: 'approve payout' }).click();
   await expect(d.getByText('Payout of $16.40')).toBeVisible();
   await expect(badge(page)).toHaveText('Approved for payout, awaiting payment');
-  page.once('dialog', (x) => void x.accept());
   await d.getByRole('button', { name: 'confirm reimbursement paid' }).click();
+  await answer(page);
   await expect(badge(page)).toHaveText('Closed');
   const timeline = d.locator('ol.timeline');
   await expect(timeline).toContainText('Payout approved · $16.40');

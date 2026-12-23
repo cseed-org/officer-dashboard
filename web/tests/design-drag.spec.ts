@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { create, lane, remove, stage } from './design-helpers';
-import { devSignIn, ownerLoginAvailable, settle } from './helpers';
+import { answer, devSignIn, ownerLoginAvailable, settle } from './helpers';
 
 /**
  * Regression (V0.10): dragging a design card straight across into another stage must move it
@@ -78,11 +78,11 @@ test('at 820 and 1280 all four lanes are on screen and a mouse drag into Done wo
     const from = (await grip.boundingBox())!;
     const done = (await lane(page, 'done').boundingBox())!;
     const moved = page.waitForResponse((r) => r.url().endsWith(`/api/design-requests/${id}/move`) && r.request().method() === 'POST');
-    page.once('dialog', (dialog) => dialog.accept()); // the owner confirms delivery
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(done.x + done.width / 2, done.y + 120, { steps: 20 });
     await page.mouse.up();
+    await answer(page); // the owner confirms delivery
     expect((await moved).ok()).toBe(true);
     await expect.poll(() => stage(page, id)).toBe('delivered');
     await expect(lane(page, 'done').locator(`[data-request="${id}"]`)).toBeVisible();

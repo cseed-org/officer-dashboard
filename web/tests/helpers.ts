@@ -150,6 +150,16 @@ export async function pastEdge(page: Page) {
 /** The panel/drawer open on top of the page, if any. */
 export const openDialog = (page: Page) => page.locator('dialog[open]');
 
+/** The app's own question before something hard to take back (components/ask.tsx). */
+export const question = (page: Page) => page.locator('dialog[data-ask][open]');
+/** Answers it, and returns what it said. */
+export async function answer(page: Page, yes = true) {
+  const text = await question(page).innerText();
+  await question(page).locator(yes ? '[data-confirm-go]' : '[data-confirm-no]').click();
+  await expect(question(page)).toHaveCount(0);
+  return text;
+}
+
 /** Escape out of a form that has just saved. The form ignores Escape until its save has settled. */
 export async function escapeSaved(page: Page, form: string) {
   await expect(async () => {

@@ -9,6 +9,7 @@ import { useApi } from '../../lib/api/useApi';
 import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_HELP, SCHOOL_EMAIL_LABEL, normalizeAccessEmail } from '../../lib/accessEmail';
 import { copyText } from '../../lib/clipboard';
 import { fmtDateTime, relative } from '../../lib/format';
+import { type Ask, useAsk } from '../components/ask';
 import { Drawer, useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
@@ -36,6 +37,7 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [showInactive, setShowInactive] = useState(false);
+  const ask = useAsk([me.isOwner, state.data?.users.map((u) => [u.id, u.active, u.isOwner])]);
 
   const patch = async (u: AdminUser, body: { active?: boolean }, msg: string) => {
     if (state.status !== 'ready' || busyId !== null) return;
@@ -43,7 +45,7 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
     setNotice(null);
     try {
       const { user } = await api('adminUserUpdate', { params: { id: u.id }, body });
-      state.set({ users: state.data.users.map((x) => (x.id === user.id ? user : x)) });
+      state.set((d) => ({ users: d.users.map((x) => (x.id === user.id ? user : x)) }));
       setNotice({ tone: 'positive', text: msg, n: Date.now() });
     } catch (e) {
       setNotice({ tone: 'negative', text: errorMessage(e), n: Date.now() });
@@ -60,10 +62,12 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
   };
 
   const ownership = async (u: AdminUser, action: 'add' | 'remove' | 'transfer') => {
-    const message = action === 'transfer'
-      ? `Transfer ownership to ${u.name}? They become an owner and you stop being one; your teams then determine your permissions. Other co-owners keep their access.`
-      : action === 'add' ? `Make ${u.name} a co-owner? Owners receive every permission, can transfer ownership and manage other owners. They stay signed in; their open pages switch on their next action.` : `Remove owner access from ${u.name}? Their teams then determine their permissions. The last owner cannot be removed.`;
-    if (!confirm(message)) return;
+    const [title, body, button] = action === 'transfer'
+      ? [`Transfer ownership to ${u.name}?`, 'They become an owner and you stop being one; your teams then determine your permissions. Other co-owners keep their access.', 'Transfer ownership']
+      : action === 'add'
+        ? [`Make ${u.name} a co-owner?`, 'Owners receive every permission, can transfer ownership and manage other owners. They stay signed in; their open pages switch on their next action.', 'Make co-owner']
+        : [`Remove owner access from ${u.name}?`, 'Their teams then determine their permissions. The last owner cannot be removed.', 'Remove owner'];
+    if (!(await ask({ title: title!, body, confirm: button!, danger: action === 'remove' }))) return;
     setBusyId(u.id); setNotice(null);
     try {
       if (action === 'transfer') await api('ownerTransfer', { body: { toUserId: u.id } });
@@ -95,6 +99,7 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
             canDeactivate={canDeactivate}
             isOwner={me.isOwner}
             ownership={ownership}
+            ask={ask}
             busyId={busyId}
             patch={patch}
             copyId={copyId}
@@ -138,6 +143,7 @@ function UserList({
   canDeactivate,
   isOwner,
   ownership,
+  ask,
   busyId,
   patch,
   copyId,
@@ -152,6 +158,7 @@ function UserList({
   canDeactivate: boolean;
   isOwner: boolean;
   ownership: (u: AdminUser, action: 'add' | 'remove' | 'transfer') => void;
+  ask: Ask;
   busyId: string | null;
   patch: (u: AdminUser, body: { active?: boolean }, msg: string) => void;
   copyId: (u: AdminUser) => void;
@@ -232,16 +239,16 @@ function UserList({
                             ? {
                                 label: 'Deactivate',
                                 danger: true,
-                                onSelect: () => {
-                                  if (!confirm(`Deactivate ${u.name}? They are signed out everywhere and can't sign in until you reactivate them.`)) return;
-                                  patch(u, { active: false }, `${u.name} is deactivated and signed out.`);
+                                onSelect: async () => {
+                                  if (!(await ask({ title: `Deactivate ${u.name}?`, body: "They are signed out everywhere and can't sign in until you reactivate them.", confirm: 'Deactivate', danger: true }))) return;
+                                  void patch(u, { active: false }, `${u.name} is deactivated and signed out.`);
                                 },
                               }
                             : {
                                 label: 'Reactivate',
-                                onSelect: () => {
-                                  if (!confirm(`Reactivate ${u.name}? They can sign in with Discord again.`)) return;
-                                  patch(u, { active: true }, `${u.name} is active again.`);
+                                onSelect: async () => {
+                                  if (!(await ask({ title: `Reactivate ${u.name}?`, body: 'They can sign in with Discord again.', confirm: 'Reactivate' }))) return;
+                                  void patch(u, { active: true }, `${u.name} is active again.`);
                                 },
                               },
                         ]).map((item) => ({ ...item, disabled: busyId !== null }))

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { devLogin, discordId, keepDesignDraft, openDialog, settle } from './helpers';
+import { devLogin, discordId, keepDesignDraft, openDialog, question, settle } from './helpers';
 
 /**
  * The forms on Officers and External Contacts never lose typed text unasked: not to a search
@@ -787,7 +787,7 @@ test('confirming a change to an officer stays open until it is known how it went
   await page.goto('/officers?person=user-riley');
   await page.locator('#profile').getByRole('tab', { name: 'Manage' }).click();
   await page.locator('#profile').getByRole('button', { name: 'Deactivate officer' }).click();
-  const dialog = page.locator('#confirm');
+  const dialog = question(page);
   await dialog.locator('[data-confirm-go]').click();
   await expect.poll(patch.count).toBe(1);
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();

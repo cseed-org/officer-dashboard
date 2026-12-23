@@ -31,7 +31,8 @@ How the dashboard looks and which shared part does which job. The code is the so
 | Status | `Badge`, `StatusBadge` (`kit.tsx`) | fill a capsule with the status colour |
 | Money or a category | `MoneyTable` (`views/finance/pieces.tsx`), `CategoryDot`, `Progress` | shorten a figure in a table |
 | A record or its form | `<Drawer popup>` (`Drawer.tsx`); a person: `<PersonDrawer>` | open a side panel over another |
-| A confirmation with details, or an import | `<Drawer kind="dialog">` | open a side panel for a question |
+| A question before something hard to take back | `useAsk` (`components/ask.tsx`): the button names the action, the safe button has the focus | call `confirm`, `alert` or `prompt` (ESLint) |
+| A form in the middle of the page, or an import | `<Drawer kind="dialog">` | open a side panel for a question |
 | Form fields | `<Field>` with `describe()` (`kit.tsx`) inside `.fields` | leave an error away from its field |
 | Extra fields | `<Folds>` of `<Fold>` (`Fold.tsx`) | hide a field that has an error |
 | A setting that saves at once | `<Switch>` (`SetupShell.tsx`) | use it for a choice saved with a form: that is a checkbox |

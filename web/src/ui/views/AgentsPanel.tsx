@@ -2,18 +2,20 @@ import { useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { fmtDate, relative } from '../../lib/format';
+import { useAsk } from '../components/ask';
 import { ErrorState, Loading } from '../components/states';
 import { CopyLine, PanelHeading } from '../settings/parts';
 
 /** Settings > Connected agents: connect your own AI agent to /mcp, see and disconnect yours (docs/mcp.md). */
 export function AgentsPanel() {
   const agents = useApi('agentsList');
+  const ask = useAsk();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const url = `${typeof location === 'undefined' ? '' : location.origin}/mcp`;
 
   async function disconnect(id: string, name: string) {
-    if (!confirm(`Disconnect ${name}? It stops working at once; connect it again any time.`)) return;
+    if (!(await ask({ title: `Disconnect ${name}?`, body: 'It stops working at once; connect it again any time.', confirm: 'Disconnect', danger: true }))) return;
     setBusy(id);
     setError('');
     try {
@@ -74,12 +76,13 @@ export function AgentsPanel() {
 /** Settings > Connections: every officer's agents, which someone with Manage connections may revoke. */
 export function AllAgentConnections() {
   const agents = useApi('adminAgents');
+  const ask = useAsk();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   async function revoke(id: string, client: string, user: string) {
-    if (!confirm(`Revoke ${client} for ${user}? The agent stops working immediately. ${user} can connect it again.`)) return;
+    if (!(await ask({ title: `Revoke ${client} for ${user}?`, body: `The agent stops working immediately. ${user} can connect it again.`, confirm: 'Revoke access', danger: true }))) return;
     setBusy(id);
     setError('');
     setNotice('');
