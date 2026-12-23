@@ -14,6 +14,7 @@
 | Run locally with sample data, edit the app, or run checks | [Development](development.md) |
 | **Update a running server to a newer version** | **[Update the dashboard](deploy/updating.md)** |
 | Recover from an interrupted update, or move to another machine | [Updates and recovery](deploy/upgrade-existing.md) |
+| **The server is lost, or its database must be replaced** | [Put a restored database on the host](deploy/backups.md#put-a-restored-database-on-the-host) |
 | Restore a backup, or test one | [Backups](deploy/backups.md#monthly-restore-drill) |
 | Fix a deployment problem | [Troubleshooting](deploy/troubleshooting.md) |
 | Contribute a change | [Contributing](../CONTRIBUTING.md) |

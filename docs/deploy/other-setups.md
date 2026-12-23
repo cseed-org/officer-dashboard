@@ -25,7 +25,8 @@ unless you configure an off-site copy.
 
 Replace `<install-dir>` with your absolute binary installation directory. Render
 the unit templates with that path using the `sed` commands below.
-For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or `"`; spaces are supported.
+For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or `"`; spaces are supported. It must not be under
+`/home` or `/root`, which the units cannot read (`ProtectHome=true`): use, for example, `/opt/officer-dashboard`.
 
 1. **Tools:** `sudo apt install git build-essential sqlite3`, Go matching
    [server/go.mod](../../server/go.mod) from
@@ -109,9 +110,21 @@ up yourself (it is not in the database).
 **Restore a nightly backup:** copy the newest `.db.gz.age` file from
 `/var/lib/officer-dashboard/backups`, or from where `BACKUP_REMOTE` sends it, to a recovery workstation.
 There, at the root of a checkout, `scripts/restore-from-d1 --input <file> --identity <identity file>
---output ./restored.db` decrypts it and requires SQLite integrity `ok`. Copy `restored.db` to the host, stop
-the service and install it as `/var/lib/officer-dashboard/dashboard.db`, with owner `dashboard` and mode 0600. Remove its stale WAL/SHM
-while stopped and restart. Never copy the age private identity onto the service host.
+--output ./restored.db` decrypts it and requires SQLite integrity `ok`. Never copy the
+age private identity onto the service host. Copy `restored.db` to the host as `/root/restored.db`. Then this
+replaces the current database:
+
+```sh
+(
+set -eu
+db=/var/lib/officer-dashboard/dashboard.db
+sudo test -s /root/restored.db
+sudo systemctl stop dashboard
+sudo install -m 0600 -o dashboard -g dashboard /root/restored.db "$db"
+sudo rm -f "$db-wal" "$db-shm" "$db-journal"
+sudo systemctl start dashboard
+)
+```
 
 ### Upgrade under systemd
 
@@ -134,41 +147,57 @@ In `server/`:
    Keep the encrypted rollback point and its off-box identity available.
 3. **Stop, back up, keep the old files, install, start:**
    ```sh
-   sudo systemctl stop dashboard
+   (
+   set -eu
+   newest() { sudo sh -c 'ls -1t /var/lib/officer-dashboard/backups/dashboard-*.db.gz.age 2>/dev/null | head -1'; }
+   sudo systemctl stop dashboard dashboard-backup.service
+   before=$(newest)
    sudo systemctl start dashboard-backup.service
-   f=$(sudo sh -c 'ls -1t /var/lib/officer-dashboard/backups/dashboard-*.db.gz.age | head -1') && echo "$f"
+   f=$(newest)
+   if test -z "$f" || test "$f" = "$before"; then echo "No new backup was made: nothing was installed" >&2; exit 1; fi
    sudo mkdir -p <install-dir>/pre-upgrade
    sudo cp -p <install-dir>/dashboard <install-dir>/backup /etc/systemd/system/dashboard.service \
      /etc/systemd/system/dashboard-backup.service /etc/systemd/system/dashboard-backup.timer <install-dir>/pre-upgrade/
+   echo "Rollback point: $f"
    sudo install -m 0755 bin/dashboard <install-dir>/dashboard
    sudo install -m 0755 scripts/backup <install-dir>/backup
    for unit in dashboard.service dashboard-backup.service; do
      sed 's|@INSTALL_DIR@|<install-dir>|g' "deploy/$unit" | sudo tee "/etc/systemd/system/$unit" > /dev/null
    done
    sudo install -m 0644 deploy/dashboard-backup.timer /etc/systemd/system/
-   sudo systemctl daemon-reload && sudo systemctl start dashboard
+   sudo systemctl daemon-reload
+   sudo systemctl start dashboard
+   )
    sudo journalctl -u dashboard -n 50 --no-pager
    ```
-   You should see `msg=listening` and no `fatal`. `$f` is your rollback point: copy it off the Pi
-   (`scp`). If you had edited the installed unit files, `diff` them against `deploy/` before the
+   You should see `Rollback point: …`, then `msg=listening` and no `fatal`. Write the rollback point down and
+   copy that file off the Pi (`scp`). If the block stops before it prints that line, nothing was installed:
+   `sudo systemctl start dashboard` brings the old version back. If it stops after it, do not run the block
+   again; use the rollback below. If you had edited the installed unit files, `diff` them against `deploy/` before the
    `install` lines.
 
 ### Rollback under systemd
 
-Every change since the backup `$f` is lost. (In a new shell, find it with
-`sudo ls -lt /var/lib/officer-dashboard/backups`.)
+Every change since the rollback point is lost. Decrypt and check that file on the recovery workstation, as for
+a nightly backup above, and copy the result to the host as `/root/restored.db`. Then:
 
 ```sh
+(
+set -eu
+db=/var/lib/officer-dashboard/dashboard.db
+sudo test -s /root/restored.db
 sudo systemctl stop dashboard
-# Decrypt/verify $f on the recovery workstation first, then transfer the verified DB.
-sudo install -m 0600 -o dashboard -g dashboard /path/to/offbox-verified.db /var/lib/officer-dashboard/dashboard.db
-sudo rm -f /var/lib/officer-dashboard/dashboard.db-wal /var/lib/officer-dashboard/dashboard.db-shm
-sudo chown dashboard:dashboard /var/lib/officer-dashboard/dashboard.db
+sudo install -m 0600 -o dashboard -g dashboard /root/restored.db "$db"
+sudo rm -f "$db-wal" "$db-shm" "$db-journal"
 p=<install-dir>/pre-upgrade
 sudo install -m 0755 $p/dashboard $p/backup <install-dir>/
 sudo install -m 0644 $p/dashboard.service $p/dashboard-backup.service $p/dashboard-backup.timer /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl start dashboard
+sudo systemctl daemon-reload
+sudo systemctl start dashboard
+)
 ```
+
+Delete `/root/restored.db` afterwards.
 
 ## Build the image yourself
 

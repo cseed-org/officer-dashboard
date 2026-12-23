@@ -282,8 +282,8 @@ names a file outside `secrets/` gets a warning: copy that file by hand. An absol
 `TUNNEL_TOKEN_FILE` gets one too: point it at `./secrets/…` if the new install lives elsewhere.
 Export stops if it cannot carry the token sealing key or the Google client secret.
 
-**Limits.** One file may have at most 1 MiB, and all of them together 16 MiB, or export stops. Move a larger
-file out of `secrets/` or copy it by hand. Check before you stop the old host. On the new host, a larger file
+**Limits.** Export stops above 1 MiB for one file, 16 MiB for the whole archive with its headers and
+manifest, or 4,096 files and directories. Move what is not needed out of `secrets/`, or copy it by hand. Check before you stop the old host. On the new host, a larger file
 at a path the bundle uses is a conflict.
 
 **It never holds:**

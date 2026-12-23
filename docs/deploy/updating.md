@@ -3,7 +3,8 @@
 How a running install gets a newer version, by hand or automatically. All commands run on the host
 as root (`sudo -i`). `<install-dir>` is where the code lives, for example `/opt/officer-dashboard`.
 
-For a first install, see [Fresh install](fresh-install.md). For a lost host, a move to another
+For a first install, see [Fresh install](fresh-install.md). For a lost host, see
+[Put a restored database on the host](backups.md#put-a-restored-database-on-the-host). For a move to another
 machine or an interrupted update, see [Updates and recovery](upgrade-existing.md).
 
 **In short**
@@ -206,13 +207,39 @@ tested one.
 Approving an older commit (step 2 with an older SHA, then step 3) is possible but **has not been
 tested**, and it is only safe when no database change was made between the two versions. Database
 changes only go forward. An older version starts on a newer database and logs a warning that names the
-changes it does not know (`unknown_migrations`), but may not work correctly. To go back across a
-database change, restore a backup taken before the update and
-[put it on the host](backups.md#put-a-restored-database-on-the-host), which loses what was entered since.
+changes it does not know (`unknown_migrations`), but may not work correctly.
 
 Versions before 0.19.0 ignore `CLOUDFLARE_ACCESS_MODE` and enforce whenever the three
 [Access settings](../configuration.md#core) are set. If the mode is `report` or `off`, comment the three out
 before you go back that far, and do not run `scripts/setup apply` there.
+
+**Across a database change,** do not use the updater. Go back with a backup from before the update, which
+loses what was entered since. From `server/deploy`:
+
+1. Restore that snapshot by its ID ([the updater's own is deleted after 48 hours](backups.md#monthly-restore-drill)
+   on the `daily` schedule), or the newest Drive copy from before the update, on the recovery workstation. Do steps 2 to 4 of
+   [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host), then come back.
+   **Start nothing, and leave the update timer off:** a newer image would change the restored database again.
+2. Get the older version's digest and put it in `prod-image.env`, as
+   `DASHBOARD_IMAGE=ghcr.io/cseed-org/officer-dashboard@sha256:<digest>`:
+
+   ```sh
+   docker buildx imagetools inspect ghcr.io/cseed-org/officer-dashboard:sha-<first 7 characters of its commit>
+   ```
+
+3. Check the pin. This opens no database, and must print the first 7 characters of the older version's
+   commit:
+
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml run --rm --no-deps --entrypoint /app/dashboard dashboard version
+   ```
+
+4. Start it: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`. Do the checks
+   in step 6 there, but not the timer.
+5. **Updates may go on again** only when `:prod` is this same digest, after you approved the older commit
+   ([step 2](#2-approve-the-new-version-in-github)), or a fixed newer version you want. Until then, neither turn
+   the timer on nor start the updater by hand. Check with
+   `docker buildx imagetools inspect ghcr.io/cseed-org/officer-dashboard:prod`.
 
 ## Re-enable Access verification
 

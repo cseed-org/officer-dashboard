@@ -211,13 +211,15 @@ one file. The restore checks the SHA-256, writes the still encrypted file and ne
 file is now in the Docker volume. Copy it to the host's disk, then remove it from the volume:
 
 ```sh
+dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
 $dc run --rm --no-deps -T --entrypoint cat dashboard /data/drive-restore.db.gz.age > /root/drive-restore.db.gz.age
 $dc run --rm --no-deps --entrypoint rm dashboard /data/drive-restore.db.gz.age
 ```
 
 Copy `/root/drive-restore.db.gz.age` to the recovery workstation, for example with `scp`.
 
-**When the database is lost,** skip these commands, which need its Drive sign-in. On the recovery
+**When the database is lost,** try the newest [D1 snapshot](#monthly-restore-drill) first: it is usually newer.
+The commands above need the database's Drive sign-in, so skip them. On the recovery
 workstation, open the shared drive in a browser and download the newest file from `Backups/monthly` or
 `Backups/weekly`.
 
@@ -236,8 +238,9 @@ It decrypts, unpacks and checks SQLite's integrity before it places the file. If
 ## What to keep, and where
 
 Keep these together in offline storage, with a second offline copy. `scripts/setup kit` shows each
-one at the end of setup; `scripts/setup kit --only-list` lists them without values. The first four
-bring back the data. The next two keep Google sign-ins and pasted keys working.
+one at the end of setup, except the copies of the env files; `scripts/setup kit --only-list` lists them
+without values. The first four bring back the data. The next two keep Google sign-ins and pasted keys
+working.
 
 | Item | Where it lives | What it is for |
 | --- | --- | --- |
@@ -249,6 +252,7 @@ bring back the data. The next two keep Google sign-ins and pasted keys working.
 | Keys saved in the dashboard | `secrets/app-managed/` | Keys an owner pasted in Settings. They are files on the host, so **no backup holds them**: bring them with `scripts/setup export` and `import`, or paste them again |
 | Age public recipient (`age1…`) | `backup.env`, `BACKUP_AGE_RECIPIENT` | The backup service encrypts to it. It decrypts nothing |
 | Services token client ID and secret (`officer-dashboard services`) | `secrets/admin/services-access-client-id`, `secrets/admin/services-access-client-secret` | Let bots and agents past Cloudflare Access. No container reads them: these files are the only copy on the host |
+| Copies of `.env`, `dashboard.env` and `backup.env` (not in setup's list) | `server/deploy/` | Settings a new host would otherwise lack. Treat them as secret: a value may be set in them directly |
 | Service token expiry dates | Zero Trust → Access controls → Service credentials → Service Tokens | An expired backup token stops every backup |
 
 ### The private key
@@ -319,30 +323,64 @@ files.
 
 ## Put a restored database on the host
 
-A restore leaves a decrypted `restored.db` on the recovery workstation. Whatever was saved after that
-backup is lost. Run the host's commands as root, from `server/deploy`.
+Whatever was saved after the backup is lost. Run the host's commands as root, from `server/deploy`.
 
-1. **Only if the host is lost, set up a new one.** If the old one could ever start again, rotate the
-   tunnel token at the end, as in step 8 of
-   [Move to another machine](upgrade-existing.md#move-to-another-machine). Follow [Fresh install](fresh-install.md#install-with-scriptssetup) with the same
-   `<your-hostname>`, steps A to D, with these differences:
-   - In step B, add the kit's values to both `host` commands, so that setup makes no new ones:
-     `--backup-hostname <host of the backup address> --age-recipient <the age1… recipient>
-     --secret backup-bearer=<file> --secret backup-access-client-id=<file>
-     --secret backup-access-client-secret=<file> --secret token-sealing-key=<file>`.
-   - Save the kit's services token as `secrets/admin/services-access-client-id` and
-     `secrets/admin/services-access-client-secret`, owner root, mode 0400.
-   - In step D, setup uses the Cloudflare pieces that exist and fetches the tunnel's token.
-   - Skip step E. In step F, run only `pull`. **Do not run `migrate`:** it creates an empty database.
+**Use the newest D1 snapshot:** the [restore drill](#monthly-restore-drill)'s first command on the recovery
+workstation, unless the guide that sent you here names another one. Use the
+[Drive copy](#restore-from-drive), monthly by default, only when the backup Worker or its D1 database is
+gone. Either one leaves a decrypted `restored.db`.
+
+1. **Only if the host is lost, set up a new one:** [Fresh install](fresh-install.md#install-with-scriptssetup),
+   *Before you start* and steps A to D, with the same `<your-hostname>` and these differences:
+   - **What the kit does not hold,** get first:
+
+     | Value | Where to get it |
+     | --- | --- |
+     | Discord client ID, client secret, bot token | The same application in the Developer Portal; reset the secret and the bot token |
+     | Registry token, setup's Cloudflare token | Make new ones |
+     | Sign-in sync token | Make a new one and delete the old one in Cloudflare |
+     | Google OAuth client | The same client in the Google Cloud Console, with a new secret. Another client ID means connecting every account again |
+     | Google service account key, `DRIVE_ROOT_FOLDER_ID` | A new key in the Google Cloud Console; the ID is in the folder's address |
+     | Luma key | Luma |
+     | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_ID`, `D1_DATABASE_ID`, `BACKUP_MEMBERSHIP_*` | Cloudflare: new tokens, the same IDs |
+     | `SMTP_*` | Your mail provider |
+     | Other [settings](../configuration.md#optional-features) you had changed | Your copy of the env files; otherwise the defaults apply |
+
+     Only the Discord client, the registry token and setup's token are needed to start. Set the rest before
+     step 5 below, or later in Settings where it can be [saved there](../configuration.md#keys-saved-in-the-dashboard).
+   - **Step B:** add the kit's values to both `host` commands, each secret in
+     [a file of its own](fresh-install.md#the-value-files):
+
+     ```sh
+     --backup-hostname <host of the backup address> --age-recipient <the age1… recipient> \
+     --secret backup-bearer=<file> --secret token-sealing-key=<file> \
+     --secret backup-access-client-id=<file> --secret backup-access-client-secret=<file>
+     ```
+
+     Then store the kit's services token:
+
+     ```sh
+     install -d -m 0700 -o root -g root secrets/admin
+     install -m 0400 -o root -g root <file> secrets/admin/services-access-client-id
+     install -m 0400 -o root -g root <file> secrets/admin/services-access-client-secret
+     ```
+
+   - **Steps C and D:** repeat `--name-prefix`, `--officers-group`, `--launchpad-group` or `--signin-group` if
+     the old install used them (and `--compose-project-name` or `--tunnel-net` in step B). Setup uses the
+     Cloudflare pieces that exist and fetches the tunnel's token.
+   - **Then stop.** Skip step E, and **do not run `migrate`:** it creates an empty database.
 2. **Copy `restored.db` to the host** as `/root/restored.db`, for example with `scp`.
-3. **Only if the host still has a database,** move it aside. Turn the update timer off first
-   (`systemctl disable --now officer-dashboard-update.timer`) and wait for a running update to end. This
-   deletes nothing:
+3. **Unless the data volume is new, move the old files aside,** also when `dashboard.db` itself is missing: a
+   leftover `-wal`, `-shm` or `-journal` file would damage the restored database. This turns the update timer
+   off (its first line says whether it was on), waits for a running update and deletes nothing:
 
    ```sh
    (
    set -eu
    dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
+   systemctl is-enabled officer-dashboard-update.timer || true
+   if systemctl cat officer-dashboard-update.timer >/dev/null 2>&1; then systemctl disable --now officer-dashboard-update.timer; fi
+   until systemctl show -p ActiveState --value officer-dashboard-update.service | grep -qxE 'inactive|failed'; do sleep 5; done
    $dc stop dashboard backup
    $dc run --rm --no-deps -T --entrypoint /bin/sh dashboard -c '
      set -eu
@@ -352,20 +390,31 @@ backup is lost. Run the host's commands as root, from `server/deploy`.
      for f in dashboard.db dashboard.db-wal dashboard.db-shm dashboard.db-journal; do
        if test -e "/data/$f"; then mv "/data/$f" "$old/"; fi
      done
-     echo "The old database is in $old"'
+     echo "The old files are in $old"'
    )
    ```
 
 4. **Install it** with the block in step 5 of
-   [Move to another machine](upgrade-existing.md#move-to-another-machine). It checks the copy and never
-   replaces a database.
-5. **Start.** If the [update recovery](upgrade-existing.md#interrupted-update-recovery) sent you here, go back
-   to it now: it says what to record first and which image to start. Otherwise run
-   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`.
-6. **Check** as in step 7 of [Move to another machine](upgrade-existing.md#move-to-another-machine). On a new
-   host, also paste the [keys saved in the dashboard](../configuration.md#keys-saved-in-the-dashboard) again
-   and do steps [G](fresh-install.md#g-the-first-owner-and-notifications-discord-connect), for the notification
-   webhook, and [H](fresh-install.md#h-check-the-whole-install-verify). The restored owner stays.
-   Look for emails to [take over](cloudflare.md#take-over-emails-after-a-restore) in the sign-in list. Turn the update timer on
-   again if it was on, and delete the plaintext copy on the workstation. Delete the `replaced-…` folder in
-   `/data` once you no longer need it.
+   [Move to another machine](upgrade-existing.md#move-to-another-machine). It checks the copy and refuses a
+   volume that still holds another database or its leftover files.
+5. **Start.** Go back first if you came from
+   [Interrupted update recovery](upgrade-existing.md#interrupted-update-recovery) or
+   [Going back to an older version](updating.md#7-going-back-to-an-older-version-on-purpose): the right image
+   must be pinned before it opens this database. Otherwise:
+
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d
+   ```
+
+6. **Check** as in step 7 of [Move to another machine](upgrade-existing.md#move-to-another-machine). In the
+   sign-in list, look for emails to [take over](cloudflare.md#take-over-emails-after-a-restore). If the timer
+   was on, run `systemctl enable --now officer-dashboard-update.timer`.
+7. **On a new host,** also:
+   - paste the [keys saved in the dashboard](../configuration.md#keys-saved-in-the-dashboard) again;
+   - do steps [G](fresh-install.md#g-the-first-owner-and-notifications-discord-connect), for the notification
+     webhook, and [H](fresh-install.md#h-check-the-whole-install-verify), with the list after it, which
+     installs the updater. The restored owner stays;
+   - if the old host could ever start again, rotate the tunnel token, as in step 8 of
+     [Move to another machine](upgrade-existing.md#move-to-another-machine).
+8. **Delete the plaintext copy** on the workstation, and the `replaced-…` folder in `/data` once you no longer
+   need it.

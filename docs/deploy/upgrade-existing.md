@@ -132,7 +132,7 @@ stops at the first command that fails. Paste one at a time, and read its last li
      stopped (update the install first).
    - No file under `secrets/` may be larger than 1 MiB, or export stops
      ([limits](setup.md#export-and-import)). Check before you stop anything:
-     `find secrets -type f -size +1024k` must print nothing.
+     `find secrets -type f -size +1024k` must print nothing. It does not check the limits of the whole bundle.
    - The updater goes off next. Otherwise a newly approved image would start the old dashboard and
      backup service again, and a later restore could pick one of their stale snapshots. The block
      stops if an update is running (wait for it) or must be recovered first.
@@ -171,11 +171,15 @@ stops at the first command that fails. Paste one at a time, and read its last li
 
    If the backup fails, the block stops with the app and tunnel stopped. Fix the
    cause, then run the block again; do not go on without a final snapshot ID. Stopped
-   containers stay stopped, even after a reboot, as long as nobody runs `$dc up` there.
+   containers stay stopped, even after a reboot, as long as nobody runs `docker compose … up` there.
 
-   If export (step 2) then refuses and you stop the move, bring the old host back:
-   `$dc up -d`, then `systemctl enable --now officer-dashboard-update.timer` (and
-   `dashboard-backup.timer` if the block disabled it).
+   If export (step 2) then refuses and you stop the move, bring the old host back (enable
+   `dashboard-backup.timer` too if the block disabled it):
+
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d
+   systemctl enable --now officer-dashboard-update.timer
+   ```
 
 2. **Export.** By default the bundle goes to your home directory; any path outside
    the checkout works:
@@ -220,7 +224,8 @@ stops at the first command that fails. Paste one at a time, and read its last li
    first that the old host is stopped:
    - Cloudflare → **Zero Trust** → **Networking** → **Tunnels** → your tunnel: it is
      not Healthy and lists no connectors.
-   - `$dc ps` on the old host lists no running container.
+   - On the old host, from `server/deploy`, this lists no running container:
+     `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps`
 
    Without a terminal, pass `--old-host-stopped <hostname>` instead. For a bundle
    exported with `--to-recipient`, pass `--identity <file on the offline media>`. A
@@ -241,7 +246,9 @@ stops at the first command that fails. Paste one at a time, and read its last li
 
    The block copies the database into the data volume, checks its SHA-256, and puts it
    in place as `dashboard.db`. It never replaces a database that is already there, and
-   removes `/root/restored.db` only at the end. If it stops part way, run it again.
+   removes `/root/restored.db` only at the end. If it stops part way, run it again. If it
+   refuses because of files already in the volume, move them aside with step 3 of
+   [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host).
 
    ```sh
    (
@@ -263,6 +270,9 @@ stops at the first command that fails. Paste one at a time, and read its last li
        fi
        echo "a different database is already there; nothing was copied" >&2; exit 1
      fi
+     for f in dashboard.db-wal dashboard.db-shm dashboard.db-journal; do
+       if test -e "/data/$f"; then echo "/data/$f is left from another database; nothing was copied" >&2; exit 1; fi
+     done
      cp /restore/dashboard.db /data/.dashboard.db.restoring
      test "$(sha256sum < /data/.dashboard.db.restoring | cut -d " " -f 1)" = "$WANT"
      ln /data/.dashboard.db.restoring /data/dashboard.db
@@ -274,22 +284,32 @@ stops at the first command that fails. Paste one at a time, and read its last li
 
    On a host with SELinux enforcing, the `-v` mount needs `:ro,z`.
 
-6. **Start** the stack. Steps 6 to 8 use
-   `dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"`
-   in this shell: run `$dc up -d`, then `$dc ps`. To install the updater units for
-   this checkout's path, run `../../scripts/setup install-units`.
+6. **Start** the stack:
 
-7. **Verify.** Run `$dc exec dashboard /app/dashboard healthcheck`. Sign in at
-   `APP_URL`, open **Settings** → **Google accounts** as the owner, and check the
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps
+   ```
+
+   To install the updater units for this checkout's path, run `../../scripts/setup install-units`.
+
+7. **Verify.** Check the health and trigger a backup:
+
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml exec dashboard /app/dashboard healthcheck
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml run --rm --no-deps backup backup
+   ```
+
+   Sign in at `APP_URL`, open **Settings** → **Google accounts** as the owner, and check the
    connections. If Settings reports that the token sealing key does not match, follow
-   [Token sealing key](../configuration.md#token-sealing-key). Trigger a backup:
-   `$dc run --rm --no-deps backup backup`.
+   [Token sealing key](../configuration.md#token-sealing-key).
 
 8. **Rotate the tunnel token** now that only the new host runs the tunnel. Setup does
    not rotate it. Open the tunnel → **Overview** → **Refresh token**. Put the new
    token in the file import's last lines name (`secrets/tunnel-token` by default),
    keeping the owner and mode they show (65532:65532 and 0400 by default). Then run
-   `$dc up -d --force-recreate cloudflared`. Rotating last makes the token in the
+   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate cloudflared`.
+   Rotating last makes the token in the
    bundle, and in every copy of it, worthless.
 
 9. **Delete the bundle** from the new host, the old host and anywhere you copied it.
