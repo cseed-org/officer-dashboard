@@ -62,7 +62,7 @@ for (const theme of THEMES) test(`a design request moves across the board (${the
   await page.getByRole('button', { name: 'Post comment' }).click();
   await expect(page.locator('dialog[open] .timeline')).toContainText('Ready for your review.');
 
-  // A director has no approval shortcut.
+  // Only the requester approves: other permissions are no shortcut.
   await signIn(page, 'user-director');
   await page.goto('/design?view=list'); // every request in one table, whatever lane a phone shows
   await settle(page);

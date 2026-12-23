@@ -148,7 +148,7 @@ func mapKeys(m map[string]string) []string {
 }
 
 // ?discord= signs in as a Discord account the way /auth/callback would, but never as an
-// owner or leadership account: those keep needing real Discord sign-in.
+// owner: that keeps needing real Discord sign-in.
 func TestDevLoginByDiscordCannotTargetLeadership(t *testing.T) {
 	e := newEnv(t, keyed)
 	for _, id := range []string{"100000000000000005"} { // user-leadership, the owner
@@ -253,7 +253,7 @@ func TestDevLoginAsOwnerOnlyOnALocalUnkeyedServer(t *testing.T) {
 }
 
 // orgsetup=reset replays organization setup for the e2e spec: the install needs it again,
-// has no name, and its owner (and any leadership sign-in) lands on /org-setup. Like
+// has no name, and its owner lands on /org-setup. Like
 // as=owner itself, it is refused on a keyed (shared) server, and nobody else can ask for it.
 func TestDevLoginCanReplayOrgSetupLocallyOnly(t *testing.T) {
 	e := newEnv(t, func(c *Config) { c.DevAuth = true })

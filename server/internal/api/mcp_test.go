@@ -317,7 +317,7 @@ func TestMCPToolsActAsTheOfficer(t *testing.T) {
 		t.Fatalf("unknown method: %s", r.Raw)
 	}
 
-	// The tool list follows the role: officers are not offered director tools.
+	// The tool list follows the permissions: nobody is offered a tool they may not use.
 	officerTools, directorTools := toolNames(mcpRPC(e, ot, "tools/list", nil)), toolNames(mcpRPC(e, dt, "tools/list", nil))
 	if !officerTools["create_event"] || officerTools["approve_purchase_request"] || officerTools["update_member"] {
 		t.Fatalf("officer tools: %v", officerTools)
@@ -373,8 +373,8 @@ func TestMCPToolsActAsTheOfficer(t *testing.T) {
 	if r := mcpRPC(e, ot, "tools/call", map[string]any{"name": "no_such_tool"}); r.Error == nil {
 		t.Fatalf("unknown tool: %s", r.Raw)
 	}
-	// Money moves only through the same handler rules: a director's agent approves an
-	// officer's submitted request; the requester's own agent cannot.
+	// Money moves only through the same handler rules: the agent of
+	// someone with Approve purchases approves an officer's submitted request; the requester's own agent cannot.
 	if text, isErr := toolCall(e, ot, "approve_purchase_request", map[string]any{"id": "req-0005", "body": map[string]any{}}); !isErr {
 		t.Fatalf("officer approved via agent: %s", text)
 	}
@@ -816,7 +816,7 @@ func TestMCPLaunchpadTools(t *testing.T) {
 	_, dt := connectAgent(t, e, "user-director", "Claude Code")
 	officer, director := ot.str("access_token"), dt.str("access_token")
 
-	// Director-only Launchpad tools are hidden from an officer's agent and refused on call.
+	// Launchpad tools that need Manage Launchpad are hidden from an agent without it and refused on call.
 	listed := toolNames(mcpRPC(e, officer, "tools/list", nil))
 	for _, name := range []string{"buildspace_overview", "archive_launchpad_project"} {
 		if !listed[name] {

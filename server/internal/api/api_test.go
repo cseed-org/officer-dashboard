@@ -78,7 +78,7 @@ func TestForbidsSelfApprovalAndDraftEditsAfterSubmission(t *testing.T) {
 	expectStatus(t, "self approve", e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()), 403)
 	expectStatus(t, "edit after submit", e.do("PATCH", "/api/requests/"+id, map[string]any{"title": "Edit"}, e.director()), 409)
 	expectStatus(t, "non-requester edit", e.do("PATCH", "/api/requests/"+id, map[string]any{"title": "Edit"}, e.officer()), 403)
-	// The requester sees no approve button; another director would.
+	// The requester sees no approve button; another person with Approve purchases would.
 	if got := made.list("request", "allowedTransitions"); fmt.Sprint(got) != "[denied cancelled]" {
 		t.Errorf("allowedTransitions for the requester-director: %v", got)
 	}
@@ -435,7 +435,7 @@ func TestHoldsAnAgentSettlementAboveTheEstimatePlusToleranceForDirectorReview(t 
 	if findJob(e.get("/api/agent/jobs", bearer(token)), id) != "" {
 		t.Error("held job must not be queued")
 	}
-	// Directors are notified with the attempted vs approved amount.
+	// The notification has the attempted and the approved amount.
 	var note map[string]any
 	for _, w := range e.webhooks.all() {
 		emb := w["embeds"].([]any)[0].(map[string]any)
@@ -454,7 +454,7 @@ func TestHoldsAnAgentSettlementAboveTheEstimatePlusToleranceForDirectorReview(t 
 	if fields["Agent reported"] != "$125.01" || fields["Approved"] != "$100.00" {
 		t.Errorf("webhook fields %v", fields)
 	}
-	// A director cannot book more than the ceiling either; leadership settles the held
+	// Approve purchases cannot book more than the ceiling either; an owner settles the held
 	// request at the real amount, which clears the hold.
 	expectStatus(t, "director over the ceiling", e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilled", "actualTotalCents": 12501}, e.director()), 409)
 	settled := e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilled", "actualTotalCents": 12501}, e.as("user-leadership"))
@@ -575,7 +575,7 @@ func TestNumbersRequestsFYNNNNSequentiallyAndWithoutCollisionsUnderConcurrentCre
 
 func TestRequestListFiltersCountsAndPages(t *testing.T) {
 	e := newEnv(t)
-	// A director sees every draft (D-22: drafts are private to the requester and directors).
+	// Approve purchases shows every draft (D-22: drafts are private to the requester and to it).
 	all := e.get("/api/requests?scope=all&limit=2", e.director())
 	if len(all.list("items")) != 2 || all.at("nextCursor") == nil {
 		t.Fatalf("page 1 %s", all.Raw)
@@ -656,7 +656,7 @@ func TestEventsListDetailMetricsCRUD(t *testing.T) {
 	id := created.str("event", "id")
 	expectStatus(t, "ends before start", e.do("PATCH", "/api/events/"+id, map[string]any{"endsAt": "2026-12-01T18:00:00-08:00"}, e.officer()), 400)
 	expectStatus(t, "unknown host", e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "x", "startsAt": "2026-12-01T19:00:00Z", "hostUserId": "nope"}, e.officer()), 400)
-	// Handing on the lead is the lead's or a director's call (see TestOnlyHostOrDirectorChangesTheHost).
+	// Handing on the lead is the lead's call, or needs Organization settings (see TestOnlyHostOrDirectorChangesTheHost).
 	upd := e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 5", "hostUserId": "user-marcus"}, e.director()))
 	if upd.str("event", "location") != "Room 5" || upd.str("event", "host", "id") != "user-marcus" || upd.str("event", "name") != "Board social" {
 		t.Errorf("patched %s", upd.Raw)

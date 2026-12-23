@@ -67,7 +67,7 @@ test('Finance lists due hints, sorts by deadline, and the requester edits a draf
   }
 });
 
-// D-22: a draft is private to its requester and directors, so another officer can neither
+// D-22: a draft is private to its requester and Approve purchases, so another officer can neither
 // open it nor edit its deadline.
 test('another officer cannot open or edit someone else’s draft', async ({ page }) => {
   await devLogin(page, 'officer');
@@ -84,12 +84,12 @@ test('another officer cannot open or edit someone else’s draft', async ({ page
 });
 
 for (const theme of THEMES) {
-  test(`Home calendar shows purchase deadlines for directors · ${theme}`, async ({ page }, info) => {
+  test(`Home calendar shows purchase deadlines for a coordinator · ${theme}`, async ({ page }, info) => {
     const errors = watchErrors(page);
     await page.clock.setFixedTime(FIXED);
     await useTheme(page, theme);
     await devLogin(page, 'coordinator');
-    // V0.7: the Home calendar has no source controls; directors see the role's default sources,
+    // V0.7: the Home calendar has no source controls; a coordinator sees the default sources,
     // which include purchase deadlines. The 2×2 week (Nov 2–8) has room for Nov 6's items.
     await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, widgetLayout: [{ id: 'calendar', size: '2x2' }, { id: 'links', size: '2x1' }] } });
     await page.goto('/');

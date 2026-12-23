@@ -50,7 +50,7 @@ func TestDesignUpcomingEvents(t *testing.T) {
 		t.Fatalf("draft for priya %v", up[draftID])
 	}
 
-	// Not needed is director+ or the host's call; anyone may say it is needed.
+	// Not needed is the host's call or needs Handles design requests; anyone may say it is needed.
 	expectStatus(t, "officer not host", e.do("PUT", "/api/events/"+draftID+"/design-need", map[string]any{"designNeed": "not_needed"}, priya), 403)
 	expectStatus(t, "bad value", e.do("PUT", "/api/events/"+draftID+"/design-need", map[string]any{"designNeed": "maybe"}, priya), 400)
 	host := e.mustOK(e.do("PUT", "/api/events/"+draftID+"/design-need", map[string]any{"designNeed": "not_needed"}, ava))

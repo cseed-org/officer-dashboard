@@ -18,8 +18,8 @@ import (
 	"officerdashboard/internal/web"
 )
 
-// M1: a director who files a request cannot pay it out to themselves. Settling
-// (reimbursed / fulfilled) and closing their own request needs another director.
+// M1: someone with Approve purchases cannot pay out their own request. Settling
+// (reimbursed / fulfilled) and closing their own request needs another approver.
 func TestRequesterCannotSettleOrCloseOwnRequest(t *testing.T) {
 	e := newEnv(t)
 	dir, lead := e.director(), e.as("user-leadership")
@@ -58,8 +58,8 @@ func TestRequesterCannotSettleOrCloseOwnRequest(t *testing.T) {
 	expectStatus(t, "self close purchase", e.post("/api/requests/"+cp+"/transition", map[string]any{"to": "closed"}, dir), 403)
 }
 
-// M1: a director settles at most the approved estimate plus the agent tolerance; more
-// than that needs leadership. The ceiling is shown to the director in the detail.
+// M1: Approve purchases settles at most the approved estimate plus the agent tolerance; more
+// than that needs an owner. The ceiling is shown in the detail.
 func TestDirectorSettlementIsCappedByTolerance(t *testing.T) {
 	e := newEnv(t)
 	dir, lead := e.director(), e.as("user-leadership")
@@ -85,7 +85,7 @@ func TestDirectorSettlementIsCappedByTolerance(t *testing.T) {
 }
 
 // M2: a service token acts with its creator's authority, so it stops working when the
-// creator is deactivated or demoted below director, and those changes revoke it outright.
+// creator is deactivated or loses the permission, and those changes revoke it outright.
 func TestServiceTokenFollowsItsCreator(t *testing.T) {
 	e := newEnv(t)
 	lead := e.as("user-leadership")
@@ -115,8 +115,8 @@ func TestServiceTokenFollowsItsCreator(t *testing.T) {
 		t.Error("deactivation did not revoke the creator's token")
 	}
 
-	// Defence in depth: even an unrevoked token is refused once its creator is not an
-	// active director (e.g. a role changed outside the API).
+	// Defence in depth: even an unrevoked token is refused once its creator is not
+	// active (e.g. changed outside the API).
 	_, kept := issue("user-riley")
 	if _, err := e.db.W.Exec(`UPDATE users SET active = 0 WHERE id = 'user-riley'`); err != nil {
 		t.Fatal(err)
@@ -290,7 +290,7 @@ func TestHealthShowsTheVersionOnlyToSignedInUsers(t *testing.T) {
 	}
 }
 
-// Receipts are financial records: the requester and directors may download them, other
+// Receipts are financial records: the requester and Approve purchases may download them, other
 // officers may not.
 func TestReceiptDownloadIsLimitedToRequesterAndDirectors(t *testing.T) {
 	e := newEnv(t)
@@ -305,7 +305,7 @@ func TestReceiptDownloadIsLimitedToRequesterAndDirectors(t *testing.T) {
 	expectStatus(t, "another officer", e.get(url, e.as("user-marcus")), 403)
 
 	// The request detail doesn't hand out the link either (a Drive receipt's link would
-	// bypass the download check); the requester and directors still get it.
+	// bypass the download check); the requester and Approve purchases still get it.
 	for who, want := range map[string]bool{"user-priya": true, "user-director": true, "user-marcus": false} {
 		d := e.mustOK(e.get("/api/requests/"+id, e.as(who)))
 		got := d.at("request", "attachments", 0, "url")
@@ -319,8 +319,8 @@ func TestReceiptDownloadIsLimitedToRequesterAndDirectors(t *testing.T) {
 }
 
 // Owner changes answer with a clear message instead of a raw constraint error: a missing
-// user, an inactive one, or the last owner. (Making a non-leadership user an owner promotes
-// them to leadership on purpose; both UIs say so in the confirmation.)
+// user, an inactive one, or the last owner. (Making someone an owner also sets the stored
+// role, which a database check needs.)
 func TestOwnerChangeErrorsAreFriendly(t *testing.T) {
 	e := newEnv(t)
 	owner := e.as("user-leadership")
@@ -540,9 +540,9 @@ func TestRateLimiterKeysIPv6By48AndCapsItsMemory(t *testing.T) {
 	}
 }
 
-// M1 through the agent: a director's own service token cannot buy-and-settle the
-// director's own request. The job is hidden from that token and refused on claim; a
-// completion that somehow arrives is held for another director instead of settling.
+// M1 through the agent: someone's own service token cannot buy-and-settle their
+// own request. The job is hidden from that token and refused on claim; a
+// completion that somehow arrives is held for another approver instead of settling.
 func TestAgentTokenCannotFulfilTheCreatorsOwnRequest(t *testing.T) {
 	e := newEnv(t)
 	dir, lead := e.director(), e.as("user-leadership")
@@ -586,6 +586,6 @@ func TestAgentTokenCannotFulfilTheCreatorsOwnRequest(t *testing.T) {
 	if r := e.post("/api/agent/jobs/"+job+"/complete", map[string]any{"outcome": "done", "actualTotalCents": 900000}, bearer(own)); r.Status != 409 || !strings.Contains(r.str("error", "message"), "Held for an owner to settle") {
 		t.Errorf("own token, over the ceiling → %d %s", r.Status, r.Raw)
 	}
-	// Another director settles it.
+	// Another person with Approve purchases settles it.
 	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilled", "actualTotalCents": 9000}, lead))
 }

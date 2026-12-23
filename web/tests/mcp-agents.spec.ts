@@ -275,7 +275,7 @@ test('audit log: agent actions read "Name via Agent", the who filter keeps them,
   const row = page.locator('.audit-row').filter({ hasText: 'via Audit Agent' }).filter({ hasText: 'created contact' });
   await expect(row.first()).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${shotDir}/audit-via-agent.png` });
-  // The "who" filter groups an officer with their agents: picking the director keeps the row.
+  // The "who" filter groups an officer with their agents: picking the officer keeps the row.
   const options = await page.locator('#audit-actor option').allTextContents();
   expect(options.some((o) => / via /.test(o)), options.join(' | ')).toBe(false);
   await page.locator('#audit-actor').selectOption(who.json.user.name);
@@ -434,7 +434,7 @@ test('tokens: PKCE, single-use codes, refresh rotation, reuse revokes', async ({
 
 test('MCP session: initialize, role-filtered tools, acting as the officer', async ({ page, baseURL }) => {
   desktopOnly();
-  const ev = new Evidence('acting-as-officer', 'Tools act as the officer, with exactly their permissions', 'Each tool call runs the dashboard API route as the signed-in officer. Officers are not offered director tools, and handler rules (no self-approval) still apply.');
+  const ev = new Evidence('acting-as-officer', 'Tools act as the officer, with exactly their permissions', 'Each tool call runs the dashboard API route as the signed-in officer. Officers are offered only the tools their permissions allow, and handler rules (no self-approval) still apply.');
   try {
     const o = await connectAgent(baseURL!, 'officer', 'Claude Code', ev);
     const d = await connectAgent(baseURL!, 'coordinator', 'Cursor', ev);
@@ -445,7 +445,7 @@ test('MCP session: initialize, role-filtered tools, acting as the officer', asyn
     const ot = await names(o);
     const dt = await names(d);
     ev.step({ label: 'tools/list', request: 'officer vs director', body: { officer: ot.length, director: dt.length, onlyDirector: dt.filter((n) => !ot.includes(n)) } });
-    ev.check(!ot.includes('approve_purchase_request') && dt.includes('approve_purchase_request'), 'approve is offered to directors only');
+    ev.check(!ot.includes('approve_purchase_request') && dt.includes('approve_purchase_request'), 'approve is offered only with Approve purchases');
     const who = await tool(o.browser, o.access, 'whoami');
     ev.step({ label: 'whoami', request: 'tools/call whoami', body: who.json.user });
     ev.check(who.json.user.role === 'officer', 'the agent is the officer');
@@ -803,7 +803,7 @@ test('revocation: disconnect and deactivation cut the agent off at once', async 
     const after = await rpc(a.browser, a.access, { jsonrpc: '2.0', id: 1, method: 'ping' });
     ev.step({ label: 'disconnect, then call', request: 'DELETE /api/me/agents/:id → POST /mcp', status: `${del.status()} → ${after.status}` });
     ev.check(del.ok() && after.status === 401, 'disconnected agent gets 401 on its next call');
-    // Deactivation: Marcus connects an agent, a director deactivates him, then restores him.
+    // Deactivation: Marcus connects an agent, a coordinator deactivates him, then restores him.
     const marcus = await connectAgent(baseURL!, 'officer', 'Marcus agent', ev, 'user-marcus');
     const who = await tool(marcus.browser, marcus.access, 'whoami');
     ev.check(!who.isError && who.json?.user?.id === 'user-marcus', 'the agent acts as Marcus before deactivation');

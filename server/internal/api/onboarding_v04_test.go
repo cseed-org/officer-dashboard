@@ -123,7 +123,7 @@ func TestLogoutCanReturnToAnInviteLink(t *testing.T) {
 	}
 }
 
-// Only leadership edits leadership: an invite PATCH can't rename or move a leadership
+// Only an owner edits an owner: an invite PATCH can't rename or move an owner's
 // account that is still in setup (the same rule as PATCH /api/officers/:id).
 func TestOfficersCannotEditAnOwnersInvite(t *testing.T) {
 	e := newEnv(t)

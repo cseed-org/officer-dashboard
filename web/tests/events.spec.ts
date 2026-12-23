@@ -123,7 +123,7 @@ test('events: a new event is led by its creator, who may then rule out design', 
   await expect(editor.getByLabel(/^Lead/)).toHaveValue(me.user.id);
   await openFold(editor, /^Design request/);
   await expect(editor.getByLabel('Needs design')).toBeEnabled();
-  // Every event needs a lead, and only a director or the lead can rule out design.
+  // Every event needs a lead, and only the lead or Handles design requests can rule out design.
   await editor.getByLabel(/^Lead/).selectOption('');
   await expect(editor.getByLabel('Needs design')).toBeDisabled();
   await editor.getByLabel('Event name').fill('Lead check');

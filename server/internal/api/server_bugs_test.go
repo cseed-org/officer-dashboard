@@ -41,7 +41,7 @@ func TestRestrictedAvailabilityIgnoresFutureDatedGifts(t *testing.T) {
 	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "reimbursed", "actualTotalCents": 8000}, e.director()))
 }
 
-// M-020: the first profile save during setup keeps the title a director gave the account.
+// M-020: the first profile save during setup keeps the title someone gave the account.
 func TestFirstProfileSaveKeepsDirectorTitle(t *testing.T) {
 	e := newEnv(t)
 	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000098", "schoolEmail": "u100000000000000098@signin.example", "name": "Tess Reyes", "subteamIds": []string{"team-events"}, "title": "Treasurer"}, e.director()))
@@ -151,7 +151,7 @@ func TestImportAndIngestValidateEventsAndStoreMatchedLumaID(t *testing.T) {
 	}
 }
 
-// M-040 (D-22): a purchase draft is private to its requester and directors in the list
+// M-040 (D-22): a purchase draft is private to its requester and Approve purchases in the list
 // (scope=all and its counts), detail, search and calendar.
 func TestDraftsArePrivateToRequesterAndDirectors(t *testing.T) {
 	e := newEnv(t)

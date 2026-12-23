@@ -87,7 +87,7 @@ func TestEditingAnInvitesTeamsMovesTheSavedProfile(t *testing.T) {
 	expectStatus(t, "an empty list", e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamIds": []string{}}, e.director()), 400)
 }
 
-// Directors set anyone's teams; leadership and owners also set their own, design teams
+// Edit officers sets anyone's teams; owners also set their own, design teams
 // included; an officer never adds themselves to a team.
 func TestWhoSetsTeams(t *testing.T) {
 	e := newEnv(t)
@@ -144,7 +144,7 @@ func TestWhoSetsTeams(t *testing.T) {
 		t.Error("directory omitted the design team's permission")
 	}
 
-	// Leadership chooses their own teams, a design team included.
+	// An owner chooses their own teams, a design team included.
 	mine := e.mustOK(e.get("/api/me/profile", lead))
 	if mine.at("subteamLocked") != false {
 		t.Fatalf("leadership's teams are theirs to change: %s", mine.Raw)
@@ -156,7 +156,7 @@ func TestWhoSetsTeams(t *testing.T) {
 	if board := e.mustOK(e.get("/api/design-requests", lead)); board.at("viewer", "isDesigner") != true {
 		t.Fatal("leadership on a design team is a designer")
 	}
-	// A director is not leadership: their own teams are a director's or leadership's to change.
+	// Someone who isn't an owner can't change their own teams in their profile.
 	expectStatus(t, "director adds a team to themself by profile", e.do("PUT", "/api/me/profile", base(map[string]any{"subteamIds": []string{"team-operations", "team-design"}}), d), 403)
 
 	// The Members page names every team of an officer.
@@ -173,9 +173,9 @@ func TestWhoSetsTeams(t *testing.T) {
 	}
 }
 
-// Nobody without leadership adds themself to a team that handles design requests, by any
-// route: a director's own officer drawer refuses
-// it like their own profile does. Another director may add them; leadership adds itself.
+// Only an owner adds themself to a team that handles design requests: for anyone else the
+// officer drawer refuses it like their own profile does. Someone else with Edit officers may
+// add them.
 func TestDirectorCannotAddThemselfToADesignTeam(t *testing.T) {
 	e := newEnv(t)
 	d, lead := e.director(), e.as("user-leadership")
@@ -185,11 +185,11 @@ func TestDirectorCannotAddThemselfToADesignTeam(t *testing.T) {
 	}
 	// An ordinary team of their own is theirs to change, as before.
 	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-build", "team-coordination"}}, d))
-	// Leadership adds itself, and the director once someone else put them there may keep it.
+	// The owner adds themself; user-director may stay once someone else put them there.
 	e.mustOK(e.do("PATCH", "/api/officers/user-leadership", map[string]any{"subteamIds": []string{"team-operations", "team-design"}}, lead))
 	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-design", "team-coordination"}}, lead))
 	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-design", "team-coordination"}, "title": "Director"}, d))
-	// Another director adds a third person to the design team.
+	// Someone with Edit officers adds a third person to the design team.
 	e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"team-events", "team-design"}}, d))
 }
 

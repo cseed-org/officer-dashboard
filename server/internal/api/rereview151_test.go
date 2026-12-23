@@ -9,7 +9,7 @@ import (
 // becomes a Cloudflare sign-in address only with proof (a verified Access email) or an admin.
 
 // N1: an account with a school email on record but no sign-in address (the migration leaves
-// self-typed profile emails unconfirmed) is listed for leadership, an admin confirms it by
+// self-typed profile emails unconfirmed) is listed for Approve sign-in changes, an admin confirms it by
 // saving the same school email, and a verified sign-in with it enrols it.
 func TestRereview151UnconfirmedSchoolEmailIsListedAndConfirmed(t *testing.T) {
 	e := newEnv(t)

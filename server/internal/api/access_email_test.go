@@ -26,7 +26,8 @@ func onboard(e *testEnv, userID string) {
 }
 
 // The access email is the address Cloudflare Access will send a person's sign-in PIN to
-// (PR 2 syncs it). Directors type it; officers never set or see it, their own included.
+// (PR 2 syncs it). Edit officers sets it; without it nobody sets it or
+// sees which of the emails it is.
 
 func TestAccessEmailOnAddAccountAndEdit(t *testing.T) {
 	e := newEnv(t)
@@ -99,7 +100,7 @@ func TestAccessEmailClashNamesTheOtherPerson(t *testing.T) {
 func TestAccessEmailOfOfficersAndOwners(t *testing.T) {
 	e := newEnv(t)
 	body := map[string]any{"schoolEmail": "jordan@example.org"}
-	// A director can't change a director's (their own included) or leadership's.
+	// Someone with Edit officers can't change their own, or an owner's.
 	refused(t, "director edits own", e.do("PATCH", "/api/admin/users/user-director", body, e.director()), "your own sign-in email")
 	refused(t, "director edits leadership", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@example.org"}, e.director()), "Requires dashboard owner")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", body, e.as("user-leadership")))
@@ -108,13 +109,13 @@ func TestAccessEmailOfOfficersAndOwners(t *testing.T) {
 	onboard(e, lead.str("user", "id"))
 	e.exec(`INSERT INTO officer_subteams(user_id,subteam_id) VALUES(?,'team-coordination')`, lead.str("user", "id"))
 	other := e.as(lead.str("user", "id"))
-	// Non-owner leadership may set other leadership's, never their own (re-review N3), and
+	// Someone else with the same permissions may set it, never their own (re-review N3), and
 	// not an owner's.
 	refused(t, "leadership edits own", e.do("PATCH", "/api/admin/users/"+lead.str("user", "id"), map[string]any{"schoolEmail": "lee@example.org"}, other), "your own sign-in email")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", map[string]any{"schoolEmail": "jordan.lee@example.org"}, other))
 	refused(t, "leadership edits owner", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@example.org"}, other), "Requires dashboard owner")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@example.org"}, e.as("user-leadership")))
-	// Adding a director with an access email needs leadership, like adding a director at all.
+	// A role is refused, whatever else the request sets.
 	expectStatus(t, "legacy rank assignment rejected", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000905", "name": "D", "subteamIds": []string{"team-events"}, "role": "director", "schoolEmail": "d@example.org"}, e.director()), 400)
 }
 
@@ -227,7 +228,7 @@ func TestAccessEmailInviteClashes(t *testing.T) {
 
 // TestAccessEmailNeverReachesOfficersOrAgents walks every read surface that carries
 // officer or user data. The sign-in email is one of the person's own two emails, which
-// officers see in the directory as before; what stays with directors in the browser is
+// officers see in the directory as before; what stays with Edit officers in the browser is
 // which of the two it is (accessEmail, signInUses) and the sign-in state. A person sees
 // which of their own is theirs, in their own profile, so they know which one is locked.
 func TestAccessEmailNeverReachesOfficersOrAgents(t *testing.T) {
@@ -236,7 +237,7 @@ func TestAccessEmailNeverReachesOfficersOrAgents(t *testing.T) {
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@school.edu", "personalEmail": secret, "usePersonalEmail": true}, e.director()))
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"schoolEmail": "zz-marcus@example.org"}, e.director()))
 
-	// Directors in the browser: the Officers list and drawer carry it.
+	// With Edit officers, in the browser: the Officers list and drawer carry it.
 	dir := e.mustOK(e.get("/api/officers", e.director()))
 	if !strings.Contains(string(dir.Raw), `"accessEmail":"`+secret+`"`) {
 		t.Errorf("director's officer list lacks the access email: %s", dir.Raw)
@@ -281,7 +282,7 @@ func TestAccessEmailNeverReachesOfficersOrAgents(t *testing.T) {
 		t.Errorf("search matched on the access email: %s", hits.Raw)
 	}
 
-	// Agents never see it, even a director's.
+	// Agents never see it, whatever their officer may see.
 	_, tokens := connectAgent(t, e, "user-director", "Leak check")
 	token := tokens.str("access_token")
 	for _, call := range []struct {
@@ -306,7 +307,7 @@ func TestAccessEmailNeverReachesOfficersOrAgents(t *testing.T) {
 	}
 }
 
-// Adding an account for a Discord ID whose invite expired keeps the email a director typed
+// Adding an account for a Discord ID whose invite expired keeps the email typed
 // on that invite, unless the request sets one itself. A null is refused: nobody is added
 // without a sign-in email.
 func TestAccessEmailAddAccountOverExpiredInvite(t *testing.T) {

@@ -83,7 +83,7 @@ type env struct {
 	token  string
 }
 
-// newEnv is a seeded database (owner user-leadership, director, officers) and a fake
+// newEnv is a seeded database (the owner is user-leadership) and a fake
 // Cloudflare holding an empty group, with a worker pointed at it.
 func newEnv(t testing.TB) *env {
 	t.Helper()

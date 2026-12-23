@@ -313,7 +313,7 @@ func TestCaptureConflictIsReportedToLeadershipNotOverwritten(t *testing.T) {
 	if got := find(e.mustOK(e.get("/api/officers", lead)), "user-ava"); got == nil || got["kind"] != "conflict" || got["heldBy"] != "invite" || got["heldByName"] != "Kai Ito" {
 		t.Fatalf("Ava's entry after signing in with an invite's address = %v", got)
 	}
-	// Leadership settles it by hand, and the entry goes away.
+	// Someone with Edit officers settles it by hand, and the entry goes away.
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya.own@example.org"}, director))
 	if got := find(e.mustOK(e.get("/api/officers", lead)), "user-priya"); got != nil {
 		t.Fatalf("still listed after the email was set by hand: %v", got)
@@ -325,7 +325,7 @@ func TestCaptureConflictIsReportedToLeadershipNotOverwritten(t *testing.T) {
 	}
 }
 
-// Without Access verification nothing can be captured, so leadership sets a missing email by hand.
+// Without Access verification nothing can be captured, so a missing email is set by hand.
 func TestLeadershipSetsAMissingSignInEmailByHand(t *testing.T) {
 	e := newEnv(t)
 	lead := e.as("user-leadership")
@@ -333,7 +333,7 @@ func TestLeadershipSetsAMissingSignInEmailByHand(t *testing.T) {
 	if n := len(before.at("signInAttention").([]any)); n != len(e.mustOK(e.get("/api/officers", lead)).at("officers").([]any)) || n == 0 {
 		t.Fatalf("%d people need a sign-in email, want every seeded account: %s", n, before.Raw)
 	}
-	// Directors set officers'; leadership sets directors' and their own; the owner sets the owner's.
+	// Edit officers sets other people's; only the owner sets the owner's.
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@example.org"}, e.director()))
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", map[string]any{"schoolEmail": "jordan@example.org"}, lead))
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@example.org"}, lead))

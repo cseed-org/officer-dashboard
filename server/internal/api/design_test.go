@@ -61,11 +61,11 @@ func TestDesignRequestLifecycle(t *testing.T) {
 		t.Fatal("riley is on the Design subteam")
 	}
 
-	// Non-designers cannot move or assign; requester rank does not matter.
+	// Without Handles design requests nobody can move or assign.
 	expectStatus(t, "officer moves", e.post("/api/design-requests/"+id+"/move", map[string]any{"stage": "accepted"}, ava), 403)
 	expectStatus(t, "officer assigns", e.post("/api/design-requests/"+id+"/assign", map[string]any{"assigneeId": "user-ava"}, ava), 403)
 	expectStatus(t, "assignee off the team", e.post("/api/design-requests/"+id+"/assign", map[string]any{"assigneeId": "user-ava"}, director), 400)
-	// Director+ can move unassigned work without being made its designer.
+	// An owner can move unassigned work without being made its designer.
 	e.mustOK(e.post("/api/design-requests/"+id+"/move", map[string]any{"stage": "accepted"}, director))
 	e.mustOK(e.post("/api/design-requests/"+id+"/move", map[string]any{"stage": "new"}, director))
 
@@ -85,7 +85,7 @@ func TestDesignRequestLifecycle(t *testing.T) {
 		t.Fatal("no-op move was audited")
 	}
 
-	// Only the requester approves; rank grants no shortcut.
+	// Only the requester approves; ownership grants no shortcut.
 	expectStatus(t, "designer approves", e.post("/api/design-requests/"+id+"/approve", nil, riley), 403)
 	expectStatus(t, "director approves", e.post("/api/design-requests/"+id+"/approve", nil, director), 403)
 	expectStatus(t, "leadership approves", e.post("/api/design-requests/"+id+"/approve", nil, e.as("user-leadership")), 403)
@@ -179,7 +179,7 @@ func TestDesignRequestEditCommentsFilesAndDelete(t *testing.T) {
 	}
 	expectStatus(t, "fake png", e.post("/api/design-requests/"+id+"/files", formBody{fields: map[string]string{"kind": "reference"}, files: []formFile{{"file", "x.png", "image/png", "<html>"}}}, priya), 400)
 
-	// Withdraw: requester while New only; directors any time.
+	// Withdraw: requester while New only; an owner any time.
 	e.mustOK(e.post("/api/design-requests/"+id+"/assign", map[string]any{"assigneeId": "user-riley"}, riley))
 	e.mustOK(e.post("/api/design-requests/"+id+"/move", map[string]any{"stage": "accepted"}, riley))
 	expectStatus(t, "requester deletes accepted", e.do("DELETE", "/api/design-requests/"+id, nil, priya), 403)

@@ -272,7 +272,7 @@ func TestDiscordTeamDMsCompareStoredTeamsAndSkipSelfChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A director assigned Events before Priya ever saved a profile.
+	// Someone assigned Events before Priya ever saved a profile.
 	e.exec(`DELETE FROM officer_profiles WHERE user_id='user-priya'`)
 	e.exec(`DELETE FROM officer_subteams WHERE user_id='user-priya'`)
 	e.exec(`INSERT INTO officer_subteams(user_id, subteam_id) VALUES('user-priya','team-events')`)
@@ -346,7 +346,7 @@ func TestDiscordTeamDeleteDMsAreBuiltBeforeTheDeleteAndSentOnlyAfterCommit(t *te
 	setDiscordSettings(e, map[string]bool{discordTeamAdded: true, discordTeamRemoved: true})
 	priya := e.scalar("SELECT discord_id FROM users WHERE id='user-priya'").(string)
 	director := e.scalar("SELECT discord_id FROM users WHERE id='user-director'").(string)
-	// Priya's only team is Design; the director is also on Events.
+	// Priya's only team is Design; user-director is also on Events.
 	e.exec(`DELETE FROM officer_subteams WHERE subteam_id='team-design' OR user_id IN ('user-priya','user-director')`)
 	e.exec(`INSERT INTO officer_subteams(user_id, subteam_id) VALUES('user-priya','team-design'),('user-director','team-design'),('user-director','team-events')`)
 

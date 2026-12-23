@@ -43,7 +43,7 @@ func TestRestoreThenTurnOffShowsTheEmailStillInTheGroup(t *testing.T) {
 	e.db = old
 	e.svc = e.service()
 	_ = e.pass()
-	e.setEmail("user-marcus", "marcus@example.org") // a director types it again
+	e.setEmail("user-marcus", "marcus@example.org") // someone types it again
 	_ = e.pass()
 	email := "marcus@example.org"
 	x, _ := Index(context.Background(), e.db.Read(), e.svc, e.clock)

@@ -97,9 +97,9 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
     });
   });
 
-  Scenario('A director creates a cohort and works inside it', async ({ page }) => {
+  Scenario('A coordinator creates a cohort and works inside it', async ({ page }) => {
     const errors = watchErrors(page);
-    await Given('I am signed in as a director on Buildspace + Launchpad', async () => officer(page));
+    await Given('I am signed in as a coordinator on Buildspace + Launchpad', async () => officer(page));
     await When('I create a new cohort for this run', async () => {
       await page.locator('[data-new-cohort]').click();
       const form = page.locator('#lp-cohort-dialog [data-cohort-form]');
@@ -147,9 +147,9 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
     });
   });
 
-  Scenario("A director invites builders by pasting a list", async ({ page }) => {
+  Scenario("A coordinator invites builders by pasting a list", async ({ page }) => {
     const errors = watchErrors(page);
-    await Given("I am a director on the new cohort's Invites tab", async () => {
+    await Given("I am a coordinator on the new cohort's Invites tab", async () => {
       await officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&tab=invites`);
       await expect(page.locator('[data-invites-panel]')).toBeVisible();
       return page;
@@ -315,7 +315,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
 
   Scenario('Officers see accepted invites and linked builders', async ({ page }) => {
     const errors = watchErrors(page);
-    await Given("I am a director on the new cohort's Invites tab", async () => officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&tab=invites`));
+    await Given("I am a coordinator on the new cohort's Invites tab", async () => officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&tab=invites`));
     await Then('both invites show as active', async () => {
       await expect(page.locator('[data-invites-table] tr[data-status="active"]')).toHaveCount(2);
       await expect(page.locator('[data-invites-table] tr[data-status="invited"]')).toHaveCount(0);
@@ -359,7 +359,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
     });
   });
 
-  Scenario('A director invites a mentor to the mentor portal', async ({ browser, page }) => {
+  Scenario('A coordinator invites a mentor to the mentor portal', async ({ browser, page }) => {
     const errors = watchErrors(page);
     await Given('a new mentor contact exists with no portal account', async () => {
       await officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&tab=mentors`);
@@ -412,7 +412,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
 
   Scenario("Auto-assign gives the unmentored project to the least-loaded mentor", async ({ browser, page }) => {
     const errors = watchErrors(page);
-    await Given("I am a director on the new cohort's Mentors tab", async () => officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&tab=mentors`));
+    await Given("I am a coordinator on the new cohort's Mentors tab", async () => officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&tab=mentors`));
     await When('I open Auto-assign mentors', async () => {
       await page.locator('[data-auto-assign-open]').click();
       const dialog = page.locator('#lp-auto-assign');
@@ -499,7 +499,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
   Scenario('Archiving a builder pauses their portal access until restored', async ({ browser, page }) => {
     const b = await portalPage(browser, 'B');
     page.on('dialog', (d) => void d.accept());
-    await Given('I am a director viewing the second builder', async () => {
+    await Given('I am a coordinator viewing the second builder', async () => {
       await officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&person=${S.personB}`);
       await expect(page.locator('#buildspace-person')).toContainText(B.name);
       return page;
@@ -547,7 +547,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
   Scenario('Delete is only for records without history', async ({ page }) => {
     page.on('dialog', (d) => void d.accept());
     const emptyId = `bdd-empty-${RUN}`;
-    await Given('I am a director viewing the first builder', async () => {
+    await Given('I am a coordinator viewing the first builder', async () => {
       await officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&person=${S.personA}`);
       return page;
     });
@@ -608,7 +608,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
   Scenario('Archiving a cohort makes it read-only', async ({ browser, page }) => {
     page.on('dialog', (d) => void d.accept());
     const a = await portalPage(browser, 'A');
-    await Given('I am a director viewing the new cohort', async () => officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}`));
+    await Given('I am a coordinator viewing the new cohort', async () => officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}`));
     await When('I archive the cohort', async () => {
       await page.getByRole('button', { name: `${COHORT} settings` }).click();
       await page.getByRole('menuitem', { name: 'Archive cohort' }).click();

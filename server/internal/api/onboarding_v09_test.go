@@ -50,7 +50,7 @@ func TestOnboardingVersionRollout(t *testing.T) {
 	}
 	expectStatus(t, "save after done", e.do("PUT", "/api/me/onboarding", map[string]any{"step": 2}, officer), 409)
 
-	// Start term: officers cannot edit it; directors can.
+	// Start term: editing it needs Edit officers.
 	expectStatus(t, "officer edits term", e.do("PATCH", "/api/officers/user-priya", map[string]any{"startTerm": "Fall 2024"}, officer), 403)
 	r := e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"startTerm": "Fall 2024"}, e.director()))
 	if r.str("officer", "startTerm") != "Fall 2024" {

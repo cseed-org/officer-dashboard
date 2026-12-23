@@ -7,8 +7,8 @@ Feature: Launchpad cohorts, invites, portals and mentor assignment
   Background:
     Given the dashboard is seeded and developer sign-in is on
 
-  Scenario: A director creates a cohort and works inside it
-    Given I am signed in as a director on Buildspace + Launchpad
+  Scenario: A coordinator creates a cohort and works inside it
+    Given I am signed in as a coordinator on Buildspace + Launchpad
     When I create a new cohort for this run
     Then the cohort switcher selects the new cohort
     And the URL remembers the cohort
@@ -19,8 +19,8 @@ Feature: Launchpad cohorts, invites, portals and mentor assignment
     Then I can see the cohort switcher
     But I cannot create, edit or archive cohorts
 
-  Scenario: A director invites builders by pasting a list
-    Given I am a director on the new cohort's Invites tab
+  Scenario: A coordinator invites builders by pasting a list
+    Given I am a coordinator on the new cohort's Invites tab
     When I paste two new emails, a duplicate and an invalid line
     Then the preview shows 2 valid, 1 duplicate and 1 invalid row
     When I send the invites as links
@@ -48,7 +48,7 @@ Feature: Launchpad cohorts, invites, portals and mentor assignment
     Then they are told the invite was already used
 
   Scenario: Officers see accepted invites and linked builders
-    Given I am a director on the new cohort's Invites tab
+    Given I am a coordinator on the new cohort's Invites tab
     Then both invites show as active
     And the People register lists both builders with active portal accounts
 
@@ -58,7 +58,7 @@ Feature: Launchpad cohorts, invites, portals and mentor assignment
     Then this week shows as done
     And officers see the check-in on the builder's timeline
 
-  Scenario: A director invites a mentor to the mentor portal
+  Scenario: A coordinator invites a mentor to the mentor portal
     Given a new mentor contact exists with no portal account
     When I invite the mentor from the Mentors tab with link delivery
     Then I get a single-use mentor join link
@@ -66,7 +66,7 @@ Feature: Launchpad cohorts, invites, portals and mentor assignment
     Then the mentor dashboard shows no projects yet
 
   Scenario: Auto-assign gives the unmentored project to the least-loaded mentor
-    Given I am a director on the new cohort's Mentors tab
+    Given I am a coordinator on the new cohort's Mentors tab
     When I open Auto-assign mentors
     Then the preview proposes the cohort's project for the new mentor
     When I apply the assignments
@@ -82,7 +82,7 @@ Feature: Launchpad cohorts, invites, portals and mentor assignment
     And the mentor dashboard fits a phone screen
 
   Scenario: Archiving a builder pauses their portal access until restored
-    Given I am a director viewing the second builder
+    Given I am a coordinator viewing the second builder
     When I archive the second builder
     Then their portal says access is paused
     And the portal API refuses them as archived
@@ -90,7 +90,7 @@ Feature: Launchpad cohorts, invites, portals and mentor assignment
     Then they can use their dashboard again
 
   Scenario: Delete is only for records without history
-    Given I am a director viewing the first builder
+    Given I am a coordinator viewing the first builder
     When I try to delete the first builder
     Then I am told to archive instead because they have history
     When I add an empty project to the cohort and delete it
@@ -104,7 +104,7 @@ Feature: Launchpad cohorts, invites, portals and mentor assignment
     Then they are sent to the portal sign-in page
 
   Scenario: Archiving a cohort makes it read-only
-    Given I am a director viewing the new cohort
+    Given I am a coordinator viewing the new cohort
     When I archive the cohort
     Then the register shows a read-only banner
     And the first builder's dashboard is read-only

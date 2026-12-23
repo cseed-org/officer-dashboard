@@ -10,7 +10,7 @@ import { drawn, focusAtOnce } from './settings-helpers';
  */
 const TERM = /^(Spring|Summer|Fall) \d{4}$/;
 
-/** Invites a fresh officer as a director, then signs in as them. Lands on /onboarding. */
+/** Invites a fresh officer as a coordinator, then signs in as them. Lands on /onboarding. */
 async function newInvitee(page: Page) {
   const id = discordId();
   await devLogin(page, 'coordinator');
@@ -190,7 +190,7 @@ test('an invitee who leaves at each step resumes there in a new browser, long af
   await expect(page.locator('[data-finish-later-note]')).toContainText('signs you out');
   await expect(page.locator('[data-finish-later-note]')).toContainText('including after your invitation link has expired');
 
-  // Days later: the invitation is long past its 7-day expiry, as a director sees it.
+  // Days later: the invitation is long past its 7-day expiry, as a coordinator sees it.
   const expire = async () => {
     const context = await browser.newContext();
     const admin = await context.newPage();

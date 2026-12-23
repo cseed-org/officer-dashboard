@@ -104,7 +104,7 @@ for (const theme of THEMES) {
     const drawer = page.locator("#member-detail[open]");
     await expect(drawer.locator("[data-person-stats]")).toContainText("2026-10-31");
     await expect(drawer).toContainText("Has been officerYes");
-    // Officers read the record; only directors get the Manage tab and its edit form.
+    // Officers read the record; only Edit officers shows the Manage tab and its edit form.
     await expect(drawer.getByRole("tab", { name: "Manage" })).toHaveCount(0);
     await expect(drawer.getByLabel("Audit note")).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -120,7 +120,7 @@ for (const theme of THEMES) {
     ).toBeVisible();
     expect(await overflow(page)).toEqual([]);
   });
-  test(`Director review keeps edits after D1 failure · ${theme}`, async ({
+  test(`Manage keeps edits after D1 failure · ${theme}`, async ({
     page,
   }) => {
     await useTheme(page, theme);

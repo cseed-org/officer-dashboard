@@ -38,7 +38,7 @@ func TestAddChangeRemoveAndDeactivateReachTheGroup(t *testing.T) {
 	e.started(five)
 	rest := []string{"owner@example.org", "director@example.org", "priya@example.org", "riley@example.org"}
 
-	// Add: someone gets a sign-in email (added by a director, or captured at sign-in).
+	// Add: someone gets a sign-in email (typed by someone with Edit officers, or captured at sign-in).
 	e.setEmail("user-marcus", "marcus@example.org")
 	e.mustPass()
 	e.group(append([]string{"ava@example.org", "marcus@example.org"}, rest...)...)

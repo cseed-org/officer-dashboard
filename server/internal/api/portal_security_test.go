@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// pausedMutation holds a JSON body read after the handler's initial portal/director
+// pausedMutation holds a JSON body read after the handler's initial portal/permission
 // authentication, commits the competing change, then lets the mutation continue.
 func pausedMutation(t *testing.T, e *testEnv, method, path string, body any, who actor, competingChange func()) int {
 	t.Helper()

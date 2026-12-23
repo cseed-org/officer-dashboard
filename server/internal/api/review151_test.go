@@ -68,7 +68,7 @@ func TestReview151CaptureFillsAFreedSchoolEmail(t *testing.T) {
 }
 
 // Finding 7: a capture conflict on an account that already has a sign-in address is shown
-// to leadership, until an admin edits that person's emails.
+// with Approve sign-in changes, until an admin edits that person's emails.
 func TestReview151ConflictsOnEnrolledAccountsAreVisible(t *testing.T) {
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })

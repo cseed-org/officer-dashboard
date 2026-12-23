@@ -136,7 +136,7 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 	}
 	s.pass()
 
-	// The switch-on preview: directors see it, only an owner may start it.
+	// The switch-on preview: seeing and starting it need Approve sign-in changes.
 	st := s.mustOK(s.get("/api/admin/access-sync", d))
 	if st.at("configured") != true || st.at("canManage") != true || st.str("held", "holds", 0, "guard") != "G7" || st.at("started") != false {
 		t.Fatalf("director status = %s", st.Raw)
@@ -156,7 +156,7 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 		t.Fatal("approval not audited with the owner")
 	}
 
-	// Directors see each officer's state; officers see no access field at all.
+	// Edit officers shows each officer's state; without it there is no access field at all.
 	list := s.mustOK(s.get("/api/officers", d))
 	if !strings.Contains(string(list.Raw), `"access":{"email":"priya@example.org","state":"has_access"}`) {
 		t.Fatalf("officers (director): %s", list.Raw)
@@ -271,7 +271,7 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 	if !strings.Contains(strings.Join(s.fake.Emails(), ","), "ava@example.org") {
 		t.Fatalf("not restored: %v", s.fake.Emails())
 	}
-	// The owner's own email can't be restored by a director (same rule as setting it).
+	// The owner's own email can only be restored by an owner (same rule as setting it).
 	s.fake.HandRemove("owner@example.org")
 	s.pass()
 	refused(t, "director restores the owner", s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "owner@example.org"}, d), "Requires dashboard owner")

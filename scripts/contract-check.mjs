@@ -5,7 +5,7 @@
  * It builds (or is given) the Go binary, seeds a temporary SQLite database with the FY2027
  * sample books, starts the server on a free port, then
  *   1. calls every GET endpoint,
- *   2. scripts a purchase lifecycle (create → attach → submit → approve by ANOTHER director →
+ *   2. scripts a purchase lifecycle (create → attach → submit → approve by ANOTHER approver →
  *      fulfil/settle → close), a reimbursement on a restricted grant, the purchasing-agent
  *      job flow, a Luma ingest, a CSV import, event, budget and fiscal-period writes,
  * and validates every request body, query string and response against the zod schemas in
@@ -221,7 +221,7 @@ must((await call('me', {who: officer})).json.permissions.includes('audit_log_and
 await call('adminAudit', {who: officer});
 await call('teamPermissionRevoke', { ...grant, expect: 204 });
 await call('adminAudit', {who: officer, expect: 403});
-// Management of org sign-in is owner-only even for other leadership officers.
+// Connecting the club's Google account needs Manage connections.
 await call('orgGoogleConnect', {who: directorA, expect: 403});
 await call('orgGoogleCallback', {who: directorA, query: {state:'synthetic-state', code:'synthetic-code'}, expect: 403});
 await call('orgGoogleDisconnect', {who: directorA, expect: 403});
@@ -355,7 +355,7 @@ must((await call('analyticsPeople', { who: officer, query: { list: 'active', mon
 await call('analyticsPeople', { who: officer, query: { list: 'event-attended' }, expect: 400 });
 await call('search', { who: officer, query: { q: 'demo', limit: '10' } });
 must((await call('search', { who: officer, query: { q: 'priya' } })).json.results.length === 0, 'officers get no user results');
-must((await call('search', { who: directorA, query: { q: 'priya' } })).json.results.some((r) => r.kind === 'user'), 'directors find users');
+must((await call('search', { who: directorA, query: { q: 'priya' } })).json.results.some((r) => r.kind === 'user'), 'the search finds users');
 const events = await call('eventsList', { who: officer, query: { limit: '3' } });
 must(events.json.nextCursor, 'event list pages');
 await call('eventsList', { who: officer, query: { cursor: events.json.nextCursor, when: 'all' } });
@@ -442,10 +442,10 @@ const download = await call('attachmentDownload', { who: directorA, params: { id
 must(download.raw?.toString().startsWith('%PDF-1.4'), 'receipt downloads byte for byte');
 await call('attachmentDownload', { who: officer, params: { id: attachmentId }, expect: 404 }); // a draft the officer can't open
 await call('requestSubmit', { who: directorA, params: { id } });
-await call('attachmentDownload', { who: officer, params: { id: attachmentId }, expect: 403 }); // receipts: requester and directors only
+await call('attachmentDownload', { who: officer, params: { id: attachmentId }, expect: 403 }); // receipts: requester and Approve purchases only
 await call('requestApprove', { who: directorA, params: { id }, body: {}, expect: 403 }); // no self-approval
 const approved = await call('requestApprove', { who: directorB, params: { id }, body: { comment: 'Looks right.' } });
-must(approved.json.request.status === 'approved', 'a second director approves');
+must(approved.json.request.status === 'approved', 'a second approver approves');
 const committed = (await call('financeSummary', { who: officer })).json.totals.committedCents;
 await call('requestTransition', { who: directorB, params: { id }, body: { to: 'fulfilling' } });
 const overCeiling = await call('requestTransition', { who: directorB, params: { id }, body: { to: 'fulfilled', actualTotalCents: 30000, attachmentIds: [attachmentId] }, expect: 409 });
@@ -488,7 +488,7 @@ await call('agentJobClaim', { who: agent, params: { id: job.id } });
 await call('agentJobClaim', { who: agent, params: { id: job.id }, expect: 409 });
 const done = await call('agentJobComplete', { who: agent, params: { id: job.id }, body: { outcome: 'done', actualTotalCents: 9800, orderReference: 'AGENT-1', notes: 'bought' } });
 must(done.json.job.request.status === 'fulfilled', 'the agent settles within tolerance');
-// A settlement far above the estimate is held for a director.
+// A settlement far above the estimate is held for someone with Approve purchases.
 const heldRequest = await call('requestCreate', { who: officer, body: { ...fields, type: 'club_purchase', submit: true, eventId: undefined } });
 await call('requestApprove', { who: directorA, params: { id: heldRequest.json.request.id }, body: {} });
 const heldJob = (await call('agentJobs', { who: agent })).json.jobs.find((j) => j.request.id === heldRequest.json.request.id);
@@ -629,7 +629,7 @@ await call('eventCoverDelete', { who: officer, params: { id: draftId } });
 await call('eventDelete', { who: officer, params: { id: draftId } });
 await call('eventDetail', { who: officer, params: { id: draftId }, expect: 404 });
 
-// ───────────── 5. director-only finance and admin writes ─────────────
+// ───────────── 5. finance and admin writes that need a permission ─────────────
 const budgets = (await call('budgetsGet', { who: officer, query: { fiscalYear: '2027' } })).json;
 await call('budgetsPut', { who: directorA, body: { fiscalYear: 2027, version: budgets.version, lines: budgets.lines.map((l) => ({ accountId: l.account.id, fundId: l.fund?.id ?? null, amountCents: l.amountCents, notes: l.notes })) } });
 const allPeriods = (await call('periods', { who: directorA })).json.periods;
@@ -644,7 +644,7 @@ await call('agentJobs', { who: agent, expect: 401 });
 const audit = await call('adminAudit', { who: directorA, query: { entityType: 'purchase_request', entityId: id } });
 must(audit.json.items.some((a) => a.action === 'request.fulfilled'), 'the audit log recorded the settlement');
 
-// Ownership is restricted to owners, independent of leadership rank.
+// Ownership is restricted to owners, whatever permissions someone has.
 await call('ownerAdd', { who: directorA, params: { userId: 'user-ava' }, expect: 403 });
 await call('ownerAdd', { who: leadership, params: { userId: 'user-ava' } });
 await call('ownerRemove', { who: leadership, params: { userId: 'user-ava' } });
@@ -675,7 +675,7 @@ if (savedBackups.d1Schedule !== '6h' || savedBackups.driveSchedule !== 'weekly' 
 }
 await call('clubSettingsPut', { who: officer, body: club, expect: 403 });
 await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } });
-// Organization name, teams and organization setup (leadership only). The seeded install is
+// Organization name, teams and organization setup. The seeded install is
 // already set up, so completing it again is a no-op.
 must(club.orgName === 'CSEED', 'the seeded organization is named');
 must((await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } })).json.orgName === 'CSEED', 'a save without orgName keeps it');
@@ -785,8 +785,8 @@ const dmLess = await call('inviteCreate', { who: directorA, body: { name:'DM off
 must(dmLess.json.dm.status === 'not_configured' && dmLess.json.link.includes('/login?invite='), 'no bot token falls back to copy-link');
 await call('inviteCreate', { who: directorA, body: { name:'Priya again',discordId:'100000000000000002',subteamIds:['team-events'] }, expect: 409 });
 // Sign-in email: derived from the school email, or the personal email when an admin ticks the
-// flag. Directors set the inputs; officers never see which one is used; the school email
-// changes but is never emptied.
+// flag. Setting the inputs needs Edit officers; officers without it never see which one is
+// used; the school email changes but is never emptied.
 const withAccess = await call('inviteCreate', { who: directorA, body: { name:'Access officer',discordId:'100000000000000090',subteamIds:['team-events'],method:'link',schoolEmail:'Access.Officer@example.org',personalEmail:'access.home@example.org' } });
 must(withAccess.json.invite.accessEmail === 'access.officer@example.org' && withAccess.json.invite.schoolEmail === 'access.officer@example.org', 'invite school email stored lower-case and used for sign-in', withAccess.json.invite);
 await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{schoolEmail:'access.officer@example.org'}, expect:409 });
@@ -798,14 +798,14 @@ must(marcusPersonal.json.user.accessEmail === 'marcus.home@example.org' && marcu
 await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{personalEmail:null}, expect:400 });
 await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{usePersonalEmail:false} });
 must((await call('officersList', { who: officer })).json.officers.every((o) => o.accessEmail === undefined && o.signInUses === undefined), 'officers never see which email is the sign-in email');
-must((await call('officersList', { who: directorA })).json.officers.some((o) => o.accessEmail === 'marcus.access@example.org' && o.signInUses === 'school'), 'directors see sign-in emails');
+must((await call('officersList', { who: directorA })).json.officers.some((o) => o.accessEmail === 'marcus.access@example.org' && o.signInUses === 'school'), 'people with Edit officers see sign-in emails');
 await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{schoolEmail:null}, expect:400 });
 await call('inviteUpdate', { who: directorA, params: { id: withAccess.json.invite.id }, body: { schoolEmail: 'access.officer2@example.org', usePersonalEmail: true } });
-// Leadership (never directors or officers) gets the list of active people with no sign-in email.
+// Someone with Approve sign-in changes gets the list of active people with no sign-in email.
 const attention = (await call('officersList', { who: syncOwner })).json.signInAttention;
-must(Array.isArray(attention) && attention.every((a) => a.kind === 'missing') && !attention.some((a) => a.userId === 'user-marcus'), 'leadership sees who has no sign-in email', attention);
+must(Array.isArray(attention) && attention.every((a) => a.kind === 'missing') && !attention.some((a) => a.userId === 'user-marcus'), 'an owner sees who has no sign-in email', attention);
 must((await call('officersList', { who: officer })).json.signInAttention === undefined, 'officers without the permission do not get sign-in attention');
-// Leadership's own sign-in email, for organization setup: typed by hand when the server does not verify Cloudflare Access.
+// The owner's own sign-in email, for organization setup: typed by hand when the server does not verify Cloudflare Access.
 await call('orgSetupProgress', { who: directorA, expect: 403 });
 must((await call('orgSetupProgress', { who: syncOwner })).json.step === 'done', 'a seeded install has left organization setup');
 await call('orgSetupProgressPut', { who: syncOwner, body: { step: 'billing' }, expect: 400 });
@@ -855,7 +855,7 @@ must(edited.json.invite.name === 'New officer (fixed)' && edited.json.invite.sub
 await call('inviteRevoke', { who: directorA, params: { id: dmLess.json.invite.id } });
 const officersOfficer = await call('officersList', { who: officer });
 must(officersOfficer.json.officers.every((o) => o.phone === undefined), 'officers never see phone');
-must((await call('officersList', { who: directorA })).json.officers.some((o) => typeof o.phone === 'string'), 'directors see phone');
+must((await call('officersList', { who: directorA })).json.officers.some((o) => typeof o.phone === 'string'), 'people with Edit officers see phone');
 await call('officerDetail', { who: officer, params: { id: 'user-ava' } });
 const activity = await call('officerActivity', { who: officer, params: { id: 'user-priya' } });
 must(activity.json.stats.openDesign >= 1 && activity.json.items.some((i) => i.kind === 'design'), 'person activity lists the design requests an officer requested', activity.json);
@@ -914,7 +914,7 @@ await call('designRequestDelete', { who: officer, params: { id: fromEvent.json.r
 must(Array.isArray(designBoard.json.upcomingEvents), 'the board lists upcoming events');
 await call('eventDesignNeed', { who: officer, params: { id: eventId }, body: { designNeed: 'needed' } });
 const skipped = await call('eventDesignNeed', { who: syncOwner, params: { id: eventId }, body: { designNeed: 'not_needed' } });
-must(skipped.json.event.designNeed === 'not_needed', 'a director marks an event as not needing design', skipped.json.event);
+must(skipped.json.event.designNeed === 'not_needed', 'an owner marks an event as not needing design', skipped.json.event);
 
 // Membership mirror and disconnected Cloudflare. Remote writes are fake-server tested in Go.
 const member = {person_id:'contract-member',first_name:'Ada',last_name:'Member',preferred_name:null,uw_email:'ada@uw.example',cs_email:null,personal_email:null,major:'CS',grad_year:'2028',campus:'Seattle',pronouns:null,demographics:null,join_date:'2026-10-31',agreed_to_membership_agreement:1,has_been_cseed_officer:0};
@@ -1001,7 +1001,7 @@ must(bs.json.activity.filter(a => a.externalId === bsUpdate.externalId).length =
 await call('adminTokenRevoke', {who: directorA, params: {id: bsToken.json.token.id}});
 await call('buildspaceIngest', {who: bsWho, body: bsUpdate, expect: 401});
 
-// The check-in due day is a leadership-only, audited Buildspace + Launchpad setting.
+// The check-in due day is an audited setting that needs Organization settings.
 await call('buildspaceSchedulePut', {who: officer, body: {dueWeekday: 3}, expect: 403});
 await call('buildspaceSchedulePut', {who: syncOwner, body: {dueWeekday: 3, dueTime: '25:00'}, expect: 400});
 const bsSchedule = await call('buildspaceSchedulePut', {who: syncOwner, body: {dueWeekday: 3, dueTime: '18:00'}});

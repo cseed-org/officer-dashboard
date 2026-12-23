@@ -21,7 +21,7 @@ test("an officer can't see Admin", async ({ page }, info) => {
   await expect(settingsPanel(page, 'profile').locator('[data-settings-missing="accounts"]')).toBeVisible();
   for (const id of ['accounts', 'sign-in-list', 'service-tokens', 'audit-log']) await expect(settingsDialog(page).locator(`.st-list [data-panel="${id}"]`)).toHaveCount(0);
 
-  // Director-only finance views are absent too.
+  // The finance views that need Approve purchases are absent too.
   await page.goto('/finance');
   await settle(page);
   await expect(page.getByRole('tab', { name: 'fiscal periods' })).toHaveCount(0);

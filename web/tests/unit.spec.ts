@@ -330,7 +330,7 @@ test('V0.10: Design lanes map the five stages and only offer moves the viewer ma
   // To do prefers Accepted; a card never "moves" into its own lane.
   expect(laneTarget(item('in-progress'), 'todo', director)).toBe('accepted');
   expect(laneTarget(item('new'), 'todo', director)).toBeNull();
-  // Only leadership drops into Done (as an override); everyone else waits for the requester.
+  // Only an owner drops into Done (as an override); everyone else waits for the requester.
   expect(laneTarget(item('in-review'), 'done', director)).toBeNull();
   expect(laneTarget(item('in-review'), 'done', leadership)).toBe('delivered');
   // The design team reopens delivered work into any earlier lane (the Done toast's Undo uses the exact stage).

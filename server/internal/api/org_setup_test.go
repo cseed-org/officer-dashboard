@@ -56,7 +56,7 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 		t.Fatalf("a refused invite or account left rows behind: %v", n)
 	}
 
-	// Only leadership finishes setup or changes teams.
+	// Without permissions nobody finishes setup or changes teams.
 	director := e.addUser("u-director", "100000000000000002", "director")
 	officer := e.addUser("u-officer", "100000000000000003", auth.RoleOfficer)
 	for name, who := range map[string]actor{"director": director, "officer": officer} {
@@ -76,7 +76,7 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 		t.Fatalf("missing = %v", got)
 	}
 	// The bootstrap owner has no sign-in email, and this server does not verify Cloudflare
-	// Access, so the owner types their own. Only leadership reaches the field.
+	// Access, so the owner types their own. Reading the field needs Manage connections.
 	for name, who := range map[string]actor{"director": director, "officer": officer} {
 		expectStatus(t, name+" reads the sign-in email field", e.get("/api/org-setup/sign-in-email", who), 403)
 		expectStatus(t, name+" sets the sign-in email field", e.do("PUT", "/api/org-setup/sign-in-email", map[string]any{"schoolEmail": "x@example.org"}, who), 403)
@@ -180,7 +180,7 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 	}
 
 	// The owner can now finish their own onboarding: there are teams to pick, and they take
-	// two, one of which handles design requests. Nobody without leadership adds themselves
+	// two, one of which handles design requests. Nobody but an owner adds themselves
 	// to such a team.
 	base := map[string]any{"phone": "2065550100", "birthday": "01-15"}
 	with := func(extra map[string]any) map[string]any {
@@ -204,7 +204,7 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 	if picked := e.mustOK(e.do("PUT", "/api/me/profile", with(map[string]any{"subteamIds": []string{ops}}), officer)); picked.str("profile", "subteams", 0, "name") != "Ops" || picked.at("subteamLocked") != true {
 		t.Fatalf("officer's pick: %s", picked.Raw)
 	}
-	// Once they have teams, only a director changes them.
+	// Once they have teams, someone who isn't an owner can't change them in their profile.
 	expectStatus(t, "officer adds a design team later", e.do("PUT", "/api/me/profile", with(map[string]any{"subteamIds": []string{ops, design}}), officer), 403)
 	if before := e.mustOK(e.get("/api/me/profile", owner)); before.at("subteamLocked") != false || len(before.list("subteams")) != 2 {
 		t.Fatalf("the owner chooses their own teams: %s", before.Raw)
@@ -322,7 +322,7 @@ func TestSeededInstallNeedsNoOrgSetup(t *testing.T) {
 	}
 }
 
-// After sign-in, leadership of a new install lands on organization setup; nobody else does.
+// After sign-in, the owner of a new install lands on organization setup; nobody else does.
 func TestSignInLandsLeadershipOnOrgSetup(t *testing.T) {
 	e, ownerID := newBareEnv(t)
 	ctx := context.Background()

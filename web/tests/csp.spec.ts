@@ -59,7 +59,7 @@ for (const as of ['officer', 'coordinator', 'owner'] as const) {
 }
 
 // L-17: the hello intro (fonts, data: fruit sprites, the inline early-input script, the logo images)
-// runs under the page policy too. Directors are sent past /onboarding, so this uses a fresh invitee.
+// runs under the page policy too. The seeded officers are sent past /onboarding, so this uses a fresh invitee.
 test('an invitee on /onboarding plays the hello intro to the end without violations', async ({ page }) => {
   const violations = await watchCSP(page);
   const errors = watchErrors(page);

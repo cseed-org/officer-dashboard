@@ -26,7 +26,7 @@ func startedSync(t *testing.T) *syncEnv {
 	return s
 }
 
-// The owner take-over through the API: directors see the list, only an owner (in the browser)
+// The owner take-over through the API: Approve sign-in changes shows the list, only an owner (in the browser)
 // previews, takes over or releases; the take-over is audited with the owner and alerted with no
 // email; the status shows it as taken over.
 func TestAccessSyncTakeOverThroughTheAPI(t *testing.T) {
@@ -43,7 +43,7 @@ func TestAccessSyncTakeOverThroughTheAPI(t *testing.T) {
 	fp := st.str("takeOver", "fingerprint")
 	body := map[string]any{"emails": []string{"stranger@example.org"}, "fingerprint": fp}
 
-	// Owners only: a director, a leadership account that isn't an owner, an officer and a service
+	// Owners only: people with Approve sign-in changes, an officer without it and a service
 	// token are refused, and nothing is recorded.
 	for _, path := range []string{"take-over/preview", "take-over", "release"} {
 		b := map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": "p", "confirm": "take over 1", "accessEmail": "stranger@example.org"}

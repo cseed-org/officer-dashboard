@@ -247,7 +247,7 @@ func TestDeactivatePermissionAndReactivationEmail(t *testing.T) {
 	expectStatus(t, "director deactivates leadership", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"active": false}, e.director()), 403)
 	e.mustOK(e.do("PATCH", "/api/admin/users/"+second, map[string]any{"active": false}, e.as("user-leadership")))
 	expectStatus(t, "can reactivate other permission holders", e.do("PATCH", "/api/admin/users/"+second, map[string]any{"active": true}, e.director()), 200)
-	// A name-only edit of a director is still fine for directors.
+	// Changing your own title is still fine with Edit officers.
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", map[string]any{"title": "ED"}, e.director()))
 }
 
@@ -282,7 +282,7 @@ func TestOfficerActivityStatsAndVisibility(t *testing.T) {
 		t.Fatalf("draft leaked: %s", marcus.Raw)
 	}
 	expectStatus(t, "unknown officer", e.get("/api/officers/nope/activity", e.officer()), 404)
-	// Ex-officers are director-only, like their profile.
+	// Ex-officers need Edit officers, like their profile.
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": false}, e.director()))
 	expectStatus(t, "officer reads ex-officer", e.get("/api/officers/user-marcus/activity", e.officer()), 404)
 	e.mustOK(e.get("/api/officers/user-marcus/activity", e.director()))

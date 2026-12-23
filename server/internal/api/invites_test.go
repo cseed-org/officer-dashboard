@@ -7,7 +7,7 @@ import (
 
 // The invite editor checks the design team rule against the actor and the invite's account. Over
 // HTTP the onboarding gate already stops a person editing their own unfinished invite, so
-// this builds the state the gate does not cover: a director whose latest invite finished
+// this builds the state the gate does not cover: someone with Invite and add officers whose latest invite finished
 // setup and who still has an older, unfinished accepted invite on their account.
 func TestInviteEditorRefusesADesignTeamForTheEditorThemself(t *testing.T) {
 	e := newEnv(t)
@@ -26,7 +26,7 @@ func TestInviteEditorRefusesADesignTeamForTheEditorThemself(t *testing.T) {
 }
 
 // A PATCH without teams and a re-invite without teams keep the invite's current teams, so a
-// page loaded before another director's change cannot put a removed team back.
+// page loaded before another person's change cannot put a removed team back.
 func TestInviteEditsWithoutTeamsKeepTheCurrentTeams(t *testing.T) {
 	e := newEnv(t)
 	d := e.director()

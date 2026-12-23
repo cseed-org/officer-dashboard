@@ -97,7 +97,7 @@ func connectDrive(t *testing.T, e *testEnv) actor {
 
 func TestDriveConnectIsOwnerOnlyAndChecksStatePKCEAndScope(t *testing.T) {
 	e, fake, _ := driveEnv(t)
-	for _, who := range []string{"user-priya", "user-director"} { // an officer, and a director who is not an owner
+	for _, who := range []string{"user-priya", "user-director"} { // neither has Manage connections
 		a := e.as(who)
 		expectStatus(t, who+" connect", e.get("/api/settings/drive/connect", a), 403)
 		expectStatus(t, who+" status", e.get("/api/settings/drive/status", a), 403)
