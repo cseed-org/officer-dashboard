@@ -1,16 +1,14 @@
 # Google setup: calendars, Drive and backups
 
-Use this after [Fresh install](fresh-install.md) or an [upgrade](upgrade-existing.md).
-This is the central setup guide for all Google connections. You need access to the
-club's Google Cloud project and **Manage connections** in the dashboard (owners have it).
-Cloud Console changes and real Google consent must be completed by an operator.
+The setup guide for both Google connections, after [Fresh install](fresh-install.md). A person has to do
+these steps: you need access to the club's Google Cloud project, and **Manage connections** in the
+dashboard (owners have it).
 
 ## Integrations at a glance
 
-All three flows use the **same** `GOOGLE_OAUTH_CLIENT_ID` and secret, with separate
-account connections and tokens. Connecting the org calendar does not connect Drive.
-Redirect paths below are appended to the server's `APP_URL`, with trailing slashes removed.
-The Drive and org-calendar Settings panels show the exact URI used by the server, with a copy button.
+Both flows use the **same** `GOOGLE_OAUTH_CLIENT_ID` and secret, with separate account connections and
+tokens. Connecting the org calendar does not connect Drive. **Settings** → **Google accounts** →
+**Setup details** shows the exact redirect URIs, with a copy button.
 
 | Integration | Redirect URI | Requested scopes | Account that connects | Purpose |
 | --- | --- | --- | --- | --- |
@@ -34,8 +32,7 @@ The org connection needs full `calendar` access to create its calendars and invi
    Choose **External** for normal Gmail or accounts across organizations; **Internal** is
    only suitable when the project and all connecting users belong to one Workspace organization.
 4. Under **Data access**, add the union of the scopes in the table: `openid`, email,
-   `calendar` and `drive`. Save. Each connection requests only its own scopes. (Before 0.21 the
-   personal calendar sync also needed `calendar.events`; remove it after upgrading.)
+   `calendar` and `drive`. Save. Each connection requests only its own scopes.
 5. Under **Clients**, create or open a **Web application** OAuth client. Under
    **Authorized redirect URIs**, register **both**, exactly, without a slash at the end.
    For the production CSEED deployment these are:
@@ -44,9 +41,6 @@ The org connection needs full `calendar` access to create its calendars and invi
    https://officers.cseed.co/auth/org-google/callback
    https://officers.cseed.co/auth/drive-google/callback
    ```
-
-   Before 0.21 a third URI, `/auth/google/callback`, served the personal calendar sync. It is
-   gone: remove it once the upgrade is running.
 
    Other installations must replace `https://officers.cseed.co` with their server's `APP_URL`.
    These belong in redirect URIs, not JavaScript origins. Save the client. The ID must be
@@ -89,9 +83,9 @@ TOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key
 Store the client secret at `server/deploy/secrets/app/google-oauth-client-secret`, readable by
 uid 10001 with mode 0400; see [secret files](fresh-install.md#5-prepare-the-deployment-files).
 Remove a direct `GOOGLE_OAUTH_CLIENT_SECRET` line when using its `_FILE` variant: both together
-fail startup. Keep the generated token sealing key with the recovery kit. On legacy installs
-without it, the client secret also seals tokens; see [token sealing key](../configuration.md#token-sealing-key)
-before replacing credentials. Changing client ID requires reconnecting grants issued by the old client.
+fail startup. Keep the generated [token sealing key](../configuration.md#token-sealing-key) with the
+recovery kit; without it, replacing the client secret disconnects every Google account. After a change of
+client ID, connect every account again.
 
 Alternatively, save the OAuth client in **Settings → Connections**.
 [Keys saved in the dashboard](../configuration.md#keys-saved-in-the-dashboard) override host env values.
@@ -105,7 +99,7 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 ```
 
 Check that the server is listening and no longer warns that the Google OAuth client is not configured.
-The same client settings enable every OAuth flow; each account still needs its own consent.
+Each account still needs its own consent.
 
 ## 3. Org calendar
 
@@ -114,18 +108,19 @@ Copy the club calendar's redirect address from **Setup details** there into Cons
 calendar access. Use a private browser window if multiple Google accounts make selection confusing.
 The shared client and sealing-key variables above are the only Google env settings needed here.
 
-Before connecting, give every officer a Google account email in **Settings → Accounts**:
-calendar sharing uses that address. After consent, the panel should say **Connected as** the org Gmail.
+Before connecting, check that every officer has an account email in **Settings → Accounts**: invitations
+go there, or to the address an officer sets in **Settings → Calendar**. After consent, the panel should
+say **Connected as** the org Gmail.
 
-Verify the first sync creates **Internal Meetings**, **External Meetings**, **Weekly Programs** and
-**Events** in that account. Check that calendar sharing grants active officers read access;
-new officers and roster edits reach sharing in about a minute. Existing Events copy over too.
+The first sync creates **Internal Meetings**, **External Meetings**, **Weekly Programs** and **Events**
+in that account. The dashboard does not share these calendars with officers: it removes an officer's
+reader access if somebody adds it, because everybody gets invitations instead.
 
-Try an Internal meeting tomorrow with one officer and **send invites** enabled: it should
-appear on Google and the officer should receive an invitation. Change its title in Google;
-it should return to the dashboard within about five minutes. Events and Weekly Programs
-follow dashboard edits; Google edits to those locked calendars are overwritten on pull.
-Event/program pushes do not send email. The org calendar uses Google's invitations, without SMTP.
+**Check it:** create an Internal meeting for tomorrow with one officer and **send invites** on. It should
+appear in the org account's Google Calendar, and the officer should receive an invitation. Change its
+title in Google; the dashboard should show it within about five minutes. Edits made in Google to Events
+and Weekly Programs are overwritten: change those in the dashboard. Google sends the invitations, so no
+SMTP is needed.
 
 ### Live updates
 
@@ -155,20 +150,22 @@ so it isn't asked while Drive uses the same account. Settings says when the acce
 once Drive no longer uses the account, check
 [myaccount.google.com/connections](https://myaccount.google.com/connections). Reconnecting the same account
 reuses its four calendars; a different account gets new calendars, and the dashboard's access to the old
-account is removed by the same rules. See [Organization calendar](../org-calendar.md)
-for sync semantics and [MCP agents](../mcp.md#connecting) for officer-agent access.
-Agents use `orgcal_list`, `orgcal_create`, `orgcal_update`, `orgcal_delete` and `programs_list`,
-acting as their officer. Guest email requires `sendInvites: true`. Service tokens can use
-`calendar:read` or `calendar:write`, but external scripts cannot pass the default browser
-Access policy at `/api/orgcal/`. Do not add that browser API path to the bot-only
-[Access application](cloudflare.md#5-create-a-service-token-for-bots); owner approval is needed
-before changing that deployment policy.
+account is removed by the same rules. How it syncs, and how agents and service tokens use it, is in
+[Organization calendar](../org-calendar.md), with
+[the agent tools that can email guests](../org-calendar.md#who-gets-an-email). A service token's calendar scope does not get an outside script
+past Cloudflare Access at `/api/orgcal/`, and that path must not go into the bots' Access application
+([Cloudflare step 5](cloudflare.md#5-create-a-service-token-for-bots)).
 
 ## 4. Drive and Shared Drive backups
 
-Have the Shared Drive administrator create a dashboard root folder and grant the connecting
-account **Content manager** access. Officers open attachments through the dashboard and need
-no direct Drive access. The account may differ from the org calendar Gmail.
+Have the Shared Drive's administrator:
+
+- turn off sharing outside the organization;
+- create a root folder for the dashboard;
+- give the connecting account **Content manager** access. Choose an account that outlives one officer's
+  term. It may differ from the org calendar Gmail.
+
+Officers open files through the dashboard and need no Drive access.
 
 Use the shared OAuth variables in section 2. Optional Drive settings in `dashboard.env`:
 
@@ -180,8 +177,11 @@ Use the shared OAuth variables in section 2. Optional Drive settings in `dashboa
 #GOOGLE_SERVICE_ACCOUNT_JSON_FILE=/run/secrets/app/google-service-account-json
 ```
 
-A service account needs access to the Shared Drive and `DRIVE_ROOT_FOLDER_ID`; it does not use
-an OAuth callback. `RECEIPTS_DIR` is a local file fallback, not a Drive backup destination.
+**A service account instead of a connected account:** add it to the Shared Drive as a Content manager,
+and to nothing else. Save its key as `secrets/app/google-service-account-json`, and set
+`GOOGLE_SERVICE_ACCOUNT_JSON_FILE` and `DRIVE_ROOT_FOLDER_ID`. A connected account wins over it. It uses
+no OAuth callback, so skip steps 1 to 4. `RECEIPTS_DIR` is a local file fallback, not a Drive backup
+destination.
 
 1. Open **Settings → Google accounts → Google Drive** (`/settings#drive`).
 2. Open **Setup details**, copy the Google Drive redirect address, add it to the configured OAuth client in Console, and save.
@@ -192,51 +192,26 @@ an OAuth callback. `RECEIPTS_DIR` is a local file fallback, not a Drive backup d
 5. Confirm the panel shows the intended account and root, a reachable Shared Drive with write
    access, and measured storage usage. Upload and reopen a test receipt or design attachment.
 
+Owners hear on Discord when the drive is 70 % full, when it is full, and when the account's access was
+revoked, if [notifications](../configuration.md#discord-messages) are set up.
+
 ### Verify backups after connecting
 
-The app's hourly Drive uploader calls `Server.Drive`, which selects this same stored Drive grant
-(or the service-account fallback). Access tokens refresh automatically from the sealed refresh
-token. The backup container stages encrypted snapshots in `drive-outbox`; it does not receive
-the Google OAuth secret. The uploader puts copies under the chosen root's `Backups/weekly` or
-`Backups/monthly`, retaining the newest 12 copies per folder. See [Drive backup details](../deployment.md#a-second-copy-in-google-drive).
+The backup service queues an encrypted copy, and the dashboard uploads it through this connection within
+the hour ([how the Drive copy works](backups.md#the-google-drive-copy)). Connecting Drive makes no backup
+by itself:
 
-Each pass tries the upload before sending `drive-backup-stuck`. That alert applies only
-to snapshots older than 36 hours that remain queued because Drive is disconnected or
-the upload failed. Successful uploads do not trigger it, including when retention
-fails and leaves the pair queued for retry; the retention alert covers that failure.
-A snapshot damaged in the outbox is alerted and set aside instead of reported as stuck.
+- The backup service must be set up and healthy (`<install-dir>/scripts/setup verify`).
+- **Settings → Backups** must have **Google Drive copies** on weekly or monthly.
+- **Only the first scheduled backup of the period makes a Drive copy**; one run by hand goes to D1 only.
+  So wait for the next scheduled backup, and up to an hour for the upload.
 
-Connecting fixes the missing Drive destination, but does not generate a backup by itself:
+Then look for the current month's or week's file in `Backups/monthly` or `Backups/weekly` under the root
+folder. If it is not there, read the dashboard's log and Discord for Drive alerts. If access expired or
+was revoked, reconnect Drive; reconnecting the calendar does not repair it.
 
-- Configure the backup container's `BACKUP_AGE_RECIPIENT` and sink credentials in `backup.env`,
-  with its shared data volume and healthy snapshot production.
-- In **Settings → Backups**, select weekly or monthly **Google Drive copies**;
-  `off` stages no new copies. Saved Settings win over first-run `BACKUP_DRIVE_SCHEDULE`.
-- Ensure the root remains writable, storage/quota is available, and the Google Drive API is enabled.
-  Keep the sealing key, OAuth client and refresh grant valid. If access expires or is revoked,
-  reconnect Drive; calendar reconnection alone cannot repair it.
-
-From `server/deploy`, run a backup:
-
-```sh
-docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml run --rm --no-deps backup backup
-```
-
-Check backup logs for success, then allow the next hourly upload pass and inspect the appropriate
-`Backups` folder for the current weekly/monthly encrypted copy. Also check dashboard logs for
-Drive upload failures. An existing copy for the period may already satisfy the schedule.
-The D1 backup and Drive copy are separate destinations: verify both. For a recovery check,
-use the [restore procedure](upgrade-existing.md); ciphertext still needs the offline age identity.
-
-## 5. Personal calendar (retired)
-
-Until 0.21 each officer could connect their own Google Calendar under **Settings → Calendar**,
-and the dashboard copied club Events into it. That sync is gone: officers now get invitations
-from the org account (section 3) at their account email, or at the address they set in
-**Settings → Calendar**. On the first start of 0.21 the server revokes and deletes every stored
-personal grant; nobody needs to do anything. After upgrading, remove the
-`/auth/google/callback` redirect URI and the `calendar.events` scope from the Cloud Console
-(step 1). See [Retired personal sync](../org-calendar.md#retired-personal-sync).
+The D1 backup and the Drive copy are separate: verify both, and
+[restore from Drive](backups.md#restore-from-drive) once as a drill.
 
 ## Troubleshooting
 
@@ -250,7 +225,7 @@ personal grant; nobody needs to do anything. After upgrading, remove the
 | Sign-in cancelled or failed | Retry in one browser, as the same dashboard user, within ten minutes; ensure cookies work and the OAuth client was not replaced during consent. |
 | No Connect button | Set both shared OAuth credentials, verify managed values and restart after host env changes. The URI remains visible even before configuration. |
 | Connected but Drive uploads/backups fail | Check root ID, Shared Drive membership and write access, Drive API, quota, sealing key and refresh errors. Then check backup snapshot production, encryption and saved schedule; connecting Drive alone does not create snapshots. |
-| Calendar sharing/sync fails | Check the officer's Google account email, Calendar API, org grant and app logs; see [Organization calendar](../org-calendar.md). |
+| Calendar sync fails, or an officer gets no invitations | Check the officer's account email or **Settings → Calendar** address, that the item sends invites, the Calendar API, the org account's connection and the app logs; see [Organization calendar](../org-calendar.md). |
 | Org panel: live updates failing | Check the two Access bypass paths with `mcp-check` ([Cloudflare step 10](cloudflare.md#10-check-it-from-outside)). For "Unauthorized WebHook callback channel" see [Live updates](#live-updates). Changes made in Google still arrive within five minutes. |
 
 For deployment-wide problems use [Troubleshooting](troubleshooting.md).

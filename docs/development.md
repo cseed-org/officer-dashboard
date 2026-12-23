@@ -224,4 +224,4 @@ https://test.example.org/auth/dev?as=officer&key=<KEY>&next=/events
 
 Anyone with the key can sign in as any active non-owner account, whatever its permissions.
 Keyed deployments refuse owner login. Never use a dev build with production data.
-See [Configuration](configuration.md) for developer settings.
+See [Configuration](configuration.md#development-and-test-deployments) for developer settings.

@@ -29,7 +29,7 @@ Report vulnerabilities in the dashboard and its supported deployment paths, incl
 - MCP agent access: OAuth registration, consent, tokens and refresh rotation, `/mcp` tool authorization ([docs/mcp.md](docs/mcp.md)).
 - Launchpad builder/mentor portal: invite binding, portal sessions and data scoping.
 - Service tokens and the ingest/agent APIs.
-- Cloudflare Access bypass configuration for agent and service callers, as documented in [deployment](docs/deployment.md#cloudflare-tunnel--access).
+- Cloudflare Access bypass configuration for agent and service callers, as documented in [deployment](docs/deploy/cloudflare.md).
 - Cloudflare D1 member write-back, credentials and data boundaries.
 - Invites, invite acceptance and onboarding.
 - CSV import validation and handling of untrusted data.

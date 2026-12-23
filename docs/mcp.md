@@ -107,9 +107,9 @@ already empty, or a large message is refused before it is read, there is one err
 Set `APP_URL` to the public origin: the discovery documents and the 401 challenge are built from it. Agent paths are never
 cached.
 
-Behind Cloudflare, `/mcp`, `/oauth/register`, `/oauth/token` and the `/.well-known/oauth-*` documents bypass Access, with no
-challenge and no cache. `/oauth/authorize` stays behind Access. [Cloudflare setup](deploy/cloudflare.md) has the steps; the
-same rules hold for any other proxy. Check from outside with:
+Behind Cloudflare, the agent paths bypass Access, with no challenge and no cache, and `/oauth/authorize` stays behind Access.
+[Cloudflare setup, step 4](deploy/cloudflare.md#4-let-ai-agents-through-on-their-own-paths) lists them; the same rules hold
+for any other proxy. Check from outside with ([in Docker](deploy/cloudflare.md#10-check-it-from-outside)):
 
 ```sh
 dashboard mcp-check https://<dashboard>   # -register also checks client registration

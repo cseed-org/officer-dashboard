@@ -1,10 +1,7 @@
 # Other setups
 
-
-
-The [fresh-install guide](fresh-install.md) covers the recommended setup: the published image in Docker, behind
-a Cloudflare Tunnel. This page covers the alternatives, briefly. Each one assumes you know the
-main guide.
+The alternatives to the recommended [fresh install](fresh-install.md) (the published image in Docker,
+behind a Cloudflare Tunnel). Each one assumes you know that guide.
 
 - [Pi under systemd, without Docker](#pi-under-systemd-without-docker)
 - [Build the image yourself](#build-the-image-yourself)
@@ -28,7 +25,8 @@ unless you configure an off-site copy.
 
 Replace `<install-dir>` with your absolute binary installation directory. Render
 the unit templates with that path using the `sed` commands below.
-For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or `"`; spaces are supported.
+For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or `"`; spaces are supported. It must not be under
+`/home` or `/root`, which the units cannot read (`ProtectHome=true`): use, for example, `/opt/officer-dashboard`.
 
 1. **Tools:** `sudo apt install git build-essential sqlite3`, Go matching
    [server/go.mod](../../server/go.mod) from
@@ -48,8 +46,8 @@ For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or
 5. **Install** (this follows the header of `deploy/dashboard.service`):
    ```sh
    sudo useradd --system --home /var/lib/officer-dashboard --shell /usr/sbin/nologin dashboard
-   sudo install -d -m 0755 <install-dir>
-   sudo install -m 0755 bin/dashboard <install-dir>/dashboard
+   sudo install -d -m 0755 "<install-dir>"
+   sudo install -m 0755 bin/dashboard "<install-dir>/dashboard"
    sudo install -d -m 0750 -o root -g dashboard /etc/officer-dashboard
    sudo install -m 0640 -g dashboard deploy/dashboard.env.example /etc/officer-dashboard/env
    sudoedit /etc/officer-dashboard/env
@@ -60,11 +58,18 @@ For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or
    sudo install -m 0640 -o root -g dashboard /dev/null /etc/officer-dashboard/secrets/discord-client-secret
    sudoedit /etc/officer-dashboard/secrets/discord-client-secret
    ```
+   Create the [token sealing key](../configuration.md#token-sealing-key) once, and keep a copy offline with
+   your backup key. Never run this again on an install that has one:
+   ```sh
+   sudo sh -c 'set -eu; f=/etc/officer-dashboard/secrets/token-sealing-key; test ! -e "$f"
+     umask 077; openssl rand -hex 32 > "$f"; chown root:dashboard "$f"; chmod 0640 "$f"'
+   ```
    In `/etc/officer-dashboard/env`, set `APP_URL=https://<your-hostname>`,
    `DISCORD_CLIENT_ID`, `BOOTSTRAP_OWNER_DISCORD_ID` and optionally `BOOTSTRAP_OWNER_NAME`.
-   Replace the active container secret path with
-   `DISCORD_CLIENT_SECRET_FILE=/etc/officer-dashboard/secrets/discord-client-secret`;
-   do not also set `DISCORD_CLIENT_SECRET`. For each optional `_FILE` setting you enable,
+   Replace the two active container paths, or the service does not start:
+   `DISCORD_CLIENT_SECRET_FILE=/etc/officer-dashboard/secrets/discord-client-secret` and
+   `TOKEN_SEALING_KEY_FILE=/etc/officer-dashboard/secrets/token-sealing-key`.
+   Do not also set `DISCORD_CLIENT_SECRET`. For each optional `_FILE` setting you enable,
    create a host secret file with the same ownership/mode and use its host path.
    `TRUSTED_PROXIES` can stay unset: `cloudflared` on the Pi connects from the Pi
    itself, which is trusted by default.
@@ -78,12 +83,14 @@ For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or
    using [Fresh install](fresh-install.md#7-sign-in-and-connect-services). The checks differ:
    `curl -s http://127.0.0.1:8090/api/health` should print `{"db":true,"ok":true}`, and the
    migration count is
-   `sudo -u dashboard env DB_PATH=/var/lib/officer-dashboard/dashboard.db <install-dir>/dashboard migrate`.
+   `sudo -u dashboard env DB_PATH=/var/lib/officer-dashboard/dashboard.db "<install-dir>/dashboard" migrate`.
    The outside check: `./bin/dashboard mcp-check https://<your-hostname>`, with the same two
    variables as [Cloudflare step 10](cloudflare.md#10-check-it-from-outside).
-7. **Nightly encrypted backup:** install the age CLI, then set the public `BACKUP_AGE_RECIPIENT` and an absolute `BACKUP_DIR` in the service env file. Keep its private identity off-host.
+7. **Nightly encrypted backup:** install the age CLI, then set the public `BACKUP_AGE_RECIPIENT` in the
+   service env file. Keep its private identity off-host. Leave `BACKUP_DIR` unset: the unit sets
+   `/var/lib/officer-dashboard/backups`. Another folder also needs a `ReadWritePaths=` line in the unit.
    ```sh
-   sudo install -m 0755 scripts/backup <install-dir>/backup
+   sudo install -m 0755 scripts/backup "<install-dir>/backup"
    sed 's|@INSTALL_DIR@|<install-dir>|g' deploy/dashboard-backup.service | sudo tee /etc/systemd/system/dashboard-backup.service > /dev/null
    sudo install -m 0644 deploy/dashboard-backup.timer /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now dashboard-backup.timer
@@ -94,22 +101,68 @@ For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or
    `.db.gz.age` files. `BACKUP_REMOTE`, when set, is an executable hook receiving only
    the ciphertext filename as its single argument. Keep remote-copy configuration
    under `/var/lib/officer-dashboard` because the service has `ProtectHome=true`.
+   **Plaintext backups from an older script stay on the disk:** this one neither sends nor deletes them. Move
+   them off the host by hand.
 
 Receipts: Google Drive, or `RECEIPTS_DIR=/var/lib/officer-dashboard/receipts`, which you must back
 up yourself (it is not in the database).
 
-**Restore a nightly backup:** on a recovery workstation, decrypt with the off-box age
-identity, gunzip and require SQLite integrity `ok`. Then stop the service and install
-that verified database, with owner `dashboard` and mode 0600. Remove its stale WAL/SHM
-while stopped and restart. Never copy the age private identity onto the service host.
+### Restore a backup under systemd
+
+1. **On the host, find the backup** with `sudo ls -lt /var/lib/officer-dashboard/backups`, or take it from where
+   `BACKUP_REMOTE` sends it. [Copy](backups.md#copy-a-file-to-or-from-the-host) it to the recovery workstation.
+2. **On the workstation,** at the root of a checkout, decrypt it and check it. Never copy the age private
+   identity onto the service host:
+
+   ```sh
+   try=restore-1
+   mkdir "${try:?}" && scripts/restore-from-d1 --input <file> --identity <identity file> --output "${try:?}/restored.db"
+   ```
+
+3. **[Copy](backups.md#copy-a-file-to-or-from-the-host) `restored.db` to the host** as `/root/restored.db`.
+4. **Put it in place.** The block checks the copy before it stops anything, keeps the old database files, and
+   leaves the dashboard and the nightly timer stopped. **Write down whether the timer was `active`,** from the
+   first run. If it stops part way, run it again:
+
+   ```sh
+   (
+   set -eu
+   new=/root/restored.db
+   data=/var/lib/officer-dashboard
+   sudo test -s "$new"
+   test "$(sudo sqlite3 "$new" 'PRAGMA integrity_check;')" = ok
+   sudo sqlite3 "$new" 'SELECT 1 FROM schema_migrations LIMIT 1;' >/dev/null
+   timer=$(systemctl is-active dashboard-backup.timer || true)
+   echo "dashboard-backup.timer was: $timer"
+   if test "$timer" = active; then sudo systemctl stop dashboard-backup.timer; fi
+   sudo systemctl stop dashboard dashboard-backup.service
+   old=$data/replaced-$(date -u +%Y%m%dT%H%M%SZ)
+   sudo install -d -m 0700 "$old"
+   for f in dashboard.db dashboard.db-wal dashboard.db-shm dashboard.db-journal; do
+     if sudo test -e "$data/$f"; then sudo mv "$data/$f" "$old/"; fi
+   done
+   sudo install -m 0600 -o dashboard -g dashboard "$new" "$data/dashboard.db"
+   sudo cmp "$new" "$data/dashboard.db"
+   sudo rm "$new"
+   echo "The database is in place. The old files are in $old"
+   )
+   ```
+
+5. **Start** (in a [rollback](#rollback-under-systemd), put the old program back first). Start the timer only if
+   it was `active`:
+
+   ```sh
+   sudo systemctl start dashboard
+   sudo journalctl -u dashboard -n 50 --no-pager
+   sudo systemctl start dashboard-backup.timer
+   ```
+
+6. **Check** the newest records, then [clean up](backups.md#clean-up-after-a-restore).
 
 ### Upgrade under systemd
 
 Use this order: build while the old one serves, test on a copy, stop,
 back up, install, start.
-
-**Upgrading from 1.2.2 or older?** First rename two settings if you use their old names, or the new
-version does not start: see [the step](upgrade-existing.md#upgrading-from-122-or-older-renamed-settings).
 
 In `server/`:
 
@@ -127,41 +180,55 @@ In `server/`:
    Keep the encrypted rollback point and its off-box identity available.
 3. **Stop, back up, keep the old files, install, start:**
    ```sh
-   sudo systemctl stop dashboard
+   (
+   set -eu
+   newest() { sudo sh -c 'ls -1t /var/lib/officer-dashboard/backups/dashboard-*.db.gz.age 2>/dev/null | head -1'; }
+   sudo systemctl stop dashboard dashboard-backup.service
+   before=$(newest)
    sudo systemctl start dashboard-backup.service
-   f=$(sudo sh -c 'ls -1t /var/lib/officer-dashboard/backups/dashboard-*.db.gz.age | head -1') && echo "$f"
-   sudo mkdir -p <install-dir>/pre-upgrade
-   sudo cp -p <install-dir>/dashboard <install-dir>/backup /etc/systemd/system/dashboard.service \
-     /etc/systemd/system/dashboard-backup.service /etc/systemd/system/dashboard-backup.timer <install-dir>/pre-upgrade/
-   sudo install -m 0755 bin/dashboard <install-dir>/dashboard
-   sudo install -m 0755 scripts/backup <install-dir>/backup
+   f=$(newest)
+   if test -z "$f" || test "$f" = "$before"; then echo "No new backup was made: nothing was installed" >&2; exit 1; fi
+   dir="<install-dir>"
+   sudo mkdir -p "$dir/pre-upgrade"
+   sudo cp -p "$dir/dashboard" "$dir/backup" /etc/systemd/system/dashboard.service \
+     /etc/systemd/system/dashboard-backup.service /etc/systemd/system/dashboard-backup.timer "$dir/pre-upgrade/"
+   echo "Rollback point: $f"
+   sudo install -m 0755 bin/dashboard "$dir/dashboard"
+   sudo install -m 0755 scripts/backup "$dir/backup"
    for unit in dashboard.service dashboard-backup.service; do
      sed 's|@INSTALL_DIR@|<install-dir>|g' "deploy/$unit" | sudo tee "/etc/systemd/system/$unit" > /dev/null
    done
    sudo install -m 0644 deploy/dashboard-backup.timer /etc/systemd/system/
-   sudo systemctl daemon-reload && sudo systemctl start dashboard
+   sudo systemctl daemon-reload
+   sudo systemctl start dashboard
+   )
    sudo journalctl -u dashboard -n 50 --no-pager
    ```
-   You should see `msg=listening` and no `fatal`. `$f` is your rollback point: copy it off the Pi
-   (`scp`). If you had edited the installed unit files, `diff` them against `deploy/` before the
-   `install` lines.
+   You should see `Rollback point: …`, then `msg=listening` and no `fatal`. Write the rollback point down and
+   [copy that file off the Pi](backups.md#copy-a-file-to-or-from-the-host). If the block stops before it prints that line, nothing was installed:
+   `sudo systemctl start dashboard` brings the old version back. If it stops after it, do not run the block
+   again; use the rollback below. If you had edited the installed unit files, `diff` them against `deploy/`
+   before you run the block.
 
 ### Rollback under systemd
 
-Every change since the backup `$f` is lost. (In a new shell, find it with
-`sudo ls -lt /var/lib/officer-dashboard/backups`.)
+Every change since the rollback point is lost.
 
-```sh
-sudo systemctl stop dashboard
-# Decrypt/verify $f on the recovery workstation first, then transfer the verified DB.
-sudo install -m 0600 -o dashboard -g dashboard /path/to/offbox-verified.db /var/lib/officer-dashboard/dashboard.db
-sudo rm -f /var/lib/officer-dashboard/dashboard.db-wal /var/lib/officer-dashboard/dashboard.db-shm
-sudo chown dashboard:dashboard /var/lib/officer-dashboard/dashboard.db
-p=<install-dir>/pre-upgrade
-sudo install -m 0755 $p/dashboard $p/backup <install-dir>/
-sudo install -m 0644 $p/dashboard.service $p/dashboard-backup.service $p/dashboard-backup.timer /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl start dashboard
-```
+1. Do steps 1 to 4 of [Restore a backup under systemd](#restore-a-backup-under-systemd) with the rollback point.
+2. Put the old program and units back:
+
+   ```sh
+   (
+   set -eu
+   dir="<install-dir>"
+   p="$dir/pre-upgrade"
+   sudo install -m 0755 "$p/dashboard" "$p/backup" "$dir/"
+   sudo install -m 0644 "$p/dashboard.service" "$p/dashboard-backup.service" "$p/dashboard-backup.timer" /etc/systemd/system/
+   sudo systemctl daemon-reload
+   )
+   ```
+
+3. Do steps 5 and 6 there.
 
 ## Build the image yourself
 
@@ -183,7 +250,7 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 
 Use the explicit database initialization in [Fresh install](fresh-install.md) before
 `up` on a new host. On an existing host, take the verified backup and follow
-[Upgrade an existing host](upgrade-existing.md) before changing its pin. The updater
+[Updates and recovery](upgrade-existing.md) before changing its pin. The updater
 follows the repository in `prod-image.env` and expects a `:prod` tag there. Keep the
 timer disabled unless your pipeline moves `:prod` only after approval.
 Both platforms build without emulation.

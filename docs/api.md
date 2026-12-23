@@ -899,7 +899,7 @@ passed on: the row is the new person's from then on, under the new name.
   change.
 - Delete leaves the officer account itself and its history, calendar invitations that were already sent, and
   any external contact, donor or Launchpad account with the same email. Backups keep their copies until they
-  expire (see [configuration.md](configuration.md)). Audit entries about searches of the whole directory are
+  expire ([retention](deploy/backups.md#retention-in-the-backup-worker)). Audit entries about searches of the whole directory are
   not blanked, and older ones can hold the text that was searched, often a name or an email.
 - Reading an event's guests from Luma again, which Luma Plus does by itself, doesn't bring a deleted person
   back, but an old guest list, a second Luma listing of the event or a survey can: see

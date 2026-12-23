@@ -70,8 +70,8 @@ Why Astro and Preact were picked over other frameworks is not recorded.
 - The backup service holds the Worker's credentials, and the dashboard never gets them.
 - The cost is the gap between snapshots: with the daily default, up to a day of changes can be lost, and more when a
   backup fails. `hourly` and `6h` are available
-  ([backup schedule](configuration.md#backup-schedule)).
+  ([schedule](deploy/backups.md#schedule)).
 - The Worker takes at most 24.7 MB per encrypted snapshot and 450 MB in all
-  ([limits](deployment.md#measured-size-and-free-tier-budget)).
+  ([capacity](deploy/backups.md#capacity)).
 
 **Reopen when** (proposed) a snapshot nears that size, or losing an hour of changes is too much.

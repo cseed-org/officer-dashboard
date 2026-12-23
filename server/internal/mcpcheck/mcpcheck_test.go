@@ -67,7 +67,7 @@ func find(res []Result, name string) Result {
 	return Result{}
 }
 
-// agentPath is what the Access Bypass application covers (docs/deployment.md).
+// agentPath is what the Access Bypass application covers (docs/deploy/cloudflare.md).
 func agentPath(p string) bool {
 	return p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/oauth/register" || p == "/oauth/token" ||
 		strings.HasPrefix(p, "/.well-known/oauth-protected-resource") || p == "/.well-known/oauth-authorization-server" ||
@@ -160,7 +160,7 @@ const (
 	testClientSecret = "c0ffee5ecret0123456789abcdef0123456789abcdef0123456789abcdef0123"
 )
 
-// serviceAccess imitates the setup in docs/deployment.md: the agent paths bypass Access,
+// serviceAccess imitates the setup in docs/deploy/cloudflare.md: the agent paths bypass Access,
 // api/ingest and api/agent have a Service Auth policy for one service token, and everything
 // else meets the sign-in. strict401 is the "401 Response for Service Auth policies" setting;
 // echo puts the presented secret in Access's page, to prove the report never repeats it.

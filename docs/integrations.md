@@ -1,6 +1,7 @@
 # Integrations
 
-What the dashboard exchanges with other services, and the rules for it. The keys and variables are in
+What the dashboard exchanges with other services, and the rules for it. The variables and the
+[keys an owner can paste in Settings](configuration.md#keys-saved-in-the-dashboard) are in
 [configuration](configuration.md), the endpoints in [api.md](api.md).
 
 ## CSV import rules
@@ -206,10 +207,8 @@ stored.
   failed job is queued again until its third attempt, then waits for an approver.
 
 **Behind Cloudflare Access**, `/api/ingest/*` and `/api/agent/*` need an Access service token
-([Cloudflare setup, step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots)). The caller sends it as
-`CF-Access-Client-Id` and `CF-Access-Client-Secret`, and its dashboard token as `Authorization: Bearer …`. A 401
-or redirect without a JSON `error` came from Access. The Luma ingest and the purchasing agent live outside this
-repository and must add both headers themselves.
+as well as the dashboard token. [Cloudflare setup, step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots) has
+the headers and what each bot's maintainer sets. A 401 or redirect without a JSON `error` came from Access.
 
 ### Agent settlement tolerance
 
@@ -224,13 +223,10 @@ can settle above it.
 
 ## Files in a Google Shared Drive
 
-Receipts and design files live in one Shared Drive, which the dashboard reaches as a member Google account with
-the **Content manager** role. Set it up with [Google setup](deploy/google.md) and the
-[Drive steps](deployment.md#file-storage-the-google-shared-drive-person-only-setup). Connecting the club calendar
-does not connect Drive, and connecting Drive does not enable backups.
-
-Someone with **Manage connections** connects the account in **Settings → Google accounts → Google Drive**
-(`/settings#drive`) and chooses the root folder, unless `DRIVE_ROOT_FOLDER_ID` pins it.
+Receipts and design files live in one Shared Drive, which the dashboard reaches as a member Google account.
+[Google setup, step 4](deploy/google.md#4-drive-and-shared-drive-backups) has the roles, the connection, the root folder
+and the service account that can replace the connected one. Which storage an upload uses is in
+[Configuration](configuration.md#optional-features). Backups are [set up apart](deploy/backups.md#the-google-drive-copy).
 
 **Opening a file never needs a Drive link.** `GET /api/attachments/:id` (the requester, the uploader and
 **Approve purchases**) and `GET /api/design-files/:id` (officers) check access, then stream the bytes as a private
@@ -262,52 +258,31 @@ stored under an older layout stay where they are. `Backups/daily/` can hold old 
 - **Running low:** once a day the drive is measured, trashed files included because they count until purged.
   Owners are alerted at 70 % of `DRIVE_QUOTA_BYTES` (default 100 GB).
 - **Access revoked or expired:** owners are alerted once, and uploads and downloads answer 503 until someone
-  with **Manage connections** reconnects. Keep the OAuth consent screen **in Production**: in Testing, Google
-  expires the access after 7 days.
-- **Not connected:** uploads answer 503 `not_configured`. Development uses the local disk.
+  with **Manage connections** reconnects. When it happens every week, the OAuth consent screen is still in
+  [Testing](deploy/google.md#1-cloud-console-checklist).
 
 A file is uploaded before its row is written, and trashed again if that write fails. There is no virus scan.
 
-### The connected account's tokens
+### Access to the drive
 
-The connection asks for the full `drive` scope, because `drive.file` can't see a Shared Drive someone else made,
-and is refused without it. It never asks for calendar access. The tokens are sealed with the
-[token sealing key](configuration.md#token-sealing-key) and never appear in a response, log or audit entry.
+The connection is refused without the full `drive` scope, and never asks for calendar access. Its tokens are sealed
+with the [token sealing key](configuration.md#token-sealing-key) and never appear in a response, log or audit entry.
 
-Disconnecting, replacing the account, or a sign-in without the Drive scope revokes the old grant at Google.
-Google then ends every grant that account gave this OAuth client, so it isn't asked while the club calendar uses
-the same account, or when that can't be read. When the access stays or Google doesn't confirm, the panel says
-so: remove it at myaccount.google.com/connections.
+Disconnecting, replacing the account, or a sign-in without the Drive scope revokes the old grant at Google, unless the
+club calendar uses the same account or that can't be read. When the access stays, or Google doesn't confirm, the
+panel says so: [remove it at Google](deploy/google.md#org-calendar-invitations).
 
-### Alternative: a service account
-
-Without a connected account, `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` and `DRIVE_ROOT_FOLDER_ID` work too; a connected
-account wins. A direct `GOOGLE_SERVICE_ACCOUNT_JSON` value stops startup. Make the service account a Content
-manager of the Shared Drive **only**, since its key reaches everything shared with it. Keep the key in the secret
-mount, never in the repository, CI or chat, and rotate it if it leaks.
-
-## Keys an owner can replace in the dashboard
-
-An owner can paste these in Settings: the Discord bot token and webhook, the Google OAuth client, the Google
-service account with its root folder, and the Luma API key. A saved key is a secret file on the host, wins over
-the host's own value, works without a restart and is never shown again. See
-[Keys saved in the dashboard](configuration.md#keys-saved-in-the-dashboard). Discord sign-in, Cloudflare, SMTP and
-backup keys are set on the host only.
+A service account's key reaches everything shared with it. Keep it in the secret mount, never in the repository, CI or
+chat, and rotate it if it leaks.
 
 ## Discord
 
-`DISCORD_WEBHOOK_URL` carries purchase updates, the Luma posts and the alerts for owners. Without it they are only
-logged. Delivery is best effort: a failure never undoes the purchase. Only alerts are tried again, for about five
-minutes, and the same alert goes out at most once an hour. The backup service, the updater and the backup Worker send
-with their own webhooks, also while the dashboard is down.
+Which messages exist, what sends them, and their switches: [Discord messages](configuration.md#discord-messages).
 
-`DISCORD_BOT_TOKEN` sends direct messages: officer invitations, and optional ones about an officer's own purchases,
-teams and accepted invitations, which are off until someone turns them on. Discord delivers them only to people who
-share a server with the bot and allow messages from it.
-
-Each message has a switch in **Settings → Discord messages**.
-
-[Two commands](architecture.md#testing-discord-delivery) test the delivery.
+- Channel messages are best effort: a failure never undoes the purchase. Without a webhook they are only logged. Only
+  alerts are tried again, for about five minutes, and the same alert goes out at most once an hour.
+- Discord delivers direct messages only to people who share a server with the bot and allow messages from it.
+- [Two commands](architecture.md#testing-discord-delivery) test the delivery.
 
 ### Discord sign-in and officer invitations
 

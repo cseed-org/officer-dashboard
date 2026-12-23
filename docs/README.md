@@ -11,12 +11,14 @@
 | --- | --- |
 | **Install on a server or Raspberry Pi** | **[Fresh install](deploy/fresh-install.md)** |
 | **Update a running server** | **[Update the dashboard](deploy/updating.md)** |
-| Recover a server, test a restore, or move machines | [Updates and recovery](deploy/upgrade-existing.md) |
+| Recover from an interrupted update, or move to another machine | [Updates and recovery](deploy/upgrade-existing.md) |
+| **The server is lost, or its database must be replaced** | [Put a restored database on the host](deploy/backups.md#put-a-restored-database-on-the-host) |
+| Restore a backup, test one, or change the schedule | [Backups](deploy/backups.md) |
 | Fix a deployment problem | [Troubleshooting](deploy/troubleshooting.md) |
-| Look up a setting, default or secret file | [Configuration](configuration.md) |
+| Look up a setting, secret file, saved key or Discord message | [Configuration](configuration.md) |
+| See what a `scripts/setup` command reads, writes and refuses | [`scripts/setup` reference](deploy/setup.md) |
 | Set up Google: callbacks, calendars, Drive | [Google setup](deploy/google.md) |
 | Set up Cloudflare by hand: tunnel, Access, agents | [Cloudflare setup](deploy/cloudflare.md) |
-| Verify an image, size backups, set up Drive | [Deployment reference](deployment.md) |
 | Build your own image, or run under systemd | [Other setups](deploy/other-setups.md) |
 
 ## Features
@@ -39,6 +41,6 @@
 - [Front end](frontend.md): routes, preferences and the dev proxy.
 - [API](api.md): endpoints and payloads.
 - [Roles and permissions](roles-and-permissions.md) and the [route authorization matrix](security/route-authorization.md).
-- [Releases](releases.md): for maintainers.
+- [Releases and dependency updates](releases.md): releasing, checking an image, dependency updates and repository setup.
 
 [Project overview](../README.md) · [Support](../SUPPORT.md) · [Security](../SECURITY.md)

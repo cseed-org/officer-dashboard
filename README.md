@@ -47,9 +47,8 @@ a separate portal.
 ## Install
 
 Follow **[Fresh install](docs/deploy/fresh-install.md)**. It uses one tool, `scripts/setup`, on a 64-bit Linux host with Docker, and
-sets up a Cloudflare Tunnel, sign-in and encrypted backups. To update a running server, see
-[Update the dashboard](docs/deploy/updating.md). Don't pull an image and restart Compose by hand instead: that skips the
-updater's backup and rollback.
+sets up a Cloudflare Tunnel, sign-in and encrypted backups. To update a running server, follow
+[Update the dashboard](docs/deploy/updating.md), and [don't pull an image by hand](docs/deploy/updating.md#how-updates-work).
 
 ## Develop
 

@@ -11,16 +11,14 @@ removes any officer's read access to them, also when it was given by hand. Owner
 
 ## Connecting the account
 
-Someone with **Manage connections** connects it in **Settings → Google accounts → Club calendar**. The callback
-is `${APP_URL}/auth/org-google/callback`.
+[Google setup, step 3](deploy/google.md#3-org-calendar) has the steps, and what disconnecting or changing the account
+[does to the calendars and to the access](deploy/google.md#org-calendar-invitations).
 
-- **Disconnect** keeps the meetings, the calendars in Google and their IDs. While nothing is connected, meetings
-  are saved here and no invitation goes out.
-- **Reconnecting the same account** uses its calendars again and creates any deleted in Google. **Another
-  account** gets four new calendars; the old ones stay in Google.
-- Disconnecting, replacing the account, or a sign-in without the calendar scope revokes the old grant, unless
-  Drive or the connected calendar uses the same Google account or that can't be read. When the access stays, or
-  Google doesn't confirm, the panel says so.
+- While nothing is connected, meetings are saved here and no invitation goes out.
+- Reconnecting the same account also creates calendars that were deleted in Google again. After a change of account, the
+  old calendars stay in Google.
+- A sign-in without the calendar scope revokes that grant too. An access is also left alone when the dashboard can't
+  read whether another connection uses the account.
 - `GET /api/settings/org-google/status` (**Manage connections**) has the account, `needsReconnect` and
   `lastSyncError`. Every officer and calendar token gets two booleans from `GET /api/orgcal/calendars`:
   `googleConnected`, and `syncProblem` for a sync that fails, a meeting waiting to be sent again, or a revoked
@@ -115,9 +113,8 @@ answer.
 ## Invitations sent to the org account
 
 When a partner invites the club's address, the meeting is imported as an External meeting (`origin: "inbound"`).
-This needs **Add invitations to my calendar** set to **From everyone**
-([Google setup](deploy/google.md#org-calendar-invitations)). Guests the dashboard knows by any of their addresses
-become officer invitees.
+This needs [a setting in Google](deploy/google.md#org-calendar-invitations). Guests the dashboard knows by any of
+their addresses become officer invitees.
 
 The organizer owns it. Their changes overwrite it, and it disappears when they cancel or take the club off the
 guest list. Here you can only:
@@ -132,16 +129,13 @@ Removing someone is 400. Any other field, and deleting, is 403. Answer or declin
 ## Live updates from Google
 
 Google notifies `POST /api/hooks/google-calendar` when a calendar changes, and the dashboard reads that calendar
-within seconds. It is on when `APP_URL` is a public `https` address and `ORG_CALENDAR_PUSH` isn't `off`. The
+within seconds. [Google setup](deploy/google.md#live-updates) has what it needs and how to turn it off. The
 five-minute read goes on either way and catches whatever Google drops.
 
-- The hook and `/robots.txt` must bypass Cloudflare Access
-  ([Cloudflare step 4](deploy/cloudflare.md#4-let-ai-agents-through-on-their-own-paths)).
 - The hook is public. It checks the channel's ID, resource and secret token (stored as a hash) and only marks the
   calendar for reading, so a forged message does nothing. It answers 204 whether or not the channel is known.
 - Channels last seven days and are renewed in the last one. Disconnecting stops them.
-- The status endpoint's `push.reason` is `off`, `local`, `failing` (retried) or `unverified_domain`
-  ([Google setup](deploy/google.md#live-updates)).
+- The status endpoint's `push.reason` is `off`, `local`, `failing` (retried) or `unverified_domain`.
 
 ## API and agents
 
