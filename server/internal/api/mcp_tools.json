@@ -707,7 +707,7 @@
     {
       "name": "list_events",
       "title": "List events",
-      "description": "List club events, newest first, with filters (status, search text, date range). Paginate with cursor/nextCursor.",
+      "description": "List club events, newest first. Filters: when (upcoming, past or all), q (search text), from and to (dates, both included). Paginate with cursor/nextCursor.",
       "endpoint": "eventsList",
       "method": "GET",
       "path": "/api/events",
@@ -1824,7 +1824,7 @@
     {
       "name": "update_purchase_request",
       "title": "Update purchase request",
-      "description": "Edit a draft (or returned) purchase request.",
+      "description": "Edit a purchase request that is still a draft. Only its requester can.",
       "endpoint": "requestUpdate",
       "method": "PATCH",
       "path": "/api/requests/:id",
@@ -2133,7 +2133,7 @@
     {
       "name": "transition_purchase_request",
       "title": "Advance purchase request",
-      "description": "Move an approved purchase request through fulfilment: ordered, settled (with actual amount), closed, cancelled. Confirm with the officer before settling money. Requires the approve_purchases permission.",
+      "description": "Move an approved purchase request on. `to` is fulfilling, fulfilled, reimbursed, closed, cancelled, or approved (back from fulfilling). A club purchase goes approved, fulfilling, fulfilled, closed; a reimbursement goes approved, reimbursed, closed. fulfilled and reimbursed need actualTotalCents. Confirm with the officer before settling money. Requires the approve_purchases permission.",
       "endpoint": "requestTransition",
       "method": "POST",
       "path": "/api/requests/:id/transition",
@@ -3300,7 +3300,7 @@
     {
       "name": "list_contacts",
       "title": "List external contacts",
-      "description": "External contacts (speakers, sponsors, partners) with filters.",
+      "description": "External contacts (speakers and mentors). Filters: q, type, topic, hasSpokenForUs, clubSupport.",
       "endpoint": "contactsList",
       "method": "GET",
       "path": "/api/contacts",

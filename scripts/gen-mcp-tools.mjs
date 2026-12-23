@@ -52,7 +52,7 @@ const TOOLS = {
   clubSettingsGet: { name: 'club_settings', title: 'Club settings', hint: 'read', description: 'Club-wide settings: default time zone, location and club links.' },
 
   // ── events ──
-  eventsList: { name: 'list_events', title: 'List events', hint: 'read', description: 'List club events, newest first, with filters (status, search text, date range). Paginate with cursor/nextCursor.' },
+  eventsList: { name: 'list_events', title: 'List events', hint: 'read', description: 'List club events, newest first. Filters: when (upcoming, past or all), q (search text), from and to (dates, both included). Paginate with cursor/nextCursor.' },
   eventDetail: { name: 'get_event', title: 'Get event', hint: 'read', description: 'Full details of one event: schedule, venue, hosts, Luma link, design need, counts.' },
   eventCreate: { name: 'create_event', title: 'Create event', description: 'Plan a new club event. Times are ISO 8601 with offset; use whoami/club_settings for the time zone. Every event needs a host team: include hostTeamIds (team ids from lookups.subteams) or it is refused with 400.' },
   eventUpdate: { name: 'update_event', title: 'Update event', description: 'Change fields of an event (partial update: send only what changes). Every event needs a lead and a host team: if get_event shows no lead (hostUserId null) or no hostTeams, include hostUserId (an officer id from lookups.hosts) and hostTeamIds (team ids from lookups.subteams), or the update is refused with 400. A change of status alone (publish, cancel, complete) needs neither.' },
@@ -68,12 +68,12 @@ const TOOLS = {
   requestsList: { name: 'list_purchase_requests', title: 'List purchase requests', hint: 'read', description: 'List purchase/reimbursement requests. scope "mine" (default) or "all"; filter by status. Paginate with cursor.' },
   requestDetail: { name: 'get_purchase_request', title: 'Get purchase request', hint: 'read', description: 'One purchase request with line details, approvals, attachments and history.' },
   requestCreate: { name: 'create_purchase_request', title: 'Create purchase request', description: 'Draft a purchase or reimbursement request (amounts in integer cents). It stays a draft until submit_purchase_request.' },
-  requestUpdate: { name: 'update_purchase_request', title: 'Update purchase request', description: 'Edit a draft (or returned) purchase request.' },
+  requestUpdate: { name: 'update_purchase_request', title: 'Update purchase request', description: 'Edit a purchase request that is still a draft. Only its requester can.' },
   requestSubmit: { name: 'submit_purchase_request', title: 'Submit purchase request', description: 'Submit a draft purchase request for approval.' },
   requestAttach: { name: 'attach_receipt', title: 'Attach receipt', multipart: 'file', description: 'Attach a receipt or quote (PDF or image, max 10 MB) to a purchase request. Pass the file as base64 in `contentBase64` with its `mimeType` and `filename`.' },
   requestApprove: { name: 'approve_purchase_request', title: 'Approve purchase request', description: 'Approve a submitted purchase request (never your own). Confirm with the officer before approving money.' },
   requestDeny: { name: 'deny_purchase_request', title: 'Deny purchase request', description: 'Deny a submitted purchase request with a reason.' },
-  requestTransition: { name: 'transition_purchase_request', title: 'Advance purchase request', hint: 'destructive', description: 'Move an approved purchase request through fulfilment: ordered, settled (with actual amount), closed, cancelled. Confirm with the officer before settling money.' },
+  requestTransition: { name: 'transition_purchase_request', title: 'Advance purchase request', hint: 'destructive', description: 'Move an approved purchase request on. `to` is fulfilling, fulfilled, reimbursed, closed, cancelled, or approved (back from fulfilling). A club purchase goes approved, fulfilling, fulfilled, closed; a reimbursement goes approved, reimbursed, closed. fulfilled and reimbursed need actualTotalCents. Confirm with the officer before settling money.' },
   requestDelete: { name: 'delete_purchase_request', title: 'Delete purchase request', hint: 'destructive', description: 'Delete a draft purchase request. Ask the officer to confirm first.' },
 
   // ── finance ──
@@ -99,7 +99,7 @@ const TOOLS = {
   designRequestDelete: { name: 'delete_design_request', title: 'Delete design request', hint: 'destructive', description: 'Delete a design request. Ask the officer to confirm first.' },
 
   // ── external contacts ──
-  contactsList: { name: 'list_contacts', title: 'List external contacts', hint: 'read', description: 'External contacts (speakers, sponsors, partners) with filters.' },
+  contactsList: { name: 'list_contacts', title: 'List external contacts', hint: 'read', description: 'External contacts (speakers and mentors). Filters: q, type, topic, hasSpokenForUs, clubSupport.' },
   contactDetail: { name: 'get_contact', title: 'Get contact', hint: 'read', description: 'One external contact with speaking history and outreach log.' },
   contactCreate: { name: 'create_contact', title: 'Create contact', description: 'Add an external contact.' },
   contactUpdate: { name: 'update_contact', title: 'Update contact', description: 'Edit an external contact (partial update).' },
