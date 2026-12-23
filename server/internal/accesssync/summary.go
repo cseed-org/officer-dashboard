@@ -58,7 +58,7 @@ func Summarize(configured bool, st store.AccessSyncState, groupID string, token 
 	case st.DriftAt != nil:
 		return Summary{SummaryDrift, "Someone changed the dashboard's Access group in Cloudflare by hand. Someone with Approve sign-in changes checks the group in Cloudflare, then says so in " + Where + "."}
 	case strings.Contains(tokenErr, "HTTP 401") || strings.Contains(tokenErr, "HTTP 403") || token != nil && token.Status != "active":
-		return Summary{SummaryToken, "Cloudflare refuses the sync's token. " + Where + " says how to replace it."}
+		return Summary{SummaryToken, "Cloudflare refuses the sync's token. Roll it in Cloudflare and put the new value on the server (docs/deploy/cloudflare.md, \"Pause, roll the token, turn it off\")."}
 	case token != nil && token.ExpiresOn != nil && token.ExpiresOn.Sub(now) < 30*24*time.Hour:
 		return Summary{SummaryToken, "Its token expires on " + token.ExpiresOn.UTC().Format("2006-01-02") + ". Make a new one before then (docs/deploy/cloudflare.md)."}
 	}

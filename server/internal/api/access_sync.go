@@ -520,8 +520,8 @@ func (c *Ctx) accessSyncSetPaused(paused bool) error {
 }
 
 // accessSyncRestore is "Restore access": an email someone removed in Cloudflare by hand may
-// go back in, because someone with Approve sign-in changes, who may
-// set that person's access email, asks.
+// go back in, because someone with Approve sign-in changes asks. An
+// owner's address needs an owner.
 func (c *Ctx) accessSyncRestore() error {
 	if _, err := c.can(auth.ApproveSignInChanges); err != nil {
 		return err
