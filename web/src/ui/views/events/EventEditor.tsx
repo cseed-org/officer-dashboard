@@ -9,8 +9,9 @@ import { plural, safeUrl } from '../../../lib/format';
 import { can, useMe } from '../../../lib/session';
 import { DrawerBody, DrawerFoot, DrawerTools, useDrawerForm } from '../../components/Drawer';
 import { Fold, Folds } from '../../components/Fold';
-import { Failed, useFirstMistake, Waiting } from '../../components/forms';
+import { LoadFailed, useFirstMistake, Waiting } from '../../components/forms';
 import { Icon } from '../../components/Icon';
+import { nowhere } from '../../components/panel';
 import { describe, Field } from '../../components/kit';
 import { RowMenu } from '../../components/people';
 import { errorMessage } from '../../components/states';
@@ -92,7 +93,7 @@ export function EventEditor(props: EditorProps) {
   // Survives the remount when a new draft becomes an edit of its saved id.
   const [flash, setFlash] = useState<Flash | null>(null);
   if (look.status === 'loading') return <Waiting label="Loading the editor" />;
-  if (look.status === 'error') return <Failed error={look.error} onRetry={look.reload} />;
+  if (look.status === 'error') return <LoadFailed error={look.error} onRetry={look.reload} />;
   const form = (detail: EventDetailResponse | null, reload?: () => void) => (
     <EditorForm
       {...props}
@@ -117,7 +118,7 @@ function WithEvent({ id, render }: { id: string; render: (detail: EventDetailRes
   const last = useRef<{ id: string; data: EventDetailResponse } | null>(null);
   if (detail.status === 'ready') last.current = { id, data: detail.data };
   if (last.current?.id === id) return render(last.current.data, detail.reload);
-  if (detail.status === 'error') return <Failed error={detail.error} onRetry={detail.reload} />;
+  if (detail.status === 'error') return <LoadFailed error={detail.error} onRetry={detail.reload} />;
   return <Waiting label="Loading the editor" />;
 }
 
@@ -277,7 +278,7 @@ function EditorForm({
       setErrors(fields);
       setMessage({ tone: 'negative', text: errorMessage(err) });
       if (Object.keys(fields).length) refuse();
-      else requestAnimationFrame(() => requestAnimationFrame(() => document.activeElement === document.body && from?.focus()));
+      else requestAnimationFrame(() => requestAnimationFrame(() => nowhere() && from?.focus()));
       setBusy(false);
       return;
     }

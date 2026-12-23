@@ -2,14 +2,14 @@ import { useState } from 'preact/hooks';
 import type { FinancePeriod } from '../../../lib/contracts';
 import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
-import { fmtDate } from '../../../lib/format';
+import { cap, fmtDate } from '../../../lib/format';
 import { orgDateOf } from '../../../lib/orgcal';
 import { useAsk } from '../../components/ask';
 import { Badge, DataTable } from '../../components/kit';
 import { Failed } from '../../components/panel';
 import { StatRow } from '../../components/StatRow';
 import { Async, Empty, errorMessage, Loading, Notice } from '../../components/states';
-import { AboveTabs, cap, Head } from './pieces';
+import { AboveTabs, Head } from './pieces';
 
 const TONE = { open: 'positive', closed: 'neutral', locked: 'attention' } as const;
 

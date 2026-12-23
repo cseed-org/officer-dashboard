@@ -3,7 +3,7 @@ import type { BudgetLine, BudgetsResponse, FinanceSummaryResponse, LookupsRespon
 import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { usageHue } from '../../../lib/colors';
-import { dollarsToCents, fmtDate, formatCents, FUND_KIND_LABEL, pct, plural, RESTRICTION_LABEL } from '../../../lib/format';
+import { cap, dollarsToCents, fmtDate, formatCents, FUND_KIND_LABEL, pct, plural, RESTRICTION_LABEL } from '../../../lib/format';
 import { plainClick, setParams } from '../../../lib/nav';
 import { href } from '../../../lib/routes';
 import { useAsk } from '../../components/ask';
@@ -12,7 +12,7 @@ import { Icon } from '../../components/Icon';
 import { CategoryDot } from '../../components/kit';
 import { Async, Empty, errorMessage, ErrorState, Loading, Notice } from '../../components/states';
 import { Toolbar } from '../../components/Toolbar';
-import { AllFundsNote, BudgetFigures, cap, Head, money, MoneyTable, type Q, yearFund } from './pieces';
+import { AllFundsNote, BudgetFigures, Head, money, MoneyTable, type Q, yearFund } from './pieces';
 
 type Category = FinanceSummaryResponse['byCategory'][number];
 

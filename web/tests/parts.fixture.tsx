@@ -1,0 +1,43 @@
+/** Shared parts on their own page, for tests/parts.spec.ts. */
+import { render, type ComponentType } from 'preact';
+import { useState } from 'preact/hooks';
+import { CsvImportForm } from '../src/ui/components/CsvImportForm';
+import { LineChart } from '../src/ui/components/charts';
+import { Drawer } from '../src/ui/components/Drawer';
+import { CountUp } from '../src/ui/components/kit';
+import { LoadHistory } from '../src/ui/components/LoadHistory';
+import { NameMatches } from '../src/ui/components/PeopleReviews';
+import { Avatar, RowMenu } from '../src/ui/components/people';
+import CommandPalette from '../src/ui/shell/CommandPalette';
+import { MonthView } from '../src/ui/views/events/EventCalendar';
+import '../src/styles/tokens.css';
+import '../src/styles/base.css';
+import '../src/styles/components.css';
+import '../src/styles/tidy.css';
+import '../src/styles/calendar.css';
+
+function Menu({ allOff }: { allOff?: boolean }) {
+  const why = 'Only designers can move it';
+  return <RowMenu label="More" items={[{ label: allOff ? why : 'First', disabled: allOff, onSelect: () => {} }, { label: allOff ? 'Also off' : why, disabled: true, onSelect: () => {} }, { label: 'Last', disabled: allOff, onSelect: () => {} }]} />;
+}
+function Import() {
+  const [open, setOpen] = useState(true);
+  return <Drawer popup id="host" open={open} title="Import" onClose={() => setOpen(false)}><CsvImportForm eventId="ev-1" /></Drawer>;
+}
+function History({ pages }: { pages: number }) {
+  const [page, setPage] = useState(1);
+  return <section><h2 tabIndex={-1}>Activity</h2><p>Page {page}</p>{page < pages && <LoadHistory key={page} load={async () => setPage(page + 1)} />}</section>;
+}
+function Panel() {
+  const [open, setOpen] = useState(true);
+  return <><button type="button" onClick={() => setOpen(true)}>Open</button><Drawer popup id="host" open={open} title="Record" onClose={() => setOpen(false)}><p>What was in it</p></Drawer></>;
+}
+const Matches = (props: any) => <section><h2 tabIndex={-1}>Needs review</h2><NameMatches {...props} /></section>;
+const Entering = (props: any) => <div class="is-entering"><CountUp {...props} /></div>;
+const Month = (props: any) => <MonthView onOpen={() => {}} onMonth={() => {}} {...props} />;
+
+const parts: Record<string, ComponentType<any>> = { Menu, Import, History, Panel, Matches, Entering, Month, Avatar, LineChart, CommandPalette };
+export const mount = (name: string, props: Record<string, unknown>) => {
+  const Part = parts[name]!;
+  render(<main id="main" tabIndex={-1}><Part {...props} /></main>, document.getElementById('fixture')!);
+};

@@ -3,30 +3,14 @@ import { createContext, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useContext } from 'preact/hooks';
 import type { FinanceSummaryResponse, LookupsResponse } from '../../../lib/contracts';
-import type { PurchaseStatus } from '../../../lib/domain';
-import { STATUS_HUE, usageHue } from '../../../lib/colors';
-import { dollars, formatCents, pct, STATUS_LABEL, STATUS_TONE } from '../../../lib/format';
+import { usageHue } from '../../../lib/colors';
+import { dollars, formatCents, pct } from '../../../lib/format';
 import type { Loadable } from '../../../lib/api/useApi';
 import { setParams } from '../../../lib/nav';
 import { columnWidths } from '../../components/kit';
 import { StatRow } from '../../components/StatRow';
 
 export type Q = { fiscalYear: number; fundId?: string };
-
-/** "budget vs actual" → "Budget vs actual": labels shared with other pages start with a capital here. */
-export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-const STATUS_HERE: Partial<Record<PurchaseStatus, string>> = { reimbursed: 'Awaiting payment' };
-/** The whole story, where there is room for it: the payout was approved. */
-export const statusText = (status: PurchaseStatus) => (status === 'reimbursed' ? 'Approved for payout, awaiting payment' : cap(STATUS_LABEL[status]));
-/** Where a request is now, or with `full` all of `statusText`. */
-export function Status({ status, full }: { status: PurchaseStatus; full?: boolean }) {
-  return (
-    <span class={`badge badge--${STATUS_TONE[status]}`} data-hue={STATUS_HUE[status] ?? undefined} data-status={status}>
-      {(!full && STATUS_HERE[status]) || statusText(status)}
-    </span>
-  );
-}
 
 /** An amount, with a negative one in brackets. */
 export function Signed({ cents: raw }: { cents: number }) {

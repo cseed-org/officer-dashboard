@@ -2,6 +2,8 @@ import { effectiveTimezone } from '../../../lib/timezone';
 import {
   addDays,
   dayNumber,
+  fullDay,
+  hourLabel,
   mondayOf,
   pacificParts,
   pacificToday,
@@ -9,6 +11,7 @@ import {
   weekLabel,
   weekdayShort,
 } from '../../../lib/calendar';
+import { rangeText } from '../../../lib/orgcal';
 import type { CalEntry, TimedSlot } from './layout';
 import { clipSpan, daySlot, dayTime, entryClass, entryDays, hourRange, hueStyle, isSpan, overlapLanes } from './layout';
 import { Nav } from './MonthView';
@@ -77,6 +80,7 @@ export function WeekView({
                 >
                   {e.tentative && <span class="cal-span-tag">Tentative · </span>}
                   {e.title}
+                  <span class="visually-hidden">, {rangeText(e.from!, e.to ?? e.from!)}</span>
                   {e.locked && <span class="visually-hidden"> (read-only)</span>}
                 </button>
               ))}
@@ -86,7 +90,7 @@ export function WeekView({
         <div class="cal-gutter" style={{ '--rows': rows, gridRow: spans.length > 0 ? 3 : 2 } as Record<string, string | number>}>
           {Array.from({ length: last - first }, (_, i) => (
             <span class="cal-hour" style={{ gridRow: i * 2 + 1 }} key={i}>
-              {first + i}:00
+              {hourLabel(first + i)}
             </span>
           ))}
         </div>
@@ -104,6 +108,8 @@ export function WeekView({
               style={{ '--rows': rows, gridRow: spans.length > 0 ? 3 : 2 } as Record<string, string | number>}
               key={d}
               data-date={d}
+              role="group"
+              aria-label={fullDay(d)}
             >
               {slots.map((s, i) => (
                 <button

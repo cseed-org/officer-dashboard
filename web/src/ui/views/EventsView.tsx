@@ -24,7 +24,7 @@ import { RichTextView } from '../richtext/RichTextView';
 import { DeleteEvent } from './events/DeleteEvent';
 import { HostRow } from './events/HostRow';
 import { LumaSlot } from './events/luma/LumaSlot';
-import { designRequestHref, EventStatusBadge, EventWhen, hostLabel, isTentative, isUpcoming, listOrder, openPatch, tentativeEnd, tentativeIn, tentativeRange } from './events/shared';
+import { designRequestHref, EventStatusBadge, EventWhen, hostLabel, isTentative, isUpcoming, listOrder, openPatch, tentativeEnd, tentativeIn, timedIn, tentativeRange } from './events/shared';
 
 type View = 'list' | 'month' | 'week';
 const VIEWS: { key: View; label: string }[] = [
@@ -228,9 +228,9 @@ export default function EventsView() {
 
   const now = Date.now();
   const ready = state.status === 'ready' ? state.data : null;
-  /** Month/week entries: the events that start from–to plus tentative ones overlapping it (drawn as "Tentative" spans). */
+  /** Month/week entries: the events on any day from–to, tentative ones drawn as "Tentative" spans. */
   const gridEvents = (from: string, to: string) => [
-    ...ready!.items.filter((e) => !isTentative(e) && pacificParts(e.startsAt).date >= from && pacificParts(e.startsAt).date <= to),
+    ...ready!.items.filter((e) => !isTentative(e) && timedIn(e, from, to)),
     ...tentativeIn(ready!.items, from, to),
   ];
   const total = all.status === 'ready' ? all.data.items.length : null;

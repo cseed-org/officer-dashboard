@@ -1,20 +1,42 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { errorMessage } from './states';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { nowhere } from './panel';
+import { errorMessage, Notice } from './states';
+
+/**
+ * The button that loaded a page of history leaves with it (callers key this by the cursor): the
+ * next one in the same list takes its focus. Set before loading, because the next one is on the
+ * page before `load` returns.
+ */
+let followOn: Element | null = null;
 
 /** An explicit history page, cancelled when its cohort/account view changes. */
 export function LoadHistory({ load }: { load: (signal: AbortSignal) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const button = useRef<HTMLButtonElement>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (!followOn?.contains(button.current)) return;
+    if (nowhere()) button.current?.focus({ preventScroll: true });
+    followOn = null;
+  }, []);
   return <div class="stack stack--tight">
-    <button type="button" class="linkish" disabled={busy} onClick={async () => {
+    <button type="button" class="linkish" ref={button} disabled={busy} onClick={async () => {
       const ctrl = new AbortController(); active.current = ctrl; setBusy(true); setError('');
-      try { await load(ctrl.signal); }
-      catch (error) { if (!ctrl.signal.aborted) setError(errorMessage(error)); }
-      finally { if (!ctrl.signal.aborted) setBusy(false); }
+      const list = button.current!.closest('dialog, main');
+      followOn = list;
+      try {
+        await load(ctrl.signal);
+        if (!list?.isConnected) return;
+        // After the last page there is no button.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (nowhere()) (list?.querySelector<HTMLElement>('[tabindex="-1"]:is(h1, h2, h3)') ?? document.getElementById('main'))?.focus({ preventScroll: true });
+        }));
+      } catch (error) { if (!ctrl.signal.aborted) setError(errorMessage(error)); }
+      finally { if (followOn === list) followOn = null; if (!ctrl.signal.aborted) setBusy(false); }
     }}>{busy ? 'Loading activity…' : 'Load older activity'}</button>
-    {error && <p role="alert">{error}</p>}
+    {error && <Notice tone="negative">{error}</Notice>}
   </div>;
 }
 

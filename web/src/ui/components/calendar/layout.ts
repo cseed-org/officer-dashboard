@@ -24,6 +24,8 @@ export interface CalEntry {
   hue?: Hue | string;
   /** Outlined draft styling (Events drafts). */
   draft?: boolean;
+  /** Shown before the title on a month chip, whose end may be cut off. */
+  tag?: string;
   /** Extra suffix after the title (" · Draft"); screen-reader only on month chips. */
   note?: string;
   /** Preformatted "when" line for the phone agenda. */

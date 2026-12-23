@@ -40,7 +40,7 @@ export function LumaFields({ plan, value, onChange, error }: { plan: LumaPlan; v
               placeholder="https://lu.ma/your-event"
               value={value.lumaUrl}
               onInput={(e) => onChange({ ...value, lumaUrl: e.currentTarget.value })}
-              {...describe('ev-luma-url', error)}
+              {...describe('ev-luma-url', error, true)}
             />
           </Field>
         ) : (

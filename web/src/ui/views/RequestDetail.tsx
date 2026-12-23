@@ -8,11 +8,10 @@ import { useApi } from '../../lib/api/useApi';
 import { useAsk } from '../components/ask';
 import { useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
-import { describe, Field } from '../components/kit';
+import { describe, Field, StatusBadge } from '../components/kit';
 import { Failed, useFieldBack, useSeen, useTell } from '../components/panel';
 import { ErrorState, errorMessage, Loading, Notice } from '../components/states';
-import { bytes, safeUrl, dollarsToCents, fmtDate, fmtDateTime, formatCents, FUNCTIONAL_LABEL, TYPE_LABEL } from '../../lib/format';
-import { cap, Status } from './finance/pieces';
+import { bytes, cap, safeUrl, dollarsToCents, fmtDate, fmtDateTime, formatCents, FUNCTIONAL_LABEL, TYPE_LABEL } from '../../lib/format';
 import { FileDrop } from './RequestForm';
 import { href } from '../../lib/routes';
 import { SettlementHoldNotice } from '../components/SettlementHoldNotice';
@@ -32,7 +31,7 @@ export interface Flash {
 export function RequestSummary({ r }: { r: PurchaseRequestDetail }) {
   return (
     <p class="page-sub detail-sub">
-      <span class="mono">#{r.number}</span> · {cap(TYPE_LABEL[r.type])} · {r.requester.name} · {r.vendor} · <strong>{formatCents(r.totalCents)}</strong> <Status status={r.status} full />
+      <span class="mono">#{r.number}</span> · {cap(TYPE_LABEL[r.type])} · {r.requester.name} · {r.vendor} · <strong>{formatCents(r.totalCents)}</strong> <StatusBadge status={r.status} full />
     </p>
   );
 }

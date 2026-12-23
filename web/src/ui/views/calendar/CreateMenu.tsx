@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { Icon, type IconName } from '../../components/Icon';
+import { enterMenu, onMenuKey } from '../../components/menu';
 import type { ItemKind } from './meeting';
 
 const ITEMS: { kind: ItemKind; label: string; hint: string; icon: IconName }[] = [
@@ -9,7 +10,7 @@ const ITEMS: { kind: ItemKind; label: string; hint: string; icon: IconName }[] =
 
 /**
  * The toolbar's Create button and its small menu: an event (a meeting) or a deadline / task.
- * Arrow keys move, Enter picks, Escape or a click outside closes and returns focus to the button.
+ * Enter picks, a press outside closes.
  */
 export function CreateMenu({ onPick }: { onPick: (kind: ItemKind) => void }) {
   const [open, setOpen] = useState(false);
@@ -19,7 +20,7 @@ export function CreateMenu({ onPick }: { onPick: (kind: ItemKind) => void }) {
 
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    enterMenu(menu.current);
     const outside = (e: PointerEvent) => {
       if (!menu.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -31,21 +32,7 @@ export function CreateMenu({ onPick }: { onPick: (kind: ItemKind) => void }) {
     setOpen(false);
     if (refocus) btn.current?.focus();
   };
-  const onKey = (e: KeyboardEvent) => {
-    const els = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
-    const i = els.indexOf(document.activeElement as HTMLElement);
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      close(true);
-    } else if (e.key === 'Tab') close(false);
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      els[(i + (e.key === 'ArrowDown' ? 1 : -1) + els.length) % els.length]?.focus();
-    } else if (e.key === 'Home' || e.key === 'End') {
-      e.preventDefault();
-      els[e.key === 'Home' ? 0 : els.length - 1]?.focus();
-    }
-  };
+  const onKey = (e: KeyboardEvent) => onMenuKey(e, menu.current, close);
 
   return (
     <div class="oc-create">

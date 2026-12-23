@@ -7,9 +7,11 @@ import { sanitizeResults } from '../../lib/search';
 import { leaveSettings, openSettings, settingsRequest } from '../../lib/settingsOpen';
 import { can, useMe, type CurrentUser } from '../../lib/session';
 import { Icon } from '../components/Icon';
+import { syncScrollLock } from '../components/scrollLock';
 
 type Kind = SearchResult['kind'] | 'page';
 type Item = { kind: Kind; id: string; title: string; subtitle: string; href: string };
+const keyOf = (item: Item) => `${item.kind}-${item.id}`;
 
 const GROUP_LABEL: Record<Kind, string> = { page: 'go to', request: 'requests', event: 'events', user: 'people', account: 'accounts', contact: 'External Contacts' };
 const GROUP_ORDER: Kind[] = ['page', 'request', 'event', 'user', 'account', 'contact'];
@@ -47,7 +49,8 @@ export default function CommandPalette() {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Item[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
-  const [active, setActive] = useState(0);
+  /** The chosen result, by what it is: more results may arrive above it. None is the first. */
+  const [chosen, setChosen] = useState<string | null>(null);
   const session = useMe();
   const me = session.status === 'ready' ? session.user : null;
   const epoch = session.status === 'ready' ? session.epoch : -1;
@@ -86,7 +89,7 @@ export default function CommandPalette() {
     if (!d) return;
     if (open && !d.open) {
       d.showModal();
-      document.documentElement.classList.add('has-modal');
+      syncScrollLock();
       inputRef.current?.focus();
       inputRef.current?.select();
     }
@@ -121,11 +124,13 @@ export default function CommandPalette() {
 
   const items = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const pageHits = pages(accessTab(me)).filter((p) => !term || p.title.toLowerCase().includes(term) || p.subtitle.includes(term)).sort((a, b) => Number(b.title.toLowerCase() === term) - Number(a.title.toLowerCase() === term));
+    const pageHits = pages(accessTab(me)).filter((p) => !term || p.title.toLowerCase().includes(term) || p.subtitle.toLowerCase().includes(term)).sort((a, b) => Number(b.title.toLowerCase() === term) - Number(a.title.toLowerCase() === term));
     const all = [...results, ...pageHits];
     return GROUP_ORDER.flatMap((k) => all.filter((i) => i.kind === k));
   }, [results, q, me]);
-  useEffect(() => setActive(0), [items.length, q]);
+  useEffect(() => setChosen(null), [q]);
+  const active = Math.max(0, items.findIndex((i) => keyOf(i) === chosen));
+  const choose = (i: number) => setChosen(items[i] ? keyOf(items[i]!) : null);
 
   const go = (item: Item | undefined) => {
     if (!item) return;
@@ -138,12 +143,12 @@ export default function CommandPalette() {
     if (e.isComposing || e.keyCode === 229) return; // IME candidate selection, not a command
     if (e.key === 'ArrowDown' || (e.key === 'n' && e.ctrlKey)) {
       e.preventDefault();
-      setActive((a) => (items.length ? (a + 1) % items.length : 0));
+      choose((active + 1) % items.length);
     } else if (e.key === 'ArrowUp' || (e.key === 'p' && e.ctrlKey)) {
       e.preventDefault();
-      setActive((a) => (items.length ? (a - 1 + items.length) % items.length : 0));
-    } else if (e.key === 'Home' && e.ctrlKey) setActive(0);
-    else if (e.key === 'End' && e.ctrlKey) setActive(items.length - 1);
+      choose((active - 1 + items.length) % items.length);
+    } else if (e.key === 'Home' && e.ctrlKey) choose(0);
+    else if (e.key === 'End' && e.ctrlKey) choose(items.length - 1);
     else if (e.key === 'Enter') {
       e.preventDefault();
       go(items[active]);
@@ -151,7 +156,7 @@ export default function CommandPalette() {
   };
   useEffect(() => {
     document.getElementById(`cmd-opt-${active}`)?.scrollIntoView({ block: 'nearest' });
-  }, [active]);
+  }, [active, items]);
 
   let idx = -1;
   const groups = GROUP_ORDER.map((k) => ({ k, list: items.filter((i) => i.kind === k) })).filter((g) => g.list.length);
@@ -165,7 +170,7 @@ export default function CommandPalette() {
       onClose={() => {
         setOpen(false);
         setQ('');
-        if (!document.querySelector('dialog[open]:not(.drawer--page)')) document.documentElement.classList.remove('has-modal');
+        syncScrollLock();
         if (opener.current?.isConnected) opener.current.focus();
       }}
       // A press on a result or beside the box would take the cursor out of the field this was opened
@@ -212,12 +217,12 @@ export default function CommandPalette() {
                   <div
                     role="option"
                     id={`cmd-opt-${i}`}
-                    key={`${item.kind}-${item.id}`}
+                    key={keyOf(item)}
                     class="palette-option"
                     aria-selected={i === active}
                     data-kind={item.kind}
                     data-href={item.href}
-                    onMouseMove={() => setActive(i)}
+                    onMouseMove={() => choose(i)}
                     onClick={() => go(item)}
                   >
                     <span class="palette-option-title">{item.title}</span>

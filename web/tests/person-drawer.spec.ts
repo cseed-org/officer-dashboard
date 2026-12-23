@@ -84,6 +84,9 @@ test('Officers: open from the list, stats and activity, edit, Esc, Back and Forw
   expect(errors).toEqual([]);
 });
 
+// A list still loading when a test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 /** Priya's Manage tab. Her values live in `server`: the list reads them, a save changes them. */
 async function managePriya(page: Page, stored: object = {}) {
   const server: Record<string, unknown> = { title: 'VP Events', startTerm: 'Fall 2025', schoolEmail: 'priya@school.example', personalEmail: 'priya@mail.example', ...stored };
@@ -363,7 +366,7 @@ test('External Contacts: open, stats, edit in a record pop-up, Back closes', asy
     await expect(d.locator('[data-person-stats]')).toContainText('Outreach logged');
     await expect(d.getByRole('link', { name: 'Email' })).toHaveAttribute('href', 'mailto:drawer@example.org');
     await expectFullScreenOnPhone(page);
-    await d.getByRole('tab', { name: 'Edit', exact: true }).click();
+    await d.getByRole('button', { name: 'Edit', exact: true }).click();
     await d.getByLabel('Role').fill('Mentor lead');
     await d.getByRole('button', { name: 'Save contact' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();

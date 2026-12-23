@@ -186,7 +186,7 @@
 
 /* ---------- One-off pieces ---------- */
 .sme { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; }
-.sme .avatar { width: 48px; height: 48px; background: var(--hover); color: var(--text); font-size: var(--fs-16); }
+.sme .avatar { width: 48px; height: 48px; font-size: var(--fs-16); }
 .sme > div { display: grid; line-height: 20px; }
 .sme b { font-size: var(--fs-16); font-weight: 600; }
 .sme #profile-teams { color: var(--muted); }

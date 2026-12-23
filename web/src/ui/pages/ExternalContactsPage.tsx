@@ -471,7 +471,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const sorted = sortBy(filtered, sort, (c, k) => (k === "name" ? c.name : c.lastOutreach?.date ?? null));
   const linkedin = contact ? safeUrl(contact.linkedin) : null;
   const pastCount = contact ? contact.events.filter((e) => eventIsPast(e)).length : 0;
-  type Tab = "overview" | "activity" | "manage";
+  type Tab = "overview" | "activity";
   const tabs: PersonTab<Tab>[] = contact
     ? [
         {
@@ -529,12 +529,6 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
               )}
             </PersonSection>
           ),
-        },
-        {
-          key: "manage",
-          label: "Edit",
-          onSelect: edit,
-          render: () => null,
         },
       ]
     : [];
@@ -658,6 +652,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
           contact
             ? [
                 { label: "Log outreach", icon: "plus" as const, onClick: openLog, primary: true, data: "log-outreach" },
+                { label: "Edit", icon: "pen" as const, onClick: edit, data: "edit-contact" },
                 ...(contact.email ? [{ label: "Email", icon: "mail" as const, href: `mailto:${contact.email}` }] : []),
                 ...(linkedin ? [{ label: "LinkedIn", icon: "link" as const, href: linkedin, external: true }] : []),
               ]

@@ -111,7 +111,7 @@ test.describe('rich-text', () => {
         // Contact notes: B edits while A reads Overview.
         await a.page.goto(`/contacts?person=${c.id}`);
         await b.page.goto(`/contacts?person=${c.id}`);
-        await openDialog(b.page).getByRole('tab', { name: 'Edit', exact: true }).click();
+        await openDialog(b.page).getByRole('button', { name: 'Edit', exact: true }).click();
         const notes = openDialog(b.page).getByRole('textbox', { name: 'General notes' });
         await expect(notes).toHaveAttribute('contenteditable', 'true');
         await notes.click();

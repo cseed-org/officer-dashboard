@@ -1,6 +1,7 @@
 import {
   addMonths,
   dayNumber,
+  fullDay,
   monthGrid,
   monthLabel,
   monthOf,
@@ -81,6 +82,8 @@ export function MonthView({
               class={`cal-day${outside ? ' is-outside' : ''}${date === today ? ' is-today' : ''}`}
               key={date}
               data-date={date}
+              role={outside ? undefined : 'group'}
+              aria-label={outside ? undefined : fullDay(date)}
             >
               <span class="cal-date">{outside ? '' : dayNumber(date)}</span>
               {list.slice(0, PER_DAY).map((e) => (
@@ -95,7 +98,10 @@ export function MonthView({
                   onClick={() => onOpen(e)}
                 >
                   {startsOn(e, date) && <span class="cal-event-time">{timeRange(e.startsAt!)}</span>}
-                  <span class="cal-event-title">{e.title}</span>
+                  <span class="cal-event-title">
+                    {e.tag && <span class="cal-span-tag">{e.tag} · </span>}
+                    {e.title}
+                  </span>
                   <span class="visually-hidden">
                     {e.note ?? ''}
                     {e.locked ? ' (read-only)' : ''}
@@ -104,7 +110,7 @@ export function MonthView({
               ))}
               {list.length > PER_DAY && (
                 <button type="button" class="cal-more" onClick={() => onWeek(mondayOf(date))}>
-                  +{list.length - PER_DAY} more
+                  +{list.length - PER_DAY} more<span class="visually-hidden"> on {fullDay(date)}</span>
                 </button>
               )}
               {list.length > 0 && (

@@ -12,7 +12,7 @@ export const Waiting = ({ label }: { label: string }) => (
     <Loading rows={8} label={label} />
   </DrawerBody>
 );
-export const Failed = (props: { error: unknown; onRetry: () => void }) => (
+export const LoadFailed = (props: { error: unknown; onRetry: () => void }) => (
   <DrawerBody>
     <ErrorState {...props} />
   </DrawerBody>
@@ -94,7 +94,7 @@ export async function uploadFiles(files: File[], kind: string, setBusy: (text: s
     try {
       await send(body);
     } catch (err) {
-      if (isStorageUnavailable(err)) return { uploadFailed: files.length - i, storageOff: true };
+      if (isStorageUnavailable(err)) return { uploadFailed: uploadFailed + files.length - i, storageOff: true };
       uploadFailed++;
     }
   }

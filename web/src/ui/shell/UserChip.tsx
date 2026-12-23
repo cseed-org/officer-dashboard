@@ -1,7 +1,7 @@
-import { initials, useMe } from '../../lib/session';
+import { useMe } from '../../lib/session';
 import { watchSystemTheme } from '../../lib/prefs';
 import { useEffect } from 'preact/hooks';
-import { safeImageUrl } from '../../lib/url';
+import { Avatar } from '../components/people';
 
 /** Sidebar footer: who is signed in, opening their profile in Settings. */
 export default function UserChip() {
@@ -16,7 +16,7 @@ export default function UserChip() {
   const u = me.user;
   return (
     <a class="user-chip" href="/settings#profile" data-user-chip={u.isOwner ? 'owner' : 'officer'}>
-      {safeImageUrl(u.avatarUrl) ? <img class="avatar" src={safeImageUrl(u.avatarUrl)!} alt="" width={28} height={28} /> : <span class="avatar" aria-hidden="true">{initials(u.name)}</span>}
+      <Avatar name={u.name} id={u.id} src={u.avatarUrl} size="rail" />
       <span class="user-chip-text">
         <span class="user-chip-name">{u.name}</span>
         <span class="user-chip-role">{u.isOwner ? 'Owner' : 'Officer'}</span>
