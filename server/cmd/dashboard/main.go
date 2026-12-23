@@ -382,7 +382,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 	if s.SMTPHost != "" && s.SMTPFrom != "" {
 		cfg.Mailer = &calendar.SMTP{Host: s.SMTPHost, Port: s.SMTPPort, Username: s.SMTPUser, Password: s.SMTPPassword, Sender: s.SMTPFrom}
 	} else {
-		log.Warn(".ics calendar invites are not configured (SMTP_HOST / SMTP_FROM)")
+		log.Warn("SMTP is not configured (SMTP_HOST / SMTP_FROM): Launchpad invitations cannot be sent by email")
 	}
 	if s.GoogleClientID != "" && s.GoogleSecret != "" {
 		cfg.Google = calendar.NewGoogle(s.GoogleClientID, s.GoogleSecret)

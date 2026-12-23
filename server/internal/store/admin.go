@@ -77,7 +77,7 @@ func (q *Queries) RevokeToken(ctx context.Context, id string, now int64) error {
 	return q.Exec(ctx, `UPDATE service_tokens SET revoked_at = ? WHERE id = ?`, now, id)
 }
 
-// RevokeUserTokens revokes every live token a user created (deactivation or demotion).
+// RevokeUserTokens revokes every live token a user created, on deactivation.
 func (q *Queries) RevokeUserTokens(ctx context.Context, userID string, now int64) (int64, error) {
 	res, err := q.q.ExecContext(ctx, `UPDATE service_tokens SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL`, now, userID)
 	if err != nil {

@@ -48,8 +48,6 @@ func NewAlerter(url string, log *slog.Logger) *Alerter {
 	return &Alerter{URL: url, HTTP: &http.Client{Timeout: 5 * time.Second}, Log: log}
 }
 
-// Alert sends msg unless an alert with the same key went out within Every. It reports
-// whether this call sent (or logged) the alert. A nil Alerter does nothing.
 // SetURL changes the webhook alerts go to ("" logs only). The alerter itself stays the same,
 // so loops that hold it keep their once-per-hour memory.
 func (a *Alerter) SetURL(url string) {
@@ -61,6 +59,9 @@ func (a *Alerter) SetURL(url string) {
 	a.mu.Unlock()
 }
 
+// Alert sends msg unless an alert with the same key was raised within Every. It reports
+// whether this call raised the alert: sent it, only logged it (no webhook, or muted), or
+// queued it for another try after Discord did not take it. A nil Alerter does nothing.
 func (a *Alerter) Alert(ctx context.Context, key, msg string) bool {
 	return a.AlertFor(ctx, key, key, msg)
 }

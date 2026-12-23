@@ -60,7 +60,7 @@ type Config struct {
 	// DM sends invite DMs through the Discord bot; nil when DISCORD_BOT_TOKEN is unset,
 	// and invites fall back to copy-link only.
 	DM notify.DirectMessenger
-	// Mailer sends .ics invitations; nil when SMTP is not configured.
+	// Mailer sends Launchpad invitations; nil when SMTP is not configured.
 	Mailer calendar.Mailer
 	// OrgCalendarPushOff (ORG_CALENDAR_PUSH=off) keeps the org calendar on its five-minute
 	// pull: no push channels are opened even on a public https APP_URL.
@@ -71,7 +71,8 @@ type Config struct {
 	// LiveTypingOff (LIVE_TYPING=off) turns the live typing channel off: /api/live answers 404
 	// and the editors work without presence.
 	LiveTypingOff bool
-	// Google syncs officers' Google Calendars; nil when the OAuth client is not configured.
+	// Google is the OAuth client for the club calendar and Google Drive; nil when it is not
+	// configured.
 	Google *calendar.Google
 	// Notion drafts each event's Notion page. TODO(notion): only the stub exists so far.
 	Notion notion.NotionSync

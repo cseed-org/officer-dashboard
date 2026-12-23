@@ -435,7 +435,7 @@ const NOT_SERVER_MANAGED = new Set(['discord-bot', 'discord-webhook', 'drive', '
 /** What each server-managed service is for, and the scripts/setup command that changes it where the server names one (setup.go). */
 export const MANAGED: Record<string, { purpose: string; command?: string }> = {
   'discord-login': { purpose: 'Officers sign in with their Discord account.', command: 'scripts/setup discord --yes' },
-  smtp: { purpose: 'Sends .ics calendar invitations and Launchpad invitations by email.' },
+  smtp: { purpose: 'Sends Launchpad invitations by email.' },
   cloudflare: { purpose: 'Reads the membership mirror and the analytics widgets from Cloudflare.' },
   'd1-backups': { purpose: 'Encrypted copies of the database, made by the backup service.' },
   'bootstrap-owner': { purpose: 'The Discord account that became the first owner of this dashboard.', command: 'scripts/setup discord connect' },

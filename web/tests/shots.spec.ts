@@ -232,7 +232,7 @@ test.describe('settings-panels', () => {
       await page.setViewportSize({ width, height: 900 });
       await mockAdvanced(page, 'owner', { overrides: {
         '/api/setup/status': {
-          integrations: INTEGRATIONS.map((i) => (i.key === 'drive' ? { ...i, state: 'error', detail: 'Google Drive access expired or was revoked. Reconnect below.' } : i)),
+          integrations: INTEGRATIONS.map((i) => (i.key === 'drive' ? { ...i, state: 'error', detail: 'Google Drive access expired or was revoked. Reconnect it in Settings > Google accounts.' } : i)),
           steps: STEPS.map((s) => (s.key === 'backups' ? { ...s, state: 'todo', detail: 'No backup has succeeded yet.' } : s.key === 'access-sync' ? { ...s, state: 'todo', detail: 'Paused after repeated failures.' } : s)),
         },
         '/api/admin/access-sync': { ...ACCESS_SYNC, configured: true, started: true, paused: true, pausedReason: 'owner', canManage: true, groupId: 'g1', groupName: 'Officers (dashboard)',

@@ -152,7 +152,7 @@ const SAMPLE: Conn[] = [
   { name: 'discord-webhook', label: 'Discord notifications', purpose: 'Posts purchase request notifications and operational alerts to a Discord channel.',
     note: 'Backup and update notifications are sent from the host and keep using the host\'s webhook file. To set it when there is none, run scripts/setup discord connect on the host. To replace it, run scripts/setup host --yes --rotate discord-webhook-url --rotate backup-discord-webhook-url --secret discord-webhook-url=FILE --secret backup-discord-webhook-url=FILE.',
     testNote: 'The test asks Discord whether the webhook exists. Nothing is posted.', state: 'active', source: 'host', updatedAt: null, updatedBy: null, fields: [{ name: 'url', label: 'Webhook URL', secret: true, set: true, value: null }] },
-  { name: 'google-oauth', label: 'Google OAuth client', purpose: 'Lets officers connect Google Calendar, and owners connect the organization calendar and Google Drive.',
+  { name: 'google-oauth', label: 'Google OAuth client', purpose: 'Connects the club calendar and Google Drive.',
     note: 'Google accounts that are already connected stay connected when the client secret is replaced. A different client ID requires each connected account to reconnect; the dashboard asks before saving one.',
     testNote: 'Only the format is checked. Google verifies these values when an account connects: reconnect a Google account to confirm them.', state: 'active', source: 'dashboard', updatedAt: '2026-11-28T18:02:00.000Z', updatedBy: 'Lee Park',
     fields: [{ name: 'clientId', label: 'Client ID', secret: false, set: true, value: CLIENT_ID }, { name: 'clientSecret', label: 'Client secret', secret: true, set: true, value: null }] },
