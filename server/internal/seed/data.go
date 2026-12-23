@@ -126,10 +126,10 @@ var Requests = []Request{
 // RequestNeededBy gives some seeded requests a date-only "needed by" deadline, so the
 // Finance list and the Home calendar's purchase-deadlines source have data.
 var RequestNeededBy = map[string]string{
-	"req-0001": "2026-09-12", // reimbursed: hidden from the calendar
+	"req-0001": "2026-09-12", // reimbursed: on the calendar as Done
 	"req-0004": "2026-11-06",
 	"req-0005": "2026-11-12",
-	"req-0006": "2026-11-20", // draft: only its requester sees it on the calendar
+	"req-0006": "2026-11-20", // draft: only its requester and people with Approve purchases see it on the calendar
 }
 
 type Budget struct {

@@ -16,7 +16,7 @@ export interface WidgetCatalogItem {
   title: string;
   /** Sizes this widget supports, smallest first. */
   sizes: BlockSize[];
-  /** Size used when the widget is added. */
+  /** Size when onboarding adds a widget that is not in the default layout. Home adds it at its smallest size. */
   size: BlockSize;
   /** Widgets offered together as one onboarding choice (the old "Key figures" row). */
   group?: 'kpis';

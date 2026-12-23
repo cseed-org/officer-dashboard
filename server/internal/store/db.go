@@ -1,6 +1,7 @@
-// Package store owns every SQL statement. The rest of the program talks to it through
-// typed methods so another SQL engine could replace SQLite later; nothing here is built
-// for that today.
+// Package store holds the dashboard's SQL behind typed methods, and the migrations. A few
+// other places write SQL on this database: internal/lumasync (its own luma_* tables),
+// internal/seed (the sample data), the development sign-in in internal/api, and small checks
+// in cmd/dashboard and cmd/dashboard-backup. internal/archtest holds the rest to this.
 package store
 
 import (
