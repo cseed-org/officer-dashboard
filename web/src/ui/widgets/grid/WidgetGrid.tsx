@@ -387,12 +387,16 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     finally { setBusy(false); }
   }
 
+  const openGallery = () => {
+    gallery.current?.showModal();
+    syncScrollLock();
+  };
   return <>
     <div class={`blocks-bar${editing ? ' is-editing' : ''}`}>
       {editing ? <>
         <div class="blocks-bar-text"><span class="blocks-bar-title">Arrange your home</span><span class="blocks-bar-hint">Drag a tile, or focus its move handle and use the arrow keys. Drag a corner to resize; Shift + arrow keys also resize.</span></div>
         <div class="blocks-bar-actions">
-          <button class="btn" disabled={busy} onClick={() => gallery.current?.showModal()}>Add widget</button>
+          <button class="btn" disabled={busy} onClick={openGallery}>Add widget</button>
           <button class="btn" disabled={busy} onClick={cancel}>Cancel</button>
           <button class="btn btn--primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Done'}</button>
         </div>
@@ -433,7 +437,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
         })}
         {drag?.box && target && <li key="slot" class="blk is-dragging is-placeholder" aria-hidden="true" data-flip="slot" style={{ gridColumn: `${target.x + 1} / span ${target.w}`, gridRow: `${target.y + 1} / span ${target.h}` }} />}
         {editing && <li class="blk blk-add-cell" data-flip="add" data-w="1" data-h="1" style={slot ? { gridColumn: `${slot.x + 1} / span 1`, gridRow: `${slot.y + 1} / span 1` } : undefined}>
-          <button type="button" class="blk-add" disabled={busy} onClick={() => gallery.current?.showModal()}>
+          <button type="button" class="blk-add" disabled={busy} onClick={openGallery}>
             <span class="blk-add-plus" aria-hidden="true">+</span>Add widget<span class="blk-add-sub">{available.length} available</span>
           </button>
         </li>}

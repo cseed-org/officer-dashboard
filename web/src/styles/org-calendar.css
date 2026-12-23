@@ -434,6 +434,8 @@
   .oc-mp-grid {padding-bottom:6px;border-bottom:1px solid var(--line);touch-action:pan-y;}
   .oc-mp-grid .oc-sd {min-height:48px;padding:3px 0;}
   .oc-ag-list {overflow:visible;padding:0 0 24px;}
+  /* A sheet over a scrim: the page behind it stays still, although the card isn't modal. */
+  body:has(.oc-scrim) {overflow:hidden;}
   .oc-scrim {display:block;position:fixed;inset:0;z-index:59;background:rgb(20 22 20 / .32);}
   .oc-pop, .oc-pop--editor {top:auto !important;left:0 !important;right:0;bottom:0;width:auto;max-height:86dvh;border:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;visibility:visible;}
   .oc-pop::before {content:'';display:block;width:40px;height:4px;margin:10px auto 0;border-radius:999px;background:var(--line);}

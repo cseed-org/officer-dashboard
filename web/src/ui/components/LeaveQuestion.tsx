@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
+import { syncScrollLock } from './scrollLock';
 
 /** The field last typed in or picked from: Close and Cancel take the focus before they ask. */
 let lastField: HTMLElement | null = null;
@@ -21,10 +22,12 @@ export function LeaveQuestion({ onStay, onLeave }: { onStay: () => void; onLeave
     const d = ref.current;
     const form = d?.parentElement?.closest('dialog');
     d?.showModal();
+    syncScrollLock();
     stay.current?.focus();
     return () => {
       // close() gives the focus back to where it was: the field, or the button that asked.
       d?.close();
+      syncScrollLock(d);
       if (!isField(document.activeElement) && lastField && form?.contains(lastField)) lastField.focus();
     };
   }, []);

@@ -18,6 +18,7 @@ export function DayHeading({ date, list, more, sources, month }: {
     if (!dialog) return;
     dialog.onclose = () => { setOpen(false); syncScrollLock(); };
     dialog.showModal();
+    syncScrollLock();
   }, []);
   const label = weekdayShort(date) + ', ' + shortDay(date);
   const cls = month ? 'calm-dh' : 'cal-dh';

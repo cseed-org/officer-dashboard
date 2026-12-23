@@ -51,6 +51,7 @@ export default function Tour({ at, stops, viewer, hasBack, hasNext, moving, pati
     const before = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     const d = dialog.current!;
     d.showModal();
+    syncScrollLock();
     heading.current?.focus({ preventScroll: true });
     return () => {
       gone.current = true;
