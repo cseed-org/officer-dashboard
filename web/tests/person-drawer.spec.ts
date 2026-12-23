@@ -67,7 +67,7 @@ test('Officers: open from the list, stats and activity, edit, Esc, Back and Forw
   await page.goBack();
   await expect(openDialog(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/officers$/);
-  await expect(page.locator('html')).not.toHaveClass(/has-modal/); // the panel has heard that it closed
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r)))); // the panel hears that it closed after it has
   await page.goForward();
   await expect(openDialog(page).getByRole('heading', { level: 2, name: 'Priya Shah' })).toBeVisible();
 

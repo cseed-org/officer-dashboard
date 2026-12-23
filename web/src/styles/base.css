@@ -1,7 +1,8 @@
 *, *::before, *::after {box-sizing: border-box;}
 html {-webkit-text-size-adjust: 100%;}
 body {margin: 0;background: var(--bg);color: var(--text);font: 14px/1.5 var(--font);}
-html.has-modal {overflow: hidden;}
+/* The page behind a modal dialog stays still. A dialog that isn't modal, such as a calendar card, doesn't stop it. */
+html:has(dialog[open]:modal) {overflow: hidden;}
 a {color: var(--accent);}
 h1, h2, h3 {line-height: 1.25;margin: 0;}
 h1 {font-size: 1.75rem;}

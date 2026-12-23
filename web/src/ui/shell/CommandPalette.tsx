@@ -7,7 +7,6 @@ import { sanitizeResults } from '../../lib/search';
 import { leaveSettings, openSettings, settingsRequest } from '../../lib/settingsOpen';
 import { can, useMe, type CurrentUser } from '../../lib/session';
 import { Icon } from '../components/Icon';
-import { syncScrollLock } from '../components/scrollLock';
 
 type Kind = SearchResult['kind'] | 'page';
 type Item = { kind: Kind; id: string; title: string; subtitle: string; href: string };
@@ -89,7 +88,6 @@ export default function CommandPalette() {
     if (!d) return;
     if (open && !d.open) {
       d.showModal();
-      syncScrollLock();
       inputRef.current?.focus();
       inputRef.current?.select();
     }
@@ -170,7 +168,6 @@ export default function CommandPalette() {
       onClose={() => {
         setOpen(false);
         setQ('');
-        syncScrollLock();
         if (opener.current?.isConnected) opener.current.focus();
       }}
       // A press on a result or beside the box would take the cursor out of the field this was opened

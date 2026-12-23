@@ -28,10 +28,10 @@ test('it says what will happen, starts on the safe button and answers once @size
   await expect(q).toHaveAccessibleDescription(/First line\s+Second line\s+Another paragraph/);
   await expect(q.locator('.ask-text p')).toHaveCount(2);
   await expect(q.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
-  await expect(page.locator('html')).toHaveClass(/has-modal/);
+  await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
   await q.getByRole('button', { name: 'Delete', exact: true }).evaluate((b: HTMLButtonElement) => { b.click(); b.click(); });
   await expect(question(page)).toHaveCount(0);
-  await expect(page.locator('html')).not.toHaveClass(/has-modal/);
+  await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
   await expect(ask(page)).toBeFocused();
   expect(await log(page)).toEqual({ answers: [true], runs: 0 });
 });
@@ -73,7 +73,7 @@ for (const over of ['popup', 'form'] as const)
     await expect(host).toHaveAttribute('open', '');
     await expect(page.locator('.leave-question')).toHaveCount(0);
     await expect(ask(page)).toBeFocused();
-    await expect(page.locator('html')).toHaveClass(/has-modal/);
+    await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
     await ask(page).click();
     await page.mouse.click(4, 4);
     await expect(question(page)).toHaveCount(0);
@@ -138,7 +138,7 @@ test('it is declined when its component leaves the page', async ({ page }) => {
   await ask(page).click();
   await load(page, 'unmount');
   await expect(page.locator('dialog[data-ask]')).toHaveCount(0);
-  await expect(page.locator('html')).not.toHaveClass(/has-modal/);
+  await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
   expect((await log(page)).answers).toEqual([false]);
 });
 
@@ -152,7 +152,7 @@ test('when its component leaves while it runs, it closes for good', async ({ pag
   const open_ = await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(document.querySelectorAll('dialog[data-ask][open]').length)))));
   expect(open_).toBe(0);
   await expect(page.locator('dialog[data-ask]')).toHaveCount(0);
-  await expect(page.locator('html')).not.toHaveClass(/has-modal/);
+  await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
   expect((await log(page)).answers).toEqual([false]);
 });
 

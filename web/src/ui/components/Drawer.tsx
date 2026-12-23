@@ -5,7 +5,6 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { Icon } from './Icon';
 import { LeaveQuestion } from './LeaveQuestion';
 import { reducedMotion } from './motion';
-import { syncScrollLock } from './scrollLock';
 import { copyText } from '../../lib/clipboard';
 import { holdHistory, navigate, plainClick, useSearch } from '../../lib/nav';
 import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../../lib/records';
@@ -468,7 +467,6 @@ export function Drawer({
         d.close();
       } else opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
       d.showModal();
-      syncScrollLock();
       focusTitle();
       measure();
     } else if (open && page && (modal || !d.open)) {
@@ -477,18 +475,12 @@ export function Drawer({
         d.close();
       }
       d.show();
-      syncScrollLock();
       scrollTo(0, 0);
       focusTitle();
     } else if (!open && d.open) {
       d.close();
     }
   }, [open, page, id]);
-
-  useEffect(() => {
-    const own = ref.current;
-    return () => syncScrollLock(own);
-  }, []);
 
   useEffect(() => {
     if (!page || typeof title !== 'string') return;
@@ -592,7 +584,6 @@ export function Drawer({
             return;
           }
           if (open && lock.reopen()) return;
-          syncScrollLock();
           if (opener.current?.isConnected) opener.current.focus();
           opener.current = null;
           closeRef.current();

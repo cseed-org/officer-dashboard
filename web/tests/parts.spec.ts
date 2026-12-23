@@ -158,7 +158,7 @@ test('an import points at its first mistake, and cannot be closed while it runs'
 test('a closing pop-up keeps its content until it has faded, and lets the page scroll', async ({ page }) => {
   await open(page, 'Panel');
   const box = page.locator('#host');
-  await expect(page.locator('html')).toHaveClass(/has-modal/);
+  await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
   // Looked at in the frame after closing: the copy is there, and nobody can reach it.
   const seen = await box.evaluate((d: HTMLDialogElement) => new Promise((done) => {
     d.close();
@@ -169,7 +169,7 @@ test('a closing pop-up keeps its content until it has faded, and lets the page s
   }));
   expect(seen).toEqual({ text: true, inert: true, ids: 0 });
   await expect(box.locator('[inert]')).toHaveCount(0);
-  await expect(page.locator('html')).not.toHaveClass(/has-modal/);
+  await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
   await page.getByRole('button', { name: 'Open' }).click();
   await expect(box.getByText('What was in it')).toHaveCount(1);
 });

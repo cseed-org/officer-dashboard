@@ -90,7 +90,7 @@ test('Close, Escape, Cancel, a click outside and Back all ask before losing chan
   await ask(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(openDialog(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/events$/);
-  await expect(page.locator('html')).not.toHaveClass(/has-modal/);
+  await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
 
   // The next one starts empty.
   await page.locator('[data-new-event]').click();

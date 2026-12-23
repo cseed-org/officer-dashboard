@@ -251,8 +251,8 @@ test('reassigning delivered work asks for no delivery override', async ({ page }
 });
 test('M-066: Search close and drawer unmount retain scroll locking for the remaining dialog', async ({ page }) => {
   await mount(page, 'Drawers'); await expect(page.locator('#first[open]')).toBeVisible(); await expect(page.locator('#second[open]')).toBeVisible();
-  await page.keyboard.press('Control+k'); await expect(page.locator('.palette[open]')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('html')).toHaveClass(/has-modal/);
-  await page.getByRole('button', { name: 'Unmount first', exact: true }).click(); await expect(page.locator('#first')).toHaveCount(0); await expect(page.locator('html')).toHaveClass(/has-modal/);
+  await page.keyboard.press('Control+k'); await expect(page.locator('.palette[open]')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
+  await page.getByRole('button', { name: 'Unmount first', exact: true }).click(); await expect(page.locator('#first')).toHaveCount(0); await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
 });
 test('M-069: sidebar writes serialize and coalesce to the latest width', async ({ page }) => {
   const hold = gate(); const writes: number[] = []; let stored = 0;
@@ -306,6 +306,26 @@ test('M-037 M-064: calendar caches by viewer and approval permission, refreshes 
   await rerender(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: [] } }); await expect.poll(() => reads).toBe(4);
 });
 
+/** How far a turn of the wheel moves the page. */
+async function wheel(page: Page) {
+  await page.addStyleTag({ content: '#fixture { min-height: 4000px }' });
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.mouse.move(5, 300); await page.mouse.wheel(0, 100); await page.waitForTimeout(300);
+  return page.evaluate(() => scrollY);
+}
+test('a day’s list that the next feed read empties leaves a page that scrolls', async ({ page }) => {
+  const at = Date.parse('2027-03-10T18:00:00Z'); await page.clock.setFixedTime(at);
+  const timezone = 'America/Los_Angeles'; let reads = 0;
+  const items = Array.from({ length: 20 }, (_, i) => ({ id: `gone-${i}`, source: 'events', type: 'event', title: `Club ${i}`, date: '2027-03-10', startsAt: null, endsAt: null, href: `/events?id=${i}`, lumaUrl: null, location: null }));
+  await page.route('**/api/calendar/feed?*', (r) => json(r, { items: ++reads === 1 ? items : [], sources: [], timezone }));
+  await page.route('**/api/orgcal/events?*', (r) => json(r, { events: [], timezone }));
+  await mount(page, 'Calendar', widget('calendar', '4x2'));
+  await page.getByRole('button', { name: /Show all 20 items/ }).click(); await expect(page.locator('.cal-day-list[open]')).toBeVisible();
+  expect(await wheel(page)).toBe(0);
+  await page.clock.setFixedTime(at + 61_000); await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(page.locator('.cal-day-list')).toHaveCount(0); expect(reads).toBe(2);
+  expect(await wheel(page)).toBe(100);
+});
 test('Home calendar opens every busy day item and clears the list immediately on viewer change', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2027-03-10T18:00:00Z'));
   const timezone = 'America/Los_Angeles';
@@ -752,6 +772,14 @@ test.describe('home', () => {
     };
   }
   const handle = (page: Page, id: string) => page.locator(`[data-widget="${id}"] .blk-handle`);
+
+  test('Home taken out with its widget gallery open leaves a page that scrolls', async ({ page }) => {
+    await home(page);
+    await page.getByRole('button', { name: 'Add widget', exact: true }).click();
+    await expect(page.locator('.blk-gallery[open]')).toBeVisible(); expect(await wheel(page)).toBe(0);
+    await rerender(page, 'Sidebar'); await expect(page.locator('.blk-gallery')).toHaveCount(0);
+    expect(await wheel(page)).toBe(100);
+  });
 
   test('10-home-003: a permission change keeps the layout being arranged', async ({ page }) => {
     const allow = await home(page);

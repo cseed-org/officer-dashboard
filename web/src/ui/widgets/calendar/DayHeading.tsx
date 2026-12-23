@@ -3,7 +3,6 @@ import { createPortal } from 'preact/compat';
 import type { CalendarFeedItem, CalendarFeedSource } from '../../../lib/contracts';
 import { dayNumber, shortDay, weekdayShort } from '../../../lib/calendar';
 import { safeUrl } from '../../../lib/url';
-import { syncScrollLock } from '../../components/scrollLock';
 import { isDraft, safeHue, shortTime } from './CalendarChip';
 
 export function DayHeading({ date, list, more, sources, month }: {
@@ -16,9 +15,8 @@ export function DayHeading({ date, list, more, sources, month }: {
   const [open, setOpen] = useState(false);
   const showDialog = useCallback((dialog: HTMLDialogElement | null) => {
     if (!dialog) return;
-    dialog.onclose = () => { setOpen(false); syncScrollLock(); };
+    dialog.onclose = () => setOpen(false);
     dialog.showModal();
-    syncScrollLock();
   }, []);
   const label = weekdayShort(date) + ', ' + shortDay(date);
   const cls = month ? 'calm-dh' : 'cal-dh';

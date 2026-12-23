@@ -12,7 +12,6 @@ import { holdHistory } from '../../lib/nav';
 import { useHeldOpen } from './Drawer';
 import { Icon } from './Icon';
 import { reducedMotion } from './motion';
-import { syncScrollLock } from './scrollLock';
 import { errorMessage, Notice } from './states';
 
 export interface Question {
@@ -102,7 +101,6 @@ function openQuestion(question: Question): { open: Open; answer: Promise<boolean
     const d = box.querySelector('dialog')!;
     d.inert = true; // it still fades out
     d.close();
-    syncScrollLock();
     ignoreHeldKey();
     const top = document.activeElement?.closest('dialog:modal');
     if (!top || top === host || host.contains(top)) {
@@ -156,7 +154,6 @@ function AskDialog({ id, q, outdated, settle }: { id: string; q: Question; outda
   const stale = outdated && !busy;
   useLayoutEffect(() => {
     ref.current!.showModal();
-    syncScrollLock();
   }, []);
   // On opening, and again when the button that had the focus went off or away.
   useLayoutEffect(() => {

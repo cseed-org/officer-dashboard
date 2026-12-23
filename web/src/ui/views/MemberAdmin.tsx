@@ -14,7 +14,6 @@ import { Fold, Folds } from '../components/Fold';
 import { describe, Field } from '../components/kit';
 import { RowMenu, type MenuItem } from '../components/people';
 import { PersonFacts, PersonSection } from '../components/PersonDrawer';
-import { syncScrollLock } from '../components/scrollLock';
 
 export interface AdminTarget {
   member: Member;
@@ -722,11 +721,9 @@ export function ConfirmDialog({ label, title, who, children, onClose, busy }: { 
     if (!d) return;
     const opener = document.activeElement as HTMLElement | null;
     d.showModal();
-    syncScrollLock();
     d.querySelector<HTMLElement>('h2, h3')?.focus();
     return () => {
       d.close();
-      syncScrollLock(d);
       if (opener?.isConnected) opener.focus();
     };
   }, []);

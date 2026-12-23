@@ -14,7 +14,6 @@ import { TEAM_PERMISSIONS } from '../../lib/teamPermissions';
 import { unsavedForms } from '../../lib/unsaved';
 import { CountBadge } from '../components/CountBadge';
 import { Icon } from '../components/Icon';
-import { syncScrollLock } from '../components/scrollLock';
 import { ErrorState } from '../components/states';
 import { TimezonePendingNotice } from '../components/TimezonePendingNotice';
 import { markGreetingSignedOut } from '../views/home/browserGreeting';
@@ -288,7 +287,6 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
     const d = ref.current!;
     opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     d.showModal();
-    syncScrollLock();
     if (request.focus) body.current?.querySelector<HTMLElement>(request.focus)?.focus();
     // An address names a panel, so that is where reading starts; the gear starts on the list.
     else if (request.target || onSettingsPage()) title.current?.focus({ preventScroll: true });
@@ -296,7 +294,6 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
     return () => {
       gone.current = true;
       if (d.open) d.close();
-      syncScrollLock(d);
       const back = [opener.current, document.querySelector<HTMLElement>('[data-nav="settings"]'), document.querySelector<HTMLElement>('[data-nav-toggle]')];
       back.find((el) => el?.isConnected && el.checkVisibility?.({ visibilityProperty: true }) !== false)?.focus({ preventScroll: true });
     };

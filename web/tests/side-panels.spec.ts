@@ -206,7 +206,7 @@ test('every record link loads directly as a page; panels without a record have n
     await expect(heading(page), path).toHaveText(name);
     await expect(page.locator('.page-header'), path).toBeHidden();
     await expect.poll(() => isModal(page), path).toBe(false);
-    expect(await page.evaluate(() => document.documentElement.classList.contains('has-modal')), path).toBe(false);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow === 'hidden'), path).toBe(false);
   }
   // A no-record panel resizes but has no full page.
   await page.goto('/events?new=1');
