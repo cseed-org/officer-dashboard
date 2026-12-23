@@ -386,7 +386,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 	if s.GoogleClientID != "" && s.GoogleSecret != "" {
 		cfg.Google = calendar.NewGoogle(s.GoogleClientID, s.GoogleSecret)
 	} else {
-		log.Warn("Google Calendar sync is not configured (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET)")
+		log.Warn("The Google OAuth client is not configured (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET): the club calendar cannot sync, and Google Drive cannot use a connected Google account")
 	}
 	// base is the store used when no service account is: local disk, or none. The server
 	// keeps it so a service account saved or removed in Settings can switch at runtime.

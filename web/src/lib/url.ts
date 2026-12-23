@@ -1,6 +1,6 @@
 /**
- * URL safety helpers. Everything that turns data (API fields, ?next=, search results) into
- * a link or a navigation goes through here.
+ * URL safety helpers. Data (API fields, search results) that becomes a link or a
+ * navigation is checked here; links in rich text are checked in ui/richtext/markdown.ts.
  */
 
 const currentOrigin = () => (typeof location === 'undefined' ? 'http://localhost' : location.origin);
