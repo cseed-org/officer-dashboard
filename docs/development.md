@@ -65,7 +65,8 @@ also deletes the sample database, installed dependencies, and caches.
 
 ### Checks in Docker
 
-With the stack running:
+Docker runs only the web type check and the browser tests. The Go tests, the contract check and the script tests need the
+[native setup](#native-setup); CI runs them on every pull request. With the stack running:
 
 ```sh
 docker compose -f compose.dev.yaml run --rm --no-deps web npm run check
@@ -156,23 +157,7 @@ See [Frontend](frontend.md) for proxy behavior and source layout.
 
 ## Checks
 
-Install the tooling dependencies at the repository root:
-
-```sh
-npm ci
-```
-
-Run checks from the directory shown. Each command assumes you start there.
-
-| Directory | Check | Command |
-| --- | --- | --- |
-| Repository root | Script tests | `npm run test:scripts` |
-| Repository root | Markdown links and anchors | `node scripts/check-doc-links.mjs` |
-| Repository root | API contracts | `npm run contract-check` |
-| `server/` | Go analysis and tests, including dev login | `make vet && make test` |
-| `web/` | Frontend build and types | `npm ci && npm run build && npm run check` |
-
-[CONTRIBUTING.md](../CONTRIBUTING.md#checks) has the full list that CI runs, with the generated files.
+[CONTRIBUTING.md](../CONTRIBUTING.md#checks) lists the checks to run before a pull request.
 
 The contract checker builds its own Go server and seeds a temporary database.
 It requires the native Go and C compiler prerequisites. The server runs on the real clock, so a

@@ -69,7 +69,8 @@ row can be split again. An attendee whose last event is deleted goes with it.
 - A CSV that would create an event with the title and day of an existing one that isn't cancelled, without a
   shared Luma ID, is **held**: nothing is imported until an officer picks the event, *Different event* or
   *Discard file*. The answer settles every file waiting for that Luma event. Until then, a newer guest list or
-  survey for it replaces the one waiting.
+  survey for it replaces the one waiting. When the event it resembled is gone or cancelled, *Different event*
+  imports the file as an event of its own. To put it into another event, discard it and import it there.
 - The ingest API is never held. The event it makes is listed under **Needs review** with those it resembles, until
   an officer answers *Different event* or one of them is deleted or cancelled.
 - When only the people match (half of the file's emails at another event that day), the preview offers *Import
@@ -79,7 +80,8 @@ row can be split again. An attendee whose last event is deleted goes with it.
   or choose No Luma on Luma Plus.
 - **On Luma Plus, choose No Luma before you unlink** a published event that has only a pasted link. *Unlink*
   alone publishes a new Luma event.
-- An ingest into an event found this way adds guests only; it never changes the name, time or place.
+- An ingest for a Luma event the dashboard knows overwrites the event's name, time, place and link with what it
+  sends, also a newer edit made here. Into an event an officer chose for it, it adds guests only.
 - A `checkedInAt` of `null` from the event's own Luma event clears a check-in, even one that another Luma
   event brought; `null` from another Luma event doesn't. Leave the field out unless the check-in was taken back.
 
@@ -95,6 +97,9 @@ Two Luma events imported into one add up: checked in or approved on either count
 - An address twice in one CSV is one guest with the last row's name and status; a check-in on either counts.
 
 #### What an Undo merge needs
+
+Undo gives the guest back with their visits and any later events under that address, and the pair is not asked about
+again. Only a guest and a member can be merged: two guests who are one person stay two.
 
 A member's profile (`/members/<id>`, About) lists the guests merged into them, with **Undo** for people with
 **Edit officers** (`UndoMerge` in `server/internal/store/person_profile.go`). It has no time limit, but
@@ -150,7 +155,7 @@ plan leaves events as they are.
 
 **Luma Free.** An officer makes the event on Luma with the handoff kit and pastes its link, which a new event
 needs unless it is No Luma. The dashboard reads the public page for registered, capacity, registration state
-and approval. This is unofficial: when the page can't be read, the event says "Luma status unavailable" with
+and approval, never the name, time or place. This is unofficial: when the page can't be read, the event says "Luma status unavailable" with
 the last good values. Pages are read one at a time, at least 5 seconds apart, every 30 minutes until the event
 ends and then daily for 30 days. A cancelled event isn't read on a schedule until it is reopened.
 **Refresh** reads any event at once, once a minute at most.
@@ -166,8 +171,9 @@ Changing the link clears the old figures. Attendance comes from CSV import.
   link last changed. A place can't be removed through Luma's API, so it
   stays there. A name or description from Luma beyond 200 or 5,000 characters is saved cut, and a cut
   description isn't sent back.
-- An update made on Luma applies unless an edit here is newer or still waits to be sent. A cancellation on Luma
-  applies unless an edit here is newer.
+- **Changes of name, time or place and cancellations made on Luma arrive only through the registered webhook.** The
+  scheduled check reads the status and the guests. An update applies unless an edit here is newer or still waits to be
+  sent; a cancellation, unless an edit here is newer.
 - The event page lists the guests, with approve and decline. They are copied into the event's attendance. A
   check-in taken back on Luma is taken back here, unless a CSV gave it another time since.
 - Changing from Free to Plus adopts upcoming published events by their link, without changing them. A link

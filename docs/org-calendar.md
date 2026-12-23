@@ -69,8 +69,18 @@ change of title, time, place, repeat or guest list. A new description or reminde
 | `delete_event` | the event's `sendInvites` is on and it isn't a draft or tentative: guests get a cancellation |
 | `import_event_csv` | the file makes a new event that isn't over, or a guest list publishes a draft |
 
-The event tools have no `sendInvites`. To keep one quiet, first send `orgcal_update` for its item on the Events calendar
-with `sendInvites: false`.
+The event tools have no `sendInvites`. **To keep an event quiet**, silence its calendar item, `event-<event id>`, while it
+is a draft. A draft invites nobody, and the setting stays when the event is published:
+
+1. `create_event` without a `status`, which makes a draft.
+2. `orgcal_update` for `event-<event id>` with only `sendInvites: false`.
+3. Publish it with `update_event`, or import the CSV into it.
+
+Before changing or deleting an event that is already published, do step 2 first.
+
+**Who the guests are.** Events invite the officers, and programs the teams someone picked. People outside the club get
+these emails only as `email` invitees, on any calendar, or as guests of an outside invitation. Three more tools email
+builders and mentors, through SMTP: `invite_launchpad_builders`, `invite_launchpad_mentor` and `resend_launchpad_invite`.
 
 ### Repeating meetings
 
@@ -104,7 +114,9 @@ answer.
   a change here is still waiting: that one wins. A queued refresh of the guest list doesn't count as one. Locked
   calendars never import: a change made there is overwritten, and an extra event is removed.
 - A guest added in Google becomes an `email` invitee. Removing one person of an invited team there replaces the team
-  with the addresses that are left, which no longer follow it. The same goes for `all`.
+  with the addresses that are left, which no longer follow it: new members of the team aren't invited. The same goes for
+  `all`. To repair it, edit the meeting here: remove those addresses and invite the team again. That invites the removed
+  person again too, and emails guests when the guest list changes and `sendInvites` is on.
 - **A calendar deleted in Google** is named in `lastSyncError`; the others go on. The error can be temporary, so
   only a person can have it made again, with **Reconnect**. Its meetings are sent again and guests of upcoming
   ones that send invitations are invited again. Changes made in Google to single occurrences are lost.

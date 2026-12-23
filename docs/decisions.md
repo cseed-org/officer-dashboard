@@ -23,7 +23,8 @@ The API contract is written in zod (`src/core/contracts.ts`) and checked against
 **Chosen:** one SQLite file, through `mattn/go-sqlite3`, with SQL in `server/internal/store`.
 
 - 15 to 40 users on one machine don't need Postgres, which would mean rewriting `internal/store`. On a Pi 5 with sample
-  data, 95% of requests to the slowest endpoint measured took 2.15 ms or less.
+  data, the server handled 95% of requests to the slowest endpoint measured in 2.15 ms or less, one at a time
+  ([source of both numbers](https://github.com/cseed-org/officer-dashboard/blob/f65d705527ac55d3ce45eecc0af1a6f52b9bde61/server/README.md#performance)).
 - Each change is a real transaction that reads the state again before writing. The earlier D1 database had no
   interactive transactions and needed guard rows for that.
 - Triggers in the database enforce the accounting and audit rules.

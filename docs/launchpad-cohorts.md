@@ -21,7 +21,7 @@ Every change is audited as `buildspace_launchpad.*`. Older audit rows use `build
   `archived=1` adds archived rows. Its activity is paged by `activityCursor`.
 - A builder belongs to one project, and its cohort. A project has one track (Software, Hardware, Creative or
   Extended Virtual Reality), up to 10 http(s) links and 0–2 mentors; one without a mentor is flagged. Mentors
-  are [External Contacts](api.md) of type mentor or both. Being assigned gives them no officer access.
+  are [External Contacts](api.md#external-contacts) of type mentor or both. Being assigned gives them no officer access.
 - A project never changes cohort. A builder can't move to another cohort, nor to another project once they
   have activity (409).
 - `PUT /projects/:id` and `PUT /people/:id` create or replace the whole form, and the last write wins. A new
@@ -29,6 +29,16 @@ Every change is audited as `buildspace_launchpad.*`. Older audit rows use `build
   `pronouns`, `bio` or `email` keeps them.
 - A builder's Discord user ID is unique. A record in an archived cohort gives its ID up to the new record; one
   in an active cohort is a 409.
+
+## Start a cohort
+
+1. **New cohort** at the top of the page.
+2. For each mentor, a contact in **External Contacts** with type **Mentor** or **Speaker and mentor**.
+3. [Behind Cloudflare Access](#portal-accounts-and-invites), every builder's and mentor's email in the Launchpad group.
+4. **Invites** tab: **Invite builders**. **Mentors** tab: **Invite** beside each mentor.
+5. When builders have made their projects: **Auto-assign mentors**, on the Projects or Mentors tab.
+
+To archive a project, open its menu and choose **Archive project**.
 
 ## Activity
 

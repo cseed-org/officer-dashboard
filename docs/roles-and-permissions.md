@@ -66,7 +66,7 @@ Plus event; Luma emails each of them.
 | `manage_teams` | Manage teams | Create, rename and remove teams |
 | `organization_settings` | Organization settings | Organization name, location and time zone, program tracks, the Launchpad schedule, and changing an event's host |
 | `approve_purchases` | Approve purchases | Approve, deny and settle purchase requests; budgets, fiscal periods, the chart of accounts and every finance report; other officers' purchase drafts and receipts |
-| `manage_launchpad` | Manage Launchpad | Cohorts, mentor invites, portal accounts (resend, disable, enable, revoke), deleting projects and builders |
+| `manage_launchpad` | Manage Launchpad | Cohorts, builder and mentor invites, mentor settings, auto-assign, portal accounts (resend, disable, enable, revoke), deleting projects and builders |
 | `audit_log_and_tokens` | Audit log and tokens | The audit history and service tokens |
 | `manage_connections` | Manage connections | **Settings**: Connections, Google accounts, Officer calendars, Backups, Install steps and Luma, organization setup, Discord message settings, the Drive and organization Google accounts. Pasted keys stay owner-only |
 | `approve_sign_in_changes` | Approve sign-in changes | The Cloudflare access sync: see it, start it, approve held changes, pause, resume, Restore access; the list of people with no usable sign-in email |

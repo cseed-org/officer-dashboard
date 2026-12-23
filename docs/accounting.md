@@ -11,13 +11,15 @@ The code is in `server/internal/accounting/`. Request state, ledger entries and 
 - Amounts are integer cents.
 - An entry needs an open fiscal period that matches its date, at least two one-sided lines that balance, active accounts
   and funds, and a functional class on expense lines.
-- Posted entries and lines never change; SQL triggers enforce it. Correct one with a reversing entry.
-- A period goes open → closed → locked, or straight to locked, and never reopens. It can close only after its last day.
+- Posted entries and lines never change; SQL triggers enforce it. **The dashboard has no way to post a correction yet.**
+  The engine can build a reversing entry, dated in an open period, but no screen, endpoint or command calls it.
+- Under **Requests & Finance → Fiscal periods**, **Close** a month, then **Lock** it. A period goes open →
+  closed → locked, or through the API straight to locked, and never reopens. It can close only after its last day.
   Closing only stops posting. It is not a year-end close: trial balances keep prior-year revenue and expense until
   closing entries are prepared.
 - Fiscal years run July–June (FY2027 ends June 2027). **Create the next open periods before the current year ends**;
   creating and closing them needs **Approve purchases**.
-- Manual journal entries and contributions have no screen or endpoint; they are engine operations.
+- Manual journal entries and contributions have no screen or endpoint; only Go code can post them.
 
 Accounts map to Form 990 Part VIII (revenue), IX (expense) and X (position). The functional expense report splits program,
 management and general, and fundraising.

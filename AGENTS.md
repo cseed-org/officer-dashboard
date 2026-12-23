@@ -32,6 +32,14 @@ Commit them with their source. CI fails when one is stale.
 | the endpoint table in `docs/api.md` | `npm run api-docs` |
 | `web/src/lib/endpoints.generated.ts` | `npm run build` in `web/` |
 
+## Add a field to a response
+
+1. `src/core/contracts.ts`: the field in the response's schema.
+2. The Go response struct and its handler, and the query in `server/internal/store/` for new data.
+3. `npm run contract-check`: it fails on a missing field and on one the contract doesn't have.
+
+Generated files change only with a migration, a request schema or an `ENDPOINTS` entry.
+
 ## Add an endpoint
 
 1. `server/internal/api/routes.go`: its line.
