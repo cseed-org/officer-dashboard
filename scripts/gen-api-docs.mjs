@@ -25,14 +25,12 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 /** Key = ENDPOINTS name. An unknown key fails, so a note can't outlive its endpoint. */
 export const NOTES = {
-  adminUsers: '`deactivate_accounts` also works',
-  adminUserUpdate: '`active` needs `deactivate_accounts` instead; an owner target needs an owner',
+  adminUserUpdate: '`active` needs `deactivate_accounts`, any other field `edit_officers`, a body with both needs both; an owner target needs an owner',
   accessSyncRestore: "an owner's email needs an owner",
   accessSyncTakeOver: 'browser only',
   accessSyncTakeOverPreview: 'browser only',
   accessSyncRelease: 'browser only',
   attachmentDownload: 'requester, uploader or `approve_purchases`',
-  authLogout: 'works without a session',
   contactDelete: 'for a contact with a portal account, also `manage_launchpad`',
   designRequestApprove: 'requester only',
   designRequestAssign: '`handles_design` or an owner',
@@ -67,10 +65,18 @@ export const NOTES = {
   teamPermissionRevoke: 'also needs the permission itself; answers 204, no body',
 };
 
+/** Who may call, where the one `auth` value of the contract can't say it. Same keys as NOTES. */
+export const WHO = {
+  adminUsers: '`edit_officers` or `deactivate_accounts`',
+  adminUserUpdate: '`edit_officers` or `deactivate_accounts`',
+  authLogout: 'public; ends the session if there is one',
+};
+
 /** The table for a contracts.ts source and its loaded module. */
-export function endpointTable(source, contracts, notes = NOTES) {
+export function endpointTable(source, contracts, notes = NOTES, who = WHO) {
   const endpoints = extractEndpoints(source);
   for (const key of Object.keys(notes)) if (!endpoints[key]) throw new Error(`NOTES.${key}: no such endpoint in ENDPOINTS`);
+  for (const key of Object.keys(who)) if (!endpoints[key]) throw new Error(`WHO.${key}: no such endpoint in ENDPOINTS`);
   const names = new Map(Object.entries(contracts).map(([name, value]) => [value, name]));
   const type = (schema) => {
     if (!schema) return '';
@@ -83,7 +89,7 @@ export function endpointTable(source, contracts, notes = NOTES) {
     .map(([key, { method, path }]) => {
       const { auth, query, body, response } = contracts.ENDPOINTS[key];
       const request = [query && `query ${type(query)}`, type(body)].filter(Boolean).join(', ');
-      return `| ${method} | \`${path}\` | ${/^[a-z]+_[a-z_]+$|^admin$/.test(auth) ? `\`${auth}\`` : auth} | ${request} | ${type(response)} | ${notes[key] ?? ''} |`;
+      return `| ${method} | \`${path}\` | ${who[key] ?? (/^[a-z]+_[a-z_]+$|^admin$/.test(auth) ? `\`${auth}\`` : auth)} | ${request} | ${type(response)} | ${notes[key] ?? ''} |`;
     });
   return ['| Method | Path | Who | Request | Response | Notes |', '| --- | --- | --- | --- | --- | --- |', ...rows].join('\n');
 }

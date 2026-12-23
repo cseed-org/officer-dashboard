@@ -42,4 +42,5 @@ test('--check fails when the markers are missing', () => {
 test('a note for an unknown endpoint fails', async () => {
   const contracts = await loadContracts();
   assert.throws(() => endpointTable(readFileSync(CONTRACTS, 'utf8'), contracts, { noSuchEndpoint: 'x' }), /NOTES\.noSuchEndpoint: no such endpoint/);
+  assert.throws(() => endpointTable(readFileSync(CONTRACTS, 'utf8'), contracts, {}, { noSuchEndpoint: 'x' }), /WHO\.noSuchEndpoint: no such endpoint/);
 });

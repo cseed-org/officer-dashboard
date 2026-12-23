@@ -1,8 +1,9 @@
 # API reference
 
 The UI and the backend meet at `src/core/contracts.ts`: every request body, query string and response is a
-zod schema there, with a TypeScript type of the same name. `ENDPOINTS` in that file lists every endpoint,
-and the [table below](#endpoints) is generated from it. This guide holds the rules a schema can't show.
+zod schema there, with a TypeScript type of the same name. The [table below](#endpoints) is generated from
+`ENDPOINTS` in that file and covers every entry; the few routes outside it follow the table. This guide
+holds the rules a schema can't show.
 
 CI keeps them together: `scripts/contract-check.mjs` (`npm run contract-check`) validates the answers of a
 seeded Go server against the schemas, `scripts/gen-api-docs.mjs --check` compares the table, and
@@ -30,7 +31,7 @@ contract and the routes.
   | 413 | `too_large`: a JSON body over the size limit |
   | 422 | `import_failed` |
   | 429 | `rate_limited`, with `Retry-After` |
-  | 503, 507 | `not_configured`, `storage_quota` |
+  | 503, 507 | `not_configured` (409 for the Access sync), `storage_quota` |
 
 - Every answer to a signed-in session carries `X-Perm-Version`, a 16-hex fingerprint of the user's owner
   flag, their teams and every team's permissions. When it changes, the web client refetches `/api/me` (see
@@ -98,9 +99,9 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/admin/tokens` | `audit_log_and_tokens` |  | `ServiceTokensResponse` |  |
 | POST | `/api/admin/tokens` | `audit_log_and_tokens` | `ServiceTokenCreateRequest` | `ServiceTokenCreateResponse` |  |
 | DELETE | `/api/admin/tokens/:id` | `audit_log_and_tokens` |  | `OkResponse` |  |
-| GET | `/api/admin/users` | `edit_officers` |  | `AdminUsersResponse` | `deactivate_accounts` also works |
+| GET | `/api/admin/users` | `edit_officers` or `deactivate_accounts` |  | `AdminUsersResponse` |  |
 | POST | `/api/admin/users` | `invite_officers` | `AdminUserCreateRequest` | `AdminUserResponse` |  |
-| PATCH | `/api/admin/users/:id` | `edit_officers` | `AdminUserUpdateRequest` | `AdminUserResponse` | `active` needs `deactivate_accounts` instead; an owner target needs an owner |
+| PATCH | `/api/admin/users/:id` | `edit_officers` or `deactivate_accounts` | `AdminUserUpdateRequest` | `AdminUserResponse` | `active` needs `deactivate_accounts`, any other field `edit_officers`, a body with both needs both; an owner target needs an owner |
 | GET | `/api/agent/jobs` | token:agent:jobs | query `AgentJobsQuery` | `AgentJobsResponse` |  |
 | POST | `/api/agent/jobs/:id/claim` | token:agent:jobs |  | `AgentJobResponse` |  |
 | POST | `/api/agent/jobs/:id/complete` | token:agent:jobs | `AgentJobCompleteRequest` | `AgentJobResponse` |  |
@@ -302,7 +303,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/auth/callback` | public |  | redirect |  |
 | GET | `/auth/drive-google/callback` | `manage_connections` |  | redirect |  |
 | GET | `/auth/login` | public |  | redirect |  |
-| POST | `/auth/logout` | officer |  | redirect | works without a session |
+| POST | `/auth/logout` | public; ends the session if there is one |  | redirect |  |
 | GET | `/auth/org-google/callback` | `manage_connections` |  | redirect |  |
 
 <!-- endpoints:end -->
@@ -316,7 +317,24 @@ Routes outside the contract:
 | `POST /api/hooks/luma` | Luma signature | `{result}`; [Luma](integrations.md#luma) |
 | `/mcp`, `/oauth/*`, `/.well-known/oauth-*` | see the guide | [MCP agents](mcp.md) |
 | `GET /robots.txt` | public | text |
-| `GET`, `POST /auth/dev`, `GET /auth/dev/info` | dev builds only | [Developer mode](development.md#developer-mode-on-a-test-deployment): a confirmation page, its form, `DevInfoResponse` |
+| `GET /auth/dev` | dev builds only | A confirmation page that posts the form. Query: `as`, `user`, `discord`, `launchpad`, `next`, `key`; the two reset fields are not carried over |
+| `POST /auth/dev` | dev builds only, same origin | The [developer sign-in](#developer-sign-in) form; redirects (303) |
+| `GET /auth/dev/info` | dev builds only | `DevInfoResponse`; query `key` |
+
+### Developer sign-in
+
+Only in binaries built with the `dev` tag and with `DEV_AUTH=1`; without them, or with a wrong `key` while
+`DEV_AUTH_KEY` is set, the routes answer like any unknown page. Setup is in
+[Development](development.md#developer-mode-on-a-test-deployment). The form of `POST /auth/dev` takes `key`,
+`next` and one of:
+
+- `as=officer` or `as=coordinator` for a seeded officer, or `user=<id>` for any active officer who isn't an
+  owner. `onboarding=reset` with these replays that person's onboarding.
+- `as=builder` or `as=mentor`, with an optional `user=<account id>`: a portal session.
+- `discord=<id>`: the normal account lookup and invite acceptance, never an owner. With `launchpad=<token>`
+  it accepts that Launchpad invite.
+- `as=owner`: refused (403) when `DEV_AUTH_KEY` is set, so it works only on a local server. `orgsetup=reset`
+  with it starts organization setup again and **clears the organization's name**.
 
 ## Search
 
@@ -367,12 +385,13 @@ or a `limit` outside 1–50, is a 400.
   so nothing is bought twice: an approver buys it by hand, or cancels it. From any other status this is 409;
   decisions use `/approve`.
 - **Agent jobs.** A failed job re-queues until its third attempt, then waits for an approver. A settlement
-  over the ceiling moves the job to `held`: the agent can't retry it, and `settlementHold` on the request
-  carries both amounts until an owner settles it.
+  over the ceiling moves the job to `held`: the agent can't retry it, `settlementHold` on the request
+  carries both amounts until an owner settles it, and a notification goes out.
 - **Receipts** are PDF, PNG, JPEG, WebP or HEIC up to 10 MB, with the magic bytes of their declared type.
   `GET /api/attachments/:id` streams the bytes to the uploader, the requester and `approve_purchases`; for
-  others `attachments[].url` is null. No Drive link is ever returned. An upload answers 503 `not_configured`
-  without a connected Drive account, and 507 `storage_quota` when Drive is full.
+  others `attachments[].url` is null. No Drive link is ever returned. A draft the caller can't open is a
+  404. An upload answers 503 `not_configured` without a connected Drive account or after its access was
+       revoked, and 507 `storage_quota` when Drive is full or still busy after retries.
 - Request numbers (`<FY>-<NNNN>`) come from a counter per fiscal year, so deleting a draft never frees its
   number.
 
@@ -398,7 +417,7 @@ deadlines](purchase-deadlines.md).
 - Net expense and release fields are signed, for corrections and refunds. `releasesCents` in fund balances
   is informational: it is not subtracted again from the combined roll-forward.
 - A restricted-fund settlement posts its expense, without donor restriction, plus a restriction release in
-  one step.
+  one step. Grant attribution stays on the original fund.
 - `reimbursed → closed` records the payment (debit payable, credit checking): close only after confirming
   the officer was paid.
 - **Budgets.** `GET` returns a `version` of the year's lines. `PUT` replaces the whole year and must send it
@@ -412,24 +431,23 @@ More in [Accounting](accounting.md).
 
 ## Design requests
 
-Every officer sees the whole board, creates requests, comments and attaches references. Designers are the
-active people on a team with **Handles design requests** (`handles_design`); without such a team there are
-none. `DesignRequestDetail.permissions` tells the UI what the viewer may do. The list pages its delivered
-cards.
+Every officer sees the whole board, creates requests and comments. Designers are the active people on a team
+with **Handles design requests** (`handles_design`); without such a team there are none.
+`DesignRequestDetail.permissions` tells the UI what the viewer may do. The list pages its delivered cards.
 
 - **Assign and move.** Designers assign any designer and move cards between New, Accepted, In progress and
   In review. Moving an unassigned card past New assigns the designer who moved it, and a card must be back
   in New before a designer unassigns it (409). Owners can move unassigned work and assign or unassign at any
   stage, but only assign designers (400).
-- **Approval.** Only the requester approves, with `POST /approve` while the card is In review, or sends it
-  back (`move` to `in-progress`). An owner may deliver it with `stage: "delivered"` and
+- **Approval.** Only the requester approves, with `POST /approve` while the card is In review. The requester
+  can also send it back (`move` to `in-progress`). An owner may deliver it with `stage: "delivered"` and
   `confirmDeliveryOverride: true`: audited as `design_request.delivery_overridden`, with no approval
   recorded.
 - **Reopening.** Designers and owners can move a delivered card to any earlier stage. The requester who
   approved it can take that back to In review. Either clears the approval.
 - **Edit and delete.** The requester or an owner edits the fields until delivery (409 after). The requester
   deletes while the card is New, an owner any time. Deleting removes local files and trashes Drive copies;
-  the audit row lists them.
+  the audit row lists the files and comments removed.
 - **Files.** `reference` from the requester or the design side until delivery; `review` from the design side
   while open; `delivered` from the design side at any stage (owners count as the design side). Same types,
   sizes and storage answers as receipts. Every officer can download them.
@@ -450,7 +468,8 @@ Every officer can create, edit and delete events and set the cover.
 
 - **Status** is `draft`, `published`, `completed` or `cancelled`. New events are drafts; a Luma import or
   ingest creates published ones, and importing a guest list for a draft publishes it
-  (`reason: luma_import`).
+  (`reason: luma_import`); a dry run or a reflections file doesn't. A sparse guest import keeps the fields
+  it leaves out.
 - **Metrics** (`eventCounts` in `server/internal/api/dto.go`): `checkInRate` = checked in ÷ registered.
   `reflectionRate` = `matchedReflections` ÷ checked in, where a reflection matches when its email, trimmed
   and lower-cased, is a checked-in guest's or another address that guest registered with. One guest's
@@ -463,19 +482,20 @@ Every officer can create, edit and delete events and set the cover.
   activity has `at: ""` and status `tentative`. It sorts at `tentativeFrom`, counts as upcoming until its
   last day ends when published, and is left out of the calendar feed and time-based stats.
 - **Hosts and lead.** `hostTeamIds` (≤ 20) and `hostOfficerIds` (≤ 50) replace the host teams and officers.
-  `hostUserId` is the lead: the caller by default, always a host, and never cleared (400). Only the current
-  lead or `organization_settings` can change it (403). A new event needs a host team, and a `PATCH` can't
-  clear them. `hostSubteamId` is the first host team; `hostTeamIds` wins when both are sent.
+  `hostUserId` is the lead: the caller by default, always a host, and never cleared (400). Once an event has
+  one, only that lead or `organization_settings` can change it (403). A new event needs a host team, and a
+  `PATCH` can't clear them. `hostSubteamId` is the first host team; `hostTeamIds` wins when both are sent.
 - **Events without a lead or team** exist from imports and old data. A `PATCH` of only `status` goes
   through; any other answers 400 on `hostUserId`, then `hostTeamIds`, unless the body picks them.
 - **Inactive hosts.** The current lead can be re-sent after deactivation; picking another inactive one is
-  400. A host whose account is off and who is no current member is named "A former officer", here and on the
-       Design board.
+  refused (400). A host whose account is off and who is no current member is named "A former officer", here
+  and on the Design board; their id stays, so saving the event keeps them.
 - **Luma.** `lumaPlan` in `GET /api/lookups` is the plan in force. `noLuma: true` opts an event out. On Luma
   Free a new event otherwise needs `lumaUrl` (400); on Luma Plus an event already on Luma refuses another
   (400). The Luma routes answer 409 when the plan does not include them, and 429 for a second refresh within
-  a minute. In the `luma` block, `unavailable` means the last read failed and the figures are the last good
-  ones, and `guestsError` that only the guest list failed. See [Luma](integrations.md#luma).
+  a minute. In the `luma` block, `registered` is the approved guests, checked in or not, `unavailable` means
+  the last read failed and the figures are the last good ones, and `guestsError` that only the guest list
+  failed. See [Luma](integrations.md#luma).
 - **`lumaUrl`** must be `https://` on `lu.ma`, `www.lu.ma`, `luma.com` or `www.luma.com`, with the path
   `/<slug>` or `/event/evt-<id>`. Luma's own pages, ports, userinfo and backslashes are refused (400). It is
   stored as `https://lu.ma/…` without query or fragment. One page belongs to one event (409, ignoring case).
@@ -484,8 +504,8 @@ Every officer can create, edit and delete events and set the cover.
 - **Cover.** JPG, PNG or WebP up to 5 MB, kept in the database. `coverUrl` changes with the cover. Luma Plus
   gets it with the next push; when that fails, `syncError` says why and the rest of the event is still sent.
   Luma's API can't remove a cover: one removed here stays there until it is changed in Luma.
-- **Delete** takes guests, reflections and the cover along. 409 while purchase requests point at the event.
-  The Luma event must be removed in Luma.
+- **Delete** takes guests, reflections and the cover along. 409 while purchase requests point at the event,
+  until they are moved. The Luma event must be removed in Luma.
 - **Notion.** `notion.placeholder` is `true`: the link is a [stub](integrations.md).
 
 ## Officers, invites and sign-in
@@ -517,7 +537,7 @@ invitee.
 
 - A Discord ID that already has an account is 409.
 - A Discord ID with a pending invite is **re-invited**: same id, new token and expiry; the old link stops
-  working. Emails and teams left out keep the invite's.
+  working. Emails, the flag and teams left out keep the invite's; a first invite without teams is a 400.
 - `GET` lists the newest 200, with `status` `pending`, `expired`, `accepted` or `onboarded`. `DELETE`
   revokes a pending one (409 once accepted).
 - `PATCH` fixes an invite that is not yet onboarded (409 after) and keeps its link. An accepted one also
@@ -527,8 +547,9 @@ invitee.
   that invite and keeps its emails unless the request sets `schoolEmail`.
 
 **Accepting.** Signing in with Discord on a pending, unexpired invite creates the officer and goes to
-`/onboarding`. A sign-in started from an invite link must carry the current token. Without an invite the
-answer is `not_allowlisted`; from a dead link it is `/onboarding?unavailable=1`, with no details.
+`/onboarding`. A sign-in started from an invite link must carry the current token; signing in directly with
+the invited account works without it. Without an invite the answer is `not_allowlisted`; from a dead link it
+is `/onboarding?unavailable=1`, with no details.
 
 **Setup gate.** Until an invited or added person finishes onboarding, every API call answers 403
 `onboarding_required` except `/api/me` and `/api/me/*`, `/api/portal/*`, `/api/health`, and `GET` of
@@ -552,7 +573,8 @@ to `/login`. When the session cannot be deleted, the answer is a 500 and the coo
 - `startTerm` is filled in on the first save. Only `edit_officers` changes it, with
   `PATCH /api/officers/:id`.
 - `GET /api/officers` lists active officers; `edit_officers` also sees deactivated accounts and `phone`,
-  which is redacted from the audit log. Birthday (month and day) is visible to every officer.
+  which is redacted from the audit log. Every officer sees the school and personal email of people with a
+  profile. Birthday (month and day) is visible to every officer.
 - `GET /api/officers/:id/activity` returns `stats` (`eventsHosted`, `openDesign`, `openPurchases`) and up to
   8 recent `items`. Drafts are never included. A former officer is a 404 for officers.
 
@@ -571,28 +593,31 @@ column). It is separate from `email` and `calendarEmail`.
 - An invite's emails can change only before it is accepted (409 after); accepting copies them to the
   account.
 - **Who may change it:** `edit_officers`, and only an owner for an owner. **Nobody but an owner changes
-  their own**, through any route (403). With Cloudflare Access verification on, an owner's new address must
-  equal the email of the request's verified assertion (403).
+  their own**, through any route (403). When the server enforces Cloudflare Access verification
+  (`CLOUDFLARE_ACCESS_MODE=enforce`; not in `report` mode), an owner's own new address must equal the email
+  of the request's verified assertion (403).
 - **In the own profile** the email that decides the sign-in address is locked, even when it is still empty:
   400 on that field. `GET /api/me/profile` returns
   `emails: {schoolEmail, personalEmail, signInUses, locked}`. The other email stays editable, but a school
   email is never removed.
 - **One person per sign-in email.** An address that is another account's or a pending invite's (expired ones
-  included until revoked) is 409 and names them. Aliases (`name+club@`) count as different addresses, as
-  they do for Cloudflare.
+  included until revoked) is 409 and names them. Two people may share a school email while one of them signs
+  in with a personal one. Aliases (`name+club@`) count as different addresses, as they do for Cloudflare.
 - **Accounts without one** can exist, such as the bootstrap owner. When the server verifies Cloudflare
-  Access, a signed-in browser request fills an empty sign-in email from the verified assertion
-  (`access_email.captured`): the address becomes the school email when there is none, or confirms the school
-  or personal email on record. Capture never changes an existing one and never takes an address someone else
-  holds; it records a conflict instead. No other header, service token or agent call is used. Otherwise
-  someone with `edit_officers` sets the school email; saving it unchanged confirms one the person typed.
+  Access (`enforce` or `report` mode), a signed-in browser request fills an empty sign-in email from the
+  verified assertion (`access_email.captured`): the address becomes the school email when there is none, or
+  confirms the school or personal email on record. Capture never changes an existing one and never takes an
+  address someone else holds; it records a conflict instead. An email from a refused assertion, another
+  header, a service token or an agent call is never used. Otherwise someone with `edit_officers` sets the
+  school email; saving it unchanged confirms one the person typed.
 - **Who sees it.** `AdminUser` and `Invite` carry the inputs and the result. `Officer` carries `accessEmail`
   and `signInUses` only for `edit_officers` in the browser. Officers and agents never get it, their own
-  included.
+  included, and search doesn't match it. The audit entries for accounts, invites and ownership hold it, for
+  `audit_log_and_tokens`.
 - `signInAttention` on `GET /api/officers` is for `approve_sign_in_changes` in the browser: active people
   with no sign-in email (`missing`), one nobody confirmed (`unconfirmed`), or an address that did not match
-  (`conflict`, with `heldBy`, `heldByName` and `source`). A conflict stays until that person's emails or
-  flag change.
+  (`conflict`, with `heldBy`, `heldByName` and `source`). A conflict is listed also for people who have a
+  sign-in email, and stays until that person's emails or flag change.
 
 ### Cloudflare Access sync
 
@@ -603,41 +628,56 @@ setup](deploy/cloudflare.md).
 
 - **Who is in the group:** the `accessEmail` of every active account and every pending, unexpired invite. An
   invite's email therefore gives access before the person has signed in with Discord. When an email leaves,
-  the worker ends its Cloudflare sessions.
+  the worker ends its Cloudflare sessions if the token may. Launchpad accounts are never involved, and
+  ownership, team and permission changes change nothing.
 - **Order.** The dashboard change commits first. The worker plans, reads the group again just before
   writing, writes, reads it back, then records the result. A write is never repeated to fix a surprise: the
   sync pauses. A hand edit made while a write is in flight can be lost.
-- **What it touches:** plain email rules in that one group, and only emails it recorded as added itself. It
-  never removes an owner's email or any address an owner has had; those are listed as `kept` and come out
-  only by hand. An address removed by hand in Cloudflare stays out (`removed_by_hand`) until
-  `POST /restore`. One it has no record of is listed as `unrecorded` or `byHand` and never removed (the
-  person is `unmanaged_in_group`): take it out in Cloudflare by hand, or an owner takes it over. The setup
-  placeholder `nobody@officer-dashboard.invalid` stays in every write and is never listed. Without a current
-  read of the group a state is `not_checked` or `waiting`.
-- **Held for approval** (`held`, with each reason): the first pass; more than 3 account removals or over a
-  quarter of the emails (counting at least four), in one pass or within 24 hours; more than 10 additions; a
-  pass that would empty the group or runs without an active owner; removals while the group has changed
-  outside the dashboard. Expired or revoked invites don't count as removals. `POST /approve` names the
-  plan's `fingerprint` (409 if it changed) and covers only that plan, until its write is verified: a failed
-  write is retried without asking again, and a changed plan needs another approval. Going past 900 rules, or
-  a preview on a group named `Officers` or `Launchpad` or with rules that aren't plain emails, can't be
-  approved.
+- **What it touches:** plain email rules in that one group, and only emails it recorded as added itself;
+  every other rule and field goes back as received. It never removes an owner's email or an address an owner
+  has had: those are listed as `kept` and come out only by hand. The exception is a former address that now
+  belongs to someone who isn't an owner, or to an invite: it follows that person and can be removed with
+  them. An address removed by hand in Cloudflare stays out (`removed_by_hand`) until `POST /restore`. One it
+  has no record of is listed as `unrecorded` or `byHand` and never removed (the person is
+  `unmanaged_in_group`): take it out in Cloudflare by hand, or an owner takes it over. The setup placeholder
+  `nobody@officer-dashboard.invalid` stays in every write and is never listed. Without a current read of the
+  group a state is `not_checked` or `waiting`.
+- **Held for approval** (`held`, with each reason). What waits depends on the reason:
+
+  | Reason | What waits |
+  | --- | --- |
+  | The first pass for a group (a preview) | everything |
+  | More than 3 account removals, or over a quarter of the emails (counting at least four), or more than 10 additions, in one pass | everything, additions included |
+  | The same removal limits over the last 24 hours | only account removals; additions and invite emails leaving go on |
+  | The group would end up empty, or the database has no active owner or account | everything |
+  | The group changed outside the dashboard | only removals |
+
+  An account removal is an email that was added for an account, or taken over, whether the person was turned
+  off or their email changed. An invite's email doesn't count until the invite is accepted; one recorded
+  without a source counts.
+- **`POST /approve`** names the plan's `fingerprint` (409 if it changed) and covers only that plan, until
+  its write is verified: a failed write is retried without asking again, and a changed plan needs another
+  approval. Going past 900 rules, or a preview on a group named `Officers` or `Launchpad` or with rules that
+  aren't plain emails, can't be approved.
 - **`POST /drift-checked`** takes the group the person saw (`plan.groupFingerprint`, 409 if it changed) as
-  the dashboard's last state. The plan lists only plain emails: other include rules are counted in
-  `plan.nonEmailRules`, and exclude and require rules are only in Cloudflare.
+  the dashboard's last state. With changes held, approve them instead. The plan lists only plain emails:
+  other include rules are counted in `plan.nonEmailRules`, and exclude and require rules are only in
+  Cloudflare.
 - **Take over** (owners): after a database restore, an owner may record unrecorded emails as the dashboard's
   own. `takeOver` in the status lists candidates with `match`, `outcome` and a `fingerprint`.
   `/take-over/preview` and `/take-over` name at most 10 `emails` and that `fingerprint`; `/take-over` also
   sends `confirm` and `previewFingerprint` from the preview. It is refused (409) while the sync is paused or
-  has no successful read of the group from the last 15 minutes. It writes nothing to Cloudflare; the next
-  pass acts with every hold, and removes the email when it matches no active officer or invite.
-  `POST /release` undoes it until a pass starts removing the email. A refusal's reason is in
+  not started, or has no successful read of the group from the last 15 minutes. It writes nothing to
+  Cloudflare; the next pass acts with every hold, and removes the email when it matches no active officer or
+  invite. `POST /release` undoes it until a pass starts removing the email. A refusal's reason is in
   `details.reason` (`AccessTakeOverRefusal`).
-- **Pause and failures.** `/pause` and `/resume` stop and start every Cloudflare call, across restarts. The
-  worker pauses itself when a write doesn't read back as planned, the group is gone, Cloudflare refuses a
-  write as malformed, or on an internal error. Failures are retried after 1, 5 and 15 minutes, then hourly;
-  a 429 waits for `retry-after`, at most an hour. A refused session ending (403) is expected without that
-  permission: it is audited as `access.revoke_skipped` and raises no alert.
+- **Pause and failures.** `/pause` and `/resume` stop and start the worker, across restarts. A running pass
+  stops before its next write or session ending, but a write already sent is still read back.
+  `access-sync plan` and `check` still call Cloudflare. The worker pauses itself when a write doesn't read
+  back as planned, the group is gone, Cloudflare refuses a write as malformed, or on an internal error.
+  Failures are retried after 1, 5 and 15 minutes, then hourly; a 429 waits for `retry-after`, at most an
+  hour. A 401 or 403 on the group goes straight to hourly and alerts. A refused session ending (403) is
+  expected without that permission: it is audited as `access.revoke_skipped` and raises no alert.
 - **Status** also shows sessions still to end, the token's expiry, and `inviteGrants` (`longLived` past 14
   days). `aliasOf` marks an address that looks like a variant of another person's. `edit_officers` sees each
   person's `access: {email, state, detail}` on `Officer` and `Invite`, in the browser only.
@@ -645,7 +685,8 @@ setup](deploy/cloudflare.md).
   webhook, at most hourly per key. Logs never hold an email or the token.
 - **Commands.** `dashboard access-sync plan` prints the plan (GET requests only), `check` verifies the
   token, the group and the session permission, and `status` prints the saved state as one JSON line without
-  calling Cloudflare. Like every command, they migrate an older database file first.
+  calling Cloudflare. `plan` migrates an older database file first; `check` doesn't open the database, and
+  `status` opens it read-only.
 
 ### Calendar invitations
 
@@ -670,21 +711,23 @@ calendar](calendar-widget.md).
 
 `GET /api/members` pages in SQL (50 by default, at most 200) with exact campus, graduation and officer
 filters; `total` counts the matches. Officers without a member record come first, in `officerRows`, and
-count in `total`. The CSV export holds every match, or the page `limit` and `offset` ask for, and
-neutralizes spreadsheet formulas. Reading past the first page writes `members.paged`; it and
-`members.exported` record that there was a search, never its text.
+count in `total`. The CSV export holds only real member records: every match, or the page `limit` and
+`offset` ask for, counted without the officer-only rows, so the same page can hold other people than the
+directory's. It refuses `removed=yes` (400) and neutralizes spreadsheet formulas. Reading past the first
+page writes `members.paged`; it and `members.exported` record that there was a search, not its text.
 
 Members are a local mirror of the Cloudflare D1 membership database, with its column names. Demographics
 stay in the mirror and are never returned. `edit_officers` may patch names, emails, major, graduation year,
 campus and pronouns, with a required `auditNote`; join date, officer history, identity, demographics and
-membership consent are read-only. Each external write records its intent, then success or an unconfirmed
-outcome. A failed answer can mean D1 committed: sync before retrying. Writes and sync share one lock (409 on
-overlap).
+membership consent are read-only, and UW and CS emails must be on their domains. Each external write records
+its intent, then success or an unconfirmed outcome. A failed answer can mean D1 committed: sync before
+retrying. Writes and sync share one lock (409 on overlap).
 
 The sync runs at startup and every 24 hours, for at most four minutes (45 seconds for **Sync now**). Only a
 complete pull replaces the mirror. Each analytics widget fails by itself and keeps its last good data with
-an error and a timestamp. Web Analytics covers seven days, D1 usage the previous UTC date, and the others 24
-hours. Tokens and the traffic widget's states are in
+an error and a timestamp. Web Analytics covers seven days, D1 usage the previous UTC date, and the other
+analytics queries 24 hours. Member signups count today and the last 7 and 30 days, today included, by days
+in the club's time zone, up to the last successful sync. Tokens and the traffic widget's states are in
 [Integrations](integrations.md#cloudflare-analytics-and-membership-d1).
 
 ### Removing and deleting members
@@ -836,8 +879,9 @@ survey answer, host, waiting file or audit entry that isn't filed under them can
 page says this. When a guest list gives one of their registrations another email and another name, it was
 passed on: the row is the new person's from then on, under the new name.
 
-- `access` says where revoking Cloudflare Access stands: `removed`, `queued`, `held` (waits for approval on
-  the Officers page), `by_hand`, `kept` (their account stays on), or `none` when there was none to revoke.
+- `access` says where revoking Cloudflare Access stands: `removed`, `queued`, `held` (waits for approval in
+  **Settings** → **Sign-in list**), `by_hand`, `kept` (their account stays on), or `none` when there was
+  none to revoke.
 - `GET /api/members?removed=yes` lists removed members, for `edit_officers` or `admin` only. There `officer`
   reads only the member record (`has_been_cseed_officer`), not who is an officer now. Connected agents never
   get it, or a removed member's copy.
@@ -847,7 +891,8 @@ passed on: the row is the new person's from then on, under the new name.
   change.
 - Delete leaves the officer account itself and its history, calendar invitations that were already sent, and
   any external contact, donor or Launchpad account with the same email. Backups keep their copies until they
-  expire (see [configuration.md](configuration.md)).
+  expire (see [configuration.md](configuration.md)). Audit entries about searches of the whole directory are
+  not blanked, and older ones can hold the text that was searched, often a name or an email.
 - Reading an event's guests from Luma again, which Luma Plus does by itself, doesn't bring a deleted person
   back, but an old guest list, a second Luma listing of the event or a survey can: see
   [integrations.md](integrations.md#members-deleted-for-good).
@@ -900,7 +945,7 @@ Every active officer may read and edit the shared directory.
 - **PATCH** keeps the fields it leaves out.
 - **Delete** also removes event links and outreach; the audit log keeps the record. 409 for a mentor with a
   project or check-ins. A contact with a Launchpad portal account also needs `manage_launchpad` (403,
-  nothing deleted): the account and its sessions go too.
+  nothing deleted): the account and its sessions go too, with their own audit entry.
 - **Outreach** is append-only: `date` (ISO datetime with offset), `channel`, `outcome` and an optional
   `note`; the officer comes from the session. `lastOutreach` is the entry with the latest date, not the
   newest entry, and null before the first.
@@ -910,8 +955,9 @@ Every active officer may read and edit the shared directory.
 - `PUT /api/club/settings` keeps every field it leaves out and audits `club_settings.updated`. `location` is
   1–200 characters, `clubTimezone` a valid IANA name and `orgName` 1–80 characters (empty on a new install).
 - `websiteIcon`, `notionIcon` and `driveIcon` are `''`, a built-in name (`LINK_ICONS` in
-  `src/core/constants.ts`) or `upload:<when>` for an uploaded picture. `PUT /api/club/link-icons/:link`
-  takes a PNG, JPG or WebP up to 5 MB, made into a PNG that fits 128 px, or an SVG up to 200 KB.
+  `src/core/constants.ts`) or `upload:<when>` for an uploaded picture, which only the next route sets.
+  `PUT /api/club/link-icons/:link` takes a PNG, JPG or WebP up to 5 MB, made into a PNG that fits 128 px, or
+  an SVG up to 200 KB.
 - `/api/club/welcome-pictures` holds up to 12 pictures for the hello screen: PNG, JPG or WebP up to 10 MiB,
   converted to a JPG that fits 1920 px, each with an `alt` of 1–200 characters.
 - `PUT /api/club/welcome-pictures` sends `base` (the `{id, alt}` list as loaded), `pictures` (the list to
@@ -936,8 +982,10 @@ teams.
 - `/api/org-setup/progress` keeps the furthest step (`organization`, `teams`, `connections`, `review`, then
   `invite` and `done`), so the wizard resumes on any device. It only moves forward. `invite` and `done` are
   409 before setup is finished, and `done` is for owners.
-- `/api/org-setup/sign-in-email` is the owner's own school email. `verified` means it came from their
-  Cloudflare sign-in, and a `PUT` can't replace it then (409). A `PUT` is 409 once setup is finished.
+- `GET /api/org-setup/sign-in-email` returns the caller's own school email, for `manage_connections`.
+  `verified` is true when the server enforces Cloudflare Access verification, also while the email is empty;
+  it doesn't say where the email came from. `PUT` is for owners. It is 409 once setup is finished, and,
+  while `verified` is true, when it would replace a school email that is already there.
 
 **Teams** are the `subteams` table. `members` counts the people on a team, and someone on several teams
 counts on each.
@@ -977,10 +1025,11 @@ logged or audited. Changes are audited as `connection.updated` and `connection.c
   tests the values, writes the files and swaps the client in. A failed test is 409 with
   `details.reason: "test_failed"`, unless `force` is true. 503 `not_configured` when the page is read-only.
 - **`DELETE`** removes the saved files; the host's value is in effect again.
-- **`google-oauth`** is refused with 409 `sealing_key_missing` without a token sealing key. A change of
-  client ID while Google grants of another client are stored is 409 `reconnect_required` with `accounts`,
-  and nothing changes; `reconnect: true` (or `?reconnect=true` on `DELETE`) confirms it, and
-  `reconnectRequired` counts the accounts to connect again.
+- **`google-oauth`** is refused without a token sealing key: 409 `conflict` with
+  `details.reason: "sealing_key_missing"` and `details.enableCommands`. A change of client ID while Google
+  grants of another client are stored is 409 `conflict` with `details.reason: "reconnect_required"` and the
+  number of accounts in `details.accounts`, and nothing changes; `reconnect: true` (or `?reconnect=true` on
+  `DELETE`) confirms it, and `reconnectRequired` counts the accounts to connect again.
 - **`POST …/test`** tests the given values, or the ones in effect, and changes nothing.
 
 Storage and precedence are in [Configuration](configuration.md).
@@ -1003,8 +1052,8 @@ Storage and precedence are in [Configuration](configuration.md).
 ### Luma, Discord messages and officer calendars
 
 - `/api/settings/luma` answers the plan, `effectivePlan` and `planReason` (`chosen`, `default`, `no_key`).
-  The key is a managed secret file, never returned or audited. `POST …/test` calls Luma, and
-  `POST …/webhook` registers the webhook.
+  The key is a managed secret file, never returned or audited, and only an owner saves or removes it.
+  `POST …/test` calls Luma, and `POST …/webhook` registers the webhook.
 - `PUT /api/settings/discord-messages` updates the `{messages: {<id>: boolean}}` it is sent.
   `POST …/:id/test` sends a labeled sample of a channel message.
 - `POST /api/settings/officer-calendars/:id/repair` queues a repair ([Organization
@@ -1027,5 +1076,7 @@ cohorts](launchpad-cohorts.md). Not said there:
 - Launchpad invites skip duplicates in the request and accounts that are already active or disabled, each
   with a reason. Enabling an account that never accepted makes it a pending invite again; one whose builder
   moved to a newer cohort is 409.
+- A `discordId` held by a builder in an active cohort is 409; one in an archived cohort gives it up to the
+  new record.
 - Launchpad activity without a `visibility` is for `officers`; Discord ingest writes `team`.
 - An unsafe portal request from another origin is 403.

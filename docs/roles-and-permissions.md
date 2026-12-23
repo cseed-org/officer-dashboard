@@ -152,9 +152,10 @@ one portal account; it cannot be a builder and a mentor at once. Invites and wha
 
 Someone with **Edit officers** sets or changes another person's school email, personal email, or "Use
 personal email for sign-in"; an owner's needs an owner. Everyone may change their own school or personal
-email in their profile, except the one that decides their sign-in address. Only owners change their own
-sign-in address (with Cloudflare verification on: only to the address they are signed in with). The rules
-are in [Sign-in emails](api.md#sign-in-emails).
+email in their profile, except the one that decides their sign-in address (with no sign-in address yet, the
+school email stays locked). Only owners change their own sign-in address, and while the server enforces
+Cloudflare verification only to the address they are signed in with. The rules are in [Sign-in
+emails](api.md#sign-in-emails).
 
 ## Where it is in the dashboard
 

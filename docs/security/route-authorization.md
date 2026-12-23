@@ -326,7 +326,7 @@ These exist only in binaries built with the `dev` tag (`devauth_on.go`); the rel
 - **Drafts.** Purchase drafts are filtered per viewer wherever they appear, event detail and MCP included.
 - **Redirects.** Login and `internalPath` accept only same-site paths, checked after URL normalization.
 - **Logout** checks the origin without a session too, and limits the whole form body to 8 KiB.
-- **OAuth.** Client names are self-declared: consent says so and shows the unverified destination. Registration is limited to 5 a minute per IP and 60 in all, with 2 KB of redirect URIs each, and an unused client is kept at least an hour before eviction. Grants enforce resource/audience, expiry, active user, revocation, PKCE, one-time codes and refresh-token replay detection.
+- **OAuth.** Client names are self-declared: consent says so and shows the unverified destination. Registration is limited to 5 a minute per IP and 60 in all, with 2 KB of redirect URIs each, and an unused client is kept at least an hour before eviction; at capacity registration answers 429. Refreshes have their own 120 a minute per IP. Grants enforce resource/audience, expiry, active user, revocation, PKCE, one-time codes and refresh-token replay detection.
 - **First teams.** People without an invite choose their first teams only among teams whose permissions they already hold.
 - **Release binaries** exclude the seed package and refuse `seed`, even with `-force`.
 - **Logs.** Notifications log type and record ID only; ACL, invite and calendar failures omit emails and provider error text; SMTP rejections log only status codes.
@@ -334,6 +334,7 @@ These exist only in binaries built with the `dev` tag (`devauth_on.go`); the rel
 - **CORS and cookies.** Public CORS applies only to bearer and discovery endpoints and never allows credentials. Cookie writes check the configured public origin; HTTPS cookies use Secure, HttpOnly, SameSite=Lax and the host-only prefix. HTML has a hashed-script CSP; other responses deny scripts and framing; HTTPS adds HSTS.
 - **Uploads and outbound calls.** Uploads enforce size and media types. Luma links resolve through the fixed provider client, Drive uses fixed Google hosts (ignoring a service account's `token_uri`), Discord its configured endpoints. No user-controlled URL is fetched.
 - **Drive.** No Drive URL is ever returned: `/api/attachments/:id` and `/api/design-files/:id` stream files after the check in their row. The connected account holds the full `drive` scope; give it Content manager on the shared drive only. Uploads inherit that drive's ACLs and create no anyone-with-link permission. Its tokens are sealed in `drive_google_account` and never returned or audited.
+- **Cloudflare Access.** The optional verification exempts health, for container probes, `robots.txt`, the two webhooks and the discovery, registration, token and MCP routes, which use their own credentials. Invite previews and consent stay behind it.
 - **Service tokens** are stored and looked up as SHA-256 digests.
 - **Not limited:** signed-in read APIs have no general search or read quota, and base-image builder tags are mutable (the final BusyBox image is pinned by digest).
 - This page covers the application. Deployed ingress, Access policies and provider ACLs have to be checked on the deployment.
