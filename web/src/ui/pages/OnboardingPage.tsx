@@ -394,7 +394,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
           ? 'nothing on this step. The email that decides your sign-in is read-only here: change it on your own record on the Officers page.'
           : 'nothing on this step. The email that decides your sign-in is shown read-only: only an admin can change it.',
     },
-    { title: 'Your role', lede: 'Your title in the organization, when you expect to graduate and your LinkedIn. Your teams come from your invitation; an administrator can correct these later.', required: 'nothing on this step. Every field is optional.' },
+    { title: 'Your role', lede: 'Your title in the organization, when you expect to graduate and your LinkedIn. Your teams come from your invitation; someone who can edit officers can correct these later.', required: 'nothing on this step. Every field is optional.' },
     { title: 'Calendar and widgets', lede: `Choose how you get meetings from ${team} and what your Home page shows first. Both can be changed later in Settings.`, required: 'nothing on this step.' },
     { title: 'Review', lede: 'Check your details before finishing. Select Edit to change a section; you return here afterwards. Finishing opens the dashboard.', required: 'the required details in the first section. Everything else can be left as it is.' },
   ];
@@ -522,7 +522,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
                 <ProfileForm data={profile} handle={profileRef} onSaved={setProfile} section={section ?? 'basics'} />
                 {step === 3 && (
                   <p class="field-hint" data-start-term>
-                    Start term: {ob.startTerm}. It is set automatically when you join; an administrator can change it later.
+                    Start term: {ob.startTerm}. It is set automatically when you join; someone who can edit officers can change it later.
                   </p>
                 )}
               </StepSection>

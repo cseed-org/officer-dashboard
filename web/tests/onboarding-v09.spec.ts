@@ -3,9 +3,9 @@ import { devLogin, devSignIn, discordId, keepDesignDraft } from './helpers';
 import { drawn, focusAtOnce } from './settings-helpers';
 
 /**
- * V0.9 first-login flow: welcome intro → five-stage intake (basics, about you, your role,
- * calendar, widgets) → Home with the guided tour. Covers a brand-new invitee, an existing
- * officer seeing it once, the start term (automatic; only admins edit it), the tour's skip and
+ * V0.9 first-login flow: welcome intro → four saved steps (Details, About you, Your role,
+ * Calendar & widgets) and Review → Home with the guided tour. Covers a brand-new invitee, an existing
+ * officer seeing it once, the start term (automatic; changing it needs Edit officers), the tour's skip and
  * replay, and the reduced-motion path. Needs the Go server with DEV_AUTH=1.
  */
 const TERM = /^(Spring|Summer|Fall) \d{4}$/;
@@ -50,7 +50,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   expect(await logoBox(page)).toBe(before);
   await stage(page, 1);
   await expect(page.locator('#step-title')).toBeFocused();
-  // An ordered stepper of six named steps: the five saved stages and the review.
+  // An ordered stepper of five named steps: the four saved ones and Review.
   await expect(page.locator('ol.onb-progress > li')).toHaveCount(5);
   await expect(page.locator('ol.onb-progress > li')).toHaveText([/Details\s*Current/, /About you\s*Not started/, /Your role\s*Not started/, /Calendar & widgets\s*Not started/, /Review\s*Not started/]);
   await expect(page.locator('#step-title')).toHaveText('Your details');
