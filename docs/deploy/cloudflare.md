@@ -1,57 +1,45 @@
 # Cloudflare setup
 
-The manual reference for the Cloudflare side of a [fresh install](fresh-install.md). The normal way to do
-steps 1 to 8 is [`scripts/setup`](fresh-install.md#install-with-scriptssetup): `preview` compares your
-account with these steps, and `apply` creates what is missing. Use the steps here to understand what it
-did, to finish a part it stopped on, or instead of it.
+The manual reference for the Cloudflare side of a [fresh install](fresh-install.md).
+[`scripts/setup`](fresh-install.md#install-with-scriptssetup) normally does steps 1 to 8: `preview` compares
+your account with them, and `apply` creates what is missing. Use the steps to understand what it did, to
+finish a part it stopped on, or instead of it.
 
 - Do steps 0 to 8 before you start the dashboard. Step 0 is always manual. Step 10 checks the running
   site. There is no step 9.
-- [Step 11](#11-optional-let-the-dashboard-manage-officers) is optional. It is off until you give
-  `apply` the sync's token.
+- [Step 11](#11-optional-let-the-dashboard-manage-officers) is optional: off until you give `apply` the
+  sync's token.
 - The backup hostname has its own protection ([backup setup](fresh-install.md#4-prepare-encrypted-backups)).
 
-- **Tunnel:** an outgoing connection from `cloudflared` to your dashboard container.
-- **Access:** a sign-in layer in front of the dashboard, allowing the emails you list.
-- **Policy:** a rule specifying who can access an application or path.
-- **WAF:** the web application firewall, which filters requests.
-
-Replace `<your-hostname>` with the dashboard address (for example
-`officers.example.org`), `<subdomain>` with `officers`, and `<your-domain>` with
-`example.org`. Provider menus can change; each section links the official reference.
+**Access** is the sign-in layer in front of the dashboard; a **policy** says who may pass it. Replace
+`<your-hostname>` with the dashboard address (for example `officers.example.org`), `<subdomain>` with
+`officers`, and `<your-domain>` with `example.org`. Cloudflare's menus can change; each section links the
+official page.
 
 ## 0. Put your domain on Cloudflare and open Zero Trust
 
-*Manual in every case: Cloudflare has no API for moving nameservers or opening Zero Trust. `scripts/setup preview` reports when either is missing.*
+*Always manual. `scripts/setup preview` reports when either is missing.*
 
-The tunnel and the sign-in only work for a domain whose DNS (the internet's address book for your
-domain) Cloudflare runs. That is why the domain's nameservers move to Cloudflare. Skip items 1 and
-2 if your domain already shows as **Active** in your Cloudflare account.
+Skip items 1 and 2 if the domain already shows as **Active** in your Cloudflare account.
 
 1. **Add the domain** ([docs](https://developers.cloudflare.com/fundamentals/manage-domains/add-site/)).
-   Sign in at [dash.cloudflare.com](https://dash.cloudflare.com) → **Domains** → **Onboard a
-   domain**. Enter your domain without `www` (for example `example.org`) → **Continue**. Choose
-   the **Free** plan. Cloudflare copies the domain's existing DNS records. Check that every
-   record you use is in the list, especially `MX` records if the domain receives email, and add
-   any that are missing: after the switch, only the records listed here work. **Continue**.
-2. **Point the domain at Cloudflare.** Cloudflare shows two nameservers. At your registrar (where
-   you bought the domain), replace the domain's nameservers with those two. If DNSSEC is on at the
-   registrar, turn it off first. Cloudflare emails you when the domain is active; this can take
-   from minutes to a day. Steps 1 and 3 to 8 need the domain **Active**: they use its name or
-   its settings. Meanwhile, open Zero Trust and prepare Discord and backup credentials
-   using the fresh-install guide.
-3. **Open Zero Trust** ([docs](https://developers.cloudflare.com/cloudflare-one/setup/)). In the
-   Cloudflare dashboard, select **Zero Trust** in the left menu. On first use it asks for a
-   **team name**. Pick something short, like your club's name: your sign-in page will be
-   `<team>.cloudflareaccess.com`. Choose the **Free** plan. It asks for payment details even on
-   that plan; review the account
-   subscription and billing terms before continuing.
+   Sign in at [dash.cloudflare.com](https://dash.cloudflare.com) → **Domains** → **Onboard a domain**. Enter
+   it without `www` → **Continue** → **Free** plan. Check that every DNS record you use is in the list
+   Cloudflare copied, especially `MX` records if the domain receives email, and add any that are missing:
+   after the switch, only the records listed here work. **Continue**.
+2. **Point the domain at Cloudflare.** At your registrar, turn DNSSEC off if it is on, then replace the
+   domain's nameservers with the two Cloudflare shows. Cloudflare emails you when the domain is active, in
+   minutes to a day. *If it stays pending longer,* the nameservers at the registrar are not those two. Steps
+   1 and 3 to 8 need the domain **Active**.
+3. **Open Zero Trust** ([docs](https://developers.cloudflare.com/cloudflare-one/setup/)) in the left menu. On
+   first use it asks for a **team name** (your sign-in page becomes `<team>.cloudflareaccess.com`) and a
+   plan. **Free** is enough, but it asks for payment details; review the billing terms first.
 
 You should see the domain as **Active** under **Domains**, and the Zero Trust home page.
 
 ## 1. Create the tunnel
 
-*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it creates the tunnel `officer-dashboard`, writes its token to `secrets/tunnel-token`, then adds the route and the DNS record, keeping every other route. The route goes before a wildcard route that covers the hostname, because cloudflared uses the first one that matches. An existing tunnel is adopted, never replaced.*
+*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it creates the tunnel `officer-dashboard`, writes its token to `secrets/tunnel-token`, then adds the route and the DNS record, keeping every other route. The route goes before a wildcard route that covers the hostname. An existing tunnel is adopted, never replaced.*
 
 ([docs](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/))
 
@@ -64,11 +52,9 @@ You should see the domain as **Active** under **Domains**, and the Zero Trust ho
    ```
    Copy only the long value after `--token` (it starts with `eyJ`) and save it as the **tunnel
    token**. It is a secret: anyone who has it can run your tunnel.
-3. Select **Next** to reach the routes. (If the wizard ends without a routes page, open the tunnel
-   from the **Tunnels** list; the same form is on its **Routes** tab.) A route tells Cloudflare where to send visitors: here, to
-   `http://dashboard:8090`, the dashboard container's name and port on the private network Docker
-   creates between the two containers. On the tunnel's **Routes** tab → **Add route** →
-   **Published application**:
+3. Select **Next** to reach the routes, or open the tunnel from the **Tunnels** list → **Routes** tab →
+   **Add route** → **Published application**. The service is the dashboard container on Docker's private
+   network:
    - **Subdomain:** `<subdomain>`
    - **Domain:** `<your-domain>`
    - **Path:** leave empty
@@ -108,19 +94,17 @@ anyone else sees "A code has been emailed to you", but no code arrives.
 
 ### Adding someone later
 
-**Access controls** → **Policies** → **Rule groups** → open the group → add the email → **Save**.
-It works at that person's next sign-in. Do this **before** you send them a dashboard or Launchpad
-invite: the invite link only opens after they pass this sign-in.
+**Access controls** → **Policies** → **Rule groups** → open the group → add the email → **Save**. Do this
+**before** you send the person a dashboard or Launchpad invite: the link only opens after this sign-in.
+For officers, [step 11](#11-optional-let-the-dashboard-manage-officers) does it for you, in a group of its
+own.
 
-Removing an email stops new sign-ins, but a browser already signed in stays in until its session
-ends (up to a month). So also turn the person off in the dashboard (**Officers**, or the Launchpad
-**Invites** tab): the dashboard checks its own accounts on every request.
+Add the person's **School email**, or their **Personal email** when **Use personal email for sign-in** is
+ticked on their **Manage** tab: Cloudflare sends the code to that address.
 
-The officer invite and the person's **Manage** tab ask for a **School email** and an optional
-**Personal email**. Cloudflare sends the one-time code to the school email, unless **Use personal
-email for sign-in** is ticked on the person's **Manage** tab. Add that address here. With
-[step 11](#11-optional-let-the-dashboard-manage-officers) on, the dashboard adds and removes officers'
-addresses itself, in a group of its own.
+Removing an email stops new sign-ins, but a browser already signed in stays in for up to a month. So also
+turn the person off in the dashboard (**Officers**, or the Launchpad **Invites** tab), which checks its own
+accounts on every request.
 
 ## 3. Protect the whole site with an Access application
 
@@ -156,17 +140,10 @@ month, then sign in with Discord.
 
 *Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply. It creates this application before the tunnel route and DNS record that publish the hostname.*
 
-Officers can connect their own AI agents (Claude, ChatGPT, Cursor) to the dashboard at
-`https://<your-hostname>/mcp`, using MCP, a standard way for agents to use an app.
-They can't type a PIN, and Claude.ai and ChatGPT can't send extra headers either. So a few exact
-paths skip Access. They stay safe: the dashboard itself requires an OAuth token there, and
-getting one needs an officer to press **Allow** on a page that stays behind Access.
-
-Google Calendar can't sign in either. When something changes on one of the org calendars, Google
-sends the dashboard a short notice at `/api/hooks/google-calendar`, after reading `/robots.txt`
-([org calendar](../org-calendar.md#live-updates-from-google)). The notice carries no data: the
-dashboard checks its secret channel token and then asks Google what changed, so a forged notice
-does nothing.
+AI agents (Claude, ChatGPT, Cursor) at `https://<your-hostname>/mcp` and Google Calendar's
+[change notices](../org-calendar.md#live-updates-from-google) can't pass a PIN sign-in, so a few exact paths
+skip Access. The dashboard protects them itself: agents need an OAuth token, which an officer grants on a
+page behind Access, and a calendar notice carries no data and must hold a secret channel token.
 
 **Create new application** → **Self-hosted and private** again:
 
@@ -187,19 +164,14 @@ does nothing.
 3. **Access policies:** a new policy, Action **Bypass**, **Include** → **Everyone**.
 4. **Create**.
 
-You should see two applications now. A path that is listed in a more specific application uses
-that application's policy instead of the whole-site one
+You should see two applications now. The more specific path wins over the whole-site application
 ([docs](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)).
 
-**Don't add `oauth` or `oauth/*`.** That would also open `oauth/authorize`, the consent page where
-an officer presses **Allow**, which must stay behind the PIN sign-in. Likewise add
-`api/hooks/google-calendar` exactly, never `api/hooks` or `api/*`. Cloudflare does not log
-bypassed requests; the dashboard's own access log does.
+**Don't add `oauth` or `oauth/*`.** That would also open `oauth/authorize`, the consent page where an officer
+presses **Allow**, which must stay behind the PIN sign-in. Likewise add `api/hooks/google-calendar` exactly,
+never `api/hooks` or `api/*`. Cloudflare does not log bypassed requests; the dashboard's own access log does.
 
-**Which paths go where.** Everything not listed here stays behind the PIN sign-in, including the
-Discord and Google sign-in callbacks (`/auth/callback`, `/auth/org-google/callback`,
-`/auth/drive-google/callback`): they are browser redirects, and the browser is already signed in to
-Access. The dashboard receives two webhooks: Google Calendar's and, on Luma Plus, Luma's.
+**Which paths go where:**
 
 | Path | Called by | Access |
 | --- | --- | --- |
@@ -207,16 +179,14 @@ Access. The dashboard receives two webhooks: Google Calendar's and, on Luma Plus
 | `/api/hooks/google-calendar`, `/robots.txt` | Google Calendar push notifications (`APIs-Google`) | **Bypass** (this step) |
 | `/api/hooks/luma` | Luma Plus webhooks (signed) | **Bypass** (this step, Luma Plus only) |
 | `/api/ingest/…`, `/api/agent/…` | the Discord check-in bot, the Luma import, the purchasing agent | **Service token** (step 5) |
-| everything else, including `/oauth/authorize`, `/launchpad/…`, `/auth/…` | people's browsers | **PIN sign-in** (step 3) |
+| everything else, including `/oauth/authorize`, `/launchpad/…` and the sign-in callbacks under `/auth/…` | people's browsers | **PIN sign-in** (step 3) |
 
 ## 5. Create a service token for bots
 
 *Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it creates the token, writes its Client ID and Client Secret to `secrets/admin/` (only root can read them), creates the application with the 401 setting on, and writes the origin assertion settings.*
 
-Three club programs call the dashboard automatically: the Discord check-in bot (records Buildspace
-check-ins), the Luma import (guest lists from Luma, the events site) and the purchasing agent. They
-run on servers and can't type a PIN. They pass Access with a Cloudflare **service token**: two
-values they send as headers.
+The Discord check-in bot, the Luma import and the purchasing agent run on servers and can't type a PIN. They
+pass Access with a Cloudflare **service token**: two values they send as headers.
 
 1. **Create the token** ([docs](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)):
    **Access controls** → **Service credentials** → **Service Tokens** → **Create Service Token**.
@@ -252,11 +222,10 @@ CLOUDFLARE_ACCESS_MODE=report
 Report mode logs what it would refuse and refuses nothing, until you
 [switch to enforce](updating.md#re-enable-access-verification).
 
-**Two kinds of token.** Each bot needs this Cloudflare service token, to get past Access, and its
-own **dashboard token**, so the dashboard lets it in. An officer with **Audit log and tokens** creates the
-dashboard tokens later, in **Settings → Service tokens**, one per bot
-([Integrations](../integrations.md#service-tokens-and-purchasing-agents)). Nothing to do for that
-now. Each bot sends all three headers with every request:
+**Two kinds of token.** Each bot needs this Cloudflare token to pass Access, and its own **dashboard token**,
+which an officer with **Audit log and tokens** creates later in **Settings → Service tokens**
+([Integrations](../integrations.md#service-tokens-and-purchasing-agents)). It sends all three headers with
+every request:
 
 ```
 CF-Access-Client-Id: <Client ID>
@@ -270,22 +239,19 @@ Authorization: Bearer <the dashboard service token for that bot>
 | Luma import | outside this repository | add both headers to its request |
 | Purchasing agent | outside this repository | add both headers to every request; treat a 401 from Cloudflare as "Access refused the token" |
 
-The dashboard itself never uses this token, so it does not go in `dashboard.env`. If the secret
-leaks: delete the token, create a new one, select it in the `Service token` policy, and update the
-bots.
+This token does not go in `dashboard.env`. If the secret leaks: delete the token, create a new one, select it
+in the `Service token` policy, and update the bots.
 
 ## 6. Turn off bot checks for agents
 
 *Partly automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it adds the skip rule (6.2) first in its phase. Bot Fight Mode (6.1) is zone-wide, so it turns it off only with `--allow-bot-fight-mode-off`; Under Attack Mode (6.3) and AI bot settings (6.4) stay manual, and so does ticking **All rate limiting rules**, which it prints when the zone has such rules.*
 
-Agents and bots can't solve Cloudflare's "are you human?" challenges. A challenge shows up in
-Claude.ai or ChatGPT as a vague "couldn't connect". These settings are on your domain, not in Zero
-Trust: in the Cloudflare dashboard, open your domain first.
+Agents and bots can't solve Cloudflare's challenges; in Claude.ai or ChatGPT one shows up as a vague
+"couldn't connect". These settings are on your domain, not in Zero Trust.
 
 1. **Bot Fight Mode: off** ([docs](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/)).
    **Security** → **Settings** → filter **Bot traffic** → **Bot Fight Mode** → **Off**. It
-   applies to the whole domain and can't be turned off for some paths only ("You cannot bypass or
-   skip Bot Fight Mode using WAF custom rules or Page Rules"). Access still guards every page.
+   applies to the whole domain, and no rule can exempt some paths. Access still guards every page.
 2. **A skip rule for the agent and bot paths**
    ([create a rule](https://developers.cloudflare.com/waf/custom-rules/create-dashboard/),
    [skip options](https://developers.cloudflare.com/waf/custom-rules/skip/options/)):
@@ -299,16 +265,14 @@ Trust: in the Cloudflare dashboard, open your domain first.
      them: **All Super Bot Fight Mode rules** (paid plans), **All rate limiting rules**, and on paid
      plans **All managed rules** (agent requests carry JSON and file uploads that can trip them).
    - Keep **Log matching requests** on. **Deploy**, then move the rule to the **top** of the list.
-   - **Luma Plus only:** Luma's webhook needs the same, in a second rule of its own, so that this one
-     stays as `scripts/setup` expects it. Expression
-     `(http.host eq "<your-hostname>" and http.request.uri.path eq "/api/hooks/luma")`, with the same
-     action.
+   - **Luma Plus only:** add a second rule for Luma's webhook, with the same action; `scripts/setup` expects
+     the first one unchanged. Expression:
+     `(http.host eq "<your-hostname>" and http.request.uri.path eq "/api/hooks/luma")`.
 3. **Under Attack Mode: off** ([docs](https://developers.cloudflare.com/fundamentals/reference/under-attack-mode/)).
    On the domain's overview page, in **Quick Actions**, check that **Under Attack Mode** is off.
 4. If **Block AI bots** or **AI Crawl Control** is on (**Security** → **Settings**), leave it for
    now. After an officer connects Claude.ai or ChatGPT, look in **Security** → **Events**: if it
-   blocked their requests to the agent paths, turn it off. The step 10 check runs from your
-   computer and can't see a block that only hits their servers.
+   blocked their requests to the agent paths, turn it off. The step 10 check can't see such a block.
 
 You should see the skip rule first in the list. Access still checks the service token on
 `/api/ingest/` and `/api/agent/`; the rule only turns off the bot checks.
@@ -319,9 +283,8 @@ You should see the skip rule first in the list. Access still checks the service 
 
 ([docs](https://developers.cloudflare.com/cache/how-to/cache-rules/create-dashboard/))
 
-Cloudflare doesn't cache these answers by default, and the dashboard marks them `no-store`. This
-rule makes sure a broader cache rule can never catch them. In your domain: **Caching** → **Cache
-Rules** → **Create rule**:
+Makes sure no broader cache rule can catch these answers. In your domain: **Caching** → **Cache Rules** →
+**Create rule**:
 
 - **Rule name:** `Agents and services: bypass cache`.
 - **Custom filter expression** → **Edit expression**: the same expression as in step 6.
@@ -334,10 +297,9 @@ You should see the rule at the bottom of the cache rules.
 
 *Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply.*
 
-Both change the page's HTML on the way through. The consent page (`/oauth/authorize`) allows no
-outside scripts and has hidden form fields that must arrive unchanged. Add this rule
-([docs](https://developers.cloudflare.com/rules/configuration-rules/create-dashboard/)). In your
-domain, **Rules** → **Overview** → **Create rule** → **Configuration Rule**:
+Both rewrite HTML, and the consent page (`/oauth/authorize`) must arrive unchanged. In your domain, **Rules**
+→ **Overview** → **Create rule** → **Configuration Rule**
+([docs](https://developers.cloudflare.com/rules/configuration-rules/create-dashboard/)):
 
 - **Rule name:** `Consent page: no rewriting`.
 - **Edit expression:**
@@ -346,23 +308,15 @@ domain, **Rules** → **Overview** → **Create rule** → **Configuration Rule*
   ```
 - Add the settings **Rocket Loader**: off and **Email Obfuscation**: off. **Deploy**.
 
-You should see the configuration rule deployed. The rule is enough on its own. If nothing else on
-your domain needs the two features, you may also turn both off for the whole domain: Rocket Loader
-under **Speed** → **Settings** → **Content Optimization**
-([docs](https://developers.cloudflare.com/speed/optimization/content/rocket-loader/enable/)), and
-Email Address Obfuscation under **Security** → **Settings**, filter **Client-side abuse**
-([docs](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/)).
+You should see the configuration rule deployed.
 
 ## 10. Check it from outside
 
-*`scripts/setup verify` runs these checks in-process, with the services token from `secrets/admin/`, together with the backup store and host checks ([step H](fresh-install.md#h-check-the-whole-install-verify)). The command below remains the way to run them alone.*
+*[`scripts/setup verify`](fresh-install.md#h-check-the-whole-install-verify) runs these checks and more. This
+command runs them alone, once the dashboard is running.*
 
-Run this after [installation verification](fresh-install.md#8-verify-the-installation).
-It needs the dashboard running.
-
-`mcp-check`, built into the dashboard, calls your site the way agents and bots do and reports any
-Cloudflare setting that gets in the way. On the server, in `<install-dir>/server/deploy`
-(or your chosen checkout location):
+`mcp-check` calls your site the way agents and bots do and reports any Cloudflare setting that gets in the
+way. On the server, in `<install-dir>/server/deploy`, in a `bash` shell:
 
 ```sh
 export CF_ACCESS_CLIENT_ID='replace-with-service-token-client-id'
@@ -372,89 +326,70 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
   mcp-check https://<your-hostname>
 ```
 
-(The `read -rs` line needs the `bash` shell, the default on Raspberry Pi OS.) You should see it
-end with:
+You should see it end with:
 
 ```
 9 passed, 0 warnings, 0 failed
 ```
 
-It checks that the agent paths and the Google Calendar hook get through (step 4), the consent page
-meets the PIN sign-in (step 3), and the service token gets through (step 5). Each failure names the
-step to fix. Without the two service-token variables it reports `8 passed` and an `INFO` line about the token; that is
-fine for a first check.
+Each failure names the step to fix. Without the two service-token variables it reports `8 passed` and an
+`INFO` line about the token.
 
 Then connect an agent as an officer, for example with Claude Code:
-`claude mcp add --transport http cseed https://<your-hostname>/mcp`. The browser shows the PIN
-sign-in, then the dashboard's sign-in, then **Allow** ([MCP agents](../mcp.md#connecting)).
-
-[Return to installation verification](fresh-install.md#8-verify-the-installation).
+`claude mcp add --transport http cseed https://<your-hostname>/mcp`. The browser shows the PIN sign-in, the
+dashboard's sign-in, then **Allow** ([MCP agents](../mcp.md#connecting)).
 
 ## 11. Optional: let the dashboard manage officers
 
-`scripts/setup apply` does this step once you give it the sync's token:
-[Done by setup](#done-by-setup). The by-hand sections after it are the fallback.
+Once on, inviting, adding, turning off or removing an officer, or changing the email they sign in with,
+updates Cloudflare: the email goes into, or out of, an Access group of the dashboard's own. If the token
+allows it, someone turned off also has their open Cloudflare session ended. It is for officers only, not
+Launchpad.
 
-Off until its token is on the host. Once on, inviting, adding, turning off or removing an
-officer, or changing the email they sign in with (their **School email**, or their **Personal
-email** when **Use personal email for sign-in** is ticked), updates Cloudflare by itself: the email
-goes into, or out of, an Access group of the dashboard's own, and someone turned off also has
-their open Cloudflare session ended. It is for officers only. It never reads or changes the
-`Officers` or `Launchpad` groups or any other.
-
-**`Officers` stays your break-glass list.** The dashboard writes only its own group. The
-`Officers` group you typed by hand is never read or changed by the dashboard or by setup, and the
-`Officer Dashboard` policy keeps allowing it. Keep your own email and the other owners' in it: if
-the sync ever makes a mistake, is paused, or its token expires, the people in `Officers` still
-get their sign-in code.
+**`Officers` stays your break-glass list.** The dashboard never reads or changes the `Officers` and
+`Launchpad` groups. Keep your own email and the other owners' in `Officers`: if the sync makes a mistake, is
+paused or its token expires, those people still get their sign-in code.
 
 How it stays safe:
 
-- It writes **one group**, named by its ID in `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, and only removes
-  emails it added itself. Your own email stays in `Officers` by hand, so the dashboard can't lock
-  you out.
-- A change bigger than a few people is **held** until someone with **Approve sign-in changes** (owners have every permission) approves it in the **Cloudflare access** panel (Settings → Sign-in list; the Officers page shows a red line linking there while anything waits):
-  removing over 3 officers' emails, or over a quarter of the dashboard's emails, within 24 hours
-  (one at a time counts too; so does clearing or changing an officer's email), or over 10
-  additions at once. Invites expiring or being revoked don't count. While removals wait, new officers
-  are still added and expired invites still leave. Also held: a database with no active owner, a
-  change that would empty the group (or leave only the setup placeholder), and any removal after the group was edited outside the
-  dashboard (or the database was restored from a backup). On a very small club the quarter rule
-  counts at least four emails: with one to three people, turning one off goes through on its
-  own, but a second within 24 hours, or emptying the group, waits for approval.
-- An email in the group that the dashboard didn't record (for example after a database restore)
-  is never removed by the dashboard on its own. **Settings → Sign-in list** lists it under **Still in
+- It writes **one group**, named by its ID in `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, and only removes emails it
+  added itself or that an owner [handed to it](#take-over-emails-after-a-restore).
+- **Large changes are held** until someone with **Approve sign-in changes** (owners have every permission)
+  approves them in **Settings → Sign-in list → Cloudflare access**:
+
+  | Reason | What waits |
+  | --- | --- |
+  | One pass would remove over 3 officers' emails or over a quarter of the dashboard's emails, or add over 10 | Everything, additions too |
+  | The group would be left empty (or with only the setup placeholder), or the database has no active owner | Everything, additions too |
+  | The same removal limits, reached over 24 hours | Only removals of officers' emails; they go through on their own once earlier ones are 24 hours old |
+  | The group was edited outside the dashboard, or the database was restored | All removals; additions go on |
+
+  The quarter is taken of at least four emails. Clearing or changing an officer's email counts as a removal;
+  an expired or revoked invite does not.
+- **An email the dashboard has no record of** is never removed on its own. The panel lists it under **Still in
   the group, not managed by the dashboard**, the Officers page marks the person **Still in Cloudflare:
-  remove by hand**, and an alert is sent: remove it in Cloudflare yourself, or an owner can
-  [take it over](#take-over-emails-after-a-restore).
-- Every write is read back. Anything unexpected **pauses** the sync and sends an alert; it never
-  writes a second time to fix a surprise.
-- After you edit the group by hand, the **Cloudflare access** panel and the Officers page say so until
-  someone with **Approve sign-in changes** presses **I have checked it** (or approves the changes that
-  wait on it). Another edit raises it again. The **Cloudflare access** panel counts the include rules that aren't plain
-  emails but doesn't list them, the exclude and require rules or the group's name: check those in
-  Cloudflare first.
-- Someone you remove from the group by hand stays removed and is flagged on the Officers page.
-  Someone with **Approve sign-in changes** can press **Restore access** on that officer or invite (an owner's email needs an owner).
+  remove by hand**, and an alert is sent. Remove it in Cloudflare, or take it over.
+- **Every write is read back.** Anything unexpected **pauses** the sync and sends an alert.
+- **After you edit the group by hand,** the panel and the Officers page say so until someone with **Approve
+  sign-in changes** presses **I have checked it** or approves the waiting changes. Check in Cloudflare first:
+  the panel only counts include rules that aren't plain emails, and does not show exclude or require rules
+  or the group's name.
+- **Someone you remove from the group by hand stays removed** and is flagged on the Officers page. Someone
+  with **Approve sign-in changes** can press **Restore access**; an owner's email needs an owner.
 
 ### Done by setup
 
-`scripts/setup preview` shows these pieces and `scripts/setup apply` makes them, on a new install
-and on one that is already running:
+Setup does this on a new install and on one that already runs:
 
-- **The group.** Creates `Officer Dashboard sign-in emails`. Cloudflare will not create an empty
-  group, so it holds one placeholder, `nobody@officer-dashboard.invalid`, an address that cannot receive
-  mail. The dashboard lists it under **Still in the group, not managed by the dashboard**. Leave it
-  there: editing the group by hand makes the dashboard hold its next removals.
-- **The `Officer Dashboard` allow policy.** It adds this one group beside `Officers` and `Launchpad`, and
-  changes nothing else. It never removes an include.
-- **The token and the settings.** It installs your token file and writes the sync's settings and the
-  Access verification settings ([what and when](setup.md#sign-in-sync-and-access-verification)).
+- **The group.** Creates `Officer Dashboard sign-in emails`, holding one placeholder,
+  `nobody@officer-dashboard.invalid`, because Cloudflare refuses an empty group. Leave it there: editing the
+  group by hand makes the dashboard hold its next removals.
+- **The `Officer Dashboard` allow policy.** Adds this one group beside `Officers` and `Launchpad`, and
+  changes nothing else.
+- **The token and the settings.** Installs your token file and writes the sync's and the Access verification
+  settings ([what and when](setup.md#sign-in-sync-and-access-verification)).
 
-**Why you create the token.** Setup would need a permission to create tokens, whose holder could make a
-token with any permission you have. So setup's own token never has it.
-
-Make the token as [Create its token](#create-its-token) says, then:
+First [create its token](#create-its-token); setup's own token is never allowed to create tokens. Then:
 
 ```sh
 nano <values-dir>/cloudflare-access-sync-token      # paste the token, one line
@@ -464,19 +399,9 @@ chmod 600 <values-dir>/cloudflare-access-sync-token
   --access-sync-token-file <values-dir>/cloudflare-access-sync-token
 ```
 
-`--token-file` is setup's own token ([fresh-install step C](fresh-install.md#c-preview-cloudflare-preview));
-the two must be different tokens, and setup refuses the same one twice, or the analytics token
-(`CLOUDFLARE_API_TOKEN`). On an existing install the plan has two steps and nothing else:
-
-```text
- 1. create Access group Officer Dashboard sign-in emails for the dashboard's sync, holding only the placeholder nobody@officer-dashboard.invalid
- 2. add Access group Officer Dashboard sign-in emails in Officer Dashboard, to its allow policy, keeping every rule it has
-```
-
-After the steps it prints two sections, **Access verification in dashboard.env** and **Sign-in
-email sync**, with one line per setting (`update`, `exists`, or why it was not written). A second run
-changes nothing. Then recreate the dashboard so it reads the settings, and go to
-[Start syncing](#start-syncing):
+`--token-file` is setup's own token ([fresh-install step C](fresh-install.md#c-preview-cloudflare-preview)).
+On an install that is otherwise complete, the plan has two steps and nothing else: create the group, and add
+it to the allow policy. Then recreate the dashboard so it reads the settings:
 
 ```sh
 cd <install-dir>/server/deploy
@@ -484,55 +409,44 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 ```
 
 *If it does not start,* its log and `scripts/setup verify` name the setting it refuses. *If every page
-answers 401,* [set report mode](updating.md#re-enable-access-verification). Then run
-`<install-dir>/scripts/setup verify`, delete setup's token in Cloudflare and `rm -r <values-dir>`. Keep
-`officer-dashboard access sync`: the dashboard uses it every day.
+answers 401,* [set report mode](updating.md#re-enable-access-verification).
 
-Cases setup leaves to you, each with its own line saying what to do:
+Then run `<install-dir>/scripts/setup verify`, delete setup's token in Cloudflare and `rm -r <values-dir>`.
+Keep `officer-dashboard access sync`: the dashboard uses it. Go to [Start syncing](#start-syncing).
 
-- **Without `--access-sync-token-file`** it still makes the group and adds it to the policy, and
-  prints `missing  secrets/app/cloudflare-access-sync-token`. The sync stays off and nothing of
-  it is written; run `apply` again with the file when you have the token.
-- **The allow policy is shared.** If `Officers and Launchpad` is a reusable policy that other
-  Access applications use too, adding the group there would let those people into the other
-  applications. Setup does not edit it and says so: add a second **Allow** policy to
-  `Officer Dashboard` that includes only the new group, then run `apply` again.
-- **The allow policy is not the one this guide describes** (another group or an email rule was
-  added by hand). Setup adds nothing to it: add the group yourself as in the by-hand section
-  below, then run `apply` again.
-- **Do not edit the policy while `apply` runs.** Setup reads it again just before it writes and stops
-  if anything differs, but Cloudflare offers no conditional update: a rule added in the moment between
-  that read and the write is overwritten.
-- **You already set the sync up by hand** on a group with another name, such as
-  `Officers (dashboard)`. Pass `--signin-group "Officers (dashboard)"` to `preview` and `apply`
-  and setup adopts that group. Settings already in `dashboard.env` are kept, never replaced.
+Cases setup leaves to you:
+
+- **No `--access-sync-token-file`:** the group and the policy are done, and it prints
+  `missing  secrets/app/cloudflare-access-sync-token`. The sync stays off; run `apply` again with the file.
+- **The allow policy is shared with other Access applications.** Adding the group would let those people into
+  the other applications. Add a second **Allow** policy to `Officer Dashboard` that includes only the new
+  group, then run `apply` again.
+- **The allow policy holds another group or an email rule.** Add the group
+  [by hand](#create-the-group-and-add-it-to-the-policy), then run `apply` again.
+- **You set the sync up by hand under another group name.** Pass `--signin-group "<that name>"` to `preview`
+  and `apply`. Settings already in `dashboard.env` are kept.
+
+**Do not edit the policy while `apply` runs:** a rule added just before its write can be overwritten.
 
 ### Create the group and add it to the policy
 
 By hand, when you are not using setup:
 
 1. **Access controls** → **Policies** → **Rule groups** → **Add a group**. Name it
-   `Officer Dashboard sign-in emails`. Leave **Include** empty for now: the dashboard fills it. **Save**.
-   If Cloudflare won't save a group with no rule, add your own email under **Include** →
-   **Emails**. The dashboard leaves it alone: it isn't one the dashboard added, so it's never
-   removed, and the switch-on preview lists it as already in the group. Don't add anything that
-   isn't an email: the dashboard refuses to start on a group holding other kinds of rule, or one
-   named `Officers` or `Launchpad`.
-2. Open the group again and copy its **ID** from the page address (the part after `groups/`, a
-   UUID such as `3f2c1a9e-…`).
-3. **Access controls** → **Applications** → `Officer Dashboard` → **Policies** →
-   `Officers and Launchpad` → add one more **Include** → **Rule group** →
-   `Officer Dashboard sign-in emails` → **Save**. Include rules are alternatives, so `Officers` keeps working.
+   `Officer Dashboard sign-in emails`, leave **Include** empty and **Save**. If Cloudflare won't save an empty
+   group, add your own email under **Include** → **Emails**; the dashboard never removes it. Add nothing
+   that isn't an email: the sync does not start on a group holding other kinds of rule, or one named
+   `Officers` or `Launchpad`.
+2. Open the group again and copy its **ID** from the page address (the UUID after `groups/`).
+3. **Access controls** → **Applications** → `Officer Dashboard` → **Policies** → `Officers and Launchpad` →
+   add one more **Include** → **Rule group** → `Officer Dashboard sign-in emails` → **Save**.
 
-Keep everyone you already have in `Officers` for now. When the sync is running you can take
-officers out of `Officers` by hand so the dashboard fully controls them. Keep yourself and the
-other owners in `Officers`.
+Keep everyone in `Officers` until the sync runs. Then you can take officers out by hand, so that the dashboard
+fully controls them. Keep yourself and the other owners in it.
 
 ### Create its token
 
-You do this part with or without setup.
-
-**My Profile** → **API Tokens** → **Create Token** → **Create Custom Token**
+Needed with or without setup. **My Profile** → **API Tokens** → **Create Token** → **Create Custom Token**
 ([docs](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)):
 
 - **Token name:** `officer-dashboard access sync`.
@@ -541,31 +455,23 @@ You do this part with or without setup.
 - **Client IP Address Filtering:** your server's public address, if it has a fixed one.
 - **TTL:** one year. The dashboard warns 30 days before it ends.
 
-With only that permission the dashboard adds and removes people, but can't end the open
-Cloudflare session of someone it removes: their browser stays signed in to Cloudflare until the
-session expires (up to a month; the dashboard itself still refuses them at once). That is
-expected with this token, so the Officers page shows no warning for it: each skipped session
-ending is in the audit log (`access.revoke_skipped`). The dashboard never asks for more than you
-give it.
+It must be a token of its own: not setup's, and not `CLOUDFLARE_API_TOKEN` (analytics).
+
+With only that permission the dashboard can't end the open Cloudflare session of someone it removes. Their
+browser stays signed in to Cloudflare for up to a month, but the dashboard itself refuses them at once. Each
+skipped ending is in the audit log (`access.revoke_skipped`).
 
 #### Optional: let it end sessions too
 
-Ending a session needs a broader permission. The narrowest one Cloudflare's reference lists for
-[revoking a user](https://developers.cloudflare.com/api/resources/zero_trust/subresources/organizations/methods/revoke_users/)
-is **Account** → **Access: Organizations** → **Edit** ("Access: Organizations Write"). Add it only
-if you accept what a leaked token could then also do: **edit your Zero Trust organization**,
-including its sign-in and session settings, and **end anyone's Access sessions** in the account,
-in every Access application. Run `access-sync check` afterwards: it says whether revoking is
-allowed.
+Add **Account** → **Access: Organizations** → **Edit** to the token
+([docs](https://developers.cloudflare.com/api/resources/zero_trust/subresources/organizations/methods/revoke_users/)),
+only if you accept what a leaked token could then also do: **edit your Zero Trust organization**, including
+its sign-in and session settings, and **end anyone's Access sessions** in every Access application of the
+account. `access-sync check` says whether it works.
 
-Use a new token for this. Never reuse `CLOUDFLARE_API_TOKEN` (analytics) or setup's token: the
-dashboard refuses to start if the two are the same.
+### Turn it on
 
-With setup, save the token in `<values-dir>/cloudflare-access-sync-token` and pass it to
-`scripts/setup apply --access-sync-token-file` ([Done by setup](#done-by-setup)); skip the rest
-of this section and [Turn it on](#turn-it-on).
-
-By hand, put the token in a file beside the other app secrets, readable only by the app user:
+By hand; `apply` does this part for you. Put the token in a file only the app user can read:
 
 ```sh
 cd <install-dir>/server/deploy
@@ -574,10 +480,8 @@ sudo chown 10001:10001 secrets/app/cloudflare-access-sync-token
 sudo chmod 0400 secrets/app/cloudflare-access-sync-token
 ```
 
-### Turn it on
-
-By hand (setup writes these three lines itself). Add three lines to `dashboard.env` (all three,
-or none: a partial set stops startup):
+Add three lines to `dashboard.env`, all or none: a partial set stops startup, and so does the token itself in
+`CLOUDFLARE_ACCESS_SYNC_TOKEN`. `CLOUDFLARE_ACCOUNT_ID` may already be there for analytics.
 
 ```sh
 CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE=/run/secrets/app/cloudflare-access-sync-token
@@ -585,148 +489,100 @@ CLOUDFLARE_ACCESS_SYNC_GROUP_ID=<the group ID from above>
 CLOUDFLARE_ACCOUNT_ID=<your account ID>
 ```
 
-`CLOUDFLARE_ACCOUNT_ID` may already be there for analytics. The token is read from the file only;
-`CLOUDFLARE_ACCESS_SYNC_TOKEN` set directly stops startup.
-
-Restart the dashboard, then check the token from the server:
+Recreate the dashboard as in [Done by setup](#done-by-setup), then check the token:
 
 ```sh
 docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml exec dashboard \
   /app/dashboard access-sync check
 ```
 
-It prints whether the token is active and when it expires, whether it can read the group, and
-whether it may end sessions (it asks Cloudflare to end the session of
-`access-sync-check@example.invalid`, an address that can't exist). `revoke: REFUSED (HTTP 403)`
-means removed officers keep an open session until it expires, as described above.
+It prints whether the token is active, when it expires, and whether it can read the group and end sessions.
+`revoke: REFUSED (HTTP 403)` is expected without the optional permission.
 
-`dashboard access-sync plan` prints what the next pass would add, remove and hold. It sends GET
-requests only and changes nothing in Cloudflare. Like every `dashboard` command, it first brings
-the database file up to date, so on a database copy from an older version it applies the
-missing migrations; run it inside the running container, on the live database.
+`access-sync plan` in place of `access-sync check` prints what the next pass would add, remove and hold, and
+changes nothing in Cloudflare. Run it only inside the running container: like every `dashboard` command, it
+applies missing migrations to the database it opens.
 
 ### Start syncing
 
-Setup never starts the sync. The first pass is a preview, and someone with **Approve sign-in changes**
-(owners have every permission) starts it:
+The first pass is a preview, and someone with **Approve sign-in changes** starts it:
 
-1. **Fill in each officer's School email** on the Officers page. The **Cloudflare access** panel in
-   **Settings → Sign-in list** counts who still has no sign-in email. The dashboard leaves people
-   without one alone, so manage them in Cloudflare by hand.
-2. **Sign in through Cloudflare once.** With [Access verification](#5-create-a-service-token-for-bots)
-   on, the dashboard learns which email each person signs in with, and confirms the school or personal
-   email it matches. A school email that was only typed in is not used for sign-in until it is confirmed
-   that way or by an admin, with **Confirm … for sign-in** in the person's drawer. The Officers page
-   lists those people at the top.
-3. **Open Settings → Sign-in list → Cloudflare access** and check who it would add. Emails from invites,
-   and addresses that look like another person's alias, are marked. Press **Start syncing**.
+1. **Fill in each officer's School email** on the Officers page. The dashboard leaves people without a sign-in
+   email alone: manage them in Cloudflare by hand.
+2. **Have each officer sign in through Cloudflare once.** With
+   [Access verification](#5-create-a-service-token-for-bots) on, that confirms their email. A school email
+   that was only typed in is not used until it is confirmed that way, or by an admin with **Confirm … for
+   sign-in** in the person's drawer. The Officers page lists those people at the top.
+3. **Open Settings → Sign-in list → Cloudflare access** and check who it would add. Emails from invites, and
+   addresses that look like another person's alias, are marked. Press **Start syncing**.
 
 ### When an invitee gets no sign-in code
 
-Cloudflare's sign-in page says a code was sent whether or not the email is allowed, so "no code"
-can mean refused or not delivered. Check in this order (all read-only):
+Cloudflare says a code was sent whether or not the email is allowed. Check in this order (all read-only):
 
-1. **Is the email in the dashboard's group?** Zero Trust → Access controls → Rule groups →
-   **Officer Dashboard sign-in emails** (its ID is `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`).
-   **Settings → Sign-in list** lists invite emails under **Granted through invites** once a pass has written them and read them back. If an email is listed there
-   but not in the group, someone removed it after it was added: the next pass lists it under
-   **Removed in Cloudflare by hand** (the dashboard never puts it back on its own; **Restore access** does).
-2. **Does the Officer Dashboard application let that group in?** Its Allow policy must include
-   the rule group **Officer Dashboard sign-in emails** (beside `Officers` and `Launchpad`).
-   `scripts/setup preview` checks it (the **Sign-in group in the policy** line). The dashboard
-   itself can't: its token can only edit groups.
-3. **Is One-time PIN the application's login method?** Applications → **Officer Dashboard** →
-   Login methods: only **One-time PIN**, with instant authentication on (step 3). If people in
-   `Officers` get a code, this is fine.
-4. **Did they type exactly that address?** Cloudflare matches the address typed on its sign-in
-   page against the group. An alias of the same inbox (another domain spelling, a `+tag`, dots)
-   is a different address to Cloudflare.
-5. **Was the code delivered?** Zero Trust → Logs → Access → Authentication logs, filtered to
-   the email. Then ask them to check spam or quarantine: school mail systems sometimes hold
-   Cloudflare's code emails.
+1. **Is the email in the dashboard's group?** Zero Trust → Access controls → Rule groups → **Officer
+   Dashboard sign-in emails**. If **Settings → Sign-in list** has it under **Granted through invites** but
+   the group does not, someone removed it by hand: use **Restore access**.
+2. **Does the Officer Dashboard application let that group in?** Its Allow policy must include the group.
+   `scripts/setup preview` checks it (**Sign-in group in the policy**); the dashboard can't.
+3. **Is One-time PIN the application's only login method** (step 3)? If people in `Officers` get a code, this
+   is fine.
+4. **Did they type exactly that address?** An alias of the same inbox (another domain spelling, a `+tag`,
+   dots) is a different address to Cloudflare.
+5. **Was the code delivered?** Zero Trust → Logs → Access → Authentication logs, filtered to the email. Then
+   check spam or quarantine.
 
 ### Take over emails after a restore
 
-A database restore, including the updater's own automatic rollback after a failed update, can
-leave emails in the dashboard's group that the restored database has no record of. The dashboard
-never removes those on its own, so someone turned off since keeps their place in the group. An
-owner can hand such emails back to the dashboard instead of removing them in Cloudflare by hand.
+A database restore, including the updater's automatic rollback, can leave emails in the dashboard's group that
+the database has no record of. The dashboard does not remove those on its own, so someone turned off since
+keeps their place in the group. Remove them in Cloudflare by hand, or have an owner hand them back to the
+dashboard. Only an owner can, in the browser, never an agent or a service token.
 
-**Don't take over anyone you added to this group by hand on purpose.** Once taken over, the
-dashboard removes an email when it matches no active officer: that is the point.
+**Don't take over anyone you added to this group by hand on purpose.** Once taken over, an email that matches
+no active officer or live invite is removed.
 
-1. As an owner, open **Cloudflare access** in Settings → Sign-in list. **Take over emails the dashboard
-   has no record of** lists every plain email in the group that it doesn't record, as of the
-   sync's last read of the group (or the read-back of its own last write), with who it belongs to
-   (an active officer, a pending invite, someone turned off, or no one) and what would happen to
-   it. The list shows whatever its age; only taking over is refused when it is old (below).
-2. Tick each email you mean, by name (at most 10 at a time; there is no "select all"), and press
-   **Review take-over**.
-3. The confirmation spells out what happens next: which emails stay (an active officer's or a
-   live invite's: managed by the dashboard from then on, and removed once they no longer belong),
-   which **will be removed from Cloudflare at the next pass because they match no active
-   officer** (and their sessions ended if the token allows it), whether that removal is held for
-   now, and which are owners' emails (active or not), which are taken over but never removed while
-   they are owners. Type the phrase it asks for, such as `take over 2`. If what it said no
-   longer holds when you confirm (a hold has lapsed or now applies, or the list changed), the
-   take-over is refused and asks you to look again.
+1. As an owner, open **Settings → Sign-in list → Cloudflare access**. **Take over emails the dashboard has no
+   record of** lists each one, who it belongs to and what would happen to it.
+2. Tick each email you mean (at most 10 at a time) and press **Review take-over**.
+3. Read which emails stay, which **will be removed from Cloudflare at the next pass because they match no
+   active officer**, whether that removal is held, and which are owners' emails (never removed while they
+   are owners). Type the phrase it asks for, such as `take over 2`.
 
-What the take-over does and doesn't do:
+Taking over changes nothing in Cloudflare by itself; the next pass does, with every usual check:
 
-- It changes nothing in Cloudflare. It records the emails as the dashboard's own; the sync's next
-  pass acts on them with every usual check. A removal counts toward the hold like an officer's:
-  more than 3 at once or within 24 hours, or over a quarter of the dashboard's emails, is held.
-  A held removal waits while the hold's reason applies: one held by the 24-hour rule goes on its
-  own as soon as fewer removals fall within the last 24 hours, at the latest 24 hours after the
-  most recent one, which can be within hours (sooner still if someone presses **Approve these
-  changes**); one held because the group was edited outside the dashboard or the database was
-  restored waits for **Approve these changes**. Release it now if you're not sure. It never removes an owner's email while they are an owner.
-- It only offers plain email rules from the dashboard's own group, as the sync last read it (after
-  its own last write). Taking over is refused while the sync is paused, not started or failing,
-  and when that read is more than 15 minutes old; only that last refusal asks the sync for a fresh
-  read, so look again in a minute. If the list changed since you looked (someone new in the group,
-  or someone in the list turned on or off), it refuses and asks you to look again.
-- It never touches `Officers`, `Launchpad` or any other group, or a rule that isn't a plain email.
-  Only an owner can do it, in the browser: nobody else, whatever their permissions, and not an agent or a service token.
-- Every take-over is in the audit log (`access.taken_over`, with the owner, each email and what it
-  leads to), and owners get an alert with the counts (no email in it). The panel shows each
-  taken-over email as **Taken over by** the owner.
+- **A held removal can go through without you.** One held by the 24-hour limit goes on its own, possibly within
+  hours. Any other hold waits for **Approve these changes**. If you're not sure, release the email now.
+- **Taking over is refused** while the sync is paused, not started or failing, when the list changed since you
+  looked, and when the last read of the group is over 15 minutes old. In that last case look again in a
+  minute.
+- Each take-over is in the audit log (`access.taken_over`), and owners get an alert with the counts.
 
-**Undo.** Until a pass starts removing an email, an owner can press
-**Release** beside it: it goes back to "not recorded" and the dashboard leaves it alone again.
+**Undo.** Until a pass starts removing an email, an owner can press **Release** beside it, and the dashboard
+leaves it alone again. Release is refused:
 
-- For an email someone still holds, Release first reads the group in Cloudflare. If someone has
-  removed the email there by hand since, Release is refused and the email stays out: the next
-  pass marks it removed by hand. While the sync is paused, or waiting after a failed or limited
-  call to Cloudflare, such a Release is refused: resume first, or try again later. An email nobody
-  holds can be released at any time. A hand removal made in the instant between that read and
-  the release is not seen.
-- If the dashboard has since recorded the email as its own (it added it again, or confirmed it in
-  the group after a pass stopped part-way), it can't be released: turn the person off to take
-  access away.
-- Once an email is removed, there is nothing to release: give the person access again by setting
-  their school email (or ticking **Use personal email for sign-in**) on the Officers page (turning
-  them back on, if they were turned off), or by sending an invite with it.
+- for an email someone still holds, while the sync is paused or waiting after a failed call (resume, or try
+  later), or when someone has removed the email in Cloudflare by hand since. A hand removal in the instant
+  before the release is not seen;
+- when the dashboard has since recorded the email as its own: turn the person off to take access away.
+
+After the removal, give access again by setting the person's school email on the Officers page (turn them back
+on first if they were turned off), or by sending an invite.
 
 ### Pause, roll the token, turn it off
 
-- **Pause:** someone with **Approve sign-in changes** presses **Pause sync** in the **Cloudflare access** panel (Settings → Sign-in list). Nothing reaches Cloudflare
-  until someone with that permission resumes it, across restarts too. Only a write already on its way
-  is finished, with its read-back.
-- **Roll the token** (a leak, or the expiry warning): **API Tokens** → the token → **Roll**,
-  write the new value to the file as above, restart the dashboard.
-- **Turn it off:** remove `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE` and
-  `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` and restart. Keep `CLOUDFLARE_ACCOUNT_ID`: analytics and the
-  membership mirror use it. Nothing in Cloudflare is undone; the dashboard's group just stops
-  changing. Remove the group from the policy if you no longer want it to let anyone in.
-- **An emergency removal:** take the person out of the group in Cloudflare, **and turn them off
-  in the dashboard**. The dashboard leaves a hand removal removed and flags it, and it reads the
-  group again just before each write, but a hand edit made while its write is in flight can
-  still be overwritten (Cloudflare offers no way to detect that). Turning them off makes sure the
-  next pass wants them out too, and that pass finishes the removal: it records it and ends their
-  Cloudflare session if the token may. It doesn't count toward the 24-hour hold.
+- **Pause:** someone with **Approve sign-in changes** presses **Pause sync** in the **Cloudflare access**
+  panel. Nothing more reaches Cloudflare, across restarts too, until someone resumes it. A write already on
+  its way is finished.
+- **Roll the token** (a leak, or the expiry warning): **API Tokens** → the token → **Roll**, write the new
+  value to the file as in [Turn it on](#turn-it-on), and recreate the dashboard.
+- **Turn it off:** remove `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE` and `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` and
+  recreate the dashboard. Keep `CLOUDFLARE_ACCOUNT_ID`: analytics and the membership mirror use it. The group
+  stays as it is; remove it from the policy if it should no longer let anyone in.
+- **An emergency removal:** take the person out of the group in Cloudflare **and turn them off in the
+  dashboard**. A hand edit alone can be overwritten by a write already in flight; turning them off makes the
+  next pass remove them too, and end their session if the token may.
 
-What the token could do if it leaked: add any email to any Access group in the account, or
-empty a group. With the optional session permission, also edit your Zero Trust organization's
-sign-in and session settings and end anyone's Access sessions in the account. It still doesn't
-get anyone past the dashboard's own Discord sign-in. Keep it to one account, add the IP filter where you can, and roll it if in doubt.
+**If the token leaks,** its holder can add any email to any Access group in the account, or empty a group; with
+the optional permission, also change the Zero Trust sign-in and session settings and end sessions. It does not
+pass the dashboard's own Discord sign-in. Roll it if in doubt.

@@ -86,32 +86,28 @@ refusal stops the run with nothing written. With a bot token it also says whethe
 registered. The bot's invite link asks for no permissions: it only opens direct messages, which
 needs a shared server.
 
-**`discord connect`** runs once the dashboard is up. It prints one Discord link that asks for your
-user ID (`identify`) and a webhook in a channel you pick (`webhook.incoming`), or only for what is
-still missing.
+**`discord connect`** runs once the dashboard is up ([step G](fresh-install.md#g-the-first-owner-and-notifications-discord-connect)).
+Its link asks Discord for your user ID (`identify`) and a webhook in a channel you pick
+(`webhook.incoming`), or only for what is still missing.
 
-- The link works for 10 minutes, and its code is shown once. A restart of the dashboard ends every
-  link made before it. `connect` prints a new link when needed.
-- **The code is a credential.** Paste it only into the terminal that printed the link and never
-  send it to anyone. If you see the sign-in error before you used the link yourself, someone else
-  may have opened it: tell the dashboard owner.
-- Setup shows the Discord account that approved and writes it as the first owner only after you
-  type `yes`. The dashboard makes that account the owner at its next start, while it has no owner
+- The link works for 10 minutes, its code is shown once, and a restart of the dashboard ends it.
+- **The code is a credential.** Paste it only into the terminal that printed the link. If you see the
+  sign-in error before you used the link yourself, someone else may have opened it: tell the dashboard owner.
+- The dashboard makes the approved account the owner at its next start, while it has no owner
   ([ownership and recovery](../roles-and-permissions.md#dashboard-ownership-and-recovery)).
 - The webhook goes to `secrets/app/discord-webhook-url` and `secrets/backup/discord-webhook-url`.
   Each approved link makes a new webhook in Discord. Delete an extra one in that channel's
   settings, under **Integrations** → **Webhooks**.
-- It restarts nothing. Run the command it prints, which recreates the services whose files changed.
 
 Use one Discord application for each install, staging included: installs that share one accept each
 other's setup links.
 
 ## Preview
 
-`preview` reads your Cloudflare account with `GET` requests only and lists each piece of
-[Cloudflare setup](cloudflare.md) and the backup Worker as `ok`, `create`, `drift` (differs from
-the docs), `unknowable` (cannot be read) or `manual` (needs a person). A missing permission or a
-Cloudflare server error makes only the lines it affects `unknowable`.
+`preview` compares your Cloudflare account with [Cloudflare setup](cloudflare.md) and the backup Worker, with
+`GET` requests only; a token with only read permissions is enough.
+[Step C](fresh-install.md#c-preview-cloudflare-preview) explains its words. A missing permission or a Cloudflare
+server error makes only the lines it affects `unknowable`.
 
 | Setting | Meaning |
 | --- | --- |
@@ -125,8 +121,7 @@ and `--name-prefix`, which prefixes every resource name for a staging install. A
 also needs its own `APP_URL`: on the real install's hostname, setup finds the real install's
 resources and marks them as drift.
 
-`preview` works with a token that has only read permissions. Without the launcher, from
-`server/deploy`:
+Without the launcher, from `server/deploy`:
 
 ```sh
 docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml \
@@ -141,15 +136,9 @@ hostname, and `--tunnel-id` to match the tunnel by ID.
 
 `apply` creates what the preview lists as `create`: the tunnel, its route and DNS record, the
 One-time PIN login, the Access groups, applications and service tokens, the three zone rules, and
-the backup database and Worker. The token's permissions are in
-[Fresh install, step C](fresh-install.md#c-preview-cloudflare-preview); `dashboard setup -h` prints
-older names for some of them. When one is missing, setup stops, names it and prints the list.
-
-```sh
-<install-dir>/scripts/setup apply --token-file <values-dir>/cloudflare-token \
-  --access-sync-token-file <values-dir>/cloudflare-access-sync-token \
-  --officers-email you@example.org --launchpad-email mentor@example.org
-```
+the backup database and Worker. The command and the token's permissions are in
+Fresh install, steps [C](fresh-install.md#c-preview-cloudflare-preview) and
+[D](fresh-install.md#d-create-what-is-missing-in-cloudflare-apply).
 
 - **Order.** `host --yes` comes first; `apply` refuses to start without its files, and without
   `TUNNEL_TOKEN_FILE=./secrets/tunnel-token` in `.env`. Start the stack only after `apply` says you
@@ -219,9 +208,8 @@ else is still done and the sync stays off. Restart the dashboard to load new set
 
 ### What it reports
 
-At the end `apply` lists what it created and where each secret is. **Needs your attention** has
-every item you can act on, each with what was found, what was expected and what to do, the way that
-changes least first. **For information** lines need nothing.
+At the end `apply` lists what it created and where each secret is. **Needs your attention** has every item you
+can act on; **For information** lines need nothing.
 
 ### Exit codes
 
@@ -232,8 +220,7 @@ changes least first. **For information** lines need nothing.
 - **2:** a usage error.
 - **3:** every step read back `ok`, but do not start the stack yet: a line that decides who can
   reach the hostname is unresolved, or the tunnel runs from a local cloudflared `config.yml` that
-  setup cannot read. Resolve the first and run `apply` again. For the second, check by hand that
-  its ingress sends the hostname to `http://dashboard:8090`.
+  setup cannot read ([what to do](fresh-install.md#d-create-what-is-missing-in-cloudflare-apply)).
 
 ### The backup Worker
 
@@ -259,26 +246,13 @@ The image carries the Worker from `server/deploy/backup-sink`, so the host needs
 
 ## Recovery kit
 
-The kit is everything a restore on a new machine needs ([the list](backups.md#what-to-keep-and-where)).
-Run it last, in a terminal on the host, after `apply`.
+The kit is everything a restore on a new machine needs ([the list](backups.md#what-to-keep-and-where)). Run it
+in a terminal on the host, after `apply`. [Step E](fresh-install.md#e-backup-key-and-recovery-kit-kit) has both
+ways to make the key; `kit --age-recipient` is the recommended one. `kit --only-list` lists what the kit holds
+and where, without values.
 
-- **`kit --age-recipient age1…` (recommended).** You made the key on the recovery workstation, so
-  the host never sees the private one. The kit prints a short encrypted block. On the workstation
-  run `age -d -i <your key file>`, paste the block and end the input (Ctrl-D; on Windows Ctrl-Z,
-  then Enter). Type the code age prints back into the kit, which then writes
-  `BACKUP_AGE_RECIPIENT`. A wrong code writes nothing.
-- **`kit`.** Makes the key in memory and shows the private key once. Save it, press Enter, then
-  paste the whole key back **from the file you saved**. Only a copy that works gets
-  `BACKUP_AGE_RECIPIENT` written. After three failed tries nothing is written and the key is
-  discarded: destroy the copy you saved and start again.
-- **`kit --only-list`.** Lists what the kit holds and where, without values.
-
-Make the key with `age-keygen -pq=false -o dashboard.agekey`. On age 1.3 or older, plain
-`age-keygen -o dashboard.agekey` makes the same kind. A post-quantum `age1pq1…` key is refused.
-
-**If the private key is lost, every backup is lost with it.** Whoever holds it can read every
-backup. Keep it offline, with a second offline copy.
-
+- Backups take only a classic `age1…` key; a post-quantum `age1pq1…` key is refused. From age 1.4,
+  `age-keygen` makes a classic key only with `-pq=false`.
 - Setup never replaces a recipient that is set: earlier backups open only with their own key. A
   `BACKUP_AGE_RECIPIENT` line it cannot read as one plain `KEY=value` stops the kit; fix it by hand.
 - Secrets are printed only to a terminal, after you type `yes`. Never give the private key as an
