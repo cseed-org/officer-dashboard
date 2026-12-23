@@ -1,50 +1,44 @@
 # Documentation
 
 > [!TIP]
-> **Installing the dashboard on a server or a Raspberry Pi? Start at
-> [Fresh install](deploy/fresh-install.md).** The normal route is one tool,
-> `scripts/setup`: a short list of things to do by hand first, then
+> **Installing the dashboard on a server or a Raspberry Pi? Start at [Fresh install](deploy/fresh-install.md).** The
+> normal route is one tool, `scripts/setup`: a short list of things to do by hand first, then
 > [steps A to H](deploy/fresh-install.md#install-with-scriptssetup).
 
-## Get started
+## Install and operate
 
 | Task | Guide |
 | --- | --- |
-| **Install on a new server or Raspberry Pi** | **[Fresh install](deploy/fresh-install.md)** |
-| Run locally with sample data, edit the app, or run checks | [Development](development.md) |
-| **Update a running server to a newer version** | **[Update the dashboard](deploy/updating.md)** |
-| Recover an existing server, test restores, or move machines | [Updates and recovery](deploy/upgrade-existing.md) |
+| **Install on a server or Raspberry Pi** | **[Fresh install](deploy/fresh-install.md)** |
+| **Update a running server** | **[Update the dashboard](deploy/updating.md)** |
+| Recover a server, test a restore, or move machines | [Updates and recovery](deploy/upgrade-existing.md) |
 | Fix a deployment problem | [Troubleshooting](deploy/troubleshooting.md) |
-| Contribute a change | [Contributing](../CONTRIBUTING.md) |
+| Look up a setting, default or secret file | [Configuration](configuration.md) |
+| Set up Google: callbacks, calendars, Drive | [Google setup](deploy/google.md) |
+| Set up Cloudflare by hand: tunnel, Access, agents | [Cloudflare setup](deploy/cloudflare.md) |
+| Verify an image, size backups, set up Drive | [Deployment reference](deployment.md) |
+| Build your own image, or run under systemd | [Other setups](deploy/other-setups.md) |
 
-## Configure and operate
+## Features
 
-- [Configuration](configuration.md): settings, defaults, secret files, and owner setup.
-- [Deployment reference](deployment.md): release images, backup capacity, recovery, and Google Drive setup.
-- [Google setup](deploy/google.md): all OAuth callbacks, calendars, Drive and backup verification.
-- [Cloudflare setup](deploy/cloudflare.md): the manual reference for the tunnel, browser access, and agent or bot access.
-- [Other setups](deploy/other-setups.md): build your own image or run directly under systemd.
-- [Roles and permissions](roles-and-permissions.md): account access, ownership, and recovery.
-- [Route authorization](security/route-authorization.md): server access controls.
-- [Integrations](integrations.md): Discord, Cloudflare, Luma imports, Google Drive, and Calendar.
-- [MCP agents](mcp.md): connect an AI agent with your dashboard permissions.
-- [Notion integration](notion-integration.md): current placeholder behavior and limitations.
+- [Organization calendar](org-calendar.md): meetings, invitations and Google sync.
+- [Home calendar](calendar-widget.md): the widget and its feed.
+- [Weekly programs](programs.md): recurring sessions and their exceptions.
+- [Buildspace + Launchpad](launchpad-cohorts.md): cohorts, projects, builders, mentors, the portal and the Discord bot.
+- [Accounting](accounting.md): the ledger, purchases and reports.
+- [Integrations](integrations.md): CSV import, Luma, Google Drive, Discord, Cloudflare and service tokens.
+- [MCP agents](mcp.md): connect an AI agent with your own permissions.
+- [Rich text and live typing](live-typing.md): the Markdown editor and its live channel.
 
-## Use and understand features
+## Develop
 
-- [Organization calendar](org-calendar.md) and [Home calendar widget](calendar-widget.md).
-- [Weekly programs](programs.md): recurring sessions and schedule exceptions.
-- [Buildspace + Launchpad](buildspace.md): projects, builders, activity, and Discord ingestion.
-- [Launchpad cohorts](launchpad-cohorts.md): invitations, builder and mentor portals, and assignments.
-- [Purchase deadlines](purchase-deadlines.md): needed-by dates and calendar visibility.
-- [Accounting](accounting.md): purchases, ledger entries, and financial reports.
-
-## Technical reference
-
-- [Architecture](architecture.md): Go packages, SQLite, authentication, and data flow.
-- [Frontend](frontend.md): routes, preferences, development proxy, and UI layout.
+- [Development](development.md): run it locally with sample data.
+- [Contributing](../CONTRIBUTING.md): branches, pull requests and checks.
+- [Architecture](architecture.md): the Go packages, the database and its rules.
+- [Decisions](decisions.md): why this stack, and what would change it.
+- [Front end](frontend.md): routes, preferences and the dev proxy.
 - [API](api.md): endpoints and payloads.
-- [Rich text and live typing](live-typing.md): the Markdown editor and the live typing channel.
-- [Releases and dependency updates](releases.md): maintainer workflows and repository setup.
+- [Roles and permissions](roles-and-permissions.md) and the [route authorization matrix](security/route-authorization.md).
+- [Releases](releases.md): for maintainers.
 
 [Project overview](../README.md) · [Support](../SUPPORT.md) · [Security](../SECURITY.md)
