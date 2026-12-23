@@ -6,6 +6,7 @@ import { applyTimezone, timezoneSnapshot } from '../../../lib/timezone';
 import { useUnsavedEdits } from '../../../lib/unsaved';
 import { Icon } from '../../components/Icon';
 import { reducedMotion, useFlip } from '../../components/motion';
+import { syncScrollLock } from '../../components/scrollLock';
 import { Loading } from '../../components/states';
 import { addSlot, blocks, fitsAt, gridColumns, migrateLayout, moveInOrder, pack, settle, sizeLabel, sizeName, snappedSize, trackAt, type GridCell, type Pin, type Placement } from './layout';
 import { defaultWidgetLayout, widgetDef, widgetRegistry, type BlockSize } from '../registry';
@@ -440,7 +441,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     </div>
     {layout.length === 0 && !editing && <p class="small muted">No widgets on your home. Use Edit home to add some.</p>}
     <p class="visually-hidden" id="blocks-live" aria-live="polite">{live}</p>
-    <dialog ref={gallery} class="blk-gallery" aria-labelledby="blk-gallery-title" onClick={(e) => { if (e.target === gallery.current) gallery.current?.close(); }}>
+    <dialog ref={gallery} class="blk-gallery" aria-labelledby="blk-gallery-title" onClose={() => syncScrollLock()} onClick={(e) => { if (e.target === gallery.current) gallery.current?.close(); }}>
       <div class="blk-gallery-inner">
         <div class="blk-gallery-head"><h2 id="blk-gallery-title">Add a widget</h2><button type="button" class="btn btn--small" data-close onClick={() => gallery.current?.close()}>Close</button></div>
         <div class="blk-gallery-body">

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { syncScrollLock } from '../components/scrollLock';
 import { TOUR_STOPS, type TourViewer } from './steps';
 import { findTarget } from './target';
 import './tour.css';
@@ -54,6 +55,7 @@ export default function Tour({ at, stops, viewer, hasBack, hasNext, moving, pati
     return () => {
       gone.current = true;
       d.close();
+      syncScrollLock(d);
       const back = before?.isConnected && before.getClientRects().length ? before : document.getElementById('main');
       back?.focus({ preventScroll: true });
     };

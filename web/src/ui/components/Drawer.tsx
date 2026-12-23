@@ -4,6 +4,8 @@ import { TimezonePendingNotice } from './TimezonePendingNotice';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from './Icon';
 import { LeaveQuestion } from './LeaveQuestion';
+import { reducedMotion } from './motion';
+import { syncScrollLock } from './scrollLock';
 import { copyText } from '../../lib/clipboard';
 import { holdHistory, navigate, plainClick, useSearch } from '../../lib/nav';
 import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../../lib/records';
@@ -136,7 +138,14 @@ function PageButton({ icon, label, data, onClick }: { icon: 'check' | 'link' | '
  */
 export function DrawerPageButtons() {
   const c = useContext(PageContext);
-  const [copied, setCopied] = useState(false);
+  /** What Copy link did, for the record on this page. */
+  const [copied, setCopied] = useState<{ url: string; ok: boolean } | null>(null);
+  const said = copied && c?.href === copied.url ? copied : null;
+  useEffect(() => {
+    if (!copied?.ok) return;
+    const t = setTimeout(() => setCopied(null), 1600);
+    return () => clearTimeout(t);
+  }, [copied]);
   if (!c) return null;
   if (!c.page) {
     return (
@@ -145,16 +154,17 @@ export function DrawerPageButtons() {
       </button>
     );
   }
+  const link = new URL(c.href, location.origin).href;
   const copy = () => {
-    void copyText(new URL(c.href, location.origin).href).then((ok) => {
-      if (!ok) return;
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    });
+    const url = c.href;
+    void copyText(link).then((ok) => setCopied({ url, ok }));
   };
   return (
     <>
-      <PageButton icon={copied ? 'check' : 'link'} label={copied ? 'Link copied' : 'Copy link'} data="data-drawer-copy-link" onClick={copy} />
+      <span class={said && !said.ok ? 'record-link small' : 'visually-hidden'} role="status">
+        {said && (said.ok ? 'Link copied' : `Couldn’t copy. The link is ${link}`)}
+      </span>
+      <PageButton icon={said?.ok ? 'check' : 'link'} label={said?.ok ? 'Link copied' : 'Copy link'} data="data-drawer-copy-link" onClick={copy} />
       <PageButton icon="panel-right" label="Open in side panel" data="data-drawer-collapse" onClick={c.collapse} />
     </>
   );
@@ -165,6 +175,7 @@ export function DrawerPageButtons() {
  * Preventing `cancel` isn't enough: disabling the pressed button drops the focus, and the browser
  * closes the dialog on the next Escape whatever the page says. So Escape is stopped before the
  * dialog sees it, and the focus goes to the dialog. `reopen` in onClose covers any other way out.
+ * A dialog opened over it keeps its own Escape.
  */
 export function useHeldOpen(ref: { current: HTMLDialogElement | null }, held: boolean) {
   // Right with what is on screen: an effect's cleanup runs a moment after the outcome shows.
@@ -173,11 +184,14 @@ export function useHeldOpen(ref: { current: HTMLDialogElement | null }, held: bo
   useLayoutEffect(() => {
     const d = ref.current;
     if (!held || !d?.open) return;
-    const stop = (e: KeyboardEvent) => now.current && e.key === 'Escape' && e.preventDefault();
+    const stop = (e: KeyboardEvent) => {
+      const over = e.target instanceof Element ? e.target.closest('dialog:modal') : null;
+      if (now.current && e.key === 'Escape' && (!over || over === d)) e.preventDefault();
+    };
     document.addEventListener('keydown', stop, true);
-    if (!d.contains(document.activeElement) || (document.activeElement as HTMLButtonElement).disabled) d.querySelector<HTMLElement>('[tabindex="-1"]')?.focus();
+    if (!d.contains(document.activeElement) || (document.activeElement as HTMLButtonElement).disabled) d.querySelector<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
     return () => document.removeEventListener('keydown', stop, true);
-  }, [held]);
+  }, [ref, held]);
   return {
     /** True when the dialog closed while held, and is open again. */
     reopen() {
@@ -188,6 +202,53 @@ export function useHeldOpen(ref: { current: HTMLDialogElement | null }, held: bo
     },
   };
 }
+
+/**
+ * A closing dialog shows a still copy of what was in it while it fades out. The live content leaves
+ * at once, so nothing in it goes on acting. Copied during render, while the old content is there.
+ */
+function useStillWhileClosing(ref: { current: HTMLDialogElement | null }, open: boolean) {
+  const was = useRef(open);
+  const still = useRef<HTMLElement | null>(null);
+  if (was.current !== open) {
+    was.current = open;
+    still.current = null;
+    const inner = ref.current?.firstElementChild;
+    // A record's full page doesn't fade.
+    if (!open && inner && !reducedMotion() && !ref.current!.hasAttribute('data-record-page')) {
+      const copy = inner.cloneNode(true) as HTMLElement;
+      const scrolled = [...inner.querySelectorAll('*')].map((el) => el.scrollTop);
+      copy.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+      copy.setAttribute('aria-hidden', 'true');
+      copy.inert = true;
+      still.current = copy;
+      scrolls.set(copy, scrolled);
+    }
+  }
+  useLayoutEffect(() => {
+    const d = ref.current;
+    const copy = still.current;
+    still.current = null;
+    if (open || !d || !copy) return;
+    const inner = d.firstElementChild as HTMLElement;
+    inner.hidden = true;
+    d.append(copy);
+    [...copy.querySelectorAll('*')].forEach((el, i) => {
+      const top = scrolls.get(copy)?.[i];
+      if (top) el.scrollTop = top;
+    });
+    const end = () => {
+      copy.remove();
+      inner.hidden = false;
+    };
+    const timer = setTimeout(end, 180);
+    return () => {
+      clearTimeout(timer);
+      end();
+    };
+  }, [ref, open]);
+}
+const scrolls = new WeakMap<HTMLElement, number[]>();
 
 /**
  * Slide-over panel on a native modal <dialog>: focus is trapped while open, Escape and the
@@ -252,7 +313,7 @@ export function Drawer({
   const switching = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const lock = useHeldOpen(ref, open && !dismissible);
+  useStillWhileClosing(ref, open);
 
   // The record's full-page link, and whether this is it.
   const search = useSearch();
@@ -296,6 +357,8 @@ export function Drawer({
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const saving = useRef(false);
   const [held, setHeld] = useState(false);
+  // Not as a page: that dialog isn't modal, and opening it again would make it one.
+  const lock = useHeldOpen(ref, open && !page && (!dismissible || held));
   const leave = (go: () => void) => {
     if (saving.current) return;
     if (dirty.current) setAsking({ go });
@@ -355,17 +418,6 @@ export function Drawer({
       removeEventListener('beforeunload', onUnload);
     };
   }, [open, guarded, held]);
-  // Saving disables the button that had the focus, so Escape reaches only the page: the dialog's
-  // own handler does not hear it, and a browser closes the dialog on a second one unasked.
-  useEffect(() => {
-    if (!open || !held) return;
-    const onKey = (e: KeyboardEvent) => {
-      // This listener outlives the save by a moment: the cleanup waits for a paint.
-      if (saving.current && e.key === 'Escape') e.preventDefault();
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  }, [open, held]);
   useEffect(() => {
     if (!open) setAsking(null);
   }, [open]);
@@ -383,11 +435,17 @@ export function Drawer({
       setMax(maxWidth());
       if (ref.current?.open) setShown(Math.round(ref.current.getBoundingClientRect().width));
     });
-  // The saved width can exceed 85% of a smaller window (CSS clamps it): re-measure on resize.
+  // The rendered width can differ from the saved one: CSS clamps it in a smaller window, and moving
+  // the panel from the centre to the side changes it.
   useEffect(() => {
-    if (!open || !resizable) return;
+    if (!open || !resizable || !ref.current) return;
+    const size = new ResizeObserver(measure);
+    size.observe(ref.current);
     addEventListener('resize', measure);
-    return () => removeEventListener('resize', measure);
+    return () => {
+      size.disconnect();
+      removeEventListener('resize', measure);
+    };
   }, [open, resizable]);
   // Before the effect that opens it, which measures the width.
   useLayoutEffect(() => setWidth(resizable ? savedWidth(id) : null), [id, resizable]);
@@ -401,7 +459,6 @@ export function Drawer({
   useLayoutEffect(() => {
     const d = ref.current;
     if (!d) return;
-    const html = document.documentElement;
     // At once: a frame later it would take the focus from a field already in use.
     const focusTitle = () => d.querySelector<HTMLElement>(`#${id}-title`)?.focus();
     const modal = d.matches(':modal');
@@ -411,7 +468,7 @@ export function Drawer({
         d.close();
       } else opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
       d.showModal();
-      html.classList.add('has-modal');
+      syncScrollLock();
       focusTitle();
       measure();
     } else if (open && page && (modal || !d.open)) {
@@ -420,7 +477,7 @@ export function Drawer({
         d.close();
       }
       d.show();
-      html.classList.toggle('has-modal', !!document.querySelector('dialog:modal'));
+      syncScrollLock();
       scrollTo(0, 0);
       focusTitle();
     } else if (!open && d.open) {
@@ -430,9 +487,7 @@ export function Drawer({
 
   useEffect(() => {
     const own = ref.current;
-    return () => {
-      document.documentElement.classList.toggle('has-modal', Array.from(document.querySelectorAll('dialog:modal')).some((d) => d !== own));
-    };
+    return () => syncScrollLock(own);
   }, []);
 
   useEffect(() => {
@@ -452,17 +507,21 @@ export function Drawer({
     handle.setPointerCapture(e.pointerId);
     let w = clampWidth(d.getBoundingClientRect().width);
     let past = false;
+    let dragging = false;
     const move = (ev: PointerEvent) => {
+      if (!dragging && Math.abs(ev.clientX - e.clientX) < 4) return; // a click may slip a little
+      dragging = true;
       const want = innerWidth - ev.clientX;
       past = !!href && want > maxWidth() + 24;
       w = clampWidth(want);
       setDrag({ w, snap: past });
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', up);
       handle.removeEventListener('pointercancel', up);
       setDrag(null);
+      if (!dragging || ev.type === 'pointercancel') return;
       if (past) expand();
       else commitWidth(w);
     };
@@ -533,7 +592,7 @@ export function Drawer({
             return;
           }
           if (open && lock.reopen()) return;
-          if (!document.querySelector('dialog:modal')) document.documentElement.classList.remove('has-modal');
+          syncScrollLock();
           if (opener.current?.isConnected) opener.current.focus();
           opener.current = null;
           closeRef.current();

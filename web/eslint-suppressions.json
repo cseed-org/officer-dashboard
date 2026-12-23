@@ -21,7 +21,7 @@
   },
   "src/ui/components/Drawer.tsx": {
     "react-hooks/exhaustive-deps": {
-      "count": 3
+      "count": 2
     }
   },
   "src/ui/components/PeopleReviews.tsx": {

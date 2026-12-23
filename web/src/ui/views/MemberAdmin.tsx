@@ -14,6 +14,7 @@ import { Fold, Folds } from '../components/Fold';
 import { describe, Field } from '../components/kit';
 import { RowMenu, type MenuItem } from '../components/people';
 import { PersonFacts, PersonSection } from '../components/PersonDrawer';
+import { syncScrollLock } from '../components/scrollLock';
 
 export interface AdminTarget {
   member: Member;
@@ -710,7 +711,7 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
 }
 
 /**
- * This modal stacks above the detail drawer; the drawer continues to own scroll lock. With
+ * This modal stacks above the detail drawer. With
  * `title` it has the record pop-up's header, and the children draw DrawerBody and DrawerFoot.
  */
 export function ConfirmDialog({ label, title, who, children, onClose, busy }: { label: string; title?: string; who?: Subject; busy: boolean; children: ComponentChildren; onClose: () => void }) {
@@ -721,9 +722,11 @@ export function ConfirmDialog({ label, title, who, children, onClose, busy }: { 
     if (!d) return;
     const opener = document.activeElement as HTMLElement | null;
     d.showModal();
+    syncScrollLock();
     d.querySelector<HTMLElement>('h2, h3')?.focus();
     return () => {
       d.close();
+      syncScrollLock(d);
       if (opener?.isConnected) opener.focus();
     };
   }, []);
