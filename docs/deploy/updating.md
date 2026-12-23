@@ -28,6 +28,9 @@ The host never follows the newest code by itself. It runs one exact image, writt
 `git pull` on the host does **not** update the dashboard. It only refreshes the
 scripts and unit files ([step 5](#5-refresh-the-scripts-on-the-host)).
 
+**Don't pull an image and restart Compose by hand to update.** That skips the updater's backup, its test of
+the new version and its rollback.
+
 ## 1. See which version is running
 
 ```sh

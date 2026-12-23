@@ -398,8 +398,15 @@ or a `limit` outside 1–50, is a 400.
 
 ### Purchase deadlines
 
-`neededBy` is an optional date. The rules, the calendar source and `sort=deadline` are in [Purchase
-deadlines](purchase-deadlines.md).
+`neededBy` is an optional date (`YYYY-MM-DD`), the last day the purchase is useful.
+
+- "Today" is the date in the officer's effective time zone. An earlier date on create, or a changed date in an
+  edit, is 400 on `neededBy`. An unchanged date that has passed may stay, so a late draft can still be edited.
+- Only the requester changes it, while the request is a draft: 404 for a draft you can't open, 403 for someone
+  else's request, 409 after submission. `null` clears it. The change is in the `request.updated` audit entry.
+- `GET /api/requests?sort=deadline` lists only requests with a date, soonest first, with a `YYYY-MM-DD|id`
+  cursor.
+- The [Home calendar](calendar-widget.md#the-feed) shows them as `purchase-deadlines`.
 
 ## Finance
 
@@ -892,7 +899,7 @@ passed on: the row is the new person's from then on, under the new name.
   change.
 - Delete leaves the officer account itself and its history, calendar invitations that were already sent, and
   any external contact, donor or Launchpad account with the same email. Backups keep their copies until they
-  expire (see [configuration.md](configuration.md)). Audit entries about searches of the whole directory are
+  expire ([retention](deploy/backups.md#retention-in-the-backup-worker)). Audit entries about searches of the whole directory are
   not blanked, and older ones can hold the text that was searched, often a name or an email.
 - Reading an event's guests from Luma again, which Luma Plus does by itself, doesn't bring a deleted person
   back, but an old guest list, a second Luma listing of the event or a survey can: see
@@ -1063,21 +1070,11 @@ Storage and precedence are in [Configuration](configuration.md).
 ## Calendar, programs and Launchpad
 
 Their rules are in [Organization calendar](org-calendar.md), [Home calendar](calendar-widget.md), [Weekly
-programs](programs.md), [Buildspace + Launchpad](buildspace.md) and [Launchpad
-cohorts](launchpad-cohorts.md). Not said there:
+programs](programs.md) and [Buildspace + Launchpad](launchpad-cohorts.md). Not said there:
 
-- `GET /api/orgcal/events` takes `from` and `to` (exclusive), at most 366 days apart. `mine=1` includes
-  invitations to the caller and deadlines without invitees.
 - An RSVP by someone who isn't invited, or on a draft or tentative Event, is 403.
 - In the calendar feed, `done: true` marks completed deadlines, delivered designs, bought, reimbursed or
   closed purchases and completed check-ins.
-- Launchpad: an unknown `cohort` is 404. A duplicate cohort name, ignoring case, is 409. Writes to an
-  archived project, builder or cohort are 409; an ingest for one is 400. A builder can't move between
-  cohorts (409).
-- Launchpad invites skip duplicates in the request and accounts that are already active or disabled, each
-  with a reason. Enabling an account that never accepted makes it a pending invite again; one whose builder
-  moved to a newer cohort is 409.
-- A `discordId` held by a builder in an active cohort is 409; one in an archived cohort gives it up to the
-  new record.
-- Launchpad activity without a `visibility` is for `officers`; Discord ingest writes `team`.
+- Launchpad: an unknown `cohort` is 404. A duplicate cohort name, ignoring case, is 409. An ingest for an
+  archived project, builder or cohort is 400.
 - An unsafe portal request from another origin is 403.

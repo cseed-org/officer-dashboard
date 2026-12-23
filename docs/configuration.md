@@ -74,7 +74,7 @@ Each is off until set, unless its default says otherwise.
 | `SMTP_PORT` | `587` | SMTP port (STARTTLS) |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | – | SMTP sign-in |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | – | the membership mirror and member changes, and the analytics widgets. Backups don't use this token. **A token with D1 Edit reaches every D1 database in its account, the encrypted backups included:** its holder can change or delete them, though not read them. Keep the backup database and Worker in a Cloudflare account of their own; `scripts/setup verify` warns while the token reaches them |
-| `CLOUDFLARE_ZONE_ID` | – | limits analytics to one domain |
+| `CLOUDFLARE_ZONE_ID` | – | the domain the Traffic & security widget shows; without it that widget stays off. The other widgets cover the account |
 | `D1_DATABASE_ID` | – | the existing membership D1 database, separate from backups; the dashboard does not create it. The mirror reads it. Editing, removing and deleting a member write to it and need a token with D1 Edit |
 | `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` | – | the [sign-in sync](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers), which keeps an Access group in step with officers' sign-in emails. Needs both plus `CLOUDFLARE_ACCOUNT_ID`; only some of them stops startup. The token is accepted only as a file and must not be `CLOUDFLARE_API_TOKEN` |
 | `AGENT_SETTLEMENT_TOLERANCE_PERCENT`, `AGENT_SETTLEMENT_TOLERANCE_CENTS` | `10`, `2500` | the purchasing agent's hold ceiling: the larger of estimate × 1.10 and estimate + $25 |
@@ -268,8 +268,10 @@ dashboard and the host services send, each with a switch. Changes take effect at
 | Direct messages | `DISCORD_BOT_TOKEN` | officer invitations on, the other five off |
 | Backup service, updater and backup Worker | their own webhooks on the host | on |
 
-- **Send test** posts a labeled sample, also for a message that is off.
-- Nobody gets a team or purchase message about a change they made. A muted alert is still logged, with
+- **Send test** posts a labeled sample of a dashboard channel message, also of one that is off. The other groups have no such
+  button; [two commands](architecture.md#testing-discord-delivery) test the senders. When a message is missing, see
+  [Troubleshooting](deploy/troubleshooting.md#a-discord-message-is-missing).
+- Nobody gets a direct message about a change they made. A muted alert is still logged, with
   `muted=true`.
 - If a setting cannot be read, the message's default applies, so alerts are still sent.
 - The backup service and the updater read the settings without the dashboard running. The backup service

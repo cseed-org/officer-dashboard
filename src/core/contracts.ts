@@ -2213,7 +2213,7 @@ export const BuildspaceActivity = BuildspaceActivityBody.extend({
  visibility: z.enum(['team','mentors','officers']), authorAccountId: Id.nullable(), authorName: z.string().nullable(),
 });
 export type BuildspaceActivity = z.infer<typeof BuildspaceActivity>;
-/** Check-in weeks are date ranges in the club time zone; see docs/buildspace.md. */
+/** Check-in weeks are date ranges in the club time zone; see docs/launchpad-cohorts.md. */
 export const BuildspaceWeek = z.object({start: IsoDate, due: IsoDate});
 export const DueTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const BuildspaceWeekRule = z.object({effectiveFrom: IsoDate, dueWeekday: z.number().int().min(0).max(6), dueTime: DueTime.nullable(), updatedAt: z.number().int(), updatedBy: z.string().nullable()});
