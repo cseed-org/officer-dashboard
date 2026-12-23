@@ -101,7 +101,9 @@
 .blk-remove {width: 24px; height: 24px; margin: 4px; border-radius: 50%; background: var(--text); color: var(--bg);}
 @media (max-width: 767px) {
   .blk-handle {width: 40px; height: 40px;}
-  .blk-remove {width: 40px; height: 40px;}
+  /* A bigger button would cover the widget's title: only what takes the tap grows. */
+  .blk-remove {position: relative;}
+  .blk-remove::after {content: ""; position: absolute; inset: -8px;}
 }
 
 /* Dragging: the widget's own cell is the drop target, at its exact size and final packed spot: a

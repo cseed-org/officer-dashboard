@@ -207,6 +207,12 @@ for (const theme of THEMES) {
         await page.getByRole('button', { name: 'Edit home' }).click();
         await expect(page.locator('.blk-remove')).toHaveCount(widgetCatalog.length);
         expect(await titleFaults(page)).toEqual([]);
+        // It takes a tap 8px around it.
+        expect(await page.locator('.blk-remove').first().evaluate((b) => {
+          b.scrollIntoView({ block: 'center' });
+          const r = b.getBoundingClientRect();
+          return [[r.left - 7, r.top + 12], [r.right + 7, r.top + 12], [r.left + 12, r.top - 7], [r.left + 12, r.bottom + 7]].every(([x, y]) => document.elementFromPoint(x!, y!) === b);
+        })).toBe(true);
         await page.getByRole('button', { name: 'Cancel' }).click();
       }
     });
