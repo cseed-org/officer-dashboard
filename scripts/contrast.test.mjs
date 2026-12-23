@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const css = ["tokens", "v03"].map((name) => readFileSync(new URL(`../web/src/styles/${name}.css`, import.meta.url), "utf8")).join("\n");
+const css = ["tokens", "v03"].map((name) => readFileSync(new URL(`../web/src/styles/${name}.css`, import.meta.url), "utf8")).join("\n").replace(/\/\*[^]*?\*\//g, "");
 
 /** The custom properties set by every `selector {…}` block. */
 function tokens(selector) {
   const found = {};
-  const blocks = new RegExp(`(?:^|[\\s}])${selector.replace(/[[\]]/g, "\\$&")}\\s*\\{([^}]*)\\}`, "g");
-  for (const [, body] of css.matchAll(blocks)) for (const [, name, value] of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+)/g)) found[name] = value.trim();
+  for (const [, of, body] of css.matchAll(/([^{};]+)\{([^{}]*)\}/g)) {
+    if (of.trim() !== selector) continue;
+    for (const [, name, value] of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+)/g)) found[name] = value.trim();
+  }
   return found;
 }
 const light = tokens(":root");
