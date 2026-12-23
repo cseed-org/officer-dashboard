@@ -524,7 +524,7 @@ func TestAnalyticsAccessAndBadQuestions(t *testing.T) {
 }
 
 // 5,000 people (2,000 members, 3,000 attendees) and 300 events with 100 guests each, over six
-// years: docs/api.md has the numbers.
+// years.
 func BenchmarkAnalytics(b *testing.B) {
 	e, owner := newBareEnv(b)
 	ctx := context.Background()
