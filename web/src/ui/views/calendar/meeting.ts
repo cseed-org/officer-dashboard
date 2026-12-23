@@ -1,5 +1,5 @@
 /**
- * The meeting drawer's pure parts: the draft it edits, how an org calendar item becomes one,
+ * The meeting form's pure parts: the draft it edits, how an org calendar item becomes one,
  * validation, and the API body it sends (tests/unit.spec.ts covers meetingBody).
  */
 import { addDays, diffDays, fromLocalInput, isDate, pacificParts, pad, weekdayIndex } from '../../../lib/calendar';
@@ -66,7 +66,7 @@ export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaul
       description: '',
     };
   }
-  // A listed occurrence of a repeating meeting carries its own start; the drawer edits the
+  // A listed occurrence of a repeating meeting carries its own start; the form edits the
   // series, so its date and times come from the master (seriesStartsAt/seriesEndsAt).
   const { startsAt, endsAt } = seriesTimes(event);
   const { repeat, until } = parseRepeat(event.rrule, startsAt);
@@ -104,7 +104,7 @@ export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaul
 /** The day a timed meeting ends: the end date picked, else the next day when it ends earlier than it starts. */
 export const endDay = (d: Draft) => addDays(d.date, d.endDays ?? (d.end < d.start ? 1 : 0));
 
-/** The times the drawer edits: the series' for a repeating meeting, else the item's own. */
+/** The times the form edits: the series' for a repeating meeting, else the item's own. */
 export function seriesTimes(e: OrgCalendarEvent): { startsAt: string | null; endsAt: string | null } {
   return e.seriesStartsAt ? { startsAt: e.seriesStartsAt, endsAt: e.seriesEndsAt } : { startsAt: e.startsAt, endsAt: e.endsAt };
 }

@@ -25,8 +25,7 @@ import { usePresence } from '../../../lib/live';
 import { RichText } from '../../richtext/RichText';
 
 type Detail = EventDetailResponse['event'];
-/** What the footer says. `publish` is the part about publishing: it leads to the status, under Details. */
-/** `go`: where publishing is done, for a saved event. */
+/** What the footer says. `go`: where publishing is done, for a saved event. */
 type Note = { text: string; go?: 'kit' | 'status' };
 type Flash = Note & { tone: 'positive' | 'negative' };
 

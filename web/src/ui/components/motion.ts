@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { RefObject } from 'preact';
 
 /**
- * Shared list/view motion on the V0.5 tokens (docs/motion-performance-v05.md).
+ * Shared list/view motion on the V0.5 tokens (rules: web/design/spec.md, Motion).
  * Transform and opacity only; prefers-reduced-motion disables both helpers.
  */
 export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;

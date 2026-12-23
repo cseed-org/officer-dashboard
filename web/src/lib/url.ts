@@ -25,7 +25,7 @@ export function internalPath(raw: string | null | undefined, origin = currentOri
   return `${u.pathname}${u.search}${u.hash}`;
 }
 
-/** Internal pages the UI may navigate to from data (search results, ?next=). */
+/** Internal pages a search result may navigate to. */
 const INTERNAL_PAGES = ['/', '/events', '/finance', '/officers', '/contacts', '/admin', '/settings', '/design'];
 
 /** internalPath, further limited to the dashboard's own pages (not /api, /auth or assets). */

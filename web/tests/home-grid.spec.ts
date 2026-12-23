@@ -922,7 +922,7 @@ const hits = (frames: Frame[], float?: string, ...skip: string[]) => frames.flat
   }
   return out;
 });
-/** The layout the grid shows: cards, the drop placeholder and the add tile. */
+/** The fewest visible texts a card may show in any frame. */
 const MIN_LEAVES = 2;
 
 for (const project of ['desktop', 'tablet']) {
