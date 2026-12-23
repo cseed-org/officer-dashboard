@@ -89,6 +89,7 @@
 .officer-pick-list:focus-visible {outline:2px solid var(--text);outline-offset:1px;box-shadow:none;}
 .officer-pick-option {display:flex;align-items:center;gap:10px;min-height:40px;padding:4px 8px;border-radius:var(--radius-control);cursor:pointer;}
 .officer-pick-option:hover, .officer-pick-option.is-active {background:var(--hover);}
+.officer-pick-pop:has(:focus-visible) .officer-pick-option.is-active {outline:2px solid var(--text);outline-offset:-2px;}
 .officer-pick-option[aria-disabled="true"] {cursor:default;}
 .officer-pick-box {flex:none;display:inline-grid;place-items:center;width:16px;height:16px;border:1px solid var(--control);border-radius:3px;font-size:11px;line-height:1;}
 .officer-pick-box.is-on {background:var(--accent);border-color:var(--accent);color:var(--surface);}

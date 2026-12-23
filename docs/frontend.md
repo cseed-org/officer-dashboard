@@ -47,7 +47,7 @@ on :4340, so dev sign-in works: open `/login` and use the **Developer mode** pan
 **Design board.** `/design` shows four lanes over the five stages: To do (`new` + `accepted`; `new` cards
 carry a "Needs approval" chip), Doing (`in-progress`), Review (`in-review`), Done (`delivered`, a gallery).
 Query: `?view=board|list|mine`, `?filter=mine|waiting|unassigned|due`, `?type=`, `?id=<request>` (detail),
-`?new=1[&eventId=]`, and `?lane=doing|review|done`, the lane a phone shows (stage tabs below 640px). A drop
+`?new=1[&eventId=]`, and `?lane=doing|review|done`, the lane a phone shows (stage tabs up to 767px). A drop
 on a lane sets its stage only when `laneTarget` in `lib/design.ts` allows it (it mirrors the server's move
 rules); refused lanes fade while dragging. Keyboard: Space picks up, arrows choose a lane, Space drops,
 Escape cancels, Enter opens. The detail shows the `DesignLinks` buttons (Figma/Canva + Folder). Nothing

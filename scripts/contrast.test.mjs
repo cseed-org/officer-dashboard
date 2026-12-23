@@ -16,7 +16,6 @@ function tokens(selector) {
 }
 const light = tokens(":root");
 const dark = tokens(':root[data-theme="dark"]');
-const system = tokens(':root[data-theme="system"]');
 const THEMES = { light, dark: { ...light, ...dark } };
 const HUES = ["blue", "amber", "teal", "coral", "violet", "green"].map((hue) => `--c-${hue}`);
 
@@ -72,7 +71,7 @@ for (const [theme, value] of Object.entries(THEMES)) {
   });
 }
 
-test("the dark colours are the same for the dark theme and for a dark system", () => {
+test("no colour waits for a system theme: the page is always light or dark", () => {
   assert.ok(Object.keys(dark).length > 20);
-  assert.deepEqual(system, dark);
+  assert.deepEqual(tokens(':root[data-theme="system"]'), {});
 });

@@ -268,13 +268,12 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .drawer-foot-note, .drawer-foot .notice {flex:1 0 100%;}
   .drawer-foot-note.is-draft {display:none;}
 
-  .fields :is(.input,.select) {font-size:var(--fs-16);}
   .fields-when:not(.is-range) {grid-template-columns:1fr 1fr;}
   .fields-when:not(.is-range,.is-long) > :first-child {grid-column:1 / -1;}
   .fields-2.is-place {grid-template-columns:3fr 2fr;}
   .fields-under {min-height:28px;}
   .fields .check {min-height:28px;}
-  .team-chip {min-height:38px;}
+  .team-chip {min-height:40px;}
   .file-pick {font-size:var(--fs-16);}
   .fold-btn {min-height:48px;}
   .fold-row {min-height:40px;}

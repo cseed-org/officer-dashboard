@@ -22,7 +22,6 @@
    disabled, so it cannot be focused or toggled) looks as solid as the editor's. */
 .rt {--rt-tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.1 7.3 8 3' fill='none' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");}
 :root[data-theme="dark"] .rt {--rt-tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.1 7.3 8 3' fill='none' stroke='%231c1f1c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");}
-@media (prefers-color-scheme: dark) {:root[data-theme="system"] .rt {--rt-tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.1 7.3 8 3' fill='none' stroke='%231c1f1c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");}}
 .rt-check {appearance:none;-webkit-appearance:none;display:inline-block;box-sizing:border-box;width:14px;height:14px;margin:4px 0 0;flex:none;border:1.5px solid var(--text);border-radius:3px;background:var(--surface) center / 10px 10px no-repeat;cursor:pointer;}
 .rt-check:checked {background-color:var(--text);background-image:var(--rt-tick);}
 .rt-check:focus-visible {outline:2px solid var(--brand);outline-offset:2px;}
@@ -45,7 +44,7 @@
 /* No box: keyboard focus shows as a thin rule in the margin instead. */
 .rt-field .rt-doc:focus-visible {outline:none;box-shadow:none;}
 /* A margin rule marks keyboard focus only; a click shows just the caret, as in Notion. */
-.rt-field.is-key-focus .rt-editor::before {content:"";position:absolute;left:-4px;top:2px;bottom:2px;width:2px;border-radius:1px;background:var(--brand);}
+.rt-field.is-key-focus .rt-editor::before {content:"";position:absolute;left:-4px;top:2px;bottom:2px;width:2px;border-radius:1px;background:var(--text);}
 .rt-field.is-disabled .rt-editor {cursor:default;opacity:.7;}
 .rt-doc .rt-placeholder::before, .rt-placeholder-static {color:var(--muted);pointer-events:none;}
 .rt-doc .rt-placeholder::before {content:attr(data-placeholder);float:left;height:0;}

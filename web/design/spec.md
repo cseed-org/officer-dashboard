@@ -53,8 +53,9 @@ Components without a folder are in `ui/components/`.
 instead of literal colours, sizes, shadows or durations; their values are in `tokens.css`, and the Home grid's own
 are in `home-grid.css`. No CSS framework and no fonts from another origin.
 
-- **Themes.** `:root[data-theme]` is `dark` or `system`; without it the page is light. Dark is its own neutral
-  palette, not an inversion. A token that differs in dark needs both the `dark` and the `system` block.
+- **Themes.** `:root[data-theme]` is `light` or `dark`; the system setting is turned into one of them before the
+  first paint and whenever it changes. Dark is its own neutral palette, not an inversion: a token that differs in
+  dark goes in the `dark` block.
 - **Density.** `data-density="compact"` reduces padding and gaps, never text.
 - **Surfaces.** `--bg` is the page, `--surface` a card or panel, `--sunken` a recessed area, `--hover` a hovered row.
   `--line` separates; `--control` is the edge of something you can operate.
@@ -88,8 +89,10 @@ Avatar initials are below 4.5:1, so an avatar always has the full name beside it
 the pair when text or a mark goes on another surface.
 
 **Focus.** One ring everywhere (`:focus-visible` in `base.css`): 2px of ink, 3px out, with a yellow line inside. A
-control may move the ring but not recolour or remove it. A heading that takes focus from code may hide it. One control
-still departs from this: rich-text checkboxes (`.rt-check`) draw a yellow outline. Don't copy it.
+control may move the ring but not recolour or remove it. A row or menu item draws it inside its edge, without the
+yellow line. A heading that takes focus from code may hide it. Text you write straight on the page shows 2px of ink
+instead: beside the rich-text editor, under the meeting editor's lines. One control still departs from this: rich-text
+checkboxes (`.rt-check`) draw a yellow outline. Don't copy it.
 
 **Motion** explains a change and is short: `--dur-1` to `--dur-3`, `--ease-out`. Animate `transform` and `opacity`;
 fold rows and hover backgrounds are the exceptions. `base.css` removes every animation and transition under

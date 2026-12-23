@@ -83,36 +83,6 @@
   --sapling-stem: #5fae3c;
   --tint: 18%;
 }
-@media (prefers-color-scheme: dark) {
- :root[data-theme="system"] {
-  color-scheme: dark;
-  --bg: #181a18;
-  --surface: #1c1f1c;
-  --sunken: #212421;
-  --text: #eeefeb;
-  --muted: #a8aea5;
-  --line: #373d36;
-  --control: #778271;
-  --accent: #eeefeb;
-  --accent-ink: #181a18;
-  --positive: #94c6a5;
-  --negative: #f0a09a;
-  --attention: #dbc38e;
-  --info: #a8bfd2;
-  --chart-1: #4f8ad8;
-  --chart-2: #a8aea5;
-  --hover: #2b302a;
-   --c-blue: #4f8ad8;
-   --c-amber: #b98428;
-   --c-teal: #1f9d92;
-   --c-coral: #d96d52;
-   --c-violet: #8f78e0;
-   --c-green: #4fa156;
-   --sapling-leaf: #8ccf24;
-   --sapling-stem: #5fae3c;
-   --tint: 18%;
- }
-}
 /* Tidy (spec.md § Tidy): control and row heights. Lists of people get a little more room. On
    phones a row has two lines and these are its least height. */
 :root { --ctl-tool: 32px; --ctl-form: 36px; --row-h: 38px; --row-h-people: 48px; --row-head-h: 32px; }
@@ -137,14 +107,11 @@
 /* Every menu, popover and pop-up floats on --overlay-shadow; something held by the pointer is on --block-lift. */
 :root { --overlay-shadow: 0 18px 40px -18px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .06); --block-lift: 0 18px 40px -18px rgb(0 0 0 / .32), 0 2px 6px rgb(0 0 0 / .08); }
 :root[data-theme="dark"] { --overlay-shadow: 0 18px 40px -16px rgb(0 0 0 / .6), 0 2px 6px rgb(0 0 0 / .3); }
-@media (prefers-color-scheme: dark) { :root[data-theme="system"] { --overlay-shadow: 0 18px 40px -16px rgb(0 0 0 / .6), 0 2px 6px rgb(0 0 0 / .3); } }
 
 /* The arrow of every select (.select, components.css): Icon.tsx's chevron-down in --muted, which a background image can't read. */
 :root { --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23646963' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 :root[data-theme="dark"] { --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8aea5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
-@media (prefers-color-scheme: dark) { :root[data-theme="system"] { --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8aea5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); } }
 
 /* Card surface shared by Home widgets and the stat tiles on every other page. */
 :root { --block-radius: var(--radius-widget, 16px); --block-shadow: 0 1px 2px rgb(20 20 20 / .04), 0 1px 1px rgb(20 20 20 / .03); }
 :root[data-theme="dark"] { --block-shadow: 0 1px 2px rgb(0 0 0 / .4); }
-@media (prefers-color-scheme: dark) { :root[data-theme="system"] { --block-shadow: 0 1px 2px rgb(0 0 0 / .4); } }
