@@ -26,7 +26,7 @@ export const MAX_BYTES = 15 * 1024 * 1024;
 const STABLE_TAG = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const EVIDENCE = 'docs/evidence';
 // Images and recordings may ship only from web/public, which the app serves, and these: the README's dark logo
-// and the mock-ups' photos.
+// and the club's photos.
 const EXTRA_IMAGES = ['docs/images/cseed-logo-white.png', ...['buildher-tall', 'buildher-wide', 'community-tall'].map((name) => `web/design/images/brand/${name}.webp`)];
 const IMAGE = /\.(png|apng|jpe?g|gif|webp|avif|bmp|tiff?|ico|svg|heic|mp4|webm|mov)$/i;
 const EMBEDDABLE = /\.(png|apng|jpe?g|gif|webp|avif|bmp|svg|mp4|webm|mov)$/i;
