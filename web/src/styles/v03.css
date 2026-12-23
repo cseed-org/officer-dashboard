@@ -1,4 +1,4 @@
-/* What is left of the V0.3 additions (spec.md § "V0.3 additions"): the calendar grid, the invite
+/* What is left of the V0.3 additions (web/design/spec.md): the calendar grid, the invite
    dialog's states, the brand empty state and the shell's logo. Loaded after tokens.css, base.css and
    components.css by AppLayout.astro and PortalLayout.astro. web/design/v03.css is the design copy, with
    the widget grid and gallery Home had before home-grid.css. */

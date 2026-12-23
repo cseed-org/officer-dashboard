@@ -3,7 +3,7 @@ import { devLogin, devLoginSkipTour, devSignIn, isPhone, markTourSeen, ownerLogi
 import { drawn, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
 /**
- * The Settings pop-up (ui/settings, ui/shell/SettingsHost.tsx; tidy spec §11): how it opens, what
+ * The Settings pop-up (ui/settings, ui/shell/SettingsHost.tsx; web/design/spec.md § Settings): how it opens, what
  * is in it for whom, search, unsaved changes, Escape, and links to it. What each panel does is in
  * that panel's own spec.
  */

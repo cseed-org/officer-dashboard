@@ -4,7 +4,7 @@ import { Icon, type IconName } from '../../components/Icon';
 import { widgetDef, type BlockSize } from '../catalog';
 
 /**
- * The V0.7 widget card (design/mockups/home-v07-notes.md § Card shell): a tinted icon chip and
+ * The V0.7 widget card (web/design/spec.md § Home): a tinted icon chip and
  * title, and the whole card as one link. The title link is stretched over the card with ::after,
  * so rows, chips and buttons inside sit above it and open their own item (no nested anchors).
  */

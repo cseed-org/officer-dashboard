@@ -29,7 +29,7 @@ const WidgetBody = memo(function WidgetBody({ id, size, render }: {
 });
 
 /**
- * Home as a grid of blocks (spec § "V0.4 Home block grid"). The layout lives on the server
+ * Home as a grid of blocks (web/design/spec.md § Home). The layout lives on the server
  * (/api/me/prefs); V0.3 S/M/L layouts are migrated on load. `children` renders one widget's tile.
  */
 export default function WidgetGrid({ children, entering = false }: { children: (id: string, size: BlockSize) => ComponentChildren; entering?: boolean }) {
