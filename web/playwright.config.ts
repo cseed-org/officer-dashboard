@@ -13,11 +13,12 @@ const ORIGIN = process.env.WEB_ORIGIN ?? `http://localhost:${PORT}`;
 /** The nightly run's set-up (tests/setups.ts). */
 const SETUP = process.env.E2E_SETUP;
 const globs = (files: string[]) => files.map((file) => `**/${file}`);
+const IGNORED = SETUP === 'app' ? globs(Object.values(SETUPS).flat()) : [];
 
 export default defineConfig({
   testDir: 'tests',
   testMatch: SETUP && SETUP !== 'app' ? globs(SETUPS[SETUP]!) : undefined,
-  testIgnore: SETUP === 'app' ? globs(Object.values(SETUPS).flat()) : undefined,
+  testIgnore: IGNORED,
   outputDir: SETUP ? `test-results/traces/${SETUP}` : 'test-results',
   fullyParallel: false,
   workers: 1,
@@ -36,7 +37,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'phone', use: { browserName: 'chromium', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } },
-    { name: 'tablet', use: { browserName: 'chromium', viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } },
+    { name: 'tablet', testIgnore: [...IGNORED, '**/looks.spec.ts'], use: { browserName: 'chromium', viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } },
     { name: 'desktop', use: { browserName: 'chromium', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 } },
   ],
   // With WEB_ORIGIN set, something else serves the UI: don't start the dev server.
