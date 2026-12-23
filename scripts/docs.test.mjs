@@ -133,5 +133,5 @@ test("calendar guides describe the current no-controls widget", () => {
   assert.ok(calendar.includes("keyed by range and time zone"));
   assert.ok(!calendar.includes("Options saves view"));
   assert.ok(!calendar.includes("keyed by sources and time zone"));
-  assert.ok(normalizeProse(docs["buildspace.md"]).includes("projects marked Shipped"));
+  assert.ok(normalizeProse(docs["launchpad-cohorts.md"]).includes("projects marked Shipped"));
 });
