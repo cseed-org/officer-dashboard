@@ -27,4 +27,4 @@ Checks skipped / additional evidence:
 
 ## Screenshots
 
-<!-- Attach the four UI screenshots when applicable. -->
+<!-- For UI changes: the four screenshots, linked by commit as CONTRIBUTING.md describes. -->

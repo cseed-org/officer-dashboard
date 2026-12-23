@@ -1,5 +1,5 @@
 // Package notion will create a Notion page for each event. It is a stub for now: see
-// docs/notion-integration.md for what the real client must do.
+// docs/integrations.md for what the real client must do.
 //
 // TODO(notion): add an API client (integration token, events database id) behind NotionSync
 // and select it in cmd/dashboard when NOTION_TOKEN is set.

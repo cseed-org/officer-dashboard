@@ -65,7 +65,8 @@ also deletes the sample database, installed dependencies, and caches.
 
 ### Checks in Docker
 
-With the stack running:
+Docker runs only the web type check and the browser tests. The Go tests, the contract check and the script tests need the
+[native setup](#native-setup); CI runs them on every pull request. With the stack running:
 
 ```sh
 docker compose -f compose.dev.yaml run --rm --no-deps web npm run check
@@ -81,17 +82,18 @@ docker compose -f compose.dev.yaml run --rm --no-deps -e WEB_ORIGIN=http://dashb
 
 The officer calendar delivery tests need `ORG_CALENDAR_PERSONAL_MODE=1`.
 `compose.e2e-personal.yaml` sets it, with unkeyed dev sign-in on loopback so the
-admin test can sign in as the owner. CI runs it the same way:
+admin test can sign in as the owner. Stop the `web` service first, because it
+shares the app's network:
 
 ```sh
+docker compose -f compose.dev.yaml stop web
 docker compose -f compose.dev.yaml -f compose.e2e-personal.yaml up -d --no-deps --wait app
 docker compose -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts --project=desktop
 ```
 
 Deleting a member is also tested against the real server with a stand-in for
 Cloudflare D1, which the test serves itself. `compose.e2e-d1.yaml` points a dev
-build at it with `CLOUDFLARE_API_URL`; release builds ignore that setting.
-Stop the `web` service first, because it shares the app's network:
+build at it with `CLOUDFLARE_API_URL`; release builds ignore that setting:
 
 ```sh
 docker compose -f compose.dev.yaml stop web
@@ -107,9 +109,9 @@ Tests create records, so run them only against disposable data.
 
 Install:
 
-- Node 26 and npm, matching [.node-version](../.node-version) and the root and web package manifests.
-- Go matching [server/go.mod](../server/go.mod): minimum 1.26, with toolchain
-  `go1.27.5` selected by the module. Go may download that toolchain automatically.
+- Node and npm, in the version of [.node-version](../.node-version).
+- Go, in the version of [server/go.mod](../server/go.mod). Go may download the
+  toolchain it names by itself.
 - A C compiler for SQLite's cgo bindings, GNU Make, and a POSIX shell.
 
 On Windows, use WSL for the native commands below. They use Bash-style
@@ -155,22 +157,7 @@ See [Frontend](frontend.md) for proxy behavior and source layout.
 
 ## Checks
 
-Install the tooling dependencies at the repository root:
-
-```sh
-npm ci
-```
-
-Run checks from the directory shown. Each command assumes you start there.
-
-| Directory | Check | Command |
-| --- | --- | --- |
-| Repository root | Script tests | `npm run test:scripts` |
-| Repository root | Markdown links and anchors | `node scripts/check-doc-links.mjs` |
-| Repository root | API contracts | `npm run contract-check` |
-| Repository root | Generated MCP tools | `node scripts/gen-mcp-tools.mjs --check` |
-| `server/` | Go analysis and tests, including dev login | `make vet && make test` |
-| `web/` | Frontend build and types | `npm ci && npm run build && npm run check` |
+[CONTRIBUTING.md](../CONTRIBUTING.md#checks) lists the checks to run before a pull request.
 
 The contract checker builds its own Go server and seeds a temporary database.
 It requires the native Go and C compiler prerequisites. The server runs on the real clock, so a
@@ -222,4 +209,4 @@ https://test.example.org/auth/dev?as=officer&key=<KEY>&next=/events
 
 Anyone with the key can sign in as any active non-owner account, whatever its permissions.
 Keyed deployments refuse owner login. Never use a dev build with production data.
-See [Configuration](configuration.md) for developer settings.
+See [Configuration](configuration.md#development-and-test-deployments) for developer settings.

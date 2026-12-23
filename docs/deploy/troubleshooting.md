@@ -82,6 +82,24 @@ agent bypass rules must not expose it.
 | Restore integrity or hash check fails | Keep the failed artifact for investigation; select another verified snapshot and repeat the [restore drill](backups.md#monthly-restore-drill). Do not install an unverified database. |
 | Drive copy is missing | Only a scheduled backup makes one. Check the Drive connection, root folder, quota, and backup alerts. See [the Drive copy](backups.md#the-google-drive-copy). |
 
+## A Discord message is missing
+
+1. **Settings → Discord messages**: is it on? For a message to the dashboard channel, press **Send test**. It names the error.
+2. Read the dashboard's log for the time of the event:
+
+| In the log | Meaning |
+| --- | --- |
+| `muted=true` | It is turned off |
+| `ops alert` with `webhook_configured=false` | No webhook is set |
+| `ops alert delivery failed`, then `ops alert given up` | An alert failed, and its tries ran out after about five minutes |
+| `Discord notification delivery failed` | A purchase message failed. It is not sent again |
+| `optional Discord DM failed`, `invite DM failed` | A direct message failed. Usually the person must share a server with the bot and allow its messages |
+| Nothing, for an optional direct message | It is turned off, no bot token is set, or the person has no Discord account here. A message about a purchase decision also isn't sent to someone who decided on their own request |
+
+The same alert goes out at most once an hour, and a repeat within it logs nothing. The backup service, the updater and the
+backup Worker use their own webhooks: test them with
+[`scripts/update --verify-discord`](../architecture.md#testing-discord-delivery).
+
 ## Google calendar
 
 For all Google connections, use [Google setup](google.md), including its [troubleshooting table](google.md#troubleshooting).

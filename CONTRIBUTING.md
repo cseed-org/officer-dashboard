@@ -12,7 +12,7 @@ Start with [development setup](docs/development.md) for prerequisites, local ser
 
 ## Checks
 
-These are the core checks in [CI](.github/workflows/ci.yml). Run each block from the indicated directory. Go requires cgo and a C compiler for SQLite. CI uses the Node version in `.node-version` and the Go version in `server/go.mod`.
+These are the core checks CI runs. Run each block from the indicated directory. On Windows, run the `server/` block and `contract-check` in WSL. Go requires cgo and a C compiler for SQLite. CI uses the Node version in `.node-version` and the Go version in `server/go.mod`.
 
 From `server/` (Bash):
 
@@ -58,10 +58,10 @@ python3 -m unittest discover -s scripts -p "test_*.py" -v
 ## Database and API changes
 
 - Add the next zero-padded, numbered SQL file under `server/internal/store/migrations/` after the highest existing file. The filename `NNNN_<description>.sql` is an illustrative example only; calculate the next number from the migrations present in your branch. SQL migrations are embedded in the Go binary; preserve existing migrations and test both fresh databases and upgrades.
-- Read the resulting schema in `server/internal/store/schema.sql`, not in the migrations. It is generated: after adding a migration run `go test ./internal/store -run TestSchemaSnapshot -update` from `server/` and commit the diff with it.
+- Read the resulting schema in `server/internal/store/schema.sql`, not in the migrations.
 - Tests derive the migration count with `store.MigrationCount()`; do not hard-code a new count.
 - API schemas live in `src/core/contracts.ts` and shared constants in `src/core/constants.ts`; the web app imports both. Update the Go handlers and contract scenarios when behavior changes, then run `npm run contract-check`.
-- After changing `ENDPOINTS` or `scripts/gen-mcp-tools.mjs`, run `npm run mcp-tools` and commit `server/internal/api/mcp_tools.json`. After changing `ENDPOINTS`, also run `npm run api-docs` and commit `docs/api.md`.
+- Refresh the [generated files](AGENTS.md#generated-files) and commit them with their source.
 
 ## UI changes
 
