@@ -135,9 +135,10 @@ stops at the first command that fails. Paste one at a time, and read its last li
      `find secrets -type f -size +1024k` must print nothing. It does not check the limits of the whole bundle.
    - The updater goes off next. Otherwise a newly approved image would start the old dashboard and
      backup service again, and a later restore could pick one of their stale snapshots. The block
-     stops if an update is running (wait for it) or must be recovered first.
+     stops if an update is running (wait for it) or must be recovered first. **Write down which timers it
+     says were `enabled`,** from the first run: a second run finds them off.
    - Then the block stops the app and the tunnel, takes the final backup and stops the rest. **Write
-     down the snapshot ID it prints:** step 5 restores exactly that one. On the `daily` schedule it is
+     down the snapshot ID it prints:** step 5 restores exactly that one. On the `daily` schedule it can be
      deleted after 48 hours, so finish step 5 within two days.
 
    ```sh
@@ -149,15 +150,14 @@ stops at the first command that fails. Paste one at a time, and read its last li
    docker run --rm --log-driver none --network none --entrypoint /app/dashboard "$image" setup export -h >/dev/null 2>&1 ||
      { echo "the pinned image has no 'setup export': update this install first" >&2; exit 1; }
    for unit in officer-dashboard-update.timer dashboard-backup.timer; do
-     if systemctl cat "$unit" >/dev/null 2>&1; then systemctl disable --now "$unit"; fi
+     if systemctl cat "$unit" >/dev/null 2>&1; then
+       echo "$unit was: $(systemctl is-enabled "$unit" || true)"
+       systemctl disable --now "$unit"
+     fi
    done
-   # The updater is a oneshot service: while it runs its state is "activating", not
-   # "active", so read the state itself. Only inactive, failed or no such unit may go on.
-   state=$(systemctl show -p ActiveState --value officer-dashboard-update.service 2>/dev/null || true)
-   case "$state" in
-     inactive|failed|"") ;;
-     *) echo "an update is running ($state): wait for it to finish, then run this block again" >&2; exit 1;;
-   esac
+   # Every update holds this lock, also one started by hand.
+   exec 9>>.update.lock
+   flock -n 9 || { echo "an update is running: wait for it to finish, then run this block again" >&2; exit 1; }
    if test -e update-recovery-required.json; then
      echo "an interrupted update must be recovered first (Interrupted update recovery, below); the stack was not stopped" >&2; exit 1
    fi
@@ -173,13 +173,7 @@ stops at the first command that fails. Paste one at a time, and read its last li
    cause, then run the block again; do not go on without a final snapshot ID. Stopped
    containers stay stopped, even after a reboot, as long as nobody runs `docker compose … up` there.
 
-   If export (step 2) then refuses and you stop the move, bring the old host back (enable
-   `dashboard-backup.timer` too if the block disabled it):
-
-   ```sh
-   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d
-   systemctl enable --now officer-dashboard-update.timer
-   ```
+   If the backup keeps failing, export refuses, or you change your mind later: [Give up the move](#give-up-the-move).
 
 2. **Export.** By default the bundle goes to your home directory; any path outside
    the checkout works:
@@ -198,7 +192,7 @@ stops at the first command that fails. Paste one at a time, and read its last li
    Run export in a plain terminal: `script`, tmux or screen logging, and SSH session
    recording all capture the passphrase.
 
-3. **Copy the bundle** to the new host, for example with `scp`. Carry the passphrase
+3. **[Copy](backups.md#copy-a-file-to-or-from-the-host) the bundle** to the new host. Carry the passphrase
    separately, not in the same message or medium.
 
 4. **On the new host, import.** Install Docker Engine with the Compose plugin, and
@@ -240,7 +234,9 @@ stops at the first command that fails. Paste one at a time, and read its last li
    scripts/restore-from-d1 --snapshot <ID from step 1> --identity … --output restored.db
    ```
 
-   Copy `restored.db` to the new host as `/root/restored.db`, outside the checkout.
+   If you lost the ID, [find it](backups.md#find-a-snapshots-id): the block's backup is `hourly`, and the newest.
+
+   [Copy](backups.md#copy-a-file-to-or-from-the-host) `restored.db` to the new host as `/root/restored.db`, outside the checkout.
    Then run the block below once, before anything starts. Do **not** run `migrate`,
    because that would start an empty database.
 
@@ -262,6 +258,9 @@ stops at the first command that fails. Paste one at a time, and read its last li
    $dc run --rm --no-deps -T -v "$src:/restore/dashboard.db:ro" -e WANT="$want" --entrypoint /bin/sh dashboard -c '
      set -eu
      umask 077
+     for f in dashboard.db-wal dashboard.db-shm dashboard.db-journal; do
+       if test -e "/data/$f"; then echo "/data/$f belongs to another database, or this one was already started; nothing was copied" >&2; exit 1; fi
+     done
      if test -e /data/dashboard.db; then
        if test "$(sha256sum < /data/dashboard.db | cut -d " " -f 1)" = "$WANT"; then
          rm -f /data/.dashboard.db.restoring
@@ -270,9 +269,6 @@ stops at the first command that fails. Paste one at a time, and read its last li
        fi
        echo "a different database is already there; nothing was copied" >&2; exit 1
      fi
-     for f in dashboard.db-wal dashboard.db-shm dashboard.db-journal; do
-       if test -e "/data/$f"; then echo "/data/$f is left from another database; nothing was copied" >&2; exit 1; fi
-     done
      cp /restore/dashboard.db /data/.dashboard.db.restoring
      test "$(sha256sum < /data/.dashboard.db.restoring | cut -d " " -f 1)" = "$WANT"
      ln /data/.dashboard.db.restoring /data/dashboard.db
@@ -316,6 +312,26 @@ stops at the first command that fails. Paste one at a time, and read its last li
    Once the new host is verified, remove the old host's `server/deploy/secrets/` and
    env files. Keep its update timer disabled.
 
+### Give up the move
+
+Possible until you delete the old host's files in step 9. After that, move back with the same steps.
+**Never start the old host while the new one can run.**
+
+1. **If the new host was ever started (step 6),** run the block of step 1 **on the new host**. It turns off the
+   timers there, takes a last backup and stops everything. Write down the snapshot ID. If the block fails
+   because of the backup, whatever was entered on the new host stays only there. Stop it anyway:
+   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml stop`.
+2. **Check that the new host is stopped,** with the two checks in step 4, made for the new host.
+3. **To keep what was entered on the new host,** restore that snapshot by its ID and do steps 2 to 4 of
+   [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host) on the old host. Skip this and
+   the old host goes on from the moment it was frozen.
+4. **If the tunnel token was rotated (step 8),** put the new token in the file that `TUNNEL_TOKEN_FILE` names in
+   the old host's `.env`, owner 65532:65532, mode 0400. The old token no longer works.
+5. **Start the old host:** `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`.
+   Then run `systemctl enable --now <timer>` for each timer that step 1 of the move said was `enabled`.
+6. Once the old host works, remove `server/deploy/secrets/` and the env files from the new one, and delete the
+   bundle everywhere.
+
 ## Interrupted update recovery
 
 `scripts/update` durably writes `update-recovery-required.json` before attempting a stop.
@@ -330,7 +346,8 @@ folder on the host, where root can copy the files named below.
 A marker in phase `original-ready` after an alert that the previous image is running and
 the update files could not be removed needs only step 6. Check health first; stop nothing.
 
-1. **Stop.** Disable the update timer. From `server/deploy`, write down for step 3, and for
+1. **Stop.** Write down whether the update timer is on (`systemctl is-enabled officer-dashboard-update.timer`),
+   then disable it. From `server/deploy`, write down for step 3, and for
    whoever may go on after you, whether the dashboard runs the candidate and is `healthy`, and
    whether the updater said that `prod-image.env could not be written` (in the journal, in
    Discord or, for an update started by hand, in its terminal):
@@ -408,7 +425,8 @@ the update files could not be removed needs only step 6. Check health first; sto
      changed the live database, and the copy from before is not usable. Do not start the
      previous version on it. With the copy you made above kept safe, restore the verified D1
      ciphertext off-box ([restore drill](backups.md#monthly-restore-drill)). `latest` is normally the
-     updater's own snapshot: the date that the restore prints must be just before this update. Then
+     updater's own snapshot: the date that the restore prints must be just before this update. If it is not,
+     [find the right ID](backups.md#find-a-snapshots-id). Then
      [put it on the host](backups.md#put-a-restored-database-on-the-host).
 
    Once the restore has succeeded, from the checkpoint or off-box, record that **before**
@@ -437,7 +455,7 @@ the update files could not be removed needs only step 6. Check health first; sto
    private data. Then run
    the command from step 4 with
    `cleanup` in place of `rollback`, remove `update-recovery-required.json`, then re-enable
-   the timer. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
+   the timer if it was on. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
    step 7 of [Markers from 1.0.0 and older](#markers-from-100-and-older). A leftover
    `.update-before.db.partial` is an unfinished copy: never rename or restore it; `cleanup`
    removes it. If `cleanup` says that the copy could not be matched to the update that saved

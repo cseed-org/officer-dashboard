@@ -216,7 +216,7 @@ $dc run --rm --no-deps -T --entrypoint cat dashboard /data/drive-restore.db.gz.a
 $dc run --rm --no-deps --entrypoint rm dashboard /data/drive-restore.db.gz.age
 ```
 
-Copy `/root/drive-restore.db.gz.age` to the recovery workstation, for example with `scp`.
+[Copy](#copy-a-file-to-or-from-the-host) `/root/drive-restore.db.gz.age` to the recovery workstation.
 
 **When the database is lost,** try the newest [D1 snapshot](#monthly-restore-drill) first: it is usually newer.
 The commands above need the database's Drive sign-in, so skip them. On the recovery
@@ -291,12 +291,13 @@ It refuses to overwrite, checks SHA-256 and length before it decrypts, requires
 **None of this proves who made the snapshot.** Anyone who can write to the backup store and knows
 the public recipient can put a valid one there, and `latest` would take it. Before you use a
 restored database, compare the ID and date with what you expect, and check in the database who the
-owners are and that the newest records are yours. If in doubt, restore an older snapshot by its ID,
+owners are and that the newest records are yours. If in doubt, restore an older snapshot [by its ID](#find-a-snapshots-id),
 or the Drive copy, and compare.
 
 `latest` is the newest snapshot of any kind but the membership export. That can be the updater's
-pre-update snapshot or one made by hand. On the `daily` schedule, restore such a snapshot by ID
-within 48 hours, or keep it, still encrypted:
+pre-update snapshot or one made by hand. On the `daily` schedule it can be deleted
+[after 48 hours](#retention-in-the-backup-worker): restore it by [ID](#find-a-snapshots-id) before that, or keep it, still
+encrypted:
 
 ```sh
 python3 server/deploy/backup.py download --snapshot <ID> --output ./snapshot.db.gz.age
@@ -310,7 +311,7 @@ snapshot's ID and date, the result and the time it took. Delete the plaintext co
 identity.
 
 **The weekly membership export** is SQL, not a SQLite file, so drill it separately. `d1-weekly` is
-the newest; an older one's ID works too:
+the newest; an [older one's ID](#find-a-snapshots-id) works too:
 
 ```sh
 python3 server/deploy/backup.py download --snapshot d1-weekly --output ./membership.sql.gz.age
@@ -320,6 +321,28 @@ gunzip ./membership.sql.gz
 
 Import `membership.sql` into a local D1 database, never into the live one, then delete the plaintext
 files.
+
+### Find a snapshot's ID
+
+In Cloudflare: **Storage & databases** → **D1** → `dashboard-backups` → **Console**. Run only this query, which
+changes nothing. Any other statement can destroy the backups:
+
+```sql
+SELECT id, kind, created_at FROM snapshots WHERE committed = 1 ORDER BY created_at DESC;
+```
+
+- `created_at` is in UTC.
+- `kind`: `d1-weekly` is the membership export, not the dashboard's database. Backups run by hand and the
+  updater's are `hourly`. Scheduled ones are `hourly` or `daily`.
+- **From before the last update:** the newest one, not `d1-weekly`, that is older than the time this prints in
+  `server/deploy` on the host. The updater takes its snapshot, then writes that file, then lets backups go on:
+
+  ```sh
+  date -u -r prod-image.env +%Y-%m-%dT%H:%M:%SZ
+  ```
+
+  If the file changed again later, by hand or in an update that failed, use the time of Discord's "Production
+  update succeeded" message instead.
 
 ## Put a restored database on the host
 
@@ -368,19 +391,34 @@ gone. Either one leaves a decrypted `restored.db`.
    - **Steps C and D:** repeat `--name-prefix`, `--officers-group`, `--launchpad-group` or `--signin-group` if
      the old install used them (and `--compose-project-name` or `--tunnel-net` in step B). Setup uses the
      Cloudflare pieces that exist and fetches the tunnel's token.
+   - **Only if the backup D1 database was deleted and its Worker still exists:** step D makes a new, empty
+     database but leaves the Worker on the deleted one, and advises you to keep that. Do not: no backup would
+     work. After step D, [redeploy the Worker](#redeploy-the-backup-worker) with the new database's ID.
    - **Then stop.** Skip step E, and **do not run `migrate`:** it creates an empty database.
-2. **Copy `restored.db` to the host** as `/root/restored.db`, for example with `scp`.
+2. **[Copy](#copy-a-file-to-or-from-the-host) `restored.db` to the host** as `/root/restored.db`.
 3. **Unless the data volume is new, move the old files aside,** also when `dashboard.db` itself is missing: a
-   leftover `-wal`, `-shm` or `-journal` file would damage the restored database. This turns the update timer
-   off (its first line says whether it was on), waits for a running update and deletes nothing:
+   leftover `-wal`, `-shm` or `-journal` file would damage the restored database. The block waits for a running
+   update, turns the update timer off and deletes nothing. **Write down whether the timer was on,** from the
+   first run: a second run finds it off. Until step 6, do not run `scripts/update` by hand either.
+
+   Set `from_recovery=yes` only if [Interrupted update recovery](upgrade-existing.md#interrupted-update-recovery)
+   sent you here:
 
    ```sh
    (
    set -eu
+   from_recovery=no
    dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
-   systemctl is-enabled officer-dashboard-update.timer || true
-   if systemctl cat officer-dashboard-update.timer >/dev/null 2>&1; then systemctl disable --now officer-dashboard-update.timer; fi
-   until systemctl show -p ActiveState --value officer-dashboard-update.service | grep -qxE 'inactive|failed'; do sleep 5; done
+   if systemctl cat officer-dashboard-update.timer >/dev/null 2>&1; then
+     echo "officer-dashboard-update.timer was: $(systemctl is-enabled officer-dashboard-update.timer || true)"
+     systemctl disable --now officer-dashboard-update.timer
+   fi
+   # Every update holds this lock, also one started by hand.
+   exec 9>>.update.lock
+   flock 9
+   if test -e update-recovery-required.json && test "$from_recovery" != yes; then
+     echo "an interrupted update must be recovered first (Interrupted update recovery); nothing was stopped or moved" >&2; exit 1
+   fi
    $dc stop dashboard backup
    $dc run --rm --no-deps -T --entrypoint /bin/sh dashboard -c '
      set -eu
@@ -407,8 +445,8 @@ gone. Either one leaves a decrypted `restored.db`.
    ```
 
 6. **Check** as in step 7 of [Move to another machine](upgrade-existing.md#move-to-another-machine). In the
-   sign-in list, look for emails to [take over](cloudflare.md#take-over-emails-after-a-restore). If the timer
-   was on, run `systemctl enable --now officer-dashboard-update.timer`.
+   sign-in list, look for emails to [take over](cloudflare.md#take-over-emails-after-a-restore). If step 3
+   said `enabled`, run `systemctl enable --now officer-dashboard-update.timer`.
 7. **On a new host,** also:
    - paste the [keys saved in the dashboard](../configuration.md#keys-saved-in-the-dashboard) again;
    - do steps [G](fresh-install.md#g-the-first-owner-and-notifications-discord-connect), for the notification
@@ -418,3 +456,20 @@ gone. Either one leaves a decrypted `restored.db`.
      [Move to another machine](upgrade-existing.md#move-to-another-machine).
 8. **Delete the plaintext copy** on the workstation, and the `replaced-…` folder in `/data` once you no longer
    need it.
+
+### Copy a file to or from the host
+
+When root cannot sign in by SSH, go through your own user. To the host, from the workstation:
+
+```sh
+chmod 600 restored.db
+scp -p restored.db <user>@<host>:
+ssh -t <user>@<host> 'sudo install -m 0600 restored.db /root/restored.db && rm restored.db'
+```
+
+From the host, as your own user. Then run `scp <user>@<host>:<name> .` on the other computer and delete the copy
+in your home directory:
+
+```sh
+sudo install -m 0600 -o "$USER" "<file>" ~/
+```

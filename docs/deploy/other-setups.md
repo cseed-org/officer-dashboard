@@ -46,8 +46,8 @@ For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or
 5. **Install** (this follows the header of `deploy/dashboard.service`):
    ```sh
    sudo useradd --system --home /var/lib/officer-dashboard --shell /usr/sbin/nologin dashboard
-   sudo install -d -m 0755 <install-dir>
-   sudo install -m 0755 bin/dashboard <install-dir>/dashboard
+   sudo install -d -m 0755 "<install-dir>"
+   sudo install -m 0755 bin/dashboard "<install-dir>/dashboard"
    sudo install -d -m 0750 -o root -g dashboard /etc/officer-dashboard
    sudo install -m 0640 -g dashboard deploy/dashboard.env.example /etc/officer-dashboard/env
    sudoedit /etc/officer-dashboard/env
@@ -83,14 +83,14 @@ For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or
    using [Fresh install](fresh-install.md#7-sign-in-and-connect-services). The checks differ:
    `curl -s http://127.0.0.1:8090/api/health` should print `{"db":true,"ok":true}`, and the
    migration count is
-   `sudo -u dashboard env DB_PATH=/var/lib/officer-dashboard/dashboard.db <install-dir>/dashboard migrate`.
+   `sudo -u dashboard env DB_PATH=/var/lib/officer-dashboard/dashboard.db "<install-dir>/dashboard" migrate`.
    The outside check: `./bin/dashboard mcp-check https://<your-hostname>`, with the same two
    variables as [Cloudflare step 10](cloudflare.md#10-check-it-from-outside).
 7. **Nightly encrypted backup:** install the age CLI, then set the public `BACKUP_AGE_RECIPIENT` in the
    service env file. Keep its private identity off-host. Leave `BACKUP_DIR` unset: the unit sets
    `/var/lib/officer-dashboard/backups`. Another folder also needs a `ReadWritePaths=` line in the unit.
    ```sh
-   sudo install -m 0755 scripts/backup <install-dir>/backup
+   sudo install -m 0755 scripts/backup "<install-dir>/backup"
    sed 's|@INSTALL_DIR@|<install-dir>|g' deploy/dashboard-backup.service | sudo tee /etc/systemd/system/dashboard-backup.service > /dev/null
    sudo install -m 0644 deploy/dashboard-backup.timer /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now dashboard-backup.timer
@@ -107,24 +107,57 @@ For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or
 Receipts: Google Drive, or `RECEIPTS_DIR=/var/lib/officer-dashboard/receipts`, which you must back
 up yourself (it is not in the database).
 
-**Restore a nightly backup:** copy the newest `.db.gz.age` file from
-`/var/lib/officer-dashboard/backups`, or from where `BACKUP_REMOTE` sends it, to a recovery workstation.
-There, at the root of a checkout, `scripts/restore-from-d1 --input <file> --identity <identity file>
---output ./restored.db` decrypts it and requires SQLite integrity `ok`. Never copy the
-age private identity onto the service host. Copy `restored.db` to the host as `/root/restored.db`. Then this
-replaces the current database:
+### Restore a backup under systemd
 
-```sh
-(
-set -eu
-db=/var/lib/officer-dashboard/dashboard.db
-sudo test -s /root/restored.db
-sudo systemctl stop dashboard
-sudo install -m 0600 -o dashboard -g dashboard /root/restored.db "$db"
-sudo rm -f "$db-wal" "$db-shm" "$db-journal"
-sudo systemctl start dashboard
-)
-```
+1. **On the host, find the backup** with `sudo ls -lt /var/lib/officer-dashboard/backups`, or take it from where
+   `BACKUP_REMOTE` sends it. [Copy](backups.md#copy-a-file-to-or-from-the-host) it to the recovery workstation.
+2. **On the workstation,** at the root of a checkout, decrypt it and check it. Never copy the age private
+   identity onto the service host:
+
+   ```sh
+   scripts/restore-from-d1 --input <file> --identity <identity file> --output ./restored.db
+   ```
+
+3. **[Copy](backups.md#copy-a-file-to-or-from-the-host) `restored.db` to the host** as `/root/restored.db`.
+4. **Put it in place.** The block checks the copy before it stops anything, keeps the old database files, and
+   leaves the dashboard and the nightly timer stopped. **Write down whether the timer was `active`,** from the
+   first run. If it stops part way, run it again:
+
+   ```sh
+   (
+   set -eu
+   new=/root/restored.db
+   data=/var/lib/officer-dashboard
+   sudo test -s "$new"
+   test "$(sudo sqlite3 "$new" 'PRAGMA integrity_check;')" = ok
+   sudo sqlite3 "$new" 'SELECT 1 FROM schema_migrations LIMIT 1;' >/dev/null
+   timer=$(systemctl is-active dashboard-backup.timer || true)
+   echo "dashboard-backup.timer was: $timer"
+   if test "$timer" = active; then sudo systemctl stop dashboard-backup.timer; fi
+   sudo systemctl stop dashboard dashboard-backup.service
+   old=$data/replaced-$(date -u +%Y%m%dT%H%M%SZ)
+   sudo install -d -m 0700 "$old"
+   for f in dashboard.db dashboard.db-wal dashboard.db-shm dashboard.db-journal; do
+     if sudo test -e "$data/$f"; then sudo mv "$data/$f" "$old/"; fi
+   done
+   sudo install -m 0600 -o dashboard -g dashboard "$new" "$data/dashboard.db"
+   sudo cmp "$new" "$data/dashboard.db"
+   sudo rm "$new"
+   echo "The database is in place. The old files are in $old"
+   )
+   ```
+
+5. **Start** (in a [rollback](#rollback-under-systemd), put the old program back first). Start the timer only if
+   it was `active`:
+
+   ```sh
+   sudo systemctl start dashboard
+   sudo journalctl -u dashboard -n 50 --no-pager
+   sudo systemctl start dashboard-backup.timer
+   ```
+
+6. **Check** the newest records, then delete `restored.db` on the workstation. Delete the `replaced-…` folder once
+   you no longer need it.
 
 ### Upgrade under systemd
 
@@ -155,12 +188,13 @@ In `server/`:
    sudo systemctl start dashboard-backup.service
    f=$(newest)
    if test -z "$f" || test "$f" = "$before"; then echo "No new backup was made: nothing was installed" >&2; exit 1; fi
-   sudo mkdir -p <install-dir>/pre-upgrade
-   sudo cp -p <install-dir>/dashboard <install-dir>/backup /etc/systemd/system/dashboard.service \
-     /etc/systemd/system/dashboard-backup.service /etc/systemd/system/dashboard-backup.timer <install-dir>/pre-upgrade/
+   dir="<install-dir>"
+   sudo mkdir -p "$dir/pre-upgrade"
+   sudo cp -p "$dir/dashboard" "$dir/backup" /etc/systemd/system/dashboard.service \
+     /etc/systemd/system/dashboard-backup.service /etc/systemd/system/dashboard-backup.timer "$dir/pre-upgrade/"
    echo "Rollback point: $f"
-   sudo install -m 0755 bin/dashboard <install-dir>/dashboard
-   sudo install -m 0755 scripts/backup <install-dir>/backup
+   sudo install -m 0755 bin/dashboard "$dir/dashboard"
+   sudo install -m 0755 scripts/backup "$dir/backup"
    for unit in dashboard.service dashboard-backup.service; do
      sed 's|@INSTALL_DIR@|<install-dir>|g' "deploy/$unit" | sudo tee "/etc/systemd/system/$unit" > /dev/null
    done
@@ -171,33 +205,30 @@ In `server/`:
    sudo journalctl -u dashboard -n 50 --no-pager
    ```
    You should see `Rollback point: …`, then `msg=listening` and no `fatal`. Write the rollback point down and
-   copy that file off the Pi (`scp`). If the block stops before it prints that line, nothing was installed:
+   [copy that file off the Pi](backups.md#copy-a-file-to-or-from-the-host). If the block stops before it prints that line, nothing was installed:
    `sudo systemctl start dashboard` brings the old version back. If it stops after it, do not run the block
-   again; use the rollback below. If you had edited the installed unit files, `diff` them against `deploy/` before the
-   `install` lines.
+   again; use the rollback below. If you had edited the installed unit files, `diff` them against `deploy/`
+   before you run the block.
 
 ### Rollback under systemd
 
-Every change since the rollback point is lost. Decrypt and check that file on the recovery workstation, as for
-a nightly backup above, and copy the result to the host as `/root/restored.db`. Then:
+Every change since the rollback point is lost.
 
-```sh
-(
-set -eu
-db=/var/lib/officer-dashboard/dashboard.db
-sudo test -s /root/restored.db
-sudo systemctl stop dashboard
-sudo install -m 0600 -o dashboard -g dashboard /root/restored.db "$db"
-sudo rm -f "$db-wal" "$db-shm" "$db-journal"
-p=<install-dir>/pre-upgrade
-sudo install -m 0755 $p/dashboard $p/backup <install-dir>/
-sudo install -m 0644 $p/dashboard.service $p/dashboard-backup.service $p/dashboard-backup.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl start dashboard
-)
-```
+1. Do steps 1 to 4 of [Restore a backup under systemd](#restore-a-backup-under-systemd) with the rollback point.
+2. Put the old program and units back:
 
-Delete `/root/restored.db` afterwards.
+   ```sh
+   (
+   set -eu
+   dir="<install-dir>"
+   p="$dir/pre-upgrade"
+   sudo install -m 0755 "$p/dashboard" "$p/backup" "$dir/"
+   sudo install -m 0644 "$p/dashboard.service" "$p/dashboard-backup.service" "$p/dashboard-backup.timer" /etc/systemd/system/
+   sudo systemctl daemon-reload
+   )
+   ```
+
+3. Do steps 5 and 6 there.
 
 ## Build the image yourself
 
