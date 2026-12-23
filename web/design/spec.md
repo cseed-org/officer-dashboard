@@ -415,18 +415,15 @@ footer. Only that column scrolls. A skip link goes to the step's heading.
 - **`Switch`** writes On or Off beside its track. Its label names what is switched ("Events: Handles design requests").
 - **Organization setup:** Organization, Teams, Connections (can be skipped), Review, Invite officers. The step shown
   is in the address (`?step=teams`). It resumes at the furthest step reached, or at an earlier one that lacks
-  something required. Leaving Organization by the stepper or the browser's Back saves its edits, or stays if they
-  can't be saved.
+  something required.
 - **Onboarding:** Details, About you, Your role, Calendar & widgets, Review. The first three are one mounted form, so
-  moving between them loses nothing typed; Continue and the stepper save the stage being left. Two or more mistakes
-  also get a summary. The browser's Back goes to an earlier step. A calendar choice saves at once. Widget choices save
+  moving between them loses nothing typed. Two or more mistakes also get a summary. The browser's Back goes to an
+  earlier step. How meetings arrive saves at once, but a new invitation address needs Save address. Widget choices save
   only on Finish setup; choosing none is valid. Someone who set up before keeps their Home layout unless they change
   the widgets here.
-- **Save and finish later** saves the step and signs the person out. Fields with mistakes can be corrected or left
-  without saving. Onboarding left from Review resumes at Calendar & widgets, and widget choices not yet saved are
-  lost.
-- **A failed save** keeps the person on the step with what they entered, and says why; if their place could not be
-  saved, Try again is offered.
+- **Save and finish later** saves progress and signs the person out. A new invitation address or widget choices not yet
+  saved are lost. Onboarding left from Review resumes at Calendar & widgets.
+- **A failed save** says why, keeps what was typed and lets the person try again.
 - **After Finish setup** in organization setup, only the read-only Review and Invite officers stay open, Save and finish
   later is gone. In Review, Organization, Teams and Connections link to Settings for changes; an owner whose own profile
   is not complete sees a message instead of those three links, and goes on to the profile after Invite officers. The
@@ -440,7 +437,7 @@ footer. Only that column scrolls. A skip link goes to the step's heading.
   saved secret is never shown or pre-filled. Only an owner changes connections. Saving tests the value first; Save
   anyway appears when that test fails, not after a failed Test on its own. A connection managed on the server says how
   to change it there.
-- A step fades in; nothing slides. Wording is formal, specific and in sentence case: no jokes, exclamation marks or
+- Steps never slide; in organization setup each one fades in. Wording is formal, specific and in sentence case: no jokes, exclamation marks or
   arrows in button labels.
 - The welcome intro before onboarding (`ui/onboarding/`) is the one place with its own look and typeface. A press,
   a printable key, Enter or an arrow key starts it on its way out, Escape skips it, and other keys do nothing to it. It
