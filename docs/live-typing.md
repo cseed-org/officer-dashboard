@@ -11,6 +11,7 @@ and the text as it changes.
 - A controlled form that checks for unsaved changes must pass `onAdopt`. It is called when someone else's saved text is
   found, so the form can count that text as saved.
 - The value is plain Markdown in the same column as before, so old plain text shows and saves back unchanged.
+  Only an address in angle brackets now shows its brackets.
 - **Safety:** rendering builds elements, never HTML. Raw HTML shows as text. Links keep only `http`, `https` and `mailto`.
 - The editor loads on first use, and the text shows plain until then. Previews in cards and tables use `plainText()` from
   `plain.ts`, which never loads it.

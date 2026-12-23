@@ -4,7 +4,8 @@ One Google account belongs to the club and holds four calendars: Internal Meetin
 Programs and Events. Officers edit Internal and External meetings at `/calendar`. Programs and Events are locked,
 also for tokens and agents: they are edited at their source (`sourceHref`). Everyone is reached by Google
 Calendar invitation, at their account email or the address they set in **Settings → Calendar**, which can't be
-another active officer's (409). The calendars themselves are not shared with officers.
+another active officer's (409). The calendars themselves are not shared with officers: at least once a day the sync
+removes any officer's read access to them, also when it was given by hand. Owners and other people keep theirs.
 
 [Google setup](deploy/google.md) connects the account. [Home calendar](calendar-widget.md) is a separate feed.
 
@@ -34,8 +35,8 @@ Meet link is created. The time zone is America/Los_Angeles.
 - **Invitees** are `{kind, ref}` with kind `user`, `subteam`, `email` or `all`. Everything but an email follows the
   active officers.
 - **Tentative** meetings have `startsAt: null` and an inclusive `tentativeFrom`/`tentativeTo`. They can't repeat:
-  send `rrule: null` with the range to make a series tentative. Google shows an all-day `[Tentative]` entry, so a typed title that starts with `[Tentative] ` is a 400. Setting a
-  date replaces the same Google event.
+  send `rrule: null` with the range to make a series tentative. Google shows an all-day `[Tentative]` entry, so a
+  typed title that starts with `[Tentative] ` is a 400. Setting a date replaces the same Google event.
 - **All-day** meetings use dates, with an exclusive `endsAt`.
 - **Deadlines** (`kind: "deadline"`) are one all-day date and never repeat. Without invitees they are everyone's.
   `done` is sent alone in a PATCH and changes neither the invitations nor waiting updates. A deadline that someone
@@ -45,10 +46,11 @@ Meet link is created. The time zone is America/Los_Angeles.
 
 ### Who gets an email
 
-`sendInvites` decides whether Google emails guests about an invitation, change or cancellation.
+`sendInvites` is stored on each item. While it is on, Google emails guests about an invitation, a cancellation, and a
+change of title, time, place, repeat or guest list. A new description or reminder emails nobody.
 
-- People default to `true`. Service tokens and agents default to `false`, and an update of theirs that leaves
-  `sendInvites` out turns it off, unless it changes only `done`.
+- People default to `true`. Service tokens and agents default to `false`, and their update of a meeting or
+  deadline that leaves `sendInvites` out turns it off, unless it changes only `done`.
 - On Events and Weekly Programs only `invitees` and `sendInvites` can be written here. While emails are on, a
   token or agent that sends `invitees` must send `sendInvites` too (else 400). `false` also silences later changes
   and cancellations until someone turns it on.
@@ -56,6 +58,21 @@ Meet link is created. The time zone is America/Los_Angeles.
 - An Event that is a draft or tentative invites nobody. One that goes back to tentative loses its guests until it
   has a date again.
 - Meetings made in Google are imported with `sendInvites: false`.
+
+**Agent tools that can email guests.** No other calendar or event tool does.
+
+| Tool | Emails guests when |
+| --- | --- |
+| `orgcal_create` | it sends `sendInvites: true` |
+| `orgcal_update` | it sends `sendInvites: true` and changes something guests are told about, or they were never told. This includes [adding people to an outside invitation](#invitations-sent-to-the-org-account) |
+| `orgcal_delete` | the meeting's `sendInvites` is on: **every guest gets a cancellation**. To delete quietly, first send `orgcal_update` with `sendInvites: false` |
+| `create_event` | the event has a date that isn't over and a status other than `draft` (the default). It invites every active officer |
+| `update_event` | the event's `sendInvites` is on, as it is from the start, and the edit publishes it, changes its name, time or place, cancels it, or makes it a draft or tentative again |
+| `delete_event` | the event's `sendInvites` is on and it isn't a draft or tentative: guests get a cancellation |
+| `import_event_csv` | the file makes a new event that isn't over, or a guest list publishes a draft |
+
+The event tools have no `sendInvites`. To keep one quiet, first send `orgcal_update` for its item on the Events calendar
+with `sendInvites: false`.
 
 ### Repeating meetings
 
@@ -86,11 +103,13 @@ answer.
 - A meeting that Google refuses waits alone. A failing token, network, queue or calendar stops the pass and backs
   off the whole sync.
 - Google is read every five minutes. Edits and deletions of Internal and External meetings come back here, unless
-  a change here is still waiting: that one wins. Locked calendars never import: a change made there is
-  overwritten, and an extra event is removed.
+  a change here is still waiting: that one wins. A queued refresh of the guest list doesn't count as one. Locked
+  calendars never import: a change made there is overwritten, and an extra event is removed.
+- A guest added in Google becomes an `email` invitee. Removing one person of an invited team there replaces the team
+  with the addresses that are left, which no longer follow it. The same goes for `all`.
 - **A calendar deleted in Google** is named in `lastSyncError`; the others go on. The error can be temporary, so
-  only a person can have it made again, with **Reconnect**. Its meetings are sent again and guests of upcoming ones that send invitations are
-  invited again. Changes made in Google to single occurrences are lost.
+  only a person can have it made again, with **Reconnect**. Its meetings are sent again and guests of upcoming
+  ones that send invitations are invited again. Changes made in Google to single occurrences are lost.
 - At a Google usage limit every queued change waits an hour, its emails too (`quotaLimitedUntil`).
 
 ## Invitations sent to the org account

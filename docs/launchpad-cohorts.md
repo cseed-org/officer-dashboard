@@ -100,8 +100,9 @@ sessions. A Discord account has one portal account: a builder's or a mentor's.
    when there is no mailer. It can't be shown again: **Resend** makes a new one, which ends the old, and
    returns its link. An agent's invites go by email only, are refused without a mailer (409), and never
    return a link.
-3. Duplicates in the request, and accounts that are active or disabled, are skipped with a reason. Inviting a
-   pending email again issues a new token.
+3. In a builder invite, duplicates and accounts that are active or disabled are skipped with a reason. A mentor
+   invite uses the contact's email unless another is given, and is 409 when the account is active or disabled.
+   Inviting a pending account again issues a new token.
 4. The recipient opens `/launchpad/join` and continues with Discord. That binds their Discord ID to the
    account and starts a session. A Discord ID bound to another account is refused, except when that account is
    a builder's in an archived cohort and this is a builder invite: the old account is detached and disabled
@@ -175,9 +176,11 @@ bot's job.
 
 - `buildspace-weekly`: one item per builder on each due date, **Done** once that week has their entry. It
   leaves out builders who haven't joined yet, projects marked Shipped, and archived projects, builders and
-  cohorts. More than 20 in a cohort on one day become one summary item.
+  cohorts.
 - `buildspace-mentor`: mentor notes on their date.
 - `buildspace-absences`: off unless a request names it in `sources=`.
+
+More than 20 items of one source in a cohort on one day become one summary item.
 
 Titles name the kind, project and builder, never the note or the reason for an absence. Every officer may read
 the register, so these items show nothing more. The feed itself is in [Home calendar](calendar-widget.md).

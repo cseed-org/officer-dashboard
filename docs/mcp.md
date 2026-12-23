@@ -34,8 +34,9 @@ valid ones.
   `limit` holds every match.
 - `attach_receipt` takes base64 files up to 10 MB.
 - Calendar tools write Internal and External meetings. On Events and Weekly Programs they can change only `invitees` and
-  `sendInvites`, and they email nobody unless `sendInvites: true` is sent
-  ([who gets an email](org-calendar.md#who-gets-an-email)).
+  `sendInvites`.
+- **Some tools email guests without being asked to**, such as `orgcal_delete` and `update_event`. Read
+  [who gets an email](org-calendar.md#who-gets-an-email) before letting an agent use them.
 - Launchpad invites go **by email only**. No answer holds a join link, because a link is a sign-up credential. Without a
   mailer the invite tools answer 409.
 

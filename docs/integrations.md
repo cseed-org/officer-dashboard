@@ -27,23 +27,28 @@ What the dashboard exchanges with other services, and the rules for it. The keys
 Every guest is a member or an **attendee** (a non-member with their own event history). CSV import,
 `/api/ingest/luma` and Luma Plus share one matcher (`server/internal/store/people.go`):
 
-1. The email is one member's, in D1 or confirmed by an officer (`member_emails`): the row is the member's.
-   When several members list an address, a UW email beats a CS one and a CS one a personal one; two equal
-   claims make it nobody's. D1 beats a confirmed address, which counts for nothing while its member isn't in
-   D1. The view `member_email` is the one place for this rule.
+1. The email is one member's, in D1 or confirmed by an officer (`member_emails`): the row is the member's. When
+   several members list an address, a UW email beats a CS one and a CS one a personal one; two equal claims make
+   it nobody's, unless an officer confirmed it for one. D1 beats a confirmed address, which counts for nothing
+   while its member isn't in D1. The view `member_email` is the one place for this rule.
 2. The email matches nobody, but the full name is exactly one member's (case, accents and punctuation
    ignored): the guest stays an attendee and the pair waits in **Members → Needs review**. *It's them* saves
    the address and moves the history; it needs **Edit officers**. Any officer may answer *Not them*, and it is
-   not asked again. When two members share the name, nobody is asked and the guest is listed in `sharedNames`.
+   not asked again. A question closes by itself when the guest's name changes, the member leaves, or a second
+   member has the name. When two members share the name, nobody is asked and the guest is listed in `sharedNames`.
 3. Anyone else is an attendee. When the name differs too ("Annie" for Ann Lee), add the address to the
    member's record and the visits move.
+
+A guest whose name isn't the member's stays an attendee when the address is also a removed member's who can still
+come back, or when Delete left that guest behind because the address was shared.
 
 What happens when addresses change, checked after every member sync and edit:
 
 - An attendee's email becomes a member's: their visits move to the member and the attendee is deleted
   (`attendee.merged`).
 - A member's address becomes another member's: its visits move too (`attendance.moved`), and a confirmed
-  address that D1 contradicts is dropped (`member_email.removed`).
+  address that D1 contradicts is dropped (`member_email.removed`). This leaves a removed member's visits
+  alone for the first 30 days ([removing members](api.md#removing-and-deleting-members)).
 - An address becomes nobody's: its visits stay. So taking a mistyped address out of a record does not give its
   events back. The edit's answer says how many stay (`eventsKept`) and which new address another member's
   record also has (`emailsShared`).
@@ -62,8 +67,10 @@ row can be split again. An attendee whose last event is deleted goes with it.
   after the club time zone is corrected.
 - A CSV that would create an event with the title and day of an existing one that isn't cancelled, without a
   shared Luma ID, is **held**: nothing is imported until an officer picks the event, *Different event* or
-  *Discard file*. The answer settles every file waiting for that Luma event.
-- The ingest API is never held. The event it makes is listed under **Needs review** with those it resembles.
+  *Discard file*. The answer settles every file waiting for that Luma event. Until then, a newer guest list or
+  survey for it replaces the one waiting.
+- The ingest API is never held. The event it makes is listed under **Needs review** with those it resembles, until
+  an officer answers *Different event* or one of them is deleted or cancelled.
 - When only the people match (half of the file's emails at another event that day), the preview offers *Import
   into that event* (`similarEvent`). The choice is remembered for later imports of that Luma event.
   *Different event* takes it back, and what was imported stays. That is refused (409) while the event is
@@ -96,8 +103,9 @@ Each `attendee.merged` entry holds what taking it back needs: the attendee as th
 `after` the `memberId`, `via`, `reviewId` and one of `rows` per event (`eventId`, `guestRow`, `was` for the
 row as it came, `kept` for the member's own row when the two were combined).
 
-- `via: "alias"` (*It's them*) can be undone. `via: "email"` can be undone only once the member's record no
-  longer has the address, or the next sync would merge it again. The page says why when it can't.
+- `via` is `alias` for *It's them* and `email` when the member's record had the address. Either can be undone
+  only while the record doesn't have the address, or the next sync would merge it again. The member must be in
+  the directory, with an event under the address or the address still confirmed. The page says why when it can't.
 - Undo splits what is stored now, so check-ins that arrived since are kept, and events after the merge under
   that address move too. If the address is another member's by now, the visits go to that member.
 - It removes the confirmed address, or gives it back to its earlier holder, and sets the review to `rejected`
@@ -122,9 +130,9 @@ transaction:
 What Delete erases and leaves is in [api.md](api.md#removing-and-deleting-members). Afterwards:
 
 - The dashboard keeps only the Luma guest IDs of their visits (`erased_guests`) and their host IDs
-  (`erased_hosts`). An import, webhook or Plus check with such an ID doesn't save their name or email; an
-  import counts them in `people.erased`. Their attendance rows keep the status they had, so a check-in at an
-  event after the deletion isn't counted.
+  (`erased_hosts`). An import, webhook or Plus check with such an ID doesn't save their name or email; an import
+  counts them in `people.erased`, and the Plus guest list keeps a row with a random address. Their attendance
+  rows keep the status they had, so a check-in at an event after the deletion isn't counted.
 - **No email and no hash of one is kept.** Anything without a known guest ID adds them again as an attendee: a
   guest list without `guest id`, a second Luma listing of the event, a survey with their email, or a new
   registration.
@@ -143,7 +151,8 @@ plan leaves events as they are.
 needs unless it is No Luma. The dashboard reads the public page for registered, capacity, registration state
 and approval. This is unofficial: when the page can't be read, the event says "Luma status unavailable" with
 the last good values. Pages are read one at a time, at least 5 seconds apart, every 30 minutes until the event
-ends and then daily for 30 days. A cancelled event isn't read. **Refresh** reads at once, once a minute at most.
+ends and then daily for 30 days. A cancelled event isn't read on a schedule until it is reopened.
+**Refresh** reads any event at once, once a minute at most.
 Changing the link clears the old figures. Attendance comes from CSV import.
 
 **Luma Plus** needs an API key, saved by an owner and not included in backups; without one it runs as Luma Free.
@@ -152,7 +161,8 @@ Changing the link clears the old figures. Attendance comes from CSV import.
   draft, cancelled or undated event is never published.
 - Cancelling here does not cancel on Luma: the event stays up there, and its page here says to cancel it there
   too.
-- Clearing the capacity here removes the limit on Luma. A place can't be removed through Luma's API, so it
+- Clearing the capacity here removes the limit on Luma, unless this event never had that limit here since its
+  link last changed. A place can't be removed through Luma's API, so it
   stays there. A name or description from Luma beyond 200 or 5,000 characters is saved cut, and a cut
   description isn't sent back.
 - An update made on Luma applies unless an edit here is newer or still waits to be sent. A cancellation on Luma
@@ -241,7 +251,8 @@ WebP, up to 10 MB, matching their type), so a file changed in Drive isn't served
 ```
 
 An event folder is found by its trailing `[<event id>]`, so keep that when renaming one by hand. The date is in
-the club time zone (`undated` without one), and the folder is renamed in place when the event changes. Files
+the club time zone (`undated` without one), and the folder is renamed in place when the event changes; one
+already named with the event's Pacific date keeps it. Files
 stored under an older layout stay where they are. `Backups/daily/` can hold old copies, which are never deleted.
 
 ### When Drive says no
@@ -285,9 +296,16 @@ backup keys are set on the host only.
 
 ## Discord
 
-`DISCORD_WEBHOOK_URL` carries purchase updates and the alerts for owners. Without it they are only logged.
-Delivery is best effort: a failure never undoes the purchase. Each message has a switch in **Settings → Discord
-messages**.
+`DISCORD_WEBHOOK_URL` carries purchase updates, the Luma posts and the alerts for owners. Without it they are only
+logged. Delivery is best effort: a failure never undoes the purchase. Only alerts are tried again, for about five
+minutes, and the same alert goes out at most once an hour. The backup service, the updater and the backup Worker send
+with their own webhooks, also while the dashboard is down.
+
+`DISCORD_BOT_TOKEN` sends direct messages: officer invitations, and optional ones about an officer's own purchases,
+teams and accepted invitations, which are off until someone turns them on. Discord delivers them only to people who
+share a server with the bot and allow messages from it.
+
+Each message has a switch in **Settings → Discord messages**.
 
 [Two commands](architecture.md#testing-discord-delivery) test the delivery.
 
@@ -296,14 +314,18 @@ messages**.
 Sign-in uses PKCE and the callback `${APP_URL}/auth/callback`. It admits active officers who already have an
 account; it never creates one or grants a permission. Accepting an officer invitation is a separate flow that
 does create the account. People with **Invite and add officers** send invitation links by direct message with
-`DISCORD_BOT_TOKEN`, and a failed message is shown so it can be sent again. The webhook never carries an
+the bot, or copy the link. A failed message is shown so it can be sent again. The webhook never carries an
 invitation.
 
 ## Cloudflare Analytics and membership D1
 
-- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` connect analytics, and `CLOUDFLARE_ZONE_ID` picks the zone.
-  Limit the token to that account, zone and database. It stays on the server.
-- `D1_DATABASE_ID` adds the member database. Members are copied into SQLite for reading; edits go to D1.
+- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` connect analytics. Traffic & security also needs
+  `CLOUDFLARE_ZONE_ID`; the other widgets cover the account. Limit the token to that account, zone and database.
+  It stays on the server.
+- `D1_DATABASE_ID`, with the same token and account, adds the member database. Members are copied into SQLite for
+  reading; edits go to D1.
+- Both are read at startup and daily. A failed run is tried again after 5 minutes, 15 minutes, an hour, then every 6
+  hours, and one widget's failure doesn't stop the others.
 - Traffic & security needs **Zone → Analytics → Read**. Security events appear only on plans with
   `firewallEventsAdaptiveGroups`; otherwise the widget names the plan as the reason. When only the security part
   fails, it says "Security events unavailable right now" and the traffic figures are still saved.

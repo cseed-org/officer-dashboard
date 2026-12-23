@@ -35,7 +35,8 @@ empty value or `none` selects none.
 | `buildspace-weekly`, `buildspace-mentor`, `buildspace-absences` | see [Home calendar sources](launchpad-cohorts.md#home-calendar-sources); absences are off by default |
 
 `GET` and `PUT /api/me/calendar-widget` keep options for API clients only. They change neither the widget nor the feed's
-defaults. The widget keeps ranges for 60 seconds, keyed by range and time zone for each viewer.
+defaults. The widget keeps ranges for 60 seconds, keyed by range and time zone for each viewer and their
+**Approve purchases** permission.
 
 ## Adding a feed source
 

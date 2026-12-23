@@ -20,7 +20,7 @@ server/
   internal/luma        Luma and survey CSV parsing
   internal/lumasync    the Luma plan: public-page reader (Free), API client and webhooks (Plus), mock (lumamock)
   internal/calendar    Google sign-in tokens and their sealing, and the SMTP mailer
-  internal/orgcal      the club's Google calendars: sync, recurrence, officer calendars
+  internal/orgcal      the Google Calendar client and recurrence; the sync is in internal/api/orgcal_*.go
   internal/cloudflare  Cloudflare D1 and GraphQL analytics client
   internal/cfsync      the member database copy and its sync jobs
   internal/accesssync  optional: keeps the dashboard's Cloudflare Access group in step with the officers

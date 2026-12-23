@@ -11,9 +11,10 @@ The code is in `server/internal/accounting/`. Request state, ledger entries and 
 - Amounts are integer cents.
 - An entry needs an open fiscal period that matches its date, at least two one-sided lines that balance, active accounts
   and funds, and a functional class on expense lines.
-- Posted entries and lines never change; the engine and SQL triggers both enforce it. Correct one with a reversing entry.
-- A period goes open → closed → locked and never reopens. Closing only stops posting. It is not a year-end close: trial
-  balances keep prior-year revenue and expense until closing entries are prepared.
+- Posted entries and lines never change; SQL triggers enforce it. Correct one with a reversing entry.
+- A period goes open → closed → locked, or straight to locked, and never reopens. It can close only after its last day.
+  Closing only stops posting. It is not a year-end close: trial balances keep prior-year revenue and expense until
+  closing entries are prepared.
 - Fiscal years run July–June (FY2027 ends June 2027). **Create the next open periods before the current year ends**;
   creating and closing them needs **Approve purchases**.
 - Manual journal entries and contributions have no screen or endpoint; they are engine operations.
@@ -24,9 +25,11 @@ management and general, and fundraising.
 ## Restricted funds
 
 - Revenue takes the donor restriction of its fund, except program service revenue (Part VIII line 2), which is always
-  without donor restrictions. So are expenses.
+  without donor restrictions. So are expenses. A net-asset account with a restriction of its own (3000, 3100) keeps that
+  one in any fund.
 - Settling a purchase from a restricted fund also posts Dr 3100 / Cr 3000 in that fund, releasing the actual cost. It is
-  refused when it would release more than the fund has left.
+  refused when it would release more restricted money than the fund has from entries dated up to today, or when today is
+  outside the fund's start and end dates.
 - **An approval states that the purchase meets the grant's purpose.** The dashboard can't read donor agreements. Gifts
   restricted by time or by another condition need CPA review before they are spent.
 - Fund balances show releases as information, not as a further deduction from the ending balance.
@@ -40,12 +43,13 @@ management and general, and fundraising.
   Dr 2100 / Cr 1000.
 - A purchase that cost nothing keeps its history and posts no entry.
 - Receipts of a settled request link to its expense entry, also when added later. Files added to a club purchase before
-  its approval are quotes and don't link. A closed request takes no uploads, so a receipt that was never linked stays
-  that way.
+  its approval are quotes and don't link. A closed, denied or cancelled request takes no uploads, so a receipt that was
+  never linked stays that way.
 - Deleting a draft keeps its attachments' details in the audit log, and the stored files.
 
 ## Contributions
 
-The engine checks a contribution's journal total and revenue against the gift amount, tracks in-kind descriptions, and
-works out the flags for donor acknowledgment and quid-pro-quo disclosure from the
-[IRS substantiation guidance](https://www.irs.gov/charities-non-profits/charitable-organizations/charitable-organizations-substantiation-and-disclosure-requirements).
+The engine checks that a contribution uses one fund and that its journal total and revenue equal the gift, tracks
+in-kind descriptions, and works out the flags for donor acknowledgment and quid-pro-quo disclosure from the [IRS
+substantiation
+guidance](https://www.irs.gov/charities-non-profits/charitable-organizations/charitable-organizations-substantiation-and-disclosure-requirements).
