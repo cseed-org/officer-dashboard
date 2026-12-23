@@ -1,5 +1,5 @@
 // Package orgcal implements Google Calendar v3 for the organization's four calendars.
-// OAuth and token sealing are shared with the existing per-officer calendar client.
+// OAuth and token sealing are in internal/calendar.
 package orgcal
 
 import (

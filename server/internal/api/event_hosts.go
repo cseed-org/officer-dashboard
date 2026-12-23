@@ -83,7 +83,8 @@ func leadFirst(officers []string, lead *string) []string {
 }
 
 // planHosts works out the host teams and officers to store. hostSubteamId alone (older
-// clients) sets the teams to that one team. cur is nil for a new event.
+// clients) puts that team first and keeps the others; null clears the teams. cur is nil for a
+// new event.
 func planHosts(in eventInput, cur *store.EventHosts, lead *string) (teams, officers []string) {
 	if cur == nil {
 		cur = &store.EventHosts{}

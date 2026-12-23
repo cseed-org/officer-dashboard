@@ -99,7 +99,7 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 			}
 			if g.RecurringEventID != "" {
 				continue
-			} // persisted separately as occurrence overrides below
+			} // persisted separately as occurrence overrides above
 			// The prefix and the guest list block are the dashboard's own additions on Google.
 			e.Title = cmp.Or(stripOrgTitle(cals, cal.Key, g.Summary), "(No title)")
 			e.Description = stripOrgBlock(g.Description)
