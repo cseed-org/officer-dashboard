@@ -174,7 +174,7 @@ test('V0.4: V0.3 widget layouts migrate to block sizes in place', () => {
   expect(nearestSize(['2x2', '4x2'], '4x1')).toBe('2x2');
 });
 
-test('V0.4: moveTo clamps and keeps the array when nothing moves', () => {
+test('moveTo clamps and keeps the array when nothing moves', () => {
   const l = [{ id: 'a', size: '1x1' as const }, { id: 'b', size: '1x1' as const }, { id: 'c', size: '1x1' as const }];
   expect(moveTo(l, 'c', 0).map((w) => w.id)).toEqual(['c', 'a', 'b']);
   expect(moveTo(l, 'a', 99).map((w) => w.id)).toEqual(['b', 'c', 'a']);
@@ -182,12 +182,12 @@ test('V0.4: moveTo clamps and keeps the array when nothing moves', () => {
   expect(moveTo(l, 'zzz', 1)).toBe(l);
 });
 
-test('V0.4: onboarding Key figures expands to the five stat tiles in default order', () => {
+test('onboarding Key figures expands to the five stat tiles in default order', () => {
   const l = layoutForChoices(new Set(['kpis', 'member-signups']));
   expect(l.map((w) => w.id)).toEqual(['kpi-upcoming', 'kpi-checkin', 'kpi-reflection', 'kpi-budget', 'kpi-pending', 'member-signups']);
 });
 
-test('V0.4: profile rules match the server (isLinkedIn, YYYY-MM graduation month)', () => {
+test('profile rules match the server (isLinkedIn, YYYY-MM graduation month)', () => {
   for (const ok of ['https://linkedin.com', 'https://www.linkedin.com/in/casey', 'https://LinkedIn.com/in/x', 'https://uk.linkedin.com/in/x'])
     expect(isLinkedIn(ok), ok).toBe(true);
   for (const bad of ['http://linkedin.com/in/x', 'https://evil.example/in/x', 'https://linkedin.com.evil.example/', 'https://notlinkedin.com/in/x', 'javascript:alert(1)', 'linkedin.com/in/x'])
@@ -302,7 +302,7 @@ for (const [width, columns] of [[390, 2], [650, 4], [960, 4], [1200, 5], [1450, 
   });
 }
 
-test('V0.9: Design "Waiting on me" counts a request once when it is both assigned to me and awaiting my approval', () => {
+test('Design "Waiting on me" counts a request once when it is both assigned to me and awaiting my approval', () => {
   const me = { id: 'u1', name: 'Me', avatarUrl: null };
   const item = (id: string, over: Partial<DesignRequestItem>) => ({ id, stage: 'new', dueDate: null, updatedAt: '2026-11-01T00:00:00Z', requester: { id: 'other', name: 'O', avatarUrl: null }, assignee: null, ...over }) as DesignRequestItem;
   const items = [
@@ -324,7 +324,7 @@ test('Design: a reloaded list keeps the delivered work loaded before, and wins w
   expect(r.deliveredNextCursor).toBeNull();
 });
 
-test('V0.10: Design lanes map the five stages and only offer moves the viewer may make', () => {
+test('Design lanes map the five stages and only offer moves the viewer may make', () => {
   expect((['new', 'accepted', 'in-progress', 'in-review', 'delivered'] as const).map(laneOf)).toEqual(['todo', 'todo', 'doing', 'review', 'done']);
   const item = (stage: DesignRequestItem['stage'], requester = 'req') => ({ id: 'i', stage, requester: { id: requester, name: 'R', avatarUrl: null }, assignee: null }) as unknown as DesignRequestItem;
   const director = { id: 'd', isDesigner: false, isWorker: true, isLeadership: false };
@@ -348,7 +348,7 @@ test('V0.10: Design lanes map the five stages and only offer moves the viewer ma
   expect(laneTarget(item('new'), 'doing', officer)).toBeNull();
 });
 
-test('V0.10: DesignLinks picks Figma or Canva from the URL host', () => {
+test('DesignLinks picks Figma or Canva from the URL host', () => {
   expect(designTool('https://www.figma.com/design/abc/Poster')).toBe('figma');
   expect(designTool('https://figma.com/file/x')).toBe('figma');
   expect(designTool('https://www.canva.com/design/DAF/edit')).toBe('canva');
@@ -458,7 +458,7 @@ test('10-home-004: one day’s calendar items sort by instant across offsets, da
   expect(bucketCalendarItems(items, '2026-11-09', '2026-11-16').get('2026-11-10')!.map((item) => item.id)).toEqual(['deadline', 'first', 'second']);
 });
 
-// ───────────── Org calendar (V0.15): shared calendar layout and /calendar helpers ─────────────
+// ───────────── Org calendar: shared calendar layout and /calendar helpers ─────────────
 
 const orgEvent = (over: Partial<OrgCalendarEvent>): OrgCalendarEvent => ({
   id: 'm1', calendarKey: 'internal', title: 'Sync', description: '', location: '', startsAt: '2027-03-10T10:00:00-08:00', endsAt: '2027-03-10T11:00:00-08:00',
@@ -651,7 +651,7 @@ test('org calendar: the URL picks the month and week the page shows (navigation 
   expect(periodFromParams('junk', 'junk', '2026-11-22')).toEqual({ month: '2026-11', monday: '2026-11-16' });
 });
 
-test('org calendar: BYDAY reads the weekday on the Los Angeles clock (N-2)', () => {
+test('org calendar: BYDAY reads the weekday on the Los Angeles clock', () => {
   // Wednesday 6 PM PT is Thursday 02:00 UTC; the server returns series times in UTC.
   expect(orgDateOf('2027-03-11T02:00:00Z')).toBe('2027-03-10');
   expect(orgDateOf('2027-03-10T18:00:00-08:00')).toBe('2027-03-10');
@@ -660,7 +660,7 @@ test('org calendar: BYDAY reads the weekday on the Los Angeles clock (N-2)', () 
   expect(parseRepeat('RRULE:FREQ=WEEKLY;BYDAY=TH', '2027-03-11T02:00:00Z').repeat).toBe('custom');
 });
 
-test('org calendar: moving a series to another weekday or toggling all day resends its rule (N-3)', () => {
+test('org calendar: moving a series to another weekday or toggling all day resends its rule', () => {
   // A Google-made "weekly on Wednesday at 6 PM", opened from a later occurrence.
   const google = orgEvent({
     startsAt: '2027-03-25T01:00:00Z', endsAt: '2027-03-25T02:00:00Z', rrule: 'RRULE:FREQ=WEEKLY;WKST=SU;BYDAY=WE',
