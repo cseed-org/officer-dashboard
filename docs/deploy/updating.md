@@ -213,11 +213,12 @@ Versions before 0.19.0 ignore `CLOUDFLARE_ACCESS_MODE` and enforce whenever the 
 [Access settings](../configuration.md#core) are set. If the mode is `report` or `off`, comment the three out
 before you go back that far, and do not run `scripts/setup apply` there.
 
-**Across a database change,** do not use the updater. Go back with a backup from before the update, which
-loses what was entered since. From `server/deploy`:
+**Across a database change,** do not use the updater. Go back with a backup from before the update
+changed the database, which loses what was entered since. From `server/deploy`:
 
-1. On the recovery workstation, restore [a snapshot from before the update](backups.md#find-a-snapshots-id), or
-   the newest Drive copy from before it, and
+1. On the recovery workstation, restore
+   [a snapshot from before the update changed the database](backups.md#find-a-snapshots-id), or the newest Drive
+   copy from before that, and
    [check that it fits](backups.md#check-that-a-backup-fits-an-older-version) the older version. Then do steps
    2 to 4 of [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host).
    **Start nothing, and leave the update timer off:** a newer image would change the restored database again.

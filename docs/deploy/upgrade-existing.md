@@ -421,10 +421,10 @@ the update files could not be removed needs only step 6. Check health first; sto
      changed the live database, and the copy from before is not usable. Do not start the
      previous version on it. With the copy you made above kept safe, restore the verified D1
      ciphertext off-box ([restore drill](backups.md#monthly-restore-drill)). `latest` is normally the
-     updater's own snapshot: the date that the restore prints must be just before this update. If it is not,
-     [find an older one](backups.md#find-a-snapshots-id).
-     [Check that it fits](backups.md#check-that-a-backup-fits-an-older-version) the previous version, then
-     [put it on the host](backups.md#put-a-restored-database-on-the-host).
+     snapshot the updater took during this run, before it changed the database. Choose and check it as in
+     [Find a snapshot's ID](backups.md#find-a-snapshots-id) and
+     [Check that a backup fits an older version](backups.md#check-that-a-backup-fits-an-older-version). Use an
+     older one only when that check refuses it or you are in doubt. Then [put it on the host](backups.md#put-a-restored-database-on-the-host).
 
    Once the restore has succeeded, from the checkpoint or off-box, record that **before**
    you start the previous image:
