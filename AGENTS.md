@@ -29,6 +29,7 @@ Commit them with their source. CI fails when one is stale.
 | --- | --- |
 | `server/internal/store/schema.sql` | in `server/`: `go test ./internal/store -run TestSchemaSnapshot -update` |
 | `server/internal/api/mcp_tools.json` | `npm run mcp-tools` |
+| the endpoint table in `docs/api.md` | `npm run api-docs` |
 | `web/src/lib/endpoints.generated.ts` | `npm run build` in `web/` |
 
 ## Add an endpoint

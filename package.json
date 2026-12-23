@@ -10,6 +10,7 @@
   "scripts": {
     "test": "npm run test:scripts",
     "contract-check": "node scripts/contract-check.mjs",
+    "api-docs": "node scripts/gen-api-docs.mjs",
     "mcp-tools": "node scripts/gen-mcp-tools.mjs",
     "test:scripts": "node --test \"scripts/*.test.mjs\""
   },

@@ -98,7 +98,13 @@ test("README Astro badge uses the package source and docs/mcp.md states the gene
 
 test("frontend route table covers current pages and login errors", () => {
   const routes = docs["frontend.md"].split("## Routes (for the Go server)")[1].split("## Preferences")[0];
-  for (const route of ["/members", "/contacts", "/design", "/onboarding", "/buildspace-launchpad", "/launchpad/", "/launchpad/join", "/launchpad/login", "/speakers", "/buildspace"]) {
+  // `/launchpad` is written with its slash; `/admin/<section>` belongs to the /admin row.
+  const pages = readdirSync(new URL("../web/src/pages", import.meta.url), { recursive: true })
+    .map((file) => file.replaceAll("\\", "/"))
+    .filter((file) => file.endsWith(".astro") && file !== "404.astro" && !file.includes("["))
+    .map((file) => `/${file.replace(/\.astro$/, "").replace(/(^|\/)index$/, "$1")}`);
+  assert.ok(pages.length >= 19, `only ${pages.length} pages found`);
+  for (const route of [...pages, "/speakers", "/buildspace"]) {
     assert.ok(routes.includes(`\`${route}\``), `missing route ${route}`);
   }
   assert.ok(routes.includes("invite_unavailable"));
@@ -112,7 +118,8 @@ test("frontend route table covers current pages and login errors", () => {
 test("pagination convention names offset and unpaginated exceptions", () => {
   const api = normalizeProse(docs["api.md"]);
   assert.ok(api.includes("Members instead uses `offset`/`limit`"));
-  assert.ok(api.includes("Contacts and the Buildspace register"));
+  assert.ok(api.includes("contacts come as one unpaginated `items`"));
+  assert.ok(api.includes("the register is one cohort at a time, with its activity paged by `activityCursor`"));
   assert.ok(!api.includes("Lists take `?cursor=&limit=`"));
 });
 
