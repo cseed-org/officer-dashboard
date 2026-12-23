@@ -20,7 +20,7 @@ type Saving = (on: boolean) => void;
 export function NameMatches({ matches, onDecided, onSaving }: { matches: MatchReview[]; onDecided?: (message: string) => void; onSaving?: Saving }) {
   const [answers, setAnswers] = useState<Record<string, 'confirm' | 'reject'>>({});
   const [busy, setBusy] = useState<string[]>([]);
-  /** Each guest gets one answer, also when two presses come before the buttons go off. */
+  /** Answers being written: each guest gets one, also when two presses come before the buttons go off. */
   const pending = useRef(new Set<string>());
   const list = useRef<HTMLUListElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,11 +28,18 @@ export function NameMatches({ matches, onDecided, onSaving }: { matches: MatchRe
   const me = useMe();
   // A yes adds an address to the member, which takes the permission editing one does.
   const mayLink = me.status === 'ready' && can(me.user, 'edit_officers');
+  /** What is on the page now: the list may be read again while a question is open. */
+  const now = useRef({ matches, mayLink });
+  now.current = { matches, mayLink };
   const decide = async (m: MatchReview, decision: 'confirm' | 'reject') => {
     const id = m.id!;
     if (pending.current.has(id)) return;
+    if (decision === 'confirm') {
+      if (!(await ask(linkQuestion(m)))) return;
+      const same = now.current.matches.find((x) => x.id === id);
+      if (!now.current.mayLink || JSON.stringify(same) !== JSON.stringify(m)) return setError(`${m.guestName}: this changed while you were deciding. Look at it again.`);
+    }
     pending.current.add(id);
-    if (decision === 'confirm' && !(await ask(linkQuestion(m)))) return void pending.current.delete(id);
     setBusy([...pending.current]);
     setError(null);
     onSaving?.(true);

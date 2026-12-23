@@ -142,6 +142,34 @@ test('it is declined when its component leaves the page', async ({ page }) => {
   expect((await log(page)).answers).toEqual([false]);
 });
 
+test('when its component leaves while it runs, it closes for good', async ({ page }) => {
+  await open(page, { slow: true });
+  await ask(page).click();
+  await question(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(question(page).getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+  await load(page, 'unmount');
+  // Looked at before the closed box is taken out.
+  const open_ = await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(document.querySelectorAll('dialog[data-ask][open]').length)))));
+  expect(open_).toBe(0);
+  await expect(page.locator('dialog[data-ask]')).toHaveCount(0);
+  await expect(page.locator('html')).not.toHaveClass(/has-modal/);
+  expect((await log(page)).answers).toEqual([false]);
+});
+
+test('a long name wraps, and every button stays on the screen @size', async ({ page }) => {
+  await open(page, { question: { title: `Discard ${'a_very_long_file_name_'.repeat(9)}.csv?`, confirm: `Link to ${'Longname'.repeat(12)}` } });
+  await ask(page).click();
+  const q = question(page);
+  const width = page.viewportSize()!.width;
+  expect(await q.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+  for (const button of await q.getByRole('button').all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    await expect(button).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test('the focus goes back to a menu’s button, or into the pop-up when that is gone', async ({ page }) => {
   await open(page, { over: 'popup', removes: true });
   await page.getByRole('button', { name: 'More', exact: true }).click();

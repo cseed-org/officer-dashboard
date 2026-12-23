@@ -113,7 +113,7 @@ function openQuestion(question: Question): { open: Open; answer: Promise<boolean
   const draw = (outdated: boolean) => render(<AskDialog id={id} q={question} outdated={outdated} settle={settle} />, box);
   const here = location.href;
   const entry = history.state;
-  // Back answers the question and nothing else.
+  // Back to an earlier entry of this page only declines the question.
   const release = holdHistory(() => {
     history.pushState(entry, '', here);
     box.querySelector('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }));
@@ -202,7 +202,8 @@ function AskDialog({ id, q, outdated, settle }: { id: string; q: Question; outda
         decline();
       }}
       onClose={() => {
-        if (!held.reopen()) decline();
+        // Settled while `run` works, when its component leaves: it stays closed.
+        if (!ref.current?.inert && !held.reopen()) decline();
       }}
       onClick={(e) => {
         e.stopPropagation();

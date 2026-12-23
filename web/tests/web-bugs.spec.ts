@@ -182,6 +182,7 @@ test('M-063 M-080 M-114: budget overlap validation, canonical saved drafts and r
     return json(r, budget);
   });
   await mount(page, 'Finance', { me }, '?tab=budgets&edit=budget'); await page.getByLabel('Amount, line 1', { exact: true }).fill('600');
+  await page.getByRole('button', { name: 'Save budget', exact: true }).click(); await answer(page, false); await expect(page.getByLabel('Amount, line 1', { exact: true })).toHaveValue('600'); expect(writes).toBe(0);
   await page.getByRole('button', { name: 'Save budget', exact: true }).click(); await answer(page); await expect(page.getByRole('button', { name: 'Save budget', exact: true })).toBeDisabled(); await expect(page.getByRole('button', { name: 'Undo changes', exact: true })).toHaveCount(0);
   await expect.poll(() => summaryReads).toBe(2); expect(writes).toBe(1);
   await page.getByRole('button', { name: 'add line', exact: false }).click(); await page.getByLabel('Category, line 2', { exact: true }).selectOption(budget.lines[0].account.id);
@@ -507,11 +508,32 @@ for (const field of ['mode', 'manual', 'clubZone', 'location'] as const) {
 
 test('M-073: deleting the implicit default cohort reloads the fallback register', async ({ page }) => {
   const empty = { ...b.cohorts[0], id: 'empty', name: 'Empty default', counts: { projects: 0, builders: 0, invited: 0 } };
-  let register = { ...clone(b), cohortId: empty.id, projects: [], people: [], activity: [], cohorts: [empty, ...b.cohorts] }; let reads = 0;
+  let register = { ...clone(b), cohortId: empty.id, projects: [], people: [], activity: [], cohorts: [empty, ...b.cohorts] }; let reads = 0, deletes = 0;
   await page.route('**/api/buildspace-launchpad', (r) => { reads++; return json(r, register); });
-  await page.route('**/api/buildspace-launchpad/cohorts/empty', (r) => { register = clone(b); return json(r, { ok: true }); });
-  await mount(page, 'Buildspace', { me }); await page.getByRole('button', { name: 'Empty default settings', exact: true }).click(); await page.getByRole('menuitem', { name: 'Delete cohort', exact: true }).click(); await answer(page);
-  await expect(page.locator('[data-cohort-select]')).toHaveValue(b.cohortId); expect(reads).toBe(2);
+  await page.route('**/api/buildspace-launchpad/cohorts/empty', (r) => { deletes++; register = clone(b); return json(r, { ok: true }); });
+  await mount(page, 'Buildspace', { me });
+  for (const yes of [false, true]) { await page.getByRole('button', { name: 'Empty default settings', exact: true }).click(); await page.getByRole('menuitem', { name: 'Delete cohort', exact: true }).click(); expect(deletes).toBe(0); await answer(page, yes); }
+  await expect(page.locator('[data-cohort-select]')).toHaveValue(b.cohortId); expect(reads).toBe(2); expect(deletes).toBe(1);
+});
+test('a register that changes under an archive question asks again, with the builders it now has', async ({ page }) => {
+  const project = { ...b.projects.find((p: { archivedAt: number | null }) => p.archivedAt === null), builderCount: 0 };
+  const register = { ...clone(b), projects: [project], people: [], activityNextCursor: 'older' };
+  const hold = gate(); let archives = 0;
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, async (r) => {
+    if (!new URL(r.request().url()).searchParams.has('activityCursor')) return json(r, register);
+    await hold.promise; return json(r, { ...register, projects: [{ ...project, builderCount: 1 }], activityNextCursor: null });
+  });
+  await page.route('**/api/buildspace-launchpad/projects/*/archive', (r) => { archives++; return json(r, { ok: true }); });
+  await mount(page, 'Buildspace', { me }, `?project=${project.id}`);
+  const archive = page.locator('[data-lifecycle="archive"]');
+  await page.locator('dialog[open]').getByRole('tab', { name: 'Timeline' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Load older activity' }).click();
+  await archive.click(); await expect(question(page)).not.toContainText('lose portal access');
+  hold.resolve();
+  await expect(question(page)).toContainText('This changed while you were deciding.'); await expect(question(page).locator('[data-confirm-go]')).toHaveCount(0);
+  await answer(page, false); expect(archives).toBe(0);
+  await archive.click(); expect(await answer(page, false)).toContain('Its builders are archived too and lose portal access.'); expect(archives).toBe(0);
+  await archive.click(); await answer(page); await expect.poll(() => archives).toBe(1);
 });
 test('M-002: switching cohorts hides old forms and actions during the delayed new register', async ({ page }) => {
   const hold = gate(); const next = { ...clone(b), cohortId: 'next', cohorts: [...b.cohorts, { ...b.cohorts[0], id: 'next', name: 'Next' }] };
@@ -623,18 +645,19 @@ test.describe('finance', { tag: '@size' }, () => {
   });
 
   test('05-finance-011: a year without periods gets them even when a later year has some', async ({ page }) => {
-    let created: unknown;
+    let created: unknown, writes = 0;
     await page.route('**/api/finance/periods', (r) => {
       if (r.request().method() !== 'POST') return r.fallback();
-      created = r.request().postDataJSON();
+      created = r.request().postDataJSON(); writes++;
       return json(r, { periods: [period('2025-10', 2026, 'October 2025', '31'), october] });
     });
     await mount(page, 'Finance', { me }, '?tab=periods&fy=2026');
-    await page.getByRole('region', { name: 'FY2026' }).getByRole('button', { name: 'Create FY2026 periods' }).click();
-    await answer(page);
+    const create = page.getByRole('region', { name: 'FY2026' }).getByRole('button', { name: 'Create FY2026 periods' });
+    await create.click(); await answer(page, false); expect(writes).toBe(0);
+    await create.click(); await answer(page);
     await expect(page.getByText('FY2026 periods created.')).toBeVisible();
     await expect(page.getByRole('region', { name: 'FY2026' })).toContainText('October 2025');
-    expect(created).toEqual({ fiscalYear: 2026 });
+    expect(created).toEqual({ fiscalYear: 2026 }); expect(writes).toBe(1);
   });
 
   test('05-finance-006 05-finance-009: a request promises no message and names no file store', async ({ page }) => {
@@ -645,12 +668,13 @@ test.describe('finance', { tag: '@size' }, () => {
 
     for (const [decision, button, said] of [['approve', /^Approve \$/, 'Approved.'], ['deny', 'Deny', 'Denied.']] as const) {
       await page.route('**/api/requests/req-1', (r) => json(r, { request: { ...request, allowedTransitions: ['approved', 'denied'] } }));
-      await page.route(`**/api/requests/req-1/${decision}`, (r) => json(r, { request: { ...request, status: decision === 'deny' ? 'denied' : 'approved' } }));
+      let writes = 0;
+      await page.route(`**/api/requests/req-1/${decision}`, (r) => (writes++, json(r, { request: { ...request, status: decision === 'deny' ? 'denied' : 'approved' } })));
       await mount(page, 'Request', { id: 'req-1', meId: me.id, canApprove: true });
       await page.getByLabel(/^Comment/).fill('Looks fine.');
       await page.getByRole('button', { name: button }).click();
-      if (decision === 'approve') await answer(page);
-      await expect(page.locator('[data-status-region]')).toHaveText(said);
+      if (decision === 'approve') { await answer(page, false); expect(writes).toBe(0); await page.getByRole('button', { name: button }).click(); await answer(page); }
+      await expect(page.locator('[data-status-region]')).toHaveText(said); expect(writes).toBe(1);
     }
   });
 

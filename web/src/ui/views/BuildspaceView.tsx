@@ -26,7 +26,7 @@ import { CohortBar } from "./buildspace/Cohorts";
 import { InvitesPanel, type InviteLinks } from "./buildspace/Invites";
 import { AutoAssignDialog, MentorDrawer, MentorRoster } from "./buildspace/Mentors";
 import { ProgramsPanel } from "./buildspace/Programs";
-import { lifecycleActions } from "./buildspace/lifecycle";
+import { lifecycleActions, lifecycleBasis } from "./buildspace/lifecycle";
 import { ACCOUNT_HUE, accountLabel } from "./buildspace/launchpad";
 import { PeopleChip, PersonCell } from "../components/PeopleTable";
 import {
@@ -150,7 +150,7 @@ function CohortSummary({ b }: { b: BuildspaceData | null }) {
 export default function BuildspaceView({ me }: { me: CurrentUser }) {
   const params = useSearch();
   // Programs (weekly sessions, any track) aren't cohort data: that tab never waits for the
-  // register or needs a cohort, and shows none of the cohort controls (review F-3).
+  // register or needs a cohort, and shows none of the cohort controls.
   const tab = directoryTab(params);
   const onPrograms = tab === "programs";
   // The register is one cohort at a time (default: the newest active one); archived projects and
@@ -294,7 +294,9 @@ function BuildspaceContent({
   const personDrawer = usePersonParam();
   const [lifecycleError, setLifecycleError] = useState("");
   const showArchived = qs.get("archived") === "1";
-  const ask = useAsk();
+  const detailPerson = b.people.find((p) => p.id === qs.get("person"));
+  const detailProject = b.projects.find((p) => p.id === qs.get("project"));
+  const ask = useAsk([canManageLaunchpad, readOnly, lifecycleBasis(detailPerson, detailProject)]);
   const lifecycleOpts = {
     ask,
     canManageLaunchpad,
@@ -360,11 +362,9 @@ function BuildspaceContent({
       );
     return assigned.some((p) => matches(p));
   });
-  const detailPerson = b.people.find((p) => p.id === qs.get("person"));
-  const detailProject = b.projects.find((p) => p.id === qs.get("project"));
   useEffect(() => setLifecycleError(""), [detailPerson?.id, detailProject?.id]);
   // Closing steps back over the entries this page pushed (or drops a deep link in place), so
-  // Back never reopens a closed form and leaves no dead entry (R-4, review F-2).
+  // Back never reopens a closed form and leaves no dead entry.
   const saved = () => {
     reload();
     closeAll();
@@ -816,7 +816,7 @@ function BuildspaceContent({
           // It made way for one of its mentors.
           if (current.has("contact") && !current.has("project") && !current.has("edit") && !current.has("new")) return;
           // Leaving a builder form steps back to the profile it came from; everything else
-          // (project, project edit, new record) closes back to the list (R-4, F-2).
+          // (project, project edit, new record) closes back to the list.
           if (current.has("edit") && current.has("person")) leaveEntry({ edit: null });
           else closeAll();
         }}

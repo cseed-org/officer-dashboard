@@ -35,11 +35,11 @@ interface Actions {
 }
 
 /** What officers can change about a mentor, the same in the roster and in the mentor's pop-up. */
-function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions) {
+function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions, mentors: (LaunchpadMentor | undefined)[]) {
   // One message, and whose it is: an answer may come once another mentor is open.
   const [said, setSaid] = useState<{ id: string; tone: "positive" | "negative"; text: string } | null>(null);
   const [inviting, setInviting] = useState<LaunchpadMentor | null>(null);
-  const ask = useAsk();
+  const ask = useAsk([canManageLaunchpad, mentors.map((m) => m?.account && [m.account.id, m.account.status])]);
   const start = () => {
     setSaid(null);
     setNotice("");
@@ -174,7 +174,7 @@ function CapBox({ m, disabled, change }: { m: LaunchpadMentor; disabled: boolean
 }
 
 export function MentorRoster({ b, mentors, ...actions }: { b: BuildspaceData; mentors: LaunchpadMentor[] } & Actions) {
-  const { said, account, available, cap, load, dialog } = useMentor(actions);
+  const { said, account, available, cap, load, dialog } = useMentor(actions, mentors);
   const open = (m: LaunchpadMentor) => pushEntry({ contact: m.id });
   const columns: Column<LaunchpadMentor>[] = [
     {
@@ -219,9 +219,9 @@ export function MentorRoster({ b, mentors, ...actions }: { b: BuildspaceData; me
 
 /** A mentor's record: what the roster shows, whole, with the same controls. Phones reach them here. */
 export function MentorDrawer({ b, id, open, ...actions }: { b: BuildspaceData; id: string; open: boolean } & Actions) {
-  const { said, forget, account, available, cap, load, dialog } = useMentor(actions);
-  useEffect(() => () => forget(id), [id, open]);
   const m = b.mentors.find((x) => x.id === id);
+  const { said, forget, account, available, cap, load, dialog } = useMentor(actions, [m]);
+  useEffect(() => () => forget(id), [id, open]);
   const projects = m ? projectsOf(m, b) : [];
   return (
     <>

@@ -6,7 +6,7 @@
 import { shortDay } from './calendar';
 import type { Hue } from './colors';
 import type { DesignIndicator, DesignRequestItem, DesignRequestsListResponse, DesignStage, DesignType, DesignUpcomingEvent } from './contracts';
-import { DESIGN_STAGES } from './contracts';
+import { DESIGN_STAGES } from '../core/constants';
 import { daysUntil } from './deadline';
 import { firstName, plural, todayPacific } from './format';
 
@@ -188,7 +188,7 @@ export function designStats(items: DesignRequestItem[], meId: string, today = to
   };
 }
 
-// ───────────── V0.10 board lanes: To do / Doing / Review / Done over the five stages ─────────────
+// ───────────── Board lanes: To do / Doing / Review / Done over the five stages ─────────────
 
 export const DESIGN_LANES = ['todo', 'doing', 'review', 'done'] as const;
 export type DesignLane = (typeof DESIGN_LANES)[number];

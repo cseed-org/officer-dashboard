@@ -18,6 +18,12 @@ export interface LifecycleAction {
   run: () => void;
 }
 
+/** What the questions below rest on. "Load older" and a reload can replace the register while one is open. */
+export const lifecycleBasis = (person?: BuildspacePerson, project?: BuildspaceProject) => [
+  person && [person.id, person.name, person.archivedAt, person.hasActivity],
+  project && [project.id, project.name, project.archivedAt, project.builderCount, project.lastActivityDate],
+];
+
 export function lifecycleActions(
   target: { kind: "project"; record: BuildspaceProject } | { kind: "person"; record: BuildspacePerson },
   opts: { canManageLaunchpad: boolean; readOnly: boolean; ask: Ask; done: (message: string, closed?: boolean) => void; fail: (message: string) => void },
