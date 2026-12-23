@@ -30,7 +30,7 @@ const WidgetBody = memo(function WidgetBody({ id, size, render }: {
 
 /**
  * Home as a grid of blocks (web/design/spec.md § Home). The layout lives on the server
- * (/api/me/prefs); V0.3 S/M/L layouts are migrated on load. `children` renders one widget's tile.
+ * (/api/me/prefs); older S/M/L layouts are migrated on load. `children` renders one widget's tile.
  */
 export default function WidgetGrid({ children, entering = false }: { children: (id: string, size: BlockSize) => ComponentChildren; entering?: boolean }) {
   const [layout, setLayout] = useState<Placement[] | null>(() => {
@@ -57,7 +57,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   if (layoutCommit.current.layout !== layout) {
     layoutCommit.current = { layout, count: layoutCommit.current.count + 1 };
   }
-  const [moved, setMoved] = useState<string | null>(null);
+  const [moved, setMoved] = useState<{ id: string; byKey: boolean } | null>(null);
   const [live, setLive] = useState('');
   const pointerY = useRef(0);
   const dockTimer = useRef<number | undefined>(undefined);
@@ -216,7 +216,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   function moveBy(id: string, to: number) {
     const next = moveInOrder(layout!, id, to, gridWidth);
     if (next === layout) return;
-    setLayout(next); setMoved(id); announce(id, next);
+    setLayout(next); setMoved({ id, byKey: true }); announce(id, next);
     focusAfter.current = `[data-widget="${CSS.escape(id)}"] .blk-handle`;
   }
   function onHandleKey(e: KeyboardEvent, id: string, i: number) {
@@ -333,7 +333,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     if (resizing) { setLive(`${title(resizing.id)} resized to ${sizeName(layout!.find(w => w.id === resizing.id)!.size)}`); setResizing(null); return; }
     if (!drag) return;
     announce(drag.id, layout!);
-    setMoved(drag.id);
+    setMoved({ id: drag.id, byKey: false });
     const lifted = grid.current?.querySelector<HTMLElement>('li.is-lifted');
     if (lifted) settleFrom.current = { id: drag.id, rect: lifted.getBoundingClientRect() };
     setDrag(null);
@@ -413,7 +413,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
           const cell = placed.find(p => p.id === w.id);
           const lifted = drag?.id === w.id && !!drag.box;
           const liftStyle = lifted ? { left: `${drag!.dock ? drag!.dock.left : Math.max(0, Math.min(drag!.x - drag!.box!.ox, innerWidth - drag!.box!.width))}px`, top: `${drag!.dock ? drag!.dock.top : drag!.y - drag!.box!.oy}px`, width: `${drag!.box!.width}px`, height: `${drag!.box!.height}px` } : null;
-          return <li key={w.id} class={`blk${lifted ? ` is-lifted${drag!.dock ? ' is-docked' : ''}` : ''}${resizing?.id === w.id ? ' is-resizing' : ''}${moved === w.id && !drag ? ' is-moved' : ''}`} data-widget={w.id} data-flip={w.id} onPointerDown={e => onPointerDown(e, w.id)} data-size={w.size} data-size-label={sizeLabel(w.size).replace('×', ' × ')} data-w={cw} data-h={ch} style={{ '--i': i, ...liftStyle, ...(cell ? { gridColumn: `${cell.x + 1} / span ${cell.w}`, gridRow: `${cell.y + 1} / span ${cell.h}` } : {}) }}>
+          return <li key={w.id} class={`blk${lifted ? ` is-lifted${drag!.dock ? ' is-docked' : ''}` : ''}${resizing?.id === w.id ? ' is-resizing' : ''}${moved?.id === w.id && !drag ? ` is-moved${moved.byKey ? ' is-moved-by-key' : ''}` : ''}`} data-widget={w.id} data-flip={w.id} onPointerDown={e => onPointerDown(e, w.id)} data-size={w.size} data-size-label={sizeLabel(w.size).replace('×', ' × ')} data-w={cw} data-h={ch} style={{ '--i': i, ...liftStyle, ...(cell ? { gridColumn: `${cell.x + 1} / span ${cell.w}`, gridRow: `${cell.y + 1} / span ${cell.h}` } : {}) }}>
             <div class="blk-body" inert={editing || undefined}>
               {def ? <WidgetBody id={w.id} size={w.size} render={children} /> : <section class="tile" aria-label={name}><p class="tile-title">{name}</p></section>}
             </div>
@@ -421,7 +421,6 @@ export default function WidgetGrid({ children, entering = false }: { children: (
               <div class="blk-tools-top">
                 <button type="button" class="blk-handle" aria-label={`Move ${name}. Use the arrow keys to move it earlier or later.`} aria-describedby="blocks-live" disabled={busy}
                   onKeyDown={(e) => onHandleKey(e, w.id, i)}><Icon name="grip" size={18} /></button>
-                <span class="blk-name" aria-hidden="true">{name}</span>
                 <button type="button" class="blk-remove" aria-label={`Remove ${name}`} disabled={busy} onClick={() => remove(w.id, i)}><Icon name="close" size={14} /></button>
               </div>
               {def && def.sizes.length > 1 && <>

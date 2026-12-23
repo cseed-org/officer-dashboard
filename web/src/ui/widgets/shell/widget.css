@@ -1,4 +1,4 @@
-/* CSEED dashboard · V0.7 widget card. Design: web/design/spec.md § Home, mockups/home-v07.html.
+/* The widget card. Design: web/design/spec.md § Home.
    The grid (tracks, breakpoints, edit tools) stays in styles/home-grid.css; this file is the card
    surface and the shared widget content (rows, stat figures, charts, empty states). */
 
@@ -84,9 +84,6 @@
 .wc .sparkline {flex: none; overflow: visible;}
 .wc .progress {display: block; width: 100%; min-width: 48px; height: 6px; border-radius: 999px; overflow: hidden; background: var(--hover);}
 .wc .progress-fill {display: block; height: 100%; border-radius: inherit; background: var(--hue); transform-origin: 0 50%;}
-:where(.wc) .bars {display: flex; align-items: flex-end; gap: 3px; flex: 1; min-height: 32px; max-height: 120px;}
-:where(.wc) .bars i {flex: 1; min-width: 3px; border-radius: 3px 3px 1px 1px; background: var(--hue); opacity: .85; transform-origin: 50% 100%;}
-:where(.wc) .bars i:last-child {opacity: 1;}
 
 /* ───────────── Empty state ───────────── */
 .wc-empty {flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; color: var(--muted); font-size: 13px; padding: 4px 8px;}
@@ -136,20 +133,18 @@
 
 /* ───────────── Load motion (shell/entrance.ts: first Home visit per browser session) ─────────────
    ~0.85s with 12 tiles: tiles fade up 40ms apart, then charts draw, bars grow, the donut sweeps and
-   CountUp counts. `li.blk` outranks the grid's older .blocks.is-entering > .blk rule. */
+   CountUp counts. */
 .count-up {font-variant-numeric: tabular-nums;}
 @media (prefers-reduced-motion: no-preference) {
   .blocks.is-entering > li.blk {--enter: calc(min(var(--i, 0), 10) * var(--home-stagger)); animation: wc-in var(--dur-step) var(--ease-soft) backwards; animation-delay: var(--enter);}
   .is-entering .wc .sparkline-line {stroke-dasharray: 1; animation: wc-draw var(--dur-chart) var(--ease-out) backwards; animation-delay: calc(var(--enter, 0ms) + 40ms);}
   .is-entering .wc .sparkline-dot {animation: wc-fade var(--dur-2) var(--ease-out) backwards; animation-delay: calc(var(--enter, 0ms) + 40ms + var(--dur-chart) - 80ms);}
   .is-entering .wc .progress-fill {animation: wc-grow-x var(--dur-chart) var(--ease-out) backwards; animation-delay: calc(var(--enter, 0ms) + 40ms);}
-  .is-entering .wc .bars i {animation: wc-grow-y var(--dur-chart) var(--ease-out) backwards; animation-delay: calc(var(--enter, 0ms) + 40ms + var(--b, 0) * 8ms);}
   .is-entering .wc .donut-sweep {animation: wc-sweep var(--dur-chart) var(--ease-out) backwards; animation-delay: calc(var(--enter, 0ms) + 40ms);}
   .is-entering .wc .cal-chip {animation: wc-fade var(--dur-3) var(--ease-out) backwards; animation-delay: calc(var(--enter, 0ms) + 80ms + min(var(--c, 0), 10) * 12ms);}
 }
 @keyframes wc-in {from {opacity: 0; transform: translateY(var(--motion-distance));} to {opacity: 1; transform: none;}}
 @keyframes wc-draw {from {stroke-dashoffset: 1;} to {stroke-dashoffset: 0;}}
 @keyframes wc-grow-x {from {transform: scaleX(0);} to {transform: scaleX(1);}}
-@keyframes wc-grow-y {from {transform: scaleY(0);} to {transform: scaleY(1);}}
 @keyframes wc-sweep {from {stroke-dashoffset: 100;} to {stroke-dashoffset: 0;}}
 @keyframes wc-fade {from {opacity: 0;} to {opacity: 1;}}

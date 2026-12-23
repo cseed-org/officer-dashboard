@@ -1,12 +1,6 @@
 /* Lists of people (names, chips, contact links) and the shared PersonDrawer. The lists themselves are the
    Tidy table: tidy.css and tidy-people.css. */
 
-:root {
-  --people-radius: var(--block-radius, var(--radius-widget, 16px));
-  --people-shadow: var(--block-shadow, 0 1px 2px rgb(20 20 20 / .04), 0 1px 1px rgb(20 20 20 / .03));
-  --people-sep: color-mix(in srgb, var(--line) 60%, transparent);
-}
-
 .people-count {font-size: 13px; color: var(--muted); white-space: nowrap;}
 .people-empty {padding: 28px 20px; text-align: center;}
 .people-empty .state-title {font-weight: 600; color: var(--text);}
@@ -35,7 +29,6 @@
 }
 .person-name:hover {text-decoration: underline;}
 .person-sub {font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
-.person-sub .warn {color: var(--attention);}
 .person-cell .avatar {width: 32px; height: 32px; font-size: 12px;}
 
 /* Role / type chips: tinted pill with a dot, text in text colour. */
@@ -93,7 +86,7 @@
    room so a focused tab's ring is not cut at its edge, and scrolls tabs clear of the arrows. */
 .person-tabs::after {content: ""; position: absolute; left: 24px; right: 24px; bottom: 0; height: 1px; background: var(--line);}
 .person-tabs .tabs {position: relative; z-index: 1; border-bottom: 0; padding: 2px 2px 0; scroll-behavior: smooth; scroll-padding-inline: 44px;}
-/* Clipped tab strips fade at the cut edge and show an arrow there (R-6). */
+/* Clipped tab strips fade at the cut edge and show an arrow there. */
 .person-tabs[data-scroll-end] .tabs {-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);}
 .person-tabs[data-scroll-start] .tabs {-webkit-mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent);}
 .person-tabs[data-scroll-start][data-scroll-end] .tabs {-webkit-mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent);}
