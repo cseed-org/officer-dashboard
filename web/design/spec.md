@@ -88,7 +88,8 @@ It holds copies of the colours and only the amber tint for muted text: after cha
 the pair you need, and run it.
 
 **Focus.** One ring everywhere (`:focus-visible` in `base.css`): 2px of ink, 3px out, with a yellow line inside. A
-control may move the ring but not recolour or remove it. A heading that takes focus from code may hide it.
+control may move the ring but not recolour or remove it. A heading that takes focus from code may hide it. One control
+still departs from this: rich-text checkboxes (`.rt-check`) draw a yellow outline. Don't copy it.
 
 **Motion** explains a change and is short: `--dur-1` to `--dur-3`, `--ease-out`. Animate `transform` and `opacity`;
 fold rows and hover backgrounds are the exceptions. `base.css` removes every animation and transition under
@@ -324,7 +325,8 @@ Files: `ui/views/design/`, `styles/design-requests.css`. Lanes, filters and addr
 - A card shows type, title, "High" when urgent, due date, event, designer and comment count. `.kanban-trouble` says
   in words what needs attention.
 - Designers and owners move cards. A requester can only send their own card in review back to In progress, or approve
-  it in its panel. Moving works by drag, by the drag handle on touch, by the card's menu, and by keyboard: Space picks
+  it in its panel. Right after approving, Undo in the panel takes the approval back and returns the card to In review.
+  Moving works by drag, by the drag handle on touch, by the card's menu, and by keyboard: Space picks
   up and drops, arrows choose a lane, Escape cancels, Enter opens. All follow `laneTarget` (`lib/design.ts`). While
   dragging, allowed lanes are outlined and refused ones fade and say why.
 - A move offers Undo in its toast when the same person may move the card back. Only an owner can deliver without the
@@ -410,14 +412,16 @@ Organization setup (`/org-setup`) and officer onboarding (`/onboarding`) share `
 - **`StepFoot`** has Back, "Save and finish later" and one main button, with a note that says where setup resumes. On
   phones the main button is first and full width.
 - **After Finish setup** in organization setup, only the read-only Review and Invite officers stay open, Save and finish
-  later is gone, and Review links to Settings for changes. The install checklist never blocks finishing.
+  later is gone, and each section of Review links to Settings for changes. An owner whose own profile is not complete
+  sees a message instead of those links, and goes on to the profile after Invite officers. The install checklist never
+  blocks finishing.
 - **Progress is saved on the server.** Onboarding resumes at the saved step on any device, also after the invitation has
   expired. Never keep a phone number or birthday in browser storage.
 - **An invitation that can't be used** has one screen for every reason (expired, replaced, another Discord account). It
   shows nothing about the invited person and says to ask for a new link.
 - **Teams and connections** are ledger tables. A saved secret is never shown or pre-filled. Only an owner changes
-  connections. Saving tests the value first; Save anyway appears after a failed test. A connection managed on the server
-  says how to change it there.
+  connections. Saving tests the value first; Save anyway appears when that test fails, not after a failed Test on its
+  own. A connection managed on the server says how to change it there.
 - A step fades in; nothing slides. Wording is formal and specific: no jokes or exclamation marks.
 - The welcome intro before onboarding (`ui/onboarding/`) is the one place with its own look and typeface. A press,
   a printable key, Enter or an arrow key starts it on its way out, Escape skips it, and other keys do nothing to it. It
