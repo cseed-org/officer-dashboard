@@ -216,9 +216,10 @@ before you go back that far, and do not run `scripts/setup apply` there.
 **Across a database change,** do not use the updater. Go back with a backup from before the update, which
 loses what was entered since. From `server/deploy`:
 
-1. [Find the ID](backups.md#find-a-snapshots-id) of the newest snapshot from before the update and restore it on the recovery
-   workstation. If there is none, use the newest Drive copy from before the update. Do steps 2 to 4 of
-   [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host), then come back.
+1. On the recovery workstation, restore [a snapshot from before the update](backups.md#find-a-snapshots-id), or
+   the newest Drive copy from before it, and
+   [check that it fits](backups.md#check-that-a-backup-fits-an-older-version) the older version. Then do steps
+   2 to 4 of [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host).
    **Start nothing, and leave the update timer off:** a newer image would change the restored database again.
 2. Get the older version's digest and put it in `prod-image.env`, as
    `DASHBOARD_IMAGE=ghcr.io/cseed-org/officer-dashboard@sha256:<digest>`:
@@ -234,9 +235,8 @@ loses what was entered since. From `server/deploy`:
    docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml run --rm --no-deps --entrypoint /app/dashboard dashboard version
    ```
 
-4. Start it: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`. The log must
-   not show `unknown_migrations`: if it does, the backup was made after the update, so start again with an older
-   one. Then do the checks in step 6 there, but not the timer, and the cleanup in step 8.
+4. Start it: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`.
+   Do the checks in step 6 there, but not the timer, and [clean up](backups.md#clean-up-after-a-restore).
 5. **Updates may go on again** only when `:prod` is this same digest, after you approved the older commit
    ([step 2](#2-approve-the-new-version-in-github)), or a fixed newer version you want. Until then, neither turn
    the timer on nor start the updater by hand; after that, turn the timer on only if it was on before. Check with

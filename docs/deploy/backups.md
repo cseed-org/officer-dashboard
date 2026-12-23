@@ -227,8 +227,8 @@ Then, on the workstation, at the root of a checkout, with Python 3 and age. `<fi
 downloaded file:
 
 ```sh
-scripts/restore-from-d1 --input <file> \
-  --identity /offline/dashboard.agekey --output ./restored.db
+mkdir restore-1 && scripts/restore-from-d1 --input <file> \
+  --identity /offline/dashboard.agekey --output restore-1/restored.db
 ```
 
 It decrypts, unpacks and checks SQLite's integrity before it places the file. If it fails, read the
@@ -281,11 +281,11 @@ identity. Then:
 ```sh
 export BACKUP_SINK_URL=https://backups.<your-domain>
 export BACKUP_ACCESS_CLIENT_ID_FILE=<file> BACKUP_ACCESS_CLIENT_SECRET_FILE=<file> BACKUP_BEARER_SECRET_FILE=<file>
-scripts/restore-from-d1 --snapshot latest \
-  --identity /offline/dashboard.agekey --output ./restored.db
+mkdir restore-1 && scripts/restore-from-d1 --snapshot latest \
+  --identity /offline/dashboard.agekey --output restore-1/restored.db
 ```
 
-It refuses to overwrite, checks SHA-256 and length before it decrypts, requires
+**Another try gets a new folder,** such as `restore-2`. It refuses to overwrite, checks SHA-256 and length before it decrypts, requires
 `PRAGMA integrity_check = ok`, and prints the snapshot's ID, kind, date and SHA-256.
 
 **None of this proves who made the snapshot.** Anyone who can write to the backup store and knows
@@ -307,8 +307,7 @@ Open it later with `scripts/restore-from-d1 --input ./snapshot.db.gz.age` and th
 `--output`.
 
 Check representative records in an isolated dashboard without production integrations. Record the
-snapshot's ID and date, the result and the time it took. Delete the plaintext copy and unmount the
-identity.
+snapshot's ID and date, the result and the time it took, then [clean up](#clean-up-after-a-restore).
 
 **The weekly membership export** is SQL, not a SQLite file, so drill it separately. `d1-weekly` is
 the newest; an [older one's ID](#find-a-snapshots-id) works too:
@@ -324,25 +323,33 @@ files.
 
 ### Find a snapshot's ID
 
-In Cloudflare: **Storage & databases** → **D1** → `dashboard-backups` → **Console**. Run only this query, which
-changes nothing. Any other statement can destroy the backups:
+In Cloudflare, open **Storage & databases** → **D1** → the database bound to this install's backup Worker
+(`dashboard-backups`, after the prefix if setup ran with `--name-prefix`) → **Console**. Run only this query.
+It changes nothing; any other statement can destroy the backups:
 
 ```sql
 SELECT id, kind, created_at FROM snapshots WHERE committed = 1 ORDER BY created_at DESC;
 ```
 
-- `created_at` is in UTC.
-- `kind`: `d1-weekly` is the membership export, not the dashboard's database. Backups run by hand and the
-  updater's are `hourly`. Scheduled ones are `hourly` or `daily`.
-- **From before the last update:** the newest one, not `d1-weekly`, that is older than the time this prints in
-  `server/deploy` on the host. The updater takes its snapshot, then writes that file, then lets backups go on:
+`created_at` is in UTC. `d1-weekly` is the membership export, not the dashboard's database. **To go back to before
+an update,** take one clearly older than the update's start
+(`journalctl -u officer-dashboard-update.service --utc` on the host), an older one when in doubt, and check it:
 
-  ```sh
-  date -u -r prod-image.env +%Y-%m-%dT%H:%M:%SZ
-  ```
+### Check that a backup fits an older version
 
-  If the file changed again later, by hand or in an update that failed, use the time of Discord's "Production
-  update succeeded" message instead.
+On the workstation, before you copy the file to the host. `<version>` is the commit or release tag you go back to:
+
+```sh
+git fetch origin --tags
+git ls-tree --name-only <version> server/internal/store/migrations/ | python3 -c '
+import os, sqlite3, sys
+version = {os.path.basename(line.strip()) for line in sys.stdin}
+backup = {name for name, in sqlite3.connect(sys.argv[1]).execute("SELECT name FROM schema_migrations")}
+print("Newest migration. Version:", max(version), "Backup:", max(backup))
+sys.exit("TOO NEW: restore an older backup" if backup - version else print("OK: the backup fits"))' restore-1/restored.db
+```
+
+Only `OK` will do. The version adds any migration the backup lacks when it starts.
 
 ## Put a restored database on the host
 
@@ -399,7 +406,7 @@ gone. Either one leaves a decrypted `restored.db`.
 3. **Unless the data volume is new, move the old files aside,** also when `dashboard.db` itself is missing: a
    leftover `-wal`, `-shm` or `-journal` file would damage the restored database. The block waits for a running
    update, turns the update timer off and deletes nothing. **Write down whether the timer was on,** from the
-   first run: a second run finds it off. Until step 6, do not run `scripts/update` by hand either.
+   first run: a second run finds it off. Start nothing before step 5, and run no `scripts/update` before step 6.
 
    Set `from_recovery=yes` only if [Interrupted update recovery](upgrade-existing.md#interrupted-update-recovery)
    sent you here:
@@ -454,22 +461,28 @@ gone. Either one leaves a decrypted `restored.db`.
      installs the updater. The restored owner stays;
    - if the old host could ever start again, rotate the tunnel token, as in step 8 of
      [Move to another machine](upgrade-existing.md#move-to-another-machine).
-8. **Delete the plaintext copy** on the workstation, and the `replaced-…` folder in `/data` once you no longer
-   need it.
+8. **[Clean up](#clean-up-after-a-restore).**
+
+### Clean up after a restore
+
+Once the dashboard works:
+
+- on the workstation: every `restore-…` folder. Unmount the age identity;
+- on the host: `/root/restored.db`, if a step left it, and any copy in your home directory;
+- the old database, once you no longer need it: `/data/replaced-…` in the volume, or
+  `/var/lib/officer-dashboard/replaced-…` under systemd;
+- after a move, finished or given up: the bundle, everywhere, and `server/deploy/secrets/` and the env files on
+  the host you no longer use.
 
 ### Copy a file to or from the host
 
-When root cannot sign in by SSH, go through your own user. To the host, from the workstation:
+When root cannot sign in by SSH, go through your own user. To the host:
 
 ```sh
-chmod 600 restored.db
-scp -p restored.db <user>@<host>:
+chmod 600 restore-1/restored.db
+scp -p restore-1/restored.db <user>@<host>:
 ssh -t <user>@<host> 'sudo install -m 0600 restored.db /root/restored.db && rm restored.db'
 ```
 
-From the host, as your own user. Then run `scp <user>@<host>:<name> .` on the other computer and delete the copy
-in your home directory:
-
-```sh
-sudo install -m 0600 -o "$USER" "<file>" ~/
-```
+From the host: run `sudo install -m 0600 -o "$USER" "<file>" ~/` there as your own user, then
+`scp <user>@<host>:<name> .` on the other computer, and delete the copy in your home directory.

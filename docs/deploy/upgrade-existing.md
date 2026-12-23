@@ -128,18 +128,14 @@ stops at the first command that fails. Paste one at a time, and read its last li
 
 1. **On the old host, check the image, turn the updater off, then freeze writes and
    take a last backup.**
-   - The pinned image must have `setup export`; an older one stops the block before anything is
-     stopped (update the install first).
-   - No file under `secrets/` may be larger than 1 MiB, or export stops
-     ([limits](setup.md#export-and-import)). Check before you stop anything:
-     `find secrets -type f -size +1024k` must print nothing. It does not check the limits of the whole bundle.
-   - The updater goes off next. Otherwise a newly approved image would start the old dashboard and
-     backup service again, and a later restore could pick one of their stale snapshots. The block
-     stops if an update is running (wait for it) or must be recovered first. **Write down which timers it
-     says were `enabled`,** from the first run: a second run finds them off.
-   - Then the block stops the app and the tunnel, takes the final backup and stops the rest. **Write
-     down the snapshot ID it prints:** step 5 restores exactly that one. On the `daily` schedule it can be
-     deleted after 48 hours, so finish step 5 within two days.
+   - Check first that `find secrets -type f -size +1024k` prints nothing: export refuses a larger file
+     ([limits](setup.md#export-and-import), also for the whole bundle).
+   - The block checks the image, turns the updater off, so that it cannot start the old stack again, and
+     refuses while an update runs or must be recovered. Then it freezes writes, takes the final backup and
+     stops everything.
+   - From its first run, **write down which timers were `enabled`:** a second run finds them off.
+   - **Write down the snapshot ID it prints:** step 5 restores exactly that one. On the `daily` schedule it
+     can be deleted after 48 hours, so finish step 5 within two days.
 
    ```sh
    (
@@ -169,11 +165,9 @@ stops at the first command that fails. Paste one at a time, and read its last li
    )
    ```
 
-   If the backup fails, the block stops with the app and tunnel stopped. Fix the
-   cause, then run the block again; do not go on without a final snapshot ID. Stopped
-   containers stay stopped, even after a reboot, as long as nobody runs `docker compose … up` there.
-
-   If the backup keeps failing, export refuses, or you change your mind later: [Give up the move](#give-up-the-move).
+   If the backup fails, the app and tunnel stay stopped, even after a reboot. Fix the cause and run the block
+   again; do not go on without a final snapshot ID, and run no `docker compose … up` there. If the backup keeps failing, export
+   refuses, or you change your mind later: [Give up the move](#give-up-the-move).
 
 2. **Export.** By default the bundle goes to your home directory; any path outside
    the checkout works:
@@ -231,19 +225,15 @@ stops at the first command that fails. Paste one at a time, and read its last li
    not use `latest`, which could be an older snapshot if the final one is missing:
 
    ```sh
-   scripts/restore-from-d1 --snapshot <ID from step 1> --identity … --output restored.db
+   mkdir restore-1 && scripts/restore-from-d1 --snapshot <ID from step 1> --identity … --output restore-1/restored.db
    ```
 
-   If you lost the ID, [find it](backups.md#find-a-snapshots-id): the block's backup is `hourly`, and the newest.
+   If you lost the ID, [find it](backups.md#find-a-snapshots-id): it is `hourly`, and the newest.
+   [Copy](backups.md#copy-a-file-to-or-from-the-host) `restored.db` to the new host as `/root/restored.db`. Run
+   the block before anything starts, and do **not** run `migrate`, which would create an empty database.
 
-   [Copy](backups.md#copy-a-file-to-or-from-the-host) `restored.db` to the new host as `/root/restored.db`, outside the checkout.
-   Then run the block below once, before anything starts. Do **not** run `migrate`,
-   because that would start an empty database.
-
-   The block copies the database into the data volume, checks its SHA-256, and puts it
-   in place as `dashboard.db`. It never replaces a database that is already there, and
-   removes `/root/restored.db` only at the end. If it stops part way, run it again. If it
-   refuses because of files already in the volume, move them aside with step 3 of
+   The block checks the copy's SHA-256 and never replaces a database that is already there. If it stops part way,
+   run it again. If it refuses because of files already in the volume, move them aside with step 3 of
    [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host).
 
    ```sh
@@ -287,7 +277,7 @@ stops at the first command that fails. Paste one at a time, and read its last li
    docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps
    ```
 
-   To install the updater units for this checkout's path, run `../../scripts/setup install-units`.
+   Do not update the new host before you accept the move in step 9: giving up would be harder.
 
 7. **Verify.** Check the health and trigger a backup:
 
@@ -305,32 +295,26 @@ stops at the first command that fails. Paste one at a time, and read its last li
    token in the file import's last lines name (`secrets/tunnel-token` by default),
    keeping the owner and mode they show (65532:65532 and 0400 by default). Then run
    `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate cloudflared`.
-   Rotating last makes the token in the
-   bundle, and in every copy of it, worthless.
+   Rotating last makes the token in the bundle, and in every copy of it, worthless.
 
-9. **Delete the bundle** from the new host, the old host and anywhere you copied it.
-   Once the new host is verified, remove the old host's `server/deploy/secrets/` and
-   env files. Keep its update timer disabled.
+9. **Accept the move** once the new host is verified: [clean up](backups.md#clean-up-after-a-restore), and keep
+   the old host's update timer disabled. Then run `../../scripts/setup install-units` on the new host. It asks
+   whether to turn on automatic updates.
 
 ### Give up the move
 
-Possible until you delete the old host's files in step 9. After that, move back with the same steps.
-**Never start the old host while the new one can run.**
+Possible until step 9. After that, move back with the same steps.
 
-1. **If the new host was ever started (step 6),** run the block of step 1 **on the new host**. It turns off the
-   timers there, takes a last backup and stops everything. Write down the snapshot ID. If the block fails
-   because of the backup, whatever was entered on the new host stays only there. Stop it anyway:
-   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml stop`.
-2. **Check that the new host is stopped,** with the two checks in step 4, made for the new host.
-3. **To keep what was entered on the new host,** restore that snapshot by its ID and do steps 2 to 4 of
-   [Put a restored database on the host](backups.md#put-a-restored-database-on-the-host) on the old host. Skip this and
-   the old host goes on from the moment it was frozen.
-4. **If the tunnel token was rotated (step 8),** put the new token in the file that `TUNNEL_TOKEN_FILE` names in
-   the old host's `.env`, owner 65532:65532, mode 0400. The old token no longer works.
-5. **Start the old host:** `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`.
-   Then run `systemctl enable --now <timer>` for each timer that step 1 of the move said was `enabled`.
-6. Once the old host works, remove `server/deploy/secrets/` and the env files from the new one, and delete the
-   bundle everywhere.
+- **You never ran step 6:** on the old host, run
+  `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d`, then `systemctl enable --now <timer>` for each timer that step 1 said was `enabled`.
+- **You ran step 6, even if it failed:** on the new host, run
+  `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml stop`, and check in
+  Cloudflare that the tunnel lists no connector, as in step 4. If you rotated its token in step 8, put the new one
+  in the old host's token file the same way. Then start the old host as above. **What was saved on the new host is
+  lost.** To keep it, run the block of step 1 on the new host instead of `stop`, and
+  [put the snapshot it prints on the old host](backups.md#put-a-restored-database-on-the-host).
+
+Then [clean up](backups.md#clean-up-after-a-restore).
 
 ## Interrupted update recovery
 
@@ -426,7 +410,8 @@ the update files could not be removed needs only step 6. Check health first; sto
      previous version on it. With the copy you made above kept safe, restore the verified D1
      ciphertext off-box ([restore drill](backups.md#monthly-restore-drill)). `latest` is normally the
      updater's own snapshot: the date that the restore prints must be just before this update. If it is not,
-     [find the right ID](backups.md#find-a-snapshots-id). Then
+     [find an older one](backups.md#find-a-snapshots-id).
+     [Check that it fits](backups.md#check-that-a-backup-fits-an-older-version) the previous version, then
      [put it on the host](backups.md#put-a-restored-database-on-the-host).
 
    Once the restore has succeeded, from the checkpoint or off-box, record that **before**

@@ -115,7 +115,7 @@ up yourself (it is not in the database).
    identity onto the service host:
 
    ```sh
-   scripts/restore-from-d1 --input <file> --identity <identity file> --output ./restored.db
+   mkdir restore-1 && scripts/restore-from-d1 --input <file> --identity <identity file> --output restore-1/restored.db
    ```
 
 3. **[Copy](backups.md#copy-a-file-to-or-from-the-host) `restored.db` to the host** as `/root/restored.db`.
@@ -156,8 +156,7 @@ up yourself (it is not in the database).
    sudo systemctl start dashboard-backup.timer
    ```
 
-6. **Check** the newest records, then delete `restored.db` on the workstation. Delete the `replaced-…` folder once
-   you no longer need it.
+6. **Check** the newest records, then [clean up](backups.md#clean-up-after-a-restore).
 
 ### Upgrade under systemd
 
