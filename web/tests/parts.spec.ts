@@ -100,6 +100,39 @@ test('each name match is answered once, and the focus goes on to the next', asyn
   expect(sent).toEqual(['m1', 'm2']);
 });
 
+test('declining a second match while the first is written leaves its buttons on', async ({ page }) => {
+  const match = (n: number, events = 1) => ({ id: `m${n}`, attendeeId: null, guestName: `Guest ${n}`, email: `g${n}@mail.example`, events, member: { id: `a${n}`, name: `Member ${n}`, email: null, joinDate: '2025-10-01' } });
+  const sent: string[] = [];
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/api/people/reviews/*', async (r) => {
+    sent.push(new URL(r.request().url()).pathname.split('/').at(-1)!);
+    if (sent.length === 1) await held;
+    await r.fulfill({ json: { ok: true } });
+  });
+  await open(page, 'Matches', { matches: [match(1), match(2)] });
+  const row = page.locator('[data-match="m2"]');
+  const question = page.locator('dialog[data-ask][open]');
+  await page.getByRole('button', { name: 'Not them: Guest 1' }).click();
+  await row.getByRole('button', { name: /^It's them/ }).click();
+  release();
+  await expect(page.locator('[data-match="m1"]')).toContainText('Kept as an attendee');
+  await question.locator('[data-confirm-no]').click();
+  for (const button of await row.getByRole('button').all()) await expect(button).toBeEnabled();
+  expect(sent).toEqual(['m1']);
+  // The list is read again under the question, with more events to move: that yes was for something else.
+  await row.getByRole('button', { name: /^It's them/ }).click();
+  await mount(page, 'Matches', { matches: [match(1), match(2, 5)] });
+  await question.locator('[data-confirm-go]').click();
+  await expect(page.getByText('Guest 2: this changed while you were deciding.')).toBeVisible();
+  expect(sent).toEqual(['m1']);
+  await row.getByRole('button', { name: /^It's them/ }).click();
+  await expect(question).toContainText('5 events will move');
+  await question.locator('[data-confirm-go]').click();
+  await expect(row).toContainText('Linked to Member 2');
+  expect(sent).toEqual(['m1', 'm2']);
+});
+
 test('an import points at its first mistake, and cannot be closed while it runs', async ({ page }) => {
   let release = () => {};
   const held = new Promise<void>((r) => (release = r));
@@ -141,6 +174,17 @@ test('a closing pop-up keeps its content until it has faded, and lets the page s
   await expect(box.getByText('What was in it')).toHaveCount(1);
 });
 
+test('search closed over a card that is not modal lets the page scroll', async ({ page }) => {
+  await open(page, 'CommandPalette');
+  await page.evaluate(() => document.getElementById('main')!.insertAdjacentHTML('beforeend', '<dialog open id="card">A day</dialog>'));
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('html')).toHaveClass(/has-modal/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.palette[open]')).toHaveCount(0);
+  await expect(page.locator('#card')).toHaveAttribute('open', '');
+  await expect(page.locator('html')).not.toHaveClass(/has-modal/);
+});
+
 test('search keeps the chosen result when more arrive above it', async ({ page }) => {
   await page.route('**/api/search?*', async (r) => {
     await new Promise((done) => setTimeout(done, 700));
@@ -157,14 +201,13 @@ test('search keeps the chosen result when more arrive above it', async ({ page }
   await expect(chosen).toHaveText(name, { useInnerText: true });
 });
 
-test('a month names its days, says what was cancelled and shows a night on both its days', async ({ page }) => {
+test('a month names its days and says what was cancelled, in its agenda too @size', async ({ page }, info) => {
   const event = (id: string, name: string, more: object) => ({ id, name, status: 'published', startsAt: '2026-11-10T18:00:00-08:00', endsAt: '2026-11-10T20:00:00-08:00', hostTeams: [], teams: [], hosts: [], location: null, ...more });
   await open(page, 'Month', { month: '2026-11', events: [
     event('a', 'Called off', { status: 'cancelled' }),
-    event('b', 'All-nighter', { startsAt: '2026-11-12T22:00:00-08:00', endsAt: '2026-11-13T04:00:00-08:00' }),
   ] });
+  if (info.project.name === 'phone') return expect(page.locator('.cal-agenda li')).toHaveText(/Nov 10.* · Cancelled\s*Called off/);
   await expect(page.getByRole('group', { name: 'Tuesday, November 10, 2026' })).toContainText('Cancelled · Called off');
-  for (const day of ['Thursday, November 12, 2026', 'Friday, November 13, 2026']) await expect(page.getByRole('group', { name: day })).toContainText('All-nighter');
 });
 
 test('on a phone, fields are 16px and menu items a finger tall @size', async ({ page }, info) => {
@@ -179,4 +222,10 @@ test('on a phone, fields are 16px and menu items a finger tall @size', async ({ 
   const height = await page.getByRole('menuitem').first().evaluate((el: HTMLElement) => el.offsetHeight); // the menu grows in
   if (phone) expect(height).toBeGreaterThanOrEqual(44);
   else expect(height).toBeLessThan(44);
+});
+
+test('the cohort select is 16px on a phone too @size', async ({ page }, info) => {
+  const cohort = { id: 'c', name: 'Autumn', status: 'active', startsOn: '2026-09-01', endsOn: null, counts: { projects: 1, builders: 1, invited: 0 } };
+  await open(page, 'CohortBar', { cohorts: [cohort], cohortId: 'c', canManage: false });
+  await expect(page.locator('[data-cohort-select]')).toHaveCSS('font-size', info.project.name === 'phone' ? '16px' : '13px');
 });

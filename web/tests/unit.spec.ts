@@ -22,6 +22,7 @@ import { internalPath, internalRoute, safeImageUrl, safeUrl } from '../src/lib/u
 import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/grid/layout';
 import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog';
 import { mergeActivity } from '../src/ui/components/LoadHistory';
+import { timedIn } from '../src/ui/views/events/shared';
 import { blankWhen, endsNextDay, endsOf, splitWhen, startsOf } from '../src/lib/eventWhen';
 import { byDay, cascade, clipSpan, daySlot, dayTime, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
 import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, repeatText, stepView, viewRange } from '../src/lib/orgcal';
@@ -875,6 +876,21 @@ test('org calendar: a timed meeting keeps the day it ends on (04-calendar-006)',
   expect(check({ ...rb, endDays: -1 })).toEqual({ end: 'The meeting ends before it starts.' });
   // The hour clocks skip is refused on the day the meeting ends (March 14).
   expect(check({ ...fresh, date: '2027-03-13', start: '22:00', end: '02:30' }).end).toContain("doesn't exist");
+});
+
+test('an event that runs past midnight is in both weeks and both months it touches', () => {
+  const event = (startsAt: string, endsAt: string) => ({ id: 'e', name: 'Late', startsAt, endsAt });
+  const night = event('2026-11-15T23:00:00-08:00', '2026-11-16T01:00:00-08:00'); // Sunday to Monday
+  expect(timedIn(night, '2026-11-09', '2026-11-15')).toBe(true);
+  expect(timedIn(night, '2026-11-16', '2026-11-22')).toBe(true);
+  expect(timedIn(night, '2026-11-17', '2026-11-22')).toBe(false);
+  // Ending at midnight, it isn't on Monday.
+  const midnight = event('2026-11-15T23:00:00-08:00', '2026-11-16T00:00:00-08:00');
+  expect(timedIn(midnight, '2026-11-09', '2026-11-15')).toBe(true);
+  expect(timedIn(midnight, '2026-11-16', '2026-11-22')).toBe(false);
+  const newMonth = event('2026-11-30T22:00:00-08:00', '2026-12-01T02:00:00-08:00');
+  expect(timedIn(newMonth, '2026-11-01', '2026-11-30')).toBe(true);
+  expect(timedIn(newMonth, '2026-12-01', '2026-12-31')).toBe(true);
 });
 
 test('calendar layout: a timed item is on every day it touches (04-calendar-007)', () => {

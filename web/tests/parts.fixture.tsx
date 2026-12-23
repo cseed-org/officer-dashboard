@@ -9,12 +9,14 @@ import { LoadHistory } from '../src/ui/components/LoadHistory';
 import { NameMatches } from '../src/ui/components/PeopleReviews';
 import { Avatar, RowMenu } from '../src/ui/components/people';
 import CommandPalette from '../src/ui/shell/CommandPalette';
+import { CohortBar } from '../src/ui/views/buildspace/Cohorts';
 import { MonthView } from '../src/ui/views/events/EventCalendar';
 import '../src/styles/tokens.css';
 import '../src/styles/base.css';
 import '../src/styles/components.css';
 import '../src/styles/tidy.css';
 import '../src/styles/calendar.css';
+import '../src/styles/launchpad.css';
 
 function Menu({ allOff }: { allOff?: boolean }) {
   const why = 'Only designers can move it';
@@ -36,7 +38,7 @@ const Matches = (props: any) => <section><h2 tabIndex={-1}>Needs review</h2><Nam
 const Entering = (props: any) => <div class="is-entering"><CountUp {...props} /></div>;
 const Month = (props: any) => <MonthView onOpen={() => {}} onMonth={() => {}} {...props} />;
 
-const parts: Record<string, ComponentType<any>> = { Menu, Import, History, Panel, Matches, Entering, Month, Avatar, LineChart, CommandPalette };
+const parts: Record<string, ComponentType<any>> = { Menu, Import, History, Panel, Matches, Entering, Month, Avatar, LineChart, CommandPalette, CohortBar };
 export const mount = (name: string, props: Record<string, unknown>) => {
   const Part = parts[name]!;
   render(<main id="main" tabIndex={-1}><Part {...props} /></main>, document.getElementById('fixture')!);

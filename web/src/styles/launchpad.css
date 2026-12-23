@@ -57,6 +57,6 @@
   [data-auto-assign-table] .tt .tt-line {white-space: normal; overflow-wrap: anywhere;}
   .lp-cohort-bar {width: 100%;}
   .lp-cohort-select {flex: 1 1 auto;}
-  .lp-cohort-select .select {width: 100%;}
+  .lp-cohort-select .select {width: 100%; font-size: var(--fs-16);}
   .lp-invite-state {margin-left: 0; flex-basis: 100%;}
 }

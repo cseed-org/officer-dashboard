@@ -84,7 +84,7 @@
 .notice {margin:0;padding:10px 12px;border-radius:4px;border:1px solid var(--line);background:var(--surface);}
 .notice--positive {border-left:3px solid var(--positive);}
 .notice--negative {border-left:3px solid var(--negative);}
-/* Attention notices report a problem: they share the red rule of negative ones (D-29). */
+/* Attention notices report a problem: they share the red rule of negative ones. */
 .notice--attention {border-left:3px solid var(--negative);}
 .notice--info {border-left:3px solid var(--info);}
 /* Import groups and the questions a guest import leaves for an officer (PeopleReviews.tsx). */
@@ -225,6 +225,7 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .drawer-inner, .dialog-inner {display:flex;flex-direction:column;height:100%;max-height:inherit;}
 .drawer-head, .dialog-head {display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px 8px;}
 .drawer-head h2, .dialog-head h2 {font-size:1.25rem;}
+.dialog-heading {min-width:0;overflow-wrap:anywhere;}
 .drawer-head h2:focus, .dialog-head h2:focus {outline:none;}
 .drawer-body, .dialog-body {padding:8px 20px 32px;overflow-y:auto;flex:1;min-height:0;}
 @media (max-width:767px) {.drawer-head, .drawer-body {padding-left:16px;padding-right:16px;}}
@@ -535,6 +536,7 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 /* The shared question (ask.tsx). Its host must not take a place in the dialog it opens over. */
 .ask-host {display:contents;}
 .ask-text {white-space:pre-line;}
+[data-ask] .btn {max-width:100%;white-space:normal;overflow-wrap:anywhere;}
 
 /* Purchase "needed by" deadlines (DueDate). Text carries the urgency; colour reinforces it. */
 .due {display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;}
@@ -650,7 +652,7 @@ dialog.drawer.drawer--page {position:static;inset:auto;width:100%;max-width:880p
   .drawer--page :is(.drawer-head h2, .person-id h2) {font-size:1.35rem;}
 }
 
-/* V0.10 sidebar People folder. Height animates with the grid 1fr -> 0fr trick (no measuring);
+/* The sidebar's People folder. Height animates with the grid 1fr -> 0fr trick (no measuring);
    base.css removes the transitions under prefers-reduced-motion. */
 .nav-folder {display:block;}
 .nav-folder-toggle {width:100%;border:0;background:transparent;font:inherit;font-size:13px;text-align:left;cursor:pointer;}
