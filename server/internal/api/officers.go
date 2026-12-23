@@ -71,7 +71,7 @@ func officerDTO(u *store.User, p *store.Profile, people *peopleIndex, inv *store
 	} else if inv != nil {
 		o.Subteams = people.teams(inv.SubteamIDs)
 	}
-	// The emails live on the account, so admins see them before a profile exists (an invite
+	// The emails live on the account, so Edit officers sees them before a profile exists (an invite
 	// or the Add person dialog set them). Other officers see them once there is a profile,
 	// as before.
 	if p != nil || privileged {
@@ -346,7 +346,7 @@ func (c *Ctx) officerUpdate() error {
 			}
 		}
 		if startTerm.Set {
-			// Only admins reach this handler; officers never edit their own start term.
+			// This needs Edit officers; the officer's own profile form never sends a start term.
 			if !before.ProfileComplete {
 				return conflict(before.Name + " hasn't filled in their profile yet, so there's no start term to change.")
 			}
@@ -692,7 +692,7 @@ func (c *Ctx) profilePut() error {
 			p.SubteamIDs = teams
 		}
 		// The start term is never typed by the officer: a new profile gets the current term, and
-		// an existing one keeps its value (admins change it from the officer view).
+		// an existing one keeps its value (Edit officers changes it from the officer view).
 		if before != nil && before.StartTerm != nil {
 			p.StartTerm = before.StartTerm
 		} else {

@@ -21,7 +21,7 @@ func TestCurrentTerm(t *testing.T) {
 }
 
 // An account below the current onboarding version sees the flow once, with its profile
-// pre-filled; the start term stays as it was and only an admin edits it.
+// pre-filled; the start term stays as it was and only Edit officers changes it.
 func TestOnboardingVersionRollout(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
