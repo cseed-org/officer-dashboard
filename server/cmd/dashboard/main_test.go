@@ -291,7 +291,7 @@ func TestTrustedProxiesSetting(t *testing.T) {
 }
 
 // M-021: the service manager's stop timeout must exceed the server's own shutdown budget,
-// with room for db.Close (systemd) and Litestream's final flush (compose).
+// with room for db.Close.
 func TestStopTimeoutsExceedShutdownBudget(t *testing.T) {
 	read := func(path, key string) time.Duration {
 		t.Helper()
@@ -316,7 +316,7 @@ func TestStopTimeoutsExceedShutdownBudget(t *testing.T) {
 		t.Errorf("TimeoutStopSec %s leaves under 10 s past the %s shutdown budget", d, ShutdownBudget)
 	}
 	if d := read("../../deploy/compose.cloudflare.yml", "stop_grace_period"); d < ShutdownBudget+20*time.Second {
-		t.Errorf("stop_grace_period %s leaves under 20 s past the %s shutdown budget for Litestream", d, ShutdownBudget)
+		t.Errorf("stop_grace_period %s leaves under 20 s past the %s shutdown budget", d, ShutdownBudget)
 	}
 }
 

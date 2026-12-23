@@ -2,24 +2,23 @@
 // and the static front end in one binary, backed by one SQLite file.
 //
 //	dashboard [serve]      run the server (default)
-//	dashboard seed [-reset] load the sample data (FY2027), optionally into a fresh database
+//	dashboard seed [-reset] load the sample data, optionally into a fresh database (local builds only)
 //	dashboard migrate      apply pending migrations and exit
+//	dashboard accept-sealing-key [-yes]  record this host's token sealing key as the database's
+//	dashboard provision-leadership --owner --discord-id ID  make an active account an owner
 //	dashboard healthcheck  exit 0 if the local server answers /api/health (container HEALTHCHECK)
-//	dashboard mcp-check [-register] <public url>
-//	                       check from outside that agents can reach /mcp (Cloudflare Tunnel + Access);
+//	dashboard mcp-check [-register] <public url>  check from outside that agents can reach /mcp;
 //	                       with CF_ACCESS_CLIENT_ID/_SECRET set, also that service calls pass Access
-//	dashboard drive-backup list|restore
-//	                       list or fetch the encrypted snapshots uploaded to Google Drive
-//	                       (ciphertext; decryption happens offline with the age identity)
-//	dashboard setup --dry-run
-//	                       read the Cloudflare account and print what the install still needs
-//	                       (read-only; the token comes from CLOUDFLARE_SETUP_TOKEN_FILE or a prompt)
-//	dashboard setup host [--dry-run|--yes]
-//	                       plan the deployment's env and secret files; write them only with --yes
-//	                       (scripts/setup runs it from the pinned image)
-//	dashboard access-sync plan|check
-//	                       print what the Cloudflare Access sync would change (GET requests only), or
-//	                       check its token, group and revoke permission (CLOUDFLARE_ACCESS_SYNC_*)
+//	dashboard luma-check   check the Luma key, and optionally one event, against Luma (read-only)
+//	dashboard verify-discord  send test messages through the configured Discord webhook
+//	dashboard drive-backup list|restore  list or fetch the encrypted snapshots in Google Drive
+//	dashboard setup [--dry-run]  create what the install needs in Cloudflare, or only print it
+//	dashboard setup host [--dry-run|--yes]  plan the env and secret files; write them only with --yes
+//	dashboard setup discord|kit|verify|export|import  the other parts of setup (internal/setup)
+//	dashboard access-sync plan|check|status  print what the Cloudflare Access sync would change (GET
+//	                       requests only; applies pending migrations), check its token, group and
+//	                       revoke permission (no database), or print its saved state (read-only)
+//	dashboard calendar-copy-check  check officers' calendar copies against Google (dev builds only)
 //	dashboard version
 package main
 
@@ -588,7 +587,7 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 
 // ShutdownBudget is the most serve spends stopping after SIGTERM: draining HTTP requests,
 // then waiting for the calendar and Drive export workers. The service manager must allow more, with room
-// for db.Close and Litestream's final flush: deploy/dashboard.service TimeoutStopSec and
+// for db.Close: deploy/dashboard.service TimeoutStopSec and
 // deploy/compose.cloudflare.yml stop_grace_period (checked by TestStopTimeoutsExceedShutdownBudget).
 const ShutdownBudget = 15 * time.Second
 
@@ -605,8 +604,8 @@ func exportDriveResolver(resolve func(context.Context) (*files.Drive, error)) fu
 	}
 }
 
-// calendarRetry reruns the calendar work hourly: a full org calendar pass, whatever its
-// backoff, and the job that retires personal Google Calendar grants until none are left.
+// calendarRetry reruns the calendar work hourly: an org calendar pass (skipped while a failed
+// one backs off), and the job that retires personal Google Calendar grants until none are left.
 func calendarRetry(ctx context.Context, srv *api.Server) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
