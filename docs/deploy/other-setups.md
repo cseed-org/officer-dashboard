@@ -1,10 +1,7 @@
 # Other setups
 
-
-
-The [fresh-install guide](fresh-install.md) covers the recommended setup: the published image in Docker, behind
-a Cloudflare Tunnel. This page covers the alternatives, briefly. Each one assumes you know the
-main guide.
+The alternatives to the recommended [fresh install](fresh-install.md) (the published image in Docker,
+behind a Cloudflare Tunnel). Each one assumes you know that guide.
 
 - [Pi under systemd, without Docker](#pi-under-systemd-without-docker)
 - [Build the image yourself](#build-the-image-yourself)
@@ -60,11 +57,18 @@ For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or
    sudo install -m 0640 -o root -g dashboard /dev/null /etc/officer-dashboard/secrets/discord-client-secret
    sudoedit /etc/officer-dashboard/secrets/discord-client-secret
    ```
+   Create the [token sealing key](../configuration.md#token-sealing-key) once, and keep a copy offline with
+   your backup key. Never run this again on an install that has one:
+   ```sh
+   sudo sh -c 'set -eu; f=/etc/officer-dashboard/secrets/token-sealing-key; test ! -e "$f"
+     umask 077; openssl rand -hex 32 > "$f"; chown root:dashboard "$f"; chmod 0640 "$f"'
+   ```
    In `/etc/officer-dashboard/env`, set `APP_URL=https://<your-hostname>`,
    `DISCORD_CLIENT_ID`, `BOOTSTRAP_OWNER_DISCORD_ID` and optionally `BOOTSTRAP_OWNER_NAME`.
-   Replace the active container secret path with
-   `DISCORD_CLIENT_SECRET_FILE=/etc/officer-dashboard/secrets/discord-client-secret`;
-   do not also set `DISCORD_CLIENT_SECRET`. For each optional `_FILE` setting you enable,
+   Replace the two active container paths, or the service does not start:
+   `DISCORD_CLIENT_SECRET_FILE=/etc/officer-dashboard/secrets/discord-client-secret` and
+   `TOKEN_SEALING_KEY_FILE=/etc/officer-dashboard/secrets/token-sealing-key`.
+   Do not also set `DISCORD_CLIENT_SECRET`. For each optional `_FILE` setting you enable,
    create a host secret file with the same ownership/mode and use its host path.
    `TRUSTED_PROXIES` can stay unset: `cloudflared` on the Pi connects from the Pi
    itself, which is trusted by default.
@@ -81,7 +85,9 @@ For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or
    `sudo -u dashboard env DB_PATH=/var/lib/officer-dashboard/dashboard.db <install-dir>/dashboard migrate`.
    The outside check: `./bin/dashboard mcp-check https://<your-hostname>`, with the same two
    variables as [Cloudflare step 10](cloudflare.md#10-check-it-from-outside).
-7. **Nightly encrypted backup:** install the age CLI, then set the public `BACKUP_AGE_RECIPIENT` and an absolute `BACKUP_DIR` in the service env file. Keep its private identity off-host.
+7. **Nightly encrypted backup:** install the age CLI, then set the public `BACKUP_AGE_RECIPIENT` in the
+   service env file. Keep its private identity off-host. Leave `BACKUP_DIR` unset: the unit sets
+   `/var/lib/officer-dashboard/backups`. Another folder also needs a `ReadWritePaths=` line in the unit.
    ```sh
    sudo install -m 0755 scripts/backup <install-dir>/backup
    sed 's|@INSTALL_DIR@|<install-dir>|g' deploy/dashboard-backup.service | sudo tee /etc/systemd/system/dashboard-backup.service > /dev/null
@@ -107,9 +113,6 @@ while stopped and restart. Never copy the age private identity onto the service 
 
 Use this order: build while the old one serves, test on a copy, stop,
 back up, install, start.
-
-**Upgrading from 1.2.2 or older?** First rename two settings if you use their old names, or the new
-version does not start: see [the step](upgrade-existing.md#upgrading-from-122-or-older-renamed-settings).
 
 In `server/`:
 
@@ -183,7 +186,7 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 
 Use the explicit database initialization in [Fresh install](fresh-install.md) before
 `up` on a new host. On an existing host, take the verified backup and follow
-[Upgrade an existing host](upgrade-existing.md) before changing its pin. The updater
+[Updates and recovery](upgrade-existing.md) before changing its pin. The updater
 follows the repository in `prod-image.env` and expects a `:prod` tag there. Keep the
 timer disabled unless your pipeline moves `:prod` only after approval.
 Both platforms build without emulation.

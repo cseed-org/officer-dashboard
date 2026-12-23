@@ -30,7 +30,7 @@ export const STEPS = [
   { key: 'backups', label: 'Backups', state: 'done', detail: 'The last backup succeeded 2026-12-02 03:00 UTC.', command: 'scripts/setup verify' },
   { key: 'tokens', label: 'Service token expiry', state: 'unknown', detail: 'Only root can read the expiry dates, so the dashboard can’t check them. The command warns 30 days before a token expires.', command: 'scripts/setup verify' },
   { key: 'access-sync', label: 'Access sync', state: 'off', detail: 'The dashboard is not managing the Cloudflare sign-in list on this server.',
-    command: 'scripts/setup apply --token-file <values-dir>/cloudflare-token --access-sync-token-file <values-dir>/cloudflare-access-sync-token (docs/deploy/updating.md, the one-time sign-in emails step)' },
+    command: 'scripts/setup apply --token-file <values-dir>/cloudflare-token --access-sync-token-file <values-dir>/cloudflare-access-sync-token (docs/deploy/cloudflare.md, step 11)' },
 ];
 
 const field = (name: string, label: string, secret: boolean, set: boolean, value: string | null = null) => ({ name, label, secret, set, value });

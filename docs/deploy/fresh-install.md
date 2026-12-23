@@ -45,20 +45,15 @@ Already installed and want a newer version? See [Update the dashboard](updating.
   [8. Verify](#8-verify-the-installation) ·
   [Approval gate](#github-approval-gate-repository-settings-requires-approval)
 
-> **Tested on one real install.** The whole route below ran on real Cloudflare,
-> Discord and GitHub accounts once, on a Raspberry Pi, in November 2026. What that
-> run covered, and what has still only run against simulations, is recorded at tag
-> `v1.0.0`:
-> [What setup has and has not been tested against](https://github.com/cseed-org/officer-dashboard/blob/v1.0.0/docs/deploy/setup-testing.md)
-> and the run log in
-> [Real-world tests](https://github.com/cseed-org/officer-dashboard/blob/v1.0.0/docs/deploy/real-world-tests.md).
+> **Proven once on a real install:** the whole route below, on real Cloudflare, Discord and GitHub
+> accounts, on a Raspberry Pi.
 
 ## Install with `scripts/setup`
 
-`scripts/setup` runs on the Linux host, as root. It never deletes anything and
-never changes what already exists: it fills in only what is missing, and reports
-anything that differs with what to do about it. Each step prints its plan before it
-writes. The tool never starts or restarts a service; you do that in step F.
+`scripts/setup` runs on the Linux host, as root. It never deletes anything. It fills in
+what is missing, and reports anything that differs with what to do about it
+([the few things it changes](setup.md#apply)). It never starts or restarts a service; you
+do that in step F.
 
 Do the six things in "Before you start" first, then steps A to H in order. Everything
 you need is on this page; links lead to background you can skip. Allow about two
@@ -243,11 +238,8 @@ It changes nothing.
 <install-dir>/scripts/setup check --image ghcr.io/cseed-org/officer-dashboard
 ```
 
-*You should see* a list of checks ending in:
-
-```text
-The host is ready for scripts/setup.
-```
+*You should see* `The host is ready for scripts/setup.` as the last line. On a new host,
+`Note:` lines before it name files that step B creates; they need nothing now.
 
 *If it fails:*
 
@@ -290,7 +282,7 @@ share, in `secrets/backup/bearer`.
 
 *If it stops* saying Docker already uses the default project name or tunnel subnet,
 something else on this host has them: it says which option to pass. All options:
-[Host files](../configuration.md#host-files-scriptssetup). Running the command again
+[Host files](setup.md#host-files). Running the command again
 later is safe; what is already done is kept.
 
 Then store the Discord values from the files you made in
@@ -318,8 +310,7 @@ If an earlier run already stored the value, the message gives the command that r
 (item 6) and re-run.
 
 This has to happen before step F: the dashboard does not start without its client
-secret file. Details:
-[Discord setup](../configuration.md#discord-setup-scriptssetup-discord).
+secret file. Details: [Discord](setup.md#discord).
 
 ### C. Preview Cloudflare (`preview`)
 
@@ -329,7 +320,7 @@ by now (item 5).
 
 **Create the token.** In the Cloudflare dashboard: **Manage account** → **Account API
 tokens** → **Create Token** → custom token. Give it an expiry about a week away: it
-is needed through step D, and you delete it in step H.
+is needed through step H, where you delete it.
 
 The token form groups permissions into **policies**, and each policy has a type:
 *Account*, *User* or *Zone*. A policy only lists permissions of its own type, so the
@@ -395,7 +386,7 @@ setup's token is never given that. Create it in **My Profile** → **API Tokens*
 | Permissions | **Account** → **Access: Groups** → **Edit** (shown as "Access: Groups Write" in the API). Nothing else |
 | Account Resources | **Include** → your account only |
 | Client IP Address Filtering | Your server's public address, if it has a fixed one |
-| TTL | One year. The Officers page warns 30 days before it ends |
+| TTL | One year. The dashboard warns 30 days before it ends |
 
 With only that permission the dashboard cannot end the open Cloudflare session of
 someone it removes; [Cloudflare setup, step 11](cloudflare.md#optional-let-it-end-sessions-too)
@@ -514,19 +505,15 @@ applications (three for the dashboard and one for the backups), the services tok
 three rules, the backup database and Worker with its hostname, and it fetches the tunnel's token. Each secret Cloudflare hands out goes
 straight into its file under `secrets/`; none is printed.
 
-After the Cloudflare steps it writes six settings into `dashboard.env`, and prints one
-line for each under two headings:
+Then it writes two sets of settings into `dashboard.env`
+([what and when](setup.md#sign-in-sync-and-access-verification)). *You should see* `update` (or, on a
+later run, `exists`) beside each one, under two headings:
 
-| Heading in the output | Settings | Written when |
-| --- | --- | --- |
-| **Access verification in dashboard.env** | `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD`, and `CLOUDFLARE_ACCESS_MODE=report` | The Officer Dashboard application and its services application exist. The dashboard then checks that each request really came through Cloudflare Access, and learns which email the person signed in with. It starts in report mode: refusals are logged, not enforced, until you [switch to enforce](updating.md#re-enable-access-verification) |
-| **Sign-in email sync** | `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, `CLOUDFLARE_ACCOUNT_ID` | The sign-in group exists, the allow policy includes it, and the second token is installed as `secrets/app/cloudflare-access-sync-token` (owner `10001:10001`, mode `0400`) |
-
-Each set is written whole or not at all, and a setting that already has a value is
-kept. *You should see* `update` (or, on a later run, `exists`) beside all six. The
-second token is copied from your value file into `secrets/app/`; it is never printed.
-Nothing is synced yet: once the stack runs, you approve the first pass in the dashboard
-(step G).
+- **Access verification in dashboard.env:** the dashboard checks that each request came through
+  Cloudflare Access, and learns which email the person signed in with. It starts in report mode: refusals
+  are logged, not enforced, until you [switch to enforce](updating.md#re-enable-access-verification).
+- **Sign-in email sync:** uses your second token. Nothing is synced yet: once the stack runs, you approve
+  the first pass in the dashboard (step G).
 
 **Then check three things by hand** in the Cloudflare dashboard, because setup cannot
 read them back:
@@ -557,7 +544,7 @@ On an install people already use without Access, read
 [Putting Access in front of a live install](upgrade-existing.md#putting-access-in-front-of-a-live-install)
 first. Account-wide settings are left to you unless you pass
 `--allow-org-session-write` or `--allow-bot-fight-mode-off`. Details:
-[Setup apply](../configuration.md#setup-apply-scriptssetup-apply).
+[Apply](setup.md#apply).
 
 ### E. Backup key and recovery kit (`kit`)
 
@@ -608,24 +595,13 @@ an error. The paragraph only says that backups begin when the stack starts in st
 > service token secrets in full. Copy them into your private storage beside the key.
 > Do not paste this output anywhere else, even to ask whether it worked.
 
-**What a restore needs.** The key alone is not enough. Keep these together:
-
-| Item | Why |
-| --- | --- |
-| The age private key | Decrypts the backups. If it is lost, every backup is lost with it |
-| The backup bearer | The backup Worker demands it on every request |
-| The backup client ID and client secret | Get a restore past Cloudflare Access on the backup hostname |
-| The backup address (`https://backups.<your domain>`) | Where the backups are fetched from |
-| The token sealing key (`secrets/app/token-sealing-key`) | Opens the Google sign-ins stored in the database. Without it, a restored database keeps them only until each is connected again |
-| The keys saved in the dashboard (`secrets/app-managed`) | Keys an owner pasted in **Settings** → **Connections**. They are files on the host, so no backup holds them: bring them with `scripts/setup export` and `import`, or paste them again |
-
-The first four bring back the data. The dashboard itself is reinstalled with this guide.
+**The key alone is not enough for a restore.** Keep it together with everything the list shows:
+[What to keep, and where](backups.md#what-to-keep-and-where). If the key is lost, every backup is lost
+with it. The dashboard itself is reinstalled with this guide.
 
 *If it writes nothing* (three failed pastes, no answer, or Ctrl-C), the key is
 discarded: destroy the copy you saved and run the command again. An existing
-`BACKUP_AGE_RECIPIENT` is never changed. Details:
-[Recovery kit](../configuration.md#recovery-kit-scriptssetup-kit) and
-[What to keep, and where](upgrade-existing.md#what-to-keep-and-where).
+`BACKUP_AGE_RECIPIENT` is never changed. Details: [Recovery kit](setup.md#recovery-kit).
 
 ### F. Start the stack
 
@@ -656,7 +632,7 @@ capabilities" for each container. The containers run normally, but their memory
 limits are not enforced.
 
 **Check the first backup.** The backup service backs up at once and then on its
-schedule (daily at 03:00 UTC by default; [backup schedule](../configuration.md#backup-schedule)),
+schedule (daily at 03:00 UTC by default; [backup schedule](backups.md#schedule)),
 but it logs nothing when a backup succeeds. To see one succeed, run one by hand
 (a hand-run backup is kept for 48 hours on the daily schedule):
 
@@ -711,14 +687,13 @@ that receives its notifications.
 email code, and sign in with Discord.
 
 On a new install the dashboard takes you, the first owner, straight to **Organization
-setup** (from version 0.16.0). It runs once and has four steps:
+setup**. It runs once and has five steps:
 
 1. **Organization:** its name, time zone and location.
-2. **Teams:** add the teams your officers belong to. You need at least one. The
-   built-in Design team does not count and cannot be renamed or removed.
-3. **Review:** the install checklist (backups, notifications, Google). Nothing here
-   blocks you. Choose **Finish setup**.
-4. **Invite your first officers.** You can skip this and invite people later.
+2. **Teams:** add the teams your officers belong to. You need at least one.
+3. **Connections:** Google, Discord and the others. You can do these later.
+4. **Review:** the install checklist. Nothing here blocks you. Choose **Finish setup**.
+5. **Invite officers.** You can skip this and invite people later.
 
 **Your sign-in email and the first pass of the sync.** The dashboard records the email
 you passed Cloudflare with as your own school email, which is your sign-in email; you do
@@ -729,7 +704,7 @@ wrote the sign-in sync's settings, the sync starts as a preview and adds nobody:
 and have the button to start it. Only an owner, or an officer with **Approve sign-in changes**, can. Until you start it, an invitation
 still saves, and the page says the invited person will not get a sign-in code yet.
 
-Then you fill in your own profile. Until you finish step 3, nobody can be invited or
+Then you fill in your own profile. Until you choose **Finish setup**, nobody can be invited or
 added. Everything you entered can be changed later in **Settings**, by owners and
 officers with **Organization settings**. **Settings** → **Install steps** (`/settings#install-steps`) shows the install checklist again at any
 time, with the command for each step that does not look done.
@@ -797,7 +772,7 @@ expires.
 
    *You should see* the step "set the backup Worker's Discord webhook secret from
    secrets/backup/discord-webhook-url" in the plan. From then on the Worker alerts when
-   a backup is read ([what alerts](../configuration.md#backups-encrypted-d1-snapshots)).
+   a backup is read ([what alerts](backups.md#alerts-from-the-backup-worker)).
    Skip this if the install has no notification webhook (`secrets/backup/discord-webhook-url`
    does not exist); the plan step does not appear then.
 3. **Delete the value files, now.** The Discord values and the dashboard's own
@@ -810,7 +785,7 @@ expires.
    ```sh
    rm -r <values-dir>
    ```
-4. **Do the [restore drill](upgrade-existing.md#monthly-restore-drill) once.** A backup
+4. **Do the [restore drill](backups.md#monthly-restore-drill) once.** A backup
    you have never restored is a hope, not a backup.
 5. **Connect Google services** from **Settings** → **Google accounts**, if you use them
    ([step 7](#7-sign-in-and-connect-services)).
@@ -891,16 +866,10 @@ cd <install-dir>/server/deploy
 built, and nothing is unpacked if that fails; see
 [Verify a download](../releases.md#verify-a-download).
 
-Everything else in this guide is the same. The app updates the same way too: the
-updater pulls the approved image and needs no git checkout. What differs is the
-install directory's own files (Compose files, `scripts/setup`, `scripts/update`,
-these docs): a package has no git history, so `git pull` and `git checkout <tag>`
-do not work there. To refresh them, back up, then repeat the block above for the newer
-package, verification included, with the same directory; your `.env`, `prod-image.env` and
-secret files are not in the package and stay as they are, but a file a newer
-release removed is left behind. Clone with git instead if you want `git pull`,
-`git status` and exact file removal on the host.
-For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or `"`; spaces are supported.
+Everything else in this guide is the same, and so are updates of the app. Only the install directory's
+own files (Compose files, scripts, docs) differ: `git pull` does not work there. To refresh them, back up,
+then repeat the block above for the newer package, verification included, with the same directory. Your
+env and secret files stay as they are. A file that a newer release removed is left behind.
 
 ## 2. Set up Cloudflare
 
@@ -942,7 +911,7 @@ See [Discord integration](../integrations.md#discord-sign-in-and-officer-invitat
 [Install with `scripts/setup`](#install-with-scriptssetup) replace items 3 and 4:
 `scripts/setup discord` stores the values after checking them with Discord, and
 `scripts/setup discord connect` writes your user ID and the notification webhook.
-Details: [Discord setup](../configuration.md#discord-setup-scriptssetup-discord).
+Details: [Discord](setup.md#discord).
 
 ## 4. Prepare encrypted backups
 
@@ -960,11 +929,11 @@ does item 1, and step H does item 7's checks. The items below stay the way to do
 it by hand.
 
 1. On the recovery workstation, run `age-keygen -pq=false -o dashboard.agekey`
-   (plain `age-keygen` on age 1.3 or older; see step 4 of the setup).
+   (plain `age-keygen` on age 1.3 or older; see [step E](#e-backup-key-and-recovery-kit-kit)).
    Save the private identity in offline recovery storage with a second offline copy.
    Copy only its printed `age1…` public recipient into `BACKUP_AGE_RECIPIENT`.
 2. Create a D1 database named `dashboard-backups`. Check account capacity using
-   the [backup capacity reference](../deployment.md#measured-size-and-free-tier-budget).
+   the [backup capacity limits](backups.md#capacity).
    Put its ID in `server/deploy/backup-sink/wrangler.toml`. The Worker must bind
    only this backup database, not the membership database.
 3. Create a Cloudflare Access service token named `dashboard-backups-host`.
@@ -984,7 +953,7 @@ it by hand.
    `openssl rand -hex 32` produces a suitable value; keep its output private.
    Optionally, `npx wrangler secret put DISCORD_WEBHOOK_URL` with the backup service's
    webhook URL turns on the Worker's own alerts
-   ([what alerts](../configuration.md#backups-encrypted-d1-snapshots)).
+   ([what alerts](backups.md#alerts-from-the-backup-worker)).
 6. Add the custom domain before `[[d1_databases]]` in `wrangler.toml`, replacing
    the example domain, then deploy:
    ```toml
@@ -1037,7 +1006,7 @@ command arguments, or Git. For access details, see
 writes the same files, with the same owners and modes, as the steps below; step D
 adds the secrets Cloudflare hands out, and step E writes `BACKUP_AGE_RECIPIENT`.
 Setup leaves alone any key or file you already have, and reports it. For every
-option, see [Host files](../configuration.md#host-files-scriptssetup).
+option, see [Host files](setup.md#host-files).
 
 ### By hand
 
@@ -1048,7 +1017,7 @@ umask 077
 cp .env.example .env
 cp dashboard.env.example dashboard.env
 cp backup.env.example backup.env
-install -d -m 0700 -o 10001 -g 10001 secrets/app secrets/backup
+install -d -m 0700 -o 10001 -g 10001 secrets/app secrets/app-managed secrets/backup
 chmod 0600 .env dashboard.env backup.env
 ```
 
@@ -1136,9 +1105,7 @@ only while no owner exists. For problems, see
 [ownership and recovery](../roles-and-permissions.md#dashboard-ownership-and-recovery).
 
 Open **Settings** → **Connections** as the owner to see integration status, and **Google accounts** to connect Google services.
-Follow [Google setup](google.md) and
-[Google Shared Drive setup](../deployment.md#file-storage-the-google-shared-drive-person-only-setup)
-for invites, file uploads, and the second backup copy in Drive. Optional
+Follow [Google setup](google.md) for invitations, file uploads, and the second backup copy in Drive. Optional
 notifications, invitation DMs, membership sync, and analytics are listed in
 [Configuration](../configuration.md).
 
@@ -1154,11 +1121,11 @@ it.
 - Check the owner can sign in and load the main pages.
 - Trigger a backup:
   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml run --rm --no-deps backup backup`.
-- Complete the [restore drill](upgrade-existing.md#monthly-restore-drill) on the
+- Complete the [restore drill](backups.md#monthly-restore-drill) on the
   recovery workstation; verify representative records in an isolated instance.
 - Run [Cloudflare's outside check](cloudflare.md#10-check-it-from-outside)
   if agents or bots will connect.
-- Complete the [live capacity rehearsal](../deployment.md#live-free-plan-rehearsal)
+- Complete the [live capacity rehearsal](backups.md#live-free-plan-rehearsal)
   before accepting the backup workload and enabling unattended updates.
 
 See [Troubleshooting](troubleshooting.md) if a check fails.
@@ -1185,7 +1152,8 @@ version tags alone do not approve a production image.
 Once installation, backups, and recovery checks pass, install the updater units.
 `<install-dir>/scripts/setup install-units` renders the service for this
 checkout's path and installs both units. It then asks whether to enable the timer;
-the default is no. Or install the units by hand:
+the default is no. Or install the units by hand (the install path must not contain `&`, `|`, `\`, `%`
+or `"`):
 
 ```sh
 sed 's|@INSTALL_DIR@|<install-dir>|g' officer-dashboard-update.service | tee /etc/systemd/system/officer-dashboard-update.service > /dev/null

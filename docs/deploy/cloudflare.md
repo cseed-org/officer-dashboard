@@ -1,17 +1,15 @@
 # Cloudflare setup
 
-Use this alongside [Fresh install](fresh-install.md). Complete steps 0-8 before
-starting the dashboard; step 10 verifies the running site. Backup storage and its
-separate protected hostname are covered in [backup setup](fresh-install.md#4-prepare-encrypted-backups).
+The manual reference for the Cloudflare side of a [fresh install](fresh-install.md). The normal way to do
+steps 1 to 8 is [`scripts/setup`](fresh-install.md#install-with-scriptssetup): `preview` compares your
+account with these steps, and `apply` creates what is missing. Use the steps here to understand what it
+did, to finish a part it stopped on, or instead of it.
 
-**This page is the manual reference.** The normal way to do steps 1–8 is [`scripts/setup`](fresh-install.md#install-with-scriptssetup):
-`scripts/setup preview` reads your account and compares it with these steps, and
-`scripts/setup apply` creates what is missing (steps C and D of the install guide).
-Each step below says what the tool does for it. Use the steps here to understand
-what it did, to finish a part it stopped on, or instead of it. Step 0 has no API
-and stays manual. [Step 11](#11-optional-let-the-dashboard-manage-officers) is optional,
-off by default, and not part of setup: turn it on, if you want it, once the install
-works.
+- Do steps 0 to 8 before you start the dashboard. Step 0 is always manual. Step 10 checks the running
+  site. There is no step 9.
+- [Step 11](#11-optional-let-the-dashboard-manage-officers) is optional. It is off until you give
+  `apply` the sync's token.
+- The backup hostname has its own protection ([backup setup](fresh-install.md#4-prepare-encrypted-backups)).
 
 - **Tunnel:** an outgoing connection from `cloudflared` to your dashboard container.
 - **Access:** a sign-in layer in front of the dashboard, allowing the emails you list.
@@ -120,9 +118,9 @@ ends (up to a month). So also turn the person off in the dashboard (**Officers**
 
 The officer invite and the person's **Manage** tab ask for a **School email** and an optional
 **Personal email**. Cloudflare sends the one-time code to the school email, unless **Use personal
-email for sign-in** is ticked on the person's **Manage** tab. Add that address here. On its own the dashboard only stores it, so keep adding
-and removing people by hand as described above. To have the dashboard do this for officers, set
-up [step 11](#11-optional-let-the-dashboard-manage-officers).
+email for sign-in** is ticked on the person's **Manage** tab. Add that address here. With
+[step 11](#11-optional-let-the-dashboard-manage-officers) on, the dashboard adds and removes officers'
+addresses itself, in a group of its own.
 
 ## 3. Protect the whole site with an Access application
 
@@ -213,7 +211,7 @@ Access. The dashboard receives two webhooks: Google Calendar's and, on Luma Plus
 
 ## 5. Create a service token for bots
 
-*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it creates the token, writes its Client ID and Client Secret to `secrets/admin/` (only root can read them), and creates the application with the 401 setting on. The AUD values for the optional origin assertion are not written for you.*
+*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it creates the token, writes its Client ID and Client Secret to `secrets/admin/` (only root can read them), creates the application with the 401 setting on, and writes the origin assertion settings.*
 
 Three club programs call the dashboard automatically: the Discord check-in bot (records Buildspace
 check-ins), the Luma import (guest lists from Luma, the events site) and the purchasing agent. They
@@ -239,25 +237,24 @@ values they send as headers.
 
 You should see three applications now.
 
-**Origin assertion verification:** `scripts/setup apply` writes these three settings for you once
-both protected applications exist, and leaves them alone if they are already set. By hand: after
-creating both protected applications, copy their Application Audience (AUD) values into
-`dashboard.env`. Set
-`CLOUDFLARE_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com`,
-`CLOUDFLARE_ACCESS_AUD=<Officer Dashboard browser application AUD>` and
-`CLOUDFLARE_ACCESS_SERVICE_AUD=<Officer Dashboard services application AUD>` together.
-The service AUD is accepted only for `/api/ingest` and `/api/agent` and their descendants;
-all other protected paths require the browser AUD. These are separate from the service
-Client ID/Secret below. Leave all three unset until both Access applications work;
-partial configuration refuses dashboard startup. Add `CLOUDFLARE_ACCESS_MODE=report` with
-them (setup does when it writes them and no mode is set): the dashboard then logs each
-assertion it would refuse but refuses nothing, until you
-[switch to enforce](updating.md#re-enable-access-verification). `CLOUDFLARE_ACCESS_MODE=off`
-turns verification off while leaving the three settings in place.
+**Origin assertion verification.** `scripts/setup apply` writes these settings
+([what and when](setup.md#sign-in-sync-and-access-verification)). By hand, once both protected
+applications work, copy their Application Audience (AUD) values into `dashboard.env`, all three
+together, because a partial set stops startup:
+
+```sh
+CLOUDFLARE_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
+CLOUDFLARE_ACCESS_AUD=<Officer Dashboard browser application AUD>
+CLOUDFLARE_ACCESS_SERVICE_AUD=<Officer Dashboard services application AUD>
+CLOUDFLARE_ACCESS_MODE=report
+```
+
+Report mode logs what it would refuse and refuses nothing, until you
+[switch to enforce](updating.md#re-enable-access-verification).
 
 **Two kinds of token.** Each bot needs this Cloudflare service token, to get past Access, and its
 own **dashboard token**, so the dashboard lets it in. An officer with **Audit log and tokens** creates the
-dashboard tokens later, in the dashboard at **Officers → Service tokens**, one per bot
+dashboard tokens later, in **Settings → Service tokens**, one per bot
 ([Integrations](../integrations.md#service-tokens-and-purchasing-agents)). Nothing to do for that
 now. Each bot sends all three headers with every request:
 
@@ -302,6 +299,10 @@ Trust: in the Cloudflare dashboard, open your domain first.
      them: **All Super Bot Fight Mode rules** (paid plans), **All rate limiting rules**, and on paid
      plans **All managed rules** (agent requests carry JSON and file uploads that can trip them).
    - Keep **Log matching requests** on. **Deploy**, then move the rule to the **top** of the list.
+   - **Luma Plus only:** Luma's webhook needs the same, in a second rule of its own, so that this one
+     stays as `scripts/setup` expects it. Expression
+     `(http.host eq "<your-hostname>" and http.request.uri.path eq "/api/hooks/luma")`, with the same
+     action.
 3. **Under Attack Mode: off** ([docs](https://developers.cloudflare.com/fundamentals/reference/under-attack-mode/)).
    On the domain's overview page, in **Quick Actions**, check that **Under Attack Mode** is off.
 4. If **Block AI bots** or **AI Crawl Control** is on (**Security** → **Settings**), leave it for
@@ -391,8 +392,8 @@ sign-in, then the dashboard's sign-in, then **Allow** ([MCP agents](../mcp.md#co
 
 ## 11. Optional: let the dashboard manage officers
 
-`scripts/setup apply` now does this step: see [Done by setup](#done-by-setup) just below. The
-by-hand sections after it are the fallback, and the reference for what setup does.
+`scripts/setup apply` does this step once you give it the sync's token:
+[Done by setup](#done-by-setup). The by-hand sections after it are the fallback.
 
 Off until its token is on the host. Once on, inviting, adding, turning off or removing an
 officer, or changing the email they sign in with (their **School email**, or their **Personal
@@ -422,15 +423,15 @@ How it stays safe:
   counts at least four emails: with one to three people, turning one off goes through on its
   own, but a second within 24 hours, or emptying the group, waits for approval.
 - An email in the group that the dashboard didn't record (for example after a database restore)
-  is never removed by the dashboard on its own. The Officers page lists it under **Still in the
-  group, not managed by the dashboard**, marks the person **Still in Cloudflare: remove by hand**,
-  and sends an alert: remove it in Cloudflare yourself, or an owner can
+  is never removed by the dashboard on its own. **Settings → Sign-in list** lists it under **Still in
+  the group, not managed by the dashboard**, the Officers page marks the person **Still in Cloudflare:
+  remove by hand**, and an alert is sent: remove it in Cloudflare yourself, or an owner can
   [take it over](#take-over-emails-after-a-restore).
 - Every write is read back. Anything unexpected **pauses** the sync and sends an alert; it never
   writes a second time to fix a surprise.
 - After you edit the group by hand, the **Cloudflare access** panel and the Officers page say so until
   someone with **Approve sign-in changes** presses **I have checked it** (or approves the changes that
-  wait on it). Another edit raises it again. The panel counts the include rules that aren't plain
+  wait on it). Another edit raises it again. The **Cloudflare access** panel counts the include rules that aren't plain
   emails but doesn't list them, the exclude and require rules or the group's name: check those in
   Cloudflare first.
 - Someone you remove from the group by hand stays removed and is flagged on the Officers page.
@@ -441,21 +442,17 @@ How it stays safe:
 `scripts/setup preview` shows these pieces and `scripts/setup apply` makes them, on a new install
 and on one that is already running:
 
-| Piece | What setup does |
-| --- | --- |
-| The dashboard's own Access group | Creates `Officer Dashboard sign-in emails`. Cloudflare will not create an empty group, so it starts with one placeholder, `nobody@officer-dashboard.invalid`: an address that cannot receive mail, so it lets nobody in. The dashboard never removes it, because it only removes emails it added itself, and lists it under **Still in the group, not managed by the dashboard**. Leave it there: editing the group by hand makes the dashboard hold its next removals for an owner |
-| The `Officer Dashboard` allow policy | A new install gets the group in the policy when setup creates it. On an existing install setup **adds this one group** to the policy, beside `Officers` and `Launchpad`, and changes nothing else. It is the only change setup ever makes to an Access policy that exists; it never removes an include |
-| The sync's token | You create it (setup cannot: see below) and pass its file with `--access-sync-token-file`. Setup installs it as `secrets/app/cloudflare-access-sync-token`, owner `10001:10001`, mode `0400`. It is never printed and never given on a command line |
-| `dashboard.env` | Writes `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` and `CLOUDFLARE_ACCOUNT_ID` together, only once the group, the policy and the token file are all in place, so the dashboard is never left with a partial set |
-| Access verification | Writes `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD` and `CLOUDFLARE_ACCESS_SERVICE_AUD` together (step 5, "origin assertion verification"), with `CLOUDFLARE_ACCESS_MODE=report` when no mode is set, so the first restart refuses nobody. A mode that is set is never changed. With them the dashboard also learns which email a person signed in to Cloudflare with |
+- **The group.** Creates `Officer Dashboard sign-in emails`. Cloudflare will not create an empty
+  group, so it holds one placeholder, `nobody@officer-dashboard.invalid`, an address that cannot receive
+  mail. The dashboard lists it under **Still in the group, not managed by the dashboard**. Leave it
+  there: editing the group by hand makes the dashboard hold its next removals.
+- **The `Officer Dashboard` allow policy.** It adds this one group beside `Officers` and `Launchpad`, and
+  changes nothing else. It never removes an include.
+- **The token and the settings.** It installs your token file and writes the sync's settings and the
+  Access verification settings ([what and when](setup.md#sign-in-sync-and-access-verification)).
 
-**Why you create the token.** A token that can create other tokens needs Cloudflare's
-**API Tokens: Edit** permission (the "Create Additional Tokens" template) or **Account API
-Tokens: Edit**. Either lets its holder mint a token with any permission you have, which is far
-more than setup's token should carry. So setup never mints the sync's token: you make it once,
-with the single permission in [Create its token](#create-its-token), and hand setup the file.
-The setup token itself needs nothing new for this step: **Access: Groups Edit** and
-**Access: Policies Edit** were already on its list.
+**Why you create the token.** Setup would need a permission to create tokens, whose holder could make a
+token with any permission you have. So setup's own token never has it.
 
 Make the token as [Create its token](#create-its-token) says, then:
 
@@ -477,10 +474,19 @@ the two must be different tokens, and setup refuses the same one twice, or the a
 ```
 
 After the steps it prints two sections, **Access verification in dashboard.env** and **Sign-in
-email sync**, with one line per setting (`update`, `exists`, or why it was not written). Run it
-again at any time: a second run changes nothing. Then restart the dashboard
-([fresh-install step F](fresh-install.md#f-start-the-stack)) and go to
-[Start syncing](#start-syncing).
+email sync**, with one line per setting (`update`, `exists`, or why it was not written). A second run
+changes nothing. Then recreate the dashboard so it reads the settings, and go to
+[Start syncing](#start-syncing):
+
+```sh
+cd <install-dir>/server/deploy
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate dashboard
+```
+
+*If it does not start,* its log and `scripts/setup verify` name the setting it refuses. *If every page
+answers 401,* [set report mode](updating.md#re-enable-access-verification). Then run
+`<install-dir>/scripts/setup verify`, delete setup's token in Cloudflare and `rm -r <values-dir>`. Keep
+`officer-dashboard access sync`: the dashboard uses it every day.
 
 Cases setup leaves to you, each with its own line saying what to do:
 
@@ -494,19 +500,12 @@ Cases setup leaves to you, each with its own line saying what to do:
 - **The allow policy is not the one this guide describes** (another group or an email rule was
   added by hand). Setup adds nothing to it: add the group yourself as in the by-hand section
   below, then run `apply` again.
-- **Someone edits the policy while setup runs.** Cloudflare's API offers no conditional
-  update for Access policies (no ETag, If-Match or version on either policy endpoint; API
-  reference checked 2026-12-01). So setup reads the policy, prepares its write, reads it
-  again just before sending, and refuses with nothing sent if anything differs. A rule added
-  in the dashboard after that last read and before the write lands would still be
-  overwritten: the window is narrowed to that one round trip, not closed. Do not edit the
-  policy while `apply` runs.
+- **Do not edit the policy while `apply` runs.** Setup reads it again just before it writes and stops
+  if anything differs, but Cloudflare offers no conditional update: a rule added in the moment between
+  that read and the write is overwritten.
 - **You already set the sync up by hand** on a group with another name, such as
   `Officers (dashboard)`. Pass `--signin-group "Officers (dashboard)"` to `preview` and `apply`
   and setup adopts that group. Settings already in `dashboard.env` are kept, never replaced.
-
-`scripts/setup verify` checks the host side afterwards: both sets of settings are whole, the
-token file is there for UID 10001 with mode 0400, and it is not the analytics token.
 
 ### Create the group and add it to the policy
 
@@ -540,7 +539,7 @@ You do this part with or without setup.
 - **Permissions:** **Account** → **Access: Groups** → **Edit**. Nothing else.
 - **Account Resources:** **Include** → your account only.
 - **Client IP Address Filtering:** your server's public address, if it has a fixed one.
-- **TTL:** one year. The Officers page warns 30 days before it ends.
+- **TTL:** one year. The dashboard warns 30 days before it ends.
 
 With only that permission the dashboard adds and removes people, but can't end the open
 Cloudflare session of someone it removes: their browser stays signed in to Cloudflare until the
@@ -608,16 +607,19 @@ missing migrations; run it inside the running container, on the live database.
 
 ### Start syncing
 
-Setup never starts the sync: someone with **Approve sign-in changes** (owners have every permission) does, in the dashboard, after looking at the first pass.
+Setup never starts the sync. The first pass is a preview, and someone with **Approve sign-in changes**
+(owners have every permission) starts it:
 
-Fill in each officer's **School email** on the Officers page first: the **Cloudflare access** panel
-in Settings → Sign-in list counts who still has no sign-in email. People with no email are left alone, and Cloudflare stays managed
-by hand for them.
-
-The first pass after you turn it on is a preview. As an owner (or with **Approve sign-in changes**), open **Cloudflare access** on the
-Officers page, check who it would add (emails from invites, and addresses that look like another
-person's alias, are marked), and press **Start syncing**. Inviting someone always needs their
-school email.
+1. **Fill in each officer's School email** on the Officers page. The **Cloudflare access** panel in
+   **Settings → Sign-in list** counts who still has no sign-in email. The dashboard leaves people
+   without one alone, so manage them in Cloudflare by hand.
+2. **Sign in through Cloudflare once.** With [Access verification](#5-create-a-service-token-for-bots)
+   on, the dashboard learns which email each person signs in with, and confirms the school or personal
+   email it matches. A school email that was only typed in is not used for sign-in until it is confirmed
+   that way or by an admin, with **Confirm … for sign-in** in the person's drawer. The Officers page
+   lists those people at the top.
+3. **Open Settings → Sign-in list → Cloudflare access** and check who it would add. Emails from invites,
+   and addresses that look like another person's alias, are marked. Press **Start syncing**.
 
 ### When an invitee gets no sign-in code
 
@@ -625,9 +627,8 @@ Cloudflare's sign-in page says a code was sent whether or not the email is allow
 can mean refused or not delivered. Check in this order (all read-only):
 
 1. **Is the email in the dashboard's group?** Zero Trust → Access controls → Rule groups →
-   **Officer Dashboard sign-in emails** (its ID is the one on the Officers page,
-   `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`). The Officers page lists invite emails under **Granted
-   through invites** once a pass has written them and read them back. If an email is listed there
+   **Officer Dashboard sign-in emails** (its ID is `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`).
+   **Settings → Sign-in list** lists invite emails under **Granted through invites** once a pass has written them and read them back. If an email is listed there
    but not in the group, someone removed it after it was added: the next pass lists it under
    **Removed in Cloudflare by hand** (the dashboard never puts it back on its own; **Restore access** does).
 2. **Does the Officer Dashboard application let that group in?** Its Allow policy must include
