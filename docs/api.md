@@ -389,9 +389,9 @@ or a `limit` outside 1–50, is a 400.
   carries both amounts until an owner settles it, and a notification goes out.
 - **Receipts** are PDF, PNG, JPEG, WebP or HEIC up to 10 MB, with the magic bytes of their declared type.
   `GET /api/attachments/:id` streams the bytes to the uploader, the requester and `approve_purchases`; for
-  others `attachments[].url` is null. No Drive link is ever returned. A draft the caller can't open is a
-  404. An upload answers 503 `not_configured` without a connected Drive account or after its access was
-       revoked, and 507 `storage_quota` when Drive is full or still busy after retries.
+  others `attachments[].url` is null. No Drive link is ever returned. A draft the caller can't open is not
+  found (404). An upload answers 503 `not_configured` without a connected Drive account or after its access
+  was revoked, and 507 `storage_quota` when Drive is full or still busy after retries.
 - Request numbers (`<FY>-<NNNN>`) come from a counter per fiscal year, so deleting a draft never frees its
   number.
 
