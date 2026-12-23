@@ -62,7 +62,8 @@ are in `home-grid.css`. No CSS framework and no fonts from another origin.
   (`--tint`). Text beside a mark keeps a text token. `lib/colors.ts` decides which hue a status, budget category or
   person has, so the same thing has the same colour everywhere.
 - **Yellow** (`--brand`) is decoration: the active navigation edge, the inner focus line, resize handles, the current
-  setup step and the mark on a setting that search found. Never text, a button fill or the only sign of a state.
+  setup step, the mark on a setting that search found and the storage meter in Settings. Never text, a button fill or
+  the only sign of a state.
 - **Type.** System sans, tabular figures in numeric columns, `--mono` only for codes and secrets. Work pages take
   sizes from `--fs-12` to `--fs-28`. Nothing meant to be read goes under 12px. Playfair Display (`--font-display`)
   appears only in `.state--brand`, the first-run empty state on `--paper`. No uppercase headings, except the
@@ -77,11 +78,14 @@ are in `home-grid.css`. No CSS framework and no fonts from another origin.
   16px so that iOS does not zoom.
 
 **Contrast.** Text needs 4.5:1 on the surface it sits on (3:1 for large text), and control edges and marks need 3:1.
-Muted text on `--hover` is the tightest text pair: check it first when a neutral changes. Separators may be fainter,
-so they are never the only sign of a control. Disabled controls are exempt, but say in words why something is not
-available. Avatar initials are below 4.5:1, so an avatar always has the full name beside it or as its label.
-`python3 web/design/contrast-v03.py` prints the ratios of a list of token pairs written in that file. After changing
-a colour, update the pairs there and run it.
+Muted text is the tightest: on `--hover` 4.86:1 in light and 5.94:1 in dark, on a hue tint down to 4.85:1 (light blue)
+and 5.67:1 (dark green). Check those first when a neutral or a hue changes. Separators may be fainter, so they are
+never the only sign of a control. Disabled controls are exempt, but say in words why something is not available.
+Avatar initials are below 4.5:1, so an avatar always has the full name beside it or as its label.
+
+`python3 web/design/contrast-v03.py` prints the ratios of the pairs listed in that file, muted on `--hover` included.
+It holds copies of the colours and only the amber tint for muted text: after changing a token, update the list, add
+the pair you need, and run it.
 
 **Focus.** One ring everywhere (`:focus-visible` in `base.css`): 2px of ink, 3px out, with a yellow line inside. A
 control may move the ring but not recolour or remove it. A heading that takes focus from code may hide it.
@@ -217,9 +221,9 @@ Files: `ui/widgets/`, `styles/home-grid.css`, `ui/widgets/shell/widget.css`.
 `widgets/registry.ts`. The first layout is `widgets/defaultLayout.ts`; it must match the server's default in
 `server/internal/api/preferences.go`.
 
-**Grid.** Sizes are blocks, width × height: `1x1`, `2x1`, `1x2`, `2x2`, `4x2`. The width of Home decides the columns:
-two below 600px, otherwise four to ten. Between 600 and 959px a 2×2 widget takes the full row and a 1×2 widget
-becomes 2×1. Later small widgets fill holes. There are no dashed borders on Home.
+**Grid.** Sizes are blocks, width × height: `1x1`, `2x1`, `1x2`, `2x2`, `4x1` (unused so far), `4x2`. The width of
+Home decides the columns: two below 600px, otherwise four to ten. Between 600 and 959px a 2×2 widget takes the full
+row and a 1×2 widget becomes 2×1. Later small widgets fill holes. There are no dashed borders on Home.
 
 **Card.** `WidgetCard` draws the icon chip, title, optional `aside` and `foot`.
 
@@ -228,11 +232,15 @@ becomes 2×1. Later small widgets fill holes. There are no dashed borders on Hom
 - A body never scrolls. `FitList` shows the rows that fit and ends with "+n more". Rows (`Row`, `Meta`) have no
   column headings.
 - Each size shows more, not larger: 1×1 is one figure and a line, larger sizes add lists, charts and breakdowns.
-- An empty widget is its icon and one line. A widget with no connection says "Not connected yet", an old snapshot
-  says "Stale", and a failed one offers Retry inside the card.
-- Accents follow the subject: events blue, finance green, requests amber, people violet, rates teal, activity and
-  alerts coral. The icon tells apart widgets that share one.
-- Content follows permissions: someone who can't approve purchases sees their own requests in My actions.
+- An empty widget is its icon and one line. A widget that could not load offers Retry inside the card.
+- Synced widgets have more states, without Retry: "Not connected yet"; "Waiting for first sync"; "Sync unavailable"
+  when the sync failed and there is no data; and the last snapshot marked "Stale" when the sync failed or is over 36
+  hours old.
+- Accents follow the subject: events blue, finance green, requests amber, people and reflections violet, check-in and
+  performance teal, activity and security coral. The icon tells apart widgets that share one.
+- Content follows permissions. Without `approve_purchases`, My actions is "My open requests". Without
+  `audit_log_and_tokens`, Activity is "Latest requests" and links there. Without `organization_settings`, the Links card
+  has no card link and leaves out links that are not set; each link still opens.
 
 **Calendar widget.** It shows this week, or this month at 4×2, and has no controls. A chip opens its own item. The
 month is fetched once, so a new size never blanks it.
@@ -245,7 +253,10 @@ month is fetched once, so a new size never blanks it.
   announced ("Recent events, position 3 of 10").
 - Remove needs no confirmation: "Widget removed" offers Undo.
 - Add widget opens `dialog.blk-gallery`. A new widget gets its smallest size in the first free spot and moves nothing.
-- Done saves to `PUT /api/me/prefs`. Widgets the page doesn't know are kept. Older layouts are converted on load.
+- Done saves to `PUT /api/me/prefs`. A widget the page doesn't know is kept and shows as
+  "Unavailable widget" while editing.
+- A layout in the old format (`S`, `M`, `L` or `kpis`) is converted on load and saved once. Any other load writes
+  nothing. If that save fails, Home says so: choose Edit home, then Done, to save it again.
 
 **Entrance.** Once per browser session, tiles fade up and figures and charts draw in. `CountUp` renders the final
 text first. It never plays under reduced motion.
@@ -257,7 +268,12 @@ text first. It never plays under reduced motion.
 - `.cal` (`styles/calendar.css`) draws month and week. On phones the month shows dots with an agenda below, and the
   week becomes the agenda. A draft is outlined and a tentative range dashed.
 - The form puts name, date, place, lead and host teams first, then the folds Details, Budget and Design request, then
-  the description. Without a connected Luma plan the Luma choice stays in view, not in a closed fold.
+  the description. On Luma Free the Luma link or No Luma stays in view, because a new event needs one of
+  them. On Luma Plus the choice is in Details, and without a Luma plan there is none.
+- An end earlier than the start means the next day, and the form says so. Only the current lead or someone with
+  `organization_settings` can change the lead; only the host or someone who handles design requests can say that no
+  design is needed. A control that is off for that reason says why.
+- An event has no budget figure of its own: Budget lists its purchase requests. An unsaved event says to save first.
 - A saved event opens in the pop-up. Edit and the Luma page are buttons; handoff kit, design, purchase, import and
   delete are in its menu.
 - A linked Luma address means that the address is saved, not that guests sync. The delete question says that the
@@ -274,6 +290,7 @@ text first. It never plays under reduced motion.
   circles: filled is shown, an empty ring hidden, and an overlay is a coloured ring.
 - An item is a tint of its calendar's hue with a dot and dark text. Overlays are outlined, tentative items dashed, and
   a deadline has a flag instead of the dot. Overlapping items cascade.
+- Empty time keeps the default cursor, though a click or drag there creates an item; only items show a pointer.
 - An item and the meeting form open in a card anchored beside the item (`.oc-pop`), a bottom sheet on phones; never
   a side drawer. An answer shows as chosen only once it is saved.
 - Phones open on the agenda until another view is picked. Their month is a grid of days with dots over the chosen
@@ -288,11 +305,13 @@ Files: `ui/views/finance/` (shared parts in `pieces.tsx`), `styles/finance.css`.
 - `MoneyTable` right-aligns figures and writes negatives in brackets and red. Totals are `tfoot` rows. When narrow, a
   row is its name and `lead` figure over the other figures, each with its column name; a column with `line` gets its
   own line. One- and two-column tables stay tables.
+- Only purchase approvers edit budgets. Approvers can't approve their own request, and the panel says so.
 - A request's number is in hidden text in the list, so search and screen readers find it.
 - The request panel shows status and amount, then the decision or next step, then details, files and timeline.
 - The new-request form keeps the total in its footer and the less common fields under "More details". After saving it
   opens the request.
-- Closing and then locking a period are final: a closed period cannot reopen. Both say so and ask first.
+- Closing and then locking a period are final: a closed period cannot reopen. Both say so and ask first, and neither is
+  offered before the period has ended.
 
 ## Design board
 
@@ -304,10 +323,12 @@ Files: `ui/views/design/`, `styles/design-requests.css`. Lanes, filters and addr
   container, and phones show one lane at a time under `.board-tabs`.
 - A card shows type, title, "High" when urgent, due date, event, designer and comment count. `.kanban-trouble` says
   in words what needs attention.
-- Moving works by drag, by the drag handle on touch, by the card's menu, and by keyboard: Space picks up and drops,
-  arrows choose a lane, Escape cancels, Enter opens. All follow `laneTarget` (`lib/design.ts`). While dragging,
-  allowed lanes are outlined and refused ones fade.
-- A move offers Undo in its toast. Delivering without the requester's approval asks first. A delivery shows a short
+- Designers and owners move cards. A requester can only send their own card in review back to In progress, or approve
+  it in its panel. Moving works by drag, by the drag handle on touch, by the card's menu, and by keyboard: Space picks
+  up and drops, arrows choose a lane, Escape cancels, Enter opens. All follow `laneTarget` (`lib/design.ts`). While
+  dragging, allowed lanes are outlined and refused ones fade and say why.
+- A move offers Undo in its toast when the same person may move the card back. Only an owner can deliver without the
+  requester's approval, and is asked first. A delivery shows a short
   burst of confetti, off under reduced motion.
 - The request panel has one next step at the top, then facts, brief, files and comments.
 
@@ -323,10 +344,11 @@ Files: `styles/people.css`, `styles/tidy-people.css`, `styles/profile.css`.
 - **External contacts.** Tabs are Everyone, Speakers, Mentors and Club support; someone who is several things is in
   each. The panel starts with Log outreach. "Last reached out" comes from the outreach log, not from profile edits.
 - **Members.** Search and filters run on the server. An edit lists each changed field, old and new, before it is
-  saved. If the sync failed, the last copy stays on screen with its date.
+  saved, and needs an audit note. If the sync failed, the last copy stays on screen with its date. While the member
+  database is not connected, the page says so and editing is off.
 - **Member profile** (`.profile`): one column with a back link, name and facts, a small figures row, a timeline by term
   and a folded About.
-- Dangerous changes to a person or an account ask in a dialog that names who is affected.
+- Dangerous changes to a person or an account ask first and name who is affected.
 
 ## Buildspace + Launchpad
 
@@ -353,20 +375,22 @@ Files: `ui/views/analytics/`, `styles/analytics.css`.
 
 ## Settings
 
-Files: `ui/settings/`, `ui/shell/SettingsHost.tsx`, `styles/settings.css`. The panels, who has them and what search finds
-are in `lib/settingsPanels.ts`.
+Files: `ui/settings/`, `ui/shell/SettingsHost.tsx`, `styles/settings.css`. The panels, who has them and what search
+finds are in `lib/settingsPanels.ts`.
 
 - Settings is a pop-up over the current page: groups and search on the left, one panel on the right, two screens on a
   phone. The gear, the profile name, Ctrl or Cmd+`,` and any `/settings#<panel>` link open it.
-- **Add a panel** in `settingsPanels.ts` and `ui/settings/panels.tsx`. Its `id` is its address, so never rename one. Give
-  it search words. A panel shows only to someone who can use something in it.
-- Search covers panel names and the settings in them. A result opens the panel and its closed section, and marks
-  the setting.
+- **Add a panel** in `settingsPanels.ts` and `ui/settings/panels.tsx`. Its `id` is its address, so never rename one.
+  Give it search words. A panel shows only to someone who can use something in it.
+- Search covers panel names and the settings in them. A result for a setting opens its panel and closed section
+  and marks it. A panel's name, or an action found in a menu, list or form ("Deactivate"), only opens the panel.
 - Switches, theme and spacing save at once. Text fields use `useSettingsForm`: one bar offers Discard and Save, and
   leaving the panel, Back included, stays there and points at the bar. A secret shown once holds the panel with
   `useSettingsStep`.
 - Escape closes an open menu, then clears the search, then on a phone goes back to the list, then closes. Back closes
   only the pop-up on top.
+- In Teams, `manage_teams` adds, renames and removes. Changing a team's permission needs `admin` and holding that
+  permission yourself.
 - Opened by its own address there is no page under it: closing goes to Home.
 - The audit log says each action in words (`ui/views/auditSentence.ts`). `scripts/audit-actions.test.mjs` fails on an
   action without a sentence.
@@ -376,19 +400,28 @@ are in `lib/settingsPanels.ts`.
 Organization setup (`/org-setup`) and officer onboarding (`/onboarding`) share `SetupShell.tsx` and
 `styles/ledger.css`: a top bar and one 760px column with the stepper, the step and its footer.
 
-- **Stepper.** Every step has a name and its state in words. A step already reached is a button. Phones name only the
-  current one.
+- **Stepper.** Every step has a name and its state in words. A step already reached is a button until setup is finished.
+  Phones name only the current one.
 - **`StepHead`** has "Step N of M", the heading, one short paragraph and a "Required:" line. Focus moves to the heading
   on every step change.
 - **`StepSection`** is a heading over a hairline, with an optional action. Review steps list values in `.review-list`,
-  with "Not provided" or "Not set" for an empty one, and an Edit action that returns to the review.
+  with "Not provided" or "Not set" for an empty one, and until setup is finished an Edit action that returns to the
+  review.
 - **`StepFoot`** has Back, "Save and finish later" and one main button, with a note that says where setup resumes. On
   phones the main button is first and full width.
-- **Teams and connections** are ledger tables. A saved secret is never shown or pre-filled. A connection managed on the
-  server says how to change it there.
+- **After Finish setup** in organization setup, only the read-only Review and Invite officers stay open, Save and finish
+  later is gone, and Review links to Settings for changes. The install checklist never blocks finishing.
+- **Progress is saved on the server.** Onboarding resumes at the saved step on any device, also after the invitation has
+  expired. Never keep a phone number or birthday in browser storage.
+- **An invitation that can't be used** has one screen for every reason (expired, replaced, another Discord account). It
+  shows nothing about the invited person and says to ask for a new link.
+- **Teams and connections** are ledger tables. A saved secret is never shown or pre-filled. Only an owner changes
+  connections. Saving tests the value first; Save anyway appears after a failed test. A connection managed on the server
+  says how to change it there.
 - A step fades in; nothing slides. Wording is formal and specific: no jokes or exclamation marks.
-- The welcome intro before onboarding (`ui/onboarding/`) is the one place with its own look and typeface. Any key or
-  press starts it on its way out, and it ends on the page's own ground.
+- The welcome intro before onboarding (`ui/onboarding/`) is the one place with its own look and typeface. A press,
+  a printable key, Enter or an arrow key starts it on its way out, Escape skips it, and other keys do nothing to it. It
+  ends on the page's own ground.
 
 ## Mock-ups
 
@@ -403,5 +436,5 @@ and a mock-up differ, the page is right. Some load the production styles, some t
   `CHROMIUM_PATH` names it.
 - `npm run test:scripts` fails on a dead link in a mock-up, on contact details that could be real, and on a tracked
   picture that nothing names. Use `example.com` addresses.
-- Tracked pictures: `shots/components-v03-{1440,390}-{light,dark}.png`, `shots/design-v04-{1440,390}-{light,dark}.png` and
-  `shots/v09/settings-after-desktop.png`. Other captures are git-ignored.
+- Tracked pictures: `shots/components-v03-{1440,390}-{light,dark}.png`, `shots/design-v04-{1440,390}-{light,dark}.png`
+  and `shots/v09/settings-after-desktop.png`. Other captures are git-ignored.

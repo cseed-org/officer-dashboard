@@ -5,6 +5,21 @@ def L(c):r,g,b=map(lin,h(c));return .2126*r+.7152*g+.0722*b
 def ratio(a,b):x,y=sorted([L(a),L(b)],reverse=True);return (x+.05)/(y+.05)
 def mix(a,b,p):A,B=h(a),h(b);return '#'+''.join(f'{round((x*p+y*(1-p))*255):02x}' for x,y in zip(A,B))
 pairs=[
+('Light text','#202320','#ffffff'),
+('Light muted on hover','#646963','#eeefec'),
+('Light positive','#326247','#ffffff'),
+('Light negative','#a33732','#ffffff'),
+('Light attention','#805b20','#ffffff'),
+('Light info','#485f73','#ffffff'),
+('Light control on white','#858b82','#ffffff'),
+('Dark text','#eeefeb','#181a18'),
+('Dark muted on hover','#a8aea5','#2b302a'),
+('Dark positive','#94c6a5','#1c1f1c'),
+('Dark negative','#f0a09a','#1c1f1c'),
+('Dark attention','#dbc38e','#1c1f1c'),
+('Dark info','#a8bfd2','#1c1f1c'),
+('Dark control on surface','#778271','#1c1f1c'),
+('Yellow on white (decorative only)','#f5d140','#ffffff'),
 ('Light brand ink on paper','#141414','#e4e3e1'),
 ('Light brand ink-soft on paper','#3d3d3d','#e4e3e1'),
 ('Light brand control on paper','#76756f','#e4e3e1'),
