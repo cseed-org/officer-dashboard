@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { answer, devLogin, devSignIn, markTourSeen, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { parseInvites, sendable } from '../src/ui/views/buildspace/launchpad';
 
-// V0.12 Launchpad cohorts, invites, mentor roster and the builder/mentor portals
+// Launchpad cohorts, invites, mentor roster and the builder/mentor portals
 // (docs/launchpad-cohorts.md). Local only, against a seeded dev server with DEV_AUTH=1:
 // `as=builder` / `as=mentor` sign in to the seeded demo portal accounts.
 const SHOTS = 'tmp/verify/launchpad-v12';

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { answer, devLogin, devSignIn, settle, watchErrors } from './helpers';
 import { draftRequest, removeRequest } from './request-helpers';
 
-// V0.9: Buildspace + Launchpad, Events, Design and Finance requests share one layout: a StatRow of
+// Buildspace + Launchpad, Events, Design and Finance requests share one layout: a StatRow of
 // summary tiles on top, the list underneath.
 const PAGES = [
   { path: '/buildspace-launchpad', label: 'Buildspace + Launchpad summary', tiles: ['Builders', 'Awaiting this week', 'Open requests', 'Unmentored'], list: '.tt, .bs-board, .bs-groups' },

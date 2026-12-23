@@ -4,7 +4,7 @@ import { devLogin, escapeSaved, openDialog, overflow, settle, watchErrors } from
 import { directory } from './person-fixture';
 
 /**
- * V0.10 PersonDrawer, the one side drawer every people page opens: from a row on Board
+ * PersonDrawer, the one side drawer every people page opens: from a row on Board
  * Members, Members and External Contacts; deep-linked with ?person=<id> (old ?id= links land
  * on it too); Esc and Back close it, Forward reopens it, focus returns to the row; edits work
  * from its Manage tab; and on phones it fills the screen.
@@ -380,7 +380,7 @@ test('External Contacts: open, stats, edit in a record pop-up, Back closes', asy
   }
 });
 
-test('Buildspace builder: every drawer tab is reachable, with a visible cue when the strip is clipped (R-6)', async ({ page }) => {
+test('Buildspace builder: every drawer tab is reachable, with a visible cue when the strip is clipped', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
   await page.goto('/buildspace-launchpad?person=bs-person-01');

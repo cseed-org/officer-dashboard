@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { devLogin, devSignIn, officer, openDialog, popupsAtSide, question, settle, watchErrors } from './helpers';
 
 /**
- * Notion-style side panels (D-50, D-51): every right-hand panel resizes from its left edge
+ * Notion-style side panels: every right-hand panel resizes from its left edge
  * (drag or arrow keys, 380px to 85% of the window, remembered per panel), and a panel with a
  * record opens as a full page at the record's own link: the header button, Ctrl/Cmd+Enter, or
  * a drag past 85%. Back returns to the list with the panel open; the link loads directly.

@@ -3,7 +3,7 @@ import { create, lane, remove, showLane, stage } from './design-helpers';
 import { answer, devSignIn, ownerLoginAvailable, settle } from './helpers';
 
 /**
- * V0.10 review (#70): every way into Done gets the Done moment (confetti + Undo), Undo returns
+ * Every way into Done gets the Done moment (confetti + Undo), Undo returns
  * the request to the stage it came from on the server, and a failed Undo shows the server's
  * truth instead of a stale lane.
  */

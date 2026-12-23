@@ -297,7 +297,7 @@ test('the budget is edited in the pop-up at its own address, with its total in v
   await expect(amount).toHaveValue(before);
   await expect(editor.getByRole('button', { name: 'Save budget' })).toBeDisabled();
 
-  // Saving asks first, as before; a change shows on the page behind it.
+  // Saving asks first; a change shows on the page behind it.
   const notes = editor.getByLabel('Notes, line 1', { exact: true });
   const kept = await notes.inputValue();
   for (const text of [`Tidy note ${Date.now()}`, kept]) {

@@ -3,10 +3,9 @@ import { create, lane, remove, stage } from './design-helpers';
 import { answer, devSignIn, ownerLoginAvailable, settle } from './helpers';
 
 /**
- * Regression (V0.10): dragging a design card straight across into another stage must move it
- * on the server. Lanes (columns) used to be only as tall as their cards, and with the V0.9 summary
- * tiles above the board, a card low in a busy column was dragged sideways into empty space
- * below (or, once scrolled, entirely below) the short target column, so the drop did nothing.
+ * Dragging a design card straight across into another stage must move it on the server. Lanes
+ * must be as tall as the tallest one: a card low in a busy column is dragged sideways to where a
+ * lane only as tall as its own cards has already ended, and the drop would do nothing.
  */
 test('dragging a design card straight across into another stage moves it on the server', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'a mouse drag; touch and keyboard moves are covered in design-actions.spec.ts');
