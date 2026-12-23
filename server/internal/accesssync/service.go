@@ -186,7 +186,7 @@ func (s *Service) safeRun(ctx context.Context) {
 			defer func() { _ = recover() }()
 			_ = s.pause(context.WithoutCancel(ctx), "internal_error", "The sync stopped on an internal error (see the server log) and paused itself.")
 		}()
-		s.alert(context.WithoutCancel(ctx), "access-sync-paused", "The Cloudflare access sync paused itself after an internal error. Check the server log; someone with Approve sign-in changes can resume it on the Officers page.")
+		s.alert(context.WithoutCancel(ctx), "access-sync-paused", "The Cloudflare access sync paused itself after an internal error. Check the server log; someone with Approve sign-in changes can resume it in "+Where+".")
 	}()
 	if err := s.RunPass(ctx); err != nil && ctx.Err() == nil {
 		s.Log.Warn("access sync pass failed; will retry", "error", err)
@@ -388,7 +388,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 		s.alert(ctx, "access-sync-drift", "The Cloudflare Access group changed outside the dashboard. Removals now wait for someone with Approve sign-in changes.")
 	}
 	if len(held) > 0 {
-		s.alert(ctx, "access-sync-held", "Cloudflare access changes are waiting for someone with Approve sign-in changes on the Officers page.")
+		s.alert(ctx, "access-sync-held", "Cloudflare access changes are waiting for someone with Approve sign-in changes in "+Where+".")
 	}
 
 	if len(add)+len(remove) == 0 {
@@ -656,7 +656,7 @@ func (s *Service) failed(ctx context.Context, op string, err error) error {
 	status := statusOf(err)
 	switch {
 	case status == http.StatusNotFound && (op == "read" || op == "write"):
-		s.alert(ctx, "access-group-missing", "The Cloudflare access sync is paused: its Access group no longer exists. Check the group ID, then resume it on the Officers page.")
+		s.alert(ctx, "access-group-missing", "The Cloudflare access sync is paused: its Access group no longer exists. Check the group ID, then resume it in "+Where+".")
 		return s.pause(ctx, "group_missing", err.Error())
 	case status == http.StatusBadRequest && op == "write":
 		s.alertFor(ctx, "access-sync-write-refused", "access-sync-paused", "The Cloudflare access sync is paused: Cloudflare refused a write. Someone with Approve sign-in changes can resume it after checking the group.")

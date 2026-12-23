@@ -94,7 +94,7 @@ type syncEnv struct {
 }
 
 // later moves the clock on (removals are counted over 24 hours, and one within ten minutes of
-// its add skips the session ending), then signs the test's people in again.
+// its add also raises the quick-removal alert), then signs the test's people in again.
 func (s *syncEnv) later(d time.Duration) { s.clock = s.clock.Add(d) }
 
 func newSyncEnv(t *testing.T) *syncEnv {

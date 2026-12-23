@@ -119,11 +119,10 @@ func TestOwnerEmailsAreNeverRemoved(t *testing.T) {
 	e.started(five)
 	rest := []string{"director@example.org", "priya@example.org", "ava@example.org", "riley@example.org"}
 
-	// The owner changes their sign-in email, as PATCH /api/admin/users/:id records it. The
-	// new address goes in; the old one stays, reported as kept, never as a removal.
+	// The owner changes their sign-in email, which a database trigger records in
+	// owner_access_emails. The new address goes in; the old one stays, reported as kept,
+	// never as a removal.
 	e.setEmail("user-leadership", "owner.new@example.org")
-	e.exec(`INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,before_json,after_json,created_at)
- VALUES('audit-owner-email','user-leadership','user.updated','user','user-leadership','{"accessEmail":"owner@example.org"}','{"accessEmail":"owner.new@example.org"}',?)`, e.clock.UnixMilli())
 	e.mustPass()
 	e.group(append([]string{"owner@example.org", "owner.new@example.org"}, rest...)...)
 	if len(e.fake.Revoked()) != 0 {
@@ -137,8 +136,6 @@ func TestOwnerEmailsAreNeverRemoved(t *testing.T) {
 	// The same change by someone who is not an owner removes the old address.
 	e.later(2 * time.Hour)
 	e.setEmail("user-priya", "priya.new@example.org")
-	e.exec(`INSERT INTO audit_log(id,actor_user_id,action,entity_type,entity_id,before_json,after_json,created_at)
- VALUES('audit-priya-email','user-director','user.updated','user','user-priya','{"accessEmail":"priya@example.org"}','{"accessEmail":"priya.new@example.org"}',?)`, e.clock.UnixMilli())
 	e.mustPass()
 	e.group("owner@example.org", "owner.new@example.org", "director@example.org", "priya.new@example.org", "ava@example.org", "riley@example.org")
 

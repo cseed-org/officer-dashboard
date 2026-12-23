@@ -349,8 +349,8 @@ func TestAccessEmailAddAccountOverExpiredInvite(t *testing.T) {
 	}
 }
 
-// The sync keeps an owner's former sign-in email (accesssync.InputFrom). It learns the
-// former address from the user.updated audit row this handler writes, so the two must agree.
+// The sync keeps an owner's former sign-in email (accesssync.InputFrom). It reads the former
+// address from owner_access_emails, which database triggers fill when an account changes.
 func TestAnOwnersFormerSignInEmailIsRecordedForTheSync(t *testing.T) {
 	e := newEnv(t)
 	owner := e.as("user-leadership")

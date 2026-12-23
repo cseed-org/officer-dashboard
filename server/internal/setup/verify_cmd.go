@@ -808,7 +808,7 @@ func (v *verifyRun) accessSettings(ctx context.Context) {
 			t.Do = []string{"create a token for the sync alone, with only " + syncTokenPermission + ", and replace this file's content with it (docs/deploy/cloudflare.md step 11)"}
 		default:
 			// Its owner and mode are in the Host files section, with every other secret's.
-			t.Status, t.Found = verify.OK, "present, and not the analytics token; its expiry shows on the Officers page"
+			t.Status, t.Found = verify.OK, "present, and not the analytics token; its expiry shows in Settings → Sign-in list"
 		}
 	}
 	v.add(t)
@@ -837,11 +837,11 @@ func (v *verifyRun) stateString(key string) (string, error) {
 // accessSync reports the optional access sync, from the dashboard's own saved state
 // (`dashboard access-sync status`, run by scripts/setup in the dashboard container: the
 // database only, no call to Cloudflare). Its token's expiry is known to the running
-// dashboard only, and shows on the Officers page.
+// dashboard only, and shows in Settings → Sign-in list.
 func (v *verifyRun) accessSync() {
 	sec := verify.SectionSync
 	configured := hostfiles.RealValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID") != "" || hostfiles.RealValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE") != ""
-	where := "someone with Approve sign-in changes acts on it on the Officers page, Cloudflare access card"
+	where := "someone with Approve sign-in changes acts on it in Settings → Sign-in list"
 	var sum struct{ State, Detail string }
 	switch {
 	case v.stack != nil && v.stack.AccessSync != "" && json.Unmarshal([]byte(strings.TrimSpace(v.stack.AccessSync)), &sum) == nil && sum.State != "":
@@ -854,7 +854,7 @@ func (v *verifyRun) accessSync() {
 			why = v.stack.AccessSyncError
 		}
 		v.add(verify.Check{Section: sec, Name: "state", Status: verify.Unchecked, Found: "configured in dashboard.env, but its state could not be read: " + why,
-			Expected: "the dashboard's own status of the sync", Do: []string{"start the stack, then run `scripts/setup verify` again", "or look at " + strings.TrimPrefix(where, "someone with Approve sign-in changes acts on it on ")}})
+			Expected: "the dashboard's own status of the sync", Do: []string{"start the stack, then run `scripts/setup verify` again", "or look at " + strings.TrimPrefix(where, "someone with Approve sign-in changes acts on it in ")}})
 		return
 	}
 	c := verify.Check{Section: sec, Name: "state", Found: sum.Detail, Expected: "off, or running with nothing held, paused or failing"}
@@ -862,7 +862,7 @@ func (v *verifyRun) accessSync() {
 	case "off":
 		c.Status, c.Found = verify.OK, "off: "+sum.Detail
 	case "running":
-		c.Status, c.Found = verify.OK, sum.Detail+" Its token's expiry shows on the Officers page."
+		c.Status, c.Found = verify.OK, sum.Detail+" Its token's expiry shows in Settings → Sign-in list."
 	case "misconfigured":
 		c.Status, c.Do = verify.Problem, []string{"run `scripts/setup apply --access-sync-token-file <file>`, which writes the CLOUDFLARE_ACCESS_SYNC_* settings together (docs/deploy/cloudflare.md step 11); the dashboard does not start with a partial set"}
 	default:
