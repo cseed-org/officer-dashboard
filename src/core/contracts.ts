@@ -846,7 +846,7 @@ export const PurchaseRequestListItem = z.object({
 });
 export type PurchaseRequestListItem = z.infer<typeof PurchaseRequestListItem>;
 
-/** GET /api/requests — every officer can read every request (scope=all); `mine` is the default tab. */
+/** GET /api/requests — every officer can read every submitted request (scope=all); a draft, only its requester and people with Approve purchases. `mine` is the default tab. */
 export const PurchaseRequestsListQuery = PageQuery.extend({
   scope: z.enum(['mine', 'all']).default('mine'),
   status: z
@@ -921,13 +921,13 @@ export const PurchaseRequestDetail = PurchaseRequestListItem.extend({
   canEdit: z.boolean(),
   /**
    * Most this viewer may record as the actual total when settling (approved estimate plus
-   * the agent tolerance). null when they cannot settle, or are leadership (uncapped).
+   * the agent tolerance). null when they cannot settle, or are an owner (uncapped).
    */
   maxSettlementCents: z.number().int().nullable(),
   /**
-   * Set while the purchasing agent's settlement is held for director review (it
-   * reported more than the approved estimate plus tolerance). A director clears it
-   * by settling the request with POST /transition.
+   * Set while the purchasing agent's settlement is held for review (it reported more
+   * than the approved estimate plus tolerance). Someone with Approve purchases clears it
+   * by moving the request with POST /transition; settling above that limit needs an owner.
    */
   settlementHold: z
     .object({ attemptedCents: NonNegCents, approvedCents: NonNegCents, reason: z.string(), heldAt: IsoDateTime })
@@ -939,7 +939,7 @@ export type PurchaseRequestDetail = z.infer<typeof PurchaseRequestDetail>;
 export const PurchaseRequestResponse = z.object({ request: PurchaseRequestDetail });
 export type PurchaseRequestResponse = z.infer<typeof PurchaseRequestResponse>;
 
-/** POST /api/requests/:id/approve | /deny (director). A comment is required to deny. */
+/** POST /api/requests/:id/approve | /deny (Approve purchases). A comment is required to deny. */
 export const PurchaseDecisionRequest = z.object({
   comment: z.string().trim().max(2000).optional(),
 });
@@ -967,7 +967,7 @@ export const PurchaseSettlement = z.object({
 export type PurchaseSettlement = z.infer<typeof PurchaseSettlement>;
 
 /**
- * POST /api/requests/:id/transition — later lifecycle moves (director). The body is
+ * POST /api/requests/:id/transition — later lifecycle moves (Approve purchases). The body is
  * discriminated on `to`: the two posting moves (`fulfilled`, `reimbursed`) require a
  * PurchaseSettlement; the others take an optional comment.
  */
@@ -1175,7 +1175,7 @@ export type BudgetLine = z.infer<typeof BudgetLine>;
 export const BudgetsResponse = z.object({ fiscalYear: FiscalYear, version: z.string(), lines: z.array(BudgetLine) });
 export type BudgetsResponse = z.infer<typeof BudgetsResponse>;
 
-/** PUT /api/finance/budgets (director) — replaces the whole fiscal year's budget: start from GET without `fundId`. */
+/** PUT /api/finance/budgets (Approve purchases) — replaces the whole fiscal year's budget: start from GET without `fundId`. */
 export const BudgetsUpsertRequest = z.object({
   fiscalYear: FiscalYear,
   version: Id.describe('The `version` of the budget these lines were edited from: read the budget first (GET budgets) and send its version. 400 without it, 409 when the budget has changed since; then nothing is saved.'),
@@ -1192,7 +1192,7 @@ export const BudgetsUpsertRequest = z.object({
 });
 export type BudgetsUpsertRequest = z.infer<typeof BudgetsUpsertRequest>;
 
-/** GET /api/finance/periods (director) */
+/** GET /api/finance/periods (Approve purchases) */
 export const FiscalPeriodsResponse = z.object({
   periods: z.array(
     z.object({
@@ -1208,18 +1208,18 @@ export const FiscalPeriodsResponse = z.object({
 export type FiscalPeriodsResponse = z.infer<typeof FiscalPeriodsResponse>;
 export type FinancePeriod = FiscalPeriodsResponse['periods'][number];
 
-/** POST /api/finance/periods (director) — creates the 12 monthly periods of a fiscal year that has none. */
+/** POST /api/finance/periods (Approve purchases) — creates the 12 monthly periods of a fiscal year that has none. */
 export const FiscalYearPeriodsCreateRequest = z.object({ fiscalYear: FiscalYear });
 export type FiscalYearPeriodsCreateRequest = z.infer<typeof FiscalYearPeriodsCreateRequest>;
 
 /**
- * POST /api/finance/periods/:id/close (director) — open → closed or locked, closed → locked.
+ * POST /api/finance/periods/:id/close (Approve purchases) — open → closed or locked, closed → locked.
  * Closed and locked periods reject new entries; neither can reopen.
  */
 export const FiscalPeriodCloseRequest = z.object({ to: z.enum(['closed', 'locked']) });
 export type FiscalPeriodCloseRequest = z.infer<typeof FiscalPeriodCloseRequest>;
 
-/** GET /api/finance/accounts (director) — chart of accounts with 990 mapping. */
+/** GET /api/finance/accounts (Approve purchases) — chart of accounts with 990 mapping. */
 export const ChartOfAccountsResponse = z.object({
   accounts: z.array(
     AccountOption.extend({
