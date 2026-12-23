@@ -1,7 +1,7 @@
 /**
  * API contract between the UI and the backend. Every request body, query string and
  * response the UI calls is a zod schema here, with its TS type inferred next to it.
- * Endpoints, methods and roles are listed in docs/api.md and in ENDPOINTS below.
+ * Endpoints, methods and permissions are listed in docs/api.md and in ENDPOINTS below.
  *
  * Conventions
  * - JSON over HTTPS; multipart/form-data only for file uploads (CSV import, attachments).
@@ -103,9 +103,13 @@ export const ApiError = z.object({
       'storage_quota',
       'not_configured',
       'too_large',
-      /** 403 while an invited officer hasn't finished setup; only /api/me* is open. */
+      /**
+       * 403 while an invited or added officer hasn't finished setup. Open to them: /api/me*,
+       * /api/health, GET and HEAD of the club settings and welcome pictures, and
+       * /api/portal*, which checks the portal session, never the officer's.
+       */
       'onboarding_required',
-      /** 409 on adding people (invites, add officer) until leadership finishes organization setup. */
+      /** 409 on adding people (invites, add officer) until organization setup is finished. */
       'org_setup_required',
       /** 409 on POST /api/org-setup/complete; details.missing lists 'orgName', 'teams' and/or 'schoolEmail'. */
       'org_setup_incomplete',
@@ -227,7 +231,7 @@ export const OnboardingState = z.object({
   startTerm: z.string(),
 });
 export type OnboardingState = z.infer<typeof OnboardingState>;
-/** `orgSetupRequired`: the install has not finished organization setup; leadership is sent to /org-setup. */
+/** `orgSetupRequired`: the install has not finished organization setup; an owner is sent to /org-setup. */
 export const MeResponse = z.object({ user: CurrentUser, onboarding: OnboardingState.nullable(), orgSetupRequired: z.boolean(), permissions: z.array(Permission) });
 export type MeResponse = z.infer<typeof MeResponse>;
 
@@ -260,7 +264,7 @@ export const SearchQuery = z.object({
 });
 export type SearchQuery = z.infer<typeof SearchQuery>;
 
-/** `href` is an app path: /events?id=<id>, /finance?id=<id>, /admin or /finance?tab=reports&report=trial-balance. */
+/** `href` is an app path: /events?id=<id>, /finance?id=<id>, /officers?person=<id>, /contacts?person=<id> or /finance?tab=reports&report=trial-balance. */
 export const SearchResult = z.object({
   kind: SearchKind,
   id: Id,
@@ -498,7 +502,7 @@ export const EventUpsertRequest = z.object({
   capacity: z.number().int().min(1).max(100000).nullable().optional(),
   hostSubteamId: Id.nullable().optional(),
   lumaUrl: LumaEventUrl.nullable().optional(),
-  /** Defaults to unknown on create. Setting not_needed is director+ or the event's host (403 otherwise). */
+  /** Defaults to unknown on create. Setting not_needed needs Handles design requests or being the event's host (403 otherwise). */
   designNeed: DesignNeed.optional(),
   /** This event has no Luma page, whatever the plan. On Free a new event needs lumaUrl otherwise. */
   noLuma: z.boolean().optional(),
@@ -1259,7 +1263,7 @@ const SignInEmailFields = {
   usePersonalEmail: z.boolean().optional(),
 };
 
-/** A person's Cloudflare access as directors see it (Officers page chip). */
+/** A person's Cloudflare access as someone with Edit officers sees it (Officers page chip). */
 export const AccessStateName = z.enum(['sync_off', 'no_email', 'paused', 'not_started', 'has_access', 'adding', 'removing', 'waiting', 'held', 'removed_by_hand', 'by_hand', 'unmanaged_in_group', 'not_checked', 'none']);
 export type AccessStateName = z.infer<typeof AccessStateName>;
 export const AccessState = z.object({ email: z.string().nullable(), state: AccessStateName, detail: z.string().optional() });
@@ -1407,8 +1411,10 @@ export const AdminUserCreateRequest = z.object({
 export type AdminUserCreateRequest = z.infer<typeof AdminUserCreateRequest>;
 
 /**
- * PATCH /api/admin/users/:id — change role / deactivate. Deactivating ends the user's
- * sessions. 409 when it would leave no active director.
+ * PATCH /api/admin/users/:id — change a person's name, title and emails (Edit officers), or
+ * turn the account off or on (Deactivate accounts). An owner's account needs an owner.
+ * Deactivating ends the person's sessions, disconnects their agents and revokes their service
+ * tokens; it removes an owner's ownership, and the last owner's is refused (409).
  */
 export const AdminUserUpdateRequest = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -1416,8 +1422,7 @@ export const AdminUserUpdateRequest = z.object({
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
   /**
-   * Directors for officers, leadership for directors and leadership, owners for owners.
-   * Reactivating someone who has no school email needs one in the same request (400).
+   * Edit officers, and an owner for an owner. Reactivating someone who has no school email needs one in the same request (400).
    * Nobody but an owner changes their own sign-in address (403); with Cloudflare Access
    * verification on, an owner's own new address must be the one the request was verified
    * for (403). Naming an unconfirmed school email unchanged confirms it as the sign-in email.
@@ -1545,9 +1550,8 @@ export type AgentJobCompleteRequest = z.infer<typeof AgentJobCompleteRequest>;
 export const HealthResponse = z.object({ ok: z.literal(true), db: z.boolean(), version: z.string().optional() });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 
-// ───────────────────────────── Endpoint index ─────────────────────────────
+// ───────────────────────────── Preferences, club settings and organization setup ─────────────────────────────
 
-// V0.3: server-backed Home layout and private calendar addresses.
 /** V0.4 block sizes are W×H in Home grid blocks. S/M/L are V0.3 sizes: still accepted and returned for
  *  layouts saved before V0.4; the web client migrates them on load (web/src/ui/widgets/grid/layout.ts). */
 export const WidgetBlockSize = z.enum(['1x1', '2x1', '1x2', '2x2', '4x1', '4x2']);
@@ -1627,12 +1631,6 @@ export const TeamUsage = z.object({ profiles: z.number().int(), invites: z.numbe
 export type TeamUsage = z.infer<typeof TeamUsage>;
 export const OrgSetupCompleteResponse = z.object({ orgSetupRequired: z.literal(false) });
 export type OrgSetupCompleteResponse = z.infer<typeof OrgSetupCompleteResponse>;
-/**
- * GET and PUT /api/org-setup/sign-in-email — leadership's own school email, which is their
- * sign-in email unless an admin switched them to their personal one (`usesPersonal`).
- * `verified`: the server checks Cloudflare Access sign-ins, so `email` is the address the
- * caller signed in with and PUT refuses to replace it (409); otherwise the caller types it.
- */
 /** The steps of organization setup, in order. `invite` follows Finish; `done` means the wizard was left. */
 export const OrgSetupStep = z.enum(['organization', 'teams', 'connections', 'review', 'invite', 'done']);
 export type OrgSetupStep = z.infer<typeof OrgSetupStep>;
@@ -1642,6 +1640,13 @@ export type OrgSetupProgress = z.infer<typeof OrgSetupProgress>;
 /** The stored step only moves forward. `invite` is reached by finishing setup; `done` only after it. */
 export const OrgSetupProgressPut = z.object({ step: OrgSetupStep });
 export type OrgSetupProgressPut = z.infer<typeof OrgSetupProgressPut>;
+/**
+ * GET and PUT /api/org-setup/sign-in-email — the caller's own school email, which is their
+ * sign-in email unless they were switched to their personal one (`usesPersonal`). GET needs
+ * Manage connections, PUT an owner.
+ * `verified`: the server checks Cloudflare Access sign-ins, so `email` is the address the
+ * caller signed in with and PUT refuses to replace it (409); otherwise the caller types it.
+ */
 export const SignInEmailResponse = z.object({ email: z.string().nullable(), verified: z.boolean(), usesPersonal: z.boolean() });
 export type SignInEmailResponse = z.infer<typeof SignInEmailResponse>;
 export const SignInEmailPutRequest = z.object({ schoolEmail: AccessEmail });
@@ -2168,10 +2173,6 @@ export const ContactResponse = z.object({ contact: Contact });
 export const ContactsQuery = z.object({ hasSpokenForUs: z.enum(['true', 'false']).optional(), clubSupport: z.enum(['true', 'false']).optional(), q: z.string().trim().max(100).optional(), type: ContactType.optional(), topic: z.string().trim().max(100).optional() });
 export const OutreachCreateRequest = z.object({ date: IsoDateTime, channel: OutreachChannel, outcome: OutreachOutcome, note: z.string().max(10000).optional() });
 
-/**
- * Machine-readable index of every endpoint; docs/api.md and the feature guides are the
- * human version. scripts/docs.test.mjs checks that every path is documented.
- */
 export const BuildspaceProjectBody = z.object({
  name: z.string().trim().min(1).max(200), description: z.string().max(10000),
  track: z.enum(BUILDSPACE_TRACKS), stage: z.enum(BUILDSPACE_STAGES),
@@ -2463,6 +2464,12 @@ export type DriveStatusQuery = z.infer<typeof DriveStatusQuery>;
 export const DriveRootRequest = z.object({ folderId: z.string().trim().min(1).max(2048) });
 export type DriveRootRequest = z.infer<typeof DriveRootRequest>;
 
+// ───────────────────────────── Endpoint index ─────────────────────────────
+
+/**
+ * Machine-readable index of every endpoint; docs/api.md and the feature guides are the
+ * human version. scripts/docs.test.mjs checks that every path is documented.
+ */
 export const ENDPOINTS = {
   orgRSVP: {method:'POST', path:'/api/orgcal/events/:id/rsvp', auth:'officer', body:OrgRSVPRequest, response:OkResponse},
   officerCalendars: {method:'GET', path:'/api/settings/officer-calendars', auth:'manage_connections', response:OfficerCalendarsResponse},
