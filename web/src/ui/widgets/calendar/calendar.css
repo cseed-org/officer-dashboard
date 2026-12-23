@@ -1,4 +1,4 @@
-/* Home calendar: week (2×1, 2×2) and month (4×2). No menus or source chips (notes § Calendar). */
+/* Home calendar: week (2×1, 2×2) and month (4×2). No menus or source chips (web/design/spec.md § Home). */
 .hcal {flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; overflow: hidden;}
 .hcal-day {min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 3px; padding: 4px; border-radius: 8px; background: var(--sunken); overflow: hidden;}
 .hcal-day.is-weekend, .calm-day.is-weekend {background: color-mix(in srgb, var(--sunken) 50%, var(--surface));}

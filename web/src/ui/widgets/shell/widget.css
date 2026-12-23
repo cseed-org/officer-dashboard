@@ -1,4 +1,4 @@
-/* CSEED dashboard · V0.7 widget card. Design: web/design/mockups/home-v07.html + home-v07-notes.md.
+/* CSEED dashboard · V0.7 widget card. Design: web/design/spec.md § Home, mockups/home-v07.html.
    The grid (tracks, breakpoints, edit tools) stays in styles/home-grid.css; this file is the card
    surface and the shared widget content (rows, stat figures, charts, empty states). */
 

@@ -351,7 +351,7 @@ test('the pop-up moves in, and appears without moving under reduced motion', asy
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await openNew(page);
   const moving = await motion();
-  // Phones have a full sheet, which does not move (tidy-spec § 7).
+  // Phones have a full sheet, which does not move (web/design/spec.md § Tidy).
   if (isPhone(page)) expect(moving.name).toBe('none');
   else {
     expect(moving.name).toBe('popup-in');

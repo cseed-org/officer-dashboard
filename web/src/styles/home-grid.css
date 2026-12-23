@@ -1,4 +1,4 @@
-/* CSEED dashboard · V0.4 Home block grid. Contract: web/design/spec.md § "V0.4 Home block grid".
+/* CSEED dashboard · V0.4 Home block grid. Contract: web/design/spec.md § Home.
    Home is a grid of square-ish base blocks. Each widget spans W×H blocks (1x1, 2x1, 1x2, 2x2, 4x1, 4x2).
    Solid, subtle edges only: no dashed borders anywhere on Home, in or out of edit mode. */
 

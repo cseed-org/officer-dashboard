@@ -20,7 +20,7 @@ function firstVisit(): boolean {
 }
 
 /**
- * The Home load motion (notes § Load motion): while true, the grid wrapper carries `.is-entering`
+ * The Home load motion (web/design/spec.md § Home): while true, the grid wrapper carries `.is-entering`
  * and the CSS in shell/widget.css staggers tiles, draws sparklines, grows bars and sweeps the
  * donut; CountUp counts. The class comes off after the entrance so later content never replays it.
  */

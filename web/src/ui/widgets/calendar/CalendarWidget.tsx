@@ -64,7 +64,7 @@ export function bucketCalendarItems(items: HomeItem[], start: string, end: strin
 }
 
 /**
- * Home calendar (notes § Calendar): fixed views. 2×1 and 2×2 show this week, 4×2 this month. The
+ * Home calendar (web/design/spec.md § Home): fixed views. 2×1 and 2×2 show this week, 4×2 this month. The
  * month range is fetched once; the week view filters it, so a resize never refetches or blanks it.
  */
 export default function CalendarWidget(props: WidgetProps) {

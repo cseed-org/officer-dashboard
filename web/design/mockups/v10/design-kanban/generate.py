@@ -466,7 +466,7 @@ index = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta nam
 @media (max-width:900px){{.vp{{height:420px}} .vp iframe{{transform:scale(.24)}}}}
 </style></head><body><div class="wrap"><h1>Design page · Kanban mockups (V0.10)</h1>
 <p>Three directions for the Design request board. All three use the real CSEED tokens and the Home tile look. Each one shows the 4 columns (To do / Doing / Review / Done), a rich card, the detail panel, the Figma/Canva and Folder buttons, desktop at 1440 and phone at 390. Open an option on its own for full size and a light/dark toggle.
-Step 0 (the drag fix) is already committed separately. Research notes: research.md.</p>
+Step 0 (the drag fix) is already committed separately.</p>
 ''' + ''.join(f'''<section class="opt"><h2>{t} <a href="{f}" target="_blank">Open full size ↗</a></h2><div class="vp"><iframe src="{f}" loading="lazy" title="{t}"></iframe></div></section>'''
               for f, t in [('A-studio-board.html', 'A · Studio board'), ('B-event-swimlanes.html', 'B · Event swimlanes'), ('C-pipeline-focus.html', 'C · Pipeline + focus')]) + '</div></body></html>'
 with open(os.path.join(OUT, 'index.html'), 'w', encoding='utf-8', newline='\n') as fh:

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { devLogin, devSession, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { defaultWidgetLayout, widgetCatalog, widgetDef } from '../src/ui/widgets/registry';
 
-/** V0.7 widget cards (web/design/mockups/home-v07-notes.md): icon chips, whole-card links, rows, calendar. */
+/** V0.7 widget cards (web/design/spec.md § Home): icon chips, whole-card links, rows, calendar. */
 test.beforeEach(async ({ page }) => {
   await devSession(page, 'coordinator');
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, widgetLayout: defaultWidgetLayout } });
