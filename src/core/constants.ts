@@ -43,12 +43,12 @@ export const ATTACHMENT_KINDS = ['receipt', 'invoice', 'quote', 'other'] as cons
 
 export const STORAGE_BACKENDS = ['drive', 'local'] as const;
 
-/** `held`: the agent reported an over-tolerance settlement; terminal for the agent, a director settles the request. */
+/** `held`: the agent reported an over-tolerance settlement; terminal for the agent, someone with Approve purchases settles the request. */
 export const FULFILLMENT_JOB_STATUSES = ['queued', 'claimed', 'held', 'done', 'failed', 'cancelled'] as const;
 
 export const FISCAL_PERIOD_STATUSES = ['open', 'closed', 'locked'] as const;
 
-/** Scopes a director can grant to a service token (agents / scrapers). */
+/** Scopes that Audit log and tokens can grant to a service token (agents / scrapers). */
 export const SERVICE_TOKEN_SCOPES = ['ingest:luma', 'ingest:buildspace', 'agent:jobs', 'calendar:read', 'calendar:write'] as const;
 export type ServiceTokenScope = (typeof SERVICE_TOKEN_SCOPES)[number];
 
@@ -65,7 +65,7 @@ export const FINANCE_REPORTS = [
 ] as const;
 export type FinanceReport = (typeof FINANCE_REPORTS)[number];
 
-/** Reports an officer may read; directors may read all of FINANCE_REPORTS. */
+/** Reports every officer may read; Approve purchases reads all of FINANCE_REPORTS. */
 export const OFFICER_FINANCE_REPORTS = ['budget-vs-actual', 'fund-balances'] as const satisfies readonly FinanceReport[];
 
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;

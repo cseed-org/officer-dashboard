@@ -251,7 +251,7 @@ func TestCaptureIgnoresUnverifiedServiceAndAgentIdentities(t *testing.T) {
 }
 
 // An address that already belongs to someone else, or to an open invite, is never taken:
-// nothing is stored, the audit log says so once, and leadership sees it on the Officers page.
+// nothing is stored, the audit log says so once, and people with Edit officers see it on the Officers page.
 func TestCaptureConflictIsReportedToLeadershipNotOverwritten(t *testing.T) {
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })

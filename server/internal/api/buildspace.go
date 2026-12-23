@@ -121,7 +121,7 @@ func (c *Ctx) buildspaceSchedule(q *store.Queries) (store.BuildspaceSchedule, er
 
 var hhmm = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
-// buildspaceSchedulePut changes the weekly check-in due day. Leadership only, audited.
+// buildspaceSchedulePut changes the weekly check-in due day. Needs Organization settings, audited.
 func (c *Ctx) buildspaceSchedulePut() error {
 	if _, err := c.can(auth.OrganizationSettings); err != nil {
 		return err

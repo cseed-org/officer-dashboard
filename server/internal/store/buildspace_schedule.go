@@ -187,7 +187,7 @@ func (q *Queries) BuildspaceScheduleInput(ctx context.Context, now time.Time) ([
 	return out, BuildspaceClock{Loc: loc, Now: now, Today: now.In(loc).Format(isoDate)}, nil
 }
 
-// BuildspaceSchedule is the setting as leadership sees it: the rule for the current
+// BuildspaceSchedule is the whole setting: the rule for the current
 // week, a pending change (if any) and the current week.
 type BuildspaceSchedule struct {
 	Timezone         string              `json:"timezone"`

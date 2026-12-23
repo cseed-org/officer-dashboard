@@ -520,7 +520,8 @@ func (c *Ctx) accessSyncSetPaused(paused bool) error {
 }
 
 // accessSyncRestore is "Restore access": an email someone removed in Cloudflare by hand may
-// go back in, because a director who may set that person's access email asks.
+// go back in, because someone with Approve sign-in changes, who may
+// set that person's access email, asks.
 func (c *Ctx) accessSyncRestore() error {
 	if _, err := c.can(auth.ApproveSignInChanges); err != nil {
 		return err
@@ -572,7 +573,8 @@ func (c *Ctx) accessSyncRestore() error {
 	return nil
 }
 
-// AccessStateDTO is a person's Cloudflare access as directors see it.
+// AccessStateDTO is a person's Cloudflare access as people with Edit officers, or with Invite
+// and add officers on an invite, see it.
 type AccessStateDTO struct {
 	Email  *string `json:"email"`
 	State  string  `json:"state"`

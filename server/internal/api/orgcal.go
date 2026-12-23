@@ -50,7 +50,7 @@ func (c *Ctx) orgCalendars() error {
 	if err != nil {
 		return err
 	}
-	// Booleans only: the account email and error text stay on the leadership status endpoint.
+	// Booleans only: the account email and error text stay on the status endpoint, which needs Manage connections.
 	email, reconnect, lastErr, err := c.orgGoogleState()
 	if err != nil {
 		return err

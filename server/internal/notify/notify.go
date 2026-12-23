@@ -1,5 +1,5 @@
-// Package notify tells directors and requesters what happened to a purchase request.
-// Delivery is best effort: failures are logged and never fail the API call.
+// Package notify sends Discord messages: what happened to a purchase request, operations
+// alerts and direct messages. Purchase message delivery is best effort: failures are logged and never fail the API call.
 package notify
 
 import (
