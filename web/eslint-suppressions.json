@@ -64,26 +64,6 @@
       "count": 1
     }
   },
-  "src/ui/pages/ExternalContactsPage.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 3
-    }
-  },
-  "src/ui/pages/MembersPage.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 6
-    }
-  },
-  "src/ui/pages/OnboardingPage.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/ui/pages/OrgSetupPage.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
   "src/ui/portal/Join.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -169,16 +149,6 @@
       "count": 1
     }
   },
-  "src/ui/views/MemberAdmin.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 2
-    }
-  },
-  "src/ui/views/MemberProfile.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 2
-    }
-  },
   "src/ui/views/ProfileForm.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 2
@@ -234,9 +204,39 @@
       "count": 5
     }
   },
+  "src/ui/views/contacts/ContactEditor.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/ui/views/contacts/ContactsView.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    }
+  },
   "src/ui/views/events/EventEditor.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
+    }
+  },
+  "src/ui/views/members/MemberAdmin.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    }
+  },
+  "src/ui/views/members/MemberDirectory.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 4
+    }
+  },
+  "src/ui/views/members/MemberDrawer.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    }
+  },
+  "src/ui/views/members/MemberProfile.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 2
     }
   },
   "src/ui/views/officers/InviteDialog.tsx": {
@@ -255,6 +255,16 @@
     }
   },
   "src/ui/views/officers/useOfficerEdit.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/ui/views/onboarding/OnboardingFlow.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/ui/views/orgsetup/OrgSetupView.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
     }

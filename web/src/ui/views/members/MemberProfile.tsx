@@ -5,25 +5,25 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiCallError, type ResponseOf } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
-import type { CurrentUser, PersonEmail, PersonEvent, PersonMerge, PersonProfile } from '../../lib/contracts';
-import { fmtDate, fmtShort, pct, plural } from '../../lib/format';
-import { navigate } from '../../lib/nav';
-import { href } from '../../lib/routes';
-import { can } from '../../lib/session';
-import { DrawerBody, DrawerFoot } from '../components/Drawer';
-import { Fold, Folds } from '../components/Fold';
-import { Icon } from '../components/Icon';
-import { Avatar, RowMenu, type MenuItem } from '../components/people';
-import { PeopleChip } from '../components/PeopleTable';
-import { PersonFacts, useCopied } from '../components/PersonDrawer';
-import { errorMessage, ErrorState, Loading } from '../components/states';
-import { StatRow } from '../components/StatRow';
+import { api, ApiCallError, type ResponseOf } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
+import type { CurrentUser, PersonEmail, PersonEvent, PersonMerge, PersonProfile } from '../../../lib/contracts';
+import { fmtDate, fmtShort, pct, plural } from '../../../lib/format';
+import { navigate } from '../../../lib/nav';
+import { href } from '../../../lib/routes';
+import { can } from '../../../lib/session';
+import { DrawerBody, DrawerFoot } from '../../components/Drawer';
+import { Fold, Folds } from '../../components/Fold';
+import { Icon } from '../../components/Icon';
+import { Avatar, RowMenu, type MenuItem } from '../../components/people';
+import { PeopleChip } from '../../components/PeopleTable';
+import { PersonFacts, useCopied } from '../../components/PersonDrawer';
+import { errorMessage, ErrorState, Loading } from '../../components/states';
+import { StatRow } from '../../components/StatRow';
 import { ConfirmDialog, removalLine, useMemberAdmin } from './MemberAdmin';
 import { OfficerSummaryDrawer } from './OfficerSummary';
 import { PersonChips } from './PersonChips';
-import '../../styles/profile.css';
+import '../../../styles/profile.css';
 
 export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string; onEdit: (id: string) => void }) {
   const state = useApi('personProfile', { params: { id } }, null);

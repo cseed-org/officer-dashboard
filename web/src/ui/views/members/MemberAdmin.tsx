@@ -5,15 +5,15 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiCallError, fieldErrors, type ResponseOf } from '../../lib/api/client';
-import type { AttendanceKept, CurrentUser, ErasedVisit, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../lib/contracts';
-import { fmtDate, fmtDateTime } from '../../lib/format';
-import { can } from '../../lib/session';
-import { DrawerBody, DrawerFoot, useHeldOpen } from '../components/Drawer';
-import { Fold, Folds } from '../components/Fold';
-import { describe, Field } from '../components/kit';
-import { RowMenu, type MenuItem } from '../components/people';
-import { PersonFacts, PersonSection } from '../components/PersonDrawer';
+import { api, ApiCallError, fieldErrors, type ResponseOf } from '../../../lib/api/client';
+import type { AttendanceKept, CurrentUser, ErasedVisit, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../../lib/contracts';
+import { fmtDate, fmtDateTime } from '../../../lib/format';
+import { can } from '../../../lib/session';
+import { DrawerBody, DrawerFoot, useHeldOpen } from '../../components/Drawer';
+import { Fold, Folds } from '../../components/Fold';
+import { describe, Field } from '../../components/kit';
+import { RowMenu, type MenuItem } from '../../components/people';
+import { PersonFacts, PersonSection } from '../../components/PersonDrawer';
 
 export interface AdminTarget {
   member: Member;

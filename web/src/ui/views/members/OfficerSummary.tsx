@@ -1,8 +1,8 @@
-import type { ResponseOf } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
-import { PeopleChip } from '../components/PeopleTable';
-import { ActivityList, PersonDrawer, PersonFacts, PersonSection } from '../components/PersonDrawer';
-import { ErrorState, Loading } from '../components/states';
+import type { ResponseOf } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
+import { PeopleChip } from '../../components/PeopleTable';
+import { ActivityList, PersonDrawer, PersonFacts, PersonSection } from '../../components/PersonDrawer';
+import { ErrorState, Loading } from '../../components/states';
 
 /** An officer without a membership record, opened from Members: read-only; edits stay on Officers. */
 export function OfficerSummaryDrawer({ officer: o, onClose }: { officer: ResponseOf<"membersList">["officers"][number]; onClose: () => void }) {

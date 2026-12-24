@@ -301,7 +301,7 @@ place). Officer stats and activity come from `GET /api/officers/:id/activity`. A
 record opens on Members as a read-only summary.
 
 **A person's profile.** `/members/<id>` is a page of its own, not the drawer laid out wide:
-`views/MemberProfile.tsx`, from `GET /api/people/:id`. It serves members, removed members while their name
+`views/members/MemberProfile.tsx`, from `GET /api/people/:id`. It serves members, removed members while their name
 is known, and attendees who are not members: figures, one timeline by term, and a folded About with their
 emails and the Undo for "It's them". Names open the quick drawer first; its "Open profile" goes there. The
 drawer passes `ownPage` to `Drawer`, so going to the profile asks about unsaved edits. An officer with no

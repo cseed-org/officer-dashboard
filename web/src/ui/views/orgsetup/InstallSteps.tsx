@@ -1,4 +1,6 @@
-import type { SetupStep } from '../../lib/contracts';
+import { useApi } from '../../../lib/api/useApi';
+import type { SetupStep } from '../../../lib/contracts';
+import { ManagedOnServer } from '../ConnectionsPanel';
 
 const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral', off: 'badge--off' } as const;
 const stepWord = { done: 'Looks done', todo: 'To do', unknown: 'Not known here', off: 'Off' } as const;
@@ -45,4 +47,12 @@ export function InstallSteps({ steps }: { steps: SetupStep[] }) {
       </table>
     </div>
   );
+}
+
+/** The owner's install checklist and server-managed services, read from GET /api/setup/status. */
+export function OwnerInstall({ part }: { part: 'steps' | 'managed' }) {
+  const st = useApi('setupStatus');
+  if (st.status === 'loading') return <p class="onb-sec-note">Loading the install status…</p>;
+  if (st.status === 'error') return <p class="onb-sec-note">The install status could not be loaded. It is also in Settings.</p>;
+  return part === 'steps' ? <InstallSteps steps={st.data.steps} /> : <ManagedOnServer integrations={st.data.integrations.filter((i) => i.key !== 'drive' && i.key !== 'org-calendar')} />;
 }

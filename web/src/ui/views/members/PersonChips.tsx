@@ -1,5 +1,5 @@
-import type { PersonProfile } from '../../lib/contracts';
-import { PeopleChip } from '../components/PeopleTable';
+import type { PersonProfile } from '../../../lib/contracts';
+import { PeopleChip } from '../../components/PeopleTable';
 
 const REMOVED_CHIP = { removed: 'Removed', removing: 'Removal not confirmed', restored: 'Undo not finished' } as const;
 
