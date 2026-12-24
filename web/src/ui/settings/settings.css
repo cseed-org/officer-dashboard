@@ -80,7 +80,7 @@
 .st .btn--small { min-height: var(--btn-h-small); }
 .st .form { gap: 14px; }
 .st .form-section { gap: 14px; }
-.st [data-profile-form] { display: grid; gap: 22px; margin-top: 22px; }
+.st .stack[data-profile-form] { gap: 22px; margin-top: 22px; }
 .st .fieldset { gap: 0; }
 .st .fieldset + .fieldset, .st .fieldset + .sr, .st .fieldset ~ .sh { margin-top: 26px; }
 .st .fieldset > legend { margin-bottom: 8px; font-weight: 600; }
