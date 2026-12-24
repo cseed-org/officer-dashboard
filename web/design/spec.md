@@ -22,7 +22,7 @@ How the dashboard looks and which shared part does which job. The code is the so
 | To show | Use | Do not |
 |---|---|---|
 | Page title and its buttons | `AppLayout` with `title`, its `actions` slot, `<PageActions>` (`kit.tsx`) | draw a second `h1` or header |
-| A page of records | `.tidy` around the view, `.tidy-list` around a toolbar and its list | add page margins or a width cap |
+| A page of records | `.tidy` around the view, `.tidy-card` around a list with its toolbar (`.tidy-card-tools`) and count, `.tidy-list` around views that are no list | add page margins or a width cap |
 | Figures at the top | `<StatRow>` (`StatRow.tsx`) | build tiles by hand |
 | Sections of a page | `<Tabs>` (`kit.tsx`) | use `.segmented`, which switches a view or filter |
 | Search and filters | `<Toolbar>`, `<ToolbarSearch>`, `<ToolbarSelect>` (`Toolbar.tsx`) | put labels above toolbar controls |

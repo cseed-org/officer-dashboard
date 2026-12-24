@@ -1,5 +1,3 @@
-.tidy-people-card {min-width:0;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface);}
-.tidy-people-tools {padding:10px 12px;border-bottom:1px solid var(--line);}
 .tidy-people .tt .person-cell {gap:10px;min-width:0;}
 .tidy-people .tt .person-name {font-size:14px;}
 .tidy-people .tt .person-sub {display:none;}
@@ -70,10 +68,6 @@
 [data-invites] .tt th:first-child {border-top-left-radius:calc(var(--radius-card) - 1px);}
 [data-invites] .tt th:last-child {border-top-right-radius:calc(var(--radius-card) - 1px);}
 .email-in-use {padding-left:8px;border-left:2px solid var(--c-amber);color:var(--text);}
-/* An empty tab: the card is the box. */
-.tidy-people-card .people-empty {border:0;border-radius:0;}
-.tidy-people-tools .tools-select {max-width:200px;}
-.tidy-people-tools .tools-select > .select {max-width:100%;text-overflow:ellipsis;}
 
 /* The Manage tab and My profile: the same fields as the pop-ups. */
 .officer-manage {display:grid;gap:16px;}
@@ -89,7 +83,6 @@
 .tidy-invite-info {padding:0 12px 12px;}
 
 @media (max-width:767px) {
-  .tidy-people-tools .tools-select {max-width:none;}
   .tidy-people .tt tr {padding-inline:10px;}
   .tidy-people .tt td.tt-phone-status {max-width:max(35vw,120px);white-space:nowrap;}
   .contact-phone-words {display:inline;}

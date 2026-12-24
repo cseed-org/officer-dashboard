@@ -107,6 +107,9 @@
 .design-group-head button:focus-visible {outline-offset:-2px;}
 .design-group-n {font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums;}
 .design-group-empty {margin:0;padding:10px;font-size:var(--fs-13);color:var(--muted);border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+/* No footer under these: the card's own edge ends the last group. */
+.design-mine > .design-group:last-child {overflow:clip;border-radius:0 0 calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px);}
+.design-mine > .design-group:last-child :is(.design-group-empty, [aria-expanded="false"], tbody tr:last-child, tbody tr:last-child > td, tbody tr:last-child::after) {border-bottom:0;}
 
 /* Upcoming events */
 .design-up {gap:4px;margin-top:8px;}
@@ -224,7 +227,7 @@
   .kanban-card-foot {padding-right:8px;}
 
   .design-group-head button {height:40px;padding-inline:8px;}
-  .design-group-empty {padding-inline:0;}
+
   .design-page .tt .type-chip {width:32px;height:32px;}
   .design-page .tt td.tt-name {grid-template-columns:minmax(0,1fr);}
   .design-page .tt .tt-name:has(.type-chip) .tt-line {padding-left:40px;}

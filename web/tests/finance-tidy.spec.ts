@@ -63,6 +63,23 @@ test('every tab has the figures, and money lines up at the right', async ({ page
   expect(errors).toEqual([]);
 });
 
+test('the search, the rows and the count of a list stand in one card', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  for (const path of ['/finance', '/design?view=list', '/design?view=mine']) {
+    await page.goto(path);
+    await settle(page);
+    const card = page.locator('.tidy-card');
+    const box = (await card.boundingBox())!;
+    const parts = [card.getByRole('searchbox', { name: 'Search requests' }), ...(path.endsWith('mine') ? [card.getByRole('heading').first()] : [card.locator('tbody tr').first(), card.locator('.list-foot')])];
+    for (const part of parts) {
+      const at = (await part.boundingBox())!;
+      expect(at.x, path).toBeGreaterThanOrEqual(box.x);
+      expect(at.x + at.width, path).toBeLessThanOrEqual(box.x + box.width);
+    }
+    expect(await overflow(page), path).toEqual([]);
+  }
+});
+
 test('phones fold the filters, and nothing in them is cut off', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone', 'Wider screens show them all.');
   await devLogin(page, 'coordinator');

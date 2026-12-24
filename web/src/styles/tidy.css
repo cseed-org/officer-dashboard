@@ -3,6 +3,7 @@
  * that edit them. Loaded on every page after the older styles, so nothing here may match a page
  * that has not opted in: every rule hangs on a class only these pieces use.
  *   .tidy            the page: figures row, tabs, toolbar, list
+ *   .tidy-card       a toolbar, its list and the count in one card
  *   .tools, .tt, .list-foot
  *   .is-popup        the record pop-up (Drawer popup)
  *   .fields, .folds  forms
@@ -11,6 +12,15 @@
 /* ---------- The page ---------- */
 .tidy {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;}
 .tidy-list {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;}
+
+/* The toolbar goes in .tidy-card-tools, then the list and its .list-foot. */
+.tidy-card {min-width:0;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface);}
+.tidy-card-tools {padding:10px 12px;border-bottom:1px solid var(--line);}
+.tidy-card-tools .tools-select {max-width:200px;}
+.tidy-card-tools .tools-select > .select {max-width:100%;text-overflow:ellipsis;}
+.tidy-card .list-foot {padding-inline:12px;}
+/* Nothing in the list: the card is the box. */
+.tidy-card :is(.state--empty,.people-empty) {border:0;border-radius:0;}
 
 /* A heading and a line of text within the page. */
 .tidy-h {margin:0;font-size:var(--fs-14);font-weight:600;}
@@ -262,6 +272,8 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tt .tt-group-empty td + td {display:none;}
   .tt-line {display:block;overflow:hidden;font-size:var(--fs-12);color:var(--muted);text-overflow:ellipsis;}
   .list-foot {min-height:48px;padding:0;}
+  .tidy-card .tt tr {padding-inline:10px;}
+  .tidy-card-tools .tools-select {max-width:none;}
 
   /* One full-screen sheet, whichever view was chosen. */
   dialog.drawer.is-popup:not(.drawer--page) {width:100vw;height:100dvh;max-height:none;margin:0;border:0;border-radius:0;}

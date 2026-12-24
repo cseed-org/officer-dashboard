@@ -140,8 +140,8 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
       {section === 'directory' && (
         <div class="officers-split-wrap">
           <div class="officers-split">
-            <section class="tidy-people-card" data-people-card="officers" data-directory aria-label="Directory">
-              <div class="tidy-people-tools">
+            <section class="tidy-card" data-people-card="officers" data-directory aria-label="Directory">
+              <div class="tidy-card-tools">
                 <Toolbar filters={{ id: 'officer-filters', on: Number(!!team), clear: filtering ? clearFilters : undefined, controls: <>
                   <ToolbarSelect wide aria-label="Team" data-filter-set={team || undefined} value={team} onChange={(e) => setTeam(e.currentTarget.value)}>
                     <option value="">All teams</option>
@@ -160,7 +160,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
                 <span>{active} active {active === 1 ? 'officer' : 'officers'} · {subteams.length} {subteams.length === 1 ? 'team' : 'teams'}</span>
               </p>
             </section>
-            <section class="tidy-people-card" data-people-card="support" data-section="club-support" aria-labelledby="support-title">
+            <section class="tidy-card" data-people-card="support" data-section="club-support" aria-labelledby="support-title">
               <div class="support-head">
                 <h2 id="support-title">Club support contacts <span class="tab-count">{support.length}</span></h2>
                 <a href="/contacts?tab=support">Manage in Contacts</a>
