@@ -1,4 +1,5 @@
 import { useApi } from '../../../lib/api/useApi';
+import { stepName } from '../../../lib/advancedAttention';
 import type { SetupStep } from '../../../lib/contracts';
 import { ManagedOnServer } from '../../settings/panels/ConnectionsPanel';
 
@@ -29,7 +30,7 @@ export function InstallSteps({ steps }: { steps: SetupStep[] }) {
             <tr key={step.key} id={`step-${step.key}`} data-install-step={step.key}>
               <th scope="row">
                 <span class="cell-title">
-                  {i + 1}. {step.label}
+                  {i + 1}. {stepName(step)}
                 </span>
                 <span class="cell-sub">{step.detail}</span>
               </th>

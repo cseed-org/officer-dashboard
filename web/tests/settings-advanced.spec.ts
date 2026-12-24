@@ -420,6 +420,7 @@ test('the Access sign-in sync row, its install step and the panel agree in every
     if (state.tone === 'negative') await expect(row, state.name).toHaveAttribute('data-connector-status', 'attention');
     else await expect(row, state.name).not.toHaveAttribute('data-connector-status');
     await openSettings(page, 'install-steps');
+    await expect(page.locator('#step-access-sync')).toContainText('Access sign-in sync');
     await agrees(page.locator('#step-access-sync .badge').first());
     await openSettings(page, 'sign-in-list');
     await agrees(page.locator('[data-access-sync-summary]'));

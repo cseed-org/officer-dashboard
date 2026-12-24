@@ -1,4 +1,4 @@
-import type { AccessSyncStatus, SetupStatus } from './contracts';
+import type { AccessSyncStatus, SetupStatus, SetupStep } from './contracts';
 import { fmtDate, fmtDateTime } from './format';
 
 /**
@@ -18,6 +18,10 @@ export type Attention = { items: AttentionItem[]; quiet: number };
 const HREF: Record<string, string> = { 'discord-bot': '#connection-discord-bot', 'discord-webhook': '#connection-discord-webhook' };
 /** Install steps that are red items of their own section, not grey install steps. */
 const RED_STEPS = new Set(['backups', 'access-sync']);
+
+/** Things that are both a row of Connections and an install step, whose own label the server words differently. */
+export const STEP_NAMES = { owner: 'Bootstrap owner', tokens: 'Cloudflare service tokens', 'access-sync': 'Access sign-in sync' };
+export const stepName = (step: SetupStep) => (STEP_NAMES as Record<string, string>)[step.key] ?? step.label;
 
 type SyncNeed = { key: 'paused' | 'waiting' | 'failing' | 'drift' | 'token'; word: string; why?: string };
 /** What the sync needs someone for, most pressing first. */
@@ -69,7 +73,7 @@ export function advancedAttention(status: SetupStatus | null | undefined, sync: 
   const reason = syncNeeds(sync).find((n) => n.key !== 'token')?.word;
   const syncTodo = status?.steps.find((s) => s.key === 'access-sync' && s.state === 'todo');
   if (reason || (syncTodo && !tokenSoon)) {
-    items.push({ key: 'access-sync', label: 'Access sign-in sync', text: reason ? `${reason}. ${syncTodo?.detail ?? ''}`.trim() : syncTodo!.detail, href: sync ? '#sign-in-list' : '#cloudflare-access-sync' });
+    items.push({ key: 'access-sync', label: STEP_NAMES['access-sync'], text: reason ? `${reason}. ${syncTodo?.detail ?? ''}`.trim() : syncTodo!.detail, href: sync ? '#sign-in-list' : '#cloudflare-access-sync' });
   }
   if (tokenSoon) {
     items.push({ key: 'access-sync-token', label: 'Sign-in sync token', text: `Expires ${fmtDate(token!.expiresOn)}. Replace it on the server before then.`, href: sync ? '#sign-in-list' : '#cloudflare-access-sync' });

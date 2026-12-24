@@ -4,7 +4,7 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { accessSyncState, needWords, type Attention } from '../../lib/advancedAttention';
+import { accessSyncState, needWords, STEP_NAMES, stepName, type Attention } from '../../lib/advancedAttention';
 import { useApi } from '../../lib/api/useApi';
 import type { AccessSyncStatus, Connection, ConnectionName, ConnectionsResponse, DriveStatus, OrgGoogleStatus, SetupStatus, SetupStep } from '../../lib/contracts';
 import type { CurrentUser } from '../../lib/session';
@@ -229,7 +229,7 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
             {keys(['discord-bot', 'discord-webhook'])}
             {server('discord-login', 'Discord login', 'Discord OAuth application',
               'dashboard.env: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET_FILE')}
-            {server('bootstrap-owner', 'Bootstrap owner', 'A Discord account ID',
+            {server('bootstrap-owner', STEP_NAMES.owner, 'A Discord account ID',
               'dashboard.env: BOOTSTRAP_OWNER_DISCORD_ID, BOOTSTRAP_OWNER_NAME')}
           </div>
           <PanelHeading id="google-connectors">Google</PanelHeading>
@@ -248,7 +248,7 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
             {server('d1-backups', 'D1 backups', 'Cloudflare D1, through the backup container',
               'backup.env (the backup container)')}
             {syncStep && (
-              <Connector id="cloudflare-access-sync" data="access-sync" label="Access sign-in sync" purpose="Keeps the Cloudflare Access sign-in group in step with officers’ sign-in emails." source="Cloudflare Access group"
+              <Connector id="cloudflare-access-sync" data="access-sync" label={STEP_NAMES['access-sync']} purpose="Keeps the Cloudflare Access sign-in group in step with officers’ sign-in emails." source="Cloudflare Access group"
                 status={syncStatus(syncStep, sync.data)} setting="dashboard.env: CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE, CLOUDFLARE_ACCESS_SYNC_GROUP_ID" command={syncStep.command} detail={syncStep.detail}>
                 {sync.data && <p><a href="#sign-in-list" data-connector-control>Open the sign-in list</a></p>}
               </Connector>
@@ -256,7 +256,7 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
             <Connector id="access-verification" data="access-verification" label="Access verification" purpose="Checks the Cloudflare Access assertion on every request; the mode is enforce, report or off." source="Cloudflare Access applications"
               status={UNKNOWN} setting="dashboard.env: CLOUDFLARE_ACCESS_TEAM_DOMAIN, CLOUDFLARE_ACCESS_AUD, CLOUDFLARE_ACCESS_SERVICE_AUD, CLOUDFLARE_ACCESS_MODE" command="scripts/setup verify" />
             {tokens && (
-              <Connector id="cloudflare-tokens" data="tokens" label="Cloudflare service tokens" purpose="The Cloudflare Access service tokens the backup and agents use, and when they expire." source="Cloudflare Access service tokens"
+              <Connector id="cloudflare-tokens" data="tokens" label={STEP_NAMES.tokens} purpose="The Cloudflare Access service tokens the backup and agents use, and when they expire." source="Cloudflare Access service tokens"
                 status={stepStatus(tokens)} setting="Read by root on the server" command={tokens.command} detail={tokens.detail} />
             )}
           </div>
@@ -398,7 +398,7 @@ export function InstallStepsSettings({ status, sync }: { status: Setup; sync: Sy
         <div class="folds" data-install-steps>
           {status.data!.steps.map((step, i) => (
             <SettingFold
-              key={step.key} level={3} id={`step-${step.key}`} data-install-step={step.key} title={`${i + 1}. ${step.label}`}
+              key={step.key} level={3} id={`step-${step.key}`} data-install-step={step.key} title={`${i + 1}. ${stepName(step)}`}
               aside={<StatusBadge status={step.key === 'access-sync' ? syncStatus(step, sync.data) : stepStatus(step)} />}
             >
               <p>{step.detail}</p>
