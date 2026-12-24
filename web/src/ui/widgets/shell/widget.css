@@ -9,7 +9,7 @@
 .wc-error {margin: 0; font-size: 12px; color: var(--muted);}
 
 /* ───────────── Compact rows (replace tables) ───────────── */
-/* This file is on every page with info boxes, so these short names only count inside a card (.wc). */
+/* These short names only count inside a card (.wc). */
 .wc-fit {flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden;}
 :where(.wc) .rows {display: grid; gap: 2px; list-style: none; margin: 0 -8px; padding: 0; align-content: start; min-width: 0;}
 :where(.wc) .rows--2 {grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px;}
@@ -98,6 +98,9 @@
 .wc-cols {display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-content: start;}
 .wc-col {min-width: 0; display: flex; flex-direction: column; gap: 2px;}
 @container blocks (max-width: 599px) {.wc-cols {grid-template-columns: minmax(0, 1fr);} .wc-col + .wc-col {display: none;}}
+/* ───────────── Load motion (shell/entrance.ts: first Home visit per browser session) ─────────────
+   ~0.85s with 12 tiles: tiles fade up 40ms apart, then charts draw, bars grow, the donut sweeps and
+   CountUp counts. */
 @media (prefers-reduced-motion: no-preference) {
   .blocks.is-entering > li.blk {--enter: calc(min(var(--i, 0), 10) * var(--home-stagger)); animation: wc-in var(--dur-step) var(--ease-soft) backwards; animation-delay: var(--enter);}
   .is-entering .wc .sparkline-line {stroke-dasharray: 1; animation: wc-draw var(--dur-chart) var(--ease-out) backwards; animation-delay: calc(var(--enter, 0ms) + 40ms);}

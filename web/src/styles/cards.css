@@ -1,5 +1,5 @@
 /* ───────────── StatRow: the info boxes at the top of a page ───────────── */
-/* One size on every page: a Home widget card (.wc, widget.css) 96px high, 84px on phones. A
+/* One size on every page: a Home widget card (.wc) 96px high, 84px on phones. A
    member's profile and the event pop-up have a smaller one, below. */
 .stat-tiles {display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:16px;}
 .stat-tiles[data-count="3"] {grid-template-columns:repeat(3, minmax(0, 1fr));}
@@ -75,7 +75,4 @@ a.stat-tile[data-pressed="true"] {border-color:var(--text);}
   .wc, .wc-go {transition: none;}
 }
 
-/* ───────────── Load motion (shell/entrance.ts: first Home visit per browser session) ─────────────
-   ~0.85s with 12 tiles: tiles fade up 40ms apart, then charts draw, bars grow, the donut sweeps and
-   CountUp counts. */
 .count-up {font-variant-numeric: tabular-nums;}

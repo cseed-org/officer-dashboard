@@ -53,7 +53,7 @@
   .blk[data-w="4"], .blk[data-h="2"] {--w: 2;}
 }
 
-/* The place of a saved widget this build doesn't know. Every other widget is a card (.wc, widget.css). */
+/* The place of a saved widget this build doesn't know. Every other widget is a card (.wc, styles/cards.css). */
 .tile {
   flex: 1;
   display: flex;

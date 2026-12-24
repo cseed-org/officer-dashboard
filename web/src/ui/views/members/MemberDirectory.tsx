@@ -16,7 +16,6 @@ import { NeedsReview } from "../../components/PeopleReviews";
 import { fullName, type Row, memberColumns } from "./columns";
 import { useMemberRecord, MemberDrawer } from "./MemberDrawer";
 import "./members.css";
-// Last, so that they come after the shared sheets they override.
 
 type Filters = {
   q: string;

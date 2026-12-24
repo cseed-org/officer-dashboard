@@ -2,7 +2,7 @@
  * Organization calendar (/calendar), "Ink and Paper": typography carries it, chrome is ink on
  * white, one hairline per edge, no frame around the grid. Items are a soft tint of their
  * calendar's hue with a coloured dot and dark text; overlays are outlined, tentative ranges dashed.
- * The Events page keeps its own grid in calendar.css.
+ * The Events page keeps its own grid in calendar-grid.css.
  */
 /* The page sits a little closer to the navigation than other pages, so the panel hugs the
  * edge (:root outweighs the sidebar's own .main padding rules). */

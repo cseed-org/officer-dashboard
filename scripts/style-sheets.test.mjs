@@ -8,6 +8,13 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../web/src/', import.meta.url));
 const ENTRIES = { 'styles/app.css': 'layouts/AppLayout.astro', 'styles/core.css': 'layouts/PortalLayout.astro' };
+// A page's sheet in its feature's folder: the page's view, or its layout, is one folder up.
+const PAGE_SHEETS = {
+  'ui/portal/portal.css': 'layouts/PortalLayout.astro',
+  'ui/views/analytics/analytics.css': 'ui/views/AnalyticsView.tsx',
+  'ui/views/events/events.css': 'ui/views/EventsView.tsx',
+  'ui/views/home/greeting.css': 'ui/views/HomeView.tsx',
+};
 
 /** What is wrong with these files ({ path: text }), one line for each. */
 export function sheetFaults(files) {
@@ -15,8 +22,10 @@ export function sheetFaults(files) {
   const sheets = Object.keys(files).filter((path) => path.endsWith('.css'));
   const importers = new Map(sheets.map((path) => [path, []]));
   for (const [path, text] of Object.entries(files)) {
-    const code = text.replace(/\/\*[^]*?\*\//g, '');
-    const pattern = path.endsWith('.css') ? /@import\s+(?:url\()?['"]([^'"]+)['"]/g : /\bimport\s*\(?\s*(?:[^'";()]*?\bfrom\s*)?['"]([^'"]+\.css)(?:\?[^'"]*)?['"]/g;
+    const css = path.endsWith('.css');
+    const whole = text.replace(/\/\*[^]*?\*\/|<!--[^]*?-->/g, '');
+    const code = css ? whole : whole.replace(/(^|\s)\/\/.*$/gm, '$1');
+    const pattern = css ? /@import\s+(?:url\()?['"]([^'"]+)['"]/g : /\bimport\s*\(?\s*(?:[^'";()]*?\bfrom\s*)?['"]([^'"]+\.css)(?:\?[^'"]*)?['"]/g;
     for (const [, target] of code.matchAll(pattern)) {
       if (!target.startsWith('.')) continue;
       const sheet = posix.join(posix.dirname(path), target);
@@ -29,9 +38,8 @@ export function sheetFaults(files) {
       if (!from.length) faults.push(`${sheet} is never imported: import it in the component that draws what it styles, or delete it.`);
       else if (from.length > 1) faults.push(`${sheet} is imported by ${from.join(' and ')}: keep the import in the one component that draws what it styles, or move the rules to web/src/styles/.`);
       else {
-        // A layout frames a whole app, so it may take that app's sheet from its folder.
-        const near = posix.dirname(sheet) === posix.dirname(from[0]) || sheet.startsWith(`${posix.dirname(from[0])}/`);
-        if (!near && !from[0].startsWith('layouts/')) faults.push(`${sheet} is imported by ${from[0]}: move the sheet beside it, or into a folder below it.`);
+        const near = posix.dirname(sheet) === posix.dirname(from[0]) || PAGE_SHEETS[sheet] === from[0];
+        if (!near) faults.push(`${sheet} is imported by ${from[0]}: move the sheet beside it.`);
       }
       continue;
     }
@@ -69,6 +77,11 @@ test('each mistake is named', () => {
   one({ 'ui/a/B.tsx': "import './a.css';" }, /A\.tsx and ui\/a\/B\.tsx: keep the import in the one/);
   one({ 'ui/a/A.tsx': '' }, /a\.css is never imported/);
   one({ 'ui/a/A.tsx': '', 'ui/b/B.tsx': "import '../a/a.css';" }, /move the sheet beside it/);
+  one({ 'ui/a/A.tsx': '', 'layouts/AppLayout.astro': "import '../styles/app.css';\nimport '../ui/a/a.css';" }, /imported by layouts\/AppLayout\.astro: move the sheet beside it/);
+  one({ 'ui/a/A.tsx': '', 'ui/AView.tsx': "import './a/a.css';" }, /imported by ui\/AView\.tsx: move the sheet beside it/);
+  one({ 'ui/a/A.tsx': "// import './a.css';" }, /a\.css is never imported/);
+  one({ 'ui/a/A.tsx': "/* import './a.css'; */" }, /a\.css is never imported/);
+  one({ 'ui/a/A.tsx': '', 'ui/a/A.astro': "<!-- import './a.css'; -->" }, /a\.css is never imported/);
   one({ 'ui/b/B.tsx': "const load = () => import('../../styles/cards.css');" }, /a shared sheet: remove the import/);
   one({ 'styles/old.css': '' }, /old\.css is not used/);
   one({ 'styles/app.css': "@import './core.css';\n@import './cards.css';\n@import './tokens.css';" }, /remove it from app\.css/);

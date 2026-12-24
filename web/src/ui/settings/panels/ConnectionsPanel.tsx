@@ -1,12 +1,12 @@
 import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../../lib/api/client';
-import type { Connection, ConnectionsResponse, ConnectionTest } from '../../../lib/contracts';
+import type { Connection, ConnectionsResponse, ConnectionTest, SetupStatus } from '../../../lib/contracts';
 import { Drawer } from '../../components/Drawer';
 import { SettingFold } from '../parts';
 import { errorMessage, Loading } from '../../components/states';
 import { fmtDate } from '../../../lib/format';
-import type { SetupStatus } from '../../../lib/contracts';
+import './connections-panel.css';
 
 type Tone = 'positive' | 'negative' | 'info' | 'attention';
 type Note = { tone: Tone; text: string };

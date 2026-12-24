@@ -1,5 +1,6 @@
 /* Teams (organization setup and Settings) */
 .teams {display:grid;gap:20px;min-width:0;}
+.teams-table td:first-child, .teams-table tbody th {width:30%;}
 .team-permissions summary {cursor:pointer;font-weight:600;}
 .team-permission-list {list-style:none;margin:var(--space-2) 0;padding:0;}
 .team-permission {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;padding:8px 0;border-top:1px solid var(--line);}
@@ -17,6 +18,7 @@
   .teams-add-row {grid-template-columns:minmax(0, 1fr);}
 }
 @media (max-width:639px) {
+  .teams-table td:first-child, .teams-table tbody th {width:100%;}
   .dt.dt--ledger.teams-table td[data-label="Permissions"] {padding-left:0;}
   .teams-table td[data-label="Permissions"]::before {content:none;}
 }

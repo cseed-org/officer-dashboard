@@ -1,4 +1,3 @@
-// Widget stylesheets load only with Home; metadata consumers use the component-free catalog.
 import { localDay, pickGreeting, readState, writeState } from './home/greeting';
 import { useEffect, useRef } from 'preact/hooks';
 import type { CurrentUser } from '../../lib/contracts';
