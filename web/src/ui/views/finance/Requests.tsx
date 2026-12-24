@@ -62,7 +62,7 @@ function StatRowFor({ pending, approved, awaiting, canApprove, loading, budget }
         label="Requests summary"
         tiles={[
           { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'Awaiting approval', alert: pending > 0 && canApprove, loading, href: href.requests({ status: 'pending' }) },
-          { label: 'Approved', icon: 'check', hue: 'green', value: approved, sub: 'Being bought or delivered', loading },
+          { label: 'Approved or bought', icon: 'check', hue: 'green', value: approved, sub: 'Being bought or delivered', loading },
           { label: 'Awaiting payment', icon: 'wallet', hue: 'teal', value: awaiting, sub: 'Reimbursement due', loading },
           { label: 'Spend vs budget', icon: 'pie', hue: 'green', ...spend, alert: used !== null && used > 1, loading: budget.kind === 'loading' },
         ]}
@@ -137,7 +137,7 @@ const phoneLine = (showRequester: boolean) => (r: PurchaseRequestListItem) => {
   const tone = open ? dueState(r.neededBy!).tone : null;
   return (
     <>
-      {[r.vendor, showRequester && r.requester.name].filter(Boolean).join(' · ')}
+      {[r.type === 'reimbursement' && 'Reimbursement', r.vendor, showRequester && r.requester.name].filter(Boolean).join(' · ')}
       {open && (
         <>
           {' · '}

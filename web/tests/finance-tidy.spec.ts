@@ -195,7 +195,7 @@ test('a report keeps every amount, named, on a phone', async ({ page }, info) =>
   const cells = page.locator('#fin-panel tbody tr').first().locator('td.num');
   await expect(cells).toHaveCount(5);
   for (const cell of await cells.all()) await expect(cell).toBeVisible();
-  for (const label of ['Budget', 'Actual', 'Committed', 'Variance', 'Used']) await expect(page.locator(`#fin-panel tbody tr:first-child td[data-label="${label}"]`)).toBeVisible();
+  for (const label of ['Budget', 'Actual', 'Committed', 'Variance', 'Spent, %']) await expect(page.locator(`#fin-panel tbody tr:first-child td[data-label="${label}"]`)).toBeVisible();
 });
 
 test('the request form keeps its total in view and never loses typed text unasked', async ({ page }) => {

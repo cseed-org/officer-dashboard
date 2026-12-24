@@ -31,14 +31,15 @@
 
 /* The request list */
 .fin-title {display:flex;align-items:center;gap:8px;min-width:0;}
-.fin-title .cell-title {flex:none;max-width:100%;}
-.fin-kind {flex:0 100 auto;min-width:0;overflow:hidden;font-size:var(--fs-12);color:var(--muted);text-overflow:ellipsis;}
+.fin-title .cell-title {flex:0 1 auto;min-width:0;}
+.fin-kind {flex:none;font-size:var(--fs-12);color:var(--muted);}
 .fin-cat .cat-dot {display:inline-block;margin-right:4px;vertical-align:1px;}
 .fin-due {white-space:nowrap;}
 .fin-due-in {margin-left:2px;font-size:var(--fs-12);color:var(--muted);}
 .due--soon .fin-due-in {color:var(--attention);}
 :is(.due--today,.due--overdue) .fin-due-in, .fin-due.due--overdue time {color:var(--negative);}
-@container (max-width:1000px) {.fin-title .fin-kind {display:none;}}
+/* Phones say it in the line under the title. */
+@media (max-width:767px) {.fin-title .fin-kind {display:none;}}
 
 /* A section: its heading, a note and one action over a table. */
 .fin-section {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;}
@@ -81,6 +82,7 @@
   .is-rows .fin-table .is-lead {grid-column:-2;grid-row:1;overflow:visible;}
   .is-rows .fin-table td:not(.fin-name,.is-lead) {font-size:var(--fs-12);text-align:left;}
   .is-rows .fin-table td:not(.fin-name,.is-lead,.is-line)::before {content:attr(data-label);display:block;overflow:hidden;color:var(--muted);text-overflow:ellipsis;}
+  .is-rows .fin-table tfoot .is-strong {margin-inline:-8px;padding-inline:8px;}
   .is-rows .fin-table td.is-line {grid-column:1 / -1;color:var(--muted);}
   .is-rows .fin-table td:not(.fin-name,.is-lead):empty {display:none;}
   .fin-table .fin-kind {margin-left:0;}
@@ -140,8 +142,6 @@
 .fin-files .file-meta {flex:none;max-width:60%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 
 @media (max-width:767px) {
-  .finance-page > .tabs {width:auto;max-width:none;margin-inline:-16px;padding-inline:16px;justify-self:stretch;align-self:stretch;}
-  .finance-page > .tabs .tab {min-height:44px;}
   .finance-page .tools-filters {display:none;}
   .finance-page .tools-filters[data-expanded="true"] {display:grid;grid-template-columns:minmax(0,1fr);}
   .finance-page .tools .tools-pick {max-width:100%;font-size:var(--fs-16);}

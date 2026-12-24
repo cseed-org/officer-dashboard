@@ -85,7 +85,14 @@ test('club purchase: officer submits, an approver approves, records the purchase
   await d.getByRole('button', { name: 'mark bought' }).click();
   await expect(d.getByText('Marked bought and posted $151.10')).toBeVisible();
   await expect(badge(page)).toHaveText('Bought');
-  await d.locator('.action-row').getByRole('button', { name: 'Close', exact: true }).click();
+  const close = d.locator('.action-row').getByRole('button', { name: 'Close request', exact: true });
+  await close.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(close).toBeEnabled();
+  await expect(badge(page)).toHaveText('Bought');
+  await close.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Close request' }).click();
   await expect(badge(page)).toHaveText('Closed');
   await expect(d.locator('ol.timeline')).toContainText('Bought · $151.10');
   expect(errors).toEqual([]);

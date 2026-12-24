@@ -178,7 +178,7 @@ function ReportBody({ r }: { r: FinanceReportResponse }) {
               { key: 'ac', label: 'Actual', width: '9.5%', render: (x) => money(x.actualCents) },
               { key: 'c', label: 'Committed', width: '9.5%', render: (x) => formatCents(x.committedCents) },
               { key: 'v', label: 'Variance', width: '9.5%', render: (x) => money(x.varianceCents) },
-              { key: 'u', label: 'Used', width: '7%', render: (x) => <span class={x.usedRate !== null && x.usedRate > 1 ? 'check-bad' : undefined}>{pct(x.usedRate)}</span> },
+              { key: 'u', label: 'Spent, %', width: '7%', render: (x) => <span class={x.usedRate !== null && x.usedRate > 1 ? 'check-bad' : undefined}>{pct(x.usedRate)}</span> },
             ]}
             totals={[
               {

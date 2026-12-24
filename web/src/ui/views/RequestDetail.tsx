@@ -579,8 +579,15 @@ function Actions({
                 {busy === 'close' ? 'Saving…' : 'Confirm reimbursement paid'}
               </button>
             ) : (
-              <button type="button" class="btn" disabled={!!busy} onClick={() => run('close', () => api('requestTransition', { params: { id: r.id }, body: { to: 'closed' } }), 'Closed.')}>
-                Close
+              <button
+                type="button"
+                class="btn"
+                disabled={!!busy}
+                onClick={async () => {
+                  if (await ask({ title: 'Close this request?', body: 'It can no longer be changed, and this can’t be undone.', confirm: 'Close request' })) void run('close', () => api('requestTransition', { params: { id: r.id }, body: { to: 'closed' } }), 'Closed.');
+                }}
+              >
+                Close request
               </button>
             )
           )}
