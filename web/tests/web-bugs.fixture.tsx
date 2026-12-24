@@ -8,7 +8,7 @@ import Finance from '../src/ui/views/FinanceView';
 import Events from '../src/ui/views/EventsView';
 import Officers from '../src/ui/views/officers/OfficersView';
 import Admin from '../src/ui/views/AdminUsersView';
-import Buildspace from '../src/ui/views/BuildspaceView';
+import Buildspace from '../src/ui/views/buildspace/BuildspaceView';
 import Request from '../src/ui/views/RequestDetail';
 import RequestForm from '../src/ui/views/RequestForm';
 import DesignForm from '../src/ui/views/DesignRequestForm';
