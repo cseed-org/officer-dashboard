@@ -117,7 +117,11 @@ function tiles(search: URLSearchParams, a: AnalyticsAttendanceResponse | null, g
       ...(a
         ? {
             value: at && came ? shareText(at.returned.everyone) : '–',
-            sub: !at?.returned.everyone.of ? `nobody came in ${before}` : `from ${before}${came && at.returned.members.rate !== null ? ` · members ${pct(at.returned.members.rate)}` : ''}`,
+            sub: !at?.returned.everyone.of ? (
+              `nobody in ${before}`
+            ) : (
+              <>from {before}{!!came && at.returned.members.rate !== null && <span class="ana-members-too"> · members {pct(at.returned.members.rate)}</span>}</>
+            ),
             href: at?.returned.everyone.of && came ? listHref(search, { list: 'returned' }) : undefined,
           }
         : failed(s.a)),

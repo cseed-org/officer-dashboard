@@ -112,6 +112,10 @@ a.ana-col:hover {background:var(--sunken);}
 .ana-notes .notice {margin:0;font-size:var(--fs-13);}
 .ana-notes ul {padding:0;list-style:none;line-height:18px;}
 
+/* Only where the box holds it beside the term's name; the Came back card lists it for every term. */
+.ana-members-too {display:none;}
+@media (min-width:768px) and (max-width:1099px), (min-width:1280px) {.ana-members-too {display:inline;}}
+
 @media (max-width:1099px) {.ana-grid {grid-template-columns:minmax(0,1fr);}}
 
 @media (max-width:767px) {
