@@ -578,7 +578,7 @@ test('A whole-card click without dragging navigates in view mode', async ({ page
   const box = (await card.boundingBox())!;
   // Padding belongs to the stretched card link, outside the individual event chips.
   await page.mouse.click(box.x + box.width / 2, box.y + box.height - 8);
-  await expect(page).toHaveURL(/\/events(?:[?#]|$)/);
+  await expect(page).toHaveURL(/\/calendar(?:[?#]|$)/);
   await expect(page.locator('.blk-float')).toHaveCount(0);
 });
 
