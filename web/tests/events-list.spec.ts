@@ -381,6 +381,8 @@ test('Undo writes nothing when the club has changed to Luma Plus since, or that 
   const server = await open(page);
   await noList(page, 'Resume Night').click();
   const undo = note(page, 'Resume Night').getByRole('button', { name: 'Undo' });
+  // The save reads the plan too: change it only once that is done.
+  await expect(undo).toBeVisible();
   server.luma = { plan: 'plus', lumaEventId: null };
   await undo.click();
   await expect(page.getByText('Resume Night stays without a guest list, because Luma Plus would publish it as a new event.')).toBeVisible();
