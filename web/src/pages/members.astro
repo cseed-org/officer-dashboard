@@ -1,6 +1,8 @@
 ---
-import MembersPage from '../ui/pages/MembersPage';
 import AppLayout from '../layouts/AppLayout.astro';
+import MembersPage from '../ui/pages/MembersPage';
+// Here, so that tidy-people.css and members.css come after it and win.
+import '../styles/people.css';
 ---
 <AppLayout title="Members" page="members">
   {/* One page serves the list and every profile: a profile's address is marked before anything is drawn (members.css). */}

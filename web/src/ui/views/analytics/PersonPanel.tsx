@@ -6,7 +6,7 @@ import { plainClick } from '../../../lib/nav';
 import { href } from '../../../lib/routes';
 import { PersonDrawer, PersonFacts, PersonSection, usePersonParam } from '../../components/PersonDrawer';
 import { ErrorState, Loading } from '../../components/states';
-import { PersonChips } from '../PersonChips';
+import { PersonChips } from '../members/PersonChips';
 
 /** A person's name: a click opens the quick panel (`?person=`), and a new tab their profile. */
 export function PersonLink({ id, className, children }: { id: string; className: string; children: ComponentChildren }) {

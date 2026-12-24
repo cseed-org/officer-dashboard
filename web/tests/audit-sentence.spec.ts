@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { AuditLogEntry } from '../src/lib/contracts';
-import { auditChange, auditKind, auditSentence, foldRepeats } from '../src/ui/views/auditSentence';
+import { auditChange, auditKind, auditSentence, foldRepeats } from '../src/ui/settings/panels/auditSentence';
 
-/** What the Audit log says for each action (ui/views/auditSentence.ts). No browser. */
+/** What the Audit log says for each action (ui/settings/panels/auditSentence.ts). No browser. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
 
 const entry = (action: string, over: Partial<AuditLogEntry> = {}): AuditLogEntry => ({

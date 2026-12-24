@@ -170,10 +170,10 @@ src/lib/           contract re-export, API client + useApi, routes, same-page ro
 src/layouts/       AppLayout.astro: pre-paint script, sidebar / top bar, palette
 src/pages/         page routes + login + 404 (each mounts one island)
 src/ui/pages/      page islands (auth gate + view)
-src/ui/views/      page bodies
+src/ui/views/      page bodies, by feature
 src/ui/components/ kit, states, charts, drawer, icons, CSV import, people tables
 src/ui/shell/      command palette, user chip, auth gate, sidebar resizer
-src/ui/settings/   the Settings pop-up
+src/ui/settings/   the Settings pop-up, its panels in panels/
 src/ui/widgets/    Home widgets: catalog (sizes) and default layout
 src/ui/onboarding/ hello screen
 src/ui/tour/       dashboard tour
@@ -301,7 +301,7 @@ place). Officer stats and activity come from `GET /api/officers/:id/activity`. A
 record opens on Members as a read-only summary.
 
 **A person's profile.** `/members/<id>` is a page of its own, not the drawer laid out wide:
-`views/MemberProfile.tsx`, from `GET /api/people/:id`. It serves members, removed members while their name
+`views/members/MemberProfile.tsx`, from `GET /api/people/:id`. It serves members, removed members while their name
 is known, and attendees who are not members: figures, one timeline by term, and a folded About with their
 emails and the Undo for "It's them". Names open the quick drawer first; its "Open profile" goes there. The
 drawer passes `ownPage` to `Drawer`, so going to the profile asks about unsaved edits. An officer with no

@@ -10,11 +10,11 @@ import type { AccessSyncStatus, Connection, ConnectionName, ConnectionsResponse,
 import type { CurrentUser } from '../../lib/session';
 import { CountBadge } from '../components/CountBadge';
 import { ErrorState, errorMessage, Loading } from '../components/states';
-import { AllAgentConnections } from '../views/AgentsPanel';
-import { BackupScheduleForm } from '../views/BackupScheduleForm';
-import { ConnectionRow, MANAGED } from '../views/ConnectionsPanel';
-import { DrivePanel } from '../views/DrivePanel';
-import { OrgGooglePanel } from '../views/OrgGooglePanel';
+import { AllAgentConnections } from './panels/AgentsPanel';
+import { BackupScheduleForm } from './panels/BackupScheduleForm';
+import { ConnectionRow, MANAGED } from './panels/ConnectionsPanel';
+import { DrivePanel } from './panels/DrivePanel';
+import { OrgGooglePanel } from './panels/OrgGooglePanel';
 import { CopyLine, PanelHeading, SettingFold, SettingRow } from './parts';
 
 type Integration = SetupStatus['integrations'][number];
