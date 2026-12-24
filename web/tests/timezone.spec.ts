@@ -113,6 +113,18 @@ test('event wall time conversion handles selected zone, DST gaps, and date-only 
   expect(result).toEqual({ winter: '2026-01-15T18:00:00-05:00', summer: '2026-07-15T18:00:00-04:00', gap: null, date: 'Jan 15, 2026', instant: '2026-01-16T08:00' });
 });
 
+test('every id of UTC reads UTC, and a zone with a name keeps it', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'names run once');
+  await devSignIn(page, { as: 'officer' });
+  await page.goto('/favicon.svg');
+  const names = await page.evaluate(async () => {
+    const timezoneModule = '/src/lib/timezone.ts';
+    const { zoneName } = await import(timezoneModule);
+    return ['UTC', 'Etc/UTC', 'Etc/UCT', 'Zulu', 'Etc/GMT', 'Europe/London', 'America/Los_Angeles', 'Etc/GMT+1'].map(zoneName);
+  });
+  expect(names).toEqual(['UTC', 'UTC', 'UTC', 'UTC', 'UTC', 'United Kingdom Time', 'Pacific Time', 'GMT-01:00']);
+});
+
 test('M-138: todayPacific follows zone changes and reuses its formatter', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'formatter instrumentation runs once');
   await devSignIn(page, { as: 'officer' });
