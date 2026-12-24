@@ -7,6 +7,7 @@ const TOKENS = 'web/src/styles/tokens.css';
 const PAINT = /^(fill|stroke|background|[\w-]*color)$/i;
 const SIZE = /^(font-?size|border[\w-]*radius|(box|text)-?shadow)$/i;
 const RAW_COLOUR = /#[\da-f]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i;
+const FREE = /^(none|currentcolor|transparent|canvas(text)?|inherit|initial|unset|revert(-layer)?)?$/i;
 
 /** What an expression can turn out to be: itself, or a side of a condition. What a call, an index or a test is given is not. */
 const outcomes = (node) => {
@@ -17,15 +18,18 @@ const outcomes = (node) => {
     default: return node ? [node] : [];
   }
 };
-/** The string or number that is written there, or undefined for one worked out while the page runs. */
-const written = (node) => (node.type === 'Literal' ? node.value : node.type === 'TemplateLiteral' && !node.expressions.length ? node.quasis[0].value.cooked : undefined);
+/** The string or number that is written there, or undefined. A part worked out while the page runs is ${}, around what is written in it. */
+const written = (node) => {
+  if (node.type !== 'TemplateLiteral') return node.type === 'Literal' ? node.value : undefined;
+  return node.quasis.map((text, i) => (i ? `\${${outcomes(node.expressions[i - 1]).map(written).join(' ')}}` : '') + text.value.cooked).join('');
+};
 
 const fault = (name, value) => {
-  if (SIZE.test(name)) return (typeof value === 'number' ? value !== 0 : /^(?!(none|inherit|0|50%)?$|var\()/.test(value ?? '')) && 'size';
-  if (typeof value !== 'string') return false;
+  if (typeof value !== 'string') return typeof value === 'number' && value !== 0 && SIZE.test(name) && 'size';
   const text = value.replace(/url\([^)]*\)|--[\w-]+/g, '').trim();
-  const word = PAINT.test(name) && /^[a-z]+$/i.test(text) && !/^(none|currentcolor|transparent|inherit|canvas(text)?)$/i.test(text);
-  return (word || RAW_COLOUR.test(text)) && 'colour';
+  const raw = RAW_COLOUR.test(text), free = value.includes('${') || FREE.test(text);
+  if (SIZE.test(name)) return (raw || !(free || /^(0|50%|var\(.*)$/.test(text))) && 'size';
+  return (raw || (!free && PAINT.test(name) && /^[a-z]+$/i.test(text))) && 'colour';
 };
 
 const styleValues = {
@@ -44,13 +48,17 @@ const styleValues = {
       }
     };
     const keyOf = (property) => (property.computed ? '' : property.key.name ?? property.key.value);
+    const walk = (style) => {
+      for (const p of style.properties ?? []) if (p.type === 'Property') check(keyOf(p), p.value, ['colour']); else outcomes(p.argument).forEach(walk);
+    };
     return {
       JSXAttribute({ name: { name }, value }) {
         if (PAINT.test(name) || SIZE.test(name)) check(name, value);
         if (name !== 'style') return;
         for (const style of outcomes(value)) {
-          if (style.type === 'ObjectExpression') for (const p of style.properties) if (p.type === 'Property') check(keyOf(p), p.value, ['colour']);
-          for (const line of String(written(style) ?? '').split(';')) {
+          walk(style);
+          const text = String(written(style) ?? '');
+          for (const line of text.includes('${') ? [`:${text}`] : text.split(';')) {
             const [key, ...rest] = line.split(':');
             const messageId = fault(key.trim(), rest.join(':').trim());
             if (messageId) context.report({ node: style, messageId });
