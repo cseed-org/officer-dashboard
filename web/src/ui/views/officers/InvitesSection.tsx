@@ -159,7 +159,7 @@ export function InvitesSection({
           <span>{counts.pending} pending · {counts.expired} expired · {counts.accepted} accepted</span>
         </div>
       )}
-      <Drawer open={!!invite} onClose={() => setViewing(null)} id="invite-details" title={invite?.name ?? 'Invite details'}>
+      <Drawer open={!!invite} onClose={() => setViewing(null)} id="invite-details" popup title={invite?.name ?? 'Invite details'}>
         {invite && <div class="stack tidy-invite-info">
           <PersonFacts facts={[
             ['Teams', teamNames(invite.subteams)],

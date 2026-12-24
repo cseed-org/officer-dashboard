@@ -26,7 +26,7 @@ export function MyProfileDrawer({ open, onClose, onSaved }: { open: boolean; onC
     </section>
   );
   return (
-    <Drawer open={open} onClose={onClose} id="own-profile" title="My profile" size="lg" flush>
+    <Drawer open={open} onClose={onClose} id="own-profile" title="My profile" size="lg" popup flush>
       {data
         ? <ProfileForm data={data} drawer={{ below: calendar, typed: calendarTyped }} onSaved={(r) => (setData(r), onSaved())} />
         : <DrawerBody>

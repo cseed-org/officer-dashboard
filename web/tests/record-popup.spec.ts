@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { devLogin, isPhone, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
+import { devLogin, discordId, isPhone, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
 
 /**
  * The record pop-up (Drawer `popup`): centred by default, moved to the side with a toggle this
@@ -343,6 +343,42 @@ test('an event opens in the centre too, and still opens as a full page', async (
   await page.goBack();
   await expect(event).toHaveClass(/drawer--center/);
   expect(errors).toEqual([]);
+});
+
+test('My profile, an invite’s details and the Luma kit open in the centre, and closing gives the focus back', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const digits = discordId();
+  const made = await page.request.post('/api/invites', { data: { name: 'Centred Invite', discordId: digits, schoolEmail: `centred.${digits}@example.org`, subteamIds: ['team-events'], method: 'link' } });
+  expect(made.ok()).toBe(true);
+  const opens = async (id: string) => {
+    const panel = page.locator(`dialog#${id}`);
+    await expect(panel).toHaveClass(/drawer--center/);
+    await expect(panel.locator(`#${id}-title`)).toBeFocused();
+    await expect(panel.getByRole('button', { name: 'At the side' })).toBeVisible({ visible: !isPhone(page) });
+    return panel;
+  };
+
+  await page.goto('/officers?tab=invites');
+  await settle(page);
+  const name = page.locator(`[data-invite="${digits}"] .person-name`);
+  await name.click();
+  const invite = await opens('invite-details');
+  await page.keyboard.press('Escape');
+  await expect(invite).toBeHidden();
+  await expect(name).toBeFocused();
+
+  await page.goto('/officers?profile=me');
+  const profile = await opens('own-profile');
+  await profile.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(profile).toBeHidden();
+
+  await page.goto('/events?id=event-hack-night');
+  await settle(page);
+  await openDialog(page).getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Open handoff kit' }).click();
+  const kit = await opens('handoff');
+  await page.goBack();
+  await expect(kit).toBeHidden();
 });
 
 test('the pop-up moves in, and appears without moving under reduced motion', async ({ page }) => {
