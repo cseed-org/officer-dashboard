@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { ENDPOINTS } from '../src/lib/contracts';
 import { openFilters } from './helpers';
 
 // Page parts in a real browser, without a server: each test answers the calls it needs.
@@ -9,7 +10,7 @@ const open = async (page: Page, name: string, props: Record<string, unknown> = {
     (await import(/* @vite-ignore */ path)).mount(name, props);
   }, { name, props });
 };
-const me = { id: 'u', name: 'Ada Example', role: 'coordinator', isOwner: true, active: true };
+const me = { id: 'u', name: 'Ada Example', avatarUrl: null, role: 'leadership', isOwner: true, active: true, discordId: '1', title: null };
 const refuse = (r: Route) => r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no.' } } });
 const fieldError = (r: Route, fieldErrors: Record<string, string[]>) => r.fulfill({ status: 400, json: { error: { code: 'bad_request', message: 'Validation failed', details: { fieldErrors } } } });
 const gate = () => {
@@ -20,21 +21,37 @@ const gate = () => {
 
 test.beforeEach(async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop' && !info.tags.includes('@size'), 'one viewport is enough');
-  await page.route(/^https?:\/\/[^/]+\/api\//, (r) => (new URL(r.request().url()).pathname === '/api/me' ? r.fulfill({ json: { user: me, permissions: [] } }) : refuse(r)));
+  await page.route(/^https?:\/\/[^/]+\/api\//, (r) => (new URL(r.request().url()).pathname === '/api/me' ? r.fulfill({ json: { user: me, onboarding: null, orgSetupRequired: false, permissions: [] } }) : refuse(r)));
   await page.route('**/__parts*', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><div id="fixture"></div></body></html>' }));
 });
+
+// The page refuses an answer that breaks the contract, but only once the contract has loaded: a wrong sample would fail now and then.
+const wrong: string[] = [];
+test.beforeEach(({ page }) => {
+  wrong.length = 0;
+  page.on('response', async (res) => {
+    const { pathname } = new URL(res.url());
+    if (!res.ok() || !pathname.startsWith('/api/')) return;
+    const spec = Object.values(ENDPOINTS).find((e) => e.method === res.request().method() && new RegExp(`^${e.path.replace(/:\w+/g, '[^/]+')}$`).test(pathname));
+    if (!spec || typeof spec.response === 'string') return;
+    const { error } = spec.response.safeParse(await res.json().catch(() => null));
+    if (error) wrong.push(`${pathname}: ${error.message}`);
+  });
+});
+test.afterEach(() => expect(wrong).toEqual([]));
 
 const person = { id: 'p-1', name: 'Ada Example', pronouns: '', designation: '', bio: '', joinedOn: '2026-09-28' };
 const week = { start: '2026-12-21', due: '2026-12-27' };
 const builder = {
   cohort: { id: 'c-1', name: 'Fall 2026', status: 'active', startsOn: '2026-09-28', endsOn: null },
   onboarded: true, readOnly: false, me: person, email: 'ada@school.example', project: null, teammates: [], mentors: [], activity: [], joinable: [], thisWeek: 'awaiting',
-  schedule: { today: '2026-12-23', week, current: { dueWeekday: 0, dueTime: null }, pending: null },
+  schedule: { timezone: 'America/Los_Angeles', today: '2026-12-23', week, dueAt: '2026-12-28T07:59:00.000Z', pastDue: false, current: { effectiveFrom: '2026-09-28', dueWeekday: 0, dueTime: null, updatedAt: 0, updatedBy: null }, pending: null, pendingFirstWeek: null },
 };
 const portalMe = { account: { id: 'a-1', kind: 'builder', name: 'Ada Example', email: 'ada@school.example', status: 'active', onboarded: false }, cohort: null, officer: false };
 
 test('a check-in cannot be changed while it is sent, and a refused one stays', async ({ page }) => {
-  await page.route('**/api/portal/builder', (r) => r.fulfill({ json: builder }));
+  let reads = 0;
+  await page.route('**/api/portal/builder', (r) => { reads++; return r.fulfill({ json: builder }); });
   const { held, release } = gate();
   let tries = 0;
   const sent: any[] = [];
@@ -44,7 +61,7 @@ test('a check-in cannot be changed while it is sent, and a refused one stays', a
       await held;
       return refuse(r);
     }
-    return r.fulfill({ json: { entry: {} } });
+    return r.fulfill({ json: { ok: true, week } });
   });
   await open(page, 'Builder', { me: portalMe });
   const form = page.locator('[data-entry-form="request"]');
@@ -60,6 +77,7 @@ test('a check-in cannot be changed while it is sent, and a refused one stays', a
   await expect(form.getByRole('textbox', { name: 'When and why' })).toHaveText('Away on Friday');
   await expect(form.getByRole('button', { name: 'Let them know' })).toBeFocused();
   await page.keyboard.press('Enter');
+  await expect.poll(() => reads).toBe(2);
   await expect(form.getByRole('textbox', { name: 'When and why' })).toHaveText('');
   expect(sent.map((s) => [s.kind, s.body])).toEqual([['absence', 'Away on Friday'], ['absence', 'Away on Friday']]);
 });
@@ -163,7 +181,7 @@ test('without an address the invitation field is open, and a refused save is an 
 
 test('invitees stay when the names do not load, and trying again names them', async ({ page }) => {
   let works = false;
-  await page.route('**/api/lookups', (r) => (works ? r.fulfill({ json: { subteams: [], hosts: [{ id: 'u-2', name: 'Sam Sample' }] } }) : refuse(r)));
+  await page.route('**/api/lookups', (r) => (works ? r.fulfill({ json: { expenseAccounts: [], funds: [], events: [], subteams: [], hosts: [{ id: 'u-2', name: 'Sam Sample', avatarUrl: null, teamIds: [] }], currentFiscalYear: 2027, lumaPlan: 'free' } }) : refuse(r)));
   await open(page, 'Invitees');
   await expect(page.getByRole('alert')).toContainText('Couldn’t load the officers and subteams');
   await expect(page.getByRole('button', { name: /^Remove/ })).toHaveCount(1);
@@ -247,9 +265,9 @@ for (const second of ['held', 'refused'] as const)
   });
 
 /** The calendar with these feed items, no meetings, and what `/api/orgcal/events` answers a write. */
-async function calendar(page: Page, query: string, items: object[], write: (r: Route) => unknown = refuse) {
-  await page.route('**/api/calendar/feed?*', (r) => r.fulfill({ json: { items, timezone: 'America/Los_Angeles', sources: [{ id: 'buildspace-weekly', label: 'Buildspace', icon: 'check', hue: 'teal' }] } }));
-  await page.route('**/api/orgcal/events*', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { events: [] } }) : write(r)));
+async function calendar(page: Page, query: string, items: object[], write: (r: Route) => unknown = refuse, feedWorks = () => true) {
+  await page.route('**/api/calendar/feed?*', (r) => !feedWorks() ? refuse(r) : r.fulfill({ json: { items, timezone: 'America/Los_Angeles', sources: [{ id: 'buildspace-weekly', label: 'Buildspace', icon: 'check', hue: 'teal' }] } }));
+  await page.route('**/api/orgcal/events*', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { events: [], timezone: 'America/Los_Angeles' } }) : write(r)));
   await open(page, 'Calendar', { me: { ...me, permissions: [] } }, query);
 }
 const checkIn = (i: number) => ({ id: `w-${i}`, source: 'buildspace-weekly', type: 'deadline', title: `Weekly check-in due · Project ${i}`, date: '2027-01-17', startsAt: null, endsAt: null, lumaUrl: null, location: null, href: `/buildspace-launchpad?project=p-${i}`, done: false });
@@ -288,6 +306,19 @@ test('a link to a day’s check-ins opens them while their overlay is off, and l
   await expect(page.locator('[data-overlay="buildspace"] input')).not.toBeChecked();
 });
 
+test('a link to a day’s check-ins says when they cannot load, with every overlay off, and trying again opens them', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('cseed-orgcal-toggles', '{"design":false,"purchase":false,"buildspace":false}'));
+  let works = false;
+  await calendar(page, '?id=feed~buildspace-weekly~2027-01-17&m=2027-01&w=2027-01-11', [checkIn(1), checkIn(2)], refuse, () => works);
+  await expect(page.getByText('Deadlines and check-ins couldn’t load')).toBeVisible();
+  await expect(page.getByText('Nothing on the calendar')).toHaveCount(0);
+  works = true;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('dialog#orgcal-item').getByRole('link', { name: /Project 2/ })).toBeVisible();
+  await expect(page.getByText('Deadlines and check-ins couldn’t load')).toHaveCount(0);
+  await expect(page.locator('[data-overlay] input:checked')).toHaveCount(0);
+});
+
 test('the last of a day’s grouped check-ins is reached by scrolling and by keyboard', async ({ page }) => {
   const group = Array.from({ length: 12 }, (_, i) => checkIn(i + 1));
   await open(page, 'Chip', { item: { ...checkIn(1), id: 'g', title: 'Weekly check-in due (12)', href: '/calendar', group } });
@@ -307,6 +338,14 @@ test('the last of a day’s grouped check-ins is reached by scrolling and by key
   await expect(last).toBeInViewport();
   await page.evaluate(() => window.scrollBy(0, 100));
   await expect(list).toHaveCount(0);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await chip.blur();
+  await chip.focus();
+  await expect(list).toBeVisible();
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(list).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test('an empty People tab offers inviting only to those who can', async ({ page }) => {

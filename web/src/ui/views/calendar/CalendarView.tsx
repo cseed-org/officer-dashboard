@@ -283,9 +283,9 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
       }
     : null;
 
-  // Overlays that are on count too: until they are here, nobody can say the period is empty.
-  const overlaysOn = OVERLAYS.some((o) => toggles[o.key]);
-  const nothing = events.status === 'ready' && !(overlaysOn && feed.status === 'loading') && !entries.some((en) => entryDays(en).some(inPeriod));
+  // Overlays that are on count too: until they are here, nobody can say the period is empty. So does one a link opens.
+  const feedWanted = OVERLAYS.some((o) => toggles[o.key]) || !!openId?.startsWith('feed~');
+  const nothing = events.status === 'ready' && !(feedWanted && feed.status === 'loading') && !entries.some((en) => entryDays(en).some(inPeriod));
 
   return (
     <div
@@ -355,7 +355,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           {editId && events.status === 'ready' && !editing && (
             <Notice tone="attention">{editTarget ? 'Weekly Programs and Events items are read-only here. Change them from their source.' : `That meeting isn't in this ${period}. Open it from its date to edit it.`}</Notice>
           )}
-          {feed.status === 'error' && overlaysOn && (
+          {feed.status === 'error' && feedWanted && (
             <Notice tone="attention">
               Deadlines and check-ins couldn’t load: {errorMessage(feed.error)}{' '}
               <button type="button" class="linkish" onClick={feed.reload}>
@@ -365,7 +365,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           )}
           {nothing && (
             <p class="oc-empty" data-state="empty">
-              {overlaysOn && feed.status === 'error' ? 'No meetings, programs or events' : 'Nothing on the calendar'} for {label}.{' '}
+              {feedWanted && feed.status === 'error' ? 'No meetings, programs or events' : 'Nothing on the calendar'} for {label}.{' '}
               {CAL_KEYS.some((k) => !toggles[k]) ? 'Some calendars are hidden; turn them on in the panel to see more. ' : ''}
               <button type="button" class="linkish" onClick={() => create('meeting')}>
                 Create a meeting
