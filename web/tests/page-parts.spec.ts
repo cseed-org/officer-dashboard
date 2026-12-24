@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Response, type Route } from '@playwright/test';
 import { ENDPOINTS } from '../src/lib/contracts';
 import { openFilters } from './helpers';
 
@@ -26,19 +26,20 @@ test.beforeEach(async ({ page }, info) => {
 });
 
 // The page refuses an answer that breaks the contract, but only once the contract has loaded: a wrong sample would fail now and then.
-const wrong: string[] = [];
+const wrongSample = async (res: Response) => {
+  const { pathname } = new URL(res.url());
+  if (!res.ok() || !pathname.startsWith('/api/')) return;
+  const spec = Object.values(ENDPOINTS).find((e) => e.method === res.request().method() && new RegExp(`^${e.path.replace(/:\w+/g, '[^/]+')}$`).test(pathname));
+  if (!spec || typeof spec.response === 'string') return;
+  const { error } = spec.response.safeParse(await res.json().catch(() => null));
+  return error && `${pathname}: ${error.message}`;
+};
+let checks: Promise<string | undefined>[] = [];
 test.beforeEach(({ page }) => {
-  wrong.length = 0;
-  page.on('response', async (res) => {
-    const { pathname } = new URL(res.url());
-    if (!res.ok() || !pathname.startsWith('/api/')) return;
-    const spec = Object.values(ENDPOINTS).find((e) => e.method === res.request().method() && new RegExp(`^${e.path.replace(/:\w+/g, '[^/]+')}$`).test(pathname));
-    if (!spec || typeof spec.response === 'string') return;
-    const { error } = spec.response.safeParse(await res.json().catch(() => null));
-    if (error) wrong.push(`${pathname}: ${error.message}`);
-  });
+  const own: typeof checks = (checks = []);
+  page.on('response', (res) => own.push(wrongSample(res)));
 });
-test.afterEach(() => expect(wrong).toEqual([]));
+test.afterEach(async () => expect((await Promise.all(checks)).filter(Boolean)).toEqual([]));
 
 const person = { id: 'p-1', name: 'Ada Example', pronouns: '', designation: '', bio: '', joinedOn: '2026-09-28' };
 const week = { start: '2026-12-21', due: '2026-12-27' };
@@ -346,6 +347,45 @@ test('the last of a day’s grouped check-ins is reached by scrolling and by key
   await page.setViewportSize({ width: 900, height: 800 });
   await expect(list).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('the card of a chip in a widget that lifts under the pointer stays when a list scrolls', async ({ page }) => {
+  const group = Array.from({ length: 12 }, (_, i) => checkIn(i + 1));
+  await open(page, 'Chip', { item: { ...checkIn(1), id: 'g', title: 'Weekly check-in due (12)', href: '/calendar', group } });
+  await page.addStyleTag({ content: '#fixture:hover {transform:translateY(-2px);} #other {position:fixed;right:0;bottom:0;height:50px;overflow:auto;}' });
+  const chip = page.getByRole('link', { name: /Weekly check-in due \(12\)/ });
+  const list = page.locator('.cw-popover-group');
+  const top = () => chip.evaluate((el) => el.getBoundingClientRect().top);
+  const settled = await top();
+  await chip.hover();
+  await expect(list).toBeVisible();
+  expect(await top()).toBe(settled - 2);
+  await list.hover();
+  await expect.poll(top).toBe(settled);
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(list.getByRole('link', { name: /Project 12$/ })).toBeInViewport();
+  // Another list on the page.
+  await page.evaluate(() => new Promise<void>((done) => {
+    const other = Object.assign(document.createElement('div'), { id: 'other', innerHTML: '<p style="height:500px">Other</p>' });
+    document.body.append(other);
+    other.addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    other.scrollTop = 100;
+  }));
+  await expect(list).toBeVisible();
+});
+
+test('focusing a chip below the fold scrolls to it and keeps its card open', async ({ page }) => {
+  await open(page, 'Chip', { item: { ...checkIn(1), href: '/calendar' } });
+  await page.addStyleTag({ content: '#fixture {padding-top:1500px;}' });
+  const chip = page.getByRole('link', { name: /Project 1$/ });
+  await chip.evaluate((el: HTMLElement) => new Promise<void>((done) => {
+    addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(() => done())), { once: true });
+    el.focus();
+  }));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await expect(page.locator('.cw-item-popover')).toBeVisible();
+  await expect(chip).toBeInViewport();
 });
 
 test('an empty People tab offers inviting only to those who can', async ({ page }) => {

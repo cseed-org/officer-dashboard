@@ -301,7 +301,7 @@ export function ProfileForm({
 
   const startTerm = data.profile?.startTerm && (
     <p class="field-hint" data-start-term>
-      Start term: {data.profile.startTerm}. Set automatically when you joined; changing it requires Edit officers.
+      Start term: {data.profile.startTerm}. Set automatically when you joined; changing it requires the “Edit officers” permission.
     </p>
   );
   const formNode = (
@@ -330,7 +330,7 @@ export function ProfileForm({
             </label>
             <input class="input" id="pf-phone" type="tel" autocomplete="tel" maxLength={MAX.phone} value={v.phone} onInput={set('phone')} required {...desc('phone', true)} />
             <p class="field-hint" id="pf-phone-hint">
-              Visible to people with Edit officers.
+              Visible to people with the “Edit officers” permission.
             </p>
             {err('phone')}
           </div>
@@ -474,7 +474,7 @@ function ProfileFoot({ dirty, typedBelow, busy, saved, error }: { dirty: boolean
   return (
     <DrawerFoot>
       {error ? <FootError>{error}</FootError> : <p class="drawer-foot-note" role="status">{saved && !dirty ? 'Saved ✓' : ''}</p>}
-      <button class="btn" type="button" disabled={busy} onClick={close}>Cancel</button>
+      <button class="btn" type="button" disabled={busy} onClick={close}>{saved && !dirty && !typedBelow ? 'Done' : 'Cancel'}</button>
       <button class="btn btn--primary" type="submit" form={DRAWER_FORM} disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</button>
     </DrawerFoot>
   );

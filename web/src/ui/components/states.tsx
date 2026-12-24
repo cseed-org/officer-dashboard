@@ -99,7 +99,7 @@ export function Async<T>({
     return () => clearTimeout(timer);
   }, [state.status]);
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={state.reload} />;
-  return <div ref={box} class="async-state" data-state={state.status} style={state.status === 'ready' ? { minHeight: reservedHeight.current } : undefined}>
+  return <div ref={box} class="async-state" data-state={state.status} style={state.status === 'ready' && outgoing ? { minHeight: reservedHeight.current } : undefined}>
     {state.status === 'loading' ? placeholder.current : <>
       <div class="async-content">{children(state.data)}</div>
       {outgoing && <div class="async-outgoing" aria-hidden="true" inert>{placeholder.current}</div>}

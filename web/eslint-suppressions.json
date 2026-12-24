@@ -66,7 +66,7 @@
   },
   "src/ui/pages/ExternalContactsPage.tsx": {
     "react-hooks/exhaustive-deps": {
-      "count": 5
+      "count": 3
     }
   },
   "src/ui/pages/MembersPage.tsx": {
@@ -176,12 +176,12 @@
   },
   "src/ui/views/MemberProfile.tsx": {
     "react-hooks/exhaustive-deps": {
-      "count": 3
+      "count": 2
     }
   },
   "src/ui/views/OfficersView.tsx": {
     "react-hooks/exhaustive-deps": {
-      "count": 7
+      "count": 6
     }
   },
   "src/ui/views/ProfileForm.tsx": {

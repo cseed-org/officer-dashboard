@@ -34,6 +34,8 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
   // The event a Luma event no longer goes into, until the next check or import.
   const [removed, setRemoved] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  /** A field that is changed is no longer wrong; the others still are. */
+  const fixed = (...fields: string[]) => setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !fields.includes(k))));
   const ask = useAsk();
   const idp = eventId ? `imp-${eventId}` : 'imp';
   const creating = !eventId && target === '__new';
@@ -125,7 +127,10 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
         {!eventId && (
           <div class="fields-2">
             <Field id={`${idp}-event`} label="Event" error={errors.eventId}>
-              <select class="select" {...describe(`${idp}-event`, errors.eventId)} value={target} onChange={(e) => setTarget(e.currentTarget.value)}>
+              <select class="select" {...describe(`${idp}-event`, errors.eventId)} value={target} onChange={(e) => {
+                setTarget(e.currentTarget.value);
+                fixed('eventId', 'eventName', 'lumaEventId', 'eventStartsAt');
+              }}>
                 <option value="">Choose an event…</option>
                 {lookups.status === 'ready' && lookups.data.events.map((ev) => (
                   <option value={ev.id} key={ev.id}>{ev.name} — {fmtEventDate(ev)}</option>
@@ -137,13 +142,22 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
             {creating && (
               <>
                 <Field id={`${idp}-name`} label="Event name" error={errors.eventName}>
-                  <input class="input" {...describe(`${idp}-name`, errors.eventName)} value={newName} onInput={(e) => setNewName(e.currentTarget.value)} />
+                  <input class="input" {...describe(`${idp}-name`, errors.eventName)} value={newName} onInput={(e) => {
+                    setNewName(e.currentTarget.value);
+                    fixed('eventName');
+                  }} />
                 </Field>
                 <Field id={`${idp}-luma`} label="Luma event ID" error={errors.lumaEventId} hint="From the event URL, like evt-abc123">
-                  <input class="input" {...describe(`${idp}-luma`, errors.lumaEventId, true)} value={newLuma} onInput={(e) => setNewLuma(e.currentTarget.value)} />
+                  <input class="input" {...describe(`${idp}-luma`, errors.lumaEventId, true)} value={newLuma} onInput={(e) => {
+                    setNewLuma(e.currentTarget.value);
+                    fixed('lumaEventId');
+                  }} />
                 </Field>
                 <Field id={`${idp}-date`} label="Date" error={errors.eventStartsAt} hint={`Imported as 6 PM that day, ${effectiveTimezone()}`}>
-                  <input class="input" type="date" {...describe(`${idp}-date`, errors.eventStartsAt, true)} value={newDate} onInput={(e) => setNewDate(e.currentTarget.value)} />
+                  <input class="input" type="date" {...describe(`${idp}-date`, errors.eventStartsAt, true)} value={newDate} onInput={(e) => {
+                    setNewDate(e.currentTarget.value);
+                    fixed('eventStartsAt');
+                  }} />
                 </Field>
               </>
             )}
@@ -161,6 +175,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
               onChange={(e) => {
                 setFile(e.currentTarget.files?.[0] ?? null);
                 setRemoved(null);
+                fixed('file');
               }}
             />
           </span>

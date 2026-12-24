@@ -18,9 +18,10 @@ import { currentParams, setParams, useSearch } from '../../lib/nav';
 import type { PersonActivityItem } from '../../lib/contracts';
 import { Drawer, DrawerPageButtons, DrawerViewButtons, useDrawerForm } from './Drawer';
 import { Icon, type IconName } from './Icon';
-import { Tabs } from './kit';
+import { Dash, Tabs } from './kit';
 import { reducedMotion } from './motion';
 import { Avatar, RowMenu, type MenuItem } from './people';
+import { Notice } from './states';
 import { TimezonePendingNotice } from './TimezonePendingNotice';
 import '../../styles/people.css';
 
@@ -105,7 +106,7 @@ export function PersonFacts({ facts }: { facts: [label: string, value: Component
       {facts.map(([label, value, key]) => (
         <div key={key ?? label}>
           <dt>{label}</dt>
-          <dd>{value === null || value === undefined || value === '' || value === false ? '—' : value}</dd>
+          <dd>{value === null || value === undefined || value === '' || value === false ? <Dash /> : value}</dd>
         </div>
       ))}
     </dl>
@@ -237,6 +238,7 @@ export function PersonDrawer<K extends string>({
   stats = [],
   tabs,
   status,
+  notice,
   dismissible = true,
   record = 'person',
   ownPage,
@@ -264,6 +266,8 @@ export function PersonDrawer<K extends string>({
   tabs: PersonTab<K>[];
   /** Replaces the tabs while the person loads or fails to (Loading / ErrorState). */
   status?: ComponentChildren;
+  /** What an action just did, under the header: the page behind the drawer can't be seen or read out. */
+  notice?: string;
   dismissible?: boolean;
   /** The query parameter naming the person, for the full page (Drawer `record`). */
   record?: string;
@@ -332,6 +336,7 @@ export function PersonDrawer<K extends string>({
           )}
         </header>
         <TimezonePendingNotice />
+        {notice && <div class="person-notice"><Notice tone="positive">{notice}</Notice></div>}
         {status ?? (
           <>
             {tabs.length > 1 && active && (

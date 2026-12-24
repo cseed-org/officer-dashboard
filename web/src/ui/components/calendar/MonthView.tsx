@@ -1,5 +1,4 @@
 import {
-  addMonths,
   dayNumber,
   fullDay,
   monthGrid,
@@ -36,14 +35,11 @@ export function MonthView({
   month,
   entries,
   onOpen,
-  onMonth,
   onWeek,
 }: {
   month: string;
   entries: CalEntry[];
   onOpen: (e: CalEntry) => void;
-  /** Provided when the view carries its own ‹ › Today navigation (the Events page). */
-  onMonth?: (ym: string) => void;
   /** "+n more" jumps to that day's week. */
   onWeek: (monday: string) => void;
 }) {
@@ -63,12 +59,6 @@ export function MonthView({
   );
   return (
     <section class="cal" id="view-month" aria-label={`Events in ${monthLabel(month)}`}>
-      {onMonth && (
-        <div class="cal-head">
-          <span />
-          <Nav label="month" onPrev={() => onMonth(addMonths(month, -1))} onToday={() => onMonth(monthOf(today))} onNext={() => onMonth(addMonths(month, 1))} />
-        </div>
-      )}
       <div class="cal-month" role="group" aria-label={monthLabel(month)}>
         {DOW.map((d) => (
           <div class="cal-dow" key={d}>

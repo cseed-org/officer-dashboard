@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Gate } from "../shell/Gate";
 import { PERSON_MARK, PersonDrawer, PersonFacts, PersonSection, usePersonParam } from "../components/PersonDrawer";
 import { PeopleChip, PersonCell } from "../components/PeopleTable";
-import { DataTable, PageActions, type Column } from "../components/kit";
+import { Dash, DataTable, PageActions, type Column } from "../components/kit";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
 import { api, endpointUrl, fieldErrors } from "../../lib/api/client";
 import type { BodyOf, ResponseOf } from "../../lib/api/client";
@@ -146,7 +146,8 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
   const person = usePersonParam("id");
   const detailId = person.personId;
   const [detail, setDetail] = useState<ResponseOf<"memberDetail"> | null>(null),
-    [detailError, setDetailError] = useState<unknown>(null);
+    [detailError, setDetailError] = useState<unknown>(null),
+    [detailTry, setDetailTry] = useState(0);
   const member = detail?.member ?? null;
   const [edit, setEdit] = useState<MemberEdit | null>(null),
     [saving, setSaving] = useState(false);
@@ -221,7 +222,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
       },
     );
     return () => controller.abort();
-  }, [detailId, !!data, openOfficer?.id]);
+  }, [detailId, !!data, openOfficer?.id, detailTry]);
   // Officers are club members: current officers are listed too (display only). One that shares an
   // email with a member row badges that row instead of adding a second line.
   const officers = data?.officers ?? [];
@@ -285,14 +286,14 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
         />
       ),
     },
-    { key: "email", label: "UW email", width: "25%", hideUnder: 620, title: (r) => r.officer?.email || r.member?.uw_email || undefined, render: (r) => r.officer?.email || r.member?.uw_email || <span class="muted">—</span> },
+    { key: "email", label: "UW email", width: "25%", hideUnder: 620, title: (r) => r.officer?.email || r.member?.uw_email || undefined, render: (r) => r.officer?.email || r.member?.uw_email || <Dash /> },
     ...(showingRemoved
       ? [{ key: "removal", label: "Removed", width: "40%", title: removal, render: removal } satisfies Column<Row>]
       : ([
-          { key: "major", label: "Major", width: "19%", title: (r) => r.member?.major || undefined, render: (r) => r.member?.major || <span class="muted">—</span> },
-          { key: "year", label: "Grad year", width: "9%", render: (r) => r.member?.grad_year || <span class="muted">—</span> },
-          { key: "campus", label: "Campus", width: "9%", hideUnder: 760, title: (r) => r.member?.campus || undefined, render: (r) => r.member?.campus || <span class="muted">—</span> },
-          { key: "joined", label: "Joined", width: "11%", hideUnder: 1000, render: (r) => (r.member ? fmtDate(r.member.join_date.slice(0, 10)) : <span class="muted">—</span>) },
+          { key: "major", label: "Major", width: "19%", title: (r) => r.member?.major || undefined, render: (r) => r.member?.major || <Dash /> },
+          { key: "year", label: "Grad year", width: "9%", render: (r) => r.member?.grad_year || <Dash /> },
+          { key: "campus", label: "Campus", width: "9%", hideUnder: 760, title: (r) => r.member?.campus || undefined, render: (r) => r.member?.campus || <Dash /> },
+          { key: "joined", label: "Joined", width: "11%", hideUnder: 1000, render: (r) => (r.member ? fmtDate(r.member.join_date.slice(0, 10)) : <Dash />) },
         ] satisfies Column<Row>[])),
     { key: "officer", label: "Officer", width: "96px", phone: "status", render: officerChip },
     ...(admin.enabled
@@ -396,6 +397,8 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
             note={<span data-members-sync>{synced}</span>}
             filters={{
               id: "member-filters",
+              on: [filters.campus, filters.gradYear, filters.officer, showingRemoved].filter(Boolean).length,
+              clear: filtered || showingRemoved ? clearFilters : undefined,
               controls: (
                 <>
                   <ToolbarSelect aria-label="Campus" data-filter-set={filters.campus || undefined} value={filters.campus} onChange={(e) => change("campus", e.currentTarget.value)}>
@@ -417,7 +420,6 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
                       Show removed
                     </label>
                   )}
-                  {(filtered || showingRemoved) && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
                 </>
               ),
             }}
@@ -426,11 +428,9 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
           </Toolbar>
         </div>
         {error && (
-          <p role="alert" class="notice members-notice">
+          <p role="alert" class="notice notice--negative members-notice">
             {error}{" "}
-            <button class="btn" onClick={() => setTick((t) => t + 1)}>
-              Retry
-            </button>
+            <button type="button" class="btn btn--small" onClick={() => setTick((t) => t + 1)}>Try again</button>
           </p>
         )}
         {data && (
@@ -544,13 +544,13 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
         stats={
           member
             ? [
-                { label: "Joined", value: member.join_date.slice(0, 10) },
+                { label: "Joined", value: fmtDate(member.join_date.slice(0, 10)) },
                 { label: "Graduation year", value: member.grad_year || "—" },
                 { label: "Campus", value: member.campus || "—" },
               ]
             : []
         }
-        status={detailError ? <div class="person-body"><ErrorState error={detailError} /></div> : error && !data ? <div class="person-body"><ErrorState error={new Error(error)} onRetry={() => setTick((t) => t + 1)} /></div> : !member ? <div class="person-body"><Loading rows={6} /></div> : undefined}
+        status={detailError ? <div class="person-body"><ErrorState error={detailError} onRetry={() => setDetailTry((t) => t + 1)} /></div> : error && !data ? <div class="person-body"><ErrorState error={new Error(error)} onRetry={() => setTick((t) => t + 1)} /></div> : !member ? <div class="person-body"><Loading rows={6} /></div> : undefined}
         tabs={
           member
             ? [
@@ -575,15 +575,15 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
                         <PersonFacts
                           facts={[
                             ["Person ID", <span class="mono">{member.person_id}</span>],
-                            ["Join date", member.join_date.slice(0, 10)],
+                            ["Join date", fmtDate(member.join_date.slice(0, 10))],
                             ["Has been officer", member.has_been_cseed_officer ? "Yes" : "No"],
                           ]}
                         />
                       </PersonSection>
                       <PersonSection title="Contact and profile">
-                        <PersonFacts facts={fields.map(([key, label]) => [label, member[key] || "Not provided", key])} />
+                        <PersonFacts facts={fields.map(([key, label]) => [label, member[key], key])} />
                       </PersonSection>
-                      {!canEditMembers && <p class="muted small">Editing member records requires Edit officers.</p>}
+                      {!canEditMembers && <p class="muted small">Editing member records requires the “Edit officers” permission.</p>}
                     </>
                   ),
                 },

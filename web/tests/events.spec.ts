@@ -23,7 +23,7 @@ const next = (() => {
 })();
 
 /**
- * Events V0.3: draft → Luma handoff kit → paste the Luma URL back → request design link → delete,
+ * Events: draft → Luma handoff kit → paste the Luma URL back → request design link → delete,
  * plus the month and week calendars. Creates its own event and deletes it, so it can run
  * against a shared seeded database.
  */
@@ -290,10 +290,13 @@ test('events: month and week calendars place events on the Pacific wall clock', 
   const block = page.locator(phone ? '.cal-agenda [data-cal-event="event-hack-night"]' : '.cal-col[data-date="2026-11-13"] [data-cal-event="event-hack-night"]');
   await expect(block).toBeVisible();
   if (!phone) await expect(block.locator('.cal-block-time')).toHaveText('6–11 PM');
+  // The height kept while it loads goes once it has loaded.
+  await expect(page.locator('.events-page .async-state')).not.toHaveAttribute('style', /min-height/);
   expect(await overflow(page)).toEqual([]);
   await block.click();
   await expect(page).toHaveURL(/[?&]id=event-hack-night/);
   await expect(openDialog(page).locator('[data-event-detail]')).toBeVisible();
+  await expect(openDialog(page).locator('.detail-meta')).toContainText('Fri Nov 13, 2026, 6–11 PM');
   expect(errors).toEqual([]);
 });
 

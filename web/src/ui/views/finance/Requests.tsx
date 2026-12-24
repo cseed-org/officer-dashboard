@@ -62,7 +62,7 @@ function StatRowFor({ pending, approved, awaiting, canApprove, loading, budget }
         label="Requests summary"
         tiles={[
           { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'Awaiting approval', alert: pending > 0 && canApprove, loading, href: href.requests({ status: 'pending' }) },
-          { label: 'Approved', icon: 'check', hue: 'green', value: approved, sub: 'Being bought or delivered', loading },
+          { label: 'Approved or bought', icon: 'check', hue: 'green', value: approved, sub: 'Being bought or delivered', loading },
           { label: 'Awaiting payment', icon: 'wallet', hue: 'teal', value: awaiting, sub: 'Reimbursement due', loading },
           { label: 'Spend vs budget', icon: 'pie', hue: 'green', ...spend, alert: used !== null && used > 1, loading: budget.kind === 'loading' },
         ]}
@@ -112,8 +112,8 @@ const columns = (showRequester: boolean): Column<PurchaseRequestListItem>[] => [
       </span>
     ),
   },
-  { key: 'vendor', label: 'Vendor', width: '11%', hideUnder: 1000, title: (r) => r.vendor, render: (r) => r.vendor },
-  ...(showRequester ? [{ key: 'who', label: 'Requester', width: '112px', hideUnder: 620 as const, title: (r: PurchaseRequestListItem) => r.requester.name, render: (r: PurchaseRequestListItem) => r.requester.name }] : []),
+  { key: 'vendor', label: 'Vendor', width: '9%', hideUnder: 1000, title: (r) => r.vendor, render: (r) => r.vendor },
+  ...(showRequester ? [{ key: 'who', label: 'Requester', width: '104px', hideUnder: 620 as const, title: (r: PurchaseRequestListItem) => r.requester.name, render: (r: PurchaseRequestListItem) => r.requester.name }] : []),
   {
     key: 'cat',
     label: 'Category · fund',
@@ -131,20 +131,21 @@ const columns = (showRequester: boolean): Column<PurchaseRequestListItem>[] => [
   { key: 'total', label: 'Total', width: '100px', num: true, phone: 'figure', render: (r) => formatCents(r.totalCents) },
 ];
 
-/** "Costco · Priya Shah · by Dec 16": a row's second line on phones. */
+/** "Reimbursement · Costco · Priya Shah · by Dec 16": a row's second line on phones. Only who gives way. */
 const phoneLine = (showRequester: boolean) => (r: PurchaseRequestListItem) => {
   const open = !!r.neededBy && DEADLINE_OPEN.includes(r.status);
   const tone = open ? dueState(r.neededBy!).tone : null;
   return (
-    <>
-      {[r.vendor, showRequester && r.requester.name].filter(Boolean).join(' · ')}
+    <span class="fin-line">
+      {r.type === 'reimbursement' && <span>{'Reimbursement · '}</span>}
+      <span class="fin-line-who">{[r.vendor, showRequester && r.requester.name].filter(Boolean).join(' · ')}</span>
       {open && (
-        <>
+        <span data-line-due>
           {' · '}
           <span class={tone === 'overdue' ? 'check-bad' : undefined}>{tone === 'overdue' ? `overdue, ${fmtShort(r.neededBy!)}` : `by ${fmtShort(r.neededBy!)}`}</span>
-        </>
+        </span>
       )}
-    </>
+    </span>
   );
 };
 

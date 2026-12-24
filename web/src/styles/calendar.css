@@ -1,7 +1,5 @@
 /* The Events page's month and week grid. The Calendar page has its own in org-calendar.css. */
 .cal {display:grid;gap:12px;min-width:0;}
-.cal-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;}
-.cal-title {margin:0;font-size:16px;font-weight:600;}
 .cal-nav {display:inline-flex;align-items:center;gap:4px;}
 .cal-month {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));border-top:1px solid var(--line);border-left:1px solid var(--line);border-radius:var(--radius-control);overflow:hidden;}
 .cal-dow {padding:6px 8px;font-size:12px;font-weight:600;color:var(--muted);background:var(--sunken);border-right:1px solid var(--line);border-bottom:1px solid var(--line);}
@@ -36,7 +34,9 @@
 .cal-span.is-tentative {background:transparent;border:1px dashed var(--hue, var(--c-blue));}
 .cal-span-tag {color:var(--muted);}
 .cal-gutter {display:grid;grid-template-rows:repeat(var(--rows), var(--slot));}
-.cal-hour {font-size:11px;color:var(--muted);text-align:right;padding-right:6px;transform:translateY(-6px);font-variant-numeric:tabular-nums;}
+/* Each hour sits on its line; the first one's would be under the head. */
+.cal-hour:not(:first-child) {transform:translateY(-6px);}
+.cal-hour {font-size:11px;color:var(--muted);text-align:right;padding-right:6px;font-variant-numeric:tabular-nums;}
 .cal-col {position:relative;display:grid;grid-template-columns:minmax(0, 1fr);grid-template-rows:repeat(var(--rows), var(--slot));border-left:1px solid var(--line);background-image:linear-gradient(var(--line) 1px, transparent 1px);background-size:100% calc(var(--slot) * 2);}
 /* Absolute in the day column: overlapping blocks share it in --lanes side-by-side columns. */
 .cal-block {position:absolute;grid-row:1 / -1;grid-column:1 / -1;top:calc(var(--start) * var(--slot) + 1px);height:calc(var(--len) * var(--slot) - 2px);left:calc(3px + (100% - 6px) * var(--lane, 0) / var(--lanes, 1));width:calc((100% - 6px) / var(--lanes, 1) - 2px);margin:0;padding:4px 6px;border:0;border-radius:6px;border-left:3px solid var(--hue, var(--c-blue));background:color-mix(in srgb, var(--hue, var(--c-blue)) var(--tint), var(--surface));font-size:12px;line-height:1.3;overflow:hidden;min-width:0;}

@@ -2,23 +2,24 @@ import type { ComponentChildren } from "preact";
 import { fromLocalInput, toLocalInput } from '../../lib/calendar';
 import { effectiveTimezone } from '../../lib/timezone';
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Contact, CurrentUser, EventListItem } from "../../lib/contracts";
+import type { Contact, CurrentUser } from "../../lib/contracts";
 import { api, fieldErrors, type BodyOf } from "../../lib/api/client";
-import { useApi } from "../../lib/api/useApi";
+import { useApi, useLastData } from "../../lib/api/useApi";
 import { usePersonParam, PersonDrawer, PersonFacts, PersonSection, type PersonTab } from "../components/PersonDrawer";
 import { ContactLinks, PeopleChip, PersonCell, sortBy, sortHeaders, type Sort } from "../components/PeopleTable";
-import { DataTable, PageActions, Tabs, type Column } from "../components/kit";
+import { Dash, DataTable, PageActions, Tabs, type Column } from "../components/kit";
 import { EmailInUse } from "../components/EmailInUse";
 import { Icon } from "../components/Icon";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
 import { contactDraftKey } from "../../lib/drafts";
 import { holdHistory, navigate, setParams, useSearch } from "../../lib/nav";
-import type { Hue } from "../../lib/colors";
-import { safeUrl, fmtDate, fmtShort, fmtDateTime, fmtEventDate, eventIsPast, todayPacific } from "../../lib/format";
+import { CONTACT_TYPE_HUE } from "../../lib/colors";
+import { CONTACT_TYPE_LABEL, plural, safeUrl, fmtDate, fmtShort, fmtDateTime, fmtEventDate, eventIsPast, todayPacific } from "../../lib/format";
 import { Fold, Folds } from "../components/Fold";
 import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from "../components/Drawer";
 import { FootError } from "../components/FormNote";
-import { Async, ErrorState, errorMessage } from "../components/states";
+import { Async, ErrorState, errorMessage, Loading, Notice } from "../components/states";
+import { LinkedEvents } from "../views/contacts/LinkedEvents";
 import { Gate } from "../shell/Gate";
 import { usePeers, usePresence } from "../../lib/live";
 import { RichText } from "../richtext/RichText";
@@ -103,37 +104,6 @@ function belongsTo(c: Contact, tab: ContactTab) {
   return c.type === "both" || c.type === (tab === "speakers" ? "speaker" : "mentor");
 }
 
-/** The editor-only event picker; reading a contact never fetches the 100-event directory. */
-function LinkedEvents({ draft, contact, onChange }: { draft: Draft; contact: Contact | null; onChange: (draft: Draft) => void }) {
-  const [eventCursor, setEventCursor] = useState<string | undefined>();
-  const events = useApi("eventsList", { query: { limit: 100, when: "all", cursor: eventCursor } });
-  const [eventOptions, setEventOptions] = useState<EventListItem[]>([]);
-  useEffect(() => {
-    if (events.status === "ready")
-      setEventOptions((prev) => [...new Map([...prev, ...events.data.items].map((e) => [e.id, e])).values()]);
-  }, [events.status === "ready" ? events.data : null]);
-  const next = events.status === "ready" ? events.data.nextCursor ?? undefined : eventCursor;
-  const toggle = (id: string, checked: boolean) => onChange({
-    ...draft,
-    eventIds: checked ? [...draft.eventIds, id] : draft.eventIds.filter((eventId) => eventId !== id),
-  });
-  return <fieldset class="speakers-fieldset stack">
-    <legend class="field-label">Linked events</legend>
-    {eventOptions.length > 0 && <>
-      {eventOptions.map((ev) => <label class="choice" key={ev.id}>
-        <input type="checkbox" checked={draft.eventIds.includes(ev.id)} onChange={(e) => toggle(ev.id, e.currentTarget.checked)} />
-        <span>{ev.name} · {fmtEventDate(ev)}</span>
-      </label>)}
-      {contact?.events.filter((ev) => !eventOptions.some((e) => e.id === ev.id)).map((ev) => <label class="choice" key={ev.id}>
-        <input type="checkbox" checked={draft.eventIds.includes(ev.id)} onChange={(e) => toggle(ev.id, e.currentTarget.checked)} />
-        <span>{ev.name}</span>
-      </label>)}
-    </>}
-    {next && events.status !== "error" && <button type="button" class="btn" onClick={() => setEventCursor(next)}>Load more events</button>}
-    {events.status === "error" ? <ErrorState error={events.error} onRetry={events.reload} /> : events.status === "loading" && <p>Loading events…</p>}
-  </fieldset>;
-}
-
 function ExternalContacts({ me }: { me: CurrentUser }) {
   const person = usePersonParam("id");
   const openId = person.personId;
@@ -160,7 +130,11 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const [detailTry, setDetailTry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  /** What just happened, and the surface that says it: a contact's panel by its id, or the page. */
+  const [notice, setNotice] = useState<{ on: string; text: string } | null>(null);
+  const place = adding ? "new" : openId ?? "page";
+  const said = notice?.on === place ? notice.text : "";
+  useEffect(() => setNotice((n) => (n?.on === place ? n : null)), [place]);
   const [outreach, setOutreach] = useState(false);
   const [outDraft, setOutDraft] = useState<OutreachDraft>(blankOutreach);
   const [outStart, setOutStart] = useState<OutreachDraft>(blankOutreach);
@@ -237,7 +211,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
     keeping.current = true;
     writeDraft(me.id, newDraft);
     closeAdd();
-    setNotice("Draft kept. Add contact opens it again.");
+    setNotice({ on: "page", text: "Draft kept. Add contact opens it again." });
   }
   function closeContact() {
     if (busy) return;
@@ -247,6 +221,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const add = () => setParams({ new: 1, person: null });
   function edit() {
     setError("");
+    setNotice(null);
     setValidation({});
     setSaved(false);
     setConfirmDelete(false);
@@ -307,13 +282,14 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         : await api("contactUpdate", { params: { id: openId! }, body: changed });
       list.reload();
       if (adding) {
-        setNotice("Contact added.");
+        setNotice({ on: d.contact.id, text: "Contact added." });
         setParams({ new: null, person: d.contact.id }, { replace: true });
       } else {
         setContact(d.contact);
         setOpenDraft(draftOf(d.contact));
         notesLive?.saved(d.contact.notes ?? "");
         setSaved(true);
+        setNotice(null);
       }
     } catch (e) {
       const fields = fieldErrors(e);
@@ -336,7 +312,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
     try {
       await api("contactDelete", { params: { id: openId! } });
       list.reload();
-      setNotice("Contact deleted.");
+      setNotice({ on: "page", text: "Contact deleted." });
       // Nothing left to ask about: the form is clean before the address moves on.
       if (contact) setOpenDraft(draftOf(contact));
       person.close();
@@ -360,7 +336,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       });
       setContact((c) => c && { ...c, outreach: d.contact.outreach, lastOutreach: d.contact.lastOutreach }); // the rest as loaded: save() compares with it
       list.reload();
-      setNotice("Outreach logged.");
+      setNotice({ on: openId!, text: "Outreach logged." });
       setOutreach(false);
     } catch (e) {
       setError(formError(e));
@@ -397,7 +373,8 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       </div>
     );
   };
-  const items = list.status === "ready" ? list.data.items : [];
+  const loaded = useLastData(list);
+  const items = loaded?.items ?? [];
   const topics = [
     ...new Map(
       items.flatMap((c) => c.topics).map((t) => [t.toLocaleLowerCase(), t]),
@@ -423,7 +400,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         <div class="field">
           <label class="field-label" for={editorId + "-type"}>Type</label>
           <select id={editorId + "-type"} class="select" name="type" value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.currentTarget.value as Contact["type"] })}>
-            <option value="speaker">Speaker</option><option value="mentor">Mentor</option><option value="both">Speaker and mentor</option>
+            {Object.entries(CONTACT_TYPE_LABEL).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
         </div>
         {field("topics", "Topics")}
@@ -441,7 +418,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
               <input type="checkbox" checked={draft.hasSpokenForUs} onChange={(e) => setDraft({ ...draft, hasSpokenForUs: e.currentTarget.checked })} />
               <span>Has spoken for CSEED before</span>
             </label>
-            <LinkedEvents draft={draft} contact={adding ? null : contact} onChange={setDraft} />
+            <LinkedEvents value={draft.eventIds} contact={adding ? null : contact} onChange={(eventIds) => setDraft({ ...draft, eventIds })} />
           </div>
         </Fold>
       </Folds>
@@ -486,7 +463,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                     ["LinkedIn", linkedin && <a href={linkedin} target="_blank" rel="noopener noreferrer">{linkedin.replace(/^https:\/\/(www\.)?/, "")}</a>],
                     ["Organization", contact.org],
                     ["Role", contact.role],
-                    ["Type", <><PeopleChip hue={TYPE_HUE[contact.type]}>{label(contact.type)}</PeopleChip>{contact.clubSupport && <> <PeopleChip hue="green">Club support</PeopleChip></>}</>],
+                    ["Type", <><PeopleChip hue={CONTACT_TYPE_HUE[contact.type]}>{CONTACT_TYPE_LABEL[contact.type]}</PeopleChip>{contact.clubSupport && <> <PeopleChip hue="green">Club support</PeopleChip></>}</>],
                     ["Has spoken for us", contact.hasSpokenForUs ? "Yes" : "Not yet"],
                     ["Topics", contact.topics.join(" · ")],
                     ["Last reached out by", contact.lastOutreach && `${contact.lastOutreach.officerName} · ${fmtDate(contact.lastOutreach.date)}`],
@@ -564,11 +541,11 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const lastReached = (c: Contact) => c.lastOutreach ? [c.lastOutreach.officerName, fmtDate(c.lastOutreach.date), label(c.lastOutreach.channel), outcomeLabel(c.lastOutreach.outcome)].join(" · ") : undefined;
   const columns: Column<Contact>[] = [
     { key: "name", ...sortHeader("name", "Name"), primary: true, width: "20%", title: (c) => c.name, render: (c) => <PersonCell id={c.id} name={c.name} sub={c.org || c.role} onOpen={() => person.open(c.id)} /> },
-    { key: "organization", label: "Organization", width: active === "speakers" ? "19%" : "18%", title: organization, render: (c) => <>{c.org} {c.role && <span class="muted">{c.role}</span>}</> },
-    { key: "type", label: "Type", width: "11%", hideUnder: 1000, render: (c) => <PeopleChip hue={TYPE_HUE[c.type]}>{label(c.type)}</PeopleChip> },
-    { key: "topics", label: "Topics", width: active === "speakers" ? "20%" : "17%", hideUnder: 620, title: (c) => c.topics.join(", "), render: (c) => c.topics.join(", ") },
+    { key: "organization", label: "Organization", width: active === "speakers" ? "19%" : "20%", title: organization, render: (c) => organization(c) ? <>{c.org}{c.role && <span class="muted">{c.org && " · "}{c.role}</span>}</> : <Dash /> },
+    { key: "type", label: "Type", width: "146px", hideUnder: 1000, render: (c) => <PeopleChip hue={CONTACT_TYPE_HUE[c.type]}>{CONTACT_TYPE_LABEL[c.type]}</PeopleChip> },
+    { key: "topics", label: "Topics", width: active === "speakers" ? "20%" : "17%", hideUnder: 620, title: (c) => c.topics.join(", "), render: (c) => c.topics.join(", ") || <Dash /> },
     { key: "events", label: active === "speakers" ? "Spoke at" : "Events with us", width: active === "speakers" ? "18%" : "13%", hideUnder: 760, title: pastEvents, render: (c) => pastEvents(c) || <span class="muted">{c.hasSpokenForUs ? "Has spoken" : "None yet"}</span> },
-    { key: "last", ...sortHeader("last", "Last reached out"), width: active === "speakers" ? "19%" : "18%", phone: "status", title: lastReached, render: outreachSummary },
+    { key: "last", ...sortHeader("last", "Last reached out"), width: active === "speakers" ? "19%" : "16%", phone: "status", title: lastReached, render: outreachSummary },
     { key: "contact", label: "Contact", width: "8%", render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
   ];
   return (
@@ -577,14 +554,20 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         <button type="button" class="btn btn--primary" onClick={add}><Icon name="plus" size={16} /><span>Add contact</span></button>
       </PageActions>
       <div class="tidy speakers-page tidy-people">
-        <p role="status" class="visually-hidden">{notice}</p>
+        {said && !openId && <Notice tone="positive">{said}</Notice>}
+        {loaded && list.status === "error" && (
+          <Notice tone="negative">
+            The contacts could not be loaded again, so this list may be out of date: {errorMessage(list.error)}{" "}
+            <button type="button" class="btn btn--small" onClick={list.reload}>Try again</button>
+          </Notice>
+        )}
         <Tabs label="Contacts" idPrefix="contacts" active={active}
-          tabs={CONTACT_TABS.map((tab) => ({ ...tab, count: list.status === "ready" ? items.filter((c) => belongsTo(c, tab.key)).length : undefined }))}
+          tabs={CONTACT_TABS.map((tab) => ({ ...tab, count: loaded ? items.filter((c) => belongsTo(c, tab.key)).length : undefined }))}
           onChange={(tab) => setParams({ tab: tab === "all" ? null : tab }, { replace: true })}
         />
         <section class="tidy-people-card" data-people-card="contacts" id="contacts-panel" role="tabpanel" aria-labelledby={`contacts-tab-${active}`}>
           <div class="tidy-people-tools">
-            <Toolbar filters={{ id: "contact-filters", clear: hasFilters ? clearFilters : undefined, controls: <>
+            <Toolbar filters={{ id: "contact-filters", on: Number(!!spoken) + Number(!!topic), clear: hasFilters ? clearFilters : undefined, controls: <>
               <ToolbarSelect wide aria-label="Speaking history" data-filter-set={spoken || undefined} value={spoken} onChange={(e) => setSpoken(e.currentTarget.value)}>
                 <option value="">Spoken or not</option>
                 <option value="true">Has spoken for us</option>
@@ -598,16 +581,17 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
               <ToolbarSearch id="contact-search" label="Find a contact" value={q} placeholder="Name, org or topic" onInput={setQ} />
             </Toolbar>
           </div>
-          <Async state={list}>
-            {() => sorted.length ? (
+          <Async state={loaded ? { status: "ready", data: loaded } : list}>
+            {() => sorted.length ? (<>
               <DataTable compact="people" caption="External Contacts directory" rows={sorted}
                 columns={active === "speakers" ? columns.filter((column) => column.key !== "type") : columns}
                 rowKey={(c) => c.id} rowData={(c) => ({ "data-contact-row": c.id, "data-person-row": c.id })}
                 onOpen={(c) => person.open(c.id)}
               />
-            ) : (
+              <p class="list-foot" data-contact-count>{hasFilters ? `${sorted.length} of ` : ""}{plural(items.filter((c) => belongsTo(c, active)).length, "contact")}</p>
+            </>) : (
               <div class="state people-empty">
-                <p class="state-title">{hasFilters ? "No matching contacts" : items.length ? active === "support" ? "No club support contacts yet" : `No ${active} yet` : "No contacts yet"}</p>
+                <p class="state-title">{hasFilters ? "No contacts match." : items.length ? active === "support" ? "No club support contacts yet" : `No ${active} yet` : "No contacts yet"}</p>
                 {hasFilters && <button type="button" class="btn" onClick={clearFilters}>Clear filters</button>}
                 {!items.length && <button type="button" class="btn btn--primary" onClick={add}>Add your first contact</button>}
               </div>
@@ -629,11 +613,12 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
           if (contact) setOpenDraft(draftOf(contact));
           setEditing(false);
           setError("");
+          setNotice(null);
         }}
       >
-        <ContactEditor dirty={editDirty} busy={busy} onSubmit={save} submit="Save contact" error={error} leaveTo={leaveTo} onAsked={() => setLeaveTo(null)}
+        <ContactEditor dirty={editDirty} busy={busy} onSubmit={save} submit="Save contact" error={error} leaveTo={leaveTo} onAsked={() => setLeaveTo(null)} done={saved && !editDirty}
           start={<button type="button" class="btn" data-person-action="log-outreach" disabled={busy} onClick={openLog}>Log outreach</button>}
-          note={<p class="drawer-foot-note" role="status">{saved && !editDirty ? "Contact saved." : ""}</p>}
+          note={<p class="drawer-foot-note" role="status">{said || (saved && !editDirty ? "Contact saved." : "")}</p>}
         >{fields}</ContactEditor>
       </Drawer>
       <PersonDrawer
@@ -645,6 +630,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
           if (!outreach && !editing) closeContact();
         }}
         personKey={openId ?? ""}
+        notice={editing ? undefined : said}
         name={contact?.name ?? "Contact"}
         eyebrow="external contact"
         subtitle={contact ? [contact.role, contact.org].filter(Boolean).join(" · ") || undefined : undefined}
@@ -667,7 +653,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
               ]
             : []
         }
-        status={detailError ? <div class="person-body"><ErrorState error={detailError} onRetry={() => setDetailTry((n) => n + 1)} /></div> : !contact ? <div class="person-body"><p role="status">Loading contact…</p></div> : undefined}
+        status={detailError ? <div class="person-body"><ErrorState error={detailError} onRetry={() => setDetailTry((n) => n + 1)} /></div> : !contact ? <div class="person-body"><Loading rows={6} label="Loading contact" /></div> : undefined}
         tabs={tabs}
       />
       <Drawer
@@ -774,8 +760,10 @@ interface FormProps {
   children: ComponentChildren;
 }
 
-function ContactEditor({ dirty, busy, onSubmit, note, error, start, children, submit, onKeepDraft, leaveTo, onAsked }: FormProps & {
+function ContactEditor({ dirty, busy, onSubmit, note, error, start, children, submit, done, onKeepDraft, leaveTo, onAsked }: FormProps & {
   submit: string;
+  /** Saved, with nothing changed since. */
+  done?: boolean;
   /** The footer's first button. */
   start?: ComponentChildren;
   onKeepDraft?: () => void;
@@ -796,7 +784,7 @@ function ContactEditor({ dirty, busy, onSubmit, note, error, start, children, su
         {start}
         {error ? <FootError>{error}</FootError> : note}
         {onKeepDraft && dirty && <button type="button" class="btn" disabled={busy} title="Close this and go on with it later" onClick={onKeepDraft}>Keep draft</button>}
-        <button type="button" class="btn" disabled={busy} onClick={close}>Cancel</button>
+        <button type="button" class="btn" disabled={busy} onClick={close}>{done ? "Done" : "Cancel"}</button>
         <button type="submit" class="btn btn--primary" disabled={busy}>{busy ? "Saving…" : submit}</button>
       </DrawerFoot>
     </form>
@@ -833,5 +821,3 @@ function Past({ c }: { c: Contact }) {
     <span class="muted">No past events yet</span>
   );
 }
-
-const TYPE_HUE: Record<Contact["type"], Hue> = { speaker: "blue", mentor: "teal", both: "violet" };

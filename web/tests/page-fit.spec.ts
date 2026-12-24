@@ -172,7 +172,8 @@ test('the longest choice of a filter fits its field on phones', async ({ page },
     ['/buildspace-launchpad?tab=people', 'Filter by track', 'Filter by attention'],
     ['/contacts', 'Speaking history', 'Topic'],
     ['/members', 'Has been officer'],
-    ['/settings#audit-log', 'Action'],
+    ['/officers', 'Team'],
+    ['/settings#audit-log', 'Who', 'Action'],
   ] as const) {
     await page.goto(path);
     await settle(page);

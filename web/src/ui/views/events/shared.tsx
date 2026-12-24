@@ -40,16 +40,17 @@ export function shownStatus(e: Pick<EventListItem, 'status' | 'startsAt' | 'ends
 }
 
 const LABEL: Record<ShownStatus, string> = { draft: 'Draft', published: 'Published', completed: 'Completed', cancelled: 'Cancelled' };
-const TONE: Record<ShownStatus, Tone> = { draft: 'attention', published: 'positive', completed: 'positive', cancelled: 'negative' };
+const TONE: Record<ShownStatus, Tone> = { draft: 'neutral', published: 'positive', completed: 'positive', cancelled: 'negative' };
 
 export function EventStatusBadge({ event, now }: { event: Pick<EventListItem, 'status' | 'startsAt' | 'endsAt' | 'tentativeFrom' | 'tentativeTo'>; now?: number }) {
-  const s = shownStatus(event, now);
-  return (
-    <Badge tone={TONE[s]}>
-      <span data-event-status={s}>{LABEL[s]}</span>
-    </Badge>
-  );
+  return <ShownStatusBadge status={shownStatus(event, now)} />;
 }
+
+export const ShownStatusBadge = ({ status: s }: { status: ShownStatus }) => (
+  <Badge tone={TONE[s]}>
+    <span data-event-status={s}>{LABEL[s]}</span>
+  </Badge>
+);
 
 export const statusLabel = (s: ShownStatus) => LABEL[s];
 

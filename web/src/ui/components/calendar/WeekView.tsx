@@ -1,10 +1,8 @@
-import { effectiveTimezone } from '../../../lib/timezone';
 import {
   addDays,
   dayNumber,
   fullDay,
   hourLabel,
-  mondayOf,
   pacificParts,
   pacificToday,
   weekDays,
@@ -14,19 +12,15 @@ import {
 import { rangeText } from '../../../lib/orgcal';
 import type { CalEntry, TimedSlot } from './layout';
 import { clipSpan, daySlot, dayTime, entryClass, entryDays, hourRange, hueStyle, isSpan, overlapLanes } from './layout';
-import { Nav } from './MonthView';
 
 export function WeekView({
   monday,
   entries,
   onOpen,
-  onWeek,
 }: {
   monday: string;
   entries: CalEntry[];
   onOpen: (e: CalEntry) => void;
-  /** Provided when the view carries its own ‹ › Today navigation (the Events page). */
-  onWeek?: (monday: string) => void;
 }) {
   const today = pacificToday();
   const days = weekDays(monday);
@@ -46,16 +40,9 @@ export function WeekView({
   const inWeek = days.flatMap((d) => timedByDay.get(d) ?? []);
   const [first, last] = hourRange(inWeek);
   const rows = (last - first) * 2;
-  const label = `${weekLabel(monday)} · ${effectiveTimezone()}`;
 
   return (
     <section class="cal" id="view-week" aria-label={`Events in the week of ${weekLabel(monday)}`}>
-      {onWeek && (
-        <div class="cal-head">
-          <h3 class="cal-title">{label}</h3>
-          <Nav label="week" onPrev={() => onWeek(addDays(monday, -7))} onToday={() => onWeek(mondayOf(today))} onNext={() => onWeek(addDays(monday, 7))} />
-        </div>
-      )}
       <div class="cal-week">
         <div class="cal-week-corner" />
         {days.map((d) => (

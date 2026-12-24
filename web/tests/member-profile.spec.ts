@@ -191,6 +191,20 @@ test('Delete from the profile: the page says so, and the address has no profile 
   await expect(page).toHaveURL(/\/members$/);
 });
 
+test('An officer with no profile: a list that fails to load can be tried again', async ({ page }) => {
+  const officer = { id: 'user-solo', name: 'Sol Okafor', title: 'VP Outreach', subteams: ['Outreach'], email: 'sol@uw.example', memberId: null };
+  await directory(page, [], { officers: [officer], officerRows: [officer], total: 1 });
+  await profiles(page, {});
+  let fail = true;
+  await page.route(/\/api\/members\?/, (route) => (fail ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The list failed.' } } }) : route.fallback()));
+  await devLogin(page, 'officer');
+  await page.goto('/members/user-solo');
+  await expect(page.locator('.profile').getByRole('alert')).toContainText('The list failed.');
+  fail = false;
+  await page.locator('.profile').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Sol Okafor' })).toBeVisible();
+});
+
 test("A plain officer is told only that a removed member's page isn't available", async ({ page }) => {
   await directory(page, []);
   await page.route('**/api/people/m-gone', (route) => route.fulfill({ status: 404, json: { error: { code: 'not_found', message: "This page isn't available to you." } } }));

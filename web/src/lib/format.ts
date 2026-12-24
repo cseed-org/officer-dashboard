@@ -1,7 +1,7 @@
 import { dateTimeFormatter } from './timezone';
 import type { FunctionalClass, PurchaseStatus, PurchaseType, Restriction, FundKind, FinanceReport } from './domain';
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-/** 123450 → "$1,234.50"; -310 → "-$3.10" (same as v1 core/money). */
+/** 123450 → "$1,234.50"; -310 → "-$3.10". */
 const coreFormatCents = (cents: number) => usd.format(cents / 100);
 
 
@@ -74,6 +74,8 @@ export function relative(v: string | null | undefined, now = Date.now()): string
 
 /** "budget vs actual" → "Budget vs actual". */
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export const CONTACT_TYPE_LABEL = { speaker: 'Speaker', mentor: 'Mentor', both: 'Speaker and mentor' } as const;
 
 export const STATUS_LABEL: Record<PurchaseStatus, string> = {
   draft: 'draft',
@@ -162,5 +164,5 @@ export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 export const lumaManageUrl = (lumaId: string | null | undefined) =>
   lumaId && /^evt-[\w-]+$/.test(lumaId) ? `https://lu.ma/event/manage/${lumaId}` : null;
 
-/** Calendar date in the effective time zone for any instant (v1 core/luma/time pacificDate). */
+/** Calendar date in the effective time zone for any instant. */
 export const pacificDate = (value: Date | string) => todayPacific(new Date(value));

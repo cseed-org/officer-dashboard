@@ -102,7 +102,7 @@ for (const theme of THEMES) {
     await expect(page.locator("tbody tr")).toHaveCount(1);
     await page.getByRole("button", { name: "Member 1000 Seed" }).click();
     const drawer = page.locator("#member-detail[open]");
-    await expect(drawer.locator("[data-person-stats]")).toContainText("2026-10-31");
+    await expect(drawer.locator("[data-person-stats]")).toContainText("Oct 31, 2026");
     await expect(drawer).toContainText("Has been officerYes");
     // Officers read the record; only Edit officers shows the Manage tab and its edit form.
     await expect(drawer.getByRole("tab", { name: "Manage" })).toHaveCount(0);
@@ -335,6 +335,21 @@ test("Members: a person link shows why the list failed, and tries again", async 
   await page.goto("/members?person=person-1");
   const drawer = page.locator("#member-detail[open]");
   await expect(drawer.getByRole("alert")).toContainText("The list failed.");
+  fail = false;
+  await drawer.getByRole("button", { name: "Try again" }).click();
+  await expect(drawer.getByRole("heading", { level: 2, name: "Member 0001 Seed" })).toBeVisible();
+});
+
+test("Members: a member that fails to load can be tried again", async ({ page }) => {
+  await devLogin(page, "officer");
+  let fail = true;
+  await directory(page, [makeMember(1)]);
+  await page.route("**/api/members/person-1", (route) =>
+    fail ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "The member failed." } } }) : route.fallback(),
+  );
+  await page.goto("/members?person=person-1");
+  const drawer = page.locator("#member-detail[open]");
+  await expect(drawer.getByRole("alert")).toContainText("The member failed.");
   fail = false;
   await drawer.getByRole("button", { name: "Try again" }).click();
   await expect(drawer.getByRole("heading", { level: 2, name: "Member 0001 Seed" })).toBeVisible();

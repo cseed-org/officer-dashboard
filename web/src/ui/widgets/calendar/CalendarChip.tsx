@@ -1,5 +1,5 @@
 import { safeUrl } from "../../../lib/url";
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import type { CalendarFeedItem, CalendarFeedSource } from '../../../lib/contracts';
 import type { HomeItem } from './items';
@@ -34,6 +34,7 @@ export function CalendarChip({ item, source, index, twoLine }: { item: HomeItem;
   const trigger = useRef<HTMLAnchorElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const id = useId();
+  const openedAt = useRef({ top: 0, left: 0 });
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const title = chipTitle(item);
   const hue = safeHue(source?.hue);
@@ -49,16 +50,23 @@ export function CalendarChip({ item, source, index, twoLine }: { item: HomeItem;
     cancelClose();
     const rect = trigger.current?.getBoundingClientRect();
     if (!rect) return;
+    openedAt.current = rect;
     const width = Math.min(280, window.innerWidth - 24);
     const height = item.group ? 270 : 190;
     const top = rect.bottom + height + 10 > window.innerHeight ? Math.max(12, rect.top - height) : rect.bottom + 5;
     setPosition({ top, left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)) });
   };
-  useEffect(() => {
+  // A layout effect: a passive one runs after the paint and misses a resize just before it.
+  useLayoutEffect(() => {
     if (!position) return;
     const close = () => setPosition(null);
-    // The list inside the card scrolls too, by hand and when Tab reaches a link further down.
-    const scrolled = (event: Event) => { if (!card.current?.contains(event.target as Node | null)) close(); };
+    // Only a scroll that moves the chip: focusing it can scroll the page first, and the list inside the card scrolls too.
+    // Up to 4px doesn't count: a widget lifts by 2px under the pointer, and the card opens 5px from its chip.
+    const scrolled = (event: Event) => {
+      if (card.current?.contains(event.target as Node | null)) return;
+      const now = trigger.current?.getBoundingClientRect();
+      if (!now || Math.abs(now.top - openedAt.current.top) > 4 || Math.abs(now.left - openedAt.current.left) > 4) close();
+    };
     window.addEventListener('scroll', scrolled, true);
     window.addEventListener('resize', close);
     return () => { window.removeEventListener('scroll', scrolled, true); window.removeEventListener('resize', close); };

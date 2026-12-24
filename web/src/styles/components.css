@@ -171,9 +171,10 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 }
 .money {display:flex;align-items:center;gap:4px;}
 .money::before {content:'$';color:var(--muted);}
-.input--money {font-family:var(--mono);}
+.input--money {font-variant-numeric:tabular-nums;}
+.input.mono {font-family:var(--mono);}
 .choice-row {display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;}
-.choice {display:grid;grid-template-columns:auto 1fr;column-gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--surface);cursor:pointer;}
+.choice {display:grid;grid-template-columns:auto 1fr;align-content:start;column-gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--surface);cursor:pointer;}
 .choice:has(input:checked) {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);}
 .choice input {grid-row:span 2;margin-top:4px;}
 /* Drawn radios: the native dark radio is a grey disc with a faint edge; --control keeps the boundary at 3:1 or more. */
@@ -212,8 +213,9 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .skel--kpi {height:26px;width:70%;margin-top:6px;}
 .chart {margin:0;}
 .chart svg {width:100%;height:auto;display:block;}
-.funnel-list {list-style:none;margin:0;padding:0;display:grid;gap:8px;}
-.funnel-row {display:grid;grid-template-columns:90px minmax(0, 1fr) auto;gap:10px;align-items:center;}
+/* The rows share the list's columns, so every track is as long. */
+.funnel-list {list-style:none;margin:0;padding:0;display:grid;grid-template-columns:90px minmax(0, 1fr) auto;gap:8px 10px;}
+.funnel-row {display:grid;grid-column:1 / -1;grid-template-columns:subgrid;align-items:center;}
 .funnel-track {height:10px;background:var(--sunken);border-radius:5px;overflow:hidden;}
 .funnel-bar {display:block;height:100%;background:var(--chart-1);}
 .funnel-label, .funnel-rate {font-size:12px;color:var(--muted);}
@@ -278,7 +280,8 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .chart-dot, .chart-col {fill:var(--chart-1);}
 .chart-crosshair {stroke:var(--muted);stroke-dasharray:3 3;}
 .chart-hover {fill:transparent;}
-.chart-tooltip {padding:8px 12px;border:1px solid var(--line);background:var(--surface);}
+.line-chart {position:relative;}
+.chart-tooltip {position:absolute;pointer-events:none;white-space:nowrap;padding:8px 12px;border:1px solid var(--line);background:var(--surface);}
 .legend {display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:var(--muted);}
 .legend-item {display:inline-flex;gap:6px;align-items:center;}
 .swatch {width:8px;height:8px;background:var(--chart-1);}

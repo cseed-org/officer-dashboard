@@ -88,13 +88,13 @@ test('phones fold the filters and what is due, so a card shows without scrolling
   await expect(page.locator('#design-filters').getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  // Due this week is one line; opened, every request is as wide as the page and none is cut off.
+  // Needs attention is one line; opened, every request is as wide as the page and none is cut off.
   const week = page.locator('[data-this-week]');
   const due = week.getByRole('link');
   await expect(due.first()).toBeHidden();
-  const toggle = week.getByRole('button', { name: /^Due this week/ });
+  const toggle = week.getByRole('button', { name: /^Needs attention/ });
   await toggle.click();
-  await expect(toggle).toHaveAccessibleName(`Due this week ${await due.count()}`);
+  await expect(toggle).toHaveAccessibleName(`Needs attention ${await due.count()}`);
   const width = page.viewportSize()!.width;
   for (const link of await due.all()) {
     const box = (await link.boundingBox())!;
@@ -102,6 +102,31 @@ test('phones fold the filters and what is due, so a card shows without scrolling
     expect(box.x + box.width).toBeLessThanOrEqual(width);
   }
   expect(await overflow(page)).toEqual([]);
+});
+
+test('four overdue requests keep their titles beside either sidebar', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'sets its own width');
+  await page.route('**/api/design-requests', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const body = await (await route.fetch()).json();
+    const one = { ...body.items[0], stage: 'new', dueDate: '2026-01-14' };
+    await route.fulfill({ json: { ...body, items: ['Hack Night poster', 'Mentor coffee social', 'Fall Kickoff recap', 'Winter showcase reel'].map((title, i) => ({ ...one, id: `overdue-${i}`, title })) } });
+  });
+  await open(page, 'user-riley');
+  await page.setViewportSize({ width: 768, height: 1000 });
+  const chips = page.locator('[data-this-week]').getByRole('link');
+  await expect(chips).toHaveCount(4);
+  for (const sidebar of [64, 232]) {
+    await page.evaluate((w) => { document.documentElement.dataset.sidebar = w === 64 ? 'rail' : 'wide'; document.documentElement.style.setProperty('--sidebar', `${w}px`); }, sidebar);
+    for (const chip of await chips.all()) {
+      const box = (await chip.boundingBox())!;
+      const due = (await chip.locator('.design-due').boundingBox())!;
+      const [room, own] = await chip.locator('.thisweek-title').evaluate((e) => [e.clientWidth, e.scrollWidth]);
+      expect(room, `a title beside a ${sidebar}px sidebar`).toBeGreaterThanOrEqual(Math.min(own!, 80));
+      expect(due.x + due.width).toBeLessThanOrEqual(box.x + box.width);
+    }
+    expect(await overflow(page)).toEqual([]);
+  }
 });
 
 test('a card says its type, what it is for, who asked, the date, the stage and the designer, and opens on a click', async ({ page }) => {
@@ -143,6 +168,16 @@ test('on a phone the lane switch stays under the top bar while the board scrolls
         return t.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
       });
       expect(reachable, `the ${l} tab is not covered`).toBe(true);
+    }
+    // One stop for the Tab key; the arrows choose the lane.
+    const tab = (l: Lane) => page.locator(`.board-tab[data-lane="${l}"]`);
+    await tab('todo').focus();
+    for (const [key, l] of [['ArrowRight', 'doing'], ['End', 'done'], ['ArrowRight', 'todo'], ['ArrowLeft', 'done'], ['Home', 'todo']] as [string, Lane][]) {
+      await page.keyboard.press(key);
+      await expect(tab(l)).toBeFocused();
+      await expect(tab(l)).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('.board-tab[tabindex="0"]')).toHaveCount(1);
+      await expect(page.getByRole('tabpanel')).toHaveAttribute('data-lane', l);
     }
   } finally {
     for (const id of ids) await remove(page, id).catch(() => {});

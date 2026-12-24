@@ -120,7 +120,12 @@ export function LineChart({
         )}
       </svg>
       {h && (
-        <div class="chart-tooltip" style={{ left: `${(x(hover!) / W) * 100}%` }} role="status">
+        <div class="chart-tooltip" style={{
+          // Moved left by its own share of the width, it never passes either edge; and it keeps clear of the point.
+          left: `${(x(hover!) / W) * 100}%`,
+          transform: `translateX(-${(x(hover!) / W) * 100}%)`,
+          top: y(h.value) < H / 2 ? H - pad.b - 48 : pad.t,
+        }} role="status">
           <span class="num">{h.value}</span> {valueLabel} · {fmtShort(h.date)}
         </div>
       )}

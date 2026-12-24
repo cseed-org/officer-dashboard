@@ -26,6 +26,8 @@
 .support-head .tab-count {font-weight:400;}
 .support-head a {font-size:12px;color:var(--muted);}
 .support-head a:hover {color:var(--text);}
+/* No footer under this list: the card's own edge ends it. */
+[data-people-card="support"] .tt tbody tr:last-child, [data-people-card="support"] .tt tbody tr:last-child > td {border-bottom:0;}
 .support-none {margin:0;padding:12px;font-size:13px;color:var(--muted);}
 /* Beside the officers it has room for two columns: the role and organization go under the name. */
 @container (max-width:620px) {[data-people-card="support"] .tt .person-sub {display:block;font-size:12px;}}
@@ -34,13 +36,14 @@
 .officer-sign-in-notice p {margin:0;}
 .officer-sign-in-notice .linkish {min-height:0;padding:0;font-size:inherit;white-space:nowrap;}
 .officers-page:has([data-officers]) {gap:16px;}
-.officers-page:has([data-officers]) > .toolbar > .tabs {width:100%;}
+.officers-page:has([data-officers]) > .toolbar > .tabs {flex:1 0 100%;}
 .tidy-people > .tabs {width:100%;}
 :is(.officers-page:has([data-officers]), .tidy-people) .tab-count {margin-inline-start:6px;color:var(--muted);font-variant-numeric:tabular-nums;}
 .tidy-people .tt-group .tab-count {margin-inline-start:0;}
 
 .person-drawer--tidy .person-band {display:none;}
 .person-drawer--tidy .person-hero {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px;margin:0;padding:18px 24px 12px;}
+.person-drawer--tidy .person-notice {padding-inline:24px;}
 .person-drawer--tidy:not(.drawer--page) .person-id {padding-right:72px;}
 .person-drawer--tidy .person-hero .avatar {width:40px;height:40px;margin:0;border:0;font-size:14px;}
 .person-drawer--tidy .person-id h2 {font-size:20px;}
@@ -51,11 +54,11 @@
 /* As the record pop-up: its buttons sit where every other pop-up's header has them. */
 .is-popup .person-tools {top:12px;right:44px;align-items:center;}
 .is-popup .person-close {top:12px;right:12px;}
-.is-popup .person-id .person-sub {margin:0;}
+:is(.is-popup, .person-drawer--tidy) .person-id .person-sub {margin:0;}
 .is-popup :is(.person-tools,.person-close).icon-btn, .is-popup .person-tools .icon-btn {width:var(--btn-h-tool);height:var(--btn-h-tool);min-height:0;color:var(--muted);}
 .is-popup .person-tools .icon-btn[aria-pressed="true"] {color:var(--text);}
 .person-drawer--tidy.is-popup:not(.drawer--page) .person-id {padding-right:168px;}
-.person-drawer--tidy.is-popup:not(.drawer--page) :is(.person-hero,.person-body,.person-tabs) {padding-inline:20px;}
+.person-drawer--tidy.is-popup:not(.drawer--page) :is(.person-hero,.person-notice,.person-body,.person-tabs) {padding-inline:20px;}
 .person-drawer--tidy.is-popup:not(.drawer--page) .person-tabs::after {left:20px;right:20px;}
 .person-drawer--tidy .person-facts {display:block;}
 .person-drawer--tidy .person-facts > div {display:grid;grid-template-columns:minmax(90px,30%) minmax(0,1fr);align-items:baseline;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);}
@@ -67,9 +70,8 @@
 [data-invites] .tt th:first-child {border-top-left-radius:calc(var(--radius-card) - 1px);}
 [data-invites] .tt th:last-child {border-top-right-radius:calc(var(--radius-card) - 1px);}
 .email-in-use {padding-left:8px;border-left:2px solid var(--c-amber);color:var(--text);}
-/* An empty tab: the card is the box, and only as tall as its words (Async holds the list's height). */
+/* An empty tab: the card is the box. */
 .tidy-people-card .people-empty {border:0;border-radius:0;}
-.tidy-people-card .async-state:has(.people-empty) {min-height:0 !important;}
 .tidy-people-tools .tools-select {max-width:200px;}
 .tidy-people-tools .tools-select > .select {max-width:100%;text-overflow:ellipsis;}
 
@@ -100,18 +102,16 @@
   .tidy-people .tt .tt-group th {grid-column:1 / -1;padding-inline:0;}
   .officer-sign-in-notice {padding:10px 12px;}
   .officers-page:has([data-officers]) {gap:12px;}
-  .officers-page:has([data-officers]) > .toolbar > .tabs, .tidy-people > .tabs {overflow-x:auto;}
-  /* From edge to edge, so that External Contacts shows all four of its tabs. */
-  .tidy-people > .tabs {width:auto;max-width:none;margin-inline:-16px;padding-inline:8px;justify-self:stretch;}
   .tidy-people > .tabs .tab {padding-inline:8px;font-size:13px;}
+  @media (max-width:374px) {.tidy-people > .tabs {gap:0;} .tidy-people > .tabs .tab {padding-inline:5px;}}
   .person-drawer--tidy.drawer:not(.drawer--page) {width:100vw;height:100dvh;border:0;border-radius:0;}
   .person-drawer--tidy .drawer-resize {display:none;}
-  .person-drawer--tidy .person-hero {padding-inline:16px;}
+  .person-drawer--tidy :is(.person-hero,.person-notice) {padding-inline:16px;}
   .is-popup .person-tools {top:8px;right:52px;}
   .is-popup .person-close {top:8px;right:8px;}
   .is-popup .person-close.icon-btn, .is-popup .person-tools .icon-btn {width:40px;height:40px;}
   .person-drawer--tidy.is-popup:not(.drawer--page) .person-id {padding-right:88px;}
-  .person-drawer--tidy.is-popup:not(.drawer--page) :is(.person-hero,.person-body,.person-tabs) {padding-inline:16px;}
+  .person-drawer--tidy.is-popup:not(.drawer--page) :is(.person-hero,.person-notice,.person-body,.person-tabs) {padding-inline:16px;}
   .person-drawer--tidy.is-popup:not(.drawer--page) .person-tabs::after {left:16px;right:16px;}
   .person-drawer--tidy .person-actions .btn {min-height:40px;}
 }

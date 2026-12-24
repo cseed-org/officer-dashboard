@@ -280,7 +280,7 @@ test('Officers: a deep link opens the drawer and closing keeps you on the page',
   await expect(d.getByRole('heading', { level: 2, name: 'Riley Park' })).toBeVisible();
   // Officers see no Manage tab and no phone numbers.
   await expect(d.getByRole('tab', { name: 'Manage' })).toHaveCount(0);
-  await expect(d).toContainText('Visible to people with Edit officers');
+  await expect(d).toContainText('Visible to people with the “Edit officers” permission');
   await d.getByRole('button', { name: 'Close' }).click();
   await expect(openDialog(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/officers$/);
@@ -427,11 +427,18 @@ test('Buildspace builder: every drawer tab is reachable, with a visible cue when
 test('Members: an officer summary says when the activity cannot be loaded', async ({ page }) => {
   const officer = { id: 'user-solo', name: 'Sol Okafor', title: 'VP Outreach', subteams: ['Outreach'], email: 'sol@uw.example', memberId: null };
   await directory(page, [], { officers: [officer], officerRows: [officer], total: 1 });
-  await page.route('**/api/officers/user-solo/activity', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The activity failed.' } } }));
+  let fail = true;
+  await page.route('**/api/officers/user-solo/activity', (route) =>
+    route.fulfill(fail ? { status: 500, json: { error: { code: 'internal', message: 'The activity failed.' } } } : { json: { stats: { eventsHosted: 4, openDesign: 0, openPurchases: 0 }, items: [] } }));
   await devLogin(page, 'officer');
   await page.goto('/members?person=user-solo');
   const d = openDialog(page);
   await expect(d.locator('[data-person-stats]').locator('div', { hasText: 'Events hosted' }).locator('dd')).toHaveText('—');
   await d.getByRole('tab', { name: 'Activity' }).click();
   await expect(d.getByRole('alert')).toContainText('The activity failed.');
+  fail = false;
+  await d.getByRole('button', { name: 'Try again' }).click();
+  await expect(d.getByRole('alert')).toHaveCount(0);
+  await d.getByRole('tab', { name: 'Overview' }).click();
+  await expect(d.locator('[data-person-stats]').locator('div', { hasText: 'Events hosted' }).locator('dd')).toHaveText('4');
 });

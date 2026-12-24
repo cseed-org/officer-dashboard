@@ -2,11 +2,12 @@ import { effectiveTimezone } from '../../lib/timezone';
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import { type Loadable, useApi } from '../../lib/api/useApi';
-import { addDays, isDate, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel, whenShort } from '../../lib/calendar';
+import { addDays, addMonths, isDate, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, timeRange, weekLabel, whenShort } from '../../lib/calendar';
 import type { EventListItem, EventsListResponse } from '../../lib/contracts';
-import { dollars, fmtDate, fmtTime, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
+import { dollars, fmtDate, fmtShort, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
 import { navigate, setParams, useSearch } from '../../lib/nav';
 import { href } from '../../lib/routes';
+import { Nav } from '../components/calendar/MonthView';
 import { ColumnChart, FunnelChart, LineChart } from '../components/charts';
 import { CsvImportForm } from '../components/CsvImportForm';
 import { Drawer, DrawerTools } from '../components/Drawer';
@@ -263,6 +264,8 @@ export default function EventsView() {
   };
   const loadingStats = all.status === 'loading' || !summaryReady;
   const health = all.status === 'ready' ? healthEvent(items, now) : undefined;
+  const showMonth = (m: string) => setParams({ m: m === monthOf(today) ? null : m }, { replace: true });
+  const showWeek = (w: string) => setParams({ w: w === mondayOf(today) ? null : w }, { replace: true });
   const closeAll = () => setParams({ ...PANELS });
   /** After a delete: wait until every dialog has closed (each returns focus to its opener), then focus the heading. */
   const focusPeriod = () => {
@@ -288,29 +291,35 @@ export default function EventsView() {
         />
       )}
       <div class="tidy-list">
-      <Toolbar>
+      <Toolbar end={total !== 0 && (
+        <div class="segmented tools-views" role="group" aria-label="Event view">
+          {VIEWS.map((x) => (
+            <button
+              type="button"
+              class="segment"
+              aria-pressed={view === x.key}
+              key={x.key}
+              disabled={state.status === 'error'}
+              onClick={() => setParams({ view: x.key === 'list' ? null : x.key }, { replace: true })}
+            >
+              {x.label}
+            </button>
+          ))}
+        </div>
+      )}>
         {view === 'list' && <ToolbarSearch id="event-search" label="Search events" placeholder="Name or location" value={q} onInput={setQ} />}
-        {total !== 0 && (
-          <div class="segmented" role="group" aria-label="Event view">
-            {VIEWS.map((x) => (
-              <button
-                type="button"
-                class="segment"
-                aria-pressed={view === x.key}
-                key={x.key}
-                disabled={state.status === 'error'}
-                onClick={() => setParams({ view: x.key === 'list' ? null : x.key }, { replace: true })}
-              >
-                {x.label}
-              </button>
-            ))}
-          </div>
-        )}
         {/* The list's count shows under the table; a month or week is named here. */}
-        <h2 id="period" class={view === 'list' ? 'visually-hidden' : 'tools-title'} tabIndex={-1}>
-          {period}
-        </h2>
-        {view === 'week' && <span class="tools-zone">{effectiveTimezone()}</span>}
+        <div class={view === 'list' ? 'visually-hidden' : 'tools-period'}>
+          <h2 id="period" class="tools-title" tabIndex={-1}>
+            {period}
+          </h2>
+          {view === 'week' && <span class="tools-zone">{effectiveTimezone()}</span>}
+          {total !== 0 && state.status === 'ready' && (view === 'month' ? (
+            <Nav label="month" onPrev={() => showMonth(addMonths(month, -1))} onToday={() => showMonth(monthOf(today))} onNext={() => showMonth(addMonths(month, 1))} />
+          ) : view === 'week' && (
+            <Nav label="week" onPrev={() => showWeek(addDays(monday, -7))} onToday={() => showWeek(mondayOf(today))} onNext={() => showWeek(addDays(monday, 7))} />
+          ))}
+        </div>
       </Toolbar>
 
       {deleted && (
@@ -341,13 +350,12 @@ export default function EventsView() {
             month={month}
             events={gridEvents(grid[0]!.date, grid[grid.length - 1]!.date)}
             onOpen={openEvent}
-            onMonth={(m) => setParams({ m: m === monthOf(today) ? null : m }, { replace: true })}
             onWeek={(w) => setParams({ view: 'week', w }, { replace: true })}
           />
         </div>
       ) : view === 'week' ? (
         <div data-state="ready">
-          <WeekView monday={monday} events={gridEvents(monday, addDays(monday, 6))} onOpen={openEvent} onWeek={(w) => setParams({ w: w === mondayOf(today) ? null : w }, { replace: true })} />
+          <WeekView monday={monday} events={gridEvents(monday, addDays(monday, 6))} onOpen={openEvent} />
         </div>
       ) : ready!.items.length === 0 ? (
         <Empty
@@ -442,7 +450,14 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
   const { event: e, requests, spentCents } = detail.data;
   const m = e.metrics;
   const upcoming = isUpcoming(e);
-  const lumaCount = e.luma.plan !== 'none' && !e.luma.noLuma ? e.luma.registered : null;
+  const onLuma = e.luma.plan !== 'none' && !e.luma.noLuma;
+  const lumaCount = onLuma ? e.luma.registered : null;
+  const registeredFrom = () => {
+    if (lumaCount !== null) return !e.luma.unavailable ? 'on Luma' : e.luma.okAt === null ? 'last count from Luma' : `on Luma, as of ${fmtShort(new Date(e.luma.okAt).toISOString())}`;
+    if (m.registered > 0) return 'imported from Luma';
+    if (onLuma && e.luma.unavailable) return 'no count from Luma';
+    return e.lumaId || e.luma.url || e.lumaUrl ? 'linked to Luma' : 'no Luma link';
+  };
   // With a live Luma count on the tile, the attendance figures below are the imported list.
   const importedLabel = lumaCount !== null ? 'Registered (imported)' : 'Registered';
   const luma = safeUrl(e.lumaUrl) ?? safeUrl(e.url) ?? lumaManageUrl(e.lumaId);
@@ -478,7 +493,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
             </>
           ) : (
             <>
-              {fmtWeekday(e.startsAt)} {fmtDate(e.startsAt)}, {fmtTime(e.startsAt)}
+              {fmtWeekday(e.startsAt)} {fmtDate(e.startsAt)}, {timeRange(e.startsAt, e.endsAt)}
             </>
           )}
           {sub ? ` · ${sub}` : ''}
@@ -508,7 +523,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
             icon: 'user',
             hue: 'blue',
             value: lumaCount ?? m.registered,
-            sub: lumaCount !== null ? 'on Luma' : e.lumaId ? <span class="mono">{e.lumaId}</span> : e.luma.url || e.lumaUrl ? 'imported from Luma' : 'no Luma link',
+            sub: <span title={(lumaCount === null && e.lumaId) || undefined}>{registeredFrom()}</span>,
           },
           { label: 'Checked in', icon: 'check', hue: 'teal', value: upcoming && m.checkedIn === 0 ? '—' : m.checkedIn, sub: upcoming && m.checkedIn === 0 ? 'after the event' : `${pct(m.checkInRate)} of registered` },
           { label: 'Reflections', icon: 'message', hue: 'violet', value: m.matchedReflections, sub: m.checkedIn ? `${pct(m.reflectionRate)} of checked in` : 'none yet' },
@@ -539,11 +554,13 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
       <Section title="Registrations" id={`registrations-${e.id}`}>
         <Async state={metrics} loading={<Loading rows={3} label="Loading the chart" />}>
           {(md) =>
-            md.registrationsByDay.length === 0 ? (
-              <Empty title="No registration history">Import the Luma guest list to see how sign-ups built up.</Empty>
-            ) : (
+            (
               <>
-                <LineChart label={`Cumulative registrations for ${e.name}`} valueLabel="registered" points={md.registrationsByDay.map((p) => ({ date: p.date, value: p.cumulative }))} />
+                {md.registrationsByDay.length === 0 ? (
+                  <Empty title="No registration history">
+                    {m.registered > 0 ? 'The imported guest list has no dated registrations from before the event’s start.' : 'Import the Luma guest list to see how sign-ups built up.'}
+                  </Empty>
+                ) : <LineChart label={`Cumulative registrations for ${e.name}`} valueLabel="registered" points={md.registrationsByDay.map((p) => ({ date: p.date, value: p.cumulative }))} />}
                 {md.reflectionsByDay.length > 0 && (
                   <>
                     <h3 class="subhead">Reflections received per day after the event</h3>
@@ -582,7 +599,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         </dl>
       </Section>
 
-      <Section title="Spending" id={`spending-${e.id}`} actions={<a href={href.newRequest(e.id)}>New request →</a>}>
+      <Section title="Spending" id={`spending-${e.id}`} actions={<a href={href.newRequest(e.id)}>New request</a>}>
         {requests.length === 0 ? (
           <Empty title="No purchase requests">Requests linked to this event show here.</Empty>
         ) : (

@@ -8,7 +8,7 @@ const PAGES = [
   { path: '/buildspace-launchpad', label: 'Buildspace + Launchpad summary', tiles: ['Builders', 'Awaiting this week', 'Open requests', 'Unmentored'], list: '.tt, .bs-board, .bs-groups' },
   { path: '/events', label: 'Events summary', tiles: ['Upcoming', 'This month', 'Check-ins', 'Drafts'], list: '#view-list' },
   { path: '/design', label: 'Design requests summary', tiles: ['Open', 'In progress', 'Waiting on me', 'Due soon'], list: '.kanban-card, .table-wrap, [data-state="empty"]' },
-  { path: '/finance', label: 'Requests summary', tiles: ['Pending', 'Approved', 'Awaiting payment', 'Spend vs budget'], list: '#fin-panel table, #fin-panel [data-state="empty"]' },
+  { path: '/finance', label: 'Requests summary', tiles: ['Pending', 'Approved or bought', 'Awaiting payment', 'Spend vs budget'], list: '#fin-panel table, #fin-panel [data-state="empty"]' },
   { path: '/members', label: 'Members summary', tiles: ['Members', 'New this term', 'Active this term', 'Officers'], list: '[data-people-card="members"]' },
 ];
 

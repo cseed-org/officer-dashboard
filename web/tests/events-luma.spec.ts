@@ -154,3 +154,27 @@ test('refresh and a guest decision move the Registered tile with the Luma card',
   await expect(card).toHaveText('31 registered of 40');
   await expect(tile).toHaveText('31');
 });
+
+test('reflections show without a day of registrations, and the reason given is certain', async ({ page }) => {
+  const metrics = { ...item('x').metrics, registered: 3, checkedIn: 2, reflections: 2, matchedReflections: 2 };
+  await open(page, '?id=ev-1', {
+    '/api/events/ev-1': () => detail({ metrics }),
+    // All three registered after the start, so no day counts them.
+    '/api/events/ev-1/metrics': () => ({ eventId: 'ev-1', totals: metrics, registrationsByDay: [], reflectionsByDay: [{ date: '2030-05-16', count: 2 }] }),
+  });
+  await expect(page.getByText('The imported guest list has no dated registrations from before the event’s start.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reflections received per day after the event' })).toBeVisible();
+});
+
+for (const [name, reading, says] of [
+  ['a count that is current', {}, 'on Luma'],
+  ['a refresh that failed', { unavailable: true, okAt: Date.parse('2030-05-01T18:00:00Z') }, 'on Luma, as of May 1'],
+  ['a first read that failed', { unavailable: true, registered: null, okAt: null }, 'no count from Luma'],
+] as const) {
+  test(`Registered names ${name}`, async ({ page }) => {
+    await open(page, '?id=ev-1', { '/api/events/ev-1': () => detail({ luma: { ...luma, ...reading } }) });
+    const tile = page.locator('[data-stat=registered]');
+    await expect(tile.getByText(says, { exact: true })).toBeVisible();
+    await expect(tile.locator('.stat-tile-value')).toHaveText('registered' in reading ? '0' : '12');
+  });
+}

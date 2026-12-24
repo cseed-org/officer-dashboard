@@ -157,8 +157,22 @@ test('contacts: add, edit, nested outreach, latest outreach, filters, errors, de
   await expect(openDialog(page)).toHaveCount(0);
 
   await addContact(page, { name, org: 'North Shore', type: 'both', topics: `Fundraising, ${m}-topic`, email: `priya.${m}@example.com`, spoken: true });
-  await expect(page.getByRole('status').filter({ hasText: 'Contact added.' })).toBeAttached();
+  await expect(openDialog(page).getByRole('status').filter({ hasText: 'Contact added.' })).toBeVisible();
   d = openDialog(page);
+  // The message lines up with the header as a panel, a pop-up and a full page.
+  for (const look of ['', 'is-popup', 'drawer--page']) {
+    const [head, message] = await d.evaluate((el, look) => {
+      if (look) el.classList.add(look);
+      const sides = ['.person-hero', '.person-notice'].map((part) => {
+        const box = el.querySelector(part)!;
+        const [r, s] = [box.getBoundingClientRect(), getComputedStyle(box)];
+        return [r.left + parseFloat(s.paddingLeft), r.right - parseFloat(s.paddingRight)];
+      });
+      if (look) el.classList.remove(look);
+      return sides;
+    }, look);
+    expect(message, look || 'panel').toEqual(head);
+  }
   await expect(d.locator('[data-person-stats]')).toContainText('Outreach logged');
   await tab(page, 'Outreach');
   await expect(d.getByText('No outreach yet.')).toBeVisible();
@@ -274,7 +288,7 @@ test('contacts: add, edit, nested outreach, latest outreach, filters, errors, de
   await expect(entry(page, mentor)).toHaveCount(1);
   expect(await overflow(page)).toEqual([]);
   await page.getByLabel('Find a contact').fill(`${m}-nobody`);
-  await expect(page.getByText('No matching contacts')).toBeVisible();
+  await expect(page.getByText('No contacts match.')).toBeVisible();
   await page.locator('#contact-filters').getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.getByLabel('Find a contact')).toHaveValue('');
   await expect(entry(page, name)).toHaveCount(1);

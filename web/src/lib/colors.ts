@@ -3,6 +3,7 @@
  * (--c-<hue>); markup carries `data-hue="<hue>"` and CSS paints the mark. Text never
  * takes the hue: it stays in text tokens beside a coloured dot or bar.
  */
+import type { Contact } from './contracts';
 import type { PurchaseStatus } from './domain';
 
 export const HUES = ['blue', 'amber', 'teal', 'coral', 'violet', 'green'] as const;
@@ -51,6 +52,9 @@ export function personHue(key: string): Hue {
   return HUES[h % HUES.length]!;
 }
 
+
+/** A contact's type: the chip on Contacts and in the club support panel. */
+export const CONTACT_TYPE_HUE: Record<Contact['type'], Hue> = { speaker: 'blue', mentor: 'teal', both: 'violet' };
 
 /** Service-token scopes as small coloured dot-labels. */
 export const SCOPE_HUE: Record<string, Hue> = { 'ingest:buildspace': 'blue', 'ingest:luma': 'teal', 'agent:jobs': 'amber', 'calendar:read': 'violet', 'calendar:write': 'green' };

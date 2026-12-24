@@ -21,11 +21,11 @@
 .avatar-empty {flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border:1px dashed var(--control);border-radius:50%;font-size:11px;color:var(--muted);}
 .design-who {flex:none;display:inline-flex;margin-left:auto;}
 
-/* Due this week: one row of up to four */
 .thisweek {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 16px;min-width:0;}
 .thisweek-head {margin:0;font-size:var(--fs-13);font-weight:500;}
 .thisweek-toggle {display:none;}
-.thisweek-list {position:relative;list-style:none;display:grid;grid-template-columns:repeat(4, minmax(0,1fr));gap:8px;min-width:0;margin:0;padding:0;}
+.thisweek-list {position:relative;list-style:none;display:flex;flex-wrap:wrap;gap:8px;min-width:0;margin:0;padding:0;}
+.thisweek-list > li {flex:1 1 240px;min-width:0;max-width:330px;}
 .thisweek-item {display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 5px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);color:inherit;font-size:var(--fs-13);text-decoration:none;transition:border-color var(--dur-1) ease;}
 .thisweek-item:hover {border-color:var(--control);}
 .thisweek-title {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
@@ -35,7 +35,6 @@
 /* Toolbar: the filters stay together; the view switch sits at the right. */
 .tools .tools-pick {width:auto;max-width:190px;}
 .tools .tools-pick[data-filter-set] {border-color:var(--text);font-weight:500;}
-.design-views {margin-left:auto;}
 /* With less room the filters take their own row, under the search and the view switch. */
 @media (min-width:768px) and (max-width:1340px) {.design-page .tools-filters {order:1;flex:1 0 100%;}}
 .design-none {display:grid;justify-items:center;gap:12px;padding:48px 16px;color:var(--muted);}
@@ -194,7 +193,8 @@
   .thisweek-toggle .icon {margin-left:auto;color:var(--muted);transition:transform var(--dur-2) var(--ease-out);}
   .thisweek-toggle[aria-expanded="true"] .icon {transform:rotate(180deg);}
   .thisweek-n {color:var(--muted);font-variant-numeric:tabular-nums;}
-  .thisweek-list {grid-template-columns:minmax(0,1fr);}
+  .thisweek-list {flex-direction:column;}
+  .thisweek-list > li {flex:none;max-width:none;}
   .thisweek-list[data-shown="false"] {display:none;}
   .thisweek-item {height:44px;padding-left:8px;}
   .design-page .tools-filters .segmented {display:flex;grid-column:1 / -1;}
@@ -239,7 +239,9 @@
   .design-next-row > .btn {min-height:44px;flex:1 1 40%;}
   .dlinks {flex:1 0 100%;}
   .dlink {flex:1 1 0;min-width:0;min-height:44px;justify-content:center;}
-  .dlink-sub {display:none;}
+  .dlink {flex-wrap:wrap;gap:0 8px;height:auto;padding-block:4px;}
+  .dlink-sub {flex-basis:100%;text-align:center;}
+  .dlink.is-linked .dlink-sub {display:none;}
   .design-detail :is(.design-worker,.design-upload) :is(.input,.select) {font-size:var(--fs-16);}
   .design-worker-fields {grid-auto-flow:row;grid-template-columns:1fr 1fr;}
   .design-worker-fields > :nth-child(3) {grid-column:1 / -1;}
