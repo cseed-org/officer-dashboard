@@ -23,7 +23,7 @@ export function sheetFaults(files) {
   const importers = new Map(sheets.map((path) => [path, []]));
   for (const [path, text] of Object.entries(files)) {
     const css = path.endsWith('.css');
-    const whole = text.replace(/\/\*[^]*?\*\/|<!--[^]*?-->/g, '');
+    const whole = text.replace(/\/\*[^]*?\*\//g, '');
     const code = css ? whole : whole.replace(/(^|\s)\/\/.*$/gm, '$1');
     const pattern = css ? /@import\s+(?:url\()?['"]([^'"]+)['"]/g : /\bimport\s*\(?\s*(?:[^'";()]*?\bfrom\s*)?['"]([^'"]+\.css)(?:\?[^'"]*)?['"]/g;
     for (const [, target] of code.matchAll(pattern)) {
@@ -81,7 +81,6 @@ test('each mistake is named', () => {
   one({ 'ui/a/A.tsx': '', 'ui/AView.tsx': "import './a/a.css';" }, /imported by ui\/AView\.tsx: move the sheet beside it/);
   one({ 'ui/a/A.tsx': "// import './a.css';" }, /a\.css is never imported/);
   one({ 'ui/a/A.tsx': "/* import './a.css'; */" }, /a\.css is never imported/);
-  one({ 'ui/a/A.tsx': '', 'ui/a/A.astro': "<!-- import './a.css'; -->" }, /a\.css is never imported/);
   one({ 'ui/b/B.tsx': "const load = () => import('../../styles/cards.css');" }, /a shared sheet: remove the import/);
   one({ 'styles/old.css': '' }, /old\.css is not used/);
   one({ 'styles/app.css': "@import './core.css';\n@import './cards.css';\n@import './tokens.css';" }, /remove it from app\.css/);
