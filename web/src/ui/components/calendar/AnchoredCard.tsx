@@ -92,7 +92,8 @@ export function AnchoredCard({
     };
   }, []);
 
-  useEffect(() => {
+  // At once, like the focus: a later listener would miss an Escape pressed as soon as the card has it.
+  useLayoutEffect(() => {
     const key = (e: KeyboardEvent) => {
       // A card that guards typed input (the editor) closes only from its own Close or Cancel.
       if (e.key === 'Escape' && outsideClose && !e.defaultPrevented && !document.querySelector('dialog[open]:modal')) {
@@ -111,10 +112,16 @@ export function AnchoredCard({
     return () => {
       document.removeEventListener('keydown', key);
       document.removeEventListener('pointerdown', press, true);
-      const target = opener.current?.isConnected && opener.current !== document.body ? opener.current : anchorRef.current();
-      if (target?.isConnected && !document.querySelector('dialog[open]')) target.focus({ preventScroll: true });
     };
   }, [outsideClose]);
+  // A passive effect's cleanup is skipped when the card closes before it is painted. This one runs with the card still in the page, so it waits for it to go.
+  useLayoutEffect(
+    () => () => queueMicrotask(() => {
+      const target = opener.current?.isConnected && opener.current !== document.body ? opener.current : anchorRef.current();
+      if (target?.isConnected && !document.querySelector('dialog[open]')) target.focus({ preventScroll: true });
+    }),
+    [],
+  );
 
   return (
     <>
