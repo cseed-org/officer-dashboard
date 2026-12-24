@@ -58,6 +58,11 @@ export function CsvImportForm({ eventId, choose, compact, onImported }: { /** Th
     return e;
   };
 
+  /** The same file again saves no guests, but it says that this is still the list. */
+  const saved = (r: CsvImportResponse) => {
+    if (r.status === 'imported' || r.status === 'already_imported') onImported?.(r);
+  };
+
   /** into: the event a preview found that looks like the same one. */
   const run = async (dryRun: boolean, into?: string) => {
     const e = validate();
@@ -80,7 +85,7 @@ export function CsvImportForm({ eventId, choose, compact, onImported }: { /** Th
     try {
       const r = await api('eventsImport', { body: form });
       setResult(r);
-      if (r.status === 'imported') onImported?.(r);
+      if (!dryRun) saved(r);
     } catch (err) {
       setResult(null);
       const fields = fieldErrors(err);
@@ -199,7 +204,7 @@ export function CsvImportForm({ eventId, choose, compact, onImported }: { /** Th
           }}
           onResolved={(r) => {
             setResult(r);
-            if (r.status === 'imported') onImported?.(r);
+            saved(r);
           }}
         />
       )}
