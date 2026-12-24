@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.1](https://github.com/cseed-org/officer-dashboard/compare/v1.3.0...v1.3.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **web:** finish the last plain faults in fields, menus and texts ([#461](https://github.com/cseed-org/officer-dashboard/issues/461)) ([f20bef5](https://github.com/cseed-org/officer-dashboard/commit/f20bef5b7907c1e8b7e061415384e7e304d160a0))
+* **web:** finish the small faults left in forms, dialogs and names ([#459](https://github.com/cseed-org/officer-dashboard/issues/459)) ([1009d46](https://github.com/cseed-org/officer-dashboard/commit/1009d466fd0cd0561706f9999b7aee34d753e0c6))
+* **web:** put lists in cards and rare actions in the More menu ([#454](https://github.com/cseed-org/officer-dashboard/issues/454)) ([b9df015](https://github.com/cseed-org/officer-dashboard/commit/b9df015894246d600021592159f1dc3e29189755))
+
 ## [1.3.0](https://github.com/cseed-org/officer-dashboard/compare/v1.2.3...v1.3.0) (2026-12-24)
 
 
