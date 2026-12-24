@@ -70,21 +70,26 @@ const wrong = [
   `<i style={{ color: '#a33732' }} />`, `<i style={{ color: 'red' }} />`, `<i style={{ background: 'rgb(0 0 0 / .2)' }} />`, '<i style={{ border: `1px solid #fff` }} />',
   `<i style={{ '--hue': '#123456' }} />`, `<i style={{ color: on ? 'red' : 'var(--text)' }} />`, `<i style="color:#123456" />`,
   `<i style={{ fontSize: 13 }} />`, `<i style={{ fontSize: '13px' }} />`, `<i style={{ borderRadius: '5px' }} />`, `<i style={{ borderRadius: on ? 5 : 0 }} />`, `<i style={{ boxShadow: '0 1px 2px var(--line)' }} />`,
+  `<i style={{ background: 'red' }} />`, `<i style={{ background: 'oklch(50% 0.2 30)' }} />`, '<i style={{ fontSize: `13px` }} />', '<i style={{ color: `red` }} />', `<i style={{ color: on ? hue : size ? 'red' : hue }} />`,
+  `<i style={on ? { color: 'red' } : undefined} />`, `<i style="font-size:13px" />`, `<text font-size="13" />`, `<text fontSize={13} />`,
   `<path fill="#123456" />`, `<path stroke="white" />`, `<path fill={'red'} />`, `<path fill={on ? 'red' : 'none'} />`,
 ];
 const right = [
   `<i style={{ color: 'var(--text)', fontSize: 'var(--fs-13)', borderRadius: '50%', boxShadow: 'none', width: 12 }} />`, `<i style={{ '--hue': hue, color: hue, fontSize: size, borderRadius: 0 }} />`,
   '<i style={{ height: `${size}px`, fontSize: `${size}px` }} />', `<path fill="none" stroke="currentColor" stroke-width="3" />`, `<path fill={on === 'red' ? 'var(--text)' : 'none'} />`, `<Icon name="flag" stroke={2.25} />`,
+  `<i style={{ color: hueColor(on ? 'blue' : 'ink') }} />`, `<path fill={hueColor(on ? 'blue' : 'ink')} stroke={hueColor(hue || 'blue')} />`, `<i style={{ color: palette[on ? 'primary' : 'secondary'], background: palette[hue ?? 'other'] }} />`,
+  `<i style={{ fontSize: scale(on ? 2 : 1) }} />`, '<i style={{ borderRadius: `${size / (on ? 2 : 4)}px` }} />', `<i style={{ color: hue === '#fff' ? size : hue }} />`, `<i style={{ color: on ? 'var(--text)' : '', fontSize: on ? 'var(--fs-13)' : '' }} />`,
+  `<i style={{ background: 'linear-gradient(var(--c-blue), transparent)' }} />`, `<i style={{ background: 'url(#abc)' }} />`, `<i style={hueStyle({ color: 'blue' })} />`, `<text font-size="var(--fs-13)" />`,
 ];
 
 test('a component with a colour, size, radius or shadow of its own fails', async () => {
   const eslint = new ESLint({ cwd });
-  // The folders with import rules of their own set the same ESLint rule, so each is tried.
+  // Some folders have a config block of their own, so each is tried.
   for (const folder of ['src/ui', 'src/ui/components', 'src/ui/views', 'src/lib']) {
     const lint = async (jsx) => (await eslint.lintText(`export const A = ({ on, hue, size }) => ${jsx};`, { filePath: join(cwd, folder, 'A.tsx') }))[0].messages;
     for (const jsx of wrong) {
       const [hit, ...rest] = await lint(jsx);
-      assert.equal(hit?.ruleId, 'no-restricted-syntax', `${folder} lets this through: ${jsx}`);
+      assert.equal(hit?.ruleId, 'local/style-values', `${folder} lets this through: ${jsx}`);
       assert.match(hit.message, /tokens\.css/);
       assert.deepEqual(rest, [], jsx);
     }
