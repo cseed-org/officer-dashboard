@@ -96,7 +96,8 @@ test('every Requests & Finance tab and its buttons end at the right edge of the 
       const measure = () => page.evaluate(() => {
         const main = document.getElementById('main')!;
         const edge = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight);
-        const off = (el: Element) => Math.round(edge - el.getBoundingClientRect().right);
+        // A list ends with its card, whose border is outside it.
+        const off = (el: Element) => Math.round(edge - (el.closest('.tidy-card') ?? el).getBoundingClientRect().right);
         const boxes = [...document.querySelectorAll('#fin-panel :is(.tt, .fin-table)')];
         return {
           tables: Math.min(...boxes.map(off)),
