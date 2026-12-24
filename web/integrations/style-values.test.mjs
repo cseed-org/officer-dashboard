@@ -74,6 +74,8 @@ const wrong = [
   `<i style={on ? { color: 'red' } : undefined} />`, `<i style="font-size:13px" />`, `<text font-size="13" />`, `<text fontSize={13} />`,
   '<i style={{ border: `${size}px solid #fff` }} />', '<i style={{ border: `1px solid ${on ? "#fff" : hue}` }} />', '<i style={{ background: `linear-gradient(#fff, ${hue})` }} />', '<i style={{ boxShadow: `0 0 ${size}px #000` }} />',
   '<i style={`color:#fff;width:${size}px`} />', `<i style={{ boxShadow: 'var(--block-shadow), 0 0 5px #fff' }} />`, `<i style={{ ...(on && { color: 'red' }) }} />`, `<i style={{ ...(on ? { color: 'red' } : {}) }} />`, `<i style={{ ...(on && { fontSize: 13 }) }} />`,
+  `<i style={{ border: size + 'px solid #fff' }} />`, `<i style={{ border: '1px solid ' + (on ? '#fff' : hue) }} />`, `<i style={{ background: 'linear-gradient(#fff, ' + hue + ')' }} />`, `<i style={'color:#fff;width:' + size + 'px'} />`, `<i style={{ fontSize: 13 + 'px' }} />`,
+  '<i style={{ fontSize: `${on ? 13 : 12}px` }} />', '<i style={{ borderRadius: `${on ? 5 : 8}px` }} />', '<i style={{ color: `${on ? "red" : "blue"}` }} />', '<i style={`color:${on ? "red" : "blue"}`} />',
   `<path fill="#123456" />`, `<path stroke="white" />`, `<path fill={'red'} />`, `<path fill={on ? 'red' : 'none'} />`,
 ];
 const right = [
@@ -83,6 +85,7 @@ const right = [
   `<i style={{ fontSize: scale(on ? 2 : 1) }} />`, '<i style={{ borderRadius: `${size / (on ? 2 : 4)}px` }} />', `<i style={{ color: hue === '#fff' ? size : hue }} />`, `<i style={{ color: on ? 'var(--text)' : '', fontSize: on ? 'var(--fs-13)' : '' }} />`,
   `<i style={{ background: 'linear-gradient(var(--c-blue), transparent)' }} />`, `<i style={{ background: 'url(#abc)' }} />`, `<i style={hueStyle({ color: 'blue' })} />`, `<text font-size="var(--fs-13)" />`,
   ...['initial', 'unset', 'revert', 'revert-layer', 'inherit'].map((word) => `<i style={{ background: '${word}', fontSize: '${word}' }} />`), `<i style={{ ...hueStyle('blue'), ...(on && { color: hue }) }} />`,
+  `<i style={{ fontSize: size + 2, borderRadius: size + (on ? 2 : 4) }} />`, `<i style={{ fontSize: size + 'px', borderRadius: size * 2 + 'px', color: 'var(--c-' + hue + ')' }} />`, `<i style={'width:' + size + 'px'} />`, '<i style={{ fontSize: `${on ? "var(--fs-13)" : "var(--fs-12)"}` }} />',
   '<i style={{ background: `url(${hue}#abc)`, border: `${size}px solid var(--line)` }} />', '<i style={`color:var(--text);width:${size}px`} />', '<i style={{ width: `${size + (on ? 2 : 0)}px`, color: `var(--c-${hue})` }} />',
 ];
 

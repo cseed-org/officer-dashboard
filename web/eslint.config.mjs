@@ -18,11 +18,14 @@ const outcomes = (node) => {
     default: return node ? [node] : [];
   }
 };
-/** The string or number that is written there, or undefined. A part worked out while the page runs is ${}, around what is written in it. */
-const written = (node) => {
-  if (node.type !== 'TemplateLiteral') return node.type === 'Literal' ? node.value : undefined;
-  return node.quasis.map((text, i) => (i ? `\${${outcomes(node.expressions[i - 1]).map(written).join(' ')}}` : '') + text.value.cooked).join('');
-};
+const join = (parts) => parts.reduce((texts, values) => texts.flatMap((text) => values.map((value) => text + (value ?? '${}'))), ['']);
+/** Every string or number an expression can give, as typed: undefined, or ${} inside a text, for one worked out while the page runs. */
+const written = (expression) => outcomes(expression).flatMap((node) => {
+  if (node.type === 'Literal') return [node.value];
+  if (node.type === 'TemplateLiteral') return join(node.quasis.flatMap((text, i) => [...(i ? [written(node.expressions[i - 1])] : []), [text.value.cooked]]));
+  const sides = node.type === 'BinaryExpression' && node.operator === '+' ? [node.left, node.right].map(written) : [];
+  return sides.flat().some((value) => typeof value === 'string') ? join(sides) : [undefined]; // a sum of numbers is worked out
+});
 
 const fault = (name, value) => {
   if (typeof value !== 'string') return typeof value === 'number' && value !== 0 && SIZE.test(name) && 'size';
@@ -43,8 +46,8 @@ const styleValues = {
   create(context) {
     const check = (name, node, kinds = ['colour', 'size']) => {
       for (const value of outcomes(node)) {
-        const messageId = fault(String(name), written(value));
-        if (kinds.includes(messageId)) context.report({ node: value, messageId });
+        const messageId = written(value).map((text) => fault(String(name), text)).find((kind) => kinds.includes(kind));
+        if (messageId) context.report({ node: value, messageId });
       }
     };
     const keyOf = (property) => (property.computed ? '' : property.key.name ?? property.key.value);
@@ -57,12 +60,9 @@ const styleValues = {
         if (name !== 'style') return;
         for (const style of outcomes(value)) {
           walk(style);
-          const text = String(written(style) ?? '');
-          for (const line of text.includes('${') ? [`:${text}`] : text.split(';')) {
-            const [key, ...rest] = line.split(':');
-            const messageId = fault(key.trim(), rest.join(':').trim());
-            if (messageId) context.report({ node: style, messageId });
-          }
+          const lines = written(style).flatMap((text = '') => (String(text).includes('${') ? [`:${text}`] : String(text).split(';')));
+          const faults = lines.map((line) => line.split(':')).map(([key, ...rest]) => fault(key.trim(), rest.join(':').trim()));
+          for (const messageId of new Set(faults.filter(Boolean))) context.report({ node: style, messageId });
         }
       },
       // Also in an object that a style gets later.
