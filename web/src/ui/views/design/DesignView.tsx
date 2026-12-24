@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, STORAGE_UNAVAILABLE_MESSAGE } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
-import { can } from '../../lib/session';
-import { DESIGN_TYPES, type CurrentUser, type DesignNeed, type DesignRequestItem, type DesignRequestsListResponse, type DesignStage, type DesignType, type DesignUpcomingEvent } from '../../lib/contracts';
+import { api, STORAGE_UNAVAILABLE_MESSAGE } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
+import { can } from '../../../lib/session';
+import { DESIGN_TYPES, type CurrentUser, type DesignNeed, type DesignRequestItem, type DesignRequestsListResponse, type DesignStage, type DesignType, type DesignUpcomingEvent } from '../../../lib/contracts';
 import {
   DELIVERY_QUESTION,
   skipsApproval,
@@ -24,21 +24,21 @@ import {
   withHistory,
   type DesignFilter,
   type DesignLane,
-} from '../../lib/design';
-import { shortDay } from '../../lib/calendar';
-import { plural, todayPacific } from '../../lib/format';
-import { plainClick, setParams, useSearch } from '../../lib/nav';
-import { recordAt } from '../../lib/records';
-import { useAsk } from '../components/ask';
-import { Drawer } from '../components/Drawer';
-import { Icon } from '../components/Icon';
-import type { MenuItem } from '../components/people';
-import { StatRow } from '../components/StatRow';
-import { Async, errorMessage, Loading } from '../components/states';
-import { Toolbar, ToolbarSearch } from '../components/Toolbar';
-import { Board, type Menu, type Viewer } from './design/Board';
-import { Due, forText, requestLink, TypeChip } from './design/parts';
-import { List, MyWork, UpcomingEvents } from './design/Tables';
+} from '../../../lib/design';
+import { shortDay } from '../../../lib/calendar';
+import { plural, todayPacific } from '../../../lib/format';
+import { plainClick, setParams, useSearch } from '../../../lib/nav';
+import { recordAt } from '../../../lib/records';
+import { useAsk } from '../../components/ask';
+import { Drawer } from '../../components/Drawer';
+import { Icon } from '../../components/Icon';
+import type { MenuItem } from '../../components/people';
+import { StatRow } from '../../components/StatRow';
+import { Async, errorMessage, Loading } from '../../components/states';
+import { Toolbar, ToolbarSearch } from '../../components/Toolbar';
+import { Board, type Menu, type Viewer } from './Board';
+import { Due, forText, requestLink, TypeChip } from './parts';
+import { List, MyWork, UpcomingEvents } from './Tables';
 import DesignRequestDetail, { type Flash } from './DesignRequestDetail';
 import DesignRequestForm, { type Created, dropDraft } from './DesignRequestForm';
 

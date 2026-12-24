@@ -1,4 +1,4 @@
-import DesignView from '../views/DesignView';
+import DesignView from '../views/design/DesignView';
 import { Gate } from '../shell/Gate';
 
 export default function DesignPage() {

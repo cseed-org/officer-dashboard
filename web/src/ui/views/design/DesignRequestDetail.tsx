@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, isStorageUnavailable, STORAGE_UNAVAILABLE_MESSAGE } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
+import { api, isStorageUnavailable, STORAGE_UNAVAILABLE_MESSAGE } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
 import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MIME_TYPES,
@@ -13,23 +13,23 @@ import {
   type DesignRequestResponse,
   type DesignStage,
   type UserSummary,
-} from '../../lib/contracts';
-import { DELIVERY_QUESTION, DESIGN_LANES, dueText, LANE_LABEL, laneOf, skipsApproval, STAGE_LABEL } from '../../lib/design';
-import { bytes, firstName, fmtDate, fmtDateTime, fmtShort, todayPacific } from '../../lib/format';
-import { href } from '../../lib/routes';
-import { safeUrl } from '../../lib/url';
-import { useAsk } from '../components/ask';
-import { Confetti } from '../components/Confetti';
-import { DesignLinks } from '../components/DesignLinks';
-import { useDrawerForm } from '../components/Drawer';
-import { Icon } from '../components/Icon';
-import { describe, Field } from '../components/kit';
-import { Failed, useFieldBack, useSeen, useTell } from '../components/panel';
-import { errorMessage, ErrorState, Loading, Notice } from '../components/states';
-import { Due, eventDay, High, trouble } from './design/parts';
-import { usePresence } from '../../lib/live';
-import { RichText } from '../richtext/RichText';
-import { RichTextView } from '../richtext/RichTextView';
+} from '../../../lib/contracts';
+import { DELIVERY_QUESTION, DESIGN_LANES, dueText, LANE_LABEL, laneOf, skipsApproval, STAGE_LABEL } from '../../../lib/design';
+import { bytes, firstName, fmtDate, fmtDateTime, fmtShort, todayPacific } from '../../../lib/format';
+import { href } from '../../../lib/routes';
+import { safeUrl } from '../../../lib/url';
+import { useAsk } from '../../components/ask';
+import { Confetti } from '../../components/Confetti';
+import { DesignLinks } from '../../components/DesignLinks';
+import { useDrawerForm } from '../../components/Drawer';
+import { Icon } from '../../components/Icon';
+import { describe, Field } from '../../components/kit';
+import { Failed, useFieldBack, useSeen, useTell } from '../../components/panel';
+import { errorMessage, ErrorState, Loading, Notice } from '../../components/states';
+import { Due, eventDay, High, trouble } from './parts';
+import { usePresence } from '../../../lib/live';
+import { RichText } from '../../richtext/RichText';
+import { RichTextView } from '../../richtext/RichTextView';
 
 /** The one-click next step in the detail (the select in Designer actions still offers every move). */
 const NEXT: Partial<Record<DesignStage, { to: DesignStage; label: string }>> = {

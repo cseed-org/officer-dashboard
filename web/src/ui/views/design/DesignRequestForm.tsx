@@ -1,7 +1,7 @@
 import { flattenError } from 'zod';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { api, fieldErrors as apiFieldErrors } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
+import { api, fieldErrors as apiFieldErrors } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
 import {
   ATTACHMENT_MAX_BYTES,
   DESIGN_TYPES,
@@ -11,18 +11,18 @@ import {
   type DesignRequestUpdateRequest,
   type DesignType,
   type LookupsResponse,
-} from '../../lib/contracts';
-import { TYPE_LABEL } from '../../lib/design';
-import { designDraftKey } from '../../lib/drafts';
-import { bytes, eventMillis, fmtEventDate, plural } from '../../lib/format';
-import { DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
-import { Fold, Folds } from '../components/Fold';
-import { FileInput, LoadFailed, PickedFiles, uploadFiles, useFilePicks, useFirstMistake, Waiting } from '../components/forms';
-import { Icon } from '../components/Icon';
-import { describe, Field } from '../components/kit';
-import { errorMessage, Notice } from '../components/states';
-import { usePresence } from '../../lib/live';
-import { RichText } from '../richtext/RichText';
+} from '../../../lib/contracts';
+import { TYPE_LABEL } from '../../../lib/design';
+import { designDraftKey } from '../../../lib/drafts';
+import { bytes, eventMillis, fmtEventDate, plural } from '../../../lib/format';
+import { DrawerBody, DrawerFoot, useDrawerForm } from '../../components/Drawer';
+import { Fold, Folds } from '../../components/Fold';
+import { FileInput, LoadFailed, PickedFiles, uploadFiles, useFilePicks, useFirstMistake, Waiting } from '../../components/forms';
+import { Icon } from '../../components/Icon';
+import { describe, Field } from '../../components/kit';
+import { errorMessage, Notice } from '../../components/states';
+import { usePresence } from '../../../lib/live';
+import { RichText } from '../../richtext/RichText';
 
 interface FormState {
   title: string;

@@ -1,4 +1,4 @@
-import FinanceView from '../views/FinanceView';
+import FinanceView from '../views/finance/FinanceView';
 import { Gate } from '../shell/Gate';
 
 export default function FinancePage() {
