@@ -77,8 +77,8 @@ are in `home-grid.css`. No CSS framework and no fonts from another origin.
   `--overlay-shadow`; something held by the pointer uses `--block-lift`.
 - **Spacing** steps: 4, 8, 12, 16, 20, 24, 32 and 40px.
 - **Heights.** Buttons `--btn-h`, in a toolbar `--btn-h-tool`, in a list `--btn-h-small`. Controls `--ctl-tool` in a
-  toolbar and `--ctl-form` in a form. On phones form controls are 44px, toolbar controls 40px, and form text is 16px
-  so that iOS does not zoom.
+  toolbar and `--ctl-form` in a form. On phones buttons, tabs and form controls are 44px, those in a toolbar
+  or the page's header 40px, and form text is 16px so that iOS does not zoom.
 
 **Contrast.** Text needs 4.5:1 on the surface it sits on (3:1 for large text), and control edges and marks need 3:1.
 `scripts/contrast.test.mjs` (`npm run test:scripts`) checks the ratios on the colours in `tokens.css`. Add
@@ -194,9 +194,9 @@ while nothing is unsaved. A failed save keeps what was typed.
 
 Files: `ui/widgets/` (`grid/home-grid.css`, `shell/widget.css`), `styles/cards.css`.
 
-**Add a widget** in `widgets/catalog.ts` and its component in `widgets/registry.ts`. Its `id` and sizes, and the first
-layout in `widgets/defaultLayout.ts`, must match `server/internal/api/preferences.go`. An `id` is saved in people's
-layouts, so never rename one.
+**Add a widget** in `widgets/catalog.ts` and its component in `widgets/registry.ts`. Its sizes are
+`WidgetBlockSize` values. An `id` is saved in people's layouts, so never rename one. Only a change to the first layout
+(`widgets/defaultLayout.ts`) needs the same change in `defaultWidgets` in `server/internal/api/preferences.go`.
 
 **Card.** `WidgetCard` draws the icon chip, title, optional `aside` and `foot`.
 
@@ -293,7 +293,7 @@ Files: `ui/views/analytics/`, with `analytics.css`.
 - Each view is a `<Card>` with a title, a legend and a `table` of the same numbers that folds out under it.
 - A mark links to the people it counts and has the same tooltip on hover and focus.
 - Members are `--c-blue` and attendees `--c-amber` everywhere: colour-blind readers can tell the pair
-  apart in both themes.
+  apart in both themes. Do not pair blue with teal: with tritanopia they look almost the same.
 
 ## Settings
 
