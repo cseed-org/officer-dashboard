@@ -485,6 +485,8 @@ test('the list shows there is more below and above, until its ends', async ({ pa
 test.describe('Back with a pop-up open inside Settings', () => {
   const inner = (page: Page) => settingsDialog(page).locator('dialog[open]:not(.leave-question)');
   const question = (page: Page) => settingsDialog(page).getByRole('alertdialog', { name: 'Leave without saving?' });
+  /** The panel's own button. The pop-up is inside the panel too, and its submit button has the same name. */
+  const addButton = (page: Page, panel: string) => settingsPanel(page, panel).locator('[data-admin-create]');
   /** Where it was: the panel in front and usable, and both entries still under it. */
   const stillThere = async (page: Page, panel: string) => {
     await expect(inner(page)).toHaveCount(0);
@@ -503,14 +505,14 @@ test.describe('Back with a pop-up open inside Settings', () => {
     await expect(page).toHaveURL((u) => u.pathname === '/');
   };
   const popups = [
-    { name: 'Add officer', panel: 'accounts', open: 'Add officer', field: 'Name' },
-    { name: 'Create token', panel: 'service-tokens', open: 'Create token', field: 'Name' },
+    { name: 'Add officer', panel: 'accounts', field: 'Name' },
+    { name: 'Create token', panel: 'service-tokens', field: 'Name' },
   ];
   for (const p of popups) {
     test(`${p.name}: Back closes it and leaves Settings where it is`, async ({ page }) => {
       await members(page, 'coordinator');
       await openSettings(page, p.panel);
-      const opener = settingsPanel(page, p.panel).getByRole('button', { name: p.open });
+      const opener = addButton(page, p.panel);
       for (let i = 0; i < 2; i++) {
         await opener.click();
         await expect(inner(page).getByLabel(p.field, { exact: true })).toBeVisible();
@@ -524,7 +526,7 @@ test.describe('Back with a pop-up open inside Settings', () => {
     test(`${p.name}: with something typed the question is in it`, async ({ page }) => {
       await members(page, 'coordinator');
       await openSettings(page, p.panel);
-      await settingsPanel(page, p.panel).getByRole('button', { name: p.open }).click();
+      await addButton(page, p.panel).click();
       const field = inner(page).getByLabel(p.field, { exact: true });
       // It opens with the focus on its title, a frame later.
       await expect(inner(page).getByRole('heading', { level: 2 })).toBeFocused();
@@ -557,13 +559,13 @@ test.describe('Back with a pop-up open inside Settings', () => {
   }
 
   for (const p of [
-    { name: 'Add officer', panel: 'accounts', open: 'Add officer', fields: ['Name', 'Title'] },
-    { name: 'Create token', panel: 'service-tokens', open: 'Create token', fields: ['Name'] },
+    { name: 'Add officer', panel: 'accounts', fields: ['Name', 'Title'] },
+    { name: 'Create token', panel: 'service-tokens', fields: ['Name'] },
   ]) {
     test(`${p.name}: after a press on Keep editing, typing goes on where it was`, async ({ page }, info) => {
       await members(page, 'coordinator');
       await openSettings(page, p.panel);
-      await settingsPanel(page, p.panel).getByRole('button', { name: p.open }).click();
+      await addButton(page, p.panel).click();
       await expect(inner(page).getByRole('heading', { level: 2 })).toBeFocused();
       for (const how of info.project.use.hasTouch ? (['click', 'tap'] as const) : (['click'] as const)) {
         for (const name of p.fields) {
