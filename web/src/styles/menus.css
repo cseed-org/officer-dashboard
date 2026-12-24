@@ -7,8 +7,7 @@
 .row-menu-list.is-floating {position:fixed;right:auto;top:auto;z-index:60;max-width:calc(100vw - 16px);}
 .row-menu-item {display:block;width:100%;padding:8px 10px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;text-align:left;color:var(--text);cursor:pointer;}
 .row-menu-item:hover, .row-menu-item:focus {background:var(--hover);outline:none;}
-/* Menus take the focus from code, so this has to beat [tabindex="-1"]:focus. */
-:is(.row-menu-item, .oc-cm-i)[role]:focus-visible {outline:2px solid var(--text);outline-offset:-2px;}
+.row-menu-item:focus-visible, .oc-cm-i:focus-visible {outline:2px solid var(--text);outline-offset:-2px;}
 @media (max-width:767px) {.row-menu-item {min-height:44px;}}
 .row-menu-item.is-danger {color:var(--negative);}
 .row-menu-item[aria-disabled='true'] {color:var(--muted);cursor:not-allowed;}

@@ -6,8 +6,8 @@
  * The Events page keeps its own grid in calendar-grid.css.
  */
 /* The page sits a little closer to the navigation than other pages, so the panel hugs the
- * edge (:root outweighs the sidebar's own .main padding rules). */
-:root .main:has(.orgcal) {--page-t:var(--title-top);--page-b:16px;padding:var(--page-t) 28px var(--page-b) 14px;}
+ * edge. */
+.main:has(.orgcal) {--page-t:var(--title-top);--page-b:16px;padding:var(--page-t) 28px var(--page-b) 14px;}
 .orgcal {
   --grid:color-mix(in srgb, var(--line) 75%, transparent);
   --grid-soft:color-mix(in srgb, var(--line) 45%, transparent);
@@ -247,7 +247,7 @@
 /* Phone: the agenda with its day strip, a three-day week that scrolls sideways, or a month of
  * dots over the picked day's list; the panel and the cards are bottom sheets. */
 @media (max-width: 767px) {
-  :root .main:has(.orgcal) {--page-t:calc(var(--title-top) - 4px);--page-b:48px;padding:var(--page-t) 16px var(--page-b);}
+  .main:has(.orgcal) {--page-t:calc(var(--title-top) - 4px);--page-b:48px;padding:var(--page-t) 16px var(--page-b);}
   .orgcal {height:auto;min-height:0;}
   /* Two header rows: the month, Today and an icon-only Create, then the view pill, ‹ › and the
    * calendars filter. The title scales so "September 2026" fits its row at 360px. */
@@ -285,7 +285,7 @@
   .oc-strip-wrap {padding:0;}
   .oc-empty {margin:0 0 12px;}
   /* Week: the hours stay put while three days at a time scroll sideways. */
-  :root .main:has(.orgcal[data-view="week"]) {--page-b:12px;}
+  .main:has(.orgcal[data-view="week"]) {--page-b:12px;}
   .orgcal[data-view="week"] {--gut:44px;--day-w:calc((100vw - 32px - var(--gut)) / 3);height:calc(100dvh - 52px - var(--page-t) - var(--page-b));min-height:440px;}
   .orgcal[data-view="week"] .oc-body {display:flex;flex-direction:column;}
   .orgcal[data-view="week"] .oc-main {flex:1;}
@@ -309,6 +309,6 @@
   .oc-ag-list {overflow:visible;padding:0 0 24px;}
 }
 @media (max-width: 1099px) and (min-width: 768px) {
-  :root .main:has(.orgcal) {--page-t:var(--title-top);--page-b:12px;padding:var(--page-t) 20px var(--page-b) 10px;}
+  .main:has(.orgcal) {--page-t:var(--title-top);--page-b:12px;padding:var(--page-t) 20px var(--page-b) 10px;}
 }
 }

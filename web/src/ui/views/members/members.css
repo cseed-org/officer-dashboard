@@ -98,7 +98,7 @@
 .member-dialog {
   overflow: hidden;
 }
-.dialog.member-dialog.is-popup .drawer-head {
+.member-dialog .drawer-head {
   padding-top: 20px;
 }
 .member-dialog .drawer-foot {
