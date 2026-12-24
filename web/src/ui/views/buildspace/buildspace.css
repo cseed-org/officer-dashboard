@@ -183,7 +183,7 @@
    corners, border and shadow. Its menu shows on hover or focus (always on touch). */
 .bs-groups {display: grid; gap: 8px; min-width: 0;}
 .bs-group {min-width: 0;}
-.bs-group-head {padding: 4px 0 8px; margin-left: -6px;}
+.bs-group-head {margin-left: -6px;}
 .bs-group-head h3 {font-size: 13px; font-weight: 600; margin: 0;}
 .bs-group + .bs-group {padding-top: 8px; border-top: 1px solid var(--line);}
 .bs-cards {display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; align-items: stretch; padding-bottom: 8px;}

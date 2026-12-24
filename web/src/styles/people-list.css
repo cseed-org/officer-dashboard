@@ -5,7 +5,6 @@
 .tidy-people .tt .people-chip {max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
 .tidy-people .list-foot {padding-inline:12px;}
 .tidy-people > .tabs {width:100%;}
-.tidy-people .tt-group th {position:relative;z-index:1;}
 :is(.officers-page:has([data-officers]), .tidy-people) .tab-count {margin-inline-start:6px;color:var(--muted);font-variant-numeric:tabular-nums;}
 .tidy-people .tt-group .tab-count {margin-inline-start:0;}
 /* With no toolbar above it, the header's own background would cover the card's round corners. */

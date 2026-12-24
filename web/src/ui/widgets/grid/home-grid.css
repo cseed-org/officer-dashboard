@@ -101,7 +101,7 @@
 .blk-handle, .blk-remove {flex: none; display: inline-grid; place-items: center; border: 0; font: inherit; cursor: pointer;}
 .blk-handle {position: absolute; left: 8px; top: 8px; width: 32px; height: 32px; opacity: 0; border-radius: 9px; background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line), var(--block-shadow); cursor: grab; touch-action: none;}
 .blk-handle:hover {background: var(--hover);}
-.blk-handle:focus-visible {opacity: 1; z-index: 3;}
+.blk-handle:focus-visible {opacity: 1; z-index: 3; box-shadow: 0 0 0 2px var(--brand);}
 .blk-remove {width: 24px; height: 24px; margin: 4px; border-radius: 50%; background: var(--text); color: var(--bg);}
 @media (max-width: 767px) {
   .blk-handle {width: 40px; height: 40px;}

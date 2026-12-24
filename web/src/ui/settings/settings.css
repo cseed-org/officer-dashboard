@@ -99,6 +99,10 @@
 .st .stack { gap: 12px; }
 .st .stack--tight { gap: 8px; }
 .st .stack .scode + .scode { margin-top: 0; }
+/* On its own address, Settings has the profile form as wide apart as other pages do. */
+.app[data-page="settings"] ~ astro-island .st [data-profile-form]:not(.fields) { gap: 24px; }
+.app[data-page="settings"] ~ astro-island .st [data-profile-form] > .form-section { gap: 16px; }
+.app[data-page="settings"] ~ astro-island .st [data-profile-form] > .form-section > h3 { margin-bottom: -4px; }
 .st .snote:empty, .st .field-hint:empty { display: none; }
 .st .notice { border-radius: var(--radius-control); }
 .st-empty { margin: 8px 0 0; color: var(--muted); }

@@ -116,7 +116,7 @@
 .design-mine > .design-group:last-child :is(.design-group-empty, [aria-expanded="false"], tbody tr:last-child, tbody tr:last-child > td, tbody tr:last-child::after) {border-bottom:0;}
 
 /* Upcoming events */
-.design-up {gap:4px;margin-top:8px;}
+.design-up {margin-top:8px;}
 .design-up .tidy-h {padding:0 10px;}
 .design-up > .tidy-note {padding:0 10px;}
 .design-up-note {margin-left:8px;font-size:var(--fs-12);font-weight:400;color:var(--muted);}
@@ -194,7 +194,8 @@
   .design-page .tools-filters .segmented {display:flex;grid-column:1 / -1;}
   .design-page .tools-filters .segment {flex:1;padding:0 4px;}
   .tools .tools-pick {max-width:none;font-size:var(--fs-16);}
-  .design-views {display:flex;flex:1 0 100%;margin-left:0;}
+  .tools-filters .tools-pick {width:100%;}
+  .design-views {display:flex;flex:1 0 100%;}
   .design-views .segment {flex:1;}
 
   /* One lane at a time. Its switch stays under the top bar, so the next lane is in reach (and a
