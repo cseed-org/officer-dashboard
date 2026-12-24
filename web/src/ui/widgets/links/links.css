@@ -15,9 +15,13 @@ a.link-row:focus-visible {outline: 2px solid var(--text); outline-offset: -2px;}
 /* The club website gets the cseed sapling instead of a letter. */
 .link-chip .sapling {display: block; width: 20px; height: 20px;}
 .link-unset .link-chip .sapling {opacity: .55;}
+/* A small tile has no line for the address: it says "Not set" beside the icon. */
+.link-cue {display: none; position: absolute; top: 10px; right: 10px; font-size: 12px; line-height: 28px;}
+.links--row .link-cue {display: block;}
 /* A 1×2 tile laid out as 2×1 (middle widths): rows become the small-tile row. */
 @container wc (max-height: 120px) {
   .links--list {grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0;}
   .links--list .link-row {flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px; background: var(--sunken); border-radius: 10px;}
   .links--list .row-meta {display: none;}
+  .links--list .link-cue {display: block; top: 8px; right: 8px;}
 }

@@ -11,6 +11,7 @@ import {
   OVERLAYS,
   OVERLAY_SOURCES,
   VIEWS,
+  itemTitle,
   loadRailFolded,
   loadToggles,
   loadView,
@@ -134,6 +135,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const sync = cals.status === 'ready' ? { connected: cals.data.googleConnected, problem: cals.data.syncProblem } : null;
 
   const [flash, setFlash] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!flash) return;
     const t = setTimeout(() => setFlash(null), 6000);
@@ -254,6 +256,9 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const syncLine = sync && (!sync.connected || sync.problem)
     ? {
         text: !sync.connected ? (sync.problem ? 'Google Calendar sync stopped' : 'Google Calendar isn’t connected') : 'Google Calendar isn’t fully in sync',
+        emails: !sync.connected
+          ? 'No email goes out until Google Calendar is connected. Your choice is kept for then.'
+          : 'Google Calendar isn’t fully in sync, so emails may be late or missing.',
         node: (
           <p class="orgcal-google" role="status" data-google={!sync.connected ? (sync.problem ? 'revoked' : 'not-connected') : 'sync-problem'}>
             <i class="oc-sdot" aria-hidden="true" />
@@ -265,7 +270,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
                 : 'Google Calendar isn’t fully in sync, so recent changes may not have reached invitees.'}{' '}
               {can(me, 'manage_connections') ? (
                 <a href="/settings#org-calendar" data-google-settings>
-                  {sync.connected ? 'Check it in Google accounts →' : 'Connect it in Google accounts →'}
+                  {sync.connected ? 'Check it in Google accounts' : 'Connect it in Google accounts'}
                 </a>
               ) : sync.connected ? (
                 'If it keeps happening, tell someone with Manage connections.'
@@ -278,7 +283,9 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
       }
     : null;
 
-  const nothing = events.status === 'ready' && !entries.some((en) => entryDays(en).some(inPeriod));
+  // Overlays that are on count too: until they are here, nobody can say the period is empty.
+  const overlaysOn = OVERLAYS.some((o) => toggles[o.key]);
+  const nothing = events.status === 'ready' && !(overlaysOn && feed.status === 'loading') && !entries.some((en) => entryDays(en).some(inPeriod));
 
   return (
     <div
@@ -290,7 +297,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
       }}
     >
       <h1 class="visually-hidden">Calendar</h1>
-      <header class="oc-tb">
+      <header class="oc-tb" inert={saving}>
         <div class="oc-tb-title">
           <h2 class="orgcal-period" id="orgcal-period" tabIndex={-1} aria-live="polite">
             {headName} <span class="oc-tb-y">{headYear}</span>
@@ -326,7 +333,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
         </div>
       </header>
 
-      <div class="oc-body">
+      <div class="oc-body" inert={saving}>
         <CalendarPanel
           month={month}
           inView={inView}
@@ -348,10 +355,17 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           {editId && events.status === 'ready' && !editing && (
             <Notice tone="attention">{editTarget ? 'Weekly Programs and Events items are read-only here. Change them from their source.' : `That meeting isn't in this ${period}. Open it from its date to edit it.`}</Notice>
           )}
-          {feed.status === 'error' && <Notice tone="attention">Dashboard overlays couldn't load: {errorMessage(feed.error)}</Notice>}
+          {feed.status === 'error' && overlaysOn && (
+            <Notice tone="attention">
+              Deadlines and check-ins couldn’t load: {errorMessage(feed.error)}{' '}
+              <button type="button" class="linkish" onClick={feed.reload}>
+                Try again
+              </button>
+            </Notice>
+          )}
           {nothing && (
             <p class="oc-empty" data-state="empty">
-              Nothing on the calendar for {label}.{' '}
+              {overlaysOn && feed.status === 'error' ? 'No meetings, programs or events' : 'Nothing on the calendar'} for {label}.{' '}
               {CAL_KEYS.some((k) => !toggles[k]) ? 'Some calendars are hidden; turn them on in the panel to see more. ' : ''}
               <button type="button" class="linkish" onClick={() => create('meeting')}>
                 Create a meeting
@@ -415,7 +429,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
               if (e.kind === 'deadline') {
                 events.set((data) => ({ ...data, events: data.events.map((item) => item.id === e.id ? e : item) }));
               }
-              setFlash(e.kind === 'deadline' ? null : `“${e.title}” saved.`);
+              setFlash(e.kind === 'deadline' ? null : `“${itemTitle({ ...e, done: false })}” saved.`);
               reload();
             }}
             onAnswered={reload}
@@ -437,7 +451,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             <h2 id="orgcal-editor-title" tabIndex={-1} data-pop-title>
               {editing ? (editing.kind === 'deadline' ? 'Edit deadline' : 'Edit meeting') : newKind === 'deadline' ? 'New deadline' : 'New meeting'}
             </h2>
-            <button type="button" class="oc-ibtn" aria-label="Close" title="Close" onClick={() => setParams({ new: null, kind: null, edit: null, at: null })}>
+            <button type="button" class="oc-ibtn" aria-label="Close" title="Close" disabled={saving} onClick={() => setParams({ new: null, kind: null, edit: null, at: null })}>
               <Icon name="close" size={16} />
             </button>
           </div>
@@ -448,6 +462,8 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             kind={newKind}
             calendars={calendars}
             defaultKey={defaultKey}
+            emails={syncLine?.emails ?? null}
+            onBusy={setSaving}
             onCancel={() => setParams({ new: null, kind: null, edit: null, at: null })}
             onDelete={(e) => setParams({ ...PANELS, delete: e.id })}
             onSaved={(e, created) => {

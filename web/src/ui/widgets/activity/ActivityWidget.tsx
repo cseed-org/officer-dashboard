@@ -10,7 +10,8 @@ import { FitList, Row, ROW_1, ROW_2 } from '../shell/rows';
 import { useBox } from '../shell/fit';
 import { RequestRow } from '../my-action/MyActionWidget';
 import type { BlockSize, WidgetProps } from '../registry';
-import { auditHref, auditSummary } from './audit';
+import { auditSentence } from '../../views/auditSentence';
+import { auditHref } from './audit';
 
 /** "2h", "3d", "now". */
 function ago(iso: string, now = Date.now()) {
@@ -30,7 +31,7 @@ function dayName(iso: string) {
 }
 
 function AuditRow({ e, compact }: { e: AuditLogEntry; compact: boolean }) {
-  const s = auditSummary(e);
+  const s = auditSentence(e);
   return <Row href={auditHref(e) ?? href.admin('audit')}
     lead={<span class="avatar" data-hue={personHue(e.actor?.id ?? s.who)} aria-hidden="true">{initials(s.who)}</span>}
     title={<><b>{s.who}</b> <span class="row-what">{s.what}</span></>}

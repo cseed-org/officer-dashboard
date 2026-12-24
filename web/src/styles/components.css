@@ -304,7 +304,11 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .data-link {overflow-wrap:anywhere;text-underline-offset:3px;}
 .funnel-value {font-variant-numeric:tabular-nums;white-space:nowrap;}
 .is-future,.user-chip--loading {color:var(--muted);}
-.palette-esc {flex:none;}
+.palette-esc, .palette-close {flex:none;}
+/* Touch gets a Close button, and no key hints where it comes first. */
+.palette-close {display:none;}
+@media (any-pointer:coarse) {.palette-close {display:inline-grid;}}
+@media (pointer:coarse) {.palette-esc, .search-trigger-kbd {display:none;}}
 .state--error {border-color:var(--negative);border-style:solid;}
 
 /* Sidebar rail spans the full page height: the sticky sidebar is one viewport tall, so the

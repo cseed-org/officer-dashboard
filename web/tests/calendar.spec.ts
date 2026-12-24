@@ -183,7 +183,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
   await expect(editor.getByRole('button', { name: 'No set date yet' })).toHaveCount(0);
   await editor.getByRole('button', { name: 'More options' }).click();
   await expect(editor.getByRole('button', { name: 'No set date yet' })).toBeVisible();
-  await expect(editor.getByRole('button', { name: '+ Add reminder' })).toBeVisible();
+  await expect(editor.getByRole('button', { name: 'Add reminder' })).toBeVisible();
   // Invitees: a subteam, an officer and a typed email, behind "Add guests or a subteam".
   await editor.getByRole('button', { name: 'Add guests or a subteam' }).click();
   await editor.getByLabel('Add a subteam').selectOption({ index: 1 });
@@ -355,12 +355,12 @@ test('calendar: Events items are locked and link to their event', async ({ page 
     await expect(card.locator('[data-item-kind="locked"]')).toBeVisible();
     await expect(card.getByRole('button', { name: 'Edit' })).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Delete' })).toHaveCount(0);
-    const link = card.getByRole('link', { name: 'Open event →' });
+    const link = card.getByRole('link', { name: 'Open event' });
     await expect(link).toHaveAttribute('href', `/events?id=${event.id}`);
     // The message promises no email: nobody was added.
     await card.locator('[data-edit-audience]').click();
     await card.getByRole('button', { name: 'Save invitees' }).click();
-    await expect(page.locator('.oc-toast')).toHaveText(`“[Draft] ${name}” saved.`);
+    await expect(page.locator('.oc-toast')).toHaveText(`“Draft: ${name}” saved.`);
     // With its emails off, the card says so until they are on again.
     const silent = card.locator('[data-emails-off]');
     await expect(silent).toHaveCount(0);
@@ -389,7 +389,7 @@ test('calendar: Events items are locked and link to their event', async ({ page 
     await session.click();
     const card = page.locator('dialog#orgcal-item');
     await expect(card.getByRole('button', { name: 'Edit' })).toHaveCount(0);
-    await expect(card.getByRole('link', { name: 'Open program →' })).toHaveAttribute('href', `/buildspace-launchpad?tab=programs&program=${program.id}`);
+    await expect(card.getByRole('link', { name: 'Open program' })).toHaveAttribute('href', `/buildspace-launchpad?tab=programs&program=${program.id}`);
   } finally {
     await page.request.delete(`/api/programs/${program.id}`);
   }

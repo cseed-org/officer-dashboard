@@ -78,6 +78,9 @@
 .blocks-bar-text {display: grid; min-width: 0;}
 .blocks-bar-title {font-weight: 600;}
 .blocks-bar-hint {font-size: 12px; color: var(--muted);}
+/* Key hints: not on a device that has touch alone. */
+@media (any-pointer: coarse) {.blocks-bar-keys {display: none;}}
+@media (any-pointer: fine) {.blocks-bar-keys {display: inline;}}
 .blocks-bar-actions {display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto;}
 .blocks-bar.is-editing {position: sticky; top: 8px; z-index: 6; padding: 10px 12px 10px 16px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--sunken); box-shadow: var(--block-shadow);}
 @media (max-width: 767px) {.blocks-bar.is-editing {top: 60px;} .blocks-bar-actions .btn {min-height: 44px;}}
@@ -167,7 +170,11 @@
 .club-links {display: grid; gap: 2px; list-style: none; margin: 0; padding: 0;}
 .blk:hover .blk-resize--both, .blk:focus-within .blk-resize--both, .blk.is-resizing .blk-resize--both {opacity: 1; color: var(--c-blue); background: var(--block-drop);}
 .blk-resize--x:hover, .blk-resize--x:focus-visible, .blk-resize--y:hover, .blk-resize--y:focus-visible {background: var(--block-ring); border-radius: 8px;}
-@media (pointer: coarse) {.blk-resize--both {opacity: 1;}}
+/* The grip shows all the time on touch: the card's content keeps clear of it. */
+@media (pointer: coarse) {
+  .blk-resize--both {opacity: 1;}
+  .blk:has(.blk-resize--both) :is(.wc-body, .wc-foot) {padding-right: 32px;}
+}
 .blk.is-resizing::after {z-index: 3; font-weight: 600; box-shadow: var(--block-shadow); border: 1px solid var(--block-ring);}
 
 @media (prefers-reduced-motion: no-preference) {

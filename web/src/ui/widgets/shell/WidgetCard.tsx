@@ -4,7 +4,7 @@ import { Icon, type IconName } from '../../components/Icon';
 import { widgetDef, type BlockSize } from '../catalog';
 
 /**
- * The V0.7 widget card (web/design/spec.md § Home): a tinted icon chip and
+ * The widget card (web/design/spec.md § Home): a tinted icon chip and
  * title, and the whole card as one link. The title link is stretched over the card with ::after,
  * so rows, chips and buttons inside sit above it and open their own item (no nested anchors).
  */
@@ -54,5 +54,5 @@ export function WidgetEmpty({ icon, size, children }: { icon: IconName; size: Bl
 /** A widget's loading or error state, inside the card body so the tile keeps its frame. */
 export function WidgetState({ state, label }: { state: { status: string; reload?: () => void }; label: string }) {
   if (state.status === 'loading') return <div class="wc-loading" role="status"><span class="visually-hidden">Loading {label}…</span><span class="skel skel--kpi" /><span class="skel skel--kpi" /></div>;
-  return <p class="wc-error">Couldn’t load. <button type="button" class="btn btn--small" onClick={state.reload}>Retry</button></p>;
+  return <p class="wc-error" role="alert">Couldn’t load<span class="visually-hidden"> {label}</span>. <button type="button" class="btn btn--small" onClick={state.reload}>Retry</button></p>;
 }

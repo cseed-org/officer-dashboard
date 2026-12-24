@@ -2,6 +2,7 @@ import { safeUrl } from "../../../lib/url";
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import type { CalendarFeedItem, CalendarFeedSource } from '../../../lib/contracts';
+import type { HomeItem } from './items';
 import { pacificParts, shortDay, timeRange } from '../../../lib/calendar';
 import { Icon } from '../../components/Icon';
 
@@ -12,6 +13,8 @@ const sourceIcon = (source?: CalendarFeedSource) => SOURCE_ICONS.find((icon) => 
 
 /** A club event that isn't published: shown as a draft, and left out of counts. */
 export const isDraft = (item: CalendarFeedItem) => item.source === 'events' && item.type === 'draft';
+
+export const chipTitle = (item: CalendarFeedItem) => (isDraft(item) ? `Draft: ${item.title}` : item.done ? `Done · ${item.title}` : item.title);
 
 /** "6:30p", "12p", or "All day". */
 export function shortTime(iso: string | null) {
@@ -25,14 +28,14 @@ export function shortTime(iso: string | null) {
  * One calendar item as a chip that opens its own item. Hover or focus shows a details card
  * (portalled, fixed) so the chip never needs a menu or button.
  */
-export function CalendarChip({ item, source, index, twoLine }: { item: CalendarFeedItem; source?: CalendarFeedSource; index: number; twoLine?: boolean }) {
+export function CalendarChip({ item, source, index, twoLine }: { item: HomeItem; source?: CalendarFeedSource; index: number; twoLine?: boolean }) {
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLAnchorElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const id = useId();
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const title = isDraft(item) ? `Draft: ${item.title}` : item.done ? `Done · ${item.title}` : item.title;
+  const title = chipTitle(item);
   const hue = safeHue(source?.hue);
   const cancelClose = () => { if (closeTimer.current) clearTimeout(closeTimer.current); };
   useEffect(() => () => cancelClose(), []);
@@ -47,7 +50,8 @@ export function CalendarChip({ item, source, index, twoLine }: { item: CalendarF
     const rect = trigger.current?.getBoundingClientRect();
     if (!rect) return;
     const width = Math.min(280, window.innerWidth - 24);
-    const top = rect.bottom + 200 > window.innerHeight ? Math.max(12, rect.top - 190) : rect.bottom + 5;
+    const height = item.group ? 270 : 190;
+    const top = rect.bottom + height + 10 > window.innerHeight ? Math.max(12, rect.top - height) : rect.bottom + 5;
     setPosition({ top, left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)) });
   };
   useEffect(() => {
@@ -78,11 +82,12 @@ export function CalendarChip({ item, source, index, twoLine }: { item: CalendarF
     style={{ top: `${position.top}px`, left: `${position.left}px` }} role="group" aria-label={`${title} details`}>
       <strong>{title}</strong>
       <span>{item.startsAt ? timeRange(item.startsAt, item.endsAt) : 'All day'} · {shortDay(item.date)}</span>
-      <span>{item.location || (item.startsAt || item.type === 'meeting' ? 'Location not set' : 'Deadline')}</span>
+      {item.group ? <ul class="cw-popover-group">{item.group.map((each) => <li key={each.id}><a href={safeUrl(each.href) ?? undefined}>{chipTitle(each)}</a></li>)}</ul>
+        : <span>{item.location || (item.startsAt || item.type === 'meeting' ? 'Location not set' : 'Deadline')}</span>}
       {item.detail && <span class="cw-popover-detail">{item.detail}</span>}
       <span class="cw-popover-source"><Icon name={sourceIcon(source)} size={13} />{source?.label ?? item.source}</span>
-      <a href={safeUrl(item.href) ?? undefined}>Open details →</a>
-      {safeUrl(item.lumaUrl) && <a href={safeUrl(item.lumaUrl)!} target="_blank" rel="noopener noreferrer">Open in Luma ↗</a>}
+      <a href={safeUrl(item.href) ?? undefined}>{item.group ? 'Open in Calendar' : 'Open details'}</a>
+      {safeUrl(item.lumaUrl) && <a href={safeUrl(item.lumaUrl)!} target="_blank" rel="noopener noreferrer">Open in Luma <Icon name="external" size={12} /><span class="visually-hidden"> (opens in a new tab)</span></a>}
     </div>, document.body)}
   </div>;
 }

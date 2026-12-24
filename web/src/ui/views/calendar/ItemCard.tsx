@@ -4,7 +4,7 @@ import { copyText } from '../../../lib/clipboard';
 import { api } from '../../../lib/api/client';
 import { addDays, isDate, longDay, pacificParts, timeRange } from '../../../lib/calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgInvitee } from '../../../lib/contracts';
-import { canRSVP, hueColor, overlayTitle, rangeText, repeatText, zoneName } from '../../../lib/orgcal';
+import { canRSVP, hueColor, itemTitle, overlayTitle, rangeText, repeatText, zoneName } from '../../../lib/orgcal';
 import { internalPath } from '../../../lib/url';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { Icon, type IconName } from '../../components/Icon';
@@ -179,7 +179,7 @@ export function ItemCard({
           link && (
             <div class="oc-det-foot">
               <a class="btn btn--small" href={link}>
-                Open →
+                Open
               </a>
             </div>
           )
@@ -209,7 +209,7 @@ export function ItemCard({
     <div class="oc-det" data-item-kind={locked ? 'locked' : e.kind === 'deadline' ? 'deadline' : 'meeting'}>
       <Actions onEdit={locked ? undefined : () => onEdit(e)} onDelete={locked ? undefined : () => onDelete(e)} google={google} onClose={onClose} />
       <Title hue={hue} flag={e.kind === 'deadline'}>
-        {e.done ? `Done · ${e.title}` : e.title}
+        {itemTitle(e)}
       </Title>
       {e.startsAt === null && <span class="orgcal-tentative-tag">Tentative · no set date yet</span>}
       <Facts event={e} calendar={item.calendar} meId={meId} descLive={descLive} />
@@ -231,7 +231,7 @@ export function ItemCard({
               </button>
               {source && (
                 <a class="btn btn--small" href={source} data-source-link>
-                  {e.calendarKey === 'programs' ? 'Open program →' : 'Open event →'}
+                  {e.calendarKey === 'programs' ? 'Open program' : 'Open event'}
                 </a>
               )}
             </div>
@@ -253,7 +253,7 @@ export function ItemCard({
 
 /** When, calendar, place, the start of the notes, and who's coming. */
 function Facts({ event: e, calendar, meId, organizer, descLive }: { event: OrgCalendarEvent; calendar: OrgCalendar; meId?: string; organizer?: string; descLive?: Presence | null }) {
-  // The description row also shows while someone types one in (#213's live presence).
+  // The description row also shows while someone types one in (live presence).
   const typing = usePeers(descLive).length > 0 || !!descLive?.lastSaved();
   const repeat = repeatText(e.rrule, e.seriesStartsAt);
   const tz = effectiveTimezone();
@@ -357,7 +357,7 @@ function GuestList({ event: e, meId }: { event: OrgCalendarEvent; meId?: string 
       <ul class="oc-gl">{sorted.slice(0, GUESTS_SHOWN).map(row)}</ul>
       {sorted.length > GUESTS_SHOWN && (
         <details class="orgcal-answer-list">
-          <summary>Everyone invited ({sorted.length})</summary>
+          <summary>{sorted.length - GUESTS_SHOWN} more</summary>
           <ul class="oc-gl">{sorted.slice(GUESTS_SHOWN).map(row)}</ul>
         </details>
       )}

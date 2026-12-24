@@ -44,8 +44,9 @@ export default function LinksWidget({ me, size }: WidgetProps) {
       {links.map(([link, chip, label, url, icon]) => <li key={label}>
         <a class={`link-row${url ? '' : ' link-unset'}`} href={url || '/settings#club-links'} {...(url ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
           <span class="link-chip" aria-hidden="true"><LinkIcon link={link} icon={!url && isLinkIcon(icon) && isBrandIcon(icon) ? 'link' : icon}>{chip === 'C' ? <Sapling /> : chip}</LinkIcon></span>
-          <span class="row-main"><span class="row-title">{label}{url && <span class="visually-hidden"> (opens in a new tab)</span>}</span>
-            {layout !== 'row' && <span class="row-meta">{url ? domain(url) : layout === 'grid' ? 'Not set · add in Settings' : 'Add link'}</span>}</span>
+          <span class="row-main"><span class="row-title">{label}<span class="visually-hidden">{url ? ' (opens in a new tab)' : ' (not set, add it in Settings)'}</span></span>
+            {layout !== 'row' && <span class="row-meta" aria-hidden={url ? undefined : true}>{url ? domain(url) : layout === 'grid' ? 'Not set · add in Settings' : 'Add link'}</span>}</span>
+          {!url && layout !== 'grid' && <span class="link-cue" aria-hidden="true">Not set</span>}
         </a>
       </li>)}
       {layout === 'grid' && canEditLinks && <li><a class="link-row link-unset" href="/settings#club-links"><span class="link-chip" aria-hidden="true">+</span><span class="row-main"><span class="row-title">Add a link</span><span class="row-meta">Organization settings</span></span></a></li>}

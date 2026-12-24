@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
-import type { CalendarFeedItem, CalendarFeedSource } from '../../../lib/contracts';
+import type { CalendarFeedSource } from '../../../lib/contracts';
 import { addDays, dayNumber, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, shortDay, weekdayShort, weekLabel } from '../../../lib/calendar';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { can } from '../../../lib/session';
 import WidgetCard from '../shell/WidgetCard';
 import type { WidgetProps } from '../registry';
-import { homeItems, meetingSources, type HomeItem } from './items';
+import { countItems, homeItems, meetingSources, type HomeItem } from './items';
 import { isDraft, shortTime } from './CalendarChip';
 import { MonthView } from './MonthView';
 import { WeekView } from './WeekView';
@@ -47,8 +47,8 @@ function sixWeeks(month: string) {
 }
 
 /** Bucket a feed once for the visible [start, end) dates instead of rescanning it per day cell. */
-export function bucketCalendarItems(items: HomeItem[], start: string, end: string): Map<string, CalendarFeedItem[]> {
-  const buckets = new Map<string, CalendarFeedItem[]>();
+export function bucketCalendarItems(items: HomeItem[], start: string, end: string): Map<string, HomeItem[]> {
+  const buckets = new Map<string, HomeItem[]>();
   const rangeEnd = addDays(end, -1);
   for (const item of items) {
     // Every selected-zone date it overlaps; an exclusive midnight end stays on the previous day.
@@ -116,17 +116,18 @@ function ViewerCalendar({ size, me, viewer }: WidgetProps & { viewer: string }) 
   const visible = [...new Set(range.flatMap(itemsOn))];
   const inRange = visible.filter((item) => !isDraft(item));
   const next = inRange.find((item) => !item.done && (item.startsAt ? Date.parse(item.startsAt) > Date.now() : item.date >= today));
-  const noun = inRange.every((item) => item.source === 'events') ? (inRange.length === 1 ? 'event' : 'events') : inRange.length === 1 ? 'item' : 'items';
+  const count = countItems(inRange);
+  const noun = inRange.every((item) => item.source === 'events') ? (count === 1 ? 'event' : 'events') : count === 1 ? 'item' : 'items';
   // A one-line summary when the week is sparse (a few items) or empty.
   const summary = error
     ? <>Couldn’t load the calendar. <button type="button" class="btn btn--small" onClick={() => setTick((t) => t + 1)}>Retry</button></>
     : monthView || !feed ? null
       : !visible.length ? 'Nothing scheduled this week'
-        : inRange.length <= 4 ? `${inRange.length} ${noun} this week${next ? ` · next: ${next.title}, ${weekdayShort(next.date)} ${shortTime(next.startsAt)}` : ''}` : null;
+        : count <= 4 ? `${count} ${noun} this week${next ? ` · next: ${next.title}, ${weekdayShort(next.date)} ${shortTime(next.startsAt)}` : ''}` : null;
   const label = monthView ? monthLabel(month) : weekLabel(monday);
   return (
     <WidgetCard id="calendar" me={me} class={`cw cw--${monthView ? 'month' : 'week'}`} busy={!feed && !error}
-      aside={monthView ? `${monthLabel(month)}${feed && !error && inRange.length <= 6 ? ` · ${visible.length ? `${inRange.length} ${noun}` : 'nothing scheduled'}` : ''}` : weekRange(monday)}
+      aside={monthView ? `${monthLabel(month)}${feed && !error && count <= 6 ? ` · ${visible.length ? `${count} ${noun}` : 'nothing scheduled'}` : ''}` : weekRange(monday)}
       foot={summary && <span class="cal-summary" role={error ? 'alert' : undefined}>{summary}</span>}>
       {monthView
         ? <MonthView dates={dates} month={month} today={today} itemsOn={itemsOn} sources={sources} label={label} />

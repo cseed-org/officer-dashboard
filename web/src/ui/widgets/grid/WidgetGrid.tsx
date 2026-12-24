@@ -389,7 +389,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
   return <>
     <div class={`blocks-bar${editing ? ' is-editing' : ''}`}>
       {editing ? <>
-        <div class="blocks-bar-text"><span class="blocks-bar-title">Arrange your home</span><span class="blocks-bar-hint">Drag a tile, or focus its move handle and use the arrow keys. Drag a corner to resize; Shift + arrow keys also resize.</span></div>
+        <div class="blocks-bar-text"><span class="blocks-bar-title">Arrange your home</span><span class="blocks-bar-hint">Drag a tile to move it. Drag a corner to resize it.<span class="blocks-bar-keys"> Or focus a tile’s move handle and use the arrow keys; Shift + arrow keys resize.</span></span></div>
         <div class="blocks-bar-actions">
           <button class="btn" disabled={busy} onClick={() => gallery.current?.showModal()}>Add widget</button>
           <button class="btn" disabled={busy} onClick={cancel}>Cancel</button>
