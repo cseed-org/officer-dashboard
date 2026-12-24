@@ -514,3 +514,53 @@ test('a reimbursement that awaits payment says the payout was approved in its to
   await expect(row).toContainText('Awaiting payment');
   await expect(row.getByTitle('Approved for payout, awaiting payment')).toBeVisible();
 });
+
+test('a reimbursement keeps its title, its kind and its deadline at every width', async ({ page }, info) => {
+  test.skip(info.project.name === 'tablet', 'sets its own widths');
+  await devLogin(page, 'coordinator');
+  await page.route('**/api/requests?*', async (route) => {
+    const body = await (await route.fetch()).json();
+    const r = body.items[0];
+    Object.assign(r, { title: 'Demo night banner printing', type: 'reimbursement', status: 'approved', vendor: 'FedEx Office & Print', neededBy: '2026-01-12', requester: { ...r.requester, name: 'Priya Shahanova' } });
+    await route.fulfill({ json: body });
+  });
+  await page.goto('/finance?scope=all');
+  await settle(page);
+  const row = page.locator('#fin-panel tbody tr').first();
+  const whole = (e: HTMLElement) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= e.closest('td')!.getBoundingClientRect().right + 0.5;
+  if (info.project.name === 'phone') {
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const line = row.locator('.fin-line');
+      await expect(line.getByText('Reimbursement')).toBeVisible();
+      const [box, due] = [(await line.boundingBox())!, (await line.locator('[data-line-due]').boundingBox())!];
+      expect(due.x + due.width, `the deadline at ${width}`).toBeLessThanOrEqual(box.x + box.width + 0.5);
+      expect(await line.locator('.fin-line-who').evaluate((e) => e.clientWidth), `the vendor at ${width}`).toBeGreaterThan(20);
+    }
+    return;
+  }
+  const title = row.getByRole('link', { name: 'Demo night banner printing' });
+  const kind = row.locator('.fin-kind');
+  expect(await title.evaluate(whole), 'the title at 1440').toBe(true);
+  expect(await kind.evaluate(whole), 'the kind at 1440').toBe(true);
+  expect((await row.boundingBox())!.height).toBeLessThanOrEqual(39);
+  await page.setViewportSize({ width: 768, height: 1000 });
+  for (const sidebar of [64, 232]) {
+    await page.evaluate((w) => { document.documentElement.dataset.sidebar = w === 64 ? 'rail' : 'wide'; document.documentElement.style.setProperty('--sidebar', `${w}px`); }, sidebar);
+    const cell = (await row.locator('.fin-title').boundingBox())!;
+    const [a, b] = [(await title.boundingBox())!, (await kind.boundingBox())!];
+    expect(a.width, `the title beside a ${sidebar}px sidebar`).toBeGreaterThan(Math.min(cell.width, 160) - 1);
+    expect(b.y, 'the kind is under it').toBeGreaterThanOrEqual(a.y + a.height - 1);
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(39);
+  }
+});
+
+test('on a phone every shaded total has room beside its text', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'phones only');
+  await devLogin(page, 'coordinator');
+  await page.goto('/finance?tab=reports&report=form-990');
+  await settle(page);
+  const rows = page.locator('#fin-panel tfoot .is-strong');
+  await expect(rows.first()).toBeVisible();
+  for (const css of await rows.evaluateAll((trs) => trs.map((tr) => { const s = getComputedStyle(tr); return s.boxShadow !== 'none' || parseFloat(s.paddingLeft) >= 8; }))) expect(css).toBe(true);
+});

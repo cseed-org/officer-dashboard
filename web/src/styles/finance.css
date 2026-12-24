@@ -30,14 +30,20 @@
 .fin-none p {margin:0;}
 
 /* The request list */
-.fin-title {display:flex;align-items:center;gap:8px;min-width:0;}
+/* The kind goes under the title where the column has no room for both. */
+.fin-title {display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-width:0;}
 .fin-title .cell-title {flex:0 1 auto;min-width:0;}
+.fin-title:has(.fin-kind) {line-height:18px;}
+.fin-title:has(.fin-kind) .cell-title {padding-block:0;}
 .fin-kind {flex:none;font-size:var(--fs-12);color:var(--muted);}
 .fin-cat .cat-dot {display:inline-block;margin-right:4px;vertical-align:1px;}
 .fin-due {white-space:nowrap;}
 .fin-due-in {margin-left:2px;font-size:var(--fs-12);color:var(--muted);}
 .due--soon .fin-due-in {color:var(--attention);}
 :is(.due--today,.due--overdue) .fin-due-in, .fin-due.due--overdue time {color:var(--negative);}
+.fin-line {display:flex;white-space:pre;}
+.fin-line > * {flex:none;}
+.fin-line > .fin-line-who {flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;}
 /* Phones say it in the line under the title. */
 @media (max-width:767px) {.fin-title .fin-kind {display:none;}}
 
@@ -94,6 +100,9 @@
   .is-narrow .fin-table th {width:auto;}
   .is-narrow .fin-table th.num {width:100px;}
   .is-narrow .fin-table td {height:auto;padding-block:8px;vertical-align:baseline;}
+  /* The shade and the line under it reach 8px past the text, as in the tables above. */
+  .is-narrow .fin-table tfoot .is-strong {box-shadow:-8px 0 var(--sunken), 8px 0 var(--sunken), -8px 1px color-mix(in srgb, var(--line) 70%, transparent), 8px 1px color-mix(in srgb, var(--line) 70%, transparent);}
+  .is-narrow .fin-table tfoot .is-strong td {border-bottom:0;}
   .is-narrow .fin-table td.fin-name {font-size:var(--fs-14);white-space:normal;}
 }
 /* Seven or eight columns, between the two: names wrap. */
