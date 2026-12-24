@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Response, type Route } from '@playwright/test';
 import { ENDPOINTS } from '../src/lib/contracts';
 import { openFilters } from './helpers';
 
@@ -26,19 +26,20 @@ test.beforeEach(async ({ page }, info) => {
 });
 
 // The page refuses an answer that breaks the contract, but only once the contract has loaded: a wrong sample would fail now and then.
-const wrong: string[] = [];
+const wrongSample = async (res: Response) => {
+  const { pathname } = new URL(res.url());
+  if (!res.ok() || !pathname.startsWith('/api/')) return;
+  const spec = Object.values(ENDPOINTS).find((e) => e.method === res.request().method() && new RegExp(`^${e.path.replace(/:\w+/g, '[^/]+')}$`).test(pathname));
+  if (!spec || typeof spec.response === 'string') return;
+  const { error } = spec.response.safeParse(await res.json().catch(() => null));
+  return error && `${pathname}: ${error.message}`;
+};
+let checks: Promise<string | undefined>[] = [];
 test.beforeEach(({ page }) => {
-  wrong.length = 0;
-  page.on('response', async (res) => {
-    const { pathname } = new URL(res.url());
-    if (!res.ok() || !pathname.startsWith('/api/')) return;
-    const spec = Object.values(ENDPOINTS).find((e) => e.method === res.request().method() && new RegExp(`^${e.path.replace(/:\w+/g, '[^/]+')}$`).test(pathname));
-    if (!spec || typeof spec.response === 'string') return;
-    const { error } = spec.response.safeParse(await res.json().catch(() => null));
-    if (error) wrong.push(`${pathname}: ${error.message}`);
-  });
+  const own: typeof checks = (checks = []);
+  page.on('response', (res) => own.push(wrongSample(res)));
 });
-test.afterEach(() => expect(wrong).toEqual([]));
+test.afterEach(async () => expect((await Promise.all(checks)).filter(Boolean)).toEqual([]));
 
 const person = { id: 'p-1', name: 'Ada Example', pronouns: '', designation: '', bio: '', joinedOn: '2026-09-28' };
 const week = { start: '2026-12-21', due: '2026-12-27' };
