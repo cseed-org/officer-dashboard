@@ -355,9 +355,12 @@ test('one press is one save, and each event keeps its Undo while the list is slo
   await expect(page.getByText('The events could not be loaded again')).toBeVisible();
   await expect(page.locator('#moved-note button')).toHaveCount(2);
   await expect(wrapUp(page)).toHaveCount(0);
+  const { lists } = server;
   await note(page, 'Startup Trivia').getByRole('button').click();
   await expect(wrapUp(page).locator('li')).toHaveText([/Startup Trivia/]);
   await expect(note(page, 'Resume Night').getByRole('button')).toBeVisible();
+  // Undo loads the list too: that has to fail as well, or there is nothing to try again.
+  await expect.poll(() => server.lists).toBeGreaterThan(lists);
   server.down = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText('The events could not be loaded again')).toHaveCount(0);
