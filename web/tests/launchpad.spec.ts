@@ -454,6 +454,30 @@ test('an archived project or builder takes no new entries, and only the project 
   await expect(resolve).toHaveCount(0);
 });
 
+test('an entry cannot be changed while it is sent, and a refused one stays', async ({ page }) => {
+  await devLogin(page, 'officer');
+  let release = () => {};
+  const held = new Promise<void>((r) => { release = r; });
+  await page.route('**/api/buildspace-launchpad/activity', async (r) => {
+    await held;
+    await r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no.' } } });
+  });
+  await open(page, '/buildspace-launchpad?project=bs-moss');
+  const drawer = page.locator('#buildspace-detail');
+  await drawer.getByRole('tab', { name: 'Add entry' }).click();
+  const form = drawer.locator('form.bs-form');
+  await form.getByLabel('Entry type').selectOption('request');
+  const text = form.getByRole('textbox', { name: 'Update / notes' });
+  await text.fill('Needs a soldering iron');
+  await form.getByRole('button', { name: 'Add entry' }).click();
+  await expect(form).toHaveAttribute('inert', '');
+  release();
+  await expect(drawer.getByRole('alert')).toContainText('The server said no.');
+  await expect(form).not.toHaveAttribute('inert', '');
+  await expect(text).toHaveText('Needs a soldering iron');
+  await expect(form.getByLabel('Entry type')).toHaveValue('request');
+});
+
 test('the entry form offers only the statuses that fit the entry type', async ({ page }) => {
   await devLogin(page, 'officer');
   await open(page, '/buildspace-launchpad?project=bs-moss');

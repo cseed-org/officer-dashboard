@@ -31,7 +31,7 @@
   "web/src/ui/settings/panels/TeamsPanel.tsx": 427,
   "web/src/ui/views/EventsView.tsx": 471,
   "web/src/ui/views/ProfileForm.tsx": 479,
-  "web/src/ui/views/buildspace/Detail.tsx": 451,
+  "web/src/ui/views/buildspace/Detail.tsx": 450,
   "web/src/ui/views/buildspace/Forms.tsx": 445,
   "web/src/ui/views/buildspace/Mentors.tsx": 507,
   "web/src/ui/views/buildspace/Programs.tsx": 793,

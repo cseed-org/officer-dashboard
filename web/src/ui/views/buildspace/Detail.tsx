@@ -13,6 +13,7 @@ import { api } from "../../../lib/api/client";
 import { pushEntry } from "./history";
 import { href } from "../../../lib/routes";
 import { fmtDate } from "../../../lib/format";
+import { useSending } from "../../components/forms";
 import { Badge, Field, StatusBadge } from "../../components/kit";
 import { DrawerTools } from "../../components/Drawer";
 import { RowMenu } from "../../components/people";
@@ -65,6 +66,7 @@ export function BuildspaceDetail({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
+  const { form, busy: sending, send } = useSending();
   const tab = section ?? localTab;
   const activities = projectActivities(project.id, b, person?.id);
   const mentors = projectMentors(project, b),
@@ -222,48 +224,45 @@ export function BuildspaceDetail({
             </section>
           </>
         ) : tab === "add entry" ? (
-          <form
-            class="bs-form motion-list"
-            onSubmit={async (e) => {
+          <form class="bs-form motion-list" ref={form} inert={sending} onSubmit={(e) => {
               e.preventDefault();
-              setBusy(true);
               setError("");
               setMessage("");
-              const f = new FormData(e.currentTarget);
-              const form = e.currentTarget;
-              try {
-                await api("buildspaceActivityCreate", {
-                  body: {
-                    projectId: project.id,
-                    personId: String(f.get("personId") || "") || null,
-                    mentorId: String(f.get("mentorId") || "") || null,
-                    kind,
-                    date: String(f.get("date")),
-                    body: String(f.get("body")),
-                    status: String(
-                      f.get("status"),
-                    ) as BuildspaceActivity["status"],
-                    purchaseId: String(f.get("purchaseId") || "") || null,
-                    visibility,
-                  },
-                });
-                form.reset();
-                reload();
-                setMessage("Entry added.");
-                setTab(
-                  kind === "weekly" || kind === "mentor"
-                    ? "timeline"
-                    : kind === "request"
-                      ? "requests"
-                      : kind === "purchase"
-                        ? "purchases"
-                        : "absences",
-                );
-              } catch (err) {
-                setError(errorMessage(err));
-              } finally {
-                setBusy(false);
-              }
+              const el = e.currentTarget;
+              const f = new FormData(el);
+              void send(async () => {
+                try {
+                  await api("buildspaceActivityCreate", {
+                    body: {
+                      projectId: project.id,
+                      personId: String(f.get("personId") || "") || null,
+                      mentorId: String(f.get("mentorId") || "") || null,
+                      kind,
+                      date: String(f.get("date")),
+                      body: String(f.get("body")),
+                      status: String(
+                        f.get("status"),
+                      ) as BuildspaceActivity["status"],
+                      purchaseId: String(f.get("purchaseId") || "") || null,
+                      visibility,
+                    },
+                  });
+                  el.reset();
+                  reload();
+                  setMessage("Entry added.");
+                  setTab(
+                    kind === "weekly" || kind === "mentor"
+                      ? "timeline"
+                      : kind === "request"
+                        ? "requests"
+                        : kind === "purchase"
+                          ? "purchases"
+                          : "absences",
+                  );
+                } catch (err) {
+                  setError(errorMessage(err));
+                }
+              });
             }}
           >
             <Field id="entry-kind" label="Entry type">
@@ -382,8 +381,8 @@ export function BuildspaceDetail({
                 </p>
               </>
             )}
-            <button class="btn btn--primary" disabled={busy || locked || builderArchived}>
-              {busy ? "Saving…" : "Add entry"}
+            <button class="btn btn--primary" disabled={sending || locked || builderArchived}>
+              {sending ? "Saving…" : "Add entry"}
             </button>
           </form>
         ) : items.length ? (

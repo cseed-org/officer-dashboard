@@ -1,6 +1,5 @@
 /** Pieces shared by the builder and mentor portals. */
-import type { ComponentChildren, RefObject } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import type { BuildspaceSchedule, PortalActivity, PortalMe } from "../../lib/contracts";
 import type { Hue } from "../../lib/colors";
 import { api } from "../../lib/api/client";
@@ -11,34 +10,6 @@ import { kindLabel, trackShort, VISIBILITY_LABEL } from "../views/buildspace/mod
 import { ActivityBadge } from "../views/buildspace/badges";
 import { TRACK_HUE } from "../views/buildspace/Cards";
 import { RichTextView } from "../richtext/RichTextView";
-
-/**
- * A form that can't be changed while it is sent: its success clears it, and would drop what was typed
- * meanwhile. Put `form` and `inert={busy}` on the form. The focus comes back when it opens again.
- * A form that already has a ref (`useFirstMistake`) passes it as `given`.
- */
-export function useSending(given?: RefObject<HTMLFormElement | null>) {
-  const own = useRef<HTMLFormElement>(null);
-  const form = given ?? own;
-  const [busy, setBusy] = useState(false);
-  const from = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    if (busy) return;
-    if (document.activeElement === document.body) from.current?.focus();
-    from.current = null;
-  }, [busy]);
-  const send = async (write: () => Promise<void>) => {
-    const active = document.activeElement as HTMLElement | null;
-    from.current = form.current?.contains(active) ? active : null;
-    setBusy(true);
-    try {
-      await write();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { form, busy, send };
-}
 
 type WeekStatus = "done" | "awaiting" | "past-due" | "not-joined";
 
