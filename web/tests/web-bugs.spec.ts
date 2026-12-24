@@ -78,15 +78,6 @@ test('M-041: Events makes one unfiltered read and never renders an idle placehol
   await page.getByLabel('Search events', { exact: true }).fill('unmatched'); await expect(page.locator('#period')).toHaveText('Loading events…');
   await expect(page.locator('#period')).not.toContainText('matching'); hold.resolve();
 });
-test('M-014: Events summary follows a second page for attendance and current-month counters', async ({ page }) => {
-  const first = Array.from({ length: 200 }, (_, i) => ({ ...data['/api/events'].items[0], id: `future-${i}`, startsAt: '2030-01-01T10:00:00Z', status: 'published', metrics: { ...data['/api/events'].items[0].metrics, checkedIn: 1 } }));
-  const last = { ...first[0], id: 'last', startsAt: '2026-12-15T18:00:00Z', metrics: { ...first[0].metrics, checkedIn: 7 } };
-  await page.route('**/api/events?*', (r) => json(r, new URL(r.request().url()).searchParams.has('cursor') ? { items: [last], nextCursor: null } : { items: first, nextCursor: 'second' }));
-  await page.clock.setFixedTime(new Date(last.startsAt));
-  await mount(page, 'Events'); const summary = page.getByRole('region', { name: 'Events summary' });
-  await expect(summary).toContainText('207'); await expect(summary).toContainText('This month');
-  await expect(summary.locator('[data-stat="this-month"] .stat-tile-value')).toHaveText('1');
-});
 test('M-011: My profile recovers after a failed load, close and reopen', async ({ page }) => {
   let n = 0; await page.route('**/api/me/profile', (r) => ++n === 1 ? json(r, error, 503) : json(r, data['/api/me/profile']));
   await mount(page, 'Officers', { me }); await page.locator(`[data-officer="${me.id}"] .person-name`).click(); await page.getByRole('button', { name: 'Edit my profile', exact: true }).click();
@@ -479,10 +470,9 @@ test('M-102 M-124: palette page matches lead results and shortcuts track live pe
   permissions = ['audit_log_and_tokens']; version = 'audit'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveAttribute('data-href', '/settings#audit-log');
   permissions = []; version = 'revoked'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveCount(0);
 });
-test('M-117: mixed-offset events sort by instant in both calendars and Event health', async ({ page }) => {
+test('M-117: mixed-offset events sort by instant in both calendars', async ({ page }) => {
   const sample = data['/api/events'].items[0]; const later = { ...sample, id: 'later', name: 'Later instant', startsAt: '2026-11-10T09:00:00-08:00', endsAt: '2026-11-10T09:30:00-08:00', status: 'published' }; const earlier = { ...later, id: 'earlier', name: 'Earlier instant', startsAt: '2026-11-10T10:00:00-05:00', endsAt: '2026-11-10T10:30:00-05:00' };
   for (const kind of ['MonthView', 'WeekView']) { await mount(page, kind, { month: '2026-11', monday: '2026-11-09', events: [later, earlier] }); const text = await page.locator(kind === 'MonthView' ? '.cal-month' : '.cal-week').textContent(); expect(text!.indexOf('Earlier instant')).toBeLessThan(text!.indexOf('Later instant')); }
-  await page.route('**/api/events?*', (r) => json(r, { items: [earlier, later], nextCursor: null })); await mount(page, 'Events'); await expect(page.locator('#health h2')).toContainText('Later instant');
 });
 test('M-128: Make co-owner confirmation says the promoted person stays signed in', async ({ page }) => {
   await mount(page, 'Admin', { me: { ...me, isOwner: true } });

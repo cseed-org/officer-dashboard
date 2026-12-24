@@ -177,6 +177,7 @@ export function DataTable<T>({
   phoneLine,
   onOpen,
   groups,
+  plainGroups,
   rowData,
 }: {
   rows: T[];
@@ -190,6 +191,8 @@ export function DataTable<T>({
   onOpen?: (row: T) => void;
   /** Compact tables can share one set of columns across collapsible groups. */
   groups?: { id: string; label: string; rows: T[]; empty?: ComponentChildren }[];
+  /** The groups are only headings between the rows: they don't fold. */
+  plainGroups?: boolean;
   /** Attributes for the row: hooks for tests, `data-flip` for motion, a `class`. */
   rowData?: (row: T) => Record<string, string>;
 }) {
@@ -228,15 +231,17 @@ export function DataTable<T>({
           </tr>
         </thead>
         {groups ? groups.map((group) => {
-          const open = !collapsed[group.id];
+          const open = plainGroups || !collapsed[group.id];
           return (
             <tbody key={group.id} data-section={group.id}>
-              <tr class="tt-group">
+              <tr class={`tt-group${plainGroups ? ' tt-group--plain' : ''}`}>
                 <th scope="rowgroup">
-                  <button type="button" aria-expanded={open} onClick={() => setCollapsed((previous) => ({ ...previous, [group.id]: open }))}>
-                    <Icon name="chevron-down" size={14} />
-                    {group.label} <span class="tab-count">{group.rows.length}</span>
-                  </button>
+                  {plainGroups ? group.label : (
+                    <button type="button" aria-expanded={open} onClick={() => setCollapsed((previous) => ({ ...previous, [group.id]: open }))}>
+                      <Icon name="chevron-down" size={14} />
+                      {group.label} <span class="tab-count">{group.rows.length}</span>
+                    </button>
+                  )}
                 </th>
                 {columns.slice(1).map((c) => <td key={c.key} class={cell(c)} />)}
               </tr>

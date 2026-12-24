@@ -21,9 +21,9 @@ type Kind = 'luma_guests' | 'reflections';
  * "Check file" runs a dry run first so officers see row errors, and who each guest is, before
  * anything is written.
  */
-export function CsvImportForm({ eventId, compact, onImported }: { eventId?: string; compact?: boolean; onImported?: (r: CsvImportResponse) => void }) {
+export function CsvImportForm({ eventId, choose, compact, onImported }: { /** The only event it imports into. */ eventId?: string; /** The event chosen at first. */ choose?: string; compact?: boolean; onImported?: (r: CsvImportResponse) => void }) {
   const [kind, setKind] = useState<Kind>('luma_guests');
-  const [target, setTarget] = useState<string>(eventId ?? '');
+  const [target, setTarget] = useState<string>(eventId ?? choose ?? '');
   const [newName, setNewName] = useState('');
   const [newLuma, setNewLuma] = useState('');
   const [newDate, setNewDate] = useState('');

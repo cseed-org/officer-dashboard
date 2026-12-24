@@ -886,7 +886,8 @@ test('the form guard sees rich text and the mentors picked, not only the plain f
 
 test('Back from a changed form asks, and saving afterwards leaves no dead history entry', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  await open(page, '/events');
+  await page.goto('/events');
+  await settle(page);
   await open(page, '/buildspace-launchpad?tab=projects');
   await page.locator('#bs-panel').getByRole('button', { name: 'Moss', exact: true }).click();
   const form = page.locator('#buildspace-detail[open]');

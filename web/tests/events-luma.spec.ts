@@ -6,7 +6,7 @@ const person = { id: 'u-1', name: 'Ada Lane', avatarUrl: null };
 const team = { id: 'team-events', name: 'Events' };
 const item = (id: string, over: Record<string, unknown> = {}) => ({
   id, lumaId: null, name: id, startsAt: '2030-05-15T18:00:00.000Z', endsAt: '2030-05-15T20:00:00.000Z', tentativeFrom: null, tentativeTo: null, location: 'Hall', host: person, hostSubteam: team,
-  status: 'published', capacity: null, lumaUrl: null, coverUrl: null, designNeed: 'unknown', hostTeams: [team], hostOfficers: [person],
+  status: 'published', capacity: null, lumaUrl: null, coverUrl: null, designNeed: 'unknown', hostTeams: [team], hostOfficers: [person], guestData: 'none',
   metrics: { registered: 0, checkedIn: 0, reflections: 0, matchedReflections: 0, unmatchedReflections: 0, checkInRate: null, reflectionRate: null }, ...over,
 });
 const range = (id: string, from: string, to: string) => item(id, { startsAt: '', endsAt: null, tentativeFrom: from, tentativeTo: to });
@@ -52,12 +52,6 @@ for (const view of ['month&m=2030-05', 'week&w=2030-05-13']) {
     await expect(page.locator('[data-cal-event="june"]')).toHaveCount(0);
   });
 }
-
-test('Event health passes over a cancelled event with registrations', async ({ page }) => {
-  const past = (id: string, day: string, over = {}) => item(id, { startsAt: `2026-05-${day}T18:00:00.000Z`, endsAt: null, metrics: { ...item('x').metrics, registered: 9 }, ...over });
-  await open(page, '', { '/api/events': () => ({ items: [past('Called off', '20', { status: 'cancelled' }), past('Held', '10')], nextCursor: null }) });
-  await expect(page.locator('#health h2')).toContainText('Held');
-});
 
 test('a calendar that could not load every page says so', async ({ page }) => {
   await open(page, '?view=month&m=2030-05', calendar(500));

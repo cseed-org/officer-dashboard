@@ -63,7 +63,7 @@ and `404.html` for anything else (status 404).
 | `/` | `index.html` | Home: KPIs, calendar, recent events, my action queue, budget vs actual, activity |
 | `/events` | `events/index.html` | `?view=month\|week` (else the list), `?m=YYYY-MM`, `?w=<Monday>`, `?q=`; `?new=1`, `?edit=<id>`, `?delete=<id>` and `?kit=<id>` (the Luma kit) open their dialogs |
 | `/events?id=<eventId>` | `events/index.html` | event detail slide-over |
-| `/events?import=1` | `events/index.html` | CSV import dialog |
+| `/events?import=1` | `events/index.html` | CSV import dialog; `?import=<eventId>` opens it with that event chosen |
 | `/calendar` | `calendar/index.html` | Organization calendar. `?view=week\|month\|agenda` (else the last view chosen, else week), `?m=YYYY-MM`, `?w=<Monday>`, `?id=<item>[&at=<occurrence>]` (item card), `?new=1\|<date>\|<date>T<HH:MM>[-<HH:MM>]` (new meeting draft), `?edit=<id>`, `?delete=<id>` |
 | `/finance` | `finance/index.html` | requests tab; `?scope=mine\|all`, `?status=` |
 | `/finance?id=<requestId>` | `finance/index.html` | request detail slide-over (works with any tab) |

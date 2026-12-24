@@ -116,16 +116,16 @@ test('dragging past 85% opens the full page; Back returns to the list with the p
   const errors = watchErrors(page);
   await popupsAtSide(page);
   await devLogin(page, 'coordinator');
-  await page.goto('/events');
+  await page.goto('/events?q=hack+night');
   await settle(page);
   await page.locator('[data-event-link="event-hack-night"]').first().click();
-  await expect(page).toHaveURL(/\/events\?id=event-hack-night$/);
+  await expect(page).toHaveURL(/\/events\?q=hack\+night&id=event-hack-night$/);
   const up = await drag(page, 60);
   await expect(openDialog(page)).toHaveClass(/is-snap/);
   await expect(openDialog(page)).toContainText('Release to open as a page');
   await up();
 
-  await expect(page).toHaveURL(/\/events\/event-hack-night$/);
+  await expect(page).toHaveURL(/\/events\/event-hack-night\?q=hack\+night$/);
   await expect(pageDialog(page)).toBeVisible();
   await expect.poll(() => isModal(page)).toBe(false);
   await expect(page.locator('.page-header')).toBeHidden();
@@ -138,7 +138,7 @@ test('dragging past 85% opens the full page; Back returns to the list with the p
   expect(await page.evaluate(() => localStorage.getItem('cseed-drawer-w:event-panel'))).toBeNull();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/events\?id=event-hack-night$/);
+  await expect(page).toHaveURL(/\/events\?q=hack\+night&id=event-hack-night$/);
   await expect(openDialog(page)).toBeVisible();
   await expect.poll(() => isModal(page)).toBe(true);
   await expect(page.locator('.page-header')).toBeVisible();

@@ -4,7 +4,7 @@ import { openSignOut } from './settings-helpers';
 
 test('P2-1: a 401 from any API call during a session goes to /login', async ({ page }) => {
   await devLoginSkipTour(page, 'coordinator');
-  await page.goto('/events');
+  await page.goto('/events?q=hack+night');
   await settle(page);
   // The session "expires": the next data call answers 401, and so does /api/me (as it would
   // for a real expired session), so /login doesn't bounce straight back to `next`.
@@ -13,7 +13,7 @@ test('P2-1: a 401 from any API call during a session goes to /login', async ({ p
   await page.route(/\/api\/events\/[^/?]+$/, expired);
   await page.route(/\/api\/me$/, expired);
   await page.locator('[data-event-link]').first().click();
-  await expect(page).toHaveURL(/\/login\?next=%2Fevents%3Fid%3D/);
+  await expect(page).toHaveURL(/\/login\?next=%2Fevents%3Fq%3Dhack%2Bnight%26id%3D/);
   await expect(page.getByRole('link', { name: 'Sign in with Discord' })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/login');
 });

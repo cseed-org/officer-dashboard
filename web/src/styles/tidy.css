@@ -66,15 +66,15 @@
 .tt-group button {display:inline-flex;align-items:center;gap:6px;height:36px;padding:0;border:0;background:transparent;color:var(--text);font:inherit;font-weight:600;cursor:pointer;white-space:nowrap;}
 .tt-group button[aria-expanded="false"] .icon {transform:rotate(-90deg);}
 .tt .tt-group-empty td {white-space:normal;color:var(--muted);}
+/* A heading between the rows, which does not fold. */
+.tt .tt-group--plain > * {padding-top:12px;background:none;color:var(--text);font-weight:600;}
 .tt :is(th,td).num {padding-right:16px;text-align:right;font-variant-numeric:tabular-nums;}
 .tt .cell-title {display:inline-block;max-width:100%;padding:4px 0;overflow:hidden;font-weight:500;color:var(--text);text-decoration:none;text-overflow:ellipsis;vertical-align:middle;}
 .tt button.cell-title {border:0;background:none;font:inherit;font-weight:500;text-align:left;cursor:pointer;}
 .tt .cell-title:hover {text-decoration:underline;text-underline-offset:3px;}
 /* clip, not hidden: hidden would move the word off the row's text line. */
 .tt .badge {display:inline-block;max-width:100%;overflow:clip;text-overflow:ellipsis;}
-.tt .tt-quiet, .tt .tt-quiet a {color:var(--muted);}
-.tt .tt-quiet a {text-decoration:none;}
-.tt .tt-quiet a:hover {color:var(--text);text-decoration:underline;}
+.tt .tt-quiet {color:var(--muted);}
 .tt .tt-warn {color:var(--attention);}
 .tt-line {display:none;}
 /* What the columns share depends on which are there (columnWidths, kit.tsx). */
@@ -86,7 +86,7 @@
   :is(.tt,.fin-table) tr::after {content:"";display:table-cell;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
   :is(.tt,.fin-table) thead tr::after {border-color:var(--line);}
   .tt thead tr::after {position:sticky;top:0;z-index:1;background:var(--surface);}
-  .tt .tt-group::after, .fin-table tfoot .is-strong::after {background:var(--sunken);}
+  .tt .tt-group:not(.tt-group--plain)::after, .fin-table tfoot .is-strong::after {background:var(--sunken);}
 }
 .list-foot {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin:0;padding:0 10px;font-size:var(--fs-12);color:var(--muted);font-variant-numeric:tabular-nums;}
 
@@ -193,6 +193,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
 .fold.is-open .fold-btn > .icon {transform:rotate(90deg);}
 .fold-btn:focus-visible {outline-offset:-2px;border-radius:var(--radius-control);box-shadow:none;}
 .fold-title {flex:none;}
+.fold-count {font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums;}
 .fold-summary {margin-left:auto;min-width:0;overflow:hidden;font-size:var(--fs-12);font-weight:400;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;}
 .fold-wrap {display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows var(--dur-2) var(--ease-out), visibility 0s var(--dur-2);}
 .fold.is-open .fold-wrap {grid-template-rows:1fr;visibility:visible;transition-delay:0s;}
@@ -254,6 +255,8 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tt .tt-group {min-height:40px;padding-block:0;background:var(--sunken);}
   .tt .tt-group > * {height:auto;border:0;}
   .tt .tt-group button {height:40px;}
+  .tt .tt-group--plain {background:none;}
+  .tt .tt-group--plain > th {padding:12px 0 0;}
   .tt .tt-group td {display:none;}
   .tt .tt-group-empty {grid-template-columns:minmax(0,1fr);}
   .tt .tt-group-empty td + td {display:none;}

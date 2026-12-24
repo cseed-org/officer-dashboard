@@ -267,8 +267,14 @@ text first. It never plays under reduced motion.
 
 ## Events
 
-- The list, month and week share one toolbar and the event-health figures. Registered, checked in and reflected are
-  separate counts.
+- The list, month and week share one toolbar, with no figures above them.
+- The list is a timeline of the events ahead, by month, with a mark at today. A draft's dot is open and a date still
+  open has a dashed one.
+- "To wrap up" and "Not ready yet" stand beside it, above it on tablets. A phone shows only "To wrap up". An empty box
+  is not drawn. An event that is over waits in "To wrap up" for its guest list, or until someone says it has none.
+- "Completed" and "Cancelled" are folded at first, and each browser remembers what was opened. A search opens the
+  groups it finds something in, without changing that.
+- Registered, checked in and reflected are separate counts.
 - `.cal` (`styles/calendar.css`) draws month and week. On phones the month shows dots with an agenda below, and the
   week becomes the agenda. A draft is outlined and a tentative range dashed.
 - The form puts name, date, place, lead and host teams first, then the folds Details, Budget and Design request, then

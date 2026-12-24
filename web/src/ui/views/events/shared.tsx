@@ -1,7 +1,8 @@
 import type { EventListItem } from '../../../lib/contracts';
 import { whenShort } from '../../../lib/calendar';
-import { eventIsPast, eventMillis, fmtShort, todayPacific, type Tone } from '../../../lib/format';
-import { plainClick } from '../../../lib/nav';
+import { eventIsPast, fmtShort, todayPacific, type Tone } from '../../../lib/format';
+import { plainClick, setParams } from '../../../lib/nav';
+import { href } from '../../../lib/routes';
 import { entryDays } from '../../components/calendar/layout';
 import { Badge } from '../../components/kit';
 
@@ -55,7 +56,36 @@ export const ShownStatusBadge = ({ status: s }: { status: ShownStatus }) => (
 export const statusLabel = (s: ShownStatus) => LABEL[s];
 
 /** Query-string panels on /events. Drafts open in the editor; everything else in its detail panel. */
-export const openPatch = (e: Pick<EventListItem, 'id' | 'status'>) => (e.status === 'draft' ? { edit: e.id } : { id: e.id });
+const openPatch = (e: Pick<EventListItem, 'id' | 'status'>) => (e.status === 'draft' ? { edit: e.id } : { id: e.id });
+
+/** Every panel the page can show; opening one closes the others (except stacked editor → design/delete). */
+export const PANELS = { id: null, edit: null, new: null, kit: null, delete: null, import: null } as const;
+
+export function openEvent(e: Pick<EventListItem, 'id' | 'status'>) {
+  setParams({ ...PANELS, ...openPatch(e) });
+}
+
+/** An event's name in the list. A plain click keeps the search, which the link itself doesn't carry. */
+export function EventLink({ e, class: name = 'ev-title' }: { e: Pick<EventListItem, 'id' | 'name' | 'status'>; class?: string }) {
+  const draft = e.status === 'draft';
+  return (
+    <a
+      class={name}
+      href={draft ? href.eventEdit(e.id) : href.event(e.id)}
+      data-event-edit={draft ? e.id : undefined}
+      data-event-link={draft ? undefined : e.id}
+      onClick={(click) => {
+        if (!plainClick(click)) return;
+        click.preventDefault();
+        openEvent(e);
+      }}
+    >
+      {e.name}
+    </a>
+  );
+}
+
+export const NEEDS_TEAM = 'Needs a host team';
 
 export const hostLabel = (e: Pick<EventListItem, 'host' | 'hostSubteam' | 'hostTeams'>) =>
   [e.hostTeams.length ? e.hostTeams.map((t) => t.name).join(', ') : e.hostSubteam?.name, e.host?.name].filter(Boolean).join(' · ') || null;
@@ -74,24 +104,8 @@ export const followLeaving = (leave: Leave) => (e: { currentTarget: HTMLAnchorEl
 export const tentativeRange = (e: Pick<EventListItem, 'tentativeFrom' | 'tentativeTo'>) =>
   e.tentativeFrom === tentativeEnd(e) ? fmtShort(e.tentativeFrom!) : `${fmtShort(e.tentativeFrom!)} – ${fmtShort(tentativeEnd(e))}`;
 
-/** The list's When cell: a fixed start/end, or the tentative range with its badge. */
-export function EventWhen({ e }: { e: Pick<EventListItem, 'startsAt' | 'endsAt' | 'tentativeFrom' | 'tentativeTo'> }) {
-  if (isTentative(e)) {
-    return (
-      <span data-tentative-range>
-        {tentativeRange(e)} <Badge tone="attention">Tentative</Badge>
-      </span>
-    );
-  }
-  return <span>{whenShort(e.startsAt, e.endsAt)}</span>;
-}
-
-/** Sort for the list: upcoming soonest first, then past most recent first. A tentative event is upcoming until its range ends. */
-export function listOrder(items: EventListItem[], now = Date.now()): EventListItem[] {
-  const up = items.filter((e) => isUpcoming(e, now)).sort((a, b) => eventMillis(a) - eventMillis(b));
-  const past = items.filter((e) => !isUpcoming(e, now)).sort((a, b) => eventMillis(b) - eventMillis(a));
-  return [...up, ...past];
-}
+/** "Dec 18 · 6–9 PM", or the range of a tentative event. */
+export const whenText = (e: Pick<EventListItem, 'startsAt' | 'endsAt' | 'tentativeFrom' | 'tentativeTo'>) => (isTentative(e) ? tentativeRange(e) : whenShort(e.startsAt, e.endsAt));
 
 /**
  * "Request design": the Design board's new-request form, prefilled from the event by the
