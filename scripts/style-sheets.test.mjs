@@ -88,7 +88,7 @@ export function layerFaults(files) {
   const faults = [];
   for (const [path, text] of Object.entries(files)) {
     if (!path.endsWith('.css')) {
-      const code = text.replace(/\/\*[^]*?\*\/|<!--[^]*?-->/g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+      const code = text.replace(/\/\*[^]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
       if (path !== 'layouts/LayerOrder.astro' && /<style\b/.test(code)) faults.push(`${path} has a <style>, which is outside the layers: put the rules in a sheet beside the component and import it.`);
       continue;
     }
