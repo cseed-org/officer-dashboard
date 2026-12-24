@@ -459,6 +459,7 @@ test('Escape closes the member search list and leaves the builder form open', as
   await expect(form.getByText('No members match.')).toBeVisible();
   await search.press('Escape');
   await expect(form.getByText('No members match.')).toHaveCount(0);
+  await expect(form.getByText('Searching…')).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(search).toHaveValue('nobody');
 });

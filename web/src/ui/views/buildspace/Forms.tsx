@@ -315,6 +315,10 @@ export function MemberPicker({ initial }: { initial: string | null }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [active, setActive] = useState(0);
+  /** Escape closed the list; the next words open it again. */
+  const [dismissed, setDismissed] = useState(false);
+  /** The words in the field now, before any render: an answer to other words is dropped. */
+  const words = useRef("");
   const listId = useRef(`member-picker-${Math.random().toString(36).slice(2)}`).current;
   useEffect(() => {
     if (!initial) return;
@@ -325,10 +329,12 @@ export function MemberPicker({ initial }: { initial: string | null }) {
     return () => ctrl.abort();
   }, [initial]);
   const term = q.trim();
-  /** With the letter typed, not a paint later: Enter must never pick a match for the words before. */
+  const shown = dismissed ? null : results;
   const search = (text: string) => {
     setQ(text);
-    if (text.trim() === term) return;
+    if (text.trim() === words.current) return;
+    words.current = text.trim();
+    setDismissed(false);
     setResults(null);
     setError("");
     setFailed(false);
@@ -339,12 +345,13 @@ export function MemberPicker({ initial }: { initial: string | null }) {
     const t = setTimeout(() => {
       api("membersList", { query: { q: term, limit: 8 }, signal: ctrl.signal })
         .then((r) => {
+          if (ctrl.signal.aborted || words.current !== term) return;
           setResults(r.items);
           setActive(0);
           setError(r.connected ? "" : "The Members mirror isn't connected, so there is nothing to search yet.");
         })
         .catch((e) => {
-          if (ctrl.signal.aborted) return;
+          if (ctrl.signal.aborted || words.current !== term) return;
           setError(errorMessage(e));
           setFailed(true);
         });
@@ -357,8 +364,7 @@ export function MemberPicker({ initial }: { initial: string | null }) {
   const pick = (m: Member) => {
     setId(m.person_id);
     setLabel(`${memberName(m)}${m.uw_email ? ` · ${m.uw_email}` : ""}`);
-    setQ("");
-    setResults(null);
+    search("");
   };
   return (
     <div class="lp-member-picker" data-member-picker>
@@ -383,10 +389,10 @@ export function MemberPicker({ initial }: { initial: string | null }) {
             type="search"
             role="combobox"
             list={undefined}
-            aria-expanded={!!results?.length}
+            aria-expanded={!!shown?.length}
             aria-controls={listId}
             aria-autocomplete="list"
-            aria-activedescendant={results?.length ? `${listId}-${active}` : undefined}
+            aria-activedescendant={shown?.length ? `${listId}-${active}` : undefined}
             placeholder="Search members by name or email"
             value={q}
             onInput={(e) => search(e.currentTarget.value)}
@@ -394,19 +400,19 @@ export function MemberPicker({ initial }: { initial: string | null }) {
               // Enter chooses a match. It never saves the form while the search has words in it.
               if (e.key === "Enter" && term) e.preventDefault();
               // Only the list closes, not the form around it.
-              if (e.key === "Escape" && results) { e.preventDefault(); setResults(null); }
-              if (!results?.length) return;
-              if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)); }
+              if (e.key === "Escape" && shown) { e.preventDefault(); setDismissed(true); }
+              if (!shown?.length || words.current !== term) return;
+              if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, shown.length - 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-              else if (e.key === "Enter") { pick(results[active]!); }
+              else if (e.key === "Enter") { pick(shown[active]!); }
             }}
           />
         </label>
       )}
-      {!id && results && (
+      {!id && shown && (
         <ul class="lp-picker-list" role="listbox" id={listId}>
-          {results.length ? (
-            results.map((m, i) => (
+          {shown.length ? (
+            shown.map((m, i) => (
               <li
                 key={m.person_id}
                 id={`${listId}-${i}`}

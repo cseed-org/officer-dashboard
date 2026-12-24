@@ -568,7 +568,7 @@ function BuildspaceContent({
       >
         <div ref={viewRef} class="bs-view-in">
           {!count ? (
-            <Nothing tab={tab} clear={filtered ? reset : undefined} archivedToo={showArchived} canAdd={!readOnly} hasProjects={b.projects.some((p) => p.archivedAt === null)} />
+            <Nothing tab={tab} clear={filtered ? reset : undefined} archivedToo={showArchived} canAdd={!readOnly} canInvite={canManageLaunchpad && !readOnly} hasProjects={b.projects.some((p) => p.archivedAt === null)} />
           ) : view === "board" ? (
             <StageBoard projects={projects} card={card} />
           ) : view === "cards" ? (

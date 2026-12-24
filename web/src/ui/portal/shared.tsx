@@ -1,5 +1,5 @@
 /** Pieces shared by the builder and mentor portals. */
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { BuildspaceSchedule, PortalActivity, PortalMe } from "../../lib/contracts";
 import type { Hue } from "../../lib/colors";
@@ -15,9 +15,11 @@ import { RichTextView } from "../richtext/RichTextView";
 /**
  * A form that can't be changed while it is sent: its success clears it, and would drop what was typed
  * meanwhile. Put `form` and `inert={busy}` on the form. The focus comes back when it opens again.
+ * A form that already has a ref (`useFirstMistake`) passes it as `given`.
  */
-export function useSending() {
-  const form = useRef<HTMLFormElement>(null);
+export function useSending(given?: RefObject<HTMLFormElement | null>) {
+  const own = useRef<HTMLFormElement>(null);
+  const form = given ?? own;
   const [busy, setBusy] = useState(false);
   const from = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {

@@ -17,4 +17,3 @@ export function attention(qs: URLSearchParams): string {
   const flag = qs.get("flag") || "";
   return flag === "unmentored" && directoryTab(qs) === "mentors" ? "" : flag;
 }
-

@@ -135,7 +135,7 @@ a.cell-title:hover {text-decoration:underline;}
 .fieldset > legend {font-weight:600;margin-bottom:6px;padding:0;}
 .field {display:grid;gap:4px;min-width:0;align-content:start;}
 .field-label {font-size:12px;font-weight:600;}
-.field-optional {font-weight:400;color:var(--muted);}
+.field-optional, .field-req {font-weight:400;color:var(--muted);}
 .field-hint {margin:0;font-size:12px;color:var(--muted);}
 .field-error {margin:0;font-size:12px;color:var(--negative);}
 .input, .select, .textarea {width:100%;min-height:36px;padding:6px 10px;border:1px solid var(--control);border-radius:4px;background:var(--surface);color:var(--text);font:inherit;}

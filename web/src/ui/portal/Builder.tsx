@@ -109,7 +109,7 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
   const [error, setError] = useState("");
   const [mistakes, setMistakes] = useState<Mistakes>({});
   const { form, refuse } = useFirstMistake();
-  const [busy, setBusy] = useState(false);
+  const { busy, send } = useSending(form);
   const set = (patch: Partial<Draft>) => {
     setDraft((x) => ({ ...x, ...patch }));
     setMistakes((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !(k in patch))));
@@ -132,11 +132,10 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
     if (Object.keys(found).length) refuse();
     else setStep((s) => s + 1);
   };
-  const submit = async () => {
-    setBusy(true);
+  const submit = () => {
     setError("");
     setMistakes({});
-    try {
+    void send(async () => {
       const profile = { name: draft.name.trim(), pronouns: draft.pronouns.trim(), designation: draft.designation.trim(), bio: draft.bio.trim() };
       await api("portalBuilderOnboarding", {
         body: {
@@ -148,7 +147,7 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
         },
       });
       done();
-    } catch (e) {
+    }).catch((e) => {
       const found = mistakesFrom(e, draft);
       const steps = (Object.keys(found) as DraftField[]).map((k) => STEP_OF[k]);
       if (steps.length) {
@@ -156,9 +155,7 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
         setStep(Math.min(...steps));
         refuse();
       } else setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
   return (
     <div class="portal-onboarding" data-onboarding data-step={STEPS[step]}>
@@ -184,13 +181,13 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
         onSubmit={(e) => {
           e.preventDefault();
           if (step < 2) next();
-          else void submit();
+          else submit();
         }}
       >
         {step === 0 && (
           <>
             <h2 class="flush">About you</h2>
-            <Field id="ob-name" label="Your name" error={mistakes.name}>
+            <Field id="ob-name" label={<>Your name <span class="field-req">(required)</span></>} error={mistakes.name}>
               <input class="input" required maxLength={200} value={draft.name} onInput={(e) => set({ name: e.currentTarget.value })} autoComplete="name" {...describe("ob-name", mistakes.name)} />
             </Field>
             <Field id="ob-pronouns" label="Pronouns" error={mistakes.pronouns}>
@@ -246,7 +243,7 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
               </fieldset>
             ) : (
               <>
-                <Field id="ob-projectName" label="Project name" error={mistakes.projectName}>
+                <Field id="ob-projectName" label={<>Project name <span class="field-req">(required)</span></>} error={mistakes.projectName}>
                   <input class="input" required maxLength={200} value={draft.projectName} onInput={(e) => set({ projectName: e.currentTarget.value })} {...describe("ob-projectName", mistakes.projectName)} />
                 </Field>
                 <Field id="ob-track" label="Track" error={mistakes.track}>
@@ -514,7 +511,7 @@ function ProfileForm({ d, saved }: { d: PortalBuilderResponse; saved: (m: string
         }).catch((err) => setError(errorMessage(err)));
       }}
     >
-      <Field id="pe-name" label="Your name">
+      <Field id="pe-name" label={<>Your name <span class="field-req">(required)</span></>}>
         <input class="input" {...describe("pe-name")} name="name" required maxLength={200} defaultValue={me.name} />
       </Field>
       <Field id="pe-pronouns" label="Pronouns">
