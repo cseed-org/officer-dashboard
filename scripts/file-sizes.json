@@ -5,7 +5,7 @@
   "server/internal/accounting/reports.go": 954,
   "server/internal/api/connections.go": 803,
   "server/internal/api/design.go": 1003,
-  "server/internal/api/events.go": 1305,
+  "server/internal/api/events.go": 1290,
   "server/internal/api/finance.go": 845,
   "server/internal/api/launchpad.go": 1037,
   "server/internal/api/officers.go": 968,

@@ -529,6 +529,8 @@ const imported = await call('eventsImport', { who: officer, form: csv('luma_gues
 must(imported.json.people.members === 1 && imported.json.people.reviews === 1 && imported.json.people.attendeesNew === 1, 'an import sorts guests into groups', imported.json);
 const repeated = await call('eventsImport', { who: officer, form: csv('luma_guests', guestFile, csvEvent) });
 must(repeated.json.status === 'already_imported' && repeated.json.previousImport.by && repeated.json.people.alreadyImported === 3, 'the same file again changes nothing', repeated.json);
+const csvListed = await call('eventsList', { who: officer, query: { q: 'CSV event' } });
+must(csvListed.json.items.find((e) => e.id === imported.json.eventId)?.guestData === 'final', 'a guest list read after the event is final', csvListed.json);
 // A guest whose member record was deleted for good is left out, and counted.
 db.prepare('INSERT INTO erased_guests(luma_guest_id) VALUES (?)').run('contract-erased');
 const leftOut = await call('eventsImport', { who: officer, form: csv('luma_guests', 'Name,Email,Guest ID\nGone,gone@example.org,contract-erased\n', { ...csvEvent, dryRun: 'true' }) });

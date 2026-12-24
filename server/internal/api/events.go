@@ -92,29 +92,14 @@ func (c *Ctx) eventsList() error {
 	if err != nil {
 		return err
 	}
-	p := page[EventListItem]{Items: []EventListItem{}}
+	var p page[EventsListItem]
 	if len(rows) > limit {
 		last := eventKey(rows[limit-1])
 		p.NextCursor = &last
 		rows = rows[:limit]
 	}
-	ids := make([]string, 0, len(rows))
-	for _, e := range rows {
-		ids = append(ids, e.ID)
-	}
-	counts, err := q.EventCounts(ctx, "", ids)
-	if err != nil {
+	if p.Items, err = c.eventsListItems(ctx, q, cat, rows); err != nil {
 		return err
-	}
-	hosts, err := q.EventHostsFor(ctx, ids)
-	if err != nil {
-		return err
-	}
-	if err := cat.loadFormer(ctx, q); err != nil {
-		return err
-	}
-	for _, e := range rows {
-		p.Items = append(p.Items, eventItem(cat, e, counts[e.ID], hosts[e.ID]))
 	}
 	writeJSON(c.W, 200, p)
 	return nil
