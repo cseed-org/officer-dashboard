@@ -656,6 +656,21 @@ test('the figures count every request, whatever the list is searched for', async
   }
 });
 
+test('figures that can’t be loaded at first say so while the list works, and Retry gets them', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const { counts } = await (await page.request.get('/api/requests?scope=all&limit=1')).json();
+  let down = true;
+  await page.route(/\/api\/requests\?(?=.*scope=all)(?=.*limit=1(&|$))/, (route) => (down ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'No' } } }) : route.fallback()));
+  await page.goto('/finance');
+  const awaiting = page.locator('[data-stat="awaiting-payment"]');
+  await expect(awaiting).toContainText('Unavailable');
+  await expect(page.locator('#fin-panel tbody tr').first()).toBeVisible();
+  down = false;
+  await awaiting.getByRole('button', { name: 'Retry' }).click();
+  await expect(awaiting.locator('.stat-tile-value')).toHaveText(String(counts.reimbursed ?? 0));
+  await expect(page.locator('[data-stat="pending"] .stat-tile-value')).toHaveText(String(counts.submitted ?? 0));
+});
+
 test('figures that can’t be loaded again say so, and Retry on them leaves the list alone', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const r = await draftRequest(page);
