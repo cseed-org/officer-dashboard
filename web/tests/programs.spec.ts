@@ -148,7 +148,8 @@ test('programs: create, skip and move a session, edit, delete', async ({ page },
     await (await moreMenu(page, 'Delete program')).click();
     await question(page).getByRole('button', { name: 'Delete program' }).click();
     await expect(question(page).getByRole('alert')).toContainText('Someone else changed this program.');
-    errors.length = 0; // the refused DELETE is the expected failure here
+    // The refused DELETE, and nothing else so far.
+    expect(errors.splice(0)).toEqual([`http: /api/programs/${new URL(page.url()).searchParams.get('program')} → 409`]);
     await page.unroute('**/api/programs/*');
     await answer(page);
     await expect(page.locator('dialog[open]')).toHaveCount(0);
