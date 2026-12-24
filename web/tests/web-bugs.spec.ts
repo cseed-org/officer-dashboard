@@ -374,7 +374,7 @@ test('M-046: recovered same-zone snapshots update clean settings and links while
 test('M-048: failed auto-zone save still applies loaded preferences and is attempted only once', async ({ page }) => {
   let puts = 0; const p = { ...data['/api/me/prefs'], timezoneMode: 'auto', timezone: 'UTC', effectiveTimezone: 'UTC', sidebarWidth: 280 };
   await page.route('**/api/me/prefs', (r) => r.request().method() === 'PUT' ? (puts++, json(r, { error: { code: 'bad_request', message: 'Unsupported browser zone' } }, 400)) : json(r, p));
-  await mount(page, 'TimezonePanel', { me }); await moduleCall(page, 'refreshTimezone'); await expect(page.locator('[data-timezone-preview]')).toContainText('UTC'); await expect(page.locator('html')).toHaveAttribute('style', /280px/);
+  await mount(page, 'TimezonePanel', { me }); await moduleCall(page, 'refreshTimezone'); await expect(page.locator('[data-timezone-preview]')).toContainText('Coordinated Universal Time'); await expect(page.locator('html')).toHaveAttribute('style', /280px/);
   await moduleCall(page, 'refreshTimezone'); await moduleCall(page, 'refreshTimezone'); expect(puts).toBe(1);
 });
 test('M-065: a purchase form that is saving cannot be closed, and then shows the request it created', async ({ page }) => {
@@ -505,7 +505,7 @@ for (const field of ['mode', 'manual', 'clubZone', 'location'] as const) {
       else if (field === 'clubZone') club = { ...club, clubTimezone: value };
       else club = { ...club, location: value };
       await moduleCall(page, 'refreshTimezone');
-      await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
+      await expect(page.locator('[data-timezone-preview]')).toContainText('Pacific Time');
     };
     await expect(input).toHaveValue(original);
     await edit(temporary); await edit(original);

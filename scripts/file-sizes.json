@@ -35,7 +35,7 @@
   "web/src/ui/views/buildspace/Forms.tsx": 445,
   "web/src/ui/views/buildspace/Mentors.tsx": 507,
   "web/src/ui/views/buildspace/Programs.tsx": 793,
-  "web/src/ui/views/calendar/CalendarView.tsx": 537,
+  "web/src/ui/views/calendar/CalendarView.tsx": 536,
   "web/src/ui/views/calendar/ItemCard.tsx": 559,
   "web/src/ui/views/calendar/MeetingForm.tsx": 457,
   "web/src/ui/views/design/DesignRequestDetail.tsx": 611,

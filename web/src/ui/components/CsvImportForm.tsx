@@ -1,4 +1,4 @@
-import { effectiveTimezone } from '../../lib/timezone';
+import { effectiveTimezone, zoneName } from '../../lib/timezone';
 import { href } from '../../lib/routes';
 import { useState } from 'preact/hooks';
 import type { CsvImportResponse } from '../../lib/contracts';
@@ -159,7 +159,7 @@ export function CsvImportForm({ eventId, choose, compact, onImported }: { /** Th
                     fixed('lumaEventId');
                   }} />
                 </Field>
-                <Field id={`${idp}-date`} label="Date" error={errors.eventStartsAt} hint={`Imported as 6 PM that day, ${effectiveTimezone()}`}>
+                <Field id={`${idp}-date`} label="Date" error={errors.eventStartsAt} hint={`Imported as 6 PM that day, ${zoneName(effectiveTimezone())}`}>
                   <input class="input" type="date" {...describe(`${idp}-date`, errors.eventStartsAt, true)} value={newDate} onInput={(e) => {
                     setNewDate(e.currentTarget.value);
                     fixed('eventStartsAt');

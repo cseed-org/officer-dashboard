@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ClubSettings } from '../../../lib/contracts';
 import { api, fieldErrors } from '../../../lib/api/client';
-import { applyTimezone, browserTimezone, dateTimeFormatter, effectiveTimezone, refreshTimezone, timezoneOptions, timezoneSnapshot } from '../../../lib/timezone';
+import { applyTimezone, browserTimezone, dateTimeFormatter, effectiveTimezone, refreshTimezone, timezoneOptions, timezoneSnapshot, zoneName } from '../../../lib/timezone';
 import { Field, describe } from '../../components/kit';
 import { useSettingsForm } from '../form';
 
 function TimezoneClock() {
   const [now, setNow] = useState(new Date());
   useEffect(() => { const timer = window.setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(timer); }, []);
-  return <time data-timezone-preview>{dateTimeFormatter({ dateStyle: 'medium', timeStyle: 'short' }).format(now)} · {effectiveTimezone()}</time>;
+  return <time data-timezone-preview>{dateTimeFormatter({ dateStyle: 'medium', timeStyle: 'short' }).format(now)} · {zoneName(effectiveTimezone())}</time>;
 }
 
 function Zones() {
@@ -86,7 +86,7 @@ export function TimezonePanel() {
         <div class="choice-row">
           {([
             ['auto', 'Automatic', 'Follow this device.'],
-            ['club', 'Club default', club?.clubTimezone ?? 'The club’s time zone'],
+            ['club', 'Club default', club ? zoneName(club.clubTimezone) : 'The club’s time zone'],
             ['manual', 'Choose one', 'Keep the same time zone wherever you are.'],
           ] as const).map(([value, label, sub]) => <label class="choice" key={value}>
             <input type="radio" name="timezone-mode" value={value} checked={mode === value} onChange={() => set('mode', value)} />

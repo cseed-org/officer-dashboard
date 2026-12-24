@@ -1,4 +1,4 @@
-import { effectiveTimezone } from '../../lib/timezone';
+import { effectiveTimezone, zoneName } from '../../lib/timezone';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useApi, useLastData } from '../../lib/api/useApi';
 import { addDays, addMonths, isDate, monthGrid, monthLabel, monthOf, mondayOf, pacificToday, timeRange, weekLabel } from '../../lib/calendar';
@@ -137,7 +137,7 @@ export default function EventsView() {
           <h2 id="period" class="tools-title" tabIndex={-1}>
             {period}
           </h2>
-          {view === 'week' && <span class="tools-zone">{effectiveTimezone()}</span>}
+          {view === 'week' && <span class="tools-zone">{zoneName(effectiveTimezone())}</span>}
           {!empty && items && (view === 'month' ? (
             <Nav label="month" onPrev={() => showMonth(addMonths(month, -1))} onToday={() => showMonth(monthOf(today))} onNext={() => showMonth(addMonths(month, 1))} />
           ) : view === 'week' && (

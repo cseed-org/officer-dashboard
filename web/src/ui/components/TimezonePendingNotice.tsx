@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { pendingTimezone } from '../../lib/timezone';
+import { pendingTimezone, zoneName } from '../../lib/timezone';
 
 /**
  * Non-blocking notice for a zone change held back by unsaved edits. Rendered by the page
@@ -14,5 +14,5 @@ export function TimezonePendingNotice() {
     return () => window.removeEventListener('cseed-timezone-pending', update);
   }, []);
   if (!pending) return null;
-  return <p class="notice" role="status">Your time zone changed to {pending}; times will update after you save or close what you're editing.</p>;
+  return <p class="notice" role="status">Your time zone changed to {zoneName(pending)}; times will update after you save or close what you're editing.</p>;
 }

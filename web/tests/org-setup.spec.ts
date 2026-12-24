@@ -204,7 +204,7 @@ for (const theme of shots ? THEMES : (['light'] as const)) {
       await expectStep(page, 'Review', 4);
       const org = page.locator('[data-org-summary="organization"]');
       await expect(org).toContainText(ORG);
-      await expect(org).toContainText('America/Chicago');
+      await expect(org).toContainText('Central Time');
       await expect(page.locator('[data-org-summary-sign-in]')).toHaveText(OWNER_EMAIL);
       await expect(page.locator('[data-org-summary="teams"]')).toContainText(TEAM_RENAMED);
       await expect(page.locator('[data-org-summary-connections]')).toBeVisible();

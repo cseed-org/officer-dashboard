@@ -5,8 +5,8 @@ import { diffDays, isDate, longDay, pad, shortDay, weekdayShort } from '../../..
 import type { OrgCalendar, OrgCalendarEvent, OrgEventWriteRequest } from '../../../lib/contracts';
 import { InviteesField, NamesFailed, useInviteeNames, withPendingEmail } from './InviteesField';
 import { check, draftOf, endDay, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
-import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, zoneName, type Repeat } from '../../../lib/orgcal';
-import { effectiveTimezone } from '../../../lib/timezone';
+import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, type Repeat } from '../../../lib/orgcal';
+import { effectiveTimezone, zoneName } from '../../../lib/timezone';
 import { describe } from '../../components/kit';
 import { hueStyle } from '../../components/calendar/layout';
 import { Icon, type IconName } from '../../components/Icon';
