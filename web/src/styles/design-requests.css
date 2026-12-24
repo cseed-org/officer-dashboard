@@ -21,7 +21,6 @@
 .avatar-empty {flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border:1px dashed var(--control);border-radius:50%;font-size:11px;color:var(--muted);}
 .design-who {flex:none;display:inline-flex;margin-left:auto;}
 
-/* Due this week: one row of up to four */
 .thisweek {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 16px;min-width:0;}
 .thisweek-head {margin:0;font-size:var(--fs-13);font-weight:500;}
 .thisweek-toggle {display:none;}

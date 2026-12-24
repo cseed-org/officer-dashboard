@@ -67,11 +67,12 @@
 .drawer--page .person-band {border-radius: var(--radius-card);}
 /* Full page: the page bar has the controls; content lines up with the cover and the gutter. */
 .drawer--page :is(.person-close, .person-tools) {display: none;}
-.drawer--page :is(.person-hero, .person-body) {padding-left: 0; padding-right: 0;}
+.drawer--page :is(.person-hero, .person-notice, .person-body) {padding-left: 0; padding-right: 0;}
 .drawer--page .person-hero .avatar {border-color: var(--bg);}
 .drawer--page .person-tabs {padding: 0; background: var(--bg);}
 .drawer--page .person-tabs::after {left: 0; right: 0;}
 .person-hero {position: relative; display: flex; flex-direction: column; gap: 10px; padding: 0 24px 16px; margin-top: -40px;}
+.person-notice {padding: 0 24px;}
 .person-hero .avatar {border: 4px solid var(--surface); box-sizing: content-box; margin-left: -4px;}
 .person-id {display: flex; flex-direction: column; gap: 2px; min-width: 0;}
 .person-id h2 {font-size: 22px; line-height: 1.2; overflow-wrap: anywhere;}
@@ -124,12 +125,12 @@
 
 @media (max-width: 767px) {
   .person-drawer.drawer {width: 100vw; height: 100dvh; border-radius: 0;}
-  .person-hero, .person-body {padding-left: 16px; padding-right: 16px;}
+  .person-hero, .person-notice, .person-body {padding-left: 16px; padding-right: 16px;}
   .person-tabs {padding: 0 16px;}
   .person-tabs::after {left: 16px; right: 16px;}
   .person-close {top: 24px; right: 16px;}
   .person-tools {top: 24px; right: 58px;}
-  .drawer--page :is(.person-hero, .person-body) {padding-left: 0; padding-right: 0;}
+  .drawer--page :is(.person-hero, .person-notice, .person-body) {padding-left: 0; padding-right: 0;}
   .drawer--page .person-tabs {padding: 0;}
   .drawer--page .person-tabs::after {left: 0; right: 0;}
   .person-tabs-arrow.is-start {left: 0;}
