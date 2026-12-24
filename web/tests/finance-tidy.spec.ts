@@ -607,3 +607,47 @@ test('Cancel request is in the More menu, on the panel and on its own page', asy
     expect(await overflow(page), url).toEqual([]);
   }
 });
+
+test('the figures count every request, whatever the list is searched for', async ({ page }) => {
+  // One of someone else's, and one of the officer's own.
+  await devLogin(page, 'coordinator');
+  const other = await draftRequest(page);
+  expect((await page.request.post(`/api/requests/${other.id}/submit`)).ok()).toBe(true);
+  await devLogin(page, 'officer');
+  const r = await draftRequest(page, { title: `e2e figures ${Date.now()}` });
+  expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
+  try {
+    const { counts } = await (await page.request.get('/api/requests?scope=all&limit=1')).json();
+    const { counts: mine } = await (await page.request.get('/api/requests?scope=mine&limit=1')).json();
+    expect(counts.submitted).toBeGreaterThan(mine.submitted);
+    // An officer's list starts with their own.
+    await page.goto('/finance');
+    await settle(page);
+    const pending = page.locator('[data-stat="pending"]');
+    const figure = pending.locator('.stat-tile-value');
+    await expect(figure).toHaveText(String(counts.submitted));
+    await openFilters(page);
+    const chip = page.getByRole('group', { name: 'Filter by status' }).getByRole('button', { name: /^Pending/ });
+    await expect(chip).toContainText(String(mine.submitted));
+    await page.getByRole('searchbox', { name: 'Search requests' }).fill(r.title);
+    await expect(chip).toHaveText('Pending1');
+    await expect(figure).toHaveText(String(counts.submitted));
+    // The figure's link lists what it counts.
+    await page.getByRole('searchbox', { name: 'Search requests' }).fill('');
+    await pending.click();
+    await expect(page).toHaveURL(/scope=all&status=pending/);
+    await expect(page.locator('#fin-panel tbody tr')).toHaveCount(counts.submitted);
+    // Without them it says so and tries again; the list stays.
+    let down = true;
+    await page.route(/\/api\/requests\?(?=.*scope=all)(?=.*limit=1(&|$))/, (route) => (down ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'No' } } }) : route.fallback()));
+    await page.reload();
+    await expect(pending).toContainText('Unavailable');
+    await expect(page.locator('#fin-panel tbody tr').first()).toBeVisible();
+    down = false;
+    await page.locator('[data-stat="awaiting-payment"]').getByRole('button', { name: 'Retry' }).click();
+    await expect(figure).toHaveText(String(counts.submitted));
+  } finally {
+    await devLogin(page, 'coordinator');
+    for (const { id } of [r, other]) await page.request.post(`/api/requests/${id}/transition`, { data: { to: 'cancelled' } });
+  }
+});
