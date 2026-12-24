@@ -332,7 +332,7 @@ function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typ
       }}
     >
       <Field id="au-discord" label="Discord user ID" error={errors.discordId} hint="In Discord: Settings → Advanced → Developer Mode, then right-click the person → Copy User ID.">
-        <input class="input input--money" inputMode="numeric" autoComplete="off" {...describe('au-discord', errors.discordId, true)} value={f.discordId} onInput={(e) => set('discordId', e.currentTarget.value)} />
+        <input class="input mono" inputMode="numeric" autoComplete="off" {...describe('au-discord', errors.discordId, true)} value={f.discordId} onInput={(e) => set('discordId', e.currentTarget.value)} />
       </Field>
       <Field id="au-name" label="Name" error={errors.name}>
         <input class="input" autoComplete="off" {...describe('au-name', errors.name)} value={f.name} onInput={(e) => set('name', e.currentTarget.value)} />

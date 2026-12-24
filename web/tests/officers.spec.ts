@@ -3,7 +3,7 @@ import { devLogin, discordId, openDialog, overflow, settle, THEMES, useTheme, wa
 
 /**
  * Officers and onboarding against the Go server (API_ORIGIN, DEV_AUTH=1, seeded). No
- * Discord bot, SMTP or Google is configured there, so invites are copy-link only and
+ * Discord bot, SMTP or Google is configured there, so invites are links only and
  * calendar delivery shows "not configured".
  */
 
@@ -18,9 +18,10 @@ async function invite(page: Page, name: string, discordId: string) {
   // Two teams: a person can be on several.
   await d.locator('#inv-team').getByLabel('Build', { exact: true }).check();
   await d.locator('#inv-team').getByLabel('Events', { exact: true }).check();
-  // No bot token: DM is unavailable and the dialog says so.
+  // No bot token: DM is unavailable and its card says so.
   await expect(d.locator('[data-invite-dm]')).toBeDisabled();
-  await expect(d).toContainText('copy-link only');
+  await expect(d).toContainText('Not available: no Discord bot token is saved.');
+  await expect(d.locator('[data-send-invite]')).toHaveText('Create link');
   await d.locator('[data-send-invite]').click();
   await expect(d.locator('[data-invite-link] code')).toContainText('/login?invite=');
   await d.getByRole('button', { name: 'Done' }).click();
@@ -55,7 +56,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(page).toHaveURL(/\/onboarding$/);
   // The welcome intro comes first; skipping it lands on the first intake stage.
   const skipIntro = async () => {
-    // V0.12: no Skip button; Escape is the invisible skip.
+    // There is no Skip button; Escape is the invisible skip.
     await expect(page.locator('.wi')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('.wi')).toHaveCount(0, { timeout: 5000 });
@@ -64,7 +65,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(page.locator('#step-title')).toHaveText('Your details');
   await expect(page.locator('[data-onb-user]')).toHaveText('Signed in as Robin Park'); // names keep their capitals
   // Other pages send unfinished invitees back here. The intro plays once per account in a
-  // browser, so it does not come back (R-4).
+  // browser, so it does not come back.
   await page.goto('/finance');
   await expect(page).toHaveURL(/\/onboarding$/);
   await expect(page.locator('#step-title')).toHaveText('Your details');
@@ -126,7 +127,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await page.goto('/officers');
   await settle(page);
   await page.getByRole('button', { name: 'Robin Park' }).first().click();
-  await expect(openDialog(page)).toContainText('Visible to people with Edit officers');
+  await expect(openDialog(page)).toContainText('Visible to people with the “Edit officers” permission');
   await expect(openDialog(page)).toContainText('Apr 21');
   // The only failed request is the deliberate re-invite of an existing account.
   expect(errors).toEqual(['http: /api/invites → 409']);

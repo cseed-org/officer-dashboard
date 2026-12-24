@@ -471,6 +471,10 @@ test('a person’s panel says what is wrong with their sign-in email, and who el
     if (name === 'Jordan Lee') await expect(issue).toContainText('Ask another admin to change it.');
     else await expect(issue).toContainText('under Manage');
     await expect(issue).toBeInViewport();
+    if (name === 'Riley Park') {
+      await openDialog(page).getByRole('tab', { name: 'Manage' }).click();
+      await expect(issue).toContainText('Add their school email below.');
+    }
     await page.keyboard.press('Escape');
     await expect(openDialog(page)).toHaveCount(0);
   }
@@ -759,7 +763,7 @@ test('an officer sees their own phone, and only their own', async ({ page }) => 
   await page.goto(`/officers?person=${me}`);
   await expect(page.locator('#profile [data-phone]')).toHaveText(phone);
   await page.goto('/officers?person=user-riley');
-  await expect(page.locator('#profile')).toContainText('Visible to people with Edit officers');
+  await expect(page.locator('#profile')).toContainText('Visible to people with the “Edit officers” permission');
   await expect(page.locator('#profile [data-phone]')).toHaveCount(0);
 });
 

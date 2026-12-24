@@ -25,23 +25,13 @@ import { OfficerSummaryDrawer } from './OfficerSummary';
 import { PersonChips } from './PersonChips';
 import '../../styles/profile.css';
 
-type Officer = ResponseOf<'membersList'>['officers'][number];
-
 export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string; onEdit: (id: string) => void }) {
   const state = useApi('personProfile', { params: { id } }, null);
   const profile = state.status === 'ready' ? state.data : null;
   const missing = state.status === 'error' && state.error instanceof ApiCallError && state.error.status === 404;
   // An officer with no member record has no profile: their officer summary is this address's page.
-  const [officer, setOfficer] = useState<Officer | null | undefined>(undefined);
-  useEffect(() => {
-    if (!missing) return;
-    const controller = new AbortController();
-    api('membersList', { query: { limit: 1 }, signal: controller.signal }).then(
-      (d) => setOfficer(d.officers.find((o) => o.id === id && !o.memberId) ?? null),
-      (e) => e.name !== 'AbortError' && setOfficer(null),
-    );
-    return () => controller.abort();
-  }, [missing]);
+  const officers = useApi('membersList', { query: { limit: 1 } }, null, missing);
+  const officer = officers.data?.officers.find((o) => o.id === id && !o.memberId);
   const admin = useMemberAdmin(me, {
     onChanged: state.reload,
     onMarked: (who, potentialAlum) => state.set((p) => (p.id === who ? { ...p, potentialAlum } : p)),
@@ -66,7 +56,7 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
     };
   }, [profile?.name]);
 
-  if (missing && officer) return <OfficerSummaryDrawer officer={officer} onClose={() => navigate('/members')} />;
+  if (officer) return <OfficerSummaryDrawer officer={officer} onClose={() => navigate('/members')} />;
   return (
     <div class="profile" data-profile={profile?.id}>
       <nav class="record-bar" aria-label="Page">
@@ -104,8 +94,10 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
           }}
           onFailed={state.reload}
         />
-      ) : state.status === 'error' && !(missing && officer === undefined) ? (
-        missing ? (
+      ) : state.status === 'error' && !(missing && officers.status === 'loading') ? (
+        missing && officers.status === 'error' ? (
+          <ErrorState error={officers.error} onRetry={officers.reload} />
+        ) : missing ? (
           <div class="state state--error" role="alert" data-state="error">
             {can(me, 'edit_officers') || can(me, 'admin') ? (
               <>

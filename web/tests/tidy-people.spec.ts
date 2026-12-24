@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, openDialog, settle } from './helpers';
+import { devLogin, devSignIn, isPhone, openDialog, settle } from './helpers';
 
 test('Contacts has a Speakers view and keeps both-type contacts in Mentors', async ({ page }) => {
   await devLogin(page, 'officer');
@@ -162,11 +162,22 @@ test('a phone shows all four tabs of External Contacts', async ({ page }, info) 
   }
 });
 
+test('the tabs on Officers and Contacts run from edge to edge on a phone', async ({ page }) => {
+  test.skip(!isPhone(page), 'phones only');
+  await devSignIn(page, { as: 'owner' });
+  for (const path of ['/officers', '/contacts']) {
+    await page.goto(path);
+    const tabs = page.getByRole('main').getByRole('tablist').first();
+    await expect(tabs).toBeVisible();
+    await expect.poll(async () => { const b = (await tabs.boundingBox())!; return [b.x, b.width]; }).toEqual([0, page.viewportSize()!.width]);
+  }
+});
+
 test('Contacts reveals toolbar filters on a phone and Escape restores focus', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone');
   await devLogin(page, 'officer');
   await page.goto('/contacts');
-  const filters = page.getByRole('button', { name: 'Filters' });
+  const filters = page.getByRole('button', { name: /^Filters/ });
   const topics = page.getByLabel('Topic', { exact: true });
   await expect(topics).toBeHidden();
   await filters.click();
@@ -176,4 +187,24 @@ test('Contacts reveals toolbar filters on a phone and Escape restores focus', as
   await page.keyboard.press('Escape');
   await expect(topics).toBeHidden();
   await expect(filters).toBeFocused();
+  // The folded filters say how many are on.
+  await filters.click();
+  await page.getByLabel('Speaking history').selectOption('true');
+  await page.keyboard.press('Escape');
+  await expect(filters).toHaveAccessibleName('Filters 1 on');
+});
+
+test('Members and Officers say how many of their folded filters are on', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone');
+  await devLogin(page, 'officer');
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  for (const [path, label] of [['/members', 'Has been officer'], ['/officers', 'Team']] as const) {
+    await page.goto(path);
+    await filters.click();
+    await page.getByLabel(label, { exact: true }).selectOption({ index: 1 });
+    await expect(filters).toHaveAccessibleName('Filters 1 on');
+    await page.locator('.tools').getByRole('button', { name: 'Clear filters' }).click();
+    await expect(filters).toHaveAccessibleName('Filters');
+    await expect(filters).toBeFocused();
+  }
 });

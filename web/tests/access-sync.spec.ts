@@ -313,7 +313,7 @@ test('the officers table says in words where each sign-in email stands; approval
   await expect(overview.locator('[data-sign-in-status]')).toHaveText('Not on the list: removed in Cloudflare by hand');
   await page.keyboard.press('Escape');
   overview = await view('riley');
-  await expect(overview.locator('[data-school-email]')).toContainText('none');
+  await expect(overview.locator('[data-school-email]')).toHaveText('—');
   await expect(overview.locator('[data-sign-in-uses=""]')).toHaveText('No sign-in email yet');
   await expect(overview.locator('[data-sign-in-status]')).toHaveText('Not on the list: no sign-in email');
   await page.keyboard.press('Escape');

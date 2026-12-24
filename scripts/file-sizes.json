@@ -19,7 +19,7 @@
   "server/internal/setup/verify_cmd.go": 872,
   "server/internal/store/member_erase.go": 1221,
   "server/internal/store/people.go": 1757,
-  "web/src/ui/pages/ExternalContactsPage.tsx": 837,
+  "web/src/ui/pages/ExternalContactsPage.tsx": 823,
   "web/src/ui/pages/MembersPage.tsx": 846,
-  "web/src/ui/views/OfficersView.tsx": 1701
+  "web/src/ui/views/OfficersView.tsx": 1697
 }

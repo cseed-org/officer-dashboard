@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import type { Contact, DMResult, Invite, InviteResponse, Officer, OfficerActivityResponse, ProfileResponse, SignInAttention, Team } from '../../lib/contracts';
+import type { Contact, DMResult, Invite, InviteResponse, Officer, ProfileResponse, SignInAttention, Team } from '../../lib/contracts';
 import {
   PERSONAL_EMAIL_HELP,
   PERSONAL_EMAIL_LABEL,
@@ -19,13 +19,13 @@ import {
 } from '../../lib/accessEmail';
 import { AccessChip, AccessSyncAttentionLine } from './AccessSyncPanel';
 import { copyText } from '../../lib/clipboard';
-import type { Hue } from '../../lib/colors';
+import { CONTACT_TYPE_HUE, type Hue } from '../../lib/colors';
 import { can, type CurrentUser } from '../../lib/session';
 import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
 import { currentParams, setParams, useSearch } from '../../lib/nav';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, useCopied, usePersonParam, type PersonTab } from '../components/PersonDrawer';
 import { ContactLinks, PeopleChip, PersonCell, sortBy, sortHeaders, type Sort } from '../components/PeopleTable';
-import { fmtDate, fmtDateTime, fmtShort, safeUrl } from '../../lib/format';
+import { CONTACT_TYPE_LABEL, fmtDate, fmtDateTime, fmtShort, safeUrl } from '../../lib/format';
 import { isEmail } from '../../lib/profileRules';
 import { type Ask, type Question, useAsk } from '../components/ask';
 import { EmailInUse } from '../components/EmailInUse';
@@ -33,7 +33,7 @@ import { Fold, Folds } from '../components/Fold';
 import { FootError, SaveNote } from '../components/FormNote';
 import { RowMenu } from '../components/people';
 import { Icon } from '../components/Icon';
-import { DataTable, PageActions, type Column } from '../components/kit';
+import { Dash, DataTable, PageActions, type Column } from '../components/kit';
 import { Toolbar, ToolbarSearch, ToolbarSelect } from '../components/Toolbar';
 import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
 import { ErrorState, errorMessage, Loading, Notice } from '../components/states';
@@ -65,7 +65,9 @@ const sortOfficers = (rows: Officer[], sort: Sort<OfficerSort> | null) =>
   sortBy(rows, sort, (o, k) => (k === 'name' ? o.name : termValue(o.startTerm)));
 
 const officerEmail = (o: Officer) => o.schoolEmail || o.personalEmail;
-const officerSummary = (o: Officer) => [o.title, teamNames(o.subteams), o.active && !o.profileComplete ? statusOf(o)[0] : null].filter(Boolean).join(' · ');
+const markOf = (o: Officer, me: CurrentUser) => (o.isOwner ? 'Owner' : o.id === me.id ? 'You' : null);
+/** The line under the name, on phones only. */
+const officerSummary = (o: Officer, me: CurrentUser) => [markOf(o, me), o.title, teamNames(o.subteams), o.active && !o.profileComplete ? statusOf(o)[0] : null].filter(Boolean).join(' · ');
 const needsAccessChip = (o: Officer) => o.access && !['has_access', 'none', 'sync_off', 'no_email'].includes(o.access.state);
 
 function DirectorySignIn({ o }: { o: Officer }) {
@@ -99,17 +101,17 @@ const SIGN_IN_GROUPS: { key: 'blocked' | 'check'; title: (n: number) => string; 
   },
 ];
 
-/** What is wrong, who else has the address, and what to do about it. */
-function signInIssueText(issue: SignInIssue): { problem: string; fix: string } {
-  if (issue.kind === 'missing') return { problem: 'No sign-in email, so they get no sign-in code.', fix: 'Add their school email under Manage.' };
-  if (issue.kind === 'removed') return { problem: 'Someone removed this person’s sign-in email in Cloudflare by hand, so they get no sign-in code.', fix: 'Restore access under Manage.' };
+/** What is wrong, who else has the address, and what to do about it. `where` is where that is: "under Manage", or "below" on that tab. */
+function signInIssueText(issue: SignInIssue, where: string): { problem: string; fix: string } {
+  if (issue.kind === 'missing') return { problem: 'No sign-in email, so they get no sign-in code.', fix: `Add their school email ${where}.` };
+  if (issue.kind === 'removed') return { problem: 'Someone removed this person’s sign-in email in Cloudflare by hand, so they get no sign-in code.', fix: `Restore access ${where}.` };
   if (issue.kind === 'unconfirmed')
-    return { problem: `Typed ${issue.email} themself and has no sign-in email yet. It’s confirmed when they sign in with it.`, fix: 'Or confirm it under Manage.' };
+    return { problem: `Typed ${issue.email} themself and has no sign-in email yet. It’s confirmed when they sign in with it.`, fix: `Or confirm it ${where}.` };
   const holder = issue.heldBy && `already the sign-in email ${issue.heldBy === 'invite' ? 'on the open invite for' : 'of'} ${issue.heldByName}`;
   const problem = issue.source === 'migration'
     ? `Their school email, ${issue.email}, is ${holder || 'not their sign-in email'}.`
     : `Signed in to Cloudflare as ${issue.email}, ${holder || 'which is not their sign-in email'}.`;
-  return { problem, fix: holder ? 'Give one of them a different address under Manage.' : 'If it’s right, set it under Manage.' };
+  return { problem, fix: holder ? `Give one of them a different address ${where}.` : `If it’s right, set it ${where}.` };
 }
 
 function SignInAttentionList({ items, onOpen }: { items: SignInIssue[]; onOpen: (id: string) => void }) {
@@ -131,7 +133,7 @@ function SignInAttentionList({ items, onOpen }: { items: SignInIssue[]; onOpen: 
                     {people.map((person, index) => (
                       <span key={person.userId}>
                         {index > 0 && ', '}
-                        <button type="button" class="linkish" title={signInIssueText(person).problem} onClick={() => onOpen(person.userId)}>{person.name}</button>
+                        <button type="button" class="linkish" title={signInIssueText(person, 'under Manage').problem} onClick={() => onOpen(person.userId)}>{person.name}</button>
                       </span>
                     ))}.
                   </span>
@@ -399,7 +401,7 @@ export function InviteDialog({
                 <label class="choice">
                   <input type="checkbox" checked={dm} disabled={!dmConfigured} onChange={(e) => setDm((e.target as HTMLInputElement).checked)} data-invite-dm />
                   <span class="choice-title">Discord message</span>
-                  <span class="choice-sub">{dmConfigured === null ? 'Couldn’t check the Discord bot.' : dmConfigured ? 'The Discord bot sends the invitation link as a direct message.' : 'Not available: no Discord bot token is saved.'}</span>
+                  <span class="choice-sub">{dmConfigured === null ? 'Couldn’t check the Discord bot. Reload to check again.' : dmConfigured ? 'The Discord bot sends the invitation link as a direct message.' : 'Not available: no Discord bot token is saved.'}</span>
                 </label>
                 <label class="choice">
                   <input type="checkbox" checked={link} onChange={(e) => setLink((e.target as HTMLInputElement).checked)} data-invite-copy />
@@ -408,11 +410,7 @@ export function InviteDialog({
                 </label>
               </div>
               <p class="field-hint" id="inv-method-hint">
-                {dmConfigured === null
-                  ? 'Couldn’t check the Discord bot, so invitations are copy-link only. Reload to check again.'
-                  : dmConfigured
-                    ? 'Select one or both. The invitation is valid for 7 days and can be used by this Discord account only.'
-                    : 'Discord messages aren’t set up, so invitations are copy-link only. The invitation is valid for 7 days and can be used by this Discord account only.'}
+                {dmConfigured && 'Select one or both. '}Only this Discord account can use the invitation.{error && ` ${LINK_DAYS}`}
               </p>
               {fe('method')}
             </fieldset>
@@ -442,17 +440,19 @@ export function InviteDialog({
           </div>
         </DrawerBody>
         <InviteFooter dirty={dirty} busy={busy} submitted={!!result} error={error}>
-          {!result && <button class="btn btn--primary" type="submit" disabled={busy} data-send-invite>{busy ? 'Sending…' : 'Send invitation'}</button>}
+          {!result && <button class="btn btn--primary" type="submit" disabled={busy} data-send-invite>{dm ? (busy ? 'Sending…' : 'Send invitation') : busy ? 'Creating…' : 'Create link'}</button>}
         </InviteFooter>
       </form>
     </Drawer>
   );
 }
 
+const LINK_DAYS = 'The link works for 7 days.';
+
 function InviteFooter({ dirty, busy, submitted, error, children }: { dirty: boolean; busy: boolean; submitted: boolean; error: string | null; children: ComponentChildren }) {
   const { close } = useDrawerForm(dirty, busy);
   return <DrawerFoot>
-    {error ? <FootError>{error}</FootError> : <p class="drawer-foot-note">The link works for 7 days.</p>}
+    {error ? <FootError>{error}</FootError> : <p class="drawer-foot-note">{LINK_DAYS}</p>}
     <button class="btn" type="button" disabled={busy} onClick={close}>{submitted ? 'Done' : 'Cancel'}</button>
     {children}
   </DrawerFoot>;
@@ -684,6 +684,8 @@ function delivery(i: Invite) {
 
 const recentInvites = (invites: Invite[]) => invites.filter((i) => i.status !== 'onboarded' || Date.now() - Date.parse(i.onboardedAt ?? i.createdAt) < 14 * 864e5);
 
+const INVITE_RULE = 'A link works once, for 7 days, and only for that Discord account.';
+
 function InvitesSection({
   invites,
   dmConfigured,
@@ -757,7 +759,7 @@ function InvitesSection({
     { key: 'person', label: 'Person', primary: true, width: '24%', title: (i) => i.name, render: (i) => (
       <PersonCell id={i.id} name={i.name} sub={[teamNames(i.subteams), 'sent ' + fmtShort(i.createdAt)].filter(Boolean).join(' · ')} onOpen={() => setViewing(i.id)} />
     ) },
-    { key: 'teams', label: 'Teams', width: '17%', hideUnder: 620, title: (i) => teamNames(i.subteams), render: (i) => teamNames(i.subteams, '—') },
+    { key: 'teams', label: 'Teams', width: '17%', hideUnder: 620, title: (i) => teamNames(i.subteams), render: (i) => teamNames(i.subteams) || <Dash /> },
     { key: 'sent', label: 'Sent', width: '12%', title: (i) => fmtDateTime(i.createdAt), render: (i) => fmtDate(i.createdAt) },
     { key: 'how', label: 'How', width: '14%', hideUnder: 1000, title: (i) => i.dmError || undefined, render: (i) => (
       i.dmSentAt ? 'Discord message' : i.dmError ? <span class="badge badge--negative">DM failed</span> : 'Link'
@@ -789,11 +791,18 @@ function InvitesSection({
         <DataTable compact="people" rows={recent} columns={columns} caption="Officer invites"
           rowKey={(i) => i.id} rowData={(i) => ({ 'data-invite': i.discordId })} onOpen={(i) => setViewing(i.id)}
         />
-      ) : <p class="list-foot">No invites yet.</p>}
-      <div class="list-foot">
-        <span>A link works once, for 7 days, and only for that Discord account.</span>
-        <span>{counts.pending} pending · {counts.expired} expired · {counts.accepted} accepted</span>
-      </div>
+      ) : (
+        <div class="state people-empty">
+          <p class="state-title">No invites yet</p>
+          <p class="muted">{INVITE_RULE}</p>
+        </div>
+      )}
+      {recent.length > 0 && (
+        <div class="list-foot">
+          <span>{INVITE_RULE}</span>
+          <span>{counts.pending} pending · {counts.expired} expired · {counts.accepted} accepted</span>
+        </div>
+      )}
       <Drawer open={!!invite} onClose={() => setViewing(null)} id="invite-details" title={invite?.name ?? 'Invite details'}>
         {invite && <div class="stack tidy-invite-info">
           <PersonFacts facts={[
@@ -878,8 +887,7 @@ function OfficerDrawer({
   const [accessNote, setAccessNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [activity, setActivity] = useState<OfficerActivityResponse | null>(null);
-  const [activityError, setActivityError] = useState<unknown>(null);
+  const { data: activity, error: activityError, reload: reloadActivity } = useApi('officerActivity', { params: { id: officer?.id ?? '' } }, null, !!officer);
   const [copied, copyText] = useCopied();
   /** The fields as last loaded or saved: one that differs was changed here. */
   const [base, setBase] = useState(() => manageValues(null));
@@ -906,17 +914,6 @@ function OfficerDrawer({
   useEffect(() => {
     setNote(null);
     setAccessNote(null);
-  }, [officer?.id]);
-  useEffect(() => {
-    setActivity(null);
-    setActivityError(null);
-    if (!officer) return;
-    const ctrl = new AbortController();
-    api('officerActivity', { params: { id: officer.id }, signal: ctrl.signal }).then(
-      (r) => !ctrl.signal.aborted && setActivity(r),
-      (e) => !ctrl.signal.aborted && setActivityError(e),
-    );
-    return () => ctrl.abort();
   }, [officer?.id]);
 
   const o = officer;
@@ -1040,13 +1037,13 @@ function OfficerDrawer({
   const email = o.schoolEmail || o.personalEmail;
   const [statusText, statusHue] = statusOf(o);
   const linkedin = safeUrl(o.linkedin);
-  const issueNotice = issues.length > 0 && (
+  const issueNotice = (where: string) => issues.length > 0 && (
     <div class="notice notice--attention officer-sign-in-notice" data-sign-in-issue>
       <Icon name="flag" size={16} />
       <div>
         {issues.map((issue) => {
-          const { problem, fix } = signInIssueText(issue);
-          return <p key={issue.kind}>{problem} {canEditAccess && self && !me.isOwner ? 'Ask another admin to change it.' : canEditAccess ? fix : ownerLocked ? 'Only an owner can change it.' : 'Someone with Edit officers can change it.'}</p>;
+          const { problem, fix } = signInIssueText(issue, where);
+          return <p key={issue.kind}>{problem} {canEditAccess && self && !me.isOwner ? 'Ask another admin to change it.' : canEditAccess ? fix : ownerLocked ? 'Only an owner can change it.' : 'Someone with the “Edit officers” permission can change it.'}</p>;
         })}
       </div>
     </div>
@@ -1059,15 +1056,15 @@ function OfficerDrawer({
       label: 'Overview',
       render: () => (
         <div class="stack" data-officer-profile={o.id}>
-          {issueNotice}
+          {issueNotice('under Manage')}
           {!o.profileComplete && <p class="notice">{o.onboarding === 'pending' ? `${o.name} is still going through setup.` : `${o.name} hasn’t filled in their profile yet.`}</p>}
           <PersonSection title="Contact">
             <PersonFacts
               facts={[
-                ['School email', <span data-school-email>{o.schoolEmail ? <a href={`mailto:${o.schoolEmail}`}>{o.schoolEmail}</a> : 'none'}</span>],
+                ['School email', <span data-school-email>{o.schoolEmail ? <a href={`mailto:${o.schoolEmail}`}>{o.schoolEmail}</a> : <Dash />}</span>],
                 ['Personal email', o.personalEmail && <a data-personal-email href={`mailto:${o.personalEmail}`}>{o.personalEmail}</a>],
                 ['Phone', o.phone !== undefined ? <span data-phone>{o.phone}</span>
-                  : !self ? <span class="muted">Visible to people with Edit officers</span>
+                  : !self ? <span class="muted">Visible to people with the “Edit officers” permission</span>
                   : ownPhone === undefined ? <span class="muted">Shown in My profile</span>
                   : ownPhone && <span data-phone>{ownPhone}</span>],
                 ['Discord', <span class="mono">{o.discordId}</span>],
@@ -1114,7 +1111,7 @@ function OfficerDrawer({
             })()}
           </PersonSection>
           <PersonSection title="Recent activity">
-            {activity ? <ActivityList items={activity.items.slice(0, 3)} /> : activityError ? <ErrorState error={activityError} /> : <Loading rows={2} label="Loading activity" />}
+            {activity ? <ActivityList items={activity.items.slice(0, 3)} /> : activityError ? <ErrorState error={activityError} onRetry={reloadActivity} /> : <Loading rows={2} label="Loading activity" />}
           </PersonSection>
         </div>
       ),
@@ -1122,7 +1119,7 @@ function OfficerDrawer({
     {
       key: 'activity',
       label: 'Activity',
-      render: () => (activity ? <ActivityList items={activity.items} /> : activityError ? <ErrorState error={activityError} /> : <Loading rows={4} label="Loading activity" />),
+      render: () => (activity ? <ActivityList items={activity.items} /> : activityError ? <ErrorState error={activityError} onRetry={reloadActivity} /> : <Loading rows={4} label="Loading activity" />),
     },
     ...(hasManage
       ? [
@@ -1131,7 +1128,7 @@ function OfficerDrawer({
             label: 'Manage',
             render: () => (
               <div class="officer-manage" data-officer-manage>
-                {issueNotice}
+                {issueNotice('below')}
           {canEditTeam && o.profileComplete && (
             <section class="fields" data-officer-edit>
               <h3>Teams, title and start term</h3>
@@ -1147,7 +1144,7 @@ function OfficerDrawer({
                     Start term
                   </label>
                   <input class="input" id="pd-term" value={term} maxLength={40} placeholder="Fall 2026" onInput={(e) => type({ term: (e.target as HTMLInputElement).value })} />
-                  <p class="field-hint">Set automatically at first sign-in. Changing it requires Edit officers.</p>
+                  <p class="field-hint">Set automatically at first sign-in. Changing it requires the “Edit officers” permission.</p>
                 </div>
               </div>
               <TeamPicker chips id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={(team) => type({ team })} error={team.length ? undefined : 'Choose at least one team'} />
@@ -1387,8 +1384,8 @@ function OfficerDrawer({
 /** Beside the officers only the name and the contact links have a column; the role and organization then sit under the name. */
 const supportColumns = (open: (id: string) => void): Column<Contact>[] => [
   { key: 'name', label: 'Name', primary: true, title: (c) => c.name, render: (c) => <PersonCell id={c.id} name={c.name} sub={[c.role, c.org].filter(Boolean).join(' · ')} onOpen={() => open(c.id)} /> },
-  { key: 'role', label: 'Role', width: '24%', hideUnder: 620, title: (c) => c.role || undefined, render: (c) => c.role || '—' },
-  { key: 'org', label: 'Organization', width: '28%', hideUnder: 620, title: (c) => c.org || undefined, render: (c) => c.org || '—' },
+  { key: 'role', label: 'Role', width: '24%', hideUnder: 620, title: (c) => c.role || undefined, render: (c) => c.role || <Dash /> },
+  { key: 'org', label: 'Organization', width: '28%', hideUnder: 620, title: (c) => c.org || undefined, render: (c) => c.org || <Dash /> },
   { key: 'contact', label: 'Contact', width: '92px', render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
 ];
 
@@ -1406,7 +1403,7 @@ function SupportDrawer({ contact, onClose }: { contact: Contact | null; onClose:
       name={c.name}
       eyebrow="club support contact"
       subtitle={[c.role, c.org].filter(Boolean).join(' · ') || undefined}
-      chips={<PeopleChip hue="teal">{c.type === 'both' ? 'Speaker & mentor' : c.type === 'mentor' ? 'Mentor' : 'Speaker'}</PeopleChip>}
+      chips={<PeopleChip hue={CONTACT_TYPE_HUE[c.type]}>{CONTACT_TYPE_LABEL[c.type]}</PeopleChip>}
       actions={[
         ...(c.email ? [{ label: 'Email', icon: 'mail' as const, href: `mailto:${c.email}`, primary: true }] : []),
         ...(linkedin ? [{ label: 'LinkedIn', icon: 'link' as const, href: linkedin, external: true }] : []),
@@ -1570,12 +1567,12 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const columns: Column<Officer>[] = [
     { key: 'name', ...sortHeader('name', 'Name'), width: '22%', primary: true, title: displayName, render: (o) => (
       <span class="tidy-person-name">
-        <PersonCell id={o.id} name={displayName(o)} avatarUrl={o.avatarUrl} sub={officerSummary(o)} onOpen={() => person.open(o.id)} />
-        {o.isOwner ? <span class="muted small">Owner</span> : o.id === me.id && <span class="muted small">You</span>}
+        <PersonCell id={o.id} name={displayName(o)} avatarUrl={o.avatarUrl} sub={officerSummary(o, me)} onOpen={() => person.open(o.id)} />
+        {markOf(o, me) && <span class="muted small">{markOf(o, me)}</span>}
       </span>
     ) },
-    { key: 'title', label: 'Title', width: '13%', title: (o) => o.title ?? undefined, render: (o) => o.title || '—' },
-    { key: 'teams', label: 'Teams', width: '14%', hideUnder: 760, title: (o) => teamNames(o.subteams), render: (o) => <span data-cell="teams">{teamNames(o.subteams, '—')}</span> },
+    { key: 'title', label: 'Title', width: '13%', title: (o) => o.title ?? undefined, render: (o) => o.title || <Dash /> },
+    { key: 'teams', label: 'Teams', width: '14%', hideUnder: 760, title: (o) => teamNames(o.subteams), render: (o) => <span data-cell="teams">{teamNames(o.subteams) || <Dash />}</span> },
     ...(canManage ? [
       { key: 'email', label: 'Email', width: '18%', hideUnder: 620 as const, title: (o: Officer) => officerEmail(o) || undefined, render: (o: Officer) => {
         const email = officerEmail(o);
@@ -1583,7 +1580,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
       } },
       { key: 'sign-in', label: 'Sign-in', width: '146px', phone: 'status' as const, render: (o: Officer) => <DirectorySignIn o={o} /> },
     ] : []),
-    { key: 'since', ...sortHeader('since', 'Since'), width: '9%', hideUnder: 1000, render: (o) => o.startTerm ?? '—' },
+    { key: 'since', ...sortHeader('since', 'Since'), width: '9%', hideUnder: 1000, render: (o) => o.startTerm ?? <Dash /> },
     { key: 'contact', label: 'Contact', width: '12%', render: (o) => <ContactLinks email={officerEmail(o)} discordId={o.discordId} linkedin={safeUrl(o.linkedin)} /> },
   ];
   const groups = [
@@ -1613,12 +1610,11 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
           <div class="officers-split">
             <section class="tidy-people-card" data-people-card="officers" data-directory aria-label="Directory">
               <div class="tidy-people-tools">
-                <Toolbar filters={{ id: 'officer-filters', controls: <>
+                <Toolbar filters={{ id: 'officer-filters', on: Number(!!team), clear: filtering ? clearFilters : undefined, controls: <>
                   <ToolbarSelect aria-label="Team" data-filter-set={team || undefined} value={team} onChange={(e) => setTeam(e.currentTarget.value)}>
                     <option value="">All teams</option>
                     {subteams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                   </ToolbarSelect>
-                  {filtering && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
                 </> }}>
                   <ToolbarSearch id="officer-search" label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
                 </Toolbar>
