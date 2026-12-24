@@ -8,7 +8,7 @@
   --muted: #646963;
   --line: #e3e5e1;
   --control: #858b82;
-  --accent: #202320;
+  --accent: #202320; /* ink, near-white in dark: a colour comes from --c-* */
   --accent-ink: #ffffff;
   --positive: #326247;
   --negative: #a33732;

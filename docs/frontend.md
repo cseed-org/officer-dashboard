@@ -8,11 +8,10 @@ cookie. The Go backend serves `web/dist`.
   validated with its zod schema (`src/lib/api/client.ts`); drift shows as a "did not match the API contract"
   error, not a blank page. `api()` sends requests from `src/lib/endpoints.generated.ts` (method and path
   only, rewritten from `ENDPOINTS` by every `npm run build`/`npm run dev`; commit it with contract changes).
-  On Home, Members, Contacts, Settings, Onboarding and the Launchpad join/login pages, the zod contract is
-  not in the first JavaScript and the schemas load in the background. Events, Finance, Design, Officers, the
-  Buildspace + Launchpad register and the `/launchpad/` portal still import it statically. Reads that arrive
-  before the schemas load render at once and are validated when they load (a mismatch replaces the page with
-  the same error); writes and later reads are validated before they return.
+  Only Events, Design and Organization setup have the zod contract in their first JavaScript; elsewhere the
+  schemas load in the background. Reads that arrive before the schemas load render at once and are validated
+  when they load (a mismatch replaces the page with the same error); writes and later reads are validated
+  before they return.
 - Early reads: signed-in pages start `/api/me`, `/api/me/prefs` and `/api/club/settings` (Home also
   `/api/overview` and `/api/cloudflare/widgets`) from an inline head script (`src/lib/early.ts`); `api()`
   uses each response once. The build adds low-priority `modulepreload` links for each page's island modules
@@ -62,12 +61,12 @@ and `404.html` for anything else (status 404).
 | --- | --- | --- |
 | `/` | `index.html` | Home: KPIs, calendar, recent events, my action queue, budget vs actual, activity |
 | `/events` | `events/index.html` | `?view=month\|week` (else the list), `?m=YYYY-MM`, `?w=<Monday>`, `?q=`; `?new=1`, `?edit=<id>`, `?delete=<id>` and `?kit=<id>` (the Luma kit) open their dialogs |
-| `/events?id=<eventId>` | `events/index.html` | event detail slide-over |
+| `/events?id=<eventId>` | `events/index.html` | event detail pop-up |
 | `/events?import=1` | `events/index.html` | CSV import dialog; `?import=<eventId>` opens it with that event chosen |
 | `/calendar` | `calendar/index.html` | Organization calendar. `?view=week\|month\|agenda` (else the last view chosen, else week), `?m=YYYY-MM`, `?w=<Monday>`, `?id=<item>[&at=<occurrence>]` (item card), `?new=1\|<date>\|<date>T<HH:MM>[-<HH:MM>]` (new meeting draft), `?edit=<id>`, `?delete=<id>` |
 | `/finance` | `finance/index.html` | requests tab; `?scope=mine\|all`, `?status=` |
-| `/finance?id=<requestId>` | `finance/index.html` | request detail slide-over (works with any tab) |
-| `/finance?new=1[&eventId=]` | `finance/index.html` | new request drawer |
+| `/finance?id=<requestId>` | `finance/index.html` | request detail pop-up (works with any tab) |
+| `/finance?new=1[&eventId=]` | `finance/index.html` | new request pop-up |
 | `/finance?tab=budgets\|reports\|periods` | `finance/index.html` | `&fy=`, `&fund=`, `&report=<FINANCE_REPORTS key>` |
 | `/members` | `members/index.html` | Members directory; `?person=<personId\|userId>` opens the person drawer; `/members/<id>` is a person's profile |
 | `/analytics` | `analytics/index.html` | Analytics: `?tab=growth\|events` (else attendance), `?months=1` to `24` (else 3), `?officers=out`, `?sort=[-]<column>` (event scorecard). A number opens its people: `?list=<list>` with `in` (a term), `kind`, `visits`, `from` and `to` (join dates), `joined` or `event` (`ui/views/analytics/lists.ts`). A name opens the quick panel (`?person=<id>`) over it, and that the profile |
@@ -96,7 +95,8 @@ and `404.html` for anything else (status 404).
 maps legacy paths (`/requests/:id`, `/events/:id`, `/requests/new`, `/events/import`, `/admin/users|tokens`)
 through `normalizeHref` in `src/lib/routes.ts`.
 
-**Side panels.** Every `kind="drawer"` `Drawer` resizes from its left edge on desktop and tablet: drag the
+**Side panels.** A `Drawer` with `popup` opens in the centre, or at the side if the person last chose that.
+At the side, every `kind="drawer"` `Drawer` resizes from its left edge on desktop and tablet: drag the
 handle, or focus it and use Left/Right (Shift for 64px steps, Home/End for the limits, double-click for the
 default). The width runs from 380px to 85% of the window and is saved per panel `id` in `localStorage`
 (`cseed-drawer-w:<id>`). Phones keep full-screen sheets. A drawer given `record` (the query parameter naming
@@ -107,8 +107,8 @@ list page and parameter; `lib/nav.ts` reads the id back into the query, so the p
 same dialog shows in the page, non-modal and 880px wide, and the rest of `#main` is hidden (never an open
 dialog or what holds one, so a confirm step opened from the page shows). Every record page has one bar above
 its title: "Back to <list>" (the route's `label`) in place of the close button, and Copy link and Open in
-side panel, labelled from 640px. The title is 28px. Charts draw at their measured width and a fixed height,
-so they reflow when a panel is resized instead of zooming. The page uses the panel's API calls, so
+side panel, labelled from 640px. The title is 28px, below 640px 21.6px. Charts draw at their measured width
+and a fixed height, so they reflow when a panel is resized instead of zooming. The page uses the panel's API calls, so
 permissions and live typing are the same. The Go server (`internal/web`) and the dev server
 (`integrations/records.mjs`) serve the list page for these paths; sign-in keeps them as `?next=`.
 

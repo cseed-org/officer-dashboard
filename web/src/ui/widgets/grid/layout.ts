@@ -1,7 +1,7 @@
 import type { WidgetPlacement } from '../../../lib/contracts';
 import { KPI_GROUP_ID, kpiIds, widgetDef, type BlockSize } from '../catalog';
 
-/** A placement as Home renders it: always a V0.4 block size. */
+/** A placement as Home renders it: always a block size. */
 export type Placement = { id: string; size: BlockSize };
 
 export const blocks = (size: BlockSize) => {
@@ -32,10 +32,10 @@ export function snappedSize(sizes: BlockSize[], size: BlockSize, axis: string, d
 }
 
 /**
- * Migrate a saved layout to V0.4 block sizes, in place and in order. V0.3 layouts used S/M/L and one
+ * A saved layout in block sizes, in place and in order. Old saved layouts have S/M/L and one
  * "kpis" widget: kpis becomes the five 1×1 stat tiles at the same position, S the smallest allowed
  * size, M 2×2 (or nearest), L 4×2 (or largest). Sizes a widget does not support snap to the nearest
- * one. Unknown IDs keep their size (or 1×1) so another feature's widget survives until it ships.
+ * one. Unknown IDs keep their size (or 1×1) so another feature's widget survives.
  */
 export function migrateLayout(saved: WidgetPlacement[]): Placement[] {
   const out: Placement[] = [];

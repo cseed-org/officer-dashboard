@@ -121,7 +121,7 @@ export interface Column<T> {
   title?: (row: T) => string | undefined;
   /** Compact tables: leave the column out when the table is narrower than this. */
   hideUnder?: 620 | 760 | 1000;
-  /** Compact tables on phones: under the row's name, or at its right (a figure above a status). */
+  /** Compact tables on phones: where it shows. Without it only `primary` stays, so put what matters in `phoneLine` or where the row opens. */
   phone?: 'figure' | 'status';
   sortDirection?: 'ascending' | 'descending' | 'none';
 }

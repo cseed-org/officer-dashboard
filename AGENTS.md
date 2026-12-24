@@ -22,6 +22,9 @@ code also follows [server/AGENTS.md](server/AGENTS.md), the front end [web/AGENT
 - On Windows `server/internal/managed/` does not build, nor does what imports it (the API, the
   commands). Run the Go tests and the contract check in WSL, or let CI run them. Docker only runs
   the app and the browser tests ([docs/development.md](docs/development.md)).
+- On Windows, when `npm run check` or `build` stops at a missing `@astrojs/compiler-binding…` after a full
+  `npm ci`, the computer may have refused the unsigned compiler: run the check in Docker
+  ([docs/development.md](docs/development.md#checks-in-docker)) and leave the build to CI.
 
 ## Generated files
 
