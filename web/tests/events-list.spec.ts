@@ -456,6 +456,8 @@ test('an event is over a second after its end, also on a page left open', async 
   await page.goto('about:blank');
   await open(page, { events: tonight(), at: new Date('2026-11-09T14:20:00-08:00'), running: true });
   await expect(timeline(page)).toContainText('Tonight');
+  // Effects run on a timer after the paint. One that ran after the clock moved would regroup the events by itself.
+  await page.clock.pauseAt(new Date('2026-11-09T14:25:00-08:00'));
   await page.clock.setSystemTime(new Date('2026-11-09T15:00:00-08:00'));
   await expect(wrapUp(page)).toHaveCount(0);
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
