@@ -2,16 +2,19 @@
  * Cohort switcher, "New cohort" and the cohort settings menu (docs/launchpad-cohorts.md).
  * Everyone reads every cohort; cohort changes follow the viewer's permissions.
  */
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { LaunchpadCohort } from "../../../lib/contracts";
 import { api, fieldErrors } from "../../../lib/api/client";
 import { pacificToday } from "../../../lib/calendar";
 import { fmtShort } from "../../../lib/format";
 import { setParams } from "../../../lib/nav";
 import { useAsk } from "../../components/ask";
-import { Drawer } from "../../components/Drawer";
+import { Drawer, DrawerBody, DrawerFoot } from "../../components/Drawer";
+import { FootError } from "../../components/FormNote";
+import { describe, Field } from "../../components/kit";
 import { RowMenu } from "../../components/people";
 import { errorMessage, Notice } from "../../components/states";
+import { useTyped } from "./typed";
 
 export function CohortBar({
   cohorts,
@@ -26,16 +29,18 @@ export function CohortBar({
   changed: (message: string, select?: string | null) => void;
 }) {
   const [dialog, setDialog] = useState<null | "new" | "edit">(null);
-  const [failed, setFailed] = useState("");
+  /** What went wrong, and the cohort it is about: an answer can come after another one is chosen. */
+  const [failed, setFailed] = useState<{ cohort: string | null; text: string } | null>(null);
+  useEffect(() => setFailed(null), [cohortId]);
   const current = cohorts.find((c) => c.id === cohortId) ?? null;
   const ask = useAsk([current?.id, current?.name, current?.status, current?.counts]);
   const run = async (fn: () => Promise<unknown>, message: string, select?: string | null) => {
-    setFailed("");
+    setFailed(null);
     try {
       await fn();
       changed(message, select);
     } catch (e) {
-      setFailed(errorMessage(e));
+      setFailed({ cohort: cohortId, text: errorMessage(e) });
     }
   };
   const empty = current && !current.counts.projects && !current.counts.builders && !current.counts.invited;
@@ -100,13 +105,14 @@ export function CohortBar({
           New cohort
         </button>
       )}
-      {failed && <Notice tone="negative">{failed}</Notice>}
-      <Drawer open={!!dialog} onClose={() => setDialog(null)} id="lp-cohort-dialog" kind="dialog" title={dialog === "edit" ? "Edit cohort" : "New cohort"} eyebrow="Buildspace + Launchpad">
+      {failed?.cohort === cohortId && <Notice tone="negative">{failed.text}</Notice>}
+      <Drawer open={!!dialog} onClose={() => setDialog(null)} id="lp-cohort-dialog" kind="dialog" flush title={dialog === "edit" ? "Edit cohort" : "New cohort"} eyebrow="Buildspace + Launchpad">
         {dialog && (
           <CohortForm
             cohort={dialog === "edit" ? current ?? undefined : undefined}
             saved={(c, message) => {
               setDialog(null);
+              setFailed(null);
               changed(message, c.id);
             }}
           />
@@ -120,12 +126,15 @@ function CohortForm({ cohort, saved }: { cohort?: LaunchpadCohort; saved: (c: La
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
+  const typed = useTyped(busy);
   return (
     <form
-      class="bs-form motion-list"
+      ref={typed.form}
+      class="drawer-form"
       data-cohort-form
       onSubmit={async (e) => {
         e.preventDefault();
+        if (busy) return;
         const f = new FormData(e.currentTarget);
         const body = {
           name: String(f.get("name")),
@@ -139,6 +148,7 @@ function CohortForm({ cohort, saved }: { cohort?: LaunchpadCohort; saved: (c: La
           const res = cohort
             ? await api("launchpadCohortUpdate", { params: { id: cohort.id }, body })
             : await api("launchpadCohortCreate", { body });
+          typed.saved();
           saved(res.cohort, cohort ? "Cohort saved." : `${res.cohort.name} created. Invite builders from the Invites tab.`);
         } catch (err) {
           setFields(fieldErrors(err));
@@ -148,22 +158,30 @@ function CohortForm({ cohort, saved }: { cohort?: LaunchpadCohort; saved: (c: La
         }
       }}
     >
-      <label>
-        Cohort name
-        <input class="input" name="name" required maxLength={100} placeholder="Winter 2027" defaultValue={cohort?.name} aria-invalid={fields.name ? true : undefined} />
-      </label>
-      <label>
-        Starts on
-        <input class="input" type="date" name="startsOn" required defaultValue={cohort?.startsOn ?? pacificToday()} />
-      </label>
-      <label>
-        Ends on
-        <input class="input" type="date" name="endsOn" defaultValue={cohort?.endsOn ?? ""} />
-      </label>
-      {error && <Notice tone="negative">{error}</Notice>}
-      <button class="btn btn--primary" disabled={busy}>
-        {busy ? "Saving…" : cohort ? "Save cohort" : "Create cohort"}
-      </button>
+      <DrawerBody inert={busy}>
+        <div class="fields motion-list">
+          <Field id="lp-cohort-name" label="Cohort name" error={fields.name}>
+            <input class="input" name="name" required maxLength={100} placeholder="Winter 2027" defaultValue={cohort?.name} {...describe("lp-cohort-name", fields.name)} />
+          </Field>
+          <div class="fields-2">
+            <Field id="lp-cohort-starts" label="Starts on" error={fields.startsOn}>
+              <input class="input" type="date" name="startsOn" required defaultValue={cohort?.startsOn ?? pacificToday()} {...describe("lp-cohort-starts", fields.startsOn)} />
+            </Field>
+            <Field id="lp-cohort-ends" label="Ends on" error={fields.endsOn}>
+              <input class="input" type="date" name="endsOn" defaultValue={cohort?.endsOn ?? ""} {...describe("lp-cohort-ends", fields.endsOn)} />
+            </Field>
+          </div>
+        </div>
+      </DrawerBody>
+      <DrawerFoot>
+        {error ? <FootError>{error}</FootError> : <span class="drawer-foot-note" />}
+        <button type="button" class="btn" disabled={busy} onClick={typed.close}>
+          Cancel
+        </button>
+        <button class="btn btn--primary" disabled={busy}>
+          {busy ? "Saving…" : cohort ? "Save cohort" : "Create cohort"}
+        </button>
+      </DrawerFoot>
     </form>
   );
 }

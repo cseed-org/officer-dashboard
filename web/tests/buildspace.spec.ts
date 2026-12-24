@@ -175,11 +175,11 @@ test('manual entry form fields enter with the shared stagger and conditional fie
   await page.getByRole('tab', { name: 'Add entry' }).click();
   const form = page.locator('.drawer[open] form.bs-form');
   await expect(form).toHaveClass(/motion-list/);
-  expect(await form.locator('> label').first().evaluate((el) => getComputedStyle(el).animationName)).toBe('item-enter');
+  expect(await form.locator('> .field').first().evaluate((el) => getComputedStyle(el).animationName)).toBe('item-enter');
   await page.getByLabel('Entry type').selectOption('mentor');
   const mentor = form.getByLabel('Mentor');
   await expect(mentor).toBeVisible();
-  expect(await mentor.evaluate((el) => getComputedStyle(el.closest('label')!).animationName)).toBe('item-enter');
+  expect(await mentor.evaluate((el) => getComputedStyle(el.closest('.field')!).animationName)).toBe('item-enter');
   await page.keyboard.press('Escape');
   await expect(page.locator('.drawer[open]')).toHaveCount(0);
 });
@@ -569,6 +569,14 @@ test('tables, toolbar, tabs and cards have the sizes of the other pages', async 
   expect(await height('.finance-page > .tabs .tab')).toBe(tab);
 });
 
+test('an old Board address on another tab opens that tab’s table', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?tab=people&view=board');
+  await expect(page.locator('.tt tbody tr').first()).toBeVisible();
+  await expect(page.locator('.bs-lane')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Board', exact: true })).toHaveCount(0);
+});
+
 test('board lanes fill the window, however few cards they hold', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.setViewportSize({ width: 1920, height: 1600 });
@@ -860,6 +868,11 @@ test('the form guard sees rich text and the mentors picked, not only the plain f
   for (const change of [
     () => form.getByRole('textbox', { name: 'Description' }).pressSequentially('Typed '),
     () => form.getByRole('checkbox', { name: /Amara Okafor/ }).click(),
+    // The first change to an untouched form has to stay, for a field held in state too.
+    async () => {
+      await form.getByLabel('Stage').selectOption('At risk');
+      await expect(form.getByLabel('Stage')).toHaveValue('At risk');
+    },
   ]) {
     await page.goto('/buildspace-launchpad?tab=projects&project=bs-moss&edit=project');
     await settle(page);

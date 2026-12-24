@@ -55,7 +55,7 @@ body.portal {background: var(--bg); color: var(--text);}
 .portal-people > li:first-child {border-top: 0; padding-top: 0;}
 .portal-entry {gap: 12px;}
 .portal-entry-row {display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px;}
-.portal-entry-row > label {display: grid; gap: 7px; font-size: 12px;}
+.portal-kind {justify-self: start;}
 
 /* Mentor project cards */
 .portal-cards {display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px;}
@@ -76,6 +76,8 @@ body.portal {background: var(--bg); color: var(--text);}
   .portal-cohort {display: none;}
   .portal-head-actions {margin-left: 0; width: 100%; justify-content: space-between;}
   .portal-form {padding: 16px;}
+  .portal-kind {display: flex; justify-self: stretch;}
+  .portal-kind .segment {flex: 1;}
   .portal-facts > div {grid-template-columns: 1fr; gap: 2px;}
 }
 @media (prefers-reduced-motion: reduce) {

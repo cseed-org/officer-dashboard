@@ -66,7 +66,7 @@ test('programs: create, skip and move a session, edit, delete', async ({ page },
 
     const row = page.locator('tr', { has: page.locator('[data-program-open]', { hasText: name }) });
     await expect(row).toContainText('The Nest');
-    await expect(row).toContainText('6 PM–7:30 PM');
+    await expect(row).toContainText('6–7:30 PM');
     await expect(row.locator('[data-next-session]')).toHaveAttribute('data-next-session', day(2));
     expect(await overflow(page)).toEqual([]);
 
@@ -102,7 +102,7 @@ test('programs: create, skip and move a session, edit, delete', async ({ page },
     await expect(first).toHaveAttribute('data-session-state', 'moved');
     await expect(first).toHaveAttribute('data-session-on', day(16));
     await expect(first).toContainText('Room 250');
-    await expect(first).toContainText('7 PM–8:30 PM');
+    await expect(first).toContainText('7–8:30 PM');
     await expect(first).toContainText('was ');
     const order = await detail.locator('[data-session]').evaluateAll((els) => els.slice(0, 4).map((e) => (e as HTMLElement).dataset.session));
     expect(order).toEqual([day(9), day(16), day(2), day(23)]);

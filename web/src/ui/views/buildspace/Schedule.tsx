@@ -2,6 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import type { BuildspaceSchedule } from "../../../lib/contracts";
 import { api } from "../../../lib/api/client";
 import { fmtShort } from "../../../lib/format";
+import { Field } from "../../components/kit";
 import { errorMessage, Notice } from "../../components/states";
 import { WEEKDAYS } from "./programSchedule";
 
@@ -120,9 +121,9 @@ function ScheduleDetails({
               }
             }}
           >
-            <label>
-              Due day
+            <Field id="bs-due-day" label="Due day">
               <select
+                id="bs-due-day"
                 class="select"
                 value={day}
                 disabled={busy}
@@ -132,17 +133,17 @@ function ScheduleDetails({
                   <option value={i}>{d}</option>
                 ))}
               </select>
-            </label>
-            <label>
-              Due time
+            </Field>
+            <Field id="bs-due-time" label="Due time">
               <input
+                id="bs-due-time"
                 class="input"
                 type="time"
                 value={time}
                 disabled={busy}
                 onInput={(e) => setTime(e.currentTarget.value)}
               />
-            </label>
+            </Field>
             {error && <Notice tone="negative">{error}</Notice>}
             <div class="action-row">
               <button

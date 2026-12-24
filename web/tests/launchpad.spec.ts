@@ -185,7 +185,7 @@ test('builder onboarding then dashboard', async ({ page }, info) => {
     const wizard = page.locator('[data-onboarding]');
     if (await wizard.isVisible()) {
       await page.screenshot({ path: `${SHOTS}/onboarding-${info.project.name}-${theme}.png` });
-      await page.getByLabel('Your role on the team · optional').fill('Hardware lead');
+      await page.getByLabel('Your role on the team').fill('Hardware lead');
       await page.locator('[data-onboarding-next]').click();
       await expect(wizard).toHaveAttribute('data-step', 'Project');
       const joinable = page.locator('[data-joinable] input');

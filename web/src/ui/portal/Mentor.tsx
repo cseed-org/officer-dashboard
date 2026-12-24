@@ -1,19 +1,21 @@
-import { safeUrl } from "../../lib/url";
 /**
  * The mentor portal: cards for the projects this mentor is assigned to (with the signals that
  * need a look), a project detail with its builders, co-mentors and timeline, and "Add note".
  * The server scopes everything to assigned, non-archived projects (docs/launchpad-cohorts.md).
  */
-import { LoadHistory, mergeActivity } from "../components/LoadHistory";
 import { useState } from "preact/hooks";
 import type { PortalMe, PortalMentorProject, PortalMentorResponse } from "../../lib/contracts";
 import { api } from "../../lib/api/client";
 import { useApi } from "../../lib/api/useApi";
 import { setParams, useSearch } from "../../lib/nav";
 import { firstName, fmtShort, plural } from "../../lib/format";
+import { safeUrl } from "../../lib/url";
 import { Drawer } from "../components/Drawer";
+import { Field } from "../components/kit";
+import { LoadHistory, mergeActivity } from "../components/LoadHistory";
 import { Async, Empty, errorMessage, Notice } from "../components/states";
-import { Card, PortalTimeline, TrackChip, WeekChip } from "./shared";
+import { StageBadge } from "../views/buildspace/badges";
+import { Card, PortalTimeline, TrackChip, useSending, WeekChip } from "./shared";
 import { RichText } from "../richtext/RichText";
 import { RichTextView } from "../richtext/RichTextView";
 import { plainText } from "../richtext/plain";
@@ -92,7 +94,7 @@ function ProjectCard({ p, onOpen }: { p: PortalMentorProject; onOpen: () => void
             {p.name}
           </button>
         </h2>
-        <span class="badge badge--neutral">{p.stage}</span>
+        <StageBadge stage={p.stage} />
       </div>
       <div class="bs-card-chips">
         <TrackChip track={p.track} />
@@ -169,20 +171,21 @@ function ProjectDetail({ p, today, schedule, added }: { p: PortalMentorProject; 
 }
 
 function NoteForm({ p, today, added }: { p: PortalMentorProject; today: string; added: (m: string) => void }) {
-  const [busy, setBusy] = useState(false);
+  const { form, busy, send } = useSending();
   const [error, setError] = useState("");
   const [visibility, setVisibility] = useState<"team" | "mentors">("mentors");
   return (
     <form
       class="bs-form portal-entry"
+      ref={form}
+      inert={busy}
       data-mentor-note
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        const form = e.currentTarget;
-        const f = new FormData(form);
-        setBusy(true);
+        const el = e.currentTarget;
+        const f = new FormData(el);
         setError("");
-        try {
+        void send(async () => {
           await api("portalMentorActivity", {
             body: {
               projectId: p.id,
@@ -193,23 +196,17 @@ function NoteForm({ p, today, added }: { p: PortalMentorProject; today: string; 
               visibility,
             },
           });
-          form.reset();
+          el.reset();
           added(visibility === "team" ? "Note shared with the team." : "Note saved for mentors and officers.");
-        } catch (err) {
-          setError(errorMessage(err));
-        } finally {
-          setBusy(false);
-        }
+        }).catch((err) => setError(errorMessage(err)));
       }}
     >
-      <label>
-        Note
-        <RichText name="body" required maxLength={10000} placeholder="What you covered, what they should try next, anything the officers should know." />
-      </label>
+      <Field id="note-body" label="Note">
+        <RichText id="note-body" name="body" required maxLength={10000} placeholder="What you covered, what they should try next, anything the officers should know." />
+      </Field>
       <div class="portal-entry-row">
-        <label>
-          About
-          <select class="select" name="personId">
+        <Field id="note-personId" label="About">
+          <select class="select" id="note-personId" name="personId">
             <option value="">Whole project</option>
             {p.builders.map((b) => (
               <option key={b.id} value={b.id}>
@@ -217,18 +214,16 @@ function NoteForm({ p, today, added }: { p: PortalMentorProject; today: string; 
               </option>
             ))}
           </select>
-        </label>
-        <label>
-          Date
-          <input class="input" type="date" name="date" required defaultValue={today} />
-        </label>
-        <label>
-          Status
-          <select class="select" name="status">
+        </Field>
+        <Field id="note-date" label="Date">
+          <input class="input" type="date" id="note-date" name="date" required defaultValue={today} />
+        </Field>
+        <Field id="note-status" label="Status">
+          <select class="select" id="note-status" name="status">
             <option value="on-track">On track</option>
             <option value="needs-help">Needs help</option>
           </select>
-        </label>
+        </Field>
       </div>
       <fieldset>
         <legend>Who can see it</legend>

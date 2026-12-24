@@ -222,9 +222,9 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
       return a;
     });
     await When('they enter their name, pronouns, role on the team and bio', async () => {
-      await a.getByLabel('Pronouns · optional').fill('she/her');
-      await a.getByLabel('Your role on the team · optional').fill('Founder');
-      await a.getByLabel('A line about you · optional').fill('Math major who loves engines.');
+      await a.getByLabel('Pronouns').fill('she/her');
+      await a.getByLabel('Your role on the team').fill('Founder');
+      await a.getByLabel('A line about you').fill('Math major who loves engines.');
       return a;
     });
     await And('they start a new Software project', async () => {
@@ -233,7 +233,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
       await a.getByRole('radio', { name: /Start a new project/ }).check();
       await a.getByLabel('Project name').fill(PROJECT);
       await a.getByLabel('Track').selectOption('Software');
-      await a.getByLabel('What are you building? · optional').fill('A study-room finder for campus.');
+      await a.getByLabel('What are you building?').fill('A study-room finder for campus.');
       return a;
     });
     await And('they confirm their setup', async () => {
@@ -269,7 +269,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
       return b;
     });
     await When("they complete setup by joining the first builder's project", async () => {
-      await b.getByLabel('Your role on the team · optional').fill('Hardware lead');
+      await b.getByLabel('Your role on the team').fill('Hardware lead');
       await b.locator('[data-onboarding-next]').click();
       await expect(b.getByRole('radio', { name: /Join a project/ })).toBeChecked();
       const choice = b.locator('[data-joinable]').filter({ hasText: PROJECT });

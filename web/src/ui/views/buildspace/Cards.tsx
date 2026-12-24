@@ -10,9 +10,10 @@ import { Fragment } from "preact";
 import { useState } from "preact/hooks";
 import type { BuildspaceData, BuildspaceProject } from "../../../lib/contracts";
 import { personHue, type Hue } from "../../../lib/colors";
-import { fmtShort } from "../../../lib/format";
+import { fmtShort, plural } from "../../../lib/format";
 import { navigate } from "../../../lib/nav";
 import { pushEntry } from "./history";
+import { StageChip } from "./badges";
 import { Icon, type IconName } from "../../components/Icon";
 import { PeopleChip } from "../../components/PeopleTable";
 import { Avatar, RowMenu, type MenuItem } from "../../components/people";
@@ -37,12 +38,6 @@ export const TRACK_HUE: Record<BuildspaceProject["track"], Hue> = {
   Creative: "coral",
   "Extended Virtual Reality (XR)": "violet",
 };
-/** Only the stages that need a glance get a colour; the rest stay neutral. */
-export const STAGE_HUE: Partial<Record<BuildspaceProject["stage"], Hue>> = {
-  "At risk": "coral",
-  Shipped: "green",
-};
-
 const DAY = 86_400_000;
 /** "Today", "Yesterday", "3 days ago", then the short date (club dates are plain ISO days). */
 export function daysAgo(date: string, today: string): string {
@@ -71,6 +66,8 @@ const lastActivity = (b: BuildspaceData, projectId: string, personId?: string) =
 
 const openCount = (b: BuildspaceData, projectId: string, personId?: string) =>
   projectActivities(projectId, b, personId).filter(openActivity).length;
+
+export const openRequestsText = (n: number) => (n ? plural(n, "open request") : "No open requests");
 
 /** One signal line: an icon, a label for screen readers and the value. */
 function Signal({ icon, label, children, alert, data }: { icon: IconName; label: string; children: ComponentChildren; alert?: boolean; data?: string }) {
@@ -178,7 +175,7 @@ export function PersonCard({ p, b, readOnly = false, scope, onPerson }: { p: Per
       </header>
       <div class="people-chips bs-card-chips">
         <PeopleChip hue={TRACK_HUE[pr.track]}>{trackShort(pr.track)}</PeopleChip>
-        <PeopleChip hue={STAGE_HUE[pr.stage]}>{pr.stage}</PeopleChip>
+        <StageChip stage={pr.stage} />
         <PeopleChip hue={week.hue} data={{ "data-checkin": week.missed ? "missed" : "done" }}>
           {week.label}
         </PeopleChip>
@@ -188,7 +185,7 @@ export function PersonCard({ p, b, readOnly = false, scope, onPerson }: { p: Per
           {mentors.map((m) => m.name).join(", ") || "No mentor assigned"}
         </Signal>
         <Signal icon="inbox" label="Open requests" alert={open > 0} data="requests">
-          {open ? `${open} open ${open === 1 ? "request" : "requests"}` : "No open requests"}
+          {openRequestsText(open)}
         </Signal>
         <Signal icon="clock" label="Last activity" data="activity">
           {last ? `Active ${daysAgo(last, b.today).toLowerCase()}` : "No activity yet"}
@@ -246,7 +243,7 @@ export function ProjectCard({ p, b, readOnly = false, scope = "", onPerson }: { 
       </header>
       {p.description && <p class="bs-card-desc">{plainText(p.description)}</p>}
       <div class="people-chips bs-card-chips">
-        <PeopleChip hue={STAGE_HUE[p.stage]}>{p.stage}</PeopleChip>
+        <StageChip stage={p.stage} />
         {awaiting > 0 && <PeopleChip hue="amber">{awaiting} awaiting check-in</PeopleChip>}
       </div>
       <dl class="bs-signals">
@@ -260,7 +257,7 @@ export function ProjectCard({ p, b, readOnly = false, scope = "", onPerson }: { 
           {mentors.map((m) => m.name).join(", ") || "No mentor assigned"}
         </Signal>
         <Signal icon="inbox" label="Open requests" alert={open > 0} data="requests">
-          {`${open} open ${open === 1 ? "request" : "requests"}`}
+          {openRequestsText(open)}
         </Signal>
         <Signal icon="clock" label="Last activity" data="activity">
           {last ? `Active ${daysAgo(last, b.today).toLowerCase()}` : "No activity yet"}
