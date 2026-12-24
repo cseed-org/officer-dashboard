@@ -463,18 +463,42 @@ test('the budget pop-up says when it cannot load, and tries again', async ({ pag
   await expect(popup.locator('[data-budget-editor]')).toBeVisible();
 });
 
-test('a period that could not be closed says so in view', async ({ page }) => {
-  await devLogin(page, 'coordinator');
-  await refuse(page, '**/api/finance/periods/*/close', 'POST');
-  await page.goto('/finance?tab=periods');
-  await settle(page);
-  const buttons = page.locator('[data-period-action]');
-  test.skip((await buttons.count()) === 0, 'No month can be closed or locked with this data.');
-  await buttons.last().click();
-  await answer(page);
-  await expect(page.locator('[data-failed]')).toContainText('The server said no');
-  await expect(page.locator('[data-failed]')).toBeInViewport({ ratio: 1 });
-});
+for (const [status, to] of [['open', 'closed'], ['closed', 'locked']] as const) {
+  test(`a period is ${to} only on a yes, once, and a refusal is said in view`, async ({ page }) => {
+    await devLogin(page, 'coordinator');
+    const periods: { id: string; name: string }[] = [];
+    await page.route('**/api/finance/periods', async (route) => {
+      const body = await (await route.fetch()).json();
+      // A year that is over, so every month of it can be closed or locked.
+      body.periods = Array.from({ length: 12 }, (_, i) => {
+        const start = new Date(Date.UTC(2024, 6 + i, 1));
+        return {
+          id: `past-${i}`, fiscalYear: 2025, status,
+          name: start.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+          startDate: start.toISOString().slice(0, 10), endDate: new Date(Date.UTC(2024, 7 + i, 0)).toISOString().slice(0, 10),
+        };
+      });
+      periods.splice(0, periods.length, ...body.periods);
+      await route.fulfill({ json: body });
+    });
+    const sent: unknown[] = [];
+    page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/api/finance/periods')) sent.push([r.method(), new URL(r.url()).pathname, r.postDataJSON()]); });
+    await refuse(page, '**/api/finance/periods/*/close', 'POST');
+    await page.goto('/finance?tab=periods');
+    await settle(page);
+    const button = page.locator('[data-period-action]').last();
+    const label = (await button.getAttribute('aria-label'))!;
+    const period = periods.find((p) => label.endsWith(p.name))!;
+    await button.click();
+    await answer(page, false);
+    expect(sent).toEqual([]);
+    await button.click();
+    expect(await answer(page)).toContain(`${label}?`);
+    await expect(page.locator('[data-failed]')).toContainText('The server said no');
+    await expect(page.locator('[data-failed]')).toBeInViewport({ ratio: 1 });
+    expect(sent).toEqual([['POST', `/api/finance/periods/${period.id}/close`, { to }]]);
+  });
+}
 
 test('a reimbursement that awaits payment says the payout was approved in its tooltip', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'Tooltips need a mouse.');
