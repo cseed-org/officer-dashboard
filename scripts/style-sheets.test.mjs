@@ -87,7 +87,11 @@ function statements(css) {
 export function layerFaults(files) {
   const faults = [];
   for (const [path, text] of Object.entries(files)) {
-    if (!path.endsWith('.css')) continue;
+    if (!path.endsWith('.css')) {
+      const code = text.replace(/\/\*[^]*?\*\/|<!--[^]*?-->/g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+      if (path !== 'layouts/LayerOrder.astro' && /<style\b/.test(code)) faults.push(`${path} has a <style>, which is outside the layers: put the rules in a sheet beside the component and import it.`);
+      continue;
+    }
     const layer = layerOf(path);
     const outside = statements(text);
     if (ENTRIES[path]) {
@@ -157,6 +161,7 @@ test('each rule outside its layer is named', () => {
   one({ 'styles/app.css': "@import './core.css';\n@import './cards.css' layer(components);\n.card {margin:0;}" }, /has "\.card \{" outside a layer: move it to a sheet in styles\//);
   one({ 'styles/cards.css': '@layer features {.card {margin:0;}}' }, /cards\.css names a layer: remove it/);
   one({ 'layouts/LayerOrder.astro': '<style is:inline>@layer base, tokens, components, features;</style>' }, /does not declare the layers/);
+  one({ 'ui/views/a/A.tsx': 'const A = () => <style>{`.a {margin:0;}`}</style>;' }, /A\.tsx has a <style>, which is outside the layers: put the rules in a sheet beside the component/);
   one({ 'layouts/AppLayout.astro': head.replace('<LayerOrder />', '') }, /AppLayout\.astro does not start its head with the layers/);
 });
 
