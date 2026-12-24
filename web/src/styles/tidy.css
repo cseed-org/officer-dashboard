@@ -238,7 +238,6 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   /* A page's tabs run from edge to edge; the first starts at the page's margin. */
   :is(.finance-page, .tidy-people, .officers-page > .toolbar) > .tabs {width:auto;max-width:none;margin-inline:-16px;padding-inline:16px;justify-self:stretch;align-self:stretch;}
   :is(.finance-page, .tidy-people, .officers-page > .toolbar) > .tabs .tab {min-height:44px;}
-  @media (max-width:374px) {.tidy-people > .tabs {gap:0;} .tidy-people > .tabs .tab {padding-inline:5px;}}
 
   /* A row becomes two lines: its name over the rest, with the figure and status at the right. */
   .tt, .tt tbody {display:block;}

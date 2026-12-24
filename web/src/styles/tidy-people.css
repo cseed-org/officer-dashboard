@@ -102,6 +102,7 @@
   .officer-sign-in-notice {padding:10px 12px;}
   .officers-page:has([data-officers]) {gap:12px;}
   .tidy-people > .tabs .tab {padding-inline:8px;font-size:13px;}
+  @media (max-width:374px) {.tidy-people > .tabs {gap:0;} .tidy-people > .tabs .tab {padding-inline:5px;}}
   .person-drawer--tidy.drawer:not(.drawer--page) {width:100vw;height:100dvh;border:0;border-radius:0;}
   .person-drawer--tidy .drawer-resize {display:none;}
   .person-drawer--tidy .person-hero {padding-inline:16px;}
