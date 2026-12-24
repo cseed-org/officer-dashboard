@@ -1608,7 +1608,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
             <section class="tidy-people-card" data-people-card="officers" data-directory aria-label="Directory">
               <div class="tidy-people-tools">
                 <Toolbar filters={{ id: 'officer-filters', on: Number(!!team), clear: filtering ? clearFilters : undefined, controls: <>
-                  <ToolbarSelect aria-label="Team" data-filter-set={team || undefined} value={team} onChange={(e) => setTeam(e.currentTarget.value)}>
+                  <ToolbarSelect wide aria-label="Team" data-filter-set={team || undefined} value={team} onChange={(e) => setTeam(e.currentTarget.value)}>
                     <option value="">All teams</option>
                     {subteams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                   </ToolbarSelect>

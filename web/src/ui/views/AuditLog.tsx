@@ -73,7 +73,7 @@ export default function AuditLog() {
             clear: filtering ? clear : undefined,
             controls: (
               <>
-                <ToolbarSelect id="audit-actor" aria-label="Who" value={actor} data-filter-set={actor ? '' : undefined} onChange={(e) => setActor(e.currentTarget.value)}>
+                <ToolbarSelect wide id="audit-actor" aria-label="Who" value={actor} data-filter-set={actor ? '' : undefined} onChange={(e) => setActor(e.currentTarget.value)}>
                   <option value="">Anyone</option>
                   {actors.map((a) => <option value={a} key={a}>{a}</option>)}
                 </ToolbarSelect>
