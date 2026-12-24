@@ -66,6 +66,7 @@
 .wi-slot[data-front] {opacity:1;}
 /* A definite width (rounded to 5px, so the light band's 40% window and its 250% copy of the words come out exact):
    the face and the copy inside the light band then break their lines identically. */
+/* stylelint-disable-next-line declaration-block-no-duplicate-properties -- the first width is for browsers without round() */
 .wi-text {position:relative;display:block;flex:none;width:min(90vw, 15em);width:round(down, min(90vw, 15em), 5px);font:500 var(--wi-fs)/1.3 'cseed Hello', system-ui, sans-serif;font-synthesis:none;
   letter-spacing:-.02em;text-wrap:balance;}
 .wi-slot:is([lang="ar"], [lang="hi"], [lang="ja"], [lang="ko"], [lang="zh-Hans"]) .wi-text {letter-spacing:0;}

@@ -123,7 +123,7 @@
 
 /* The same in both themes: the page behind something open, a logo's plate or a check on a hue, the edge of
    a hue, and the part of a mask that shows. */
-:root { --scrim: rgb(0 0 0 / .35); --white: #ffffff; --mark-edge: rgb(0 0 0 / .08); --mask: #000000; }
+:root { --scrim: rgb(0 0 0 / .35); --white: #ffffff; --mark-edge: rgb(0 0 0 / .08); --mask: #000000; --tour-shade: rgb(0 0 0 / .62); }
 
 /* Every menu, popover and pop-up floats on --overlay-shadow; something held by the pointer is on --block-lift. */
 :root { --overlay-shadow: 0 18px 40px -18px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .06); --block-lift: 0 18px 40px -18px rgb(0 0 0 / .32), 0 2px 6px rgb(0 0 0 / .08); }

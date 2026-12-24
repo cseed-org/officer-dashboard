@@ -4,6 +4,7 @@
    on the dashboard's type scale (web/design/spec.md): 14px body, 21.6/16/14px headings. */
 
 .rt {position:relative;min-width:0;font-size:var(--fs-14);line-height:1.5;color:var(--text);--rt-tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.1 7.3 8 3' fill='none' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");}
+/* stylelint-disable-next-line declaration-block-no-duplicate-properties -- the first white-space is for browsers without break-spaces */
 .rt-doc {outline:none;word-wrap:break-word;overflow-wrap:anywhere;white-space:pre-wrap;white-space:break-spaces;font-variant-ligatures:none;}
 .rt-doc > :first-child {margin-top:0;}
 .rt-doc > :last-child {margin-bottom:0;}

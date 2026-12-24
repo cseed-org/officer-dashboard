@@ -33,7 +33,7 @@ npm ci
 npm run lint
 npm run build
 npx astro check
-node --test integrations/astro-config.test.mjs
+node --test integrations/astro-config.test.mjs integrations/style-values.test.mjs
 ```
 
 From the repository root:

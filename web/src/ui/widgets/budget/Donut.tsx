@@ -23,7 +23,7 @@ export function Donut({ segments, total: budget, size, label, center, sub }: {
   return (
     <div class="donut" style={{ width: `${size}px`, height: `${size}px` }} role="img" aria-label={label}>
       <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true" focusable="false">
-        <mask id={`donut-${id}`}><circle class="donut-sweep" cx="50" cy="50" r={r} fill="none" stroke="#fff" stroke-width={sw + 4} pathLength={100} stroke-dasharray="100 100" /></mask>
+        <mask id={`donut-${id}`}><circle class="donut-sweep" cx="50" cy="50" r={r} fill="none" stroke="var(--white)" stroke-width={sw + 4} pathLength={100} stroke-dasharray="100 100" /></mask>
         <circle class="donut-track" cx="50" cy="50" r={r} stroke-width={sw} />
         <g mask={`url(#donut-${id})`}>
           {segments.filter((s) => s.value > 0).map((s) => {
