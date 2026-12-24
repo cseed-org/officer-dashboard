@@ -1,40 +1,15 @@
-/* The widget card. Design: web/design/spec.md § Home.
-   The grid (tracks, breakpoints, edit tools) stays in styles/home-grid.css; this file is the card
-   surface and the shared widget content (rows, stat figures, charts, empty states). */
-
-/* ───────────── Card shell ───────────── */
-.wc {
-  position: relative; flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0;
-  padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--block-radius, 16px);
-  box-shadow: var(--block-shadow); overflow: hidden; color: var(--text);
-  transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
-}
-.wc-head {display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; flex: none;}
-.wc-chip {flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--hue); background: color-mix(in srgb, var(--hue) var(--tint), var(--surface));}
-.wc-title {min-width: 0; margin: 0; font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
-.wc-link {color: inherit; text-decoration: none;}
-.wc-link::after {content: ""; position: absolute; inset: 0; z-index: 0; border-radius: inherit;}
-.wc-link:focus-visible {outline: none;}
-.wc:has(.wc-link:focus-visible) {outline: 2px solid var(--text); outline-offset: 2px;}
-.wc-aside {margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; min-width: 0;}
-.wc-go {flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; color: var(--muted); opacity: 0; transform: translate(-3px, 3px); transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-2) var(--ease-out);}
+.kpi-value {font-size:2rem;font-weight:500;letter-spacing:-.04em;font-variant-numeric:tabular-nums;}
+@media (max-width:767px) { .kpi-value {font-size:1.3rem;}}
 /* Size containment: the body never grows the grid row. Content fits the space the tile has
    (lists drop rows, charts scale), so a sparse widget fills its tile and a busy one never overflows. */
 .wc-body {position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; container: wc / size;}
 .wc-body > .async-state, .wc-body > .async-state > .async-content {flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px;}
 .wc-foot {flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
-/* Anything interactive inside the card sits above the stretched card link. */
-.wc a:not(.wc-link), .wc button, .wc summary, .wc input, .wc select {position: relative; z-index: 1;}
-@media (hover: hover) {
-  .wc:not(.wc--nolink):hover {transform: translateY(-2px); box-shadow: var(--overlay-shadow); border-color: color-mix(in srgb, var(--control) 40%, var(--line));}
-  .wc:hover .wc-go {opacity: 1; transform: none;}
-}
-.wc:has(.wc-link:focus-visible) .wc-go {opacity: 1; transform: none;}
 .wc-loading {display: grid; gap: 8px; align-content: start;}
 .wc-error {margin: 0; font-size: 12px; color: var(--muted);}
 
 /* ───────────── Compact rows (replace tables) ───────────── */
-/* This file is on every page with info boxes, so these short names only count inside a card (.wc). */
+/* These short names only count inside a card (.wc). */
 .wc-fit {flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden;}
 :where(.wc) .rows {display: grid; gap: 2px; list-style: none; margin: 0 -8px; padding: 0; align-content: start; min-width: 0;}
 :where(.wc) .rows--2 {grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px;}
@@ -98,10 +73,7 @@
 .blocks.is-editing .blk:hover .wc {box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-blue) 55%, transparent), var(--block-shadow);}
 .blk.is-lifted .wc {box-shadow: var(--block-lift), 0 0 0 2px var(--block-ring);}
 .blk.is-lifted .wc-body, .blk.is-lifted .wc-foot {opacity: 1;}
-
-/* ───────────── Phone (Home under 600px) ───────────── */
 @container blocks (max-width: 599px) {
-  .wc {padding: 14px;}
   :where(.wc) .stat-value, .wc .kpi-value {font-size: 1.5rem;}
   :where(.wc) .stat-split .stat-value {font-size: clamp(1.5rem, 30cqh, 2.25rem);}
   :where(.wc) .rows--2 {grid-template-columns: minmax(0, 1fr);}
@@ -122,19 +94,13 @@
   .blocks.is-editing .blk[data-size="1x1"] .wc-head {padding-right: 24px;}
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .wc, .wc-go {transition: none;}
-}
-
 /* Activity 4×2: two columns grouped by day. */
 .wc-cols {display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-content: start;}
 .wc-col {min-width: 0; display: flex; flex-direction: column; gap: 2px;}
 @container blocks (max-width: 599px) {.wc-cols {grid-template-columns: minmax(0, 1fr);} .wc-col + .wc-col {display: none;}}
-
 /* ───────────── Load motion (shell/entrance.ts: first Home visit per browser session) ─────────────
    ~0.85s with 12 tiles: tiles fade up 40ms apart, then charts draw, bars grow, the donut sweeps and
    CountUp counts. */
-.count-up {font-variant-numeric: tabular-nums;}
 @media (prefers-reduced-motion: no-preference) {
   .blocks.is-entering > li.blk {--enter: calc(min(var(--i, 0), 10) * var(--home-stagger)); animation: wc-in var(--dur-step) var(--ease-soft) backwards; animation-delay: var(--enter);}
   .is-entering .wc .sparkline-line {stroke-dasharray: 1; animation: wc-draw var(--dur-chart) var(--ease-out) backwards; animation-delay: calc(var(--enter, 0ms) + 40ms);}

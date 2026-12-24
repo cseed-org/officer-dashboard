@@ -20,7 +20,6 @@ img, svg {max-width: 100%;}
 .num {text-align: right;}
 kbd {font: 0.75rem var(--mono);border: 1px solid var(--line);border-radius: 4px;padding: 0 4px;color: var(--muted);}
 
-
 p {margin-top: 0;}
 h1 {font-weight: 600;letter-spacing: -.035em;}
 h2, h3 {font-weight: 600;letter-spacing: -.015em;}
@@ -31,3 +30,5 @@ button, a, input, select, textarea {-webkit-tap-highlight-color: transparent;}
 
 /* Ownership is confirmed by /api/me before owner navigation appears. */
 html:not([data-manage-connections="true"]) [data-manage-connections-only] { display: none; }
+/* Programmatic focus targets (headings, status regions): no decorative ring or accent. */
+[tabindex="-1"]:focus {outline:none;box-shadow:none;}

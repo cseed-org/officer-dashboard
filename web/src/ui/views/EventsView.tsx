@@ -30,6 +30,7 @@ import { focusAfterDialogs, useEventChanges } from './events/useEventChanges';
 import { useEventGroups } from './events/useEventGroups';
 import { useEveryEvent } from './events/useEveryEvent';
 import { useOpenGroups } from './events/useOpenGroups';
+import './events/events.css';
 
 type View = 'list' | 'month' | 'week';
 const VIEWS: { key: View; label: string }[] = [
@@ -453,7 +454,6 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         />
       </section>
 
-      {/* The description runs open to the bottom of the page, below the event's details. */}
       <section class="event-description" aria-labelledby={`description-${e.id}-h`} data-event-description>
         <h2 id={`description-${e.id}-h`}>Description</h2>
         <RichTextView

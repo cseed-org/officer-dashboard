@@ -1,4 +1,5 @@
 import type { ComponentChildren, Ref } from 'preact';
+import './setup-shell.css';
 
 /**
  * The ledger shell shared by organization setup and officer onboarding (web/design/spec.md,

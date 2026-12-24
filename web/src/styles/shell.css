@@ -1,0 +1,153 @@
+.app {display:grid;grid-template-columns:var(--sidebar) minmax(0, 1fr);min-height:100vh;}
+.topbar {display:none;}
+.sidebar {position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--sunken);border-right:1px solid var(--line);overflow-y:auto;}
+.wordmark {display:flex;align-items:center;gap:8px;padding:6px 8px;color:var(--text);text-decoration:none;font-weight:700;}
+.wordmark-mark {display:inline-grid;place-items:center;flex:none;width:28px;height:28px;}
+/* The sapling mark (src/ui/brand): crisp at any size, coloured by --sapling-leaf/--sapling-stem. */
+.wordmark-mark .sapling {display:block;width:100%;height:100%;}
+.wordmark-sub {font-weight:400;color:var(--muted);}
+.search-trigger {display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--muted);font:inherit;cursor:pointer;}
+.search-trigger-text {flex:1;text-align:left;}
+.nav-list {list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px;}
+.nav-link {display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:4px;color:var(--text);text-decoration:none;}
+.nav-link:hover {background:var(--hover);}
+.nav-link[aria-current='page'] {background:var(--surface);font-weight:600;box-shadow:inset 2px 0 0 var(--brand);}
+.sidebar-foot {margin-top:auto;display:flex;align-items:center;gap:2px;}
+.user-chip {position:relative;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;color:var(--text);text-decoration:none;min-height:40px;}
+.user-chip-text {display:grid;line-height:1.2;min-width:0;}
+.user-chip-name {font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.user-chip-role {font-size:12px;color:var(--muted);}
+.nav-scrim {display:none;}
+@media (max-width:1099px) and (min-width:768px) {
+  /* The tablet default is the 64px rail; --sidebar follows it so the handle sits on the edge. */
+  html:not([data-sidebar]) {--sidebar:64px;}
+  html:not([data-sidebar]) .app {grid-template-columns:64px minmax(0, 1fr);}
+  html:not([data-sidebar]) .sidebar {padding:12px 8px;align-items:center;}
+  html:not([data-sidebar]) :is(.wordmark-text, .search-trigger-text, .search-trigger-kbd, .nav-label) {display:none;}
+  /* Still the profile link's name. */
+  html:not([data-sidebar]) .user-chip-text {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  html:not([data-sidebar]) .search-trigger {justify-content:center;width:40px;height:40px;}
+  html:not([data-sidebar]) .nav-link {justify-content:center;width:40px;height:40px;padding:0;}
+}
+@media (max-width:767px) {
+  .app {display:block;}
+  .topbar {display:flex;position:sticky;top:0;z-index:30;align-items:center;justify-content:space-between;gap:8px;height:52px;padding:0 8px;background:var(--sunken);border-bottom:1px solid var(--line);}
+  .wordmark--top {font-weight:800;}
+  .sidebar {position:fixed;z-index:50;inset:0 auto 0 0;width:min(300px, 85vw);height:100%;transform:translateX(-105%);transition:transform 0.18s ease;visibility:hidden;}
+  .nav-open .sidebar {transform:none;visibility:visible;}
+  .nav-open .nav-scrim {display:block;position:fixed;inset:0;z-index:40;background:rgb(0 0 0 / 0.35);}
+}
+.nav-link {min-height:36px;font-size:13px;}
+.wordmark {min-height:48px;letter-spacing:-.03em;}
+.wordmark-sub {display:block;font-size:11px;letter-spacing:.02em;}
+.sidebar {padding-top:20px;}
+.sidebar-foot {border-top:1px solid var(--line);padding-top:12px;}
+.search-trigger {min-height:36px;font-size:13px;background:transparent;}
+.user-chip--loading {color:var(--muted);}
+@media (pointer:coarse) {.search-trigger-kbd {display:none;}}
+
+/* Sidebar rail spans the full page height: the sticky sidebar is one viewport tall, so the
+   grid column behind it carries the background and rule on long pages (tablet + desktop). */
+@media (min-width: 768px) {
+  .app::before {content:'';grid-column:1;grid-row:1;background:var(--sunken);border-right:1px solid var(--line);}
+  .app > .sidebar {grid-column:1;grid-row:1;align-self:start;}
+  .app > .main {grid-column:2;grid-row:1;}
+}
+/* Brand artwork: ink logo on light, white logo on dark; the rail shows the sapling mark instead. */
+.wordmark-logo {display:block;height:18px;width:auto;}
+.wordmark-logo--white {display:none;}
+:root[data-theme="dark"] .wordmark-logo--ink {display:none;}
+:root[data-theme="dark"] .wordmark-logo--white {display:block;}
+@media (min-width: 1100px), (max-width: 767px) { .sidebar .wordmark-mark {display:none;} }
+.wordmark--top .wordmark-logo {height:16px;}
+/* Close button inside the phone menu sheet (the top bar is inert while the sheet is open). */
+.sheet-close {display:none;}
+@media (max-width: 767px) { .sheet-close {display:inline-grid;align-self:flex-end;} }
+.search-trigger, .nav-link, .user-chip {border-radius:var(--radius-control);}
+
+/* Active nav: soft blue tint; yellow stays the brand edge. */
+.nav-link[aria-current='page'] {background:color-mix(in srgb, var(--c-blue) var(--tint), var(--surface));}
+.nav-link, .search-trigger, .user-chip {transition:background-color var(--dur-1) ease, border-color var(--dur-1) ease, transform var(--dur-1) var(--ease-out);}
+.search-trigger:hover, .user-chip:hover {background:var(--hover);}
+.nav-open .nav-scrim {animation:fade-in var(--dur-2) ease-out;}
+@media (max-width:767px) {.sidebar {transition:transform var(--dur-2) var(--ease-out), visibility var(--dur-2);}}
+
+/* Resizable sidebar (desktop + tablet). --sidebar is set inline on <html> by the PREPAINT
+   script / lib/sidebar.ts; data-sidebar="rail" is icons only, "wide" shows labels at that width. */
+.sidebar-resizer {display:none;}
+@media (min-width: 768px) {
+  .sidebar-resizer {display:block;position:fixed;z-index:20;top:0;bottom:0;left:calc(var(--sidebar) - 4px);width:8px;cursor:col-resize;touch-action:none;}
+  .sidebar-resizer::after {content:'';position:absolute;top:0;bottom:0;left:3px;width:2px;background:transparent;transition:background-color var(--dur-1) ease;}
+  .sidebar-resizer:hover::after, .sidebar-resizer:focus-visible::after, .is-resizing .sidebar-resizer::after {background:var(--brand);}
+  .sidebar-resizer:focus-visible {outline-offset:-2px;box-shadow:none;}
+  .is-resizing, .is-resizing * {cursor:col-resize !important;user-select:none;}
+  .is-resizing .app, .is-resizing .sidebar {transition:none;}
+  html[data-sidebar] .sidebar {overflow-x:hidden;}
+  html[data-sidebar='rail'] .sidebar {padding:12px 8px;align-items:center;}
+  html[data-sidebar='rail'] :is(.wordmark-text, .search-trigger-text, .search-trigger-kbd, .nav-label) {display:none;}
+  html[data-sidebar='rail'] .user-chip-text {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  html[data-sidebar='rail'] .search-trigger {justify-content:center;width:40px;height:40px;padding:0;}
+  html[data-sidebar='rail'] .nav-link {justify-content:center;width:40px;height:40px;padding:0;}
+  html[data-sidebar='rail'] .sidebar .wordmark-mark {display:inline-grid;}
+  html[data-sidebar='wide'] .sidebar .wordmark-mark {display:none;}
+}
+/* Hold the shell's first paint until the saved width is known (the inline script in AppLayout
+   clears this once /api/me/prefs answers, or after 1.5s), so it never jumps. */
+html[data-sidebar-wait] .app {visibility:hidden;}
+
+/* The sidebar's People folder. Height animates with the grid 1fr -> 0fr trick (no measuring);
+   base.css removes the transitions under prefers-reduced-motion. */
+.nav-folder {display:block;}
+.nav-folder-toggle {width:100%;border:0;background:transparent;font:inherit;font-size:13px;text-align:left;cursor:pointer;}
+.nav-folder-toggle .nav-label {flex:1;min-width:0;}
+.nav-chevron {display:inline-grid;color:var(--muted);transition:transform var(--dur-2) var(--ease-out);}
+.nav-folder-toggle[aria-expanded='false'] .nav-chevron {transform:rotate(-90deg);}
+.nav-folder-panel {display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--dur-2) var(--ease-out), visibility 0s;}
+.nav-sublist {list-style:none;margin:0;padding:2px 0 0;display:grid;gap:2px;overflow:hidden;min-height:0;}
+.nav-link--sub {padding-left:20px;}
+/* Collapsed: saved choice (set before paint on <html>), unless the folder holds the current page. */
+html[data-people='closed'] .nav-folder:not([data-current]):not([data-state]) .nav-folder-panel, .nav-folder[data-state='closed'] .nav-folder-panel {grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows var(--dur-2) var(--ease-out), visibility 0s var(--dur-2);}
+html[data-people='closed'] .nav-folder:not([data-current]):not([data-state]) .nav-chevron, .nav-folder[data-state='closed'] .nav-chevron {transform:rotate(-90deg);}
+.nav-folder[data-state='open'] .nav-folder-panel {grid-template-rows:1fr;visibility:visible;}
+.nav-folder[data-state='open'] .nav-chevron {transform:none;}
+/* The current page's folder shows it as current even when collapsed. */
+.nav-folder[data-current] > .nav-folder-toggle {font-weight:600;}
+
+/* Icons-only rail: the folder stays inline. People is one icon; its three pages stack under it as a
+   grouped, centred column of icons (labels hidden, tooltips from the title attribute). */
+@media (min-width:768px) {
+  html[data-sidebar='rail'] .nav-chevron {display:none;}
+  html[data-sidebar='rail'] .nav-folder-toggle {justify-content:center;}
+  html[data-sidebar='rail'] .nav-sublist {margin-top:2px;padding:2px;border-radius:12px;background:color-mix(in srgb, var(--line) 35%, transparent);justify-items:center;}
+  html[data-sidebar='rail'] .nav-link--sub {padding-left:0;width:36px;height:36px;}
+  html[data-sidebar='rail'] .nav-folder[data-current] > .nav-folder-toggle {box-shadow:inset 2px 0 0 var(--brand);}
+}
+@media (max-width:1099px) and (min-width:768px) {
+  html:not([data-sidebar]) .nav-chevron {display:none;}
+  html:not([data-sidebar]) .nav-folder-toggle {justify-content:center;}
+  html:not([data-sidebar]) .nav-sublist {margin-top:2px;padding:2px;border-radius:12px;background:color-mix(in srgb, var(--line) 35%, transparent);justify-items:center;}
+  html:not([data-sidebar]) .nav-link--sub {padding-left:0;width:36px;height:36px;}
+  html:not([data-sidebar]) .nav-folder[data-current] > .nav-folder-toggle {box-shadow:inset 2px 0 0 var(--brand);}
+}
+
+/* The gear beside the profile name opens Settings; a red dot when something there needs attention. */
+.sidebar-foot .user-chip {flex:1;min-width:0;}
+.nav-gear {position:relative;display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--radius-control);color:var(--muted);transition:background-color var(--dur-1) ease;}
+.nav-gear:hover, .nav-gear[aria-current] {background:var(--hover);color:var(--text);}
+.nav-attention {display:none;}
+.nav-attention[data-nav-attention] {display:block;position:absolute;top:6px;right:6px;width:8px;height:8px;border:2px solid var(--sunken);border-radius:50%;background:var(--negative);box-sizing:content-box;}
+@media (max-width:767px) {
+  .nav-gear {width:44px;height:44px;}
+  .nav-attention[data-nav-attention] {top:9px;right:9px;}
+}
+/* Icons only: the gear sits above the picture. */
+@media (max-width:1099px) and (min-width:768px) {
+  html:not([data-sidebar]) .sidebar-foot {flex-direction:column-reverse;gap:4px;}
+  html:not([data-sidebar]) .sidebar-foot .user-chip {flex:none;justify-content:center;width:40px;padding:6px;}
+  html:not([data-sidebar]) .nav-gear {width:40px;height:40px;}
+}
+@media (min-width:768px) {
+  html[data-sidebar="rail"] .sidebar-foot {flex-direction:column-reverse;gap:4px;}
+  html[data-sidebar="rail"] .sidebar-foot .user-chip {flex:none;justify-content:center;width:40px;padding:6px;}
+  html[data-sidebar="rail"] .nav-gear {width:40px;height:40px;}
+}

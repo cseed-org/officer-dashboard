@@ -93,9 +93,7 @@ export interface ProfileFormHandle {
   dirty: () => boolean;
 }
 
-/**
- * Required: phone and birthday (month and day only). Errors are inline under each field.
- */
+/** Required: phone and birthday (month and day only). Errors are inline under each field. */
 export function ProfileForm({
   data,
   onSaved,

@@ -1,0 +1,29 @@
+/* Motion: content enters (page load, tab change, drawer content) */
+@keyframes enter {from {opacity:.65;transform:translateY(var(--motion-distance));} to {opacity:1;transform:none;}}
+
+/* Motion: drawers slide in from the right, palette and dialogs scale in, backdrops fade. */
+@keyframes drawer-in {from {transform:translateX(var(--motion-drawer-distance));opacity:.7;} to {transform:none;opacity:1;}}
+@keyframes pop-in {from {transform:scale(.98);opacity:0;} to {transform:none;opacity:1;}}
+@keyframes fade-in {from {opacity:0;} to {opacity:1;}}
+
+/* Motion: feedback slides up */
+@keyframes rise {from {opacity:.65;transform:translateY(6px);} to {opacity:1;transform:none;}}
+
+/* Motion: bars grow from zero on first view */
+@keyframes grow {from {transform:scaleX(0);} to {transform:scaleX(1);}}
+@keyframes shimmer {to {transform:translateX(320%);}}
+
+/* Only the first eight items animate; no hidden LCP candidate or delayed paint. */
+@keyframes item-enter {from {opacity:.7;transform:translateY(6px);} to {opacity:1;transform:none;}}
+:where(.dt tbody, .list, .feed, .kanban-list, .motion-list) > :nth-child(-n+8) {
+ animation:item-enter var(--dur-1) var(--ease-out) backwards;
+ animation-delay:calc(var(--enter-index, 0) * var(--motion-stagger));
+}
+:where(.dt tbody, .list, .feed, .kanban-list, .motion-list) > :nth-child(2) {--enter-index:1;}
+:where(.dt tbody, .list, .feed, .kanban-list, .motion-list) > :nth-child(3) {--enter-index:2;}
+:where(.dt tbody, .list, .feed, .kanban-list, .motion-list) > :nth-child(4) {--enter-index:3;}
+:where(.dt tbody, .list, .feed, .kanban-list, .motion-list) > :nth-child(5) {--enter-index:4;}
+:where(.dt tbody, .list, .feed, .kanban-list, .motion-list) > :nth-child(6) {--enter-index:5;}
+:where(.dt tbody, .list, .feed, .kanban-list, .motion-list) > :nth-child(7) {--enter-index:6;}
+:where(.dt tbody, .list, .feed, .kanban-list, .motion-list) > :nth-child(8) {--enter-index:7;}
+@keyframes skeleton-out {from {opacity:.5;} to {opacity:0;}}

@@ -4,6 +4,7 @@ import type { ResponseOf } from "../../../lib/api/client";
 import { widgetDef, type BlockSize, type WidgetProps } from "../catalog";
 import { CountUp } from "../../components/kit";
 import WidgetCard, { WidgetEmpty, WidgetState } from "../shell/WidgetCard";
+import './cloudflare.css';
 
 /** Detail level by footprint: 1×1 summary, 2×2 principal metrics, 4×2 adds breakdowns. */
 const detailLevel = (size: BlockSize): "S" | "M" | "L" =>

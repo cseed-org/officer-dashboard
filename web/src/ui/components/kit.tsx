@@ -135,7 +135,7 @@ const COL_REF = 1112;
  * rest share what is left by weight, each up to COL_MAX, and what one can't take goes to the others.
  * `--room` is the width per unit of weight: the largest of "the k heaviest are full, the others share the
  * rest". Once those are all full the columns in px grow too, also up to COL_MAX: `--grow` is how many
- * times. There is one of each for every set of columns `hideUnder` leaves (tidy.css picks it). Room that
+ * times. There is one of each for every set of columns `hideUnder` leaves (compact-table.css picks it). Room that
  * no column can take stays empty after the last one, so the rows still end at the edge of the page.
  */
 export function columnWidths(columns: Pick<Column<unknown>, 'width' | 'hideUnder'>[]) {

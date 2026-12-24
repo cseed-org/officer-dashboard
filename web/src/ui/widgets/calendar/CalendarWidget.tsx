@@ -10,6 +10,7 @@ import { countItems, homeItems, meetingSources, type HomeItem } from './items';
 import { isDraft, shortTime } from './CalendarChip';
 import { MonthView } from './MonthView';
 import { WeekView } from './WeekView';
+import './calendar.css';
 
 type Feed = { items: HomeItem[]; error: boolean; sources: CalendarFeedSource[] };
 const cache = new Map<string, { at: number; data: Feed }>();

@@ -40,7 +40,6 @@ function Panel({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <PersonDrawer
       open
-      compact
       onClose={onClose}
       id="analytics-person"
       personKey={id}

@@ -1,0 +1,14 @@
+/* The dashboard's shared sheets: core.css, then the parts that the portal does not draw. */
+@import './core.css';
+@import './links.css';
+@import './charts.css';
+@import './cards.css';
+@import './profile-form.css';
+@import './fields.css';
+@import './toolbar.css';
+@import './page-card.css';
+@import './compact-table.css';
+@import './record-popup.css';
+@import './folds.css';
+@import './setup-tables.css';
+@import './people-list.css';

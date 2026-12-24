@@ -13,6 +13,7 @@ import { useHeldOpen } from './Drawer';
 import { Icon } from './Icon';
 import { reducedMotion } from './motion';
 import { errorMessage, Notice } from './states';
+import './ask.css';
 
 export interface Question {
   title: string;

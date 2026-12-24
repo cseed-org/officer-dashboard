@@ -12,6 +12,9 @@ Routes, styles and the dev proxy are in [docs/frontend.md](../docs/frontend.md),
   `web/eslint-suppressions.json` may only go down.
 - A file in `web/src/ui/pages/` wraps its view in `Gate` (`web/src/ui/shell/Gate.tsx`), which loads the
   signed-in officer first. `OnboardingFlow` and `OrgSetupView` load it themselves.
+- A style sheet sits beside the component that draws what it styles, and only that component imports it.
+  Rules that two features need are in `web/src/styles/`, which only the layouts import
+  (`scripts/style-sheets.test.mjs`).
 - There is no router: an open tab, filter or drawer lives in the query string (`useSearch`, `setParams`
   in `web/src/lib/nav.ts`).
 - Preact 11 runs `useEffect` cleanups after the paint that follows an unmount. A "still mounted" guard

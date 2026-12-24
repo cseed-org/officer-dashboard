@@ -1,0 +1,9 @@
+/* Drawer forms: one column, standard input height, hints under fields. */
+.form--stack {display:grid;gap:18px;max-width:440px;}
+.form--stack .input, .form--stack .select {min-height:36px;height:36px;}
+
+/* One-time secret */
+.secret-panel {display:grid;gap:12px;padding:var(--pad);border:1px solid var(--c-amber);border-radius:var(--radius-card);background:color-mix(in srgb, var(--c-amber) 7%, var(--surface));}
+.secret-panel-head {display:grid;gap:4px;}
+.st .secret-panel { margin: 0 0 14px; padding: 14px; }
+.st .secret-panel h3 { margin: 0; font-size: var(--fs-14); }

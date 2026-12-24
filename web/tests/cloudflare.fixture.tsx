@@ -1,13 +1,6 @@
+import '../src/styles/app.css';
 import { render } from 'preact';
 import CloudflareWidget from '../src/ui/widgets/cloudflare/CloudflareWidget';
-import '../src/styles/tokens.css';
-import '../src/styles/base.css';
-import '../src/styles/components.css';
-import '../src/styles/v03.css';
-import '../src/styles/ledger.css';
-import '../src/styles/home-grid.css';
-import '../src/ui/widgets/shell/widget.css';
-import '../src/ui/widgets/cloudflare/cloudflare.css';
 
 export function mount(size = '2x2', securityEvents = 'unavailable', error = '', empty = false, id = 'traffic-security') {
   document.getElementById('fixture')!.style.cssText = size === '1x1'

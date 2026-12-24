@@ -1,0 +1,22 @@
+.swp-file.is-disabled { opacity: .5; cursor: default; }
+
+/* ---------- Welcome pictures (settings/panels/WelcomePicturesPanel.tsx) ---------- */
+.swp { display: grid; margin: 0; padding: 0; list-style: none; }
+.swp > li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.swp > li:first-child { padding-top: 0; }
+.swp-img { flex: none; width: 112px; height: 70px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--sunken); object-fit: cover; }
+.swp .field { flex: 1; align-self: end; min-width: 0; }
+.swp-tools { display: flex; flex: none; align-self: end; height: 36px; align-items: center; }
+.st .swp-tools .icon-btn { width: 32px; height: 32px; min-height: 0; border-radius: var(--radius-control); color: var(--muted); }
+.st .swp-tools .icon-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.st .swp-tools .icon-btn:disabled { opacity: .35; cursor: default; }
+.swp-add { display: flex; align-items: center; gap: 12px; }
+.swp-add .btn { flex: none; }
+.swp-add .field-hint { margin: 0; }
+@media (max-width: 767px) {
+  .swp > li { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px 12px; }
+  .swp-img { width: 88px; height: 64px; }
+  .swp-tools { grid-column: 1 / -1; justify-self: end; height: auto; }
+  .st .swp-tools .icon-btn { width: 44px; height: 44px; }
+  .swp-add { display: grid; gap: 6px; }
+}

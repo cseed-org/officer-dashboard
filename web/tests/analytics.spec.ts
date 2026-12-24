@@ -147,6 +147,10 @@ test('a name opens the quick panel first, over its list; the profile is one step
   await expect(page).toHaveURL(/\/analytics\?list=active&person=a-lena$/);
   await expect(panel.getByRole('heading', { name: 'Lena Torres' })).toBeVisible();
   await expect(panel.locator('.person-hero')).toContainText('Attendee');
+  // Analytics shows the full header: the band, the role and the large picture.
+  await expect(panel.locator('.person-band')).toBeVisible();
+  await expect(panel.locator('.person-hero .eyebrow')).toBeVisible();
+  await expect(panel.locator('.person-hero .avatar')).toHaveCSS('width', '80px');
   await expect(panel).toContainText('lena@mail.example');
   await expect(panel).toContainText('Hack Night, Nov 13, 2026');
   // Escape closes the panel alone, and the list is as it was.

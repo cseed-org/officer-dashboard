@@ -8,6 +8,7 @@ import { fmtDate, fmtDateTime, plural } from '../../lib/format';
 import { type Question, useAsk } from './ask';
 import { nowhere } from './panel';
 import { errorMessage, ErrorState, Notice } from './states';
+import './people-reviews.css';
 
 /** Tells the form around a question that its answer is being written. */
 type Saving = (on: boolean) => void;

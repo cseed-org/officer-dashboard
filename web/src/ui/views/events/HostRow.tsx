@@ -1,6 +1,7 @@
 import { useId, useState } from 'preact/hooks';
 import type { HostProfile } from '../../../lib/contracts';
 import { Avatar } from '../../components/people';
+import './hosts.css';
 
 /** Faces shown before "+N": the lead and up to two more hosts. */
 const SHOWN = 3;

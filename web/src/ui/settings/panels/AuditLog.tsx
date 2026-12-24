@@ -9,6 +9,7 @@ import { Toolbar, ToolbarSelect } from '../../components/Toolbar';
 import { PanelHeading } from '../parts';
 import { auditHref } from '../../widgets/activity/audit';
 import { auditChange, auditKind, auditSentence, foldRepeats } from './auditSentence';
+import './audit-log.css';
 
 const ENTITY_TYPES: [string, string][] = [
   ['', 'Everything'],

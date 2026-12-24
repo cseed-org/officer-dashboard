@@ -37,7 +37,8 @@
   border-radius: var(--block-radius);
 }
 .blk-body {flex: 1; display: flex; min-width: 0;}
-.blk[data-w="2"] {--w: 2;} .blk[data-w="4"] {--w: 4;}
+.blk[data-w="2"] {--w: 2;}
+.blk[data-w="4"] {--w: 4;}
 .blk[data-h="2"] {--h: 2;}
 /* Middle width (tablets, narrow windows): stat tiles stay four across, but tables and feeds need
    room, so 2×2 takes the full row and 1×2 becomes 2×1 to pair with two stat tiles. */
@@ -52,7 +53,7 @@
   .blk[data-w="4"], .blk[data-h="2"] {--w: 2;}
 }
 
-/* The place of a saved widget this build doesn't know. Every other widget is a card (.wc, widget.css). */
+/* The place of a saved widget this build doesn't know. Every other widget is a card (.wc, styles/cards.css). */
 .tile {
   flex: 1;
   display: flex;
@@ -100,7 +101,7 @@
 .blk-handle, .blk-remove {flex: none; display: inline-grid; place-items: center; border: 0; font: inherit; cursor: pointer;}
 .blk-handle {position: absolute; left: 8px; top: 8px; width: 32px; height: 32px; opacity: 0; border-radius: 9px; background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line), var(--block-shadow); cursor: grab; touch-action: none;}
 .blk-handle:hover {background: var(--hover);}
-.blk-handle:focus-visible {opacity: 1; z-index: 3;}
+.blk-handle:focus-visible {opacity: 1; z-index: 3; box-shadow: 0 0 0 2px var(--brand);}
 .blk-remove {width: 24px; height: 24px; margin: 4px; border-radius: 50%; background: var(--text); color: var(--bg);}
 @media (max-width: 767px) {
   .blk-handle {width: 40px; height: 40px;}
@@ -180,7 +181,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .blk-resize--both {transition: opacity 140ms ease, color 140ms ease, background-color 140ms ease;}
 }
-
 
 /* Whole-tile editing uses native cursors; keyboard controls remain focusable. */
 .blocks.is-editing .blk[data-widget] {cursor: grab; touch-action: none; user-select: none;}

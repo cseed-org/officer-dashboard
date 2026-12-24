@@ -50,7 +50,7 @@ export function CopyLine({ text, what, ...rest }: { text: string; what: string; 
 
 /**
  * A closed section of a panel, its state at the right of its name ("5 of 6 on", a badge). The
- * look is Fold's (tidy.css); this one also takes a line under the name, the row's data and an
+ * look is Fold's (folds.css); this one also takes a line under the name, the row's data and an
  * old address's id, and can start open. Closed, its contents keep what was typed.
  */
 export function SettingFold({ id, title, sub, aside, level = 4, start = false, openOn, children, ...rest }: {

@@ -15,6 +15,7 @@ import { DotLabel } from '../../components/people';
 import { Async, Empty, errorMessage, Loading, Notice } from '../../components/states';
 import { useSettingsStep } from '../form';
 import { usePlace } from '../place';
+import './admin-tokens.css';
 
 const SCOPE_INFO: Record<ServiceTokenScope, string> = {
   'ingest:buildspace': 'post builder weekly check-ins (Discord bot)',

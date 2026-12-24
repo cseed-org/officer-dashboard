@@ -18,6 +18,7 @@ import { blank, type Draft, draftOf, same, readDraft, writeDraft } from "./draft
 import { label } from "./labels";
 import { ContactOverview, OutreachLog } from "./ContactDetails";
 import { type OutreachDraft, blankOutreach, OutreachForm, useEditBehindOutreach } from "./OutreachForm";
+import "./contacts.css";
 
 const formError = (error: unknown) => {
   const fields = Object.entries(fieldErrors(error));

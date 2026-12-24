@@ -1,0 +1,36 @@
+.tidy-card-tools {padding:10px 12px;border-bottom:1px solid var(--line);}
+.tidy-card-tools .tools-select {max-width:200px;}
+.tidy-card-tools .tools-select > .select {max-width:100%;text-overflow:ellipsis;}
+
+/* ---------- Toolbar ---------- */
+.tools {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.tools :is(.input,.select) {height:var(--ctl-tool);min-height:var(--ctl-tool);padding-block:0;font-size:var(--fs-13);border-color:var(--line);}
+.tools :is(.input,.select):hover {border-color:var(--control);}
+.tools-search {position:relative;display:flex;flex:0 1 240px;min-width:0;}
+.tools-search .input {width:100%;padding-left:30px;}
+.tools-search > .icon {position:absolute;z-index:1;left:10px;top:calc(50% - 7px);color:var(--muted);pointer-events:none;}
+.tools-select {position:relative;min-width:0;max-width:100%;}
+.tools .segmented {height:var(--ctl-tool);}
+.tools .segment {min-height:0;padding:0 12px;font-size:var(--fs-13);white-space:nowrap;}
+.tools-note {margin-left:auto;font-size:var(--fs-12);color:var(--muted);white-space:nowrap;}
+.tools-filters {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.tools .tools-filter-toggle {display:none;}
+.tools-filter-n {min-width:18px;padding:0 5px;border-radius:9px;background:var(--text);color:var(--bg);font-size:var(--fs-12);line-height:18px;text-align:center;font-variant-numeric:tabular-nums;}
+.tools-clear {font-size:var(--fs-13);}
+.tools-check {display:inline-flex;align-items:center;gap:8px;min-height:var(--ctl-tool);font-size:var(--fs-13);white-space:nowrap;cursor:pointer;}
+.tools-check input {width:16px;height:16px;margin:0;accent-color:var(--accent);}
+.tools .select[data-filter-set] {font-weight:500;border-color:var(--text);}
+.tools-views {margin-left:auto;}
+@media (max-width:767px) {
+  .tools-search {flex:1 1 120px;}
+  .tools :is(.input,.select) {font-size:var(--fs-16);}
+  .tools .segment {padding:0 10px;}
+  .tools-note {display:none;}
+  .tools .tools-filter-toggle {display:inline-flex;min-height:var(--ctl-tool);}
+  .tools-filters {display:none;flex:0 0 100%;}
+  .tools-filters[data-expanded="true"] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+  .tools-filters .select {width:100%;min-width:0;}
+  .tools-filters .tools-select--wide {grid-column:1 / -1;}
+  .tools-filters .linkish {justify-self:start;min-height:var(--ctl-tool);}
+  .tidy-card-tools .tools-select {max-width:none;}
+}

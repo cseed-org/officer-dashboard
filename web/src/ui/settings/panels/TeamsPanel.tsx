@@ -7,14 +7,14 @@ import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '..
 import { Switch } from '../../components/SetupShell';
 import { ErrorState, Loading } from '../../components/states';
 import { SettingFold } from '../parts';
+import './teams-panel.css';
 
 const NAME_MAX = 60;
 
 /** What a team in use still holds, in words: "2 people, 1 invite and 3 events". */
 function usageText(u: TeamUsage): string {
   const parts = [
-    u.profiles && plural(u.profiles, 'person', 'people'),
-    u.invites && plural(u.invites, 'invite'),
+    u.profiles && plural(u.profiles, 'person', 'people'), u.invites && plural(u.invites, 'invite'),
     u.events && plural(u.events, 'event'),
     u.calendarInvitees && plural(u.calendarInvitees, 'calendar invitation'),
   ].filter(Boolean) as string[];

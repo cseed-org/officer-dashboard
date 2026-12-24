@@ -7,6 +7,7 @@ import WidgetCard, { WidgetEmpty, WidgetState } from '../shell/WidgetCard';
 import { fitRows, useBox } from '../shell/fit';
 import type { BlockSize, WidgetProps } from '../registry';
 import { Donut } from './Donut';
+import './budget.css';
 
 type Category = FinanceSummaryResponse['byCategory'][number];
 const used = (c: { spentCents: number; committedCents: number }) => c.spentCents + c.committedCents;

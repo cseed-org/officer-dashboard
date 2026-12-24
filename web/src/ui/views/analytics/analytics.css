@@ -1,7 +1,7 @@
 /* Analytics, in the Tidy design (web/design/spec.md § Tidy). The figures, tabs, toolbar,
    tables and pop-up are the shared ones; here are the cards and the charts. Blue is members and
    amber attendees everywhere on the page: the pair was checked for colour-blind readers on both
-   surfaces (spec.md § Analytics). Imported by that page alone. */
+   surfaces (spec.md § Analytics). */
 
 .ana .tab {min-height:36px;font-size:var(--fs-13);}
 .ana .tab-panel {gap:16px;}
@@ -105,7 +105,6 @@ a.ana-col:hover {background:var(--sunken);}
 .ana-list {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;}
 .ana-list .tt td:has(> .row-menu) {overflow:visible;padding-inline:8px;text-align:right;}
 .ana-list .list-foot {padding:0;}
-.ana-switches .segment {padding:0 10px;}
 
 .ana-notes {display:grid;gap:10px;}
 .ana-notes .notice {margin:0;font-size:var(--fs-13);}
@@ -139,7 +138,6 @@ a.ana-col:hover {background:var(--sunken);}
   .ana-people li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;min-height:60px;padding:8px 0;}
   .ana-people .row-menu {grid-column:2;grid-row:1 / 3;align-self:center;}
   .ana-people li .ana-seen {grid-row:2;margin-inline:32px 0;}
-  .ana-switches .segment {padding:0 7px;}
   .ana-switches .segmented {max-width:100%;overflow-x:auto;scrollbar-width:none;}
   .ana-list .row-menu-btn, .ana-people .row-menu-btn {width:40px;height:40px;}
 }

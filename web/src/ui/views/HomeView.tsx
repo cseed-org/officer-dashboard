@@ -1,10 +1,3 @@
-// Widget stylesheets load only with Home; metadata consumers use the component-free catalog.
-import '../widgets/shell/widget.css';
-import '../widgets/calendar/calendar.css';
-import '../widgets/links/links.css';
-import '../widgets/budget/budget.css';
-import '../widgets/cloudflare/cloudflare.css';
-import './home/greeting.css';
 import { localDay, pickGreeting, readState, writeState } from './home/greeting';
 import { useEffect, useRef } from 'preact/hooks';
 import type { CurrentUser } from '../../lib/contracts';
@@ -13,6 +6,7 @@ import { Loading } from '../components/states';
 import WidgetGrid from '../widgets/grid/WidgetGrid';
 import { widgetDef } from '../widgets/registry';
 import { useEntrance } from '../widgets/shell/entrance';
+import './home/greeting.css';
 
 export default function HomeView({ me }: { me: CurrentUser }) {
   useEffect(() => {

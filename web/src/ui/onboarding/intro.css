@@ -1,4 +1,4 @@
-/* Onboarding hello screen (V0.12). A liquid-glass "Hello, welcome to cseed" over a looping video (or
+/* Onboarding hello screen. A liquid-glass "Hello, welcome to cseed" over a looping video (or
    its stand-in), in 15 languages. A press anywhere fades the sentence away onto the page's own paper
    and the glass word cseed glides into the logo's corner, where it becomes the real wordmark
    (revision 2, D-27/D-28). Everything that moves per frame moves by transform or opacity only. */

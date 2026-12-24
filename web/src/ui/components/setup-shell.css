@@ -1,9 +1,14 @@
 /*
- * Ledger: the layout of organization setup, officer onboarding, the invite form and the
- * Setup page (web/design/spec.md, "Setup ledger"). White work register throughout: one
- * centred column, a numbered stepper with step names, sections separated by hairline
- * rules, and tables for every list. No paper ground and no brand faces.
+ * The layout of organization setup and officer onboarding (web/design/spec.md § Setup ledger): one
+ * centred column, a numbered stepper with step names, and sections separated by hairline rules.
  */
+
+/* The intro hands over to the intake without a cut. The page's own chrome fades in once the intro's logo is home. */
+.onb-top .onb-user, .onb-col {animation:onb-chrome-in 420ms var(--ease-soft, ease) both;}
+@keyframes onb-chrome-in {from {opacity:0;transform:translateY(6px);}}
+@media (prefers-reduced-motion: reduce) {
+  .onb-top .onb-user, .onb-col {animation:none;}
+}
 
 /* ───────────── Shell: a top bar, then one scrolling column ───────────── */
 .onb {position:fixed;inset:0;z-index:90;display:grid;grid-template-rows:auto minmax(0, 1fr);background:var(--bg);color:var(--text);font-family:var(--font);overflow:hidden;}
@@ -25,7 +30,8 @@
 .onb-form {display:grid;gap:16px;min-width:0;}
 .onb-form .grid-fields {gap:16px 20px;}
 .onb-form fieldset.field > legend {margin-bottom:4px;padding:0;}
-.onb .input, .onb .select {height:40px;}
+/* A pop-up drawn inside the setup page keeps its own field height. */
+.onb :is(.input, .select):where(:not(.fields *)) {height:40px;}
 .onb-sec {display:grid;gap:12px;min-width:0;padding-top:20px;border-top:1px solid var(--line);}
 .onb-sec > h2, .onb-sec .section-head h2 {font-size:1rem;}
 .onb-sec-head {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;}
@@ -77,65 +83,11 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
 .switch:has(input:disabled) {cursor:not-allowed;}
 .switch-word {min-width:1.8em;font-weight:500;}
 
-/* ───────────── Ledger tables ───────────── */
-.dt--ledger {table-layout:auto;}
-.dt--ledger td, .dt--ledger tbody th {padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left;}
-.dt--ledger tbody th {font-size:inherit;font-weight:400;color:var(--text);white-space:normal;}
-.dt--ledger tbody tr:hover {background:transparent;}
-.dt--ledger .cell-sub {margin-top:2px;}
-.dt--ledger tr.is-open > td, .dt--ledger tr.is-open > th {border-bottom-color:transparent;}
-.dt--ledger td.dt-panel {padding:0 10px 16px;}
-.dt--ledger .nowrap {white-space:nowrap;}
-.dt--ledger .badge {white-space:nowrap;}
-.row-actions {display:flex;flex-wrap:nowrap;align-items:center;gap:6px 14px;white-space:nowrap;}
-.linkish:disabled {color:var(--muted);text-decoration:none;cursor:not-allowed;}
-.linkish {text-underline-offset:2px;}
-.cmd {display:inline-block;max-width:100%;padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:var(--sunken);font-family:var(--mono);font-size:12px;overflow-wrap:anywhere;}
-.cmd-list {display:grid;gap:6px;margin:0;padding:0;list-style:none;}
-.ledger-panel {display:grid;gap:14px;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--sunken);}
-.ledger-panel h3 {font-size:.875rem;}
-.ledger-panel p {margin:0;}
-.ledger-sec {display:grid;gap:12px;min-width:0;}
-.ledger-sec-head {display:grid;gap:4px;}
-.ledger-sec-head p {margin:0;max-width:68ch;color:var(--muted);}
-.badge--off::before {background:transparent;box-shadow:inset 0 0 0 1.5px var(--control);}
-
-/* Teams (organization setup and Settings) */
-.teams {display:grid;gap:20px;min-width:0;}
-.team-permissions summary {cursor:pointer;font-weight:600;}
-.team-permission-list {list-style:none;margin:var(--space-2) 0;padding:0;}
-.team-permission {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;padding:8px 0;border-top:1px solid var(--line);}
-.team-permission-state {display:grid;justify-items:start;gap:4px;min-width:65px;}
-.team-permission-state .switch-word {display:none;}
-.teams-table td:first-child, .teams-table tbody th {width:30%;}
-.teams-edit {display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
-.teams-edit .input {flex:1 1 180px;min-width:0;}
-.teams-edit .field-error {flex-basis:100%;margin:0;}
-.teams-remove p {margin:0;}
-.teams-add {display:grid;gap:12px;}
-.teams-add-row {display:grid;grid-template-columns:minmax(0, 1fr) auto;gap:8px;}
-.teams-empty {margin:0;padding:12px 10px;border-bottom:1px solid var(--line);color:var(--muted);}
-.teams [data-teams-note]:empty {display:none;}
-.team-picker .check-sub {margin-left:0;}
-
-/* Connections */
-.conn-table tbody th {width:32%;}
-.conn-table td[data-label="Source"] {white-space:nowrap;}
-.conn-fields {display:grid;gap:2px;margin:6px 0 0;font-size:12px;color:var(--muted);}
-.conn-fields div {display:flex;flex-wrap:wrap;gap:0 6px;}
-.conn-fields dt::after {content:":";}
-.conn-fields dd {margin:0;overflow-wrap:anywhere;color:var(--text);}
-.conn-test {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;}
-.conn-commands {display:grid;gap:6px;margin:0;padding-left:20px;}
-.conn-commands code {overflow-wrap:anywhere;}
-
 /* Review summaries */
 .review-list {display:grid;grid-template-columns:minmax(120px, 200px) minmax(0, 1fr);gap:8px 16px;margin:0;}
 .review-list dt {font-size:13px;color:var(--muted);}
 .review-list dd {margin:0;overflow-wrap:anywhere;}
 .review-empty {color:var(--muted);}
-
-/* Invite form (the dialog on Officers and in organization setup) */
 
 @media (max-width:767px) {
   .onb-top {min-height:52px;padding:10px 16px;}
@@ -154,33 +106,9 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
   .onb-foot .btn--primary {order:-1;flex:1 1 100%;}
   .onb-foot-spacer {display:none;}
   .onb-foot {padding-bottom:env(safe-area-inset-bottom);}
-  .teams-add-row {grid-template-columns:minmax(0, 1fr);}
   .review-list {grid-template-columns:minmax(0, 1fr);gap:0;}
   .review-list dd {margin-bottom:10px;}
 }
-/* Below 640px a ledger table becomes labelled records, the row's name first. */
-@media (max-width:639px) {
-  .dt.dt--ledger tr {padding:12px 0;}
-  .dt.dt--ledger tbody th {display:block;width:100%;padding:0 0 6px;border:0;}
-  /* The label sits in its own 104px column, absolutely placed, so a two-line label never opens a gap in the value. */
-  .dt.dt--ledger td {position:relative;display:block;min-height:24px;padding:4px 0 4px 112px;border:0;text-align:left;}
-  .dt.dt--ledger td::before {position:absolute;left:0;top:5px;width:104px;}
-  .dt.dt--ledger td > * {min-width:0;}
-  .dt.dt--ledger td > .cell-sub {margin-top:4px;}
-  .dt.dt--ledger td.dt-primary, .dt.dt--ledger td.dt-panel {display:block;padding:0 0 6px;}
-  .dt.dt--ledger td.dt-panel::before, .dt.dt--ledger td.dt-primary::before {content:none;}
-  .dt.dt--ledger td.dt-panel {padding-top:8px;}
-  .dt.dt--ledger td.dt-panel::before {content:none;}
-  .dt.dt--ledger tr.is-open {border-bottom:0;padding-bottom:0;}
-  .dt.dt--ledger .nowrap {white-space:normal;}
-  .teams-table td:first-child, .teams-table tbody th, .conn-table tbody th {width:100%;}
-  .dt.dt--ledger.teams-table td[data-label="Permissions"] {padding-left:0;}
-  .teams-table td[data-label="Permissions"]::before {content:none;}
-  .row-actions {flex-wrap:wrap;white-space:normal;}
-  .row-actions .linkish {min-height:32px;}
-  .conn-table td[data-label="Source"] {white-space:normal;}
-}
-
 
 /* A read-only field (a sign-in email that only an admin changes) looks different from one you can type in. */
 .onb .input[readonly] {background:var(--sunken);color:var(--muted);cursor:default;}

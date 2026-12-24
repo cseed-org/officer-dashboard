@@ -12,7 +12,6 @@ import type { LineTarget, RichEditor, SlashState } from './editor';
 import { LineMenu } from './LineMenu';
 import { PeerBar } from './Presence';
 import { Rendered } from './RichTextView';
-import './richtext.css';
 
 let loading: Promise<typeof import('./editor')> | null = null;
 // A failed chunk load is forgotten, so the next field to mount tries again.

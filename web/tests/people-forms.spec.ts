@@ -721,7 +721,7 @@ test('an email someone else has is a warning with a link, not a refusal', async 
   }
 });
 
-test('inviting with an officer’s personal email says whose it is', async ({ page }) => {
+test('inviting with an officer’s personal email says whose it is', async ({ page }, info) => {
   await devLogin(page, 'coordinator');
   const { officers } = await (await page.request.get('/api/officers')).json();
   const taken = (officers as { name: string; personalEmail: string | null }[]).find((o) => o.personalEmail)!;
@@ -729,7 +729,12 @@ test('inviting with an officer’s personal email says whose it is', async ({ pa
   const form = page.locator('#invite');
   await form.locator('[data-invite-school-email]').fill(taken.personalEmail!);
   await expect(form.locator('.email-in-use')).toContainText(`${taken.name} already has this as their personal email.`);
+  await expect(form.locator('.email-in-use')).toHaveCSS('border-left-width', '2px');
   await expect(form.locator('[data-send-invite]')).toBeEnabled();
+  // A phone has one field to a row.
+  const [first, second] = [await form.locator('#inv-name').boundingBox(), await form.locator('#inv-discord').boundingBox()];
+  if (info.project.name === 'phone') expect(second!.y).toBeGreaterThan(first!.y + first!.height);
+  else expect(second!.x).toBeGreaterThan(first!.x + first!.width);
 });
 
 test('a contact is deleted from the More menu, which asks first and says when it can’t', async ({ page }) => {

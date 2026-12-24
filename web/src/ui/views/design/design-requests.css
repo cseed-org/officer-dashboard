@@ -1,15 +1,19 @@
-/* The Design page: its board, cards and request panel. Imported by that page alone. The brand empty
-   state it opens with is in v03.css. */
+/* The Design page: its board, cards and request panel. The brand empty
+   state it opens with is in styles/buttons.css. */
 
-/* ───────────── The Tidy Design page (web/design/spec.md § Design board) ─────────────
-   The page, figures, toolbar, tables and pop-up come from tidy.css; here is what only Design has:
+/* ───────────── The page (web/design/spec.md § Design board) ─────────────
+   The page, figures, toolbar, tables and pop-up are shared; here is what only Design has:
    the week's row, the board and its cards, and the request panel. */
 [data-lane="todo"] {--lane:var(--control);}
 [data-lane="doing"] {--lane:var(--c-amber);}
 [data-lane="review"] {--lane:var(--c-violet);}
 [data-lane="done"] {--lane:var(--c-green);}
-.design-page [data-hue="blue"] {--hue:var(--c-blue);} .design-page [data-hue="violet"] {--hue:var(--c-violet);} .design-page [data-hue="amber"] {--hue:var(--c-amber);}
-.design-page [data-hue="teal"] {--hue:var(--c-teal);} .design-page [data-hue="coral"] {--hue:var(--c-coral);} .design-page [data-hue="green"] {--hue:var(--c-green);}
+.design-page [data-hue="blue"] {--hue:var(--c-blue);}
+.design-page [data-hue="violet"] {--hue:var(--c-violet);}
+.design-page [data-hue="amber"] {--hue:var(--c-amber);}
+.design-page [data-hue="teal"] {--hue:var(--c-teal);}
+.design-page [data-hue="coral"] {--hue:var(--c-coral);}
+.design-page [data-hue="green"] {--hue:var(--c-green);}
 
 /* Pieces a request shows everywhere */
 .type-chip {flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:var(--radius-control);color:var(--hue, var(--control));background:color-mix(in srgb, var(--hue, var(--control)) var(--tint), var(--surface));}
@@ -112,7 +116,7 @@
 .design-mine > .design-group:last-child :is(.design-group-empty, [aria-expanded="false"], tbody tr:last-child, tbody tr:last-child > td, tbody tr:last-child::after) {border-bottom:0;}
 
 /* Upcoming events */
-.design-up {gap:4px;margin-top:8px;}
+.design-up {margin-top:8px;}
 .design-up .tidy-h {padding:0 10px;}
 .design-up > .tidy-note {padding:0 10px;}
 .design-up-note {margin-left:8px;font-size:var(--fs-12);font-weight:400;color:var(--muted);}
@@ -190,7 +194,8 @@
   .design-page .tools-filters .segmented {display:flex;grid-column:1 / -1;}
   .design-page .tools-filters .segment {flex:1;padding:0 4px;}
   .tools .tools-pick {max-width:none;font-size:var(--fs-16);}
-  .design-views {display:flex;flex:1 0 100%;margin-left:0;}
+  .tools-filters .tools-pick {width:100%;}
+  .design-views {display:flex;flex:1 0 100%;}
   .design-views .segment {flex:1;}
 
   /* One lane at a time. Its switch stays under the top bar, so the next lane is in reach (and a

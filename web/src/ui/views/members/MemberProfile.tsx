@@ -23,7 +23,7 @@ import { StatRow } from '../../components/StatRow';
 import { ConfirmDialog, removalLine, useMemberAdmin } from './MemberAdmin';
 import { OfficerSummaryDrawer } from './OfficerSummary';
 import { PersonChips } from './PersonChips';
-import '../../../styles/profile.css';
+import './member-profile.css';
 
 export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string; onEdit: (id: string) => void }) {
   const state = useApi('personProfile', { params: { id } }, null);

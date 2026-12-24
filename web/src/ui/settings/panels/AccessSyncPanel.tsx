@@ -11,6 +11,7 @@ import { AccessTakeOverSection } from './AccessTakeOver';
 import { Hn } from '../../components/Hn';
 import { ErrorState, Loading } from '../../components/states';
 import { SettingFold, SettingRow } from '../parts';
+import './access-sync.css';
 
 /** The level of the panel's small sub-list headings (ItemList, EmailList), one below its own. */
 const SubLevel = createContext(4);
@@ -37,10 +38,7 @@ const PAUSED_REASON: Record<string, string> = {
   internal_error: 'It stopped on an internal error. Check the server log, then resume.',
 };
 
-/**
- * The Officers page's one line when the sync needs someone (D-9/D-11): what is wrong and a link
- * to the sync panel, Settings > Sign-in list.
- */
+/** The Officers page's one line when the sync needs someone: what is wrong and a link to Settings > Sign-in list. */
 export function AccessSyncAttentionLine({ s }: { s: AccessSyncStatus | null }) {
   const why = accessSyncAttention(s);
   if (!why.length) return null;

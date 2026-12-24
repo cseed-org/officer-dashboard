@@ -5,6 +5,7 @@ import { useMe } from '../../lib/session';
 import { OPEN_SETTINGS, openSettings, settingsRequest, takeSettingsRequest, type SettingsRequest } from '../../lib/settingsOpen';
 import { onSettingsPage, phone, useSettingsHistory, type BackHold } from '../settings/history';
 import type { HelloMedia } from '../onboarding/WelcomeIntro';
+import './settings-host.css';
 
 type Dialog = typeof import('../settings/SettingsDialog').SettingsDialog;
 type Replay = typeof import('../onboarding/ReplayIntro').ReplayIntro;

@@ -2,7 +2,7 @@
  * The Settings pop-up (ui/settings).
  *   .st           the dialog: .st-n the list at the left, .st-p one panel at the right
  *   .sr .sl .sadd rows, lists and the line above a list, inside a panel
- * Loaded with the pop-up, so no other page carries it. Closed sections are Fold's (tidy.css).
+ * Loaded with the pop-up, so no other page carries it. Closed sections are Fold's (folds.css).
  */
 .st {
   width: min(1000px, calc(100vw - 48px)); max-width: none; height: min(720px, calc(100dvh - 48px)); max-height: none;
@@ -12,7 +12,6 @@
 .st[open] { display: grid; grid-template: minmax(0, 1fr) / 236px minmax(0, 1fr); animation: popup-in var(--dur-2) var(--ease-out); }
 .st::backdrop { background: rgb(0 0 0 / .35); }
 .st[open]::backdrop { animation: fade-in var(--dur-2) ease-out; }
-.settings-failed { position: fixed; right: 24px; bottom: 24px; z-index: 80; max-width: min(400px, calc(100vw - 32px)); }
 
 /* ---------- The list ---------- */
 .st-n { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 0 8px; border-right: 1px solid var(--line); background: var(--sunken); }
@@ -100,6 +99,10 @@
 .st .stack { gap: 12px; }
 .st .stack--tight { gap: 8px; }
 .st .stack .scode + .scode { margin-top: 0; }
+/* On its own address, Settings has the profile form as wide apart as other pages do. */
+.app[data-page="settings"] ~ astro-island .st [data-profile-form]:not(.fields) { gap: 24px; }
+.app[data-page="settings"] ~ astro-island .st [data-profile-form] > .form-section { gap: 16px; }
+.app[data-page="settings"] ~ astro-island .st [data-profile-form] > .form-section > h3 { margin-bottom: -4px; }
 .st .snote:empty, .st .field-hint:empty { display: none; }
 .st .notice { border-radius: var(--radius-control); }
 .st-empty { margin: 8px 0 0; color: var(--muted); }
@@ -139,17 +142,6 @@
 .sl-x { flex: none; width: 32px; }
 .sl > li > :is(.btn, .badge) { flex: none; }
 .st .sl .linkish { flex: none; min-height: var(--btn-h-small); padding: 0 4px; font-size: var(--fs-12); }
-.sl .audit-entity { margin: 0; color: inherit; text-decoration: none; }
-.sl .audit-entity:hover { text-decoration: underline; }
-.audit-row .sl-t { font-variant-numeric: tabular-nums; }
-/* Part of the sentence: room to tap, and no taller line. */
-.st .sl > .audit-row .linkish { min-height: 0; margin: -9px 0; padding: 9px 0; font-size: inherit; }
-/* Each of a repeated line, under its text. */
-.st .sl > .audit-row { flex-wrap: wrap; row-gap: 2px; }
-.audit-row > .sl-m { flex: 1 0 0; }
-.audit-each { flex: 0 0 100%; margin: 0; padding: 0 0 0 40px; list-style: none; font-size: var(--fs-12); color: var(--muted); }
-.audit-each li { display: flex; align-items: baseline; gap: 12px; padding: 3px 0; }
-.audit-each span { flex: 1; min-width: 0; }
 /* Over a list: what finds in it, and what adds to it. */
 .sadd { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 .sadd > :is(.input, .st-search) { flex: 1; min-width: 0; }
@@ -163,8 +155,6 @@
 .st form.sadd { margin: 10px 0; }
 .st .tools { margin-bottom: 12px; }
 .st .tools-select > .select { width: 100%; max-width: 180px; text-overflow: ellipsis; }
-.audit-since { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-13); }
-.audit-since .input { flex: 1; min-width: 0; }
 .sbtns { display: flex; flex-wrap: wrap; gap: 8px; }
 .st .sseg { display: flex; width: fit-content; height: 32px; }
 .st .sseg .segment { height: 26px; min-height: 0; padding: 0 14px; font-size: var(--fs-13); }
@@ -219,14 +209,6 @@
 .st-needs ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; line-height: 19px; }
 .st-needs a { font-weight: 500; }
 .st-needs li span { color: var(--muted); }
-.st .teams-add { gap: 8px; }
-.st .team-permission-list { margin: 0; }
-.st .team-permission { padding: 8px 0; border-top: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
-.st .team-permission .cell-title { font-weight: 500; }
-.st .team-permission-state { display: flex; align-items: center; flex-direction: row-reverse; min-width: 0; }
-.st .team-permission-state .badge { display: none; }
-.st .secret-panel { margin: 0 0 14px; padding: 14px; }
-.st .secret-panel h3 { margin: 0; font-size: var(--fs-14); }
 .st .sign-in-list > p { margin: 0 0 12px; }
 .st [data-access-sync] > :is(.stack, section) { margin-top: 18px; gap: 8px; }
 .st [data-access-sync] :is(h4, h5) { margin: 0; font-size: var(--fs-13); }
@@ -239,45 +221,6 @@
 .st-list[data-more], .st-list[data-above] { mask-image: linear-gradient(to bottom, transparent, #000 var(--above, 0px), #000 calc(100% - var(--below, 0px)), transparent); }
 .st-list[data-above] { --above: 40px; }
 .st-list[data-more] { --below: 40px; }
-
-/* ---------- The icon of a club link (settings/panels/LinkIconPicker.tsx) ---------- */
-.lip-row { display: flex; gap: 8px; }
-.lip-row > .input { flex: 1; min-width: 0; }
-.lip { position: relative; flex: none; }
-.lip-btn { display: flex; align-items: center; justify-content: center; gap: 4px; width: 52px; height: 36px; padding: 0; border: 1px solid var(--control); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font-family: inherit; font-size: var(--fs-12); font-weight: 600; cursor: pointer; }
-.lip-btn:is(:hover, [aria-expanded='true']) { background: var(--hover); }
-.lip-btn:disabled { opacity: .6; cursor: default; }
-.lip-btn > .icon { flex: none; color: var(--muted); }
-.lip :is(.lip-btn, .lip-icon) .sapling { display: block; width: 18px; height: 18px; }
-.lip-scrim, .lip-head { display: none; }
-.lip-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; display: grid; gap: 8px; width: 280px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-overlay); background: var(--surface); box-shadow: var(--overlay-shadow); animation: pop-in var(--dur-2) var(--ease-out); scroll-margin: 12px; }
-.lip-pop > .field-hint, .lip-pop > .field-error { margin: 0; padding: 0 4px; overflow-wrap: anywhere; }
-.lip-list { max-height: 220px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.lip-list > li { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius-control); cursor: pointer; }
-.lip-list > li > span:nth-child(2) { flex: 1; }
-.lip-list > li:is(:hover, .is-active) { background: var(--hover); }
-.lip-pop:has(:focus-visible) .lip-list > li.is-active { outline: 2px solid var(--text); outline-offset: -2px; }
-.lip-list > .lip-none, .lip-list > .lip-none:hover { background: none; color: var(--muted); cursor: default; }
-.lip-icon { display: grid; place-items: center; flex: none; width: 20px; height: 20px; font-size: var(--fs-12); font-weight: 600; }
-/* A button that is a file field. */
-.st :is(.lip-upload, .swp-file) { position: relative; gap: 6px; overflow: hidden; }
-.st :is(.lip-upload, .swp-file) input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; font-size: 0; }
-.st :is(.lip-upload, .swp-file):has(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
-.swp-file.is-disabled { opacity: .5; cursor: default; }
-
-/* ---------- Welcome pictures (settings/panels/WelcomePicturesPanel.tsx) ---------- */
-.swp { display: grid; margin: 0; padding: 0; list-style: none; }
-.swp > li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
-.swp > li:first-child { padding-top: 0; }
-.swp-img { flex: none; width: 112px; height: 70px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--sunken); object-fit: cover; }
-.swp .field { flex: 1; align-self: end; min-width: 0; }
-.swp-tools { display: flex; flex: none; align-self: end; height: 36px; align-items: center; }
-.st .swp-tools .icon-btn { width: 32px; height: 32px; min-height: 0; border-radius: var(--radius-control); color: var(--muted); }
-.st .swp-tools .icon-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.st .swp-tools .icon-btn:disabled { opacity: .35; cursor: default; }
-.swp-add { display: flex; align-items: center; gap: 12px; }
-.swp-add .btn { flex: none; }
-.swp-add .field-hint { margin: 0; }
 .st .form > .notice { scroll-margin-bottom: 84px; }
 .st .notice > p { margin: 0; overflow-wrap: anywhere; }
 
@@ -321,19 +264,6 @@
   .sr { min-height: 56px; }
   .st .choice { padding: 12px 0; }
   .scode { min-height: 44px; }
-  .lip-btn { width: 60px; height: 44px; }
-  .lip-scrim { display: block; position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / .35); animation: fade-in var(--dur-2) ease-out; }
-  .lip-pop { position: fixed; inset: auto 0 0; z-index: 61; width: auto; max-height: 85dvh; grid-template-rows: auto auto minmax(0, 1fr); padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: var(--radius-overlay) var(--radius-overlay) 0 0; animation: rise var(--dur-2) var(--ease-out); }
-  .lip-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .st .lip-pop .input { height: 44px; font-size: var(--fs-16); }
-  .lip-list { max-height: none; }
-  .lip-list > li { min-height: 48px; }
-  .st .lip-pop .btn { min-height: 44px; }
-  .swp > li { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px 12px; }
-  .swp-img { width: 88px; height: 64px; }
-  .swp-tools { grid-column: 1 / -1; justify-self: end; height: auto; }
-  .st .swp-tools .icon-btn { width: 44px; height: 44px; }
-  .swp-add { display: grid; gap: 6px; }
   .st .scode .icon-btn, .sl .row-menu-btn { width: 36px; height: 36px; }
   .st .sseg { width: 100%; height: 40px; }
   .st .sseg .segment { flex: 1; height: 34px; padding: 0 4px; }
@@ -344,7 +274,6 @@
   .sadd > .st-search { flex: 1 0 100%; }
   .sadd .check { margin: 0 auto 0 0; }
   .st .tools-select > .select { max-width: none; }
-  .audit-since { grid-column: 1 / -1; }
   .sthemes { gap: 8px; }
   .sth { height: 72px; padding: 10px; }
   .st-save { inset: auto 8px calc(8px + env(safe-area-inset-bottom)); }

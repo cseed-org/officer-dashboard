@@ -1,0 +1,3 @@
+/* Apart from buttons.css because the portal's text buttons keep the browser's underline and disabled look. */
+.linkish {text-underline-offset:2px;}
+.linkish:disabled {color:var(--muted);text-decoration:none;cursor:not-allowed;}

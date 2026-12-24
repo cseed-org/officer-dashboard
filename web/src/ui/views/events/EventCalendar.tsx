@@ -5,6 +5,7 @@ import type { CalEntry } from '../../components/calendar/layout';
 import { MonthView as SharedMonthView } from '../../components/calendar/MonthView';
 import { WeekView as SharedWeekView } from '../../components/calendar/WeekView';
 import { shownStatus, statusLabel } from './shared';
+import './calendar-grid.css';
 
 type Open = (e: EventListItem) => void;
 

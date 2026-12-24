@@ -2,7 +2,6 @@ import type { ComponentChildren } from 'preact';
 import { plainClick } from '../../lib/nav';
 import { CountUp } from './kit';
 import { Icon, type IconName } from './Icon';
-import '../widgets/shell/widget.css';
 
 export interface StatTileData {
   label: string;

@@ -1,0 +1,27 @@
+/* Audit log: dense rows */
+.audit {list-style:none;margin:0;padding:0;border-top:1px solid var(--line);}
+.audit-row {display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 4px;border-bottom:1px solid var(--line);transition:background-color var(--dur-1) ease;}
+.audit-row:hover {background:color-mix(in srgb, var(--c-blue) 5%, var(--surface));}
+.audit-entity {margin-left:6px;}
+.audit-action {margin-left:8px;font-size:11px;color:var(--muted);}
+
+@media (max-width:639px) {
+  .audit-row {grid-template-columns:24px minmax(0,1fr);}
+  .audit-action {display:none;}
+}
+.sl .audit-entity { margin: 0; color: inherit; text-decoration: none; }
+.sl .audit-entity:hover { text-decoration: underline; }
+.audit-row .sl-t { font-variant-numeric: tabular-nums; }
+/* Part of the sentence: room to tap, and no taller line. */
+.st .sl > .audit-row .linkish { min-height: 0; margin: -9px 0; padding: 9px 0; font-size: inherit; }
+/* Each of a repeated line, under its text. */
+.st .sl > .audit-row { flex-wrap: wrap; row-gap: 2px; }
+.audit-row > .sl-m { flex: 1 0 0; }
+.audit-each { flex: 0 0 100%; margin: 0; padding: 0 0 0 40px; list-style: none; font-size: var(--fs-12); color: var(--muted); }
+.audit-each li { display: flex; align-items: baseline; gap: 12px; padding: 3px 0; }
+.audit-each span { flex: 1; min-width: 0; }
+.audit-since { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-13); }
+.audit-since .input { flex: 1; min-width: 0; }
+@media (max-width: 767px) {
+  .audit-since { grid-column: 1 / -1; }
+}

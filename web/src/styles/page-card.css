@@ -1,0 +1,38 @@
+/*
+ * Tidy (web/design/spec.md § Tidy): the shared pieces for pages that list records and the forms
+ * that edit them. Loaded on every dashboard page, so nothing here may match a page
+ * that has not opted in: every rule hangs on a class only these pieces use.
+ *   .tidy            the page: figures row, tabs, toolbar, list
+ *   .tidy-card       a toolbar, its list and the count in one card
+ *   .tools, .tt, .list-foot
+ *   .is-popup        the record pop-up (Drawer popup)
+ *   .fields, .folds  forms
+ */
+
+/* ---------- The page ---------- */
+.tidy {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;}
+.tidy-list {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;}
+
+/* The toolbar goes in .tidy-card-tools, then the list and its .list-foot. */
+.tidy-card {min-width:0;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface);}
+.tidy-card .list-foot {padding-inline:12px;}
+/* Nothing in the list: the card is the box. */
+.tidy-card :is(.state--empty,.people-empty) {border:0;border-radius:0;}
+
+/* A heading and a line of text within the page. */
+.tidy-h {margin:0;font-size:var(--fs-14);font-weight:600;}
+.tidy-note {margin:0;font-size:var(--fs-12);color:var(--muted);}
+
+/* ---------- Phones ---------- */
+@media (max-width:767px) {
+  .page-actions {flex-wrap:wrap;}
+  .page-actions .btn {min-height:40px;padding-inline:12px;}
+  .page-actions .btn--icon-phone {width:40px;padding:0;}
+  .page-actions .btn--icon-phone > span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .tidy {gap:12px;}
+
+  /* A page's tabs run from edge to edge; the first starts at the page's margin. */
+  :is(.finance-page, .tidy-people, .officers-page > .toolbar) > .tabs {width:auto;max-width:none;margin-inline:-16px;padding-inline:16px;justify-self:stretch;align-self:stretch;}
+  :is(.finance-page, .tidy-people, .officers-page > .toolbar) > .tabs .tab {min-height:44px;}
+  .tidy-card .tt tr {padding-inline:10px;}
+}

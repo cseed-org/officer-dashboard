@@ -31,7 +31,6 @@ async function open(page: Page, query: string, answers: Record<string, Answer> =
   await page.route('**/__events*', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en" data-theme="${theme}"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main id="fixture" style="padding:16px"></main></body></html>` }));
   await page.goto(`/__events${query}`);
   await page.evaluate(async () => {
-    for (const css of ['tokens', 'base', 'components', 'v03', 'ledger', 'tidy', 'events']) await import(/* @vite-ignore */ `/src/styles/${css}.css`);
     const path = '/tests/web-bugs.fixture.tsx';
     (await import(/* @vite-ignore */ path)).mount('Events', {});
   });
