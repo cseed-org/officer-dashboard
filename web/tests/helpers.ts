@@ -156,7 +156,8 @@ export const question = (page: Page) => page.locator('dialog[data-ask][open]');
 export async function answer(page: Page, yes = true) {
   const text = await question(page).innerText();
   await question(page).locator(yes ? '[data-confirm-go]' : '[data-confirm-no]').click();
-  await expect(question(page)).toHaveCount(0);
+  // Closed, it still fades out over the page, with a button named like the one that asked.
+  await expect(page.locator('dialog[data-ask]').filter({ visible: true })).toHaveCount(0);
   return text;
 }
 

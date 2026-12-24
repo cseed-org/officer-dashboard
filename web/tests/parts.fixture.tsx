@@ -17,6 +17,7 @@ import { CohortBar } from '../src/ui/views/buildspace/Cohorts';
 import { InvitesPanel } from '../src/ui/views/buildspace/Invites';
 import { MonthView } from '../src/ui/views/events/EventCalendar';
 import '../src/ui/views/buildspace/cohorts.css';
+import '../src/ui/views/calendar/item-card.css';
 
 function Menu({ allOff }: { allOff?: boolean }) {
   const why = 'Only designers can move it';
