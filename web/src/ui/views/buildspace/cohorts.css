@@ -3,7 +3,9 @@
 
 .lp-cohort-bar {display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;}
 .lp-cohort-select .select {width: auto; min-width: 180px; max-width: 100%; height: var(--ctl-tool); min-height: var(--ctl-tool); padding-block: 0; border-color: var(--line); font-size: var(--fs-13); font-weight: 600;}
-.lp-cohort-bar :is(.btn, .row-menu-btn) {min-height: var(--ctl-tool); height: var(--ctl-tool);}
+.lp-cohort-bar :is(.btn, .row-menu-btn) {height: var(--ctl-tool);}
+/* The cohort dialog is drawn inside the bar; its buttons keep the height of a dialog's. */
+.lp-cohort-bar :is(.btn, .row-menu-btn):where(:not(.drawer-foot *)) {min-height: var(--ctl-tool);}
 .lp-cohort-dates {font-size: 12px;}
 
 /* Archived and unavailable rows stay readable but step back. */

@@ -7,9 +7,6 @@
 .tidy-people > .tabs {width:100%;}
 :is(.officers-page:has([data-officers]), .tidy-people) .tab-count {margin-inline-start:6px;color:var(--muted);font-variant-numeric:tabular-nums;}
 .tidy-people .tt-group .tab-count {margin-inline-start:0;}
-/* With no toolbar above it, the header's own background would cover the card's round corners. */
-[data-invites] .tt th:first-child {border-top-left-radius:calc(var(--radius-card) - 1px);}
-[data-invites] .tt th:last-child {border-top-right-radius:calc(var(--radius-card) - 1px);}
 .tidy-invite-actions {display:flex;align-items:center;justify-content:flex-end;gap:4px;}
 .tidy-invite-actions .btn {white-space:nowrap;}
 .tidy-invite-actions .row-menu-btn {width:32px;height:32px;min-height:32px;}
@@ -23,8 +20,4 @@
   .tidy-people .tt .tt-group th {grid-column:1 / -1;padding-inline:0;}
   .tidy-people > .tabs .tab {padding-inline:8px;font-size:13px;}
   @media (max-width:374px) {.tidy-people > .tabs {gap:0;} .tidy-people > .tabs .tab {padding-inline:5px;}}
-}
-
-@media (max-width:480px) {
-  :is(#invite, #invite-edit, #contact-new, #contact-edit, #profile, #own-profile) .fields-2 {grid-template-columns:minmax(0,1fr);}
 }

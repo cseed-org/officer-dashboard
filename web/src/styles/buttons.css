@@ -30,5 +30,3 @@
 .state--brand .state-body {color:var(--brand-ink-soft);}
 .state--brand .btn {border-color:var(--brand-control);background:var(--paper-raised);color:var(--brand-ink);}
 @media(max-width:640px) {.btn{min-height:44px}}
-.linkish:disabled {color:var(--muted);text-decoration:none;cursor:not-allowed;}
-.linkish {text-underline-offset:2px;}

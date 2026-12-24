@@ -56,6 +56,8 @@ test('cohort switcher drives the register and keeps the URL', async ({ page }, i
   // New cohort dialog opens and validates without saving.
   await page.locator('[data-new-cohort]').click();
   await expect(page.locator('#lp-cohort-dialog [data-cohort-form]')).toBeVisible();
+  // The dialog is drawn inside the cohort bar, whose own buttons are lower.
+  await expect(page.locator('#lp-cohort-dialog .drawer-foot .btn--primary')).toHaveCSS('min-height', info.project.name === 'phone' ? '44px' : '34px');
   await page.keyboard.press('Escape');
   expect(await overflow(page)).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/cohort-${info.project.name}.png` });
@@ -225,6 +227,29 @@ test('mentor dashboard lists assigned projects and opens one', async ({ page }, 
     await page.screenshot({ path: `${SHOTS}/mentor-${info.project.name}-${theme}.png`, fullPage: true });
   }
   expect(errors).toEqual([]);
+});
+
+test('the portal’s “Load older activity” stays underlined while it loads', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(/\/api\/portal\/mentor(\?|$)/, async (r) => {
+    const older = r.request().url().includes('activityCursor');
+    if (older) await held;
+    const response = await r.fetch({ url: r.request().url().split('?')[0]! });
+    await r.fulfill({ response, json: { ...(await response.json()), activityNextCursor: older ? null : 'older' } });
+  });
+  await devSignIn(page, { as: 'mentor' }, '/launchpad');
+  const more = page.locator('.linkish', { hasText: /activity/ });
+  await expect(more).toHaveText('Load older activity');
+  await expect(more).toHaveCSS('text-underline-offset', 'auto');
+  const color = await more.evaluate((el) => getComputedStyle(el).color);
+  await more.click();
+  await expect(more).toHaveText('Loading activity…');
+  await expect(more).toBeDisabled();
+  await expect(more).toHaveCSS('text-decoration-line', 'underline');
+  await expect(more).toHaveCSS('color', color);
+  release();
+  await expect(more).toHaveCount(0);
 });
 
 test('a mentor portal account is disabled, enabled and revoked from the roster', async ({ page }) => {

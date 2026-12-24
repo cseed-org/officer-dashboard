@@ -31,6 +31,9 @@
 :is(.officer-manage, .own-profile-calendar) h3 {margin:0;font-size:14px;}
 .officer-manage p {margin:0;}
 #own-profile fieldset.field > legend {margin-bottom:4px;padding:0;}
+/* With no toolbar above it, the header's own background would cover the card's round corners. */
+[data-invites] .tt th:first-child {border-top-left-radius:calc(var(--radius-card) - 1px);}
+[data-invites] .tt th:last-child {border-top-right-radius:calc(var(--radius-card) - 1px);}
 .tidy-invite-info {padding:0 12px 12px;}
 
 @media (max-width:767px) {
@@ -38,4 +41,7 @@
   .tidy-people .invite-expires {display:none;}
   .officer-sign-in-notice {padding:10px 12px;}
   .officers-page:has([data-officers]) {gap:12px;}
+}
+@media (max-width:480px) {
+  :is(#invite, #invite-edit, #profile, #own-profile) .fields-2 {grid-template-columns:minmax(0,1fr);}
 }

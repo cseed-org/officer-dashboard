@@ -30,7 +30,8 @@
 .onb-form {display:grid;gap:16px;min-width:0;}
 .onb-form .grid-fields {gap:16px 20px;}
 .onb-form fieldset.field > legend {margin-bottom:4px;padding:0;}
-.onb .input, .onb .select {height:40px;}
+/* A pop-up drawn inside the setup page keeps its own field height. */
+.onb :is(.input, .select):where(:not(.fields *)) {height:40px;}
 .onb-sec {display:grid;gap:12px;min-width:0;padding-top:20px;border-top:1px solid var(--line);}
 .onb-sec > h2, .onb-sec .section-head h2 {font-size:1rem;}
 .onb-sec-head {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;}

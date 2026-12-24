@@ -19,7 +19,8 @@
 .state, .notice, .toast {border-radius:var(--radius-card);}
 .notice {border-radius:10px;}
 .skel {border-radius:var(--radius-control);}
-.notice, .toast {animation:rise var(--dur-2) var(--ease-out) both;}
+/* In a list that enters item by item (motion.css), a notice enters as an item. */
+.notice:where(:not(.motion-list > :nth-child(-n+8))), .toast {animation:rise var(--dur-2) var(--ease-out) both;}
 
 /* Motion: skeleton shimmer (a soft band sliding across; opacity + transform only) */
 .skel {position:relative;overflow:hidden;}

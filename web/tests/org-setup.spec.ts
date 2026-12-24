@@ -292,6 +292,10 @@ for (const theme of shots ? THEMES : (['light'] as const)) {
       await expect(dialog.locator('#inv-team-error')).toHaveText('Choose at least one team');
       await expect(dialog.getByLabel('Role', { exact: true })).toHaveCount(0);
       await expect(dialog.locator('#inv-name')).toBeFocused();
+      // The setup page's own look: fields as high as in any pop-up, and two in a row on phones too.
+      const [name, discord] = [await dialog.locator('#inv-name').boundingBox(), await dialog.locator('#inv-discord').boundingBox()];
+      expect(name!.height).toBe(info.project.name === 'phone' ? 44 : 36);
+      expect(discord!.x).toBeGreaterThan(name!.x + name!.width);
       await dialog.locator('#inv-name').fill('Sam Lee');
       await dialog.locator('#inv-discord').fill(discordId);
       await dialog.locator('#inv-team').getByLabel(TEAM_RENAMED, { exact: true }).check();

@@ -14,3 +14,6 @@
   margin: 0;
   min-width: 0;
 }
+@media (max-width:480px) {
+  :is(#contact-new, #contact-edit) .fields-2 {grid-template-columns:minmax(0,1fr);}
+}
