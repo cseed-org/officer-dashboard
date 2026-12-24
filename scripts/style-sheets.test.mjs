@@ -33,8 +33,12 @@ export function sheetFaults(files) {
       else faults.push(`${path} imports ${target}, which does not exist: correct the path.`);
     }
   }
-  for (const [sheet, from] of importers) {
+  for (const [sheet, all] of importers) {
+    let from = all;
     if (!sheet.startsWith('styles/')) {
+      from = all.filter((path) => !path.endsWith('.css'));
+      for (const path of all) if (!from.includes(path)) faults.push(`${path} imports ${sheet}: only the component, page or layout that draws what it styles may.`);
+      if (all.length && !from.length) continue;
       if (!from.length) faults.push(`${sheet} is never imported: import it in the component that draws what it styles, or delete it.`);
       else if (from.length > 1) faults.push(`${sheet} is imported by ${from.join(' and ')}: keep the import in the one component that draws what it styles, or move the rules to web/src/styles/.`);
       else {
@@ -79,6 +83,9 @@ test('each mistake is named', () => {
   one({ 'ui/a/A.tsx': '', 'ui/b/B.tsx': "import '../a/a.css';" }, /move the sheet beside it/);
   one({ 'ui/a/A.tsx': '', 'layouts/AppLayout.astro': "import '../styles/app.css';\nimport '../ui/a/a.css';" }, /imported by layouts\/AppLayout\.astro: move the sheet beside it/);
   one({ 'ui/a/A.tsx': '', 'ui/AView.tsx': "import './a/a.css';" }, /imported by ui\/AView\.tsx: move the sheet beside it/);
+  one({ 'ui/a/A.tsx': '', 'ui/a/a.css': "@import './a.css';" }, /only the component, page or layout/);
+  const cycle = sheetFaults({ ...good, 'ui/a/A.tsx': '', 'ui/a/a.css': "@import './b.css';", 'ui/a/b.css': "@import './a.css';" });
+  assert.equal(cycle.length, 2, cycle.join('\n'));
   one({ 'ui/a/A.tsx': "// import './a.css';" }, /a\.css is never imported/);
   one({ 'ui/a/A.tsx': "/* import './a.css'; */" }, /a\.css is never imported/);
   one({ 'ui/b/B.tsx': "const load = () => import('../../styles/cards.css');" }, /a shared sheet: remove the import/);
