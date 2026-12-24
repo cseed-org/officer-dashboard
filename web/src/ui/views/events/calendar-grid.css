@@ -44,7 +44,7 @@
 .cal-block.is-tentative {background:transparent;border:1px dashed var(--hue, var(--c-blue));border-left-width:3px;}
 .cal-block-title {display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .cal-block-time {display:block;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.cal-block {box-sizing:border-box;color:var(--text);font-family:inherit;text-align:left;cursor:pointer;}
+.cal-block {display:grid;grid-auto-rows:max-content;align-content:start;box-sizing:border-box;color:var(--text);font-family:inherit;text-align:left;cursor:pointer;}
 .cal-agenda {display:none;list-style:none;margin:0;padding:0;}
 @media (max-width: 767px) {
   .cal-day {min-height:52px;padding:4px 2px;align-items:center;}

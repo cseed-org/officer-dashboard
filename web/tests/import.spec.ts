@@ -46,6 +46,9 @@ test('events: a Luma guest CSV creates a new event with the right guest counts',
   const figure = (label: string) => detail.locator('.stat-tile').filter({ has: page.locator('.stat-tile-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.stat-tile-value');
   await expect(figure('Registered')).toHaveText('3');
   await expect(figure('Checked in')).toHaveText('2');
+  // Known by its Luma ID only: imported, which isn't the same as unlinked.
+  await page.goto(`/events?kit=${new URL(page.url()).searchParams.get('id')}`);
+  await expect(page.locator('dialog#handoff #link-state')).toHaveText('Imported, no link saved · Attendee data is imported by CSV.');
   expect(errors).toEqual([]);
 });
 

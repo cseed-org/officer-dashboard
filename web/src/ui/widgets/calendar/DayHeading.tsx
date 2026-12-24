@@ -3,6 +3,7 @@ import { createPortal } from 'preact/compat';
 import type { CalendarFeedSource } from '../../../lib/contracts';
 import { dayNumber, shortDay, weekdayShort } from '../../../lib/calendar';
 import { safeUrl } from '../../../lib/url';
+import { Icon } from '../../components/Icon';
 import { chipTitle, safeHue, shortTime } from './CalendarChip';
 import { countItems, type HomeItem } from './items';
 
@@ -33,7 +34,7 @@ export function DayHeading({ date, list, more, sources, month }: {
       {more > 0 && <span class="hcal-more">+{more}</span>}
     </button>
     {open && createPortal(<dialog ref={showDialog} class="cal-day-list" aria-label={label}>
-      <header><strong>{label}</strong><button type="button" class="btn btn--small" onClick={(event) => event.currentTarget.closest('dialog')?.close()}>Close</button></header>
+      <header><strong>{label}</strong><button type="button" class="icon-btn" aria-label="Close" onClick={(event) => event.currentTarget.closest('dialog')?.close()}><Icon name="close" /></button></header>
       {list.flatMap((item) => item.group ?? [item]).map((item) => <a key={item.source + item.id} href={safeUrl(item.href) ?? undefined}>
         <strong>{chipTitle(item)}</strong>
         <span>{shortTime(item.startsAt)} · {sources.get(item.source)?.label ?? item.source}</span>

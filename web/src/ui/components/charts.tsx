@@ -18,7 +18,7 @@ export function FunnelChart({ steps, label }: { steps: { label: string; value: n
             </span>
             <span class="funnel-value num">
               {s.value}
-              {s.rate !== undefined && <span class="funnel-rate"> · {pct(s.rate)}</span>}
+              {typeof s.rate === 'number' && <span class="funnel-rate"> · {pct(s.rate)}</span>}
             </span>
             {s.note && <span class="funnel-note">{s.note}</span>}
           </li>
