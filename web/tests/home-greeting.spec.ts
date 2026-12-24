@@ -1,6 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { devLogin, devSession, keepDesignDraft, markTourSeen, settle } from './helpers';
 import { openSignOut } from './settings-helpers';
+
+type Box = Awaited<ReturnType<Locator['boundingBox']>>;
+/** Within a tenth of a pixel: a box read twice can differ in its last digits. */
+function expectSameBox(actual: Box, expected: Box) {
+  for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(actual![side] - expected![side]), side).toBeLessThan(0.1);
+}
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-11T10:00:00-08:00'));
@@ -100,7 +106,7 @@ test('reduced motion has no heading fade and long names do not move the grid', a
   await page.reload();
   await settle(page);
   const after = await page.locator('.page-header').boundingBox();
-  expect(before).toEqual(after);
+  expectSameBox(after, before);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -125,10 +131,10 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     release();
     const greeting = page.locator('.home-heading-new');
     await expect(greeting).toHaveText('Good morning, Christopher');
-    expect(await header.boundingBox()).toEqual(before);
+    expectSameBox(await header.boundingBox(), before);
     await settle(page);
     await expect(page.locator('.home-heading-old:visible')).toHaveCount(0);
-    expect(await header.boundingBox()).toEqual(before);
+    expectSameBox(await header.boundingBox(), before);
     if (info.project.name !== 'phone') expect(await greeting.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBe(size);
     for (const width of { phone: [390, 360], tablet: [820, 768], desktop: [1440, 1100] }[info.project.name]!) {
       await page.setViewportSize({ width, height: 844 });
@@ -146,7 +152,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await settle(page);
     await expect(heading).toHaveText('Home');
     await expect(greeting).toHaveCount(0);
-    expect(await header.boundingBox()).toEqual(before);
+    expectSameBox(await header.boundingBox(), before);
   });
 }
 
