@@ -32,7 +32,7 @@ export interface WidgetCatalogItem {
 const CLOUDFLARE = 'https://dash.cloudflare.com';
 const pending = () => href.requests({ scope: 'all', status: 'pending' });
 
-/** Every Home widget. Keep the IDs and sizes in step with server/internal/api/preferences.go. */
+/** Every Home widget. A new one needs no server change: only the first layout (defaultLayout.ts) must match server/internal/api/preferences.go. */
 export const widgetCatalog: WidgetCatalogItem[] = [
   { id: 'calendar', title: 'Calendar', sizes: ['2x1', '2x2', '4x2'], size: '2x2', icon: 'calendar', accent: 'blue', href: () => href.calendar() },
   { id: 'links', title: 'Links', sizes: ['2x1', '1x2', '2x2'], size: '2x1', icon: 'link', accent: 'teal', href: (me) => (can(me, 'organization_settings') ? '/settings#club-links' : null) },

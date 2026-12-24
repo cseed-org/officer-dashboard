@@ -17,7 +17,7 @@ export function shellLogoTarget(): Target | null {
 }
 
 /**
- * Settings › Tour and intro › Replay welcome intro (D-22). The full V0.12 hello screen over the page you
+ * Settings › Tour and intro › Replay welcome intro. The full hello screen over the page you
  * are on, landing on the real shell logo, then you are back where you were. It only plays: it reads
  * the welcome pictures, and no account or onboarding data is read or changed. While it plays the shell's own logo
  * is hidden (intro.css, `html.wi-replay`), so the two are never drawn at once.

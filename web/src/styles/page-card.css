@@ -1,7 +1,7 @@
 /*
  * Tidy (web/design/spec.md § Tidy): the shared pieces for pages that list records and the forms
- * that edit them. Loaded on every dashboard page, so nothing here may match a page
- * that has not opted in: every rule hangs on a class only these pieces use.
+ * that edit them. Loaded on every dashboard page; .page-actions is also on
+ * pages without .tidy.
  *   .tidy            the page: figures row, tabs, toolbar, list
  *   .tidy-card       a toolbar, its list and the count in one card
  *   .tools, .tt, .list-foot

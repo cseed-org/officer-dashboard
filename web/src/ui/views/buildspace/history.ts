@@ -1,5 +1,5 @@
 /**
- * History for Buildspace + Launchpad's drawers and forms (R-4, review F-2). Every drawer or
+ * History for Buildspace + Launchpad's drawers and forms. Every drawer or
  * form this page opens pushes one history entry and records how many of its own entries sit
  * above the list (its depth). Leaving one level steps back one entry; closing everything steps
  * back to the list. So Back never reopens a closed drawer or form, and no dead entry is left.
