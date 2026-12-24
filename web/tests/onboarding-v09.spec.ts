@@ -101,7 +101,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   const calendar = page.locator('[data-calendar-invites]');
   await expect(calendar).toBeVisible();
   await expect(calendar).not.toContainText('CSEED');
-  for (const w of onboardingChoices) await expect(page.locator('.choice', { has: page.locator(`input[value="${w.id}"]`) }).locator('.choice-sub')).toHaveText(w.about);
+  for (const w of onboardingChoices) await expect(page.locator('.choice', { has: page.locator(`input[type="checkbox"][value="${w.id}"]`) }).locator('.choice-sub')).toHaveText(w.about);
   // The choice is offered only where the server sets ORG_CALENDAR_PERSONAL_MODE=1 (calendar-mode.spec.ts).
   const choice = (await (await page.request.get('/api/me/calendar')).json()).calendarModeAvailable === true;
   if (choice) {
