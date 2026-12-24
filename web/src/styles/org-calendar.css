@@ -6,7 +6,7 @@
  */
 /* The page sits a little closer to the navigation than other pages, so the panel hugs the
  * edge (:root outweighs the sidebar's own .main padding rules). */
-:root .main:has(.orgcal) {--page-t:20px;--page-b:16px;padding:var(--page-t) 28px var(--page-b) 14px;}
+:root .main:has(.orgcal) {--page-t:var(--title-top);--page-b:16px;padding:var(--page-t) 28px var(--page-b) 14px;}
 .orgcal {
   --grid:color-mix(in srgb, var(--line) 75%, transparent);
   --grid-soft:color-mix(in srgb, var(--line) 45%, transparent);
@@ -24,7 +24,7 @@
  * switch, one ink button. */
 .oc-tb {display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:0 0 18px 4px;}
 .oc-tb-title {display:grid;gap:2px;min-width:0;}
-.orgcal-period {margin:0;font-size:46px;line-height:1.04;font-weight:650;letter-spacing:-.045em;}
+.orgcal-period {margin:0;font-size:var(--title-size);line-height:var(--title-line);font-weight:var(--title-weight);letter-spacing:var(--title-spacing);}
 .orgcal-period:focus {outline:none;}
 .oc-tb-y {font-weight:400;color:var(--muted);}
 .oc-tb-nav {display:flex;align-items:center;gap:2px;}
@@ -373,13 +373,13 @@
 /* Phone: the agenda with its day strip, a three-day week that scrolls sideways, or a month of
  * dots over the picked day's list; the panel and the cards are bottom sheets. */
 @media (max-width: 767px) {
-  :root .main:has(.orgcal) {--page-t:12px;--page-b:48px;padding:var(--page-t) 16px var(--page-b);}
+  :root .main:has(.orgcal) {--page-t:calc(var(--title-top) - 4px);--page-b:48px;padding:var(--page-t) 16px var(--page-b);}
   .orgcal {height:auto;min-height:0;}
   /* Two header rows: the month, Today and an icon-only Create, then the view pill, ‹ › and the
    * calendars filter. The title scales so "September 2026" fits its row at 360px. */
   .oc-tb {align-items:center;gap:8px 6px;padding:4px 0 10px;}
   .oc-tb::after {content:'';order:4;flex-basis:100%;height:0;margin-top:-8px;}
-  .orgcal-period {font-size:min(32px, 8vw);line-height:1.05;letter-spacing:-.04em;white-space:nowrap;}
+  .orgcal-period {white-space:nowrap;}
   .oc-tabs {order:5;flex:1 1 0;min-width:0;}
   .oc-tab {flex:1 1 auto;height:34px;padding:0 6px;}
   .oc-tb-step {order:6;width:36px;height:40px;}
@@ -449,6 +449,5 @@
   .oc-toast {bottom:16px;}
 }
 @media (max-width: 1099px) and (min-width: 768px) {
-  :root .main:has(.orgcal) {--page-t:16px;--page-b:12px;padding:var(--page-t) 20px var(--page-b) 10px;}
-  .orgcal-period {font-size:38px;}
+  :root .main:has(.orgcal) {--page-t:var(--title-top);--page-b:12px;padding:var(--page-t) 20px var(--page-b) 10px;}
 }
