@@ -541,11 +541,11 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const lastReached = (c: Contact) => c.lastOutreach ? [c.lastOutreach.officerName, fmtDate(c.lastOutreach.date), label(c.lastOutreach.channel), outcomeLabel(c.lastOutreach.outcome)].join(" · ") : undefined;
   const columns: Column<Contact>[] = [
     { key: "name", ...sortHeader("name", "Name"), primary: true, width: "20%", title: (c) => c.name, render: (c) => <PersonCell id={c.id} name={c.name} sub={c.org || c.role} onOpen={() => person.open(c.id)} /> },
-    { key: "organization", label: "Organization", width: active === "speakers" ? "19%" : "18%", title: organization, render: (c) => organization(c) ? <>{c.org}{c.role && <span class="muted">{c.org && " · "}{c.role}</span>}</> : <Dash /> },
+    { key: "organization", label: "Organization", width: active === "speakers" ? "19%" : "20%", title: organization, render: (c) => organization(c) ? <>{c.org}{c.role && <span class="muted">{c.org && " · "}{c.role}</span>}</> : <Dash /> },
     { key: "type", label: "Type", width: "146px", hideUnder: 1000, render: (c) => <PeopleChip hue={CONTACT_TYPE_HUE[c.type]}>{CONTACT_TYPE_LABEL[c.type]}</PeopleChip> },
     { key: "topics", label: "Topics", width: active === "speakers" ? "20%" : "17%", hideUnder: 620, title: (c) => c.topics.join(", "), render: (c) => c.topics.join(", ") || <Dash /> },
     { key: "events", label: active === "speakers" ? "Spoke at" : "Events with us", width: active === "speakers" ? "18%" : "13%", hideUnder: 760, title: pastEvents, render: (c) => pastEvents(c) || <span class="muted">{c.hasSpokenForUs ? "Has spoken" : "None yet"}</span> },
-    { key: "last", ...sortHeader("last", "Last reached out"), width: active === "speakers" ? "19%" : "18%", phone: "status", title: lastReached, render: outreachSummary },
+    { key: "last", ...sortHeader("last", "Last reached out"), width: active === "speakers" ? "19%" : "16%", phone: "status", title: lastReached, render: outreachSummary },
     { key: "contact", label: "Contact", width: "8%", render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
   ];
   return (

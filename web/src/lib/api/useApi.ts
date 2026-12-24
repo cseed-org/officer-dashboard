@@ -51,7 +51,10 @@ export function useApi<N extends EndpointName>(name: N, opts: CallOptions<N> = {
   return { ...state, reload, set };
 }
 
-/** The last good answer, for a list that fails to load again: an open panel may hold something typed. Not when access is refused. */
+/**
+ * The last good answer, for a list that fails to load again: an open panel may hold something typed. Not when
+ * access is refused. Only for a list whose query never changes: it would show the last query's answer for a new one.
+ */
 export function useLastData<T>(state: Loadable<T>): T | undefined {
   const last = useRef(state.data);
   const refused = state.error instanceof ApiCallError && [401, 403].includes(state.error.status);

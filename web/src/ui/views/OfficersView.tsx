@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
+import { useApi, useLastData } from '../../lib/api/useApi';
 import type { Contact, DMResult, Invite, InviteResponse, Officer, ProfileResponse, SignInAttention, Team } from '../../lib/contracts';
 import {
   PERSONAL_EMAIL_HELP,
@@ -1514,11 +1514,8 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const ask = useAsk();
 
   const supportList = useApi('contactsList', { query: { clubSupport: 'true' } });
-  // A list that fails to load again stays as it was, since an open panel may hold something typed; not when access is refused.
-  const last = useRef(list.data);
-  const refused = list.error instanceof ApiCallError && [401, 403].includes(list.error.status);
-  if (list.data || refused) last.current = list.data;
-  const officers = last.current?.officers ?? [];
+  const loaded = useLastData(list);
+  const officers = loaded?.officers ?? [];
   const needle = q.trim().toLowerCase();
   const filtered = useMemo(
     () =>
@@ -1537,9 +1534,9 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   );
 
   const failed = list.status === 'error' ? list : teams.status === 'error' ? teams : null;
-  if (!last.current || !teams.data) return failed ? <ErrorState error={failed.error} onRetry={failed.reload} /> : <Loading rows={8} label="Loading officers" />;
+  if (!loaded || !teams.data) return failed ? <ErrorState error={failed.error} onRetry={failed.reload} /> : <Loading rows={8} label="Loading officers" />;
   const { subteams } = teams.data;
-  const { canManage, signInAttention = [] } = last.current;
+  const { canManage, signInAttention = [] } = loaded;
   const removed = canSync ? officers.filter((o) => o.active && o.access?.state === 'removed_by_hand') : [];
   const signInIssues: SignInIssue[] = [...signInAttention, ...removed.map((o) => ({ kind: 'removed' as const, userId: o.id, name: o.name }))];
   const activeRows = sortOfficers(filtered.filter((o) => o.active), sort);
