@@ -25,13 +25,13 @@ func (q *Queries) EventGuestLists(ctx context.Context, ids []string) (map[string
 	// ingest API records no batch, so the batches are not enough either.
 	// From Luma, only a read of the whole list counts. It writes every row, so the oldest row is from
 	// then or was changed alone since, by an approval or a webhook. ok_at moves with each good status,
-	// also when the guests failed. The earlier of the two holds for both, and with Luma's rows there,
-	// a guest that joined says nothing about the list.
+	// also when the guests failed. The earlier of the two holds for both. A guest Luma added alone
+	// (source 'api') says nothing about the list.
 	err := iter(q.q.QueryContext(ctx, `WITH ids AS (SELECT value AS id FROM json_each(?))
-		SELECT ids.id, coalesce(l.no_luma, 0), g.event_id IS NOT NULL, coalesce(g.checked_in, 0), max(coalesce(b.read_at, 0), iif(s.event_id IS NULL, coalesce(g.read_at, 0), min(coalesce(ls.ok_at, 0), s.read_at)))
+		SELECT ids.id, coalesce(l.no_luma, 0), g.event_id IS NOT NULL, coalesce(g.checked_in, 0), max(coalesce(g.read_at, 0), coalesce(b.read_at, 0), min(coalesce(ls.ok_at, 0), coalesce(s.read_at, 0)))
 		FROM ids
 		LEFT JOIN luma_links l ON l.event_id = ids.id
-		LEFT JOIN (SELECT event_id, max(checked_in_at IS NOT NULL) AS checked_in, max(created_at) AS read_at FROM event_guests
+		LEFT JOIN (SELECT event_id, max(checked_in_at IS NOT NULL) AS checked_in, max(iif(source IS 'api', 0, created_at)) AS read_at FROM event_guests
 			WHERE event_id IN (SELECT id FROM ids) GROUP BY event_id) g ON g.event_id = ids.id
 		LEFT JOIN (SELECT event_id, max(created_at) AS read_at FROM import_batches
 			WHERE kind = 'luma_guests' AND status IN ('applied', 'duplicate') AND event_id IN (SELECT id FROM ids) GROUP BY event_id) b ON b.event_id = ids.id

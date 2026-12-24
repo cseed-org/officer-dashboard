@@ -90,6 +90,33 @@ func TestIngestedGuestsCountAsRead(t *testing.T) {
 	}
 }
 
+// After an early read by Luma Plus, a guest from the ingest API says that there is a later list. One
+// that Luma added alone does not.
+func TestIngestAfterAnEarlyPlusRead(t *testing.T) {
+	e := newEnv(t)
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
+	ingest := func(at time.Time, email string) string {
+		e.clock = at
+		return e.mustOK(e.post("/api/ingest/luma", map[string]any{
+			"event":  map[string]any{"lumaId": "evt-ingest", "name": "Ingested", "startsAt": "2026-10-20T18:00:00-07:00", "endsAt": "2026-10-20T20:00:00-07:00"},
+			"guests": []any{map[string]any{"email": email}},
+		}, bearer(token))).str("eventId")
+	}
+	before, after := time.Date(2026, 10, 18, 2, 0, 0, 0, time.UTC), time.Date(2026, 10, 21, 4, 0, 0, 0, time.UTC)
+	id := ingest(before, "ann@example.org")
+	e.exec(`INSERT INTO luma_guests(event_id, guest_id, email, status, updated_at) VALUES(?, 'gst-1', 'ann@example.org', 'approved', ?)`, id, before.UnixMilli())
+	e.exec(`INSERT INTO luma_status(event_id, ok_at) VALUES(?, ?)`, id, before.UnixMilli())
+	e.exec(`INSERT INTO luma_guests(event_id, guest_id, email, status, updated_at) VALUES(?, 'gst-2', 'bo@example.org', 'approved', ?)`, id, after.UnixMilli())
+	e.exec(`INSERT INTO event_guests(id, event_id, email, luma_guest_id, source, created_at) VALUES('row-2', ?, 'bo@example.org', 'gst-2', 'api', ?)`, id, after.UnixMilli())
+	if got := e.guestData(id); got != "early" {
+		t.Fatalf("a guest Luma added: guestData %q, want early", got)
+	}
+	ingest(after, "cy@example.org")
+	if got := e.guestData(id); got != "final" {
+		t.Fatalf("a guest from the ingest API: guestData %q, want final", got)
+	}
+}
+
 // A tentative event is over after its last day, in the club's time zone.
 func TestTentativeGuestDataWaitsForTheLastDay(t *testing.T) {
 	e := newEnv(t)
