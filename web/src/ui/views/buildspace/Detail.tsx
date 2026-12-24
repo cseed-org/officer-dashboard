@@ -2,7 +2,7 @@ import { safeUrl } from "../../../lib/url";
 import { LoadHistory } from "../../components/LoadHistory";
 import { DueDate } from "../../components/DueDate";
 import type { PurchaseStatus } from "../../../lib/domain";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import type {
   BuildspaceActivity,
   BuildspaceData,
@@ -15,7 +15,7 @@ import { href } from "../../../lib/routes";
 import { fmtDate } from "../../../lib/format";
 import { useSending } from "../../components/forms";
 import { Badge, Field, StatusBadge } from "../../components/kit";
-import { DrawerTools } from "../../components/Drawer";
+import { DrawerTools, useDrawerForm } from "../../components/Drawer";
 import { RowMenu } from "../../components/people";
 import { DrawerTabs } from "../../components/PersonDrawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
@@ -44,6 +44,7 @@ export function BuildspaceDetail({
   loadOlder,
   onPerson,
   section,
+  onSending,
   lifecycle = [],
   lifecycleError,
   readOnly = false,
@@ -55,6 +56,8 @@ export function BuildspaceDetail({
   loadOlder?: (signal: AbortSignal) => Promise<void>;
   onPerson: (id: string) => void;
   section?: string;
+  /** An entry is being sent: with `section`, the tabs are the caller's and have to wait. */
+  onSending?: (sending: boolean) => void;
   /** Archive / restore for this project, and delete, which is in the pop-up's More menu. */
   lifecycle?: LifecycleAction[];
   /** Shown in here: the record is a modal over the page. */
@@ -67,6 +70,14 @@ export function BuildspaceDetail({
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
   const { form, busy: sending, send } = useSending();
+  // Leaving the form drops what was typed, which a refused entry still needs.
+  useDrawerForm(false, sending);
+  useLayoutEffect(() => {
+    onSending?.(sending);
+    return () => onSending?.(false);
+  }, [sending, onSending]);
+  // Both writes report in the same place, so one waits for the other.
+  const writing = busy || sending;
   const tab = section ?? localTab;
   const activities = projectActivities(project.id, b, person?.id);
   const mentors = projectMentors(project, b),
@@ -109,7 +120,7 @@ export function BuildspaceDetail({
   return (
     <div class="bs-detail">
       <DrawerTools>
-        <RowMenu label="More actions" items={lifecycle.filter((l) => l.danger).map((l) => ({ label: l.label, danger: true, disabled: !!l.disabled, onSelect: l.run }))} />
+        <RowMenu label="More actions" items={lifecycle.filter((l) => l.danger).map((l) => ({ label: l.label, danger: true, disabled: sending || !!l.disabled, onSelect: l.run }))} />
       </DrawerTools>
       {lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>}
       {!section && <div class="bs-detail-meta">
@@ -120,7 +131,7 @@ export function BuildspaceDetail({
         {project.archivedAt !== null && (
           <Badge tone="neutral">Archived</Badge>
         )}
-        <span class="action-row">
+        <span class="action-row" inert={sending}>
           {!locked && (
             <button
               type="button"
@@ -150,7 +161,7 @@ export function BuildspaceDetail({
           id="bs-record"
           name={project.name}
           active={tab}
-          onChange={setTab}
+          onChange={(t) => !sending && setTab(t)}
           tabs={SECTIONS.map((t) => ({ key: t as string, label: t[0]!.toUpperCase() + t.slice(1) }))}
         />
       )}
@@ -240,9 +251,7 @@ export function BuildspaceDetail({
                       kind,
                       date: String(f.get("date")),
                       body: String(f.get("body")),
-                      status: String(
-                        f.get("status"),
-                      ) as BuildspaceActivity["status"],
+                      status: String(f.get("status")) as BuildspaceActivity["status"],
                       purchaseId: String(f.get("purchaseId") || "") || null,
                       visibility,
                     },
@@ -273,11 +282,7 @@ export function BuildspaceDetail({
                 onChange={(e) => {
                   const next = e.currentTarget.value as typeof kind;
                   setKind(next);
-                  setEntryStatus(
-                    next === "request" || next === "purchase"
-                      ? "open"
-                      : "on-track",
-                  );
+                  setEntryStatus(next === "request" || next === "purchase" ? "open" : "on-track");
                 }}
               >
                 {Object.entries(kindLabel).map(([v, l]) => (
@@ -304,12 +309,7 @@ export function BuildspaceDetail({
             </Field>
             {kind === "mentor" && (
               <Field id="entry-mentor" label="Mentor">
-                <select
-                  id="entry-mentor"
-                  class="select"
-                  name="mentorId"
-                  required
-                >
+                <select id="entry-mentor" class="select" name="mentorId" required>
                   <option value="">Choose mentor</option>
                   {mentors.map((m) => (
                     <option value={m.id}>{m.name}</option>
@@ -337,9 +337,7 @@ export function BuildspaceDetail({
                 name="status"
                 key={kind}
                 value={entryStatus}
-                onChange={(e) =>
-                  setEntryStatus(e.currentTarget.value as typeof entryStatus)
-                }
+                onChange={(e) => setEntryStatus(e.currentTarget.value as typeof entryStatus)}
               >
                 {kind === "request" || kind === "purchase" ? (
                   <option value="open">Open</option>
@@ -359,9 +357,7 @@ export function BuildspaceDetail({
                 name="visibility"
                 data-visibility
                 value={visibility}
-                onChange={(e) =>
-                  setVisibility(e.currentTarget.value as typeof visibility)
-                }
+                onChange={(e) => setVisibility(e.currentTarget.value as typeof visibility)}
               >
                 <option value="officers">{VISIBILITY_LABEL.officers}</option>
                 <option value="mentors">{VISIBILITY_LABEL.mentors}</option>
@@ -381,7 +377,7 @@ export function BuildspaceDetail({
                 </p>
               </>
             )}
-            <button class="btn btn--primary" disabled={sending || locked || builderArchived}>
+            <button class="btn btn--primary" disabled={writing || locked || builderArchived}>
               {sending ? "Saving…" : "Add entry"}
             </button>
           </form>
@@ -401,9 +397,7 @@ export function BuildspaceDetail({
                       needed by{" "}
                       <DueDate
                         date={a.purchaseNeededBy}
-                        status={
-                          (a.purchaseStatus ?? "closed") as PurchaseStatus
-                        }
+                        status={(a.purchaseStatus ?? "closed") as PurchaseStatus}
                         short
                       />
                     </span>
@@ -428,7 +422,7 @@ export function BuildspaceDetail({
                   !locked && openActivity(a) && (
                     <button
                       class="btn"
-                      disabled={busy}
+                      disabled={writing}
                       onClick={() => resolve(a)}
                     >
                       Mark resolved

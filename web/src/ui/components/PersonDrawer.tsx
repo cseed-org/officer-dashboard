@@ -247,6 +247,7 @@ export function PersonDrawer<K extends string>({
   popup = false,
   dirty = false,
   saving = false,
+  held = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -281,12 +282,15 @@ export function PersonDrawer<K extends string>({
   /** Unsaved changes on any tab: leaving asks first. While `saving`, leaving waits. */
   dirty?: boolean;
   saving?: boolean;
+  /** The open tab is sending something it would lose if it went: its tabs, the actions and leaving wait. */
+  held?: boolean;
 }) {
   const [tab, setTab] = useState<K | null>(startTab ?? null);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => setTab(startTab ?? null), [personKey]);
   const active = tabs.find((t) => t.key === tab) ?? tabs[0];
   const change = (k: K) => {
+    if (held) return;
     setTab(k);
     body.current?.scrollTo?.({ top: 0 });
   };
@@ -299,7 +303,7 @@ export function PersonDrawer<K extends string>({
           <DrawerPageButtons />
           <DrawerViewButtons />
         </div>
-        <CloseButton dirty={dirty} saving={saving} disabled={!dismissible} />
+        <CloseButton dirty={dirty} saving={saving || held} disabled={!dismissible} />
         <header class="person-hero">
           <Avatar name={name} id={personKey} src={avatarUrl} size="xl" />
           <div class="person-id">
@@ -311,7 +315,7 @@ export function PersonDrawer<K extends string>({
           </div>
           {chips && <div class="person-chips">{chips}</div>}
           {(actions.length > 0 || more.length > 0) && (
-            <div class="person-actions">
+            <div class="person-actions" inert={held}>
               {actions.map((a) =>
                 a.href ? (
                   <a

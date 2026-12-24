@@ -1,3 +1,4 @@
+import { useState } from "preact/hooks";
 import { PersonDrawer, type usePersonParam } from "../../components/PersonDrawer";
 import type { BuildspaceData, BuildspaceProject } from "../../../lib/contracts";
 import { fmtDate } from "../../../lib/format";
@@ -29,8 +30,10 @@ export function BuilderDrawer({ qs, b, person: detailPerson, drawer: personDrawe
   const { readOnly, fail } = lifecycleOpts;
   const lifecycle = detailPerson ? lifecycleActions({ kind: "person", record: detailPerson }, lifecycleOpts) : [];
   const form = qs.get("new") || qs.get("edit");
+  const [sending, setSending] = useState(false);
   return (
     <PersonDrawer
+      held={sending}
       compact
       popup
       open={!!qs.get("person") && !form}
@@ -75,6 +78,7 @@ export function BuilderDrawer({ qs, b, person: detailPerson, drawer: personDrawe
             loadOlder={loadOlder}
             onPerson={personDrawer.open}
             section={section}
+            onSending={setSending}
             lifecycleError={lifecycleError}
             readOnly={readOnly}
           />

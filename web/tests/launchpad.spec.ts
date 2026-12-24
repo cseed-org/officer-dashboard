@@ -454,28 +454,63 @@ test('an archived project or builder takes no new entries, and only the project 
   await expect(resolve).toHaveCount(0);
 });
 
-test('an entry cannot be changed while it is sent, and a refused one stays', async ({ page }) => {
+for (const record of ['project', 'person'] as const) {
+  test(`an entry of a ${record} is held while it is sent, and a refused one stays`, async ({ page }) => {
+    await devLogin(page, 'officer');
+    const register = await (await page.request.get('/api/buildspace-launchpad')).json();
+    const id = record === 'project' ? 'bs-moss' : register.people.find((p: { projectId: string }) => p.projectId === 'bs-moss').id;
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route('**/api/buildspace-launchpad/activity', async (r) => {
+      await held;
+      await r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no.' } } });
+    });
+    await open(page, `/buildspace-launchpad?${record}=${id}`);
+    const drawer = page.locator(record === 'project' ? '#buildspace-detail' : '#buildspace-person');
+    const tab = drawer.getByRole('tab', { name: 'Add entry' });
+    await tab.click();
+    const form = drawer.locator('form.bs-form');
+    await form.getByLabel('Entry type').selectOption('request');
+    const text = form.getByRole('textbox', { name: 'Update / notes' });
+    await text.fill('Needs a soldering iron');
+    await form.getByRole('button', { name: 'Add entry' }).click();
+    await expect(form).toHaveAttribute('inert', '');
+    // Neither another tab nor closing takes the form away before the answer.
+    await drawer.getByRole('tab', { name: 'Requests' }).click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeVisible();
+    release();
+    await expect(drawer.getByRole('alert')).toContainText('The server said no.');
+    await expect(form).not.toHaveAttribute('inert', '');
+    await expect(text).toHaveText('Needs a soldering iron');
+    await expect(form.getByLabel('Entry type')).toHaveValue('request');
+    await drawer.getByRole('tab', { name: 'Requests' }).click();
+    await expect(tab).toHaveAttribute('aria-selected', 'false');
+  });
+}
+
+test('a new entry waits for a request that is being resolved', async ({ page }) => {
   await devLogin(page, 'officer');
+  const register = await (await page.request.get('/api/buildspace-launchpad')).json();
+  register.activity = [{ ...register.activity[0], id: 'open-request', projectId: 'bs-moss', kind: 'request', status: 'open', purchaseId: null, purchaseStatus: null }];
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
   let release = () => {};
   const held = new Promise<void>((r) => { release = r; });
-  await page.route('**/api/buildspace-launchpad/activity', async (r) => {
+  await page.route('**/activity/open-request/**', async (r) => {
     await held;
     await r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no.' } } });
   });
   await open(page, '/buildspace-launchpad?project=bs-moss');
   const drawer = page.locator('#buildspace-detail');
+  await drawer.getByRole('tab', { name: 'Requests' }).click();
+  await drawer.getByRole('button', { name: 'Mark resolved' }).click();
   await drawer.getByRole('tab', { name: 'Add entry' }).click();
-  const form = drawer.locator('form.bs-form');
-  await form.getByLabel('Entry type').selectOption('request');
-  const text = form.getByRole('textbox', { name: 'Update / notes' });
-  await text.fill('Needs a soldering iron');
-  await form.getByRole('button', { name: 'Add entry' }).click();
-  await expect(form).toHaveAttribute('inert', '');
+  const add = drawer.getByRole('button', { name: 'Add entry' });
+  await expect(add).toBeDisabled();
   release();
   await expect(drawer.getByRole('alert')).toContainText('The server said no.');
-  await expect(form).not.toHaveAttribute('inert', '');
-  await expect(text).toHaveText('Needs a soldering iron');
-  await expect(form.getByLabel('Entry type')).toHaveValue('request');
+  await expect(add).toBeEnabled();
 });
 
 test('the entry form offers only the statuses that fit the entry type', async ({ page }) => {
