@@ -31,7 +31,7 @@ const fault = (name, value) => {
   if (typeof value !== 'string') return typeof value === 'number' && value !== 0 && SIZE.test(name) && 'size';
   const text = value.replace(/url\([^)]*\)|--[\w-]+/g, '').trim();
   const raw = RAW_COLOUR.test(text), free = value.includes('${') || FREE.test(text);
-  if (SIZE.test(name)) return (raw || !(free || /^(0|50%|var\(.*)$/.test(text))) && 'size';
+  if (SIZE.test(name)) return (raw || !(free || /^(0[a-z%]*|50%|var\(.*)$/.test(text))) && 'size';
   return (raw || (!free && PAINT.test(name) && /^[a-z]+$/i.test(text))) && 'colour';
 };
 
@@ -45,8 +45,9 @@ const styleValues = {
   },
   create(context) {
     const check = (name, node, kinds = ['colour', 'size']) => {
+      if (!kinds.includes(SIZE.test(name) ? 'size' : 'colour')) return; // before every text is worked out
       for (const value of outcomes(node)) {
-        const messageId = written(value).map((text) => fault(String(name), text)).find((kind) => kinds.includes(kind));
+        const messageId = written(value).map((text) => fault(String(name), text)).find(Boolean);
         if (messageId) context.report({ node: value, messageId });
       }
     };

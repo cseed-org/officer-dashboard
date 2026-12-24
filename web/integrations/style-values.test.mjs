@@ -86,6 +86,7 @@ const right = [
   `<i style={{ background: 'linear-gradient(var(--c-blue), transparent)' }} />`, `<i style={{ background: 'url(#abc)' }} />`, `<i style={hueStyle({ color: 'blue' })} />`, `<text font-size="var(--fs-13)" />`,
   ...['initial', 'unset', 'revert', 'revert-layer', 'inherit'].map((word) => `<i style={{ background: '${word}', fontSize: '${word}' }} />`), `<i style={{ ...hueStyle('blue'), ...(on && { color: hue }) }} />`,
   `<i style={{ fontSize: size + 2, borderRadius: size + (on ? 2 : 4) }} />`, `<i style={{ fontSize: size + 'px', borderRadius: size * 2 + 'px', color: 'var(--c-' + hue + ')' }} />`, `<i style={'width:' + size + 'px'} />`, '<i style={{ fontSize: `${on ? "var(--fs-13)" : "var(--fs-12)"}` }} />',
+  '<i style={{ borderRadius: `${size ?? 0}px`, fontSize: `${on ? 0 : size}%` }} />', `<i style={{ borderRadius: '0px', boxShadow: 'none' }} />`,
   '<i style={{ background: `url(${hue}#abc)`, border: `${size}px solid var(--line)` }} />', '<i style={`color:var(--text);width:${size}px`} />', '<i style={{ width: `${size + (on ? 2 : 0)}px`, color: `var(--c-${hue})` }} />',
 ];
 
