@@ -3,14 +3,6 @@ import { onboardingChoices } from '../../widgets/catalog';
 import { StepSection } from '../../components/SetupShell';
 import { CalendarInvitesPanel } from '../../settings/panels/CalendarInvitesPanel';
 
-const WIDGET_SUB: Record<string, string> = {
-  kpis: 'Events, check-ins and spending at a glance',
-  'my-action': 'Requests waiting on you',
-  'recent-events': 'Upcoming events and the most recent ones',
-  budget: 'Budget against actual spending',
-  activity: 'Recent changes across the organization',
-};
-
 export function WidgetsStep({ picked, onPick, onCalendar }: { picked: Set<string>; onPick: (ids: Set<string>) => void; onCalendar: (settings: CalendarSettings) => void }) {
   return (
     <>
@@ -35,7 +27,7 @@ export function WidgetsStep({ picked, onPick, onCalendar }: { picked: Set<string
                     }}
                   />
                   <span class="choice-title">{w.title}</span>
-                  <span class="choice-sub">{WIDGET_SUB[w.id] ?? 'Available on Home'}</span>
+                  <span class="choice-sub">{w.about}</span>
                 </label>
               ))}
             </div>

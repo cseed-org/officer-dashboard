@@ -144,6 +144,8 @@ test('Links defaults to a compact card with accessible edit controls', async ({ 
   await expect(links.getByRole('link', { name: /Notion|Google Drive/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit home' }).click();
   await expect(links.locator('.wc-head')).toBeVisible();
+  // Every tile shows its handle, before anything has the focus.
+  for (const handle of await page.locator('.blk-handle').all()) await expect(handle).toHaveCSS('opacity', '1');
   await links.locator('.blk-handle').focus();
   await expect(links.locator('.blk-handle')).toBeFocused();
   const corner = (await links.locator('.blk-resize--both').boundingBox())!;
@@ -306,8 +308,9 @@ test('Phone: two columns, stat tiles pair up, large widgets take the full row', 
   expect(await overflow(page)).toEqual([]);
   // Edit controls stay large enough to tap.
   await page.getByRole('button', { name: 'Edit home' }).click();
-  const grip = (await page.getByRole('button', { name: /^Move Upcoming events/ }).boundingBox())!;
-  expect(Math.round(grip.height)).toBeGreaterThanOrEqual(40);
+  const handle = page.getByRole('button', { name: /^Move Upcoming events/ });
+  const grip = await handle.evaluate((b: HTMLElement) => b.offsetHeight - 2 * parseFloat(getComputedStyle(b, '::after').top));
+  expect(grip).toBeGreaterThanOrEqual(40);
   expect(await overflow(page)).toEqual([]);
   await page.getByRole('button', { name: 'Cancel' }).click();
 });
