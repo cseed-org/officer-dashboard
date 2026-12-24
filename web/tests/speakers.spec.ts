@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, escapeSaved, openDialog, overflow, settle, useTheme, watchErrors } from './helpers';
+import { devLogin, escapeSaved, openDialog, overflow, question, settle, useTheme, watchErrors } from './helpers';
 import { drawn } from './settings-helpers';
 
 /**
@@ -22,6 +22,12 @@ const history = (page: Page) => openDialog(page).getByRole('button', { name: /^H
 
 /** Overview's Edit button opens the form. */
 const edit = (page: Page) => page.locator('#contact').getByRole('button', { name: 'Edit', exact: true }).click();
+
+async function deleteOpen(page: Page) {
+  await page.locator('#contact').getByRole('button', { name: /^More actions for/ }).click();
+  await page.getByRole('menuitem', { name: 'Delete contact' }).click();
+  await question(page).getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
+}
 
 async function editContact(page: Page) {
   await edit(page);
@@ -130,9 +136,7 @@ test('contacts: field-named validation error, error styling, add draft kept on c
   const row = entry(page, name);
   await row.getByRole('button', { name, exact: true }).click();
   d = openDialog(page);
-  await edit(page);
-  await d.getByRole('button', { name: 'Delete contact' }).click();
-  await d.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
+  await deleteOpen(page);
   await expect(row).toHaveCount(0);
   expect(errors.filter((e) => !/\/api\/contacts → 400$/.test(e))).toEqual([]);
 });
@@ -302,9 +306,7 @@ test('contacts: add, edit, nested outreach, latest outreach, filters, errors, de
     const fact = (label: string) => d.locator('.person-facts > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
     await expect(fact('Has spoken for us')).toHaveText(n === mentor ? 'Not yet' : 'Yes');
     if (n === name) await expect(fact('Last reached out by')).toHaveText(`${user.name} · Oct 30, 2026`);
-    await edit(page);
-    await d.getByRole('button', { name: 'Delete contact' }).click();
-    await d.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
+    await deleteOpen(page);
     await expect(openDialog(page)).toHaveCount(0);
     await expect(entry(page, n)).toHaveCount(0);
   }

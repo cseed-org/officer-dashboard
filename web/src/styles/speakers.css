@@ -4,7 +4,4 @@
   margin: 0;
   min-width: 0;
 }
-.speakers-page .danger-zone {
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
+

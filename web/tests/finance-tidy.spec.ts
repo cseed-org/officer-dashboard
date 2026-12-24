@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { answer, devLogin, devSignIn, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
+import { answer, devLogin, devSignIn, openDialog, openFilters, openFold, overflow, question, settle, watchErrors } from './helpers';
 import { draftRequest, laDate, removeRequest } from './request-helpers';
 
 /**
@@ -581,4 +581,29 @@ test('on a phone every shaded total has room beside its text', async ({ page }, 
   const rows = page.locator('#fin-panel tfoot .is-strong');
   await expect(rows.first()).toBeVisible();
   for (const css of await rows.evaluateAll((trs) => trs.map((tr) => { const s = getComputedStyle(tr); return s.boxShadow !== 'none' || parseFloat(s.paddingLeft) >= 8; }))) expect(css).toBe(true);
+});
+
+test('Cancel request is in the More menu, on the panel and on its own page', async ({ page }) => {
+  // Only an approver may cancel, their own requests included.
+  await devLogin(page, 'coordinator');
+  const [a, b] = [await draftRequest(page), await draftRequest(page, { title: `e2e page ${Date.now()}` })];
+  for (const r of [a, b]) expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
+  for (const url of [`/finance?id=${a.id}`, `/requests/${b.id}`]) {
+    await page.goto(url);
+    await settle(page);
+    const panel = openDialog(page);
+    await expect(panel.getByRole('button', { name: 'Cancel request' }), url).toHaveCount(0);
+    const more = panel.getByRole('button', { name: 'More actions' });
+    await more.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Cancel request' }), url).toBeFocused();
+    await page.keyboard.press('Enter');
+    expect(await answer(page, false)).toContain('Cancel this request?');
+    await expect(more, url).toBeFocused();
+    await more.press('Enter');
+    await page.keyboard.press('Enter');
+    await question(page).getByRole('button', { name: 'Cancel request' }).click();
+    await expect(panel.getByText('Cancelled.'), url).toBeVisible();
+    await expect(more, url).toHaveCount(0);
+    expect(await overflow(page), url).toEqual([]);
+  }
 });

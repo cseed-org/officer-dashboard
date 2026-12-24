@@ -4,6 +4,7 @@ import type { Contact, CurrentUser } from "../../../lib/contracts";
 import { api, fieldErrors } from "../../../lib/api/client";
 import { useApi, useLastData } from "../../../lib/api/useApi";
 import { usePersonParam, PersonDrawer, type PersonTab } from "../../components/PersonDrawer";
+import { useAsk } from "../../components/ask";
 import { PageActions } from "../../components/kit";
 import { Icon } from "../../components/Icon";
 import { setParams, useSearch } from "../../../lib/nav";
@@ -54,7 +55,7 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
   const [outStart, setOutStart] = useState<OutreachDraft>(blankOutreach);
   /** Where a link was going when it met an unsaved edit under the outreach form. */
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const ask = useAsk(openId);
   const returnToLog = useRef(false);
   const notesLive = usePresence(!adding && contact ? `contact:${contact.id}` : null, "notes");
   const outreachLive = usePresence(contact ? `contact:${contact.id}` : null, "outreach", { overwrites: false });
@@ -62,7 +63,6 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
   const notesBeingWritten = usePeers(notesLive).some((p) => p.editing);
   useEffect(() => {
     setError("");
-    setConfirmDelete(false);
     setEditing(false);
     setOutreach(false);
     returnToLog.current = false;
@@ -138,7 +138,6 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
     setNotice(null);
     setValidation({});
     setSaved(false);
-    setConfirmDelete(false);
     setEditing(true);
   }
   const editDirty = editing && !!contact && !same(openDraft, draftOf(contact));
@@ -192,25 +191,18 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
       setBusy(false);
     }
   }
-  async function remove() {
-    if (!confirmDelete) {
-      setConfirmDelete(true);
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      await api("contactDelete", { params: { id: openId! } });
-      list.reload();
-      setNotice({ on: "page", text: "Contact deleted." });
-      // Nothing left to ask about: the form is clean before the address moves on.
-      if (contact) setOpenDraft(draftOf(contact));
-      person.close();
-    } catch (e) {
-      setError(formError(e));
-    } finally {
-      setBusy(false);
-    }
+  async function remove(id: string) {
+    if (!(await ask({
+      title: "Delete contact and outreach history?",
+      body: "If this contact has a Launchpad portal account, it is deleted too. That needs the Manage Launchpad permission.",
+      confirm: "Confirm delete contact and outreach history",
+      cancel: "Keep contact",
+      danger: true,
+      run: () => api("contactDelete", { params: { id } }),
+    }))) return;
+    list.reload();
+    setNotice({ on: "page", text: "Contact deleted." });
+    person.close();
   }
   async function log(e: SubmitEvent) {
     e.preventDefault();
@@ -241,17 +233,7 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
     .map((c) => ({ id: c.id, name: c.name, href: `/contacts?person=${encodeURIComponent(c.id)}`, as: "their email" }));
   const loaded = useLastData(list);
   const fields = (
-    <ContactFields form={{ id: editorId, adding, draft, setDraft, validation, setValidation }} contact={contact} emailInUse={emailInUse} busy={busy} presence={notesLive} onAdopt={(notes) => setContact((c) => c && { ...c, notes })}>
-      {!adding && contact && (
-        <div class="danger-zone action-row" data-contact-manage>
-          <button type="button" class="btn" onClick={remove}>
-            {confirmDelete ? "Confirm delete contact and outreach history" : "Delete contact"}
-          </button>
-          {confirmDelete && <button type="button" class="btn" onClick={() => setConfirmDelete(false)}>Keep contact</button>}
-          {confirmDelete && <p class="field-hint" role="status">If this contact has a Launchpad portal account, it is deleted too. That needs the Manage Launchpad permission.</p>}
-        </div>
-      )}
-    </ContactFields>
+    <ContactFields form={{ id: editorId, adding, draft, setDraft, validation, setValidation }} contact={contact} emailInUse={emailInUse} busy={busy} presence={notesLive} onAdopt={(notes) => setContact((c) => c && { ...c, notes })} />
   );
   const openLog = () => {
     setError("");
@@ -339,6 +321,7 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
               ]
             : []
         }
+        more={contact ? [{ label: "Delete contact", danger: true, onSelect: () => void remove(contact.id) }] : []}
         stats={
           contact
             ? [

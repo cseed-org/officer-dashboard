@@ -33,7 +33,7 @@
   "web/src/ui/settings/panels/TeamsPanel.tsx": 427,
   "web/src/ui/views/EventsView.tsx": 471,
   "web/src/ui/views/ProfileForm.tsx": 481,
-  "web/src/ui/views/buildspace/Detail.tsx": 454,
+  "web/src/ui/views/buildspace/Detail.tsx": 451,
   "web/src/ui/views/buildspace/Forms.tsx": 445,
   "web/src/ui/views/buildspace/Mentors.tsx": 507,
   "web/src/ui/views/buildspace/Programs.tsx": 793,
@@ -43,7 +43,7 @@
   "web/src/ui/views/design/DesignRequestDetail.tsx": 614,
   "web/src/ui/views/design/DesignView.tsx": 512,
   "web/src/ui/views/events/EventEditor.tsx": 521,
-  "web/src/ui/views/finance/RequestDetail.tsx": 729,
+  "web/src/ui/views/finance/RequestDetail.tsx": 727,
   "web/src/ui/views/members/MemberAdmin.tsx": 760,
   "web/src/ui/widgets/grid/WidgetGrid.tsx": 462
 }

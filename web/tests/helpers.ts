@@ -160,6 +160,12 @@ export async function answer(page: Page, yes = true) {
   return text;
 }
 
+/** An item of the open record's More menu, which it opens. */
+export async function moreMenu(page: Page, item: string) {
+  await openDialog(page).getByRole('button', { name: /^More actions/ }).click();
+  return page.getByRole('menuitem', { name: item, exact: true });
+}
+
 /** Escape out of a form that has just saved. The form ignores Escape until its save has settled. */
 export async function escapeSaved(page: Page, form: string) {
   await expect(async () => {
