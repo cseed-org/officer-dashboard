@@ -45,14 +45,11 @@
 .tools-check input {width:16px;height:16px;margin:0;accent-color:var(--accent);}
 .tools .select[data-filter-set] {font-weight:500;border-color:var(--text);}
 /* The heading for what a month or week shows; the list's own count sits under the table. */
-.tools-title {margin:0 0 0 8px;font-size:var(--fs-16);font-weight:500;outline:none;}
+.tools-period {display:flex;align-items:center;gap:12px;min-width:0;}
+.tools-period .btn {min-height:var(--ctl-tool);}
+.tools-views {margin-left:auto;}
+.tools-title {margin:0;font-size:var(--fs-16);font-weight:500;outline:none;}
 .tools-zone {font-size:var(--fs-12);color:var(--muted);}
-/* A month or week inside a tidy list: its arrows sit at the end of the toolbar's row, which
-   already names the period. */
-.tidy-list .cal:has(.cal-head) {margin-top:-10px;}
-.tidy-list .cal-head {align-self:start;justify-self:end;margin-top:calc(-1 * var(--ctl-tool));}
-.tidy-list .cal-head .btn {min-height:var(--ctl-tool);}
-.tidy-list .cal-title {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
 
 /* ---------- Compact table (DataTable compact) ---------- */
 .tt-wrap {position:relative;container-type:inline-size;min-width:0;}
@@ -73,7 +70,8 @@
 .tt .cell-title {display:inline-block;max-width:100%;padding:4px 0;overflow:hidden;font-weight:500;color:var(--text);text-decoration:none;text-overflow:ellipsis;vertical-align:middle;}
 .tt button.cell-title {border:0;background:none;font:inherit;font-weight:500;text-align:left;cursor:pointer;}
 .tt .cell-title:hover {text-decoration:underline;text-underline-offset:3px;}
-.tt .badge {display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
+/* clip, not hidden: hidden would move the word off the row's text line. */
+.tt .badge {display:inline-block;max-width:100%;overflow:clip;text-overflow:ellipsis;}
 .tt .tt-quiet, .tt .tt-quiet a {color:var(--muted);}
 .tt .tt-quiet a {text-decoration:none;}
 .tt .tt-quiet a:hover {color:var(--text);text-decoration:underline;}
@@ -225,8 +223,8 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tools-search {flex:1 1 120px;}
   .tools :is(.input,.select) {font-size:var(--fs-16);}
   .tools .segment {padding:0 10px;}
-  .tools-title {order:1;flex:0 0 100%;margin-left:0;line-height:var(--ctl-tool);}
-  .tools-zone {margin-left:auto;}
+  .tools-period {order:1;flex:0 0 100%;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;}
+  .tools-title {line-height:var(--ctl-tool);}
   .tools-note {display:none;}
   .tools .tools-filter-toggle {display:inline-flex;min-height:var(--ctl-tool);}
   .tools-filters {display:none;flex:0 0 100%;}
@@ -234,6 +232,10 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tools-filters .select {width:100%;min-width:0;}
   .tools-filters .tools-select--wide {grid-column:1 / -1;}
   .tools-filters .linkish {justify-self:start;min-height:var(--ctl-tool);}
+
+  /* A page's tabs run from edge to edge; the first starts at the page's margin. */
+  :is(.finance-page, .tidy-people, .officers-page > .toolbar) > .tabs {width:auto;max-width:none;margin-inline:-16px;padding-inline:16px;justify-self:stretch;align-self:stretch;}
+  :is(.finance-page, .tidy-people, .officers-page > .toolbar) > .tabs .tab {min-height:44px;}
 
   /* A row becomes two lines: its name over the rest, with the figure and status at the right. */
   .tt, .tt tbody {display:block;}
@@ -248,7 +250,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tt td.tt-phone-status {grid-row:2;font-size:var(--fs-12);}
   .tt .cell-title {padding:0;font-size:var(--fs-14);}
   .tt .tt-group {min-height:40px;padding-block:0;background:var(--sunken);}
-  .tt .tt-group > * {height:auto;}
+  .tt .tt-group > * {height:auto;border:0;}
   .tt .tt-group button {height:40px;}
   .tt .tt-group td {display:none;}
   .tt .tt-group-empty {grid-template-columns:minmax(0,1fr);}

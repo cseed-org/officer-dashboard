@@ -57,6 +57,41 @@ test('a line chart has its days in a table, and one point has one date under it'
   await expect(dates).toHaveCount(1);
 });
 
+test('pointing at a day of a line chart moves nothing under it, and the note stays inside', async ({ page }) => {
+  const points = Array.from({ length: 12 }, (_, i) => ({ date: `2026-10-${String(i + 1).padStart(2, '0')}`, value: i * 3 }));
+  await open(page, 'LineChart', { points, label: 'Registrations', valueLabel: 'registered' });
+  const chart = page.locator('.line-chart');
+  const box = (await chart.boundingBox())!;
+  const table = page.locator('.chart-days');
+  const under = (await table.boundingBox())!.y;
+  for (const share of [0.01, 0.5, 0.99]) {
+    await page.mouse.move(box.x + box.width * share, box.y + 100);
+    const note = (await page.locator('.chart-tooltip').boundingBox())!;
+    expect(note.x).toBeGreaterThanOrEqual(box.x);
+    expect(note.x + note.width).toBeLessThanOrEqual(box.x + box.width + 1);
+    expect((await table.boundingBox())!.y).toBe(under);
+  }
+});
+
+test('the import form stops asking for a field once it is changed', async ({ page }) => {
+  await page.route('**/api/lookups', (r) => r.fulfill({ json: { events: [], users: [], subteams: [], funds: [], budgetLines: [], periods: [] } }));
+  await open(page, 'Import', { eventId: '' });
+  const form = page.locator('#host form');
+  const wrong = form.locator('.field-error');
+  await form.getByLabel('Event', { exact: true }).selectOption('__new');
+  await form.getByRole('button', { name: 'Check file' }).click();
+  await expect(wrong).toHaveCount(4);
+  await form.getByLabel('Event name').fill('Demo Night');
+  await expect(wrong).toHaveCount(3);
+  await expect(wrong.filter({ hasText: 'Name the new event.' })).toHaveCount(0);
+  await form.getByLabel('CSV file').setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: Buffer.from('name,email') });
+  await expect(wrong).toHaveCount(2);
+  // The new event's fields go with their errors.
+  await form.getByLabel('Event', { exact: true }).selectOption('');
+  await form.getByLabel('Event', { exact: true }).selectOption('__new');
+  await expect(wrong).toHaveCount(0);
+});
+
 test('a figure that changes while it counts ends on the new value', async ({ page }) => {
   await open(page, 'Entering', { value: '1,200' });
   await mount(page, 'Entering', { value: '45' });

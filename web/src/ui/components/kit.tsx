@@ -252,6 +252,22 @@ export function DataTable<T>({
   );
 }
 
+/** A value there isn't, in a table or a list of facts. */
+export const Dash = () => <span class="muted">—</span>;
+
+/** The arrow keys, Home and End in a row of tabs: they choose a tab and move the focus to it. */
+export function tabKeys<K extends string>(keys: readonly K[], active: K, onChange: (k: K) => void) {
+  return (e: TargetedKeyboardEvent<HTMLButtonElement>) => {
+    const i = keys.indexOf(active);
+    const next = { ArrowRight: (i + 1) % keys.length, ArrowLeft: (i - 1 + keys.length) % keys.length, Home: 0, End: keys.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const row = e.currentTarget.parentElement;
+    onChange(keys[next]!);
+    requestAnimationFrame(() => row?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus());
+  };
+}
+
 /** Accessible tabs (roving tabindex, arrow keys). Panels are rendered by the caller. */
 export function Tabs<K extends string>({
   tabs,
@@ -288,18 +304,7 @@ export function Tabs<K extends string>({
     // Counts that arrive later (the Buildspace Programs tab draws before the register loads)
     // change the tabs' widths, so they re-place the underline too.
   }, [active, tabs.length, tabs.map((t) => t.count ?? '').join()]);
-  const onKey = (e: TargetedKeyboardEvent<HTMLButtonElement>) => {
-    const i = tabs.findIndex((t) => t.key === active);
-    let next = -1;
-    if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
-    else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
-    else if (e.key === 'Home') next = 0;
-    else if (e.key === 'End') next = tabs.length - 1;
-    if (next < 0) return;
-    e.preventDefault();
-    onChange(tabs[next]!.key);
-    requestAnimationFrame(() => ref.current?.querySelector<HTMLButtonElement>(`[data-key="${tabs[next]!.key}"]`)?.focus());
-  };
+  const onKey = tabKeys(tabs.map((t) => t.key), active, onChange);
   return (
     <div class="tabs" role="tablist" aria-label={label} ref={ref}>
       {tabs.map((t) => (

@@ -28,9 +28,9 @@ function Menu({ allOff }: { allOff?: boolean }) {
   const why = 'Only designers can move it';
   return <RowMenu label="More" items={[{ label: allOff ? why : 'First', disabled: allOff, onSelect: () => {} }, { label: allOff ? 'Also off' : why, disabled: true, onSelect: () => {} }, { label: 'Last', disabled: allOff, onSelect: () => {} }]} />;
 }
-function Import() {
+function Import({ eventId = 'ev-1' }: { eventId?: string }) {
   const [open, setOpen] = useState(true);
-  return <Drawer popup id="host" open={open} title="Import" onClose={() => setOpen(false)}><CsvImportForm eventId="ev-1" /></Drawer>;
+  return <Drawer popup id="host" open={open} title="Import" onClose={() => setOpen(false)}><CsvImportForm eventId={eventId} /></Drawer>;
 }
 function History({ pages }: { pages: number }) {
   const [page, setPage] = useState(1);
@@ -42,7 +42,7 @@ function Panel() {
 }
 const Matches = (props: any) => <section><h2 tabIndex={-1}>Needs review</h2><NameMatches {...props} /></section>;
 const Entering = (props: any) => <div class="is-entering"><CountUp {...props} /></div>;
-const Month = (props: any) => <MonthView onOpen={() => {}} onMonth={() => {}} {...props} />;
+const Month = (props: any) => <MonthView onOpen={() => {}} {...props} />;
 
 /** A page taller than the window, with a calendar card on it or the question on leaving a form. */
 const Long = ({ card, leave }: { card?: boolean; leave?: boolean }) => (

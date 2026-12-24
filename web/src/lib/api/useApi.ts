@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { EndpointName } from '../contracts';
-import { api, type CallOptions, type ResponseOf } from './client';
+import { api, ApiCallError, type CallOptions, type ResponseOf } from './client';
 
 export type Loadable<T> =
   | { status: 'loading'; data?: undefined; error?: undefined }
@@ -49,4 +49,12 @@ export function useApi<N extends EndpointName>(name: N, opts: CallOptions<N> = {
   }, [identity]);
   const state = enabled && snapshot.identity === identity ? snapshot.state : { status: 'loading' as const };
   return { ...state, reload, set };
+}
+
+/** The last good answer, for a list that fails to load again: an open panel may hold something typed. Not when access is refused. */
+export function useLastData<T>(state: Loadable<T>): T | undefined {
+  const last = useRef(state.data);
+  const refused = state.error instanceof ApiCallError && [401, 403].includes(state.error.status);
+  if (state.data || refused) last.current = state.data;
+  return last.current;
 }
