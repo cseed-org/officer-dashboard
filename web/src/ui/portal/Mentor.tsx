@@ -79,16 +79,20 @@ function MentorDashboard({ d, me, reload, loadOlder }: { d: PortalMentorResponse
 }
 
 function ProjectCard({ p, onOpen }: { p: PortalMentorProject; onOpen: () => void }) {
+  const late = p.builders.filter((b) => b.thisWeek === "past-due").length;
+  // The server counts a past-due check-in as awaiting too.
+  const waiting = p.flags.awaiting - late;
   const flags = [
     p.flags.needsHelp && { label: "Asked for help", tone: "attention" },
-    p.flags.awaiting > 0 && { label: `${p.flags.awaiting} awaiting check-in`, tone: "attention" },
+    late > 0 && { label: `${plural(late, "check-in")} past due`, tone: "attention" },
+    waiting > 0 && { label: `${waiting} awaiting check-in`, tone: "attention" },
     p.flags.openRequests > 0 && { label: plural(p.flags.openRequests, "open request"), tone: "info" },
   ].filter(Boolean) as { label: string; tone: string }[];
   const last = p.activity[0];
-  // The red border marks a problem (asked for help, a check-in missing), never open requests alone.
-  const problem = flags.some((f) => f.tone === "attention");
+  // Open requests alone never colour the frame.
+  const frame = p.flags.needsHelp || late > 0 ? "urgent" : waiting > 0 ? "waiting" : undefined;
   return (
-    <article class="block portal-project-card" data-mentor-project={p.id} data-attention={problem ? "" : undefined}>
+    <article class="block portal-project-card" data-mentor-project={p.id} data-attention={frame}>
       <div class="portal-block-head">
         <h2>
           <button type="button" class="bs-title" onClick={onOpen}>

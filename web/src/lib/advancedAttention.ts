@@ -38,10 +38,9 @@ function syncNeeds(s: AccessSyncStatus | null | undefined): SyncNeed[] {
 }
 
 /**
- * The sync's state in one word and colour, the same in the panel's summary, the "Access sign-in
- * sync" row of Cloudflare connectors and the Access sync install step. Red for what the attention
- * rules count (paused, waiting for approval, failing, changed by hand, token expiring within 30 days); green when
- * it runs; grey "To do" when the sync is not configured.
+ * The sync's state in one word and colour, the same in its own panel and in the lists of
+ * connections and install steps. Red for what the attention rules count (paused, waiting for approval,
+ * failing, changed by hand, token expiring within 30 days); green when it runs; grey "To do" when the sync is not configured.
  */
 export type SyncState = { key: 'off' | SyncNeed['key'] | 'on'; word: string; badge: string; attention: boolean };
 export function accessSyncState(s: AccessSyncStatus): SyncState {

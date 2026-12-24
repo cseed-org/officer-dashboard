@@ -95,20 +95,22 @@
 @media (prefers-reduced-motion: reduce) {.blocks.is-editing .blk-body {animation: none;}}
 .blocks.is-editing .tile {box-shadow: 0 0 0 2px var(--block-ring), var(--block-shadow);}
 .blocks.is-editing .tile > * {pointer-events: none; user-select: none;}
+/* A card has its icon under the move handle, this one its title. */
+.blocks.is-editing .tile-title {padding-left: 32px;}
 .blk-tools {position: absolute; inset: 0; z-index: 2; display: none; flex-direction: column; justify-content: space-between; padding: 8px; pointer-events: none;}
 .blocks.is-editing .blk-tools {display: flex;}
 .blk-tools-top {display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0;}
 .blk-tools > * > * {pointer-events: auto;}
 .blk-handle, .blk-remove {flex: none; display: inline-grid; place-items: center; border: 0; font: inherit; cursor: pointer;}
-.blk-handle {position: absolute; left: 8px; top: 8px; width: 32px; height: 32px; opacity: 0; border-radius: var(--radius-control); background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line), var(--block-shadow); cursor: grab; touch-action: none;}
+.blk-handle {position: absolute; left: 8px; top: 8px; width: 32px; height: 32px; border-radius: var(--radius-control); background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line), var(--block-shadow); cursor: grab; touch-action: none;}
 .blk-handle:hover {background: var(--hover);}
-.blk-handle:focus-visible {opacity: 1; z-index: 3; box-shadow: 0 0 0 2px var(--brand);}
+.blk-handle:focus-visible {z-index: 3; box-shadow: 0 0 0 2px var(--brand);}
 .blk-remove {width: 24px; height: 24px; margin: 4px; border-radius: 50%; background: var(--text); color: var(--bg);}
 @media (max-width: 767px) {
-  .blk-handle {width: 40px; height: 40px;}
-  /* A bigger button would cover the widget's title: only what takes the tap grows. */
+  /* Bigger buttons would cover the widget's title: only what takes the tap grows. */
   .blk-remove {position: relative;}
   .blk-remove::after {content: ""; position: absolute; inset: -8px;}
+  .blk-handle::after {content: ""; position: absolute; inset: -4px;}
 }
 
 /* Dragging: the widget's own cell is the drop target, at its exact size and final packed spot: a

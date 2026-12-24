@@ -82,7 +82,8 @@
 .kanban-event a:hover {text-decoration:underline;text-underline-offset:3px;}
 .kanban-from {color:var(--muted);}
 .kanban-card-foot {display:flex;align-items:center;gap:8px;min-height:24px;font-size:var(--fs-12);}
-.kanban-card-meta {display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;white-space:nowrap;}
+.kanban-card-meta {display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-width:0;}
+.kanban-card-meta .design-due {white-space:normal;}
 .approval-chip {color:var(--muted);}
 .kanban-comments + .design-who {margin-left:0;}
 .kanban-comments {flex:none;margin-left:auto;display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-variant-numeric:tabular-nums;}

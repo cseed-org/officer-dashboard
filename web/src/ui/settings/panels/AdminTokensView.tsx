@@ -12,7 +12,7 @@ import { Drawer, useDrawerForm } from '../../components/Drawer';
 import { Badge, describe, Field } from '../../components/kit';
 import { Icon } from '../../components/Icon';
 import { DotLabel } from '../../components/people';
-import { Async, Empty, errorMessage, Loading, Notice } from '../../components/states';
+import { Async, errorMessage, Loading, Notice } from '../../components/states';
 import { useSettingsStep } from '../form';
 import { usePlace } from '../place';
 import './admin-tokens.css';
@@ -68,7 +68,7 @@ export default function AdminTokensView() {
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       <Async state={state} loading={<Loading rows={3} label="Loading tokens" />}>
         {(d) => {
-          if (d.tokens.length === 0) return <Empty title="No service tokens">Create one when you set up the Luma scraper or the purchasing agent.</Empty>;
+          if (d.tokens.length === 0) return <p class="st-empty">No service tokens yet. Create one when you set up the Luma scraper or the purchasing agent.</p>;
           const live = d.tokens.filter((t) => tokenState(t).label === 'active').length;
           return (
             <>

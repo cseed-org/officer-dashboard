@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { devLogin, devSignIn, discordId, keepDesignDraft } from './helpers';
 import { drawn, focusAtOnce } from './settings-helpers';
+import { onboardingChoices } from '../src/ui/widgets/catalog';
 
 /**
- * V0.9 first-login flow: welcome intro → four saved steps (Details, About you, Your role,
+ * First-login flow: welcome intro → four saved steps (Details, About you, Your role,
  * Calendar and widgets) and Review → Home with the guided tour. Covers a brand-new invitee, an existing
  * officer seeing it once, the start term (automatic; changing it needs Edit officers), the tour's skip and
  * replay, and the reduced-motion path. Needs the Go server with DEV_AUTH=1.
@@ -29,7 +30,7 @@ const logoBox = (page: Page) => page.locator('[data-onb-logo]').evaluate((e) => 
 
 async function skipIntro(page: Page) {
   await expect(page.locator('.wi')).toBeVisible();
-  // V0.12: no Skip button; Escape is the invisible skip.
+  // There is no Skip button: Escape skips.
   await page.keyboard.press('Escape');
   await expect(page.locator('.wi')).toHaveCount(0, { timeout: 5000 });
 }
@@ -43,7 +44,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   const before = await logoBox(page);
   // Nothing of the form can be reached under the intro: the page behind it is inert.
   await expect.poll(() => page.evaluate(() => document.querySelector('.onb')?.closest('[inert]') !== null)).toBe(true);
-  // V0.12: nothing to press on screen; any click, tap or key starts the intro, Escape skips it.
+  // Nothing to press on screen: any click, tap or key starts the intro, Escape skips it.
   await expect(page.locator('.wi').getByRole('button')).toHaveCount(0);
   await skipIntro(page);
   // Same logo, same place; the form is there.
@@ -100,6 +101,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   const calendar = page.locator('[data-calendar-invites]');
   await expect(calendar).toBeVisible();
   await expect(calendar).not.toContainText('CSEED');
+  for (const w of onboardingChoices) await expect(page.locator('.choice', { has: page.locator(`input[type="checkbox"][value="${w.id}"]`) }).locator('.choice-sub')).toHaveText(w.about);
   // The choice is offered only where the server sets ORG_CALENDAR_PERSONAL_MODE=1 (calendar-mode.spec.ts).
   const choice = (await (await page.request.get('/api/me/calendar')).json()).calendarModeAvailable === true;
   if (choice) {
@@ -316,7 +318,7 @@ test('reduced motion: the intro just fades', async ({ page }) => {
   await newInvitee(page);
   await expect(page.locator('.wi')).toBeVisible();
   await page.keyboard.press('Space');
-  // V0.12: a plain fade to the logo; no photo, fruit or snake.
+  // A plain fade to the logo.
   await expect(page.locator('[data-wi-fruit], [data-wi-snake]')).toHaveCount(0);
   await expect(page.locator('.wi')).toHaveCount(0, { timeout: 5000 });
   await stage(page, 1);

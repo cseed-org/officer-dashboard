@@ -448,7 +448,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
             <ul class="blk-gallery-list">
               {available.map((d) => <li key={d.id} class="blk-gallery-item">
                 <p class="blk-gallery-name">{d.title}</p>
-                <p class="blk-gallery-sub">Sizes {d.sizes.map(sizeLabel).join(', ')}</p>
+                <p class="blk-gallery-sub">{d.about}<br />Sizes {d.sizes.map(sizeLabel).join(', ')}</p>
                 <div class="blk-gallery-sizes" aria-hidden="true">
                   {d.sizes.map((s) => { const b = blocks(s); return <span key={s} class="blk-glyph" style={{ '--w': b.w }}>{Array.from({ length: b.area }, (_, k) => <i key={k} />)}</span>; })}
                 </div>

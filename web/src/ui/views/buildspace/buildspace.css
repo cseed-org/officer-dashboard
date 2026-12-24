@@ -268,7 +268,10 @@
   .bs-person-list button {min-height: 44px;}
   .bs-board {grid-template-columns: repeat(5, 280px);}
   .bs-cards {grid-template-columns: minmax(0, 1fr);}
-  .bs-card-name .person-name, .bs-card .bs-link {min-height: 32px;}
+  /* Only what takes the tap grows, so the line under the name stays close. */
+  .bs-card-name .person-name {position: relative; overflow: visible;}
+  .bs-card-name .person-name::after {content: ""; position: absolute; inset: -7px 0;}
+  .bs-card .bs-link {min-height: 32px;}
   /* The schedule opens in flow under its button, so it can never leave the gutter. */
   .bs-schedule[open] {flex: 1 1 100%;}
   .bs-schedule-panel {position: static; width: auto; margin-top: 8px;}

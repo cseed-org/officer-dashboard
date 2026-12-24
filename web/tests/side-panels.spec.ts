@@ -108,6 +108,7 @@ test('drag the left edge to resize; the width is remembered per panel; the arrow
 
 test('a panel that loads open has its saved width at once', async ({ page }) => {
   desktop();
+  await popupsAtSide(page);
   await devLogin(page, 'coordinator');
   await page.evaluate(() => localStorage.setItem('cseed-drawer-w:handoff', '900'));
   await page.goto('/events?kit=event-hack-night');

@@ -71,7 +71,7 @@ export default function KpiWidget({ id, size, me, overview }: WidgetProps) {
       const value = checkin ? k.avgCheckInRate : k.avgReflectionRate;
       if (value === null) return empty(checkin ? 'No check-ins yet' : 'No reflections yet');
       const hue: Hue = checkin ? 'teal' : 'violet';
-      const sub = checkin ? `past events, FY${d.fiscalYear}` : 'of checked-in guests';
+      const sub = `average of past events, FY${d.fiscalYear}`;
       if (!wide) return card(<div class="stat"><div class="stat-row"><Value>{pct(value)}</Value><Sparkline values={rates} hue={hue} width={72} height={28} /></div><span class="stat-sub">{sub}</span></div>);
       const { bestCheckIn: best, lowCheckIn: low } = k;
       const last = past.findLast((e) => e.metrics.reflectionRate !== null);

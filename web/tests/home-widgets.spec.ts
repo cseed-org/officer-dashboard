@@ -146,7 +146,8 @@ for (const role of ['coordinator', 'officer'] as const) {
     const gallery = page.getByRole('dialog', { name: 'Add a widget' });
     await page.locator('.blk-add').click();
     for (const id of ONE_BY_ONE) {
-      const title = widgetDef(id)!.title;
+      const { title, about } = widgetDef(id)!;
+      await expect(gallery.getByRole('listitem').filter({ hasText: `Add ${title}` })).toContainText(about);
       await gallery.getByRole('button', { name: `Add ${title}`, exact: true }).click();
       await expect(gallery.getByRole('button', { name: `Add ${title}`, exact: true })).toHaveCount(0);
     }
@@ -167,7 +168,7 @@ for (const role of ['coordinator', 'officer'] as const) {
   });
 }
 
-/** Each tile's title: cut off, wrapped past two lines, or under the remove button. Also its tile's height. */
+/** Each tile's title: cut off, wrapped past two lines, or under the move handle or remove button. Also its tile's height. */
 const titleFaults = (page: Page) => page.locator('li[data-widget]').evaluateAll((tiles) => tiles.flatMap((li) => {
   const title = li.querySelector<HTMLElement>('.wc-title')!;
   const range = document.createRange();
@@ -175,7 +176,7 @@ const titleFaults = (page: Page) => page.locator('li[data-widget]').evaluateAll(
   const text = range.getBoundingClientRect();
   const box = title.getBoundingClientRect();
   const card = li.querySelector('.wc')!.getBoundingClientRect();
-  const beside = [...li.querySelectorAll('.wc-aside, .blk-remove')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+  const beside = [...li.querySelectorAll('.wc-aside, .blk-handle, .blk-remove')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
   const faults = [
     title.scrollWidth > title.clientWidth && 'cut',
     text.right > box.right + 1 && 'spills',
@@ -207,12 +208,15 @@ for (const theme of THEMES) {
         await page.getByRole('button', { name: 'Edit home' }).click();
         await expect(page.locator('.blk-remove')).toHaveCount(widgetCatalog.length);
         expect(await titleFaults(page)).toEqual([]);
-        // It takes a tap 8px around it.
-        expect(await page.locator('.blk-remove').first().evaluate((b) => {
-          b.scrollIntoView({ block: 'center' });
-          const r = b.getBoundingClientRect();
-          return [[r.left - 7, r.top + 12], [r.right + 7, r.top + 12], [r.left + 12, r.top - 7], [r.left + 12, r.bottom + 7]].every(([x, y]) => document.elementFromPoint(x!, y!) === b);
-        })).toBe(true);
+        // Each shows, and takes a tap that far around it.
+        for (const [control, around] of [['.blk-handle', 3], ['.blk-remove', 7]] as const) {
+          await expect(page.locator(control).first()).toHaveCSS('opacity', '1');
+          expect(await page.locator(control).first().evaluate((b, by) => {
+            b.scrollIntoView({ block: 'center' });
+            const r = b.getBoundingClientRect();
+            return [[r.left - by, r.top + 12], [r.right + by, r.top + 12], [r.left + 12, r.top - by], [r.left + 12, r.bottom + by]].every(([x, y]) => b.contains(document.elementFromPoint(x!, y!)));
+          }, around), control).toBe(true);
+        }
         await page.getByRole('button', { name: 'Cancel' }).click();
       }
     });

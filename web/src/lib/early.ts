@@ -3,9 +3,9 @@
  * (timezone), and Home needs its overview, before anything paints. Instead of waiting for the
  * islands' JavaScript to download, evaluate and then ask in turn, an inline <head> script starts
  * these GETs while the HTML is still parsing; `api()` takes each response once, in place of its
- * own fetch, and handles it exactly as before (status, 401 → login, contract validation).
+ * own fetch, and handles it the same way (status, 401 → login, contract validation).
  *
- * The script is static per page, so the CSP hashes it like the other inline scripts (#43).
+ * The script is static per page, so the CSP hashes it like the other inline scripts.
  */
 
 /** The reads every signed-in page makes first (session.ts → timezone.ts). */

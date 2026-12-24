@@ -239,7 +239,7 @@ export default function EventsView() {
         )}
       </Drawer>
 
-      <Drawer id="handoff" open={!!kitId} onClose={() => kitId && setParams({ kit: null })} title="Luma handoff kit" size="lg">
+      <Drawer id="handoff" popup open={!!kitId} onClose={() => kitId && setParams({ kit: null })} title="Luma handoff kit" size="lg">
         {kitId && <HandoffKit key={kitId} eventId={kitId} onChanged={() => changed(kitId)} />}
       </Drawer>
 
