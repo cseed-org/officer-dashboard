@@ -2,11 +2,10 @@ import { expect, test } from '@playwright/test';
 import { answer, devLogin, devSignIn, settle, watchErrors } from './helpers';
 import { draftRequest, removeRequest } from './request-helpers';
 
-// Buildspace + Launchpad, Events, Design and Finance requests share one layout: a StatRow of
+// Buildspace + Launchpad, Design, Finance requests and Members share one layout: a StatRow of
 // summary tiles on top, the list underneath.
 const PAGES = [
   { path: '/buildspace-launchpad', label: 'Buildspace + Launchpad summary', tiles: ['Builders', 'Awaiting this week', 'Open requests', 'Unmentored'], list: '.tt, .bs-board, .bs-groups' },
-  { path: '/events', label: 'Events summary', tiles: ['Upcoming', 'This month', 'Check-ins', 'Drafts'], list: '#view-list' },
   { path: '/design', label: 'Design requests summary', tiles: ['Open', 'In progress', 'Waiting on me', 'Due soon'], list: '.kanban-card, .table-wrap, [data-state="empty"]' },
   { path: '/finance', label: 'Requests summary', tiles: ['Pending', 'Approved or bought', 'Awaiting payment', 'Spend vs budget'], list: '#fin-panel table, #fin-panel [data-state="empty"]' },
   { path: '/members', label: 'Members summary', tiles: ['Members', 'New this term', 'Active this term', 'Officers'], list: '[data-people-card="members"]' },

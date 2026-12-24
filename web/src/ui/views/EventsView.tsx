@@ -1,9 +1,7 @@
 import { effectiveTimezone } from '../../lib/timezone';
-import { useEffect, useState } from 'preact/hooks';
-import { api } from '../../lib/api/client';
-import { type Loadable, useApi } from '../../lib/api/useApi';
-import { addDays, addMonths, isDate, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, timeRange, weekLabel, whenShort } from '../../lib/calendar';
-import type { EventListItem, EventsListResponse } from '../../lib/contracts';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { useApi, useLastData } from '../../lib/api/useApi';
+import { addDays, addMonths, isDate, monthGrid, monthLabel, monthOf, mondayOf, pacificToday, timeRange, weekLabel } from '../../lib/calendar';
 import { dollars, fmtDate, fmtShort, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
 import { navigate, setParams, useSearch } from '../../lib/nav';
 import { href } from '../../lib/routes';
@@ -14,18 +12,24 @@ import { Drawer, DrawerTools } from '../components/Drawer';
 import { RowMenu } from '../components/people';
 import { StatRow } from '../components/StatRow';
 import { Toolbar, ToolbarSearch } from '../components/Toolbar';
-import { Badge, type Column, DataTable, Section } from '../components/kit';
-import { Async, Empty, ErrorState, Loading, Notice } from '../components/states';
+import { Badge, DataTable, Section } from '../components/kit';
+import { Async, Empty, errorMessage, ErrorState, Loading, Notice } from '../components/states';
 import { requestColumns, requestLine } from './columns';
 import { MonthView, WeekView } from './events/EventCalendar';
 import { EventEditor } from './events/EventEditor';
+import { EventList } from './events/EventList';
 import { HandoffKit } from './events/luma/HandoffKit';
 import { usePresence } from '../../lib/live';
 import { RichTextView } from '../richtext/RichTextView';
 import { DeleteEvent } from './events/DeleteEvent';
 import { HostRow } from './events/HostRow';
+import { MovedNotes } from './events/MovedNotes';
 import { LumaSlot } from './events/luma/LumaSlot';
-import { designRequestHref, EventStatusBadge, EventWhen, hostLabel, isTentative, isUpcoming, listOrder, openPatch, tentativeEnd, tentativeIn, timedIn, tentativeRange } from './events/shared';
+import { designRequestHref, EventStatusBadge, isTentative, isUpcoming, openEvent, PANELS, tentativeEnd, tentativeIn, timedIn, usesKit } from './events/shared';
+import { focusAfterDialogs, useEventChanges } from './events/useEventChanges';
+import { useEventGroups } from './events/useEventGroups';
+import { useEveryEvent } from './events/useEveryEvent';
+import { useOpenGroups } from './events/useOpenGroups';
 
 type View = 'list' | 'month' | 'week';
 const VIEWS: { key: View; label: string }[] = [
@@ -33,137 +37,7 @@ const VIEWS: { key: View; label: string }[] = [
   { key: 'month', label: 'Month' },
   { key: 'week', label: 'Week' },
 ];
-/** Every panel the page can show; opening one closes the others (except stacked editor → design/delete). */
-const PANELS = { id: null, edit: null, new: null, kit: null, delete: null, import: null } as const;
-
-const NEEDS_TEAM = 'Needs a host team';
 const isMonth = (v: string | null) => !!v && /^\d{4}-\d{2}$/.test(v);
-
-function openEvent(e: EventListItem) {
-  setParams({ ...PANELS, ...openPatch(e) });
-}
-
-/** "Dec 18 · 6–9 PM · Maple Commons": a row's second line on phones. */
-function phoneLine(e: EventListItem) {
-  const when = isTentative(e) ? `${tentativeRange(e)} · Tentative` : whenShort(e.startsAt, e.endsAt);
-  return [when, e.location, e.hostTeams.length ? null : NEEDS_TEAM].filter(Boolean).join(' · ');
-}
-
-const whenTitle = (e: EventListItem) => (isTentative(e) ? `${tentativeRange(e)}, tentative` : whenShort(e.startsAt, e.endsAt));
-
-function listColumns(now: number): Column<EventListItem>[] {
-  return [
-    {
-      key: 'name',
-      label: 'Event',
-      primary: true,
-      width: '27%',
-      title: (e) => e.name,
-      render: (e) =>
-        e.status === 'draft' ? (
-          <a class="cell-title" href={href.eventEdit(e.id)} data-event-edit={e.id}>
-            {e.name}
-          </a>
-        ) : (
-          <a class="cell-title" href={href.event(e.id)} data-event-link={e.id}>
-            {e.name}
-          </a>
-        ),
-    },
-    { key: 'when', label: <span title={`Times in ${effectiveTimezone()}`}>When</span>, width: '20%', title: whenTitle, render: (e) => <EventWhen e={e} /> },
-    { key: 'place', label: 'Place', width: '17%', hideUnder: 760, title: (e) => e.location ?? undefined, render: (e) => e.location ?? <span class="muted">—</span> },
-    {
-      key: 'host',
-      label: 'Host',
-      width: '17%',
-      hideUnder: 760,
-      title: (e) => hostLabel(e) ?? undefined,
-      render: (e) =>
-        e.hostTeams.length ? (
-          hostLabel(e)
-        ) : (
-          <>
-            {hostLabel(e) && `${hostLabel(e)} · `}
-            <span class="tt-warn" data-needs-team>
-              {NEEDS_TEAM}
-            </span>
-          </>
-        ),
-    },
-    { key: 'status', label: 'Status', width: '108px', phone: 'status', render: (e) => <EventStatusBadge event={e} now={now} /> },
-    {
-      key: 'reg',
-      label: 'Registered',
-      width: '96px',
-      num: true,
-      phone: 'figure',
-      title: (e) => (e.capacity ? `${e.metrics.registered} registered, room for ${e.capacity}` : undefined),
-      render: (e) =>
-        e.metrics.registered === 0 && e.status === 'draft' ? (
-          <span class="muted">{e.capacity ? `— / ${e.capacity}` : '—'}</span>
-        ) : (
-          `${e.metrics.registered}${e.capacity ? ` / ${e.capacity}` : ''}`
-        ),
-    },
-    {
-      key: 'handoff',
-      label: 'Handoff',
-      width: '13%',
-      hideUnder: 1000,
-      render: (e) => {
-        const imported = e.metrics.registered > 0 || e.lumaId;
-        return (
-          <span class="tt-quiet">
-            {!safeUrl(e.lumaUrl) && imported ? (
-              'CSV imported'
-            ) : (
-              <a href={href.eventKit(e.id)} data-handoff={e.id}>
-                {safeUrl(e.lumaUrl) ? 'Luma linked' : 'Open kit'}
-              </a>
-            )}
-          </span>
-        );
-      },
-    },
-  ];
-}
-
-// Drafts and cancelled events are not on the calendar: the tiles, the counts and the health leave them out.
-const live = (e: EventListItem) => e.status !== 'draft' && e.status !== 'cancelled';
-
-/** The most recent past event with turnout figures. */
-function healthEvent(items: EventListItem[], now: number) {
-  return items
-    .filter((e) => live(e) && !isTentative(e) && new Date(e.startsAt).getTime() < now && e.metrics.registered > 0)
-    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt))[0];
-}
-
-function EventHealth({ e }: { e: EventListItem }) {
-  const m = e.metrics;
-  const noShow = Math.max(0, m.registered - m.checkedIn);
-  const noReflection = Math.max(0, m.checkedIn - m.matchedReflections);
-  return (
-    <section class="tidy-list" aria-labelledby="health-h" id="health">
-      <h2 id="health-h" class="tidy-h">
-        Event health · {e.name}
-      </h2>
-      <StatRow
-        label={`Turnout for ${e.name}`}
-        tiles={[
-          { label: 'Registered', icon: 'user', hue: 'blue', value: m.registered, sub: `${fmtDate(e.startsAt)} · from CSV` },
-          { label: 'Checked in', icon: 'check', hue: 'teal', value: m.checkedIn, sub: `${pct(m.checkInRate)} of registrations` },
-          { label: 'Reflections', icon: 'message', hue: 'violet', value: m.matchedReflections, sub: m.checkedIn ? `${pct(m.reflectionRate)} of attendees` : 'none yet' },
-        ]}
-      />
-      {(noShow > 0 || noReflection > 0) && (
-        <p class="tidy-note">
-          {noShow > 0 && `${plural(noShow, 'registered guest')} did not check in. `}
-          {noReflection > 0 && `${plural(noReflection, 'attendee')} ${noReflection === 1 ? 'has' : 'have'} no reflection yet.`}
-        </p>
-      )}
-    </section>
-  );
-}
 
 export default function EventsView() {
   const search = useSearch();
@@ -178,7 +52,8 @@ export default function EventsView() {
   const creating = search.get('new') === '1';
   const kitId = search.get('kit');
   const deleteId = search.get('delete');
-  const importing = search.get('import') === '1';
+  /** '1', or the id of the event to import into. */
+  const importing = search.get('import');
 
   const [q, setQ] = useState(urlQ);
   const [debounced, setDebounced] = useState(urlQ);
@@ -196,102 +71,50 @@ export default function EventsView() {
   useEffect(() => setTitle('event'), [openId]);
 
   const grid = monthGrid(month);
-  const query = { when: 'all' as const, q: debounced || undefined, limit: 200 };
-  // Every event (counts, event health, calendars); the unfiltered list view reuses it instead of asking twice.
-  const all = useApi('eventsList', { query: { when: 'all', limit: 200 } });
-  const [summary, setSummary] = useState<{ first: unknown; items: EventListItem[]; error?: unknown } | null>(null);
-  const [summaryTick, setSummaryTick] = useState(0);
-  const first = all.status === 'ready' ? all.data : null;
-  useEffect(() => {
-    if (!first) return;
-    const ctrl = new AbortController();
-    void (async () => {
-      const items = [...first.items];
-      let cursor = first.nextCursor;
-      while (cursor) {
-        const next = await api('eventsList', { query: { when: 'all', limit: 200, cursor }, signal: ctrl.signal });
-        items.push(...next.items); cursor = next.nextCursor;
-      }
-      if (!ctrl.signal.aborted) setSummary({ first, items });
-    })().catch((error) => { if (!ctrl.signal.aborted) setSummary({ first, items: [], error }); });
-    return () => ctrl.abort();
-  }, [first, summaryTick]);
-  const filtered = view === 'list' && !!debounced;
-  const narrow = useApi('eventsList', { query }, query, filtered);
-  // A calendar waits for every page, so it never leaves an event out in silence.
-  const calendar: Loadable<EventsListResponse> =
-    all.status === 'error' ? all : !summary ? { status: 'loading' } : summary.error ? { status: 'error', error: summary.error } : { status: 'ready', data: { items: summary.items, nextCursor: null } };
-  const state = view !== 'list' ? calendar : filtered ? narrow : all;
+  const loads = useRef(0);
+  const [load, setLoad] = useState(0);
   const reload = () => {
-    all.reload();
-    if (filtered) narrow.reload();
+    setLoad(++loads.current);
+    return loads.current;
   };
-
-  const now = Date.now();
-  const ready = state.status === 'ready' ? state.data : null;
+  const searching = view === 'list' && !!debounced;
+  // Every event, for the list and the calendars. Neither leaves one out in silence, so they wait for the last page.
+  const all = useEveryEvent('', load);
+  const matches = useEveryEvent(debounced, load, searching);
+  const loaded = useLastData(all);
+  const state = searching ? matches : all;
+  const panelOpen = !!(openId || editId || creating || kitId || deleteId || importing);
+  const { items, notes, saving, error: saveError, changed: follow, setNoLuma, forget } = useEventChanges({ all: loaded, shown: searching ? matches.data : loaded, reload, follows: view === 'list', panelOpen });
+  const { groups, now } = useEventGroups(view === 'list' && items ? items : null);
+  const folds = useOpenGroups(searching ? debounced : '');
+  const changed = (id: string) => {
+    setDeleted(null);
+    follow(id);
+  };
   /** Month/week entries: the events on any day from–to, tentative ones drawn as "Tentative" spans. */
   const gridEvents = (from: string, to: string) => [
-    ...ready!.items.filter((e) => !isTentative(e) && timedIn(e, from, to)),
-    ...tentativeIn(ready!.items, from, to),
+    ...items!.filter((e) => !isTentative(e) && timedIn(e, from, to)),
+    ...tentativeIn(items!, from, to),
   ];
-  const total = all.status === 'ready' ? all.data.items.length : null;
-  const upcoming = all.status === 'ready' ? all.data.items.filter((e) => live(e) && isUpcoming(e, now)).length : 0;
-  const period =
-    state.status === 'loading'
-      ? 'Loading events…'
-      : state.status === 'error'
-        ? 'Events unavailable'
-        : view === 'month'
-          ? monthLabel(month)
-          : view === 'week'
-            ? weekLabel(monday)
-            : total === 0
-              ? 'No events'
-              : debounced
-                ? plural(ready!.items.length, 'matching event')
-                : `${plural(ready!.items.length, 'event')} · ${upcoming} upcoming`;
-
-  const summaryReady = !!first && summary?.first === first && !summary.error;
-  const items = summaryReady ? summary!.items : [];
-  const stats = summaryReady && {
-    upcoming: items.filter((e) => live(e) && isUpcoming(e, now)).length,
-    // A tentative event counts for this month when its range touches it.
-    thisMonth: items.filter((e) =>
-      live(e) && (isTentative(e) ? monthOf(e.tentativeFrom!) <= monthOf(today) && monthOf(tentativeEnd(e)) >= monthOf(today) : monthOf(pacificParts(e.startsAt).date) === monthOf(today)),
-    ).length,
-    attendees: items.reduce((n, e) => n + e.metrics.checkedIn, 0),
-    drafts: items.filter((e) => e.status === 'draft').length,
-  };
-  const loadingStats = all.status === 'loading' || !summaryReady;
-  const health = all.status === 'ready' ? healthEvent(items, now) : undefined;
+  const empty = loaded?.items.length === 0;
+  const period = !items
+    ? state.status === 'error' ? 'Events unavailable' : 'Loading events…'
+    : view === 'month'
+      ? monthLabel(month)
+      : view === 'week'
+        ? weekLabel(monday)
+        : empty
+          ? 'No events'
+          : searching
+            ? plural(items.length, 'matching event')
+            : `${plural(items.length, 'event')} · ${groups!.upcoming.length} upcoming`;
   const showMonth = (m: string) => setParams({ m: m === monthOf(today) ? null : m }, { replace: true });
   const showWeek = (w: string) => setParams({ w: w === mondayOf(today) ? null : w }, { replace: true });
   const closeAll = () => setParams({ ...PANELS });
-  /** After a delete: wait until every dialog has closed (each returns focus to its opener), then focus the heading. */
-  const focusPeriod = () => {
-    let tries = 0;
-    const step = () => {
-      if (document.querySelector('dialog[open]') && tries++ < 60) return void requestAnimationFrame(step);
-      requestAnimationFrame(() => document.getElementById('period')?.focus());
-    };
-    requestAnimationFrame(step);
-  };
-
   return (
     <div class="tidy events-page">
-      {summary?.first === first && summary?.error != null ? <ErrorState error={summary.error} onRetry={() => setSummaryTick((n) => n + 1)} /> : all.status !== 'error' && (
-        <StatRow
-          label="Events summary"
-          tiles={[
-            { label: 'Upcoming', icon: 'clock', hue: 'blue', value: stats ? stats.upcoming : 0, sub: 'on the calendar', loading: loadingStats },
-            { label: 'This month', icon: 'calendar', hue: 'teal', value: stats ? stats.thisMonth : 0, sub: monthLabel(monthOf(today)), loading: loadingStats },
-            { label: 'Check-ins', icon: 'users', hue: 'violet', value: stats ? stats.attendees : 0, sub: 'all events', loading: loadingStats },
-            { label: 'Drafts', icon: 'pen', hue: 'amber', value: stats ? stats.drafts : 0, sub: 'not published yet', loading: loadingStats },
-          ]}
-        />
-      )}
       <div class="tidy-list">
-      <Toolbar end={total !== 0 && (
+      <Toolbar end={!empty && (
         <div class="segmented tools-views" role="group" aria-label="Event view">
           {VIEWS.map((x) => (
             <button
@@ -299,7 +122,7 @@ export default function EventsView() {
               class="segment"
               aria-pressed={view === x.key}
               key={x.key}
-              disabled={state.status === 'error'}
+              disabled={state.status === 'error' && !items}
               onClick={() => setParams({ view: x.key === 'list' ? null : x.key }, { replace: true })}
             >
               {x.label}
@@ -308,13 +131,13 @@ export default function EventsView() {
         </div>
       )}>
         {view === 'list' && <ToolbarSearch id="event-search" label="Search events" placeholder="Name or location" value={q} onInput={setQ} />}
-        {/* The list's count shows under the table; a month or week is named here. */}
+        {/* The list's groups count themselves; a month or week is named here. */}
         <div class={view === 'list' ? 'visually-hidden' : 'tools-period'}>
           <h2 id="period" class="tools-title" tabIndex={-1}>
             {period}
           </h2>
           {view === 'week' && <span class="tools-zone">{effectiveTimezone()}</span>}
-          {total !== 0 && state.status === 'ready' && (view === 'month' ? (
+          {!empty && items && (view === 'month' ? (
             <Nav label="month" onPrev={() => showMonth(addMonths(month, -1))} onToday={() => showMonth(monthOf(today))} onNext={() => showMonth(addMonths(month, 1))} />
           ) : view === 'week' && (
             <Nav label="week" onPrev={() => showWeek(addDays(monday, -7))} onToday={() => showWeek(mondayOf(today))} onNext={() => showWeek(addDays(monday, 7))} />
@@ -328,10 +151,21 @@ export default function EventsView() {
         </p>
       )}
 
-      {state.status === 'error' ? (
+      <MovedNotes notes={notes} saving={saving} onUndo={(e) => void setNoLuma(e, false)} />
+      {saveError != null && <Notice tone="negative">{errorMessage(saveError)}</Notice>}
+      {items && state.status === 'error' && (
+        <Notice tone="negative">
+          The events could not be loaded again, so this page may be out of date: {errorMessage(state.error)}{' '}
+          <button type="button" class="linkish" onClick={reload}>
+            Try again
+          </button>
+        </Notice>
+      )}
+
+      {!items && state.status === 'error' ? (
         <ErrorState error={state.error} onRetry={reload} title="Events couldn’t load" />
-      ) : <Async state={state} loading={<Loading rows={6} label="Loading events" />}>
-        {() => total === 0 ? (
+      ) : <Async state={items ? { status: 'ready', data: items } : { status: 'loading' }} loading={<Loading rows={6} label="Loading events" />}>
+        {(shown) => empty ? (
         <div class="state" data-state="empty">
           <p class="state-title">No events yet</p>
           <p class="state-body">Plan your next CSEED gathering or import an existing Luma event.</p>
@@ -357,7 +191,7 @@ export default function EventsView() {
         <div data-state="ready">
           <WeekView monday={monday} events={gridEvents(monday, addDays(monday, 6))} onOpen={openEvent} />
         </div>
-      ) : ready!.items.length === 0 ? (
+      ) : shown.length === 0 ? (
         <Empty
           title="No matching events"
           action={
@@ -376,20 +210,16 @@ export default function EventsView() {
           Nothing matches “{debounced}”.
         </Empty>
       ) : (
-        <section id="view-list" data-state="ready">
-          <DataTable compact rows={listOrder(ready!.items, now)} columns={listColumns(now)} rowKey={(e) => e.id} caption="Events" phoneLine={phoneLine} onOpen={openEvent} />
-          <p class="list-foot">
-            {ready!.nextCursor ? `The first ${ready!.items.length} events. Search to find older ones. ` : `${period} · `}Times in {effectiveTimezone()}
-          </p>
-        </section>
+        <EventList groups={groups!} now={now} folds={folds} searching={searching} saving={saving} onNoGuestList={(e) => {
+          setDeleted(null);
+          void setNoLuma(e, true);
+        }} />
       )}
       </Async>}
       </div>
 
-      {health && state.status === 'ready' && <EventHealth e={health} />}
-
       <Drawer id="event-panel" popup record="id" open={!!openId} onClose={() => openId && setParams({ id: null })} title={title} size="lg">
-        {openId && <EventDetail key={openId} id={openId} onChanged={reload} onTitle={setTitle} />}
+        {openId && <EventDetail key={openId} id={openId} onChanged={() => changed(openId)} onTitle={setTitle} />}
       </Drawer>
 
       <Drawer id="editor" open={creating || !!editId} onClose={() => (creating || editId) && setParams({ new: null, edit: null })} title={editId ? 'Edit event' : 'New event'} popup flush>
@@ -397,7 +227,7 @@ export default function EventsView() {
           <EventEditor
             eventId={editId}
             onSaved={(id, created) => {
-              reload();
+              changed(id);
               if (created) setParams({ new: null, edit: id }, { replace: true });
             }}
             onOpen={(id) => setParams({ ...PANELS, id })}
@@ -409,7 +239,7 @@ export default function EventsView() {
       </Drawer>
 
       <Drawer id="handoff" open={!!kitId} onClose={() => kitId && setParams({ kit: null })} title="Luma handoff kit" size="lg">
-        {kitId && <HandoffKit key={kitId} eventId={kitId} onChanged={reload} />}
+        {kitId && <HandoffKit key={kitId} eventId={kitId} onChanged={() => changed(kitId)} />}
       </Drawer>
 
       <Drawer id="delete" kind="dialog" open={!!deleteId} onClose={() => deleteId && setParams({ delete: null })} title="Delete event?">
@@ -419,17 +249,18 @@ export default function EventsView() {
             eventId={deleteId}
             onCancel={() => setParams({ delete: null })}
             onDeleted={(name, onLuma) => {
+              forget(deleteId);
               setDeleted({ name, onLuma });
               closeAll();
               reload();
-              focusPeriod();
+              focusAfterDialogs('period');
             }}
           />
         )}
       </Drawer>
 
-      <Drawer id="import-dialog" kind="dialog" open={importing} onClose={() => importing && setParams({ import: null })} title="Import event data">
-        <CsvImportForm onImported={() => reload()} />
+      <Drawer id="import-dialog" kind="dialog" open={!!importing} onClose={() => importing && setParams({ import: null })} title="Import event data">
+        <CsvImportForm key={importing ?? ''} choose={importing && importing !== '1' ? importing : undefined} onImported={(r) => (r.eventId ? changed(r.eventId) : reload())} />
       </Drawer>
     </div>
   );
@@ -474,9 +305,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         <RowMenu
           label="More actions"
           items={[
-            // Luma Plus publishes by itself, and a No Luma event has nothing to hand off. But a
-            // pasted link can always be taken out in the kit.
-            ...(e.lumaUrl || (e.luma?.plan !== 'plus' && !e.luma?.noLuma) ? [{ label: 'Open handoff kit', onSelect: () => navigate(href.eventKit(e.id)) }] : []),
+            ...(usesKit(e, e.luma.plan, e.luma.noLuma) ? [{ label: 'Open handoff kit', onSelect: () => navigate(href.eventKit(e.id)) }] : []),
             { label: 'Request design', onSelect: () => navigate(designRequestHref(e.id)) },
             { label: 'New purchase request', onSelect: () => navigate(href.newRequest(e.id)) },
             { label: 'Import CSV', onSelect: toImport },

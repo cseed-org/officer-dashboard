@@ -34,7 +34,8 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   await page.goto('/events');
   await settle(page);
   // The line under the list names the time zone.
-  await expect(page.locator('#view-list .list-foot')).toHaveText(/^\d+ events · \d+ upcoming · Times in America\/Los_Angeles$/);
+  await expect(page.locator('#period')).toHaveText(/^\d+ events · \d+ upcoming$/);
+  await expect(page.locator('#view-list .list-foot')).toHaveText('Times in America/Los_Angeles');
   const name = `E2E founder stories ${info.project.name} ${Date.now().toString(36)}`;
 
   await page.locator('[data-new-event]').click();
@@ -79,11 +80,8 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   await kit.getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
 
-  // The list shows it published and linked.
-  const row = page.locator('tr', { has: page.locator(`[data-event-link="${id}"]`) });
-  await expect(row.locator('[data-event-status]')).toHaveText('Published');
-  // Lists under 1000px wide leave the handoff out: the event itself has the link at every width (below).
-  if (info.project.name === 'desktop') await expect(row.getByText('Luma linked')).toBeVisible();
+  // The list shows it published. That it is linked is in the event itself.
+  await expect(page.locator(`[data-timeline] [data-event-row="${id}"] [data-event-status]`)).toHaveText('Published');
 
   // Request design opens the Design board's new-request form for this event.
   await page.goto(`/events?id=${id}`);
@@ -250,7 +248,7 @@ test('events: an event made by a Luma ingest with no host team is marked "Needs 
   try {
     await page.goto(`/events?q=${encodeURIComponent(name)}`);
     await settle(page);
-    const row = page.locator('tr', { has: page.locator(`[data-event-link="${id}"]`) });
+    const row = page.locator(`[data-timeline] [data-event-row="${id}"]`);
     await expect(row.locator('[data-needs-team]')).toHaveText('Needs a host team');
     await page.goto(`/events?id=${id}`);
     await settle(page);
@@ -327,9 +325,9 @@ test('events: a tentative date range stands in for the date until it is set', as
     // The list shows the range with a Tentative badge, not a time.
     await page.goto('/events');
     await settle(page);
-    const row = page.locator('tr', { has: page.locator(`[data-event-edit="${id}"]`) });
+    const row = page.locator(`[data-timeline] [data-event-row="${id}"]`);
     await expect(row.locator('[data-tentative-range]')).toContainText(`${next.mon} 1 – ${next.mon} 12`);
-    await expect(row.locator('[data-tentative-range]')).toContainText('Tentative');
+    await expect(row.locator('.badge')).toHaveText(['Tentative', 'Draft']);
     expect(await overflow(page)).toEqual([]);
 
     // The month and week calendars draw it as a dashed "Tentative" entry across its range
@@ -402,22 +400,6 @@ test.describe('events review screenshots', () => {
         await page.screenshot({ path: `${dir}/events-${info.project.name}-${theme}-${shot}.png`, fullPage: !dialog });
       }
     });
-  }
-});
-
-test('events: between a phone and a desktop the list keeps every status whole', async ({ page }, info) => {
-  test.skip(info.project.name !== 'desktop', 'sets its own widths');
-  await devLogin(page, 'coordinator');
-  for (const width of [768, 800, 1024, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto('/events');
-    await settle(page);
-    const badges = page.locator('#view-list tbody .badge:has([data-event-status])');
-    expect(await badges.count()).toBeGreaterThan(0);
-    expect(await badges.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > el.closest('td')!.getBoundingClientRect().right).map((el) => el.textContent)), `${width}px`).toEqual([]);
-    // A date that doesn't fit is whole in its tooltip.
-    await expect(page.locator('#view-list tbody tr').first().locator('td').nth(1)).toHaveAttribute('title', /\w/);
-    expect(await overflow(page)).toEqual([]);
   }
 });
 

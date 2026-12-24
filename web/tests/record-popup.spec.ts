@@ -100,7 +100,7 @@ test('Close, Escape, Cancel, a click outside and Back all ask before losing chan
 
 test('Back closes a question over the form, and the unsaved form stays', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  await page.goto('/events');
+  await page.goto('/events?q=hack+night');
   await settle(page);
   await page.locator('[data-event-link="event-hack-night"]').first().click();
   await page.locator('dialog#event-panel [data-edit-event]').click();
@@ -332,13 +332,13 @@ test('an event opens in the centre too, and still opens as a full page', async (
   test.skip(isPhone(page), 'Phones have one sheet.');
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
-  await page.goto('/events');
+  await page.goto('/events?q=hack+night');
   await settle(page);
   await page.locator('[data-event-link="event-hack-night"]').first().click();
   const event = page.locator('dialog#event-panel');
   await expect(event).toHaveClass(/drawer--center/);
   await event.getByRole('button', { name: 'Open as full page' }).click();
-  await expect(page).toHaveURL(/\/events\/event-hack-night$/);
+  await expect(page).toHaveURL(/\/events\/event-hack-night\?q=hack\+night$/);
   await expect(page.locator('dialog.drawer--page[open]')).toBeVisible();
   await page.goBack();
   await expect(event).toHaveClass(/drawer--center/);

@@ -21,9 +21,9 @@ type Kind = 'luma_guests' | 'reflections';
  * "Check file" runs a dry run first so officers see row errors, and who each guest is, before
  * anything is written.
  */
-export function CsvImportForm({ eventId, compact, onImported }: { eventId?: string; compact?: boolean; onImported?: (r: CsvImportResponse) => void }) {
+export function CsvImportForm({ eventId, choose, compact, onImported }: { /** The only event it imports into. */ eventId?: string; /** The event chosen at first. */ choose?: string; compact?: boolean; onImported?: (r: CsvImportResponse) => void }) {
   const [kind, setKind] = useState<Kind>('luma_guests');
-  const [target, setTarget] = useState<string>(eventId ?? '');
+  const [target, setTarget] = useState<string>(eventId ?? choose ?? '');
   const [newName, setNewName] = useState('');
   const [newLuma, setNewLuma] = useState('');
   const [newDate, setNewDate] = useState('');
@@ -58,6 +58,11 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
     return e;
   };
 
+  /** The same file again saves no guests, but it says that this is still the list. */
+  const saved = (r: CsvImportResponse) => {
+    if (r.status === 'imported' || r.status === 'already_imported') onImported?.(r);
+  };
+
   /** into: the event a preview found that looks like the same one. */
   const run = async (dryRun: boolean, into?: string) => {
     const e = validate();
@@ -80,7 +85,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
     try {
       const r = await api('eventsImport', { body: form });
       setResult(r);
-      if (r.status === 'imported') onImported?.(r);
+      if (!dryRun) saved(r);
     } catch (err) {
       setResult(null);
       const fields = fieldErrors(err);
@@ -199,7 +204,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
           }}
           onResolved={(r) => {
             setResult(r);
-            if (r.status === 'imported') onImported?.(r);
+            saved(r);
           }}
         />
       )}

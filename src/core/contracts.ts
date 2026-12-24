@@ -392,7 +392,14 @@ export const EventsListQuery = PageQuery.extend({
 });
 export type EventsListQuery = z.infer<typeof EventsListQuery>;
 
-export const EventsListResponse = page(EventListItem);
+/**
+ * How much of the guest list is in: nothing, a list from before the event's end with nobody checked in,
+ * or a complete one. An event marked No Luma needs none.
+ */
+export const EventGuestData = z.enum(['none', 'early', 'final', 'notNeeded']);
+export const EventsListItem = EventListItem.extend({ guestData: EventGuestData });
+export type EventsListItem = z.infer<typeof EventsListItem>;
+export const EventsListResponse = page(EventsListItem);
 export type EventsListResponse = z.infer<typeof EventsListResponse>;
 
 export const LumaPlan = z.enum(['none', 'free', 'plus']);

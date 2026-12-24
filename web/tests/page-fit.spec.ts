@@ -55,6 +55,7 @@ test('no page scrolls sideways on a wide screen, whatever the sidebar, and no co
   for (const path of [...tables, '/analytics', '/design', '/buildspace-launchpad?view=cards', '/buildspace-launchpad?tab=projects&view=cards', '/buildspace-launchpad?tab=projects&view=board', '/buildspace-launchpad?tab=programs']) {
     await page.goto(path);
     await settle(page);
+    if (path === '/events') await page.getByRole('button', { name: /^Completed/ }).click();
     if (tables.includes(path)) await expect(page.locator('#main :is(.tt, .fin-table):visible').first(), path).toBeVisible();
     for (const sidebar of [232, 64]) {
       await page.evaluate((px) => {
@@ -205,7 +206,7 @@ test('info boxes are one size on every page: a Home widget card, 96px high and 8
     return { border: cs.borderTopWidth + cs.borderTopStyle + cs.borderTopColor, shadow: cs.boxShadow, title: getComputedStyle(el.querySelector('.wc-title')!).fontSize };
   });
   const home = await style(card);
-  for (const path of ['/buildspace-launchpad', '/events', '/design', '/finance', '/finance?tab=budgets', '/finance?tab=reports', '/finance?tab=periods', '/members', '/analytics']) {
+  for (const path of ['/buildspace-launchpad', '/design', '/finance', '/finance?tab=budgets', '/finance?tab=reports', '/finance?tab=periods', '/members', '/analytics']) {
     await page.goto(path);
     await settle(page);
     const row = page.locator('[data-stat-row]').first();
@@ -232,8 +233,10 @@ test('compact tables: 38px rows, 48px for lists of people; two-line rows of 56 a
   await devSignIn(page, { as: 'coordinator' }, '/');
   await page.goto('/events');
   await settle(page);
-  const table = page.locator('#view-list .tt');
-  const heights = () => table.locator('tbody tr').evaluateAll((rows) => [...new Set(rows.map((r) => Math.round(r.getBoundingClientRect().height)))]);
+  await page.getByRole('button', { name: /^Completed/ }).click();
+  const table = page.locator('#events-completed .tt');
+  await expect(table).toBeVisible();
+  const heights = () => table.locator('tbody tr:not(.tt-group)').evaluateAll((rows) => [...new Set(rows.map((r) => Math.round(r.getBoundingClientRect().height)))]);
   const [list, people] = info.project.name === 'phone' ? [56, 64] : [38, 48];
   expect(await heights()).toEqual([list]);
   // The variant DataTable compact="people" adds, for the people pages to pick up.

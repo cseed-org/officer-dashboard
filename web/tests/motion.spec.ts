@@ -52,7 +52,7 @@ test('drawer closes with Escape without blocking the page', async ({ page }, inf
 test('first content frame stays paintable, shell holds still, and item stagger stops at eight', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'shared CSS contract');
   await devLogin(page, 'coordinator');
-  await page.goto('/events');
+  await page.goto('/finance?scope=all');
   await settle(page);
   await page.addStyleTag({ content: '.page-enter,.async-content,.dt tbody tr,.tt tbody tr {animation-play-state:paused!important;animation-delay:0s!important;}' });
   // Reinsert the animation to inspect its first frame rather than its settled end state.

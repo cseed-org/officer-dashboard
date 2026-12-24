@@ -42,18 +42,18 @@ for (const theme of THEMES) {
       const errors = watchErrors(page);
       await devLogin(page, 'coordinator');
 
-      await page.goto('/events');
+      await page.goto('/events?q=hack+night');
       await settle(page);
       const firstEvent = page.locator('[data-event-link]').first();
       const name = (await firstEvent.textContent())!.trim();
       await firstEvent.click();
-      await expect(page).toHaveURL(/\/events\?id=/);
+      await expect(page).toHaveURL(/\/events\?q=hack\+night&id=/);
       await expect(openDialog(page).getByRole('heading', { level: 2, name })).toBeVisible();
       await expect(openDialog(page).locator('[data-event-detail]')).toBeVisible();
       expect(await overflow(page)).toEqual([]);
       await page.keyboard.press('Escape');
       await expect(openDialog(page)).toHaveCount(0);
-      await expect(page).toHaveURL(/\/events$/);
+      await expect(page).toHaveURL(/\/events\?q=hack\+night$/);
 
       // The CSV import dialog lives on the same page.
       await page.locator('[data-open-import]').click();

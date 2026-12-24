@@ -23,7 +23,8 @@ export const href = {
 
   events: (o: { when?: 'upcoming' | 'past'; q?: string } = {}) => `/events${qs(o)}`,
   event: (id: string) => `/events?id=${enc(id)}`,
-  eventImport: (eventId?: string) => `/events${qs({ import: 1, id: eventId })}`,
+  /** The CSV import, with an event chosen or none. */
+  eventImport: (eventId?: string) => `/events${qs({ import: eventId ?? 1 })}`,
   eventNew: () => '/events?new=1',
   eventEdit: (id: string) => `/events?edit=${enc(id)}`,
   eventKit: (id: string) => `/events?kit=${enc(id)}`,
