@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, expect, request as pwRequest, type APIRequestContext, type Page } from '@playwright/test';
-import { answer, devSignIn, overflow, ownerLoginAvailable, settle, type Theme, useTheme, watchErrors } from './helpers';
+import { answer, devSignIn, openFilters, overflow, ownerLoginAvailable, settle, type Theme, useTheme, watchErrors } from './helpers';
 import { shotsDir } from './shots';
 
 /**
@@ -278,6 +278,7 @@ test('audit log: agent actions read "Name via Agent", the who filter keeps them,
   // The "who" filter groups an officer with their agents: picking the officer keeps the row.
   const options = await page.locator('#audit-actor option').allTextContents();
   expect(options.some((o) => / via /.test(o)), options.join(' | ')).toBe(false);
+  await openFilters(page);
   await page.locator('#audit-actor').selectOption(who.json.user.name);
   await expect(row.first()).toBeVisible();
   await page.locator('#audit-actor').selectOption('');

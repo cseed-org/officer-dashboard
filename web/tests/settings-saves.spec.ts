@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { answer } from './helpers';
+import { answer, openFilters } from './helpers';
 import { mockAdvanced } from './advanced-fixtures';
 import { openSection, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
@@ -105,6 +105,7 @@ test('the audit log lists a group of records, and a new "What" clears who and ac
   });
   await page.goto('/settings#audit-log');
   const panel = settingsPanel(page, 'audit-log');
+  await openFilters(page);
   await panel.getByLabel('Who').selectOption('Priya Shah');
   await panel.getByLabel('Action').selectOption({ index: 1 });
   await panel.getByLabel('What').selectOption('Connections');

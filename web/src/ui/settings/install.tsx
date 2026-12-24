@@ -55,7 +55,7 @@ const stepStatus = (s: SetupStep): Status =>
 
 function StatusBadge({ status }: { status: Status }) {
   return (
-    <span class={`badge ${status.badge}`} role="status" data-connector-status={status.attention ? 'attention' : undefined}>
+    <span class={`badge ${status.badge}`} data-connector-status={status.attention ? 'attention' : undefined}>
       {status.word}
     </span>
   );
@@ -195,6 +195,9 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
   const syncStep = steps.find((s) => s.key === 'access-sync');
   const tokens = steps.find((s) => s.key === 'tokens');
   const duringSetup = me.isOwner && me.orgSetupRequired;
+  // Said once when a refresh brings an answer, instead of by every badge.
+  const [asked, setAsked] = useState<{ from: SetupStatus | undefined } | null>(null);
+  const refreshed = asked && status.status === 'ready' && status.data !== asked.from;
 
   /** One server-managed integration from the install status, at its `#key` address. */
   const server = (key: string, label: string, source: string, setting: string, command = MANAGED[key]!.command, alwaysDetail = false) => {
@@ -211,9 +214,12 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
       <NeedsAttention attention={attention} />
       <div class="st-state">
         <p role="status" data-connections-status>{heldWords(me.isOwner, held)}</p>
-        <button type="button" class="btn" onClick={() => { status.reload(); if (sync.status !== 'loading' && sync.data) sync.reload(); if (me.isOwner) held.reload(); }}>
+        <button type="button" class="btn" onClick={() => { setAsked({ from: status.data }); status.reload(); if (sync.status !== 'loading' && sync.data) sync.reload(); if (me.isOwner) held.reload(); }}>
           Refresh status
         </button>
+        <span class="visually-hidden" role="status" data-refreshed>
+          {refreshed ? `Status refreshed: ${attention.items.length ? needWords(attention.items.length) : 'nothing needs attention'}.` : ''}
+        </span>
       </div>
       {me.isOwner && <HeldNotice held={held} />}
       {pendingSetup(status) ?? (

@@ -91,8 +91,8 @@ the pair when text or a mark goes on another surface.
 **Focus.** One ring everywhere (`:focus-visible` in `base.css`): 2px of ink, 3px out, with a yellow line inside. A
 control may move the ring but not recolour or remove it. A row or menu item draws it inside its edge, without the
 yellow line. A heading that takes focus from code may hide it. Text you write straight on the page shows 2px of ink
-instead: beside the rich-text editor, under the meeting editor's lines. One control still departs from this: rich-text
-checkboxes (`.rt-check`) draw a yellow outline. Don't copy it.
+instead: beside the rich-text editor, under the meeting editor's lines. A rich-text checkbox (`.rt-check`) has the same
+ring, and so has the setting that a search in Settings found (`[data-found]`), further out.
 
 **Motion** explains a change and is short: `--dur-1` to `--dur-3`, `--ease-out`. Animate `transform` and `opacity`;
 fold rows and hover backgrounds are the exceptions. `base.css` removes every animation and transition under
@@ -360,7 +360,7 @@ Files: `styles/people.css`, `styles/tidy-people.css`, `styles/profile.css`.
 Files: `ui/views/BuildspaceView.tsx`, `ui/views/buildspace/`, `styles/buildspace.css`. Behaviour is in
 [docs/launchpad-cohorts.md](../../docs/launchpad-cohorts.md).
 
-- Tidy page. People and projects show as Table, Cards or Board, chosen at the end of the toolbar.
+- Tidy page. People and projects show as Table or Cards, and projects also as Board, chosen at the end of the toolbar.
 - `.bs-card` is an avatar or mark beside the name, then chips, then one line per fact. The track is a small mark with
   its name, never a coloured band.
 - `.bs-lane` is a sunken column for each stage that reaches the bottom of the window; narrow windows scroll the lanes

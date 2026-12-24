@@ -20,7 +20,7 @@ test('an owner can inspect integrations and an officer without Manage connection
   expect(response.status()).toBe(200);
   expect((await response.json()).integrations).toHaveLength(10);
   // Not configured: To do, the same word as the Access sync step below.
-  await expect(page.locator('#cloudflare-access-sync [role=status]').first()).toHaveText('To do');
+  await expect(page.locator('#cloudflare-access-sync .badge').first()).toHaveText('To do');
   await openSettings(page, 'google-accounts');
   await expect(page.getByRole('heading', { name: 'Google Drive', exact: true })).toBeVisible();
   // The install steps, each with its state and the host command that does it (PR 9).
@@ -32,7 +32,7 @@ test('an owner can inspect integrations and an officer without Manage connection
   await expect(page.locator('#step-owner [data-server-command]')).toHaveText('scripts/setup discord connect');
   await expect(page.locator('#step-tokens')).toContainText('Not known here');
   await expect(page.locator('#step-tokens [data-server-command]')).toHaveText('scripts/setup verify');
-  await expect(page.locator('#step-access-sync [role=status]').first()).toHaveText('To do');
+  await expect(page.locator('#step-access-sync .badge').first()).toHaveText('To do');
   await expect(page.locator('#step-access-sync')).toContainText('Not set up. Add new people to the Officers group in Cloudflare by hand');
   await expect(page.locator('#step-access-sync [data-server-command]')).toContainText('scripts/setup apply');
   // The same thing, said where an owner looks first.

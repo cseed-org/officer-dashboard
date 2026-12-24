@@ -181,7 +181,7 @@ function CreateToken({ onCreated }: { onCreated: (t: ServiceToken, plaintext: st
             ...(fe.name ? { name: 'Name it after what will use it.' } : {}),
             ...(fe.scopes ? { scopes: 'Pick at least one permission.' } : {}),
           });
-          if (fe.name) document.getElementById('tk-name')?.focus();
+          document.querySelector<HTMLElement>(fe.name ? '#tk-name' : '#tk-scopes input:not(:disabled)')?.focus();
           return;
         }
         setErrors({});
@@ -201,7 +201,7 @@ function CreateToken({ onCreated }: { onCreated: (t: ServiceToken, plaintext: st
       <Field id="tk-name" label="Name" error={errors.name} hint="What will use it, e.g. Luma scraper (Pi).">
         <input class="input" {...describe('tk-name', errors.name, true)} value={name} maxLength={100} onInput={(e) => setName(e.currentTarget.value)} />
       </Field>
-      <fieldset class={`fieldset${errors.scopes ? ' field--error' : ''}`} aria-describedby={errors.scopes ? 'tk-scopes-error' : undefined}>
+      <fieldset id="tk-scopes" class={`fieldset${errors.scopes ? ' field--error' : ''}`} aria-describedby={errors.scopes ? 'tk-scopes-error' : undefined}>
         <legend class="field-label">Permissions</legend>
         {SERVICE_TOKEN_SCOPES.map((s) => (
           <label class="check" key={s}>

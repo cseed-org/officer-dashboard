@@ -247,7 +247,7 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await page.goto('/calendar');
   await settle(page);
   const link = page.locator('[data-google-settings]');
-  await expect(link).toHaveText('Connect it in Google accounts →');
+  await expect(link).toHaveText('Connect it in Google accounts');
   await expect(link).toHaveAttribute('href', '/settings#org-calendar');
   // It opens Settings at the card, over the calendar. On small screens the notice is in the Calendars panel, which starts closed.
   if (!(await link.isVisible())) await page.locator('.oc-sheet-btn, .oc-rail [data-panel-toggle]').filter({ visible: true }).click();
@@ -258,6 +258,6 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await page.goto('/calendar');
   await settle(page);
   await expect(notice).toHaveAttribute('data-google', 'sync-problem');
-  await expect(link).toHaveText('Check it in Google accounts →');
+  await expect(link).toHaveText('Check it in Google accounts');
   expect(errors).toEqual([]);
 });

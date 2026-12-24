@@ -41,6 +41,8 @@ export function reveal(root: HTMLElement, place: PanelPlace): () => void {
     if (!el) return;
     for (let s = el.closest<HTMLElement>('.fold:not(.is-open)'); s; s = s.parentElement?.closest<HTMLElement>('.fold:not(.is-open)') ?? null) s.querySelector<HTMLElement>('.fold-btn')?.click();
     for (let d = el.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])') ?? null) (d as HTMLDetailsElement).open = true;
+    // On a phone the audit log's filters wait behind their button.
+    el.closest('.tools-filters[data-expanded="false"]')?.parentElement?.querySelector<HTMLElement>('.tools-filter-toggle')?.click();
     if (marked !== el) marked?.removeAttribute('data-found');
     marked = el;
     el.setAttribute('data-found', '');

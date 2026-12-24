@@ -10,7 +10,7 @@ import { useSettingsForm } from '../settings/form';
 import { type IconChoice, LinkIconPicker } from './LinkIconPicker';
 
 const LINKS = [
-  { link: 'website', name: 'Club website', hint: 'Blank goes back to the club website.', usual: <Sapling /> },
+  { link: 'website', name: 'Club website', hint: 'Blank uses the club’s usual website.', usual: <Sapling /> },
   { link: 'notion', name: 'Notion', hint: '', usual: 'N' },
   { link: 'drive', name: 'Google Drive', hint: '', usual: 'D' },
 ] as const;

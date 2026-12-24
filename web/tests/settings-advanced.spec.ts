@@ -47,8 +47,8 @@ test('each group and Install steps has its own rows, each saying its state witho
   };
   for (const [id, names] of Object.entries(rows)) {
     await expect(group(page, id).locator('.fold-title')).toHaveText(names);
-    await expect(group(page, id).locator('.fold-btn [role=status]')).toHaveCount(names.length);
-    for (const status of await group(page, id).locator('.fold-btn [role=status]').all()) await expect(status).toHaveText(/\S/);
+    await expect(group(page, id).locator('.fold-btn .badge')).toHaveCount(names.length);
+    for (const status of await group(page, id).locator('.fold-btn .badge').all()) await expect(status).toHaveText(/\S/);
   }
   await expect(group(page, 'email').locator('[data-managed="smtp"]')).toContainText('SMTP_HOST');
   // Every server row is still marked as before, and nothing appears twice.
@@ -92,7 +92,7 @@ test('a row says whether it is changed here or on the server, naming the setting
   await expect(login.locator('.fold-content button')).toHaveAccessibleName('Copy the command');
   const verification = page.locator('[data-connector="access-verification"]');
   await expect(verification.locator('[data-server-setting]')).toContainText('CLOUDFLARE_ACCESS_MODE');
-  await expect(verification.locator('[role=status]').first()).toHaveText('Not known here');
+  await expect(verification.locator('.badge').first()).toHaveText('Not known here');
   // Replace opens its form inside the row.
   await bot.locator('[data-connection-replace]').click();
   await expect(bot.locator('[data-connection-form]')).toBeVisible();
@@ -147,8 +147,8 @@ test('an owner whose saved keys fail to load sees them as unavailable, with a re
   await mockAdvanced(page, 'owner', { overrides: { '/api/settings/connections': undefined } });
   await page.goto('/settings#connections');
   await expect(page.locator('[data-connections="error"]')).toContainText('could not be loaded');
-  await expect(page.locator('#connection-google-oauth [role=status]')).toHaveText('Unavailable');
-  await expect(page.locator('#connection-discord-bot [role=status]')).toHaveText('Configured');
+  await expect(page.locator('#connection-google-oauth .badge')).toHaveText('Unavailable');
+  await expect(page.locator('#connection-discord-bot .badge')).toHaveText('Configured');
 });
 
 test('Refresh status reloads the sign-in sync too, so the counts follow what was done', async ({ page }) => {
@@ -182,8 +182,8 @@ test('a connection manager who is not an owner sees status only, and the Google 
   expect(requests).not.toContain('/api/settings/connections');
   expect(requests).not.toContain('/api/admin/access-sync');
   await expect(page.locator('[data-connection-replace]')).toHaveCount(0);
-  await expect(page.locator('#connection-discord-bot [role=status]')).toHaveText('Configured');
-  await expect(page.locator('#connection-google-oauth [role=status]')).toHaveText('Owner only');
+  await expect(page.locator('#connection-discord-bot .badge')).toHaveText('Configured');
+  await expect(page.locator('#connection-google-oauth .badge')).toHaveText('Owner only');
   await expect(listed(page, 'sign-in-list')).toHaveCount(0);
 });
 
@@ -228,8 +228,8 @@ test('with nothing broken there is no red badge anywhere, only the grey install-
   await expect(page.locator('[data-nav="settings"]')).toHaveAttribute('aria-label', 'Settings');
   await expect(page.locator('[data-nav-attention]')).toHaveCount(0);
   await openSettings(page, 'connections');
-  await expect(page.locator('#cloudflare-access-sync [role=status]').first()).toHaveText('To do');
-  await expect(page.locator('#cloudflare-access-sync [role=status]').first()).toHaveClass(/badge--neutral/);
+  await expect(page.locator('#cloudflare-access-sync .badge').first()).toHaveText('To do');
+  await expect(page.locator('#cloudflare-access-sync .badge').first()).toHaveClass(/badge--neutral/);
   await expect(page.locator('[data-needs-attention]')).toHaveCount(0);
   // Undone install steps are grey, not red.
   await openSettings(page, 'install-steps');
@@ -280,7 +280,7 @@ test('what needs attention shows on the nav item, the header, each section and a
   await openSettings(page, 'connections');
   await list.getByRole('link', { name: 'Google Drive' }).click();
   await expect(page.locator('h3#drive')).toBeInViewport();
-  await expect(settingsPanel(page, 'google-accounts').locator('.sh [role=status]').first()).toHaveText('Needs attention');
+  await expect(settingsPanel(page, 'google-accounts').locator('.sh .badge').first()).toHaveText('Needs attention');
   await openSettings(page, 'install-steps');
   await expect(page.locator('#step-backups .badge')).toHaveClass(/badge--negative/);
 });
@@ -412,7 +412,7 @@ test('the Access sign-in sync row, its install step and the panel agree in every
       await expect(status, state.name).toHaveText(state.word);
       await expect(status, state.name).toHaveClass(new RegExp(`badge--${state.tone}`));
     };
-    const row = page.locator('#cloudflare-access-sync [role=status]').first();
+    const row = page.locator('#cloudflare-access-sync .badge').first();
     await agrees(row);
     // Red in the row exactly when the attention list names the sync.
     const items = page.locator('[data-attention-item="access-sync"], [data-attention-item="access-sync-token"]');
@@ -420,7 +420,7 @@ test('the Access sign-in sync row, its install step and the panel agree in every
     if (state.tone === 'negative') await expect(row, state.name).toHaveAttribute('data-connector-status', 'attention');
     else await expect(row, state.name).not.toHaveAttribute('data-connector-status');
     await openSettings(page, 'install-steps');
-    await agrees(page.locator('#step-access-sync [role=status]').first());
+    await agrees(page.locator('#step-access-sync .badge').first());
     await openSettings(page, 'sign-in-list');
     await agrees(page.locator('[data-access-sync-summary]'));
   }
@@ -431,8 +431,8 @@ test('without the sync’s own status (Manage connections only), the row follows
     '/api/setup/status': { integrations: INTEGRATIONS, steps: STEPS.map((s) => (s.key === 'access-sync' ? { ...s, state: 'todo', detail: 'Paused.' } : s)) },
   } });
   await page.goto('/settings#cloudflare-access-sync');
-  await expect(page.locator('#cloudflare-access-sync [role=status]').first()).toHaveText('Needs attention');
-  await expect(page.locator('#cloudflare-access-sync [role=status]').first()).toHaveClass(/badge--negative/);
+  await expect(page.locator('#cloudflare-access-sync .badge').first()).toHaveText('Needs attention');
+  await expect(page.locator('#cloudflare-access-sync .badge').first()).toHaveClass(/badge--negative/);
   await expect(page.locator('[data-attention-item="access-sync"]')).toHaveCount(1);
 });
 
@@ -448,12 +448,12 @@ test('every red row status has its item in the attention list, and every item ha
   await expect(page.locator('[data-needs-attention] li')).toHaveCount(4);
   await expect(page.locator('[data-attention-item]')).toHaveCount(4);
   // Cloudflare and the sync are rows here; Drive and the backups are in their own panels.
-  await expect(page.locator('[data-connector-group] [role=status].badge--negative')).toHaveCount(2);
+  await expect(page.locator('[data-connector-group] .badge--negative')).toHaveCount(2);
   await openSettings(page, 'google-accounts');
-  await expect(page.locator('[data-google-accounts] [role=status].badge--negative')).toHaveCount(1);
+  await expect(page.locator('[data-google-accounts] .badge--negative')).toHaveCount(1);
   await openSettings(page, 'backups');
-  await expect(page.locator('[data-backups] [role=status].badge--negative')).toHaveCount(1);
+  await expect(page.locator('[data-backups] .badge--negative')).toHaveCount(1);
   await openSettings(page, 'install-steps');
-  await expect(page.locator('#step-backups [role=status]').first()).toHaveText('Needs attention');
-  await expect(page.locator('#step-backups [role=status]').first()).toHaveClass(/badge--negative/);
+  await expect(page.locator('#step-backups .badge').first()).toHaveText('Needs attention');
+  await expect(page.locator('#step-backups .badge').first()).toHaveClass(/badge--negative/);
 });

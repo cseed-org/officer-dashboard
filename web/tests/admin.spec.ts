@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answer, devLogin, devLoginOwner, discordId, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
+import { answer, devLogin, devLoginOwner, discordId, openFilters, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
 
 /** Admin flows (adopted from the integration QA run). Each run adds an officer and a revoked token. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'creates records; one viewport is enough'));
@@ -139,6 +139,7 @@ test('admin: audit log rows filter by actor, action and date', async ({ page }) 
   const choices = await page.locator('#audit-action option').allTextContents();
   for (const c of choices) expect(c).toMatch(/^[A-Z][^_]*$/);
   expect(choices.join('|')).not.toMatch(/\w\.\w/);
+  await openFilters(page);
   await page.locator('#audit-action').selectOption(await page.locator('#audit-action option').nth(1).getAttribute('value'));
   await expect(count).toContainText(`of ${total} loaded`);
   await page.locator('#audit-action').selectOption('');

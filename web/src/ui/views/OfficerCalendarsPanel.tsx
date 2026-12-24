@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { ResponseOf } from '../../lib/api/client';
+import { timezoneSnapshot } from '../../lib/timezone';
 import { ErrorState, Loading } from '../components/states';
 
 type Officer = ResponseOf<'officerCalendars'>['officers'][number];
@@ -13,11 +14,12 @@ const state = (o: Officer): [badge: string, word: string] =>
     : o.state === 'deleted' ? ['badge--off', 'Deleted']
     : ['badge--negative', 'Problem'];
 
-/** Settings > Officer calendars: the calendars the club keeps for officers who chose one. */
+/** Settings > Officer calendars: how each officer gets meetings, and the calendars the club keeps for them. */
 export function OfficerCalendarsPanel() {
   const list = useApi('officerCalendars');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const orgName = timezoneSnapshot().club?.orgName.trim();
   const repair = async (id: string) => {
     setBusy(id); setError(null);
     try { await api('repairOfficerCalendar', { params: { id } }); list.reload(); }
@@ -36,7 +38,7 @@ export function OfficerCalendarsPanel() {
             <li key={o.userId} data-officer-calendar={o.userId}>
               <span class="sl-m">
                 <b>{o.name}</b>
-                <span>{o.email ?? 'No email'}{!o.active && ', offboarded'}. {o.mode === 'calendar' ? 'CSEED calendar' : 'Email invitations'}</span>
+                <span>{o.email ?? 'No email'}{!o.active && ', offboarded'}. {o.mode === 'calendar' ? orgName ? `${orgName} calendar` : 'Their own calendar' : 'Email invitations'}</span>
               </span>
               {word && <span class={`badge ${badge}`}>{word}</span>}
               {((o.active && o.mode === 'calendar') || o.googleCalendarId !== null) && (
@@ -49,7 +51,9 @@ export function OfficerCalendarsPanel() {
         })}
       </ul>
       <p class="snote">Shared calendars show all event details to their officer.</p>
-      <button type="button" class="btn btn--small" onClick={list.reload}>Refresh calendars</button>
+      <div class="sbtns">
+        <button type="button" class="btn btn--small" onClick={list.reload}>Refresh calendars</button>
+      </div>
     </div>
   );
 }

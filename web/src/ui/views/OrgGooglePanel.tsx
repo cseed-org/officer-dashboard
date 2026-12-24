@@ -1,7 +1,7 @@
 import { api, endpointUrl } from '../../lib/api/client';
 import type { OrgGoogleStatus } from '../../lib/contracts';
 import { fmtDateTime, fmtTime } from '../../lib/format';
-import { errorMessage } from '../components/states';
+import { errorMessage, Loading } from '../components/states';
 import { SettingRow } from '../settings/parts';
 import { DisconnectDialog, NeedsClient, useGoogleAccount } from './DrivePanel';
 
@@ -49,7 +49,7 @@ export function OrgGooglePanel({ onStatus }: { onStatus: (st: OrgGoogleStatus) =
       </p>
     );
   } else if (!st) {
-    body = <div class="skel skel--row" aria-busy="true" />;
+    body = <Loading rows={1} label="Loading the club calendar" />;
   } else {
     const trouble = st.needsReconnect || !!st.lastSyncError;
     const stopped = st.connected && !st.configured;
