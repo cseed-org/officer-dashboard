@@ -1,3 +1,4 @@
+@layer features {
 /* Members: the directory's own parts (the list is styles/people-list.css), the edit form and the dialogs. */
 .members-page,
 .members-page > * {
@@ -255,4 +256,5 @@
 }
 [data-member-page] astro-island > .state--loading > .stat-tiles {
   display: none;
+}
 }

@@ -1,3 +1,4 @@
+@layer features {
 .kpi-value {font-size:2rem;font-weight:500;letter-spacing:-.04em;font-variant-numeric:tabular-nums;}
 @media (max-width:767px) { .kpi-value {font-size:1.3rem;}}
 /* Size containment: the body never grows the grid row. Content fits the space the tile has
@@ -114,3 +115,4 @@
 @keyframes wc-grow-x {from {transform: scaleX(0);} to {transform: scaleX(1);}}
 @keyframes wc-sweep {from {stroke-dashoffset: 100;} to {stroke-dashoffset: 0;}}
 @keyframes wc-fade {from {opacity: 0;} to {opacity: 1;}}
+}

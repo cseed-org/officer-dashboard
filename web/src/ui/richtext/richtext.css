@@ -1,3 +1,4 @@
+@layer components {
 /* Rich text: the editor (.rt-field) and the read-only view (.rt-view) share .rt-doc, so a
    saved field looks the same as it did while it was edited. Open, borderless, Notion-like,
    on the dashboard's type scale (web/design/spec.md): 14px body, 21.6/16/14px headings. */
@@ -108,3 +109,4 @@
 .rt-conflict {display:grid;gap:8px;}
 .rt-conflict p {margin:0;}
 .rt-count.is-over {color:var(--negative);}
+}

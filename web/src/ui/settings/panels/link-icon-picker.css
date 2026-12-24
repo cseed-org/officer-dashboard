@@ -1,3 +1,4 @@
+@layer features {
 /* ---------- The icon of a club link (settings/panels/LinkIconPicker.tsx) ---------- */
 .lip-row { display: flex; gap: 8px; }
 .lip-row > .input { flex: 1; min-width: 0; }
@@ -30,4 +31,5 @@
   .lip-list { max-height: none; }
   .lip-list > li { min-height: 48px; }
   .st .lip-pop .btn { min-height: 44px; }
+}
 }

@@ -1,3 +1,4 @@
+@layer features {
 /*
  * Buildspace + Launchpad. The page is built from the shared parts (styles/):
  * info boxes, tabs, toolbar, compact tables and the record pop-up. Here is only what they don't
@@ -286,3 +287,4 @@
 .pg-session-line .action-row {margin-left:auto;gap:12px;}
 .pg-move {grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));align-items:end;padding:10px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--sunken);}
 .pg-tracks {list-style:none;margin:0;padding:0;display:grid;gap:6px;}
+}

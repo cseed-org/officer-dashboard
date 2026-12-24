@@ -1,3 +1,4 @@
+@layer features {
 /* ───────────── Invite dialog states ───────────── */
 .invite-delivery {display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;}
 .invite-delivery .choice input {margin-top:4px;}
@@ -13,3 +14,4 @@
 .invite-link {flex-wrap:wrap}
 .invite-link code {overflow-wrap:anywhere;white-space:normal}
 @media(max-width:640px) {.invite-delivery{grid-template-columns:1fr}}
+}

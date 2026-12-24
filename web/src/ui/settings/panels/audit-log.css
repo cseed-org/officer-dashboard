@@ -1,3 +1,4 @@
+@layer features {
 /* Audit log: dense rows */
 .audit {list-style:none;margin:0;padding:0;border-top:1px solid var(--line);}
 .audit-row {display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 4px;border-bottom:1px solid var(--line);transition:background-color var(--dur-1) ease;}
@@ -24,4 +25,5 @@
 .audit-since .input { flex: 1; min-width: 0; }
 @media (max-width: 767px) {
   .audit-since { grid-column: 1 / -1; }
+}
 }

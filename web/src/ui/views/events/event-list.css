@@ -1,3 +1,4 @@
+@layer features {
 /* The events list: a timeline, the boxes beside it and the folded groups (web/design/spec.md § Events). */
 .ev-list {container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0;padding-top:14px;}
 .ev-split {display:grid;grid-template-columns:minmax(0,1fr);gap:24px;}
@@ -80,4 +81,5 @@
   .ev-quiet {min-height:32px;}
   .ev-pct {min-width:0;margin-left:6px;}
   .ev-off li {padding-inline:0;}
+}
 }

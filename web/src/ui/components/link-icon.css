@@ -1,3 +1,4 @@
+@layer components {
 /* The icon of a club link (LinkIcon.tsx): a picture of the club's own, a brand's logo as it is, or a
    plain icon, which is a mask over the text's colour. */
 .link-icon {display:block;flex:none;width:18px;height:18px;object-fit:contain;}
@@ -11,4 +12,5 @@
 :root[data-theme="dark"] .link-icon--plate {padding:2px;border-radius:4px;background:#fff;}
 @media (forced-colors: active) {
   .link-icon--drawn {forced-color-adjust:none;background:CanvasText;}
+}
 }

@@ -1,3 +1,4 @@
+@layer features {
 /* A person's profile (/members/<id>): one column, figures, then a timeline. */
 /* The profile has its own title, so the page's steps aside. */
 .main:has(.profile) > .page-header {display:none;}
@@ -61,4 +62,5 @@
   .profile-event a {white-space:normal;overflow-wrap:anywhere;}
   .profile-timeline .people-chips {flex-direction:column;align-items:flex-end;}
   .profile-list li:not(:has(.btn)) {flex-wrap:wrap;}
+}
 }

@@ -1,3 +1,4 @@
+@layer features {
 /* The greeting takes the title's place at the title's size, or as much smaller as one line needs. HomeView sets --greeting-em, its width in em without the letter spacing, and --greeting-letters. */
 .page-header .home-heading:has(.home-heading-new) {position:relative;flex:1;white-space:nowrap;container-type:inline-size;}
 .home-heading-old {position:absolute;inset:0;display:flex;align-items:center;pointer-events:none;animation:home-heading-out var(--dur-2) var(--ease-out) both;}
@@ -8,4 +9,5 @@
 @media (prefers-reduced-motion:reduce) {
   .home-heading-old {display:none;animation:none;}
   .home-heading-new {animation:none;}
+}
 }

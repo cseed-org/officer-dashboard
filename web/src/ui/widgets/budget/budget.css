@@ -1,3 +1,4 @@
+@layer features {
 /* Budget vs actual: donut + blegend (web/design/spec.md § Home). */
 .donut-wrap {flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center;}
 .donut-wrap--wide {gap: 32px;}
@@ -31,4 +32,5 @@
   .blegend--2 {grid-template-columns: minmax(0, 1fr);}
   .donut-wrap {gap: 14px;}
   .donut-wrap--compact {gap: 8px;}
+}
 }

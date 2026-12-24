@@ -15,6 +15,8 @@ Routes, styles and the dev proxy are in [docs/frontend.md](../docs/frontend.md),
 - A style sheet sits beside the component that draws what it styles, and only that component imports it.
   Rules that two features need are in `web/src/styles/`, which only the layouts import
   (`scripts/style-sheets.test.mjs`).
+- Every sheet is in a layer: `tokens`, `base`, `components` or `features`. A later one wins whatever the
+  weight, so a feature overrides a shared part with one class. With `!important` the earlier layer wins.
 - There is no router: an open tab, filter or drawer lives in the query string (`useSearch`, `setParams`
   in `web/src/lib/nav.ts`).
 - Preact 11 runs `useEffect` cleanups after the paint that follows an unmount. A "still mounted" guard

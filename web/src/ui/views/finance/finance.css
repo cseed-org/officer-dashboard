@@ -1,3 +1,4 @@
+@layer features {
 /* The Requests & Finance page (web/design/spec.md § Finance). The figures,
    toolbar, request list and pop-up are shared; here is what only Finance has: the money
    table, the budget editor and the request panel. */
@@ -241,4 +242,5 @@
   .drawer-foot:has(.fin-cancel) .drawer-foot-note {order:-2;}
   .fin-detail .action-row .btn {flex:1 1 40%;min-height:44px;}
   .fin-facts > div {grid-template-columns:120px minmax(0,1fr);}
+}
 }

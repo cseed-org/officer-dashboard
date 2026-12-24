@@ -1,3 +1,4 @@
+@layer features {
 /* Launchpad cohorts, invites, mentor roster and lifecycle on the officer page
    (docs/launchpad-cohorts.md). Built from the existing tokens; no new colours. */
 
@@ -61,4 +62,5 @@
   .lp-cohort-select {flex: 1 1 auto;}
   .lp-cohort-select .select {width: 100%; font-size: var(--fs-16);}
   .lp-invite-state {margin-left: 0; flex-basis: 100%;}
+}
 }

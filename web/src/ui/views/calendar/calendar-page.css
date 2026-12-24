@@ -1,3 +1,4 @@
+@layer features {
 /*
  * Organization calendar (/calendar), "Ink and Paper": typography carries it, chrome is ink on
  * white, one hairline per edge, no frame around the grid. Items are a soft tint of their
@@ -309,4 +310,5 @@
 }
 @media (max-width: 1099px) and (min-width: 768px) {
   :root .main:has(.orgcal) {--page-t:var(--title-top);--page-b:12px;padding:var(--page-t) 20px var(--page-b) 10px;}
+}
 }

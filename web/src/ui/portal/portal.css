@@ -1,3 +1,4 @@
+@layer features {
 /* Launchpad portal for builders and mentors (/launchpad). The dashboard's tokens and components,
    in a single-column shell without the officer sidebar. Light/dark follow the same theme. */
 
@@ -83,4 +84,5 @@ body.portal {background: var(--bg); color: var(--text);}
 }
 @media (prefers-reduced-motion: reduce) {
   .portal-project-card {transition: none;}
+}
 }

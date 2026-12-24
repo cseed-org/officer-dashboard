@@ -1,3 +1,4 @@
+@layer features {
 .swp-file.is-disabled { opacity: .5; cursor: default; }
 
 /* ---------- Welcome pictures (settings/panels/WelcomePicturesPanel.tsx) ---------- */
@@ -19,4 +20,5 @@
   .swp-tools { grid-column: 1 / -1; justify-self: end; height: auto; }
   .st .swp-tools .icon-btn { width: 44px; height: 44px; }
   .swp-add { display: grid; gap: 6px; }
+}
 }

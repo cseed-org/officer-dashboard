@@ -1,3 +1,4 @@
+@layer features {
 /* The Home block grid. Contract: web/design/spec.md § Home.
    Home is a grid of square-ish base blocks. Each widget spans W×H blocks (1x1, 2x1, 1x2, 2x2, 4x1, 4x2).
    Solid, subtle edges only: no dashed borders anywhere on Home, in or out of edit mode. */
@@ -192,4 +193,5 @@ html.is-dragging, html.is-dragging * {cursor: grabbing !important;}
 .blk:hover .blk-resize::after, .blk.is-resizing .blk-resize::after {background: var(--c-blue);}
 @media (pointer: coarse) {
   .blk-resize--x::after, .blk-resize--y::after {background: var(--c-blue);}
+}
 }

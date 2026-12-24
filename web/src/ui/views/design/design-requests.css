@@ -1,3 +1,4 @@
+@layer features {
 /* The Design page: its board, cards and request panel. The brand empty
    state it opens with is in styles/buttons.css. */
 
@@ -244,4 +245,5 @@
 @media (prefers-reduced-motion:reduce) {
   .confetti {display:none;}
   .kanban-card, .kanban-card.is-dragging {transition:none;transform:none;}
+}
 }

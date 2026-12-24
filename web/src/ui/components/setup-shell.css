@@ -1,3 +1,4 @@
+@layer components {
 /*
  * The layout of organization setup and officer onboarding (web/design/spec.md § Setup ledger): one
  * centred column, a numbered stepper with step names, and sections separated by hairline rules.
@@ -112,3 +113,4 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
 
 /* A read-only field (a sign-in email that only an admin changes) looks different from one you can type in. */
 .onb .input[readonly] {background:var(--sunken);color:var(--muted);cursor:default;}
+}

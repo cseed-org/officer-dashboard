@@ -1,3 +1,4 @@
+@layer features {
 .spinner {flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--text);animation:spin 800ms linear infinite;}
 @keyframes spin {to {transform:rotate(360deg);}}
 @media (prefers-reduced-motion: reduce) {.spinner {border-top-color:var(--line);border-color:var(--muted);}}
@@ -142,4 +143,5 @@
   .oc-rsvp-seg button {flex:1;height:auto;min-height:44px;border:0;border-radius:999px;background:none;}
   .orgcal-email-row {flex-wrap:wrap;}
   .oc-toast {bottom:16px;}
+}
 }
