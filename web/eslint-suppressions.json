@@ -179,11 +179,6 @@
       "count": 2
     }
   },
-  "src/ui/views/OfficersView.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 6
-    }
-  },
   "src/ui/views/ProfileForm.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 2
@@ -240,6 +235,26 @@
     }
   },
   "src/ui/views/events/EventEditor.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/ui/views/officers/InviteDialog.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/ui/views/officers/InviteEditDialog.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/ui/views/officers/OfficersView.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 3
+    }
+  },
+  "src/ui/views/officers/useOfficerEdit.ts": {
     "react-hooks/exhaustive-deps": {
       "count": 1
     }

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import OfficersView from '../views/OfficersView';
+import OfficersView from '../views/officers/OfficersView';
 import { Gate } from '../shell/Gate';
 import { Tabs } from '../components/kit';
 import { setParams, useSearch } from '../../lib/nav';

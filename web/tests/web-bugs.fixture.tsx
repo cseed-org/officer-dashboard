@@ -6,7 +6,7 @@ import { api } from '../src/lib/api/client';
 import { Drawer } from '../src/ui/components/Drawer';
 import Finance from '../src/ui/views/FinanceView';
 import Events from '../src/ui/views/EventsView';
-import Officers from '../src/ui/views/OfficersView';
+import Officers from '../src/ui/views/officers/OfficersView';
 import Admin from '../src/ui/views/AdminUsersView';
 import Buildspace from '../src/ui/views/BuildspaceView';
 import Request from '../src/ui/views/RequestDetail';

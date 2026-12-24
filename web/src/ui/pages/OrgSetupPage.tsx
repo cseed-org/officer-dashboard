@@ -13,7 +13,8 @@ import { StepFoot, StepHead, StepNotice, StepSection, Stepper, type StepError, t
 import { teamNames } from '../components/TeamPicker';
 import { LogoImages } from '../onboarding/LogoMark';
 import { markGreetingSignedOut } from '../views/home/browserGreeting';
-import { InviteDialog, inviteStatus } from '../views/OfficersView';
+import { InviteDialog } from '../views/officers/InviteDialog';
+import { inviteStatus } from '../views/officers/InvitesSection';
 import { SignInListSetup } from '../views/AccessSyncPanel';
 import { ConnectionsPanel, ManagedOnServer } from '../views/ConnectionsPanel';
 import { TeamsPanel } from '../views/TeamsPanel';
