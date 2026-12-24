@@ -505,7 +505,7 @@ test.describe('Back with a pop-up open inside Settings', () => {
     await expect(page).toHaveURL((u) => u.pathname === '/');
   };
   const popups = [
-    { name: 'Add officer', panel: 'accounts', field: 'Name' },
+    { name: 'Add officer', panel: 'accounts', field: 'Name (required)' },
     { name: 'Create token', panel: 'service-tokens', field: 'Name' },
   ];
   for (const p of popups) {
@@ -559,7 +559,7 @@ test.describe('Back with a pop-up open inside Settings', () => {
   }
 
   for (const p of [
-    { name: 'Add officer', panel: 'accounts', fields: ['Name', 'Title'] },
+    { name: 'Add officer', panel: 'accounts', fields: ['Name (required)', 'Title'] },
     { name: 'Create token', panel: 'service-tokens', fields: ['Name'] },
   ]) {
     test(`${p.name}: after a press on Keep editing, typing goes on where it was`, async ({ page }, info) => {
@@ -569,7 +569,7 @@ test.describe('Back with a pop-up open inside Settings', () => {
       await expect(inner(page).getByRole('heading', { level: 2 })).toBeFocused();
       for (const how of info.project.use.hasTouch ? (['click', 'tap'] as const) : (['click'] as const)) {
         for (const name of p.fields) {
-          const field = inner(page).getByLabel(name, { exact: name === 'Name' });
+          const field = inner(page).getByLabel(name, { exact: name !== 'Title' });
           await field.fill('');
           await field.click();
           await page.keyboard.type('One three');
@@ -686,7 +686,7 @@ test.describe('while it is being created', () => {
     const form = inner(page);
     await form.getByLabel('Discord user ID').fill('912345678901234567');
     await expect(form.getByLabel('Discord user ID')).toHaveCSS('font-family', /mono/i);
-    await form.getByLabel('Name', { exact: true }).fill('Sample Officer');
+    await form.getByLabel('Name (required)', { exact: true }).fill('Sample Officer');
     await form.locator('#au-subteam').getByLabel('Events', { exact: true }).check();
     await form.locator('#au-school').fill('sample@uw.edu');
     await form.getByRole('button', { name: 'Add officer' }).click();
@@ -694,7 +694,7 @@ test.describe('while it is being created', () => {
     await stays(page);
     answer();
     await expect(form).toContainText('That Discord ID has an account.');
-    await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Sample Officer');
+    await expect(form.getByLabel('Name (required)', { exact: true })).toHaveValue('Sample Officer');
     // Nothing is being saved now, so leaving asks again.
     await page.goBack();
     await expect(page.getByRole('alertdialog', { name: 'Leave without saving?' })).toBeVisible();
@@ -756,7 +756,7 @@ test.describe('over an unsaved event', () => {
     await expect(page.locator('dialog#event-panel')).toBeVisible();
   });
 
-  for (const p of [{ what: 'Create token', panel: 'service-tokens' }, { what: 'Add officer', panel: 'accounts' }]) {
+  for (const p of [{ what: 'Create token', panel: 'service-tokens', field: 'Name' }, { what: 'Add officer', panel: 'accounts', field: 'Name (required)' }]) {
     for (const end of ['discarded', 'emptied'] as const) {
       test(`${p.what} typed in and ${end}: the event still asks on Back, a link and closing the tab`, async ({ page }) => {
         await unsavedEvent(page);
@@ -765,8 +765,8 @@ test.describe('over an unsaved event', () => {
         await openSettings(page, p.panel);
         await settingsDialog(page).locator('[data-admin-create]').click();
         const inner = settingsDialog(page).locator('dialog[open]:not(.leave-question)');
-        await inner.getByLabel('Name', { exact: true }).fill('Sample');
-        if (end === 'emptied') await inner.getByLabel('Name', { exact: true }).fill('');
+        await inner.getByLabel(p.field, { exact: true }).fill('Sample');
+        if (end === 'emptied') await inner.getByLabel(p.field, { exact: true }).fill('');
         await inner.getByRole('button', { name: 'Close', exact: true }).click();
         if (end === 'discarded') await question(page).getByRole('button', { name: 'Discard changes' }).click();
         await expect(inner).toHaveCount(0);
