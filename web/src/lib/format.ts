@@ -72,6 +72,9 @@ export function relative(v: string | null | undefined, now = Date.now()): string
   return fmtDate(v);
 }
 
+/** "budget vs actual" → "Budget vs actual". */
+export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 export const STATUS_LABEL: Record<PurchaseStatus, string> = {
   draft: 'draft',
   submitted: 'pending',

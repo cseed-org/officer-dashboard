@@ -2,13 +2,14 @@ import { useState } from 'preact/hooks';
 import type { FinancePeriod } from '../../../lib/contracts';
 import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
-import { fmtDate } from '../../../lib/format';
+import { cap, fmtDate } from '../../../lib/format';
 import { orgDateOf } from '../../../lib/orgcal';
+import { useAsk } from '../../components/ask';
 import { Badge, DataTable } from '../../components/kit';
 import { Failed } from '../../components/panel';
 import { StatRow } from '../../components/StatRow';
 import { Async, Empty, errorMessage, Loading, Notice } from '../../components/states';
-import { AboveTabs, cap, Head } from './pieces';
+import { AboveTabs, Head } from './pieces';
 
 const TONE = { open: 'positive', closed: 'neutral', locked: 'attention' } as const;
 
@@ -18,6 +19,8 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
   // The server ends a period by the Pacific date, whatever the viewer's time zone.
   const today = orgDateOf(new Date().toISOString());
   const [busy, setBusy] = useState<string | null>(null);
+  // One period, or a fiscal year that gets its periods.
+  const ask = useAsk((of) => state.data?.periods.filter((p) => p.id === of || String(p.fiscalYear) === of).map((p) => [p.id, p.status]));
   const [notice, setNotice] = useState<string | null>(null);
   /** Why it failed, said in the year it was asked for (`create-<year>`: by that button). */
   const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
@@ -45,10 +48,10 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
         disabled={busy !== null}
         data-period-action={p.status === 'open' ? 'close' : 'lock'}
         aria-label={`${p.status === 'open' ? 'Close' : 'Lock'} ${p.name}`}
-        onClick={() => {
+        onClick={async () => {
           const to = p.status === 'open' ? 'closed' : 'locked';
-          const warn = to === 'closed' ? `Close ${p.name}? No new entries can post to it, and it can’t reopen.` : `Lock ${p.name}? This is final.`;
-          if (!confirm(warn)) return;
+          const verb = to === 'closed' ? 'Close' : 'Lock';
+          if (!(await ask({ of: p.id, title: `${verb} ${p.name}?`, body: to === 'closed' ? 'No new entries can post to it, and it can’t reopen.' : 'This is final.', confirm: `${verb} ${p.name}` }))) return;
           void run(p.id, () => api('periodClose', { params: { id: p.id }, body: { to } }), `${p.name} is ${to}.`);
         }}
       >
@@ -88,8 +91,8 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
               class="btn btn--small"
               disabled={busy !== null}
               data-create-periods={fy}
-              onClick={() => {
-                if (!confirm(`Create the 12 monthly periods for FY${fy} (Jul ${fy - 1} – Jun ${fy})?`)) return;
+              onClick={async () => {
+                if (!(await ask({ of: String(fy), title: `Create the 12 monthly periods for FY${fy} (Jul ${fy - 1} – Jun ${fy})?`, confirm: 'Create periods' }))) return;
                 void run(`create-${fy}`, () => api('periodsCreate', { body: { fiscalYear: fy } }), `FY${fy} periods created.`);
               }}
             >

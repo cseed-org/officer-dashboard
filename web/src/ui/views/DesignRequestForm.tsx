@@ -17,7 +17,7 @@ import { designDraftKey } from '../../lib/drafts';
 import { bytes, eventMillis, fmtEventDate, plural } from '../../lib/format';
 import { DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
 import { Fold, Folds } from '../components/Fold';
-import { Failed, FileInput, PickedFiles, uploadFiles, useFilePicks, useFirstMistake, Waiting } from '../components/forms';
+import { FileInput, LoadFailed, PickedFiles, uploadFiles, useFilePicks, useFirstMistake, Waiting } from '../components/forms';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
 import { errorMessage, Notice } from '../components/states';
@@ -125,7 +125,7 @@ export default function DesignRequestForm({ eventId, editId, userId, onDraft, on
     if (drafting) onDraft();
   }, [drafting]);
   if (lookups.status === 'loading') return <Waiting label="Loading the form" />;
-  if (lookups.status === 'error') return <Failed error={lookups.error} onRetry={lookups.reload} />;
+  if (lookups.status === 'error') return <LoadFailed error={lookups.error} onRetry={lookups.reload} />;
   const common = { lookups: lookups.data, onDone };
   if (editId) return <EditRequest key={editId} id={editId} {...common} />;
   if (eventId) return <FromEvent key={eventId} eventId={eventId} {...common} />;
@@ -137,7 +137,7 @@ type Loaded = Pick<FormProps, 'lookups' | 'onDone'>;
 function EditRequest({ id, ...common }: Loaded & { id: string }) {
   const state = useApi('designRequestDetail', { params: { id } });
   if (state.status === 'loading') return <Waiting label="Loading the request" />;
-  if (state.status === 'error') return <Failed error={state.error} onRetry={state.reload} />;
+  if (state.status === 'error') return <LoadFailed error={state.error} onRetry={state.reload} />;
   const r = state.data.request;
   if (!r.permissions.canEdit)
     return (

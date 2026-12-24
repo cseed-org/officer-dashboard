@@ -3,6 +3,7 @@ import { api } from '../../../../lib/api/client';
 import { useApi } from '../../../../lib/api/useApi';
 import type { LumaPlan, LumaSettings } from '../../../../lib/contracts';
 import { fmtDate } from '../../../../lib/format';
+import { useAsk } from '../../../components/ask';
 import { errorMessage, ErrorState, Loading } from '../../../components/states';
 import { useSettingsForm } from '../../../settings/form';
 import { PanelHeading, SettingRow } from '../../../settings/parts';
@@ -27,6 +28,7 @@ export function LumaSettingsPanel({ isOwner }: { isOwner: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ error: boolean; text: string } | null>(null);
   const s = res.status === 'ready' ? res.data.settings : null;
+  const ask = useAsk([s?.keySaved, s?.keySavedAt]);
   const chosen = plan ?? s?.plan ?? 'none';
   const { props } = useSettingsForm(!!s && chosen !== s.plan, busy === 'plan');
   if (res.status === 'loading') return <Loading rows={4} label="Loading Luma settings" />;
@@ -94,8 +96,8 @@ export function LumaSettingsPanel({ isOwner }: { isOwner: boolean }) {
               {busy === 'test' ? 'Testing…' : 'Test'}
             </button>
             {canSaveKey && s.keySaved && !s.keyFromHost && (
-              <button class="btn btn--small btn--danger" type="button" disabled={busy !== null} onClick={() => {
-                if (confirm('Remove the saved Luma key? It can’t be shown again: to use Luma Plus later, paste a key from Luma.')) void run('remove', () => api('lumaKeyDelete', {}), 'Key removed.');
+              <button class="btn btn--small btn--danger" type="button" disabled={busy !== null} onClick={async () => {
+                if (await ask({ title: 'Remove the saved Luma key?', body: 'It can’t be shown again: to use Luma Plus later, paste a key from Luma.', confirm: 'Remove key', danger: true })) void run('remove', () => api('lumaKeyDelete', {}), 'Key removed.');
               }}>
                 Remove key
               </button>

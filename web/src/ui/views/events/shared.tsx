@@ -2,6 +2,7 @@ import type { EventListItem } from '../../../lib/contracts';
 import { whenShort } from '../../../lib/calendar';
 import { eventIsPast, eventMillis, fmtShort, todayPacific, type Tone } from '../../../lib/format';
 import { plainClick } from '../../../lib/nav';
+import { entryDays } from '../../components/calendar/layout';
 import { Badge } from '../../components/kit';
 
 export type ShownStatus = 'draft' | 'published' | 'completed' | 'cancelled';
@@ -16,6 +17,13 @@ export const tentativeEnd = (e: Pick<EventListItem, 'tentativeFrom' | 'tentative
 export function isUpcoming(e: Pick<EventListItem, 'startsAt' | 'tentativeFrom' | 'tentativeTo'>, now = Date.now()): boolean {
   return !eventIsPast(e, now);
 }
+
+/** Whether a timed event is on any of the inclusive days from–to: one that runs past midnight is on each day it touches. */
+export const timedIn = (e: Pick<EventListItem, 'id' | 'name' | 'startsAt' | 'endsAt'>, from: string, to: string) => {
+  if (!e.startsAt) return false;
+  const days = entryDays({ id: e.id, title: e.name, startsAt: e.startsAt, endsAt: e.endsAt });
+  return days[0]! <= to && days.at(-1)! >= from;
+};
 
 /** Tentative events whose range overlaps the inclusive days from–to (cancelled ones are left out). */
 export const tentativeIn = (items: EventListItem[], from: string, to: string) =>

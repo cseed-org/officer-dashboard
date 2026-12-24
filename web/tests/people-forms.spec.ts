@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { devLogin, discordId, keepDesignDraft, openDialog, settle } from './helpers';
+import { devLogin, discordId, keepDesignDraft, openDialog, question, settle } from './helpers';
 
 /**
  * The forms on Officers and External Contacts never lose typed text unasked: not to a search
@@ -172,7 +172,7 @@ test('outreach notes, and contact edits waiting under them, are not lost to a se
     await expect(ask(page)).toHaveCount(0);
 
     // An edit that waits under an untouched outreach form comes back, with the question over it.
-    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await page.locator('#contact').getByRole('button', { name: 'Edit' }).click();
     const edit = page.locator('#contact-edit');
     await edit.getByLabel('Organization').fill('Unsaved Org');
     await edit.getByRole('button', { name: 'Log outreach' }).click();
@@ -187,7 +187,7 @@ test('outreach notes, and contact edits waiting under them, are not lost to a se
 
     // With notes typed over the edit, each form asks about its own: one Discard never drops both.
     await page.goto(`/contacts?person=${here.id}`);
-    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await page.locator('#contact').getByRole('button', { name: 'Edit' }).click();
     await edit.getByLabel('Organization').fill('Unsaved Org');
     await edit.getByRole('button', { name: 'Log outreach' }).click();
     await log.getByLabel('Notes').fill('Asked about April.');
@@ -213,7 +213,7 @@ test('saving a contact says so inside the form', async ({ page }) => {
   const c = await makeContact(page, unique('Saved'));
   try {
     await page.goto(`/contacts?person=${c.id}`);
-    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await page.locator('#contact').getByRole('button', { name: 'Edit' }).click();
     const edit = page.locator('#contact-edit');
     await edit.getByLabel('Role').fill('Adviser');
     await edit.getByRole('button', { name: 'Save contact' }).click();
@@ -231,7 +231,7 @@ test('saving a contact keeps what another officer saved meanwhile', async ({ pag
   const c = await makeContact(page, unique('Shared'), { org: 'Old org', role: 'Old role' });
   try {
     await page.goto(`/contacts?person=${c.id}`);
-    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await page.locator('#contact').getByRole('button', { name: 'Edit' }).click();
     const edit = page.locator('#contact-edit');
     await edit.getByLabel('Organization').fill('New org');
     expect((await page.request.patch(`/api/contacts/${c.id}`, { data: { role: 'Their role', topics: ['Theirs'] } })).ok()).toBe(true);
@@ -258,10 +258,10 @@ test('saving a contact keeps what another officer saved meanwhile', async ({ pag
     await logOutreach(edit);
     await savedAs('Org 2', 'Role 2');
     await page.goto(`/contacts?person=${c.id}`);
-    await expect(page.locator('#contact').getByRole('tab', { name: 'Edit' })).toBeVisible();
+    await expect(page.locator('#contact').getByRole('button', { name: 'Edit' })).toBeVisible();
     await theySave('Role 3');
     await logOutreach(page.locator('#contact'));
-    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await page.locator('#contact').getByRole('button', { name: 'Edit' }).click();
     await edit.getByLabel('Organization').fill('Org 3');
     await savedAs('Org 3', 'Role 3');
   } finally {
@@ -279,7 +279,7 @@ test('the first notes on a contact stay in view for a colleague, and are not the
   const form = (page: Page) => page.locator('#contact-edit');
   const notes = (page: Page) => form(page).getByRole('textbox', { name: 'General notes' });
   const edit = async (page: Page) => {
-    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await page.locator('#contact').getByRole('button', { name: 'Edit' }).click();
     await expect(notes(page)).toHaveAttribute('contenteditable', 'true');
   };
   const close = (page: Page) => form(page).getByRole('button', { name: 'Close', exact: true }).click();
@@ -709,7 +709,7 @@ test('an email someone else has is a warning with a link, not a refusal', async 
     await expect(page.locator('#contact').getByRole('heading', { level: 2, name })).toBeVisible();
     // Their own address is not a clash.
     await page.goto(`/contacts?person=${first.id}`);
-    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await page.locator('#contact').getByRole('button', { name: 'Edit' }).click();
     await expect(page.locator('#contact-edit .email-in-use')).toContainText(name);
     await expect(page.locator('#contact-edit .email-in-use')).not.toContainText(first.name);
   } finally {
@@ -735,7 +735,7 @@ test('the Edit tab opens the editor, which can delete a contact with changes typ
     await page.goto('/contacts');
     await settle(page);
     await page.locator(`[data-contact-row="${id}"]`).getByRole('button', { name }).click();
-    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await page.locator('#contact').getByRole('button', { name: 'Edit' }).click();
     const form = page.locator('#contact-edit');
     await form.getByLabel('Organization').fill('Never saved');
     await form.getByRole('button', { name: 'Delete contact' }).click();
@@ -787,7 +787,7 @@ test('confirming a change to an officer stays open until it is known how it went
   await page.goto('/officers?person=user-riley');
   await page.locator('#profile').getByRole('tab', { name: 'Manage' }).click();
   await page.locator('#profile').getByRole('button', { name: 'Deactivate officer' }).click();
-  const dialog = page.locator('#confirm');
+  const dialog = question(page);
   await dialog.locator('[data-confirm-go]').click();
   await expect.poll(patch.count).toBe(1);
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();

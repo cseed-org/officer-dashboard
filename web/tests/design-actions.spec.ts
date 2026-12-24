@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { create, lane, remove, showLane, stage } from './design-helpers';
 import { shotsDir } from './shots';
-import { openFilters, overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors, devSignIn, ownerLoginAvailable } from './helpers';
+import { answer, devSignIn, openFilters, overflow, ownerLoginAvailable, railMore, railRow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 async function login(page: Page, account: string) {
   test.skip(account === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
@@ -62,12 +62,12 @@ for (const account of ['owner', 'user-riley']) {
       if (account === 'owner') {
         await showLane(page, 'review');
         await card.getByRole('button', { name: `Actions for ${title}` }).click();
-        page.once('dialog', (dialog) => dialog.dismiss());
         await page.getByRole('menuitem', { name: 'Move to Delivered', exact: true }).click();
+        await answer(page, false);
         await expect(lane(page, 'review')).toContainText(title);
         await card.getByRole('button', { name: `Actions for ${title}` }).click();
-        page.once('dialog', (dialog) => dialog.accept());
         await page.getByRole('menuitem', { name: 'Move to Delivered', exact: true }).click();
+        await answer(page);
         await expect(lane(page, 'done')).toContainText(title);
         // The Done moment: a burst on the lane (motion allowed) and a toast.
         await expect(page.locator('[data-confetti]').first()).toBeAttached();
@@ -173,8 +173,8 @@ for (const theme of THEMES) {
         await expect(detail).toHaveAttribute('data-stage', 'new');
       }
       if (shots) await page.screenshot({ path: `${shots}/detail-${who}-${info.project.name}-${theme}.png`, fullPage: true });
-      page.once('dialog', d => d.accept());
       await detail.getByRole('button', { name: 'Withdraw request' }).click();
+      await answer(page);
       await expect(detail).toHaveCount(0);
       const meId = ((await (await page.request.get('/api/me')).json()) as { user: { id: string } }).user.id;
       const eventResponse = await page.request.post('/api/events', { data: { name: `${title} event`, hostTeamIds: ['team-events'], startsAt: new Date(Date.now() + 9 * 86400000).toISOString(), hostUserId: meId } });

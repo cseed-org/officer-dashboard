@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { openFilters } from './helpers';
+import { answer, openFilters, question } from './helpers';
 
 // Components run in a real browser, with actual seeded response shapes. Only the
 // requests relevant to a regression are held, failed, or changed by each test.
@@ -45,7 +45,7 @@ test.beforeEach(async ({ page }) => {
     return value ? json(route, clone(value)) : json(route, { items: [], nextCursor: null, emails: [], ok: true });
   });
   await page.route('**/__regression*', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><body><style>#fixture > .wc { width:640px; height:360px }</style><div id="fixture"></div></body></html>' }));
-  page.on('dialog', (d) => void d.accept());
+  page.on('dialog', (d) => void d.accept()); // the browser's own question on leaving
 });
 
 async function mount(page: Page, kind: string, props: Record<string, unknown> = {}, query = '') {
@@ -182,12 +182,13 @@ test('M-063 M-080 M-114: budget overlap validation, canonical saved drafts and r
     return json(r, budget);
   });
   await mount(page, 'Finance', { me }, '?tab=budgets&edit=budget'); await page.getByLabel('Amount, line 1', { exact: true }).fill('600');
-  await page.getByRole('button', { name: 'Save budget', exact: true }).click(); await expect(page.getByRole('button', { name: 'Save budget', exact: true })).toBeDisabled(); await expect(page.getByRole('button', { name: 'Undo changes', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save budget', exact: true }).click(); await answer(page, false); await expect(page.getByLabel('Amount, line 1', { exact: true })).toHaveValue('600'); expect(writes).toBe(0);
+  await page.getByRole('button', { name: 'Save budget', exact: true }).click(); await answer(page); await expect(page.getByRole('button', { name: 'Save budget', exact: true })).toBeDisabled(); await expect(page.getByRole('button', { name: 'Undo changes', exact: true })).toHaveCount(0);
   await expect.poll(() => summaryReads).toBe(2); expect(writes).toBe(1);
   await page.getByRole('button', { name: 'add line', exact: false }).click(); await page.getByLabel('Category, line 2', { exact: true }).selectOption(budget.lines[0].account.id);
   await page.getByLabel('Fund, line 1', { exact: true }).selectOption(''); await page.getByLabel('Fund, line 2', { exact: true }).selectOption(lookups.funds[0].id);
   await page.getByRole('button', { name: 'Save budget', exact: true }).click(); await expect(page.locator('.field-error').first()).toContainText('all-funds'); expect(writes).toBe(1);
-  await page.getByRole('button', { name: 'Remove line 2', exact: true }).click(); await page.getByRole('button', { name: 'Save budget', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove line 2', exact: true }).click(); await page.getByRole('button', { name: 'Save budget', exact: true }).click(); await answer(page);
   await expect.poll(() => versions).toEqual([budget.version, 'after-save-1']);
 });
 test('M-002: changing fiscal year removes the previous budget editor until new data arrives', async ({ page }) => {
@@ -205,7 +206,7 @@ test('M-010 M-035 M-119: uploads preserve a newer approval, reject overlapping b
   await mount(page, 'Request', { id: r.id, meId: me.id, canApprove: true });
   await page.locator('#att-files').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('a') });
   await page.locator('[data-dropzone]').evaluate((el) => { const dt = new DataTransfer(); dt.items.add(new File(['b'], 'second.png', { type: 'image/png' })); el.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt })); });
-  await page.getByRole('button', { name: /^Approve \$/ }).click(); await expect(page.locator('[data-request-detail]')).toContainText('Approved.'); hold.resolve();
+  await page.getByRole('button', { name: /^Approve \$/ }).click(); await answer(page); await expect(page.locator('[data-request-detail]')).toContainText('Approved.'); hold.resolve();
   await expect(page.getByText('receipt.png', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: /^Approve \$/ })).toHaveCount(0); expect(uploads).toBe(1);
   const lots = clone(r); lots.status = 'approved'; lots.allowedTransitions = ['reimbursed']; lots.attachments = Array.from({ length: 21 }, (_, i) => ({ id: 'att-' + i, kind: 'receipt', filename: 'file-' + i, mimeType: 'image/png', sizeBytes: 1, storage: 'local', url: null, uploadedBy: r.requester, createdAt: new Date().toISOString() }));
   await page.route('**/api/requests/' + r.id, (route) => json(route, { request: lots })); await mount(page, 'Request', { id: r.id, meId: me.id, canApprove: true });
@@ -240,19 +241,18 @@ test('M-078: design comment and upload mutations share the stage-action busy sta
   await expect(page.getByRole('button', { name: 'Approve this version', exact: true })).toBeEnabled();
 });
 test('reassigning delivered work asks for no delivery override', async ({ page }) => {
-  const d = clone(design), asked: string[] = [], calls: string[] = []; const [a, z] = [{ id: 'a', name: 'Ada', avatarUrl: null }, { id: 'z', name: 'Zoe', avatarUrl: null }];
+  const d = clone(design), calls: string[] = []; const [a, z] = [{ id: 'a', name: 'Ada', avatarUrl: null }, { id: 'z', name: 'Zoe', avatarUrl: null }];
   d.designers = [a, z]; Object.assign(d.request, { stage: 'delivered', assignee: a }); Object.assign(d.request.permissions, { canEdit: false, canAssign: true, moveTo: ['in-review'] });
-  page.on('dialog', (x) => asked.push(x.message()));
   await page.route('**/api/design-requests/' + d.request.id, (r) => json(r, d));
   await page.route('**/api/design-requests/*/assign', (r) => { calls.push(r.request().postDataJSON().assigneeId); return json(r, { ...d, request: { ...d.request, assignee: z } }); });
   await mount(page, 'DesignDetail', { id: d.request.id, me: { ...me, isOwner: true } });
   await page.getByLabel('Designer', { exact: true }).selectOption('z'); await page.getByRole('button', { name: 'Update request', exact: true }).click();
-  await expect(page.getByText('Assigned to Zoe.')).toBeVisible(); expect(calls).toEqual(['z']); expect(asked).toEqual([]);
+  await expect(page.getByText('Assigned to Zoe.')).toBeVisible(); expect(calls).toEqual(['z']); await expect(question(page)).toHaveCount(0);
 });
 test('M-066: Search close and drawer unmount retain scroll locking for the remaining dialog', async ({ page }) => {
   await mount(page, 'Drawers'); await expect(page.locator('#first[open]')).toBeVisible(); await expect(page.locator('#second[open]')).toBeVisible();
-  await page.keyboard.press('Control+k'); await expect(page.locator('.palette[open]')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('html')).toHaveClass(/has-modal/);
-  await page.getByRole('button', { name: 'Unmount first', exact: true }).click(); await expect(page.locator('#first')).toHaveCount(0); await expect(page.locator('html')).toHaveClass(/has-modal/);
+  await page.keyboard.press('Control+k'); await expect(page.locator('.palette[open]')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
+  await page.getByRole('button', { name: 'Unmount first', exact: true }).click(); await expect(page.locator('#first')).toHaveCount(0); await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
 });
 test('M-069: sidebar writes serialize and coalesce to the latest width', async ({ page }) => {
   const hold = gate(); const writes: number[] = []; let stored = 0;
@@ -306,6 +306,26 @@ test('M-037 M-064: calendar caches by viewer and approval permission, refreshes 
   await rerender(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: [] } }); await expect.poll(() => reads).toBe(4);
 });
 
+/** How far a turn of the wheel moves the page. */
+async function wheel(page: Page) {
+  await page.addStyleTag({ content: '#fixture { min-height: 4000px }' });
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.mouse.move(5, 300); await page.mouse.wheel(0, 100); await page.waitForTimeout(300);
+  return page.evaluate(() => scrollY);
+}
+test('a day’s list that the next feed read empties leaves a page that scrolls', async ({ page }) => {
+  const at = Date.parse('2027-03-10T18:00:00Z'); await page.clock.setFixedTime(at);
+  const timezone = 'America/Los_Angeles'; let reads = 0;
+  const items = Array.from({ length: 20 }, (_, i) => ({ id: `gone-${i}`, source: 'events', type: 'event', title: `Club ${i}`, date: '2027-03-10', startsAt: null, endsAt: null, href: `/events?id=${i}`, lumaUrl: null, location: null }));
+  await page.route('**/api/calendar/feed?*', (r) => json(r, { items: ++reads === 1 ? items : [], sources: [], timezone }));
+  await page.route('**/api/orgcal/events?*', (r) => json(r, { events: [], timezone }));
+  await mount(page, 'Calendar', widget('calendar', '4x2'));
+  await page.getByRole('button', { name: /Show all 20 items/ }).click(); await expect(page.locator('.cal-day-list[open]')).toBeVisible();
+  expect(await wheel(page)).toBe(0);
+  await page.clock.setFixedTime(at + 61_000); await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(page.locator('.cal-day-list')).toHaveCount(0); expect(reads).toBe(2);
+  expect(await wheel(page)).toBe(100);
+});
 test('Home calendar opens every busy day item and clears the list immediately on viewer change', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2027-03-10T18:00:00Z'));
   const timezone = 'America/Los_Angeles';
@@ -414,7 +434,7 @@ test('M-068 M-112: account writes disable other rows and Add officer retries fai
   await mount(page, 'Admin', { me: deactivator });
   const rows = page.locator('li[data-officer]').filter({ has: page.locator('[aria-haspopup=menu]') });
   await rows.first().locator('[aria-haspopup=menu]').click();
-  await page.getByRole('menuitem', { name: 'Deactivate', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Deactivate', exact: true }).click(); await answer(page);
   await expect.poll(() => writes).toBe(1);
   // While it runs no row offers a write; copying an ID isn't one.
   const menus = rows.locator('[aria-haspopup=menu]');
@@ -465,11 +485,11 @@ test('M-117: mixed-offset events sort by instant in both calendars and Event hea
   await page.route('**/api/events?*', (r) => json(r, { items: [earlier, later], nextCursor: null })); await mount(page, 'Events'); await expect(page.locator('#health h2')).toContainText('Later instant');
 });
 test('M-128: Make co-owner confirmation says the promoted person stays signed in', async ({ page }) => {
-  let text = ''; page.on('dialog', (d) => { text = d.message(); }); await mount(page, 'Admin', { me: { ...me, isOwner: true } });
+  await mount(page, 'Admin', { me: { ...me, isOwner: true } });
   const target = data['/api/admin/users'].users.find((u: { isOwner: boolean; active: boolean; id: string }) => u.active && !u.isOwner && u.id !== me.id);
   await page.getByRole('button', { name: `Actions for ${target.name}`, exact: true }).click();
   await page.getByRole('menuitem', { name: 'Make co-owner', exact: true }).click();
-  expect(text).toContain('They stay signed in'); expect(text).not.toContain('signs them out');
+  const text = await answer(page, false); expect(text).toContain('They stay signed in'); expect(text).not.toContain('signs them out');
 });
 
 for (const field of ['mode', 'manual', 'clubZone', 'location'] as const) {
@@ -508,11 +528,32 @@ for (const field of ['mode', 'manual', 'clubZone', 'location'] as const) {
 
 test('M-073: deleting the implicit default cohort reloads the fallback register', async ({ page }) => {
   const empty = { ...b.cohorts[0], id: 'empty', name: 'Empty default', counts: { projects: 0, builders: 0, invited: 0 } };
-  let register = { ...clone(b), cohortId: empty.id, projects: [], people: [], activity: [], cohorts: [empty, ...b.cohorts] }; let reads = 0;
+  let register = { ...clone(b), cohortId: empty.id, projects: [], people: [], activity: [], cohorts: [empty, ...b.cohorts] }; let reads = 0, deletes = 0;
   await page.route('**/api/buildspace-launchpad', (r) => { reads++; return json(r, register); });
-  await page.route('**/api/buildspace-launchpad/cohorts/empty', (r) => { register = clone(b); return json(r, { ok: true }); });
-  await mount(page, 'Buildspace', { me }); await page.getByRole('button', { name: 'Empty default settings', exact: true }).click(); await page.getByRole('menuitem', { name: 'Delete cohort', exact: true }).click();
-  await expect(page.locator('[data-cohort-select]')).toHaveValue(b.cohortId); expect(reads).toBe(2);
+  await page.route('**/api/buildspace-launchpad/cohorts/empty', (r) => { deletes++; register = clone(b); return json(r, { ok: true }); });
+  await mount(page, 'Buildspace', { me });
+  for (const yes of [false, true]) { await page.getByRole('button', { name: 'Empty default settings', exact: true }).click(); await page.getByRole('menuitem', { name: 'Delete cohort', exact: true }).click(); expect(deletes).toBe(0); await answer(page, yes); }
+  await expect(page.locator('[data-cohort-select]')).toHaveValue(b.cohortId); expect(reads).toBe(2); expect(deletes).toBe(1);
+});
+test('a register that changes under an archive question asks again, with the builders it now has', async ({ page }) => {
+  const project = { ...b.projects.find((p: { archivedAt: number | null }) => p.archivedAt === null), builderCount: 0 };
+  const register = { ...clone(b), projects: [project], people: [], activityNextCursor: 'older' };
+  const hold = gate(); let archives = 0;
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, async (r) => {
+    if (!new URL(r.request().url()).searchParams.has('activityCursor')) return json(r, register);
+    await hold.promise; return json(r, { ...register, projects: [{ ...project, builderCount: 1 }], activityNextCursor: null });
+  });
+  await page.route('**/api/buildspace-launchpad/projects/*/archive', (r) => { archives++; return json(r, { ok: true }); });
+  await mount(page, 'Buildspace', { me }, `?project=${project.id}`);
+  const archive = page.locator('[data-lifecycle="archive"]');
+  await page.locator('dialog[open]').getByRole('tab', { name: 'Timeline' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Load older activity' }).click();
+  await archive.click(); await expect(question(page)).not.toContainText('lose portal access');
+  hold.resolve();
+  await expect(question(page)).toContainText('This changed while you were deciding.'); await expect(question(page).locator('[data-confirm-go]')).toHaveCount(0);
+  await answer(page, false); expect(archives).toBe(0);
+  await archive.click(); expect(await answer(page, false)).toContain('Its builders are archived too and lose portal access.'); expect(archives).toBe(0);
+  await archive.click(); await answer(page); await expect.poll(() => archives).toBe(1);
 });
 test('M-002: switching cohorts hides old forms and actions during the delayed new register', async ({ page }) => {
   const hold = gate(); const next = { ...clone(b), cohortId: 'next', cohorts: [...b.cohorts, { ...b.cohorts[0], id: 'next', name: 'Next' }] };
@@ -624,17 +665,19 @@ test.describe('finance', { tag: '@size' }, () => {
   });
 
   test('05-finance-011: a year without periods gets them even when a later year has some', async ({ page }) => {
-    let created: unknown;
+    let created: unknown, writes = 0;
     await page.route('**/api/finance/periods', (r) => {
       if (r.request().method() !== 'POST') return r.fallback();
-      created = r.request().postDataJSON();
+      created = r.request().postDataJSON(); writes++;
       return json(r, { periods: [period('2025-10', 2026, 'October 2025', '31'), october] });
     });
     await mount(page, 'Finance', { me }, '?tab=periods&fy=2026');
-    await page.getByRole('region', { name: 'FY2026' }).getByRole('button', { name: 'Create FY2026 periods' }).click();
+    const create = page.getByRole('region', { name: 'FY2026' }).getByRole('button', { name: 'Create FY2026 periods' });
+    await create.click(); await answer(page, false); expect(writes).toBe(0);
+    await create.click(); await answer(page);
     await expect(page.getByText('FY2026 periods created.')).toBeVisible();
     await expect(page.getByRole('region', { name: 'FY2026' })).toContainText('October 2025');
-    expect(created).toEqual({ fiscalYear: 2026 });
+    expect(created).toEqual({ fiscalYear: 2026 }); expect(writes).toBe(1);
   });
 
   test('05-finance-006 05-finance-009: a request promises no message and names no file store', async ({ page }) => {
@@ -645,11 +688,13 @@ test.describe('finance', { tag: '@size' }, () => {
 
     for (const [decision, button, said] of [['approve', /^Approve \$/, 'Approved.'], ['deny', 'Deny', 'Denied.']] as const) {
       await page.route('**/api/requests/req-1', (r) => json(r, { request: { ...request, allowedTransitions: ['approved', 'denied'] } }));
-      await page.route(`**/api/requests/req-1/${decision}`, (r) => json(r, { request: { ...request, status: decision === 'deny' ? 'denied' : 'approved' } }));
+      let writes = 0;
+      await page.route(`**/api/requests/req-1/${decision}`, (r) => (writes++, json(r, { request: { ...request, status: decision === 'deny' ? 'denied' : 'approved' } })));
       await mount(page, 'Request', { id: 'req-1', meId: me.id, canApprove: true });
       await page.getByLabel(/^Comment/).fill('Looks fine.');
       await page.getByRole('button', { name: button }).click();
-      await expect(page.locator('[data-status-region]')).toHaveText(said);
+      if (decision === 'approve') { await answer(page, false); expect(writes).toBe(0); await page.getByRole('button', { name: button }).click(); await answer(page); }
+      await expect(page.locator('[data-status-region]')).toHaveText(said); expect(writes).toBe(1);
     }
   });
 
@@ -727,6 +772,14 @@ test.describe('home', () => {
     };
   }
   const handle = (page: Page, id: string) => page.locator(`[data-widget="${id}"] .blk-handle`);
+
+  test('Home taken out with its widget gallery open leaves a page that scrolls', async ({ page }) => {
+    await home(page);
+    await page.getByRole('button', { name: 'Add widget', exact: true }).click();
+    await expect(page.locator('.blk-gallery[open]')).toBeVisible(); expect(await wheel(page)).toBe(0);
+    await rerender(page, 'Sidebar'); await expect(page.locator('.blk-gallery')).toHaveCount(0);
+    expect(await wheel(page)).toBe(100);
+  });
 
   test('10-home-003: a permission change keeps the layout being arranged', async ({ page }) => {
     const allow = await home(page);

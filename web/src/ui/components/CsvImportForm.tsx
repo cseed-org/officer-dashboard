@@ -6,6 +6,9 @@ import { CSV_MAX_BYTES } from '../../lib/contracts';
 import { api, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { bytes, fmtDate, fmtEventDate, pacificIso, pct, plural } from '../../lib/format';
+import { type Question, useAsk } from './ask';
+import { useDrawerForm } from './Drawer';
+import { useFirstMistake } from './forms';
 import { Icon } from './Icon';
 import { describe, Field } from './kit';
 import { HoldQuestion, NameMatches, waitingText } from './PeopleReviews';
@@ -31,9 +34,15 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
   // The event a Luma event no longer goes into, until the next check or import.
   const [removed, setRemoved] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const ask = useAsk();
   const idp = eventId ? `imp-${eventId}` : 'imp';
   const creating = !eventId && target === '__new';
   const lookups = useApi('lookups', {}, null, !eventId);
+  const { form: formRef, refuse } = useFirstMistake();
+  // Answers given in the result are writes too. A check is not, so it can be left.
+  const [answering, setAnswering] = useState(0);
+  const onSaving = (on: boolean) => setAnswering((n) => n + (on ? 1 : -1));
+  useDrawerForm(false, busy === 'import' || answering > 0);
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -53,7 +62,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
     setErrors(e);
     setError(null);
     setRemoved(null);
-    if (Object.keys(e).length) return;
+    if (Object.keys(e).length) return refuse();
     const form = new FormData();
     form.set('kind', kind);
     form.set('dryRun', String(dryRun));
@@ -72,7 +81,9 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
       if (r.status === 'imported') onImported?.(r);
     } catch (err) {
       setResult(null);
-      setErrors(fieldErrors(err));
+      const fields = fieldErrors(err);
+      setErrors(fields);
+      if (Object.keys(fields).length) refuse();
       setError(errorMessage(err));
     } finally {
       setBusy(null);
@@ -81,6 +92,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
 
   return (
     <form
+      ref={formRef}
       class="fields import-form"
       noValidate
       onSubmit={(e) => {
@@ -162,8 +174,9 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
           r={result}
           busy={!!busy}
           onBusy={(on) => setBusy(on ? 'check' : null)}
-          onImportInto={(e) => {
-            if (confirm(importIntoMessage(e.name, newName.trim()))) void run(false, e.id);
+          onSaving={onSaving}
+          onImportInto={async (e) => {
+            if (await ask(importIntoQuestion(e.name, newName.trim()))) void run(false, e.id);
           }}
           onForgotten={(event) => {
             void run(true);
@@ -188,17 +201,17 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
   );
 }
 
-function importIntoMessage(into: string, name: string) {
-  return [
-    `Import this file into “${into}”?`,
-    `Every later import for this Luma event (“${name}”) will go into “${into}” too. To change that, check one of its files again and choose Different event.`,
-  ].join('\n\n');
-}
+const importIntoQuestion = (into: string, name: string): Question => ({
+  title: `Import this file into “${into}”?`,
+  body: `Every later import for this Luma event (“${name}”) will go into “${into}” too. To change that, check one of its files again and choose Different event.`,
+  confirm: 'Import into that event',
+});
 
 function ImportResult({
   r,
   busy,
   onBusy,
+  onSaving,
   onResolved,
   onImportInto,
   onForgotten,
@@ -206,6 +219,7 @@ function ImportResult({
   r: CsvImportResponse;
   busy: boolean;
   onBusy: (on: boolean) => void;
+  onSaving: (on: boolean) => void;
   onResolved: (r: CsvImportResponse) => void;
   onImportInto: (event: { id: string; name: string }) => void;
   onForgotten: (event: string) => void;
@@ -214,7 +228,7 @@ function ImportResult({
   if (r.status === 'held' && r.hold)
     return (
       <div class="notice notice--info" role="status" data-import-result>
-        <HoldQuestion hold={r.hold} onResolved={onResolved} />
+        <HoldQuestion hold={r.hold} onResolved={onResolved} onSaving={onSaving} />
         <RowErrors r={r} />
       </div>
     );
@@ -270,7 +284,7 @@ function ImportResult({
           {r.people.erased && <div><dt>Left out, deleted for good</dt><dd>{r.people.erased}</dd></div>}
         </dl>
       )}
-      {r.dryRun && r.event && r.chosen && <ChosenEvent event={r.event} chosen={r.chosen} busy={busy} onBusy={onBusy} onForgotten={onForgotten} />}
+      {r.dryRun && r.event && r.chosen && <ChosenEvent event={r.event} chosen={r.chosen} busy={busy} onBusy={onBusy} onSaving={onSaving} onForgotten={onForgotten} />}
       {r.hold && <HoldQuestion hold={r.hold} />}
       {r.similarEvent && (
         <div class="guest-review-row" data-similar-event>
@@ -290,7 +304,7 @@ function ImportResult({
           <p class="muted small">
             Same name as a member, other email. They count as attendees until an officer answers{r.dryRun ? ', after the import,' : ''} here or in Members.
           </p>
-          <NameMatches matches={r.nameMatches} />
+          <NameMatches matches={r.nameMatches} onSaving={onSaving} />
         </>
       )}
       {r.sharedNames.length > 0 && (
@@ -308,11 +322,13 @@ function ImportResult({
 }
 
 /** The file goes into an event because an officer said so, once. That answer can be taken back. */
-function ChosenEvent({ event, chosen, busy, onBusy, onForgotten }: { event: { name: string }; chosen: NonNullable<CsvImportResponse['chosen']>; busy: boolean; onBusy: (on: boolean) => void; onForgotten: (event: string) => void }) {
+function ChosenEvent({ event, chosen, busy, onBusy, onSaving, onForgotten }: { event: { name: string }; chosen: NonNullable<CsvImportResponse['chosen']>; busy: boolean; onBusy: (on: boolean) => void; onSaving: (on: boolean) => void; onForgotten: (event: string) => void }) {
   const [error, setError] = useState<string | null>(null);
+  const ask = useAsk(chosen.id);
   const forget = async () => {
-    if (!confirm(`Is this a different event?\n\nLater imports for this Luma event will no longer go into “${event.name}”. Guests and answers imported before stay there.`)) return;
+    if (!(await ask({ title: 'Is this a different event?', body: `Later imports for this Luma event will no longer go into “${event.name}”. Guests and answers imported before stay there.`, confirm: 'Different event' }))) return;
     onBusy(true);
+    onSaving(true);
     setError(null);
     try {
       await api('eventHoldResolve', { params: { id: chosen.id }, body: { decision: 'forget' } });
@@ -320,6 +336,8 @@ function ChosenEvent({ event, chosen, busy, onBusy, onForgotten }: { event: { na
     } catch (err) {
       setError(errorMessage(err));
       onBusy(false);
+    } finally {
+      onSaving(false);
     }
   };
   return (

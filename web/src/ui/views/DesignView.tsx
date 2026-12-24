@@ -4,7 +4,8 @@ import { useApi } from '../../lib/api/useApi';
 import { can } from '../../lib/session';
 import { DESIGN_TYPES, type CurrentUser, type DesignNeed, type DesignRequestItem, type DesignRequestsListResponse, type DesignStage, type DesignType, type DesignUpcomingEvent } from '../../lib/contracts';
 import {
-  confirmDelivery,
+  DELIVERY_QUESTION,
+  skipsApproval,
   DESIGN_FILTERS,
   DESIGN_LANES,
   designMoveTargets,
@@ -28,6 +29,7 @@ import { shortDay } from '../../lib/calendar';
 import { plural, todayPacific } from '../../lib/format';
 import { plainClick, setParams, useSearch } from '../../lib/nav';
 import { recordAt } from '../../lib/records';
+import { useAsk } from '../components/ask';
 import { Drawer } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import type { MenuItem } from '../components/people';
@@ -151,17 +153,23 @@ export default function DesignView({ me }: { me: CurrentUser }) {
     isLeadership: me.isOwner,
   });
 
+  const ask = useAsk();
   const moving = useRef(false);
   const [movePending, setMovePending] = useState(false);
   // Toast callbacks (Undo) and delivered history read the latest list through this ref, never
   // a snapshot from the render that created them.
   const move = async (item: DesignRequestItem, to: DesignStage, opts: { undoing?: boolean } = {}) => {
-    if (to === 'delivered' && !confirmDelivery()) return;
+    if (skipsApproval(item.stage, to)) {
+      if (!(await ask(DELIVERY_QUESTION))) return;
+      const now = latest.current;
+      const card = now.status === 'ready' && now.data.items.find((i) => i.id === item.id);
+      if (!card || card.stage !== item.stage || !designMoveTargets(card, viewer(now.data)).includes(to)) return setToast({ text: `“${item.title}” changed while you were deciding. Look again before you deliver it.` });
+    }
     const state = latest.current;
     if (state.status !== 'ready' || moving.current) return;
     moving.current = true;
     setMovePending(true);
-    const restoreFocus = document.activeElement?.getAttribute('data-request') === item.id;
+    const restoreFocus = document.activeElement?.closest('[data-request]')?.getAttribute('data-request') === item.id;
     const focusCard = () => { if (restoreFocus) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-request="${item.id}"]`)?.focus()); };
     const before = state.data;
     // Undo starts from the card as the list shows it now.

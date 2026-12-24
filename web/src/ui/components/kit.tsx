@@ -3,7 +3,7 @@ import { createPortal } from 'preact/compat';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { categoryHue, STATUS_HUE, type Hue } from '../../lib/colors';
 import type { PurchaseStatus } from '../../lib/domain';
-import { pct, STATUS_LABEL, STATUS_TONE, type Tone } from '../../lib/format';
+import { cap, pct, STATUS_LABEL, STATUS_TONE, type Tone } from '../../lib/format';
 import { Icon } from './Icon';
 
 /** A status: a coloured dot plus a written label (never colour alone). `hue` overrides the tone's dot. */
@@ -15,10 +15,14 @@ export function Badge({ tone, hue, children }: { tone: Tone; hue?: Hue | null; c
   );
 }
 
-export function StatusBadge({ status }: { status: PurchaseStatus }) {
+const STATUS_HERE: Partial<Record<PurchaseStatus, string>> = { reimbursed: 'Awaiting payment' };
+/** The whole story, where there is room for it: the payout was approved. */
+export const statusText = (status: PurchaseStatus) => (status === 'reimbursed' ? 'Approved for payout, awaiting payment' : cap(STATUS_LABEL[status]));
+/** Where a purchase request is now, or with `full` all of `statusText`. */
+export function StatusBadge({ status, full }: { status: PurchaseStatus; full?: boolean }) {
   return (
     <span class={`badge badge--${STATUS_TONE[status]}`} data-hue={STATUS_HUE[status] ?? undefined} data-status={status}>
-      {STATUS_LABEL[status]}
+      {(!full && STATUS_HERE[status]) || statusText(status)}
     </span>
   );
 }
@@ -42,10 +46,16 @@ function formatLike(template: string, match: string, v: number) {
  */
 export function CountUp({ value }: { value: string | number }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const entered = useRef(false);
   useLayoutEffect(() => {
     const el = ref.current;
     const text = el?.firstChild;
-    if (!el || !(text instanceof Text) || !el.closest('.is-entering')) return;
+    if (!el || !(text instanceof Text)) return;
+    // Preact skips a value it has already rendered, so a stopped count is written over here.
+    if (text.data !== String(value)) text.data = String(value);
+    if (entered.current) return;
+    entered.current = true;
+    if (!el.closest('.is-entering')) return;
     const final = String(value);
     const match = NUMBER.exec(final)?.[0];
     if (!match) return;
@@ -61,8 +71,8 @@ export function CountUp({ value }: { value: string | number }) {
       text.data = k >= 1 ? final : formatLike(final, match, target * (1 - Math.pow(1 - k, 3)));
       if (k < 1) frame = requestAnimationFrame(step);
     });
-    return () => { cancelAnimationFrame(frame); text.data = final; };
-  }, []);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
   return <span ref={ref} class="count-up">{value}</span>;
 }
 
@@ -91,7 +101,7 @@ export function Sparkline({ values, hue, width = 96, height = 28 }: { values: (n
 export function Progress({ value, hue, label }: { value: number | null; hue: Hue; label: string }) {
   const v = value === null ? 0 : Math.max(0, Math.min(value, 1));
   return (
-    <span class="progress" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value === null ? undefined : Math.round(value * 100)} aria-valuetext={value === null ? 'no budget' : pct(value)}>
+    <span class="progress" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value === null ? undefined : Math.round(v * 100)} aria-valuetext={value === null ? 'no budget' : pct(value)}>
       <span class="progress-fill" data-hue={hue} style={{ width: `${v * 100}%` }} />
     </span>
   );

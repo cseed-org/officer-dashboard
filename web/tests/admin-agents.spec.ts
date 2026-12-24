@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { test, expect, request } from '@playwright/test';
 import { openSettings } from './settings-helpers';
-import { devSignIn, overflow, useTheme, ownerLoginAvailable } from './helpers';
+import { answer, devSignIn, overflow, ownerLoginAvailable, useTheme } from './helpers';
 import { shotsDir } from './shots';
 
 async function connect(baseURL: string, name: string) {
@@ -51,20 +51,20 @@ for (const theme of ['light', 'dark'] as const) {
       await page.screenshot({ path: `${shots}/agents-${test.info().project.name}-${theme}.png`, fullPage: true });
     }
 
-    page.once('dialog', async (d) => { expect(d.message()).toContain('Priya Shah'); await d.dismiss(); });
     await row.getByRole('button', { name: /Revoke/ }).click();
+    expect(await answer(page, false)).toContain('Priya Shah');
     await expect(row).toHaveCount(1);
 
     // A failed revoke keeps the row and exposes a retryable error.
     await page.route('**/api/admin/agents/*', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'Try revoking again' } }) }));
-    page.once('dialog', (d) => d.accept());
     await row.getByRole('button', { name: /Revoke/ }).click();
+    await answer(page);
     await expect(all.getByRole('alert')).toContainText('Try revoking again');
     await expect(row).toHaveCount(1);
     await page.unroute('**/api/admin/agents/*');
 
-    page.once('dialog', (d) => d.accept());
     await row.getByRole('button', { name: /Revoke/ }).click();
+    await answer(page);
     await expect(row).toHaveCount(0);
     await expect(all.getByRole('status')).toContainText('was revoked');
     await openSettings(page, 'audit-log');

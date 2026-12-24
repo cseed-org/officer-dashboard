@@ -119,8 +119,8 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
   const dirty = () => !!stepRef.current || forms.current.size > 0 || drafts().length > 0;
   const showBar = bar.open || held > 0;
   const point = () => setHeld((n) => n + 1);
-  /** The panel's own pop-up (Add officer, Create token, a question before removing something). */
-  const popup = () => ref.current?.querySelector<HTMLDialogElement>('dialog:modal') ?? null;
+  /** The panel's own pop-up (Add officer, Create token), or the question open over it. */
+  const popup = () => ref.current?.querySelector<HTMLDialogElement>('dialog[data-ask]:modal') ?? ref.current?.querySelector<HTMLDialogElement>('dialog:modal') ?? null;
   /** The way Escape does: with something typed in it, it asks (Drawer). True when it is gone. */
   const closePopup = (d: HTMLDialogElement) => {
     if (!d.querySelector('dialog:modal') && d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close();
@@ -128,7 +128,7 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
   };
   const hold = () => {
     const over = popup();
-    if (over && !closePopup(over)) return;
+    if (over && (!closePopup(over) || popup())) return;
     moves.toPanel();
     point();
   };
@@ -285,10 +285,8 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
   const gone = useRef(false);
   useLayoutEffect(() => {
     const d = ref.current!;
-    const root = document.documentElement;
     opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     d.showModal();
-    root.classList.add('has-modal');
     if (request.focus) body.current?.querySelector<HTMLElement>(request.focus)?.focus();
     // An address names a panel, so that is where reading starts; the gear starts on the list.
     else if (request.target || onSettingsPage()) title.current?.focus({ preventScroll: true });
@@ -296,7 +294,6 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
     return () => {
       gone.current = true;
       if (d.open) d.close();
-      root.classList.toggle('has-modal', Array.from(document.querySelectorAll('dialog:modal')).some((x) => x !== d));
       const back = [opener.current, document.querySelector<HTMLElement>('[data-nav="settings"]'), document.querySelector<HTMLElement>('[data-nav-toggle]')];
       back.find((el) => el?.isConnected && el.checkVisibility?.({ visibilityProperty: true }) !== false)?.focus({ preventScroll: true });
     };

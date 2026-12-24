@@ -31,7 +31,7 @@ function savesSent(page: Page) {
 }
 
 async function openContactEditor(page: Page) {
-  await openDialog(page).getByRole('tab', { name: 'Edit', exact: true }).click();
+  await openDialog(page).getByRole('button', { name: 'Edit', exact: true }).click();
 }
 
 test('the editor turns Markdown shortcuts, the slash menu and pasted Markdown into blocks, and saves Markdown', async ({ browser }) => {

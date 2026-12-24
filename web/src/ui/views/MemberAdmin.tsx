@@ -710,7 +710,7 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
 }
 
 /**
- * This modal stacks above the detail drawer; the drawer continues to own scroll lock. With
+ * This modal stacks above the detail drawer. With
  * `title` it has the record pop-up's header, and the children draw DrawerBody and DrawerFoot.
  */
 export function ConfirmDialog({ label, title, who, children, onClose, busy }: { label: string; title?: string; who?: Subject; busy: boolean; children: ComponentChildren; onClose: () => void }) {

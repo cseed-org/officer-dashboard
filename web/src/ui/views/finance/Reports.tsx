@@ -4,12 +4,12 @@ import type { FinanceReportResponse, LookupsResponse } from '../../../lib/contra
 import { FINANCE_REPORTS, OFFICER_FINANCE_REPORTS, type FinanceReport } from '../../../core/constants';
 import { endpointUrl } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
-import { fmtDate, fmtDateTime, formatCents, pct, REPORT_LABEL, RESTRICTION_LABEL } from '../../../lib/format';
+import { cap, fmtDate, fmtDateTime, formatCents, pct, REPORT_LABEL, RESTRICTION_LABEL } from '../../../lib/format';
 import { setParams } from '../../../lib/nav';
 import { CategoryDot } from '../../components/kit';
 import { Async, Empty, Loading } from '../../components/states';
 import { Toolbar, ToolbarSelect } from '../../components/Toolbar';
-import { AllFundsNote, BudgetFigures, cap, Head, money, type MoneyColumn, MoneyTable, type MoneyTotal, type Q, yearFund } from './pieces';
+import { AllFundsNote, BudgetFigures, Head, money, type MoneyColumn, MoneyTable, type MoneyTotal, type Q, yearFund } from './pieces';
 
 const ORDER: FinanceReport[] = ['budget-vs-actual', 'fund-balances', 'statement-of-activities', 'statement-of-financial-position', 'statement-of-functional-expenses', 'form-990', 'trial-balance'];
 

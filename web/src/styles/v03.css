@@ -26,12 +26,6 @@
   --brand-ink-soft: #c4c1b8;
   --brand-control: #87847c;
 }
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="system"] {
-    --paper: #1a1916; --paper-raised: #24231f; --brand-ink: #f1efe8; --brand-ink-soft: #c4c1b8;
-    --brand-control: #87847c;
-  }
-}
 
 /* ───────────── Invite dialog states ───────────── */
 .invite-delivery {display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;}
@@ -58,12 +52,11 @@
 /* ───────────── Small fixes for every page ───────────── */
 .main{min-width:0}
 .drawer-body,.dialog-body{overflow-wrap:anywhere}.invite-link{flex-wrap:wrap}.invite-link code{overflow-wrap:anywhere;white-space:normal}
-body:has(dialog[open]:not(.drawer--page)){overflow:hidden}
 @media(max-width:640px){.btn,.select,.input,summary{min-height:44px}.facts dd{overflow-wrap:anywhere}.invite-delivery{grid-template-columns:1fr}}
-@media(max-width:640px){.dt td::before{flex:0 0 90px}.dt td:not(.dt-primary) .cell-sub{margin-top:2px}.dt td{padding:5px 0}}
+@media(max-width:639px){.dt td::before{flex:0 0 90px}.dt td:not(.dt-primary) .cell-sub{margin-top:2px}.dt td{padding:5px 0}}
 /* Row names are .linkish buttons (every row opens its record). */
 .dt-primary .linkish{text-align:left}
-@media(max-width:640px){.dt-primary .linkish{min-height:44px;display:inline-flex;align-items:center}.dt .action-row .btn{min-height:44px}}
+@media(max-width:639px){.dt-primary .linkish{min-height:44px;display:inline-flex;align-items:center}.dt .action-row .btn{min-height:44px}}
 /* The shell's logo. ShellLogo (LogoMark.tsx) measures an invisible copy of the shell's header
    (.onb-ghost, same classes, same CSS) and copies its box and kind (wordmark or sapling mark) inline;
    these rules are only the first-paint defaults until that runs. */

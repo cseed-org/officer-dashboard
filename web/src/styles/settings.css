@@ -125,10 +125,11 @@
 .sl > li { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
 .sl--tight > li { min-height: 38px; padding: 4px 0; }
 .sl--tight > li:last-child { border-bottom: 0; }
-.sl > li.is-inactive :is(.avatar, .sl-m) { opacity: .6; }
+.sl > li.is-inactive .avatar { opacity: .6; }
+.sl > li.is-inactive .sl-m { color: var(--muted); }
 .sl .avatar { width: 28px; height: 28px; font-size: 10px; }
 .sl-m { flex: 1; min-width: 0; line-height: 18px; overflow-wrap: anywhere; }
-.sl-m > span:not(.sl-l) { display: block; font-size: var(--fs-12); line-height: 17px; color: var(--muted); }
+.sl-m > :where(span):not(.sl-l) { display: block; font-size: var(--fs-12); line-height: 17px; color: var(--muted); }
 .sl-m > .dot-labels { display: flex; gap: 2px 12px; }
 .sl-m .dot-label { font-size: var(--fs-12); color: var(--muted); }
 .sl-m > .is-error { color: var(--negative); }
@@ -186,7 +187,7 @@
 
 /* ---------- One-off pieces ---------- */
 .sme { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; }
-.sme .avatar { width: 48px; height: 48px; background: var(--hover); color: var(--text); font-size: var(--fs-16); }
+.sme .avatar { width: 48px; height: 48px; font-size: var(--fs-16); }
 .sme > div { display: grid; line-height: 20px; }
 .sme b { font-size: var(--fs-16); font-weight: 600; }
 .sme #profile-teams { color: var(--muted); }
@@ -253,6 +254,7 @@
 .lip-list > li { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius-control); cursor: pointer; }
 .lip-list > li > span:nth-child(2) { flex: 1; }
 .lip-list > li:is(:hover, .is-active) { background: var(--hover); }
+.lip-pop:has(:focus-visible) .lip-list > li.is-active { outline: 2px solid var(--text); outline-offset: -2px; }
 .lip-list > .lip-none, .lip-list > .lip-none:hover { background: none; color: var(--muted); cursor: default; }
 .lip-icon { display: grid; place-items: center; flex: none; width: 20px; height: 20px; font-size: var(--fs-12); font-weight: 600; }
 /* A button that is a file field. */

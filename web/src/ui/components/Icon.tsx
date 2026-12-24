@@ -1,5 +1,5 @@
 /** Line icons for the shell (24px grid, stroke = currentColor). */
-const PATHS: Record<string, string> = {
+const PATHS = {
   pen: 'm16 3 5 5-12 12-6 1 1-6zM14 5l5 5',
   rocket: 'M14 5c3-3 7-3 7-3s0 4-3 7l-7 7-5-5zM6 11H3l3-5h7M13 16v5l5-3v-7M5 16l-3 6 6-3M16 6h.01',
   blocks: 'M3 13h8v8H3zM13 13h8v8h-8zM8 3h8v8H8z',
@@ -40,8 +40,6 @@ const PATHS: Record<string, string> = {
   contact: 'M5 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5zM5 3v18M3 7h3M3 12h3M3 17h3M13 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM9 17a4 4 0 0 1 8 0',
   users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M18 14a6 6 0 0 1 4 7',
   'arrow-up-right': 'M7 17 17 7M8 7h9v9',
-  'resize-corner': 'M20 12l-8 8M20 17l-3 3',
-  // V0.10 Design board: request types and design-file buttons.
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   image: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21',
   social: 'M8 3h8a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5zM12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM17 7h.01',
@@ -73,7 +71,7 @@ const PATHS: Record<string, string> = {
   'arrow-up': 'M12 19V5M6 11l6-6 6 6',
   'arrow-down': 'M12 5v14M6 13l6 6 6-6',
   'panel-center': 'M4 4h16v16H4zM8 8h8v8H8z',
-};
+} satisfies Record<string, string>;
 
 export type IconName = keyof typeof PATHS;
 

@@ -3,15 +3,16 @@ import type { BudgetLine, BudgetsResponse, FinanceSummaryResponse, LookupsRespon
 import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { usageHue } from '../../../lib/colors';
-import { dollarsToCents, fmtDate, formatCents, FUND_KIND_LABEL, pct, plural, RESTRICTION_LABEL } from '../../../lib/format';
+import { cap, dollarsToCents, fmtDate, formatCents, FUND_KIND_LABEL, pct, plural, RESTRICTION_LABEL } from '../../../lib/format';
 import { plainClick, setParams } from '../../../lib/nav';
 import { href } from '../../../lib/routes';
+import { useAsk } from '../../components/ask';
 import { DrawerBody, DrawerFoot, useDrawerForm } from '../../components/Drawer';
 import { Icon } from '../../components/Icon';
 import { CategoryDot } from '../../components/kit';
 import { Async, Empty, errorMessage, ErrorState, Loading, Notice } from '../../components/states';
 import { Toolbar } from '../../components/Toolbar';
-import { AllFundsNote, BudgetFigures, cap, Head, money, MoneyTable, type Q, yearFund } from './pieces';
+import { AllFundsNote, BudgetFigures, Head, money, MoneyTable, type Q, yearFund } from './pieces';
 
 type Category = FinanceSummaryResponse['byCategory'][number];
 
@@ -21,7 +22,7 @@ const Account = ({ code, name }: { code: string; name: string }) => (
   </span>
 );
 
-/** How much of a category is spent (solid) and committed (pale). The figures stand beside it. */
+/** How much of a category is spent (solid) and committed (hatched). The figures stand beside it. */
 function Used({ c }: { c: Category }) {
   const used = c.spentCents + c.committedCents;
   const rate = c.budgetCents ? used / c.budgetCents : null;
@@ -215,6 +216,7 @@ function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; looku
   const total = rows.reduce((s, r) => s + (dollarsToCents(r.amount) || 0), 0);
   const dirty = said(rows) !== said(saved);
   const { close } = useDrawerForm(dirty, busy);
+  const ask = useAsk(version);
 
   const save = async () => {
     const e = check(rows);
@@ -224,7 +226,7 @@ function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; looku
       requestAnimationFrame(() => document.getElementById(`bl-${e[rows[first]!.key]!.startsWith('Enter') ? 'm' : 'a'}-${first}`)?.focus());
       return;
     }
-    if (!confirm(`Save the FY${data.fiscalYear} budget (${formatCents(total)} across ${rows.length} line${rows.length === 1 ? '' : 's'})? This replaces the year’s budget.`)) return;
+    if (!(await ask({ title: `Save the FY${data.fiscalYear} budget (${formatCents(total)} across ${rows.length} line${rows.length === 1 ? '' : 's'})?`, body: 'This replaces the year’s budget.', confirm: 'Save budget' }))) return;
     setBusy(true);
     setNotice(null);
     try {

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { create, lane, remove, type Lane } from './design-helpers';
-import { devSignIn, isPhone, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
+import { answer, devSignIn, isPhone, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
 
 /**
  * The Tidy Design page (web/design/spec.md § Design board): search and filters, compact cards, the
@@ -576,7 +576,6 @@ test('a search that hides everything says so, in My work and on the board', asyn
 });
 
 test('a failed save in the panel is said where it was pressed, in view', async ({ page }) => {
-  page.on('dialog', (d) => void d.accept());
   await open(page, 'user-riley');
   const id = await create(page, `Tidy failing ${Date.now()}`, { brief: 'A long brief.\n\n'.repeat(30) });
   try {
@@ -606,6 +605,7 @@ test('a failed save in the panel is said where it was pressed, in view', async (
     await expect(due).toBeFocused(); // ready for another try
     await due.fill('');
     await panel.getByRole('button', { name: 'Withdraw request' }).click();
+    await answer(page);
     await said();
 
     // Every file that failed is named, not only the last one.

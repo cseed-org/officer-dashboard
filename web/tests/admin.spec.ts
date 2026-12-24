@@ -1,9 +1,18 @@
-import { expect, test } from '@playwright/test';
-import { devLogin, devLoginOwner, discordId, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { answer, devLogin, devLoginOwner, discordId, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
 
 /** Admin flows (adopted from the integration QA run). Each run adds an officer and a revoked token. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'creates records; one viewport is enough'));
 const stamp = () => Date.now().toString(36);
+/** Every write to an address under `path` from here on: its method, id and body. */
+function writes(page: Page, path: string) {
+  const sent: unknown[] = [];
+  page.on('request', (r) => {
+    const at = new URL(r.url()).pathname;
+    if (r.method() !== 'GET' && at.startsWith(path)) sent.push([r.method(), at.slice(path.length), r.postDataJSON()]);
+  });
+  return sent;
+}
 
 test('admin: add an officer in the drawer, deactivate and reactivate them', async ({ page }) => {
   const errors = watchErrors(page);
@@ -46,16 +55,29 @@ test('admin: add an officer in the drawer, deactivate and reactivate them', asyn
   await expect(page.getByRole('menuitem', { name: 'Make co-owner' })).toHaveCount(ownerLoginAvailable ? 1 : 0);
   await page.keyboard.press('ArrowUp');
   await expect(page.getByRole('menuitem', { name: 'deactivate' })).toBeFocused();
-  page.once('dialog', (d) => void d.accept());
   await page.keyboard.press('Enter');
+  const { users } = await (await page.request.get('/api/admin/users')).json();
+  const officer = users.find((u: { discordId: string }) => u.discordId === id).id;
+  const sent = writes(page, '/api/admin/users/');
+  await answer(page, false);
+  expect(sent).toEqual([]);
+  await row.getByRole('button', { name: `Actions for ${name}` }).click();
+  await page.getByRole('menuitem', { name: 'deactivate' }).click();
+  await answer(page);
   await expect(page.getByText(`${name} is deactivated and signed out.`)).toBeVisible();
+  expect(sent).toEqual([['PATCH', officer, { active: false }]]);
   await expect(row).toHaveCount(0);
   await page.getByLabel('show deactivated').check();
   await expect(row).toHaveClass(/is-inactive/);
   await row.getByRole('button', { name: `Actions for ${name}` }).click();
-  page.once('dialog', (d) => void d.accept());
   await page.getByRole('menuitem', { name: 'reactivate' }).click();
+  await answer(page, false);
+  expect(sent).toHaveLength(1);
+  await row.getByRole('button', { name: `Actions for ${name}` }).click();
+  await page.getByRole('menuitem', { name: 'reactivate' }).click();
+  await answer(page);
   await expect(page.getByText(`${name} is active again.`)).toBeVisible();
+  expect(sent.slice(1)).toEqual([['PATCH', officer, { active: true }]]);
   expect(await overflow(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -78,9 +100,16 @@ test('admin: create a service token in the drawer, see the secret once, revoke i
   await expect(page.getByRole('heading', { name: `copy “${name}” now` })).toBeFocused();
   const row = page.locator(`li[data-token="${name}"]`);
   await expect(row.locator('.dot-label')).toContainText('ingest:luma');
-  page.once('dialog', (d) => void d.accept());
+  const { tokens } = await (await page.request.get('/api/admin/tokens')).json();
+  const sent = writes(page, '/api/admin/tokens/');
   await row.getByRole('button', { name: `Revoke ${name}` }).click();
+  await answer(page, false);
+  expect(sent).toEqual([]);
+  await expect(secret).toBeVisible();
+  await row.getByRole('button', { name: `Revoke ${name}` }).click();
+  await answer(page);
   await expect(row.getByText('Revoked')).toBeVisible();
+  expect(sent).toEqual([['DELETE', tokens.find((t: { name: string }) => t.name === name).id, null]]);
   // A revoked token's secret leaves the screen.
   await expect(page.locator('[data-secret]')).toHaveCount(0);
   expect(errors).toEqual([]);

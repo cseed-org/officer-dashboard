@@ -58,6 +58,7 @@ const monthNameFmt = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'nu
 const monthOnlyFmt = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' });
 const shortDayFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const longDayFmt = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const fullDayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const weekdayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
 const at = (date: string) => new Date(toUtc(date) + 12 * 3_600_000);
 
@@ -76,6 +77,11 @@ export function weekLabel(monday: string): string {
   if (y1 === y2) return `${shortDay(monday)} – ${shortDay(sunday)}, ${y1}`;
   return `${shortDay(monday)}, ${y1} – ${shortDay(sunday)}, ${y2}`;
 }
+
+/** "Monday, November 9, 2026": a day named on its own, for a screen reader. */
+export const fullDay = (date: string) => fullDayFmt.format(at(date));
+/** 13 → "1 PM", for the hours beside a week. */
+export const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 || h === 24 ? 'AM' : 'PM'}`;
 
 /** 18:00 → "6", 10:30 → "10:30"; with the meridiem when asked. */
 function clock(minutes: number, meridiem: boolean): string {

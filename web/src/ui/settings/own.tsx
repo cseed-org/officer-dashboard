@@ -4,8 +4,8 @@ import { useApi } from '../../lib/api/useApi';
 import { fmtDate } from '../../lib/format';
 import { type Density, getDensity, getTheme, setDensity, setTheme, type ThemePref } from '../../lib/prefs';
 import { href } from '../../lib/routes';
-import { initials, type CurrentUser } from '../../lib/session';
-import { safeImageUrl } from '../../lib/url';
+import type { CurrentUser } from '../../lib/session';
+import { Avatar } from '../components/people';
 import { ErrorState, Loading } from '../components/states';
 import { startTour } from '../tour/startTour';
 import { ProfileForm } from '../views/ProfileForm';
@@ -15,11 +15,10 @@ export function ProfilePanel({ me }: { me: CurrentUser }) {
   const profile = useApi('profileGet');
   const data = profile.status === 'ready' ? profile.data : null;
   const teams = data?.profile?.subteams.length ? data.profile.subteams : (data?.defaultSubteams ?? []);
-  const photo = safeImageUrl(me.avatarUrl);
   return (
     <>
       <div class="sme" data-profile-me>
-        {photo ? <img class="avatar" src={photo} alt="" width={48} height={48} /> : <span class="avatar" aria-hidden="true">{initials(me.name)}</span>}
+        <Avatar name={me.name} id={me.id} src={me.avatarUrl} size="profile" />
         <div>
           <b>{me.name}</b>
           <span id="profile-teams">

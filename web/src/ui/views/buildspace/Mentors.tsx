@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { BuildspaceData, BuildspaceProject, LaunchpadMentor } from "../../../lib/contracts";
 import { api, ApiCallError, type ResponseOf } from "../../../lib/api/client";
+import { useAsk } from "../../components/ask";
 import { Drawer } from "../../components/Drawer";
 import { DataTable, type Column } from "../../components/kit";
 import { PeopleChip, PersonCell } from "../../components/PeopleTable";
@@ -34,10 +35,14 @@ interface Actions {
 }
 
 /** What officers can change about a mentor, the same in the roster and in the mentor's pop-up. */
-function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions) {
+function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions, mentors: (LaunchpadMentor | undefined)[]) {
   // One message, and whose it is: an answer may come once another mentor is open.
   const [said, setSaid] = useState<{ id: string; tone: "positive" | "negative"; text: string } | null>(null);
   const [inviting, setInviting] = useState<LaunchpadMentor | null>(null);
+  const ask = useAsk((of) => {
+    const m = mentors.find((x) => x?.account?.id === of);
+    return [canManageLaunchpad, m?.name, m?.account?.status];
+  });
   const start = () => {
     setSaid(null);
     setNotice("");
@@ -95,7 +100,7 @@ function useMentor({ canManageLaunchpad, readOnly, reload, setNotice }: Actions)
             {m.account ? "Resend" : "Invite"}
           </button>
         )}
-        {canManageLaunchpad && m.account && <RowMenu floating label={`Portal access for ${m.name}`} items={accessItems(m.account, m.name, (fn, text) => act(m, fn, text))} />}
+        {canManageLaunchpad && m.account && <RowMenu floating label={`Portal access for ${m.name}`} items={accessItems(m.account, m.name, (fn, text) => act(m, fn, text), ask)} />}
       </span>
     ),
     available: (m: LaunchpadMentor) => (
@@ -172,7 +177,7 @@ function CapBox({ m, disabled, change }: { m: LaunchpadMentor; disabled: boolean
 }
 
 export function MentorRoster({ b, mentors, ...actions }: { b: BuildspaceData; mentors: LaunchpadMentor[] } & Actions) {
-  const { said, account, available, cap, load, dialog } = useMentor(actions);
+  const { said, account, available, cap, load, dialog } = useMentor(actions, mentors);
   const open = (m: LaunchpadMentor) => pushEntry({ contact: m.id });
   const columns: Column<LaunchpadMentor>[] = [
     {
@@ -217,9 +222,9 @@ export function MentorRoster({ b, mentors, ...actions }: { b: BuildspaceData; me
 
 /** A mentor's record: what the roster shows, whole, with the same controls. Phones reach them here. */
 export function MentorDrawer({ b, id, open, ...actions }: { b: BuildspaceData; id: string; open: boolean } & Actions) {
-  const { said, forget, account, available, cap, load, dialog } = useMentor(actions);
-  useEffect(() => () => forget(id), [id, open]);
   const m = b.mentors.find((x) => x.id === id);
+  const { said, forget, account, available, cap, load, dialog } = useMentor(actions, [m]);
+  useEffect(() => () => forget(id), [id, open]);
   const projects = m ? projectsOf(m, b) : [];
   return (
     <>

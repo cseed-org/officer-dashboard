@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, devSignIn, settle, watchErrors } from './helpers';
+import { answer, devLogin, devSignIn, settle, watchErrors } from './helpers';
 import { draftRequest, removeRequest } from './request-helpers';
 
-// V0.9: Buildspace + Launchpad, Events, Design and Finance requests share one layout: a StatRow of
+// Buildspace + Launchpad, Events, Design and Finance requests share one layout: a StatRow of
 // summary tiles on top, the list underneath.
 const PAGES = [
   { path: '/buildspace-launchpad', label: 'Buildspace + Launchpad summary', tiles: ['Builders', 'Awaiting this week', 'Open requests', 'Unmentored'], list: '.tt, .bs-board, .bs-groups' },
@@ -104,13 +104,13 @@ test('Finance: the budget tile refetches after a request in the drawer changes',
   const { id } = await draftRequest(page);
   let summaries = 0;
   page.on('request', (r) => r.url().includes('/api/finance/summary') && summaries++);
-  page.on('dialog', (d) => d.accept());
   try {
     await page.goto(`/finance?id=${id}`);
     await settle(page);
     await expect(spendTile(page).locator('.stat-tile-value')).not.toHaveAttribute('aria-busy', 'true');
     const before = summaries;
     await page.getByRole('button', { name: /delete/i }).first().click();
+    await answer(page);
     await expect.poll(() => summaries).toBeGreaterThan(before);
   } finally {
     await removeRequest(page, id);

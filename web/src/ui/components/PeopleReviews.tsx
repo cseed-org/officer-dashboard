@@ -5,42 +5,64 @@ import { useApi } from '../../lib/api/useApi';
 import { can, useMe } from '../../lib/session';
 import { href } from '../../lib/routes';
 import { fmtDate, fmtDateTime, plural } from '../../lib/format';
+import { type Question, useAsk } from './ask';
+import { nowhere } from './panel';
 import { errorMessage, ErrorState, Notice } from './states';
+
+/** Tells the form around a question that its answer is being written. */
+type Saving = (on: boolean) => void;
 
 /**
  * Questions a guest import leaves for an officer: is this guest that member, and is this the
  * same event? Asked in the import result and in Members → Needs review. A preview (no id yet)
  * shows them without buttons.
  */
-export function NameMatches({ matches, onDecided }: { matches: MatchReview[]; onDecided?: (message: string) => void }) {
+export function NameMatches({ matches, onDecided, onSaving }: { matches: MatchReview[]; onDecided?: (message: string) => void; onSaving?: Saving }) {
   const [answers, setAnswers] = useState<Record<string, 'confirm' | 'reject'>>({});
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string[]>([]);
+  /** Answers being written: each guest gets one, also when two presses come before the buttons go off. */
+  const pending = useRef(new Set<string>());
+  const list = useRef<HTMLUListElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const ask = useAsk();
   const me = useMe();
   // A yes adds an address to the member, which takes the permission editing one does.
   const mayLink = me.status === 'ready' && can(me.user, 'edit_officers');
+  /** What is on the page now: the list may be read again while a question is open. */
+  const now = useRef({ matches, mayLink });
+  now.current = { matches, mayLink };
   const decide = async (m: MatchReview, decision: 'confirm' | 'reject') => {
     const id = m.id!;
-    if (decision === 'confirm' && !confirm(linkMessage(m))) return;
-    setBusy(id);
+    if (pending.current.has(id)) return;
+    if (decision === 'confirm') {
+      if (!(await ask(linkQuestion(m)))) return;
+      const same = now.current.matches.find((x) => x.id === id);
+      if (!now.current.mayLink || JSON.stringify(same) !== JSON.stringify(m)) return setError(`${m.guestName}: this changed while you were deciding. Look at it again.`);
+    }
+    pending.current.add(id);
+    setBusy([...pending.current]);
     setError(null);
+    onSaving?.(true);
     try {
       await api('matchReviewDecide', { params: { id }, body: { decision } });
       setAnswers((a) => ({ ...a, [id]: decision }));
+      focusNext(list.current, id);
       onDecided?.(decision === 'confirm' ? `Linked to ${m.member.name}. ${plural(m.events, 'event')} moved.` : `${m.guestName} stays an attendee. You won't be asked about this pair again.`);
     } catch (err) {
-      setError(errorMessage(err));
+      setError(`${m.guestName}: ${errorMessage(err)}`);
     } finally {
-      setBusy(null);
+      pending.current.delete(id);
+      setBusy([...pending.current]);
+      onSaving?.(false);
     }
   };
   return (
     <>
-      <ul class="guest-review-list" data-name-matches>
+      <ul class="guest-review-list" data-name-matches ref={list}>
         {matches.map((m) => {
           const answer = m.id ? answers[m.id] : undefined;
           return (
-            <li class="guest-review-row" key={m.email + m.member.id}>
+            <li class="guest-review-row" key={m.email + m.member.id} data-match={m.id}>
               <div class="guest-review-text">
                 <strong>{m.attendeeId ? <a href={href.person(m.attendeeId)}>{m.guestName}</a> : m.guestName}</strong> · {m.email}
                 <span class="muted small">
@@ -54,11 +76,11 @@ export function NameMatches({ matches, onDecided }: { matches: MatchReview[]; on
                 m.id && (
                   <div class="action-row">
                     {mayLink && (
-                      <button type="button" class="btn btn--small" disabled={busy === m.id} onClick={() => void decide(m, 'confirm')} aria-label={`It's them: ${m.guestName} is ${m.member.name}`}>
+                      <button type="button" class="btn btn--small" disabled={busy.includes(m.id)} onClick={() => void decide(m, 'confirm')} aria-label={`It's them: ${m.guestName} is ${m.member.name}`}>
                         It's them
                       </button>
                     )}
-                    <button type="button" class="btn btn--small" disabled={busy === m.id} onClick={() => void decide(m, 'reject')} aria-label={`Not them: ${m.guestName} is someone else`}>
+                    <button type="button" class="btn btn--small" disabled={busy.includes(m.id)} onClick={() => void decide(m, 'reject')} aria-label={`Not them: ${m.guestName} is someone else`}>
                       Not them
                     </button>
                   </div>
@@ -76,20 +98,23 @@ export function NameMatches({ matches, onDecided }: { matches: MatchReview[]; on
   );
 }
 
-function linkMessage(m: MatchReview) {
-  return [
-    `Link this guest to ${m.member.name}?`,
+const linkQuestion = (m: MatchReview): Question => ({
+  title: `Link this guest to ${m.member.name}?`,
+  body: [
     `Guest: ${m.guestName}, ${m.email}\nMember: ${m.member.name}, ${m.member.email ?? 'no email on file'}`,
     `${plural(m.events, 'event')} will move to ${m.member.name}, and later guests with ${m.email} will count as them. You can undo this on ${m.member.name}'s profile.`,
-  ].join('\n\n');
-}
+  ].join('\n\n'),
+  confirm: `Link to ${m.member.name}`,
+});
 
-export function HoldQuestion({ hold, onResolved }: { hold: EventHold; onResolved?: (r: CsvImportResponse) => void }) {
+export function HoldQuestion({ hold, onResolved, onSaving }: { hold: EventHold; onResolved?: (r: CsvImportResponse) => void; onSaving?: Saving }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ask = useAsk([hold.id, hold.candidates.map((c) => c.id)]);
   const resolve = async (body: EventHoldDecision) => {
-    if (body.decision === 'discard' && !confirm(`Discard ${hold.fileName}? Its ${plural(hold.rows, 'row')} won't be imported.`)) return;
+    if (body.decision === 'discard' && !(await ask({ title: `Discard ${hold.fileName}?`, body: `Its ${plural(hold.rows, 'row')} won't be imported.`, confirm: 'Discard file', danger: true }))) return;
     setBusy(true);
+    onSaving?.(true);
     setError(null);
     try {
       onResolved?.(await api('eventHoldResolve', { params: { id: hold.id! }, body }));
@@ -97,6 +122,7 @@ export function HoldQuestion({ hold, onResolved }: { hold: EventHold; onResolved
       setError(errorMessage(err));
     } finally {
       setBusy(false);
+      onSaving?.(false);
     }
   };
   const { candidates } = hold;
@@ -149,6 +175,19 @@ export function HoldQuestion({ hold, onResolved }: { hold: EventHold; onResolved
   );
 }
 
+/** The answered buttons are gone: on to the next question, or the heading when it was the last. */
+function focusNext(list: HTMLElement | null, answered: string) {
+  const heading = list?.closest('section, dialog')?.querySelector<HTMLElement>('[tabindex="-1"]');
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!nowhere()) return;
+    const rows = [...(list?.isConnected ? list.querySelectorAll<HTMLElement>('[data-match]') : [])];
+    const at = rows.findIndex((row) => row.dataset.match === answered);
+    const next = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0))].map((row) => row.querySelector<HTMLElement>('button:enabled')).find(Boolean);
+    const target = next ?? (heading?.isConnected ? heading : document.getElementById('main'));
+    target?.focus({ preventScroll: !next });
+  }));
+}
+
 /** What arrived with this file: others that waited for the same answer. */
 export const waitingText = (w: NonNullable<CsvImportResponse['waiting']>) =>
   `${w.files === 1 ? 'A file that waited for this answer' : `${w.files} files that waited for this answer`} came in too: ${plural(w.guests, 'new guest')}.`;
@@ -187,7 +226,7 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
   return (
     <>
       <section class="notice notice--info needs-review" aria-labelledby="needs-review-h" data-needs-review>
-        <h2 id="needs-review-h" class="guest-review-title">
+        <h2 id="needs-review-h" class="guest-review-title" tabIndex={-1}>
           Needs review ({matches.length + holds.length})
         </h2>
         {holds.length > 0 && (

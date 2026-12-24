@@ -24,6 +24,8 @@ export interface CalEntry {
   hue?: Hue | string;
   /** Outlined draft styling (Events drafts). */
   draft?: boolean;
+  /** Shown before the title on a month chip, whose end may be cut off. */
+  tag?: string;
   /** Extra suffix after the title (" · Draft"); screen-reader only on month chips. */
   note?: string;
   /** Preformatted "when" line for the phone agenda. */
@@ -60,7 +62,7 @@ export interface TimedSlot {
 /**
  * Side-by-side columns for overlapping timed entries. Entries are clustered by transitive
  * overlap; each gets a `lane` (0-based column) and the cluster's width in `lanes`. With no
- * overlaps every entry is `{lane: 0, lanes: 1}`, a full-width block as before.
+ * overlaps every entry is `{lane: 0, lanes: 1}`, a full-width block.
  */
 export function overlapLanes(slots: { start: number; len: number }[]): { lane: number; lanes: number }[] {
   const order = slots.map((s, i) => ({ s, i })).sort((a, b) => a.s.start - b.s.start || b.s.len - a.s.len);

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { And, Background, bddDrift, But, Feature, Given, Scenario, Then, When } from './bdd';
-import { devKeyParam, devSignIn, postDevLogin, settle, watchErrors } from './helpers';
+import { answer, devKeyParam, devSignIn, postDevLogin, settle, watchErrors } from './helpers';
 
 /*
  * Behaviour spec for Launchpad cohorts, invites, portals and mentor assignment. Every step text
@@ -498,7 +498,6 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
 
   Scenario('Archiving a builder pauses their portal access until restored', async ({ browser, page }) => {
     const b = await portalPage(browser, 'B');
-    page.on('dialog', (d) => void d.accept());
     await Given('I am a coordinator viewing the second builder', async () => {
       await officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&person=${S.personB}`);
       await expect(page.locator('#buildspace-person')).toContainText(B.name);
@@ -506,6 +505,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
     });
     await When('I archive the second builder', async () => {
       await page.locator('[data-person-action="lifecycle-archive"]').first().click();
+      await answer(page);
       await expect.poll(async () => (await register(page, true)).people.find((p: { id: string }) => p.id === S.personB).archivedAt).not.toBeNull();
       return page;
     });
@@ -545,7 +545,6 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
   });
 
   Scenario('Delete is only for records without history', async ({ page }) => {
-    page.on('dialog', (d) => void d.accept());
     const emptyId = `bdd-empty-${RUN}`;
     await Given('I am a coordinator viewing the first builder', async () => {
       await officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&person=${S.personA}`);
@@ -570,6 +569,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
       await settle(page);
       await expect(page.locator('[data-lifecycle="delete"]')).toBeEnabled();
       await page.locator('[data-lifecycle="delete"]').click();
+      await answer(page);
       return page;
     });
     await Then('the project is gone from the register', async () => {
@@ -606,12 +606,12 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
   });
 
   Scenario('Archiving a cohort makes it read-only', async ({ browser, page }) => {
-    page.on('dialog', (d) => void d.accept());
     const a = await portalPage(browser, 'A');
     await Given('I am a coordinator viewing the new cohort', async () => officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}`));
     await When('I archive the cohort', async () => {
       await page.getByRole('button', { name: `${COHORT} settings` }).click();
       await page.getByRole('menuitem', { name: 'Archive cohort' }).click();
+      await answer(page);
       await expect(page.getByText(`${COHORT} archived.`)).toBeVisible();
       return page;
     });

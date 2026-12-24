@@ -160,7 +160,7 @@ const PAGES: Record<string, Pages> = {
     states: [
       ['list', '/contacts'],
       ['person', null, button('Jordan Lee', 'main')],
-      ['person-edit', null, async (page) => { await dialogTab('Edit')(page); await editorReady(page); }],
+      ['person-edit', null, async (page) => { await button('Edit', 'dialog[open]')(page); await editorReady(page); }],
       ['person-page', '/contacts', async (page) => {
         await button('Jordan Lee', 'main')(page);
         await openDialog(page).locator('[data-drawer-expand]').click();

@@ -4,13 +4,16 @@ import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { personHue, type Hue } from '../../lib/colors';
 import { initials } from '../../lib/session';
 import { safeImageUrl } from '../../lib/url';
+import { enterMenu, onMenuKey } from './menu';
 
 /** Initials (or the Discord picture) on a stable per-person tint. */
-export function Avatar({ name, id, src, size = 'md' }: { name: string; id?: string | null; src?: string | null; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
+export function Avatar({ name, id, src, size = 'md' }: { name: string; id?: string | null; src?: string | null; size?: 'sm' | 'rail' | 'md' | 'profile' | 'lg' | 'xl' }) {
   const img = safeImageUrl(src);
+  // The address that didn't load: another one is tried again.
+  const [failed, setFailed] = useState<string | null>(null);
   return (
     <span class={`avatar avatar--${size}`} data-hue={personHue(id ?? name)} aria-hidden="true">
-      {img ? <img src={img} alt="" /> : initials(name)}
+      {img && img !== failed ? <img src={img} alt="" onError={() => setFailed(img)} /> : initials(name)}
     </span>
   );
 }
@@ -32,8 +35,7 @@ export interface MenuItem {
 }
 
 /**
- * Row "⋯" menu: a button that opens a small menu (role=menu). Arrow keys move, Enter or
- * Space picks, Escape or a click outside closes and returns focus to the button.
+ * Row "⋯" menu: a button that opens a small menu (role=menu). Enter or Space picks, a press outside closes.
  */
 export function RowMenu({
   label,
@@ -56,12 +58,10 @@ export function RowMenu({
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
-  const enabled = items.filter((i) => !i.disabled);
 
   useLayoutEffect(() => {
     if (!open) return;
-    const first = menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])');
-    first?.focus();
+    enterMenu(menu.current);
     const onDoc = (e: MouseEvent) => {
       if (!menu.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -82,7 +82,7 @@ export function RowMenu({
   function placeNear() {
     if (!floating || !btn.current) return;
     const r = btn.current.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom > 40 + 36 * items.length;
+    const below = window.innerHeight - r.bottom > 40 + (window.innerWidth < 768 ? 44 : 36) * items.length;
     // Right-aligned to the button, but never past the left edge of a narrow screen.
     const right = `${Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - 228))}px`;
     setPlace(below ? { top: `${r.bottom + 4}px`, right } : { bottom: `${window.innerHeight - r.top + 4}px`, right });
@@ -92,25 +92,12 @@ export function RowMenu({
     setOpen((o) => !o);
   };
 
-  if (!enabled.length) return null;
+  if (!items.length) return null;
   const close = (refocus = true) => {
     setOpen(false);
     if (refocus) btn.current?.focus();
   };
-  const onKey = (e: KeyboardEvent) => {
-    const els = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])];
-    const i = els.indexOf(document.activeElement as HTMLElement);
-    if (e.key === 'Escape' || e.key === 'Tab') {
-      if (e.key === 'Escape') e.preventDefault();
-      close(e.key === 'Escape');
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      els[(i + 1) % els.length]?.focus();
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      els[(i - 1 + els.length) % els.length]?.focus();
-    }
-  };
+  const onKey = (e: KeyboardEvent) => onMenuKey(e, menu.current, close);
 
   // Floating lists render on <body>: a transformed ancestor (page motion) would otherwise
   // become the containing block of position: fixed and shift the list away from its button.

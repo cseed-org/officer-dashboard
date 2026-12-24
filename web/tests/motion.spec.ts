@@ -45,7 +45,7 @@ test('drawer closes with Escape without blocking the page', async ({ page }, inf
   await expect(page.locator('.drawer[open]')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.drawer[open]')).toHaveCount(0);
-  await expect(page.locator('html')).not.toHaveClass(/has-modal/);
+  await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
   await expect(page.getByLabel('Search events')).toBeEnabled();
 });
 

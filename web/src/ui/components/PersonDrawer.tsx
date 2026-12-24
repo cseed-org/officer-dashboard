@@ -1,9 +1,9 @@
 /**
- * PersonDrawer (V0.10): the one panel every people list opens: Officers, Members and
+ * PersonDrawer: the one panel every people list opens: Officers, Members and
  * External Contacts at the side, Buildspace as the record pop-up (`popup`). It sits on Drawer (native modal <dialog>: focus
  * trapped, Esc and the backdrop close it, focus returns to the opener) and adds the profile
  * hero: a band in the person's colour, a large avatar, name, chips, quick actions and up to
- * three stats, then tabs (Overview / Activity / Manage, whichever the caller passes).
+ * three stats, then tabs (whichever the caller passes).
  *
  * The open person lives in the URL (`?person=<id>`, see usePersonParam), so a drawer can be
  * linked to, and Back / Forward close and reopen it.
@@ -12,7 +12,8 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { copyText } from '../../lib/clipboard';
 import { personHue } from '../../lib/colors';
-import { fmtDate, fmtRange } from '../../lib/format';
+import { STAGE_LABEL } from '../../lib/design';
+import { fmtDate, fmtRange, STATUS_LABEL } from '../../lib/format';
 import { currentParams, setParams, useSearch } from '../../lib/nav';
 import type { PersonActivityItem } from '../../lib/contracts';
 import { Drawer, DrawerPageButtons, DrawerViewButtons, useDrawerForm } from './Drawer';
@@ -78,8 +79,6 @@ export interface PersonTab<K extends string = string> {
   label: string;
   count?: number;
   render: () => ComponentChildren;
-  /** Runs instead of showing the tab: a tab that opens its own form. */
-  onSelect?: () => void;
 }
 
 /** Copies text and says so for a moment (Discord ids, emails). */
@@ -124,13 +123,14 @@ export function PersonSection({ title, children, data }: { title: string; childr
 }
 
 const KIND_HUE = { event: 'green', design: 'violet', purchase: 'amber' } as const;
-const label = (s: string) => s.replaceAll('-', ' ').replaceAll('_', ' ');
+/** The words the rest of the app uses; a status this build doesn't know keeps its own. */
+const label = (words: Record<string, string>, s: string) => (words[s] ?? s.replaceAll('-', ' ').replaceAll('_', ' ')).toLowerCase();
 const itemText = (i: PersonActivityItem) =>
   i.kind === 'event'
     ? `${i.status === 'hosted' ? 'Hosted' : 'Hosting'} event${i.status === 'tentative' ? ' · date not set' : ''}`
     : i.kind === 'design'
-      ? `${i.role === 'designing' ? 'Designing' : 'Requested design'} · ${label(i.status)}`
-      : `Purchase request · ${label(i.status)}`;
+      ? `${i.role === 'designing' ? 'Designing' : 'Requested design'} · ${label(STAGE_LABEL, i.status)}`
+      : `Purchase request · ${label(STATUS_LABEL, i.status)}`;
 
 /** Recent activity as a dotted timeline of links. */
 export function ActivityList({ items }: { items: PersonActivityItem[] }) {
@@ -163,7 +163,7 @@ export function ActivityList({ items }: { items: PersonActivityItem[] }) {
 /**
  * The drawer's tab strip. When the tabs are wider than the drawer (Buildspace has six) they
  * scroll sideways; a fade and an arrow at each clipped edge say there is more, the arrows page
- * the strip for pointer users, and the selected tab always scrolls into view (R-6).
+ * the strip for pointer users, and the selected tab always scrolls into view.
  */
 export function DrawerTabs<K extends string>({ id, name, tabs, active, onChange }: { id: string; name: string; tabs: Omit<PersonTab<K>, 'render'>[]; active: K; onChange: (k: K) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -283,8 +283,6 @@ export function PersonDrawer<K extends string>({
   useEffect(() => setTab(startTab ?? null), [personKey]);
   const active = tabs.find((t) => t.key === tab) ?? tabs[0];
   const change = (k: K) => {
-    const opens = tabs.find((t) => t.key === k)?.onSelect;
-    if (opens) return opens();
     setTab(k);
     body.current?.scrollTo?.({ top: 0 });
   };

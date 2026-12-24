@@ -4,7 +4,7 @@ import { devLogin, escapeSaved, openDialog, overflow, settle, watchErrors } from
 import { directory } from './person-fixture';
 
 /**
- * V0.10 PersonDrawer, the one side drawer every people page opens: from a row on Board
+ * PersonDrawer, the one side drawer every people page opens: from a row on Board
  * Members, Members and External Contacts; deep-linked with ?person=<id> (old ?id= links land
  * on it too); Esc and Back close it, Forward reopens it, focus returns to the row; edits work
  * from its Manage tab; and on phones it fills the screen.
@@ -67,7 +67,7 @@ test('Officers: open from the list, stats and activity, edit, Esc, Back and Forw
   await page.goBack();
   await expect(openDialog(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/officers$/);
-  await expect(page.locator('html')).not.toHaveClass(/has-modal/); // the panel has heard that it closed
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r)))); // the panel hears that it closed after it has
   await page.goForward();
   await expect(openDialog(page).getByRole('heading', { level: 2, name: 'Priya Shah' })).toBeVisible();
 
@@ -83,6 +83,9 @@ test('Officers: open from the list, stats and activity, edit, Esc, Back and Forw
   await expect(openDialog(page).getByRole('status')).toContainText('Saved');
   expect(errors).toEqual([]);
 });
+
+// A list still loading when a test ends must not fail it.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 /** Priya's Manage tab. Her values live in `server`: the list reads them, a save changes them. */
 async function managePriya(page: Page, stored: object = {}) {
@@ -363,7 +366,7 @@ test('External Contacts: open, stats, edit in a record pop-up, Back closes', asy
     await expect(d.locator('[data-person-stats]')).toContainText('Outreach logged');
     await expect(d.getByRole('link', { name: 'Email' })).toHaveAttribute('href', 'mailto:drawer@example.org');
     await expectFullScreenOnPhone(page);
-    await d.getByRole('tab', { name: 'Edit', exact: true }).click();
+    await d.getByRole('button', { name: 'Edit', exact: true }).click();
     await d.getByLabel('Role').fill('Mentor lead');
     await d.getByRole('button', { name: 'Save contact' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
@@ -377,7 +380,7 @@ test('External Contacts: open, stats, edit in a record pop-up, Back closes', asy
   }
 });
 
-test('Buildspace builder: every drawer tab is reachable, with a visible cue when the strip is clipped (R-6)', async ({ page }) => {
+test('Buildspace builder: every drawer tab is reachable, with a visible cue when the strip is clipped', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
   await page.goto('/buildspace-launchpad?person=bs-person-01');

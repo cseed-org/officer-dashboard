@@ -6,7 +6,7 @@
 import { shortDay } from './calendar';
 import type { Hue } from './colors';
 import type { DesignIndicator, DesignRequestItem, DesignRequestsListResponse, DesignStage, DesignType, DesignUpcomingEvent } from './contracts';
-import { DESIGN_STAGES } from './contracts';
+import { DESIGN_STAGES } from '../core/constants';
 import { daysUntil } from './deadline';
 import { firstName, plural, todayPacific } from './format';
 
@@ -81,8 +81,13 @@ export function designMoveTargets(item: DesignRequestItem, viewer: { id: string;
   return DESIGN_STAGES.filter((s) => s !== item.stage && (s !== 'delivered' || viewer.isLeadership));
 }
 
-/** Asks an owner before they deliver without the requester's approval. */
-export const confirmDelivery = () => confirm('Deliver without the requester’s approval? This owner override will be recorded in the audit log.');
+/** Moving a request to Done by hand delivers it without the requester's approval: ask DELIVERY_QUESTION first. */
+export const skipsApproval = (from: DesignStage, to: DesignStage) => to === 'delivered' && from !== 'delivered';
+export const DELIVERY_QUESTION = {
+  title: 'Deliver without the requester’s approval?',
+  body: 'This owner override will be recorded in the audit log.',
+  confirm: 'Deliver without approval',
+};
 
 /** The rail's design indicator, written out (the dot is never the only signal). */
 export const INDICATOR_LABEL: Record<DesignIndicator, string> = {
@@ -183,7 +188,7 @@ export function designStats(items: DesignRequestItem[], meId: string, today = to
   };
 }
 
-// ───────────── V0.10 board lanes: To do / Doing / Review / Done over the five stages ─────────────
+// ───────────── Board lanes: To do / Doing / Review / Done over the five stages ─────────────
 
 export const DESIGN_LANES = ['todo', 'doing', 'review', 'done'] as const;
 export type DesignLane = (typeof DESIGN_LANES)[number];

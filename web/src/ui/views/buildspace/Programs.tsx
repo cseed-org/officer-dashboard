@@ -334,7 +334,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
         </Field>
       </div>
       <Field id="pg-description" label="Description" error={fields.description}>
-        <RichText name="description" maxLength={10000} defaultValue={program?.description ?? ""} presence={descLive} {...describe("pg-description", fields.description, true)} />
+        <RichText name="description" maxLength={10000} defaultValue={program?.description ?? ""} presence={descLive} {...describe("pg-description", fields.description)} />
       </Field>
       {stranded.length > 0 && (
         <Notice tone="attention">

@@ -3,7 +3,7 @@ import { formatCents } from '../../lib/format';
 import { Notice } from './states';
 
 /**
- * Banner for a request whose agent settlement is held for review (PR #6, M1). The next
+ * Banner for a request whose agent settlement is held for review. The next
  * step depends on the viewer: someone who can settle it is told to (or, above their ceiling, that
  * an owner must); everyone else, the requester included, is told that someone else does.
  */

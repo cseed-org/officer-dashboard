@@ -16,12 +16,15 @@ const entry = (page: Page, name: string) =>
 const addButton = (page: Page) => page.locator('.page-actions').getByRole('button', { name: 'Add contact', exact: true });
 
 /** Switch the open contact drawer to one of its tabs. */
-const tab = (page: Page, name: 'Overview' | 'Outreach' | 'Edit') =>
+const tab = (page: Page, name: 'Overview' | 'Outreach') =>
   openDialog(page).getByRole('tab', { name: new RegExp('^' + name) }).click();
 const history = (page: Page) => openDialog(page).getByRole('button', { name: /^History with us/ }).click();
 
+/** Overview's Edit button opens the form. */
+const edit = (page: Page) => page.locator('#contact').getByRole('button', { name: 'Edit', exact: true }).click();
+
 async function editContact(page: Page) {
-  await tab(page, 'Edit');
+  await edit(page);
   await expect(openDialog(page).getByRole('heading', { name: 'Edit contact', exact: true })).toBeFocused();
 }
 
@@ -127,7 +130,7 @@ test('contacts: field-named validation error, error styling, add draft kept on c
   const row = entry(page, name);
   await row.getByRole('button', { name, exact: true }).click();
   d = openDialog(page);
-  await tab(page, 'Edit');
+  await edit(page);
   await d.getByRole('button', { name: 'Delete contact' }).click();
   await d.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
   await expect(row).toHaveCount(0);
@@ -285,7 +288,7 @@ test('contacts: add, edit, nested outreach, latest outreach, filters, errors, de
     const fact = (label: string) => d.locator('.person-facts > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
     await expect(fact('Has spoken for us')).toHaveText(n === mentor ? 'Not yet' : 'Yes');
     if (n === name) await expect(fact('Last reached out by')).toHaveText(`${user.name} · Oct 30, 2026`);
-    await tab(page, 'Edit');
+    await edit(page);
     await d.getByRole('button', { name: 'Delete contact' }).click();
     await d.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
     await expect(openDialog(page)).toHaveCount(0);

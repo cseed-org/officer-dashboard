@@ -21,7 +21,10 @@ a.cal-chip:focus-visible {outline: 2px solid var(--text); outline-offset: 1px;}
 .calm {flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: 16px repeat(var(--weeks, 6), minmax(0, 1fr)); gap: 3px; overflow: hidden;}
 .calm-dow {font-size: 11px; line-height: 16px; color: var(--muted); padding: 0 4px;}
 .calm-day {min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 2px 4px; border-radius: 6px; background: var(--sunken); overflow: hidden;}
-.calm-day.is-outside {opacity: .45;}
+.calm-day.is-outside {background: none;}
+.calm-day.is-outside, .calm-day.is-outside .cal-chip {color: var(--muted);}
+.calm-day.is-outside .cal-chip {background: none;}
+.calm-day.is-outside .cal-dot {opacity: .45;}
 .calm-dh {flex: none; display: flex; align-items: center; gap: 4px; font-size: 11px; line-height: 14px; height: 14px; font-variant-numeric: tabular-nums;}
 .calm-dh b {font-weight: 500;}
 .calm-day.is-today .calm-dh b {display: inline-grid; place-items: center; min-width: 18px; height: 14px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-weight: 600;}

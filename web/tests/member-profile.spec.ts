@@ -65,7 +65,7 @@ test('A name opens the quick drawer, and Open profile the page; the list is as i
   await drawer(page).getByRole('link', { name: 'Open profile' }).click();
   await expect(page).toHaveURL(/\/members\/m-maya$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Maya Seed' })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.classList.contains('has-modal'))).toBe(false);
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow === 'hidden')).toBe(false);
   await page.locator('[data-record-back]').click();
   await expect(page).toHaveURL(/\/members$/);
   await expect(page.getByLabel('Search members')).toHaveValue('May');

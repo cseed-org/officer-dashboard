@@ -10,10 +10,7 @@ type Open = (e: EventListItem) => void;
 
 const draftSuffix = (e: EventListItem) => (e.status === 'draft' ? ' · Draft' : e.status === 'cancelled' ? ' · Cancelled' : '');
 
-/**
- * The shared calendar's entry for one club event. Month chips and the month agenda mark drafts;
- * week blocks name drafts and cancellations after the title, as before the extraction.
- */
+/** The shared calendar's entry for one club event. */
 function toEntry(e: EventListItem, week: boolean): CalEntry {
   // A tentative event has no start yet (startsAt is ""): an all-day "Tentative" span.
   if (!e.startsAt && e.tentativeFrom) {
@@ -28,8 +25,9 @@ function toEntry(e: EventListItem, week: boolean): CalEntry {
     startsAt: e.startsAt,
     endsAt: e.endsAt,
     draft: e.status === 'draft',
-    note: week ? (status === 'draft' || status === 'cancelled' ? ` · ${statusLabel(status)}` : '') : draftSuffix(e),
-    agendaWhen: week ? when : `${when}${e.status === 'draft' ? ' · Draft' : ''}`,
+    note: week ? (status === 'draft' || status === 'cancelled' ? ` · ${statusLabel(status)}` : '') : e.status === 'draft' ? ' · Draft' : '',
+    tag: !week && e.status === 'cancelled' ? 'Cancelled' : undefined,
+    agendaWhen: week ? when : `${when}${draftSuffix(e)}`,
     agendaSuffix: week ? draftSuffix(e) : '',
   };
 }

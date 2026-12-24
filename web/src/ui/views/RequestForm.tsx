@@ -16,10 +16,9 @@ import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
 import { errorMessage, ErrorState, Loading, Notice } from '../components/states';
 import type { Flash } from './RequestDetail';
-import { bytes, dollarsToCents, fmtEventDate, formatCents, FUNCTIONAL_LABEL, plural } from '../../lib/format';
+import { bytes, cap, dollarsToCents, fmtEventDate, formatCents, FUNCTIONAL_LABEL, plural } from '../../lib/format';
 import { pacificToday } from '../../lib/calendar';
 import { RichText } from '../richtext/RichText';
-import { cap } from './finance/pieces';
 
 interface FormState {
   type: PurchaseType;

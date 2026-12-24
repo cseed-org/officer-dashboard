@@ -1,11 +1,8 @@
-/**
- * Small hand-rolled SVG charts (no chart library). Text always uses text tokens; every
- * chart sits next to a table with the same numbers.
- */
+/** Small SVG charts (no chart library). Colours are chart tokens, text uses text tokens, and every number is in text too. */
 import type { TargetedPointerEvent } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Hue } from '../../lib/colors';
-import { fmtShort, pct } from '../../lib/format';
+import { cap, fmtDate, fmtShort, pct } from '../../lib/format';
 
 /** Horizontal bars for the event funnel: registered → checked in → reflected. */
 export function FunnelChart({ steps, label }: { steps: { label: string; value: number; rate?: number | null; note?: string; hue?: Hue }[]; label: string }) {
@@ -31,7 +28,6 @@ export function FunnelChart({ steps, label }: { steps: { label: string; value: n
   );
 }
 
-/** Cumulative line with a crosshair tooltip. Single series: no legend, the title names it. */
 /**
  * The figure's rendered width, so a chart draws at its real size: it reflows when its panel
  * is resized or opened as a page, at a fixed height and spec text size, instead of zooming.
@@ -49,6 +45,7 @@ export function useWidth(fallback: number) {
   return [ref, w] as const;
 }
 
+/** Cumulative line with a crosshair tooltip, and its values in a table that folds. Single series: the title names it. */
 export function LineChart({
   points,
   label,
@@ -73,7 +70,7 @@ export function LineChart({
   const ticks = [0, niceMax / 2, niceMax];
   const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join('');
   const area = points.length ? `${d}L${x(points.length - 1)},${y(0)}L${x(0)},${y(0)}Z` : '';
-  const xTicks = points.length ? [0, Math.floor((points.length - 1) / 2), points.length - 1] : [];
+  const xTicks = points.length ? [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])] : [];
 
   const onMove = (e: TargetedPointerEvent<SVGSVGElement>) => {
     const box = svgRef.current!.getBoundingClientRect();
@@ -127,6 +124,31 @@ export function LineChart({
           <span class="num">{h.value}</span> {valueLabel} · {fmtShort(h.date)}
         </div>
       )}
+      {points.length > 0 && (
+        <details class="chart-days">
+          <summary>
+            Table<span class="visually-hidden">: {label}</span>
+          </summary>
+          <div tabIndex={0} role="region" aria-label={`${label}, as a table`}>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Day</th>
+                  <th scope="col">{cap(valueLabel)}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {points.map((p) => (
+                  <tr key={p.date}>
+                    <th scope="row">{fmtDate(p.date)}</th>
+                    <td>{p.value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </figure>
   );
 }
@@ -149,11 +171,12 @@ export function ColumnChart({ points, label, valueLabel }: { points: { date: str
           const cx = pad.l + slot * i + slot / 2;
           const top = y(p.value);
           const hgt = y(0) - top;
+          const r = Math.min(4, bw / 2, hgt);
           return (
             <g key={p.date}>
               <path
                 class="chart-col"
-                d={hgt > 0 ? `M${cx - bw / 2},${y(0)}V${top + Math.min(4, hgt)}q0,-4 4,-4h${bw - 8}q4,0 4,4V${y(0)}Z` : ''}
+                d={hgt > 0 ? `M${cx - bw / 2},${y(0)}V${top + r}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}V${y(0)}Z` : ''}
               >
                 <title>{`${fmtShort(p.date)}: ${p.value} ${valueLabel}`}</title>
               </path>

@@ -14,12 +14,19 @@ const boundary = (files, folders) => {
   };
 };
 
+const ask = 'Ask with useAsk (web/src/ui/components/ask.tsx), and say what happened in a Notice: the browser\'s own box blocks the page.';
+const boxes = ['confirm', 'alert', 'prompt'];
+
 export default [
   {
     files: ['src/**/*.{ts,tsx}'],
     languageOptions: { parser },
     plugins: { 'react-hooks': hooks }, // goes by the hook's name, so preact/hooks works
-    rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error',
+      'no-restricted-globals': ['error', ...boxes.map((name) => ({ name, message: ask }))],
+      'no-restricted-properties': ['error', ...['window', 'globalThis', 'self'].flatMap((object) => boxes.map((property) => ({ object, property, message: ask })))],
+    },
   },
   boundary('src/lib/**', 'ui'),
   boundary('src/ui/components/**', 'views|pages|settings'),

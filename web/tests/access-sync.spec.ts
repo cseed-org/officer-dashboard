@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiError, InvitesResponse, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
-import { devLogin, devSignIn, discordId, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devSignIn, discordId, openDialog, overflow, ownerLoginAvailable, question, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
 import { shotsDir } from './shots';
 
@@ -351,7 +351,7 @@ test('a coordinator sees held changes and warnings', async ({ page }) => {
       { email: 'a@example.org', source: 'account' },
       { email: 'b@example.org', source: 'account' },
     ],
-    // The 24-hour hold's scope: base() parses the status with the contract, which once lacked it (#135 review F-7).
+    // The 24-hour hold's scope: base() parses the status with the contract.
     holds: [{ guard: 'G3', scope: 'account_removals', approvable: true, reason: '2 removals are waiting for approval: 4 in 24 hours would pass the limit (3, or a quarter of the dashboard’s emails). Someone with Approve sign-in changes can approve them, or they go through once earlier removals are 24 hours old.' }],
   });
   await mockSync(page, () =>
@@ -393,8 +393,8 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await expect(d.locator('#pd-access-hint')).toContainText('The dashboard adds this address');
   await expect(d.locator('#pd-access-hint')).not.toContainText('isn’t switched on yet');
   await section.locator('[data-access-restore]').click();
-  // Someone removed it on purpose: the coordinator confirms first (review F-4).
-  const ask = page.getByRole('dialog').filter({ hasText: 'on purpose' });
+  // Someone removed it on purpose: the coordinator confirms first.
+  const ask = question(page).filter({ hasText: 'on purpose' });
   await expect(ask).toContainText('priya.access@example.org');
   expect(sent).toEqual([]);
   await ask.locator('[data-confirm-go]').click();
@@ -434,7 +434,7 @@ test('an invite’s email removed in Cloudflare by hand is restored from the inv
   const d = openDialog(page);
   await expect(d.locator('[data-invite-access-state="removed_by_hand"]')).toBeVisible();
   await d.locator('[data-invite-restore]').click();
-  const ask = page.getByRole('dialog').filter({ hasText: 'on purpose' });
+  const ask = question(page).filter({ hasText: 'on purpose' });
   await expect(ask).toContainText('sam@example.org');
   expect(sent).toEqual([]);
   state = 'adding';
@@ -485,7 +485,7 @@ test('after switch-on, emails the dashboard can’t remove stay visible, and inv
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
-  // The turned-off person never reads "No access" while their email is still in the group (review F-1).
+  // The turned-off person never reads "No access" while their email is still in the group.
   await expect(page.locator('[data-officer="user-marcus"] [data-access-state="unmanaged_in_group"]')).toHaveText('Still in Cloudflare: remove by hand');
   await page.goto(PANEL);
   await settle(page);
@@ -540,7 +540,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   await expect(section.locator('[data-takeover-pick]')).toHaveCount(4);
   await expect(section.getByText(/select all|take over everything/i)).toHaveCount(0);
   await expect(section.locator('[data-takeover-candidate="stranger@example.org"] [data-takeover-outcome="removed"]')).toBeVisible();
-  // An active owner's own email: kept, never removed by the sync (review F-4).
+  // An active owner's own email: kept, never removed by the sync.
   await expect(section.locator('[data-takeover-candidate="owner@example.org"]')).toContainText('an active account’s sign-in email');
   await expect(section.locator('[data-takeover-candidate="owner@example.org"] [data-takeover-outcome="kept"]')).toHaveText('If taken over: kept while they are an owner');
   const reviewBtn = section.locator('[data-takeover-review]');
@@ -593,7 +593,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   await expect(taken).toContainText('Its removal is held');
   await expect(section.locator('[data-takeover-removed]')).toContainText('set their school or personal email');
   await expect(section.locator('[data-takeover-removed]')).toContainText('turning them back on if needed');
-  // Added by the dashboard itself since: its own, nothing to release (review F-5).
+  // Added by the dashboard itself since: its own, nothing to release.
   const since = section.locator('[data-takeover-taken-item="ava.back@example.org"]');
   await expect(since).toContainText('has since added or confirmed it in the group');
   await expect(since.locator('[data-takeover-release]')).toHaveCount(0);
@@ -604,7 +604,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
 });
 
 test('Approve sign-in changes without being an owner approves and pauses, but is not offered the take-over', async ({ page }) => {
-  // The take-over, its preview and release are owner-only on the server; canManage is Approve sign-in changes (#164 review F-1).
+  // The take-over, its preview and release are owner-only on the server; canManage is Approve sign-in changes.
   const errors = watchErrors(page);
   const plan = emptyPlan({ unrecorded: ['marcus@example.org', 'stranger@example.org'], byHand: ['riley.hand@example.org'] });
   const held = emptyPlan({ removes: [{ email: 'a@example.org', source: 'account' }] });
