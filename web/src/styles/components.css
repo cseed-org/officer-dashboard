@@ -172,6 +172,7 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .money {display:flex;align-items:center;gap:4px;}
 .money::before {content:'$';color:var(--muted);}
 .input--money {font-variant-numeric:tabular-nums;}
+.input.mono {font-family:var(--mono);}
 .choice-row {display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;}
 .choice {display:grid;grid-template-columns:auto 1fr;align-content:start;column-gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--surface);cursor:pointer;}
 .choice:has(input:checked) {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);}

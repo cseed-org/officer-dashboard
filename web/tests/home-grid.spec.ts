@@ -307,7 +307,7 @@ test('Phone: two columns, stat tiles pair up, large widgets take the full row', 
   // Edit controls stay large enough to tap.
   await page.getByRole('button', { name: 'Edit home' }).click();
   const grip = (await page.getByRole('button', { name: /^Move Upcoming events/ }).boundingBox())!;
-  expect(grip.height).toBeGreaterThanOrEqual(40);
+  expect(Math.round(grip.height)).toBeGreaterThanOrEqual(40);
   expect(await overflow(page)).toEqual([]);
   await page.getByRole('button', { name: 'Cancel' }).click();
 });

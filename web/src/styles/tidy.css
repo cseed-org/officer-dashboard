@@ -223,8 +223,10 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tools-search {flex:1 1 120px;}
   .tools :is(.input,.select) {font-size:var(--fs-16);}
   .tools .segment {padding:0 10px;}
-  .tools-period {order:1;flex:0 0 100%;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;}
-  .tools-title {line-height:var(--ctl-tool);}
+  /* The zone stands beside the view switch; the title takes the rest of the next row, its buttons at the end. */
+  .tools-period {display:contents;}
+  .tools-period > :is(.tools-title,.cal-nav) {order:1;}
+  .tools-period > .tools-title {flex:1 0 calc(100% - 150px);min-width:0;line-height:20px;}
   .tools-note {display:none;}
   .tools .tools-filter-toggle {display:inline-flex;min-height:var(--ctl-tool);}
   .tools-filters {display:none;flex:0 0 100%;}
@@ -236,6 +238,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   /* A page's tabs run from edge to edge; the first starts at the page's margin. */
   :is(.finance-page, .tidy-people, .officers-page > .toolbar) > .tabs {width:auto;max-width:none;margin-inline:-16px;padding-inline:16px;justify-self:stretch;align-self:stretch;}
   :is(.finance-page, .tidy-people, .officers-page > .toolbar) > .tabs .tab {min-height:44px;}
+  @media (max-width:374px) {.tidy-people > .tabs {gap:0;} .tidy-people > .tabs .tab {padding-inline:5px;}}
 
   /* A row becomes two lines: its name over the rest, with the figure and status at the right. */
   .tt, .tt tbody {display:block;}

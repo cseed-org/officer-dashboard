@@ -171,6 +171,14 @@ test('the tabs on Officers and Contacts run from edge to edge on a phone', async
     await expect(tabs).toBeVisible();
     await expect.poll(async () => { const b = (await tabs.boundingBox())!; return [b.x, b.width]; }).toEqual([0, page.viewportSize()!.width]);
   }
+  // On the narrowest phones the last count still fits.
+  await page.setViewportSize({ width: 360, height: 740 });
+  for (const path of ['/contacts', '/buildspace-launchpad']) {
+    await page.goto(path);
+    const last = page.getByRole('main').getByRole('tab').last();
+    await expect(last).toBeVisible();
+    await expect.poll(() => last.evaluate((t) => t.getBoundingClientRect().right), path).toBeLessThanOrEqual(360);
+  }
 });
 
 test('Contacts reveals toolbar filters on a phone and Escape restores focus', async ({ page }, info) => {

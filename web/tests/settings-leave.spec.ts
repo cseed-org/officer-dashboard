@@ -683,6 +683,7 @@ test.describe('while it is being created', () => {
     await settingsDialog(page).locator('[data-admin-create]').click();
     const form = inner(page);
     await form.getByLabel('Discord user ID').fill('912345678901234567');
+    await expect(form.getByLabel('Discord user ID')).toHaveCSS('font-family', /mono/i);
     await form.getByLabel('Name', { exact: true }).fill('Sample Officer');
     await form.locator('#au-subteam').getByLabel('Events', { exact: true }).check();
     await form.locator('#au-school').fill('sample@uw.edu');
