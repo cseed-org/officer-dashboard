@@ -32,20 +32,19 @@ function toEntry(e: EventListItem, week: boolean): CalEntry {
   };
 }
 
-export function MonthView({ month, events, onOpen, onMonth, onWeek }: { month: string; events: EventListItem[]; onOpen: Open; onMonth: (ym: string) => void; onWeek: (monday: string) => void }) {
+export function MonthView({ month, events, onOpen, onWeek }: { month: string; events: EventListItem[]; onOpen: Open; onWeek: (monday: string) => void }) {
   const byId = new Map(events.map((e) => [e.id, e]));
   return (
     <SharedMonthView
       month={month}
       entries={events.map((e) => toEntry(e, false))}
       onOpen={(en) => onOpen(byId.get(en.id)!)}
-      onMonth={onMonth}
       onWeek={onWeek}
     />
   );
 }
 
-export function WeekView({ monday, events, onOpen, onWeek }: { monday: string; events: EventListItem[]; onOpen: Open; onWeek: (monday: string) => void }) {
+export function WeekView({ monday, events, onOpen }: { monday: string; events: EventListItem[]; onOpen: Open }) {
   const byId = new Map(events.map((e) => [e.id, e]));
-  return <SharedWeekView monday={monday} entries={events.map((e) => toEntry(e, true))} onOpen={(en) => onOpen(byId.get(en.id)!)} onWeek={onWeek} />;
+  return <SharedWeekView monday={monday} entries={events.map((e) => toEntry(e, true))} onOpen={(en) => onOpen(byId.get(en.id)!)} />;
 }
