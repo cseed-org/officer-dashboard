@@ -17,6 +17,10 @@ const expected = (errors: string[]) => errors.filter((e) => !/\/api\/(members|pe
 /** The record's dialog shown in the page (non-modal), with the list hidden. */
 const pageDialog = (page: Page) => page.locator('dialog.drawer--page[open]');
 const isModal = (page: Page) => openDialog(page).first().evaluate((d) => d.matches(':modal'));
+/** What the page still draws outside the open record. */
+const drawnBehind = (page: Page) => page.locator('.main').evaluate((main) => [...main.querySelectorAll('*')]
+  .filter((e) => e.getClientRects().length > 0 && !e.closest('dialog[open]') && !e.querySelector('dialog[open]'))
+  .map((e) => `${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''}`));
 /** The panel's own heading (the content has h2 sections too). */
 const heading = (page: Page) => openDialog(page).locator('h2[id$="-title"]');
 
@@ -205,6 +209,7 @@ test('every record link loads directly as a page; panels without a record have n
     await expect(pageDialog(page), path).toBeVisible();
     await expect(heading(page), path).toHaveText(name);
     await expect(page.locator('.page-header'), path).toBeHidden();
+    expect(await drawnBehind(page), path).toEqual([]);
     await expect.poll(() => isModal(page), path).toBe(false);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow === 'hidden'), path).toBe(false);
   }
