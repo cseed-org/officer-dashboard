@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.3.0](https://github.com/cseed-org/officer-dashboard/compare/v1.2.3...v1.3.0) (2026-12-24)
+
+
+### Features
+
+* **events:** show events as a timeline with completed ones folded away ([#451](https://github.com/cseed-org/officer-dashboard/issues/451)) ([4220d34](https://github.com/cseed-org/officer-dashboard/commit/4220d34ef6eb98481270b32788190026fd7dc927))
+* **web:** give every page title the size and place of the calendar's month ([#452](https://github.com/cseed-org/officer-dashboard/issues/452)) ([7529472](https://github.com/cseed-org/officer-dashboard/commit/7529472b359aab9141c79f73e2ca2373b0d83a52))
+
+
+### Bug Fixes
+
+* correct outdated comments and texts in the app ([#445](https://github.com/cseed-org/officer-dashboard/issues/445)) ([bdeefa5](https://github.com/cseed-org/officer-dashboard/commit/bdeefa5532c8f5cdade01fb81f48468b59a81830))
+* correct the last outdated texts from the docs recheck ([#446](https://github.com/cseed-org/officer-dashboard/issues/446)) ([324f693](https://github.com/cseed-org/officer-dashboard/commit/324f693159bdb71c194b2fea208be34aa181a1d8))
+* **web:** ask with one shared dialog and correct visible faults ([#448](https://github.com/cseed-org/officer-dashboard/issues/448)) ([b510a57](https://github.com/cseed-org/officer-dashboard/commit/b510a5738244918f18f9e199fc44220fea7947ad))
+* **web:** correct faults on Home, Settings, Buildspace and the portal ([#449](https://github.com/cseed-org/officer-dashboard/issues/449)) ([10a3d2f](https://github.com/cseed-org/officer-dashboard/commit/10a3d2f59782dc2aa7434f6de91593f070de5870))
+* **web:** correct faults on People, Finance, Events and Design ([#450](https://github.com/cseed-org/officer-dashboard/issues/450)) ([78a4f10](https://github.com/cseed-org/officer-dashboard/commit/78a4f101cdf4cb3af3c4ceedb38f32d36e5d274b))
+
+
+### Dependencies
+
+* update playwright to 1.66.1 ([#402](https://github.com/cseed-org/officer-dashboard/issues/402)) ([f82bf6d](https://github.com/cseed-org/officer-dashboard/commit/f82bf6d8ecdb3c0453b4d3388aae16c97c1927ac))
+
 ## [1.2.3](https://github.com/cseed-org/officer-dashboard/compare/v1.2.2...v1.2.3) (2026-12-22)
 
 
