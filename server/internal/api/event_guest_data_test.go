@@ -54,9 +54,11 @@ func TestEventListGuestData(t *testing.T) {
 		}}},
 		{"Plus read it afterwards", "final", []func(*testEnv, string){guests(before, approved), func(e *testEnv, id string) {
 			e.exec(`INSERT INTO luma_guests(event_id, guest_id, email, status, updated_at) VALUES(?, 'gst-1', 'ann@example.org', 'approved', ?)`, id, after.UnixMilli())
+			e.exec(`INSERT INTO luma_status(event_id, ok_at) VALUES(?, ?)`, id, after.UnixMilli())
 		}}},
 		{"Plus read it before", "early", []func(*testEnv, string){guests(before, approved), func(e *testEnv, id string) {
 			e.exec(`INSERT INTO luma_guests(event_id, guest_id, email, status, updated_at) VALUES(?, 'gst-1', 'ann@example.org', 'approved', ?)`, id, before.UnixMilli())
+			e.exec(`INSERT INTO luma_status(event_id, ok_at) VALUES(?, ?)`, id, after.UnixMilli())
 		}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
