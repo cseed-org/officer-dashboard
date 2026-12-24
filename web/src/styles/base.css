@@ -5,8 +5,8 @@ body {margin: 0;background: var(--bg);color: var(--text);font: var(--fs-14)/1.5 
 html:has(dialog[open]:modal) {overflow: hidden;}
 a {color: var(--accent);}
 h1, h2, h3 {line-height: 1.25;margin: 0;}
-h1 {font-size: var(--fs-28);font-weight: 600;letter-spacing: -.035em;}
-h2 {font-size: var(--fs-16);}
+h1 {font-size: var(--fs-rel-28);font-weight: 600;letter-spacing: -.035em;}
+h2 {font-size: var(--fs-rel-16);}
 img, svg {max-width: 100%;}
 .icon {flex: none;}
 /* stylelint-disable-next-line declaration-no-important -- a sheet in a later layer may set position on the same element */
@@ -18,7 +18,7 @@ img, svg {max-width: 100%;}
 .small {font-size: var(--fs-12);}
 .mono {font-family: var(--mono);}
 .num {font-variant-numeric: tabular-nums;text-align: right;}
-kbd {font: var(--fs-12) var(--mono);border: 1px solid var(--line);border-radius: var(--radius);padding: 0 4px;color: var(--muted);}
+kbd {font: var(--fs-rel-12) var(--mono);border: 1px solid var(--line);border-radius: var(--radius);padding: 0 4px;color: var(--muted);}
 
 p {margin-top: 0;}
 h2, h3 {font-weight: 600;letter-spacing: -.015em;}

@@ -239,7 +239,7 @@
   .st-n { padding: 0; border: 0; background: var(--surface); }
   .st .st-unfinished { display: block; flex: none; margin: 8px 16px 4px; }
   .st-n > header { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px 4px 16px; }
-  .st .st-n > header h2 { margin: 0; font-size: var(--fs-22); }
+  .st .st-n > header h2 { margin: 0; font-size: var(--fs-rel-22); }
   .st :is(.st-n > header, .st-h) .icon-btn { width: 44px; height: 44px; }
   .st .st-h .icon-btn.st-back { display: grid; }
   .st-n .st-search { margin: 4px 16px; }
@@ -253,7 +253,7 @@
   /* A tap on the gear leaves its hover on whatever opens under the finger. */
   .st-out:hover { background: none; }
   .st-h { gap: 2px; padding: 8px 6px 4px 2px; }
-  .st .st-h h2 { font-size: var(--fs-18); }
+  .st .st-h h2 { font-size: var(--fs-rel-18); }
   .st-b { padding: 4px 16px 32px; }
   .st .field :is(.input, .select) { height: 44px; min-height: 44px; font-size: var(--fs-16); }
   .st :is(.form-row, .form-row--basics, .st-2) { grid-template-columns: minmax(0, 1fr); }

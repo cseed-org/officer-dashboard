@@ -5,7 +5,7 @@
 
 .notice-stack {display:grid;gap:8px;}
 .notice-stack:focus {outline:none;}
-.chip-count {font-family:var(--mono);font-size:var(--fs-12);opacity:0.75;}
+.chip-count {font-family:var(--mono);font-size:var(--fs-rel-12);opacity:0.75;}
 .check-ok {color:var(--positive);}
 .check-bad {color:var(--negative);}
 .money {display:flex;align-items:center;gap:4px;}

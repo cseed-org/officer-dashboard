@@ -10,7 +10,7 @@
 .profile-head {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:16px;}
 .profile-head .avatar.avatar--xl {width:64px;height:64px;font-size:var(--fs-22);}
 .profile-id {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;}
-.profile-id h1 {font-size:var(--fs-28);line-height:1.2;outline:none;}
+.profile-id h1 {font-size:var(--fs-rel-28);line-height:1.2;outline:none;}
 .profile-id .people-chips {margin-top:4px;}
 .profile-actions {display:flex;align-items:center;gap:8px;}
 .profile-actions .btn {display:inline-flex;align-items:center;gap:6px;min-height:32px;}

@@ -1,5 +1,5 @@
-.avatar {display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--hover);font-size:var(--fs-12);font-weight:700;flex:none;object-fit:cover;}
-.avatar--lg {width:56px;height:56px;font-size:var(--fs-18);}
+.avatar {display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--hover);font-size:var(--fs-rel-12);font-weight:700;flex:none;object-fit:cover;}
+.avatar--lg {width:56px;height:56px;font-size:var(--fs-rel-18);}
 
 /* Avatars: initials on a stable per-person tint. */
 .avatar[data-hue] {background:color-mix(in srgb, var(--hue) var(--tint), var(--surface));color:var(--hue);font-weight:700;overflow:hidden;}

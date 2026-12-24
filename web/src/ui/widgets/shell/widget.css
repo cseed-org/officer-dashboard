@@ -1,6 +1,6 @@
 @layer features {
-.kpi-value {font-size:var(--fs-32);font-weight:500;letter-spacing:-.04em;font-variant-numeric:tabular-nums;}
-@media (max-width:767px) { .kpi-value {font-size:var(--fs-20);}}
+.kpi-value {font-size:var(--fs-rel-32);font-weight:500;letter-spacing:-.04em;font-variant-numeric:tabular-nums;}
+@media (max-width:767px) { .kpi-value {font-size:var(--fs-rel-20);}}
 /* Size containment: the body never grows the grid row. Content fits the space the tile has
    (lists drop rows, charts scale), so a sparse widget fills its tile and a busy one never overflows. */
 .wc-body {position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; container: wc / size;}
@@ -38,7 +38,7 @@
 /* ───────────── Stat tiles ───────────── */
 :where(.wc) .stat {flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; min-width: 0;}
 :where(.wc) .stat-row {display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; min-width: 0;}
-:where(.wc) .stat-value, .wc .kpi-value {font-size: var(--fs-32); font-weight: 500; letter-spacing: -.04em; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap;}
+:where(.wc) .stat-value, .wc .kpi-value {font-size: var(--fs-rel-32); font-weight: 500; letter-spacing: -.04em; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap;}
 :where(.wc) .stat-value--negative {color: var(--negative);}
 :where(.wc) .stat-sub {font-size: var(--fs-12); color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;}
 :where(.wc) .stat-split {flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; min-height: 0;}
@@ -75,7 +75,7 @@
 .blk.is-lifted .wc {box-shadow: var(--block-lift), 0 0 0 2px var(--block-ring);}
 .blk.is-lifted .wc-body, .blk.is-lifted .wc-foot {opacity: 1;}
 @container blocks (max-width: 599px) {
-  :where(.wc) .stat-value, .wc .kpi-value {font-size: var(--fs-24);}
+  :where(.wc) .stat-value, .wc .kpi-value {font-size: var(--fs-rel-24);}
   :where(.wc) .stat-split .stat-value {font-size: var(--fs-figure-small);}
   :where(.wc) .rows--2 {grid-template-columns: minmax(0, 1fr);}
 }

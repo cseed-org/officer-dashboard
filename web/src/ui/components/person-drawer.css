@@ -17,7 +17,7 @@
 .person-id {display: flex; flex-direction: column; gap: 2px; min-width: 0;}
 .person-id h2 {font-size: var(--fs-22); line-height: 1.2; overflow-wrap: anywhere;}
 .person-id h2:focus {outline: none;}
-.drawer--page .person-id h2 {font-size:var(--fs-28);line-height:1.2;}
+.drawer--page .person-id h2 {font-size:var(--fs-rel-28);line-height:1.2;}
 @media (max-width:639px) {
   .drawer--page .person-id h2 {font-size:var(--fs-title-phone);}
 }

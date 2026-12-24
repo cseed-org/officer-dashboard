@@ -24,7 +24,7 @@
 .onb-step {display:grid;gap:28px;min-width:0;}
 .onb-step h1:focus, .onb-step h2:focus {outline:none;}
 .onb-head {display:grid;gap:8px;}
-.onb-head h1 {font-size:var(--fs-28);}
+.onb-head h1 {font-size:var(--fs-rel-28);}
 .onb-lede {margin:0;max-width:68ch;color:var(--muted);}
 .onb-required {margin:0;font-size:var(--fs-13);}
 .onb-required strong {font-weight:600;}
@@ -34,7 +34,7 @@
 /* A pop-up drawn inside the setup page keeps its own field height. */
 .onb :is(.input, .select):where(:not(.fields *)) {height:40px;}
 .onb-sec {display:grid;gap:12px;min-width:0;padding-top:20px;border-top:1px solid var(--line);}
-.onb-sec > h2, .onb-sec .section-head h2 {font-size:var(--fs-16);}
+.onb-sec > h2, .onb-sec .section-head h2 {font-size:var(--fs-rel-16);}
 .onb-sec-head {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;}
 .onb-sec-note {margin:0;font-size:var(--fs-13);color:var(--muted);}
 .onb-count {font-weight:400;color:var(--muted);}

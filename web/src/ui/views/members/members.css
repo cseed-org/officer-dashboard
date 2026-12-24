@@ -119,7 +119,7 @@
 }
 .members-erased h3 {
   margin: 0 0 4px;
-  font-size: var(--fs-14);
+  font-size: var(--fs-rel-14);
 }
 .members-erased p {
   margin: 0 0 8px;
@@ -168,7 +168,7 @@
 }
 .members-past h2 {
   margin: 0 0 4px;
-  font-size: var(--fs-16);
+  font-size: var(--fs-rel-16);
 }
 .members-past p {
   margin: 0 0 8px;
