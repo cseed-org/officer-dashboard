@@ -21,7 +21,6 @@ export function WeekView({
   monday: string;
   entries: CalEntry[];
   onOpen: (e: CalEntry) => void;
-  /** Provided when the view carries its own ‹ › Today navigation (the Events page). */
 }) {
   const today = pacificToday();
   const days = weekDays(monday);

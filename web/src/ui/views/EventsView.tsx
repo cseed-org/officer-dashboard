@@ -4,7 +4,7 @@ import { api } from '../../lib/api/client';
 import { type Loadable, useApi } from '../../lib/api/useApi';
 import { addDays, addMonths, isDate, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, timeRange, weekLabel, whenShort } from '../../lib/calendar';
 import type { EventListItem, EventsListResponse } from '../../lib/contracts';
-import { dollars, fmtDate, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
+import { dollars, fmtDate, fmtShort, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
 import { navigate, setParams, useSearch } from '../../lib/nav';
 import { href } from '../../lib/routes';
 import { Nav } from '../components/calendar/MonthView';
@@ -450,7 +450,14 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
   const { event: e, requests, spentCents } = detail.data;
   const m = e.metrics;
   const upcoming = isUpcoming(e);
-  const lumaCount = e.luma.plan !== 'none' && !e.luma.noLuma ? e.luma.registered : null;
+  const onLuma = e.luma.plan !== 'none' && !e.luma.noLuma;
+  const lumaCount = onLuma ? e.luma.registered : null;
+  const registeredFrom = () => {
+    if (lumaCount !== null) return !e.luma.unavailable ? 'on Luma' : e.luma.okAt === null ? 'last count from Luma' : `on Luma, as of ${fmtShort(new Date(e.luma.okAt).toISOString())}`;
+    if (m.registered > 0) return 'imported from Luma';
+    if (onLuma && e.luma.unavailable) return 'no count from Luma';
+    return e.lumaId || e.luma.url || e.lumaUrl ? 'linked to Luma' : 'no Luma link';
+  };
   // With a live Luma count on the tile, the attendance figures below are the imported list.
   const importedLabel = lumaCount !== null ? 'Registered (imported)' : 'Registered';
   const luma = safeUrl(e.lumaUrl) ?? safeUrl(e.url) ?? lumaManageUrl(e.lumaId);
@@ -516,7 +523,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
             icon: 'user',
             hue: 'blue',
             value: lumaCount ?? m.registered,
-            sub: lumaCount !== null ? 'on Luma' : <span title={e.lumaId ?? undefined}>{m.registered > 0 ? 'imported from Luma' : e.lumaId || e.luma.url || e.lumaUrl ? 'linked to Luma' : 'no Luma link'}</span>,
+            sub: <span title={(lumaCount === null && e.lumaId) || undefined}>{registeredFrom()}</span>,
           },
           { label: 'Checked in', icon: 'check', hue: 'teal', value: upcoming && m.checkedIn === 0 ? '—' : m.checkedIn, sub: upcoming && m.checkedIn === 0 ? 'after the event' : `${pct(m.checkInRate)} of registered` },
           { label: 'Reflections', icon: 'message', hue: 'violet', value: m.matchedReflections, sub: m.checkedIn ? `${pct(m.reflectionRate)} of checked in` : 'none yet' },
@@ -551,7 +558,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
               <>
                 {md.registrationsByDay.length === 0 ? (
                   <Empty title="No registration history">
-                    {m.registered > 0 ? 'The imported guest list doesn’t say when people signed up.' : 'Import the Luma guest list to see how sign-ups built up.'}
+                    {m.registered > 0 ? 'The imported guest list has no dated registrations from before the event’s start.' : 'Import the Luma guest list to see how sign-ups built up.'}
                   </Empty>
                 ) : <LineChart label={`Cumulative registrations for ${e.name}`} valueLabel="registered" points={md.registrationsByDay.map((p) => ({ date: p.date, value: p.cumulative }))} />}
                 {md.reflectionsByDay.length > 0 && (
