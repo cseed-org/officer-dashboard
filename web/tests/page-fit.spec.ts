@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devSignIn, pastEdge, settle } from './helpers';
+import { devSignIn, openFilters, pastEdge, settle } from './helpers';
 
 // V0.10 (V0.11: clientWidth, Events + Finance tables): every non-home page fits the viewport (no sideways scroll, nothing pushed past the edge),
 // and the StatRow tiles are Home's widget cards. Runs in the phone / tablet / desktop projects.
@@ -163,6 +163,34 @@ test('an officer with many teams has them cut short with an ellipsis in Members 
   await expect(lines.first()).toBeVisible();
   const past = await lines.evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().right > el.parentElement!.getBoundingClientRect().right + 1).map((el) => el.textContent));
   expect(past).toEqual([]);
+});
+
+test('the longest choice of a filter fits its field on phones', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'it sets its own widths');
+  await devSignIn(page, { as: 'owner' }, '/');
+  for (const [path, ...labels] of [
+    ['/buildspace-launchpad?tab=people', 'Filter by track', 'Filter by attention'],
+    ['/contacts', 'Speaking history', 'Topic'],
+    ['/members', 'Has been officer'],
+    ['/settings#audit-log', 'Action'],
+  ] as const) {
+    await page.goto(path);
+    await settle(page);
+    await openFilters(page);
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const label of labels) {
+        const cut = await page.getByLabel(label, { exact: true }).evaluate((el: HTMLSelectElement) => {
+          const style = getComputedStyle(el);
+          const pen = document.createElement('canvas').getContext('2d')!;
+          pen.font = `500 ${style.fontSize} ${style.fontFamily}`;
+          const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          return [...el.options].map((o) => o.text).filter((text) => pen.measureText(text).width > room);
+        });
+        expect(cut, `${path}, ${label}, ${width}px`).toEqual([]);
+      }
+    }
+  }
 });
 
 test('info boxes are one size on every page: a Home widget card, 96px high and 84px on phones', async ({ page }, info) => {

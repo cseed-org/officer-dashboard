@@ -77,7 +77,7 @@ export default function AuditLog() {
                   <option value="">Anyone</option>
                   {actors.map((a) => <option value={a} key={a}>{a}</option>)}
                 </ToolbarSelect>
-                <ToolbarSelect id="audit-action" aria-label="Action" value={action} data-filter-set={action ? '' : undefined} onChange={(e) => setAction(e.currentTarget.value)}>
+                <ToolbarSelect wide id="audit-action" aria-label="Action" value={action} data-filter-set={action ? '' : undefined} onChange={(e) => setAction(e.currentTarget.value)}>
                   <option value="">Any action</option>
                   {actions.map((a) => <option value={a} key={a}>{a[0]!.toUpperCase() + a.slice(1)}</option>)}
                 </ToolbarSelect>

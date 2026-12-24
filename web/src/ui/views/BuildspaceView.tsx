@@ -506,7 +506,7 @@ function BuildspaceContent({
           clear: filtered || showArchived ? reset : undefined,
           controls: (
             <>
-              <ToolbarSelect aria-label="Filter by track" {...filter("track")}>
+              <ToolbarSelect wide aria-label="Filter by track" {...filter("track")}>
                 <option value="">All tracks</option>
                 {BUILDSPACE_TRACKS.map((t) => (
                   <option>{t}</option>
@@ -524,7 +524,7 @@ function BuildspaceContent({
                   <option>{s}</option>
                 ))}
               </ToolbarSelect>
-              <ToolbarSelect aria-label="Filter by attention" {...filter("flag")}>
+              <ToolbarSelect wide aria-label="Filter by attention" {...filter("flag")}>
                 <option value="">Any attention</option>
                 <option value="requests">Open requests / purchases</option>
                 <option value="purchases">Open purchases</option>

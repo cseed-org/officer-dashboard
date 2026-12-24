@@ -232,6 +232,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tools-filters {display:none;flex:0 0 100%;}
   .tools-filters[data-expanded="true"] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
   .tools-filters .select {width:100%;min-width:0;}
+  .tools-filters .tools-select--wide {grid-column:1 / -1;}
   .tools-filters .linkish {justify-self:start;min-height:var(--ctl-tool);}
 
   /* A row becomes two lines: its name over the rest, with the figure and status at the right. */
