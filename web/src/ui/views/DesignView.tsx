@@ -359,7 +359,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                         </>
                       ) }}
                       end={
-                        <div class="segmented design-views" role="group" aria-label="View">
+                        <div class="segmented tools-views design-views" role="group" aria-label="View">
                           {(['board', 'list', 'mine'] as const).map((k) => (
                             <button type="button" class="segment" key={k} aria-pressed={view === k} data-view={k} onClick={() => setParams({ view: k }, { replace: true })}>
                               {VIEW_LABEL[k]}
@@ -500,20 +500,20 @@ function ThisWeek({ items, today }: { items: DesignRequestItem[]; today: string 
     <section class="thisweek" aria-labelledby="thisweek-h" data-this-week>
       <h2 class="thisweek-head" id="thisweek-h">
         {items.length === 0 ? (
-          'Due this week'
+          'Needs attention'
         ) : (
           <>
-            <span class="thisweek-name">Due this week</span>
+            <span class="thisweek-name">Needs attention</span>
             {/* Phones: one line, and the requests under it when asked for. */}
             <button type="button" class="thisweek-toggle" aria-expanded={shown} aria-controls="thisweek-list" onClick={() => setShown(!shown)}>
-              Due this week <span class="thisweek-n">{items.length}</span>
+              Needs attention <span class="thisweek-n">{items.length}</span>
               <Icon name="chevron-down" size={14} />
             </button>
           </>
         )}
       </h2>
       {items.length === 0 ? (
-        <p class="tidy-note">Nothing due this week.</p>
+        <p class="tidy-note">Nothing is overdue, due this week or waiting for your approval.</p>
       ) : (
         <ul class="thisweek-list" id="thisweek-list" data-shown={shown}>
           {items.map((i) => (
@@ -523,8 +523,8 @@ function ThisWeek({ items, today }: { items: DesignRequestItem[]; today: string 
                 <span class="thisweek-title">{i.title}</span>
                 {dueThisWeek(i, today) ? (
                   <Due item={i}>
+                    {dueState(i) === 'overdue' && 'Overdue, '}
                     {shortDay(i.dueDate!)}
-                    {dueState(i) === 'overdue' && <span class="visually-hidden">, overdue</span>}
                   </Due>
                 ) : (
                   <span class="design-due">To approve</span>

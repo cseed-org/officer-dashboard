@@ -309,7 +309,7 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
         </div>
       </DrawerBody>
       <DrawerFoot>
-        <p role="status" class={`drawer-foot-note${said ? ' notice notice--negative' : editing ? '' : ' is-draft'}`}>
+        <p role="status" class={`drawer-foot-note${said ? ' notice notice--negative' : ''}`}>
           {said ?? (editing ? '' : 'The design team gets it right away.')}
         </p>
         <button type="button" class="btn" onClick={close} disabled={!!busy}>

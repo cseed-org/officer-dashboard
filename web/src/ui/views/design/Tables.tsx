@@ -6,6 +6,7 @@ import { href } from '../../../lib/routes';
 import { Icon } from '../../components/Icon';
 import { type Column, DataTable } from '../../components/kit';
 import { Avatar, RowMenu, type MenuItem } from '../../components/people';
+import { ShownStatusBadge } from '../events/shared';
 import type { Menu } from './Board';
 import { Due, eventDay, forText, High, requestLink, StageBadge, trouble, TypeChip } from './parts';
 
@@ -196,7 +197,7 @@ export function UpcomingEvents({
             },
             { key: 'when', label: 'When', width: '13%', render: when },
             { key: 'host', label: 'Host', width: '22%', hideUnder: 760, title: (e) => host(e) || undefined, render: (e) => host(e) || <span class="muted">No host yet</span> },
-            { key: 'status', label: 'Status', width: '11%', hideUnder: 1000, render: (e) => (e.status === 'draft' ? 'Draft' : 'Published') },
+            { key: 'status', label: 'Status', width: '11%', hideUnder: 1000, render: (e) => <ShownStatusBadge status={e.status} /> },
             {
               key: 'design',
               label: 'Design',

@@ -88,13 +88,13 @@ test('phones fold the filters and what is due, so a card shows without scrolling
   await expect(page.locator('#design-filters').getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  // Due this week is one line; opened, every request is as wide as the page and none is cut off.
+  // Needs attention is one line; opened, every request is as wide as the page and none is cut off.
   const week = page.locator('[data-this-week]');
   const due = week.getByRole('link');
   await expect(due.first()).toBeHidden();
-  const toggle = week.getByRole('button', { name: /^Due this week/ });
+  const toggle = week.getByRole('button', { name: /^Needs attention/ });
   await toggle.click();
-  await expect(toggle).toHaveAccessibleName(`Due this week ${await due.count()}`);
+  await expect(toggle).toHaveAccessibleName(`Needs attention ${await due.count()}`);
   const width = page.viewportSize()!.width;
   for (const link of await due.all()) {
     const box = (await link.boundingBox())!;
@@ -143,6 +143,16 @@ test('on a phone the lane switch stays under the top bar while the board scrolls
         return t.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
       });
       expect(reachable, `the ${l} tab is not covered`).toBe(true);
+    }
+    // One stop for the Tab key; the arrows choose the lane.
+    const tab = (l: Lane) => page.locator(`.board-tab[data-lane="${l}"]`);
+    await tab('todo').focus();
+    for (const [key, l] of [['ArrowRight', 'doing'], ['End', 'done'], ['ArrowRight', 'todo'], ['ArrowLeft', 'done'], ['Home', 'todo']] as [string, Lane][]) {
+      await page.keyboard.press(key);
+      await expect(tab(l)).toBeFocused();
+      await expect(tab(l)).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('.board-tab[tabindex="0"]')).toHaveCount(1);
+      await expect(page.getByRole('tabpanel')).toHaveAttribute('data-lane', l);
     }
   } finally {
     for (const id of ids) await remove(page, id).catch(() => {});

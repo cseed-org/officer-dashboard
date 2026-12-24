@@ -6,6 +6,8 @@ import { firstName, plural } from '../../../lib/format';
 import { href } from '../../../lib/routes';
 import { Confetti } from '../../components/Confetti';
 import { Icon } from '../../components/Icon';
+import { useNarrow } from '../../components/calendar/AnchoredCard';
+import { tabKeys } from '../../components/kit';
 import { useFlip } from '../../components/motion';
 import { RowMenu, type MenuItem } from '../../components/people';
 import { DesignerMark, Due, eventDay, High, requestLink, trouble, TypeChip } from './parts';
@@ -105,6 +107,7 @@ export function Board({
   party: number;
   onOpen: (id: string) => void;
 }) {
+  const phone = useNarrow();
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<DesignLane | null>(null);
   const [allDone, setAllDone] = useState(false);
@@ -265,7 +268,10 @@ export function Board({
             key={l}
             data-lane={l}
             data-drop-allowed={dragging ? String(allowed(l)) : undefined}
+            id={`lane-tab-${l}`}
             aria-selected={shownLane === l}
+            tabIndex={shownLane === l ? 0 : -1}
+            onKeyDown={tabKeys(DESIGN_LANES, shownLane, onLane)}
             aria-controls={`lane-panel-${l}`}
             onClick={() => onLane(l)}
           >
@@ -286,7 +292,8 @@ export function Board({
               data-drop-allowed={dragging ? String(canDrop) : undefined}
               id={`lane-panel-${l}`}
               key={l}
-              aria-labelledby={`lane-${l}`}
+              role={phone ? 'tabpanel' : undefined}
+              aria-labelledby={phone ? `lane-tab-${l}` : `lane-${l}`}
               onDragOver={(e) => {
                 if (!canDrop) return;
                 e.preventDefault();
