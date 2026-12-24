@@ -4,6 +4,7 @@
  * a top bar + menu sheet on phone), the main column, the ⌘K command palette, the Settings pop-up and the tour.
  */
 import '../styles/app.css';
+import LayerOrder from './LayerOrder.astro';
 import { Sapling } from '../ui/brand/Sapling';
 import { Icon, type IconName } from '../ui/components/Icon';
 import CommandPalette from '../ui/shell/CommandPalette';
@@ -100,6 +101,7 @@ const NAVSCRIPT = `(function () {
 <html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
+    <LayerOrder />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
     <meta name="color-scheme" content="light dark" />

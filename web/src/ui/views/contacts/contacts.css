@@ -1,3 +1,4 @@
+@layer features {
 /* "Not yet" needs its column heading, which phones do not have. */
 .contact-phone-words {display:none;}
 .contact-last-outreach {display:flex;gap:4px;}
@@ -16,4 +17,5 @@
 }
 @media (max-width:480px) {
   :is(#contact-new, #contact-edit) .fields-2 {grid-template-columns:minmax(0,1fr);}
+}
 }

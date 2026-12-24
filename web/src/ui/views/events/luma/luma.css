@@ -1,3 +1,4 @@
+@layer features {
 /* The Luma handoff kit (web/design/spec.md § Events). */
 /* The calendar grid lives in calendar-grid.css. */
 .event-copy {display:flex;align-items:start;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);}
@@ -37,3 +38,4 @@
 }
 .luma-guest-who {display:grid;min-width:0;overflow-wrap:anywhere;}
 .luma-guest-name {font-weight:500;}
+}

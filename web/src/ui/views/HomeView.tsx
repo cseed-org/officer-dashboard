@@ -1,4 +1,5 @@
 import { localDay, pickGreeting, readState, writeState } from './home/greeting';
+import './home/greeting.css';
 import { useEffect, useRef } from 'preact/hooks';
 import type { CurrentUser } from '../../lib/contracts';
 import { useApi } from '../../lib/api/useApi';
@@ -6,7 +7,6 @@ import { Loading } from '../components/states';
 import WidgetGrid from '../widgets/grid/WidgetGrid';
 import { widgetDef } from '../widgets/registry';
 import { useEntrance } from '../widgets/shell/entrance';
-import './home/greeting.css';
 
 export default function HomeView({ me }: { me: CurrentUser }) {
   useEffect(() => {

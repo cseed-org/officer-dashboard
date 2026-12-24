@@ -1,3 +1,4 @@
+@layer features {
 /* Members: the directory's own parts (the list is styles/people-list.css), the edit form and the dialogs. */
 .members-page,
 .members-page > * {
@@ -97,7 +98,7 @@
 .member-dialog {
   overflow: hidden;
 }
-.dialog.member-dialog.is-popup .drawer-head {
+.member-dialog .drawer-head {
   padding-top: 20px;
 }
 .member-dialog .drawer-foot {
@@ -255,4 +256,5 @@
 }
 [data-member-page] astro-island > .state--loading > .stat-tiles {
   display: none;
+}
 }

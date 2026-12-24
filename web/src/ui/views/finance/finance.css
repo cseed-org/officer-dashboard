@@ -1,3 +1,4 @@
+@layer features {
 /* The Requests & Finance page (web/design/spec.md § Finance). The figures,
    toolbar, request list and pop-up are shared; here is what only Finance has: the money
    table, the budget editor and the request panel. */
@@ -50,7 +51,8 @@
 
 /* Tabs: a 36px row with one line across the page. */
 .finance-page > .tabs {margin-top:-8px;}
-.finance-page > .tabs .tab {min-height:36px;font-size:var(--fs-13);}
+.finance-page > .tabs .tab {font-size:var(--fs-13);}
+@media (width > 767px) {.finance-page > .tabs .tab {min-height:36px;}}
 .finance-page .tab-panel {gap:16px;container-type:inline-size;}
 /* Two tables side by side on a wide screen, one under the other on the rest. */
 .fin-split {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px 32px;}
@@ -240,4 +242,5 @@
   .drawer-foot:has(.fin-cancel) .drawer-foot-note {order:-2;}
   .fin-detail .action-row .btn {flex:1 1 40%;min-height:44px;}
   .fin-facts > div {grid-template-columns:120px minmax(0,1fr);}
+}
 }

@@ -1,3 +1,4 @@
+@layer features {
 .tidy-person-name {display:flex;align-items:center;gap:6px;min-width:0;}
 .tidy-people .tt-email {color:var(--text);text-decoration:none;}
 .tidy-people .tt-email:is(:hover,:focus) {text-decoration:underline;}
@@ -44,4 +45,5 @@
 }
 @media (max-width:480px) {
   :is(#invite, #invite-edit, #profile, #own-profile) .fields-2 {grid-template-columns:minmax(0,1fr);}
+}
 }

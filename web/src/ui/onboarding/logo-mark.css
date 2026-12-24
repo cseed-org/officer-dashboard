@@ -1,3 +1,4 @@
+@layer features {
 /* The shell's logo. ShellLogo (LogoMark.tsx) measures an invisible copy of the shell's header
    (.onb-ghost, same classes, same CSS) and copies its box and kind (wordmark or sapling mark) inline;
    these rules are only the first-paint defaults until that runs. */
@@ -17,3 +18,4 @@
 .onb-shell-logo[data-kind="mark"] .wordmark-logo, .wi-logo[data-kind="mark"] .wordmark-logo {display:none !important;}
 .onb-shell-logo[data-kind="mark"] .wordmark-mark, .wi-logo[data-kind="mark"] .wordmark-mark {display:inline-grid;}
 .onb-shell-logo[data-kind="wordmark"] .wordmark-mark, .wi-logo[data-kind="wordmark"] .wordmark-mark {display:none;}
+}

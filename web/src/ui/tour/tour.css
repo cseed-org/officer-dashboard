@@ -1,3 +1,4 @@
+@layer features {
 /* The dashboard tour (Tour.tsx): a dimmed page with a hole over one control, and a card beside it. */
 .tour {position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; background: transparent; color: var(--text); overflow: hidden; outline: none;}
 .tour::backdrop {background: transparent;}
@@ -23,3 +24,4 @@
   .tour-card.is-shown {animation: tour-pop 320ms var(--ease-out) backwards;}
 }
 @keyframes tour-pop {from {opacity: 0; transform: translateY(8px);}}
+}

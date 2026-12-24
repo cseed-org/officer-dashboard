@@ -1,3 +1,4 @@
+@layer features {
 /* Home calendar: week (2×1, 2×2) and month (4×2). No menus or source chips (web/design/spec.md § Home). */
 .hcal {flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; overflow: hidden;}
 .hcal-day {min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 3px; padding: 4px; border-radius: 8px; background: var(--sunken); overflow: hidden;}
@@ -60,3 +61,4 @@ button.cal-dh:hover, button.calm-dh:hover {text-decoration: underline;}
 .cw-item-popover a:focus-visible {outline: 2px solid var(--text); outline-offset: 2px;}
 .cw-popover-group {display: grid; gap: 4px; max-height: 120px; margin: 0; padding: 0; overflow-y: auto; list-style: none;}
 .cw-popover-source {display: flex; align-items: center; gap: 5px; color: var(--muted);}
+}

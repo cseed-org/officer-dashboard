@@ -1,3 +1,4 @@
+@layer features {
 /* Event hosts: a row of profile pictures that opens into a list (HostRow.tsx). */
 .host-row {position:relative;}
 .host-faces {display:inline-flex;align-items:center;gap:0;padding:4px 8px 4px 4px;border:1px solid transparent;border-radius:var(--radius-control);background:none;color:var(--text);font:inherit;cursor:pointer;}
@@ -57,4 +58,5 @@
   .officer-pick-list {max-height:none;}
   .officer-pick-option {min-height:48px;}
   .officer-pick-search, .officer-pick-btn {min-height:44px;}
+}
 }

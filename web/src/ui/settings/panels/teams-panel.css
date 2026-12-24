@@ -1,3 +1,4 @@
+@layer features {
 /* Teams (organization setup and Settings) */
 .teams {display:grid;gap:20px;min-width:0;}
 .teams-table td:first-child, .teams-table tbody th {width:30%;}
@@ -28,3 +29,4 @@
 .st .team-permission .cell-title { font-weight: 500; }
 .st .team-permission-state { display: flex; align-items: center; flex-direction: row-reverse; min-width: 0; }
 .st .team-permission-state .badge { display: none; }
+}

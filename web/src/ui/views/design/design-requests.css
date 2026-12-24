@@ -1,3 +1,4 @@
+@layer features {
 /* The Design page: its board, cards and request panel. The brand empty
    state it opens with is in styles/buttons.css. */
 
@@ -140,7 +141,8 @@
   100% {opacity:0;transform:rotate(var(--a)) translateY(calc(-1 * var(--d))) rotate(220deg);}
 }
 .design-toast {display:flex;align-items:center;gap:10px;}
-.design-undo {color:inherit;font-weight:600;text-decoration:underline;}
+.design-undo {font-weight:600;}
+.design-undo:enabled {color:inherit;}
 
 /* The request panel */
 .design-title {display:flex;align-items:center;gap:12px;min-width:0;}
@@ -243,4 +245,5 @@
 @media (prefers-reduced-motion:reduce) {
   .confetti {display:none;}
   .kanban-card, .kanban-card.is-dragging {transition:none;transform:none;}
+}
 }

@@ -1,3 +1,4 @@
+@layer features {
 /* Onboarding hello screen. A liquid-glass "Hello, welcome to cseed" over a looping video (or
    its stand-in), in 15 languages. A press anywhere fades the sentence away onto the page's own paper
    and the glass word cseed glides into the logo's corner, where it becomes the real wordmark
@@ -172,3 +173,4 @@
 .wi-replay :is(.topbar, .sidebar) :is(.wordmark-logo, .wordmark-mark) {visibility:hidden;}
 /* Once it plays, the light band stops (the phrase is melting). */
 .wi[data-state="playing"] .wi-sheen {display:none;}
+}

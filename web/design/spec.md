@@ -52,7 +52,8 @@ Components without a folder are in `ui/components/`.
 
 ## Tokens and contrast
 
-`AppLayout` loads the shared sheets that `styles/app.css` lists, before any page's or component's own. Use tokens
+`AppLayout` loads the shared sheets that `styles/app.css` lists. Every rule is in a layer, and a later layer wins
+whatever a rule's weight: `tokens`, `base`, `components`, `features` (`layouts/LayerOrder.astro`). Use tokens
 instead of literal colours, sizes, shadows or durations; their values are in `tokens.css`, and the Home grid's own
 are in `home-grid.css`. No CSS framework and no fonts from another origin.
 

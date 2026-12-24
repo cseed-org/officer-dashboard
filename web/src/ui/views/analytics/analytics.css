@@ -1,3 +1,4 @@
+@layer features {
 /* Analytics, in the Tidy design (web/design/spec.md § Tidy). The figures, tabs, toolbar,
    tables and pop-up are the shared ones; here are the cards and the charts. Blue is members and
    amber attendees everywhere on the page: the pair was checked for colour-blind readers on both
@@ -140,4 +141,5 @@ a.ana-col:hover {background:var(--sunken);}
   .ana-people li .ana-seen {grid-row:2;margin-inline:32px 0;}
   .ana-switches .segmented {max-width:100%;overflow-x:auto;scrollbar-width:none;}
   .ana-list .row-menu-btn, .ana-people .row-menu-btn {width:40px;height:40px;}
+}
 }

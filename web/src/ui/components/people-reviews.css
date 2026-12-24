@@ -1,3 +1,4 @@
+@layer components {
 /* Needs review: each kind of question sits with its own heading and intro. */
 .guest-review-section + .guest-review-section {margin-top:16px;padding-top:12px;border-top:1px solid var(--line);}
 .guest-review-section h3 {margin:0;font-size:13px;}
@@ -10,3 +11,4 @@
 .guest-review-list > .guest-review-row {border-top:1px solid var(--line);}
 .guest-review-text {flex:1 1 240px;min-width:0;overflow-wrap:anywhere;}
 .guest-review-text > .small {display:block;}
+}

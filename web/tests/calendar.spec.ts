@@ -1443,3 +1443,15 @@ test('calendar: the phone agenda has a swipeable day strip and bottom sheets wit
   }
   expect(errors).toEqual([]);
 });
+
+test('the Create menu rings the item the keyboard is on', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await page.goto('/calendar');
+  await settle(page);
+  await page.getByRole('button', { name: 'Create', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  const first = page.getByRole('menuitem').first();
+  await expect(first).toBeFocused();
+  await expect(first).toHaveCSS('outline-style', 'solid');
+  await expect(first).toHaveCSS('outline-width', '2px');
+});

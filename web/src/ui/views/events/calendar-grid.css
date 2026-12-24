@@ -1,3 +1,4 @@
+@layer features {
 /* The Events page's month and week grid. The Calendar page has its own in ui/views/calendar/. */
 .cal {display:grid;gap:12px;min-width:0;}
 .cal-nav {display:inline-flex;align-items:center;gap:4px;}
@@ -58,3 +59,4 @@
   .cal-agenda .cal-event {padding:10px 8px;margin-top:6px;font-size:13px;min-height:44px;}
 }
 @media(max-width:767px) {.cal-day .cal-date {min-height:24px;} .cal-block {text-align:left;} }
+}
