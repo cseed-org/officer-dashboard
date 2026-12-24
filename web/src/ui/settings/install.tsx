@@ -245,7 +245,7 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
           <div class="folds" data-connector-group="cloudflare">
             {server('cloudflare', 'Cloudflare API token', 'Cloudflare API',
               'dashboard.env: CLOUDFLARE_API_TOKEN_FILE, CLOUDFLARE_ACCOUNT_ID and the resource IDs', 'scripts/setup apply', true)}
-            {server('d1-backups', 'D1 backups', 'Cloudflare D1, through the backup container',
+            {server('d1-backups', STEP_NAMES.backups, 'Cloudflare D1, through the backup container',
               'backup.env (the backup container)')}
             {syncStep && (
               <Connector id="cloudflare-access-sync" data="access-sync" label={STEP_NAMES['access-sync']} purpose="Keeps the Cloudflare Access sign-in group in step with officers’ sign-in emails." source="Cloudflare Access group"

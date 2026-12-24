@@ -91,7 +91,7 @@ export const PANELS: readonly SettingsPanel[] = [
   { id: 'backups', group: 'admin', name: 'Backups', icon: 'database', about: 'Encrypted copies of the dashboard’s database.', needs: ['manage_connections'],
     words: ['Last backup', 'Cloudflare D1 backups', 'Google Drive copies', ['Backup schedule', 'Cloudflare D1 backups'], ['Hourly', 'Cloudflare D1 backups'], ['Daily', 'Cloudflare D1 backups'], ['Weekly', 'Google Drive copies'], ['Monthly', 'Google Drive copies']] },
   { id: 'install-steps', group: 'admin', name: 'Install steps', icon: 'server', about: 'What the dashboard can check by itself. Commands run on the server.', needs: ['manage_connections'],
-    words: ['Host settings and Discord sign-in', 'Bootstrap owner', ['First owner', 'Bootstrap owner'], 'Discord notifications', 'Backups', 'Cloudflare service tokens', ['Service token expiry', 'Cloudflare service tokens'], 'Access sign-in sync', 'Check everything', ['scripts/setup verify', 'Check everything'], ['Setup', 'Check everything']] },
+    words: ['Host settings and Discord sign-in', 'Bootstrap owner', ['First owner', 'Bootstrap owner'], 'Discord notifications', 'D1 backups', ['Backups', 'D1 backups'], 'Cloudflare service tokens', ['Service token expiry', 'Cloudflare service tokens'], 'Access sign-in sync', ['Access sync', 'Access sign-in sync'], 'Check everything', ['scripts/setup verify', 'Check everything'], ['Setup', 'Check everything']] },
 ];
 
 export const panelById = (id: PanelId) => PANELS.find((p) => p.id === id)!;

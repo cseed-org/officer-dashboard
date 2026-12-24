@@ -283,6 +283,7 @@ test('what needs attention shows on the nav item, the header, each section and a
   await expect(settingsPanel(page, 'google-accounts').locator('.sh .badge').first()).toHaveText('Needs attention');
   await openSettings(page, 'install-steps');
   await expect(page.locator('#step-backups .badge')).toHaveClass(/badge--negative/);
+  await expect(page.locator('#step-backups')).toContainText('D1 backups');
 });
 
 /** A configured sync, started, with what is passed in on top. */

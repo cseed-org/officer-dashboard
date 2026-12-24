@@ -20,7 +20,7 @@ const HREF: Record<string, string> = { 'discord-bot': '#connection-discord-bot',
 const RED_STEPS = new Set(['backups', 'access-sync']);
 
 /** Things that are both a row of Connections and an install step, whose own label the server words differently. */
-export const STEP_NAMES = { owner: 'Bootstrap owner', tokens: 'Cloudflare service tokens', 'access-sync': 'Access sign-in sync' };
+export const STEP_NAMES = { owner: 'Bootstrap owner', backups: 'D1 backups', tokens: 'Cloudflare service tokens', 'access-sync': 'Access sign-in sync' };
 export const stepName = (step: SetupStep) => (STEP_NAMES as Record<string, string>)[step.key] ?? step.label;
 
 type SyncNeed = { key: 'paused' | 'waiting' | 'failing' | 'drift' | 'token'; word: string; why?: string };
