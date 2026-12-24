@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api, isStorageUnavailable, STORAGE_UNAVAILABLE_MESSAGE } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import {
@@ -380,10 +380,10 @@ function DesignerActions({
   const [assignee, setAssignee] = useState(r.assignee?.id ?? '');
   const [stage, setStage] = useState<DesignStage>(r.stage);
   const [due, setDue] = useState(r.dueDate ?? '');
-  // Re-sync each select only when its own server value changes, so a partial update keeps the other choice.
-  useEffect(() => setAssignee(r.assignee?.id ?? ''), [r.assignee?.id]);
-  useEffect(() => setStage(r.stage), [r.stage]);
-  useEffect(() => setDue(r.dueDate ?? ''), [r.dueDate]);
+  // Each follows its own server value, so a partial update keeps the other choices. Before the paint, or opening would undo a choice made at once.
+  useLayoutEffect(() => setAssignee(r.assignee?.id ?? ''), [r.assignee?.id]);
+  useLayoutEffect(() => setStage(r.stage), [r.stage]);
+  useLayoutEffect(() => setDue(r.dueDate ?? ''), [r.dueDate]);
 
   const options = designers.filter((d) => p.canAssign || d.id === me.id || d.id === r.assignee?.id);
   // Whoever has the request is named here, also after leaving the design team.
