@@ -67,9 +67,9 @@ are in `home-grid.css`. No CSS framework and no fonts from another origin.
   setup step, the mark on a setting that search found and the storage meter in Settings. Never text, a button fill or
   the only sign of a state.
 - **Type.** System sans, tabular figures in numeric columns, `--mono` only for codes and secrets. Work pages take
-  sizes from `--fs-12` to `--fs-28`. Nothing meant to be read goes under 12px. Playfair Display (`--font-display`)
-  appears only in `.state--brand`, the first-run empty state on `--paper`. No uppercase headings, except the
-  group labels in search.
+  sizes from `--fs-12` to `--fs-28`, page titles `--title-size`. Nothing meant to be read goes under 12px. Playfair
+  Display (`--font-display`) appears only in `.state--brand`, the first-run empty state on `--paper`. No uppercase
+  headings, except the group labels in search.
 - **Shape.** `--radius-card`, `--radius-control`, `--radius-overlay` and, on Home, `--radius-widget`. Circles are for
   avatars, dots and round controls.
 - **Depth.** Cards have a hairline and the faint `--block-shadow`. Menus, popovers and pop-ups use
@@ -126,6 +126,9 @@ the tabs.
 
 - `AppLayout` draws `header.page-header` from `title`, so the title is there before any data. Buttons every officer
   has go in the `actions` slot; those that depend on the person or on loaded data go in `<PageActions>`.
+- The title and the Calendar's month share the `--title-*` tokens: size, weight, spacing and distance from the top.
+  Buttons sit on the title's middle line, and go below it only where they don't fit beside it.
+- Home's greeting takes the title's place at the same size, or smaller where one line needs it.
 - A button that is only an icon on phones is `.btn--icon-phone`, with its words in a `span`.
 - Calendar draws its own title with `ownHeader`, because the title is the month. A member's profile has its own too.
 

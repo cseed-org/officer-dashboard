@@ -9,7 +9,6 @@ import { localDay, pickGreeting, readState, writeState } from './home/greeting';
 import { useEffect, useRef } from 'preact/hooks';
 import type { CurrentUser } from '../../lib/contracts';
 import { useApi } from '../../lib/api/useApi';
-import { reducedMotion } from '../components/motion';
 import { Loading } from '../components/states';
 import WidgetGrid from '../widgets/grid/WidgetGrid';
 import { widgetDef } from '../widgets/registry';
@@ -33,18 +32,12 @@ export default function HomeView({ me }: { me: CurrentUser }) {
     const next = document.createElement('span');
     next.className = 'home-heading-new';
     next.textContent = greeting;
-    const header = heading.closest<HTMLElement>('.page-header');
-    const beforeHeight = header?.getBoundingClientRect().height;
+    next.style.width = 'max-content';
     heading.replaceChildren(old, next);
-    // Animate layout only for a greeting. Returning visits keep main's original spacing.
-    if (header && beforeHeight !== undefined && !reducedMotion()) {
-      const afterHeight = header.getBoundingClientRect().height;
-      const css = getComputedStyle(header);
-      header.animate([{ height: `${beforeHeight}px` }, { height: `${afterHeight}px` }], {
-        duration: parseFloat(css.getPropertyValue('--dur-2')),
-        easing: css.getPropertyValue('--ease-out').trim(),
-      });
-    }
+    // Rounded up: a hair too little room would cut the last letter.
+    const em = next.getBoundingClientRect().width / parseFloat(getComputedStyle(next).fontSize);
+    next.style.setProperty('--greeting-em', String(Math.ceil(em * 100) / 100));
+    next.style.width = '';
     old.addEventListener('animationend', () => old.remove(), { once: true });
     const announcement = document.querySelector('[data-home-greeting-announcement]');
     if (announcement) announcement.textContent = greeting;

@@ -1,6 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { devLogin, devSession, keepDesignDraft, markTourSeen, settle } from './helpers';
 import { openSignOut } from './settings-helpers';
+
+type Box = Awaited<ReturnType<Locator['boundingBox']>>;
+/** Within a tenth of a pixel: a box read twice can differ in its last digits. */
+function expectSameBox(actual: Box, expected: Box) {
+  for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(actual![side] - expected![side]), side).toBeLessThan(0.1);
+}
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-11T10:00:00-08:00'));
@@ -78,7 +84,7 @@ for (const both of [false, true]) {
   });
 }
 
-test('reduced motion has no heading fade and long names do not move the grid', async ({ page }, info) => {
+test('reduced motion has no heading fade and long names do not move the grid', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/me', async route => {
     const response = await route.fetch();
@@ -100,55 +106,55 @@ test('reduced motion has no heading fade and long names do not move the grid', a
   await page.reload();
   await settle(page);
   const after = await page.locator('.page-header').boundingBox();
-  // On phones the greeting fits in the header's least height, so nothing moves at all.
-  if (info.project.name === 'phone') expect(before!.height).toBe(after!.height);
-  else expect(before!.height).toBeGreaterThan(after!.height);
+  expectSameBox(after, before);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('greeting glides to its height and normal visits match the main header', async ({ page }, info) => {
-  let release!: () => void;
-  const ready = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/api/me', async route => { await ready; await route.continue(); }, { times: 1 });
-  await devLogin(page, 'coordinator');
-  const heading = page.locator('.home-heading');
-  await expect(heading).toHaveText('Home');
-  const headerBefore = (await page.locator('.page-header').boundingBox())!;
-  const baseSize = await heading.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
-  release();
-  await settle(page);
-  const greeting = page.locator('.home-heading-new');
-  await expect(greeting).toContainText('Good morning,');
-  const largerSize = await greeting.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
-  expect(largerSize / baseSize).toBeCloseTo(info.project.name === 'phone' ? 1.3 : 1.6, 2);
-  await expect.poll(() => page.locator('.page-header').evaluate(el => el.getAnimations().length)).toBe(0);
-  const headerAfter = (await page.locator('.page-header').boundingBox())!;
-  if (info.project.name === 'phone') expect(headerAfter.height).toBe(headerBefore.height);
-  else expect(headerAfter.height).toBeGreaterThan(headerBefore.height);
-  await page.reload();
-  await settle(page);
-  await expect(heading).toHaveText('Home');
-  await expect(greeting).toHaveCount(0);
-  const styles = await heading.evaluate(el => {
-    const reference = document.createElement('h1');
-    reference.textContent = 'Home';
-    // main's AppLayout uses this exact header/h1 markup, with no Home-specific styles.
-    const referenceHeader = document.createElement('header');
-    referenceHeader.className = 'page-header';
-    referenceHeader.append(reference);
-    document.querySelector('main')!.append(referenceHeader);
-    const typography = (node: Element) => {
-      const css = getComputedStyle(node);
-      return [css.fontSize, css.fontFamily, css.fontWeight, css.lineHeight, css.letterSpacing, css.color];
-    };
-    const result = { actual: typography(el), original: typography(reference), height: el.parentElement!.getBoundingClientRect().height, mainHeight: referenceHeader.getBoundingClientRect().height };
-    referenceHeader.remove();
-    return result;
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`the greeting takes the title's place on one line at every width, motion: ${reducedMotion}`, async ({ page }, info) => {
+    await page.emulateMedia({ reducedMotion });
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/me', async route => {
+      await ready;
+      const response = await route.fetch();
+      const body = await response.json();
+      body.user.name = 'Christopher Officer';
+      await route.fulfill({ response, json: body });
+    }, { times: 1 });
+    await devLogin(page, 'coordinator');
+    const heading = page.locator('.home-heading');
+    await expect(heading).toHaveText('Home');
+    const header = page.locator('.page-header');
+    const before = (await header.boundingBox())!;
+    const size = await heading.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    release();
+    const greeting = page.locator('.home-heading-new');
+    await expect(greeting).toHaveText('Good morning, Christopher');
+    expectSameBox(await header.boundingBox(), before);
+    await settle(page);
+    await expect(page.locator('.home-heading-old:visible')).toHaveCount(0);
+    expectSameBox(await header.boundingBox(), before);
+    if (info.project.name !== 'phone') expect(await greeting.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBe(size);
+    for (const width of { phone: [390, 360], tablet: [820, 768], desktop: [1440, 1100] }[info.project.name]!) {
+      await page.setViewportSize({ width, height: 844 });
+      const line = await greeting.evaluate(el => ({
+        cut: el.scrollWidth - el.clientWidth,
+        lines: el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+        size: parseFloat(getComputedStyle(el).fontSize),
+      }));
+      expect(line.cut, `${width}px`).toBeLessThanOrEqual(0);
+      expect(line.lines, `${width}px`).toBeCloseTo(1, 1);
+      expect(line.size, `${width}px`).toBeGreaterThanOrEqual(20);
+    }
+    await page.setViewportSize(info.project.use.viewport!);
+    await page.reload();
+    await settle(page);
+    await expect(heading).toHaveText('Home');
+    await expect(greeting).toHaveCount(0);
+    expectSameBox(await header.boundingBox(), before);
   });
-  expect(styles.actual).toEqual(styles.original);
-  expect(styles.height).toBe(styles.mainHeight);
-  expect(styles.height).toBe(headerBefore.height);
-});
+}
 
 test('invite sign-in tolerates a missing user', async ({ page }) => {
   const errors: string[] = [];

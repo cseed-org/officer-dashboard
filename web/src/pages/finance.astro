@@ -8,8 +8,8 @@ import { href } from '../lib/routes';
 
 <AppLayout title="Requests & Finance" page="finance">
   <Fragment slot="actions">
-    <a class="btn btn--primary" href={href.newRequest()} data-new-request>
-      <Icon name="plus" size={16} /> New request
+    <a class="btn btn--primary btn--icon-phone" href={href.newRequest()} title="New request" data-new-request>
+      <Icon name="plus" size={16} /> <span>New request</span>
     </a>
   </Fragment>
   <FinancePage client:load />
