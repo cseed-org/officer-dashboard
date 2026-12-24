@@ -10,6 +10,7 @@ import { LeaveQuestion } from '../src/ui/components/LeaveQuestion';
 import { LoadHistory } from '../src/ui/components/LoadHistory';
 import { NameMatches } from '../src/ui/components/PeopleReviews';
 import { Avatar, RowMenu } from '../src/ui/components/people';
+import { Toolbar, ToolbarSearch, ToolbarSelect } from '../src/ui/components/Toolbar';
 import CommandPalette from '../src/ui/shell/CommandPalette';
 import { CohortBar } from '../src/ui/views/buildspace/Cohorts';
 import { InvitesPanel } from '../src/ui/views/buildspace/Invites';
@@ -54,7 +55,14 @@ const Long = ({ card, leave }: { card?: boolean; leave?: boolean }) => (
 );
 const Invites = (props: any) => <InvitesPanel links={{}} addLinks={() => {}} reload={() => {}} setNotice={() => {}} readOnly={false} {...props} />;
 
-const parts: Record<string, ComponentType<any>> = { Menu, Import, History, Panel, Matches, Entering, Month, Avatar, LineChart, CommandPalette, CohortBar, Long, Invites };
+const Tools = () => (
+  <Toolbar filters={{ id: 'filters', on: 0, fold: { open: true, set: () => {} }, controls: <><ToolbarSelect aria-label="Team"><option>All</option></ToolbarSelect><input class="input" type="date" aria-label="Since" /></> }}>
+    <ToolbarSearch id="q" label="Search" placeholder="Name" value="" onInput={() => {}} />
+    <ToolbarSelect aria-label="Kind"><option>Everything</option></ToolbarSelect>
+  </Toolbar>
+);
+
+const parts: Record<string, ComponentType<any>> = { Menu, Import, History, Panel, Matches, Entering, Month, Avatar, LineChart, CommandPalette, CohortBar, Long, Invites, Tools };
 export const mount = (name: string, props: Record<string, unknown>) => {
   const Part = parts[name]!;
   render(<main id="main" tabIndex={-1}><Part {...props} /></main>, document.getElementById('fixture')!);

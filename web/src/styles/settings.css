@@ -345,7 +345,6 @@
   .sadd .check { margin: 0 auto 0 0; }
   .st .tools-select > .select { max-width: none; }
   .audit-since { grid-column: 1 / -1; }
-  .st .audit-since .input { font-size: var(--fs-16); }
   .sthemes { gap: 8px; }
   .sth { height: 72px; padding: 10px; }
   .st-save { inset: auto 8px calc(8px + env(safe-area-inset-bottom)); }

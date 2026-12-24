@@ -272,6 +272,13 @@ test('on a phone, fields are 16px and menu items a finger tall @size', async ({ 
   else expect(height).toBeLessThan(44);
 });
 
+test('on a phone, every field of the toolbar is 16px too @size', async ({ page }, info) => {
+  await open(page, 'Tools');
+  const fields = page.locator('.tools :is(.input, .select)');
+  await expect(fields).toHaveCount(4);
+  for (const field of await fields.all()) await expect(field).toHaveCSS('font-size', info.project.name === 'phone' ? '16px' : '13px');
+});
+
 test('the cohort select is 16px on a phone too @size', async ({ page }, info) => {
   const cohort = { id: 'c', name: 'Autumn', status: 'active', startsOn: '2026-09-01', endsOn: null, counts: { projects: 1, builders: 1, invited: 0 } };
   await open(page, 'CohortBar', { cohorts: [cohort], cohortId: 'c', canManage: false });

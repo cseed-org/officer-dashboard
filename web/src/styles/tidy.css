@@ -223,7 +223,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   :where(.is-popup,.profile) .stat-tiles .stat-tile-sub {grid-column:1 / -1;}
   :where(.is-popup,.profile) .stat-tiles :is(.stat-tile-value,.skel--kpi) {grid-column:2;font-size:var(--fs-20);line-height:22px;}
   .tools-search {flex:1 1 120px;}
-  .tools-search .input {font-size:var(--fs-16);}
+  .tools :is(.input,.select) {font-size:var(--fs-16);}
   .tools .segment {padding:0 10px;}
   .tools-title {order:1;flex:0 0 100%;margin-left:0;line-height:var(--ctl-tool);}
   .tools-zone {margin-left:auto;}
