@@ -16,6 +16,7 @@ export function BackupScheduleForm({ saved, onSaved, driveState }: { saved: Back
   const [drive, setDrive] = useState(saved.driveSchedule);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const driveWarning = drive !== 'off' && (driveState === 'missing' || driveState === 'error');
   const changed = d1 !== saved.d1Schedule || drive !== saved.driveSchedule;
   const { props } = useSettingsForm(changed, busy);
 
@@ -47,16 +48,16 @@ export function BackupScheduleForm({ saved, onSaved, driveState }: { saved: Back
     </div>
     <div class="field">
       <label class="field-label" for="backup-drive">Google Drive copies</label>
-      <select id="backup-drive" class="select" value={drive} disabled={busy} aria-describedby="backup-drive-hint"
+      <select id="backup-drive" class="select" value={drive} disabled={busy} aria-describedby={`backup-drive-hint${driveWarning ? ' backup-drive-warning' : ''}`}
         onChange={e => setDrive(e.currentTarget.value as BackupSettings['driveSchedule'])}>
         <option value="off">Off</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
       </select>
-      <p id="backup-drive-hint" class="field-hint">{drive === 'off' ? 'Scheduled Drive copies are off.' : 'An encrypted copy goes to the connected Drive account ' + drive + '.'}</p>
+      <p id="backup-drive-hint" class="field-hint">{drive === 'off' ? 'Scheduled Drive copies are off.' : driveWarning ? `An encrypted copy is planned ${drive}.` : 'An encrypted copy goes to the connected Drive account ' + drive + '.'}</p>
     </div>
-    {drive !== 'off' && driveState === 'missing' && <p class="notice notice--attention" role="status" data-backup-drive-missing>
+    {drive !== 'off' && driveState === 'missing' && <p id="backup-drive-warning" class="notice notice--attention" role="status" data-backup-drive-missing>
       Google Drive is not set up (an account and a root folder), so no Drive copies are made until it is. <a href="#drive">Set up Google Drive</a>
     </p>}
-    {drive !== 'off' && driveState === 'error' && <p class="notice notice--attention" role="status" data-backup-drive-missing>
+    {drive !== 'off' && driveState === 'error' && <p id="backup-drive-warning" class="notice notice--attention" role="status" data-backup-drive-missing>
       Google Drive needs attention, so Drive copies may not be made. <a href="#drive">Check Google Drive</a>
     </p>}
     {error && <p role="alert" class="field-error">{error}</p>}

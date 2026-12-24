@@ -16,7 +16,7 @@ import { StatRow, type StatTileData } from '../components/StatRow';
 import { Attendance } from './analytics/Attendance';
 import { EventScores } from './analytics/EventScores';
 import { Growth } from './analytics/Growth';
-import { dates, DEFAULT_MONTHS, lastMonths, listHref, MAX_MONTHS, monthsOf, readList, shareText, termShort } from './analytics/lists';
+import { dates, DEFAULT_MONTHS, lastMonths, listHref, MAX_MONTHS, monthsOf, readList, shareText, termLabel } from './analytics/lists';
 import { PeopleList, type Marks } from './analytics/People';
 import { PersonPanel } from './analytics/PersonPanel';
 
@@ -61,7 +61,7 @@ export default function AnalyticsView({ me }: { me: CurrentUser }) {
       />
       <div class="tab-panel" role="tabpanel" id="ana-panel" aria-labelledby={`ana-tab-${part}`} key={part}>
         {part === 'attendance' && <Async state={attendance} loading={loading}>{(d) => <Attendance d={d} me={me} search={search} marks={marks} />}</Async>}
-        {part === 'growth' && <Async state={growth} loading={loading}>{(d) => <Growth d={d} search={search} />}</Async>}
+        {part === 'growth' && <Async state={growth} loading={loading}>{(d) => <Growth d={d} me={me} search={search} />}</Async>}
         {part === 'events' && <Async state={events} loading={loading}>{(d) => <EventScores d={d} search={search} />}</Async>}
         {state.status === 'ready' && scope && <Unknown scope={state.data.scope} growth={part === 'growth' ? g : null} />}
       </div>
@@ -104,7 +104,7 @@ function tiles(search: URLSearchParams, a: AnalyticsAttendanceResponse | null, g
   const at = a?.terms.at(-1);
   const active = a ? a.active.members + a.active.attendees : 0;
   const came = at ? at.members + at.attendees : 0;
-  const before = at ? termShort(at.from) : '';
+  const before = at ? termLabel(at.from) : '';
   const joined = g ? g.months.reduce((s, m) => s + m.newMembers, 0) : 0;
   const failed = (status: Status) => (status === 'error' ? { value: '–', sub: "couldn't load" } : { value: '' });
   return [
@@ -117,7 +117,11 @@ function tiles(search: URLSearchParams, a: AnalyticsAttendanceResponse | null, g
       ...(a
         ? {
             value: at && came ? shareText(at.returned.everyone) : '–',
-            sub: !at?.returned.everyone.of ? `nobody came in ${before}` : `from ${before}${came && at.returned.members.rate !== null ? ` · members ${pct(at.returned.members.rate)}` : ''}`,
+            sub: !at?.returned.everyone.of ? (
+              `nobody in ${before}`
+            ) : (
+              <>from {before}{!!came && at.returned.members.rate !== null && <span class="ana-members-too"> · members {pct(at.returned.members.rate)}</span>}</>
+            ),
             href: at?.returned.everyone.of && came ? listHref(search, { list: 'returned' }) : undefined,
           }
         : failed(s.a)),

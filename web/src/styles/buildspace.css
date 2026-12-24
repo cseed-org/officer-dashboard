@@ -168,11 +168,6 @@
   display: grid;
   gap: 18px;
 }
-.bs-form > label {
-  display: grid;
-  gap: 7px;
-  font-size: 12px;
-}
 .bs-form input,
 .bs-form select,
 .bs-form textarea {
@@ -217,11 +212,11 @@
   width: 8px;
   height: 8px;
   background: var(--muted);
-  border: 3px solid var(--surface);
+  box-shadow: 0 0 0 3px var(--surface);
   border-radius: 50%;
   position: absolute;
-  left: -8px;
-  top: 1px;
+  left: -5px;
+  top: 5px;
 }
 .bs-timeline-head {
   font-size: var(--fs-12);
@@ -251,7 +246,7 @@
   }
 }
 
-/* V0.6 motion parity: shared tokens and utilities (rules: web/design/spec.md, Motion).
+/* Motion: shared tokens and utilities (rules: web/design/spec.md, Motion).
    Views crossfade through the shared .async-outgoing overlay; the incoming view owns
    layout, so the overlay never resizes the page. Lists/cards use .motion-list stagger. */
 .bs-view {position: relative; min-width: 0;}
@@ -370,7 +365,7 @@
   .bs-card, .bs-card-actions {transition: none;}
 }
 
-/* Programs tab (V0.15): weekly programs, their sessions and skip/move exceptions. */
+/* Programs tab: weekly programs, their sessions and skip/move exceptions. */
 .pg-track {display:grid;gap:8px;min-width:0;}
 .pg-sessions {list-style:none;margin:0;padding:0;display:grid;border-top:1px solid var(--line);}
 .pg-session {display:grid;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);min-width:0;}

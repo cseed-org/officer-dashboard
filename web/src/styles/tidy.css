@@ -223,7 +223,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   :where(.is-popup,.profile) .stat-tiles .stat-tile-sub {grid-column:1 / -1;}
   :where(.is-popup,.profile) .stat-tiles :is(.stat-tile-value,.skel--kpi) {grid-column:2;font-size:var(--fs-20);line-height:22px;}
   .tools-search {flex:1 1 120px;}
-  .tools-search .input {font-size:var(--fs-16);}
+  .tools :is(.input,.select) {font-size:var(--fs-16);}
   .tools .segment {padding:0 10px;}
   .tools-title {order:1;flex:0 0 100%;margin-left:0;line-height:var(--ctl-tool);}
   .tools-zone {margin-left:auto;}
@@ -232,6 +232,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tools-filters {display:none;flex:0 0 100%;}
   .tools-filters[data-expanded="true"] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
   .tools-filters .select {width:100%;min-width:0;}
+  .tools-filters .tools-select--wide {grid-column:1 / -1;}
   .tools-filters .linkish {justify-self:start;min-height:var(--ctl-tool);}
 
   /* A row becomes two lines: its name over the rest, with the figure and status at the right. */

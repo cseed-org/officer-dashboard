@@ -200,6 +200,9 @@ export default function CommandPalette() {
             onKeyDown={onKeyDown}
           />
           <kbd class="palette-esc">esc</kbd>
+          <button type="button" class="icon-btn palette-close" aria-label="Close search" onClick={() => ref.current?.close()}>
+            <Icon name="close" />
+          </button>
         </div>
         <div class="palette-results" id="cmd-list" role="listbox" aria-label="Results">
           {groups.map((g) => (

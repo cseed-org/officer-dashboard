@@ -8,14 +8,14 @@ import { applyChoices, choiceOf, layoutForChoices, onboardingChoices } from '../
 import { ProfileForm, type ProfileFormHandle, type ProfileSection } from '../views/ProfileForm';
 import { StepFoot, StepHead, StepNotice, StepSection, Stepper, type StepError, type StepItem } from '../components/SetupShell';
 import { teamNames } from '../components/TeamPicker';
-import { signInUsesText } from '../../lib/accessEmail';
+import { ownSignInText } from '../../lib/accessEmail';
 import { WelcomeIntro, type HelloMedia } from '../onboarding/WelcomeIntro';
 import { LogoImages, ShellLogo } from '../onboarding/LogoMark';
 import { OFF_CLASS, rememberIntro, seenIntro } from '../onboarding/introEarly';
 import { CalendarInvitesPanel } from '../views/CalendarInvitesPanel';
 
 /**
- * First sign-in (and, once, for accounts from before V0.9): the welcome intro, then the intake
+ * First sign-in: the welcome intro, then the intake
  * in four saved stages and a review. Stages 1 to 3 are the profile (your details, about
  * you, your role), 4 is the optional Calendar and widgets, and Review lists everything with an Edit
  * action per section before finishing. Calendar delivery is chosen alongside widgets (and can change later in Settings). Each stage saves when you leave it
@@ -27,7 +27,7 @@ const STEPS: StepItem[] = [
   { key: 'required', name: 'Details' },
   { key: 'about', name: 'About you' },
   { key: 'role', name: 'Your role' },
-  { key: 'widgets', name: 'Calendar & widgets' },
+  { key: 'widgets', name: 'Calendar and widgets' },
   { key: 'review', name: 'Review' },
 ];
 /** The stages the server saves a place for. */
@@ -81,6 +81,9 @@ function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
             <div class="action-row">
               <button class="btn" onClick={onRetry}>
                 Try again
+              </button>
+              <button class="btn btn--text" onClick={postSignOut}>
+                Sign out
               </button>
             </div>
           </section>
@@ -395,7 +398,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
           : 'nothing on this step. The email that decides your sign-in is shown read-only: only an admin can change it.',
     },
     { title: 'Your role', lede: 'Your title in the organization, when you expect to graduate and your LinkedIn. Your teams come from your invitation; someone who can edit officers can correct these later.', required: 'nothing on this step. Every field is optional.' },
-    { title: 'Calendar and widgets', lede: `Choose how you get meetings from ${team} and what your Home page shows first. Both can be changed later in Settings.`, required: 'nothing on this step.' },
+    { title: 'Calendar and widgets', lede: `Choose how you get meetings from ${team} and what your Home page shows first. Change invitations later in Settings, and widgets with Edit home on Home.`, required: 'nothing on this step.' },
     { title: 'Review', lede: 'Check your details before finishing. Select Edit to change a section; you return here afterwards. Finishing opens the dashboard.', required: 'the required details in the first section. Everything else can be left as it is.' },
   ];
 
@@ -470,7 +473,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
             <dt>Personal email</dt>
             <dd>{fact(profile.emails?.personalEmail ?? p?.personalEmail)}</dd>
             <dt>Sign-in</dt>
-            <dd data-onb-summary-sign-in>{signInUsesText(profile.emails?.signInUses)}</dd>
+            <dd data-onb-summary-sign-in>{ownSignInText(profile.emails?.signInUses)}</dd>
           </dl>
         </StepSection>
         <StepSection title="Your role" action={editAction(3, 'your role')} data-onb-summary="role">
@@ -486,7 +489,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
           </dl>
         </StepSection>
         <StepSection title={<>Calendar and widgets <span class="onb-count">({picked.size})</span></>} action={editAction(4, 'calendar and widgets')} data-onb-summary="widgets">
-          {calendarChoice?.calendarModeAvailable && <p class="onb-sec-note">Calendar: {calendarChoice?.mode === 'calendar' ? (orgName ? `Your own ${team} calendar` : `Your own calendar for ${team}`) : 'Email invites'}. Change this with your widgets or later in Settings.</p>}
+          {calendarChoice?.calendarModeAvailable && <p class="onb-sec-note">Calendar: {calendarChoice?.mode === 'calendar' ? (orgName ? `Your own ${team} calendar` : `Your own calendar for ${team}`) : 'Email invites'}. You can change it later in Settings.</p>}
           <p class="onb-sec-note" style={{ color: 'var(--text)' }}>
             {picked.size ? onboardingChoices.filter((w) => picked.has(w.id)).map((w) => w.title).join(', ') : <span class="review-empty">None selected</span>}
           </p>
@@ -519,7 +522,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
             {/* The three profile stages share one mounted form, so nothing typed is lost between them. */}
             <div hidden={!section} data-onb-profile>
               <StepSection title={section === 'about' ? 'Name and contact' : section === 'role' ? 'Role' : 'Contact and teams'}>
-                <ProfileForm data={profile} handle={profileRef} onSaved={setProfile} section={section ?? 'basics'} />
+                <ProfileForm data={profile} handle={profileRef} onSaved={setProfile} section={section ?? 'basics'} onSection={(to) => void goTo(to === 'basics' ? 1 : to === 'about' ? 2 : 3)} />
                 {step === 3 && (
                   <p class="field-hint" data-start-term>
                     Start term: {ob.startTerm}. It is set automatically when you join; someone who can edit officers can change it later.
@@ -557,7 +560,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
 /**
  * The welcome intro is the first step of the flow; it hands over to the intake without a cut. It is
  * server-rendered (`pending`), so it shows from the very first paint instead of after the loading
- * state (B-8). Once the account is loaded the flow confirms it (`on`) or, for a resumed setup, lets
+ * state. Once the account is loaded the flow confirms it (`on`) or, for a resumed setup, lets
  * it fade away (`leaving`).
  */
 type IntroState = 'pending' | 'on' | 'late' | 'leaving' | 'held' | 'off';
@@ -565,7 +568,7 @@ export default function OnboardingPage({ media }: { media?: HelloMedia }) {
   const [intro, setIntro] = useState<IntroState>('pending');
   const user = useRef<string | undefined>(undefined);
   // The inline script hid the overlay before the first paint (the unavailable page,
-  // or this browser has seen the intro before, R-4): hold it until the account says whether it is wanted.
+  // or this browser has seen the intro before): hold it until the account says whether it is wanted.
   useLayoutEffect(() => {
     if (document.documentElement.classList.contains(OFF_CLASS)) setIntro('held');
   }, []);

@@ -12,13 +12,15 @@ import type {
 import { api } from "../../../lib/api/client";
 import { pushEntry } from "./history";
 import { href } from "../../../lib/routes";
-import { Badge } from "../../components/kit";
+import { fmtDate } from "../../../lib/format";
+import { Badge, Field, StatusBadge } from "../../components/kit";
 import { DrawerTabs } from "../../components/PersonDrawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
 import { usePresence } from "../../../lib/live";
 import { RichText } from "../../richtext/RichText";
 import { RichTextView } from "../../richtext/RichTextView";
 import { plainText } from "../../richtext/plain";
+import { ActivityBadge, StageBadge } from "./badges";
 import type { LifecycleAction } from "./lifecycle";
 import {
   kindLabel,
@@ -107,14 +109,12 @@ export function BuildspaceDetail({
         <span class="bs-track" data-track={project.track}>
           {project.track}
         </span>
-        <Badge tone={project.stage === "At risk" ? "attention" : "neutral"}>
-          {project.stage}
-        </Badge>
+        <StageBadge stage={project.stage} />
         {project.archivedAt !== null && (
           <Badge tone="neutral">Archived</Badge>
         )}
         <span class="action-row">
-          {!readOnly && !project.archivedAt && (
+          {!locked && (
             <button
               type="button"
               class="btn btn--small"
@@ -141,9 +141,9 @@ export function BuildspaceDetail({
       {!section && lifecycle.some((l) => l.disabled && l.reason) && (
         <p class="bs-muted small">{lifecycle.find((l) => l.disabled && l.reason)!.reason}</p>
       )}
-      {!mentors.length && (
+      {!mentors.length && !locked && (
         <Notice tone="attention">
-          No mentor assigned. Edit this project to assign one or two mentors.
+          No mentor assigned.{!section && " Edit this project to assign one or two mentors."}
         </Notice>
       )}
       {!section && (
@@ -192,7 +192,7 @@ export function BuildspaceDetail({
                     >
                       <span>{p.name}</span>
                       <span class={missed(p, b) ? "bs-alert" : "bs-muted"}>
-                        {missed(p, b) ? "Awaiting check-in" : "Checked in"} →
+                        {missed(p, b) ? "Awaiting check-in" : "Checked in"}
                       </span>
                     </button>
                   ))}
@@ -200,14 +200,13 @@ export function BuildspaceDetail({
             </section>
             <section>
               <h3>Mentors</h3>
+              {!mentors.length && <p class="bs-muted">No mentor assigned.</p>}
               {mentors.map((m) => (
                 <p>
                   <button type="button" class="bs-link" onClick={() => pushEntry({ person: null, project: null, contact: m.id })}>
                     {m.name}
                   </button>
-                  <span class="bs-sub">
-                    {m.org} · {m.topics.join(", ")}
-                  </span>
+                  <span class="bs-sub">{[m.org, m.topics.join(", ")].filter(Boolean).join(" · ")}</span>
                 </p>
               ))}
             </section>
@@ -217,11 +216,11 @@ export function BuildspaceDetail({
                 <p>
                   {plainText(timeline[0].body)}
                   <span class="bs-sub">
-                    {timeline[0].date} · {kindLabel[timeline[0].kind]}
+                    <time dateTime={timeline[0].date}>{fmtDate(timeline[0].date)}</time> · {kindLabel[timeline[0].kind]}
                   </span>
                 </p>
               ) : (
-                <p class="bs-muted">No check-ins yet. Add the first entry.</p>
+                <p class="bs-muted">No check-ins yet.{!locked && " Add the first entry."}</p>
               )}
             </section>
           </>
@@ -270,11 +269,10 @@ export function BuildspaceDetail({
               }
             }}
           >
-            <label>
-              Entry type
+            <Field id="entry-kind" label="Entry type">
               <select
+                id="entry-kind"
                 class="select"
-                aria-label="Entry type"
                 value={kind}
                 onChange={(e) => {
                   const next = e.currentTarget.value as typeof kind;
@@ -290,12 +288,11 @@ export function BuildspaceDetail({
                   <option value={v}>{l}</option>
                 ))}
               </select>
-            </label>
-            <label>
-              Builder
+            </Field>
+            <Field id="entry-builder" label="Builder">
               <select
+                id="entry-builder"
                 class="select"
-                aria-label="Builder"
                 name="personId"
                 required={kind === "weekly"}
                 value={builderId}
@@ -308,13 +305,12 @@ export function BuildspaceDetail({
                   <option value={p.id}>{p.name}</option>
                 ))}
               </select>
-            </label>
+            </Field>
             {kind === "mentor" && (
-              <label>
-                Mentor
+              <Field id="entry-mentor" label="Mentor">
                 <select
+                  id="entry-mentor"
                   class="select"
-                  aria-label="Mentor"
                   name="mentorId"
                   required
                 >
@@ -323,27 +319,25 @@ export function BuildspaceDetail({
                     <option value={m.id}>{m.name}</option>
                   ))}
                 </select>
-              </label>
+              </Field>
             )}
-            <label>
-              Date
+            <Field id="entry-date" label="Date">
               <input
+                id="entry-date"
                 class="input"
                 type="date"
                 name="date"
                 required
                 defaultValue={b.today}
               />
-            </label>
-            <label>
-              {kind === "absence" ? "Reason / context" : "Update / notes"}
-              <RichText name="body" required maxLength={10000} size="short" presence={bodyLive} />
-            </label>
-            <label>
-              Status
+            </Field>
+            <Field id="entry-body" label={kind === "absence" ? "Reason / context" : "Update / notes"}>
+              <RichText id="entry-body" name="body" required maxLength={10000} size="short" presence={bodyLive} />
+            </Field>
+            <Field id="entry-status" label="Status">
               <select
+                id="entry-status"
                 class="select"
-                aria-label="Status"
                 name="status"
                 key={kind}
                 value={entryStatus}
@@ -361,12 +355,11 @@ export function BuildspaceDetail({
                 )}
                 <option value="resolved">Resolved</option>
               </select>
-            </label>
-            <label>
-              Who can see this
+            </Field>
+            <Field id="entry-visibility" label="Who can see this">
               <select
+                id="entry-visibility"
                 class="select"
-                aria-label="Who can see this"
                 name="visibility"
                 data-visibility
                 value={visibility}
@@ -378,13 +371,12 @@ export function BuildspaceDetail({
                 <option value="mentors">{VISIBILITY_LABEL.mentors}</option>
                 <option value="team">{VISIBILITY_LABEL.team}</option>
               </select>
-            </label>
+            </Field>
             {kind === "purchase" && (
               <>
-                <label>
-                  Finance request ID
-                  <input class="input" name="purchaseId" maxLength={64} />
-                </label>
+                <Field id="entry-purchase" label="Finance request ID">
+                  <input id="entry-purchase" class="input" name="purchaseId" maxLength={64} />
+                </Field>
                 <p class="bs-muted">
                   Copy the ID from a{" "}
                   <a href={href.finance()}>Finance request</a> URL to keep its
@@ -403,19 +395,11 @@ export function BuildspaceDetail({
               <li key={a.id}>
                 <div class="bs-timeline-head">
                   <span>{kindLabel[a.kind]}</span>
-                  <time dateTime={a.date}>{a.date}</time>
+                  <time dateTime={a.date}>{fmtDate(a.date)}</time>
                 </div>
                 <RichTextView value={a.body} />
                 <div class="bs-activity-meta">
-                  <Badge
-                    tone={
-                      openActivity(a) || a.status === "needs-help"
-                        ? "attention"
-                        : "neutral"
-                    }
-                  >
-                    {a.purchaseStatus || a.status}
-                  </Badge>
+                  {a.purchaseStatus ? <StatusBadge status={a.purchaseStatus as PurchaseStatus} /> : <ActivityBadge status={a.status} />}
                   {a.purchaseNeededBy && (
                     <span class="bs-due">
                       needed by{" "}
@@ -442,7 +426,7 @@ export function BuildspaceDetail({
                 </div>
                 {a.purchaseId ? (
                   <a href={href.request(a.purchaseId)}>
-                    Open finance request: {a.purchaseTitle} →
+                    Open finance request: {a.purchaseTitle}
                   </a>
                 ) : (
                   !locked && openActivity(a) && (
@@ -460,7 +444,7 @@ export function BuildspaceDetail({
           </ol>
         ) : (
           <Empty title={`No ${tab} yet`}>
-            Add an entry to keep the project’s history together.
+            {!locked && "Add an entry to keep the project’s history together."}
           </Empty>
         )}
       </div>

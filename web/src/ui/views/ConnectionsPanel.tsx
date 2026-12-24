@@ -4,7 +4,7 @@ import { api, ApiCallError } from '../../lib/api/client';
 import type { Connection, ConnectionsResponse, ConnectionTest } from '../../lib/contracts';
 import { Drawer } from '../components/Drawer';
 import { SettingFold } from '../settings/parts';
-import { errorMessage } from '../components/states';
+import { errorMessage, Loading } from '../components/states';
 import { fmtDate } from '../../lib/format';
 import type { SetupStatus } from '../../lib/contracts';
 
@@ -179,7 +179,7 @@ export function ConnectionRow({ conn, writable, onChange, connectsTo }: {
     </>
   );
   const removeDialog = (
-    <Drawer id={`${id}-remove`} kind="dialog" dismissible={!busy} open={removing} onClose={closeRemove} title={`Remove the saved ${conn.label.toLowerCase()} key?`}>
+    <Drawer id={`${id}-remove`} kind="dialog" dismissible={!busy} open={removing} onClose={closeRemove} title={`Remove the saved ${conn.label} key?`}>
       <div class="stack">
         <p>The value saved in the dashboard is deleted. The value in the server’s own file is used again if there is one; otherwise this connection is turned off.</p>
         {removeRefused && (
@@ -290,7 +290,7 @@ export function ConnectionRow({ conn, writable, onChange, connectsTo }: {
         id={id}
         title={conn.label}
         sub={conn.purpose}
-        aside={<span class={`badge ${st.badge}`} role="status" data-connection-state>{st.word}</span>}
+        aside={<span class={`badge ${st.badge}`} data-connection-state>{st.word}</span>}
         openOn={note}
         data-connection={conn.name}
         data-state={conn.state}
@@ -333,7 +333,7 @@ export function ConnectionRow({ conn, writable, onChange, connectsTo }: {
           {fields}
         </th>
         <td data-label="Status">
-          <span class={`badge ${st.badge}`} role="status" data-connection-state>
+          <span class={`badge ${st.badge}`} data-connection-state>
             {st.word}
           </span>
         </td>
@@ -386,7 +386,7 @@ export function ConnectionsPanel() {
       </p>
     );
   }
-  if (!data) return <div class="skel skel--row" aria-busy="true" />;
+  if (!data) return <Loading rows={1} label="Loading the connections" />;
   const replace = (c: Connection) => setData({ ...data, connections: data.connections.map((x) => (x.name === c.name ? c : x)) });
   return (
     <div class="ledger-sec" data-connections={data.writable ? 'writable' : 'read-only'}>
@@ -478,7 +478,7 @@ export function ManagedOnServer({ integrations }: { integrations: Integration[] 
                   {known && <span class="cell-sub">{known.purpose}</span>}
                 </th>
                 <td data-label="Status">
-                  <span class={`badge ${st.badge}`} role="status">
+                  <span class={`badge ${st.badge}`}>
                     {st.word}
                   </span>
                 </td>

@@ -2,6 +2,8 @@ import { useState } from 'preact/hooks';
 import { useApi } from '../../../lib/api/useApi';
 import type { OrgInvitee } from '../../../lib/contracts';
 import { describe, Field } from '../../components/kit';
+import { Icon } from '../../components/Icon';
+import { Notice } from '../../components/states';
 import { EMAIL } from './meeting';
 
 /** A name for an invitee row, from the lookups (officers and subteams). */
@@ -12,6 +14,18 @@ export function useInviteeNames() {
   const nameOf = (i: OrgInvitee) =>
     i.kind === 'all' ? 'All officers' : i.kind === 'subteam' ? (subteams.find((s) => s.id === i.ref)?.name ?? 'Subteam') : i.kind === 'user' ? (officers.find((u) => u.id === i.ref)?.name ?? 'Officer') : i.ref;
   return { lookups, subteams, officers, nameOf };
+}
+
+/** The names didn't load: who is invited stays, and an address or everyone can still be added. */
+export function NamesFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Notice tone="negative">
+      Couldn’t load the officers and subteams, so their names are missing here. The people already invited are kept.{' '}
+      <button type="button" class="linkish" onClick={onRetry}>
+        Try again
+      </button>
+    </Notice>
+  );
 }
 
 const KIND_LABEL: Record<OrgInvitee['kind'], string> = { all: 'Everyone', subteam: 'Subteam', user: 'Officer', email: 'Email' };
@@ -57,8 +71,11 @@ export function InviteesField({
     onPendingEmail('');
   };
   const everyone = invitees.some((i) => i.kind === 'all');
+  const failed = lookups.status === 'error';
+  const choose = (what: string) => (lookups.status === 'loading' ? 'Loading…' : failed ? 'Not available' : what);
   return (
     <>
+      {failed && <NamesFailed onRetry={lookups.reload} />}
       {invitees.length > 0 ? (
         <ul class="orgcal-invitees" aria-label="Invited">
           {invitees.map((i) => (
@@ -67,7 +84,7 @@ export function InviteesField({
               <span class="orgcal-invitee-name">{nameOf(i)}</span>
               {!fixed?.some((f) => f.kind === i.kind && f.ref === i.ref) && (
                 <button type="button" class="icon-btn icon-btn--small" aria-label={`Remove ${nameOf(i)}`} onClick={() => onChange(invitees.filter((y) => !(y.kind === i.kind && y.ref === i.ref)))}>
-                  ×
+                  <Icon name="close" size={12} />
                 </button>
               )}
             </li>
@@ -88,6 +105,7 @@ export function InviteesField({
           <select
             class="select"
             id={`${id}-subteam`}
+            disabled={failed}
             value=""
             onChange={(e) => {
               const v = (e.currentTarget as HTMLSelectElement).value;
@@ -95,7 +113,7 @@ export function InviteesField({
               (e.currentTarget as HTMLSelectElement).value = '';
             }}
           >
-            <option value="">{lookups.status === 'loading' ? 'Loading…' : 'Choose a subteam'}</option>
+            <option value="">{choose('Choose a subteam')}</option>
             {subteams.map((s) => (
               <option value={s.id} key={s.id}>
                 {s.name}
@@ -107,6 +125,7 @@ export function InviteesField({
           <select
             class="select"
             id={`${id}-officer`}
+            disabled={failed}
             value=""
             onChange={(e) => {
               const v = (e.currentTarget as HTMLSelectElement).value;
@@ -114,7 +133,7 @@ export function InviteesField({
               (e.currentTarget as HTMLSelectElement).value = '';
             }}
           >
-            <option value="">{lookups.status === 'loading' ? 'Loading…' : 'Choose an officer'}</option>
+            <option value="">{choose('Choose an officer')}</option>
             {officers.map((u) => (
               <option value={u.id} key={u.id}>
                 {u.name}

@@ -135,7 +135,7 @@ a.cell-title:hover {text-decoration:underline;}
 .fieldset > legend {font-weight:600;margin-bottom:6px;padding:0;}
 .field {display:grid;gap:4px;min-width:0;align-content:start;}
 .field-label {font-size:12px;font-weight:600;}
-.field-optional {font-weight:400;color:var(--muted);}
+.field-optional, .field-req {font-weight:400;color:var(--muted);}
 .field-hint {margin:0;font-size:12px;color:var(--muted);}
 .field-error {margin:0;font-size:12px;color:var(--negative);}
 .input, .select, .textarea {width:100%;min-height:36px;padding:6px 10px;border:1px solid var(--control);border-radius:4px;background:var(--surface);color:var(--text);font:inherit;}
@@ -304,7 +304,11 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .data-link {overflow-wrap:anywhere;text-underline-offset:3px;}
 .funnel-value {font-variant-numeric:tabular-nums;white-space:nowrap;}
 .is-future,.user-chip--loading {color:var(--muted);}
-.palette-esc {flex:none;}
+.palette-esc, .palette-close {flex:none;}
+/* Touch gets a Close button, and no key hints where it comes first. */
+.palette-close {display:none;}
+@media (any-pointer:coarse) {.palette-close {display:inline-grid;}}
+@media (pointer:coarse) {.palette-esc, .search-trigger-kbd {display:none;}}
 .state--error {border-color:var(--negative);border-style:solid;}
 
 /* Sidebar rail spans the full page height: the sticky sidebar is one viewport tall, so the

@@ -34,7 +34,7 @@ const pending = () => href.requests({ scope: 'all', status: 'pending' });
 
 /** Every Home widget. Keep the IDs and sizes in step with server/internal/api/preferences.go. */
 export const widgetCatalog: WidgetCatalogItem[] = [
-  { id: 'calendar', title: 'Calendar', sizes: ['2x1', '2x2', '4x2'], size: '2x2', icon: 'calendar', accent: 'blue', href: () => href.events() },
+  { id: 'calendar', title: 'Calendar', sizes: ['2x1', '2x2', '4x2'], size: '2x2', icon: 'calendar', accent: 'blue', href: () => href.calendar() },
   { id: 'links', title: 'Links', sizes: ['2x1', '1x2', '2x2'], size: '2x1', icon: 'link', accent: 'teal', href: (me) => (can(me, 'organization_settings') ? '/settings#club-links' : null) },
   { id: 'kpi-upcoming', title: 'Upcoming events', sizes: ['1x1', '2x1'], size: '1x1', group: 'kpis', icon: 'clock', accent: 'blue', href: () => href.events({ when: 'upcoming' }) },
   { id: 'kpi-checkin', title: 'Avg check-in rate', sizes: ['1x1', '2x1'], size: '1x1', group: 'kpis', icon: 'check', accent: 'teal', href: () => href.events({ when: 'past' }) },
@@ -52,7 +52,7 @@ export const widgetCatalog: WidgetCatalogItem[] = [
   { id: 'member-signups', title: 'Member signups', sizes: ['1x1', '2x2'], size: '1x1', icon: 'users', accent: 'violet', href: () => '/members' },
 ];
 
-/** The old single "Key figures" widget, split into one stat tile per figure in V0.4. */
+/** One onboarding choice for every stat tile; also the ID of a widget that older layouts saved. */
 export const KPI_GROUP_ID = 'kpis';
 export const kpiIds = widgetCatalog.filter((w) => w.group === 'kpis').map((w) => w.id);
 
@@ -65,7 +65,7 @@ export const onboardingChoices: { id: string; title: string; ids: string[] }[] =
   { id: KPI_GROUP_ID, title: 'Key figures', ids: kpiIds },
   ...widgetCatalog.filter((w) => !w.group).map((w) => ({ id: w.id, title: w.title, ids: [w.id] })),
 ];
-/** The onboarding choice a saved widget ID belongs to (V0.3 "kpis" included). */
+/** The onboarding choice a saved widget ID belongs to (the older "kpis" included). */
 export const choiceOf = (id: string) => onboardingChoices.find((c) => c.id === id || c.ids.includes(id))?.id;
 /** A layout for the picked choices: default order and sizes first, then the rest at their default size. */
 export function layoutForChoices(picked: Set<string>): { id: string; size: BlockSize }[] {

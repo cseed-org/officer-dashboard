@@ -1,5 +1,5 @@
 /**
- * Organization calendar (V0.15): the pure parts of the /calendar page. API items become the
+ * Organization calendar: the pure parts of the /calendar page. API items become the
  * shared calendar's entries, the create/edit form's recurrence round-trips through RRULE
  * text, and the left rail's toggles persist in localStorage. Unit-tested in tests/unit.spec.ts.
  *
@@ -180,11 +180,17 @@ const invitesHeld = (e: Pick<OrgCalendarEvent, 'sourceKind' | 'startsAt' | 'titl
 /** Whether POST /api/orgcal/events/{id}/rsvp accepts the viewer's answer (orgRSVP's checks). */
 export const canRSVP = (e: Pick<OrgCalendarEvent, 'origin' | 'myStatus' | 'sourceKind' | 'startsAt' | 'title'>) => e.origin === 'dashboard' && e.myStatus !== null && !invitesHeld(e);
 
+/** What the page calls an item: a club event that isn't published keeps its stored "[Draft] ", which holds its invites. */
+export const itemTitle = (e: Pick<OrgCalendarEvent, 'sourceKind' | 'title' | 'done'>) => {
+  const title = e.sourceKind === 'event' ? e.title.replace(/^\[Draft\] /, 'Draft: ') : e.title;
+  return e.done ? `Done · ${title}` : title;
+};
+
 /** The shared calendar's entry for an org calendar item. */
 export function orgEntry(e: OrgCalendarEvent, hue: string, calendarName: string): CalEntry {
   const base = {
     id: occurrenceKey(e),
-    title: e.done ? `Done · ${e.title}` : e.title,
+    title: itemTitle(e),
     hue,
     locked: e.sourceKind !== 'manual',
     draft: /^\[draft\]/i.test(e.title),
@@ -212,8 +218,8 @@ export function orgEntry(e: OrgCalendarEvent, hue: string, calendarName: string)
  * entry ("Weekly check-in due (10)") so a busy Sunday doesn't flood the all-day band; timed items
  * stay one entry each. Each group keeps its items for the read-only card.
  */
-export function overlayGroups(items: CalendarFeedItem[]): CalendarFeedItem[][] {
-  const groups = new Map<string, CalendarFeedItem[]>();
+export function overlayGroups<T extends CalendarFeedItem>(items: T[]): T[][] {
+  const groups = new Map<string, T[]>();
   for (const it of items) {
     const key = it.startsAt ? `${it.source}~${it.id}` : `${it.source}~${it.date}`;
     const g = groups.get(key);
@@ -231,11 +237,13 @@ export function overlayTitle(group: CalendarFeedItem[]): string {
   return `${heads.size === 1 ? [...heads][0] : 'Items'} (${group.length}${done ? `, ${done} done` : ''})`;
 }
 
+/** A group's ID on the page and in its links. */
+export const overlayId = (group: CalendarFeedItem[]) => `feed~${group[0]!.source}~${group.length === 1 ? group[0]!.id : group[0]!.date}`;
+
 export function overlayEntry(group: CalendarFeedItem[], source: CalendarFeedSource | undefined): CalEntry {
   const item = group[0]!;
   const hue = OVERLAYS.find((o) => (o.sources as readonly string[]).includes(item.source))?.hue ?? 'amber';
-  const id = group.length === 1 ? `feed~${item.source}~${item.id}` : `feed~${item.source}~${item.date}`;
-  const base = { id, title: overlayTitle(group), hue, locked: true, overlay: true };
+  const base = { id: overlayId(group), title: overlayTitle(group), hue, locked: true, overlay: true };
   const suffix = source ? ` · ${source.label}` : '';
   if (item.startsAt) return { ...base, startsAt: item.startsAt, endsAt: item.endsAt, agendaSuffix: suffix };
   return { ...base, from: item.date, to: item.date, agendaSuffix: suffix };

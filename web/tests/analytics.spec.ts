@@ -71,6 +71,31 @@ const tile = (page: Page, name: string) => page.locator(`[data-stat="${name}"]`)
 const card = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true });
 const popup = (page: Page) => page.getByRole('dialog');
 
+test('the notes of the figures are whole at any width, whatever the term is called', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'it sets its own widths');
+  let from = '';
+  let came = 0;
+  await mock(page, { change: (a) => Object.assign(a.attendance.terms.at(-1)!, { from, returned: { members: share(came, came), everyone: share(came, came) } }) });
+  await devLoginSkipTour(page, 'officer');
+  for (from of ['spring-2026', 'summer-2026', 'fall-2025'])
+    for (came of [0, 40]) {
+      await page.goto('/analytics?months=12');
+      const note = tile(page, 'came-back').locator('.stat-tile-sub');
+      await expect(note).toHaveText(new RegExp(`^${came ? 'from' : 'nobody in'} (Spring|Summer|Fall) ${from.slice(-4)}`));
+      for (const [width, sidebar] of [[320, 232], [360, 232], [390, 232], [768, 232], [768, 320], [1100, 320], [1280, 232], [1280, 320], [1440, 232], [1920, 320]] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate((px) => {
+          document.documentElement.dataset.sidebar = 'wide';
+          document.documentElement.style.setProperty('--sidebar', `${px}px`);
+        }, sidebar);
+        const at = `${from}, ${came}, ${width}px, sidebar ${sidebar}px`;
+        const cut = () => page.locator('[data-stat-row] .stat-tile-sub').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+        await expect.poll(cut, at).toEqual([]);
+        if (came && width >= 1440) await expect(note.getByText('members 100%'), at).toBeVisible();
+      }
+    }
+});
+
 test('attendance: the figures, and the people behind a column', async ({ page }, info) => {
   const errors = watchErrors(page);
   const asked = await mock(page);

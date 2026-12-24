@@ -9,7 +9,7 @@ import type { BuildspaceData, BuildspaceProject, LaunchpadMentor } from "../../.
 import { api, ApiCallError, type ResponseOf } from "../../../lib/api/client";
 import { useAsk } from "../../components/ask";
 import { Drawer } from "../../components/Drawer";
-import { DataTable, type Column } from "../../components/kit";
+import { DataTable, Field, type Column } from "../../components/kit";
 import { PeopleChip, PersonCell } from "../../components/PeopleTable";
 import { RowMenu } from "../../components/people";
 import { PersonDrawer, PersonFacts, PersonSection } from "../../components/PersonDrawer";
@@ -275,7 +275,7 @@ export function MentorDrawer({ b, id, open, ...actions }: { b: BuildspaceData; i
                     {projects.map((p) => (
                       <button type="button" key={p.id} onClick={() => pushEntry({ contact: null, project: p.id })}>
                         <span>{p.name}</span>
-                        <span class="muted">{trackShort(p.track)} · {p.stage} →</span>
+                        <span class="muted">{trackShort(p.track)} · {p.stage}</span>
                       </button>
                     ))}
                   </div>
@@ -333,10 +333,9 @@ function MentorInviteForm({ m, done }: { m: LaunchpadMentor; done: (message: str
       <p class="flush">
         Mentors see only the projects they are assigned to: the builders, their team updates and notes shared with mentors. Never Finance, member records or officer-only notes.
       </p>
-      <label>
-        Email
-        <input class="input" type="email" name="email" required={!m.email} defaultValue={m.email} maxLength={254} />
-      </label>
+      <Field id="mentor-invite-email" label="Email">
+        <input class="input" type="email" id="mentor-invite-email" name="email" required={!m.email} defaultValue={m.email} maxLength={254} />
+      </Field>
       <fieldset>
         <legend>How to send</legend>
         {(

@@ -44,6 +44,13 @@ export function signInUsesText(uses: 'school' | 'personal' | '' | undefined | nu
   return 'No sign-in email yet';
 }
 
+/** The same, said to the person themselves. */
+export function ownSignInText(uses: 'school' | 'personal' | '' | undefined | null): string {
+  if (uses === 'personal') return 'You sign in with your personal email';
+  if (uses === 'school') return 'You sign in with your school email';
+  return 'No sign-in email yet';
+}
+
 const ALIASES = 'Aliases count as different addresses (name+club@ and name@ are two), as they do in Cloudflare.';
 
 /** The hint while the sync is off: the address is stored, and Cloudflare is still managed by hand. */

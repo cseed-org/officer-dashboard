@@ -14,12 +14,14 @@ const JOIN_ERRORS: Record<string, string> = {
   used: "This invite was already accepted. Sign in with the Discord account you used then.",
   discord_taken: "That Discord account is already linked to another Launchpad account. Continue with a different Discord account, or ask an officer to sort it out.",
   disabled: "This Launchpad account is disabled. Ask an officer if you think that’s a mistake.",
-  not_found: "This invite link isn’t valid. Check that you opened the whole link from your email.",
-  invalid: "This invite link isn’t valid. Check that you opened the whole link from your email.",
+  not_found: "This invite link isn’t valid. Check that you opened the whole link from your email, or ask the officer who invited you for a new one.",
+  invalid: "This invite link isn’t valid. Check that you opened the whole link from your email, or ask the officer who invited you for a new one.",
   failed: "Something went wrong accepting your invite. Try again in a minute.",
   state: "The sign-in took too long. Try again.",
   discord: "Discord sign-in failed. Try again.",
 };
+/** The person may have joined already, so signing in is worth offering. */
+const MAY_HAVE_JOINED = ["used", "expired", "invalid", "not_found"];
 const LOGIN_ERRORS: Record<string, string> = {
   not_found: "That Discord account isn’t linked to Launchpad yet. Open the invite link from your email first.",
   disabled: "Your Launchpad account is disabled. Ask an officer if you think that’s a mistake.",
@@ -151,7 +153,7 @@ export function JoinPage() {
             Continue with Discord
           </a>
         )}
-        {(reason === "used" || signedIn) && (
+        {(signedIn || (reason && MAY_HAVE_JOINED.includes(reason))) && (
           <a class="btn btn--block" href={signedIn ? "/launchpad" : "/launchpad/login"}>
             {signedIn ? `Go to Launchpad as ${signedIn.account.name || signedIn.account.email}` : "Sign in to Launchpad"}
           </a>

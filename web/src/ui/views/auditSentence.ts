@@ -1,12 +1,11 @@
 /**
- * What the Audit log says happened, after the person's name: "changed their preferences". Only
- * the Audit log uses these; Home's activity keeps its own words (widgets/activity/audit.ts).
- * Every action the server writes has one (scripts/audit-actions.test.mjs); another shows its name.
+ * What the Audit log says happened, after the person's name: "changed their preferences".
+ * Home's activity says the same. Every action the server writes has one (scripts/audit-actions.test.mjs); another shows its name.
  */
 import type { AuditLogEntry } from '../../lib/contracts';
 import { fmtDate } from '../../lib/format';
 import { TEAM_PERMISSIONS } from '../../lib/teamPermissions';
-import { auditSummary } from '../widgets/activity/audit';
+import { auditActor } from '../widgets/activity/audit';
 
 type Entry = Pick<AuditLogEntry, 'action' | 'actor' | 'actorTokenName' | 'actorAgentName' | 'entityType' | 'entityId' | 'before' | 'after'>;
 type Fields = Record<string, unknown>;
@@ -261,7 +260,7 @@ const PERSON = /^(user|invite|contact|member|attendee)|person|account/;
 
 /** Who did it and what they did. `actor` is the person (or token) alone, so filters group an officer with their agents. */
 export function auditSentence(e: Entry): { who: string; actor: string; what: string } {
-  const summary = auditSummary(e as AuditLogEntry);
+  const summary = auditActor(e);
   const before = fields(e.before);
   let after = fields(e.after);
   const nobody = !e.actor && !e.actorTokenName;

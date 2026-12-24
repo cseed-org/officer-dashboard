@@ -1,4 +1,4 @@
-import { addDays, pad } from "../../../lib/calendar";
+import { addDays, minuteRange, pad } from "../../../lib/calendar";
 import type { Program, ProgramException } from "../../../lib/contracts";
 
 /**
@@ -20,6 +20,8 @@ export const clock = (hhmm: string) => {
   const h = Number(hhmm.slice(0, 2)), m = Number(hhmm.slice(3, 5));
   return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${pad(m)}` : ""} ${h < 12 ? "AM" : "PM"}`;
 };
+/** "18:00", "19:30" → "6–7:30 PM". An end the next morning keeps both halves of the day: "11 PM–1 AM". */
+export const clockRange = (start: string, end: string) => (minutesOf(end) > minutesOf(start) ? minuteRange(minutesOf(start), minutesOf(end)) : `${clock(start)}–${clock(end)}`);
 /** Sunday = 0, the same convention as the API (and Go's time.Weekday). */
 const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
@@ -94,7 +96,7 @@ function allSessions(p: Program): Session[] {
 
 /**
  * True once the session is over. An end at or before its start is the next morning, so a
- * 23:00–01:00 session is still running at 00:30 the next day (review N-2).
+ * 23:00–01:00 session is still running at 00:30 the next day.
  */
 const ended = (s: Session, now: ClubNow) => {
   const endDay = minutesOf(s.end) <= minutesOf(s.start) ? addDays(s.on, 1) : s.on;

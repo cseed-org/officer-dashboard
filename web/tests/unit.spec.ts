@@ -27,7 +27,8 @@ import { blankWhen, endsNextDay, endsOf, splitWhen, startsOf } from '../src/lib/
 import { byDay, cascade, clipSpan, daySlot, dayTime, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
 import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, repeatText, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
-import { orgDateOf } from '../src/lib/orgcal';
+import { itemTitle, orgDateOf } from '../src/lib/orgcal';
+import { countItems, homeItems } from '../src/ui/widgets/calendar/items';
 import { check, draftOf, endDay, meetingBody } from '../src/ui/views/calendar/meeting';
 import { SettlementHoldNotice } from '../src/ui/components/SettlementHoldNotice';
 import { BudgetSection, budgetSummary } from '../src/ui/views/events/BudgetSection';
@@ -43,6 +44,21 @@ test('M-012: API failures including oversized MCP bodies match the contract', ()
       expect(ApiError.safeParse({ error }).success, code).toBe(true);
     }
   }
+});
+
+test('Home groups a day’s check-ins and deadlines as Calendar does, and counts them one by one', () => {
+  const due = (id: string, date: string, over: Partial<CalendarFeedItem> = {}) => ({ id, source: 'buildspace-weekly', type: 'check-in', title: `Weekly check-in due: ${id}`, date, startsAt: null, endsAt: null, done: false, location: null, lumaUrl: null, href: `/x/${id}`, detail: null, ...over }) as CalendarFeedItem;
+  const items = homeItems([due('a', '2026-12-20'), due('b', '2026-12-20', { done: true }), due('c', '2026-12-21'), due('d', '2026-12-20', { type: 'cancelled' })], []);
+  expect(items.map((i) => i.group?.map((g) => g.id) ?? i.id)).toEqual([['a', 'b'], 'c']);
+  expect(items[0]).toMatchObject({ id: 'feed~buildspace-weekly~2026-12-20', done: false });
+  expect(items[0]!.href).toMatch(/^\/calendar\?id=feed/);
+  expect(countItems(items)).toBe(3);
+});
+
+test('a club event that is not published reads "Draft:", and a meeting keeps the title it was given', () => {
+  expect(itemTitle({ sourceKind: 'event', title: '[Draft] Demo day', done: false })).toBe('Draft: Demo day');
+  expect(itemTitle({ sourceKind: 'manual', title: '[Draft] Agenda', done: false })).toBe('[Draft] Agenda');
+  expect(itemTitle({ sourceKind: 'event', title: '[Draft] Demo day', done: true })).toBe('Done · Draft: Demo day');
 });
 
 test('activity history merges in timeline order across page boundaries', () => {

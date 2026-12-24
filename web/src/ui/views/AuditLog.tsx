@@ -1,10 +1,11 @@
-import { useId, useMemo, useState } from 'preact/hooks';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AuditLogEntry } from '../../lib/contracts';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { fmtDate, fmtDateTime, fmtTime, pacificDate, todayPacific } from '../../lib/format';
 import { Avatar } from '../components/people';
 import { Async, Empty, errorMessage, Loading, Notice } from '../components/states';
+import { Toolbar, ToolbarSelect } from '../components/Toolbar';
 import { PanelHeading } from '../settings/parts';
 import { auditHref } from '../widgets/activity/audit';
 import { auditChange, auditKind, auditSentence, foldRepeats } from './auditSentence';
@@ -44,8 +45,11 @@ export default function AuditLog() {
   const [since, setSince] = useState('');
   const first = useApi('adminAudit', { query: { limit: 50, entityType: entityType || undefined } });
   const [more, setMore] = useState<{ items: AuditLogEntry[]; next: string | null; key: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Loading older entries, for the "What" it was asked for.
+  const [older, setOlder] = useState<{ key: string; busy: boolean; error?: string } | null>(null);
+  const { busy = false, error } = older?.key === entityType ? older : {};
+  const shown = useRef(entityType);
+  useLayoutEffect(() => { shown.current = entityType; }, [entityType]);
   const extra = more?.key === entityType ? more : null;
   const loaded = useMemo(() => (first.status === 'ready' ? [...first.data.items, ...(extra?.items ?? [])] : []), [first, extra]);
   const actorOf = (e: AuditLogEntry) => auditSentence(e).actor; // an officer's agents count as them
@@ -53,56 +57,62 @@ export default function AuditLog() {
   const actions = useMemo(() => [...new Set(loaded.map(auditKind))].sort(), [loaded]);
   const filtered = loaded.filter((e) => (!actor || actorOf(e) === actor) && (!action || auditKind(e) === action) && (!since || pacificDate(e.createdAt) >= since));
   const filtering = !!(actor || action || since);
+  const clear = () => { setActor(''); setAction(''); setSince(''); };
+  const pickType = (type: string) => { setEntityType(type); setActor(''); setAction(''); setOlder(null); };
   const today = fmtDate(new Date().toISOString());
   const yesterday = fmtDate(new Date(Date.parse(todayPacific()) - 86_400_000).toISOString().slice(0, 10));
   const days = [...filtered.reduce((m, e) => m.set(fmtDate(e.createdAt), [...(m.get(fmtDate(e.createdAt)) ?? []), e]), new Map<string, AuditLogEntry[]>())];
 
   return (
     <div data-audit>
-      <div class="sfilt" role="group" aria-label="Filter the audit log">
-        <div class="field">
-          <label class="field-label" for="audit-type">What</label>
-          <select id="audit-type" class="select" value={entityType} onChange={(e) => { setEntityType(e.currentTarget.value); setActor(''); setAction(''); }}>
+      <div role="group" aria-label="Filter the audit log">
+        <Toolbar
+          filters={{
+            id: 'audit-filters',
+            on: [actor, action, since].filter(Boolean).length,
+            clear: filtering ? clear : undefined,
+            controls: (
+              <>
+                <ToolbarSelect id="audit-actor" aria-label="Who" value={actor} data-filter-set={actor ? '' : undefined} onChange={(e) => setActor(e.currentTarget.value)}>
+                  <option value="">Anyone</option>
+                  {actors.map((a) => <option value={a} key={a}>{a}</option>)}
+                </ToolbarSelect>
+                <ToolbarSelect wide id="audit-action" aria-label="Action" value={action} data-filter-set={action ? '' : undefined} onChange={(e) => setAction(e.currentTarget.value)}>
+                  <option value="">Any action</option>
+                  {actions.map((a) => <option value={a} key={a}>{a[0]!.toUpperCase() + a.slice(1)}</option>)}
+                </ToolbarSelect>
+                <label class="audit-since">
+                  Since
+                  <input id="audit-since" class="input" type="date" value={since} onInput={(e) => setSince(e.currentTarget.value)} />
+                </label>
+              </>
+            ),
+          }}
+        >
+          <ToolbarSelect id="audit-type" aria-label="What" value={entityType} onChange={(e) => pickType(e.currentTarget.value)}>
             {ENTITY_TYPES.map(([v, l]) => <option value={v} key={v}>{l}</option>)}
-          </select>
-        </div>
-        <div class="field">
-          <label class="field-label" for="audit-actor">Who</label>
-          <select id="audit-actor" class="select" value={actor} onChange={(e) => setActor(e.currentTarget.value)}>
-            <option value="">Anyone</option>
-            {actors.map((a) => <option value={a} key={a}>{a}</option>)}
-          </select>
-        </div>
-        <div class="field">
-          <label class="field-label" for="audit-action">Action</label>
-          <select id="audit-action" class="select" value={action} onChange={(e) => setAction(e.currentTarget.value)}>
-            <option value="">Any</option>
-            {actions.map((a) => <option value={a} key={a}>{a[0]!.toUpperCase() + a.slice(1)}</option>)}
-          </select>
-        </div>
-        <div class="field">
-          <label class="field-label" for="audit-since">Since</label>
-          <input id="audit-since" class="input" type="date" value={since} onInput={(e) => setSince(e.currentTarget.value)} />
-        </div>
+          </ToolbarSelect>
+        </Toolbar>
       </div>
 
       <Async state={first} loading={<Loading rows={8} label="Loading the audit log" />}>
         {(d) => {
           const next = extra ? extra.next : d.nextCursor;
+          if (!loaded.length && entityType)
+            return (
+              <Empty title={`Nothing logged for ${ENTITY_TYPES.find(([v]) => v === entityType)![1]}`} action={<button type="button" class="btn" onClick={() => pickType('')}>Show everything</button>}>
+                The log has no changes of this kind yet.
+              </Empty>
+            );
           if (!loaded.length) return <Empty title="Nothing logged yet">Every change made through the dashboard or a service token is recorded here.</Empty>;
           return (
             <>
               <p class="snote" data-audit-count>
                 {filtering ? `${filtered.length.toLocaleString('en-US')} of ${loaded.length.toLocaleString('en-US')} loaded entries` : `${loaded.length.toLocaleString('en-US')} most recent ${loaded.length === 1 ? 'entry' : 'entries'}`}
-                {next ? ', older ones not loaded yet' : ''}{' '}
-                {filtering && (
-                  <button type="button" class="linkish" onClick={() => { setActor(''); setAction(''); setSince(''); }}>
-                    Clear filters
-                  </button>
-                )}
+                {next ? ', older ones not loaded yet' : ''}
               </p>
               {filtered.length === 0 ? (
-                <Empty title="No entries match">Clear a filter, or load older entries.</Empty>
+                <Empty title="No entries match">{next ? 'Clear a filter, or load older entries.' : 'Clear a filter to see more.'}</Empty>
               ) : (
                 days.map(([day, entries]) => (
                   <section key={day} aria-label={day} data-audit-day={day}>
@@ -120,15 +130,15 @@ export default function AuditLog() {
                   class="btn"
                   disabled={busy}
                   onClick={async () => {
-                    setBusy(true);
-                    setError(null);
+                    const key = entityType;
+                    setOlder({ key, busy: true });
                     try {
-                      const page = await api('adminAudit', { query: { limit: 50, cursor: next, entityType: entityType || undefined } });
-                      setMore({ key: entityType, items: [...(extra?.items ?? []), ...page.items], next: page.nextCursor });
+                      const page = await api('adminAudit', { query: { limit: 50, cursor: next, entityType: key || undefined } });
+                      if (shown.current !== key) return;
+                      setMore({ key, items: [...(extra?.items ?? []), ...page.items], next: page.nextCursor });
+                      setOlder(null);
                     } catch (err) {
-                      setError(errorMessage(err));
-                    } finally {
-                      setBusy(false);
+                      if (shown.current === key) setOlder({ key, busy: false, error: errorMessage(err) });
                     }
                   }}
                 >

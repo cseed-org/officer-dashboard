@@ -21,8 +21,8 @@
 .st-search > .icon { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
 .st-search .input { padding-left: 30px; }
 .st-n .st-search { margin: 0 12px 4px; }
-.st :is(.st-search, .sadd, .sfilt) :is(.input, .select) { height: 32px; min-height: 32px; padding-block: 0; border-color: var(--line); font-size: var(--fs-13); }
-.st :is(.st-search, .sadd, .sfilt) :is(.input, .select):hover { border-color: var(--control); }
+.st :is(.st-search, .sadd) :is(.input, .select) { height: 32px; min-height: 32px; padding-block: 0; border-color: var(--line); font-size: var(--fs-13); }
+.st :is(.st-search, .sadd) :is(.input, .select):hover { border-color: var(--control); }
 /* Positioned, so labels hidden for screen readers scroll with them and never stretch the pop-up. */
 .st-list, .st-b { position: relative; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
 .st-list { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 12px; }
@@ -70,7 +70,7 @@
 }
 .st-saved .icon { color: var(--positive); }
 /* Where a search or an old address landed. */
-.st [data-found] { border-radius: var(--radius-control); box-shadow: 0 0 0 4px var(--surface), 0 0 0 6px var(--brand); scroll-margin: 12px; }
+.st [data-found] { border-radius: var(--radius-control); box-shadow: 0 0 0 4px var(--surface), 0 0 0 6px var(--brand), 0 0 0 8px var(--text); scroll-margin: 12px; }
 
 /* ---------- Headings, fields and notes ---------- */
 .st .sh { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 26px 0 8px; }
@@ -161,8 +161,10 @@
 .st-state .btn { flex: none; }
 .sadd + .snote { margin: 0 0 4px; }
 .st form.sadd { margin: 10px 0; }
-.sfilt { display: flex; gap: 8px; margin-bottom: 12px; }
-.sfilt > .field { flex: 0 1 160px; }
+.st .tools { margin-bottom: 12px; }
+.st .tools-select > .select { width: 100%; max-width: 180px; text-overflow: ellipsis; }
+.audit-since { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-13); }
+.audit-since .input { flex: 1; min-width: 0; }
 .sbtns { display: flex; flex-wrap: wrap; gap: 8px; }
 .st .sseg { display: flex; width: fit-content; height: 32px; }
 .st .sseg .segment { height: 26px; min-height: 0; padding: 0 14px; font-size: var(--fs-13); }
@@ -299,7 +301,7 @@
   .st :is(.st-n > header, .st-h) .icon-btn { width: 44px; height: 44px; }
   .st .st-h .icon-btn.st-back { display: grid; }
   .st-n .st-search { margin: 4px 16px; }
-  .st :is(.st-search, .sadd, .sfilt) :is(.input, .select) { height: 40px; min-height: 40px; font-size: var(--fs-16); }
+  .st :is(.st-search, .sadd) :is(.input, .select) { height: 40px; min-height: 40px; font-size: var(--fs-16); }
   .st-list { padding: 0 8px 12px; }
   .st .st-list h3 { margin-top: 16px; }
   .st-list button { min-height: 44px; gap: 14px; font-size: 15px; }
@@ -341,8 +343,8 @@
   .sadd { flex-wrap: wrap; }
   .sadd > .st-search { flex: 1 0 100%; }
   .sadd .check { margin: 0 auto 0 0; }
-  .sfilt { flex-wrap: wrap; }
-  .sfilt > .field { flex: 1 1 40%; }
+  .st .tools-select > .select { max-width: none; }
+  .audit-since { grid-column: 1 / -1; }
   .sthemes { gap: 8px; }
   .sth { height: 72px; padding: 10px; }
   .st-save { inset: auto 8px calc(8px + env(safe-area-inset-bottom)); }

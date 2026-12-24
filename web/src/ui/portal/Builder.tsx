@@ -1,19 +1,22 @@
-import { safeUrl } from "../../lib/url";
 /**
  * The builder portal: a three-step onboarding (You → Project → Confirm) until the builder has
  * a record, then their own dashboard: this week's check-in, their project, team, mentors,
  * requests/absences and the team timeline (docs/launchpad-cohorts.md).
  */
-import { LoadHistory, mergeActivity } from "../components/LoadHistory";
 import { useState } from "preact/hooks";
 import { BUILDSPACE_STAGES, BUILDSPACE_TRACKS } from "../../core/constants";
 import type { PortalBuilderResponse, PortalMe } from "../../lib/contracts";
 import { api, fieldErrors } from "../../lib/api/client";
 import { useApi } from "../../lib/api/useApi";
 import { firstName, fmtDate } from "../../lib/format";
+import { safeUrl } from "../../lib/url";
 import { Drawer } from "../components/Drawer";
+import { useFirstMistake } from "../components/forms";
+import { describe, Field } from "../components/kit";
+import { LoadHistory, mergeActivity } from "../components/LoadHistory";
 import { Async, Empty, errorMessage, Notice } from "../components/states";
-import { Card, PortalTimeline, TrackChip, WeekChip } from "./shared";
+import { StageBadge } from "../views/buildspace/badges";
+import { Card, PortalTimeline, TrackChip, useSending, WeekChip } from "./shared";
 import { RichText } from "../richtext/RichText";
 import { RichTextView } from "../richtext/RichTextView";
 import { plainText } from "../richtext/plain";
@@ -72,6 +75,22 @@ type Draft = {
 };
 
 const STEPS = ["You", "Project", "Confirm"] as const;
+/** The step each field is on. */
+const STEP_OF = { name: 0, pronouns: 0, designation: 0, bio: 0, projectId: 1, projectName: 1, track: 1, description: 1, links: 1 } as const;
+type DraftField = keyof typeof STEP_OF;
+type Mistakes = Partial<Record<DraftField, string>>;
+
+/** The server's field errors on the wizard's own fields. The person's name and the project's both come back as "name". */
+function mistakesFrom(err: unknown, draft: Draft): Mistakes {
+  const out: Mistakes = {};
+  for (const [key, message] of Object.entries(fieldErrors(err))) {
+    const field = key.replace(/^project\./, "").split(".")[0]!;
+    const own = draft.name.trim() && draft.name.trim().length <= 200;
+    const at = field === "name" && draft.mode === "new" && (key !== field || own) ? "projectName" : field;
+    if (at in STEP_OF) out[at as DraftField] ??= message;
+  }
+  return out;
+}
 
 function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; done: () => void }) {
   const [step, setStep] = useState(0);
@@ -88,29 +107,35 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
     links: "",
   });
   const [error, setError] = useState("");
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const set = (patch: Partial<Draft>) => setDraft((x) => ({ ...x, ...patch }));
+  const [mistakes, setMistakes] = useState<Mistakes>({});
+  const { form, refuse } = useFirstMistake();
+  const { busy, send } = useSending(form);
+  const set = (patch: Partial<Draft>) => {
+    setDraft((x) => ({ ...x, ...patch }));
+    setMistakes((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !(k in patch))));
+  };
   const joined = d.joinable.find((p) => p.id === draft.projectId);
-  const validate = (s: number): string => {
-    if (s === 0 && !draft.name.trim()) return "Add your name.";
-    if (s === 1) {
-      if (draft.mode === "join" && !draft.projectId) return "Choose the project you’re joining, or start a new one.";
-      if (draft.mode === "new" && !draft.projectName.trim()) return "Give your project a name. You can change it later.";
-      if (draft.mode === "new" && badLink(linksFrom(draft.links))) return `“${badLink(linksFrom(draft.links))}” isn’t a full web link (start with https://).`;
-    }
-    return "";
+  const validate = (s: number): Mistakes => {
+    if (s === 0) return draft.name.trim() ? {} : { name: "Add your name." };
+    if (s !== 1) return {};
+    if (draft.mode === "join") return draft.projectId ? {} : { projectId: "Choose the project you’re joining, or start a new one." };
+    const link = badLink(linksFrom(draft.links));
+    return {
+      ...(!draft.projectName.trim() && { projectName: "Give your project a name. You can change it later." }),
+      ...(link && { links: `“${link}” isn’t a full web link (start with https://).` }),
+    };
   };
   const next = () => {
-    const e = validate(step);
-    setError(e);
-    if (!e) setStep((s) => s + 1);
-  };
-  const submit = async () => {
-    setBusy(true);
+    const found = validate(step);
     setError("");
-    setFields({});
-    try {
+    setMistakes(found);
+    if (Object.keys(found).length) refuse();
+    else setStep((s) => s + 1);
+  };
+  const submit = () => {
+    setError("");
+    setMistakes({});
+    void send(async () => {
       const profile = { name: draft.name.trim(), pronouns: draft.pronouns.trim(), designation: draft.designation.trim(), bio: draft.bio.trim() };
       await api("portalBuilderOnboarding", {
         body: {
@@ -122,12 +147,15 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
         },
       });
       done();
-    } catch (e) {
-      setFields(fieldErrors(e));
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    }).catch((e) => {
+      const found = mistakesFrom(e, draft);
+      const steps = (Object.keys(found) as DraftField[]).map((k) => STEP_OF[k]);
+      if (steps.length) {
+        setMistakes(found);
+        setStep(Math.min(...steps));
+        refuse();
+      } else setError(errorMessage(e));
+    });
   };
   return (
     <div class="portal-onboarding" data-onboarding data-step={STEPS[step]}>
@@ -147,32 +175,30 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
       <form
         class="block portal-form bs-form tab-panel"
         key={step}
+        ref={form}
+        noValidate
+        inert={busy}
         onSubmit={(e) => {
           e.preventDefault();
           if (step < 2) next();
-          else void submit();
+          else submit();
         }}
       >
         {step === 0 && (
           <>
             <h2 class="flush">About you</h2>
-            <label>
-              Your name
-              <input class="input" required maxLength={200} value={draft.name} onInput={(e) => set({ name: e.currentTarget.value })} aria-invalid={fields.name ? true : undefined} autoComplete="name" />
-            </label>
-            <label>
-              Pronouns · optional
-              <input class="input" maxLength={40} placeholder="she/her, he/him, they/them…" value={draft.pronouns} onInput={(e) => set({ pronouns: e.currentTarget.value })} />
-            </label>
-            <label>
-              Your role on the team · optional
-              <input class="input" maxLength={80} placeholder="Hardware lead, Designer, Founder…" value={draft.designation} onInput={(e) => set({ designation: e.currentTarget.value })} />
-            </label>
-            <label>
-              A line about you · optional
-              <textarea class="textarea" rows={3} maxLength={500} placeholder="What you’re studying, what you’re good at, what you want to learn." value={draft.bio} onInput={(e) => set({ bio: e.currentTarget.value })} />
-              <span class="field-hint">{500 - draft.bio.length} characters left</span>
-            </label>
+            <Field id="ob-name" label={<>Your name <span class="field-req">(required)</span></>} error={mistakes.name}>
+              <input class="input" required maxLength={200} value={draft.name} onInput={(e) => set({ name: e.currentTarget.value })} autoComplete="name" {...describe("ob-name", mistakes.name)} />
+            </Field>
+            <Field id="ob-pronouns" label="Pronouns" error={mistakes.pronouns}>
+              <input class="input" maxLength={40} placeholder="she/her, he/him, they/them…" value={draft.pronouns} onInput={(e) => set({ pronouns: e.currentTarget.value })} {...describe("ob-pronouns", mistakes.pronouns)} />
+            </Field>
+            <Field id="ob-designation" label="Your role on the team" error={mistakes.designation}>
+              <input class="input" maxLength={80} placeholder="Hardware lead, Designer, Founder…" value={draft.designation} onInput={(e) => set({ designation: e.currentTarget.value })} {...describe("ob-designation", mistakes.designation)} />
+            </Field>
+            <Field id="ob-bio" label="A line about you" hint={`${500 - draft.bio.length} characters left`} error={mistakes.bio}>
+              <textarea class="textarea" rows={3} maxLength={500} placeholder="What you’re studying, what you’re good at, what you want to learn." value={draft.bio} onInput={(e) => set({ bio: e.currentTarget.value })} {...describe("ob-bio", mistakes.bio, true)} />
+            </Field>
           </>
         )}
         {step === 1 && (
@@ -195,7 +221,7 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
               </label>
             </div>
             {draft.mode === "join" ? (
-              <fieldset class="portal-joinable">
+              <fieldset class="portal-joinable" role="radiogroup" tabIndex={-1} {...describe("ob-projectId", mistakes.projectId)}>
                 <legend>Which project?</legend>
                 {d.joinable.map((p) => (
                   <label class="choice" key={p.id} data-joinable={p.id}>
@@ -209,29 +235,30 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
                     </span>
                   </label>
                 ))}
+                {mistakes.projectId && (
+                  <p class="field-error" id="ob-projectId-error">
+                    {mistakes.projectId}
+                  </p>
+                )}
               </fieldset>
             ) : (
               <>
-                <label>
-                  Project name
-                  <input class="input" maxLength={200} value={draft.projectName} onInput={(e) => set({ projectName: e.currentTarget.value })} aria-invalid={fields["project.name"] ? true : undefined} />
-                </label>
-                <label>
-                  Track
-                  <select class="select" value={draft.track} onChange={(e) => set({ track: e.currentTarget.value as Track })}>
+                <Field id="ob-projectName" label={<>Project name <span class="field-req">(required)</span></>} error={mistakes.projectName}>
+                  <input class="input" required maxLength={200} value={draft.projectName} onInput={(e) => set({ projectName: e.currentTarget.value })} {...describe("ob-projectName", mistakes.projectName)} />
+                </Field>
+                <Field id="ob-track" label="Track" error={mistakes.track}>
+                  <select class="select" value={draft.track} onChange={(e) => set({ track: e.currentTarget.value as Track })} {...describe("ob-track", mistakes.track)}>
                     {BUILDSPACE_TRACKS.map((t) => (
                       <option key={t}>{t}</option>
                     ))}
                   </select>
-                </label>
-                <label>
-                  What are you building? · optional
-                  <RichText maxLength={10000} value={draft.description} onChange={(description) => set({ description })} />
-                </label>
-                <label>
-                  Links · optional, one per line
-                  <textarea class="textarea" rows={2} placeholder="https://github.com/your-team/project" value={draft.links} onInput={(e) => set({ links: e.currentTarget.value })} />
-                </label>
+                </Field>
+                <Field id="ob-description" label="What are you building?" error={mistakes.description}>
+                  <RichText maxLength={10000} value={draft.description} onChange={(description) => set({ description })} {...describe("ob-description", mistakes.description)} />
+                </Field>
+                <Field id="ob-links" label="Links" hint="One per line" error={mistakes.links}>
+                  <textarea class="textarea" rows={2} placeholder="https://github.com/your-team/project" value={draft.links} onInput={(e) => set({ links: e.currentTarget.value })} {...describe("ob-links", mistakes.links, true)} />
+                </Field>
               </>
             )}
           </>
@@ -270,7 +297,7 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
         {error && <Notice tone="negative">{error}</Notice>}
         <div class="action-row portal-form-foot">
           {step > 0 && (
-            <button type="button" class="btn btn--text" onClick={() => { setError(""); setStep((s) => s - 1); }}>
+            <button type="button" class="btn btn--text" onClick={() => { setError(""); setMistakes({}); setStep((s) => s - 1); }}>
               Back
             </button>
           )}
@@ -341,7 +368,7 @@ function Dashboard({ d, reload }: { d: PortalBuilderResponse; reload: () => void
             >
               <div class="bs-card-chips">
                 <TrackChip track={p.track} />
-                <span class="badge badge--neutral">{p.stage}</span>
+                <StageBadge stage={p.stage} />
               </div>
               <RichTextView value={p.description} empty={<p class="flush muted">No description yet.</p>} />
               {p.links.length > 0 && (
@@ -404,31 +431,29 @@ function Dashboard({ d, reload }: { d: PortalBuilderResponse; reload: () => void
 function EntryForm({ kind: initial, today, done }: { kind: "weekly" | "request"; today: string; done: (message: string) => void }) {
   const [kind, setKind] = useState<"weekly" | "request" | "absence">(initial);
   const [status, setStatus] = useState<"on-track" | "needs-help" | "open">(initial === "weekly" ? "on-track" : "open");
-  const [busy, setBusy] = useState(false);
+  const { form, busy, send } = useSending();
   const [error, setError] = useState("");
+  const id = (field: string) => `entry-${initial}-${field}`;
   return (
     <form
       class="bs-form portal-entry"
+      ref={form}
+      inert={busy}
       data-entry-form={initial}
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        const form = e.currentTarget;
-        const f = new FormData(form);
-        setBusy(true);
+        const el = e.currentTarget;
+        const f = new FormData(el);
         setError("");
-        try {
+        void send(async () => {
           await api("portalBuilderActivity", { body: { kind, date: String(f.get("date")), body: String(f.get("body")), status: kind === "weekly" ? status : kind === "absence" ? "on-track" : "open" } });
-          form.reset();
+          el.reset();
           done(kind === "weekly" ? "Check-in posted. Your team and mentors can see it." : kind === "absence" ? "Absence noted. Thanks for the heads-up." : "Request sent. Officers, your team and your mentors can see it.");
-        } catch (err) {
-          setError(errorMessage(err));
-        } finally {
-          setBusy(false);
-        }
+        }).catch((err) => setError(errorMessage(err)));
       }}
     >
       {initial === "request" && (
-        <div class="segmented" aria-label="Kind">
+        <div class="segmented portal-kind" role="group" aria-label="Kind">
           {(
             [
               ["request", "Ask for help"],
@@ -441,23 +466,20 @@ function EntryForm({ kind: initial, today, done }: { kind: "weekly" | "request";
           ))}
         </div>
       )}
-      <label>
-        {kind === "weekly" ? "Your update" : kind === "absence" ? "When and why" : "What do you need?"}
-        <RichText name="body" required maxLength={10000} size={kind === "weekly" ? "normal" : "short"} />
-      </label>
+      <Field id={id("body")} label={kind === "weekly" ? "Your update" : kind === "absence" ? "When and why" : "What do you need?"}>
+        <RichText id={id("body")} name="body" required maxLength={10000} size={kind === "weekly" ? "normal" : "short"} />
+      </Field>
       <div class="portal-entry-row">
-        <label>
-          Date
-          <input class="input" type="date" name="date" required defaultValue={today} />
-        </label>
+        <Field id={id("date")} label="Date">
+          <input class="input" type="date" id={id("date")} name="date" required defaultValue={today} />
+        </Field>
         {kind === "weekly" && (
-          <label>
-            How’s it going?
-            <select class="select" value={status} onChange={(e) => setStatus(e.currentTarget.value as typeof status)}>
+          <Field id={id("status")} label="How’s it going?">
+            <select class="select" id={id("status")} value={status} onChange={(e) => setStatus(e.currentTarget.value as typeof status)}>
               <option value="on-track">On track</option>
               <option value="needs-help">Need help</option>
             </select>
-          </label>
+          </Field>
         )}
       </div>
       {error && <Notice tone="negative">{error}</Notice>}
@@ -470,44 +492,37 @@ function EntryForm({ kind: initial, today, done }: { kind: "weekly" | "request";
 
 function ProfileForm({ d, saved }: { d: PortalBuilderResponse; saved: (m: string) => void }) {
   const me = d.me!;
-  const [busy, setBusy] = useState(false);
+  const { form, busy, send } = useSending();
   const [error, setError] = useState("");
   return (
     <form
       class="bs-form motion-list"
-      onSubmit={async (e) => {
+      ref={form}
+      inert={busy}
+      onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
-        setBusy(true);
         setError("");
-        try {
+        void send(async () => {
           await api("portalBuilderProfile", {
             body: { name: String(f.get("name")), pronouns: String(f.get("pronouns")), designation: String(f.get("designation")), bio: String(f.get("bio")) },
           });
           saved("Profile saved.");
-        } catch (err) {
-          setError(errorMessage(err));
-        } finally {
-          setBusy(false);
-        }
+        }).catch((err) => setError(errorMessage(err)));
       }}
     >
-      <label>
-        Your name
-        <input class="input" name="name" required maxLength={200} defaultValue={me.name} />
-      </label>
-      <label>
-        Pronouns · optional
-        <input class="input" name="pronouns" maxLength={40} defaultValue={me.pronouns} />
-      </label>
-      <label>
-        Your role on the team · optional
-        <input class="input" name="designation" maxLength={80} defaultValue={me.designation} />
-      </label>
-      <label>
-        A line about you · optional
-        <textarea class="textarea" name="bio" rows={3} maxLength={500} defaultValue={me.bio} />
-      </label>
+      <Field id="pe-name" label={<>Your name <span class="field-req">(required)</span></>}>
+        <input class="input" {...describe("pe-name")} name="name" required maxLength={200} defaultValue={me.name} />
+      </Field>
+      <Field id="pe-pronouns" label="Pronouns">
+        <input class="input" {...describe("pe-pronouns")} name="pronouns" maxLength={40} defaultValue={me.pronouns} />
+      </Field>
+      <Field id="pe-designation" label="Your role on the team">
+        <input class="input" {...describe("pe-designation")} name="designation" maxLength={80} defaultValue={me.designation} />
+      </Field>
+      <Field id="pe-bio" label="A line about you">
+        <textarea class="textarea" {...describe("pe-bio")} name="bio" rows={3} maxLength={500} defaultValue={me.bio} />
+      </Field>
       {error && <Notice tone="negative">{error}</Notice>}
       <button class="btn btn--primary" disabled={busy}>
         {busy ? "Saving…" : "Save profile"}
@@ -517,12 +532,14 @@ function ProfileForm({ d, saved }: { d: PortalBuilderResponse; saved: (m: string
 }
 
 function ProjectForm({ p, saved }: { p: NonNullable<PortalBuilderResponse["project"]>; saved: (m: string) => void }) {
-  const [busy, setBusy] = useState(false);
+  const { form, busy, send } = useSending();
   const [error, setError] = useState("");
   return (
     <form
       class="bs-form motion-list"
-      onSubmit={async (e) => {
+      ref={form}
+      inert={busy}
+      onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         const links = linksFrom(String(f.get("links")));
@@ -531,9 +548,8 @@ function ProjectForm({ p, saved }: { p: NonNullable<PortalBuilderResponse["proje
           setError(`“${bad}” isn’t a full web link (start with https://).`);
           return;
         }
-        setBusy(true);
         setError("");
-        try {
+        void send(async () => {
           await api("portalBuilderProject", {
             body: {
               name: String(f.get("name")),
@@ -544,45 +560,36 @@ function ProjectForm({ p, saved }: { p: NonNullable<PortalBuilderResponse["proje
             },
           });
           saved("Project saved. Your team and mentors see the change.");
-        } catch (err) {
-          setError(errorMessage(err));
-        } finally {
-          setBusy(false);
-        }
+        }).catch((err) => setError(errorMessage(err)));
       }}
     >
-      <label>
-        Project name
-        <input class="input" name="name" required maxLength={200} defaultValue={p.name} />
-      </label>
-      <label>
-        What are you building?
-        <RichText name="description" maxLength={10000} defaultValue={p.description} />
-      </label>
-      <label>
-        Track
-        <select class="select" name="track" defaultValue={p.track}>
+      <Field id="pe-name" label="Project name">
+        <input class="input" {...describe("pe-name")} name="name" required maxLength={200} defaultValue={p.name} />
+      </Field>
+      <Field id="pe-description" label="What are you building?">
+        <RichText {...describe("pe-description")} name="description" maxLength={10000} defaultValue={p.description} />
+      </Field>
+      <Field id="pe-track" label="Track">
+        <select class="select" {...describe("pe-track")} name="track" defaultValue={p.track}>
           {BUILDSPACE_TRACKS.map((t) => (
             <option key={t} selected={t === p.track}>
               {t}
             </option>
           ))}
         </select>
-      </label>
-      <label>
-        Stage
-        <select class="select" name="stage" defaultValue={p.stage}>
+      </Field>
+      <Field id="pe-stage" label="Stage">
+        <select class="select" {...describe("pe-stage")} name="stage" defaultValue={p.stage}>
           {BUILDSPACE_STAGES.map((t) => (
             <option key={t} selected={t === p.stage}>
               {t}
             </option>
           ))}
         </select>
-      </label>
-      <label>
-        Links · one per line
-        <textarea class="textarea" name="links" rows={3} defaultValue={p.links.join("\n")} />
-      </label>
+      </Field>
+      <Field id="pe-links" label="Links" hint="One per line">
+        <textarea class="textarea" {...describe("pe-links", undefined, true)} name="links" rows={3} defaultValue={p.links.join("\n")} />
+      </Field>
       <p class="small muted flush">Everyone on the project can edit these details. Mentors are matched by the officers.</p>
       {error && <Notice tone="negative">{error}</Notice>}
       <button class="btn btn--primary" disabled={busy}>

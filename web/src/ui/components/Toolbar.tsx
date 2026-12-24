@@ -58,10 +58,10 @@ export function Toolbar({ children, note, filters, end }: {
   );
 }
 
-/** A native select with the toolbar's chevron and the browser's keyboard behavior. */
-export function ToolbarSelect({ children, ...props }: JSX.IntrinsicElements['select']) {
+/** A native select with the toolbar's chevron and the browser's keyboard behavior. `wide`: its choices need a phone's whole row. */
+export function ToolbarSelect({ children, wide, ...props }: JSX.IntrinsicElements['select'] & { wide?: boolean }) {
   return (
-    <div class="tools-select">
+    <div class={`tools-select${wide ? ' tools-select--wide' : ''}`}>
       <select {...props} class="select">{children}</select>
     </div>
   );

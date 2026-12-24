@@ -36,14 +36,12 @@ export function AgendaView({
   const map = byDay(entries);
   // A multi-day item is listed once, on its first day in this week.
   const seen = new Set<string>();
-  const listFor = (d: string) =>
-    (map.get(d) ?? []).filter((e) => {
-      if (!isSpan(e)) return true;
-      if (seen.has(e.id)) return false;
-      seen.add(e.id);
-      return true;
-    });
-  const perDay = days.map((d) => ({ d, list: listFor(d) }));
+  const perDay = days.map((d) => {
+    const all = map.get(d) ?? [];
+    const running = all.filter((e) => isSpan(e) && seen.has(e.id));
+    for (const e of all) if (isSpan(e)) seen.add(e.id);
+    return { d, list: all.filter((e) => !running.includes(e)), running };
+  });
   const list = useRef<HTMLDivElement>(null);
   const first = useRef(true);
   useEffect(() => {
@@ -66,8 +64,8 @@ export function AgendaView({
         </div>
       </div>
       <div class="oc-ag-list" ref={list} data-agenda>
-        {perDay.map(({ d, list }) => (
-          <AgendaDay key={d} d={d} list={list} within={[monday, sunday]} onOpen={onOpen} selected={selected} />
+        {perDay.map(({ d, list, running }) => (
+          <AgendaDay key={d} d={d} list={list} running={running} within={[monday, sunday]} onOpen={onOpen} selected={selected} />
         ))}
       </div>
     </section>
@@ -102,7 +100,8 @@ export function DayButton({ d, entries, on, today, outside, weekday, onPick }: {
       class={`oc-sd${on ? ' is-on' : ''}${today ? ' is-today' : ''}${outside ? ' is-outside' : ''}`}
       data-date={d}
       aria-pressed={on}
-      aria-label={`${longDay(d)}${entries.length ? `, ${entries.length} on the calendar` : ''}`}
+      aria-current={today ? 'date' : undefined}
+      aria-label={`${longDay(d)}${today ? ', today' : ''}${entries.length ? `, ${entries.length} on the calendar` : ''}`}
       onClick={() => onPick(d)}
     >
       {weekday && <span class="oc-sd-dow">{weekdayShort(d).slice(0, 1)}</span>}
@@ -116,8 +115,8 @@ export function DayButton({ d, entries, on, today, outside, weekday, onPick }: {
   );
 }
 
-/** A day's heading and its items, with the now line on today. `within` clips a range's dates. */
-export function AgendaDay({ d, list, within, onOpen, selected }: { d: string; list: CalEntry[]; within?: [string, string]; onOpen: (e: CalEntry) => void; selected: string | null }) {
+/** A day's heading and its items, with the now line on today. `running`: ranges listed on an earlier day. `within` clips a range's dates. */
+export function AgendaDay({ d, list, running = [], within, onOpen, selected }: { d: string; list: CalEntry[]; running?: CalEntry[]; within?: [string, string]; onOpen: (e: CalEntry) => void; selected: string | null }) {
   const today = pacificToday();
   const now = Date.now();
   let nowShown = d !== today;
@@ -127,7 +126,15 @@ export function AgendaDay({ d, list, within, onOpen, selected }: { d: string; li
         <b>{weekdayShort(d)}</b> {longDay(d).replace(/^\w+, /, '')}
         {d === today && <span class="oc-ag-todaytag"> · Today</span>}
       </h3>
-      {list.length === 0 && <p class="oc-ag-free">Nothing scheduled</p>}
+      {list.length === 0 && running.length === 0 && <p class="oc-ag-free">Nothing scheduled</p>}
+      {running.map((e) => (
+        <p class="oc-ag-free" key={e.id}>
+          Continues:{' '}
+          <button type="button" class="linkish" data-cal-event={e.id} onClick={() => onOpen(e)}>
+            {e.title}
+          </button>
+        </p>
+      ))}
       {list.map((e) => {
         const past = !!e.startsAt && Date.parse(e.endsAt ?? e.startsAt) < now;
         const showNow = !nowShown && !!e.startsAt && Date.parse(e.startsAt) > now;

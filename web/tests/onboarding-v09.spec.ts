@@ -4,7 +4,7 @@ import { drawn, focusAtOnce } from './settings-helpers';
 
 /**
  * V0.9 first-login flow: welcome intro → four saved steps (Details, About you, Your role,
- * Calendar & widgets) and Review → Home with the guided tour. Covers a brand-new invitee, an existing
+ * Calendar and widgets) and Review → Home with the guided tour. Covers a brand-new invitee, an existing
  * officer seeing it once, the start term (automatic; changing it needs Edit officers), the tour's skip and
  * replay, and the reduced-motion path. Needs the Go server with DEV_AUTH=1.
  */
@@ -52,7 +52,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await expect(page.locator('#step-title')).toBeFocused();
   // An ordered stepper of five named steps: the four saved ones and Review.
   await expect(page.locator('ol.onb-progress > li')).toHaveCount(5);
-  await expect(page.locator('ol.onb-progress > li')).toHaveText([/Details\s*Current/, /About you\s*Not started/, /Your role\s*Not started/, /Calendar & widgets\s*Not started/, /Review\s*Not started/]);
+  await expect(page.locator('ol.onb-progress > li')).toHaveText([/Details\s*Current/, /About you\s*Not started/, /Your role\s*Not started/, /Calendar and widgets\s*Not started/, /Review\s*Not started/]);
   await expect(page.locator('#step-title')).toHaveText('Your details');
   await expect(page.locator('[data-step-required]')).toContainText('a phone number and your birthday');
   await expect(page.locator('[data-onb-user]')).toHaveText('Signed in as Quinn Intake');

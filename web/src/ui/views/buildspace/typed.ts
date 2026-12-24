@@ -2,6 +2,9 @@
  * "Leave without saving?" for the project, builder and program forms. They are read when they are
  * saved, so what was typed is told from the form itself: it is compared with how it opened, and
  * with what was saved once it has been.
+ *
+ * A field that holds its value in state has to take it on `input`: the check below renders the form
+ * before `change` comes, which would put the old value back.
  */
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useDrawerForm } from "../../components/Drawer";
@@ -27,10 +30,10 @@ export function useTyped(saving: boolean) {
       hidden.disconnect();
     };
   }, []);
-  const { leave } = useDrawerForm(typed, saving);
+  const { close, leave } = useDrawerForm(typed, saving);
   const saved = () => {
     if (form.current) kept.current = read(form.current);
     setTyped(false);
   };
-  return { form, leave, saved };
+  return { form, close, leave, saved };
 }

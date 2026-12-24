@@ -14,7 +14,7 @@ import { copyText } from "../../../lib/clipboard";
 import { type Ask, useAsk } from "../../components/ask";
 import { Drawer } from "../../components/Drawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
-import { DataTable, type Column } from "../../components/kit";
+import { DataTable, describe, Field, type Column } from "../../components/kit";
 import { PeopleChip } from "../../components/PeopleTable";
 import { Avatar, RowMenu, type MenuItem } from "../../components/people";
 import { Toolbar, ToolbarSearch } from "../../components/Toolbar";
@@ -200,12 +200,12 @@ export function InvitesPanel({
             </button>
           )}
         >
-          <ToolbarSearch id="bs-invite-search" label="Search invites" placeholder="Email or name" value={q} onInput={setQ} />
+          {b.accounts.length > 0 && <ToolbarSearch id="bs-invite-search" label="Search invites" placeholder="Email or name" value={q} onInput={setQ} />}
         </Toolbar>
       )}
       {error && <Notice tone="negative">{error}</Notice>}
       {!b.accounts.length ? (
-        <Empty title="No one invited yet" action={canInvite ? <button class="btn" onClick={() => setOpen(true)}>Invite builders</button> : undefined}>
+        <Empty title="No one invited yet">
           {canInvite && "Paste a list of emails and each builder gets a link to sign in with Discord and set up their profile and project."}
         </Empty>
       ) : !rows.length ? (
@@ -274,9 +274,9 @@ function InviteForm({ accounts, cohortId, done }: { accounts: LaunchpadAccount[]
         }
       }}
     >
-      <label>
-        Emails · one per line, or “name, email” rows pasted from a sheet
+      <Field id="lp-invite-emails" label="Emails" hint="One per line, or “name, email” rows pasted from a sheet">
         <textarea
+          {...describe("lp-invite-emails", undefined, true)}
           class="textarea"
           rows={7}
           data-invite-input
@@ -284,7 +284,7 @@ function InviteForm({ accounts, cohortId, done }: { accounts: LaunchpadAccount[]
           onInput={(e) => setText(e.currentTarget.value)}
           placeholder={"ada@uw.example\nGrace Hopper, grace@uw.example"}
         />
-      </label>
+      </Field>
       {rows.length > 0 && (
         <div class="lp-invite-preview" data-invite-preview>
           <p class="small" role="status">

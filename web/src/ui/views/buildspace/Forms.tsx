@@ -14,6 +14,9 @@ import { errorMessage } from "../../components/states";
 import { usePresence } from "../../../lib/live";
 import { RichText } from "../../richtext/RichText";
 import { useTyped } from "./typed";
+/** The server takes no more for one project. */
+const MENTORS_MAX = 2;
+
 export function ProjectForm({
   b,
   project,
@@ -32,6 +35,8 @@ export function ProjectForm({
   const typed = useTyped(busy);
   const [track, setTrack] = useState(project?.track || "Software");
   const [stage, setStage] = useState(project?.stage || "Ideating");
+  const [picked, setPicked] = useState(() => b.mentors.filter((m) => project?.mentorIds.includes(m.id)).map((m) => m.id));
+  const full = picked.length >= MENTORS_MAX;
   return (
     <form
       ref={typed.form}
@@ -90,7 +95,7 @@ export function ProjectForm({
                 class="select"
                 name="track"
                 value={track}
-                onChange={(e) => setTrack(e.currentTarget.value as typeof track)}
+                onInput={(e) => setTrack(e.currentTarget.value as typeof track)}
                 {...describe("bs-project-track")}
               >
                 {BUILDSPACE_TRACKS.map((t) => (
@@ -103,7 +108,7 @@ export function ProjectForm({
                 class="select"
                 name="stage"
                 value={stage}
-                onChange={(e) => setStage(e.currentTarget.value as typeof stage)}
+                onInput={(e) => setStage(e.currentTarget.value as typeof stage)}
                 {...describe("bs-project-stage")}
               >
                 {BUILDSPACE_STAGES.map((t) => (
@@ -112,12 +117,22 @@ export function ProjectForm({
               </select>
             </Field>
           </div>
-          <fieldset class="field bs-mentor-pick">
+          <fieldset class="field bs-mentor-pick" aria-describedby="bs-mentors-hint">
             <legend class="field-label">Mentors, up to two</legend>
             {b.mentors.length ? (
               b.mentors.map((m) => (
                 <label class="check">
-                  <input type="checkbox" name="mentors" value={m.id} defaultChecked={project?.mentorIds.includes(m.id)} />
+                  <input
+                    type="checkbox"
+                    name="mentors"
+                    value={m.id}
+                    checked={picked.includes(m.id)}
+                    disabled={full && !picked.includes(m.id)}
+                    onInput={(e) => {
+                      const on = e.currentTarget.checked;
+                      setPicked((ids) => (on ? [...ids, m.id] : ids.filter((id) => id !== m.id)));
+                    }}
+                  />
                   <span>
                     {[m.name, m.org].filter(Boolean).join(" · ")}
                     {!m.available && <span class="muted"> · unavailable</span>}
@@ -128,6 +143,11 @@ export function ProjectForm({
             ) : (
               <p class="flush">
                 Add a mentor in <a href="/contacts">External Contacts</a> first.
+              </p>
+            )}
+            {full && b.mentors.length > MENTORS_MAX && (
+              <p class="field-hint" id="bs-mentors-hint" role="status">
+                Two are chosen. Untick one to choose another.
               </p>
             )}
           </fieldset>
@@ -145,6 +165,9 @@ export function ProjectForm({
       </DrawerBody>
       <DrawerFoot>
         {error ? <FootError>{error}</FootError> : <span class="drawer-foot-note" />}
+        <button type="button" class="btn" disabled={busy} onClick={typed.close}>
+          Cancel
+        </button>
         <button class="btn btn--primary" disabled={busy || readOnly}>
           {busy ? "Saving…" : "Save project"}
         </button>
@@ -218,7 +241,7 @@ export function PersonForm({
                 name="projectId"
                 required
                 value={projectId}
-                onChange={(e) => setProjectId(e.currentTarget.value)}
+                onInput={(e) => setProjectId(e.currentTarget.value)}
                 {...describe("bs-person-project", fields.projectId)}
               >
                 <option value="" disabled>
@@ -264,6 +287,9 @@ export function PersonForm({
       </DrawerBody>
       <DrawerFoot>
         {error ? <FootError>{error}</FootError> : <span class="drawer-foot-note" />}
+        <button type="button" class="btn" disabled={busy} onClick={typed.close}>
+          Cancel
+        </button>
         <button class="btn btn--primary" disabled={busy || readOnly || !projects.length}>
           {busy ? "Saving…" : "Save builder"}
         </button>
@@ -283,9 +309,16 @@ export function MemberPicker({ initial }: { initial: string | null }) {
   const [id, setId] = useState<string | null>(initial);
   const [label, setLabel] = useState<string>(initial ? "Linked member record" : "");
   const [q, setQ] = useState("");
+  /** The answer to `q` as it is now; null while there is none. */
   const [results, setResults] = useState<Member[] | null>(null);
   const [error, setError] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [active, setActive] = useState(0);
+  /** Escape closed the list; the next words open it again. */
+  const [dismissed, setDismissed] = useState(false);
+  /** The words in the field now, before any render: an answer to other words is dropped. */
+  const words = useRef("");
   const listId = useRef(`member-picker-${Math.random().toString(36).slice(2)}`).current;
   useEffect(() => {
     if (!initial) return;
@@ -295,32 +328,43 @@ export function MemberPicker({ initial }: { initial: string | null }) {
       .catch(() => setLabel(`Member ${initial}`));
     return () => ctrl.abort();
   }, [initial]);
+  const term = q.trim();
+  const shown = dismissed ? null : results;
+  const search = (text: string) => {
+    setQ(text);
+    if (text.trim() === words.current) return;
+    words.current = text.trim();
+    setDismissed(false);
+    setResults(null);
+    setError("");
+    setFailed(false);
+  };
   useEffect(() => {
-    const term = q.trim();
-    if (term.length < 2) {
-      setResults(null);
-      return;
-    }
+    if (term.length < 2) return;
     const ctrl = new AbortController();
     const t = setTimeout(() => {
       api("membersList", { query: { q: term, limit: 8 }, signal: ctrl.signal })
         .then((r) => {
+          if (ctrl.signal.aborted || words.current !== term) return;
           setResults(r.items);
           setActive(0);
           setError(r.connected ? "" : "The Members mirror isn't connected, so there is nothing to search yet.");
         })
-        .catch((e) => !ctrl.signal.aborted && setError(errorMessage(e)));
+        .catch((e) => {
+          if (ctrl.signal.aborted || words.current !== term) return;
+          setError(errorMessage(e));
+          setFailed(true);
+        });
     }, 200);
     return () => {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [q]);
+  }, [term, attempt]);
   const pick = (m: Member) => {
     setId(m.person_id);
     setLabel(`${memberName(m)}${m.uw_email ? ` · ${m.uw_email}` : ""}`);
-    setQ("");
-    setResults(null);
+    search("");
   };
   return (
     <div class="lp-member-picker" data-member-picker>
@@ -345,28 +389,30 @@ export function MemberPicker({ initial }: { initial: string | null }) {
             type="search"
             role="combobox"
             list={undefined}
-            aria-expanded={!!results?.length}
+            aria-expanded={!!shown?.length}
             aria-controls={listId}
             aria-autocomplete="list"
-            aria-activedescendant={results?.length ? `${listId}-${active}` : undefined}
+            aria-activedescendant={shown?.length ? `${listId}-${active}` : undefined}
             placeholder="Search members by name or email"
             value={q}
-            onInput={(e) => setQ(e.currentTarget.value)}
+            onInput={(e) => search(e.currentTarget.value)}
             onKeyDown={(e) => {
+              // Enter chooses a match. It never saves the form while the search has words in it.
+              if (e.key === "Enter" && term) e.preventDefault();
               // Only the list closes, not the form around it.
-              if (e.key === "Escape" && results) { e.preventDefault(); setResults(null); }
-              if (!results?.length) return;
-              if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)); }
+              if (e.key === "Escape" && shown) { e.preventDefault(); setDismissed(true); }
+              if (!shown?.length || words.current !== term) return;
+              if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, shown.length - 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-              else if (e.key === "Enter") { e.preventDefault(); pick(results[active]!); }
+              else if (e.key === "Enter") { pick(shown[active]!); }
             }}
           />
         </label>
       )}
-      {!id && results && (
+      {!id && shown && (
         <ul class="lp-picker-list" role="listbox" id={listId}>
-          {results.length ? (
-            results.map((m, i) => (
+          {shown.length ? (
+            shown.map((m, i) => (
               <li
                 key={m.person_id}
                 id={`${listId}-${i}`}
@@ -383,7 +429,17 @@ export function MemberPicker({ initial }: { initial: string | null }) {
           )}
         </ul>
       )}
-      {error && <p class="field-hint">{error}</p>}
+      {!id && term.length >= 2 && !results && !error && <p class="field-hint" role="status">Searching…</p>}
+      {error && (
+        <p class={failed ? "field-error" : "field-hint"} role={failed ? "alert" : "status"}>
+          {error}{" "}
+          {failed && (
+            <button type="button" class="linkish" onClick={() => { setError(""); setFailed(false); setAttempt((n) => n + 1); }}>
+              Try again
+            </button>
+          )}
+        </p>
+      )}
     </div>
   );
 }

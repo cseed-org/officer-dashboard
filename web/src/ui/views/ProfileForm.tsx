@@ -51,6 +51,21 @@ const SECTION_FIELDS: Record<ProfileSection, string[]> = {
   role: ['title', 'gradDate', 'linkedin'],
 };
 
+/** Where an error of another stage is corrected, in the words on the screen. */
+const SECTION_NAME: Record<ProfileSection, string> = { basics: 'Details', about: 'About you', role: 'Your role' };
+const FIELD_NAME: Record<string, string> = {
+  phone: 'Phone',
+  birthday: 'Birthday',
+  subteamIds: 'Teams',
+  preferredName: 'Preferred name',
+  pronouns: 'Pronouns',
+  personalEmail: 'Personal email',
+  schoolEmail: 'School email',
+  title: 'Title',
+  gradDate: 'Graduation date',
+  linkedin: 'LinkedIn',
+};
+
 const MAX: Partial<Record<keyof Values, number>> = PROFILE_MAX;
 
 /** Client checks with the same copy as the server, so errors read the same either way. */
@@ -86,6 +101,7 @@ export function ProfileForm({
   onSaved,
   handle,
   section,
+  onSection,
   drawer,
 }: {
   data: ProfileResponse;
@@ -93,6 +109,8 @@ export function ProfileForm({
   handle?: Ref<ProfileFormHandle>;
   /** Intake only: show one stage of the form. The other stages stay mounted, so nothing typed is lost. */
   section?: ProfileSection;
+  /** Intake only: shows another stage, where an error has to be corrected. */
+  onSection?: (section: ProfileSection) => void;
   /**
    * My profile, a `flush` Drawer: the Tidy fields, the buttons in its footer, and leaving asks
    * first. `below` scrolls under the form; `typed` says something unsaved is typed there too.
@@ -110,6 +128,7 @@ export function ProfileForm({
   const lockNote = data.emails?.signInUses ? (owner ? OWNER_SIGN_IN_EMAIL_NOTE : OWN_SIGN_IN_EMAIL_NOTE) : owner ? OWNER_SIGN_IN_EMAIL_UNSET : OWN_SIGN_IN_EMAIL_UNSET;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [elsewhere, setElsewhere] = useState<ProfileSection | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const needsSubteam = !data.subteamLocked;
@@ -165,6 +184,7 @@ export function ProfileForm({
     const errs = check(v, teamIds, needsSubteam, section);
     setErrors(errs);
     setFormError(null);
+    setElsewhere(null);
     if (Object.keys(errs).length) {
       focusFirst(errs);
       return false;
@@ -196,7 +216,10 @@ export function ProfileForm({
       if (Object.keys(fe).length) {
         setErrors(fe);
         const hidden = section && Object.keys(fe).filter((field) => !SECTION_FIELDS[section].includes(field));
-        if (hidden && hidden.length) setFormError(hidden.map((field) => `${field}: ${fe[field]}`).join('. ') + '. Return to that profile stage to correct it.');
+        if (hidden && hidden.length) {
+          setFormError(hidden.map((field) => (FIELD_NAME[field] ? `${FIELD_NAME[field]}: ${fe[field]}` : fe[field])).join('. ') + '.');
+          setElsewhere((Object.keys(SECTION_FIELDS) as ProfileSection[]).find((s) => SECTION_FIELDS[s].includes(hidden[0]!)) ?? null);
+        }
         focusFirst(fe);
       } else setFormError(e instanceof ApiCallError ? e.message : 'We couldn’t save your profile. Your entries are still here. Try again.');
       return false;
@@ -413,6 +436,21 @@ export function ProfileForm({
       {formError && !drawer && (
         <p class="notice notice--negative" role="alert">
           {formError}
+          {onSection && elsewhere && elsewhere !== section && (
+            <>
+              {' '}
+              <button
+                class="btn btn--small"
+                type="button"
+                onClick={() => {
+                  setFormError(null);
+                  onSection(elsewhere);
+                }}
+              >
+                Go to {SECTION_NAME[elsewhere]}
+              </button>
+            </>
+          )}
         </p>
       )}
     </form>

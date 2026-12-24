@@ -1,8 +1,9 @@
-import type { CalendarFeedItem, CalendarFeedSource } from '../../../lib/contracts';
+import type { CalendarFeedSource } from '../../../lib/contracts';
 import { weekdayIndex, weekdayShort, weekDays, shortDay } from '../../../lib/calendar';
 import { DayHeading } from './DayHeading';
 import { useBox } from '../shell/fit';
 import { CalendarChip } from './CalendarChip';
+import { countItems, type HomeItem } from './items';
 
 /** Chip heights (calendar.css): two-line chip 30px (2×1); 2×2 chips wrap the title to two lines, 44px. */
 const CHIP = { short: 30, tall: 44 };
@@ -15,7 +16,7 @@ export function WeekView({ monday, today, tall, itemsOn, sources, label }: {
   monday: string;
   today: string;
   tall: boolean;
-  itemsOn: (date: string) => CalendarFeedItem[];
+  itemsOn: (date: string) => HomeItem[];
   sources: Map<string, CalendarFeedSource>;
   label: string;
 }) {
@@ -28,9 +29,10 @@ export function WeekView({ monday, today, tall, itemsOn, sources, label }: {
       {weekDays(monday).map((date) => {
         const list = itemsOn(date);
         const shown = list.slice(0, fit);
-        const more = list.length - shown.length;
+        const count = countItems(list);
+        const more = count - countItems(shown);
         return <div key={date} class={`hcal-day${weekdayIndex(date) > 4 ? ' is-weekend' : ''}${date === today ? ' is-today' : ''}`}
-          aria-label={`${weekdayShort(date)}, ${shortDay(date)}${date === today ? ', today' : ''}: ${list.length ? `${list.length} ${list.length === 1 ? 'item' : 'items'}` : 'nothing scheduled'}`} role="group">
+          aria-label={`${weekdayShort(date)}, ${shortDay(date)}${date === today ? ', today' : ''}: ${count ? `${count} ${count === 1 ? 'item' : 'items'}` : 'nothing scheduled'}`} role="group">
           <DayHeading date={date} list={list} more={more} sources={sources} />
           {shown.map((item) => <CalendarChip key={item.source + item.id} item={item} source={sources.get(item.source)} index={index++} twoLine={!tall} />)}
         </div>;

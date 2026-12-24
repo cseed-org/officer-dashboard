@@ -125,14 +125,14 @@ export const StepNotice = ({ error, busy }: { error: StepError | null; busy: boo
   );
 
 /** A step's footer: Back, the second button (`children`), the main button, then a note. */
-export const StepFoot = (p: { busy: boolean; back: () => void; backLabel: string; noBack: boolean; next: () => void; nextLabel: string; note: ComponentChildren; children: ComponentChildren }) => (
+export const StepFoot = (p: { busy: boolean; back: () => void; backLabel: string; noBack: boolean; next: () => void; nextLabel: string; /** The step has a main button of its own. */ plainNext?: boolean; note: ComponentChildren; children: ComponentChildren }) => (
   <footer class="onb-foot">
     <button class="btn" type="button" onClick={p.back} disabled={p.noBack || p.busy} data-onb-back>
       {p.backLabel}
     </button>
     <span class="onb-foot-spacer" />
     {p.children}
-    <button class="btn btn--primary" type="button" onClick={p.next} disabled={p.busy} data-onb-next>
+    <button class={`btn${p.plainNext ? '' : ' btn--primary'}`} type="button" onClick={p.next} disabled={p.busy} data-onb-next>
       {p.busy ? 'Saving…' : p.nextLabel}
     </button>
     {p.note}

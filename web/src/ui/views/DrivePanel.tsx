@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, endpointUrl } from '../../lib/api/client';
 import type { DriveStatus } from '../../lib/contracts';
 import { Drawer } from '../components/Drawer';
-import { errorMessage } from '../components/states';
+import { errorMessage, Loading } from '../components/states';
 import { fmtDateTime } from '../../lib/format';
 import { SettingRow } from '../settings/parts';
 
@@ -119,7 +119,7 @@ export function DrivePanel({ onStatus }: { onStatus: (st: DriveStatus) => void }
       </p>
     );
   } else if (!st) {
-    body = <div class="skel skel--row" aria-busy="true" />;
+    body = <Loading rows={1} label="Loading Google Drive" />;
   } else {
     const trouble = st.needsReconnect || (st.connected && !!st.rootFolderId && !st.rootReachable) || (st.rootReachable && !st.canWrite);
     const place = st.rootReachable && st.rootName ? <>in <strong>{st.rootName}</strong>{st.sharedDrive && ', on the shared drive'}</> : 'in Google Drive';

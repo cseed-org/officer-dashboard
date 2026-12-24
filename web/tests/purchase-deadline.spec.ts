@@ -101,7 +101,7 @@ for (const theme of THEMES) {
     await expect(popover).toContainText('#2027-0004');
     await expect(popover).toContainText('approved');
     await expect(popover).toContainText('Purchase deadlines');
-    await expect(popover.getByRole('link', { name: 'Open details →' })).toHaveAttribute('href', /\/finance\?id=req-0004/);
+    await expect(popover.getByRole('link', { name: 'Open details' })).toHaveAttribute('href', /\/finance\?id=req-0004/);
     expect(await overflow(page)).toEqual([]);
     if (SHOTS && info.project.name !== 'tablet') await page.screenshot({ path: `${shotDir}/calendar-${info.project.name}-${theme}.png` });
     await page.keyboard.press('Escape');

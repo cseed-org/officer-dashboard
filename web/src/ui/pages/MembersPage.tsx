@@ -406,7 +406,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
                     <option value="">All years</option>
                     {data?.facets.grad_year.map((v) => <option key={v}>{v}</option>)}
                   </ToolbarSelect>
-                  <ToolbarSelect aria-label="Has been officer" data-filter-set={filters.officer || undefined} value={filters.officer} onChange={(e) => change("officer", e.currentTarget.value)}>
+                  <ToolbarSelect wide aria-label="Has been officer" data-filter-set={filters.officer || undefined} value={filters.officer} onChange={(e) => change("officer", e.currentTarget.value)}>
                     <option value="">Everyone</option>
                     <option value="yes">Has been officer</option>
                     <option value="no">Never officer</option>

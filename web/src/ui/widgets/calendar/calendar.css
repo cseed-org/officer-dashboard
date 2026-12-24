@@ -58,4 +58,5 @@ button.cal-dh:hover, button.calm-dh:hover {text-decoration: underline;}
 .cw-item-popover {position: fixed; z-index: 100; width: min(280px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; display: grid; gap: 7px; padding: 14px; border: 1px solid var(--control); border-top: 3px solid var(--hue, var(--c-blue)); border-radius: var(--radius-overlay); background: var(--surface); color: var(--text); box-shadow: var(--overlay-shadow); font-size: 12px; animation: pop-in var(--dur-2) var(--ease-out) backwards;}
 .cw-item-popover strong {font-size: 14px;}
 .cw-item-popover a:focus-visible {outline: 2px solid var(--text); outline-offset: 2px;}
+.cw-popover-group {display: grid; gap: 4px; max-height: 120px; margin: 0; padding: 0; overflow-y: auto; list-style: none;}
 .cw-popover-source {display: flex; align-items: center; gap: 5px; color: var(--muted);}

@@ -1,15 +1,44 @@
 /** Pieces shared by the builder and mentor portals. */
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { BuildspaceSchedule, PortalActivity, PortalMe } from "../../lib/contracts";
 import type { Hue } from "../../lib/colors";
 import { api } from "../../lib/api/client";
 import { fmtDate, fmtShort } from "../../lib/format";
-import { Badge } from "../components/kit";
 import { PeopleChip } from "../components/PeopleTable";
 import { Empty } from "../components/states";
 import { kindLabel, trackShort, VISIBILITY_LABEL } from "../views/buildspace/model";
+import { ActivityBadge } from "../views/buildspace/badges";
 import { TRACK_HUE } from "../views/buildspace/Cards";
 import { RichTextView } from "../richtext/RichTextView";
+
+/**
+ * A form that can't be changed while it is sent: its success clears it, and would drop what was typed
+ * meanwhile. Put `form` and `inert={busy}` on the form. The focus comes back when it opens again.
+ * A form that already has a ref (`useFirstMistake`) passes it as `given`.
+ */
+export function useSending(given?: RefObject<HTMLFormElement | null>) {
+  const own = useRef<HTMLFormElement>(null);
+  const form = given ?? own;
+  const [busy, setBusy] = useState(false);
+  const from = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (busy) return;
+    if (document.activeElement === document.body) from.current?.focus();
+    from.current = null;
+  }, [busy]);
+  const send = async (write: () => Promise<void>) => {
+    const active = document.activeElement as HTMLElement | null;
+    from.current = form.current?.contains(active) ? active : null;
+    setBusy(true);
+    try {
+      await write();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { form, busy, send };
+}
 
 type WeekStatus = "done" | "awaiting" | "past-due" | "not-joined";
 
@@ -71,9 +100,6 @@ export function PortalHeader({ me }: { me: PortalMe }) {
   );
 }
 
-const STATUS_TONE = { "on-track": "positive", "needs-help": "attention", open: "attention", resolved: "neutral" } as const;
-const STATUS_LABEL = { "on-track": "On track", "needs-help": "Needs help", open: "Open", resolved: "Resolved" } as const;
-
 /** The project timeline as a portal reader sees it. `names` resolves builder ids. */
 export function PortalTimeline({
   items,
@@ -97,7 +123,7 @@ export function PortalTimeline({
           </div>
           <RichTextView value={a.body} />
           <div class="bs-activity-meta">
-            <Badge tone={STATUS_TONE[a.status]}>{STATUS_LABEL[a.status]}</Badge>
+            <ActivityBadge status={a.status} />
             <span>
               {a.authorName ?? (a.personId ? names[a.personId] ?? "A builder" : "Whole project")}
               {a.personId && a.authorName && names[a.personId] && a.authorName !== names[a.personId] ? ` · about ${names[a.personId]}` : ""}

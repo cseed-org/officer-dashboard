@@ -3,7 +3,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import { diffDays, isDate, longDay, pad, shortDay, weekdayShort } from '../../../lib/calendar';
 import type { OrgCalendar, OrgCalendarEvent, OrgEventWriteRequest } from '../../../lib/contracts';
-import { InviteesField, useInviteeNames, withPendingEmail } from './InviteesField';
+import { InviteesField, NamesFailed, useInviteeNames, withPendingEmail } from './InviteesField';
 import { check, draftOf, endDay, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
 import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, zoneName, type Repeat } from '../../../lib/orgcal';
 import { effectiveTimezone } from '../../../lib/timezone';
@@ -20,6 +20,8 @@ export function MeetingForm({
   kind = 'meeting',
   calendars,
   defaultKey,
+  emails,
+  onBusy,
   onSaved,
   onCancel,
   onDelete,
@@ -31,6 +33,10 @@ export function MeetingForm({
   kind?: ItemKind;
   calendars: OrgCalendar[];
   defaultKey: Key;
+  /** Why invitations may not reach people now, or null while Google Calendar works. */
+  emails: string | null;
+  /** The form is saving: what is around it must not close it. */
+  onBusy: (busy: boolean) => void;
   onSaved: (e: OrgCalendarEvent, created: boolean) => void;
   onCancel: () => void;
   onDelete: (e: OrgCalendarEvent) => void;
@@ -41,13 +47,17 @@ export function MeetingForm({
   const descLive = usePresence(event ? `meeting:${event.id}` : null, 'description', { within: event?.startsAt?.slice(0, 10) ?? event?.tentativeFrom });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setSaving] = useState(false);
+  const setBusy = (b: boolean) => {
+    setSaving(b);
+    onBusy(b);
+  };
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
   // The common fields show; a range with no set date and reminders wait under More options.
   const [more, setMore] = useState(() => base.mode === 'tentative' || (!!event && base.reminders.length > 0));
   const [guests, setGuests] = useState(false);
-  const { nameOf } = useInviteeNames();
+  const { lookups, nameOf } = useInviteeNames();
 
   const set =
     <K extends keyof Draft>(k: K) =>
@@ -102,6 +112,7 @@ export function MeetingForm({
       return;
     }
     const body = meetingBody(draft, event, event ? base : null, moveStart);
+    const focused = document.activeElement as HTMLElement | null;
     setBusy(true);
     setMessage(null);
     try {
@@ -114,13 +125,16 @@ export function MeetingForm({
       onSaved(saved.event, !event);
     } catch (err) {
       setMessage(errorMessage(err));
+      // The fields were inert while saving, which took the focus from the one in use.
+      requestAnimationFrame(() => focused?.isConnected && focused.focus());
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form class="stack orgcal-form oc-ed" onSubmit={save} noValidate data-meeting-form={event?.id ?? 'new'} data-kind={base.kind}>
+    <form class="stack orgcal-form oc-ed" onSubmit={save} noValidate aria-busy={busy} data-meeting-form={event?.id ?? 'new'} data-kind={base.kind}>
+      <div class="stack oc-ed-fields" inert={busy}>
       {recurring && seriesDate && (
         <Notice tone="info">
           This meeting repeats. Changes apply to every occurrence (series starts {longDay(seriesDate)}).
@@ -262,6 +276,7 @@ export function MeetingForm({
           </div>
         ) : (
           <>
+            {lookups.status === 'error' && d.invitees.some((i) => i.kind === 'subteam' || i.kind === 'user') && <NamesFailed onRetry={lookups.reload} />}
             {d.invitees.length > 0 && (
               <ul class="orgcal-invitees" aria-label={deadline ? 'For' : 'Invited'}>
                 {d.invitees.map((i) => (
@@ -303,6 +318,7 @@ export function MeetingForm({
             </span>
             <input class="oc-switch" type="checkbox" role="switch" checked={d.sendInvites} onChange={(e) => setD((x) => ({ ...x, sendInvites: (e.currentTarget as HTMLInputElement).checked }))} data-send-invites />
           </label>
+          {emails && <p class="oc-ed-hint" data-emails-held>{emails}</p>}
         </Row>
       )}
 
@@ -359,22 +375,25 @@ export function MeetingForm({
                   ))}
                 </select>
                 <button type="button" class="icon-btn icon-btn--small" aria-label={`Remove reminder ${i + 1}`} onClick={() => setD((x) => ({ ...x, reminders: x.reminders.filter((_, j) => j !== i) }))}>
-                  ×
+                  <Icon name="close" size={12} />
                 </button>
               </div>
             ))}
             {d.reminders.length < 5 && (
               <button type="button" class="btn btn--small orgcal-add" onClick={() => setD((x) => ({ ...x, reminders: [...x.reminders, { method: 'popup', minutes: 30 }] }))}>
-                + Add reminder
+                <Icon name="plus" size={14} />
+                Add reminder
               </button>
             )}
           </fieldset>
         </div>
       )}
 
+      </div>
+
       {message && <Notice tone="negative">{message}</Notice>}
       <div class="oc-ed-foot">
-        <button type="button" class="oc-ed-moreb" aria-expanded={more} aria-controls="mt-more" onClick={() => setMore((m) => !m)}>
+        <button type="button" class="oc-ed-moreb" aria-expanded={more} aria-controls="mt-more" disabled={busy} onClick={() => setMore((m) => !m)}>
           {more ? 'Fewer options' : 'More options'}
         </button>
         {event && (

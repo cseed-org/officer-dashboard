@@ -2,16 +2,15 @@ import { PersonDrawer, usePersonParam } from "../components/PersonDrawer";
 import { can } from "../../lib/session";
 import { api } from "../../lib/api/client";
 import { LoadHistory, mergeActivity } from "../components/LoadHistory";
-import type { ComponentChildren, TargetedEvent } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { TargetedEvent } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { BUILDSPACE_STAGES, BUILDSPACE_TRACKS } from "../../core/constants";
 import type { BuildspaceData, BuildspaceProject, CurrentUser } from "../../lib/contracts";
 import { useApi } from "../../lib/api/useApi";
-import { fmtDate, fmtShort, plural } from "../../lib/format";
+import { fmtDate, fmtShort } from "../../lib/format";
 import { currentParams, setParams, useSearch } from "../../lib/nav";
 import { Async, Empty, Notice } from "../components/states";
 import { Badge, DataTable, PageActions, Tabs, type Column } from "../components/kit";
-import { StatRow } from "../components/StatRow";
 import { Icon } from "../components/Icon";
 import { useAsk } from "../components/ask";
 import { Drawer, DrawerBody } from "../components/Drawer";
@@ -20,9 +19,14 @@ import { useCrossfade, useFlip } from "../components/motion";
 import { ScheduleMenu } from "./buildspace/Schedule";
 import { BuildspaceDetail } from "./buildspace/Detail";
 import { ProjectForm, PersonForm } from "./buildspace/Forms";
-import { CardGroup, MentorCard, NameLinks, PersonCard, ProjectCard, TRACK_HUE, STAGE_HUE, checkIn } from "./buildspace/Cards";
+import { CardGroup, MentorCard, NameLinks, PersonCard, ProjectCard, TRACK_HUE, checkIn, openRequestsText } from "./buildspace/Cards";
 import { closeAll, leaveEntry, pushEntry } from "./buildspace/history";
+import { StageBoard } from "./buildspace/Board";
 import { CohortBar } from "./buildspace/Cohorts";
+import { CohortSummary } from "./buildspace/Summary";
+import { Nothing } from "./buildspace/Nothing";
+import { StageBadge, StageChip } from "./buildspace/badges";
+import { DIRECTORY_TABS, attention, directoryLayout, directoryTab, layoutsOf, type DirectoryTab } from "./buildspace/tabs";
 import { InvitesPanel, type InviteLinks } from "./buildspace/Invites";
 import { AutoAssignDialog, MentorDrawer, MentorRoster } from "./buildspace/Mentors";
 import { ProgramsPanel } from "./buildspace/Programs";
@@ -41,9 +45,6 @@ import {
   trackShort,
 } from "./buildspace/model";
 
-/** The directory tabs. Programs aren't cohort data, so that tab has no count. */
-const DIRECTORY_TABS = ["people", "projects", "mentors", "programs", "invites"] as const;
-type DirectoryTab = (typeof DIRECTORY_TABS)[number];
 function DirectoryTabs({ active, b }: { active: DirectoryTab; b: BuildspaceData | null }) {
   const count = (t: DirectoryTab) =>
     !b || b.cohortId === null || t === "programs"
@@ -68,84 +69,6 @@ function DirectoryTabs({ active, b }: { active: DirectoryTab; b: BuildspaceData 
 
 /** The list's filters, each one a URL parameter (the summary tiles set `flag`). */
 const FILTERS = ["track", "mentor", "stage", "flag"] as const;
-
-/** Projects by stage. The lanes reach the bottom of the window, however few cards they hold. */
-function StageBoard({ projects, card }: { projects: BuildspaceProject[]; card: (p: BuildspaceProject) => ComponentChildren }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const place = () => el.style.setProperty("--bs-board-top", `${Math.round(el.getBoundingClientRect().top + scrollY)}px`);
-    place();
-    // What is above the board can change height (a notice, a toolbar that wraps).
-    const ro = new ResizeObserver(place);
-    ro.observe(document.body);
-    addEventListener("resize", place);
-    return () => {
-      ro.disconnect();
-      removeEventListener("resize", place);
-    };
-  }, []);
-  return (
-    <div class="bs-board" ref={ref}>
-      {BUILDSPACE_STAGES.map((s) => {
-        const here = projects.filter((p) => p.stage === s);
-        return (
-          <section class="bs-lane motion-list" key={s}>
-            <h3>
-              {s}
-              <span>{here.length}</span>
-            </h3>
-            {here.map((p) => card(p))}
-            {!here.length && <p class="bs-muted">Nothing here yet.</p>}
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-
-/** The directory tab in the URL (People when absent or unknown). */
-function directoryTab(qs: URLSearchParams): DirectoryTab {
-  const t = qs.get("tab");
-  return (DIRECTORY_TABS as readonly string[]).includes(t ?? "") ? (t as DirectoryTab) : "people";
-}
-
-/** The cohort summary tiles; loading tiles hold their place until the register arrives. */
-function CohortSummary({ b }: { b: BuildspaceData | null }) {
-  const qs = useSearch();
-  const flag = qs.get("flag") || "";
-  // Summary counts depend only on the register, not search, selection or an open drawer.
-  const sums = useMemo(() => {
-    if (!b) return null;
-    const live = b.people.filter((p) => p.archivedAt === null);
-    const liveProjects = b.projects.filter((p) => p.archivedAt === null);
-    const awaiting = live.filter((p) => missed(p, b)).length;
-    // Tile figures count builder rows, the same rows the tile's filter shows on the People tab.
-    const openRequestBuilders = live.filter((x) => projectActivities(x.projectId, b, x.id).some(openActivity)).length;
-    const unmentored = live.filter((x) => !projectById(x.projectId, b)!.mentorIds.length).length;
-    return { live, liveProjects, awaiting, openRequestBuilders, unmentored };
-  }, [b]);
-  const flagHref = (f: string) => {
-    const u = new URLSearchParams(qs);
-    if (flag === f) u.delete("flag");
-    else u.set("flag", f);
-    const q = u.toString();
-    return `/buildspace-launchpad${q ? `?${q}` : ""}`;
-  };
-  const loading = !sums;
-  return (
-    <StatRow
-      label="Buildspace + Launchpad summary"
-      tiles={[
-        { label: "Builders", icon: "users", hue: "violet", value: sums?.live.length ?? 0, sub: plural(sums?.liveProjects.length ?? 0, "project"), loading },
-        { label: "Awaiting this week", icon: "clock", hue: "amber", value: sums?.awaiting ?? 0, sub: "no check-in yet", alert: (sums?.awaiting ?? 0) > 0, href: flagHref("missed"), pressed: flag === "missed", loading },
-        { label: "Open requests", icon: "inbox", hue: "teal", value: sums?.openRequestBuilders ?? 0, sub: "builders with a request", href: flagHref("requests"), pressed: flag === "requests", loading },
-        { label: "Unmentored", icon: "flag", hue: "coral", value: sums?.unmentored ?? 0, sub: "builders without a mentor", alert: (sums?.unmentored ?? 0) > 0, href: flagHref("unmentored"), pressed: flag === "unmentored", loading },
-      ]}
-    />
-  );
-}
 
 export default function BuildspaceView({ me }: { me: CurrentUser }) {
   const params = useSearch();
@@ -200,7 +123,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
           Add builder
         </button>
         <button
-          class="btn btn--primary"
+          class={tab === "invites" && canManageLaunchpad && canAdd ? "btn" : "btn btn--primary"}
           disabled={!canAdd}
           onClick={() => pushEntry({ new: "project" })}
         >
@@ -311,7 +234,7 @@ function BuildspaceContent({
   };
   // Programs never reaches here: BuildspaceView renders that tab without the register.
   const tab = directoryTab(qs) as Exclude<DirectoryTab, "programs">;
-  const view = qs.get("view") || "table",
+  const view = directoryLayout(qs),
     group = qs.get("group") || "track";
   // Whole-view swaps (tab, layout, grouping) crossfade; changes within a view use FLIP.
   const viewKey = `${tab}|${view}|${view === "cards" ? group : ""}`;
@@ -331,7 +254,8 @@ function BuildspaceContent({
   );
   const project = (id: string) => projectById(id, b)!;
   const search = (qs.get("q") || "").toLowerCase();
-  const flag = qs.get("flag") || "";
+  const flag = attention(qs);
+  const on = (key: (typeof FILTERS)[number]) => (key === "flag" ? flag : qs.get(key) || "");
   const matches = (p: BuildspaceProject, personId?: string) => {
     // Cheap URL filters reject most rows before names or activity are touched.
     if (qs.get("track") && p.track !== qs.get("track")) return false;
@@ -376,10 +300,11 @@ function BuildspaceContent({
   const form = qs.get("new") || edit;
   const reset = () =>
     setParams({ q: null, track: null, mentor: null, stage: null, flag: null, archived: null });
+  const filtered = !!search || FILTERS.some(on);
   /** A toolbar filter kept in the URL. */
   const filter = (key: (typeof FILTERS)[number]) => ({
-    value: qs.get(key) || "",
-    "data-filter-set": qs.get(key) ? "" : undefined,
+    value: on(key),
+    "data-filter-set": on(key) ? "" : undefined,
     onChange: (e: TargetedEvent<HTMLSelectElement>) => setParams({ [key]: e.currentTarget.value }),
   });
   const count =
@@ -388,19 +313,6 @@ function BuildspaceContent({
       : tab === "projects"
         ? projects.length
         : mentors.length;
-  const stageBadge = (p: BuildspaceProject) => (
-    <Badge
-      tone={
-        p.stage === "At risk"
-          ? "attention"
-          : p.stage === "Shipped"
-            ? "positive"
-            : "neutral"
-      }
-    >
-      {p.stage}
-    </Badge>
-  );
   const mentorNames = (p: BuildspaceProject) =>
     projectMentors(p, b)
       .map((m) => m.name)
@@ -457,7 +369,7 @@ function BuildspaceContent({
       key: "name",
       label: "Builder",
       primary: true,
-      width: "15%",
+      width: "14.5%",
       title: (p) => p.name,
       render: (p) => (
         <PersonCell id={p.id} name={p.name} sub={[p.archivedAt !== null && "Archived", project(p.projectId).name, absenceThisWeek(p, b) ? "Absence logged" : p.designation].filter(Boolean).join(" · ")} onOpen={() => personDrawer.open(p.id)} />
@@ -485,12 +397,12 @@ function BuildspaceContent({
         />
       ),
     },
-    { key: "mentors", label: "Mentors", width: "12.5%", hideUnder: 760, title: (p) => mentorNames(project(p.projectId)), render: (p) => mentorsCell(project(p.projectId)) },
-    { key: "stage", label: "Stage", width: "10%", hideUnder: 620, render: (p) => stageBadge(project(p.projectId)) },
+    { key: "mentors", label: "Mentors", width: "13%", hideUnder: 760, title: (p) => mentorNames(project(p.projectId)), render: (p) => mentorsCell(project(p.projectId)) },
+    { key: "stage", label: "Stage", width: "10%", hideUnder: 620, render: (p) => <StageBadge stage={project(p.projectId).stage} /> },
     {
       key: "week",
       label: "This week",
-      width: "124px",
+      width: "132px",
       phone: "status",
       title: (p) => (absenceThisWeek(p, b) ? "Absence logged" : undefined),
       render: (p) => weekBadge(p),
@@ -509,7 +421,7 @@ function BuildspaceContent({
             {p.accountStatus === "active" ? "Portal active" : accountLabel({ status: p.accountStatus, inviteExpired: false })}
           </PeopleChip>
         ) : (
-          <span class="muted">—</span>
+          <span class="muted">No account</span>
         ),
     },
   ];
@@ -538,7 +450,7 @@ function BuildspaceContent({
       phone: "status",
       render: (p) => (
         <>
-          {stageBadge(p)}
+          <StageBadge stage={p.stage} />
           {p.archivedAt !== null && <span class="muted"> · Archived</span>}
         </>
       ),
@@ -558,7 +470,7 @@ function BuildspaceContent({
   /** Phones have no column for what needs doing, so the row says it when there is something. */
   const projectLine = (p: BuildspaceProject) => {
     const n = openRequests(p);
-    const todo = [!p.mentorIds.length && "No mentor assigned", n > 0 && `${n} open ${n === 1 ? "request" : "requests"}`].filter(Boolean);
+    const todo = [!p.mentorIds.length && "No mentor assigned", n > 0 && openRequestsText(n)].filter(Boolean);
     return (
       <>
         {buildersOf(p)}
@@ -590,11 +502,11 @@ function BuildspaceContent({
         filters={{
           id: "bs-filters",
           fold: filtersFold,
-          on: [...FILTERS, "archived"].filter((k) => qs.get(k)).length,
-          clear: ["q", ...FILTERS, "archived"].some((k) => qs.get(k)) ? reset : undefined,
+          on: FILTERS.filter(on).length + (showArchived ? 1 : 0),
+          clear: filtered || showArchived ? reset : undefined,
           controls: (
             <>
-              <ToolbarSelect aria-label="Filter by track" {...filter("track")}>
+              <ToolbarSelect wide aria-label="Filter by track" {...filter("track")}>
                 <option value="">All tracks</option>
                 {BUILDSPACE_TRACKS.map((t) => (
                   <option>{t}</option>
@@ -612,13 +524,13 @@ function BuildspaceContent({
                   <option>{s}</option>
                 ))}
               </ToolbarSelect>
-              <ToolbarSelect aria-label="Filter by attention" {...filter("flag")}>
+              <ToolbarSelect wide aria-label="Filter by attention" {...filter("flag")}>
                 <option value="">Any attention</option>
                 <option value="requests">Open requests / purchases</option>
                 <option value="purchases">Open purchases</option>
                 <option value="missed">Awaiting weekly check-in</option>
                 <option value="absences">Absences this week</option>
-                <option value="unmentored">No mentor assigned</option>
+                {tab !== "mentors" && <option value="unmentored">No mentor assigned</option>}
               </ToolbarSelect>
               <label class="tools-check">
                 <input type="checkbox" data-show-archived checked={showArchived} onChange={(e) => setParams({ archived: e.currentTarget.checked ? "1" : null })} />
@@ -637,7 +549,7 @@ function BuildspaceContent({
               </ToolbarSelect>
             )}
             <div class="segmented" role="group" aria-label="Layout">
-              {["table", "cards", "board"].map((v) => (
+              {layoutsOf(tab).map((v) => (
                 <button type="button" class="segment" key={v} aria-pressed={view === v} onClick={() => setParams({ view: v })}>
                   {v[0]!.toUpperCase() + v.slice(1)}
                 </button>
@@ -656,9 +568,7 @@ function BuildspaceContent({
       >
         <div ref={viewRef} class="bs-view-in">
           {!count ? (
-            <Empty title="No matches">
-              Try a different filter, or clear your filters to see everyone.
-            </Empty>
+            <Nothing tab={tab} clear={filtered ? reset : undefined} archivedToo={showArchived} canAdd={!readOnly} canInvite={canManageLaunchpad && !readOnly} hasProjects={b.projects.some((p) => p.archivedAt === null)} />
           ) : view === "board" ? (
             <StageBoard projects={projects} card={card} />
           ) : view === "cards" ? (
@@ -785,7 +695,7 @@ function BuildspaceContent({
           const pr = project(detailPerson.projectId), week = checkIn(detailPerson, b);
           return <>
             <PeopleChip hue={TRACK_HUE[pr.track]}>{pr.track}</PeopleChip>
-            <PeopleChip hue={STAGE_HUE[pr.stage]}>{pr.stage}</PeopleChip>
+            <StageChip stage={pr.stage} />
             <PeopleChip hue={week.hue} data={{ "data-checkin": week.missed ? "missed" : "done" }}>{week.label}</PeopleChip>
           </>;
         })() : undefined}
@@ -827,8 +737,7 @@ function BuildspaceContent({
         size="lg"
         title={
           form
-            ? (edit ? "Edit " : "New ") +
-              (form === "person" ? "builder" : "project")
+            ? form === "person" ? `${edit ? "Edit" : "Add"} builder` : `${edit ? "Edit" : "New"} project`
             : detailPerson?.name || detailProject?.name || "Record not found"
         }
       >

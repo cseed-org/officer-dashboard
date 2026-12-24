@@ -30,7 +30,7 @@ const EASE = 'cubic-bezier(.2, .8, .2, 1)';
 const SAME_PRESS_MS = 700;
 /**
  * After the press that starts it, presses within this many ms are the same gesture (a double-click,
- * a bounce, a tap and a click) and are ignored (R-1). Only a clearly separate press fast-forwards.
+ * a bounce, a tap and a click) and are ignored. Only a clearly separate press fast-forwards.
  */
 const SECOND_PRESS_MS = 650;
 
@@ -76,7 +76,7 @@ interface Props {
   media?: HelloMedia;
   /** The page decided there is no intro after all (a resumed setup): fade out, or finish at once if it is playing. */
   leaving?: boolean;
-  /** Shown after the account loaded rather than from the first paint (R-4): it fades in. */
+  /** Shown after the account loaded rather than from the first paint: it fades in. */
   late?: boolean;
   /** Measures the destination itself instead of `[data-onb-logo]` (the Settings replay lands on the real shell logo). */
   target?: () => Target | null;
@@ -85,7 +85,7 @@ interface Props {
 type Phase = 'greeting' | 'playing' | 'done';
 type Slots = { a: number; b: number; front: 0 | 1; n: number };
 
-/** Style writes that skip values already set (B-23): most elements change on only a few frames. */
+/** Style writes that skip values already set: most elements change on only a few frames. */
 function makeWriter() {
   const seen = new WeakMap<HTMLElement, Record<string, string>>();
   return (el: HTMLElement, prop: string, value: string) => {
@@ -101,7 +101,7 @@ const num = (n: number) => String(Math.round(n * 1000) / 1000);
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
 /**
- * The first screen of onboarding (V0.12, revision 2). "Hello, welcome to cseed" in liquid glass over a
+ * The first screen of onboarding. "Hello, welcome to cseed" in liquid glass over a
  * looping video (or a calm stand-in), cycling through 15 languages, with nothing else on screen. A press
  * anywhere (a click, a tap, a swipe or a key; Escape skips) melts the greeting away and the timeline
  * (`introPlan.ts`) takes over. The screen draws only what `sampleAt(plan, ms)` returns, so playback, a
@@ -129,7 +129,7 @@ export function WelcomeIntro({ onDone, media = NO_MEDIA, leaving = false, late =
   doneRef.current = onDone;
   /** The running playback: its plan, its clock origin and the pieces it draws. */
   const run = useRef<{ plan: Plan; t0: number; retargeted: boolean; raf: number; draw: (s: Sample) => void; place: (t: Target) => void } | null>(null);
-  /** When the press that started it came (R-1: a second press must be clearly separate). */
+  /** When the press that started it came (a second press must be clearly separate). */
   const startedAt = useRef(0);
   const lastPointer = useRef(0);
   const cycleTimer = useRef(0);
@@ -180,7 +180,7 @@ export function WelcomeIntro({ onDone, media = NO_MEDIA, leaving = false, late =
     return () => v.removeEventListener('playing', show);
   }, [videoOn]);
 
-  /** The page logo's box, or null when it isn't on the page (then the intro fades away without landing, R-7). */
+  /** The page logo's box, or null when it isn't on the page (then the intro fades away without landing). */
   const measureTarget = (): Target | null => {
     if (findTarget) return findTarget();
     const host = document.querySelector<HTMLElement>('[data-onb-logo]');
@@ -210,7 +210,7 @@ export function WelcomeIntro({ onDone, media = NO_MEDIA, leaving = false, late =
     const write = makeWriter();
     const g = greet.current!;
     const gr = g.getBoundingClientRect();
-    // A press can come in the middle of a language change (R-3): freeze both phrases where they are
+    // A press can come in the middle of a language change: freeze both phrases where they are
     // (their current opacity and position become inline styles) and let both melt from there.
     for (const a of g.getAnimations({ subtree: true })) {
       if (a.effect instanceof KeyframeEffect && a.effect.target instanceof HTMLElement && a.effect.target.matches('.wi-slot')) {
@@ -387,7 +387,7 @@ export function WelcomeIntro({ onDone, media = NO_MEDIA, leaving = false, late =
         root.current?.focus({ preventScroll: true });
         return;
       }
-      // A held key repeats: only its first keydown is a press (R-1).
+      // A held key repeats: only its first keydown is a press.
       if (e.key === 'Escape') {
         e.preventDefault();
         if (!e.repeat) skip();
@@ -423,7 +423,7 @@ export function WelcomeIntro({ onDone, media = NO_MEDIA, leaving = false, late =
       }
     }
     el?.focus({ preventScroll: true });
-    // Shown only once the account had loaded (someone else saw it in this browser, R-4): fade it in.
+    // Shown only once the account had loaded (someone else saw it in this browser): fade it in.
     if (late) el?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: 'ease-out' });
     // With a poster, the glass bends the poster's colours (the video's first frame) until a club picture settles.
     if (media.poster) el?.style.setProperty('--wi-refract', `url("${media.poster}")`);
@@ -474,7 +474,7 @@ export function WelcomeIntro({ onDone, media = NO_MEDIA, leaving = false, late =
       tabIndex={-1}
       role="dialog"
       aria-modal="true"
-      aria-label="Welcome to cseed. Press any key, click or tap anywhere to begin."
+      aria-label="Welcome to cseed. Press Enter, click or tap anywhere to begin, or press Escape to skip."
       data-state={phase}
       data-video={videoOn ? 'on' : 'off'}
       onPointerUp={(e) => {

@@ -1,5 +1,6 @@
 import type { AnalyticsGrowthResponse } from '../../../lib/contracts';
 import { fmtDate, fmtShort, plural } from '../../../lib/format';
+import { can, type CurrentUser } from '../../../lib/session';
 import { Empty } from '../../components/states';
 import { Card, Columns, Figures, Num, Points } from './charts';
 import { dates, listHref, shareText } from './lists';
@@ -21,9 +22,16 @@ function partMonths(months: AnalyticsGrowthResponse['months'], name: (day: strin
   return parts.length ? `${parts.join(', ')}.` : '';
 }
 
-export function Growth({ d, search }: { d: AnalyticsGrowthResponse; search: URLSearchParams }) {
+export function Growth({ d, me, search }: { d: AnalyticsGrowthResponse; me: CurrentUser; search: URLSearchParams }) {
   const { scope, months, neverCame: never } = d;
-  if (!d.members) return <Empty title="No members yet">Members come from the member sync in Settings.</Empty>;
+  if (!d.members)
+    return (
+      <Empty title="No members yet" action={<a class="btn" href="/members">Open Members</a>}>
+        {can(me, 'edit_officers')
+          ? 'Members come from the member sync. The Members page says whether it is connected, and Sync now there runs it.'
+          : 'Members come from the member sync. The Members page says whether it is connected.'}
+      </Empty>
+    );
   const to = (params: Parameters<typeof listHref>[1]) => listHref(search, params);
   const span = (m: { from: string; to: string }) => dates(m.from, m.to);
   // Columns are calendar months. Over a year a month needs its year.

@@ -5,7 +5,7 @@ import { useApi } from '../../lib/api/useApi';
 import type { AccessState, AccessSyncItem, AccessSyncStatus } from '../../lib/contracts';
 import { ACCESS_SOURCE_LABEL, ACCESS_STATE } from '../../lib/accessEmail';
 import { accessSyncAttention, accessSyncState } from '../../lib/advancedAttention';
-import { fmtDateTime } from '../../lib/format';
+import { fmtDateTime, plural } from '../../lib/format';
 import { PeopleChip } from '../components/PeopleTable';
 import { AccessTakeOverSection } from './AccessTakeOver';
 import { Hn } from '../components/Hn';
@@ -178,7 +178,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
       {s.token && (
         <Fact label="Token">{s.token.error ? `Couldn’t check: ${s.token.error}` : `${s.token.status}${s.token.expiresOn ? `, expires ${fmtDateTime(s.token.expiresOn)}` : ', no expiry'}`}</Fact>
       )}
-      <Fact label="No sign-in email">{s.noAccessEmail} active people (they cannot be sent a code until they have one)</Fact>
+      <Fact label="No sign-in email">{plural(s.noAccessEmail, 'active person', 'active people')} (they cannot be sent a code until they have one)</Fact>
     </dl>
   );
   const heldReview = held && (
@@ -318,9 +318,9 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
           {missing}
           {revocations}
           <div class="folds">
-            {grants && <SettingFold level={3} title="Invited, not signed in yet" aside={plural(s.inviteGrants.length)}>{grants}</SettingFold>}
+            {grants && <SettingFold level={3} title="Invited, not signed in yet" aside={addresses(s.inviteGrants.length)}>{grants}</SettingFold>}
             {(others > 0 || (takeOver && taken > 0)) && (
-              <SettingFold level={3} title="In the group, not managed here" aside={plural(Math.max(others, s.takeOver?.candidates.length ?? 0))} data-access-others>
+              <SettingFold level={3} title="In the group, not managed here" aside={addresses(Math.max(others, s.takeOver?.candidates.length ?? 0))} data-access-others>
                 {unmanaged}
                 {takeOver}
               </SettingFold>
@@ -356,7 +356,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
   );
 }
 
-const plural = (n: number) => `${n} ${n === 1 ? 'address' : 'addresses'}`;
+const addresses = (n: number) => `${n} ${n === 1 ? 'address' : 'addresses'}`;
 
 type Phase = 'off' | 'waiting' | 'paused' | 'on';
 const phaseOf = (s: AccessSyncStatus): Phase => (!s.configured ? 'off' : !s.started ? 'waiting' : s.paused ? 'paused' : 'on');
@@ -396,7 +396,7 @@ export function SignInListPanel({ isOwner, sync, onChanged }: { isOwner: boolean
       {s.configured ? (
         <AccessSyncPanel s={s} isOwner={isOwner} plain onChanged={() => { sync.reload(); onChanged(); }} />
       ) : (
-        s.noAccessEmail > 0 && <p class="snote">{s.noAccessEmail} active people have no sign-in email yet.</p>
+        s.noAccessEmail > 0 && <p class="snote">{plural(s.noAccessEmail, 'active person has', 'active people have')} no sign-in email yet.</p>
       )}
     </div>
   );

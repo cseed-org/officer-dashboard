@@ -279,6 +279,11 @@ function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typ
   const { close } = useDrawerForm(Object.values(f).some((v) => v.length > 0), busy);
   if (lookups.status === 'error') return <ErrorState error={lookups.error} onRetry={lookups.reload} />;
   if (lookups.status === 'loading') return <Loading label="Loading teams" />;
+  const focusFirst = (wrong: Record<string, string>) => {
+    const first = (['discordId', 'name', 'subteamIds', 'title', 'email', 'schoolEmail', 'personalEmail'] as const).find((k) => wrong[k]);
+    if (first === 'subteamIds') focusTeamPicker('au-subteam');
+    else if (first) document.getElementById(`au-${first === 'discordId' ? 'discord' : first === 'schoolEmail' ? 'school' : first === 'personalEmail' ? 'personal' : first}`)?.focus();
+  };
 
   return (
     <form
@@ -307,9 +312,7 @@ function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typ
           const fe = flattenError(parsed.error).fieldErrors as Record<string, string[] | undefined>;
           const next = Object.fromEntries(Object.entries(fe).map(([k, v]) => [k, k === 'name' ? 'Enter their name.' : k === 'email' || k === 'schoolEmail' || k === 'personalEmail' ? 'That is not an email address.' : k === 'subteamIds' ? 'Choose at least one team.' : v![0]!]));
           setErrors(next);
-          const first = ['discordId', 'name', 'subteamIds', 'title', 'email', 'schoolEmail', 'personalEmail'].find((k) => next[k]);
-          if (first === 'subteamIds') focusTeamPicker('au-subteam');
-          else if (first) document.getElementById(`au-${first === 'discordId' ? 'discord' : first === 'schoolEmail' ? 'school' : first === 'personalEmail' ? 'personal' : first}`)?.focus();
+          focusFirst(next);
           return;
         }
         setErrors({});
@@ -321,8 +324,7 @@ function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typ
         } catch (err) {
           const fe = fieldErrors(err);
           setErrors(fe);
-          if (fe.schoolEmail) document.getElementById('au-school')?.focus();
-          else if (fe.personalEmail) document.getElementById('au-personal')?.focus();
+          focusFirst(fe);
           setError(errorMessage(err));
         } finally {
           setBusy(false);

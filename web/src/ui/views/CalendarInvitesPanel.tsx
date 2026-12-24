@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import type { CalendarSettings } from '../../lib/contracts';
 import { describe, Field } from '../components/kit';
+import { Loading, Notice } from '../components/states';
 import { useSettingsForm } from '../settings/form';
 
 const DISMISS_KEY = 'cseed-calendar-retired-notice';
@@ -16,7 +17,7 @@ function dismissed(at: string): boolean {
 
 /**
  * Calendar invites: the address the org calendar invites this officer at (the account email
- * unless they choose another). Replaces the personal Google sync and .ics delivery (0.21).
+ * unless they choose another).
  */
 export function CalendarInvitesPanel({ onState, onTyped }: {
   onState?: (s: CalendarSettings) => void;
@@ -31,6 +32,7 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
   const [draft, setDraft] = useState('');
   const [fieldError, setFieldError] = useState<string | undefined>();
   const [note, setNote] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [hideRetired, setHideRetired] = useState(false);
   // In Settings the bar saves and discards the address; elsewhere the form has its own buttons.
@@ -50,6 +52,7 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
     ([settings, club]) => {
       setOrgName(club?.orgName.trim() ?? '');
       apply(settings);
+      if (!settings.effectiveEmail) setEditing(true);
     },
     (e) => setError(e instanceof Error ? e.message : 'Could not load calendar settings.'),
   );
@@ -66,12 +69,13 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
         </button>
       </p>
     );
-  if (!st) return <div class="skel skel--row" aria-busy="true" />;
+  if (!st) return <Loading rows={1} label="Loading calendar invitations" />;
 
   const save = async (calendarEmail: string | null) => {
     setBusy(true);
     setFieldError(undefined);
     setNote(null);
+    setFailed(null);
     try {
       const next = await api('calendarPut', { body: { calendarEmail } });
       apply(next);
@@ -80,7 +84,7 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
     } catch (e) {
       const f = fieldErrors(e).calendarEmail;
       if (f) setFieldError(f);
-      else setNote(e instanceof ApiCallError ? e.message : 'Could not save the address.');
+      else setFailed(e instanceof ApiCallError ? e.message : 'Could not save the address.');
     } finally {
       setBusy(false);
     }
@@ -90,9 +94,9 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
   const setMode = async (mode: CalendarSettings['mode']) => {
     const before = st;
     apply({...st, mode, calendarState: mode === 'calendar' ? 'creating' : st.calendarState});
-    setBusy(true); setNote(null);
+    setBusy(true); setNote(null); setFailed(null);
     try { apply(await api('calendarPut', {body:{mode}})); setNote('Calendar choice saved. Upcoming meetings will move with your answer.'); }
-    catch(e) { apply(before); setNote(e instanceof Error ? e.message : 'Could not save calendar choice.'); }
+    catch(e) { apply(before); setFailed(e instanceof Error ? e.message : 'Could not save calendar choice.'); }
     finally { setBusy(false); }
   };
   const dismiss = () => {
@@ -134,11 +138,11 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
       <p id="invitation-address" data-calendar-effective>
         {st.mode === 'calendar' ? `Your calendar is managed by ${team}. Choose Going, Maybe or Not going on a meeting in the dashboard.` : st.effectiveEmail ? (
           <>
-            Meetings and events come as Google Calendar invitations to <strong>{st.effectiveEmail}</strong>. Answer them in your calendar; the dashboard
-            shows who’s going.
+            While the club’s Google Calendar is connected, meetings and events come as invitations to <strong>{st.effectiveEmail}</strong>. Answer them in
+            your calendar; the dashboard shows who’s going.
           </>
         ) : (
-          'Your account has no email address, so you can’t be invited yet. Add a different address below.'
+          'There is no address for your invitations yet, so you can’t be invited. Your account’s own email is empty, and no other email from your profile is used. Add the address you want below.'
         )}
       </p>
       {editing ? (
@@ -158,6 +162,7 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
               type="email"
               autocomplete="email"
               value={draft}
+              readOnly={busy}
               onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
               {...describe('cal-email', fieldError, true)}
             />
@@ -177,8 +182,8 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
         </form>
       ) : (
         <div class="action-row">
-          <button type="button" class="btn" disabled={busy} onClick={() => (setDraft(st.calendarEmail ?? ''), setEditing(true), setNote(null))} data-calendar-change>
-            Use a different address
+          <button type="button" class="btn" disabled={busy} onClick={() => (setDraft(st.calendarEmail ?? ''), setEditing(true), setNote(null), setFailed(null))} data-calendar-change>
+            {st.effectiveEmail ? 'Use a different address' : 'Add an address'}
           </button>
           {st.calendarEmail && st.accountEmail && (
             <button type="button" class="btn" disabled={busy} onClick={() => save(null)} data-calendar-reset>
@@ -187,6 +192,7 @@ export function CalendarInvitesPanel({ onState, onTyped }: {
           )}
         </div>
       )}
+      {failed && <Notice tone="negative">{failed}</Notice>}
       {note && (
         <p class="small muted" role="status" data-calendar-note>
           {note}

@@ -48,6 +48,7 @@ export function TeamsPanel({ me, onChange, keepLast = true, ruled = false }: { m
   // The switch being saved: it shows what was chosen until the list comes back.
   const [switching, setSwitching] = useState<{ id: string; permission: Permission; on: boolean } | null>(null);
   const [note, setNote] = useState('');
+  const [refused, setRefused] = useState<{ id: string; permission: Permission; text: string } | null>(null);
   const addInput = useRef<HTMLInputElement>(null);
   const report = useRef(onChange);
   report.current = onChange;
@@ -117,6 +118,7 @@ export function TeamsPanel({ me, onChange, keepLast = true, ruled = false }: { m
 
   const setPermission = async (team: Team, permission: Permission, on: boolean) => {
     setSwitching({ id: team.id, permission, on });
+    setRefused(null);
     setBusy(true);
     setNote('');
     try {
@@ -124,7 +126,7 @@ export function TeamsPanel({ me, onChange, keepLast = true, ruled = false }: { m
       setNote([on ? 'Granted' : 'Revoked', TEAM_PERMISSIONS[permission][0], on ? 'for' : 'from', team.name + '.'].join(' '));
       await load();
     } catch (err) {
-      setNote(teamErrorText(err));
+      setRefused({ id: team.id, permission, text: teamErrorText(err) });
     } finally {
       setSwitching(null);
       setBusy(false);
@@ -163,6 +165,7 @@ export function TeamsPanel({ me, onChange, keepLast = true, ruled = false }: { m
             <div>
               <span class="cell-title">{label}</span>
               <span class="cell-sub" id={detailId}>{description}{reason && <> {reason}</>}</span>
+              {refused?.id === team.id && refused.permission === permission && <span class="field-error" role="alert">{refused.text}</span>}
             </div>
             <div class="team-permission-state">
               <Switch checked={on} disabled={busy || !!reason} label={`${team.name}: ${label}`} describedBy={detailId} onChange={(value) => void setPermission(team, permission, value)} />

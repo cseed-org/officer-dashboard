@@ -600,7 +600,7 @@ export default function OrgSetupPage() {
           title="Invite an officer"
           note="Enter the officer’s name, Discord user ID, school email and teams. The same form is on the Officers page."
           action={
-            <button class="btn btn--primary" type="button" onClick={() => setInviting(true)} disabled={busy} data-org-invite>
+            <button class={`btn${count ? '' : ' btn--primary'}`} type="button" onClick={() => setInviting(true)} disabled={busy} data-org-invite>
               Invite an officer
             </button>
           }
@@ -693,6 +693,7 @@ export default function OrgSetupPage() {
             noBack={(step === 0 && !returning) || (completed && step <= REVIEW)}
             next={() => void next()}
             nextLabel={primary}
+            plainNext={key === 'invite' && !invited.length}
             note={
               !completed && (
                 <p class="onb-foot-note" data-org-finish-later-note>

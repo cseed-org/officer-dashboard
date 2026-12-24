@@ -21,6 +21,5 @@
   "server/internal/store/people.go": 1757,
   "web/src/ui/pages/ExternalContactsPage.tsx": 837,
   "web/src/ui/pages/MembersPage.tsx": 846,
-  "web/src/ui/views/BuildspaceView.tsx": 859,
   "web/src/ui/views/OfficersView.tsx": 1701
 }

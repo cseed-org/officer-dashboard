@@ -563,7 +563,7 @@ test('M-002: switching cohorts hides old forms and actions during the delayed ne
 });
 test('M-120: intake exposes server errors for fields in a hidden profile stage', async ({ page }) => {
   await page.route('**/api/me/profile', (r) => json(r, { error: { code: 'bad_request', message: 'Validation failed', details: { fieldErrors: { personalEmail: ['Enter a valid email'] } } } }, 400));
-  await mount(page, 'ProfileForm', { data: data['/api/me/profile'], section: 'role' }); await page.locator('[data-profile-form]').evaluate((form: HTMLFormElement) => form.requestSubmit()); await expect(page.getByRole('alert')).toContainText('personalEmail');
+  await mount(page, 'ProfileForm', { data: data['/api/me/profile'], section: 'role' }); await page.locator('[data-profile-form]').evaluate((form: HTMLFormElement) => form.requestSubmit()); await expect(page.getByRole('alert')).toContainText('Personal email: Enter a valid email');
 });
 test('M-099: functional-expenses footer uses accounting parentheses in every negative column', async ({ page }) => {
   const account = lookups.expenseAccounts[0]; const totals = { programCents: -100, mgmtGeneralCents: -200, fundraisingCents: -300, totalCents: -600 };

@@ -112,6 +112,13 @@ a.ana-col:hover {background:var(--sunken);}
 .ana-notes .notice {margin:0;font-size:var(--fs-13);}
 .ana-notes ul {padding:0;list-style:none;line-height:18px;}
 
+/* Only where the box holds it beside the term's name; the Came back card lists it for every term. */
+.ana-members-too {display:none;}
+.ana .stat-tile-body {container-type:inline-size;}
+@container (min-width:230px) {.ana-members-too {display:inline;}}
+/* The narrowest tiles: a second line instead of a cut one. */
+@container (max-width:148px) {.ana .stat-tile-sub {white-space:normal;}}
+
 @media (max-width:1099px) {.ana-grid {grid-template-columns:minmax(0,1fr);}}
 
 @media (max-width:767px) {

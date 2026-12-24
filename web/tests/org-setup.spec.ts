@@ -214,7 +214,7 @@ for (const theme of shots ? THEMES : (['light'] as const)) {
       await expect(next(page)).toHaveText('Finish setup');
       // Before Finish the owner can open the install steps in Settings from here, and the checklist reads in sentence case.
       await expect(page.locator('[data-org-setup-link]')).toHaveAttribute('href', '/settings#install-steps');
-      await expect(page.locator('[data-install-steps] [role=status]').first()).toHaveText(/^(Looks done|To do|Not known here|Off)$/);
+      await expect(page.locator('[data-install-steps] .badge').first()).toHaveText(/^(Looks done|To do|Not known here|Off)$/);
       expect(await columnOverflow(page)).toEqual([]);
       await shot('4-review');
 

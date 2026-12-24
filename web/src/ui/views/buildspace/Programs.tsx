@@ -9,6 +9,7 @@ import { fmtDate, fmtShort, plural } from "../../../lib/format";
 import { setParams, useSearch } from "../../../lib/nav";
 import { Drawer, DrawerBody, DrawerFoot } from "../../components/Drawer";
 import { FootError } from "../../components/FormNote";
+import { useFirstMistake } from "../../components/forms";
 import { Badge, DataTable, Field, PageActions, describe, type Column } from "../../components/kit";
 import { PeopleChip } from "../../components/PeopleTable";
 import { Toolbar, ToolbarSelect } from "../../components/Toolbar";
@@ -23,6 +24,7 @@ import {
   WEEKDAYS,
   addMinutes,
   clock,
+  clockRange,
   laIso,
   laNow,
   minutesOf,
@@ -104,7 +106,7 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
   // Buildspace's history convention (buildspace/history.ts): opening pushes one entry and
   // closing steps back over it, so Back never reopens a closed drawer.
   const close = () => leaveEntry(CLOSED);
-  const when = (p: Program) => `${WEEKDAYS[p.weekday]}s · ${clock(p.startTime)}–${clock(addMinutes(p.startTime, p.durationMin))}`;
+  const when = (p: Program) => `${WEEKDAYS[p.weekday]}s · ${clockRange(p.startTime, addMinutes(p.startTime, p.durationMin))}`;
   const dash = <span class="tt-quiet">—</span>;
   const columns: Column<Program>[] = [
     {
@@ -168,9 +170,11 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
         </ToolbarSelect>
       </Toolbar>
       {groups.length === 0 ? (
-        <Empty title="No programs yet">
-          {filter ? "No programs in this track. Clear the filter or add one." : "Add the first weekly program; it will sync to the Weekly Programs calendar."}
-        </Empty>
+        filter ? (
+          <Empty title="No programs in this track" action={<button type="button" class="btn" onClick={() => setParams({ ptrack: null }, { replace: true })}>Clear filter</button>} />
+        ) : (
+          <Empty title="No programs yet">Add the first weekly program; it will sync to the Weekly Programs calendar.</Empty>
+        )
       ) : (
         groups.map((g) => (
           <section key={g.track.id} class="pg-track" aria-label={`${g.track.name} programs`} data-program-track={g.track.key}>
@@ -289,7 +293,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
             class="select"
             name="weekday"
             defaultValue={String(schedule.weekday)}
-            onChange={(e) => setSchedule((s) => ({ ...s, weekday: Number(e.currentTarget.value) }))}
+            onInput={(e) => setSchedule((s) => ({ ...s, weekday: Number(e.currentTarget.value) }))}
             {...describe("pg-weekday", fields.weekday)}
           >
             {WEEKDAYS.map((w, i) => (
@@ -348,11 +352,9 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
       </DrawerBody>
       <DrawerFoot>
         {error ? <FootError>{error}</FootError> : <span class="drawer-foot-note" />}
-        {cancel && (
-          <button type="button" class="btn" disabled={busy} onClick={() => typed.leave(cancel)}>
-            Cancel
-          </button>
-        )}
+        <button type="button" class="btn" disabled={busy} onClick={() => (cancel ? typed.leave(cancel) : typed.close())}>
+          Cancel
+        </button>
         <button class="btn btn--primary" disabled={busy || !tracks.length}>
           {busy ? "Saving…" : "Save program"}
         </button>
@@ -419,8 +421,7 @@ function ProgramDetail({
     <DrawerBody>
     <div class="stack" data-program-detail={program.id}>
       <p class="page-sub">
-        {track && <PeopleChip hue={asHue(track.hue)}>{track.name}</PeopleChip>} {WEEKDAYS[program.weekday]}s · {clock(program.startTime)}–
-        {clock(addMinutes(program.startTime, program.durationMin))} · {program.location || "no location"} · {fmtDate(program.startsOn)} – {fmtDate(program.endsOn)}
+        {track && <PeopleChip hue={asHue(track.hue)}>{track.name}</PeopleChip>} {WEEKDAYS[program.weekday]}s · {clockRange(program.startTime, addMinutes(program.startTime, program.durationMin))} · {program.location || "no location"} · {fmtDate(program.startsOn)} – {fmtDate(program.endsOn)}
       </p>
       <RichTextView value={program.description} presence={descLive} />
       <div class="action-row">
@@ -507,7 +508,7 @@ function SessionRow({
     <li class="pg-session" data-session={session.date} data-session-on={session.on} data-session-state={skipped ? "skipped" : moved ? "moved" : "scheduled"}>
       <div class="pg-session-line">
         <span class="pg-session-when">
-          <time dateTime={session.on}>{when}</time> · {clock(session.start)}–{clock(session.end)}
+          <time dateTime={session.on}>{when}</time> · {clockRange(session.start, session.end)}
           {session.location ? ` · ${session.location}` : ""}
         </span>
         {moved && session.on !== session.date && <span class="muted small">was {fmtShort(session.date)}</span>}
@@ -571,9 +572,11 @@ function MoveForm({
   save: (fn: () => Promise<{ program: Program }>) => Promise<unknown>;
   cancel: () => void;
 }) {
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState<{ date?: string; end?: string }>({});
+  const { form, refuse } = useFirstMistake();
   return (
     <form
+      ref={form}
       class="pg-move grid-fields"
       id={id}
       aria-label={`Move the ${fmtDate(session.on)} session`}
@@ -585,15 +588,12 @@ function MoveForm({
         const start = String(f.get("start"));
         const end = String(f.get("end"));
         const location = String(f.get("location")).trim();
-        if (date < today) {
-          setError("Pick today or a later date.");
-          return;
-        }
-        if (end === start) {
-          setError("The session needs an end time after its start.");
-          return;
-        }
-        setError("");
+        const wrong = {
+          ...(date < today && { date: "Pick today or a later date." }),
+          ...(end === start && { end: "Pick another time than the start. Before the start means the next morning." }),
+        };
+        setErrors(wrong);
+        if (wrong.date || wrong.end) return refuse();
         // An end at or before the start is the next morning (a session that crosses midnight).
         const endDate = minutesOf(end) < minutesOf(start) ? addDays(date, 1) : date;
         void save(() =>
@@ -610,14 +610,14 @@ function MoveForm({
         );
       }}
     >
-      <Field id={`${id}-date`} label="New date" error={error}>
-        <input class="input" type="date" name="date" required min={today} defaultValue={session.on < today ? today : session.on} {...describe(`${id}-date`, error)} />
+      <Field id={`${id}-date`} label="New date" error={errors.date}>
+        <input class="input" type="date" name="date" required min={today} defaultValue={session.on < today ? today : session.on} {...describe(`${id}-date`, errors.date)} />
       </Field>
       <Field id={`${id}-start`} label="Start · PT">
         <input class="input" type="time" name="start" required defaultValue={session.start} id={`${id}-start`} />
       </Field>
-      <Field id={`${id}-end`} label="End · PT" hint="Before the start means the next morning.">
-        <input class="input" type="time" name="end" required defaultValue={session.end} {...describe(`${id}-end`, undefined, true)} />
+      <Field id={`${id}-end`} label="End · PT" error={errors.end} hint="Before the start means the next morning.">
+        <input class="input" type="time" name="end" required defaultValue={session.end} {...describe(`${id}-end`, errors.end, true)} />
       </Field>
       <Field id={`${id}-location`} label="Location">
         <input class="input" name="location" maxLength={500} defaultValue={session.location} id={`${id}-location`} />

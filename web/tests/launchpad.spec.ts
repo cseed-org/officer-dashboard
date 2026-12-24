@@ -185,7 +185,7 @@ test('builder onboarding then dashboard', async ({ page }, info) => {
     const wizard = page.locator('[data-onboarding]');
     if (await wizard.isVisible()) {
       await page.screenshot({ path: `${SHOTS}/onboarding-${info.project.name}-${theme}.png` });
-      await page.getByLabel('Your role on the team · optional').fill('Hardware lead');
+      await page.getByLabel('Your role on the team').fill('Hardware lead');
       await page.locator('[data-onboarding-next]').click();
       await expect(wizard).toHaveAttribute('data-step', 'Project');
       const joinable = page.locator('[data-joinable] input');
@@ -459,6 +459,7 @@ test('Escape closes the member search list and leaves the builder form open', as
   await expect(form.getByText('No members match.')).toBeVisible();
   await search.press('Escape');
   await expect(form.getByText('No members match.')).toHaveCount(0);
+  await expect(form.getByText('Searching…')).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(search).toHaveValue('nobody');
 });
