@@ -52,7 +52,7 @@
 /* Tabs: a 36px row with one line across the page. */
 .finance-page > .tabs {margin-top:-8px;}
 .finance-page > .tabs .tab {font-size:var(--fs-13);}
-@media (min-width:768px) {.finance-page > .tabs .tab {min-height:36px;}}
+@media (width > 767px) {.finance-page > .tabs .tab {min-height:36px;}}
 .finance-page .tab-panel {gap:16px;container-type:inline-size;}
 /* Two tables side by side on a wide screen, one under the other on the rest. */
 .fin-split {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px 32px;}
