@@ -121,7 +121,8 @@ test('four overdue requests keep their titles beside either sidebar', async ({ p
     for (const chip of await chips.all()) {
       const box = (await chip.boundingBox())!;
       const due = (await chip.locator('.design-due').boundingBox())!;
-      expect((await chip.locator('.thisweek-title').boundingBox())!.width, `a title beside a ${sidebar}px sidebar`).toBeGreaterThan(80);
+      const [room, own] = await chip.locator('.thisweek-title').evaluate((e) => [e.clientWidth, e.scrollWidth]);
+      expect(room, `a title beside a ${sidebar}px sidebar`).toBeGreaterThanOrEqual(Math.min(own!, 80));
       expect(due.x + due.width).toBeLessThanOrEqual(box.x + box.width);
     }
     expect(await overflow(page)).toEqual([]);

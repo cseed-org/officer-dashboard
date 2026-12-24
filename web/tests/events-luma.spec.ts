@@ -173,8 +173,8 @@ for (const [name, reading, says] of [
 ] as const) {
   test(`Registered names ${name}`, async ({ page }) => {
     await open(page, '?id=ev-1', { '/api/events/ev-1': () => detail({ luma: { ...luma, ...reading } }) });
-    const tile = page.getByRole('group', { name: 'Turnout figures' }).or(page.locator('[aria-label="Turnout figures"]')).first();
+    const tile = page.locator('[data-stat=registered]');
     await expect(tile.getByText(says, { exact: true })).toBeVisible();
-    await expect(tile).toContainText('registered' in reading ? '0' : '12');
+    await expect(tile.locator('.stat-tile-value')).toHaveText('registered' in reading ? '0' : '12');
   });
 }

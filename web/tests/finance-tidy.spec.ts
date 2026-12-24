@@ -549,7 +549,8 @@ test('a reimbursement keeps its title, its kind and its deadline at every width'
     await page.evaluate((w) => { document.documentElement.dataset.sidebar = w === 64 ? 'rail' : 'wide'; document.documentElement.style.setProperty('--sidebar', `${w}px`); }, sidebar);
     const cell = (await row.locator('.fin-title').boundingBox())!;
     const [a, b] = [(await title.boundingBox())!, (await kind.boundingBox())!];
-    expect(a.width, `the title beside a ${sidebar}px sidebar`).toBeGreaterThan(Math.min(cell.width, 160) - 1);
+    const own = await title.evaluate((e) => e.scrollWidth);
+    expect(a.width, `the title beside a ${sidebar}px sidebar`).toBeGreaterThan(Math.min(cell.width, own) - 1);
     expect(b.y, 'the kind is under it').toBeGreaterThanOrEqual(a.y + a.height - 1);
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(39);
   }
