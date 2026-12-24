@@ -458,14 +458,17 @@ for (const record of ['project', 'person'] as const) {
   test(`an entry of a ${record} is held while it is sent, and a refused one stays`, async ({ page }) => {
     await devLogin(page, 'officer');
     const register = await (await page.request.get('/api/buildspace-launchpad')).json();
-    const id = record === 'project' ? 'bs-moss' : register.people.find((p: { projectId: string }) => p.projectId === 'bs-moss').id;
+    const { id, name } = record === 'project' ? register.projects.find((p: { id: string }) => p.id === 'bs-moss') : register.people.find((p: { projectId: string }) => p.projectId === 'bs-moss');
     let release = () => {};
-    const held = new Promise<void>((r) => { release = r; });
+    const hold = () => new Promise<void>((r) => { release = r; });
+    let held = hold();
     await page.route('**/api/buildspace-launchpad/activity', async (r) => {
       await held;
       await r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no.' } } });
     });
-    await open(page, `/buildspace-launchpad?${record}=${id}`);
+    // From its row, so that Back stays on this page.
+    await open(page, `/buildspace-launchpad${record === 'project' ? '?tab=projects' : ''}`);
+    await page.locator('.tt').getByRole('button', { name, exact: true }).click();
     const drawer = page.locator(record === 'project' ? '#buildspace-detail' : '#buildspace-person');
     const tab = drawer.getByRole('tab', { name: 'Add entry' });
     await tab.click();
@@ -473,18 +476,31 @@ for (const record of ['project', 'person'] as const) {
     await form.getByLabel('Entry type').selectOption('request');
     const text = form.getByRole('textbox', { name: 'Update / notes' });
     await text.fill('Needs a soldering iron');
-    await form.getByRole('button', { name: 'Add entry' }).click();
+    const add = form.locator('button.btn--primary');
+    await add.click();
     await expect(form).toHaveAttribute('inert', '');
     // Neither another tab nor closing takes the form away before the answer.
     await drawer.getByRole('tab', { name: 'Requests' }).click();
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');
     await expect(drawer).toBeVisible();
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(new RegExp(`[?&]${record}=${id}`));
+    // By its place: a held control takes no press, and the project's name would open the project.
+    await drawer.locator(record === 'project' ? '.action-row button' : '.person-sub button').first().click({ force: true });
+    await expect(form).toHaveAttribute('inert', '');
+    await expect(page).toHaveURL(new RegExp(`[?&]${record}=${id}$`));
     release();
     await expect(drawer.getByRole('alert')).toContainText('The server said no.');
     await expect(form).not.toHaveAttribute('inert', '');
     await expect(text).toHaveText('Needs a soldering iron');
     await expect(form.getByLabel('Entry type')).toHaveValue('request');
+    // Refused again, with nothing else pressed: the focus comes back from the title.
+    held = hold();
+    await add.click();
+    await expect(drawer.locator('h2[tabindex="-1"]')).toBeFocused();
+    release();
+    await expect(add).toBeFocused();
     await drawer.getByRole('tab', { name: 'Requests' }).click();
     await expect(tab).toHaveAttribute('aria-selected', 'false');
   });

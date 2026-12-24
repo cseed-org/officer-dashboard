@@ -282,7 +282,7 @@ export function PersonDrawer<K extends string>({
   /** Unsaved changes on any tab: leaving asks first. While `saving`, leaving waits. */
   dirty?: boolean;
   saving?: boolean;
-  /** The open tab is sending something it would lose if it went: its tabs, the actions and leaving wait. */
+  /** The open tab is sending something it would lose if it went: its tabs, the actions, the subtitle's link and leaving wait. */
   held?: boolean;
 }) {
   const [tab, setTab] = useState<K | null>(startTab ?? null);
@@ -311,7 +311,7 @@ export function PersonDrawer<K extends string>({
             <h2 id={`${id}-title`} tabIndex={-1}>
               {name}
             </h2>
-            {subtitle && <p class="muted person-sub">{subtitle}</p>}
+            {subtitle && <p class="muted person-sub" inert={held}>{subtitle}</p>}
           </div>
           {chips && <div class="person-chips">{chips}</div>}
           {(actions.length > 0 || more.length > 0) && (

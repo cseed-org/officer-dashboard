@@ -69,7 +69,7 @@ export function BuildspaceDetail({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
-  const { form, busy: sending, send } = useSending();
+  const { form, busy: sending, send } = useSending(undefined, true);
   // Leaving the form drops what was typed, which a refused entry still needs.
   useDrawerForm(false, sending);
   useLayoutEffect(() => {
