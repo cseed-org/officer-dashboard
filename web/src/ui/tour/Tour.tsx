@@ -170,11 +170,11 @@ export default function Tour({ at, stops, viewer, hasBack, hasNext, moving, pati
         <svg class="tour-shade" aria-hidden="true" width="100%" height="100%">
           <defs>
             <mask id="tour-mask">
-              <rect width="100%" height="100%" fill="white" />
-              <rect {...box} rx="12" fill="black" data-tour-hole />
+              <rect width="100%" height="100%" fill="var(--white)" />
+              <rect {...box} rx="12" fill="var(--mask)" data-tour-hole />
             </mask>
           </defs>
-          <rect width="100%" height="100%" fill="rgb(0 0 0 / .62)" mask="url(#tour-mask)" />
+          <rect width="100%" height="100%" fill="var(--tour-shade)" mask="url(#tour-mask)" />
           <rect {...box} rx="12" fill="none" stroke="var(--c-blue)" stroke-width="3" />
         </svg>
       )}

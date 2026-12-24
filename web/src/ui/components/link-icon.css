@@ -9,7 +9,7 @@
 :root[data-theme="dark"] .link-icon--themed > [data-icon-for="light"] {display:none;}
 :root[data-theme="dark"] .link-icon--themed > [data-icon-for="dark"] {display:block;}
 /* A logo is never recoloured: the ones too dark for the dark theme get a white plate there. */
-:root[data-theme="dark"] .link-icon--plate {padding:2px;border-radius:4px;background:#fff;}
+:root[data-theme="dark"] .link-icon--plate {padding:2px;border-radius:var(--radius);background:var(--white);}
 @media (forced-colors: active) {
   .link-icon--drawn {forced-color-adjust:none;background:CanvasText;}
 }

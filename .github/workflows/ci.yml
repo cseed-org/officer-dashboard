@@ -33,6 +33,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - name: Lint refuses style values of its own
+        run: node --test integrations/style-values.test.mjs
       - run: npm run build
       - run: npx astro check
       - name: Development proxy regression test

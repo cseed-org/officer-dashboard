@@ -8,11 +8,11 @@ export function Sapling() {
   return (
     <svg class="sapling" viewBox={P.VB} aria-hidden="true" focusable="false">
       <g transform="translate(0 -2)">
-        <g style={{ fill: 'var(--sapling-leaf, #82c61b)' }}>
+        <g style={{ fill: 'var(--sapling-leaf)' }}>
           <path d={P.LEAF_L} />
           <path d={P.LEAF_R} />
         </g>
-        <g fill="none" stroke-linecap="round" style={{ stroke: 'var(--sapling-stem, #358b20)' }}>
+        <g fill="none" stroke-linecap="round" style={{ stroke: 'var(--sapling-stem)' }}>
           <path d={P.VEINS} stroke-width="3.5" />
           <path d={P.STEM} stroke-width="5" />
         </g>

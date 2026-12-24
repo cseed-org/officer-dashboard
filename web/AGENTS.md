@@ -17,6 +17,8 @@ Routes, styles and the dev proxy are in [docs/frontend.md](../docs/frontend.md),
   (`scripts/style-sheets.test.mjs`).
 - Every sheet is in a layer: `tokens`, `base`, `components` or `features`. A later one wins whatever the
   weight, so a feature overrides a shared part with one class. With `!important` the earlier layer wins.
+- Colours, text sizes, radii and shadows come from `web/src/styles/tokens.css`; `npm run lint` names the one to
+  use. A line that must differ says why (`stylelint-disable-next-line <rule> -- <reason>`).
 - There is no router: an open tab, filter or drawer lives in the query string (`useSearch`, `setParams`
   in `web/src/lib/nav.ts`).
 - Preact 11 runs `useEffect` cleanups after the paint that follows an unmount. A "still mounted" guard

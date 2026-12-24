@@ -18,7 +18,7 @@
 /* A deadline's mark: a small flag in its calendar's colour where a meeting has its dot. */
 .oc-flag {display:inline-flex;flex:none;margin:0 5px 0 -1px;color:var(--hue, var(--c-blue));vertical-align:-1px;}
 .oc-flag--lg {margin:0;}
-.oc-ibtn {display:inline-grid;place-items:center;flex:none;width:30px;height:30px;padding:0;border:0;border-radius:6px;background:none;color:var(--text);cursor:pointer;text-decoration:none;}
+.oc-ibtn {display:inline-grid;place-items:center;flex:none;width:30px;height:30px;padding:0;border:0;border-radius:var(--radius-item);background:none;color:var(--text);cursor:pointer;text-decoration:none;}
 .oc-ibtn:hover, .oc-tbtn:hover, .oc-rb:hover {background:var(--hover);}
 
 /* Toolbar: the month as the page's headline at display size, quiet navigation, a pill view
@@ -29,33 +29,33 @@
 .orgcal-period:focus {outline:none;}
 .oc-tb-y {font-weight:400;color:var(--muted);}
 .oc-tb-nav {display:flex;align-items:center;gap:2px;}
-.oc-tbtn {height:30px;margin-right:4px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:none;color:var(--text);font:inherit;font-size:13px;cursor:pointer;}
+.oc-tbtn {height:30px;margin-right:4px;padding:0 10px;border:1px solid var(--line);border-radius:var(--radius-item);background:none;color:var(--text);font:inherit;font-size:var(--fs-13);cursor:pointer;}
 .oc-tb-end {display:flex;align-items:center;gap:12px;margin-left:auto;}
 /* The view switch: a rounded pill like the folded navigation, a grey track and a raised
  * indicator that slides under the chosen view (ViewSwitch.tsx places it). */
-.oc-tabs {position:relative;display:flex;padding:3px;border-radius:999px;background:var(--sunken);box-shadow:inset 0 0 0 1px var(--line);}
-.oc-tabs-ind {position:absolute;top:3px;bottom:3px;left:0;width:var(--w);border-radius:999px;background:var(--surface);box-shadow:0 1px 3px rgb(0 0 0 / .12), 0 0 0 .5px rgb(0 0 0 / .08);transform:translateX(var(--x));pointer-events:none;}
+.oc-tabs {position:relative;display:flex;padding:3px;border-radius:var(--radius-pill);background:var(--sunken);box-shadow:inset 0 0 0 1px var(--line);}
+.oc-tabs-ind {position:absolute;top:3px;bottom:3px;left:0;width:var(--w);border-radius:var(--radius-pill);background:var(--surface);box-shadow:var(--pill-shadow);transform:translateX(var(--x));pointer-events:none;}
 .oc-tabs[data-ready] .oc-tabs-ind {transition:transform var(--dur-3) var(--ease-out), width var(--dur-3) var(--ease-out);}
-.oc-tab {position:relative;z-index:1;height:30px;padding:0 16px;border:0;border-radius:999px;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:color var(--dur-2) ease;}
+.oc-tab {position:relative;z-index:1;height:30px;padding:0 16px;border:0;border-radius:var(--radius-pill);background:none;color:var(--muted);font:inherit;font-size:var(--fs-13);font-weight:500;cursor:pointer;transition:color var(--dur-2) ease;}
 .oc-tab:hover, .oc-tab[aria-pressed="true"] {color:var(--text);}
 .oc-tab:focus-visible {outline:2px solid var(--text);outline-offset:1px;}
 /* Before the indicator is measured (and without script), the chosen view keeps its own fill. */
-.oc-tabs:not(:has(.oc-tabs-ind)) .oc-tab[aria-pressed="true"] {background:var(--surface);box-shadow:0 1px 3px rgb(0 0 0 / .12);}
+.oc-tabs:not(:has(.oc-tabs-ind)) .oc-tab[aria-pressed="true"] {background:var(--surface);box-shadow:var(--pill-shadow);}
 /* Dark: the surface is darker than the track, so the indicator takes the lighter hover fill. */
 :root[data-theme="dark"] .oc-tabs-ind {background:var(--hover);}
 
 /* Create: the ink button opens a small menu, an event or a deadline / task. */
 .oc-create {position:relative;}
-.oc-new {gap:6px;min-height:34px;padding:0 10px 0 12px;border-radius:999px;font-size:13px;font-weight:500;}
+.oc-new {gap:6px;min-height:34px;padding:0 10px 0 12px;border-radius:var(--radius-pill);font-size:var(--fs-13);font-weight:500;}
 .oc-new-chev {display:inline-flex;margin-left:-1px;opacity:.7;}
 .oc-new[aria-expanded="true"] .oc-new-chev {transform:rotate(180deg);}
-.oc-cm {position:absolute;right:0;top:calc(100% + 6px);z-index:65;display:grid;gap:2px;width:248px;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--overlay-shadow);animation:oc-pop-in var(--dur-2) var(--ease-out);transform-origin:top right;}
-.oc-cm-i {display:flex;align-items:flex-start;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:10px;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;}
+.oc-cm {position:absolute;right:0;top:calc(100% + 6px);z-index:65;display:grid;gap:2px;width:248px;padding:6px;border:1px solid var(--line);border-radius:var(--radius-overlay);background:var(--surface);box-shadow:var(--overlay-shadow);animation:oc-pop-in var(--dur-2) var(--ease-out);transform-origin:top right;}
+.oc-cm-i {display:flex;align-items:flex-start;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:var(--radius-panel);background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;}
 .oc-cm-i:hover, .oc-cm-i:focus-visible {background:var(--hover);}
-.oc-cm-ic {display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;background:var(--sunken);color:var(--text);}
+.oc-cm-ic {display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:var(--radius-control);background:var(--sunken);color:var(--text);}
 .oc-cm-t {display:grid;gap:1px;min-width:0;}
-.oc-cm-l {font-size:13px;font-weight:500;}
-.oc-cm-h {font-size:12px;color:var(--muted);}
+.oc-cm-l {font-size:var(--fs-13);font-weight:500;}
+.oc-cm-h {font-size:var(--fs-12);color:var(--muted);}
 .oc-sheet-btn {display:none;}
 
 /* Scroll panes keep a thin scrollbar that shows on hover or while scrolling (CalendarView sets
@@ -68,7 +68,7 @@
 .orgcal[data-folded] .oc-body {grid-template-columns:var(--rail-w) minmax(0, 1fr);}
 .oc-main {display:flex;flex-direction:column;min-width:0;min-height:0;}
 .oc-main > .notice {margin:8px 0 4px 12px;}
-.oc-empty {margin:8px 0 4px 12px;font-size:13px;color:var(--muted);}
+.oc-empty {margin:8px 0 4px 12px;font-size:var(--fs-13);color:var(--muted);}
 .oc-main > .state {padding:16px;}
 
 /* Left panel and its folded rail: floating cards with a soft shadow, no divider beside the grid. */
@@ -76,7 +76,7 @@
 .oc-rail {display:none;flex-direction:column;align-items:center;align-self:stretch;gap:2px;padding:10px 0;}
 .orgcal[data-folded] .oc-rail {display:flex;}
 .orgcal[data-folded] .oc-panel-body {display:none;}
-.oc-rb {display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:6px;background:none;color:var(--text);cursor:pointer;}
+.oc-rb {display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:var(--radius-item);background:none;color:var(--text);cursor:pointer;}
 .oc-rb[data-rail-mine][aria-pressed="true"] {background:var(--sunken);box-shadow:inset 0 0 0 1px var(--line);}
 .oc-rdot {width:14px;height:14px;border-radius:50%;background:var(--hue);}
 .oc-rb-cal[aria-pressed="false"] .oc-rdot {background:none;box-shadow:inset 0 0 0 1.5px var(--control);}
@@ -85,26 +85,26 @@
 .oc-panel-body {display:grid;align-content:start;gap:20px;min-height:0;padding:10px 12px 16px;overflow:auto;}
 .orgcal-mini-day.is-in-view {background:var(--sunken);}
 @media (min-width: 768px) {
-  .oc-rail, .oc-panel-body {border-radius:16px;background:color-mix(in srgb, var(--sunken) 82%, var(--bg));box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--line) 80%, transparent), 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px -12px rgb(0 0 0 / .18);}
+  .oc-rail, .oc-panel-body {border-radius:var(--block-radius);background:color-mix(in srgb, var(--sunken) 82%, var(--bg));box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--line) 80%, transparent), var(--panel-shadow);}
   .oc-panel-body {margin-bottom:2px;}
   /* Folded, the rail runs through the page's bottom padding to the window's edge, like the
    * navigation beside it, so its lower corners are square. */
-  .oc-rail {width:44px;justify-self:center;margin-bottom:calc(-1 * var(--page-b));border-radius:16px 16px 0 0;}
+  .oc-rail {width:44px;justify-self:center;margin-bottom:calc(-1 * var(--page-b));border-radius:var(--block-radius) var(--block-radius) 0 0;}
   .orgcal-mini-day.is-in-view {background:var(--surface);}
 }
 .oc-panel-top {display:flex;align-items:center;margin:0 0 -12px -4px;}
-.oc-panel-title {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;font-size:17px;font-weight:600;}
+.oc-panel-title {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;font-size:var(--fs-17);font-weight:600;}
 .oc-panel-title:focus {outline:none;}
 .oc-panel-fold {color:var(--muted);}
 .oc-panel-close, .oc-sheet-scrim {display:none;}
 
 .orgcal-mini {display:grid;gap:6px;}
 .orgcal-mini-head {display:flex;align-items:center;justify-content:space-between;padding:0 0 0 4px;}
-.orgcal-mini-title {font-size:13px;font-weight:500;}
+.orgcal-mini-title {font-size:var(--fs-13);font-weight:500;}
 .orgcal-mini-nav {display:inline-flex;margin-right:-6px;}
 .orgcal-mini-grid {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));row-gap:2px;text-align:center;}
-.orgcal-mini-dow {padding:2px 0;font-size:11px;color:var(--muted);}
-.orgcal-mini-day {display:inline-grid;place-items:center;height:28px;padding:0;border:0;background:none;color:var(--text);font:inherit;font-size:12px;font-variant-numeric:tabular-nums;cursor:pointer;}
+.orgcal-mini-dow {padding:2px 0;font-size:var(--fs-11);color:var(--muted);}
+.orgcal-mini-day {display:inline-grid;place-items:center;height:28px;padding:0;border:0;background:none;color:var(--text);font:inherit;font-size:var(--fs-12);font-variant-numeric:tabular-nums;cursor:pointer;}
 .orgcal-mini-n {display:grid;place-items:center;width:26px;height:26px;border-radius:50%;}
 .orgcal-mini-day:hover .orgcal-mini-n {background:var(--hover);}
 .orgcal-mini-day.is-outside {color:var(--muted);}
@@ -112,26 +112,26 @@
 .orgcal-mini-nav .icon-btn {color:var(--muted);}
 .icon-btn--small {width:28px;height:28px;}
 
-.oc-mine {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:0 4px;font-size:13px;cursor:pointer;}
+.oc-mine {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:0 4px;font-size:var(--fs-13);cursor:pointer;}
 .oc-mine-t {display:inline-flex;align-items:center;gap:8px;}
 .oc-mine-t .icon {color:var(--muted);}
 /* Off reads as off: a pale track and a white knob; on is ink. */
-.oc-switch {appearance:none;position:relative;flex:none;width:30px;height:18px;margin:0;border-radius:999px;background:color-mix(in srgb, var(--control) 34%, var(--surface));cursor:pointer;}
-.oc-switch::after {content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--surface);box-shadow:0 1px 2px rgb(0 0 0 / .25);transition:transform var(--dur-1) var(--ease-out);}
+.oc-switch {appearance:none;position:relative;flex:none;width:30px;height:18px;margin:0;border-radius:var(--radius-pill);background:color-mix(in srgb, var(--control) 34%, var(--surface));cursor:pointer;}
+.oc-switch::after {content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--surface);box-shadow:var(--knob-shadow);transition:transform var(--dur-1) var(--ease-out);}
 .oc-switch:not(:checked) {box-shadow:inset 0 0 0 1px var(--control);}
 .oc-switch:not(:checked):focus-visible {box-shadow:inset 0 0 0 1px var(--control), 0 0 0 2px var(--brand);}
 .oc-switch:checked {background:var(--accent);}
 .oc-switch:checked::after {transform:translateX(12px);background:var(--accent-ink);}
 .oc-tgs {display:grid;min-width:0;margin:0;padding:0;border:0;}
-.oc-pnl-label {padding:0 4px 6px;font-size:12px;font-weight:500;color:var(--muted);}
-.oc-tg {position:relative;display:flex;align-items:center;gap:10px;min-height:30px;padding:0 4px;border-radius:6px;font-size:13px;cursor:pointer;}
+.oc-pnl-label {padding:0 4px 6px;font-size:var(--fs-12);font-weight:500;color:var(--muted);}
+.oc-tg {position:relative;display:flex;align-items:center;gap:10px;min-height:30px;padding:0 4px;border-radius:var(--radius-item);font-size:var(--fs-13);cursor:pointer;}
 .oc-tg:hover {background:var(--hover);}
 /* Check circles (Soft Glass): the checkbox lies clear over its circle. Shown is a filled circle
  * with a white check, hidden an empty ring; an overlay is a ring with a check in its colour. */
 .oc-sw {position:absolute;left:4px;top:50%;width:16px;height:16px;margin:-8px 0 0;opacity:0;cursor:pointer;}
 .oc-ck {display:grid;place-items:center;flex:none;width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--control);pointer-events:none;}
-.oc-ck::after {content:'';display:none;width:6px;height:3.5px;border-left:1.75px solid #fff;border-bottom:1.75px solid #fff;transform:rotate(-45deg) translate(.5px, -.5px);}
-.oc-sw:checked + .oc-ck {background:var(--hue);box-shadow:inset 0 0 0 1px rgb(0 0 0 / .08);}
+.oc-ck::after {content:'';display:none;width:6px;height:3.5px;border-left:1.75px solid var(--white);border-bottom:1.75px solid var(--white);transform:rotate(-45deg) translate(.5px, -.5px);}
+.oc-sw:checked + .oc-ck {background:var(--hue);box-shadow:inset 0 0 0 1px var(--mark-edge);}
 .oc-sw:checked + .oc-ck::after {display:block;}
 .oc-sw--overlay:checked + .oc-ck {background:color-mix(in srgb, var(--hue) 22%, var(--surface));box-shadow:inset 0 0 0 1.5px var(--hue);}
 .oc-sw--overlay + .oc-ck::after {border-color:var(--hue);}
@@ -139,8 +139,8 @@
 .oc-sw:focus-visible + .oc-ck {outline:2px solid var(--text);outline-offset:2px;}
 .oc-tg-n {flex:1;min-width:0;overflow-wrap:anywhere;}
 .oc-tg-lock {display:inline-flex;color:var(--muted);}
-.oc-pnl-note {margin:6px 4px 0;font-size:12px;color:var(--muted);}
-.orgcal-google {display:flex;gap:8px;margin:0;padding:12px 4px 0;border-top:1px solid var(--line);font-size:12px;color:var(--muted);}
+.oc-pnl-note {margin:6px 4px 0;font-size:var(--fs-12);color:var(--muted);}
+.orgcal-google {display:flex;gap:8px;margin:0;padding:12px 4px 0;border-top:1px solid var(--line);font-size:var(--fs-12);color:var(--muted);}
 .oc-sdot {flex:none;width:8px;height:8px;margin-top:5px;border-radius:50%;background:var(--attention);}
 
 /* Shared item looks */
@@ -157,34 +157,34 @@
 .oc-wk-scroll:focus-visible {outline-offset:-2px;}
 .oc-wk-head {position:sticky;top:0;z-index:30;display:grid;grid-template-columns:var(--gut) repeat(7, minmax(0, 1fr));background:var(--bg);}
 /* The zone ("PT") sits quietly in the corner above the hour column. */
-.oc-wk-corner {display:flex;align-items:flex-end;justify-content:flex-end;padding:0 8px 8px 0;border-bottom:1px solid var(--line);font-size:10px;color:var(--muted);letter-spacing:.02em;}
+.oc-wk-corner {display:flex;align-items:flex-end;justify-content:flex-end;padding:0 8px 8px 0;border-bottom:1px solid var(--line);font-size:var(--fs-10);color:var(--muted);letter-spacing:.02em;}
 /* A small weekday over a big number, centred on the column, as on iPhone; today's in a disc. */
 .oc-dh {display:grid;justify-items:center;gap:2px;min-width:0;padding:8px 0;border-bottom:1px solid var(--line);}
-.oc-dh-dow {font-size:11px;font-weight:500;color:var(--muted);}
-.oc-dh-n {display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-size:20px;line-height:1;font-weight:400;letter-spacing:-.02em;font-variant-numeric:tabular-nums;}
+.oc-dh-dow {font-size:var(--fs-11);font-weight:500;color:var(--muted);}
+.oc-dh-n {display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-size:var(--fs-20);line-height:1;font-weight:400;letter-spacing:-.02em;font-variant-numeric:tabular-nums;}
 .oc-dh.is-today .oc-dh-dow {color:var(--text);}
 .oc-dh.is-today .oc-dh-n {background:var(--accent);color:var(--accent-ink);font-weight:500;}
-.oc-wk-adl {display:flex;align-items:center;justify-content:flex-end;padding:4px 8px;border-bottom:1px solid var(--line);font-size:11px;color:var(--muted);}
+.oc-wk-adl {display:flex;align-items:center;justify-content:flex-end;padding:4px 8px;border-bottom:1px solid var(--line);font-size:var(--fs-11);color:var(--muted);}
 .oc-wk-ad {grid-column:2 / -1;display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));gap:2px 0;max-height:104px;padding:4px 0;overflow-y:auto;border-bottom:1px solid var(--line);}
-.oc-ad {position:relative;min-width:0;margin:0 3px;padding:2px 7px;border:0;border-radius:6px;color:var(--text);font:inherit;font-size:12px;font-weight:500;line-height:1.5;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}
+.oc-ad {position:relative;min-width:0;margin:0 3px;padding:2px 7px;border:0;border-radius:var(--radius-item);color:var(--text);font:inherit;font-size:var(--fs-12);font-weight:500;line-height:1.5;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}
 .oc-wk-body {display:grid;grid-template-columns:var(--gut) repeat(7, minmax(0, 1fr));}
 .oc-wk-gut {position:relative;height:calc(var(--rows) * var(--slot));}
-.oc-hr {position:absolute;right:8px;top:calc(var(--at) * var(--slot));transform:translateY(-50%);font-size:11px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;}
+.oc-hr {position:absolute;right:8px;top:calc(var(--at) * var(--slot));transform:translateY(-50%);font-size:var(--fs-11);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;}
 .oc-col {position:relative;min-width:0;height:calc(var(--rows) * var(--slot));border-left:1px solid var(--grid-soft);background-image:linear-gradient(var(--grid) 1px, transparent 1px);background-size:100% calc(var(--slot) * 2);touch-action:pan-y;user-select:none;}
 .oc-col.is-today {background-color:color-mix(in srgb, var(--sunken) 55%, transparent);}
 /* Overlaps cascade like stacked paper: each later layer steps right and sits on top. A ring in
  * the page colour keeps stacked cards apart, as in Apple Calendar. */
-.oc-ev {--step:min(16px, 14%);position:absolute;top:calc(var(--start) * var(--slot) + 1px);height:calc(var(--len) * var(--slot) - 2px);left:calc(2px + var(--layer, 0) * var(--step));right:3px;z-index:var(--z, 1);display:flex;flex-direction:column;gap:1px;min-width:0;margin:0;padding:3px 7px;border:0;border-radius:6px;color:var(--text);font:inherit;font-size:12px;line-height:1.35;text-align:left;overflow:hidden;box-shadow:0 0 0 1.5px var(--bg);cursor:pointer;}
+.oc-ev {--step:min(16px, 14%);position:absolute;top:calc(var(--start) * var(--slot) + 1px);height:calc(var(--len) * var(--slot) - 2px);left:calc(2px + var(--layer, 0) * var(--step));right:3px;z-index:var(--z, 1);display:flex;flex-direction:column;gap:1px;min-width:0;margin:0;padding:3px 7px;border:0;border-radius:var(--radius-item);color:var(--text);font:inherit;font-size:var(--fs-12);line-height:1.35;text-align:left;overflow:hidden;box-shadow:0 0 0 1.5px var(--bg);cursor:pointer;}
 .oc-ev.is-overlay {box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--hue) 55%, var(--line)), 0 0 0 1.5px var(--bg);}
 .oc-ev.is-overlay.is-selected {box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--hue) 55%, var(--line)), 0 0 0 1.5px var(--text);}
 .oc-ev-t {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:500;overflow-wrap:anywhere;}
-.oc-ev-m {display:block;overflow:hidden;font-size:11px;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;font-variant-numeric:tabular-nums;}
+.oc-ev-m {display:block;overflow:hidden;font-size:var(--fs-11);color:var(--muted);white-space:nowrap;text-overflow:ellipsis;font-variant-numeric:tabular-nums;}
 /* One line in the top half hour: a short block, or one the next layer covers from there down. */
 .oc-ev.is-short {flex-direction:row;align-items:flex-start;gap:6px;padding-block:max(0px, calc((var(--slot) - 17px) / 2)) 0;}
 .oc-ev.is-short .oc-ev-t {display:block;flex:0 1 auto;min-width:0;white-space:nowrap;text-overflow:ellipsis;}
 .oc-ev.is-short .oc-ev-m {display:none;}
 .oc-ev.is-covered .oc-ev-t {-webkit-line-clamp:1;}
-.oc-draft {position:absolute;top:calc(var(--start) * var(--slot) + 1px);height:calc(var(--len) * var(--slot) - 2px);left:2px;right:3px;z-index:25;display:flex;flex-direction:column;padding:3px 7px;border:1.5px dashed color-mix(in srgb, var(--c-blue) 70%, var(--line));border-radius:6px;background:color-mix(in srgb, var(--c-blue) calc(var(--tint) * .7), var(--surface));font-size:12px;line-height:1.35;overflow:hidden;pointer-events:none;}
+.oc-draft {position:absolute;top:calc(var(--start) * var(--slot) + 1px);height:calc(var(--len) * var(--slot) - 2px);left:2px;right:3px;z-index:25;display:flex;flex-direction:column;padding:3px 7px;border:1.5px dashed color-mix(in srgb, var(--c-blue) 70%, var(--line));border-radius:var(--radius-item);background:color-mix(in srgb, var(--c-blue) calc(var(--tint) * .7), var(--surface));font-size:var(--fs-12);line-height:1.35;overflow:hidden;pointer-events:none;}
 .oc-draft .oc-ev-t {font-weight:500;}
 .oc-now {position:absolute;left:0;right:0;top:calc(var(--now) * var(--slot));z-index:26;border-top:1px solid var(--text);pointer-events:none;}
 .oc-now::before {content:'';position:absolute;left:-3px;top:-3.5px;width:6px;height:6px;border-radius:50%;background:var(--text);}
@@ -192,16 +192,16 @@
 /* Month */
 .oc-mo {flex:1;min-height:0;display:flex;flex-direction:column;}
 .oc-mo-dows {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));border-bottom:1px solid var(--line);}
-.oc-mo-dows span {padding:10px 0 8px;font-size:12px;color:var(--muted);text-align:center;}
+.oc-mo-dows span {padding:10px 0 8px;font-size:var(--fs-12);color:var(--muted);text-align:center;}
 .oc-mo-grid {flex:1;min-height:0;display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));grid-template-rows:repeat(var(--weeks), minmax(96px, 1fr));overflow:auto;}
 .oc-md {display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px 6px 4px;border-left:1px solid var(--grid-soft);border-bottom:1px solid var(--grid);overflow:hidden;}
 .oc-md.is-mon {border-left:0;}
 .oc-md.is-draft {background:color-mix(in srgb, var(--c-blue) 6%, transparent);}
-.oc-md-n {align-self:center;flex:none;min-width:24px;height:24px;margin-bottom:calc(var(--lanes, 0) * 21px);padding:0 6px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;cursor:default;}
+.oc-md-n {align-self:center;flex:none;min-width:24px;height:24px;margin-bottom:calc(var(--lanes, 0) * 21px);padding:0 6px;border:0;border-radius:var(--radius-pill);background:none;color:var(--text);font:inherit;font-size:var(--fs-13);font-weight:500;font-variant-numeric:tabular-nums;cursor:default;}
 .oc-md-n:hover {background:var(--hover);}
 .oc-md.is-outside .oc-md-n {color:var(--muted);font-weight:400;}
 .oc-md.is-today .oc-md-n {background:var(--accent);color:var(--accent-ink);}
-.oc-mi {position:relative;display:flex;align-items:center;min-width:0;padding:1px 6px;border:0;border-radius:6px;color:var(--text);font:inherit;font-size:12px;line-height:1.5;text-align:left;cursor:pointer;}
+.oc-mi {position:relative;display:flex;align-items:center;min-width:0;padding:1px 6px;border:0;border-radius:var(--radius-item);color:var(--text);font:inherit;font-size:var(--fs-12);line-height:1.5;text-align:left;cursor:pointer;}
 .oc-mi.is-allday {font-weight:500;}
 .oc-mi-time {flex:none;margin-right:5px;color:var(--muted);font-variant-numeric:tabular-nums;}
 .oc-mi-t {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
@@ -210,39 +210,39 @@
 .oc-mbar.is-tentative {background:var(--surface);}
 .oc-mbar.is-before {margin-left:0;border-left-style:none;border-top-left-radius:0;border-bottom-left-radius:0;}
 .oc-mbar.is-after {margin-right:0;border-right-style:none;border-top-right-radius:0;border-bottom-right-radius:0;}
-.oc-more {align-self:flex-start;padding:0 6px;border:0;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;}
+.oc-more {align-self:flex-start;padding:0 6px;border:0;background:none;color:var(--muted);font:inherit;font-size:var(--fs-12);cursor:pointer;}
 .oc-more:hover {color:var(--text);text-decoration:underline;}
 
 /* Agenda: a day strip over the week's items */
 .oc-ag {flex:1;min-height:0;display:flex;flex-direction:column;}
 .oc-strip-wrap {padding:8px 12px 0;touch-action:pan-y;}
 .oc-strip {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));gap:4px;padding-bottom:6px;border-bottom:1px solid var(--line);}
-.oc-sd {display:grid;justify-items:center;gap:2px;min-height:64px;padding:6px 0;border:0;border-radius:8px;background:none;color:var(--text);font:inherit;cursor:pointer;}
+.oc-sd {display:grid;justify-items:center;gap:2px;min-height:64px;padding:6px 0;border:0;border-radius:var(--radius-control);background:none;color:var(--text);font:inherit;cursor:pointer;}
 .oc-sd:hover {background:var(--hover);}
-.oc-sd-dow {font-size:11px;color:var(--muted);}
-.oc-sd-n {display:grid;place-items:center;width:32px;height:32px;border-radius:50%;font-size:15px;font-variant-numeric:tabular-nums;}
+.oc-sd-dow {font-size:var(--fs-11);color:var(--muted);}
+.oc-sd-n {display:grid;place-items:center;width:32px;height:32px;border-radius:50%;font-size:var(--fs-15);font-variant-numeric:tabular-nums;}
 .oc-sd.is-today .oc-sd-n {font-weight:600;box-shadow:inset 0 0 0 1px var(--control);}
 .oc-sd.is-on .oc-sd-n {background:var(--accent);color:var(--accent-ink);font-weight:600;box-shadow:none;}
 .oc-sd-dots {display:flex;gap:2px;height:5px;}
 .oc-sd.is-outside .oc-sd-n {color:var(--muted);}
 .oc-sd-dots i {width:4px;height:4px;border-radius:50%;background:var(--hue);}
 .oc-ag-list {flex:1;min-height:0;overflow:auto;padding:0 12px 24px 16px;}
-.oc-ag-h {margin:0;padding:14px 0 6px;border-bottom:1px solid var(--line);font-size:13px;font-weight:400;color:var(--muted);}
+.oc-ag-h {margin:0;padding:14px 0 6px;border-bottom:1px solid var(--line);font-size:var(--fs-13);font-weight:400;color:var(--muted);}
 .oc-ag-h b {margin-right:4px;font-weight:600;color:var(--text);}
 .oc-ag-todaytag {color:var(--text);}
-.oc-ag-free {margin:8px 0 0 74px;font-size:12px;color:var(--muted);}
-.oc-ag-i {display:grid;grid-template-columns:64px minmax(0, 1fr);gap:10px;align-items:stretch;width:100%;min-height:52px;margin-top:6px;padding:0;border:0;border-radius:6px;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;}
-.oc-ag-t {display:grid;align-content:start;gap:2px;padding-top:8px;font-size:12px;line-height:1.3;font-variant-numeric:tabular-nums;}
+.oc-ag-free {margin:8px 0 0 74px;font-size:var(--fs-12);color:var(--muted);}
+.oc-ag-i {display:grid;grid-template-columns:64px minmax(0, 1fr);gap:10px;align-items:stretch;width:100%;min-height:52px;margin-top:6px;padding:0;border:0;border-radius:var(--radius-item);background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;}
+.oc-ag-t {display:grid;align-content:start;gap:2px;padding-top:8px;font-size:var(--fs-12);line-height:1.3;font-variant-numeric:tabular-nums;}
 .oc-ag-end {color:var(--muted);}
-.oc-ag-c {display:grid;align-content:center;min-width:0;padding:7px 12px;border-radius:6px;}
-.oc-ag-n {min-width:0;overflow:hidden;font-size:14px;font-weight:500;white-space:nowrap;text-overflow:ellipsis;}
-.oc-ag-l {min-width:0;overflow:hidden;padding-left:12px;font-size:12px;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;}
+.oc-ag-c {display:grid;align-content:center;min-width:0;padding:7px 12px;border-radius:var(--radius-item);}
+.oc-ag-n {min-width:0;overflow:hidden;font-size:var(--fs-14);font-weight:500;white-space:nowrap;text-overflow:ellipsis;}
+.oc-ag-l {min-width:0;overflow:hidden;padding-left:12px;font-size:var(--fs-12);color:var(--muted);white-space:nowrap;text-overflow:ellipsis;}
 .oc-ag-i.is-past :is(.oc-ag-t, .oc-ag-n) {color:var(--muted);}
 .oc-ag-i.is-past :is(.oc-dot, .oc-flag) {opacity:.6;}
 .oc-ag-i.is-selected .oc-ag-c {box-shadow:0 0 0 1.5px var(--text);}
 .oc-ag-now {position:relative;height:18px;margin:4px 0 0 74px;}
 .oc-ag-now::before {content:'';position:absolute;left:0;right:0;top:9px;border-top:1.5px solid var(--negative);}
-.oc-ag-now span {position:absolute;left:-74px;top:1px;font-size:11px;font-weight:600;color:var(--negative);}
+.oc-ag-now span {position:absolute;left:-74px;top:1px;font-size:var(--fs-11);font-weight:600;color:var(--negative);}
 
 /* Phone: the agenda with its day strip, a three-day week that scrolls sideways, or a month of
  * dots over the picked day's list; the panel and the cards are bottom sheets. */
@@ -271,9 +271,9 @@
   .oc-body {display:block;border-top:0;}
   .oc-panel {display:block;}
   .orgcal .oc-panel > :is(.oc-rail, .oc-panel-body) {display:none;}
-  .orgcal .oc-panel[data-sheet] .oc-panel-body {position:fixed;left:0;right:0;bottom:0;z-index:61;display:grid;gap:18px;max-height:86dvh;padding:10px 16px 24px;overflow:auto;border-top:1px solid var(--line);border-radius:14px 14px 0 0;background:var(--surface);box-shadow:var(--overlay-shadow);}
-  .orgcal .oc-panel[data-sheet] .oc-panel-body::before {content:'';display:block;justify-self:center;width:40px;height:4px;margin:0 0 -6px;border-radius:999px;background:var(--line);}
-  .oc-panel[data-sheet] .oc-sheet-scrim {display:block;position:fixed;inset:0;z-index:60;background:rgb(20 22 20 / .32);}
+  .orgcal .oc-panel[data-sheet] .oc-panel-body {position:fixed;left:0;right:0;bottom:0;z-index:61;display:grid;gap:18px;max-height:86dvh;padding:10px 16px 24px;overflow:auto;border-top:1px solid var(--line);border-radius:var(--radius-overlay) var(--radius-overlay) 0 0;background:var(--surface);box-shadow:var(--overlay-shadow);}
+  .orgcal .oc-panel[data-sheet] .oc-panel-body::before {content:'';display:block;justify-self:center;width:40px;height:4px;margin:0 0 -6px;border-radius:var(--radius-pill);background:var(--line);}
+  .oc-panel[data-sheet] .oc-sheet-scrim {display:block;position:fixed;inset:0;z-index:60;background:var(--scrim);}
   .oc-panel-top {justify-content:space-between;margin:0;}
   .oc-panel-title {position:static;width:auto;height:auto;overflow:visible;clip-path:none;}
   .oc-panel-fold {display:none;}
@@ -294,8 +294,8 @@
   .oc-dh {scroll-snap-align:start;}
   .oc-wk-corner, .oc-wk-adl, .oc-wk-gut {position:sticky;left:0;z-index:28;background:var(--bg);}
   .oc-wk-corner, .oc-wk-adl, .oc-hr {padding-right:6px;}
-  .oc-wk-adl {font-size:10px;white-space:nowrap;}
-  .oc-hr {right:0;font-size:10px;}
+  .oc-wk-adl {font-size:var(--fs-10);white-space:nowrap;}
+  .oc-hr {right:0;font-size:var(--fs-10);}
   .oc-col {touch-action:pan-x pan-y;}
   /* An hour is two lines here: the title takes both, and the hours beside it give the time. */
   .oc-ev.is-hour .oc-ev-m {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
@@ -303,7 +303,7 @@
   .oc-ad-t {display:block;overflow:hidden;text-overflow:ellipsis;margin-left:clamp(0px, calc(var(--sx, 0px) - var(--col) * var(--day-w)), 100%);}
   /* Month: numbers over dots, then the picked day. */
   .oc-mp-dows, .oc-mp-grid {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));}
-  .oc-mp-dows span {padding:4px 0;font-size:11px;color:var(--muted);text-align:center;}
+  .oc-mp-dows span {padding:4px 0;font-size:var(--fs-11);color:var(--muted);text-align:center;}
   .oc-mp-grid {padding-bottom:6px;border-bottom:1px solid var(--line);touch-action:pan-y;}
   .oc-mp-grid .oc-sd {min-height:48px;padding:3px 0;}
   .oc-ag-list {overflow:visible;padding:0 0 24px;}

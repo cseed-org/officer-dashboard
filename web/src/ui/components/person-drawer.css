@@ -1,6 +1,6 @@
 @layer components {
 /* ───────────── PersonDrawer ───────────── */
-.avatar.avatar--xl, .person-hero .avatar {width: 80px; height: 80px; font-size: 26px;}
+.avatar.avatar--xl, .person-hero .avatar {width: 80px; height: 80px; font-size: var(--fs-26);}
 .person-drawer.drawer {width: min(520px, 100vw);}
 .person-drawer .drawer-inner {position: relative;}
 .person-scroll {position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;}
@@ -15,13 +15,13 @@
 .person-notice {padding: 0 24px;}
 .person-hero .avatar {border: 4px solid var(--surface); box-sizing: content-box; margin-left: -4px;}
 .person-id {display: flex; flex-direction: column; gap: 2px; min-width: 0;}
-.person-id h2 {font-size: 22px; line-height: 1.2; overflow-wrap: anywhere;}
+.person-id h2 {font-size: var(--fs-22); line-height: 1.2; overflow-wrap: anywhere;}
 .person-id h2:focus {outline: none;}
-.drawer--page .person-id h2 {font-size:1.75rem;line-height:1.2;}
+.drawer--page .person-id h2 {font-size:var(--fs-rel-28);line-height:1.2;}
 @media (max-width:639px) {
-  .drawer--page .person-id h2 {font-size:1.35rem;}
+  .drawer--page .person-id h2 {font-size:var(--fs-title-phone);}
 }
-.person-id .person-sub {white-space: normal; font-size: 14px;}
+.person-id .person-sub {white-space: normal; font-size: var(--fs-14);}
 .person-chips {display: flex; flex-wrap: wrap; gap: 6px; align-items: center;}
 .person-actions {display: flex; flex-wrap: wrap; gap: 8px;}
 .person-actions .btn {display: inline-flex; align-items: center; gap: 6px;}
@@ -32,9 +32,9 @@
 .person-tabs::after {content: ""; position: absolute; left: 24px; right: 24px; bottom: 0; height: 1px; background: var(--line);}
 .person-tabs .tabs {position: relative; z-index: 1; border-bottom: 0; padding: 2px 2px 0; scroll-behavior: smooth; scroll-padding-inline: 44px;}
 /* Clipped tab strips fade at the cut edge and show an arrow there. */
-.person-tabs[data-scroll-end] .tabs {-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);}
-.person-tabs[data-scroll-start] .tabs {-webkit-mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent);}
-.person-tabs[data-scroll-start][data-scroll-end] .tabs {-webkit-mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent);}
+.person-tabs[data-scroll-end] .tabs {-webkit-mask-image: linear-gradient(to right, var(--mask) calc(100% - 56px), transparent); mask-image: linear-gradient(to right, var(--mask) calc(100% - 56px), transparent);}
+.person-tabs[data-scroll-start] .tabs {-webkit-mask-image: linear-gradient(to left, var(--mask) calc(100% - 56px), transparent); mask-image: linear-gradient(to left, var(--mask) calc(100% - 56px), transparent);}
+.person-tabs[data-scroll-start][data-scroll-end] .tabs {-webkit-mask-image: linear-gradient(to right, transparent, var(--mask) 56px, var(--mask) calc(100% - 56px), transparent); mask-image: linear-gradient(to right, transparent, var(--mask) 56px, var(--mask) calc(100% - 56px), transparent);}
 /* The arrow is a 32px circle (28px on wide screens) inside a 44px transparent hit area. */
 .person-tabs-arrow {
   position: absolute; top: 50%; z-index: 2; display: inline-grid; place-items: center; width: 44px; height: 44px; margin-top: -23px; padding: 0;
@@ -52,11 +52,11 @@
 .person-tabs-arrow.is-end .icon {transform: rotate(-90deg);}
 .person-body {display: flex; flex-direction: column; gap: 20px; padding: 16px 24px 32px;}
 .person-stats {display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 0;}
-.person-stats > div {display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; min-width: 0;}
-.person-stats dd {order: -1; margin: 0; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;}
-.person-stats dt {font-size: 12px; color: var(--muted);}
+.person-stats > div {display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); min-width: 0;}
+.person-stats dd {order: -1; margin: 0; font-size: var(--fs-20); font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;}
+.person-stats dt {font-size: var(--fs-12); color: var(--muted);}
 .person-sec {display: flex; flex-direction: column; gap: 10px; min-width: 0;}
-.person-sec > h3 {font-size: 12px; font-weight: 600; color: var(--muted); margin: 0;}
+.person-sec > h3 {font-size: var(--fs-12); font-weight: 600; color: var(--muted); margin: 0;}
 .person-facts {grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px;}
 .person-facts dd {overflow-wrap: anywhere;}
 .person-timeline {list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px;}
@@ -88,8 +88,8 @@
 .person-drawer--tidy .person-hero {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px;margin:0;padding:18px 24px 12px;}
 .person-drawer--tidy .person-notice {padding-inline:24px;}
 .person-drawer--tidy:not(.drawer--page) .person-id {padding-right:72px;}
-.person-drawer--tidy .person-hero .avatar {width:40px;height:40px;margin:0;border:0;font-size:14px;}
-.person-drawer--tidy .person-id h2 {font-size:20px;}
+.person-drawer--tidy .person-hero .avatar {width:40px;height:40px;margin:0;border:0;font-size:var(--fs-14);}
+.person-drawer--tidy .person-id h2 {font-size:var(--fs-20);}
 .person-drawer--tidy .person-id .eyebrow {display:none;}
 .person-drawer--tidy :is(.person-chips,.person-actions) {grid-column:1 / -1;}
 .person-drawer--tidy .person-actions .btn {min-height:32px;}
@@ -108,7 +108,7 @@
 .person-drawer--tidy .person-facts dd {min-width:0;overflow-wrap:anywhere;}
 .person-drawer--tidy .person-stats {display:flex;flex-wrap:wrap;gap:6px 12px;padding-block:8px;border-bottom:1px solid var(--line);}
 .person-drawer--tidy .person-stats > div {display:flex;flex-direction:row-reverse;align-items:baseline;gap:4px;min-width:0;margin:0;padding:0;border:0;background:transparent;}
-.person-drawer--tidy .person-stats dd {font-size:13px;font-weight:600;}
+.person-drawer--tidy .person-stats dd {font-size:var(--fs-13);font-weight:600;}
 
 @media (max-width:767px) {
   .person-drawer--tidy.drawer:not(.drawer--page) {width:100vw;height:100dvh;border:0;border-radius:0;}

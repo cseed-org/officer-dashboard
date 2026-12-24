@@ -9,10 +9,10 @@
 .dt--ledger .nowrap {white-space:nowrap;}
 .dt--ledger .badge {white-space:nowrap;}
 .row-actions {display:flex;flex-wrap:nowrap;align-items:center;gap:6px 14px;white-space:nowrap;}
-.cmd {display:inline-block;max-width:100%;padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:var(--sunken);font-family:var(--mono);font-size:12px;overflow-wrap:anywhere;}
+.cmd {display:inline-block;max-width:100%;padding:2px 8px;border:1px solid var(--line);border-radius:var(--radius-item);background:var(--sunken);font-family:var(--mono);font-size:var(--fs-12);overflow-wrap:anywhere;}
 .cmd-list {display:grid;gap:6px;margin:0;padding:0;list-style:none;}
-.ledger-panel {display:grid;gap:14px;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--sunken);}
-.ledger-panel h3 {font-size:.875rem;}
+.ledger-panel {display:grid;gap:14px;padding:16px;border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--sunken);}
+.ledger-panel h3 {font-size:var(--fs-rel-14);}
 .ledger-panel p {margin:0;}
 .ledger-sec {display:grid;gap:12px;min-width:0;}
 .ledger-sec-head {display:grid;gap:4px;}

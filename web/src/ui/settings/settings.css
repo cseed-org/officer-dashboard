@@ -11,7 +11,7 @@
   background: var(--surface); color: var(--text); box-shadow: var(--overlay-shadow); font-size: var(--fs-13);
 }
 .st[open] { display: grid; grid-template: minmax(0, 1fr) / 236px minmax(0, 1fr); animation: popup-in var(--dur-2) var(--ease-out); }
-.st::backdrop { background: rgb(0 0 0 / .35); }
+.st::backdrop { background: var(--scrim); }
 .st[open]::backdrop { animation: fade-in var(--dur-2) ease-out; }
 
 /* ---------- The list ---------- */
@@ -41,7 +41,7 @@
 .st-list [aria-current] .icon { color: var(--text); }
 .st-list button { scroll-margin-block: 44px; }
 .st :is(.st-list button, .st-out):focus-visible { outline-offset: -2px; box-shadow: none; }
-.st-list .count-badge { min-width: 18px; height: 18px; padding: 0 5px; font-size: 11px; }
+.st-list .count-badge { min-width: 18px; height: 18px; padding: 0 5px; font-size: var(--fs-11); }
 .st-none { margin: 16px 8px; color: var(--muted); overflow-wrap: anywhere; }
 .st-foot { flex: none; margin: 0; padding: 8px 12px 0; border-top: 1px solid var(--line); }
 
@@ -80,7 +80,7 @@
 .st .btn--small { min-height: var(--btn-h-small); }
 .st .form { gap: 14px; }
 .st .form-section { gap: 14px; }
-.st [data-profile-form] { display: grid; gap: 22px; margin-top: 22px; }
+.st .stack[data-profile-form] { gap: 22px; margin-top: 22px; }
 .st .fieldset { gap: 0; }
 .st .fieldset + .fieldset, .st .fieldset + .sr, .st .fieldset ~ .sh { margin-top: 26px; }
 .st .fieldset > legend { margin-bottom: 8px; font-weight: 600; }
@@ -100,10 +100,6 @@
 .st .stack { gap: 12px; }
 .st .stack--tight { gap: 8px; }
 .st .stack .scode + .scode { margin-top: 0; }
-/* On its own address, Settings has the profile form as wide apart as other pages do. */
-.app[data-page="settings"] ~ astro-island .st [data-profile-form]:not(.fields) { gap: 24px; }
-.app[data-page="settings"] ~ astro-island .st [data-profile-form] > .form-section { gap: 16px; }
-.app[data-page="settings"] ~ astro-island .st [data-profile-form] > .form-section > h3 { margin-bottom: -4px; }
 .st .snote:empty, .st .field-hint:empty { display: none; }
 .st .notice { border-radius: var(--radius-control); }
 .st-empty { margin: 8px 0 0; color: var(--muted); }
@@ -131,7 +127,7 @@
 .sl--tight > li:last-child { border-bottom: 0; }
 .sl > li.is-inactive .avatar { opacity: .6; }
 .sl > li.is-inactive .sl-m { color: var(--muted); }
-.sl .avatar { width: 28px; height: 28px; font-size: 10px; }
+.sl .avatar { width: 28px; height: 28px; font-size: var(--fs-10); }
 .sl-m { flex: 1; min-width: 0; line-height: 18px; overflow-wrap: anywhere; }
 .sl-m > :where(span):not(.sl-l) { display: block; font-size: var(--fs-12); line-height: 17px; color: var(--muted); }
 .sl-m > .dot-labels { display: flex; gap: 2px 12px; }
@@ -183,17 +179,19 @@
 .sme .avatar { width: 48px; height: 48px; font-size: var(--fs-16); }
 .sme > div { display: grid; line-height: 20px; }
 .sme b { font-size: var(--fs-16); font-weight: 600; }
-.sme #profile-teams { color: var(--muted); }
+.sme :where(#profile-teams) { color: var(--muted); }
 .sstat { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0; padding: 10px 14px; border-radius: var(--radius-control); background: var(--sunken); color: var(--muted); }
 .sstat b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .sthemes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .sth-row { position: relative; display: grid; gap: 8px; cursor: pointer; }
 .sth-row input { position: absolute; opacity: 0; pointer-events: none; }
 /* A page in each theme: the light and dark grounds, whichever is in use now (tokens.css). */
+/* stylelint-disable color-no-hex -- each picture shows a theme that may not be the one in use */
 .sth { --page: #ffffff; --bar: #e3e5e1; --head: #646963; display: grid; align-content: end; gap: 6px; height: 88px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--page); }
 .sth--dark { --page: #181a18; --bar: #373d36; --head: #a8aea5; }
 .sth--system { --bar: #858b82; --head: #858b82; background: linear-gradient(105deg, #ffffff 50%, #181a18 50.2%); }
-.sth i { height: 8px; border-radius: 4px; background: var(--bar); }
+/* stylelint-enable color-no-hex */
+.sth i { height: 8px; border-radius: var(--radius); background: var(--bar); }
 .sth i:nth-child(1) { width: 45%; background: var(--head); }
 .sth i:nth-child(3) { width: 70%; }
 .sth-row:hover .sth { border-color: var(--control); }
@@ -204,7 +202,7 @@
 .scode + .scode { margin-top: 8px; }
 .scode code { flex: 1; min-width: 0; overflow: hidden; font-size: var(--fs-12); text-overflow: ellipsis; white-space: nowrap; }
 .scode-said { flex: none; font-size: var(--fs-12); color: var(--muted); }
-.st .scode .icon-btn { width: 28px; height: 28px; border-radius: 6px; }
+.st .scode .icon-btn { width: 28px; height: 28px; border-radius: var(--radius-item); }
 .st-needs { display: grid; gap: 6px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--negative); border-radius: var(--radius-control); }
 .st .st-needs h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-13); }
 .st-needs ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; line-height: 19px; }
@@ -216,10 +214,10 @@
 .st .fold-content > .stack { gap: 8px; }
 .st .st-google .notice { line-height: 19px; }
 .st .st-google .snote { margin-top: 6px; }
-.smeter { height: 6px; border-radius: 3px; background: var(--line); overflow: clip; }
+.smeter { height: 6px; border-radius: var(--radius-pill); background: var(--line); overflow: clip; }
 .smeter i { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
 /* More of the list past an edge: it fades out there until that end is reached. */
-.st-list[data-more], .st-list[data-above] { mask-image: linear-gradient(to bottom, transparent, #000 var(--above, 0px), #000 calc(100% - var(--below, 0px)), transparent); }
+.st-list[data-more], .st-list[data-above] { mask-image: linear-gradient(to bottom, transparent, var(--mask) var(--above, 0px), var(--mask) calc(100% - var(--below, 0px)), transparent); }
 .st-list[data-above] { --above: 40px; }
 .st-list[data-more] { --below: 40px; }
 .st .form > .notice { scroll-margin-bottom: 84px; }
@@ -241,21 +239,21 @@
   .st-n { padding: 0; border: 0; background: var(--surface); }
   .st .st-unfinished { display: block; flex: none; margin: 8px 16px 4px; }
   .st-n > header { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px 4px 16px; }
-  .st .st-n > header h2 { margin: 0; font-size: 1.375rem; }
+  .st .st-n > header h2 { margin: 0; font-size: var(--fs-rel-22); }
   .st :is(.st-n > header, .st-h) .icon-btn { width: 44px; height: 44px; }
   .st .st-h .icon-btn.st-back { display: grid; }
   .st-n .st-search { margin: 4px 16px; }
   .st :is(.st-search, .sadd) :is(.input, .select) { height: 40px; min-height: 40px; font-size: var(--fs-16); }
   .st-list { padding: 0 8px 12px; }
   .st .st-list h3 { margin-top: 16px; }
-  .st-list button { min-height: 44px; gap: 14px; font-size: 15px; }
+  .st-list button { min-height: 44px; gap: 14px; font-size: var(--fs-15); }
   .st-list [aria-current] { background: none; font-weight: 400; }
   .st-foot { padding: 0 8px env(safe-area-inset-bottom); }
-  .st-out { min-height: 48px; gap: 14px; font-size: 15px; }
+  .st-out { min-height: 48px; gap: 14px; font-size: var(--fs-15); }
   /* A tap on the gear leaves its hover on whatever opens under the finger. */
   .st-out:hover { background: none; }
   .st-h { gap: 2px; padding: 8px 6px 4px 2px; }
-  .st .st-h h2 { font-size: 1.125rem; }
+  .st .st-h h2 { font-size: var(--fs-rel-18); }
   .st-b { padding: 4px 16px 32px; }
   .st .field :is(.input, .select) { height: 44px; min-height: 44px; font-size: var(--fs-16); }
   .st :is(.form-row, .form-row--basics, .st-2) { grid-template-columns: minmax(0, 1fr); }

@@ -8,35 +8,35 @@ body.portal {background: var(--bg); color: var(--text);}
 .portal {display: grid; gap: 28px; min-width: 0;}
 
 .portal-brand {display: inline-flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none;}
-.portal-brand-sub {font-size: 13px; font-weight: 600; padding-left: 8px; border-left: 1px solid var(--line);}
+.portal-brand-sub {font-size: var(--fs-13); font-weight: 600; padding-left: 8px; border-left: 1px solid var(--line);}
 .portal-head {display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--line);}
 .portal-head-actions {display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-left: auto;}
 .portal-who {display: grid; line-height: 1.2; text-align: right;}
 
-.portal-card h1 {font-size: 22px; margin: 0; letter-spacing: -0.3px;}
+.portal-card h1 {font-size: var(--fs-22); margin: 0; letter-spacing: -0.3px;}
 .portal-card .portal-brand {margin-bottom: 4px;}
 
 .portal-hero {display: grid; gap: 6px;}
-.portal-hero h1 {font-size: 30px; line-height: 1.15; letter-spacing: -0.6px; margin: 0;}
+.portal-hero h1 {font-size: var(--fs-30); line-height: 1.15; letter-spacing: -0.6px; margin: 0;}
 .portal-hero p {margin: 0;}
 .portal-hero .action-row {margin-top: 6px;}
 
 .portal-facts {display: grid; gap: 8px; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--sunken);}
 .portal-facts > div {display: grid; grid-template-columns: 96px 1fr; gap: 12px;}
-.portal-facts dt {color: var(--muted); font-size: 12px; padding-top: 2px;}
+.portal-facts dt {color: var(--muted); font-size: var(--fs-12); padding-top: 2px;}
 .portal-facts dd {margin: 0; overflow-wrap: anywhere;}
 
 /* Onboarding */
 .portal-onboarding {display: grid; gap: 20px; max-width: 680px;}
 .portal-steps {list-style: none; display: flex; gap: 8px; margin: 0; padding: 0; flex-wrap: wrap;}
-.portal-steps li {display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 6px 12px 6px 6px; border: 1px solid var(--line); border-radius: 999px;}
+.portal-steps li {display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-13); color: var(--muted); padding: 6px 12px 6px 6px; border: 1px solid var(--line); border-radius: var(--radius-pill);}
 .portal-steps li[aria-current="step"] {color: var(--text); border-color: var(--text); font-weight: 600;}
 .portal-steps li[data-done] {color: var(--text);}
-.portal-step-n {display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--sunken); font-size: 12px; font-variant-numeric: tabular-nums;}
+.portal-step-n {display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--sunken); font-size: var(--fs-12); font-variant-numeric: tabular-nums;}
 .portal-steps li[aria-current="step"] .portal-step-n {background: var(--accent); color: var(--accent-ink);}
 .portal-form {gap: 18px; padding: 24px; border-radius: var(--radius-card);}
 /* Not a heading that someone writes in the editor. */
-.portal-form h2:where(:not(.rt-doc *)) {font-size: 17px;}
+.portal-form h2:where(:not(.rt-doc *)) {font-size: var(--fs-17);}
 .portal-form-foot {justify-content: flex-end;}
 .portal-joinable {display: grid; gap: 8px;}
 .portal-joinable .choice-title {display: flex; align-items: center; gap: 8px; flex-wrap: wrap;}
@@ -49,8 +49,8 @@ body.portal {background: var(--bg); color: var(--text);}
 .portal-col {display: grid; gap: 20px; min-width: 0;}
 .portal-block {border-radius: var(--radius-card); gap: 14px;}
 .portal-block-head {display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;}
-.portal-block-head h2 {font-size: 16px; margin: 0;}
-.portal-links {list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px;}
+.portal-block-head h2 {font-size: var(--fs-16); margin: 0;}
+.portal-links {list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--fs-13);}
 .portal-links a {overflow-wrap: anywhere;}
 .portal-people {list-style: none; margin: 0; padding: 0; display: grid;}
 .portal-people > li {display: grid; gap: 3px; padding: 10px 0; border-top: 1px solid var(--line);}
@@ -62,18 +62,18 @@ body.portal {background: var(--bg); color: var(--text);}
 /* Mentor project cards */
 .portal-cards {display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px;}
 .portal-project-card {border-radius: var(--radius-card); gap: 10px; transition: border-color var(--dur-1, 120ms) ease, box-shadow var(--dur-2, 180ms) var(--ease-out, ease-out);}
-.portal-project-card h2 {font-size: 16px; margin: 0;}
+.portal-project-card h2 {font-size: var(--fs-16); margin: 0;}
 .portal-project-card[data-attention] {border-color: color-mix(in srgb, var(--negative) 55%, var(--line));}
-.portal-project-card:hover {box-shadow: 0 10px 24px -16px rgb(0 0 0 / .35);}
+.portal-project-card:hover {box-shadow: var(--card-hover-shadow);}
 .portal-project-card > .btn {justify-self: start;}
 .portal-flags {list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 12px;}
 
 @media (max-width: 900px) {
   .portal-grid {grid-template-columns: minmax(0, 1fr);}
 }
-@media (max-width: 640px) {
+@media (max-width: 639px) {
   .portal-main {padding: 12px 16px 48px;}
-  .portal-hero h1 {font-size: 24px;}
+  .portal-hero h1 {font-size: var(--fs-24);}
   .portal-who {text-align: left;}
   .portal-cohort {display: none;}
   .portal-head-actions {margin-left: 0; width: 100%; justify-content: space-between;}

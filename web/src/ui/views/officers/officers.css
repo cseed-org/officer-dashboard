@@ -8,17 +8,17 @@
 .officers-split {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px;}
 @container (min-width:1400px) {.officers-split {grid-template-columns:minmax(0,1fr) 380px;}}
 @container (min-width:1860px) {.officers-split {grid-template-columns:minmax(0,1fr) 480px;}}
-.support-head {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:53px;padding:0 12px;border-bottom:1px solid var(--line);font-size:13px;}
-.support-head h2 {margin:0;font-size:13px;font-weight:600;}
+.support-head {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:53px;padding:0 12px;border-bottom:1px solid var(--line);font-size:var(--fs-13);}
+.support-head h2 {margin:0;font-size:var(--fs-13);font-weight:600;}
 .support-head .tab-count {font-weight:400;}
-.support-head a {font-size:12px;color:var(--muted);}
+.support-head a {font-size:var(--fs-12);color:var(--muted);}
 .support-head a:hover {color:var(--text);}
 /* No footer under this list: the card's own edge ends it. */
 [data-people-card="support"] .tt tbody tr:last-child, [data-people-card="support"] .tt tbody tr:last-child > td {border-bottom:0;}
-.support-none {margin:0;padding:12px;font-size:13px;color:var(--muted);}
+.support-none {margin:0;padding:12px;font-size:var(--fs-13);color:var(--muted);}
 /* Beside the officers it has room for two columns: the role and organization go under the name. */
-@container (max-width:620px) {[data-people-card="support"] .tt .person-sub {display:block;font-size:12px;}}
-.officer-sign-in-notice {display:flex;align-items:flex-start;gap:10px;padding:8px 14px;font-size:13px;line-height:20px;border:1px solid color-mix(in srgb,var(--c-amber) 45%,var(--line));background:color-mix(in srgb,var(--c-amber) 7%,var(--surface));}
+@container (max-width:620px) {[data-people-card="support"] .tt .person-sub {display:block;font-size:var(--fs-12);}}
+.officer-sign-in-notice {display:flex;align-items:flex-start;gap:10px;padding:8px 14px;font-size:var(--fs-13);line-height:20px;border:1px solid color-mix(in srgb,var(--c-amber) 45%,var(--line));background:color-mix(in srgb,var(--c-amber) 7%,var(--surface));}
 .officer-sign-in-notice > .icon {flex:none;margin-top:2px;color:var(--c-amber);}
 .officer-sign-in-notice p {margin:0;}
 .officer-sign-in-notice .linkish {min-height:0;padding:0;font-size:inherit;white-space:nowrap;}
@@ -29,9 +29,9 @@
 .officer-manage {display:grid;gap:16px;}
 .officer-manage > section + section, .own-profile-calendar {padding-top:16px;border-top:1px solid var(--line);}
 .own-profile-calendar {display:grid;gap:12px;margin-top:16px;}
-:is(.officer-manage, .own-profile-calendar) h3 {margin:0;font-size:14px;}
+:is(.officer-manage, .own-profile-calendar) h3 {margin:0;font-size:var(--fs-14);}
 .officer-manage p {margin:0;}
-#own-profile fieldset.field > legend {margin-bottom:4px;padding:0;}
+:where(#own-profile) .field > legend {margin-bottom:4px;padding:0;}
 /* With no toolbar above it, the header's own background would cover the card's round corners. */
 [data-invites] .tt th:first-child {border-top-left-radius:calc(var(--radius-card) - 1px);}
 [data-invites] .tt th:last-child {border-top-right-radius:calc(var(--radius-card) - 1px);}
@@ -44,6 +44,6 @@
   .officers-page:has([data-officers]) {gap:12px;}
 }
 @media (max-width:480px) {
-  :is(#invite, #invite-edit, #profile, #own-profile) .fields-2 {grid-template-columns:minmax(0,1fr);}
+  :where(#invite, #invite-edit, #profile, #own-profile) .fields-2 {grid-template-columns:minmax(0,1fr);}
 }
 }

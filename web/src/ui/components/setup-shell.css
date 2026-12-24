@@ -15,18 +15,18 @@
 .onb {position:fixed;inset:0;z-index:90;display:grid;grid-template-rows:auto minmax(0, 1fr);background:var(--bg);color:var(--text);font-family:var(--font);overflow:hidden;}
 .onb-top {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px;padding:12px 24px;border-bottom:1px solid var(--line);}
 .onb-brand {display:flex;align-items:center;gap:10px;min-width:0;}
-.onb-brand-sub {font-size:12px;color:var(--muted);white-space:nowrap;}
-.onb-user {display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:2px 12px;min-width:0;margin-left:auto;font-size:12px;color:var(--muted);}
+.onb-brand-sub {font-size:var(--fs-12);color:var(--muted);white-space:nowrap;}
+.onb-user {display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:2px 12px;min-width:0;margin-left:auto;font-size:var(--fs-12);color:var(--muted);}
 .onb-user-name {min-width:0;overflow-wrap:anywhere;}
-.onb-user .linkish {font-size:12px;white-space:nowrap;}
+.onb-user .linkish {font-size:var(--fs-12);white-space:nowrap;}
 .onb-main {min-height:0;overflow-y:auto;overscroll-behavior:contain;}
 .onb-col {display:grid;gap:28px;width:100%;max-width:760px;margin:0 auto;padding:32px 24px 48px;}
 .onb-step {display:grid;gap:28px;min-width:0;}
 .onb-step h1:focus, .onb-step h2:focus {outline:none;}
 .onb-head {display:grid;gap:8px;}
-.onb-head h1 {font-size:1.75rem;}
+.onb-head h1 {font-size:var(--fs-rel-28);}
 .onb-lede {margin:0;max-width:68ch;color:var(--muted);}
-.onb-required {margin:0;font-size:13px;}
+.onb-required {margin:0;font-size:var(--fs-13);}
 .onb-required strong {font-weight:600;}
 .onb-form {display:grid;gap:16px;min-width:0;}
 .onb-form .grid-fields {gap:16px 20px;}
@@ -34,13 +34,13 @@
 /* A pop-up drawn inside the setup page keeps its own field height. */
 .onb :is(.input, .select):where(:not(.fields *)) {height:40px;}
 .onb-sec {display:grid;gap:12px;min-width:0;padding-top:20px;border-top:1px solid var(--line);}
-.onb-sec > h2, .onb-sec .section-head h2 {font-size:1rem;}
+.onb-sec > h2, .onb-sec .section-head h2 {font-size:var(--fs-rel-16);}
 .onb-sec-head {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;}
-.onb-sec-note {margin:0;font-size:13px;color:var(--muted);}
+.onb-sec-note {margin:0;font-size:var(--fs-13);color:var(--muted);}
 .onb-count {font-weight:400;color:var(--muted);}
 .onb-foot {display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding-top:20px;border-top:1px solid var(--line);}
 .onb-foot-spacer {flex:1 1 auto;}
-.onb-foot-note {flex:1 1 100%;margin:0;font-size:12px;color:var(--muted);}
+.onb-foot-note {flex:1 1 100%;margin:0;font-size:var(--fs-12);color:var(--muted);}
 /* A new step fades in; nothing slides, and reduced motion (base.css) removes it. */
 .onb-step.is-entering {animation:onb-in var(--dur-2) var(--ease-out) both;}
 @keyframes onb-in {from {opacity:0;}}
@@ -60,21 +60,21 @@
 .step-item {display:flex;align-items:flex-start;gap:10px;width:100%;min-width:0;padding:10px 0 0;border:0;background:none;color:inherit;font:inherit;text-align:left;}
 button.step-item {cursor:pointer;border-radius:var(--radius-control);}
 button.step-item:hover .step-name {text-decoration:underline;text-underline-offset:2px;}
-.step-n {flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--control);border-radius:50%;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);}
+.step-n {flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid var(--control);border-radius:50%;font-size:var(--fs-12);font-variant-numeric:tabular-nums;color:var(--muted);}
 .is-done .step-n {background:var(--text);border-color:var(--text);color:var(--bg);}
 [aria-current="step"] .step-n {border:1.5px solid var(--text);background:transparent;color:var(--text);font-weight:600;}
 .step-t {display:grid;min-width:0;}
-.step-name {font-size:13px;font-weight:500;color:var(--muted);overflow-wrap:anywhere;}
+.step-name {font-size:var(--fs-13);font-weight:500;color:var(--muted);overflow-wrap:anywhere;}
 .is-done .step-name, .is-reached .step-name, [aria-current="step"] .step-name {color:var(--text);}
 [aria-current="step"] .step-name {font-weight:600;}
-.step-state {font-size:12px;color:var(--muted);}
+.step-state {font-size:var(--fs-12);color:var(--muted);}
 
 /* ───────────── Switch: on or off, with the state written beside it ───────────── */
 /* The same as Calendar's (.oc-switch): ink when on, a pale track when off. */
-.switch {display:inline-flex;align-items:center;gap:8px;min-height:24px;font-size:13px;cursor:pointer;}
+.switch {display:inline-flex;align-items:center;gap:8px;min-height:24px;font-size:var(--fs-13);cursor:pointer;}
 .switch input {position:absolute;width:1px;height:1px;margin:0;opacity:0;}
-.switch-track {position:relative;flex:none;width:30px;height:18px;border-radius:999px;background:color-mix(in srgb, var(--control) 34%, var(--surface));transition:background-color var(--dur-1) ease;}
-.switch-track::after {content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--surface);box-shadow:0 1px 2px rgb(0 0 0 / .25);transition:transform var(--dur-1) var(--ease-out);}
+.switch-track {position:relative;flex:none;width:30px;height:18px;border-radius:var(--radius-pill);background:color-mix(in srgb, var(--control) 34%, var(--surface));transition:background-color var(--dur-1) ease;}
+.switch-track::after {content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--surface);box-shadow:var(--knob-shadow);transition:transform var(--dur-1) var(--ease-out);}
 .switch input:not(:checked) + .switch-track {box-shadow:inset 0 0 0 1px var(--control);}
 .switch input:checked + .switch-track {background:var(--accent);}
 .switch input:checked + .switch-track::after {background:var(--accent-ink);transform:translateX(12px);}
@@ -86,7 +86,7 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
 
 /* Review summaries */
 .review-list {display:grid;grid-template-columns:minmax(120px, 200px) minmax(0, 1fr);gap:8px 16px;margin:0;}
-.review-list dt {font-size:13px;color:var(--muted);}
+.review-list dt {font-size:var(--fs-13);color:var(--muted);}
 .review-list dd {margin:0;overflow-wrap:anywhere;}
 .review-empty {color:var(--muted);}
 
@@ -95,7 +95,7 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
   .onb-brand-sub, .onb-user-name {display:none;}
   .onb-col {gap:24px;padding:20px 16px 28px;}
   .onb-step {gap:24px;}
-  .onb-head h1 {font-size:1.35rem;}
+  .onb-head h1 {font-size:var(--fs-title-phone);}
   /* Only the current step is named; the others keep their number. */
   .steps-h {display:flex;gap:6px;}
   .steps-h > li {flex:0 0 30px;}

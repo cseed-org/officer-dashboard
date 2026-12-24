@@ -4,13 +4,13 @@
 .host-faces {display:inline-flex;align-items:center;gap:0;padding:4px 8px 4px 4px;border:1px solid transparent;border-radius:var(--radius-control);background:none;color:var(--text);font:inherit;cursor:pointer;}
 .host-faces:hover, .host-row.is-open .host-faces {background:var(--hover);}
 .host-face {flex:none;display:inline-grid;place-items:center;border-radius:50%;box-shadow:0 0 0 2px var(--surface);}
-.host-faces .host-face .avatar, .host-item .host-face .avatar {width:32px;height:32px;font-size:12px;}
+.host-faces .host-face .avatar, .host-item .host-face .avatar {width:32px;height:32px;font-size:var(--fs-12);}
 .host-faces .host-face + .host-face {margin-left:-6px;}
 /* The lead's ring is 4px wide: leave the next face its full overlap. */
 .host-faces .host-face--lead + .host-face {margin-left:-2px;}
 .host-face--lead {box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--accent);position:relative;z-index:1;}
-.host-more {width:32px;height:32px;background:var(--sunken);font-size:12px;font-weight:600;font-family:var(--mono);}
-.host-summary {margin-left:12px;font-size:13px;}
+.host-more {width:32px;height:32px;background:var(--sunken);font-size:var(--fs-12);font-weight:600;font-family:var(--mono);}
+.host-summary {margin-left:12px;font-size:var(--fs-13);}
 .host-needs-team {margin-left:12px;}
 .host-list-wrap {display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--dur-2) var(--ease-out);}
 .host-row.is-open .host-list-wrap {grid-template-rows:1fr;}
@@ -29,9 +29,9 @@
 .field--error .officer-pick-btn {border-color:var(--negative);}
 .officer-pick-faces {display:flex;align-items:center;min-width:0;}
 .officer-pick-names {margin-left:8px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
-.officer-pick-faces .avatar {flex:none;width:22px;height:22px;font-size:9px;box-shadow:0 0 0 2px var(--surface);}
+.officer-pick-faces .avatar {flex:none;width:22px;height:22px;font-size:var(--fs-9);box-shadow:0 0 0 2px var(--surface);}
 .officer-pick-faces .avatar + .avatar, .officer-pick-more {margin-left:-4px;}
-.officer-pick-more {display:inline-grid;place-items:center;flex:none;min-width:22px;height:22px;padding:0 5px;border-radius:999px;box-shadow:0 0 0 2px var(--surface);background:var(--sunken);font-size:11px;font-weight:600;font-family:var(--mono);}
+.officer-pick-more {display:inline-grid;place-items:center;flex:none;min-width:22px;height:22px;padding:0 5px;border-radius:var(--radius-pill);box-shadow:0 0 0 2px var(--surface);background:var(--sunken);font-size:var(--fs-11);font-weight:600;font-family:var(--mono);}
 .officer-pick-empty {color:var(--muted);}
 .officer-pick-chev {display:grid;flex:none;margin-left:auto;color:var(--muted);}
 .officer-pick-scrim {display:none;}
@@ -43,7 +43,7 @@
 .officer-pick-option:hover, .officer-pick-option.is-active {background:var(--hover);}
 .officer-pick-pop:has(:focus-visible) .officer-pick-option.is-active {outline:2px solid var(--text);outline-offset:-2px;}
 .officer-pick-option[aria-disabled="true"] {cursor:default;}
-.officer-pick-box {flex:none;display:inline-grid;place-items:center;width:16px;height:16px;border:1px solid var(--control);border-radius:3px;font-size:11px;line-height:1;}
+.officer-pick-box {flex:none;display:inline-grid;place-items:center;width:16px;height:16px;border:1px solid var(--control);border-radius:var(--radius-box);font-size:var(--fs-11);line-height:1;}
 .officer-pick-box.is-on {background:var(--accent);border-color:var(--accent);color:var(--surface);}
 .officer-pick-option[aria-disabled="true"] .officer-pick-box {opacity:.55;}
 .officer-pick-name {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -51,7 +51,7 @@
 .officer-pick-hint {margin:0;padding:0 4px;}
 /* Phones: the list opens as a bottom sheet over a scrim. */
 @media (max-width:767px) {
-  .officer-pick-scrim {display:block;position:fixed;inset:0;z-index:60;background:rgb(0 0 0 / .35);animation:fade-in var(--dur-2) ease-out;}
+  .officer-pick-scrim {display:block;position:fixed;inset:0;z-index:60;background:var(--scrim);animation:fade-in var(--dur-2) ease-out;}
   .officer-pick-pop {position:fixed;left:0;right:0;top:auto;bottom:0;z-index:61;max-height:85dvh;grid-template-rows:auto auto minmax(0, 1fr) auto;padding:12px 16px calc(16px + env(safe-area-inset-bottom));border-radius:var(--radius-overlay) var(--radius-overlay) 0 0;animation:rise var(--dur-2) var(--ease-out);}
   .officer-pick-head {display:flex;align-items:center;justify-content:space-between;gap:12px;}
   .officer-pick-head .btn {min-height:44px;}

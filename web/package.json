@@ -11,7 +11,7 @@
     "build": "astro build",
     "preview": "astro preview --port 4340",
     "check": "astro check",
-    "lint": "eslint src",
+    "lint": "eslint src && stylelint \"src/**/*.css\"",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -39,6 +39,7 @@
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "preact-render-to-string": "6.8.4",
+    "stylelint": "18.3.0",
     "typescript": "6.0.3"
   },
   "overrides": {

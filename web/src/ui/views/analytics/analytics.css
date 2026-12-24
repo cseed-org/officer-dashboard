@@ -19,7 +19,7 @@
 .ana-period .select {min-width:144px;border-radius:0;}
 .ana-controls .ana-switch {min-height:var(--ctl-tool);height:var(--ctl-tool);gap:8px;padding:0 12px;border-color:var(--line);font-size:var(--fs-13);font-weight:400;white-space:nowrap;}
 .ana-controls .ana-switch[aria-checked="true"] {border-color:var(--text);font-weight:500;}
-.ana-switch-dot {display:grid;place-items:center;width:14px;height:14px;border:1px solid var(--control);border-radius:4px;}
+.ana-switch-dot {display:grid;place-items:center;width:14px;height:14px;border:1px solid var(--control);border-radius:var(--radius);}
 [aria-checked="true"] > .ana-switch-dot {border-color:var(--accent);background:var(--accent);color:var(--accent-ink);}
 
 /* ---------- Cards ---------- */
@@ -38,7 +38,7 @@
 .ana-legend {display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 0 auto;padding:0;list-style:none;font-size:var(--fs-12);color:var(--muted);}
 .ana-legend li {display:inline-flex;align-items:center;gap:6px;}
 [data-hue="ink"] {--hue:var(--muted);}
-.ana-key {width:9px;height:9px;border-radius:2px;background:var(--hue);}
+.ana-key {width:9px;height:9px;border-radius:var(--radius-mark);background:var(--hue);}
 .ana-key--line {width:16px;height:2px;border-radius:0;}
 :is(.ana-key--dashed,.ana-key--ref) {width:16px;height:0;border-top:2px dashed var(--hue);border-radius:0;background:none;}
 
@@ -51,7 +51,7 @@ a.ana-col:hover {background:var(--sunken);}
 /* The number sits on its column, so the plot leaves a line free at the top. */
 .ana-col-plot {display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:0;padding-top:4px;border-bottom:1px solid var(--line);}
 .ana-col-text {flex:none;font-size:var(--fs-12);line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap;}
-.ana-col-bar {flex:none;display:flex;flex-direction:column;gap:2px;width:min(24px, 70%);min-height:3px;overflow:hidden;border-radius:4px 4px 0 0;}
+.ana-col-bar {flex:none;display:flex;flex-direction:column;gap:2px;width:min(24px, 70%);min-height:3px;overflow:hidden;border-radius:var(--radius) var(--radius) 0 0;}
 .ana-col-bar > span {flex-basis:0;min-height:1px;background:var(--hue);}
 .ana-col-label {display:flex;justify-content:center;height:26px;padding:6px 0 4px;font-size:var(--fs-12);line-height:16px;color:var(--muted);white-space:nowrap;}
 .ana-col.is-on .ana-col-label, .chart-axis.is-on {font-weight:600;color:var(--text);fill:var(--text);}

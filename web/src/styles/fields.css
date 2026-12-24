@@ -38,4 +38,4 @@
   .file-pick {font-size:var(--fs-16);}
 }
 .email-in-use {padding-left:8px;border-left:2px solid var(--c-amber);color:var(--text);}
-.save-note {flex:1 1 200px;margin:0;padding:8px 12px;font-size:13px;scroll-margin-block:56px 16px;}
+.save-note {flex:1 1 200px;margin:0;padding:8px 12px;font-size:var(--fs-13);scroll-margin-block:56px 16px;}

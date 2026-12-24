@@ -1,9 +1,5 @@
-.badge {display:inline-block;padding:0;font-size:12px;font-weight:400;background:transparent;white-space:nowrap;}
-.badge--positive {color:var(--positive);}
-.badge--negative {color:var(--negative);}
-.badge--attention {color:var(--attention);}
-.badge--info {color:var(--info);}
-.badge::before {content:"";display:inline-block;width:5px;height:5px;margin:0 6px 2px 0;background:currentColor;border-radius:50%;}
+.badge {display:inline-block;padding:0;font-size:var(--fs-12);background:transparent;color:var(--text);font-weight:500;white-space:nowrap;}
+.badge::before {content:"";display:inline-block;border-radius:50%;width:7px;height:7px;margin:0 6px 1px 0;background:var(--hue, var(--muted));}
 
 /* Palette hooks: any element with data-hue exposes --hue for its marks. */
 [data-hue="blue"] {--hue:var(--c-blue);}
@@ -14,8 +10,6 @@
 [data-hue="green"] {--hue:var(--c-green);}
 
 /* Status: coloured dot + label in text colour. Tones map to hues; StatusBadge sets its own. */
-.badge {color:var(--text);font-weight:500;}
-.badge::before {width:7px;height:7px;margin:0 6px 1px 0;background:var(--hue, var(--muted));}
 .badge--positive {--hue:var(--c-green);}
 .badge--attention {--hue:var(--c-amber);}
 .badge--negative {--hue:var(--c-coral);}
@@ -33,15 +27,15 @@
 .cat-dot {flex:none;width:8px;height:8px;border-radius:50%;background:var(--hue, var(--control));}
 
 /* Dot + label (roles, scopes) */
-.dot-label {display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text);}
+.dot-label {display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-13);color:var(--text);}
 .dot-label::before {content:'';flex:none;width:7px;height:7px;border-radius:50%;background:var(--hue, var(--muted));}
 .dot-labels {display:flex;flex-wrap:wrap;gap:4px 12px;}
 
 /* Count pills: red for what needs attention, grey for install steps still to do. */
 .count-badge {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
-  font-size: 12px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums;
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-pill);
+  font-size: var(--fs-12); font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums;
 }
 .count-badge--alert { background: var(--negative); color: var(--bg); }
 .count-badge--quiet { background: var(--sunken); color: var(--muted); border: 1px solid var(--line); }

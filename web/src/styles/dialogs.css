@@ -1,20 +1,18 @@
 .drawer, .dialog {border:0;padding:0;color:var(--text);background:var(--surface);max-width:100vw;max-height:100dvh;}
-.drawer::backdrop, .dialog::backdrop {background:rgb(0 0 0 / 0.35);}
-.drawer {margin:0 0 0 auto;height:100dvh;width:min(560px, 100vw);border-left:1px solid var(--line);box-shadow:-4px 0 16px rgb(0 0 0 / 0.06);}
+.drawer::backdrop, .dialog::backdrop {background:var(--scrim);}
+.drawer {margin:0 0 0 auto;height:100dvh;width:min(560px, 100vw);border-left:1px solid var(--line);border-radius:var(--radius-overlay) 0 0 var(--radius-overlay);box-shadow:var(--side-shadow);}
 .drawer--lg {width:min(760px, 100vw);}
-.dialog {width:min(640px, calc(100vw - 32px));border-radius:4px;max-height:calc(100dvh - 32px);}
+.dialog {width:min(640px, calc(100vw - 32px));max-height:calc(100dvh - 32px);border-radius:var(--radius-overlay);}
 .drawer-inner, .dialog-inner {display:flex;flex-direction:column;height:100%;max-height:inherit;}
 .drawer-head, .dialog-head {display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px 8px;}
-.drawer-head h2, .dialog-head h2 {font-size:1.25rem;}
+.drawer-head h2, .dialog-head h2 {font-size:var(--fs-rel-20);}
 .dialog-heading {min-width:0;overflow-wrap:anywhere;}
 .drawer-head h2:focus, .dialog-head h2:focus {outline:none;}
-.drawer-body, .dialog-body {padding:8px 20px 32px;overflow-y:auto;flex:1;min-height:0;}
+.drawer-body, .dialog-body {padding:8px 20px 32px;overflow-y:auto;overflow-wrap:anywhere;flex:1;min-height:0;}
 @media (max-width:767px) {.drawer-head, .drawer-body {padding-left:16px;padding-right:16px;}}
 @media (max-width:767px) {
  .drawer-head, .dialog-head {padding-top:24px;} .dialog {width:calc(100vw - 24px);}
 }
-.dialog {border-radius:var(--radius-overlay);}
-.drawer {border-radius:var(--radius-overlay) 0 0 var(--radius-overlay);}
 @media (max-width:767px) {.drawer {border-radius:0;border-left:0;}}
 .drawer[open] {animation:drawer-in var(--dur-3) var(--ease-out);}
 .dialog[open] {animation:pop-in var(--dur-2) var(--ease-out);}
@@ -39,16 +37,15 @@
   .drawer-resize::after {content:'';position:absolute;top:0;bottom:0;left:0;width:2px;background:transparent;transition:background-color var(--dur-1) ease;}
   .drawer-resize:hover::after, .drawer-resize:focus-visible::after, .drawer.is-resizing .drawer-resize::after {background:var(--brand);}
   .drawer-resize:focus-visible {outline-offset:-2px;box-shadow:none;}
-  .drawer.is-resizing, .drawer.is-resizing * {cursor:col-resize !important;user-select:none;}
   .drawer.is-resizing {transition:none;}
   /* Past 85%: the panel's content fades under a pill pinned at its top. */
   .drawer.is-snap .drawer-inner {opacity:.45;transition:opacity var(--dur-1) ease;}
-  .drawer-snap-hint {position:absolute;z-index:3;top:16px;left:50%;transform:translateX(-50%);padding:6px 10px;border-radius:var(--radius-control);background:var(--accent);color:var(--accent-ink);font-size:.8125rem;white-space:nowrap;pointer-events:none;}
+  .drawer-snap-hint {position:absolute;z-index:3;top:16px;left:50%;transform:translateX(-50%);padding:6px 10px;border-radius:var(--radius-control);background:var(--accent);color:var(--accent-ink);font-size:var(--fs-rel-13);white-space:nowrap;pointer-events:none;}
 }
 /* A record's own link (/events/<id>): the panel's dialog shows in the page, non-modal, at a
    readable width, and the rest of the page is hidden. Only what is, holds or sits in an open
-   dialog stays, so a dialog opened over the page (a confirm step) is never hidden.
-   Important because later layers set a display of their own, and Astro's style for its islands is outside the layers. */
+   dialog stays, so a dialog opened over the page (a confirm step) is never hidden. */
+/* stylelint-disable-next-line declaration-no-important -- later layers set a display of their own, and Astro's style for its islands is outside the layers */
 .main:has(.drawer--page[open]) :not(:has(dialog[open]), dialog[open], dialog[open] *) {display:none !important;}
 dialog.drawer.drawer--page {position:static;inset:auto;width:100%;max-width:880px;height:auto;max-height:none;margin:0 auto;padding:0;border:0;border-radius:0;box-shadow:none;background:transparent;overflow:visible;animation:none;transition:none;}
 .drawer--page .drawer-inner {height:auto;}
@@ -57,7 +54,7 @@ dialog.drawer.drawer--page {position:static;inset:auto;width:100%;max-width:880p
 /* One header on every full page: Back to <list> and the page buttons, then the eyebrow and a
    28px title (21.6px on phone), all from the content edge. PersonDrawer's hero follows suit. */
 .record-bar {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;margin-bottom:16px;}
-.record-back {display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:.875rem;text-decoration:none;}
+.record-back {display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:var(--fs-rel-14);text-decoration:none;}
 .record-back:hover {color:var(--text);}
 .record-back .icon {transform:rotate(90deg);}
 .record-bar-tools {display:flex;align-items:center;gap:4px;}
@@ -66,10 +63,9 @@ dialog.drawer.drawer--page {position:static;inset:auto;width:100%;max-width:880p
 .record-btn:hover {color:var(--text);background:var(--hover);}
 .record-btn .icon {width:16px;height:16px;}
 @media (max-width:767px) {.record-btn {min-height:44px;}}
-.drawer--page .drawer-head h2 {font-size:1.75rem;line-height:1.2;}
+.drawer--page .drawer-head h2 {font-size:var(--fs-rel-28);line-height:1.2;}
 @media (max-width:639px) {
   .record-btn {padding:4px 8px;}
   .record-btn-label {display:none;}
-  .drawer--page .drawer-head h2 {font-size:1.35rem;}
+  .drawer--page .drawer-head h2 {font-size:var(--fs-title-phone);}
 }
-.drawer-body,.dialog-body {overflow-wrap:anywhere}
