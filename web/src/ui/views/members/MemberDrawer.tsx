@@ -48,7 +48,7 @@ export function MemberDrawer({ me, person, record, list: { data, error, reload }
   me: CurrentUser;
   person: ReturnType<typeof usePersonParam>;
   record: MemberRecord;
-  list: { data: MembersData | null; error: string; reload: () => void };
+  list: { data: MembersData | null; error: unknown; reload: () => void };
   admin: ReturnType<typeof useMemberAdmin>;
   /** The member whose drawer opens on Manage. */
   managing: string | null;
@@ -109,7 +109,7 @@ export function MemberDrawer({ me, person, record, list: { data, error, reload }
             ]
           : []
       }
-      status={detailError ? <div class="person-body"><ErrorState error={detailError} onRetry={retry} /></div> : error && !data ? <div class="person-body"><ErrorState error={new Error(error)} onRetry={reload} /></div> : !member ? <div class="person-body"><Loading rows={6} /></div> : undefined}
+      status={detailError ? <div class="person-body"><ErrorState error={detailError} onRetry={retry} /></div> : !!error && !data ? <div class="person-body"><ErrorState error={error} onRetry={reload} /></div> : !member ? <div class="person-body"><Loading rows={6} /></div> : undefined}
       tabs={
         member
           ? [

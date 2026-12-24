@@ -325,6 +325,28 @@ test("Members: a failed Sync now keeps its reason on screen", async ({ page }) =
   await expect(page.getByRole("alert")).toHaveText("A sync or member update is already running");
 });
 
+test("Members: a list that never loaded shows the shared error, and a later failure keeps the rows", async ({ page }) => {
+  await devLoginSkipTour(page, "coordinator");
+  let fail = true;
+  await directory(page, [makeMember(1)]);
+  await page.route("**/api/members?*", (route) =>
+    fail ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "The list failed." } } }) : route.fallback(),
+  );
+  await page.route("**/api/cloudflare/sync", (route) => route.fulfill({ json: { ok: true, connected: true } }));
+  await page.goto("/members");
+  const failed = page.locator('.members-page [data-state="error"]');
+  await expect(failed).toContainText("The list failed.");
+  await expect(page.locator("[data-people-card]")).toHaveCount(0);
+  fail = false;
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(failed).toHaveCount(0);
+  fail = true;
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect(page.locator("[data-people-card]").getByRole("alert")).toContainText("The list failed.");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+});
+
 test("Members: a person link shows why the list failed, and tries again", async ({ page }) => {
   await devLogin(page, "officer");
   let fail = true;

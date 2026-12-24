@@ -7,7 +7,7 @@ import { Toolbar, ToolbarSearch, ToolbarSelect } from "../../components/Toolbar"
 import { api, endpointUrl, type ResponseOf } from "../../../lib/api/client";
 import { useApi } from "../../../lib/api/useApi";
 import type { CurrentUser } from "../../../lib/contracts";
-import { Loading } from "../../components/states";
+import { errorMessage, ErrorState, Loading } from "../../components/states";
 import { StatRow } from "../../components/StatRow";
 import { PastRemovals, useMemberAdmin } from "./MemberAdmin";
 import { listHref, termLabel, termOf } from "../analytics/lists";
@@ -77,7 +77,7 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
   useEffect(() => onManaged, []);
   const [data, setData] = useState<ResponseOf<"membersList"> | null>(null),
     [loading, setLoading] = useState(true),
-    [error, setError] = useState(""),
+    [error, setError] = useState<unknown>(null),
     [status, setStatus] = useState(""),
     [syncFailure, setSyncFailure] = useState(""),
     [syncing, setSyncing] = useState(false);
@@ -91,8 +91,9 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
     : undefined;
   const record = useMemberRecord(detailId, data, openOfficer?.id, onManaged);
   const { setDetail, setEdit } = record;
+  const retry = () => setTick((t) => t + 1);
   const admin = useMemberAdmin(me, {
-    onChanged: () => setTick((t) => t + 1),
+    onChanged: retry,
     onMarked: (id, potentialAlum) => setDetail((d) => (d?.member.person_id === id ? { ...d, potentialAlum } : d)),
     // Everything but a saved mark is reported on the page, so the drawer gets out of its way.
     onOutcome: () => {
@@ -111,7 +112,7 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    setError("");
+    setError(null);
     api("membersList", {
       query: {
         ...filters,
@@ -130,7 +131,7 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
       },
       (e) => {
         if (e.name !== "AbortError") {
-          setError(e.message);
+          setError(e);
           setLoading(false);
         }
       },
@@ -233,7 +234,7 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
           The last sync was {stamp(data!.lastSync!)}. It should run every day, so this list may be out of date.
         </p>
       )}
-      <section class="tidy-card" aria-label="Member directory" aria-busy={loading || undefined} data-people-card="members">
+      {!data ? <ErrorState error={error} onRetry={retry} /> : <section class="tidy-card" aria-label="Member directory" aria-busy={loading || undefined} data-people-card="members">
         <div class="tidy-card-tools">
           <Toolbar
             note={<span data-members-sync>{synced}</span>}
@@ -269,74 +270,70 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
             <ToolbarSearch id="member-search" label="Search members" value={search} placeholder="Name or email" onInput={setSearch} />
           </Toolbar>
         </div>
-        {error && (
+        {!!error && (
           <p role="alert" class="notice notice--negative members-notice">
-            {error}{" "}
-            <button type="button" class="btn btn--small" onClick={() => setTick((t) => t + 1)}>Try again</button>
+            {errorMessage(error)}{" "}
+            <button type="button" class="btn btn--small" onClick={retry}>Try again</button>
           </p>
         )}
-        {data && (
-            <>
-              {rows.length ? (
-                <DataTable
-                  compact="people"
-                  caption="CSEED membership directory"
-                  rows={rows}
-                  columns={columns}
-                  rowKey={(r) => r.id}
-                  rowData={(r) => ({ "data-person-row": r.id, ...(r.officer ? { "data-officer-row": r.id } : {}), ...(showingRemoved ? { "data-removed": "" } : {}) })}
-                  onOpen={(r) => person.open(r.id)}
-                />
-              ) : (
-                <div class="state people-empty">
-                  <p class="state-title">
-                    {filtered ? "No members match." : showingRemoved ? "No removed members" : data.connected ? "No members yet" : "Waiting for Cloudflare"}
-                  </p>
-                  {filtered ? (
-                    <button type="button" class="btn btn--small" onClick={clearFilters}>Clear filters</button>
-                  ) : (
-                    <p class="muted">{showingRemoved ? "Members removed in the last 30 days are listed here, so you can undo it." : "Your directory will appear after the first sync."}</p>
-                  )}
-                </div>
-              )}
-              <nav class="list-foot members-pagination" aria-label="Member pagination">
-                <span>
-                  <span role="status">
-                    {data.total === 0
-                      ? `0 ${showingRemoved ? "removed " : ""}members`
-                      : `${data.offset + 1}–${Math.min(data.offset + data.limit, data.total)} of ${data.total.toLocaleString()}${showingRemoved ? " removed" : ""}`}
-                  </span>
-                  <span class="members-synced">{synced}</span>
-                </span>
-                <div class="action-row">
-                  <button
-                    type="button"
-                    class="btn btn--small"
-                    disabled={offset === 0}
-                    aria-disabled={loading ? "true" : undefined}
-                    onClick={() => {
-                      if (!loading) setOffset(Math.max(0, offset - limit));
-                    }}
-                  >
-                    Previous
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn--small"
-                    disabled={offset + limit >= data.total}
-                    aria-disabled={loading ? "true" : undefined}
-                    onClick={() => {
-                      if (!loading) setOffset(offset + limit);
-                    }}
-                  >
-                    Next
-                  </button>
-                </div>
-              </nav>
-              <PastRemovals items={data.pastRemovals ?? []} menu={admin.pastItems} />
-            </>
+        {rows.length ? (
+          <DataTable
+            compact="people"
+            caption="CSEED membership directory"
+            rows={rows}
+            columns={columns}
+            rowKey={(r) => r.id}
+            rowData={(r) => ({ "data-person-row": r.id, ...(r.officer ? { "data-officer-row": r.id } : {}), ...(showingRemoved ? { "data-removed": "" } : {}) })}
+            onOpen={(r) => person.open(r.id)}
+          />
+        ) : (
+          <div class="state people-empty">
+            <p class="state-title">
+              {filtered ? "No members match." : showingRemoved ? "No removed members" : data.connected ? "No members yet" : "Waiting for Cloudflare"}
+            </p>
+            {filtered ? (
+              <button type="button" class="btn btn--small" onClick={clearFilters}>Clear filters</button>
+            ) : (
+              <p class="muted">{showingRemoved ? "Members removed in the last 30 days are listed here, so you can undo it." : "Your directory will appear after the first sync."}</p>
+            )}
+          </div>
         )}
-      </section>
+        <nav class="list-foot members-pagination" aria-label="Member pagination">
+          <span>
+            <span role="status">
+              {data.total === 0
+                ? `0 ${showingRemoved ? "removed " : ""}members`
+                : `${data.offset + 1}–${Math.min(data.offset + data.limit, data.total)} of ${data.total.toLocaleString()}${showingRemoved ? " removed" : ""}`}
+            </span>
+            <span class="members-synced">{synced}</span>
+          </span>
+          <div class="action-row">
+            <button
+              type="button"
+              class="btn btn--small"
+              disabled={offset === 0}
+              aria-disabled={loading ? "true" : undefined}
+              onClick={() => {
+                if (!loading) setOffset(Math.max(0, offset - limit));
+              }}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              class="btn btn--small"
+              disabled={offset + limit >= data.total}
+              aria-disabled={loading ? "true" : undefined}
+              onClick={() => {
+                if (!loading) setOffset(offset + limit);
+              }}
+            >
+              Next
+            </button>
+          </div>
+        </nav>
+        <PastRemovals items={data.pastRemovals ?? []} menu={admin.pastItems} />
+      </section>}
       </>}
       </div>
       {waiting ? null : openOfficer ? (
@@ -346,7 +343,7 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
           me={me}
           person={person}
           record={record}
-          list={{ data, error, reload: () => setTick((t) => t + 1) }}
+          list={{ data, error, reload: retry }}
           admin={admin}
           managing={managing}
           onSaved={setStatus}
