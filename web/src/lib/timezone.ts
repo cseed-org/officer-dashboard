@@ -33,6 +33,7 @@ export const browserTimezone = () => {
 };
 /** "Pacific Time" for America/Los_Angeles; the zone id when the browser has no name for it. */
 export function zoneName(tz: string): string {
+  if (tz === 'UTC') return tz; // Intl's name for it is "GMT+00:00"
   try {
     return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? tz;
   } catch {
