@@ -1,11 +1,11 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { api, endpointUrl } from '../../lib/api/client';
-import type { DriveStatus } from '../../lib/contracts';
-import { Drawer } from '../components/Drawer';
-import { errorMessage, Loading } from '../components/states';
-import { fmtDateTime } from '../../lib/format';
-import { SettingRow } from '../settings/parts';
+import { api, endpointUrl } from '../../../lib/api/client';
+import type { DriveStatus } from '../../../lib/contracts';
+import { Drawer } from '../../components/Drawer';
+import { errorMessage, Loading } from '../../components/states';
+import { fmtDateTime } from '../../../lib/format';
+import { SettingRow } from '../parts';
 
 type Note = { tone: 'positive' | 'negative' | 'info'; text: string };
 

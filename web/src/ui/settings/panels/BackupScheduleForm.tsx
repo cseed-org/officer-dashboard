@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks';
-import { api } from '../../lib/api/client';
-import type { BackupSettings, SetupStatus } from '../../lib/contracts';
-import { errorMessage } from '../components/states';
-import { useSettingsForm } from '../settings/form';
+import { api } from '../../../lib/api/client';
+import type { BackupSettings, SetupStatus } from '../../../lib/contracts';
+import { errorMessage } from '../../components/states';
+import { useSettingsForm } from '../form';
 
 const recoveryWindow = { hourly: '1 hour', '6h': '6 hours', daily: '24 hours' };
 

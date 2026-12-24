@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiCallError } from '../../lib/api/client';
-import { TeamUsage, type Permission, type Team } from '../../lib/contracts';
-import { plural } from '../../lib/format';
-import { can, type CurrentUser } from '../../lib/session';
-import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
-import { Switch } from '../components/SetupShell';
-import { ErrorState, Loading } from '../components/states';
-import { SettingFold } from '../settings/parts';
+import { api, ApiCallError } from '../../../lib/api/client';
+import { TeamUsage, type Permission, type Team } from '../../../lib/contracts';
+import { plural } from '../../../lib/format';
+import { can, type CurrentUser } from '../../../lib/session';
+import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../../lib/teamPermissions';
+import { Switch } from '../../components/SetupShell';
+import { ErrorState, Loading } from '../../components/states';
+import { SettingFold } from '../parts';
 
 const NAME_MAX = 60;
 

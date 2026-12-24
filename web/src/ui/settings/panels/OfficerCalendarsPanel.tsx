@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks';
-import { api } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
-import type { ResponseOf } from '../../lib/api/client';
-import { timezoneSnapshot } from '../../lib/timezone';
-import { ErrorState, Loading } from '../components/states';
+import { api } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
+import type { ResponseOf } from '../../../lib/api/client';
+import { timezoneSnapshot } from '../../../lib/timezone';
+import { ErrorState, Loading } from '../../components/states';
 
 type Officer = ResponseOf<'officerCalendars'>['officers'][number];
 const state = (o: Officer): [badge: string, word: string] =>

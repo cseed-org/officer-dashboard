@@ -6,7 +6,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
-// Settings > Audit log says each action in words (web/src/ui/views/auditSentence.ts). This reads
+// Settings > Audit log says each action in words (web/src/ui/settings/panels/auditSentence.ts). This reads
 // the server's Go code for every action it writes, and fails on one without a sentence.
 
 const root = resolve(import.meta.dirname, '..');
@@ -137,7 +137,7 @@ async function sentences() {
   const work = mkdtempSync(join(process.env.PANE_SCRATCH_DIR ?? tmpdir(), 'audit-actions-'));
   try {
     const bundle = join(work, 'sentence.mjs');
-    await build({ entryPoints: [join(root, 'web/src/ui/views/auditSentence.ts')], bundle: true, format: 'esm', platform: 'node', outfile: bundle, logLevel: 'error', plugins: [noPreact] });
+    await build({ entryPoints: [join(root, 'web/src/ui/settings/panels/auditSentence.ts')], bundle: true, format: 'esm', platform: 'node', outfile: bundle, logLevel: 'error', plugins: [noPreact] });
     return await import(pathToFileURL(bundle).href);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -156,5 +156,5 @@ test('the action of every audit entry in the server code can be read', () => {
 
 test('every action the server writes has a sentence', () => {
   assert.ok(says('nobody.wrote_this').includes('nobody.wrote_this'), 'an unknown action shows its name');
-  assert.deepEqual(actions.filter((a) => says(a).includes(a)), [], 'add a sentence to web/src/ui/views/auditSentence.ts');
+  assert.deepEqual(actions.filter((a) => says(a).includes(a)), [], 'add a sentence to web/src/ui/settings/panels/auditSentence.ts');
 });

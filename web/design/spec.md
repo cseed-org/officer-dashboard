@@ -406,7 +406,7 @@ finds are in `lib/settingsPanels.ts`.
 - In Teams, `manage_teams` adds, renames and removes. Changing a team's permission needs `admin` and holding that
   permission yourself.
 - Opened by its own address there is no page under it: closing goes to Home.
-- The audit log says each action in words (`ui/views/auditSentence.ts`). `scripts/audit-actions.test.mjs` fails on an
+- The audit log says each action in words (`ui/settings/panels/auditSentence.ts`). `scripts/audit-actions.test.mjs` fails on an
   action without a sentence.
 
 ## Setup ledger

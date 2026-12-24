@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { api } from '../../../lib/api/client';
 import type { Officer, Team } from '../../../lib/contracts';
 import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_LABEL, USE_PERSONAL_HELP, USE_PERSONAL_LABEL, accessEmailHint, signInUsesText } from '../../../lib/accessEmail';
-import { AccessChip } from '../AccessSyncPanel';
+import { AccessChip } from '../../settings/panels/AccessSyncPanel';
 import { can, type CurrentUser } from '../../../lib/session';
 import { teamAssignmentReason } from '../../../lib/teamPermissions';
 import type { Ask } from '../../components/ask';

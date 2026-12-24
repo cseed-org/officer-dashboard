@@ -1,20 +1,20 @@
 import { flattenError } from 'zod';
 import { useState } from 'preact/hooks';
-import { ServiceTokenCreateRequest, type ServiceToken } from '../../lib/contracts';
-import { SERVICE_TOKEN_SCOPES, type ServiceTokenScope } from '../../lib/domain';
-import { api } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
-import { copyText } from '../../lib/clipboard';
-import { SCOPE_HUE } from '../../lib/colors';
-import { fmtDate, fmtDateTime, relative } from '../../lib/format';
-import { useAsk } from '../components/ask';
-import { Drawer, useDrawerForm } from '../components/Drawer';
-import { Badge, describe, Field } from '../components/kit';
-import { Icon } from '../components/Icon';
-import { DotLabel } from '../components/people';
-import { Async, Empty, errorMessage, Loading, Notice } from '../components/states';
-import { useSettingsStep } from '../settings/form';
-import { usePlace } from '../settings/place';
+import { ServiceTokenCreateRequest, type ServiceToken } from '../../../lib/contracts';
+import { SERVICE_TOKEN_SCOPES, type ServiceTokenScope } from '../../../lib/domain';
+import { api } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
+import { copyText } from '../../../lib/clipboard';
+import { SCOPE_HUE } from '../../../lib/colors';
+import { fmtDate, fmtDateTime, relative } from '../../../lib/format';
+import { useAsk } from '../../components/ask';
+import { Drawer, useDrawerForm } from '../../components/Drawer';
+import { Badge, describe, Field } from '../../components/kit';
+import { Icon } from '../../components/Icon';
+import { DotLabel } from '../../components/people';
+import { Async, Empty, errorMessage, Loading, Notice } from '../../components/states';
+import { useSettingsStep } from '../form';
+import { usePlace } from '../place';
 
 const SCOPE_INFO: Record<ServiceTokenScope, string> = {
   'ingest:buildspace': 'post builder weekly check-ins (Discord bot)',

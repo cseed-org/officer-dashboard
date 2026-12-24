@@ -240,7 +240,7 @@
 .st-list[data-above] { --above: 40px; }
 .st-list[data-more] { --below: 40px; }
 
-/* ---------- The icon of a club link (views/LinkIconPicker.tsx) ---------- */
+/* ---------- The icon of a club link (settings/panels/LinkIconPicker.tsx) ---------- */
 .lip-row { display: flex; gap: 8px; }
 .lip-row > .input { flex: 1; min-width: 0; }
 .lip { position: relative; flex: none; }
@@ -265,7 +265,7 @@
 .st :is(.lip-upload, .swp-file):has(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
 .swp-file.is-disabled { opacity: .5; cursor: default; }
 
-/* ---------- Welcome pictures (views/WelcomePicturesPanel.tsx) ---------- */
+/* ---------- Welcome pictures (settings/panels/WelcomePicturesPanel.tsx) ---------- */
 .swp { display: grid; margin: 0; padding: 0; list-style: none; }
 .swp > li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
 .swp > li:first-child { padding-top: 0; }

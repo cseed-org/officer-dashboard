@@ -1,12 +1,12 @@
 import { useState } from 'preact/hooks';
-import { api, ApiCallError } from '../../lib/api/client';
-import type { Hue } from '../../lib/colors';
-import type { AccessSyncStatus, AccessTakeOver, AccessTakeOverCandidate, AccessTakeOverPreview } from '../../lib/contracts';
-import { fmtDateTime } from '../../lib/format';
-import { Drawer } from '../components/Drawer';
-import { Hn } from '../components/Hn';
-import { describe, Field } from '../components/kit';
-import { PeopleChip } from '../components/PeopleTable';
+import { api, ApiCallError } from '../../../lib/api/client';
+import type { Hue } from '../../../lib/colors';
+import type { AccessSyncStatus, AccessTakeOver, AccessTakeOverCandidate, AccessTakeOverPreview } from '../../../lib/contracts';
+import { fmtDateTime } from '../../../lib/format';
+import { Drawer } from '../../components/Drawer';
+import { Hn } from '../../components/Hn';
+import { describe, Field } from '../../components/kit';
+import { PeopleChip } from '../../components/PeopleTable';
 
 const errText = (e: unknown) => (e instanceof ApiCallError || e instanceof Error ? e.message : 'That didn’t work.');
 /** Refusals that mean the owner should look at the list again before anything else. */

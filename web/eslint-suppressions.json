@@ -94,6 +94,31 @@
       "count": 1
     }
   },
+  "src/ui/settings/panels/CalendarInvitesPanel.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    }
+  },
+  "src/ui/settings/panels/DrivePanel.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/ui/settings/panels/LinkIconPicker.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/ui/settings/panels/TeamsPanel.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/ui/settings/panels/TimezonePanel.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
   "src/ui/shell/SettingsHost.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -105,11 +130,6 @@
     }
   },
   "src/ui/tour/TourHost.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 2
-    }
-  },
-  "src/ui/views/CalendarInvitesPanel.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 2
     }
@@ -129,22 +149,12 @@
       "count": 1
     }
   },
-  "src/ui/views/DrivePanel.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
   "src/ui/views/EventsView.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 2
     }
   },
   "src/ui/views/HomeView.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/ui/views/LinkIconPicker.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
     }
@@ -160,16 +170,6 @@
     }
   },
   "src/ui/views/RequestForm.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/ui/views/TeamsPanel.tsx": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/ui/views/TimezonePanel.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1
     }

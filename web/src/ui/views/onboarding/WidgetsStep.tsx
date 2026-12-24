@@ -1,7 +1,7 @@
 import type { CalendarSettings } from '../../../lib/contracts';
 import { onboardingChoices } from '../../widgets/catalog';
 import { StepSection } from '../../components/SetupShell';
-import { CalendarInvitesPanel } from '../CalendarInvitesPanel';
+import { CalendarInvitesPanel } from '../../settings/panels/CalendarInvitesPanel';
 
 const WIDGET_SUB: Record<string, string> = {
   kpis: 'Events, check-ins and spending at a glance',

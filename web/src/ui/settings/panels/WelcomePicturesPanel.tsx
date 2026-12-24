@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { MAX_WELCOME_PICTURES } from '../../core/constants';
-import { api } from '../../lib/api/client';
-import type { WelcomePicture } from '../../lib/contracts';
-import { PICTURE_TYPES, WELCOME_PICTURE_MB, welcomePictureProblem, unreadable } from '../../lib/pictures';
-import { Icon } from '../components/Icon';
-import { errorMessage, ErrorState, Loading } from '../components/states';
-import { useSettingsForm } from '../settings/form';
+import { MAX_WELCOME_PICTURES } from '../../../core/constants';
+import { api } from '../../../lib/api/client';
+import type { WelcomePicture } from '../../../lib/contracts';
+import { PICTURE_TYPES, WELCOME_PICTURE_MB, welcomePictureProblem, unreadable } from '../../../lib/pictures';
+import { Icon } from '../../components/Icon';
+import { errorMessage, ErrorState, Loading } from '../../components/states';
+import { useSettingsForm } from '../form';
 import { FileImage } from './LinkIconPicker';
 
 /** A picture in the list: one the server has (`url`), or a file added here and not saved yet. */

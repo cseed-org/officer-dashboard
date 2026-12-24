@@ -1,22 +1,22 @@
 import { flattenError } from 'zod';
 import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
-import { AdminUserCreateRequest, type AdminUser } from '../../lib/contracts';
-import { api, fieldErrors } from '../../lib/api/client';
-import { can, type CurrentUser } from '../../lib/session';
-import { teamAssignmentReason } from '../../lib/teamPermissions';
-import { useApi } from '../../lib/api/useApi';
-import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_HELP, SCHOOL_EMAIL_LABEL, normalizeAccessEmail } from '../../lib/accessEmail';
-import { copyText } from '../../lib/clipboard';
-import { fmtDateTime, relative } from '../../lib/format';
-import { type Ask, useAsk } from '../components/ask';
-import { Drawer, useDrawerForm } from '../components/Drawer';
-import { Icon } from '../components/Icon';
-import { describe, Field } from '../components/kit';
-import { focusTeamPicker, TeamPicker } from '../components/TeamPicker';
-import { Avatar, RowMenu } from '../components/people';
-import { Async, Empty, ErrorState, errorMessage, Loading, Notice } from '../components/states';
-import { usePlace } from '../settings/place';
+import { AdminUserCreateRequest, type AdminUser } from '../../../lib/contracts';
+import { api, fieldErrors } from '../../../lib/api/client';
+import { can, type CurrentUser } from '../../../lib/session';
+import { teamAssignmentReason } from '../../../lib/teamPermissions';
+import { useApi } from '../../../lib/api/useApi';
+import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_HELP, SCHOOL_EMAIL_LABEL, normalizeAccessEmail } from '../../../lib/accessEmail';
+import { copyText } from '../../../lib/clipboard';
+import { fmtDateTime, relative } from '../../../lib/format';
+import { type Ask, useAsk } from '../../components/ask';
+import { Drawer, useDrawerForm } from '../../components/Drawer';
+import { Icon } from '../../components/Icon';
+import { describe, Field } from '../../components/kit';
+import { focusTeamPicker, TeamPicker } from '../../components/TeamPicker';
+import { Avatar, RowMenu } from '../../components/people';
+import { Async, Empty, ErrorState, errorMessage, Loading, Notice } from '../../components/states';
+import { usePlace } from '../place';
 
 /** Settings > Accounts: who has an account, what an owner or someone with Deactivate accounts may do to it, and the add-officer form. */
 export default function AdminUsersView({ me }: { me: CurrentUser }) {

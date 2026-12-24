@@ -10,7 +10,7 @@ import { FitList, Row, ROW_1, ROW_2 } from '../shell/rows';
 import { useBox } from '../shell/fit';
 import { RequestRow } from '../my-action/MyActionWidget';
 import type { BlockSize, WidgetProps } from '../registry';
-import { auditSentence } from '../../views/auditSentence';
+import { auditSentence } from '../../settings/panels/auditSentence';
 import { auditHref } from './audit';
 
 /** "2h", "3d", "now". */

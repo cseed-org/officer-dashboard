@@ -1,8 +1,8 @@
-import { api, endpointUrl } from '../../lib/api/client';
-import type { OrgGoogleStatus } from '../../lib/contracts';
-import { fmtDateTime, fmtTime } from '../../lib/format';
-import { errorMessage, Loading } from '../components/states';
-import { SettingRow } from '../settings/parts';
+import { api, endpointUrl } from '../../../lib/api/client';
+import type { OrgGoogleStatus } from '../../../lib/contracts';
+import { fmtDateTime, fmtTime } from '../../../lib/format';
+import { errorMessage, Loading } from '../../components/states';
+import { SettingRow } from '../parts';
 import { DisconnectDialog, NeedsClient, useGoogleAccount } from './DrivePanel';
 
 /** `?orgGoogle=` after Google consent returns (server/internal/api/orgcal_oauth.go). */

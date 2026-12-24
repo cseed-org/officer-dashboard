@@ -1,7 +1,7 @@
 import { useApi } from '../../../lib/api/useApi';
 import type { Team } from '../../../lib/contracts';
 import { StepSection } from '../../components/SetupShell';
-import { SignInListSetup } from '../AccessSyncPanel';
+import { SignInListSetup } from '../../settings/panels/AccessSyncPanel';
 import { OwnerInstall } from './InstallSteps';
 import { STEPS, type Loaded } from './steps';
 

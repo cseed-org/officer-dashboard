@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useApi, useLastData } from '../../../lib/api/useApi';
 import type { Contact, Officer } from '../../../lib/contracts';
-import { AccessSyncAttentionLine } from '../AccessSyncPanel';
+import { AccessSyncAttentionLine } from '../../settings/panels/AccessSyncPanel';
 import { can, type CurrentUser } from '../../../lib/session';
 import { currentParams, setParams, useSearch } from '../../../lib/nav';
 import { usePersonParam } from '../../components/PersonDrawer';

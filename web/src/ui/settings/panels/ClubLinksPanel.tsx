@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { ClubLinkName } from '../../core/constants';
-import { api } from '../../lib/api/client';
-import type { ClubLinkIcon, ClubSettings } from '../../lib/contracts';
-import { unreadable } from '../../lib/pictures';
-import { refreshTimezone } from '../../lib/timezone';
-import { Sapling } from '../brand/Sapling';
-import { errorMessage, ErrorState, Loading } from '../components/states';
-import { useSettingsForm } from '../settings/form';
+import type { ClubLinkName } from '../../../core/constants';
+import { api } from '../../../lib/api/client';
+import type { ClubLinkIcon, ClubSettings } from '../../../lib/contracts';
+import { unreadable } from '../../../lib/pictures';
+import { refreshTimezone } from '../../../lib/timezone';
+import { Sapling } from '../../brand/Sapling';
+import { errorMessage, ErrorState, Loading } from '../../components/states';
+import { useSettingsForm } from '../form';
 import { type IconChoice, LinkIconPicker } from './LinkIconPicker';
 
 const LINKS = [

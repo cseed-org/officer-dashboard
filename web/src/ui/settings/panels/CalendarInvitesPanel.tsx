@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
-import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
-import type { CalendarSettings } from '../../lib/contracts';
-import { describe, Field } from '../components/kit';
-import { Loading, Notice } from '../components/states';
-import { useSettingsForm } from '../settings/form';
+import { api, ApiCallError, fieldErrors } from '../../../lib/api/client';
+import type { CalendarSettings } from '../../../lib/contracts';
+import { describe, Field } from '../../components/kit';
+import { Loading, Notice } from '../../components/states';
+import { useSettingsForm } from '../form';
 
 const DISMISS_KEY = 'cseed-calendar-retired-notice';
 

@@ -1,16 +1,16 @@
 import { createContext, type ComponentChildren } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiCallError } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
-import type { AccessState, AccessSyncItem, AccessSyncStatus } from '../../lib/contracts';
-import { ACCESS_SOURCE_LABEL, ACCESS_STATE } from '../../lib/accessEmail';
-import { accessSyncAttention, accessSyncState } from '../../lib/advancedAttention';
-import { fmtDateTime, plural } from '../../lib/format';
-import { PeopleChip } from '../components/PeopleTable';
+import { api, ApiCallError } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
+import type { AccessState, AccessSyncItem, AccessSyncStatus } from '../../../lib/contracts';
+import { ACCESS_SOURCE_LABEL, ACCESS_STATE } from '../../../lib/accessEmail';
+import { accessSyncAttention, accessSyncState } from '../../../lib/advancedAttention';
+import { fmtDateTime, plural } from '../../../lib/format';
+import { PeopleChip } from '../../components/PeopleTable';
 import { AccessTakeOverSection } from './AccessTakeOver';
-import { Hn } from '../components/Hn';
-import { ErrorState, Loading } from '../components/states';
-import { SettingFold, SettingRow } from '../settings/parts';
+import { Hn } from '../../components/Hn';
+import { ErrorState, Loading } from '../../components/states';
+import { SettingFold, SettingRow } from '../parts';
 
 /** The level of the panel's small sub-list headings (ItemList, EmailList), one below its own. */
 const SubLevel = createContext(4);

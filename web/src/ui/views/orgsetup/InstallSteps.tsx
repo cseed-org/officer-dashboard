@@ -1,6 +1,6 @@
 import { useApi } from '../../../lib/api/useApi';
 import type { SetupStep } from '../../../lib/contracts';
-import { ManagedOnServer } from '../ConnectionsPanel';
+import { ManagedOnServer } from '../../settings/panels/ConnectionsPanel';
 
 const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral', off: 'badge--off' } as const;
 const stepWord = { done: 'Looks done', todo: 'To do', unknown: 'Not known here', off: 'Off' } as const;

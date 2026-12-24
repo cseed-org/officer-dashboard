@@ -1,10 +1,10 @@
 import { useState } from 'preact/hooks';
-import { api } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
-import { fmtDate, relative } from '../../lib/format';
-import { useAsk } from '../components/ask';
-import { ErrorState, Loading } from '../components/states';
-import { CopyLine, PanelHeading } from '../settings/parts';
+import { api } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
+import { fmtDate, relative } from '../../../lib/format';
+import { useAsk } from '../../components/ask';
+import { ErrorState, Loading } from '../../components/states';
+import { CopyLine, PanelHeading } from '../parts';
 
 /** Settings > Connected agents: connect your own AI agent to /mcp, see and disconnect yours (docs/mcp.md). */
 export function AgentsPanel() {

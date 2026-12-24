@@ -1,10 +1,10 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { ClubLinkName } from '../../core/constants';
-import { findLinkIcons, isLinkIcon, linkIconLabel } from '../../lib/linkIcons';
-import { pictureProblem, PICTURE_TYPES } from '../../lib/pictures';
-import { Icon } from '../components/Icon';
-import { BuiltInIcon, LinkIcon } from '../components/LinkIcon';
+import type { ClubLinkName } from '../../../core/constants';
+import { findLinkIcons, isLinkIcon, linkIconLabel } from '../../../lib/linkIcons';
+import { pictureProblem, PICTURE_TYPES } from '../../../lib/pictures';
+import { Icon } from '../../components/Icon';
+import { BuiltInIcon, LinkIcon } from '../../components/LinkIcon';
 
 /** '' for none, a built-in name, 'upload:<when>' for the picture it has, or a file to upload. */
 export type IconChoice = string | File;

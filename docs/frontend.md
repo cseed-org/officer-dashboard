@@ -173,7 +173,7 @@ src/ui/pages/      page islands (auth gate + view)
 src/ui/views/      page bodies
 src/ui/components/ kit, states, charts, drawer, icons, CSV import, people tables
 src/ui/shell/      command palette, user chip, auth gate, sidebar resizer
-src/ui/settings/   the Settings pop-up
+src/ui/settings/   the Settings pop-up, its panels in panels/
 src/ui/widgets/    Home widgets: catalog (sizes) and default layout
 src/ui/onboarding/ hello screen
 src/ui/tour/       dashboard tour

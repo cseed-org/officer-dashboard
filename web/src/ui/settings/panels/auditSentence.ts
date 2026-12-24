@@ -2,10 +2,10 @@
  * What the Audit log says happened, after the person's name: "changed their preferences".
  * Home's activity says the same. Every action the server writes has one (scripts/audit-actions.test.mjs); another shows its name.
  */
-import type { AuditLogEntry } from '../../lib/contracts';
-import { fmtDate } from '../../lib/format';
-import { TEAM_PERMISSIONS } from '../../lib/teamPermissions';
-import { auditActor } from '../widgets/activity/audit';
+import type { AuditLogEntry } from '../../../lib/contracts';
+import { fmtDate } from '../../../lib/format';
+import { TEAM_PERMISSIONS } from '../../../lib/teamPermissions';
+import { auditActor } from '../../widgets/activity/audit';
 
 type Entry = Pick<AuditLogEntry, 'action' | 'actor' | 'actorTokenName' | 'actorAgentName' | 'entityType' | 'entityId' | 'before' | 'after'>;
 type Fields = Record<string, unknown>;

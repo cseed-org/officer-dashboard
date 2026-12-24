@@ -1,13 +1,13 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { AuditLogEntry } from '../../lib/contracts';
-import { api } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
-import { fmtDate, fmtDateTime, fmtTime, pacificDate, todayPacific } from '../../lib/format';
-import { Avatar } from '../components/people';
-import { Async, Empty, errorMessage, Loading, Notice } from '../components/states';
-import { Toolbar, ToolbarSelect } from '../components/Toolbar';
-import { PanelHeading } from '../settings/parts';
-import { auditHref } from '../widgets/activity/audit';
+import type { AuditLogEntry } from '../../../lib/contracts';
+import { api } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
+import { fmtDate, fmtDateTime, fmtTime, pacificDate, todayPacific } from '../../../lib/format';
+import { Avatar } from '../../components/people';
+import { Async, Empty, errorMessage, Loading, Notice } from '../../components/states';
+import { Toolbar, ToolbarSelect } from '../../components/Toolbar';
+import { PanelHeading } from '../parts';
+import { auditHref } from '../../widgets/activity/audit';
 import { auditChange, auditKind, auditSentence, foldRepeats } from './auditSentence';
 
 const ENTITY_TYPES: [string, string][] = [

@@ -1,12 +1,12 @@
 import { useState } from 'preact/hooks';
-import { api } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
-import type { DiscordMessageSetting } from '../../lib/contracts';
-import { Drawer } from '../components/Drawer';
-import { Switch } from '../components/SetupShell';
-import { errorMessage, ErrorState, Loading } from '../components/states';
-import { SettingFold } from '../settings/parts';
-import { usePlace } from '../settings/place';
+import { api } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
+import type { DiscordMessageSetting } from '../../../lib/contracts';
+import { Drawer } from '../../components/Drawer';
+import { Switch } from '../../components/SetupShell';
+import { errorMessage, ErrorState, Loading } from '../../components/states';
+import { SettingFold } from '../parts';
+import { usePlace } from '../place';
 
 type Destination = DiscordMessageSetting['destination'];
 const DESTINATIONS: readonly (readonly [Destination, label: string, about: string])[] = [

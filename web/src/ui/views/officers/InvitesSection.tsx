@@ -2,7 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import type { Invite, Officer, Team } from '../../../lib/contracts';
 import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_LABEL, signInUsesText } from '../../../lib/accessEmail';
-import { AccessChip } from '../AccessSyncPanel';
+import { AccessChip } from '../../settings/panels/AccessSyncPanel';
 import { copyText } from '../../../lib/clipboard';
 import { can, type CurrentUser } from '../../../lib/session';
 import { PersonFacts } from '../../components/PersonDrawer';

@@ -1,9 +1,9 @@
 import type { Officer } from '../../../lib/contracts';
 import { signInStatus } from '../../../lib/accessEmail';
-import { AccessChip } from '../AccessSyncPanel';
+import { AccessChip } from '../../settings/panels/AccessSyncPanel';
 import type { Hue } from '../../../lib/colors';
 import type { CurrentUser } from '../../../lib/session';
-import { ContactLinks, PeopleChip, PersonCell, sortBy, sortHeaders, type Sort } from '../../components/PeopleTable';
+import { ContactLinks, PeopleChip, PersonCell, sortBy, type sortHeaders, type Sort } from '../../components/PeopleTable';
 import { safeUrl } from '../../../lib/format';
 import { Dash, type Column } from '../../components/kit';
 import { teamNames } from '../../components/TeamPicker';

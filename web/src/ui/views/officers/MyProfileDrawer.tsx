@@ -3,7 +3,7 @@ import { api } from '../../../lib/api/client';
 import type { ProfileResponse } from '../../../lib/contracts';
 import { Drawer, DrawerBody } from '../../components/Drawer';
 import { ErrorState, Loading } from '../../components/states';
-import { CalendarInvitesPanel } from '../CalendarInvitesPanel';
+import { CalendarInvitesPanel } from '../../settings/panels/CalendarInvitesPanel';
 import { ProfileForm } from '../ProfileForm';
 
 export function MyProfileDrawer({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {

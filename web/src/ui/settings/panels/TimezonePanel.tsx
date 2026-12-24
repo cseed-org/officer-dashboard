@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { ClubSettings } from '../../lib/contracts';
-import { api, fieldErrors } from '../../lib/api/client';
-import { applyTimezone, browserTimezone, dateTimeFormatter, effectiveTimezone, refreshTimezone, timezoneOptions, timezoneSnapshot } from '../../lib/timezone';
-import { Field, describe } from '../components/kit';
-import { useSettingsForm } from '../settings/form';
+import type { ClubSettings } from '../../../lib/contracts';
+import { api, fieldErrors } from '../../../lib/api/client';
+import { applyTimezone, browserTimezone, dateTimeFormatter, effectiveTimezone, refreshTimezone, timezoneOptions, timezoneSnapshot } from '../../../lib/timezone';
+import { Field, describe } from '../../components/kit';
+import { useSettingsForm } from '../form';
 
 function TimezoneClock() {
   const [now, setNow] = useState(new Date());
