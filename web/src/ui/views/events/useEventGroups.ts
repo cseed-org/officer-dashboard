@@ -27,7 +27,13 @@ export function useEventGroups(items: EventsListItem[] | null): { groups: EventG
     if (next === null) return;
     // An event is over just after its end.
     const timer = setTimeout(() => setEnded((n) => n + 1), Math.max(next - Date.now(), 0) + 1);
-    return () => clearTimeout(timer);
+    // A timer can stand still while the computer sleeps.
+    const seen = () => Date.now() > next && setEnded((n) => n + 1);
+    document.addEventListener('visibilitychange', seen);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', seen);
+    };
   }, [groups, now]);
   return { groups, now };
 }

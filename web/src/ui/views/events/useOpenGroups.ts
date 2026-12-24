@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 export type FoldedGroup = 'completed' | 'cancelled';
 const KEY = 'cseed-events-open';
@@ -11,6 +11,7 @@ function remembered(): string[] {
   }
 }
 
+const NONE: { search: string; groups: string[] } = { search: '', groups: [] };
 const flip = (list: string[], group: string) => (list.includes(group) ? list.filter((g) => g !== group) : [...list, group]);
 
 /**
@@ -19,7 +20,8 @@ const flip = (list: string[], group: string) => (list.includes(group) ? list.fil
  */
 export function useOpenGroups(search: string) {
   const [open, setOpen] = useState(remembered);
-  const [closed, setClosed] = useState<{ search: string; groups: string[] }>({ search: '', groups: [] });
+  const [closed, setClosed] = useState(NONE);
+  useEffect(() => setClosed(NONE), [search]);
   const closedNow = closed.search === search ? closed.groups : [];
   return {
     isOpen: (group: FoldedGroup) => (search ? !closedNow.includes(group) : open.includes(group)),

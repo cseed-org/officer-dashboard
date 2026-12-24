@@ -31,6 +31,12 @@ export interface MovedNote {
 }
 const NOTES = 3;
 
+/** Whether Luma Plus would publish the event, which it doesn't have yet, when No Luma is taken back. */
+async function wouldPublish(id: string) {
+  const { luma, lumaId } = (await api('eventDetail', { params: { id } })).event;
+  return luma.plan === 'plus' && !luma.lumaEventId && !lumaId;
+}
+
 interface Options {
   /** Every event, as last loaded. */
   all?: LoadedEvents;
@@ -97,16 +103,18 @@ export function useEventChanges({ all, shown, reload, follows, panelOpen }: Opti
     setSaving([...writing.current]);
     setError(null);
     try {
-      // Luma Plus would publish an event it doesn't have yet when No Luma is taken back.
-      const publishes = !noLuma || api('eventDetail', { params: { id: e.id } }).then(
-        ({ event: { luma, lumaId } }) => luma.plan === 'plus' && !luma.lumaEventId && !lumaId,
-        () => true,
-      );
+      const publishes = wouldPublish(e.id).catch(() => null);
+      if (!noLuma) {
+        // The plan can have changed since Undo was offered.
+        const now = await publishes;
+        if (now !== false) throw new Error(now ? `${e.name} stays without a guest list, because Luma Plus would publish it as a new event.` : `${e.name} stays without a guest list, because its Luma status could not be checked. Try again.`);
+      }
       await api('eventUpdate', { params: { id: e.id }, body: { noLuma } });
+      const undo = noLuma && (await publishes) === false ? e : undefined;
       const guestData = noLuma ? 'notNeeded' : e.guestData;
       const load = reload();
       setMarks((m) => ({ ...m, [e.id]: { guestData, load } }));
-      moved(e, groupOf({ ...e, guestData }, Date.now()), (await publishes) ? undefined : e);
+      moved(e, groupOf({ ...e, guestData }, Date.now()), undo);
     } catch (problem) {
       setError(problem);
     } finally {

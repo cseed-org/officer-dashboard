@@ -34,6 +34,8 @@ interface Server {
   events: EventsListItem[];
   /** Answers for the list are a failure while this is set. */
   down?: boolean;
+  /** One event can't be read while this is set. */
+  detailDown?: boolean;
   patches: { id: string; body: Record<string, unknown> }[];
   /** The list answers once this is done. */
   wait?: Promise<void>;
@@ -94,6 +96,7 @@ async function open(page: Page, { query = '', theme = 'light' as Theme, events =
       return route.fulfill({ json: { event: e } });
     }
     if (id) {
+      if (server.detailDown) return route.fulfill({ status: 500, json: failure });
       const e = server.events.find((x) => x.id === id)!;
       return route.fulfill({ json: { event: { ...e, url: null, description: null, notion: { url: null, placeholder: true }, updatedAt: NOW.toISOString(), hostProfiles: [], luma: { noLuma: false, url: null, registered: null, capacity: null, registration: null, approvalRequired: null, phase: null, checkedAt: null, okAt: null, unavailable: false, syncError: null, guestsError: null, guests: null, ...server.luma } }, requests: [], spentCents: 0, designRequests: [] } });
     }
@@ -237,6 +240,11 @@ test('a search opens the groups it finds something in and leaves what is remembe
   // Folded during the search: for this search only.
   await fold(page, 'Completed').click();
   await expect(row(page, 'spring')).toHaveCount(0);
+  // The same search again starts afresh.
+  await search(page, '');
+  await expect(fold(page, 'Cancelled')).toBeVisible();
+  await search(page, 'demo');
+  await expect(row(page, 'spring')).toBeVisible();
   await search(page, 'idea');
   await expect(row(page, 'jam')).toBeVisible();
   // Opening an event keeps the search.
@@ -369,6 +377,23 @@ test('on Luma Plus there is no Undo that would publish the event', async ({ page
   await expect(note(page, 'Resume Night').getByRole('button')).toHaveCount(0);
 });
 
+test('Undo writes nothing when the club has changed to Luma Plus since, or that can’t be checked', async ({ page }) => {
+  const server = await open(page);
+  await noList(page, 'Resume Night').click();
+  const undo = note(page, 'Resume Night').getByRole('button', { name: 'Undo' });
+  server.luma = { plan: 'plus', lumaEventId: null };
+  await undo.click();
+  await expect(page.getByText('Resume Night stays without a guest list, because Luma Plus would publish it as a new event.')).toBeVisible();
+  server.detailDown = true;
+  await undo.click();
+  await expect(page.getByText('because its Luma status could not be checked')).toBeVisible();
+  await expect(wrapUp(page).locator('li')).toHaveCount(1);
+  expect(server.patches).toEqual([{ id: 'resume', body: { noLuma: true } }]);
+  Object.assign(server, { detailDown: false, luma: { plan: 'none', lumaEventId: null } });
+  await undo.click();
+  await expect(wrapUp(page).locator('li')).toHaveCount(2);
+});
+
 test('the same file again finishes the event, and a check of it changes nothing', async ({ page }) => {
   const server = await open(page);
   server.imports = again;
@@ -422,6 +447,15 @@ test('an event is over a second after its end, also on a page left open', async 
   await page.clock.fastForward('10:01');
   await expect(wrapUp(page).locator('li')).toHaveText([/Tonight/]);
   await expect(page.getByText('No upcoming events.')).toBeVisible();
+  // The clock alone moves on, as when the computer slept: no timer has run.
+  await page.unrouteAll();
+  await page.goto('about:blank');
+  await open(page, { events: tonight(), at: new Date('2026-11-09T14:20:00-08:00'), running: true });
+  await expect(timeline(page)).toContainText('Tonight');
+  await page.clock.setSystemTime(new Date('2026-11-09T15:00:00-08:00'));
+  await expect(wrapUp(page)).toHaveCount(0);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(wrapUp(page).locator('li')).toHaveText([/Tonight/]);
 });
 
 test('To wrap up names what is missing when it is not only guest lists', async ({ page }) => {
