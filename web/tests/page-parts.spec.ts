@@ -349,6 +349,45 @@ test('the last of a day’s grouped check-ins is reached by scrolling and by key
   expect(errors).toEqual([]);
 });
 
+test('the card of a chip in a widget that lifts under the pointer stays when a list scrolls', async ({ page }) => {
+  const group = Array.from({ length: 12 }, (_, i) => checkIn(i + 1));
+  await open(page, 'Chip', { item: { ...checkIn(1), id: 'g', title: 'Weekly check-in due (12)', href: '/calendar', group } });
+  await page.addStyleTag({ content: '#fixture:hover {transform:translateY(-2px);} #other {position:fixed;right:0;bottom:0;height:50px;overflow:auto;}' });
+  const chip = page.getByRole('link', { name: /Weekly check-in due \(12\)/ });
+  const list = page.locator('.cw-popover-group');
+  const top = () => chip.evaluate((el) => el.getBoundingClientRect().top);
+  const settled = await top();
+  await chip.hover();
+  await expect(list).toBeVisible();
+  expect(await top()).toBe(settled - 2);
+  await list.hover();
+  await expect.poll(top).toBe(settled);
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(list.getByRole('link', { name: /Project 12$/ })).toBeInViewport();
+  // Another list on the page.
+  await page.evaluate(() => new Promise<void>((done) => {
+    const other = Object.assign(document.createElement('div'), { id: 'other', innerHTML: '<p style="height:500px">Other</p>' });
+    document.body.append(other);
+    other.addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    other.scrollTop = 100;
+  }));
+  await expect(list).toBeVisible();
+});
+
+test('focusing a chip below the fold scrolls to it and keeps its card open', async ({ page }) => {
+  await open(page, 'Chip', { item: { ...checkIn(1), href: '/calendar' } });
+  await page.addStyleTag({ content: '#fixture {padding-top:1500px;}' });
+  const chip = page.getByRole('link', { name: /Project 1$/ });
+  await chip.evaluate((el: HTMLElement) => new Promise<void>((done) => {
+    addEventListener('scroll', () => requestAnimationFrame(() => requestAnimationFrame(() => done())), { once: true });
+    el.focus();
+  }));
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await expect(page.locator('.cw-item-popover')).toBeVisible();
+  await expect(chip).toBeInViewport();
+});
+
 test('an empty People tab offers inviting only to those who can', async ({ page }) => {
   for (const canInvite of [true, false]) {
     await open(page, 'Nothing', { tab: 'people', archivedToo: false, canAdd: true, canInvite, hasProjects: true });

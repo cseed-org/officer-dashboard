@@ -61,9 +61,11 @@ export function CalendarChip({ item, source, index, twoLine }: { item: HomeItem;
     if (!position) return;
     const close = () => setPosition(null);
     // Only a scroll that moves the chip: focusing it can scroll the page first, and the list inside the card scrolls too.
-    const scrolled = () => {
+    // Up to 4px doesn't count: a widget lifts by 2px under the pointer, and the card opens 5px from its chip.
+    const scrolled = (event: Event) => {
+      if (card.current?.contains(event.target as Node | null)) return;
       const now = trigger.current?.getBoundingClientRect();
-      if (!now || Math.abs(now.top - openedAt.current.top) > 1 || Math.abs(now.left - openedAt.current.left) > 1) close();
+      if (!now || Math.abs(now.top - openedAt.current.top) > 4 || Math.abs(now.left - openedAt.current.left) > 4) close();
     };
     window.addEventListener('scroll', scrolled, true);
     window.addEventListener('resize', close);
