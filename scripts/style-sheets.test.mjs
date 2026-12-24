@@ -132,6 +132,32 @@ function sources() {
   return Object.fromEntries(paths.map((path) => [path, readFileSync(join(root, path), 'utf8')]));
 }
 
+/** The custom properties that a sheet declares and nothing reads, one line for each. */
+export function unusedVariables(files) {
+  const code = Object.entries(files).map(([path, text]) => [path, text.replace(/\/\*[^]*?\*\//g, '')]);
+  const read = new Set();
+  for (const [path, text] of code) {
+    for (const [, name] of text.matchAll(/var\(\s*(--[\w-]+)/g)) read.add(name);
+    if (!path.endsWith('.css')) for (const [, name] of text.matchAll(/getPropertyValue\(\s*['"`](--[\w-]+)/g)) read.add(name);
+  }
+  // A name put together in code, such as var(--c-${hue}), reads every variable that starts like it.
+  const starts = [...read].filter((name) => name.endsWith('-'));
+  return code.filter(([path]) => path.endsWith('.css')).flatMap(([path, text]) =>
+    [...new Set([...text.matchAll(/(?<=[{;]\s*)(--[\w-]+)\s*:/g)].map(([, name]) => name))]
+      .filter((name) => !read.has(name) && !starts.some((start) => name.startsWith(start)))
+      .map((name) => `${path} sets ${name}, which nothing uses: delete it.`));
+}
+
+test('every variable is used', () => {
+  assert.deepEqual(unusedVariables(sources()), []);
+});
+
+test('an unused variable is named', () => {
+  const css = ':root {--a:1px;--c-blue:#00f;/* --old:1; */--b:2px;\n--ease:linear;}\n.x {margin:var(--a);}';
+  assert.deepEqual(unusedVariables({ 'styles/tokens.css': css, 'ui/x.tsx': 'const c = `var(--c-${hue})`; s.getPropertyValue("--ease"); s.setProperty("--b", 1);' }),
+    ['styles/tokens.css sets --b, which nothing uses: delete it.']);
+});
+
 test('every style sheet has one importer beside it, or is a shared one that only the layouts load', () => {
   const files = sources();
   assert.ok(Object.keys(files).filter((path) => path.endsWith('.css')).length > 40, 'web/src has style sheets');

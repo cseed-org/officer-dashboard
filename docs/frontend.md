@@ -146,7 +146,7 @@ hidden until `/api/me` confirms **Manage connections** (`<html data-manage-conne
 ## Check and test
 
 ```sh
-npm run lint           # hooks rules and import boundaries
+npm run lint           # hooks rules, import boundaries and style values
 npm run check          # astro check, 0 errors
 npx playwright test    # phone 390×844, tablet 820×1180, desktop 1440×900; light + dark
 SHOTS=1 npx playwright test tests/shots.spec.ts --project=desktop --project=phone   # tmp/shots/<set>/*.png
