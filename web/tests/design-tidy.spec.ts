@@ -104,6 +104,30 @@ test('phones fold the filters and what is due, so a card shows without scrolling
   expect(await overflow(page)).toEqual([]);
 });
 
+test('four overdue requests keep their titles beside either sidebar', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'sets its own width');
+  await page.route('**/api/design-requests', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const body = await (await route.fetch()).json();
+    const one = { ...body.items[0], stage: 'new', dueDate: '2026-01-14' };
+    await route.fulfill({ json: { ...body, items: ['Hack Night poster', 'Mentor coffee social', 'Fall Kickoff recap', 'Winter showcase reel'].map((title, i) => ({ ...one, id: `overdue-${i}`, title })) } });
+  });
+  await open(page, 'user-riley');
+  await page.setViewportSize({ width: 768, height: 1000 });
+  const chips = page.locator('[data-this-week]').getByRole('link');
+  await expect(chips).toHaveCount(4);
+  for (const sidebar of [64, 232]) {
+    await page.evaluate((w) => { document.documentElement.dataset.sidebar = w === 64 ? 'rail' : 'wide'; document.documentElement.style.setProperty('--sidebar', `${w}px`); }, sidebar);
+    for (const chip of await chips.all()) {
+      const box = (await chip.boundingBox())!;
+      const due = (await chip.locator('.design-due').boundingBox())!;
+      expect((await chip.locator('.thisweek-title').boundingBox())!.width, `a title beside a ${sidebar}px sidebar`).toBeGreaterThan(80);
+      expect(due.x + due.width).toBeLessThanOrEqual(box.x + box.width);
+    }
+    expect(await overflow(page)).toEqual([]);
+  }
+});
+
 test('a card says its type, what it is for, who asked, the date, the stage and the designer, and opens on a click', async ({ page }) => {
   await open(page, 'user-riley');
   const title = `Tidy card ${Date.now()}`;

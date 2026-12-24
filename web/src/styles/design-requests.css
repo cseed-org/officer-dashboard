@@ -25,9 +25,8 @@
 .thisweek {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 16px;min-width:0;}
 .thisweek-head {margin:0;font-size:var(--fs-13);font-weight:500;}
 .thisweek-toggle {display:none;}
-.thisweek-list {position:relative;list-style:none;display:flex;gap:8px;min-width:0;margin:0;padding:0;}
-/* A quarter of the row, or as wide as its title while there is room. */
-.thisweek-list > li {flex:0 1 auto;min-width:calc((100% - 24px) / 4);}
+.thisweek-list {position:relative;list-style:none;display:flex;flex-wrap:wrap;gap:8px;min-width:0;margin:0;padding:0;}
+.thisweek-list > li {flex:1 1 240px;min-width:0;max-width:330px;}
 .thisweek-item {display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 5px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);color:inherit;font-size:var(--fs-13);text-decoration:none;transition:border-color var(--dur-1) ease;}
 .thisweek-item:hover {border-color:var(--control);}
 .thisweek-title {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
@@ -196,6 +195,7 @@
   .thisweek-toggle[aria-expanded="true"] .icon {transform:rotate(180deg);}
   .thisweek-n {color:var(--muted);font-variant-numeric:tabular-nums;}
   .thisweek-list {flex-direction:column;}
+  .thisweek-list > li {flex:none;max-width:none;}
   .thisweek-list[data-shown="false"] {display:none;}
   .thisweek-item {height:44px;padding-left:8px;}
   .design-page .tools-filters .segmented {display:flex;grid-column:1 / -1;}
