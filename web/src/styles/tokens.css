@@ -89,7 +89,7 @@
 @media (max-width: 767px) { :root { --ctl-tool: 40px; --ctl-form: 44px; --row-h: 56px; --row-h-people: 64px; } }
 :root[data-density="compact"] { --pad: 16px; --gap: 16px; --row: 8px; }
 
-/* The page column (.main, components.css): it fills the window beside the sidebar. Pages to read
+/* The page column (.main, page.css): it fills the window beside the sidebar. Pages to read
    (a member's profile, a record's own page) centre a narrower column inside it. */
 :root { --page-max: none; --page-px: 48px; --page-pt: 40px; --page-pb: 64px; }
 @media (min-width: 768px) {
@@ -112,10 +112,36 @@
 :root { --overlay-shadow: 0 18px 40px -18px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .06); --block-lift: 0 18px 40px -18px rgb(0 0 0 / .32), 0 2px 6px rgb(0 0 0 / .08); }
 :root[data-theme="dark"] { --overlay-shadow: 0 18px 40px -16px rgb(0 0 0 / .6), 0 2px 6px rgb(0 0 0 / .3); }
 
-/* The arrow of every select (.select, components.css): Icon.tsx's chevron-down in --muted, which a background image can't read. */
+/* The arrow of every select (.select, forms.css): Icon.tsx's chevron-down in --muted, which a background image can't read. */
 :root { --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23646963' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 :root[data-theme="dark"] { --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8aea5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 
 /* Card surface shared by Home widgets and the stat tiles on every other page. */
 :root { --block-radius: var(--radius-widget, 16px); --block-shadow: 0 1px 2px rgb(20 20 20 / .04), 0 1px 1px rgb(20 20 20 / .03); }
 :root[data-theme="dark"] { --block-shadow: 0 1px 2px rgb(0 0 0 / .4); }
+
+/* ───────────── Brand font: a self-hosted latin subset (OFL), swap, downloaded only when used ───────────── */
+@font-face {font-family:'Playfair Display';src:url('/fonts/playfair-display.woff2') format('woff2');font-weight:400 900;font-style:normal;font-display:swap;}
+
+/* ───────────── Brand tokens ───────────── */
+:root {
+  --font-display: 'Playfair Display', ui-serif, Georgia, 'Times New Roman', serif;
+  /* Brand ground (the brand empty state). Never behind tables. */
+  --paper: #e4e3e1;
+  --paper-raised: #f4f4f4;
+  --brand-ink: #141414;
+  --brand-ink-soft: #3d3d3d;
+  --brand-control: #76756f;
+  /* Widgets */
+  --radius-widget: 16px;
+  /* Brand motion: slow, soft, no bounce. Reduced motion removes it (base.css). */
+  --ease-soft: cubic-bezier(.22, .61, .36, 1);
+  --dur-step: 420ms;
+}
+:root[data-theme="dark"] {
+  --paper: #1a1916;
+  --paper-raised: #24231f;
+  --brand-ink: #f1efe8;
+  --brand-ink-soft: #c4c1b8;
+  --brand-control: #87847c;
+}

@@ -37,7 +37,8 @@
   border-radius: var(--block-radius);
 }
 .blk-body {flex: 1; display: flex; min-width: 0;}
-.blk[data-w="2"] {--w: 2;} .blk[data-w="4"] {--w: 4;}
+.blk[data-w="2"] {--w: 2;}
+.blk[data-w="4"] {--w: 4;}
 .blk[data-h="2"] {--h: 2;}
 /* Middle width (tablets, narrow windows): stat tiles stay four across, but tables and feeds need
    room, so 2×2 takes the full row and 1×2 becomes 2×1 to pair with two stat tiles. */
@@ -180,7 +181,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .blk-resize--both {transition: opacity 140ms ease, color 140ms ease, background-color 140ms ease;}
 }
-
 
 /* Whole-tile editing uses native cursors; keyboard controls remain focusable. */
 .blocks.is-editing .blk[data-widget] {cursor: grab; touch-action: none; user-select: none;}

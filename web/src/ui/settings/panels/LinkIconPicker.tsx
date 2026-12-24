@@ -5,6 +5,7 @@ import { findLinkIcons, isLinkIcon, linkIconLabel } from '../../../lib/linkIcons
 import { pictureProblem, PICTURE_TYPES } from '../../../lib/pictures';
 import { Icon } from '../../components/Icon';
 import { BuiltInIcon, LinkIcon } from '../../components/LinkIcon';
+import './link-icon-picker.css';
 
 /** '' for none, a built-in name, 'upload:<when>' for the picture it has, or a file to upload. */
 export type IconChoice = string | File;

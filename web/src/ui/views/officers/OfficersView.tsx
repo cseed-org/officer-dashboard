@@ -18,6 +18,7 @@ import { recentInvites, InvitesSection } from './InvitesSection';
 import { OfficerDrawer } from './OfficerDrawer';
 import { supportColumns, SupportDrawer } from './SupportContacts';
 import { MyProfileDrawer } from './MyProfileDrawer';
+import './officers.css';
 
 export default function OfficersView({ me, section = 'directory', onInviteCount }: {
   me: CurrentUser;

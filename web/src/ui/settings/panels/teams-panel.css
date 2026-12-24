@@ -1,0 +1,28 @@
+/* Teams (organization setup and Settings) */
+.teams {display:grid;gap:20px;min-width:0;}
+.team-permissions summary {cursor:pointer;font-weight:600;}
+.team-permission-list {list-style:none;margin:var(--space-2) 0;padding:0;}
+.team-permission {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;padding:8px 0;border-top:1px solid var(--line);}
+.team-permission-state {display:grid;justify-items:start;gap:4px;min-width:65px;}
+.team-permission-state .switch-word {display:none;}
+.teams-edit {display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.teams-edit .input {flex:1 1 180px;min-width:0;}
+.teams-edit .field-error {flex-basis:100%;margin:0;}
+.teams-remove p {margin:0;}
+.teams-add {display:grid;gap:12px;}
+.teams-add-row {display:grid;grid-template-columns:minmax(0, 1fr) auto;gap:8px;}
+.teams [data-teams-note]:empty {display:none;}
+
+@media (max-width:767px) {
+  .teams-add-row {grid-template-columns:minmax(0, 1fr);}
+}
+@media (max-width:639px) {
+  .dt.dt--ledger.teams-table td[data-label="Permissions"] {padding-left:0;}
+  .teams-table td[data-label="Permissions"]::before {content:none;}
+}
+.st .teams-add { gap: 8px; }
+.st .team-permission-list { margin: 0; }
+.st .team-permission { padding: 8px 0; border-top: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.st .team-permission .cell-title { font-weight: 500; }
+.st .team-permission-state { display: flex; align-items: center; flex-direction: row-reverse; min-width: 0; }
+.st .team-permission-state .badge { display: none; }

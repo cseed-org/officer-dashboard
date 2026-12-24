@@ -9,6 +9,7 @@ import { LinkIcon } from '../../components/LinkIcon';
 import { isBrandIcon, isLinkIcon } from '../../../lib/linkIcons';
 import WidgetCard, { WidgetEmpty, WidgetState } from '../shell/WidgetCard';
 import type { WidgetProps } from '../registry';
+import './links.css';
 
 const domain = (url: string) => { try { const u = new URL(url); return (u.hostname.replace(/^www\./, '') + u.pathname).replace(/\/$/, ''); } catch { return url; } };
 

@@ -114,7 +114,6 @@ async function open(page: Page, { query = '', theme = 'light' as Theme, events =
 /** Also after a reload: the page itself is empty until the component is mounted. */
 const mount = (page: Page) =>
   page.evaluate(async () => {
-    for (const css of ['tokens', 'base', 'components', 'v03', 'ledger', 'tidy', 'events']) await import(/* @vite-ignore */ `/src/styles/${css}.css`);
     const path = '/tests/web-bugs.fixture.tsx';
     (await import(/* @vite-ignore */ path)).mount('Events', {});
   });

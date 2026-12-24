@@ -1,0 +1,2 @@
+.import-form > p {margin:0;}
+@media (max-width:767px) {.import-form .fields-2 {grid-template-columns:minmax(0,1fr);}}

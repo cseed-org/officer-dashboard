@@ -1,0 +1,137 @@
+/* ───────────── PersonDrawer ───────────── */
+.avatar.avatar--xl, .person-hero .avatar {width: 80px; height: 80px; font-size: 26px;}
+.person-drawer.drawer {width: min(520px, 100vw);}
+.person-drawer .drawer-inner {position: relative;}
+.person-scroll {position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;}
+.person-band {
+  height: 96px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--hue) 24%, var(--surface)), color-mix(in srgb, var(--hue) 6%, var(--surface)));
+}
+/* Bare icons where every other panel has them (its header's padding, .drawer-tools' gap). */
+.person-close {position: absolute; top: 16px; right: 20px; z-index: 1;}
+.person-tools {position: absolute; top: 16px; right: 62px; z-index: 1; display: flex; gap: 2px;}
+.person-hero {position: relative; display: flex; flex-direction: column; gap: 10px; padding: 0 24px 16px; margin-top: -40px;}
+.person-notice {padding: 0 24px;}
+.person-hero .avatar {border: 4px solid var(--surface); box-sizing: content-box; margin-left: -4px;}
+.person-id {display: flex; flex-direction: column; gap: 2px; min-width: 0;}
+.person-id h2 {font-size: 22px; line-height: 1.2; overflow-wrap: anywhere;}
+.person-id h2:focus {outline: none;}
+.drawer--page .person-id h2 {font-size:1.75rem;line-height:1.2;}
+@media (max-width:639px) {
+  .drawer--page .person-id h2 {font-size:1.35rem;}
+}
+.person-id .person-sub {white-space: normal; font-size: 14px;}
+.person-chips {display: flex; flex-wrap: wrap; gap: 6px; align-items: center;}
+.person-actions {display: flex; flex-wrap: wrap; gap: 8px;}
+.person-actions .btn {display: inline-flex; align-items: center; gap: 6px;}
+.person-actions .btn .icon {width: 15px; height: 15px;}
+.person-tabs {position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 0 24px;}
+/* The strip's rule sits on the wrapper so the edge fade never fades it; the strip keeps 2px of
+   room so a focused tab's ring is not cut at its edge, and scrolls tabs clear of the arrows. */
+.person-tabs::after {content: ""; position: absolute; left: 24px; right: 24px; bottom: 0; height: 1px; background: var(--line);}
+.person-tabs .tabs {position: relative; z-index: 1; border-bottom: 0; padding: 2px 2px 0; scroll-behavior: smooth; scroll-padding-inline: 44px;}
+/* Clipped tab strips fade at the cut edge and show an arrow there. */
+.person-tabs[data-scroll-end] .tabs {-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);}
+.person-tabs[data-scroll-start] .tabs {-webkit-mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent);}
+.person-tabs[data-scroll-start][data-scroll-end] .tabs {-webkit-mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent);}
+/* The arrow is a 32px circle (28px on wide screens) inside a 44px transparent hit area. */
+.person-tabs-arrow {
+  position: absolute; top: 50%; z-index: 2; display: inline-grid; place-items: center; width: 44px; height: 44px; margin-top: -23px; padding: 0;
+  border: 0; background: none; color: var(--text); cursor: pointer;
+}
+.person-tabs-arrow::before {
+  content: ""; position: absolute; inset: 8px; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); box-shadow: var(--block-shadow);
+}
+.person-tabs-arrow .icon {position: relative;}
+.person-tabs-arrow[hidden] {display: none;}
+.person-tabs-arrow:hover::before {background: var(--hover);}
+.person-tabs-arrow.is-start {left: 8px;}
+.person-tabs-arrow.is-start .icon {transform: rotate(90deg);}
+.person-tabs-arrow.is-end {right: 8px;}
+.person-tabs-arrow.is-end .icon {transform: rotate(-90deg);}
+.person-body {display: flex; flex-direction: column; gap: 20px; padding: 16px 24px 32px;}
+.person-stats {display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 0;}
+.person-stats > div {display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; min-width: 0;}
+.person-stats dd {order: -1; margin: 0; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;}
+.person-stats dt {font-size: 12px; color: var(--muted);}
+.person-sec {display: flex; flex-direction: column; gap: 10px; min-width: 0;}
+.person-sec > h3 {font-size: 12px; font-weight: 600; color: var(--muted); margin: 0;}
+.person-facts {grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px;}
+.person-facts dd {overflow-wrap: anywhere;}
+.person-timeline {list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px;}
+.person-timeline li {display: flex; gap: 10px; align-items: flex-start; min-width: 0;}
+.person-timeline-dot {flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--hue, var(--control));}
+.person-timeline-text {display: flex; flex-direction: column; min-width: 0; flex: 1;}
+.person-timeline-text a {color: var(--text); font-weight: 500; overflow-wrap: anywhere;}
+.person-timeline time {white-space: nowrap;}
+.person-body .notice {margin: 0;}
+
+@media (max-width: 767px) {
+  .person-drawer.drawer {width: 100vw; height: 100dvh; border-radius: 0;}
+  .person-hero, .person-notice, .person-body {padding-left: 16px; padding-right: 16px;}
+  .person-tabs {padding: 0 16px;}
+  .person-tabs::after {left: 16px; right: 16px;}
+  .person-close {top: 24px; right: 16px;}
+  .person-tools {top: 24px; right: 58px;}
+  .person-tabs-arrow.is-start {left: 0;}
+  .person-tabs-arrow.is-end {right: 0;}
+  .person-tabs-arrow::before {inset: 6px;}
+  .person-facts {grid-template-columns: minmax(0, 1fr);}
+}
+@media (prefers-reduced-motion: reduce) {
+  .person-tabs .tabs {scroll-behavior: auto;}
+}
+
+
+.person-drawer--tidy .person-band {display:none;}
+.person-drawer--tidy .person-hero {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px;margin:0;padding:18px 24px 12px;}
+.person-drawer--tidy .person-notice {padding-inline:24px;}
+.person-drawer--tidy:not(.drawer--page) .person-id {padding-right:72px;}
+.person-drawer--tidy .person-hero .avatar {width:40px;height:40px;margin:0;border:0;font-size:14px;}
+.person-drawer--tidy .person-id h2 {font-size:20px;}
+.person-drawer--tidy .person-id .eyebrow {display:none;}
+.person-drawer--tidy :is(.person-chips,.person-actions) {grid-column:1 / -1;}
+.person-drawer--tidy .person-actions .btn {min-height:32px;}
+.person-drawer--tidy .person-tools {z-index:2;}
+/* As the record pop-up: its buttons sit where every other pop-up's header has them. */
+.is-popup .person-tools {top:12px;right:44px;align-items:center;}
+.is-popup .person-close {top:12px;right:12px;}
+:is(.is-popup, .person-drawer--tidy) .person-id .person-sub {margin:0;}
+.is-popup :is(.person-tools,.person-close).icon-btn, .is-popup .person-tools .icon-btn {width:var(--btn-h-tool);height:var(--btn-h-tool);min-height:0;color:var(--muted);}
+.is-popup .person-tools .icon-btn[aria-pressed="true"] {color:var(--text);}
+.person-drawer--tidy.is-popup:not(.drawer--page) .person-id {padding-right:168px;}
+.person-drawer--tidy.is-popup:not(.drawer--page) :is(.person-hero,.person-notice,.person-body,.person-tabs) {padding-inline:20px;}
+.person-drawer--tidy.is-popup:not(.drawer--page) .person-tabs::after {left:20px;right:20px;}
+.person-drawer--tidy .person-facts {display:block;}
+.person-drawer--tidy .person-facts > div {display:grid;grid-template-columns:minmax(90px,30%) minmax(0,1fr);align-items:baseline;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);}
+.person-drawer--tidy .person-facts dd {min-width:0;overflow-wrap:anywhere;}
+.person-drawer--tidy .person-stats {display:flex;flex-wrap:wrap;gap:6px 12px;padding-block:8px;border-bottom:1px solid var(--line);}
+.person-drawer--tidy .person-stats > div {display:flex;flex-direction:row-reverse;align-items:baseline;gap:4px;min-width:0;margin:0;padding:0;border:0;background:transparent;}
+.person-drawer--tidy .person-stats dd {font-size:13px;font-weight:600;}
+
+@media (max-width:767px) {
+  .person-drawer--tidy.drawer:not(.drawer--page) {width:100vw;height:100dvh;border:0;border-radius:0;}
+  .person-drawer--tidy .drawer-resize {display:none;}
+  .person-drawer--tidy :is(.person-hero,.person-notice) {padding-inline:16px;}
+  .is-popup .person-tools {top:8px;right:52px;}
+  .is-popup .person-close {top:8px;right:8px;}
+  .is-popup .person-close.icon-btn, .is-popup .person-tools .icon-btn {width:40px;height:40px;}
+  .person-drawer--tidy.is-popup:not(.drawer--page) .person-id {padding-right:88px;}
+  .person-drawer--tidy.is-popup:not(.drawer--page) :is(.person-hero,.person-notice,.person-body,.person-tabs) {padding-inline:16px;}
+  .person-drawer--tidy.is-popup:not(.drawer--page) .person-tabs::after {left:16px;right:16px;}
+  .person-drawer--tidy .person-actions .btn {min-height:40px;}
+}
+
+.drawer--page .person-scroll {overflow: visible;}
+.drawer--page .person-band {border-radius: var(--radius-card);}
+/* Full page: the page bar has the controls; content lines up with the cover and the gutter. */
+.drawer--page :is(.person-close, .person-tools) {display: none;}
+.drawer--page :is(.person-hero, .person-notice, .person-body) {padding-left: 0; padding-right: 0;}
+.drawer--page .person-hero .avatar {border-color: var(--bg);}
+.drawer--page .person-tabs {padding: 0; background: var(--bg);}
+.drawer--page .person-tabs::after {left: 0; right: 0;}
+@media (max-width: 767px) {
+  .drawer--page :is(.person-hero, .person-notice, .person-body) {padding-left: 0; padding-right: 0;}
+  .drawer--page .person-tabs {padding: 0;}
+  .drawer--page .person-tabs::after {left: 0; right: 0;}
+}

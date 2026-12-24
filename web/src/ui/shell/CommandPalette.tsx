@@ -7,6 +7,7 @@ import { sanitizeResults } from '../../lib/search';
 import { leaveSettings, openSettings, settingsRequest } from '../../lib/settingsOpen';
 import { can, useMe, type CurrentUser } from '../../lib/session';
 import { Icon } from '../components/Icon';
+import './command-palette.css';
 
 type Kind = SearchResult['kind'] | 'page';
 type Item = { kind: Kind; id: string; title: string; subtitle: string; href: string };

@@ -14,6 +14,7 @@ import { FootError } from '../../components/FormNote';
 import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from '../../components/Drawer';
 import { focusTeamPicker, TeamPicker } from '../../components/TeamPicker';
 import { errText, showRefused } from './errors';
+import './invite-dialog.css';
 
 function DMStatus({ dm }: { dm: DMResult }) {
   if (dm.status === 'sent')

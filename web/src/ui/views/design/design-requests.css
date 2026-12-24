@@ -1,15 +1,19 @@
-/* The Design page: its board, cards and request panel. Imported by that page alone. The brand empty
-   state it opens with is in v03.css. */
+/* The Design page: its board, cards and request panel. The brand empty
+   state it opens with is in styles/buttons.css. */
 
-/* ───────────── The Tidy Design page (web/design/spec.md § Design board) ─────────────
-   The page, figures, toolbar, tables and pop-up come from tidy.css; here is what only Design has:
+/* ───────────── The page (web/design/spec.md § Design board) ─────────────
+   The page, figures, toolbar, tables and pop-up are shared; here is what only Design has:
    the week's row, the board and its cards, and the request panel. */
 [data-lane="todo"] {--lane:var(--control);}
 [data-lane="doing"] {--lane:var(--c-amber);}
 [data-lane="review"] {--lane:var(--c-violet);}
 [data-lane="done"] {--lane:var(--c-green);}
-.design-page [data-hue="blue"] {--hue:var(--c-blue);} .design-page [data-hue="violet"] {--hue:var(--c-violet);} .design-page [data-hue="amber"] {--hue:var(--c-amber);}
-.design-page [data-hue="teal"] {--hue:var(--c-teal);} .design-page [data-hue="coral"] {--hue:var(--c-coral);} .design-page [data-hue="green"] {--hue:var(--c-green);}
+.design-page [data-hue="blue"] {--hue:var(--c-blue);}
+.design-page [data-hue="violet"] {--hue:var(--c-violet);}
+.design-page [data-hue="amber"] {--hue:var(--c-amber);}
+.design-page [data-hue="teal"] {--hue:var(--c-teal);}
+.design-page [data-hue="coral"] {--hue:var(--c-coral);}
+.design-page [data-hue="green"] {--hue:var(--c-green);}
 
 /* Pieces a request shows everywhere */
 .type-chip {flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:var(--radius-control);color:var(--hue, var(--control));background:color-mix(in srgb, var(--hue, var(--control)) var(--tint), var(--surface));}

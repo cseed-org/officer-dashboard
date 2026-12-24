@@ -1,5 +1,3 @@
-import '../../styles/settings.css';
-import '../../styles/access-sync.css';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useApi } from '../../lib/api/useApi';
 import { CONTRACT_ERROR_EVENT } from '../../lib/api/client';
@@ -22,6 +20,7 @@ import { onSettingsPage, phone, type BackHold, type SettingsHistory } from './hi
 import { lastPanel, saveLastPanel } from './last';
 import { SettingsPanelBody } from './panels';
 import { PlaceContext, reveal, type PanelPlace } from './place';
+import './settings.css';
 
 type Shown = PanelPlace & { panel: PanelId; missing?: PanelId; focus?: string };
 

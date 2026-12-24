@@ -13,6 +13,7 @@ import { Icon } from './Icon';
 import { describe, Field } from './kit';
 import { HoldQuestion, NameMatches, waitingText } from './PeopleReviews';
 import { errorMessage, ErrorState, Notice } from './states';
+import './csv-import.css';
 
 type Kind = 'luma_guests' | 'reflections';
 

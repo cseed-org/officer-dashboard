@@ -15,9 +15,8 @@ import { OfficerSummaryDrawer } from "./OfficerSummary";
 import { NeedsReview } from "../../components/PeopleReviews";
 import { fullName, type Row, memberColumns } from "./columns";
 import { useMemberRecord, MemberDrawer } from "./MemberDrawer";
+import "./members.css";
 // Last, so that they come after the shared sheets they override.
-import "../../../styles/tidy-people.css";
-import "../../../styles/members.css";
 
 type Filters = {
   q: string;

@@ -1,0 +1,4 @@
+/* The shared question (ask.tsx). Its host must not take a place in the dialog it opens over. */
+.ask-host {display:contents;}
+.ask-text {white-space:pre-line;}
+[data-ask] .btn {max-width:100%;white-space:normal;overflow-wrap:anywhere;}

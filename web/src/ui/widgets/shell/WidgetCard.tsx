@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import type { CurrentUser } from '../../../lib/contracts';
 import { Icon, type IconName } from '../../components/Icon';
 import { widgetDef, type BlockSize } from '../catalog';
+import './widget.css';
 
 /**
  * The widget card (web/design/spec.md § Home): a tinted icon chip and

@@ -1,0 +1,15 @@
+/* ───────────── Invite dialog states ───────────── */
+.invite-delivery {display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;}
+.invite-delivery .choice input {margin-top:4px;}
+.invite-status {display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:10px 12px;border-radius:10px;background:var(--sunken);font-size:13px;}
+.invite-status-text {flex:1;min-width:0;}
+.invite-status--sent .invite-status-text {color:var(--positive);font-weight:500;}
+.invite-status--failed {background:color-mix(in srgb, var(--c-coral) 9%, var(--surface));}
+.invite-status--failed .invite-status-text {color:var(--negative);}
+.invite-status time {color:var(--muted);font-variant-numeric:tabular-nums;font-weight:400;}
+.invite-link {display:flex;gap:8px;align-items:center;}
+.invite-link code {flex:1;min-width:0;padding:7px 10px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);font-family:var(--mono);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.invite-copied {font-size:12px;color:var(--positive);}
+.invite-link {flex-wrap:wrap}
+.invite-link code {overflow-wrap:anywhere;white-space:normal}
+@media(max-width:640px) {.invite-delivery{grid-template-columns:1fr}}

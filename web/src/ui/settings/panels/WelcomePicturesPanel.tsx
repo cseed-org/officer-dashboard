@@ -7,6 +7,7 @@ import { Icon } from '../../components/Icon';
 import { errorMessage, ErrorState, Loading } from '../../components/states';
 import { useSettingsForm } from '../form';
 import { FileImage } from './LinkIconPicker';
+import './welcome-pictures.css';
 
 /** A picture in the list: one the server has (`url`), or a file added here and not saved yet. */
 interface Item { key: string; alt: string; url?: string; file?: File }

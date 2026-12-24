@@ -1,0 +1,19 @@
+/* The shell's logo. ShellLogo (LogoMark.tsx) measures an invisible copy of the shell's header
+   (.onb-ghost, same classes, same CSS) and copies its box and kind (wordmark or sapling mark) inline;
+   these rules are only the first-paint defaults until that runs. */
+.onb-logo-slot {display:block;width:0;height:18px;}
+.onb-ghost {position:fixed;inset:0;z-index:-1;opacity:0;pointer-events:none;overflow:hidden;contain:layout paint;}
+.onb-shell-logo {position:fixed;z-index:91;left:20px;top:26.75px;height:18px;display:flex;width:max-content;}
+.onb-shell-logo .wordmark-mark, .wi-logo .wordmark-mark {display:none;}
+.onb-shell-logo .wordmark-logo, .wi-logo .wordmark-logo {height:100%;width:auto;}
+@media (min-width: 768px) and (max-width: 1099px) {
+  .onb-shell-logo {left:17.5px;top:22px;height:28px;}
+  .onb-shell-logo:not([data-kind]) .wordmark-logo, .wi-logo:not([data-kind]) .wordmark-logo {display:none !important;}
+  .onb-shell-logo:not([data-kind]) .wordmark-mark, .wi-logo:not([data-kind]) .wordmark-mark {display:inline-grid;}
+}
+@media (max-width: 767px) {
+  .onb-shell-logo {left:calc(50% - 34.664px);top:17.5px;height:16px;}
+}
+.onb-shell-logo[data-kind="mark"] .wordmark-logo, .wi-logo[data-kind="mark"] .wordmark-logo {display:none !important;}
+.onb-shell-logo[data-kind="mark"] .wordmark-mark, .wi-logo[data-kind="mark"] .wordmark-mark {display:inline-grid;}
+.onb-shell-logo[data-kind="wordmark"] .wordmark-mark, .wi-logo[data-kind="wordmark"] .wordmark-mark {display:none;}

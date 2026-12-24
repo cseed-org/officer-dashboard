@@ -1,0 +1,16 @@
+/* "Not yet" needs its column heading, which phones do not have. */
+.contact-phone-words {display:none;}
+.contact-last-outreach {display:flex;gap:4px;}
+.contact-last-outreach > :first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.contact-last-outreach > :last-child {flex:none;}
+
+@media (max-width:767px) {
+  .contact-phone-words {display:inline;}
+  .tidy-people .tt td.tt-phone-status:has(.contact-last-outreach) {max-width:49vw;}
+}
+.speakers-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
+import './leave-question.css';
 
 /** The field last typed in or picked from: Close and Cancel take the focus before they ask. */
 let lastField: HTMLElement | null = null;

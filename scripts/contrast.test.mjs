@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const css = ["tokens", "v03"].map((name) => readFileSync(new URL(`../web/src/styles/${name}.css`, import.meta.url), "utf8")).join("\n").replace(/\/\*[^]*?\*\//g, "");
+const css = readFileSync(new URL("../web/src/styles/tokens.css", import.meta.url), "utf8").replace(/\/\*[^]*?\*\//g, "");
 
 /** The custom properties set by every `selector {…}` block. */
 function tokens(selector) {
@@ -67,7 +67,7 @@ for (const [theme, value] of Object.entries(THEMES)) {
         if (r < least) low.push(`${ink} on ${name}: ${r.toFixed(2)}:1, needs ${least}:1`);
       }
     }
-    assert.deepEqual(low, [], "change the colour in web/src/styles/tokens.css or v03.css");
+    assert.deepEqual(low, [], "change the colour in web/src/styles/tokens.css");
   });
 }
 

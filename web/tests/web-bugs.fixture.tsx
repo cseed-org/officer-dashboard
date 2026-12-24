@@ -1,4 +1,5 @@
 /** Browser-only component harness, served by Astro in the regression specs. */
+import '../src/styles/app.css';
 import { h, render, type ComponentType } from 'preact';
 import { useState } from 'preact/hooks';
 import { useApi } from '../src/lib/api/useApi';
@@ -37,15 +38,6 @@ import { MentorRoster } from '../src/ui/views/buildspace/Mentors';
 import { PersonCard, ProjectCard } from '../src/ui/views/buildspace/Cards';
 import { applyTimezone, refreshTimezone } from '../src/lib/timezone';
 import { applySidebarWidth, saveSidebarWidth } from '../src/lib/sidebar';
-import '../src/styles/base.css';
-import '../src/styles/events.css';
-import '../src/styles/components.css';
-import '../src/styles/home-grid.css';
-import '../src/styles/buildspace.css';
-import '../src/styles/launchpad.css';
-import '../src/ui/widgets/shell/widget.css';
-import '../src/ui/widgets/budget/budget.css';
-import '../src/ui/widgets/calendar/calendar.css';
 
 const noop = () => {};
 /** Settings' two panels over the time zone snapshot, side by side. */

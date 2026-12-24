@@ -1,0 +1,24 @@
+/* ---------- Fold-away sections (Fold) ---------- */
+.folds {border-top:1px solid var(--line);}
+.fold {border-bottom:1px solid var(--line);}
+.fold-head {margin:0;font-size:var(--fs-13);}
+.fold-btn {display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:0;border:0;background:none;color:var(--text);font:inherit;font-weight:600;text-align:left;cursor:pointer;}
+/* The hover reaches past the text, not past the row's neighbours. */
+.fold-btn:hover {background:linear-gradient(var(--sunken), var(--sunken)) -8px 0 / calc(100% + 16px) 100%;}
+.fold-btn > .icon {flex:none;color:var(--muted);transition:transform var(--dur-2) var(--ease-out);}
+.fold.is-open .fold-btn > .icon {transform:rotate(90deg);}
+.fold-btn:focus-visible {outline-offset:-2px;border-radius:var(--radius-control);box-shadow:none;}
+.fold-title {flex:none;}
+.fold-count {font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums;}
+.fold-summary {margin-left:auto;min-width:0;overflow:hidden;font-size:var(--fs-12);font-weight:400;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;}
+.fold-wrap {display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows var(--dur-2) var(--ease-out), visibility 0s var(--dur-2);}
+.fold.is-open .fold-wrap {grid-template-rows:1fr;visibility:visible;transition-delay:0s;}
+.fold-body {min-width:0;min-height:0;overflow:hidden;}
+/* Open, a menu inside may reach past the section; clipped only while it unfolds. */
+.fold.is-open .fold-body {overflow:visible;animation:fold-clip var(--dur-2);}
+@keyframes fold-clip {from, to {overflow:hidden;}}
+.fold-content {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:2px 0 14px 22px;}
+.fold-content > :is(p,ul) {margin:0;}
+@media (max-width:767px) {
+  .fold-btn {min-height:48px;}
+}

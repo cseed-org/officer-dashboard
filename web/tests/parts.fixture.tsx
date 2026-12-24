@@ -1,4 +1,5 @@
 /** Shared parts on their own page, for tests/parts.spec.ts. */
+import '../src/styles/app.css';
 import { render, type ComponentType } from 'preact';
 import { useState } from 'preact/hooks';
 import { AnchoredCard } from '../src/ui/components/calendar/AnchoredCard';
@@ -15,14 +16,7 @@ import CommandPalette from '../src/ui/shell/CommandPalette';
 import { CohortBar } from '../src/ui/views/buildspace/Cohorts';
 import { InvitesPanel } from '../src/ui/views/buildspace/Invites';
 import { MonthView } from '../src/ui/views/events/EventCalendar';
-import '../src/styles/tokens.css';
-import '../src/styles/base.css';
-import '../src/styles/components.css';
-import '../src/styles/v03.css';
-import '../src/styles/tidy.css';
-import '../src/styles/calendar.css';
-import '../src/styles/org-calendar.css';
-import '../src/styles/launchpad.css';
+import '../src/ui/views/buildspace/cohorts.css';
 
 function Menu({ allOff }: { allOff?: boolean }) {
   const why = 'Only designers can move it';

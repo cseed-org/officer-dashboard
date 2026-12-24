@@ -3,6 +3,7 @@ import { endsNextDay, type EventWhen } from '../../../lib/eventWhen';
 import { fmtShort } from '../../../lib/format';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { describe, Field } from '../../components/kit';
+import './when-fields.css';
 
 type Range = { tentative?: boolean; tentativeFrom?: string; tentativeTo?: string };
 

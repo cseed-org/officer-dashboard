@@ -23,7 +23,7 @@ import { reducedMotion } from './motion';
 import { Avatar, RowMenu, type MenuItem } from './people';
 import { Notice } from './states';
 import { TimezonePendingNotice } from './TimezonePendingNotice';
-import '../../styles/people.css';
+import './person-drawer.css';
 
 /** The history-state key on entries usePersonParam pushed (Buildspace counts them). */
 export const PERSON_MARK = 'cseedPersonDrawer';

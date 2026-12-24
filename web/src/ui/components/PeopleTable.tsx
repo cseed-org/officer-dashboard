@@ -3,7 +3,6 @@ import type { ComponentChildren } from 'preact';
 import type { Hue } from '../../lib/colors';
 import { Icon } from './Icon';
 import { Avatar } from './people';
-import '../../styles/people.css';
 
 type SortDir = 'asc' | 'desc';
 export interface Sort<K extends string> {

@@ -2,6 +2,7 @@ import type { EventDetailResponse, LumaPlan } from '../../../../lib/contracts';
 import { type LumaDraft, LumaFields } from './LumaFields';
 import { LumaGuestPanel } from './LumaGuestPanel';
 import { LumaStatusCard } from './LumaStatusCard';
+import './luma.css';
 
 type Props =
   | { where: 'editor'; plan: LumaPlan; value: LumaDraft; onChange: (next: LumaDraft) => void; error?: string }

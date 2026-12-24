@@ -40,6 +40,7 @@ import { Due, forText, requestLink, TypeChip } from './parts';
 import { List, MyWork, UpcomingEvents } from './Tables';
 import DesignRequestDetail, { type Flash } from './DesignRequestDetail';
 import DesignRequestForm, { type Created, dropDraft } from './DesignRequestForm';
+import './design-requests.css';
 
 type Toast = { text: string; undo?: () => void };
 /** Every panel the page can show; opening one closes the others. */
@@ -489,10 +490,8 @@ function ThisWeek({ items, today }: { items: DesignRequestItem[]; today: string 
   );
 }
 
-/**
- * Nobody can pick up design requests: either no team has "handles design requests" on, or
- * the teams that do have no members. Show the Settings link to people who manage teams.
- */
+/** Nobody can pick up design requests: no team handles them, or the teams that do have no members.
+ *  People who manage teams get the Settings link. */
 function NoDesignTeam({ canManageTeams }: { canManageTeams: boolean }) {
   const [hasTeam, setHasTeam] = useState<boolean | null>(null);
   useEffect(() => {

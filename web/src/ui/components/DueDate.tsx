@@ -1,6 +1,7 @@
 import type { PurchaseStatus } from '../../lib/domain';
 import { DEADLINE_OPEN, dueState } from '../../lib/deadline';
 import { fmtDate, fmtShort } from '../../lib/format';
+import './due-date.css';
 
 /**
  * A purchase "needed by" date. Open requests add "due in N days" / "overdue by N days"

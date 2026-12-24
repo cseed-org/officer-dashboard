@@ -1,0 +1,52 @@
+/* Tables, commands and panels of organization setup and Settings. */
+.dt--ledger {table-layout:auto;}
+.dt--ledger td, .dt--ledger tbody th {padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left;}
+.dt--ledger tbody th {font-size:inherit;font-weight:400;color:var(--text);white-space:normal;}
+.dt--ledger tbody tr:hover {background:transparent;}
+.dt--ledger .cell-sub {margin-top:2px;}
+.dt--ledger tr.is-open > td, .dt--ledger tr.is-open > th {border-bottom-color:transparent;}
+.dt--ledger td.dt-panel {padding:0 10px 16px;}
+.dt--ledger .nowrap {white-space:nowrap;}
+.dt--ledger .badge {white-space:nowrap;}
+.row-actions {display:flex;flex-wrap:nowrap;align-items:center;gap:6px 14px;white-space:nowrap;}
+.cmd {display:inline-block;max-width:100%;padding:2px 8px;border:1px solid var(--line);border-radius:6px;background:var(--sunken);font-family:var(--mono);font-size:12px;overflow-wrap:anywhere;}
+.cmd-list {display:grid;gap:6px;margin:0;padding:0;list-style:none;}
+.ledger-panel {display:grid;gap:14px;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--sunken);}
+.ledger-panel h3 {font-size:.875rem;}
+.ledger-panel p {margin:0;}
+.ledger-sec {display:grid;gap:12px;min-width:0;}
+.ledger-sec-head {display:grid;gap:4px;}
+.ledger-sec-head p {margin:0;max-width:68ch;color:var(--muted);}
+.teams-table td:first-child, .teams-table tbody th {width:30%;}
+.teams-empty {margin:0;padding:12px 10px;border-bottom:1px solid var(--line);color:var(--muted);}
+
+/* Connections */
+.conn-table tbody th {width:32%;}
+.conn-table td[data-label="Source"] {white-space:nowrap;}
+.conn-fields {display:grid;gap:2px;margin:6px 0 0;font-size:12px;color:var(--muted);}
+.conn-fields div {display:flex;flex-wrap:wrap;gap:0 6px;}
+.conn-fields dt::after {content:":";}
+.conn-fields dd {margin:0;overflow-wrap:anywhere;color:var(--text);}
+.conn-test {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;}
+.conn-commands {display:grid;gap:6px;margin:0;padding-left:20px;}
+.conn-commands code {overflow-wrap:anywhere;}
+/* Below 640px a ledger table becomes labelled records, the row's name first. */
+@media (max-width:639px) {
+  .dt.dt--ledger tr {padding:12px 0;}
+  .dt.dt--ledger tbody th {display:block;width:100%;padding:0 0 6px;border:0;}
+  /* The label sits in its own 104px column, absolutely placed, so a two-line label never opens a gap in the value. */
+  .dt.dt--ledger td {position:relative;display:block;min-height:24px;padding:4px 0 4px 112px;border:0;text-align:left;}
+  .dt.dt--ledger td::before {position:absolute;left:0;top:5px;width:104px;}
+  .dt.dt--ledger td > * {min-width:0;}
+  .dt.dt--ledger td > .cell-sub {margin-top:4px;}
+  .dt.dt--ledger td.dt-primary, .dt.dt--ledger td.dt-panel {display:block;padding:0 0 6px;}
+  .dt.dt--ledger td.dt-panel::before, .dt.dt--ledger td.dt-primary::before {content:none;}
+  .dt.dt--ledger td.dt-panel {padding-top:8px;}
+  .dt.dt--ledger td.dt-panel::before {content:none;}
+  .dt.dt--ledger tr.is-open {border-bottom:0;padding-bottom:0;}
+  .dt.dt--ledger .nowrap {white-space:normal;}
+  .teams-table td:first-child, .teams-table tbody th, .conn-table tbody th {width:100%;}
+  .row-actions {flex-wrap:wrap;white-space:normal;}
+  .row-actions .linkish {min-height:32px;}
+  .conn-table td[data-label="Source"] {white-space:normal;}
+}

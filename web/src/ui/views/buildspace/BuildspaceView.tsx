@@ -15,6 +15,8 @@ import { DIRECTORY_TABS, directoryTab, type DirectoryTab } from "./tabs";
 import type { InviteLinks } from "./Invites";
 import { ProgramsPanel } from "./Programs";
 import { Register } from "./Register";
+import "./buildspace.css";
+import "./cohorts.css";
 
 function DirectoryTabs({ active, b }: { active: DirectoryTab; b: BuildspaceData | null }) {
   const count = (t: DirectoryTab) =>

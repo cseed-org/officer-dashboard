@@ -1,14 +1,11 @@
 /** The shared question (src/ui/components/ask.tsx) on a page, over a pop-up and over a form with unsaved changes. */
+import '../src/styles/app.css';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { type Question, useAsk } from '../src/ui/components/ask';
 import { Drawer, useDrawerForm } from '../src/ui/components/Drawer';
 import { RowMenu } from '../src/ui/components/people';
 import CommandPalette from '../src/ui/shell/CommandPalette';
-import '../src/styles/tokens.css';
-import '../src/styles/base.css';
-import '../src/styles/components.css';
-import '../src/styles/tidy.css';
 
 interface Log { answers: boolean[]; runs: number }
 declare global { interface Window { log: Log; fail: boolean; finish: () => void } }

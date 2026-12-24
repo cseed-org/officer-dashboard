@@ -1,0 +1,7 @@
+.auth-card .wordmark-mark {width:40px;height:40px;}
+.bare-main {min-height:100vh;display:grid;place-items:center;padding:16px;}
+.auth-card {width:min(420px, 100%);display:grid;gap:16px;padding:28px;background:var(--surface);border:1px solid var(--line);border-radius:4px;}
+.dev-panel {display:grid;gap:10px;}
+.dev-panel-title {margin:0;font-size:1rem;}
+.dev-panel-roles {display:grid;gap:8px;}
+.auth-card {border-radius:var(--radius-card);}

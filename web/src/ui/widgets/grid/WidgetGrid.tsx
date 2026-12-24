@@ -9,7 +9,7 @@ import { reducedMotion, useFlip } from '../../components/motion';
 import { Loading } from '../../components/states';
 import { addSlot, blocks, fitsAt, gridColumns, migrateLayout, moveInOrder, pack, settle, sizeLabel, sizeName, snappedSize, trackAt, type GridCell, type Pin, type Placement } from './layout';
 import { defaultWidgetLayout, widgetDef, widgetRegistry, type BlockSize } from '../registry';
-import '../../../styles/home-grid.css';
+import './home-grid.css';
 
 type Resize = { id: string; x: number; y: number; size: BlockSize; snapshot: Placement[]; pin: Pin; axis: string; width: number; height: number };
 /** `at` is the last valid drop cell (the dragged widget's top-left), or null before the first. */

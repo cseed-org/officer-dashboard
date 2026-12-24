@@ -1,4 +1,4 @@
-/* The Events page's month and week grid. The Calendar page has its own in org-calendar.css. */
+/* The Events page's month and week grid. The Calendar page has its own in ui/views/calendar/. */
 .cal {display:grid;gap:12px;min-width:0;}
 .cal-nav {display:inline-flex;align-items:center;gap:4px;}
 .cal-month {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));border-top:1px solid var(--line);border-left:1px solid var(--line);border-radius:var(--radius-control);overflow:hidden;}

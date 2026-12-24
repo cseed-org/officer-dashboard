@@ -1,0 +1,146 @@
+.spinner {flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--text);animation:spin 800ms linear infinite;}
+@keyframes spin {to {transform:rotate(360deg);}}
+@media (prefers-reduced-motion: reduce) {.spinner {border-top-color:var(--line);border-color:var(--muted);}}
+
+/* Cards: the event detail and the meeting editor, anchored beside their item */
+.oc-scrim {display:none;}
+.oc-pop {position:fixed;z-index:60;top:80px;left:calc(50% - 200px);width:min(400px, calc(100vw - 16px));max-height:calc(100dvh - 16px);margin:0;padding:0;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);box-shadow:var(--overlay-shadow);visibility:hidden;}
+.oc-pop[data-placed] {visibility:visible;}
+.oc-pop--editor {width:min(460px, calc(100vw - 16px));}
+@media (prefers-reduced-motion: no-preference) {
+  .oc-pop {animation:oc-pop-in var(--dur-2) var(--ease-out);}
+}
+@keyframes oc-pop-in { from {opacity:0;transform:translateY(4px);} }
+.oc-det {padding:10px 16px 14px;}
+.oc-pa {display:flex;align-items:center;justify-content:flex-end;gap:2px;margin:0 -8px 2px 0;}
+.oc-pa .oc-ibtn {color:var(--muted);}
+.oc-pa .oc-ibtn:hover {color:var(--text);}
+.oc-pa-sep {width:1px;height:16px;margin:0 4px;background:var(--line);}
+.oc-pa-status {order:-1;margin-right:auto;font-size:12px;color:var(--muted);}
+.oc-det-title {display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+.oc-sq {flex:none;width:14px;height:14px;border-radius:4px;background:var(--hue);}
+.oc-det-title h2 {margin:0;font-size:21px;font-weight:600;line-height:1.2;letter-spacing:-.025em;overflow-wrap:anywhere;}
+.oc-det-title h2:focus, .oc-ed-head h2:focus {outline:none;}
+.oc-props {display:grid;gap:2px;margin:0 0 8px;}
+.oc-props > div {display:grid;grid-template-columns:24px minmax(0, 1fr);gap:10px;padding:5px 0;font-size:13px;}
+.oc-props dt {display:flex;align-items:center;height:20px;color:var(--muted);}
+.oc-props dd {min-width:0;margin:0;overflow-wrap:anywhere;}
+/* The start of the description: rich text, cut after about four lines. */
+.oc-desc {font-size:13px;}
+.oc-desc .rt-doc {max-height:6em;overflow:hidden;}
+.oc-gl {display:grid;gap:2px;margin:0 0 12px 34px;padding:0;list-style:none;}
+.oc-g {display:flex;align-items:center;gap:8px;min-height:26px;font-size:13px;}
+.oc-av {position:relative;flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--sunken);font-size:9px;font-weight:600;}
+.oc-gs {position:absolute;right:-3px;bottom:-3px;display:grid;place-items:center;width:12px;height:12px;border-radius:50%;background:var(--muted);color:var(--surface);box-shadow:0 0 0 1.5px var(--surface);font-size:8px;font-weight:700;line-height:1;}
+/* Answers as A draws them: a filled badge and the status in the same colour, so they scan. */
+.oc-g--accepted {--ans:var(--positive);}
+.oc-g--tentative {--ans:var(--attention);}
+.oc-g--declined {--ans:var(--negative);}
+.oc-g--needsAction {--ans:var(--muted);}
+.oc-gs {background:var(--ans);}
+.oc-g--declined .oc-g-n {color:var(--muted);}
+.oc-g-n {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.oc-g-n small {font-size:12px;color:var(--muted);}
+.oc-g-st {font-size:12px;font-weight:500;color:var(--ans, var(--muted));}
+.orgcal-answer-list {margin:-6px 0 12px 34px;}
+.orgcal-answer-list summary {font-size:13px;color:var(--muted);cursor:pointer;}
+.orgcal-answer-list .oc-gl {margin:6px 0 0;max-height:200px;overflow:auto;}
+.oc-rsvp {display:flex;align-items:center;gap:8px;padding-top:12px;border-top:1px solid var(--line);}
+.oc-rsvp-q {margin-right:auto;font-size:13px;color:var(--muted);}
+.oc-rsvp-seg {display:flex;gap:6px;}
+.oc-rsvp-seg button {display:inline-flex;align-items:center;justify-content:center;gap:4px;height:30px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:none;color:var(--text);font:inherit;font-size:13px;cursor:pointer;}
+.oc-rsvp-seg button[aria-pressed="true"] {border-color:var(--accent);background:var(--accent);color:var(--accent-ink);}
+.oc-rsvp-seg button:disabled {cursor:default;}
+.oc-rsvp-seg button[aria-busy="true"] {cursor:progress;}
+.oc-rsvp-error {margin:8px 0 0;font-size:12px;color:var(--negative);}
+.oc-det-note {margin:4px 0 10px;font-size:12px;color:var(--muted);}
+.oc-det-foot {display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px;padding-top:12px;border-top:1px solid var(--line);}
+.orgcal-tentative-tag {display:inline-block;margin:0 0 6px;padding:2px 8px;border:1px dashed var(--line);border-radius:6px;font-size:12px;color:var(--muted);}
+.orgcal-desc {overflow-wrap:anywhere;}
+.orgcal-overlay-list {display:grid;gap:6px;margin:0 0 4px;padding-left:18px;font-size:13px;}
+
+.oc-ed-head {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 10px 0 16px;}
+.oc-ed-head h2 {margin:0;font-size:13px;font-weight:500;color:var(--muted);}
+/* The editor: a large borderless title, then icon rows of chips; footer actions. */
+.oc-ed {gap:6px;padding:2px 16px 0;}
+.oc-ed-fields {gap:6px;}
+.oc-ed-title {padding:0 0 6px;}
+.oc-ed-title-input {width:100%;min-height:40px;padding:0;border:0;border-bottom:1px solid transparent;border-radius:0;background:none;color:var(--text);font:inherit;font-size:20px;font-weight:500;letter-spacing:-.02em;}
+.oc-ed-title-input::placeholder {color:var(--muted);font-weight:400;}
+.oc-ed-title-input:focus, .oc-ed-title-input:focus-visible {outline:none;box-shadow:inset 0 -1px 0 var(--text);border-bottom-color:var(--text);}
+.oc-ed-title-input[aria-invalid] {border-bottom-color:var(--negative);}
+.oc-ed-title-input[aria-invalid]:focus {box-shadow:inset 0 -1px 0 var(--negative);}
+.oc-ed-row {display:grid;grid-template-columns:30px minmax(0, 1fr);align-items:start;min-height:36px;}
+.oc-ed-ri {display:flex;align-items:center;height:32px;color:var(--muted);}
+.oc-ed-rb {display:grid;justify-items:start;gap:6px;min-width:0;padding:2px 0;}
+.oc-ed-rb > :is(.oc-ed-line, .oc-ed-switch, .oc-ed-guests) {justify-self:stretch;}
+.oc-chips {display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.oc-chip-sep {color:var(--muted);}
+.oc-chip {position:relative;display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border-radius:6px;background:var(--sunken);color:var(--text);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.oc-chip:hover {background:var(--hover);}
+.oc-chip:has(:focus-visible) {box-shadow:0 0 0 2px var(--text);}
+.oc-chip.is-invalid {box-shadow:inset 0 0 0 1px var(--negative);}
+.oc-chip.is-disabled {color:var(--muted);}
+/* The native date or time input covers its chip, clear, so the browser's picker still opens. */
+.oc-chip--native input {position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;}
+.oc-chip--native input:disabled {cursor:not-allowed;}
+.oc-chip--select {padding-right:8px;}
+.oc-chip--select select {appearance:none;min-width:0;margin:0;padding:0 18px 0 0;margin-right:-18px;border:0;background:none;color:inherit;font:inherit;cursor:pointer;}
+.oc-chip--select select:focus, .oc-chip--select select:focus-visible {outline:none;box-shadow:none;}
+.oc-chip--select > .icon:last-child {pointer-events:none;color:var(--muted);}
+.oc-chip--select > .icon:first-child {color:var(--muted);}
+.oc-chip--bare {background:none;padding-left:4px;}
+.oc-chips--quiet {gap:10px;}
+.oc-ed-check {display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;}
+.oc-ed-check input {margin:0;}
+.oc-ed-hint {margin:0;font-size:12px;color:var(--muted);}
+.oc-ed-rb .field-error {margin:0;}
+.oc-ed-line {width:100%;min-height:32px;padding:0;border:0;border-bottom:1px solid transparent;background:none;color:var(--text);font:inherit;font-size:13px;}
+.oc-ed-line::placeholder, .oc-ed-add {color:var(--muted);}
+.oc-ed-line:focus, .oc-ed-line:focus-visible {outline:none;box-shadow:inset 0 -1px 0 var(--text);border-bottom-color:var(--text);}
+.oc-ed-add {justify-self:start;min-height:30px;padding:0;border:0;background:none;font:inherit;font-size:13px;text-align:left;cursor:pointer;}
+.oc-ed-add:hover {color:var(--text);}
+.oc-ed-guests {display:grid;gap:10px;}
+.oc-ed-guests .field-label {font-size:12px;color:var(--muted);}
+.oc-ed-switch {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;font-size:13px;cursor:pointer;}
+/* Notes: the rich text field in a quiet row, like the place. */
+.oc-ed-rb > .rt {justify-self:stretch;padding-top:6px;font-size:13px;}
+.oc-ed-rb > .rt .rt-editor {min-height:1.5em;}
+.oc-ed-more {display:grid;gap:14px;margin:4px 0 0 30px;padding:12px 0 2px;border-top:1px solid var(--line);}
+.oc-ed-more .fieldset {margin:0;padding:0;border:0;}
+.oc-ed-more .fieldset > legend {margin-bottom:6px;font-size:12px;font-weight:500;color:var(--muted);}
+.oc-ed-more .segmented {border-radius:6px;}
+.oc-ed-more :is(.select) {min-height:32px;font-size:13px;}
+.oc-ed-foot {position:sticky;bottom:0;z-index:1;display:flex;align-items:center;gap:8px;margin:6px -16px 0;padding:12px 16px 14px;border-top:1px solid var(--line);background:var(--surface);}
+.oc-ed-sp {flex:1;}
+.oc-ed-moreb {padding:0;border:0;background:none;color:var(--text);font:inherit;font-size:13px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
+.oc-ed-moreb.orgcal-delete {margin-left:10px;color:var(--negative);}
+.oc-ed-foot .btn {min-height:32px;font-size:13px;}
+
+/* Meeting form pieces (InviteesField, reminders) */
+.orgcal-invitees {display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none;}
+.orgcal-invitee {display:inline-flex;align-items:center;gap:6px;padding:2px 2px 2px 8px;border-radius:4px;background:var(--sunken);font-size:13px;}
+.orgcal-invitee-kind {font-size:11px;color:var(--muted);}
+.orgcal-email-row {display:flex;gap:8px;}
+.orgcal-email-row .input {flex:1;min-width:0;}
+.orgcal-reminder {display:flex;align-items:center;gap:8px;}
+.orgcal-reminder .select {flex:1;min-width:0;}
+.orgcal-add {justify-self:start;}
+
+.oc-toast {position:fixed;left:50%;bottom:24px;z-index:70;max-width:min(560px, calc(100vw - 32px));padding:10px 16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:13px;box-shadow:var(--overlay-shadow);transform:translateX(-50%);}
+@media (max-width: 767px) {
+  .oc-ed-foot .btn {min-height:44px;}
+  .oc-ed-more .select {font-size:var(--fs-16);}
+  /* A sheet over a scrim: the page behind it stays still, although the card isn't modal. */
+  body:has(.oc-scrim) {overflow:hidden;}
+  .oc-scrim {display:block;position:fixed;inset:0;z-index:59;background:rgb(20 22 20 / .32);}
+  .oc-pop, .oc-pop--editor {top:auto !important;left:0 !important;right:0;bottom:0;width:auto;max-height:86dvh;border:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;visibility:visible;}
+  .oc-pop::before {content:'';display:block;width:40px;height:4px;margin:10px auto 0;border-radius:999px;background:var(--line);}
+  .oc-pa .oc-ibtn {width:40px;height:40px;}
+  /* Soft Glass: one segmented pill for the answer. */
+  .oc-rsvp {flex-direction:column;align-items:stretch;}
+  .oc-rsvp-seg {gap:0;padding:3px;border-radius:999px;background:var(--sunken);box-shadow:inset 0 0 0 1px var(--line);}
+  .oc-rsvp-seg button {flex:1;height:auto;min-height:44px;border:0;border-radius:999px;background:none;}
+  .orgcal-email-row {flex-wrap:wrap;}
+  .oc-toast {bottom:16px;}
+}

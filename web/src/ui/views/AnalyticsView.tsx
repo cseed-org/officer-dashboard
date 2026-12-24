@@ -19,6 +19,7 @@ import { Growth } from './analytics/Growth';
 import { dates, DEFAULT_MONTHS, lastMonths, listHref, MAX_MONTHS, monthsOf, readList, shareText, termLabel } from './analytics/lists';
 import { PeopleList, type Marks } from './analytics/People';
 import { PersonPanel } from './analytics/PersonPanel';
+import './analytics/analytics.css';
 
 const PARTS = ['attendance', 'growth', 'events'] as const;
 type Part = (typeof PARTS)[number];

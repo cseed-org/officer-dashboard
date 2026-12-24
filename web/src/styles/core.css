@@ -1,0 +1,18 @@
+/* The shared sheets, in order: a later one wins a tie. Both layouts load these, the portal nothing more. */
+@import './tokens.css';
+@import './base.css';
+@import './motion.css';
+@import './page.css';
+@import './states.css';
+@import './buttons.css';
+@import './badges.css';
+@import './tabs.css';
+@import './forms.css';
+@import './tables.css';
+@import './menus.css';
+@import './dialogs.css';
+@import './shell.css';
+@import './launchpad.css';
+@import './people.css';
+@import './records.css';
+@import './sign-in.css';

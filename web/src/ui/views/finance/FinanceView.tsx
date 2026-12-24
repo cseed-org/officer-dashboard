@@ -14,6 +14,7 @@ import { Reports } from './Reports';
 import { Requests } from './Requests';
 import RequestDetail, { type Flash } from './RequestDetail';
 import RequestFormView from './RequestForm';
+import './finance.css';
 
 const TAB_LABEL: Record<FinanceTab, string> = { requests: 'Requests', budgets: 'Budgets', reports: 'Reports', periods: 'Fiscal periods' };
 /** The parameters that open a panel: one at a time. */

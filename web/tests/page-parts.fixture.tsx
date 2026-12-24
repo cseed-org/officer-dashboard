@@ -1,4 +1,5 @@
 /** Page parts on their own, for tests/page-parts.spec.ts. */
+import '../src/styles/app.css';
 import { render, type ComponentType } from 'preact';
 import { useState } from 'preact/hooks';
 import type { OrgInvitee } from '../src/lib/contracts';
@@ -17,15 +18,9 @@ import AuditLog from '../src/ui/settings/panels/AuditLog';
 import { ProfileForm } from '../src/ui/views/ProfileForm';
 import { TeamsPanel } from '../src/ui/settings/panels/TeamsPanel';
 import { CalendarChip } from '../src/ui/widgets/calendar/CalendarChip';
-import '../src/styles/tokens.css';
-import '../src/styles/base.css';
-import '../src/styles/components.css';
-import '../src/styles/tidy.css';
-import '../src/styles/calendar.css';
-import '../src/styles/org-calendar.css';
-import '../src/styles/settings.css';
-import '../src/styles/buildspace.css';
-import '../src/styles/portal.css';
+import '../src/ui/settings/settings.css';
+import '../src/ui/views/buildspace/buildspace.css';
+import '../src/ui/portal/portal.css';
 import '../src/ui/widgets/calendar/calendar.css';
 
 function Invitees() {

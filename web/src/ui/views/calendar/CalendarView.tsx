@@ -48,6 +48,8 @@ import { MonthGrid } from './MonthGrid';
 import { MonthPhone } from './MonthPhone';
 import { ViewSwitch } from './ViewSwitch';
 import { clockParam, WeekGrid, type DraftSlot } from './WeekGrid';
+import './calendar-page.css';
+import './item-card.css';
 
 /** Every card parameter; opening one closes the others. */
 const PANELS = { id: null, at: null, edit: null, new: null, kind: null, delete: null } as const;
@@ -84,8 +86,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
       return next;
     });
 
-  // The panel: open or folded to its rail, remembered per person on this device; narrow
-  // screens start folded.
+  // The panel: open or folded to its rail, remembered per person on this device; narrow screens start folded.
   const [folded, setFolded] = useState(() => (typeof matchMedia !== 'undefined' && matchMedia(NARROW_PANEL).matches) || loadRailFolded() === true);
   useEffect(() => {
     const mq = matchMedia(NARROW_PANEL);
@@ -99,7 +100,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`#orgcal-panel ${f ? '.oc-rail' : '.oc-panel-body'} [data-panel-toggle]`)?.focus());
   };
   const [sheet, setSheet] = useState(false);
-  // A pane's scrollbar shows while it scrolls, then fades (org-calendar.css keeps it while hovered).
+  // A pane's scrollbar shows while it scrolls, then fades (calendar-page.css keeps it while hovered).
   useEffect(() => {
     const timers = new WeakMap<HTMLElement, number>();
     const onScroll = (ev: Event) => {
@@ -496,10 +497,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   );
 }
 
-/**
- * `inGoogle`: Google Calendar is connected, so the server deletes the item there too. Its
- * googleEventId can't tell: a meeting just created has none on this page until it reloads.
- */
+// `inGoogle` (Google Calendar is connected) and not googleEventId: a meeting just created has none until the page reloads.
 function ConfirmDelete({ event, inGoogle, onCancel, onDone }: { event: OrgCalendarEvent; inGoogle: boolean; onCancel: () => void; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

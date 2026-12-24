@@ -1,4 +1,4 @@
-/* Members: the directory's own parts (the list is tidy-people.css), the edit form and the dialogs. */
+/* Members: the directory's own parts (the list is styles/people-list.css), the edit form and the dialogs. */
 .members-page,
 .members-page > * {
   min-width: 0;
