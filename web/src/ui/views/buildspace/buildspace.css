@@ -35,7 +35,7 @@
 .bs-muted,
 .bs-sub {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 .bs-sub {
   display: block;
@@ -53,7 +53,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   white-space: nowrap;
 }
 .bs-track:before {
@@ -95,11 +95,11 @@
   gap: 16px;
 }
 .bs-detail p {
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1.6;
 }
 .bs-detail h3 {
-  font-size: 14px;
+  font-size: var(--fs-14);
 }
 /* What someone wrote keeps the editor's spacing. */
 .bs-detail p:where(:not(.rt-doc *)) {
@@ -143,7 +143,7 @@
   background: var(--sunken);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-align: left;
   cursor: pointer;
 }
@@ -170,16 +170,16 @@
 .bs-view {position: relative; min-width: 0;}
 .bs-view-in {min-width: 0;}
 .bs-view-out .async-outgoing {z-index: 1;}
-.bs-view-out .async-outgoing * {animation: none !important;}
+.bs-view-out .async-outgoing * {animation: none;}
 
 /* Check-in schedule popover (same pattern as the calendar Options popover). */
 .bs-schedule {position: relative;}
 .bs-schedule > summary {list-style: none;}
 .bs-schedule > summary::-webkit-details-marker {display: none;}
-.bs-schedule-panel {position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(340px, calc(100vw - 32px)); display: grid; gap: 12px; padding: 16px; border: 1px solid var(--control); border-radius: var(--radius-overlay); background: var(--surface); color: var(--text); box-shadow: var(--overlay-shadow); font-size: 13px; animation: pop-in var(--dur-2) var(--ease-out) backwards;}
-.bs-schedule-panel p {margin: 0; font-size: 13px; line-height: 1.5; letter-spacing: 0;}
-.bs-schedule-panel p.small {font-size: 12px;}
-.bs-schedule-title {font-size: 14px; margin: 0;}
+.bs-schedule-panel {position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(340px, calc(100vw - 32px)); display: grid; gap: 12px; padding: 16px; border: 1px solid var(--control); border-radius: var(--radius-overlay); background: var(--surface); color: var(--text); box-shadow: var(--overlay-shadow); font-size: var(--fs-13); animation: pop-in var(--dur-2) var(--ease-out) backwards;}
+.bs-schedule-panel p {margin: 0; font-size: var(--fs-13); line-height: 1.5; letter-spacing: 0;}
+.bs-schedule-panel p.small {font-size: var(--fs-12);}
+.bs-schedule-title {font-size: var(--fs-14); margin: 0;}
 .bs-schedule-pending {padding: 8px 10px; border-radius: var(--radius-control); background: var(--sunken);}
 .bs-schedule-form {gap: 12px;}
 .bs-schedule-form .action-row {justify-content: flex-end;}
@@ -190,7 +190,7 @@
 .bs-groups {display: grid; gap: 8px; min-width: 0;}
 .bs-group {min-width: 0;}
 .bs-group-head {margin-left: -6px;}
-.bs-group-head h3 {font-size: 13px; font-weight: 600; margin: 0;}
+.bs-group-head h3 {font-size: var(--fs-13); font-weight: 600; margin: 0;}
 .bs-group + .bs-group {padding-top: 8px; border-top: 1px solid var(--line);}
 .bs-cards {display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; align-items: stretch; padding-bottom: 8px;}
 .bs-cards[hidden] {display: none;}
@@ -203,21 +203,21 @@
 .bs-card.is-openable {cursor: pointer;}
 .bs-card:hover, .bs-card:focus-within {border-color: var(--control);}
 .bs-card-id {display: flex; align-items: center; gap: 10px; min-width: 0; padding-right: 32px;}
-.bs-card-id .avatar, .bs-mark {flex: none; width: 36px; height: 36px; font-size: 13px;}
+.bs-card-id .avatar, .bs-mark {flex: none; width: 36px; height: 36px; font-size: var(--fs-13);}
 .bs-mark {display: inline-grid; place-items: center; border-radius: var(--radius-control); color: var(--hue); background: color-mix(in srgb, var(--hue) var(--tint), var(--surface));}
 .bs-mark .icon {width: 18px; height: 18px;}
 .bs-card-name {display: flex; flex-direction: column; min-width: 0;}
-.bs-card-name h3 {margin: 0; font-size: 14px; line-height: 1.3; min-width: 0;}
+.bs-card-name h3 {margin: 0; font-size: var(--fs-14); line-height: 1.3; min-width: 0;}
 .bs-card-name .person-name {white-space: normal; overflow-wrap: anywhere;}
-.bs-card-name .person-sub {font-size: 12px;}
+.bs-card-name .person-sub {font-size: var(--fs-12);}
 .bs-card-desc {
-  margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted);
+  margin: 0; font-size: var(--fs-13); line-height: 1.5; color: var(--muted);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 /* A chip without its own hue stays neutral instead of inheriting the card's colour. */
 .bs-card .people-chip:not([data-hue]) {--hue: var(--control);}
 
-.bs-signals {display: grid; gap: 4px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px;}
+.bs-signals {display: grid; gap: 4px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: var(--fs-13);}
 .bs-signal {display: flex; align-items: flex-start; gap: 8px; min-width: 0;}
 .bs-signal dt {flex: none; display: inline-grid; place-items: center; width: 22px; height: 20px; color: var(--muted);}
 .bs-signal dd {margin: 0; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; overflow-wrap: anywhere; line-height: 20px;}
@@ -225,9 +225,9 @@
 .bs-signal-note {color: var(--muted);}
 .bs-signal-list {min-width: 0;}
 .bs-faces {display: inline-flex; flex: none;}
-.bs-faces .avatar {width: 22px; height: 22px; font-size: 9px; border: 2px solid var(--surface); box-sizing: content-box;}
+.bs-faces .avatar {width: 22px; height: 22px; font-size: var(--fs-9); border: 2px solid var(--surface); box-sizing: content-box;}
 .bs-faces .avatar + .avatar, .bs-faces-more {margin-left: -6px;}
-.bs-faces-more {display: inline-grid; place-items: center; height: 22px; padding: 0 5px; border-radius: 999px; border: 2px solid var(--surface); background: var(--hover); font-size: var(--fs-12); font-weight: 600; color: var(--muted);}
+.bs-faces-more {display: inline-grid; place-items: center; height: 22px; padding: 0 5px; border-radius: var(--radius-pill); border: 2px solid var(--surface); background: var(--hover); font-size: var(--fs-12); font-weight: 600; color: var(--muted);}
 
 .bs-card-actions {position: absolute; top: 8px; right: 8px; z-index: 1;}
 .bs-card-actions .row-menu-btn {width: 32px; height: 32px; min-height: 0; border-radius: var(--radius-control);}

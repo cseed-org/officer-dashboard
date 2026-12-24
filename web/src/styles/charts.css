@@ -3,22 +3,20 @@
 /* The rows share the list's columns, so every track is as long. */
 .funnel-list {list-style:none;margin:0;padding:0;display:grid;grid-template-columns:90px minmax(0, 1fr) auto;gap:8px 10px;}
 .funnel-row {display:grid;grid-column:1 / -1;grid-template-columns:subgrid;align-items:center;}
-.funnel-track {height:10px;background:var(--sunken);border-radius:5px;overflow:hidden;}
-.funnel-bar {display:block;height:100%;background:var(--chart-1);}
-.funnel-label, .funnel-rate {font-size:12px;color:var(--muted);}
-.chart-axis, .chart-label {fill:var(--muted);font:12px var(--font);}
+.funnel-track {height:10px;background:var(--sunken);border-radius:var(--radius-pill);overflow:hidden;}
+.funnel-bar {display:block;height:100%;background:var(--hue, var(--chart-1));}
+.funnel-label, .funnel-rate {font-size:var(--fs-12);color:var(--muted);}
+.chart-axis, .chart-label {fill:var(--muted);font:var(--fs-12) var(--font);}
 .chart-grid {stroke:var(--line);stroke-width:1;}
-.chart-line {fill:none;stroke:var(--chart-1);stroke-width:2;}
-.chart-area {fill:var(--chart-1);opacity:.07;}
-.chart-dot, .chart-col {fill:var(--chart-1);}
+.chart-line {fill:none;stroke:var(--hue, var(--chart-1));stroke-width:2;}
 .chart-crosshair {stroke:var(--muted);stroke-dasharray:3 3;}
 .chart-hover {fill:transparent;}
-.line-chart {position:relative;}
-.chart-tooltip {position:absolute;pointer-events:none;white-space:nowrap;padding:8px 12px;border:1px solid var(--line);background:var(--surface);}
-.legend {display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:var(--muted);}
-.funnel-note {color:var(--muted);font-size:12px;}
+.line-chart {position:relative;--hue:var(--c-blue);}
+.chart-tooltip {position:absolute;pointer-events:none;white-space:nowrap;padding:8px 12px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);}
+.legend {display:flex;flex-wrap:wrap;gap:16px;font-size:var(--fs-12);color:var(--muted);}
+.funnel-note {color:var(--muted);font-size:var(--fs-12);}
 .funnel-value {font-variant-numeric:tabular-nums;white-space:nowrap;}
-.progress, .funnel-track {border-radius:999px;overflow:hidden;}
+.progress, .funnel-track {border-radius:var(--radius-pill);overflow:hidden;}
 
 /* Sparkline and progress bar, in the hue of what they are in */
 .sparkline {display:block;overflow:visible;}
@@ -26,16 +24,12 @@
 .sparkline-dot {fill:var(--hue);stroke:var(--surface);stroke-width:2;}
 .progress {display:block;width:100%;min-width:64px;height:6px;background:var(--sunken);}
 .progress-fill {display:block;height:100%;background:var(--hue);border-radius:inherit;}
-.funnel-bar {background:var(--hue, var(--chart-1));}
 
 /* Charts: registrations blue, reflections violet. */
-.line-chart {--hue:var(--c-blue);}
 .column-chart {--hue:var(--c-violet);}
-.chart-line {stroke:var(--hue, var(--chart-1));}
 .chart-area {fill:var(--hue, var(--chart-1));opacity:.09;}
 .chart-dot, .chart-col {fill:var(--hue, var(--chart-1));}
 .chart-dot {stroke:var(--surface);stroke-width:2;}
-.chart-tooltip {border-radius:var(--radius-control);}
 .progress-fill, .funnel-bar {transform-origin:0 50%;animation:grow 560ms var(--ease-out) both;}
 .chart-days {margin-top:8px;font-size:var(--fs-13);}
 .chart-days > summary {width:fit-content;padding:8px 4px 4px 0;font-size:var(--fs-12);color:var(--muted);cursor:pointer;}

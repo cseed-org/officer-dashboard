@@ -1,22 +1,23 @@
 .app {display:grid;grid-template-columns:var(--sidebar) minmax(0, 1fr);min-height:100vh;}
 .topbar {display:none;}
-.sidebar {position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--sunken);border-right:1px solid var(--line);overflow-y:auto;}
-.wordmark {display:flex;align-items:center;gap:8px;padding:6px 8px;color:var(--text);text-decoration:none;font-weight:700;}
+.sidebar {position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:8px;padding:20px 12px 12px;background:var(--sunken);border-right:1px solid var(--line);overflow-y:auto;}
+.wordmark {display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 8px;color:var(--text);text-decoration:none;font-weight:700;letter-spacing:-.03em;}
 .wordmark-mark {display:inline-grid;place-items:center;flex:none;width:28px;height:28px;}
 /* The sapling mark (src/ui/brand): crisp at any size, coloured by --sapling-leaf/--sapling-stem. */
 .wordmark-mark .sapling {display:block;width:100%;height:100%;}
-.wordmark-sub {font-weight:400;color:var(--muted);}
-.search-trigger {display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--muted);font:inherit;cursor:pointer;}
+.wordmark-sub {display:block;font-size:var(--fs-11);font-weight:400;letter-spacing:.02em;color:var(--muted);}
+.search-trigger {display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:6px 8px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:var(--fs-13);cursor:pointer;}
 .search-trigger-text {flex:1;text-align:left;}
 .nav-list {list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px;}
-.nav-link {display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:4px;color:var(--text);text-decoration:none;}
+.nav-link {display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 8px;color:var(--text);font-size:var(--fs-13);text-decoration:none;}
 .nav-link:hover {background:var(--hover);}
-.nav-link[aria-current='page'] {background:var(--surface);font-weight:600;box-shadow:inset 2px 0 0 var(--brand);}
-.sidebar-foot {margin-top:auto;display:flex;align-items:center;gap:2px;}
-.user-chip {position:relative;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;color:var(--text);text-decoration:none;min-height:40px;}
+/* A soft blue tint; yellow stays the brand edge. */
+.nav-link[aria-current='page'] {font-weight:600;background:color-mix(in srgb, var(--c-blue) var(--tint), var(--surface));box-shadow:inset 2px 0 0 var(--brand);}
+.sidebar-foot {margin-top:auto;padding-top:12px;border-top:1px solid var(--line);display:flex;align-items:center;gap:2px;}
+.user-chip {position:relative;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--radius);color:var(--text);text-decoration:none;min-height:40px;}
 .user-chip-text {display:grid;line-height:1.2;min-width:0;}
 .user-chip-name {font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.user-chip-role {font-size:12px;color:var(--muted);}
+.user-chip-role {font-size:var(--fs-12);color:var(--muted);}
 .nav-scrim {display:none;}
 @media (max-width:1099px) and (min-width:768px) {
   /* The tablet default is the 64px rail; --sidebar follows it so the handle sits on the edge. */
@@ -35,14 +36,8 @@
   .wordmark--top {font-weight:800;}
   .sidebar {position:fixed;z-index:50;inset:0 auto 0 0;width:min(300px, 85vw);height:100%;transform:translateX(-105%);transition:transform 0.18s ease;visibility:hidden;}
   .nav-open .sidebar {transform:none;visibility:visible;}
-  .nav-open .nav-scrim {display:block;position:fixed;inset:0;z-index:40;background:rgb(0 0 0 / 0.35);}
+  .nav-open .nav-scrim {display:block;position:fixed;inset:0;z-index:40;background:var(--scrim);}
 }
-.nav-link {min-height:36px;font-size:13px;}
-.wordmark {min-height:48px;letter-spacing:-.03em;}
-.wordmark-sub {display:block;font-size:11px;letter-spacing:.02em;}
-.sidebar {padding-top:20px;}
-.sidebar-foot {border-top:1px solid var(--line);padding-top:12px;}
-.search-trigger {min-height:36px;font-size:13px;background:transparent;}
 .user-chip--loading {color:var(--muted);}
 @media (pointer:coarse) {.search-trigger-kbd {display:none;}}
 
@@ -63,11 +58,8 @@
 /* Close button inside the phone menu sheet (the top bar is inert while the sheet is open). */
 .sheet-close {display:none;}
 @media (max-width: 767px) { .sheet-close {display:inline-grid;align-self:flex-end;} }
-.search-trigger, .nav-link, .user-chip {border-radius:var(--radius-control);}
+.search-trigger, .nav-link, .user-chip {border-radius:var(--radius-control);transition:background-color var(--dur-1) ease, border-color var(--dur-1) ease, transform var(--dur-1) var(--ease-out);}
 
-/* Active nav: soft blue tint; yellow stays the brand edge. */
-.nav-link[aria-current='page'] {background:color-mix(in srgb, var(--c-blue) var(--tint), var(--surface));}
-.nav-link, .search-trigger, .user-chip {transition:background-color var(--dur-1) ease, border-color var(--dur-1) ease, transform var(--dur-1) var(--ease-out);}
 .search-trigger:hover, .user-chip:hover {background:var(--hover);}
 .nav-open .nav-scrim {animation:fade-in var(--dur-2) ease-out;}
 @media (max-width:767px) {.sidebar {transition:transform var(--dur-2) var(--ease-out), visibility var(--dur-2);}}
@@ -80,6 +72,7 @@
   .sidebar-resizer::after {content:'';position:absolute;top:0;bottom:0;left:3px;width:2px;background:transparent;transition:background-color var(--dur-1) ease;}
   .sidebar-resizer:hover::after, .sidebar-resizer:focus-visible::after, .is-resizing .sidebar-resizer::after {background:var(--brand);}
   .sidebar-resizer:focus-visible {outline-offset:-2px;box-shadow:none;}
+  /* stylelint-disable-next-line declaration-no-important -- one pointer over every control while dragging */
   .is-resizing, .is-resizing * {cursor:col-resize !important;user-select:none;}
   .is-resizing .app, .is-resizing .sidebar {transition:none;}
   html[data-sidebar] .sidebar {overflow-x:hidden;}
@@ -98,7 +91,7 @@ html[data-sidebar-wait] .app {visibility:hidden;}
 /* The sidebar's People folder. Height animates with the grid 1fr -> 0fr trick (no measuring);
    base.css removes the transitions under prefers-reduced-motion. */
 .nav-folder {display:block;}
-.nav-folder-toggle {width:100%;border:0;background:transparent;font:inherit;font-size:13px;text-align:left;cursor:pointer;}
+.nav-folder-toggle {width:100%;border:0;background:transparent;font:inherit;font-size:var(--fs-13);text-align:left;cursor:pointer;}
 .nav-folder-toggle .nav-label {flex:1;min-width:0;}
 .nav-chevron {display:inline-grid;color:var(--muted);transition:transform var(--dur-2) var(--ease-out);}
 .nav-folder-toggle[aria-expanded='false'] .nav-chevron {transform:rotate(-90deg);}
@@ -118,14 +111,14 @@ html[data-people='closed'] .nav-folder:not([data-current]):not([data-state]) .na
 @media (min-width:768px) {
   html[data-sidebar='rail'] .nav-chevron {display:none;}
   html[data-sidebar='rail'] .nav-folder-toggle {justify-content:center;}
-  html[data-sidebar='rail'] .nav-sublist {margin-top:2px;padding:2px;border-radius:12px;background:color-mix(in srgb, var(--line) 35%, transparent);justify-items:center;}
+  html[data-sidebar='rail'] .nav-sublist {margin-top:2px;padding:2px;border-radius:var(--radius-card);background:color-mix(in srgb, var(--line) 35%, transparent);justify-items:center;}
   html[data-sidebar='rail'] .nav-link--sub {padding-left:0;width:36px;height:36px;}
   html[data-sidebar='rail'] .nav-folder[data-current] > .nav-folder-toggle {box-shadow:inset 2px 0 0 var(--brand);}
 }
 @media (max-width:1099px) and (min-width:768px) {
   html:not([data-sidebar]) .nav-chevron {display:none;}
   html:not([data-sidebar]) .nav-folder-toggle {justify-content:center;}
-  html:not([data-sidebar]) .nav-sublist {margin-top:2px;padding:2px;border-radius:12px;background:color-mix(in srgb, var(--line) 35%, transparent);justify-items:center;}
+  html:not([data-sidebar]) .nav-sublist {margin-top:2px;padding:2px;border-radius:var(--radius-card);background:color-mix(in srgb, var(--line) 35%, transparent);justify-items:center;}
   html:not([data-sidebar]) .nav-link--sub {padding-left:0;width:36px;height:36px;}
   html:not([data-sidebar]) .nav-folder[data-current] > .nav-folder-toggle {box-shadow:inset 2px 0 0 var(--brand);}
 }

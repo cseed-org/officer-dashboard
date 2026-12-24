@@ -4,7 +4,7 @@
 .audit-row {display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 4px;border-bottom:1px solid var(--line);transition:background-color var(--dur-1) ease;}
 .audit-row:hover {background:color-mix(in srgb, var(--c-blue) 5%, var(--surface));}
 .audit-entity {margin-left:6px;}
-.audit-action {margin-left:8px;font-size:11px;color:var(--muted);}
+.audit-action {margin-left:8px;font-size:var(--fs-11);color:var(--muted);}
 
 @media (max-width:639px) {
   .audit-row {grid-template-columns:24px minmax(0,1fr);}

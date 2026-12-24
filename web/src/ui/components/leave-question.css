@@ -1,7 +1,7 @@
 @layer components {
 /* "Leave without saving?" */
 .leave-question {width:min(360px, calc(100vw - 32px));margin:auto;padding:0;border:1px solid var(--line);border-radius:var(--radius-overlay);background:var(--surface);color:var(--text);box-shadow:var(--overlay-shadow);animation:pop-in var(--dur-2) var(--ease-out);}
-.leave-question::backdrop {background:rgb(0 0 0 / .35);}
+.leave-question::backdrop {background:var(--scrim);}
 .leave-question-inner {display:grid;gap:8px;padding:20px;}
 .leave-question :is(h2,p) {margin:0;}
 .leave-question h2 {font-size:var(--fs-16);}

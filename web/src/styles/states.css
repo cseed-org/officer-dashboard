@@ -1,4 +1,4 @@
-.notice {margin:0;padding:10px 12px;border-radius:4px;border:1px solid var(--line);background:var(--surface);}
+.notice {margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--surface);}
 .notice--positive {border-left:3px solid var(--positive);}
 .notice--negative {border-left:3px solid var(--negative);}
 /* Attention notices report a problem: they share the red rule of negative ones. */
@@ -6,24 +6,21 @@
 .notice--info {border-left:3px solid var(--info);}
 .permissions-notice {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:12px;}
 .permissions-notice > span {flex:1 1 240px;}
-.state {padding:20px;border:1px dashed var(--line);border-radius:4px;text-align:center;display:grid;gap:6px;justify-items:center;}
+.state {padding:20px;border:1px dashed var(--line);border-radius:var(--radius);text-align:center;display:grid;gap:6px;justify-items:center;}
 .state--loading {border:0;padding:0;text-align:left;justify-items:stretch;}
 .state-title {margin:0;font-weight:600;}
 .state-body {margin:0;color:var(--muted);max-width:52ch;}
-.skel {display:block;height:12px;border-radius:4px;background:var(--sunken);}
+.skel {position:relative;display:block;height:12px;border-radius:var(--radius-control);background:var(--sunken);overflow:hidden;}
 .skel--row {height:18px;margin:6px 0;}
 .skel--label {width:50%;}
 .skel--kpi {height:26px;width:70%;margin-top:6px;}
-.toast {position:fixed;bottom:24px;right:24px;z-index:80;max-width:min(400px,calc(100vw - 32px));padding:12px 16px;border:1px solid var(--control);background:var(--surface);border-radius:4px;}
+.toast {position:fixed;bottom:24px;right:24px;z-index:80;max-width:min(400px,calc(100vw - 32px));padding:12px 16px;border:1px solid var(--control);background:var(--surface);border-radius:var(--radius);}
 .state--error {border-color:var(--negative);border-style:solid;}
-.state, .notice, .toast {border-radius:var(--radius-card);}
-.notice {border-radius:10px;}
-.skel {border-radius:var(--radius-control);}
+.state, .toast {border-radius:var(--radius-card);}
 /* In a list that enters item by item (motion.css), a notice enters as an item. */
 .notice:where(:not(.motion-list > :nth-child(-n+8))), .toast {animation:rise var(--dur-2) var(--ease-out) both;}
 
 /* Motion: skeleton shimmer (a soft band sliding across; opacity + transform only) */
-.skel {position:relative;overflow:hidden;}
 .skel::after {content:'';position:absolute;inset:0;width:40%;background:var(--surface);opacity:.55;transform:translateX(-120%);animation:shimmer 1.2s ease-in-out infinite;}
 /* The ready content owns layout. The old skeleton exits as a non-interactive overlay. */
 .async-state {position:relative;min-width:0;}

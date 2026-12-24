@@ -8,9 +8,9 @@
 .profile > .notice {margin:0;}
 
 .profile-head {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:16px;}
-.profile-head .avatar.avatar--xl {width:64px;height:64px;font-size:22px;}
+.profile-head .avatar.avatar--xl {width:64px;height:64px;font-size:var(--fs-22);}
 .profile-id {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;}
-.profile-id h1 {font-size:1.75rem;line-height:1.2;outline:none;}
+.profile-id h1 {font-size:var(--fs-28);line-height:1.2;outline:none;}
 .profile-id .people-chips {margin-top:4px;}
 .profile-actions {display:flex;align-items:center;gap:8px;}
 .profile-actions .btn {display:inline-flex;align-items:center;gap:6px;min-height:32px;}
@@ -20,36 +20,36 @@
 .profile .stat-tiles .stat-tile {grid-template-columns:auto minmax(0,1fr);gap:2px 8px;align-items:baseline;padding:10px 14px;}
 .profile .stat-tiles .wc-chip {display:none;}
 .profile .stat-tiles .stat-tile-label {grid-column:1 / -1;grid-row:1;}
-.profile .stat-tiles :is(.stat-tile-value,.skel--kpi) {grid-column:1;grid-row:2;font-size:22px;line-height:26px;}
+.profile .stat-tiles :is(.stat-tile-value,.skel--kpi) {grid-column:1;grid-row:2;font-size:var(--fs-22);line-height:26px;}
 .profile .stat-tiles .stat-tile-sub {grid-column:2;grid-row:2;}
 
 .profile-timeline-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;}
-.profile-timeline-head h2 {font-size:16px;}
-.profile-timeline .segment {min-height:26px;padding:0 12px;font-size:13px;}
-.profile-timeline h3 {margin:16px 0 4px;font-size:12px;font-weight:600;color:var(--muted);}
+.profile-timeline-head h2 {font-size:var(--fs-16);}
+.profile-timeline .segment {min-height:26px;padding:0 12px;font-size:var(--fs-13);}
+.profile-timeline h3 {margin:16px 0 4px;font-size:var(--fs-12);font-weight:600;color:var(--muted);}
 .profile-timeline ul {padding:0;list-style:none;}
-.profile-timeline li {display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:4px 12px;min-height:48px;padding:6px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);font-size:13px;}
-.profile-timeline time {font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.profile-timeline li {display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:4px 12px;min-height:48px;padding:6px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);font-size:var(--fs-13);}
+.profile-timeline time {font-size:var(--fs-12);font-variant-numeric:tabular-nums;white-space:nowrap;}
 .profile-timeline .people-chips {justify-content:flex-end;}
 .profile-event {display:grid;min-width:0;}
 .profile-event a {overflow:hidden;font-weight:500;color:var(--text);text-decoration:none;text-overflow:ellipsis;white-space:nowrap;}
 .profile-event a:hover {text-decoration:underline;text-underline-offset:3px;}
-.profile-event .small {font-size:12px;overflow-wrap:anywhere;}
-.profile-none {padding:32px 0;text-align:center;font-size:13px;}
+.profile-event .small {font-size:var(--fs-12);overflow-wrap:anywhere;}
+.profile-none {padding:32px 0;text-align:center;font-size:var(--fs-13);}
 
-.profile .fold-content {gap:16px;font-size:13px;}
+.profile .fold-content {gap:16px;font-size:var(--fs-13);}
 .profile-list {display:grid;padding:0;list-style:none;}
 .profile-list li {display:flex;align-items:center;justify-content:space-between;gap:4px 12px;min-height:36px;padding:6px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);overflow-wrap:anywhere;}
 .profile-list li > :first-child {min-width:0;}
 .profile-list li > span:first-child {display:grid;}
 .profile-list .btn {flex:none;}
-.profile-merges h3 {margin:0 0 4px;font-size:13px;}
+.profile-merges h3 {margin:0 0 4px;font-size:var(--fs-13);}
 
 @media (max-width:767px) {
   .profile {gap:12px;}
   .profile-head {grid-template-columns:auto minmax(0,1fr);gap:12px;}
-  .profile-head .avatar.avatar--xl {width:48px;height:48px;font-size:17px;}
-  .profile-id h1 {font-size:1.35rem;}
+  .profile-head .avatar.avatar--xl {width:48px;height:48px;font-size:var(--fs-17);}
+  .profile-id h1 {font-size:var(--fs-title-phone);}
   .profile-actions {grid-column:1 / -1;}
   .profile-actions .btn {min-height:40px;}
   .profile-actions .row-menu-btn {width:40px;height:40px;border:1px solid var(--line);}

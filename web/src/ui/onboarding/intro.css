@@ -15,11 +15,13 @@
 @font-face {font-family:'cseed Hello';src:url('/fonts/hello/hello-jp.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap;unicode-range:U+3001, U+3040-30FF;}
 @font-face {font-family:'cseed Hello';src:url('/fonts/hello/hello-kr.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap;unicode-range:U+1100-11FF, U+3130-318F, U+AC00-D7AF;}
 
+/* stylelint-disable color-no-hex, color-named, function-disallowed-list -- the intro is artwork: its light, glass and shadows are the same in both themes */
+
 /* ── The overlay. It has no background of its own: the paper (the page's colour) sits under the backdrop. ── */
 .wi {position:fixed;inset:0;z-index:200;overflow:hidden;cursor:pointer;touch-action:none;color:#fff;
   -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;
   /* The wordmark's ink for the theme (ink on light, near-white on dark). */
-  --wi-ink:var(--brand-ink, #141414);}
+  --wi-ink:var(--brand-ink);}
 .wi:focus {outline:none;}
 .wi-paper {position:absolute;inset:0;background:var(--bg);will-change:opacity;}
 /* While the intro is up, the page's own logo is hidden: the intro's logo stands in its exact box, so the

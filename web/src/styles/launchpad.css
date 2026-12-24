@@ -35,7 +35,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 16px;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 .bs-form legend {
   padding: 0 6px;
@@ -87,11 +87,11 @@
   margin: 10px 0;
 }
 .bs-timeline a {
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 .bs-card-chips {display: flex; flex-wrap: wrap; gap: 6px;}
 .bs-card-chips .people-chip {max-width: 100%; overflow: hidden; text-overflow: ellipsis;}
 /* The portal's own width for this one. */
-@media (max-width: 600px) {
+@media (max-width: 599px) {
   .bs-title {min-height: 36px;}
 }

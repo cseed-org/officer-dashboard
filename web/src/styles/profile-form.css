@@ -2,7 +2,7 @@
 .form-row--basics {grid-template-columns:minmax(0,280px) minmax(0,1fr);}
 .form-row--birthday {grid-template-columns:minmax(0,180px) 96px;gap:8px;max-width:284px;}
 .form-section {display:grid;gap:12px;min-width:0;align-content:start;}
-.form-section > h3 {font-size:1rem;}
+.form-section > h3 {font-size:var(--fs-16);}
 [data-profile-form]:not(.onb-form, .fields) {container-type:inline-size;gap:24px;}
 [data-profile-form] > .form-section {gap:16px;}
 [data-profile-form] > .form-section > h3 {margin-bottom:-4px;}

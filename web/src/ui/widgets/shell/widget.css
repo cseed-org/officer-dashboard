@@ -1,13 +1,13 @@
 @layer features {
-.kpi-value {font-size:2rem;font-weight:500;letter-spacing:-.04em;font-variant-numeric:tabular-nums;}
-@media (max-width:767px) { .kpi-value {font-size:1.3rem;}}
+.kpi-value {font-size:var(--fs-32);font-weight:500;letter-spacing:-.04em;font-variant-numeric:tabular-nums;}
+@media (max-width:767px) { .kpi-value {font-size:var(--fs-20);}}
 /* Size containment: the body never grows the grid row. Content fits the space the tile has
    (lists drop rows, charts scale), so a sparse widget fills its tile and a busy one never overflows. */
 .wc-body {position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; container: wc / size;}
 .wc-body > .async-state, .wc-body > .async-state > .async-content {flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px;}
-.wc-foot {flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.wc-foot {flex: none; font-size: var(--fs-11); color: var(--muted); font-variant-numeric: tabular-nums; margin-top: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
 .wc-loading {display: grid; gap: 8px; align-content: start;}
-.wc-error {margin: 0; font-size: 12px; color: var(--muted);}
+.wc-error {margin: 0; font-size: var(--fs-12); color: var(--muted);}
 
 /* ───────────── Compact rows (replace tables) ───────────── */
 /* These short names only count inside a card (.wc). */
@@ -15,54 +15,54 @@
 :where(.wc) .rows {display: grid; gap: 2px; list-style: none; margin: 0 -8px; padding: 0; align-content: start; min-width: 0;}
 :where(.wc) .rows--2 {grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px;}
 :where(.wc) .rows > li {min-width: 0;}
-:where(.wc) .row {display: flex; align-items: center; gap: 10px; min-width: 0; padding: 5px 8px; border-radius: 8px; color: inherit; text-decoration: none;}
+:where(.wc) .row {display: flex; align-items: center; gap: 10px; min-width: 0; padding: 5px 8px; border-radius: var(--radius-control); color: inherit; text-decoration: none;}
 :where(.wc) a.row:hover, :where(.wc) a.row:focus-visible {background: var(--hover);}
 :where(.wc) a.row:focus-visible {outline: 2px solid var(--text); outline-offset: -2px;}
 :where(.wc) .row-main {flex: 1; min-width: 0; display: grid;}
-:where(.wc) .row-title {font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+:where(.wc) .row-title {font-size: var(--fs-13); line-height: 18px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
 :where(.wc) .row-title b {font-weight: 600;}
 :where(.wc) .row-title .row-what {font-weight: 400;}
-:where(.wc) .row-meta {font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;}
+:where(.wc) .row-meta {font-size: var(--fs-12); line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;}
 :where(.wc) .row-side {flex: none; display: grid; justify-items: end; gap: 1px; text-align: right;}
 :where(.wc) .row-side--bar {grid-template-columns: 96px 3.5em; align-items: center; column-gap: 8px;}
-:where(.wc) .row-amt {font-size: 13px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums;}
-:where(.wc) .row-side .badge {font-size: 12px; line-height: 16px;}
-:where(.wc) .row-more {flex: none; font-size: 12px; line-height: 14px; color: var(--muted); margin-top: auto;}
+:where(.wc) .row-amt {font-size: var(--fs-13); line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums;}
+:where(.wc) .row-side .badge {font-size: var(--fs-12); line-height: 16px;}
+:where(.wc) .row-more {flex: none; font-size: var(--fs-12); line-height: 14px; color: var(--muted); margin-top: auto;}
 :where(.wc) .sep {padding: 0 4px; opacity: .6;}
 :where(.wc) .st-dot {display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;}
 :where(.wc) .st-dot::before {content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--hue, var(--control));}
 :where(.wc) .dot {flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--hue, var(--control));}
-.wc .avatar {flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 10px; font-weight: 700; color: var(--hue); background: color-mix(in srgb, var(--hue) var(--tint), var(--surface));}
-:where(.wc) .day-label {font-size: 11px; line-height: 16px; font-weight: 600; color: var(--muted); margin: 0;}
+.wc .avatar {flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: var(--fs-10); font-weight: 700; color: var(--hue); background: color-mix(in srgb, var(--hue) var(--tint), var(--surface));}
+:where(.wc) .day-label {font-size: var(--fs-11); line-height: 16px; font-weight: 600; color: var(--muted); margin: 0;}
 
 /* ───────────── Stat tiles ───────────── */
 :where(.wc) .stat {flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; min-width: 0;}
 :where(.wc) .stat-row {display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; min-width: 0;}
-:where(.wc) .stat-value, .wc .kpi-value {font-size: 2rem; font-weight: 500; letter-spacing: -.04em; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap;}
+:where(.wc) .stat-value, .wc .kpi-value {font-size: var(--fs-32); font-weight: 500; letter-spacing: -.04em; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap;}
 :where(.wc) .stat-value--negative {color: var(--negative);}
-:where(.wc) .stat-sub {font-size: 12px; color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;}
+:where(.wc) .stat-sub {font-size: var(--fs-12); color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;}
 :where(.wc) .stat-split {flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; min-height: 0;}
 :where(.wc) .stat-split > div {display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-width: 0; min-height: 0;}
 /* 2×1: the figure centres in its half and grows with the tile height. */
 :where(.wc) .stat-split > .stat-main {justify-content: center;}
-:where(.wc) .stat-split .stat-value {font-size: clamp(2rem, 34cqh, 3rem);}
+:where(.wc) .stat-split .stat-value {font-size: var(--fs-figure);}
 :where(.wc) .stat-chart {flex: 1; min-height: 28px; min-width: 0;}
 :where(.wc) .stat-chart .sparkline {display: block;}
-:where(.wc) .mini {display: grid; gap: 3px; font-size: 12px; min-width: 0; align-content: center; flex: 1;}
-:where(.wc) .mini > a, :where(.wc) .mini > span {display: flex; gap: 6px; min-width: 0; white-space: nowrap; color: inherit; text-decoration: none; border-radius: 6px; padding: 1px 4px; margin: 0 -4px;}
+:where(.wc) .mini {display: grid; gap: 3px; font-size: var(--fs-12); min-width: 0; align-content: center; flex: 1;}
+:where(.wc) .mini > a, :where(.wc) .mini > span {display: flex; gap: 6px; min-width: 0; white-space: nowrap; color: inherit; text-decoration: none; border-radius: var(--radius-item); padding: 1px 4px; margin: 0 -4px;}
 :where(.wc) .mini > a:hover {background: var(--hover);}
 :where(.wc) .mini b {font-weight: 500; overflow: hidden; text-overflow: ellipsis;}
 :where(.wc) .mini i {font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; min-width: 3.2em;}
-:where(.wc) .split-legend {display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted);}
+:where(.wc) .split-legend {display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--fs-12); color: var(--muted);}
 :where(.wc) .split-legend span {display: inline-flex; gap: 6px; align-items: center;}
 
 /* ───────────── Charts ───────────── */
 .wc .sparkline {flex: none; overflow: visible;}
-.wc .progress {display: block; width: 100%; min-width: 48px; height: 6px; border-radius: 999px; overflow: hidden; background: var(--hover);}
+.wc .progress {display: block; width: 100%; min-width: 48px; height: 6px; border-radius: var(--radius-pill); overflow: hidden; background: var(--hover);}
 .wc .progress-fill {display: block; height: 100%; border-radius: inherit; background: var(--hue); transform-origin: 0 50%;}
 
 /* ───────────── Empty state ───────────── */
-.wc-empty {flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; color: var(--muted); font-size: 13px; padding: 4px 8px;}
+.wc-empty {flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; color: var(--muted); font-size: var(--fs-13); padding: 4px 8px;}
 .wc-empty svg {color: var(--control); opacity: .8;}
 .wc-empty--row {grid-auto-flow: column; gap: 10px; align-items: center;}
 
@@ -75,8 +75,8 @@
 .blk.is-lifted .wc {box-shadow: var(--block-lift), 0 0 0 2px var(--block-ring);}
 .blk.is-lifted .wc-body, .blk.is-lifted .wc-foot {opacity: 1;}
 @container blocks (max-width: 599px) {
-  :where(.wc) .stat-value, .wc .kpi-value {font-size: 1.5rem;}
-  :where(.wc) .stat-split .stat-value {font-size: clamp(1.5rem, 30cqh, 2.25rem);}
+  :where(.wc) .stat-value, .wc .kpi-value {font-size: var(--fs-24);}
+  :where(.wc) .stat-split .stat-value {font-size: var(--fs-figure-small);}
   :where(.wc) .rows--2 {grid-template-columns: minmax(0, 1fr);}
 }
 
@@ -90,7 +90,7 @@
   .blk .wc-title {flex: none;}
   .blk[data-size="1x1"] .wc-title {flex: 0 1 auto; line-height: 1.15; white-space: normal; overflow: visible;}
   /* "Stale" beside the title: the icon makes way, so both stay readable. */
-  .blocks:not(.is-editing) .blk[data-size="1x1"] .wc-head:has(.wc-aside) .wc-chip {display: none;}
+  :where(.blocks:not(.is-editing)) .blk[data-size="1x1"] .wc-head:has(.wc-aside) .wc-chip {display: none;}
   /* Clear of the remove button. */
   .blocks.is-editing .blk[data-size="1x1"] .wc-head {padding-right: 24px;}
 }

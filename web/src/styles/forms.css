@@ -2,11 +2,11 @@
 .fieldset {border:0;padding:0;margin:0;display:grid;gap:10px;min-width:0;}
 .fieldset > legend {font-weight:600;margin-bottom:6px;padding:0;}
 .field {display:grid;gap:4px;min-width:0;align-content:start;}
-.field-label {font-size:12px;font-weight:600;}
+.field-label {font-size:var(--fs-12);font-weight:600;}
 .field-optional, .field-req {font-weight:400;color:var(--muted);}
-.field-hint {margin:0;font-size:12px;color:var(--muted);}
-.field-error {margin:0;font-size:12px;color:var(--negative);}
-.input, .select, .textarea {width:100%;min-height:36px;padding:6px 10px;border:1px solid var(--control);border-radius:4px;background:var(--surface);color:var(--text);font:inherit;}
+.field-hint {margin:0;font-size:var(--fs-12);color:var(--muted);}
+.field-error {margin:0;font-size:var(--fs-12);color:var(--negative);}
+.input, .select, .textarea {width:100%;min-height:36px;padding:6px 10px;border:1px solid var(--control);border-radius:var(--radius-control);background:var(--surface);color:var(--text);font:inherit;}
 select.select:not([multiple]) {appearance:none;padding-inline-end:30px;background-image:var(--select-caret);background-position:right 10px center;background-size:12px;background-repeat:no-repeat;text-overflow:ellipsis;}
 .textarea {min-height:110px;resize:vertical;}
 [aria-invalid='true'] {border-color:var(--negative);}
@@ -17,34 +17,29 @@ select.select:not([multiple]) {appearance:none;padding-inline-end:30px;backgroun
 .check-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:2px 16px;}
 .input.mono {font-family:var(--mono);}
 .choice-row {display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;}
-.choice {display:grid;grid-template-columns:auto 1fr;align-content:start;column-gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--surface);cursor:pointer;}
-.choice:has(input:checked) {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);}
+.choice {display:grid;grid-template-columns:auto 1fr;align-content:start;column-gap:8px;padding:16px;border:1px solid var(--line);background:var(--surface);cursor:pointer;}
 .choice input {grid-row:span 2;margin-top:4px;}
 /* Drawn radios: the native dark radio is a grey disc with a faint edge; --control keeps the boundary at 3:1 or more. */
 .choice input[type="radio"] {appearance:none;width:16px;height:16px;margin:4px 0 0;border:1.5px solid var(--control);border-radius:50%;background:var(--surface);cursor:pointer;}
 .choice input[type="radio"]:checked {border-color:var(--text);background:radial-gradient(circle, var(--text) 0 3.5px, var(--surface) 4px);}
 .choice input[type="radio"]:disabled {opacity:.55;cursor:not-allowed;}
 .choice-title {font-weight:600;}
-.choice-sub {font-size:12px;color:var(--muted);}
+.choice-sub {font-size:var(--fs-12);color:var(--muted);}
 .check {display:flex;gap:8px;align-items:flex-start;}
 .form-actions {display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
 .secret {display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
-.secret code {flex:1 1 260px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:4px;overflow-wrap:anywhere;font-family:var(--mono);}
-.choice {padding:16px;}
+.secret code {flex:1 1 260px;padding:8px;background:var(--surface);border:1px solid var(--line);overflow-wrap:anywhere;font-family:var(--mono);font-size:var(--fs-13);}
 .choice:has(input:checked) {box-shadow:none;border-color:var(--text);background:var(--sunken);}
 @media (max-width:767px) {
  .input, .select {min-height:44px;}
  /* Below 16px iOS zooms the page into a field that takes the focus. */
  .input, .select, .textarea {font-size:var(--fs-16);}
 }
-.choice, .secret code {border-radius:var(--radius-card);}
-.choice, .secret code {border-radius:10px;}
-.input, .select, .textarea {border-radius:var(--radius-control);}
-.toggle {display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);cursor:pointer;}
+.choice, .secret code {border-radius:var(--radius-panel);}
+.toggle {display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-13);color:var(--muted);cursor:pointer;}
 .check-sub {display:block;margin:2px 0 0 13px;}
 .fieldset .check {padding:4px 0;}
-.secret code {font-size:13px;}
 
 /* Placeholder text meets 4.5:1 in both themes (the browser default measured 3.61:1 on the dark surface). */
 .input::placeholder, .textarea::placeholder {color:var(--muted);opacity:1;}
-@media(max-width:640px) {.select, .input, summary{min-height:44px}}
+@media(max-width:639px) {.select, .input, summary{min-height:44px}}

@@ -1,19 +1,17 @@
-.icon-btn {display:inline-grid;place-items:center;width:40px;height:40px;border:0;border-radius:4px;background:transparent;color:var(--text);cursor:pointer;}
+.icon-btn {display:inline-grid;place-items:center;width:40px;height:40px;border:0;border-radius:var(--radius);background:transparent;color:var(--text);cursor:pointer;}
 .icon-btn:hover {background:var(--hover);}
-.btn {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--btn-h);padding:6px 14px;border:1px solid var(--control);border-radius:4px;background:var(--surface);color:var(--text);font:inherit;font-weight:600;text-decoration:none;cursor:pointer;white-space:nowrap;}
-.btn:disabled {opacity:0.55;cursor:not-allowed;}
+.btn {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--btn-h);padding:6px 14px;border:1px solid var(--control);background:var(--surface);color:var(--text);font:inherit;font-size:var(--fs-13);font-weight:500;text-decoration:none;cursor:pointer;white-space:nowrap;}
+.btn:disabled {cursor:not-allowed;opacity:.5;}
 .btn--primary {background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
 .btn--danger {color:var(--negative);}
-.btn--small {min-height:var(--btn-h-small);padding:3px 10px;font-size:12px;}
+.btn--small {min-height:var(--btn-h-small);padding:3px 10px;}
 .btn--block {width:100%;}
 .linkish {border:0;background:none;padding:0;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline;}
 .linkish--danger {color:var(--negative);}
 .action-row {display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
-.btn {font-size:13px;font-weight:500;transition:background var(--motion);}
 .btn:hover:not(:disabled) {background:var(--hover);}
 .btn--primary:hover:not(:disabled) {background:var(--muted);color:var(--bg);}
 .btn--text {border-color:transparent;background:transparent;}
-.btn:disabled {opacity:.5;}
 @media (max-width:767px) {
  .btn, .icon-btn {min-height:44px;}
 }
@@ -26,7 +24,7 @@
 
 /* ───────────── Brand empty state ───────────── */
 .state--brand {padding:40px 24px;border:0;border-radius:var(--radius-card);background:var(--paper);color:var(--brand-ink);gap:12px;}
-.state--brand .state-title {font-family:var(--font-display);font-weight:400;font-size:24px;letter-spacing:-.01em;}
+.state--brand .state-title {font-family:var(--font-display);font-weight:400;font-size:var(--fs-24);letter-spacing:-.01em;}
 .state--brand .state-body {color:var(--brand-ink-soft);}
 .state--brand .btn {border-color:var(--brand-control);background:var(--paper-raised);color:var(--brand-ink);}
-@media(max-width:640px) {.btn{min-height:44px}}
+@media(max-width:639px) {.btn{min-height:44px}}

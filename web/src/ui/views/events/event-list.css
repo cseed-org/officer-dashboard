@@ -50,8 +50,8 @@
 .ev-box {display:grid;gap:4px;padding:16px;border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--block-shadow);background:var(--surface);}
 .ev-box ul {margin:4px 0 0;padding:0;list-style:none;}
 .ev-box li {display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line);}
-#events-not-ready li {gap:0;padding:8px 0;}
-.ev-box li:last-child, #events-not-ready li:last-child {padding-bottom:0;}
+.ev-box:where(#events-not-ready) li {gap:0;padding:8px 0;}
+.ev-box li:last-child {padding-bottom:0;}
 .ev-box-do {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;}
 .ev-quiet {min-height:var(--btn-h-small);padding:0 4px;border:0;background:none;font:inherit;font-size:var(--fs-12);color:var(--muted);cursor:pointer;}
 .ev-quiet:hover {color:var(--text);text-decoration:underline;text-underline-offset:3px;}
@@ -73,9 +73,9 @@
   .ev-list {padding-top:6px;}
   .tl > li {--day:40px;--gap:12px;}
   .is-tentative .tl-day b {font-size:var(--fs-14);}
-  .tl-now .tl-day span, .tl-host, #events-not-ready {display:none;}
+  .tl-now .tl-day span, .tl-host, .ev-box:where(#events-not-ready) {display:none;}
   .tl-main .ev-title {font-size:var(--fs-14);}
-  #events-wrap-up li {grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;}
+  .ev-box:where(#events-wrap-up) li {grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;}
   .ev-box-do {flex-direction:column;}
   .ev-box-do .btn {min-height:40px;}
   .ev-quiet {min-height:32px;}
