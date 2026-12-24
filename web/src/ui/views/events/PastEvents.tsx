@@ -6,7 +6,7 @@ import { Fold, Folds } from '../../components/Fold';
 import { type Column, DataTable } from '../../components/kit';
 import { byMonth, type EventGroups, firstDay } from './groups';
 import { EventLink, hostLabel, openEvent, whenText } from './shared';
-import { GROUP_HEADING } from './useMovedEvent';
+import { GROUP_HEADING } from './useEventChanges';
 import type { useOpenGroups } from './useOpenGroups';
 
 const dash = <span class="muted">—</span>;
@@ -37,9 +37,9 @@ const COLUMNS: Column<EventsListItem>[] = [
 ];
 const phoneLine = (e: EventsListItem) => [whenText(e), e.location].filter(Boolean).join(' · ');
 
-/** One vote per event. One where nobody was checked in says nothing about turnout. */
+/** One vote per event that has a rate. */
 function averageCheckIn(events: EventsListItem[]) {
-  const rates = events.filter((e) => e.metrics.checkedIn > 0).flatMap((e) => e.metrics.checkInRate ?? []);
+  const rates = events.flatMap((e) => e.metrics.checkInRate ?? []);
   return rates.length ? `${pct(rates.reduce((a, b) => a + b, 0) / rates.length)} checked in on average` : null;
 }
 

@@ -35,22 +35,35 @@ interface Server {
   /** Answers for the list are a failure while this is set. */
   down?: boolean;
   patches: { id: string; body: Record<string, unknown> }[];
+  /** The list answers once this is done. */
+  wait?: Promise<void>;
+  /** How often the list was asked for. */
+  lists: number;
+  /** The event's Luma block, as far as it matters here. */
+  luma: { plan: string; lumaEventId: string | null };
+  /** What an import answers, when it isn't "imported". */
+  imports?: Record<string, unknown>;
   /** Page size, to answer with more than one page. */
   size?: number;
 }
+/** The answer for a file the event already has. */
+const again = { status: 'already_imported', previousImport: { at: '2026-11-04T18:00:00-08:00', by: 'Kai Sample' } };
 const failure: ApiError = { error: { code: 'internal', message: 'Temporary failure' } };
 
 /** Mounts the events page alone, over `server`. Its data can change while the page is open. */
-async function open(page: Page, { query = '', theme = 'light' as Theme, events = seed(), size }: { query?: string; theme?: Theme; events?: EventsListItem[]; size?: number } = {}): Promise<Server> {
-  const server: Server = { events, patches: [], size };
+async function open(page: Page, { query = '', theme = 'light' as Theme, events = seed(), size, at = NOW, running = false }: { query?: string; theme?: Theme; events?: EventsListItem[]; size?: number; at?: Date; /** Lets the clock run, and tests move it on. */ running?: boolean } = {}): Promise<Server> {
+  const server: Server = { events, patches: [], size, lists: 0, luma: { plan: 'none', lumaEventId: null } };
   EventsListResponse.parse({ items: events, nextCursor: null });
-  await page.clock.setFixedTime(NOW);
+  if (running) await page.clock.install({ time: at });
+  else await page.clock.setFixedTime(at);
   const me = { ...user('Kai Sample'), email: 'kai@example.org', title: null, isOwner: false, subteams: [] };
   await page.route(/^https?:\/\/[^/]+\/api\//, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const id = /^\/api\/events\/([\w-]+)$/.exec(url.pathname)?.[1];
     if (url.pathname === '/api/events') {
+      server.lists++;
+      await server.wait;
       if (server.down) return route.fulfill({ status: 500, json: failure });
       const q = (url.searchParams.get('q') ?? '').toLowerCase();
       const all = server.events.filter((e) => `${e.name} ${e.location ?? ''}`.toLowerCase().includes(q));
@@ -58,11 +71,20 @@ async function open(page: Page, { query = '', theme = 'light' as Theme, events =
       const to = from + (server.size ?? 200);
       return route.fulfill({ json: { items: all.slice(from, to), nextCursor: to < all.length ? String(to) : null } });
     }
+    const answer = (e: EventsListItem, over: Record<string, unknown>) =>
+      route.fulfill({ json: { status: 'imported', dryRun: false, kind: 'luma_guests', eventId: e.id, event: { id: e.id, name: e.name, startsAt: e.startsAt }, chosen: null, rows: 40, created: 40, updated: 0, skipped: 0, errors: [], metrics: e.metrics, people: null, nameMatches: [], sharedNames: [], previousImport: null, similarEvent: null, hold: null, ...over } });
+    const complete = { guestData: 'final', metrics: metrics(40, 30) };
     if (url.pathname === '/api/events/import') {
-      const target = /name="eventId"\r\n\r\n([^\r]+)/.exec(request.postData() ?? '')?.[1];
-      const e = server.events.find((x) => x.id === target)!;
-      Object.assign(e, { guestData: 'final', metrics: metrics(40, 30) });
-      return route.fulfill({ json: { status: 'imported', dryRun: false, kind: 'luma_guests', eventId: e.id, event: { id: e.id, name: e.name, startsAt: e.startsAt }, chosen: null, rows: 40, created: 40, updated: 0, skipped: 0, errors: [], metrics: e.metrics, people: null, nameMatches: [], sharedNames: [], previousImport: null, similarEvent: null, hold: null } });
+      const field = (name: string) => new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]+)`).exec(request.postData() ?? '')?.[1];
+      const e = server.events.find((x) => x.id === field('eventId'))!;
+      if (field('dryRun') === 'true') return answer(e, { status: 'previewed', dryRun: true });
+      if (server.imports?.status !== 'held') Object.assign(e, complete);
+      return answer(e, server.imports ?? {});
+    }
+    if (url.pathname === '/api/people/holds/hold-1') {
+      const e = server.events.find((x) => x.id === request.postDataJSON().eventId)!;
+      Object.assign(e, complete);
+      return answer(e, again);
     }
     if (id && request.method() === 'PATCH') {
       const body = request.postDataJSON() as Record<string, unknown>;
@@ -70,6 +92,10 @@ async function open(page: Page, { query = '', theme = 'light' as Theme, events =
       const e = server.events.find((x) => x.id === id)!;
       if ('noLuma' in body) e.guestData = body.noLuma ? 'notNeeded' : 'none';
       return route.fulfill({ json: { event: e } });
+    }
+    if (id) {
+      const e = server.events.find((x) => x.id === id)!;
+      return route.fulfill({ json: { event: { ...e, url: null, description: null, notion: { url: null, placeholder: true }, updatedAt: NOW.toISOString(), hostProfiles: [], luma: { noLuma: false, url: null, registered: null, capacity: null, registration: null, approvalRequired: null, phase: null, checkedAt: null, okAt: null, unavailable: false, syncError: null, guestsError: null, guests: null, ...server.luma } }, requests: [], spentCents: 0, designRequests: [] } });
     }
     const usual: Record<string, unknown> = {
       '/api/me': { user: me, permissions: [], onboarding: null, orgSetupRequired: false },
@@ -147,7 +173,7 @@ test('Completed and Cancelled are folded, open by mouse and keyboard, and are re
   const completed = fold(page, 'Completed');
   const cancelled = fold(page, 'Cancelled');
   await expect(completed).toHaveText(/Completed · 4/);
-  await expect(completed).toContainText(/\d+% checked in on average/);
+  await expect(completed).toContainText('77% checked in on average');
   await expect(cancelled).toHaveText(/Cancelled · 1.*Autumn Build Weekend/);
   for (const f of [completed, cancelled]) await expect(f).toHaveAttribute('aria-expanded', 'false');
   // What is folded away is out of the tab order.
@@ -182,6 +208,18 @@ test('the groups fold without storage', async ({ page }) => {
   await expect(row(page, 'investors')).toBeVisible();
   await fold(page, 'Completed').click();
   await expect(row(page, 'investors')).toHaveCount(0);
+  // What was opened outlasts a search, also one that finds nothing.
+  await fold(page, 'Cancelled').click();
+  await search(page, 'zzz');
+  await expect(page.getByText('No matching events')).toBeVisible();
+  await search(page, '');
+  await expect(fold(page, 'Cancelled')).toHaveAttribute('aria-expanded', 'true');
+  await expect(fold(page, 'Completed')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the average counts an event where nobody checked in, and not one without a rate', async ({ page }) => {
+  await open(page, { events: [done('empty', 'Empty room', '2026-10-01', 10, 0), done('full', 'Full house', '2026-10-02', 10, 10), done('none', 'No list', '2026-10-03', 0, 0, { guestData: 'notNeeded' })] });
+  await expect(fold(page, 'Completed')).toContainText('50% checked in on average');
 });
 
 test('a search opens the groups it finds something in and leaves what is remembered', async ({ page }) => {
@@ -248,6 +286,142 @@ test('No guest list takes an event out of To wrap up, and can be undone', async 
   await expect(page.locator('#moved-note')).toHaveText('Resume Night is now under To wrap up.');
   await expect(page.locator('#events-wrap-up-h')).toBeFocused();
   expect(server.patches).toEqual([{ id: 'resume', body: { noLuma: true } }, { id: 'resume', body: { noLuma: false } }]);
+});
+
+/** Holds the list back until the returned function is called. */
+function holdList(server: Server) {
+  let go = () => {};
+  server.wait = new Promise((resolve) => (go = resolve));
+  return () => {
+    server.wait = undefined;
+    go();
+  };
+}
+const note = (page: Page, name: string) => page.locator('#moved-note p', { hasText: name });
+const noList = (page: Page, name: string) => page.getByRole('button', { name: `No guest list for ${name}` });
+const csv = { name: 'guests.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,Email\nAnn,ann@example.org\n') };
+
+test('minutes later, a change still says where the event went', async ({ page }) => {
+  const server = await open(page, { running: true });
+  await expect(noList(page, 'Resume Night')).toBeVisible();
+  await page.clock.fastForward('02:10');
+  await noList(page, 'Resume Night').click();
+  await expect(note(page, 'Resume Night')).toContainText('is now under Completed.');
+  await expect(fold(page, 'Completed')).toBeFocused();
+  await page.clock.fastForward('02:10');
+  await page.getByRole('button', { name: 'Undo for Resume Night' }).click();
+  await expect(note(page, 'Resume Night')).toHaveText('Resume Night is now under To wrap up.');
+  await expect(page.locator('#events-wrap-up-h')).toBeFocused();
+  expect(server.patches.map((p) => p.body)).toEqual([{ noLuma: true }, { noLuma: false }]);
+
+  // An import that is closed, a minute on, before the list has loaded again.
+  await wrapUp(page).getByRole('link', { name: 'Import Luma data for Resume Night' }).click();
+  await openDialog(page).locator('input[type="file"]').setInputFiles(csv);
+  const go = holdList(server);
+  await openDialog(page).getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(openDialog(page).locator('[data-import-result]')).toBeVisible();
+  await page.clock.fastForward('01:10');
+  await page.keyboard.press('Escape');
+  await page.clock.fastForward('01:10');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  go();
+  await expect(note(page, 'Resume Night')).toHaveText('Resume Night is now under Completed.');
+  await expect(fold(page, 'Completed')).toBeFocused();
+});
+
+test('one press is one save, and each event keeps its Undo while the list is slow or fails', async ({ page }) => {
+  const server = await open(page);
+  await expect(noList(page, 'Resume Night')).toBeVisible();
+  const go = holdList(server);
+  await noList(page, 'Resume Night').evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(noList(page, 'Resume Night')).toHaveCount(0);
+  await noList(page, 'Startup Trivia').click();
+  await expect(wrapUp(page)).toHaveCount(0);
+  for (const name of ['Resume Night', 'Startup Trivia']) await expect(note(page, name).getByRole('button', { name: 'Undo' })).toBeVisible();
+  expect(server.patches.map((p) => p.id)).toEqual(['resume', 'trivia']);
+  server.down = true;
+  go();
+  await expect(page.getByText('The events could not be loaded again')).toBeVisible();
+  await expect(page.locator('#moved-note button')).toHaveCount(2);
+  await expect(wrapUp(page)).toHaveCount(0);
+  await note(page, 'Startup Trivia').getByRole('button').click();
+  await expect(wrapUp(page).locator('li')).toHaveText([/Startup Trivia/]);
+  await expect(note(page, 'Resume Night').getByRole('button')).toBeVisible();
+  server.down = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('The events could not be loaded again')).toHaveCount(0);
+  await expect(wrapUp(page).locator('li')).toHaveCount(1);
+  await expect(note(page, 'Resume Night').getByRole('button')).toBeVisible();
+  expect(server.patches).toHaveLength(3);
+});
+
+test('on Luma Plus there is no Undo that would publish the event', async ({ page }) => {
+  const server = await open(page);
+  server.luma = { plan: 'plus', lumaEventId: null };
+  await noList(page, 'Resume Night').click();
+  await expect(note(page, 'Resume Night')).toHaveText('Resume Night is now under Completed.');
+  server.luma = { plan: 'plus', lumaEventId: 'evt-1' };
+  await noList(page, 'Startup Trivia').click();
+  await expect(note(page, 'Startup Trivia').getByRole('button', { name: 'Undo' })).toBeVisible();
+  await expect(note(page, 'Resume Night').getByRole('button')).toHaveCount(0);
+});
+
+test('the same file again finishes the event, and a check of it changes nothing', async ({ page }) => {
+  const server = await open(page);
+  server.imports = again;
+  await wrapUp(page).getByRole('link', { name: 'Import Luma data for Resume Night' }).click();
+  const dialog = openDialog(page);
+  await dialog.locator('input[type="file"]').setInputFiles(csv);
+  const lists = server.lists;
+  await dialog.getByRole('button', { name: 'Check file' }).click();
+  await expect(dialog.locator('[data-import-result]')).toBeVisible();
+  expect(server.lists).toBe(lists);
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect.poll(() => server.lists).toBe(lists + 1);
+  await page.keyboard.press('Escape');
+  await expect(note(page, 'Resume Night')).toHaveText('Resume Night is now under Completed.');
+  await expect(fold(page, 'Completed')).toBeFocused();
+});
+
+test('a held file that goes into an event finishes it, also when the event had it', async ({ page }) => {
+  const server = await open(page);
+  const { id, name, startsAt } = server.events.find((e) => e.id === 'resume')!;
+  server.imports = { status: 'held', eventId: null, event: null, hold: { id: 'hold-1', kind: 'luma_guests', fileName: 'guests.csv', rows: 40, name, startsAt, eventId: null, candidates: [{ id, name, startsAt }], createdBy: 'Kai Sample', createdAt: NOW.toISOString() } };
+  await wrapUp(page).getByRole('link', { name: 'Import Luma data for Resume Night' }).click();
+  await openDialog(page).locator('input[type="file"]').setInputFiles(csv);
+  await openDialog(page).getByRole('button', { name: 'Import', exact: true }).click();
+  await openDialog(page).getByRole('button', { name: 'Same event: import into it' }).click();
+  await expect(openDialog(page).locator('[data-event-hold]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(note(page, 'Resume Night')).toHaveText('Resume Night is now under Completed.');
+});
+
+test('the actions of To wrap up keep the search', async ({ page }) => {
+  await open(page, { events: [...seed(), event('old', 'Night draft', '2026-11-02', ['18:00', '20:00'], null, 'Social', 'Ira Sample', { status: 'draft' })] });
+  await search(page, 'night');
+  await expect(wrapUp(page).locator('li')).toHaveCount(2);
+  await wrapUp(page).getByRole('link', { name: 'Import Luma data for Resume Night' }).click();
+  await expect(page).toHaveURL(/\?q=night&import=resume$/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('Search events', { exact: true })).toHaveValue('night');
+  await wrapUp(page).getByRole('link', { name: 'Open draft: Night draft' }).click();
+  await expect(page).toHaveURL(/\?q=night&edit=old$/);
+});
+
+test('an event is over a second after its end, also on a page left open', async ({ page }) => {
+  const tonight = () => [event('tonight', 'Tonight', '2026-11-09', ['13:00', '14:30'], 'Atrium', 'Social', 'Ira Sample')];
+  await open(page, { events: tonight(), at: new Date('2026-11-09T14:30:01-08:00') });
+  await expect(wrapUp(page).locator('li')).toHaveText([/Tonight/]);
+  await page.unrouteAll();
+  await page.goto('about:blank');
+  await open(page, { events: tonight(), at: new Date('2026-11-09T14:20:00-08:00'), running: true });
+  await expect(timeline(page)).toContainText('Tonight');
+  await page.clock.fastForward('10:01');
+  await expect(wrapUp(page).locator('li')).toHaveText([/Tonight/]);
+  await expect(page.getByText('No upcoming events.')).toBeVisible();
 });
 
 test('To wrap up names what is missing when it is not only guest lists', async ({ page }) => {

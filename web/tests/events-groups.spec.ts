@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { EventsListItem } from '../src/lib/contracts';
 import { byMonth, firstDay, groupEvents, groupOf, notReady } from '../src/ui/views/events/groups';
+import { nextChange } from '../src/ui/views/events/useEventGroups';
 
 const team = { id: 'team-events', name: 'Events' };
 const item = (id: string, over: Partial<EventsListItem> = {}): EventsListItem => ({
@@ -14,7 +15,7 @@ const at = (iso: string) => Date.parse(iso);
 const where = (e: EventsListItem, now: number) => {
   const groups = groupEvents([e], now);
   expect(groups.upcoming.length + groups.wrapUp.length + groups.completed.length + groups.cancelled.length).toBe(1);
-  return [groupOf(groups, e.id), groups.wrapUp[0]?.missing].filter(Boolean).join(': ');
+  return [groupOf(e, now), groups.wrapUp[0]?.missing].filter(Boolean).join(': ');
 };
 const LATER = at('2026-12-01T12:00:00-08:00');
 
@@ -77,4 +78,16 @@ test('what an upcoming event still needs, in words', () => {
   expect(notReady(item('a', { status: 'draft' }))).toBe('Still a draft');
   expect(notReady(range('a', '2026-12-01', '2026-12-12', { location: null }))).toBe('Needs a date and a place');
   expect(notReady(range('a', '2026-12-01', '2026-12-12', { status: 'draft', location: null, hostTeams: [] }))).toBe('Still a draft · Needs a host team, a date and a place');
+});
+
+test('the groups change when the next event ends or the day does, and not with nothing ahead', () => {
+  const next = (items: EventsListItem[], now: number) => nextChange(groupEvents(items, now), now);
+  const now = at('2026-11-12T19:00:00-08:00');
+  const tomorrow = item('tomorrow', { startsAt: '2026-11-13T18:00:00-08:00', endsAt: null });
+  expect(next([tomorrow, item('running')], now)).toBe(at('2026-11-12T20:00:00-08:00'));
+  expect(next([tomorrow], now)).toBe(at('2026-11-13T00:00:00-08:00'));
+  expect(next([range('mixer', '2026-11-12', null)], now)).toBe(at('2026-11-13T00:00:00-08:00'));
+  // At its very end an event is not over yet.
+  expect(next([item('ending')], at('2026-11-12T20:00:00-08:00'))).toBe(at('2026-11-12T20:00:00-08:00'));
+  expect(next([item('over'), item('off', { status: 'cancelled' })], LATER)).toBeNull();
 });

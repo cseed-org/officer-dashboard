@@ -129,6 +129,21 @@ test('a cover removed from an event on Luma Plus says that Luma keeps it', async
   expect(coverUrl).toBeNull();
 });
 
+for (const [name, over] of [
+  ['a draft that Luma Plus has not published', { status: 'draft', luma: { ...luma, url: null, lumaEventId: null } }],
+  ['a No Luma event without a link', { luma: { ...luma, noLuma: true, url: null, lumaEventId: null } }],
+] as const) {
+  test(`the handoff kit opens from the menu of ${name}`, async ({ page }) => {
+    for (const query of ['?id=ev-1', '?edit=ev-1']) {
+      await open(page, query, { '/api/events/ev-1': () => detail(over) });
+      await page.locator('dialog[open]').getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: 'Open handoff kit' }).click();
+      await expect(page.locator('[data-handoff-kit="ev-1"]').getByRole('button', { name: 'Copy name' })).toBeVisible();
+      await page.unrouteAll();
+    }
+  });
+}
+
 test('refresh and a guest decision move the Registered tile with the Luma card', async ({ page }) => {
   let registered = 12;
   const guest = (status: string) => ({ guests: [{ id: 'gst-1', email: 'sam@uw.edu', name: 'Sam Lee', status, registeredAt: '2026-12-01T18:00:00Z', checkedInAt: null, memberId: null }], counts: { registered, approved: registered, pending: status === 'approved' ? 0 : 1, waitlist: 0, declined: 0, checkedIn: 0 } });

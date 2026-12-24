@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import type { Loadable } from '../../../lib/api/useApi';
 import type { EventsListItem } from '../../../lib/contracts';
 
-/** Every event that matches `q`, from all pages of the list. Loading again keeps the events that are shown. */
-export function useEveryEvent(q: string, enabled = true): Loadable<EventsListItem[]> & { reload: () => void } {
-  const [found, setFound] = useState<{ q: string; state: Loadable<EventsListItem[]> }>({ q, state: { status: 'loading' } });
-  const [tick, setTick] = useState(0);
+/** Events, and the number of the load that brought them. */
+export interface LoadedEvents {
+  items: EventsListItem[];
+  load: number;
+}
+
+/** Every event that matches `q`, from all pages of the list. A higher `load` reads them again and keeps those that are shown meanwhile. */
+export function useEveryEvent(q: string, load: number, enabled = true): Loadable<LoadedEvents> {
+  const [found, setFound] = useState<{ q: string; state: Loadable<LoadedEvents> }>({ q, state: { status: 'loading' } });
   useEffect(() => {
     if (!enabled) return;
     const ctrl = new AbortController();
-    const set = (state: Loadable<EventsListItem[]>) => !ctrl.signal.aborted && setFound({ q, state });
+    const set = (state: Loadable<LoadedEvents>) => !ctrl.signal.aborted && setFound({ q, state });
     setFound((f) => (f.q === q && f.state.status === 'ready' ? f : { q, state: { status: 'loading' } }));
     void (async () => {
       const items: EventsListItem[] = [];
@@ -20,10 +25,9 @@ export function useEveryEvent(q: string, enabled = true): Loadable<EventsListIte
         items.push(...page.items);
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
-      set({ status: 'ready', data: items });
+      set({ status: 'ready', data: { items, load } });
     })().catch((error) => set({ status: 'error', error }));
     return () => ctrl.abort();
-  }, [q, enabled, tick]);
-  const reload = useCallback(() => setTick((t) => t + 1), []);
-  return { ...(enabled && found.q === q ? found.state : { status: 'loading' as const }), reload };
+  }, [q, enabled, load]);
+  return enabled && found.q === q ? found.state : { status: 'loading' };
 }

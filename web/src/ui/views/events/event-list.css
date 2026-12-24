@@ -6,7 +6,7 @@
   .ev-split.has-boxes {grid-template-columns:minmax(0,1fr) 328px;align-items:start;gap:48px;}
   .ev-boxes {grid-template-columns:minmax(0,1fr);grid-column:2;order:0;}
 }
-.ev-none {margin:0;}
+.ev-none, .ev-notes p {margin:0;}
 
 /* An event's name and the lines under it. */
 .ev-title {font-size:var(--fs-14);font-weight:600;color:var(--text);text-decoration:none;overflow-wrap:anywhere;}

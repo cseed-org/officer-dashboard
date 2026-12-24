@@ -28,26 +28,25 @@ function missing(e: EventsListItem): Missing | null {
   return e.guestData === 'none' ? 'guests' : 'checkIns';
 }
 
+export function groupOf(e: EventsListItem, now: number): EventGroup {
+  if (e.status === 'cancelled') return 'cancelled';
+  if (!isOver(e, now)) return 'upcoming';
+  return missing(e) ? 'wrapUp' : 'completed';
+}
+
 /** Puts every event in exactly one group: what is ahead soonest first, the rest newest first. An event with no date at all comes last. */
 export function groupEvents(items: EventsListItem[], now: number): EventGroups {
   const at = (e: EventsListItem, none: number) => eventMillis(e) || none;
   const newest = [...items].sort((a, b) => at(b, 0) - at(a, 0));
   const groups: EventGroups = { upcoming: [], wrapUp: [], completed: [], cancelled: [] };
   for (const event of newest) {
-    const lacks = missing(event);
-    if (event.status === 'cancelled') groups.cancelled.push(event);
-    else if (!isOver(event, now)) groups.upcoming.push(event);
-    else if (lacks) groups.wrapUp.push({ event, missing: lacks });
-    else groups.completed.push(event);
+    const group = groupOf(event, now);
+    if (group === 'wrapUp') groups.wrapUp.push({ event, missing: missing(event)! });
+    else groups[group].push(event);
   }
   const far = Number.MAX_VALUE;
   groups.upcoming.sort((a, b) => (at(a, far) < at(b, far) ? -1 : at(a, far) > at(b, far) ? 1 : 0));
   return groups;
-}
-
-export function groupOf(groups: EventGroups, id: string): EventGroup | undefined {
-  if (groups.wrapUp.some((u) => u.event.id === id)) return 'wrapUp';
-  return (['upcoming', 'completed', 'cancelled'] as const).find((g) => groups[g].some((e) => e.id === id));
 }
 
 /** The day an event starts, or could start; '' without a date. */

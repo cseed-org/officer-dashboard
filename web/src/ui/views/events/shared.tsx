@@ -1,4 +1,5 @@
-import type { EventListItem } from '../../../lib/contracts';
+import type { JSX } from 'preact';
+import type { EventListItem, LumaPlan } from '../../../lib/contracts';
 import { whenShort } from '../../../lib/calendar';
 import { eventIsPast, fmtShort, todayPacific, type Tone } from '../../../lib/format';
 import { plainClick, setParams } from '../../../lib/nav';
@@ -65,25 +66,36 @@ export function openEvent(e: Pick<EventListItem, 'id' | 'status'>) {
   setParams({ ...PANELS, ...openPatch(e) });
 }
 
-/** An event's name in the list. A plain click keeps the search, which the link itself doesn't carry. */
+/** A link to a panel of this page. A plain click keeps the search, which the address itself doesn't carry. */
+export const PanelLink = ({ panel, ...link }: { panel: Partial<Record<keyof typeof PANELS, string>> } & JSX.IntrinsicElements['a']) => (
+  <a
+    {...link}
+    onClick={(click) => {
+      if (!plainClick(click)) return;
+      click.preventDefault();
+      setParams({ ...PANELS, ...panel });
+    }}
+  />
+);
+
+/** An event's name in the list. */
 export function EventLink({ e, class: name = 'ev-title' }: { e: Pick<EventListItem, 'id' | 'name' | 'status'>; class?: string }) {
   const draft = e.status === 'draft';
   return (
-    <a
+    <PanelLink
       class={name}
+      panel={openPatch(e)}
       href={draft ? href.eventEdit(e.id) : href.event(e.id)}
       data-event-edit={draft ? e.id : undefined}
       data-event-link={draft ? undefined : e.id}
-      onClick={(click) => {
-        if (!plainClick(click)) return;
-        click.preventDefault();
-        openEvent(e);
-      }}
     >
       {e.name}
-    </a>
+    </PanelLink>
   );
 }
+
+/** Whether the Luma handoff kit is of use: to copy an event that isn't on Luma yet, or to change its link. */
+export const usesKit = (e: Pick<EventListItem, 'lumaUrl' | 'lumaId' | 'metrics'>, plan: LumaPlan, noLuma: boolean) => !!e.lumaUrl || (plan !== 'plus' && !noLuma) || !(e.lumaId || e.metrics.registered > 0);
 
 export const NEEDS_TEAM = 'Needs a host team';
 

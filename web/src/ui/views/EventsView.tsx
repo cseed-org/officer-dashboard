@@ -1,9 +1,7 @@
 import { effectiveTimezone } from '../../lib/timezone';
-import { useEffect, useMemo, useState } from 'preact/hooks';
-import { api } from '../../lib/api/client';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { useApi, useLastData } from '../../lib/api/useApi';
 import { addDays, addMonths, isDate, monthGrid, monthLabel, monthOf, mondayOf, pacificToday, timeRange, weekLabel } from '../../lib/calendar';
-import type { EventsListItem } from '../../lib/contracts';
 import { dollars, fmtDate, fmtShort, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
 import { navigate, setParams, useSearch } from '../../lib/nav';
 import { href } from '../../lib/routes';
@@ -20,16 +18,18 @@ import { requestColumns, requestLine } from './columns';
 import { MonthView, WeekView } from './events/EventCalendar';
 import { EventEditor } from './events/EventEditor';
 import { EventList } from './events/EventList';
-import { GROUP_NAME, groupEvents } from './events/groups';
 import { HandoffKit } from './events/luma/HandoffKit';
 import { usePresence } from '../../lib/live';
 import { RichTextView } from '../richtext/RichTextView';
 import { DeleteEvent } from './events/DeleteEvent';
 import { HostRow } from './events/HostRow';
+import { MovedNotes } from './events/MovedNotes';
 import { LumaSlot } from './events/luma/LumaSlot';
-import { designRequestHref, EventStatusBadge, isTentative, isUpcoming, openEvent, PANELS, tentativeEnd, tentativeIn, timedIn } from './events/shared';
+import { designRequestHref, EventStatusBadge, isTentative, isUpcoming, openEvent, PANELS, tentativeEnd, tentativeIn, timedIn, usesKit } from './events/shared';
+import { focusAfterDialogs, useEventChanges } from './events/useEventChanges';
+import { useEventGroups } from './events/useEventGroups';
 import { useEveryEvent } from './events/useEveryEvent';
-import { focusAfterDialogs, useMovedEvent } from './events/useMovedEvent';
+import { useOpenGroups } from './events/useOpenGroups';
 
 type View = 'list' | 'month' | 'week';
 const VIEWS: { key: View; label: string }[] = [
@@ -71,57 +71,32 @@ export default function EventsView() {
   useEffect(() => setTitle('event'), [openId]);
 
   const grid = monthGrid(month);
-  // Every event, for the list and the calendars. Neither leaves one out in silence, so they wait for the last page.
-  const all = useEveryEvent('');
-  const loaded = useLastData(all);
-  const searching = view === 'list' && !!debounced;
-  const matches = useEveryEvent(debounced, searching);
-  const state = searching ? matches : all;
-  const items = searching ? matches.data : loaded;
+  const loads = useRef(0);
+  const [load, setLoad] = useState(0);
   const reload = () => {
-    all.reload();
-    if (searching) matches.reload();
+    setLoad(++loads.current);
+    return loads.current;
   };
-
-  // By the minute, so that typing in the search doesn't sort every event again.
-  const now = Math.floor(Date.now() / 60_000) * 60_000;
-  const groups = useMemo(() => (view === 'list' && items ? groupEvents(items, now) : null), [view, items, now]);
-  const [note, setNote] = useState<{ text: string; undo?: EventsListItem } | null>(null);
-  const [marked, setMarked] = useState<EventsListItem | null>(null);
+  const searching = view === 'list' && !!debounced;
+  // Every event, for the list and the calendars. Neither leaves one out in silence, so they wait for the last page.
+  const all = useEveryEvent('', load);
+  const matches = useEveryEvent(debounced, load, searching);
+  const loaded = useLastData(all);
+  const state = searching ? matches : all;
   const panelOpen = !!(openId || editId || creating || kitId || deleteId || importing);
-  const watch = useMovedEvent(groups, panelOpen, (id, to) => {
-    const name = items!.find((e) => e.id === id)!.name;
-    setNote({ text: `${name} is now under ${GROUP_NAME[to]}.`, undo: marked?.id === id ? marked : undefined });
-    setMarked(null);
-  });
-  /** `id` was changed: say where it went, if it leaves its group. */
+  const { items, notes, saving, error: saveError, changed: follow, setNoLuma, forget } = useEventChanges({ all: loaded, shown: searching ? matches.data : loaded, reload, follows: view === 'list', panelOpen });
+  const { groups, now } = useEventGroups(view === 'list' && items ? items : null);
+  const folds = useOpenGroups(searching ? debounced : '');
   const changed = (id: string) => {
-    setNote(null);
     setDeleted(null);
-    watch(id);
-    reload();
-  };
-  const [saving, setSaving] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<unknown>(null);
-  const setNoLuma = async (e: EventsListItem, noLuma: boolean) => {
-    setSaving(e.id);
-    setSaveError(null);
-    try {
-      await api('eventUpdate', { params: { id: e.id }, body: { noLuma } });
-      changed(e.id);
-      setMarked(noLuma ? e : null);
-    } catch (error) {
-      setSaveError(error);
-    } finally {
-      setSaving(null);
-    }
+    follow(id);
   };
   /** Month/week entries: the events on any day from–to, tentative ones drawn as "Tentative" spans. */
   const gridEvents = (from: string, to: string) => [
     ...items!.filter((e) => !isTentative(e) && timedIn(e, from, to)),
     ...tentativeIn(items!, from, to),
   ];
-  const empty = loaded?.length === 0;
+  const empty = loaded?.items.length === 0;
   const period = !items
     ? state.status === 'error' ? 'Events unavailable' : 'Loading events…'
     : view === 'month'
@@ -176,19 +151,7 @@ export default function EventsView() {
         </p>
       )}
 
-      {note && (
-        <p class="notice notice--positive" role="status" id="moved-note">
-          {note.text}
-          {note.undo && (
-            <>
-              {' '}
-              <button type="button" class="linkish" disabled={!!saving} onClick={() => void setNoLuma(note.undo!, false)}>
-                Undo
-              </button>
-            </>
-          )}
-        </p>
-      )}
+      <MovedNotes notes={notes} saving={saving} onUndo={(e) => void setNoLuma(e, false)} />
       {saveError != null && <Notice tone="negative">{errorMessage(saveError)}</Notice>}
       {items && state.status === 'error' && (
         <Notice tone="negative">
@@ -201,7 +164,7 @@ export default function EventsView() {
 
       {!items && state.status === 'error' ? (
         <ErrorState error={state.error} onRetry={reload} title="Events couldn’t load" />
-      ) : <Async state={items ? { status: 'ready', data: items } : state} loading={<Loading rows={6} label="Loading events" />}>
+      ) : <Async state={items ? { status: 'ready', data: items } : { status: 'loading' }} loading={<Loading rows={6} label="Loading events" />}>
         {(shown) => empty ? (
         <div class="state" data-state="empty">
           <p class="state-title">No events yet</p>
@@ -247,7 +210,10 @@ export default function EventsView() {
           Nothing matches “{debounced}”.
         </Empty>
       ) : (
-        <EventList groups={groups!} now={now} search={searching ? debounced : ''} saving={saving} onNoGuestList={(e) => void setNoLuma(e, true)} />
+        <EventList groups={groups!} now={now} folds={folds} searching={searching} saving={saving} onNoGuestList={(e) => {
+          setDeleted(null);
+          void setNoLuma(e, true);
+        }} />
       )}
       </Async>}
       </div>
@@ -283,7 +249,7 @@ export default function EventsView() {
             eventId={deleteId}
             onCancel={() => setParams({ delete: null })}
             onDeleted={(name, onLuma) => {
-              setNote(null);
+              forget(deleteId);
               setDeleted({ name, onLuma });
               closeAll();
               reload();
@@ -339,9 +305,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         <RowMenu
           label="More actions"
           items={[
-            // Luma Plus publishes by itself, and a No Luma event has nothing to hand off. But a
-            // pasted link can always be taken out in the kit.
-            ...(e.lumaUrl || (e.luma?.plan !== 'plus' && !e.luma?.noLuma) ? [{ label: 'Open handoff kit', onSelect: () => navigate(href.eventKit(e.id)) }] : []),
+            ...(usesKit(e, e.luma.plan, e.luma.noLuma) ? [{ label: 'Open handoff kit', onSelect: () => navigate(href.eventKit(e.id)) }] : []),
             { label: 'Request design', onSelect: () => navigate(designRequestHref(e.id)) },
             { label: 'New purchase request', onSelect: () => navigate(href.newRequest(e.id)) },
             { label: 'Import CSV', onSelect: toImport },

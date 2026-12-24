@@ -17,7 +17,7 @@ import { RowMenu } from '../../components/people';
 import { errorMessage } from '../../components/states';
 import { TeamPicker } from '../../components/TeamPicker';
 import { BudgetSection, budgetSummary } from './BudgetSection';
-import { statusLabel } from './shared';
+import { statusLabel, usesKit } from './shared';
 import { DesignSection, designSummary } from './DesignSection';
 import { OfficerPicker } from './HostPickers';
 import { WhenFields } from './WhenFields';
@@ -356,7 +356,7 @@ function EditorForm({
             label="More actions"
             items={[
               { label: 'Open event', onSelect: () => leave(() => onOpen(id)) },
-              ...(event?.lumaUrl || (plan !== 'plus' && !d.noLuma) ? [{ label: 'Open handoff kit', onSelect: () => leave(() => onOpenKit(id)) }] : []),
+              ...(event && usesKit(event, plan, d.noLuma) ? [{ label: 'Open handoff kit', onSelect: () => leave(() => onOpenKit(id)) }] : []),
               { label: 'Request design', onSelect: () => leave(() => onRequestDesign(id)) },
               { label: 'Delete event', danger: true, onSelect: () => onDelete(id) },
             ]}
