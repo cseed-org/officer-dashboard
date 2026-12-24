@@ -483,7 +483,7 @@ function EntryForm({ kind: initial, today, done }: { kind: "weekly" | "request";
         )}
       </div>
       {error && <Notice tone="negative">{error}</Notice>}
-      <button class="btn btn--primary" disabled={busy}>
+      <button class={initial === "weekly" ? "btn btn--primary" : "btn"} disabled={busy}>
         {busy ? "Posting…" : kind === "weekly" ? "Post check-in" : kind === "absence" ? "Let them know" : "Send request"}
       </button>
     </form>

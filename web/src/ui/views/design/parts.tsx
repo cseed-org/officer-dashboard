@@ -42,8 +42,8 @@ export function Due({ item, children }: { item: Pick<DesignRequestItem, 'dueDate
 }
 
 export const High = () => (
-  <span class="design-high" title="High urgency: the date cannot move">
-    High
+  <span class="design-high" title="The date cannot move">
+    High urgency
   </span>
 );
 
