@@ -127,18 +127,15 @@
 
 /* Every menu, popover and pop-up floats on --overlay-shadow; something held by the pointer is on --block-lift. */
 :root { --overlay-shadow: 0 18px 40px -18px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .06); --block-lift: 0 18px 40px -18px rgb(0 0 0 / .32), 0 2px 6px rgb(0 0 0 / .08); }
-:root[data-theme="dark"] { --overlay-shadow: 0 18px 40px -16px rgb(0 0 0 / .6), 0 2px 6px rgb(0 0 0 / .3); }
+:root[data-theme="dark"] { --overlay-shadow: 0 18px 40px -16px rgb(0 0 0 / .6), 0 2px 6px rgb(0 0 0 / .3); --block-lift: 0 18px 40px -16px rgb(0 0 0 / .75), 0 2px 6px rgb(0 0 0 / .4); }
 
-/* The shadows of single parts: a switch's knob, the chosen pill of a view switch, a panel at the side, the
-   Calendar's panel, a card under the pointer, and the rich-text editor's menus. */
+/* The shadows of single parts: a switch's knob, the chosen pill of a view switch, a panel at the side and the
+   Calendar's panel. */
 :root {
   --knob-shadow: 0 1px 2px rgb(0 0 0 / .25);
   --pill-shadow: 0 1px 3px rgb(0 0 0 / .12), 0 0 0 .5px rgb(0 0 0 / .08);
   --side-shadow: -4px 0 16px rgb(0 0 0 / .06);
   --panel-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px -12px rgb(0 0 0 / .18);
-  --card-hover-shadow: 0 10px 24px -16px rgb(0 0 0 / .35);
-  --editor-shadow: 0 8px 24px rgb(0 0 0 / .14);
-  --suggest-shadow: 0 6px 24px rgb(0 0 0 / .08);
 }
 
 /* The arrow of every select (.select, forms.css): Icon.tsx's chevron-down in --muted, which a background image can't read. */

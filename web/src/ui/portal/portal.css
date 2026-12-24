@@ -64,7 +64,7 @@ body.portal {background: var(--bg); color: var(--text);}
 .portal-project-card {border-radius: var(--radius-card); gap: 10px; transition: border-color var(--dur-1, 120ms) ease, box-shadow var(--dur-2, 180ms) var(--ease-out, ease-out);}
 .portal-project-card h2 {font-size: var(--fs-16); margin: 0;}
 .portal-project-card[data-attention] {border-color: color-mix(in srgb, var(--negative) 55%, var(--line));}
-.portal-project-card:hover {box-shadow: var(--card-hover-shadow);}
+.portal-project-card:hover {box-shadow: var(--overlay-shadow);}
 .portal-project-card > .btn {justify-self: start;}
 .portal-flags {list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 12px;}
 
