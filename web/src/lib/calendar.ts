@@ -5,7 +5,7 @@
  */
 import { pacificIso } from './format';
 
-import { dateTimeFormatter, effectiveTimezone } from './timezone';
+import { dateTimeFormatter, effectiveTimezone, zoneName } from './timezone';
 
 /** selected time zone calendar date and minutes after midnight for an ISO instant. */
 export function pacificParts(iso: string | Date): { date: string; minutes: number } {
@@ -111,7 +111,7 @@ export function minuteRange(start: number, end: number): string {
 /** "Nov 12 · 6–8 PM" */
 export const whenShort = (startsAt: string, endsAt?: string | null) => `${shortDay(pacificParts(startsAt).date)} · ${timeRange(startsAt, endsAt)}`;
 /** "November 12, 2026 · 6–8 PM · the selected time zone" (the handoff kit's Time field). */
-export const whenLong = (startsAt: string, endsAt?: string | null) => `${longDay(pacificParts(startsAt).date)} · ${timeRange(startsAt, endsAt)} · ${effectiveTimezone()}`;
+export const whenLong = (startsAt: string, endsAt?: string | null) => `${longDay(pacificParts(startsAt).date)} · ${timeRange(startsAt, endsAt)} · ${zoneName(effectiveTimezone())}`;
 
 /** ISO instant → the value of a datetime-local input on the selected time zone wall clock. */
 export function toLocalInput(iso: string | null | undefined): string {

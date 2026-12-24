@@ -35,7 +35,7 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   await settle(page);
   // The line under the list names the time zone.
   await expect(page.locator('#period')).toHaveText(/^\d+ events · \d+ upcoming$/);
-  await expect(page.locator('#view-list .list-foot')).toHaveText('Times in America/Los_Angeles');
+  await expect(page.locator('#view-list .list-foot')).toHaveText('Times in Pacific Time');
   const name = `E2E founder stories ${info.project.name} ${Date.now().toString(36)}`;
 
   await page.locator('[data-new-event]').click();
@@ -61,7 +61,7 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   await page.getByRole('menuitem', { name: 'Open handoff kit' }).click();
   const kit = page.locator('dialog#handoff');
   await expect(kit).toBeVisible();
-  await expect(kit.locator('[data-copy-field="time"] p')).toHaveText(`${new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day(7)}T12:00:00Z`))} · 6–8 PM · America/Los_Angeles`);
+  await expect(kit.locator('[data-copy-field="time"] p')).toHaveText(`${new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day(7)}T12:00:00Z`))} · 6–8 PM · Pacific Time`);
   await kit.getByRole('button', { name: 'Copy name' }).click();
   await expect(kit.getByRole('button', { name: 'Copied name ✓' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(name);

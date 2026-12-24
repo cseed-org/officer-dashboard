@@ -31,6 +31,24 @@ export function applyTimezone(p: WidgetPrefs) {
 export const browserTimezone = () => {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; }
 };
+/** "Pacific Time" for America/Los_Angeles; the zone id when the browser has no name for it. */
+export function zoneName(tz: string): string {
+  if (tz === 'UTC') return tz; // Intl's name for it is "GMT+00:00"
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? tz;
+  } catch {
+    return tz;
+  }
+}
+
+/** "PT" for America/Los_Angeles: the week's hour column carries it. */
+export function zoneAbbr(tz: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? tz;
+  } catch {
+    return tz;
+  }
+}
 export const timezoneOptions = () => Array.from(new Set([DEFAULT_TIMEZONE, 'UTC', browserTimezone(), ...(Intl.supportedValuesOf?.('timeZone') ?? [])])).filter(Boolean).sort();
 export async function refreshTimezone() {
   refreshing ??= (async () => {

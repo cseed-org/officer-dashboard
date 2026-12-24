@@ -156,7 +156,7 @@ function Kit({ event: e, onSaved }: { event: Detail; onSaved: () => void }) {
           </p>
         ) : (
           <p id="link-state" class="notice" role="status">
-            {note ? `${note} ` : ''}Unlinked · Attendee data is imported by CSV.
+            {note ? `${note} ` : ''}{e.lumaId ? 'Imported, no link saved' : 'Unlinked'} · Attendee data is imported by CSV.
           </p>
         )}
         <div class="action-row">

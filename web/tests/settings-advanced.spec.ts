@@ -283,6 +283,7 @@ test('what needs attention shows on the nav item, the header, each section and a
   await expect(settingsPanel(page, 'google-accounts').locator('.sh .badge').first()).toHaveText('Needs attention');
   await openSettings(page, 'install-steps');
   await expect(page.locator('#step-backups .badge')).toHaveClass(/badge--negative/);
+  await expect(page.locator('#step-backups')).toContainText('D1 backups');
 });
 
 /** A configured sync, started, with what is passed in on top. */
@@ -420,6 +421,7 @@ test('the Access sign-in sync row, its install step and the panel agree in every
     if (state.tone === 'negative') await expect(row, state.name).toHaveAttribute('data-connector-status', 'attention');
     else await expect(row, state.name).not.toHaveAttribute('data-connector-status');
     await openSettings(page, 'install-steps');
+    await expect(page.locator('#step-access-sync')).toContainText('Access sign-in sync');
     await agrees(page.locator('#step-access-sync .badge').first());
     await openSettings(page, 'sign-in-list');
     await agrees(page.locator('[data-access-sync-summary]'));

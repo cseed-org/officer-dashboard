@@ -331,15 +331,15 @@ function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typ
         }
       }}
     >
-      <Field id="au-discord" label="Discord user ID" error={errors.discordId} hint="In Discord: Settings → Advanced → Developer Mode, then right-click the person → Copy User ID.">
+      <Field id="au-discord" label={<>Discord user ID <span class="field-req">(required)</span></>} error={errors.discordId} hint="In Discord: Settings → Advanced → Developer Mode, then right-click the person → Copy User ID.">
         <input class="input mono" inputMode="numeric" autoComplete="off" {...describe('au-discord', errors.discordId, true)} value={f.discordId} onInput={(e) => set('discordId', e.currentTarget.value)} />
       </Field>
-      <Field id="au-name" label="Name" error={errors.name}>
+      <Field id="au-name" label={<>Name <span class="field-req">(required)</span></>} error={errors.name}>
         <input class="input" autoComplete="off" {...describe('au-name', errors.name)} value={f.name} onInput={(e) => set('name', e.currentTarget.value)} />
       </Field>
       <TeamPicker
         id="au-subteam"
-        label="Teams"
+        label={<>Teams <span class="field-req">(required)</span></>}
         teams={subteams}
         blockedReason={(team) => teamAssignmentReason(me, team)}
         value={f.subteamIds}
@@ -347,16 +347,16 @@ function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typ
         hint="They confirm them during setup, before the rest of the dashboard opens."
         onChange={(ids) => setF((s) => ({ ...s, subteamIds: ids }))}
       />
-      <Field id="au-title" label="Title" optional error={errors.title}>
+      <Field id="au-title" label="Title" error={errors.title}>
         <input class="input" placeholder="e.g. VP Events" {...describe('au-title', errors.title)} value={f.title} onInput={(e) => set('title', e.currentTarget.value)} />
       </Field>
-      <Field id="au-email" label="Email" optional error={errors.email}>
-        <input class="input" type="email" autoComplete="off" {...describe('au-email', errors.email)} value={f.email} onInput={(e) => set('email', e.currentTarget.value)} />
+      <Field id="au-email" label="Email" error={errors.email} hint="Where their calendar invitations go. They can choose another address later.">
+        <input class="input" type="email" autoComplete="off" {...describe('au-email', errors.email, true)} value={f.email} onInput={(e) => set('email', e.currentTarget.value)} />
       </Field>
-      <Field id="au-school" label={<>{SCHOOL_EMAIL_LABEL} <span class="field-optional">(required)</span></>} error={errors.schoolEmail} hint={SCHOOL_EMAIL_HELP}>
+      <Field id="au-school" label={<>{SCHOOL_EMAIL_LABEL} <span class="field-req">(required)</span></>} error={errors.schoolEmail} hint={SCHOOL_EMAIL_HELP}>
         <input class="input" type="email" required aria-required="true" autoComplete="off" {...describe('au-school', errors.schoolEmail, true)} value={f.schoolEmail} onInput={(e) => set('schoolEmail', e.currentTarget.value)} data-school-email />
       </Field>
-      <Field id="au-personal" label={PERSONAL_EMAIL_LABEL} optional error={errors.personalEmail}>
+      <Field id="au-personal" label={PERSONAL_EMAIL_LABEL} error={errors.personalEmail}>
         <input class="input" type="email" autoComplete="off" {...describe('au-personal', errors.personalEmail)} value={f.personalEmail} onInput={(e) => set('personalEmail', e.currentTarget.value)} data-personal-email />
       </Field>
       {error && <Notice tone="negative">{error}</Notice>}

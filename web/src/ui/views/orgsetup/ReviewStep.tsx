@@ -1,5 +1,6 @@
 import { useApi } from '../../../lib/api/useApi';
 import type { Team } from '../../../lib/contracts';
+import { zoneName } from '../../../lib/timezone';
 import { StepSection } from '../../components/SetupShell';
 import { SignInListSetup } from '../../settings/panels/AccessSyncPanel';
 import { OwnerInstall } from './InstallSteps';
@@ -50,7 +51,7 @@ export function ReviewStep({ data, teams, completed, busy, onEdit }: { data: Loa
           <dt>Location</dt>
           <dd>{club.orgName ? club.location : <span class="review-empty">Not set</span>}</dd>
           <dt>Time zone</dt>
-          <dd>{club.clubTimezone}</dd>
+          <dd>{zoneName(club.clubTimezone)}</dd>
           <dt>Your school email</dt>
           <dd data-org-summary-sign-in>{data.signIn.email ?? <span class="review-empty">Not set</span>}</dd>
         </dl>

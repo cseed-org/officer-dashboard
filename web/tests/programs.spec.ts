@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { answer, devLogin, moreMenu, openDialog, overflow, question, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { shotsDir } from './shots';
 
 /**
- * Programs tab on Buildspace + Launchpad (V0.15): weekly programs with per-session skip/move
+ * Programs tab on Buildspace + Launchpad: weekly programs with per-session skip/move
  * exceptions. Each test creates its own program and deletes it in `finally`, so a failed step
  * never leaves one behind in the shared seeded database. Schedule ordering itself is unit-tested
  * in programs-schedule.spec.ts.
@@ -31,7 +31,7 @@ test('programs: create, skip and move a session, edit, delete', async ({ page },
   try {
     await page.goto('/buildspace-launchpad?tab=programs');
     await settle(page);
-    // Programs aren't cohort data: none of the cohort controls show on this tab (review F-3).
+    // Programs aren't cohort data: none of the cohort controls show on this tab.
     await expect(page.locator('[data-programs-panel]')).toBeVisible();
     await expect(page.getByRole('button', { name: 'New project' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Add builder' })).toHaveCount(0);
@@ -89,7 +89,7 @@ test('programs: create, skip and move a session, edit, delete', async ({ page },
     await first.locator('[data-undo-exception]').click();
     await expect(first).toHaveAttribute('data-session-state', 'scheduled');
 
-    // Move it past the following week (review F-1): it is listed on its new date, after the
+    // Move it past the following week: it is listed on its new date, after the
     // week-two session, which becomes the next session.
     await first.locator('[data-move-session]').click();
     await expect(first.locator('[data-move-session]')).toHaveAttribute('aria-expanded', 'true');
@@ -122,7 +122,7 @@ test('programs: create, skip and move a session, edit, delete', async ({ page },
     // Edit: skip a session, then change the weekday: the form warns that the skip will be dropped.
     await openDialog(page).locator(`[data-session="${day(9)}"] [data-skip-session]`).click();
     await expect(openDialog(page).locator(`[data-session="${day(9)}"]`)).toHaveAttribute('data-session-state', 'skipped');
-    await openDialog(page).getByRole('button', { name: 'Edit' }).click();
+    await (await moreMenu(page, 'Edit program')).click();
     await expect(openDialog(page).locator('[data-stranded-exceptions]')).toHaveCount(0);
     await openDialog(page).getByLabel('Weekday').selectOption(String((weekday + 1) % 7));
     await expect(openDialog(page).locator('[data-stranded-exceptions="1"]')).toBeVisible();
@@ -131,16 +131,27 @@ test('programs: create, skip and move a session, edit, delete', async ({ page },
     // Cancel leaves the form without saving.
     await openDialog(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(openDialog(page).locator('[data-program-detail]')).toBeVisible();
-    await openDialog(page).getByRole('button', { name: 'Edit' }).click();
+    await (await moreMenu(page, 'Edit program')).click();
     await openDialog(page).getByLabel('Program name').fill(`${name} v2`);
     await openDialog(page).getByRole('button', { name: 'Save program' }).click();
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     await expect(page.locator('[data-program-open]', { hasText: `${name} v2` })).toHaveCount(1);
 
-    // Delete asks for confirmation.
+    // Delete asks first, and a refused one says so in the question and can be tried again.
     await page.locator('[data-program-open]', { hasText: `${name} v2` }).click();
-    await openDialog(page).locator('[data-delete-program]').click();
-    await openDialog(page).locator('[data-confirm-delete-program]').click();
+    await (await moreMenu(page, 'Delete program')).click();
+    expect(await answer(page, false)).toContain('Its sessions leave the Weekly Programs calendar.');
+    await expect(page.locator('[data-program-detail]')).toBeVisible();
+    await page.route('**/api/programs/*', (route) =>
+      route.request().method() === 'DELETE' ? route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Someone else changed this program.' } } }) : route.fallback(),
+    );
+    await (await moreMenu(page, 'Delete program')).click();
+    await question(page).getByRole('button', { name: 'Delete program' }).click();
+    await expect(question(page).getByRole('alert')).toContainText('Someone else changed this program.');
+    // The refused DELETE, and nothing else so far.
+    expect(errors.splice(0)).toEqual([`http: /api/programs/${new URL(page.url()).searchParams.get('program')} → 409`]);
+    await page.unroute('**/api/programs/*');
+    await answer(page);
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     await expect(page.locator('[data-program-open]', { hasText: `${name} v2` })).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -197,7 +208,7 @@ test('programs: the coordinator adds a track and edits its name and colour', asy
   await dialog.getByLabel('Colour').selectOption('teal');
   await dialog.getByRole('button', { name: 'Add track' }).click();
   if (!exists) {
-    // Added: a confirmation, no error, and the form is cleared for the next one (review F-2).
+    // Added: a confirmation, no error, and the form is cleared for the next one.
     await expect(dialog.getByRole('status').filter({ hasText: `${trackName} added.` })).toBeVisible();
     await expect(dialog.locator('.notice--negative')).toHaveCount(0);
     await expect(dialog.getByLabel('New track name')).toHaveValue('');
@@ -292,8 +303,8 @@ test('programs: a track list that loads late leaves an open track edit as it is'
     await page.goto(`/buildspace-launchpad?tab=programs&program=${program.id}`);
     await settle(page);
     // Deleting the program loads the tracks again; the answer waits, and brings a colleague's colour.
-    let answer = () => {};
-    const held = new Promise<void>((r) => { answer = r; });
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
     await page.route('**/api/program-tracks', async (route) => {
       await held;
       await route.fulfill({ json: { tracks: tracks.map((t: { id: string }) => (t.id === track.id ? { ...t, hue: theirs } : t)) } });
@@ -303,14 +314,14 @@ test('programs: a track list that loads late leaves an open track edit as it is'
       sent = route.request().postDataJSON();
       return route.fulfill({ json: { track: { ...track, hue: mine } } });
     });
-    await openDialog(page).locator('[data-delete-program]').click();
-    await openDialog(page).locator('[data-confirm-delete-program]').click();
+    await (await moreMenu(page, 'Delete program')).click();
+    await answer(page);
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     await page.locator('[data-manage-tracks]').click();
     const row = page.locator('dialog#track-manager .pg-tracks li').filter({ has: page.locator('.people-chip', { hasText: track.name }) });
     await row.getByRole('button', { name: `Edit the ${track.name} track` }).click();
     await row.getByLabel('Colour').selectOption(mine!);
-    answer();
+    release();
     await expect(row.locator('.people-chip')).toHaveAttribute('data-hue', theirs!);
     await expect(row.getByLabel('Colour')).toHaveValue(mine!);
     await row.getByRole('button', { name: 'Save track' }).click();
@@ -333,8 +344,8 @@ test('programs: a track list that fails to load again keeps an open track edit',
     await page.goto(`/buildspace-launchpad?tab=programs&program=${program.id}`);
     await settle(page);
     // Deleting the program loads the tracks again; the refusal waits until the edit is open.
-    let answer = () => {};
-    let held = new Promise<void>((r) => { answer = r; });
+    let release = () => {};
+    let held = new Promise<void>((r) => { release = r; });
     let out = true;
     let reads = 0;
     await page.route('**/api/program-tracks', async (route) => {
@@ -344,14 +355,14 @@ test('programs: a track list that fails to load again keeps an open track edit',
       await route.fulfill({ json: { tracks: tracks.map((t: { id: string }) => (t.id === track.id ? { ...t, name: 'As the server has it' } : t)) } });
     });
     await page.route(`**/api/program-tracks/${track.id}`, (route) => route.fulfill({ json: { track: { ...track, ...route.request().postDataJSON() } } }));
-    await openDialog(page).locator('[data-delete-program]').click();
-    await openDialog(page).locator('[data-confirm-delete-program]').click();
+    await (await moreMenu(page, 'Delete program')).click();
+    await answer(page);
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     await page.locator('[data-manage-tracks]').click();
     const dialog = page.locator('dialog#track-manager');
     await dialog.getByRole('button', { name: `Edit the ${track.name} track` }).click();
     await dialog.getByLabel('Track name', { exact: true }).fill('Typed, not saved');
-    answer();
+    release();
     const failed = page.getByText('Tracks are out.');
     await expect(failed).toBeVisible();
     await expect(dialog.getByLabel('Track name', { exact: true })).toHaveValue('Typed, not saved');
@@ -363,14 +374,14 @@ test('programs: a track list that fails to load again keeps an open track edit',
     // A save while the list loads again doesn't drop that load.
     await dialog.getByRole('button', { name: 'Close' }).click();
     out = false;
-    held = new Promise<void>((r) => { answer = r; });
+    held = new Promise<void>((r) => { release = r; });
     await page.getByRole('button', { name: 'Try again' }).click();
     await page.locator('[data-manage-tracks]').click();
     await dialog.getByRole('button', { name: 'Edit the Typed, not saved track' }).click();
     await dialog.getByLabel('Track name', { exact: true }).fill('Typed again');
     await dialog.getByRole('button', { name: 'Save track' }).click();
     await expect(dialog.locator('.people-chip', { hasText: 'Typed again' })).toBeVisible();
-    answer();
+    release();
     await expect(dialog.locator('.people-chip', { hasText: 'As the server has it' })).toBeVisible();
     await expect(failed).toHaveCount(0);
   } finally {

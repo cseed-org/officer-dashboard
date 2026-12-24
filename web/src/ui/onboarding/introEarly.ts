@@ -16,7 +16,7 @@ export function startKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 
 /**
  * Who has seen the hello screen in this browser (their user ids). The inline script reads it before
  * the first paint: when anyone has, the server-rendered overlay is hidden (`html.wi-off`) until the
- * account is loaded, so a resumed setup or an onboarded account never gets a flash of it (R-4). A
+ * account is loaded, so a resumed setup or an onboarded account never gets a flash of it. A
  * different invitee on the same browser still gets the intro, faded in once their account loads.
  */
 export const SEEN_KEY = 'cseed:hello-seen';

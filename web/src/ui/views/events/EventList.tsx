@@ -1,5 +1,5 @@
 import type { EventsListItem } from '../../../lib/contracts';
-import { effectiveTimezone } from '../../../lib/timezone';
+import { effectiveTimezone, zoneName } from '../../../lib/timezone';
 import { NotReadyBox, WrapUpBox } from './EventSideBoxes';
 import { EventTimeline } from './EventTimeline';
 import { type EventGroups, notReady } from './groups';
@@ -31,7 +31,7 @@ export function EventList({ groups, now, folds, searching, saving, onNoGuestList
         )}
       </div>
       <PastEvents groups={groups} folds={folds} searching={searching} />
-      <p class="list-foot ev-foot">Times in {effectiveTimezone()}</p>
+      <p class="list-foot ev-foot">Times in {zoneName(effectiveTimezone())}</p>
     </div>
   );
 }

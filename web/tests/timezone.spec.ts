@@ -36,7 +36,7 @@ test('automatic follows device on focus; manual and club persist independently o
     window.dispatchEvent(new Event('focus'));
   });
   await expect.poll(async () => (await (await page.request.get('/api/me/prefs')).json()).effectiveTimezone).toBe('Asia/Tokyo');
-  await expect(page.locator('[data-timezone-preview]')).toContainText('Asia/Tokyo');
+  await expect(page.locator('[data-timezone-preview]')).toContainText('Japan Standard Time');
   await page.getByRole('radio', { name: 'Choose one' }).check();
   const manual = page.getByRole('combobox', { name: 'Time zone', exact: true });
   await manual.fill('Mars/Base');
@@ -49,7 +49,7 @@ test('automatic follows device on focus; manual and club persist independently o
   await page.reload();
   await settle(page);
   await expect(page.getByRole('radio', { name: 'Choose one' })).toBeChecked();
-  await expect(page.locator('[data-timezone-preview]')).toContainText('Europe/London');
+  await expect(page.locator('[data-timezone-preview]')).toContainText('United Kingdom Time');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const before = await (await page.request.get('/api/me/prefs')).json();
   expect(before.timezone).toBe('Europe/London');
@@ -61,7 +61,7 @@ test('automatic follows device on focus; manual and club persist independently o
   expect((await page.request.put('/api/club/settings', { data: { location: 'X', clubTimezone: 'UTC' } })).status()).toBe(403);
   await page.getByRole('radio', { name: 'Club default' }).check();
   await save(page);
-  await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
+  await expect(page.locator('[data-timezone-preview]')).toContainText('Pacific Time');
 });
 
 test('an officer with Organization settings manages club location; settings fit light and dark screens', async ({ page }, info) => {
@@ -74,13 +74,13 @@ test('an officer with Organization settings manages club location; settings fit 
   await save(page);
   await saved(page);
   await openSettings(page, 'time-zone');
-  await expect(page.locator('[data-timezone-preview]')).toContainText('Asia/Tokyo');
+  await expect(page.locator('[data-timezone-preview]')).toContainText('Japan Standard Time');
   await openSettings(page, 'organization');
   await page.getByLabel('Club time zone', { exact: true }).fill('America/Los_Angeles');
   await save(page);
   await saved(page);
   await openSettings(page, 'time-zone');
-  await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
+  await expect(page.locator('[data-timezone-preview]')).toContainText('Pacific Time');
   if (info.project.name === 'tablet') return;
   await openSettings(page, 'appearance');
   for (const theme of ['light', 'dark'] as const) {
@@ -160,7 +160,7 @@ test('automatic zone changes preserve an unsaved event and apply after saving', 
   await expect.poll(async () => (await (await page.request.get('/api/me/prefs')).json()).effectiveTimezone).toBe('America/New_York');
   // The modal drawer hides the page, so the notice must also show inside it.
   await expect(editor.getByRole('status').filter({ hasText: 'Your time zone changed' })).toBeVisible();
-  await expect(editor.getByRole('status').filter({ hasText: 'Your time zone changed' })).toContainText('America/New_York');
+  await expect(editor.getByRole('status').filter({ hasText: 'Your time zone changed' })).toContainText('Eastern Time');
   await expect(editor.getByLabel('Event name')).toHaveValue(name);
   await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2026-11-20');
   await expect(editor.getByLabel('Starts', { exact: true })).toHaveValue('18:00');
@@ -222,13 +222,13 @@ test('a time zone change keeps a dirty profile form intact until it is saved', a
   expect((await page.request.put('/api/me/prefs', { data: { timezoneMode: 'manual', timezone: 'America/New_York' } })).ok()).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const notice = page.getByRole('status').filter({ hasText: 'Your time zone changed' });
-  await expect(notice).toContainText('America/New_York');
+  await expect(notice).toContainText('Eastern Time');
   await expect(phone).toHaveValue('2065550199');
   await save(page);
   await expect(notice).toHaveCount(0);
   await expect(phone).toHaveValue('2065550199');
   await openSettings(page, 'time-zone');
-  await expect(page.locator('[data-timezone-preview]')).toContainText('America/New_York');
+  await expect(page.locator('[data-timezone-preview]')).toContainText('Eastern Time');
   await openSettings(page, 'profile');
   await phone.fill(before);
   await save(page);
@@ -249,7 +249,7 @@ test('a dirty budget editor (not a native form) keeps edits until discarded', as
     window.dispatchEvent(new Event('focus'));
   });
   const notice = page.locator('#budget-form').getByRole('status').filter({ hasText: 'Your time zone changed' });
-  await expect(notice).toContainText('America/New_York');
+  await expect(notice).toContainText('Eastern Time');
   await expect(notes).toHaveValue('Keep this budget note');
   await page.getByRole('button', { name: 'Undo changes', exact: true }).click();
   await expect(notice).toHaveCount(0);

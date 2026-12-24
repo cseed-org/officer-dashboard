@@ -1,4 +1,4 @@
-import { effectiveTimezone } from "../../../lib/timezone";
+import { effectiveTimezone, zoneName } from "../../../lib/timezone";
 import { useLayoutEffect, type Dispatch, type StateUpdater } from "preact/hooks";
 import type { Contact } from "../../../lib/contracts";
 import type { BodyOf } from "../../../lib/api/client";
@@ -28,7 +28,7 @@ export function OutreachForm({ contact, draft: outDraft, onDraft: setOutDraft, p
             <strong>{contact?.name}</strong>
           </p>
           <label class="field">
-            <span class="field-label">When · {effectiveTimezone()}</span>
+            <span class="field-label">When · {zoneName(effectiveTimezone())}</span>
             <input
               class="input"
               type="datetime-local"

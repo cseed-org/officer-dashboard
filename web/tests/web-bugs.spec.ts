@@ -505,7 +505,7 @@ for (const field of ['mode', 'manual', 'clubZone', 'location'] as const) {
       else if (field === 'clubZone') club = { ...club, clubTimezone: value };
       else club = { ...club, location: value };
       await moduleCall(page, 'refreshTimezone');
-      await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
+      await expect(page.locator('[data-timezone-preview]')).toContainText('Pacific Time');
     };
     await expect(input).toHaveValue(original);
     await edit(temporary); await edit(original);

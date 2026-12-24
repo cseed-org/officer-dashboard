@@ -1,8 +1,8 @@
 @layer features {
 /* Onboarding hello screen. A liquid-glass "Hello, welcome to cseed" over a looping video (or
    its stand-in), in 15 languages. A press anywhere fades the sentence away onto the page's own paper
-   and the glass word cseed glides into the logo's corner, where it becomes the real wordmark
-   (revision 2, D-27/D-28). Everything that moves per frame moves by transform or opacity only. */
+   and the glass word cseed glides into the logo's corner, where it becomes the real wordmark.
+   Everything that moves per frame moves by transform or opacity only. */
 
 /* ── Fonts: tiny subsets holding only the glyphs of the 15 greetings (public/fonts/hello/, OFL), one
    family split by script, so every device shows the same type at the same weight and no script
@@ -25,7 +25,7 @@
 /* While the intro is up, the page's own logo is hidden: the intro's logo stands in its exact box, so the
    two are never drawn at once. Both switch in the same frame when the overlay unmounts. */
 .onb--intro .onb-shell-logo {visibility:hidden;}
-/* Hidden before the first paint when it may not be wanted (introEarly.ts, R-4). */
+/* Hidden before the first paint when it may not be wanted (introEarly.ts). */
 .wi-off .wi {display:none;}
 
 /* ── Backdrop: the stand-in gradient, the poster, the video, then a contrast scrim for the glass. The
@@ -168,7 +168,7 @@
   .wi-sheen {display:none;}
 }
 
-/* Settings › Tour and intro › Replay welcome intro (D-22, ReplayIntro.tsx): the shell's own logo hides while the
+/* Settings › Tour and intro › Replay welcome intro (ReplayIntro.tsx): the shell's own logo hides while the
    intro's logo stands in its exact box, and shows again in the frame the overlay goes. */
 .wi-replay :is(.topbar, .sidebar) :is(.wordmark-logo, .wordmark-mark) {visibility:hidden;}
 /* Once it plays, the light band stops (the phrase is melting). */

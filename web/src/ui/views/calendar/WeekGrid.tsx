@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { dayNumber, hourLabel, minuteRange, pacificParts, pacificToday, pad, weekDays, weekdayShort, weekLabel } from '../../../lib/calendar';
-import { effectiveTimezone } from '../../../lib/timezone';
-import { zoneAbbr, zoneName } from '../../../lib/orgcal';
+import { effectiveTimezone, zoneAbbr, zoneName } from '../../../lib/timezone';
 import { cascade, clipSpan, daySlot, dayTime, entryDays, hueStyle, isSpan, overlapLanes, startsOn, weekOpensAt, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
 import { Icon } from '../../components/Icon';
 

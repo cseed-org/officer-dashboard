@@ -7,10 +7,12 @@ import { HUES, type Hue } from "../../../lib/colors";
 import type { CurrentUser, Program, ProgramTrack } from "../../../lib/contracts";
 import { fmtDate, fmtShort, plural } from "../../../lib/format";
 import { setParams, useSearch } from "../../../lib/nav";
-import { Drawer, DrawerBody, DrawerFoot } from "../../components/Drawer";
+import { useAsk } from "../../components/ask";
+import { Drawer, DrawerBody, DrawerFoot, DrawerTools } from "../../components/Drawer";
 import { FootError } from "../../components/FormNote";
 import { useFirstMistake } from "../../components/forms";
 import { Badge, DataTable, Field, PageActions, describe, type Column } from "../../components/kit";
+import { RowMenu } from "../../components/people";
 import { PeopleChip } from "../../components/PeopleTable";
 import { Toolbar, ToolbarSelect } from "../../components/Toolbar";
 import { Empty, ErrorState, Loading, Notice, errorMessage } from "../../components/states";
@@ -384,8 +386,7 @@ function ProgramDetail({
 }) {
   const [editing, setEditing] = useState(false);
   const descLive = usePresence(`program:${program.id}`, "description");
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const ask = useAsk([program.id, program.updatedAt]);
   // Errors show inside the drawer: it is a modal, so a page-level notice would sit behind it.
   const [error, setError] = useState("");
   const sessions = programSessions(program, now);
@@ -404,48 +405,28 @@ function ProgramDetail({
     );
   }
   const remove = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api("programDelete", { params: { id: program.id } });
-      reload();
-      close();
-      setNotice(`${program.name} deleted.`);
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
+    const deleted = await ask({
+      title: `Delete ${program.name}?`,
+      body: "Its sessions leave the Weekly Programs calendar. This can’t be undone.",
+      confirm: "Delete program",
+      danger: true,
+      run: () => api("programDelete", { params: { id: program.id } }),
+    });
+    if (!deleted) return;
+    reload();
+    close();
+    setNotice(`${program.name} deleted.`);
   };
   return (
     <DrawerBody>
+    <DrawerTools>
+      <RowMenu label="More actions" items={[{ label: "Edit program", onSelect: () => setEditing(true) }, { label: "Delete program", danger: true, onSelect: () => void remove() }]} />
+    </DrawerTools>
     <div class="stack" data-program-detail={program.id}>
       <p class="page-sub">
         {track && <PeopleChip hue={asHue(track.hue)}>{track.name}</PeopleChip>} {WEEKDAYS[program.weekday]}s · {clockRange(program.startTime, addMinutes(program.startTime, program.durationMin))} · {program.location || "no location"} · {fmtDate(program.startsOn)} – {fmtDate(program.endsOn)}
       </p>
       <RichTextView value={program.description} presence={descLive} />
-      <div class="action-row">
-        <button type="button" class="btn btn--small" data-edit-program onClick={() => setEditing(true)}>
-          Edit
-        </button>
-        {confirming ? (
-          <>
-            <button type="button" class="btn btn--small" data-confirm-delete-program disabled={busy} onClick={remove}>
-              {busy ? "Deleting…" : "Confirm delete"}
-            </button>
-            <button type="button" class="btn btn--small" onClick={() => setConfirming(false)}>
-              Keep program
-            </button>
-          </>
-        ) : (
-          <button type="button" class="btn btn--small" data-delete-program onClick={() => setConfirming(true)}>
-            Delete
-          </button>
-        )}
-      </div>
-      {confirming && (
-        <Notice tone="attention">Delete {program.name}? Its sessions leave the Weekly Programs calendar. This cannot be undone.</Notice>
-      )}
       {error && (
         <div data-program-error>
           <Notice tone="negative">{error}</Notice>

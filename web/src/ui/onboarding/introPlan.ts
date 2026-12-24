@@ -1,4 +1,4 @@
-/** Pure V0.12 glide timeline. Geometry is in viewport CSS pixels. */
+/** The glide’s timeline, without the DOM. Geometry is in viewport CSS pixels. */
 export type Box = Readonly<{ x: number; y: number; w: number; h: number }>;
 export type Target = Box & Readonly<{ kind: 'wordmark' | 'mark' }>;
 export type Input = Readonly<{

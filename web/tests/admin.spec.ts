@@ -32,7 +32,7 @@ test('admin: add an officer in the drawer, deactivate and reactivate them', asyn
   await drawer.getByRole('button', { name: 'add officer' }).click();
   await expect(drawer.getByLabel('Discord user id')).toBeFocused();
   await drawer.getByLabel('Discord user id').fill(id);
-  await drawer.getByLabel('Name', { exact: true }).fill(name);
+  await drawer.getByLabel('Name (required)', { exact: true }).fill(name);
   // A team is required: the new account goes through setup like an invitee.
   await drawer.getByRole('button', { name: 'add officer' }).click();
   await expect(drawer.locator('#au-subteam input[type=checkbox]').first()).toBeFocused();

@@ -3,7 +3,7 @@
  * The Settings pop-up (ui/settings).
  *   .st           the dialog: .st-n the list at the left, .st-p one panel at the right
  *   .sr .sl .sadd rows, lists and the line above a list, inside a panel
- * Loaded with the pop-up, so no other page carries it. Closed sections are Fold's (folds.css).
+ * Closed sections are Fold's (folds.css).
  */
 .st {
   width: min(1000px, calc(100vw - 48px)); max-width: none; height: min(720px, calc(100dvh - 48px)); max-height: none;

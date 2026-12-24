@@ -245,14 +245,15 @@ for (const theme of THEMES) {
   });
 }
 
-test('add account asks for a school email (required) and a personal email (optional)', async ({ page }) => {
+test('Add officer marks what is required and says what each email is for', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.goto('/settings#accounts');
   await settle(page);
   await page.locator('[data-admin-create]').click();
   const d = page.locator('#add-officer[open]');
   await expect(d.locator('#au-school-hint')).toHaveText(HELP);
-  await expect(d.locator('label[for="au-school"]')).toContainText('(required)');
+  await expect(d.locator('.field-label')).toHaveText(['Discord user ID (required)', 'Name (required)', 'Teams (required)', 'Title', 'Email', 'School email (required)', 'Personal email']);
+  await expect(d.getByLabel('Email', { exact: true })).toHaveAccessibleDescription(/calendar invitations/);
   await expect(d.locator('[data-personal-email]')).toBeVisible();
   await expect(d.getByText('Sign-in email', { exact: false })).toHaveCount(0);
 });
@@ -315,7 +316,7 @@ test('add account over an expired invite says where the carried-over email came 
   await page.locator('[data-admin-create]').click();
   const d = page.locator('#add-officer[open]');
   await d.getByLabel('Discord user id').fill(discordId());
-  await d.getByLabel('Name', { exact: true }).fill(`Carried ${stamp()}`);
+  await d.getByLabel('Name (required)', { exact: true }).fill(`Carried ${stamp()}`);
   await d.locator('#au-subteam').getByLabel('Events', { exact: true }).check();
   await d.getByRole('button', { name: 'add officer' }).click();
   await expect(page.locator('[data-access-email-carried]')).toContainText('carried@example.org');

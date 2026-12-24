@@ -28,11 +28,10 @@ import {
   saveView,
   stepView,
   viewRange,
-  zoneName,
   type Toggles,
   type View,
 } from '../../../lib/orgcal';
-import { effectiveTimezone } from '../../../lib/timezone';
+import { effectiveTimezone, zoneName } from '../../../lib/timezone';
 import { AnchoredCard, useNarrow } from '../../components/calendar/AnchoredCard';
 import { entryDays, type CalEntry } from '../../components/calendar/layout';
 import { Drawer } from '../../components/Drawer';

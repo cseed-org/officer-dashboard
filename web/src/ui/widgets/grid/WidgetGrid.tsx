@@ -442,7 +442,7 @@ export default function WidgetGrid({ children, entering = false }: { children: (
     <p class="visually-hidden" id="blocks-live" aria-live="polite">{live}</p>
     <dialog ref={gallery} class="blk-gallery" aria-labelledby="blk-gallery-title" onClick={(e) => { if (e.target === gallery.current) gallery.current?.close(); }}>
       <div class="blk-gallery-inner">
-        <div class="blk-gallery-head"><h2 id="blk-gallery-title">Add a widget</h2><button type="button" class="btn btn--small" data-close onClick={() => gallery.current?.close()}>Close</button></div>
+        <div class="blk-gallery-head"><h2 id="blk-gallery-title">Add a widget</h2><button type="button" class="icon-btn" aria-label="Close" data-close onClick={() => gallery.current?.close()}><Icon name="close" /></button></div>
         <div class="blk-gallery-body">
           {available.length === 0 ? <p class="blk-gallery-empty">Every widget is already on your home.</p> :
             <ul class="blk-gallery-list">

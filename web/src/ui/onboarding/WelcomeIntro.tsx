@@ -318,7 +318,7 @@ export function WelcomeIntro({ onDone, media = NO_MEDIA, leaving = false, late =
     const frame = (now: number) => {
       if (run.current !== r) return;
       const ms = now - r.t0;
-      // The page logo is measured again when the word starts to glide (D-15).
+      // The page logo is measured again when the word starts to glide.
       if (!r.retargeted && ms >= r.plan.timeline.glideStart) retarget(r);
       const s = sampleAt(r.plan, ms);
       r.draw(s);
@@ -431,7 +431,7 @@ export function WelcomeIntro({ onDone, media = NO_MEDIA, leaving = false, late =
     document.fonts?.load?.('500 1em "cseed Hello"', GREETINGS.map((g) => g.text).join('')).catch(() => {});
     // The landing logo's images are decoded now, not on the frame they first show.
     el?.querySelectorAll<HTMLImageElement>('[data-wi-logo] img').forEach((i) => i.decode?.().catch(() => {}));
-    // A rotation or resize mid-run: jump to the end state (done, not the swap), onto the freshly measured logo (D-15).
+    // A rotation or resize mid-run: jump to the end state (done, not the swap), onto the freshly measured logo.
     const onResize = () => {
       const r = run.current;
       if (!r || phaseRef.current !== 'playing') return;

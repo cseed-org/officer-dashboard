@@ -2,6 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import type { BuildspaceSchedule } from "../../../lib/contracts";
 import { api } from "../../../lib/api/client";
 import { fmtShort } from "../../../lib/format";
+import { zoneName } from "../../../lib/timezone";
 import { Field } from "../../components/kit";
 import { errorMessage, Notice } from "../../components/states";
 import { WEEKDAYS } from "./programSchedule";
@@ -92,7 +93,7 @@ function ScheduleDetails({
         </h2>
         <p>
           Due <strong>{ruleLabel(schedule.current)}</strong> in{" "}
-          {schedule.timezone}. This week: {range(schedule.week)}
+          {zoneName(schedule.timezone)}. This week: {range(schedule.week)}
           {schedule.pastDue && " · deadline passed"}.
         </p>
         {schedule.pending && schedule.pendingFirstWeek && (

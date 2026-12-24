@@ -11,7 +11,7 @@
 .tidy-card .members-notice {
   margin: 12px;
 }
-/* Under the name: "Goes by Ro" and "Potential alum". A 42px row has room for both lines. */
+/* Under the name: "Goes by Ro" and "Potential alum". The row (--row-h-people) has room for both lines. */
 .members-page .tt .person-name {
   line-height: 18px;
 }

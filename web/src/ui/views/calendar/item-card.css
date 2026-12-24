@@ -130,7 +130,7 @@
 .oc-toast {position:fixed;left:50%;bottom:24px;z-index:70;max-width:min(560px, calc(100vw - 32px));padding:10px 16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:13px;box-shadow:var(--overlay-shadow);transform:translateX(-50%);}
 @media (max-width: 767px) {
   .oc-ed-foot .btn {min-height:44px;}
-  .oc-ed-more .select {font-size:var(--fs-16);}
+  .oc-ed-line, .oc-chip select, .oc-ed-more .select {font-size:var(--fs-16);}
   /* A sheet over a scrim: the page behind it stays still, although the card isn't modal. */
   body:has(.oc-scrim) {overflow:hidden;}
   .oc-scrim {display:block;position:fixed;inset:0;z-index:59;background:rgb(20 22 20 / .32);}

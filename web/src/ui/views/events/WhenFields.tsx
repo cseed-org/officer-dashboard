@@ -1,7 +1,7 @@
 import { addDays } from '../../../lib/calendar';
 import { endsNextDay, type EventWhen } from '../../../lib/eventWhen';
 import { fmtShort } from '../../../lib/format';
-import { effectiveTimezone } from '../../../lib/timezone';
+import { effectiveTimezone, zoneName } from '../../../lib/timezone';
 import { describe, Field } from '../../components/kit';
 import './when-fields.css';
 
@@ -83,7 +83,7 @@ export function WhenFields({
         )}
         <span class="fields-zone">
           {nextDay && !tentative && <span id="ev-next-day">Ends the next day, {fmtShort(addDays(w.date, 1))}</span>}
-          {tentative ? 'Leave the latest date empty for a single day' : <span>Times in {effectiveTimezone()}</span>}
+          {tentative ? 'Leave the latest date empty for a single day' : <span>Times in {zoneName(effectiveTimezone())}</span>}
         </span>
       </div>
     </>

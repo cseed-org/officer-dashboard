@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from 'preact/hooks';
+import type { RefObject } from 'preact';
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type StateUpdater } from 'preact/hooks';
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MIME_TYPES } from '../../core/constants';
 import { isStorageUnavailable } from '../../lib/api/client';
 import { bytes } from '../../lib/format';
@@ -28,6 +29,36 @@ export function useFirstMistake() {
     return () => cancelAnimationFrame(frame);
   }, [refused]);
   return { form, refuse: () => setRefused((n) => n + 1) };
+}
+
+/**
+ * A form that can't be changed while it is sent: its success clears it, and would drop what was typed
+ * meanwhile. Put `form` and `inert={busy}` on the form. The focus comes back when it opens again.
+ * A form that already has a ref (`useFirstMistake`) passes it as `given`. `held`: its Drawer is held
+ * open meanwhile (`useDrawerForm`), which puts the focus on the title: it comes back from there too.
+ */
+export function useSending(given?: RefObject<HTMLFormElement | null>, held = false) {
+  const own = useRef<HTMLFormElement>(null);
+  const form = given ?? own;
+  const [busy, setBusy] = useState(false);
+  const from = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (busy) return;
+    const active = document.activeElement;
+    if (active === document.body || (held && active === form.current?.closest('dialog')?.querySelector('[tabindex="-1"]'))) from.current?.focus();
+    from.current = null;
+  }, [busy, held, form]);
+  const send = async (write: () => Promise<void>) => {
+    const active = document.activeElement as HTMLElement | null;
+    from.current = form.current?.contains(active) ? active : null;
+    setBusy(true);
+    try {
+      await write();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { form, busy, send };
 }
 
 /** The files picked in a request form. What is wrong with a pick goes to `errors.files`. */
