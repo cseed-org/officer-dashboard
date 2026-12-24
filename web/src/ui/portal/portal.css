@@ -34,7 +34,8 @@ body.portal {background: var(--bg); color: var(--text);}
 .portal-step-n {display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--sunken); font-size: 12px; font-variant-numeric: tabular-nums;}
 .portal-steps li[aria-current="step"] .portal-step-n {background: var(--accent); color: var(--accent-ink);}
 .portal-form {gap: 18px; padding: 24px; border-radius: var(--radius-card);}
-.portal-form h2 {font-size: 17px;}
+/* Not a heading that someone writes in the editor. */
+.portal-form h2:where(:not(.rt-doc *)) {font-size: 17px;}
 .portal-form-foot {justify-content: flex-end;}
 .portal-joinable {display: grid; gap: 8px;}
 .portal-joinable .choice-title {display: flex; align-items: center; gap: 8px; flex-wrap: wrap;}

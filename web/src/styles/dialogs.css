@@ -47,8 +47,9 @@
 }
 /* A record's own link (/events/<id>): the panel's dialog shows in the page, non-modal, at a
    readable width, and the rest of the page is hidden. Only what is, holds or sits in an open
-   dialog stays, so a dialog opened over the page (a confirm step) is never hidden. */
-.main:has(.drawer--page[open]) :not(:has(dialog[open]), dialog[open], dialog[open] *) {display:none;}
+   dialog stays, so a dialog opened over the page (a confirm step) is never hidden.
+   Important because whatever it hides has a display of its own, often in a feature's sheet. */
+.main:has(.drawer--page[open]) :not(:has(dialog[open]), dialog[open], dialog[open] *) {display:none !important;}
 dialog.drawer.drawer--page {position:static;inset:auto;width:100%;max-width:880px;height:auto;max-height:none;margin:0 auto;padding:0;border:0;border-radius:0;box-shadow:none;background:transparent;overflow:visible;animation:none;transition:none;}
 .drawer--page .drawer-inner {height:auto;}
 .drawer--page .drawer-head {padding:0 0 12px;}

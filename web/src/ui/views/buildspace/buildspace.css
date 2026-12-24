@@ -96,10 +96,15 @@
 .bs-detail p {
   font-size: 13px;
   line-height: 1.6;
-  margin: 0;
 }
 .bs-detail h3 {
   font-size: 14px;
+}
+/* What someone wrote keeps the editor's spacing. */
+.bs-detail p:where(:not(.rt-doc *)) {
+  margin: 0;
+}
+.bs-detail h3:where(:not(.rt-doc *)) {
   margin: 0 0 8px;
 }
 .bs-detail section:not(:last-child) {
