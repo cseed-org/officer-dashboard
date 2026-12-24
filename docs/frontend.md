@@ -170,7 +170,7 @@ src/lib/           contract re-export, API client + useApi, routes, same-page ro
 src/layouts/       AppLayout.astro: pre-paint script, sidebar / top bar, palette
 src/pages/         page routes + login + 404 (each mounts one island)
 src/ui/pages/      page islands (auth gate + view)
-src/ui/views/      page bodies
+src/ui/views/      page bodies, by feature
 src/ui/components/ kit, states, charts, drawer, icons, CSV import, people tables
 src/ui/shell/      command palette, user chip, auth gate, sidebar resizer
 src/ui/settings/   the Settings pop-up, its panels in panels/
