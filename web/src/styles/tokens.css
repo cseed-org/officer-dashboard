@@ -102,9 +102,9 @@
 /* Type: the sizes work pages use. Nothing there to be read is smaller than 12px. */
 :root { --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-28: 28px; }
 /* A page's title (.page-header h1) and the Calendar's month (.orgcal-period), with their distance from the top of the page. */
-:root { --title-size: 46px; --title-line: 1.04; --title-weight: 650; --title-spacing: -.045em; --title-top: 20px; }
+:root { --title-size: 46px; --title-line: 1.04; --title-weight: 650; --title-tracking: -.045; --title-spacing: calc(var(--title-tracking) * 1em); --title-top: 20px; }
 @media (min-width: 768px) and (max-width: 1099px) { :root { --title-size: 38px; --title-top: 16px; } }
-@media (max-width: 767px) { :root { --title-size: min(32px, 8vw); --title-line: 1.05; --title-spacing: -.04em; --title-top: 16px; } }
+@media (max-width: 767px) { :root { --title-size: min(32px, 8vw); --title-line: 1.05; --title-tracking: -.04; --title-top: 16px; } }
 /* Button heights: a form's own button, one in a toolbar or a row of actions, one inside a list. */
 :root { --btn-h: 36px; --btn-h-tool: 32px; --btn-h-small: 28px; }
 

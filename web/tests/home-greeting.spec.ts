@@ -156,6 +156,28 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   });
 }
 
+test('the greeting still fits when the window crosses to the other title style', async ({ page }) => {
+  await page.route('**/api/me', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.user.name = 'Wolfeschlegelsteinhausenbergerdorff Officer';
+    await route.fulfill({ response, json: body });
+  });
+  // It greets once a day: forget that it did.
+  await page.addInitScript(() => localStorage.clear());
+  const greeting = page.locator('.home-heading-new');
+  for (const [from, widths] of [[1000, [767, 740, 700, 660, 600]], [600, [768, 800, 900, 1000]]] as const) {
+    await page.setViewportSize({ width: from, height: 844 });
+    await page.goto('/');
+    await settle(page);
+    await expect(greeting).toContainText('Wolfeschlegelsteinhausenbergerdorff');
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await greeting.evaluate(el => el.scrollWidth - el.clientWidth), `${from}px to ${width}px`).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
 test('invite sign-in tolerates a missing user', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
