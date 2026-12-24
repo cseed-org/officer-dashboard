@@ -214,7 +214,6 @@
   .kanban-card-foot {padding-right:8px;}
 
   .design-group-head button {height:40px;padding-inline:8px;}
-
   .design-page .tt .type-chip {width:32px;height:32px;}
   .design-page .tt td.tt-name {grid-template-columns:minmax(0,1fr);}
   .design-page .tt .tt-name:has(.type-chip) .tt-line {padding-left:40px;}

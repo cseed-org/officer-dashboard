@@ -632,22 +632,65 @@ test('the figures count every request, whatever the list is searched for', async
     await page.getByRole('searchbox', { name: 'Search requests' }).fill(r.title);
     await expect(chip).toHaveText('Pending1');
     await expect(figure).toHaveText(String(counts.submitted));
-    // The figure's link lists what it counts.
-    await page.getByRole('searchbox', { name: 'Search requests' }).fill('');
+    // The figure's link lists what it counts: the search goes, also one typed a moment ago.
+    const box = page.getByRole('searchbox', { name: 'Search requests' });
+    const rows = page.locator('#fin-panel tbody tr');
     await pending.click();
     await expect(page).toHaveURL(/scope=all&status=pending/);
-    await expect(page.locator('#fin-panel tbody tr')).toHaveCount(counts.submitted);
-    // Without them it says so and tries again; the list stays.
-    let down = true;
-    await page.route(/\/api\/requests\?(?=.*scope=all)(?=.*limit=1(&|$))/, (route) => (down ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'No' } } }) : route.fallback()));
-    await page.reload();
-    await expect(pending).toContainText('Unavailable');
-    await expect(page.locator('#fin-panel tbody tr').first()).toBeVisible();
-    down = false;
-    await page.locator('[data-stat="awaiting-payment"]').getByRole('button', { name: 'Retry' }).click();
-    await expect(figure).toHaveText(String(counts.submitted));
+    await expect(box).toHaveValue('');
+    await expect(rows).toHaveCount(counts.submitted);
+    await box.pressSequentially('no such purchase');
+    await pending.click();
+    await expect(box).toHaveValue('');
+    await page.waitForTimeout(400); // past the search's own delay
+    await expect(rows).toHaveCount(counts.submitted);
+    // A status button keeps it.
+    await box.fill(r.title);
+    await expect(rows).toHaveCount(1);
+    await openFilters(page);
+    await chip.click();
+    await expect(box).toHaveValue(r.title);
   } finally {
     await devLogin(page, 'coordinator');
     for (const { id } of [r, other]) await page.request.post(`/api/requests/${id}/transition`, { data: { to: 'cancelled' } });
   }
+});
+
+test('figures that can’t be loaded again say so, and Retry on them leaves the list alone', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const r = await draftRequest(page);
+  expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
+  const { counts } = await (await page.request.get('/api/requests?scope=all&limit=1')).json();
+  let down = false;
+  let hold = Promise.resolve();
+  await page.route(/\/api\/requests\?(?=.*scope=all)(?=.*limit=1(&|$))/, async (route) => {
+    await hold;
+    return down ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'No' } } }) : route.fallback();
+  });
+  await page.goto(`/finance?id=${r.id}`);
+  await settle(page);
+  const pending = page.locator('[data-stat="pending"]');
+  const figure = pending.locator('.stat-tile-value');
+  await expect(figure).toHaveText(String(counts.submitted));
+  down = true;
+  const panel = openDialog(page);
+  await panel.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Cancel request' }).click();
+  await answer(page);
+  await expect(panel.getByText('Cancelled.')).toBeVisible();
+  await panel.locator('.drawer-tools').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(pending).toContainText('Unavailable');
+  await expect(figure).toHaveText('—');
+  await expect(page.locator('#fin-panel tbody tr').first()).toBeVisible();
+  const address = page.url();
+  down = false;
+  let release!: () => void;
+  hold = new Promise<void>((done) => (release = done));
+  await pending.getByRole('button', { name: 'Retry' }).click();
+  // The old number is known to be wrong: it doesn't come back meanwhile.
+  await expect(pending).toHaveAttribute('aria-busy', 'true');
+  release();
+  await expect(figure).toHaveText(String(counts.submitted - 1));
+  expect(page.url()).toBe(address);
 });

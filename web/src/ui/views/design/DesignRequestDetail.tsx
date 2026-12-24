@@ -20,7 +20,6 @@ import { href } from '../../../lib/routes';
 import { safeUrl } from '../../../lib/url';
 import { useAsk } from '../../components/ask';
 import { Confetti } from '../../components/Confetti';
-
 import { useDrawerForm } from '../../components/Drawer';
 import { Icon } from '../../components/Icon';
 import { describe, Field } from '../../components/kit';
@@ -218,7 +217,6 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
       )}
 
       {failedAt('next')}
-
       <div class="design-next-row">
         {next && p.moveTo.includes(next.to) && (
           <button type="button" class="btn btn--primary" disabled={!!busy} data-next-step onClick={() => move('Moving…', next.to, `Moved to ${STAGE_LABEL[next.to]}.`)}>
@@ -235,7 +233,6 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
             Request changes
           </button>
         )}
-
       </div>
 
       {works && <DesignerActions r={r} designers={data.designers} me={me} busy={!!busy} run={run} onStep={onUpdate} onChosen={setChosen} failed={failedAt('worker')} />}
