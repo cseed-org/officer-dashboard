@@ -20,8 +20,9 @@ cookie. The Go backend serves `web/dist`.
 - Auth: each page calls `GET /api/me`; a 401 sends the browser to `/login?next=<here>`. UI that needs a
   permission is hidden from officers who lack it (`can(me, permission)` in `src/lib/session.ts`: owners hold
   every permission); the server still enforces every rule.
-- Styles: `src/styles/{tokens,base,components}.css` and `design/` belong to the designer. Markup uses the
-  class contract in `design/spec.md`.
+- Styles: `src/styles/` holds the shared sheets; `core.css` lists those of both layouts and `app.css` adds the
+  dashboard's. Everything else is beside the component that draws it. Markup uses the class contract in
+  `design/spec.md`.
 
 Paths in this guide are relative to `web/` unless stated otherwise.
 
@@ -292,7 +293,7 @@ rows of current officers. Display only: no member record is written.
 **External Contacts** (`/contacts`) has Everyone, Speakers, Mentors and Club support tabs, speaking-history
 and topic filters, and an editable "Has spoken for CSEED before" checkbox.
 
-**Tables and drawer.** The three pages share `DataTable compact="people"` (`styles/tidy-people.css`,
+**Tables and drawer.** The three pages share `DataTable compact="people"` (`styles/people-list.css`,
 `components/PeopleTable.tsx`). Clicking a person opens `components/PersonDrawer.tsx`: a modal `Drawer` in
 `bare` mode with a hero and the Overview / Activity / Manage tabs the page supplies. `usePersonParam()`
 keeps the open person in `?person=` (Back closes a drawer opened from the list; a deep link closes in

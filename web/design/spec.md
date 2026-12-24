@@ -49,7 +49,7 @@ Components without a folder are in `ui/components/`.
 
 ## Tokens and contrast
 
-`AppLayout` loads `tokens.css`, `base.css`, `components.css`, `v03.css`, `ledger.css`, then `tidy.css`. Use tokens
+`AppLayout` loads the shared sheets that `styles/app.css` lists, before any page's or component's own. Use tokens
 instead of literal colours, sizes, shadows or durations; their values are in `tokens.css`, and the Home grid's own
 are in `home-grid.css`. No CSS framework and no fonts from another origin.
 
@@ -85,7 +85,7 @@ and 5.67:1 (dark green). Check those first when a neutral or a hue changes. Sepa
 never the only sign of a control. Disabled controls are exempt, but say in words why something is not available.
 Avatar initials are below 4.5:1, so an avatar always has the full name beside it or as its label.
 
-`scripts/contrast.test.mjs` (`npm run test:scripts`) checks the ratios on the colours in `tokens.css` and `v03.css`. Add
+`scripts/contrast.test.mjs` (`npm run test:scripts`) checks the ratios on the colours in `tokens.css`. Add
 the pair when text or a mark goes on another surface.
 
 **Focus.** One ring everywhere (`:focus-visible` in `base.css`): 2px of ink, 3px out, with a yellow line inside. A
@@ -116,8 +116,8 @@ may depend on an animation having run.
 
 ## Tidy
 
-The shared look of pages that list records, and of the forms that edit them. The styles are in `styles/tidy.css` and
-apply only under the classes named here. Home and Calendar do not use it.
+The shared look of pages that list records, and of the forms that edit them. The styles are in `styles/` (`page-card.css`,
+`toolbar.css`, `compact-table.css`, `record-popup.css`, `fields.css`, `folds.css`) and apply only under the classes named here. Home and Calendar do not use it.
 
 The order on a page is header, figures, tabs, toolbar, list. Finance's figures change with the tab and still go above
 the tabs.
@@ -222,7 +222,7 @@ typing. Say "saved" only while nothing is unsaved. A failed save keeps what was 
 
 ## Home
 
-Files: `ui/widgets/`, `styles/home-grid.css`, `ui/widgets/shell/widget.css`.
+Files: `ui/widgets/` (`grid/home-grid.css`, `shell/widget.css`), `styles/cards.css`.
 
 **Add a widget** in `widgets/catalog.ts` (title, sizes, default size, icon, accent, link) and its component in
 `widgets/registry.ts`. The first layout is `widgets/defaultLayout.ts`; it must match the server's default in
@@ -278,7 +278,7 @@ text first. It never plays under reduced motion.
 - "Completed" and "Cancelled" are folded at first, and each browser remembers what was opened. A search opens the
   groups it finds something in, without changing that.
 - Registered, checked in and reflected are separate counts.
-- `.cal` (`styles/calendar.css`) draws month and week. On phones the month shows dots with an agenda below, and the
+- `.cal` (`ui/views/events/calendar-grid.css`) draws month and week. On phones the month shows dots with an agenda below, and the
   week becomes the agenda. A draft is outlined and a tentative range dashed.
 - The form puts name, date, place, lead and host teams first, then the folds Details, Budget and Design request, then
   the description. On Luma Free the Luma link or No Luma stays in view, because a new event needs one of
@@ -295,7 +295,7 @@ text first. It never plays under reduced motion.
 
 ## Calendar
 
-`/calendar` has its own look, scoped to `.orgcal` in `styles/org-calendar.css`, with views in `ui/views/calendar/`.
+`/calendar` has its own look, scoped to `.orgcal`, with its views and sheets in `ui/views/calendar/`.
 
 - The month is the page title, large, with no frame around the grid. The toolbar has Today, ‹ ›, the Week, Month and
   Agenda pill (`ViewSwitch`) and an ink Create button that offers an event or a deadline.
@@ -311,7 +311,7 @@ text first. It never plays under reduced motion.
 
 ## Requests & Finance
 
-Files: `ui/views/finance/` (shared parts in `pieces.tsx`), `styles/finance.css`.
+Files: `ui/views/finance/` (shared parts in `pieces.tsx`, styles in `finance.css`).
 
 - Tabs: Requests, Budgets, Reports, Fiscal periods (for purchase approvers). Each has figures, a toolbar and compact
   tables. With 1400px of room `.fin-split` puts two tables side by side.
@@ -328,7 +328,7 @@ Files: `ui/views/finance/` (shared parts in `pieces.tsx`), `styles/finance.css`.
 
 ## Design board
 
-Files: `ui/views/design/`, `styles/design-requests.css`. Lanes, filters and address parameters are in
+Files: `ui/views/design/`, with `design-requests.css`. Lanes, filters and address parameters are in
 [docs/frontend.md](../../docs/frontend.md).
 
 - Order: figures, the week's row (`.thisweek`), toolbar, then board, list or My work, then upcoming events.
@@ -348,7 +348,7 @@ Files: `ui/views/design/`, `styles/design-requests.css`. Lanes, filters and addr
 
 ## Officers, contacts and members
 
-Files: `styles/people.css`, `styles/tidy-people.css`, `styles/profile.css`.
+Files: `styles/people.css`, `styles/people-list.css`, `ui/components/person-drawer.css`, `ui/views/members/member-profile.css`.
 
 - **Officers.** The directory groups officers and former officers in one table. Club support contacts are a card
   beside it from 1400px of room (`.officers-split`) and under it otherwise; the search covers both. Sign-in problems
@@ -366,7 +366,7 @@ Files: `styles/people.css`, `styles/tidy-people.css`, `styles/profile.css`.
 
 ## Buildspace + Launchpad
 
-Files: `ui/views/buildspace/`, `styles/buildspace.css`. Behaviour is in
+Files: `ui/views/buildspace/`, `styles/launchpad.css` (what the portal draws too). Behaviour is in
 [docs/launchpad-cohorts.md](../../docs/launchpad-cohorts.md).
 
 - Tidy page. People and projects show as Table or Cards, and projects also as Board, chosen at the end of the toolbar.
@@ -374,12 +374,12 @@ Files: `ui/views/buildspace/`, `styles/buildspace.css`. Behaviour is in
   its name, never a coloured band.
 - `.bs-lane` is a sunken column for each stage that reaches the bottom of the window; narrow windows scroll the lanes
   sideways.
-- The builders' and mentors' portal (`/launchpad`, `ui/portal/`, `styles/portal.css`) uses the same tokens in a single
+- The builders' and mentors' portal (`/launchpad`, `ui/portal/`) uses the same tokens in a single
   1120px column without the sidebar.
 
 ## Analytics
 
-Files: `ui/views/analytics/`, `styles/analytics.css`.
+Files: `ui/views/analytics/`, with `analytics.css`.
 
 - Each view is a `<Card>` with a title, a legend and a `table` of the same numbers that folds out under it.
 - `<Columns>` draws stacked columns, `<Points>` lines or dots. A mark links to the people it counts and has the same
@@ -389,7 +389,7 @@ Files: `ui/views/analytics/`, `styles/analytics.css`.
 
 ## Settings
 
-Files: `ui/settings/`, `ui/shell/SettingsHost.tsx`, `styles/settings.css`. The panels, who has them and what search
+Files: `ui/settings/` with `settings.css`, `ui/shell/SettingsHost.tsx`. The panels, who has them and what search
 finds are in `lib/settingsPanels.ts`.
 
 - Settings is a pop-up over the current page: groups and search on the left, one panel on the right, two screens on a
@@ -412,7 +412,7 @@ finds are in `lib/settingsPanels.ts`.
 ## Setup ledger
 
 Organization setup (`/org-setup`) and officer onboarding (`/onboarding`) share `SetupShell.tsx` and
-`styles/ledger.css`: a top bar with the logo and the account, and one 760px column with the stepper, the step and its
+`setup-shell.css` beside it: a top bar with the logo and the account, and one 760px column with the stepper, the step and its
 footer. Only that column scrolls. A skip link goes to the step's heading.
 
 - **Stepper.** Every step has a name and its state in words. A step already reached is a button, in onboarding once
