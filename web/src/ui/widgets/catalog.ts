@@ -50,7 +50,7 @@ export const widgetCatalog: WidgetCatalogItem[] = [
   { id: 'web-analytics', title: 'Web Analytics', about: 'Visits and page views in the last 7 days, from Cloudflare', sizes: ['1x1', '2x2', '4x2'], size: '1x1', icon: 'globe', accent: 'blue', href: () => CLOUDFLARE, external: true },
   { id: 'traffic-security', title: 'Traffic & security', about: 'Requests and security events in the last 24 hours, from Cloudflare', sizes: ['1x1', '2x2'], size: '1x1', icon: 'shield', accent: 'coral', href: () => CLOUDFLARE, external: true },
   { id: 'performance', title: 'Performance', about: 'How fast pages load and respond in the last 24 hours, from Cloudflare', sizes: ['1x1', '2x2'], size: '1x1', icon: 'gauge', accent: 'teal', href: () => CLOUDFLARE, external: true },
-  { id: 'workers-d1', title: 'Workers/D1 usage', about: 'Cloudflare Workers requests and database use in the last 24 hours', sizes: ['1x1', '2x2'], size: '1x1', icon: 'database', accent: 'violet', href: () => CLOUDFLARE, external: true },
+  { id: 'workers-d1', title: 'Workers/D1 usage', about: 'Cloudflare Workers requests and D1 database reads and writes', sizes: ['1x1', '2x2'], size: '1x1', icon: 'database', accent: 'violet', href: () => CLOUDFLARE, external: true },
   { id: 'member-signups', title: 'Member signups', about: 'How many members there are, and how many joined lately', sizes: ['1x1', '2x2'], size: '1x1', icon: 'users', accent: 'violet', href: () => '/members' },
 ];
 
