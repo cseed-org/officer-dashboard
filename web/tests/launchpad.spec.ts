@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answer, devLogin, devSignIn, markTourSeen, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { answer, devLogin, devSignIn, markTourSeen, moreMenu, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { parseInvites, sendable } from '../src/ui/views/buildspace/launchpad';
 
 // Launchpad cohorts, invites, mentor roster and the builder/mentor portals
@@ -251,7 +251,7 @@ test('a refused archive or delete says why inside the open record', async ({ pag
   await page.route('**/projects/bs-moss/archive', (r) => r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Archive failed' } } }));
   await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?person=bs-person-02');
-  await page.locator('[data-person-action="lifecycle-delete"]').click();
+  await (await moreMenu(page, 'Delete builder')).click();
   await expect(page.locator('#buildspace-person').getByText('Has activity history: archive instead.')).toBeVisible();
   await open(page, '/buildspace-launchpad?project=bs-moss');
   await page.locator('[data-lifecycle="archive"]').click();
@@ -395,7 +395,7 @@ test('Delete project is off when its activity is on an older history page', asyn
   Object.assign(register.projects.find((p: { id: string }) => p.id === 'bs-moss'), { builderCount: 0, lastActivityDate: '2026-01-05' });
   await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
   await open(page, '/buildspace-launchpad?project=bs-moss');
-  await expect(page.locator('[data-lifecycle="delete"]')).toBeDisabled();
+  await expect(await moreMenu(page, 'Delete project')).toHaveAttribute('aria-disabled', 'true');
   await expect(page.locator('#buildspace-detail').getByText('Has activity history: archive it instead.')).toBeVisible();
 });
 
@@ -478,7 +478,7 @@ test('Delete builder is refused at once when their activity is on an older histo
   register.people.find((p: { id: string }) => p.id === 'bs-person-02').hasActivity = true;
   await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
   await open(page, '/buildspace-launchpad?person=bs-person-02');
-  await page.locator('[data-person-action="lifecycle-delete"]').click();
+  await (await moreMenu(page, 'Delete builder')).click();
   await expect(page.locator('#buildspace-person').getByText('Has activity history: archive instead.')).toBeVisible();
 });
 
@@ -490,6 +490,27 @@ test('a project whose only builder is archived is not offered Delete', async ({ 
   Object.assign(register.projects.find((p: { id: string }) => p.id === 'bs-moss'), { builderCount: 1, lastActivityDate: null });
   await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: register }));
   await open(page, '/buildspace-launchpad?project=bs-moss');
-  await expect(page.locator('[data-lifecycle="delete"]')).toBeDisabled();
+  await expect(await moreMenu(page, 'Delete project')).toHaveAttribute('aria-disabled', 'true');
   await expect(page.locator('#buildspace-detail').getByText('Has builders: archive it, or delete its builders first.')).toBeVisible();
+});
+
+test('Delete is in the record’s More menu, by keyboard and on its full page too', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  for (const [url, item, says] of [
+    ['/buildspace-launchpad?person=bs-person-02', 'Delete builder', 'Has activity history: archive instead.'],
+    ['/buildspace-launchpad?project=bs-moss', 'Delete project', 'Has builders: archive it, or delete its builders first.'],
+    ['/buildspace/projects/bs-moss', 'Delete project', 'Has builders: archive it, or delete its builders first.'],
+  ] as const) {
+    await open(page, url);
+    const record = openDialog(page);
+    await expect(record.getByRole('button', { name: /^Archive/ }), url).toBeVisible();
+    await expect(record.getByRole('button', { name: /^Delete/ }), url).toHaveCount(0);
+    const more = record.getByRole('button', { name: /^More actions/ });
+    await more.press('Enter');
+    await expect(page.getByRole('menuitem', { name: item }), url).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(more, url).toBeFocused();
+    if (item === 'Delete builder') await (await moreMenu(page, item)).click();
+    await expect(record.getByText(says), url).toBeVisible();
+  }
 });

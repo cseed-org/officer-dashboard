@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { lane, remove } from './design-helpers';
+import { create, lane, remove } from './design-helpers';
 import { devSignIn, openDialog, openFilters, openFold, overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
@@ -13,6 +13,35 @@ async function signIn(page: Page, user: 'user-priya' | 'user-riley' | 'user-dire
 }
 
 const card = (page: Page, title: string) => page.locator('.kanban-card', { hasText: title });
+
+test('a stage chosen as soon as the panel shows stays chosen', async ({ page }) => {
+  await signIn(page, 'user-riley');
+  const id = await create(page, `E2E early stage ${Date.now()}`);
+  try {
+    // Before the panel's first paint: a real choice can come that soon, but not every time.
+    await page.evaluate(() => new MutationObserver((_, watch) => {
+      const stage = document.querySelector<HTMLSelectElement>('dialog[open] #dr-stage');
+      if (!stage) return;
+      watch.disconnect();
+      stage.value = 'accepted';
+      stage.dispatchEvent(new Event('change', { bubbles: true }));
+      document.body.dataset.chosen = 'yes';
+    }).observe(document.body, { childList: true, subtree: true }));
+    await page.evaluate((href) => {
+      const a = document.createElement('a');
+      a.href = href;
+      document.body.append(a);
+      a.click();
+      a.remove();
+    }, `/design?id=${id}`);
+    await expect(page.locator('body[data-chosen]')).toHaveCount(1);
+    const actions = page.locator('dialog[open] [data-designer-actions]');
+    await expect(actions.getByRole('button', { name: 'Update request' })).toBeVisible();
+    await expect(actions.getByLabel('Stage')).toHaveValue('accepted');
+  } finally {
+    await remove(page, id);
+  }
+});
 
 for (const theme of THEMES) test(`a design request moves across the board (${theme})`, async ({ page }, info) => {
   await useTheme(page, theme);

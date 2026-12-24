@@ -1,8 +1,8 @@
-/* The greeting takes the title's place at the title's size, or as much smaller as one line needs. HomeView sets --greeting-em, its width in em. */
+/* The greeting takes the title's place at the title's size, or as much smaller as one line needs. HomeView sets --greeting-em, its width in em without the letter spacing, and --greeting-letters. */
 .page-header .home-heading:has(.home-heading-new) {position:relative;flex:1;white-space:nowrap;container-type:inline-size;}
 .home-heading-old {position:absolute;inset:0;display:flex;align-items:center;pointer-events:none;animation:home-heading-out var(--dur-2) var(--ease-out) both;}
 /* Clipped sideways only: the line is lower than the letters with tails. */
-.home-heading-new {display:block;font-size:max(var(--fs-20), min(1em, 100cqi / var(--greeting-em, 1)));overflow-x:clip;text-overflow:ellipsis;animation:home-heading-in var(--dur-2) var(--ease-out) both;}
+.home-heading-new {display:block;font-size:max(var(--fs-20), min(1em, 100cqi / (var(--greeting-em, 1) + var(--greeting-letters, 0) * var(--title-tracking))));overflow-x:clip;text-overflow:ellipsis;animation:home-heading-in var(--dur-2) var(--ease-out) both;}
 @keyframes home-heading-in {from {opacity:0;}}
 @keyframes home-heading-out {to {opacity:0;}}
 @media (prefers-reduced-motion:reduce) {

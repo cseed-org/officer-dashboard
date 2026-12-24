@@ -140,7 +140,7 @@ export function InvitesSection({
     },
   ];
   return (
-    <section class="tidy-people-card" data-invites aria-label="Invites">
+    <section class="tidy-card" data-invites aria-label="Invites">
       {note && <p class="notice" role="status" data-invite-note>{note}</p>}
       {freshLink && <InviteLink link={freshLink.link} />}
       {recent.length ? (

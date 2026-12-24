@@ -732,23 +732,38 @@ test('inviting with an officer’s personal email says whose it is', async ({ pa
   await expect(form.locator('[data-send-invite]')).toBeEnabled();
 });
 
-test('the Edit tab opens the editor, which can delete a contact with changes typed', async ({ page }) => {
+test('a contact is deleted from the More menu, which asks first and says when it can’t', async ({ page }) => {
   await devLogin(page, 'officer');
   const { id, name } = await makeContact(page, unique('Deleted'));
   try {
     await page.goto('/contacts');
     await settle(page);
     await page.locator(`[data-contact-row="${id}"]`).getByRole('button', { name }).click();
-    await page.locator('#contact').getByRole('button', { name: 'Edit' }).click();
-    const form = page.locator('#contact-edit');
-    await form.getByLabel('Organization').fill('Never saved');
-    await form.getByRole('button', { name: 'Delete contact' }).click();
-    await expect(form).toContainText('If this contact has a Launchpad portal account, it is deleted too.');
-    await form.getByRole('button', { name: 'Keep contact' }).click();
-    await form.getByRole('button', { name: 'Delete contact' }).click();
-    await form.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
+    const panel = page.locator('#contact');
+    // Nothing final among the buttons, nor in the editor.
+    await expect(panel.getByRole('button', { name: /^Delete/ })).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Edit' }).click();
+    await expect(page.locator('#contact-edit').getByLabel('Organization')).toBeVisible();
+    await expect(page.locator('#contact-edit').getByRole('button', { name: /^Delete/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    const more = panel.getByRole('button', { name: `More actions for ${name}` });
+    await more.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Delete contact' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(question(page)).toContainText('If this contact has a Launchpad portal account, it is deleted too. That needs the Manage Launchpad permission.');
+    await question(page).getByRole('button', { name: 'Keep contact' }).click();
+    await expect(question(page)).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await page.route(`**/api/contacts/${id}`, (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no' } } }) : r.fallback()));
+    await more.press('Enter');
+    await page.keyboard.press('Enter');
+    const go = question(page).getByRole('button', { name: 'Confirm delete contact and outreach history' });
+    await go.click();
+    await expect(question(page)).toContainText('The server said no');
+    await page.unroute(`**/api/contacts/${id}`);
+    await go.click();
     await expect(openDialog(page)).toHaveCount(0);
-    await expect(ask(page)).toHaveCount(0);
+    await expect(page.getByText('Contact deleted.')).toBeVisible();
     await expect(page).toHaveURL(/\/contacts$/);
     await expect(page.locator(`[data-contact-row="${id}"]`)).toHaveCount(0);
   } finally {

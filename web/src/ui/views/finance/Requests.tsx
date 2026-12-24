@@ -30,7 +30,12 @@ const FILTERS: { key: StatusFilter; label: string; statuses: PurchaseStatus[] }[
   { key: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
 ];
 
-type StatCounts = { pending: number; approved: number; awaiting: number; canApprove: boolean; loading: boolean };
+type Counts = Partial<Record<PurchaseStatus, number>>;
+/** Everyone's, like the figure it is on: without the scope an officer would land on only their own. */
+const PENDING = href.requests({ scope: 'all', status: 'pending' });
+/** The figures count every request the person may see, whatever the list below shows. `retry`: they could not be loaded. */
+type StatCounts = { counts: Counts | null; retry?: () => void; canApprove: boolean; onPending: () => void };
+const countOf = (counts: Counts, ...statuses: PurchaseStatus[]) => statuses.reduce((sum, s) => sum + (counts[s] ?? 0), 0);
 type Totals = { budgetCents: number; spentCents: number; committedCents: number };
 /** The budget tile: figures, a skeleton, or "unavailable" with a retry. */
 type Budget = { kind: 'ready'; totals: Totals } | { kind: 'loading' } | { kind: 'error'; retry: () => void };
@@ -47,12 +52,18 @@ function RequestStats({ fy, tick, fyFailed, onRetryFy, ...c }: StatCounts & { fy
   return <StatRowFor {...c} budget={fyFailed ? { kind: 'error', retry: onRetryFy } : { kind: 'loading' }} />;
 }
 
-function StatRowFor({ pending, approved, awaiting, canApprove, loading, budget }: StatCounts & { budget: Budget }) {
+function Unavailable({ retry }: { retry: () => void }) {
+  return <>Unavailable · <button type="button" class="linkish" onClick={retry}>Retry</button></>;
+}
+
+function StatRowFor({ counts, retry, canApprove, onPending, budget }: StatCounts & { budget: Budget }) {
+  const count = (sub: string, ...statuses: PurchaseStatus[]) =>
+    counts ? { value: countOf(counts, ...statuses), sub } : retry ? { value: '—', sub: <Unavailable retry={retry} /> } : { value: 0, sub, loading: true };
   const t = budget.kind === 'ready' ? budget.totals : null;
   const used = t && t.budgetCents ? (t.spentCents + t.committedCents) / t.budgetCents : null;
   const spend =
     budget.kind === 'error'
-      ? { value: '—', sub: <>Unavailable · <button type="button" class="linkish" onClick={budget.retry}>Retry</button></> }
+      ? { value: '—', sub: <Unavailable retry={budget.retry} /> }
       : t
         ? { value: t.budgetCents ? `${Math.round((used ?? 0) * 100)}%` : '—', sub: t.budgetCents ? `${formatCents(t.spentCents + t.committedCents)} of ${formatCents(t.budgetCents)}` : 'No budget set' }
         : { value: 0, sub: undefined };
@@ -61,9 +72,9 @@ function StatRowFor({ pending, approved, awaiting, canApprove, loading, budget }
       <StatRow
         label="Requests summary"
         tiles={[
-          { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'Awaiting approval', alert: pending > 0 && canApprove, loading, href: href.requests({ status: 'pending' }) },
-          { label: 'Approved or bought', icon: 'check', hue: 'green', value: approved, sub: 'Being bought or delivered', loading },
-          { label: 'Awaiting payment', icon: 'wallet', hue: 'teal', value: awaiting, sub: 'Reimbursement due', loading },
+          { label: 'Pending', icon: 'inbox', hue: 'amber', ...count('Awaiting approval', 'submitted'), alert: canApprove && !!counts?.submitted, href: retry ? undefined : PENDING, onFollow: onPending },
+          { label: 'Approved or bought', icon: 'check', hue: 'green', ...count('Being bought or delivered', 'approved', 'fulfilling', 'fulfilled') },
+          { label: 'Awaiting payment', icon: 'wallet', hue: 'teal', ...count('Reimbursement due', 'reimbursed') },
           { label: 'Spend vs budget', icon: 'pie', hue: 'green', ...spend, alert: used !== null && used > 1, loading: budget.kind === 'loading' },
         ]}
       />
@@ -190,49 +201,54 @@ export function Requests({ canApprove, tick, fy, fyFailed, onRetryFy }: { canApp
   const countFor = (f: (typeof FILTERS)[number]) =>
     f.key === 'any' ? Object.values(counts).reduce((a, b) => a + (b ?? 0), 0) : f.statuses.reduce((a, st) => a + (counts[st] ?? 0), 0);
   const visibleFilters = FILTERS.filter((f) => f.key === 'any' || f.key === status || countFor(f) > 0);
-  const n = (...k: PurchaseStatus[]) => k.reduce((a, st) => a + (counts[st] ?? 0), 0);
-  const loading = state.status === 'loading';
+  const all = useApi('requestsList', { query: { scope: 'all', limit: 1 } }, { tick });
+  // The last ones stay while they load again. After a failure they may be wrong, also during the next try.
+  const figures = useRef<Counts | null>(null);
+  if (all.status !== 'loading') figures.current = all.data?.counts ?? null;
   const scopeSet = scope !== (canApprove ? 'all' : 'mine');
-  /** The order is no filter, so it stays, except where it may be why nothing matches. */
-  const clearFilters = (order = false) => {
+  const clearSearch = () => {
     setQ('');
     setDebounced('');
+  };
+  /** The order is no filter, so it stays, except where it may be why nothing matches. */
+  const clearFilters = (order = false) => {
+    clearSearch();
     setParams({ status: null, scope: null, ...(order && { sort: null }) }, { replace: true });
   };
   return (
     <div class="tidy">
-      {state.status !== 'error' && (
-        <RequestStats fy={fy} pending={n('submitted')} approved={n('approved', 'fulfilling', 'fulfilled')} awaiting={n('reimbursed')} canApprove={canApprove} loading={loading} tick={tick} fyFailed={fyFailed} onRetryFy={onRetryFy} />
-      )}
-      <div class="tidy-list">
-        <Toolbar filters={{ id: 'req-filters', on: Number(scopeSet) + Number(status !== 'any'), clear: scopeSet || status !== 'any' || q ? clearFilters : undefined, controls: <>
-          <div class="segmented" role="group" aria-label="Whose requests">
-            {(['mine', 'all'] as const).map((k) => (
-              <button type="button" class="segment" key={k} aria-pressed={scope === k} onClick={() => setParams({ scope: k }, { replace: true })}>
-                {k === 'mine' ? 'Mine' : canApprove ? 'All officers' : 'Everyone'}
-              </button>
-            ))}
-          </div>
-          <div class="fin-sort">
-            <label class="visually-hidden" for="req-sort">
-              Sort
-            </label>
-            <select id="req-sort" class="select tools-pick" value={sort} onChange={(e) => setParams({ sort: e.currentTarget.value === 'deadline' ? 'deadline' : null }, { replace: true })}>
-              <option value="newest">Newest first</option>
-              <option value="deadline">Needed by, soonest first</option>
-            </select>
-          </div>
-          <div class="chips fin-chips" role="group" aria-label="Filter by status">
-            {visibleFilters.map((f) => (
-              <button type="button" class="chip" aria-pressed={status === f.key} onClick={() => setParams({ status: f.key === 'any' ? null : f.key }, { replace: true })} key={f.key}>
-                {f.label}
-                {state.status === 'ready' && <span class="chip-count">{countFor(f)}</span>}
-              </button>
-            ))}
-          </div>
-        </> }}>
-          <ToolbarSearch id="req-search" label="Search requests" placeholder="Title, vendor or #" value={q} onInput={setQ} />
-        </Toolbar>
+      <RequestStats fy={fy} counts={figures.current} retry={all.status === 'error' ? all.reload : undefined} canApprove={canApprove} onPending={clearSearch} tick={tick} fyFailed={fyFailed} onRetryFy={onRetryFy} />
+      <div class="tidy-card">
+        <div class="tidy-card-tools">
+          <Toolbar filters={{ id: 'req-filters', on: Number(scopeSet) + Number(status !== 'any'), clear: scopeSet || status !== 'any' || q ? clearFilters : undefined, controls: <>
+            <div class="segmented" role="group" aria-label="Whose requests">
+              {(['mine', 'all'] as const).map((k) => (
+                <button type="button" class="segment" key={k} aria-pressed={scope === k} onClick={() => setParams({ scope: k }, { replace: true })}>
+                  {k === 'mine' ? 'Mine' : canApprove ? 'All officers' : 'Everyone'}
+                </button>
+              ))}
+            </div>
+            <div class="fin-sort">
+              <label class="visually-hidden" for="req-sort">
+                Sort
+              </label>
+              <select id="req-sort" class="select tools-pick" value={sort} onChange={(e) => setParams({ sort: e.currentTarget.value === 'deadline' ? 'deadline' : null }, { replace: true })}>
+                <option value="newest">Newest first</option>
+                <option value="deadline">Needed by, soonest first</option>
+              </select>
+            </div>
+            <div class="chips fin-chips" role="group" aria-label="Filter by status">
+              {visibleFilters.map((f) => (
+                <button type="button" class="chip" aria-pressed={status === f.key} onClick={() => setParams({ status: f.key === 'any' ? null : f.key }, { replace: true })} key={f.key}>
+                  {f.label}
+                  {state.status === 'ready' && <span class="chip-count">{countFor(f)}</span>}
+                </button>
+              ))}
+            </div>
+          </> }}>
+            <ToolbarSearch id="req-search" label="Search requests" placeholder="Title, vendor or #" value={q} onInput={setQ} />
+          </Toolbar>
+        </div>
 
         <Async state={state} loading={<Loading rows={6} label="Loading requests" />}>
           {(d) =>

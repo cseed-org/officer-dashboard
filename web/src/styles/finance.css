@@ -151,6 +151,8 @@
 .fin-files .file-meta {flex:none;max-width:60%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 
 @media (max-width:767px) {
+  /* The first request starts in the top half of the screen. */
+  .finance-page .tidy-card-tools {padding-block:6px;}
   .finance-page .tools-filters {display:none;}
   .finance-page .tools-filters[data-expanded="true"] {display:grid;grid-template-columns:minmax(0,1fr);}
   .finance-page .tools .tools-pick {max-width:100%;font-size:var(--fs-16);}

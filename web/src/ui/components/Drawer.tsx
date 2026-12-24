@@ -561,6 +561,7 @@ export function Drawer({
           Back to {route.label}
         </a>
         <div class="record-bar-tools">
+          {popup && !bare && <span class="drawer-slot" ref={setTools} />}
           <DrawerPageButtons />
         </div>
       </nav>
@@ -664,8 +665,7 @@ export function Drawer({
             onPointerDown={onPointerDown}
             onKeyDown={onResizeKey}
             onDblClick={() => commitWidth(null)}
-          >
-          </div>
+          />
         )}
         {drag?.snap && (
           <span class="drawer-snap-hint" aria-hidden="true">

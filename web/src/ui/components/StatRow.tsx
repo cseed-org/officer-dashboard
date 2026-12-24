@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { plainClick } from '../../lib/nav';
 import { CountUp } from './kit';
 import { Icon, type IconName } from './Icon';
 import '../widgets/shell/widget.css';
@@ -9,6 +10,8 @@ export interface StatTileData {
   sub?: ComponentChildren;
   /** Makes the tile a link (same-page links just update the query string). */
   href?: string;
+  /** Runs when the link is followed in this tab. */
+  onFollow?: () => void;
   /** Shows a skeleton instead of the figure. */
   loading?: boolean;
   /** Draws the figure in the alert colour (overdue, waiting on me). */
@@ -26,7 +29,7 @@ export interface StatTileData {
 }
 
 /** One summary figure, styled like the Home stat widgets. */
-export function StatTile({ label, value, sub, href, loading, alert, pressed, plain, title, icon, hue }: StatTileData) {
+export function StatTile({ label, value, sub, href, onFollow, loading, alert, pressed, plain, title, icon, hue }: StatTileData) {
   const head = (
     <header class="wc-head">
       <span class="wc-chip" aria-hidden="true"><Icon name={icon ?? 'blocks'} size={14} /></span>
@@ -48,7 +51,7 @@ export function StatTile({ label, value, sub, href, loading, alert, pressed, pla
   );
   const attrs = { 'data-hue': hue ?? 'blue', 'data-stat': label.toLowerCase().replace(/\W+/g, '-'), 'aria-busy': loading || undefined };
   return href ? (
-    <a class="wc stat-tile stat-tile--link" href={href} aria-current={pressed ? 'true' : undefined} data-pressed={pressed ? 'true' : undefined} {...attrs}>
+    <a class="wc stat-tile stat-tile--link" href={href} onClick={(e) => plainClick(e) && onFollow?.()} aria-current={pressed ? 'true' : undefined} data-pressed={pressed ? 'true' : undefined} {...attrs}>
       {head}
       {body}
     </a>

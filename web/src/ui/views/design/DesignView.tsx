@@ -12,7 +12,6 @@ import {
   designStats,
   dueState,
   dueThisWeek,
-  FILTER_LABEL,
   LANE_LABEL,
   placeLabel,
   laneOf,
@@ -35,22 +34,14 @@ import { Icon } from '../../components/Icon';
 import type { MenuItem } from '../../components/people';
 import { StatRow } from '../../components/StatRow';
 import { Async, errorMessage, Loading } from '../../components/states';
-import { Toolbar, ToolbarSearch } from '../../components/Toolbar';
 import { Board, type Menu, type Viewer } from './Board';
+import { DesignTools, NOBODY, type View } from './DesignTools';
 import { Due, forText, requestLink, TypeChip } from './parts';
 import { List, MyWork, UpcomingEvents } from './Tables';
 import DesignRequestDetail, { type Flash } from './DesignRequestDetail';
 import DesignRequestForm, { type Created, dropDraft } from './DesignRequestForm';
 
-type View = 'board' | 'list' | 'mine';
-const VIEW_LABEL: Record<View, string> = {
-  board: 'Board',
-  list: 'List',
-  mine: 'My work',
-};
 type Toast = { text: string; undo?: () => void };
-/** The "All designers" filter's value for requests nobody has taken. */
-const NOBODY = 'none';
 /** Every panel the page can show; opening one closes the others. */
 const PANELS = { id: null, edit: null, new: null, eventId: null } as const;
 const open = (id: string) => setParams({ ...PANELS, id });
@@ -329,80 +320,40 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                   </div>
                 ) : (
                   <>
-                    <Toolbar
-                      filters={view === 'mine' ? undefined : { id: 'design-filters', on: Number(filter !== 'all') + Number(!!type) + Number(!!designer), clear: narrowed || q ? clear : undefined, controls: (
-                        <>
-                          <div class="segmented" role="group" aria-label="Show">
-                            {DESIGN_FILTERS.map((k) => (
-                              <button type="button" class="segment" key={k} aria-pressed={filter === k} data-filter={k} onClick={() => setParams({ filter: k === 'all' ? null : k }, { replace: true })}>
-                                {FILTER_LABEL[k]}
-                              </button>
-                            ))}
-                          </div>
-                          <select class="select tools-pick" aria-label="Type" value={type ?? ''} data-filter-set={type ? '' : undefined} data-type-filter onChange={(e) => setParams({ type: e.currentTarget.value || null }, { replace: true })}>
-                            <option value="">All types</option>
-                            {DESIGN_TYPES.map((k) => (
-                              <option value={k} key={k}>
-                                {TYPE_LABEL[k]}
-                              </option>
-                            ))}
-                          </select>
-                          <select class="select tools-pick" aria-label="Designer" value={designer} data-filter-set={designer ? '' : undefined} onChange={(e) => setParams({ designer: e.currentTarget.value || null }, { replace: true })}>
-                            <option value="">All designers</option>
-                            {[...people].map(([id, name]) => (
-                              <option value={id} key={id}>
-                                {name}
-                              </option>
-                            ))}
-                            <option value={NOBODY}>Nobody yet</option>
-                          </select>
-                        </>
-                      ) }}
-                      end={
-                        <div class="segmented tools-views design-views" role="group" aria-label="View">
-                          {(['board', 'list', 'mine'] as const).map((k) => (
-                            <button type="button" class="segment" key={k} aria-pressed={view === k} data-view={k} onClick={() => setParams({ view: k }, { replace: true })}>
-                              {VIEW_LABEL[k]}
-                            </button>
-                          ))}
-                        </div>
-                      }
-                    >
-                      <ToolbarSearch id="design-search" label="Search requests" placeholder="Title, event or program" value={q} onInput={setQ} />
-                      {view === 'mine' && q.trim() && (
-                        <button type="button" class="linkish tools-clear" onClick={() => setQ('')}>
-                          Clear search
-                        </button>
-                      )}
-                    </Toolbar>
-                    {view === 'mine' ? (
-                      <MyWork data={d} items={found} searching={!!q.trim()} me={me} menu={menu} onOpen={open} />
-                    ) : shown.length === 0 ? (
-                      <div class="design-none" data-state="filtered">
-                        <p>No requests match.</p>
-                        <button type="button" class="btn btn--small" onClick={clear}>
-                          Clear filters
-                        </button>
+                    {/* The board's lanes are cards themselves. */}
+                    <div class={view === 'board' ? 'tidy-list' : 'tidy-card'}>
+                      <div class={view === 'board' ? undefined : 'tidy-card-tools'}>
+                        <DesignTools view={view} filter={filter} type={type} designer={designer} people={people} q={q} setQ={setQ} clear={narrowed || q ? clear : undefined} />
                       </div>
-                    ) : view === 'board' ? (
-                      <Board
-                        pending={movePending}
-                        data={d}
-                        items={shown}
-                        me={me}
-                        viewer={viewer(d)}
-                        menu={menu}
-                        onMove={move}
-                        lane={lane}
-                        onLane={(k) => setParams({ lane: k === 'todo' ? null : k }, { replace: true })}
-                        scope={`${filter}|${type ?? ''}|${designer}|${q}`}
-                        filtered={narrowed || !!q.trim()}
-                        party={party}
-                        onOpen={open}
-                      />
-                    ) : (
-                      <List data={d} items={shown} menu={menu} onOpen={open} />
-                    )}
+                      {view === 'mine' ? (
+                        <MyWork data={d} items={found} searching={!!q.trim()} me={me} menu={menu} onOpen={open} />
+                      ) : shown.length === 0 ? (
+                        <div class="design-none" data-state="filtered">
+                          <p>No requests match.</p>
+                          <button type="button" class="btn btn--small" onClick={clear}>
+                            Clear filters
+                          </button>
+                        </div>
+                      ) : view === 'board' ? (
+                        <Board
+                          pending={movePending}
+                          data={d}
+                          items={shown}
+                          me={me}
+                          viewer={viewer(d)}
+                          menu={menu}
+                          onMove={move}
+                          lane={lane}
+                          onLane={(k) => setParams({ lane: k === 'todo' ? null : k }, { replace: true })}
+                          scope={`${filter}|${type ?? ''}|${designer}|${q}`}
+                          filtered={narrowed || !!q.trim()}
+                          party={party}
+                          onOpen={open}
+                        />
+                      ) : (
+                        <List data={d} items={shown} menu={menu} onOpen={open} />
+                      )}
+                    </div>
                     {d.deliveredNextCursor && (
                       <button type="button" class="linkish lane-more" disabled={historyBusy} onClick={() => void loadHistory()}>
                         {historyBusy ? 'Loading delivered work…' : 'Load more delivered work'}

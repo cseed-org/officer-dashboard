@@ -66,7 +66,7 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   await expect(kit.getByRole('button', { name: 'Copied name ✓' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(name);
   await expect(kit.getByRole('link', { name: /Open Luma create/ })).toHaveAttribute('href', 'https://lu.ma/create');
-  await expect(kit.getByLabel('Notion page link')).toBeDisabled();
+  await expect(kit.getByText('Coming soon')).toHaveCount(0);
   const url = kit.getByLabel('Paste Luma URL');
   await url.fill('https://lu.ma/discover');
   await kit.getByRole('button', { name: 'Save Luma link' }).click();

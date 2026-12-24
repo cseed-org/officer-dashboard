@@ -355,9 +355,12 @@ test('one press is one save, and each event keeps its Undo while the list is slo
   await expect(page.getByText('The events could not be loaded again')).toBeVisible();
   await expect(page.locator('#moved-note button')).toHaveCount(2);
   await expect(wrapUp(page)).toHaveCount(0);
+  const { lists } = server;
   await note(page, 'Startup Trivia').getByRole('button').click();
   await expect(wrapUp(page).locator('li')).toHaveText([/Startup Trivia/]);
   await expect(note(page, 'Resume Night').getByRole('button')).toBeVisible();
+  // Undo loads the list too: that has to fail as well, or there is nothing to try again.
+  await expect.poll(() => server.lists).toBeGreaterThan(lists);
   server.down = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText('The events could not be loaded again')).toHaveCount(0);
@@ -381,6 +384,8 @@ test('Undo writes nothing when the club has changed to Luma Plus since, or that 
   const server = await open(page);
   await noList(page, 'Resume Night').click();
   const undo = note(page, 'Resume Night').getByRole('button', { name: 'Undo' });
+  // The save reads the plan too: change it only once that is done.
+  await expect(undo).toBeVisible();
   server.luma = { plan: 'plus', lumaEventId: null };
   await undo.click();
   await expect(page.getByText('Resume Night stays without a guest list, because Luma Plus would publish it as a new event.')).toBeVisible();

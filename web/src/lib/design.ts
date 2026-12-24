@@ -233,25 +233,3 @@ export function thisWeek(items: DesignRequestItem[], meId: string, today = today
 /** A lane's cards: soonest due first; Done shows what was delivered last first. */
 export const laneItems = (items: DesignRequestItem[], lane: DesignLane): DesignRequestItem[] =>
   items.filter((i) => laneOf(i.stage) === lane).sort(lane === 'done' ? (a, b) => b.updatedAt.localeCompare(a.updatedAt) : byDue);
-
-/** Design-file links on a request. No data source yet: an agent fills these later. */
-export interface DesignLinkSet {
-  /** The working file (Figma or Canva, picked from the URL). */
-  design?: string | null;
-  /** The shared folder with exports and assets. */
-  folder?: string | null;
-}
-type DesignTool = 'figma' | 'canva' | 'file';
-/** Figma or Canva from a link's host; anything else is a generic design file. */
-export function designTool(url: string | null | undefined): DesignTool {
-  if (!url) return 'file';
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (host === 'figma.com' || host.endsWith('.figma.com')) return 'figma';
-    if (host === 'canva.com' || host.endsWith('.canva.com') || host === 'canva.link') return 'canva';
-  } catch {
-    /* not a URL */
-  }
-  return 'file';
-}
-export const DESIGN_TOOL_LABEL: Record<DesignTool, string> = { figma: 'Figma', canva: 'Canva', file: 'Design file' };

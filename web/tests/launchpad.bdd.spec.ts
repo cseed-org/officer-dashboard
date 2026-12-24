@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { And, Background, bddDrift, But, Feature, Given, Scenario, Then, When } from './bdd';
-import { answer, devKeyParam, devSignIn, postDevLogin, settle, watchErrors } from './helpers';
+import { answer, devKeyParam, devSignIn, moreMenu, postDevLogin, settle, watchErrors } from './helpers';
 
 /*
  * Behaviour spec for Launchpad cohorts, invites, portals and mentor assignment. Every step text
@@ -551,7 +551,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
       return page;
     });
     await When('I try to delete the first builder', async () => {
-      await page.locator('[data-person-action="lifecycle-delete"]').first().click();
+      await (await moreMenu(page, 'Delete builder')).click();
       return page;
     });
     await Then('I am told to archive instead because they have history', async () => {
@@ -567,8 +567,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
       expect(put.ok()).toBe(true);
       await page.goto(`/buildspace-launchpad?cohort=${S.cohortId}&project=${emptyId}`);
       await settle(page);
-      await expect(page.locator('[data-lifecycle="delete"]')).toBeEnabled();
-      await page.locator('[data-lifecycle="delete"]').click();
+      await (await moreMenu(page, 'Delete project')).click();
       await answer(page);
       return page;
     });

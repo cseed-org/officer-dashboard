@@ -170,19 +170,6 @@ function Kit({ event: e, onSaved }: { event: Detail; onSaved: () => void }) {
           )}
         </div>
       </form>
-      <section class="stack" aria-labelledby="notion-h">
-        <h3 id="notion-h">
-          Notion event page <span class="badge">Coming soon</span>
-        </h3>
-        <div class="field">
-          <label class="field-label" for="notion-url">
-            Notion page link
-          </label>
-          {/* TODO(notion): show e.notion.url once a real NotionSync replaces the stub. */}
-          <input class="input" id="notion-url" disabled placeholder="Notion page link will appear here" value={e.notion.placeholder ? '' : (e.notion.url ?? '')} />
-        </div>
-        <p class="field-hint">Placeholder only. No page is created or synced yet.</p>
-      </section>
       <p role="status" class="small muted">
         {copyStatus}
       </p>

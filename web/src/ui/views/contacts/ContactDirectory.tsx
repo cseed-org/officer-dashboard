@@ -104,8 +104,8 @@ export function ContactDirectory({ list, loaded, officers, onAdd, onOpen }: {
           tabs={CONTACT_TABS.map((tab) => ({ ...tab, count: loaded ? items.filter((c) => belongsTo(c, tab.key)).length : undefined }))}
           onChange={(tab) => setParams({ tab: tab === "all" ? null : tab }, { replace: true })}
         />
-        <section class="tidy-people-card" data-people-card="contacts" id="contacts-panel" role="tabpanel" aria-labelledby={`contacts-tab-${active}`}>
-          <div class="tidy-people-tools">
+        <section class="tidy-card" data-people-card="contacts" id="contacts-panel" role="tabpanel" aria-labelledby={`contacts-tab-${active}`}>
+          <div class="tidy-card-tools">
             <Toolbar filters={{ id: "contact-filters", on: Number(!!spoken) + Number(!!topic), clear: hasFilters ? clearFilters : undefined, controls: <>
               <ToolbarSelect wide aria-label="Speaking history" data-filter-set={spoken || undefined} value={spoken} onChange={(e) => setSpoken(e.currentTarget.value)}>
                 <option value="">Spoken or not</option>

@@ -53,7 +53,7 @@ export function ContactEditor({ dirty, busy, onSubmit, note, error, start, child
   );
 }
 
-export function ContactFields({ form: { id: editorId, adding, draft, setDraft, validation, setValidation }, contact, emailInUse, busy, presence, onAdopt, children }: {
+export function ContactFields({ form: { id: editorId, adding, draft, setDraft, validation, setValidation }, contact, emailInUse, busy, presence, onAdopt }: {
   form: {
     id: string;
     adding: boolean;
@@ -67,7 +67,6 @@ export function ContactFields({ form: { id: editorId, adding, draft, setDraft, v
   busy: boolean;
   presence: ReturnType<typeof usePresence>;
   onAdopt: (notes: string) => void;
-  children: ComponentChildren;
 }) {
   const field = (key: "name" | "org" | "role" | "topics" | "email" | "linkedin", title: string, type: "text" | "email" | "url" = "text") => {
     const id = editorId + "-" + key;
@@ -127,7 +126,6 @@ export function ContactFields({ form: { id: editorId, adding, draft, setDraft, v
         <span class="field-label">General notes</span>
         <RichText maxLength={10000} value={draft.notes} base={contact?.notes} onChange={(notes) => setDraft((d) => ({ ...d, notes }))} onAdopt={onAdopt} presence={presence} />
       </label>
-      {children}
     </fieldset>
   );
 }

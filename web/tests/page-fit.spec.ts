@@ -96,10 +96,16 @@ test('every Requests & Finance tab and its buttons end at the right edge of the 
       const measure = () => page.evaluate(() => {
         const main = document.getElementById('main')!;
         const edge = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight);
-        const off = (el: Element) => Math.round(edge - el.getBoundingClientRect().right);
+        // A list ends with its card, whose border is outside it.
+        const off = (el: Element) => Math.round(edge - (el.closest('.tidy-card') ?? el).getBoundingClientRect().right);
         const boxes = [...document.querySelectorAll('#fin-panel :is(.tt, .fin-table)')];
+        const short = (table: Element) => {
+          const card = table.closest('.tidy-card');
+          return card ? Math.abs(Math.round(card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).borderRightWidth) - table.getBoundingClientRect().right)) : 0;
+        };
         return {
           tables: Math.min(...boxes.map(off)),
+          inCard: Math.max(...boxes.map(short)),
           // A table that isn't at the edge has another one beside it.
           alone: boxes.filter((b) => off(b) > 1 && !boxes.some((o) => o.getBoundingClientRect().left > b.getBoundingClientRect().right)).length,
           buttons: [...document.querySelectorAll('#fin-panel .fin-head-do')].filter((b) => b.closest('section, .fin-head')!.getBoundingClientRect().right > edge - 2).map(off).filter((n) => n > 1),
@@ -108,7 +114,7 @@ test('every Requests & Finance tab and its buttons end at the right edge of the 
         };
       });
       const two = width >= 1920 && (await page.locator('#fin-panel .fin-split > :nth-child(2)').count()) > 0;
-      await expect.poll(measure, `${path} at ${width}`).toEqual({ tables: 0, alone: 0, buttons: [], names: true, beside: two });
+      await expect.poll(measure, `${path} at ${width}`).toEqual({ tables: 0, inCard: 0, alone: 0, buttons: [], names: true, beside: two });
     }
   }
 });

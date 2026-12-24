@@ -1040,6 +1040,32 @@ test('calendar: phones switch between agenda, a three-day week and a month of do
   expect(errors).toEqual([]);
 });
 
+test('calendar: Escape closes an item as soon as it has the focus', async ({ page }, info) => {
+  await page.clock.setFixedTime(new Date('2027-03-12T10:00:00-08:00'));
+  const m = await meeting(page, { title: `E2E escape ${stamp()}`, startsAt: '2027-03-12T10:00:00-08:00', endsAt: '2027-03-12T11:00:00-08:00', sendInvites: false });
+  try {
+    await page.goto(`/calendar?view=${listView(info.project.name)}&w=${WEEK}`);
+    await settle(page);
+    // Before the next frame: a real key can come that soon, but not every time.
+    await page.evaluate(() => document.addEventListener('focusin', (e) => {
+      const title = e.target as HTMLElement;
+      if (!title.matches('[data-pop-title]')) return;
+      queueMicrotask(() => {
+        title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        document.body.dataset.escaped = 'yes';
+      });
+    }));
+    const item = page.locator('.oc-main [data-cal-event]', { hasText: m.title }).filter({ visible: true }).first();
+    await item.click();
+    await expect(page.locator('body[data-escaped]')).toHaveCount(1);
+    await expect(page.locator('dialog#orgcal-item')).toHaveCount(0);
+    await expect(page).not.toHaveURL(/[?&]id=/);
+    await expect(item).toBeFocused();
+  } finally {
+    await removeMeeting(page, m.id);
+  }
+});
+
 test('calendar: the phone week names a range that began before the days on screen', async ({ page }, info) => {
   test.skip(!phone(info.project.name), 'phone layout');
   await page.clock.setFixedTime(new Date('2027-03-18T10:00:00-07:00'));

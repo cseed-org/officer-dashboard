@@ -193,10 +193,9 @@ without changing anything. Tests use the mock in `server/internal/lumasync/lumam
 ### Notion
 
 Only a stub exists (`server/internal/notion`; search for `TODO(notion)`). Creating an event stores a placeholder
-link in `events.notion_url`, `GET /api/events/:id` marks it `placeholder: true`, and the handoff kit shows Notion
-as "Coming soon" with an empty field. No Notion key is read. A real client must create the event first and call
-Notion outside the database transaction, so a Notion failure never loses an event; it must also replace the
-stored placeholders.
+link in `events.notion_url`, and `GET /api/events/:id` marks it `placeholder: true`. No page shows it and no
+Notion key is read. A real client must create the event first and call Notion outside the database transaction,
+so a Notion failure never loses an event; it must also replace the stored placeholders.
 
 ## Service tokens and purchasing agents
 

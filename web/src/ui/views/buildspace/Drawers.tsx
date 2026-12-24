@@ -27,6 +27,7 @@ export function BuilderDrawer({ qs, b, person: detailPerson, drawer: personDrawe
 }) {
   const project = (id: string) => projectById(id, b)!;
   const { readOnly, fail } = lifecycleOpts;
+  const lifecycle = detailPerson ? lifecycleActions({ kind: "person", record: detailPerson }, lifecycleOpts) : [];
   const form = qs.get("new") || qs.get("edit");
   return (
     <PersonDrawer
@@ -50,12 +51,10 @@ export function BuilderDrawer({ qs, b, person: detailPerson, drawer: personDrawe
           { label: "Edit builder", icon: "pen" as const, onClick: () => pushEntry({ edit: "person" }) },
         ] : []),
         ...(detailPerson.memberId ? [{ label: "Member record", icon: "user" as const, href: `/members?person=${encodeURIComponent(detailPerson.memberId)}` }] : []),
-        ...lifecycleActions({ kind: "person", record: detailPerson }, lifecycleOpts).map((l) => ({
-          label: l.label,
-          data: `lifecycle-${l.data}`,
-          onClick: l.disabled ? () => fail(l.reason ?? "Not available.") : l.run,
-        })),
+        ...lifecycle.filter((l) => !l.danger).map((l) => ({ label: l.label, data: `lifecycle-${l.data}`, onClick: l.run })),
       ] : []}
+      // Off, it still answers with the reason: the panel has no other place for it.
+      more={lifecycle.filter((l) => l.danger).map((l) => ({ label: l.label, danger: true, onSelect: l.disabled ? () => fail(l.reason ?? "Not available.") : l.run }))}
       stats={detailPerson ? [{ label: "Joined", value: <time dateTime={detailPerson.joinedOn}>{fmtDate(detailPerson.joinedOn)}</time> }] : []}
       chips={detailPerson ? (() => {
         const pr = project(detailPerson.projectId), week = checkIn(detailPerson, b);

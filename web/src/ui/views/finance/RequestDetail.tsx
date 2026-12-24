@@ -6,10 +6,11 @@ import type { PurchaseStatus } from '../../../lib/domain';
 import { api, isStorageUnavailable, STORAGE_UNAVAILABLE_MESSAGE } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { useAsk } from '../../components/ask';
-import { useDrawerForm } from '../../components/Drawer';
+import { DrawerTools, useDrawerForm } from '../../components/Drawer';
 import { Icon } from '../../components/Icon';
 import { describe, Field, StatusBadge } from '../../components/kit';
 import { Failed, useFieldBack, useSeen, useTell } from '../../components/panel';
+import { RowMenu } from '../../components/people';
 import { ErrorState, errorMessage, Loading, Notice } from '../../components/states';
 import { bytes, cap, safeUrl, dollarsToCents, fmtDate, fmtDateTime, formatCents, FUNCTIONAL_LABEL, TYPE_LABEL } from '../../../lib/format';
 import { FileDrop } from './RequestForm';
@@ -417,14 +418,23 @@ function Actions({
     }
   };
 
-  const visible = [...t].filter((s) => s !== 'approved' && s !== 'denied');
-  if (!canDecide && !visible.length && !r.canEdit) {
-    if (r.status === 'submitted' && mine) return <Notice tone="attention">Waiting for approval.</Notice>;
-    return null;
-  }
+  const cancel = async () => {
+    if (await ask({ title: 'Cancel this request?', body: 'This can’t be undone.', confirm: 'Cancel request', cancel: 'Keep request', danger: true })) void run('cancel', () => api('requestTransition', { params: { id: r.id }, body: { to: 'cancelled' } }), 'Cancelled.');
+  };
+  const more = t.has('cancelled') ? [{ label: 'Cancel request', danger: true, disabled: !!busy, onSelect: () => void cancel() }] : [];
+  const menu = <DrawerTools><RowMenu label="More actions" items={more} /></DrawerTools>;
+  const visible = [...t].filter((s) => s !== 'approved' && s !== 'denied' && s !== 'cancelled');
+  if (!canDecide && !visible.length && !r.canEdit) return (
+    <>
+      {menu}
+      {failedAt('other')}
+      {r.status === 'submitted' && mine && <Notice tone="attention">Waiting for approval.</Notice>}
+    </>
+  );
 
   return (
     <div class="stack stack--tight">
+      {menu}
       {canDecide && (
         <section class="action-panel fields" aria-labelledby="decide-h">
           <h3 class="tidy-h" id="decide-h" tabIndex={-1}>
@@ -538,7 +548,7 @@ function Actions({
       )}
 
       {failedAt('other')}
-      {(t.has('submitted') || t.has('fulfilling') || (r.status === 'fulfilling' && t.has('approved')) || t.has('closed') || t.has('cancelled') || r.canEdit) && (
+      {(t.has('submitted') || t.has('fulfilling') || (r.status === 'fulfilling' && t.has('approved')) || t.has('closed') || r.canEdit) && (
         <div class="action-row" role="group" aria-label="Other actions">
           {t.has('submitted') && (
             <button type="button" class="btn btn--primary" disabled={!!busy} onClick={() => run('submit', () => api('requestSubmit', { params: { id: r.id } }), 'Submitted. Your request is awaiting review.')}>
@@ -590,18 +600,6 @@ function Actions({
                 Close request
               </button>
             )
-          )}
-          {t.has('cancelled') && (
-            <button
-              type="button"
-              class="btn btn--danger"
-              disabled={!!busy}
-              onClick={async () => {
-                if (await ask({ title: 'Cancel this request?', body: 'This can’t be undone.', confirm: 'Cancel request', cancel: 'Keep request', danger: true })) void run('cancel', () => api('requestTransition', { params: { id: r.id }, body: { to: 'cancelled' } }), 'Cancelled.');
-              }}
-            >
-              Cancel request
-            </button>
           )}
           {r.canEdit && (
             <button

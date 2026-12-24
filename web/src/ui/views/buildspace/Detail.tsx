@@ -14,6 +14,8 @@ import { pushEntry } from "./history";
 import { href } from "../../../lib/routes";
 import { fmtDate } from "../../../lib/format";
 import { Badge, Field, StatusBadge } from "../../components/kit";
+import { DrawerTools } from "../../components/Drawer";
+import { RowMenu } from "../../components/people";
 import { DrawerTabs } from "../../components/PersonDrawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
 import { usePresence } from "../../../lib/live";
@@ -52,7 +54,7 @@ export function BuildspaceDetail({
   loadOlder?: (signal: AbortSignal) => Promise<void>;
   onPerson: (id: string) => void;
   section?: string;
-  /** Archive / restore / delete for this project (drawer header). */
+  /** Archive / restore for this project, and delete, which is in the pop-up's More menu. */
   lifecycle?: LifecycleAction[];
   /** Shown in here: the record is a modal over the page. */
   lifecycleError?: string;
@@ -104,6 +106,9 @@ export function BuildspaceDetail({
   };
   return (
     <div class="bs-detail">
+      <DrawerTools>
+        <RowMenu label="More actions" items={lifecycle.filter((l) => l.danger).map((l) => ({ label: l.label, danger: true, disabled: !!l.disabled, onSelect: l.run }))} />
+      </DrawerTools>
       {lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>}
       {!section && <div class="bs-detail-meta">
         <span class="bs-track" data-track={project.track}>
@@ -123,16 +128,8 @@ export function BuildspaceDetail({
               Edit project
             </button>
           )}
-          {lifecycle.map((l) => (
-            <button
-              key={l.data}
-              type="button"
-              class={`btn btn--small${l.danger ? " btn--danger" : ""}`}
-              data-lifecycle={l.data}
-              disabled={l.disabled}
-              title={l.reason}
-              onClick={l.run}
-            >
+          {lifecycle.filter((l) => !l.danger).map((l) => (
+            <button key={l.data} type="button" class="btn btn--small" data-lifecycle={l.data} onClick={l.run}>
               {l.label}
             </button>
           ))}

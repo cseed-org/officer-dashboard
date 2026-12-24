@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { answer, devLogin, devSignIn, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
+import { answer, devLogin, devSignIn, openDialog, openFilters, openFold, overflow, question, settle, watchErrors } from './helpers';
 import { draftRequest, laDate, removeRequest } from './request-helpers';
 
 /**
@@ -61,6 +61,23 @@ test('every tab has the figures, and money lines up at the right', async ({ page
     expect(await overflow(page), path).toEqual([]);
   }
   expect(errors).toEqual([]);
+});
+
+test('the search, the rows and the count of a list stand in one card', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  for (const path of ['/finance', '/design?view=list', '/design?view=mine']) {
+    await page.goto(path);
+    await settle(page);
+    const card = page.locator('.tidy-card');
+    const box = (await card.boundingBox())!;
+    const parts = [card.getByRole('searchbox', { name: 'Search requests' }), ...(path.endsWith('mine') ? [card.getByRole('heading').first()] : [card.locator('tbody tr').first(), card.locator('.list-foot')])];
+    for (const part of parts) {
+      const at = (await part.boundingBox())!;
+      expect(at.x, path).toBeGreaterThanOrEqual(box.x);
+      expect(at.x + at.width, path).toBeLessThanOrEqual(box.x + box.width);
+    }
+    expect(await overflow(page), path).toEqual([]);
+  }
 });
 
 test('phones fold the filters, and nothing in them is cut off', async ({ page }, info) => {
@@ -564,4 +581,131 @@ test('on a phone every shaded total has room beside its text', async ({ page }, 
   const rows = page.locator('#fin-panel tfoot .is-strong');
   await expect(rows.first()).toBeVisible();
   for (const css of await rows.evaluateAll((trs) => trs.map((tr) => { const s = getComputedStyle(tr); return s.boxShadow !== 'none' || parseFloat(s.paddingLeft) >= 8; }))) expect(css).toBe(true);
+});
+
+test('Cancel request is in the More menu, on the panel and on its own page', async ({ page }) => {
+  // Only an approver may cancel, their own requests included.
+  await devLogin(page, 'coordinator');
+  const [a, b] = [await draftRequest(page), await draftRequest(page, { title: `e2e page ${Date.now()}` })];
+  for (const r of [a, b]) expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
+  for (const url of [`/finance?id=${a.id}`, `/requests/${b.id}`]) {
+    await page.goto(url);
+    await settle(page);
+    const panel = openDialog(page);
+    await expect(panel.getByRole('button', { name: 'Cancel request' }), url).toHaveCount(0);
+    const more = panel.getByRole('button', { name: 'More actions' });
+    await more.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Cancel request' }), url).toBeFocused();
+    await page.keyboard.press('Enter');
+    expect(await answer(page, false)).toContain('Cancel this request?');
+    await expect(more, url).toBeFocused();
+    await more.press('Enter');
+    await page.keyboard.press('Enter');
+    await question(page).getByRole('button', { name: 'Cancel request' }).click();
+    await expect(panel.getByText('Cancelled.'), url).toBeVisible();
+    await expect(more, url).toHaveCount(0);
+    expect(await overflow(page), url).toEqual([]);
+  }
+});
+
+test('the figures count every request, whatever the list is searched for', async ({ page }) => {
+  // One of someone else's, and one of the officer's own.
+  await devLogin(page, 'coordinator');
+  const other = await draftRequest(page);
+  expect((await page.request.post(`/api/requests/${other.id}/submit`)).ok()).toBe(true);
+  await devLogin(page, 'officer');
+  const r = await draftRequest(page, { title: `e2e figures ${Date.now()}` });
+  expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
+  try {
+    const { counts } = await (await page.request.get('/api/requests?scope=all&limit=1')).json();
+    const { counts: mine } = await (await page.request.get('/api/requests?scope=mine&limit=1')).json();
+    expect(counts.submitted).toBeGreaterThan(mine.submitted);
+    // An officer's list starts with their own.
+    await page.goto('/finance');
+    await settle(page);
+    const pending = page.locator('[data-stat="pending"]');
+    const figure = pending.locator('.stat-tile-value');
+    await expect(figure).toHaveText(String(counts.submitted));
+    await openFilters(page);
+    const chip = page.getByRole('group', { name: 'Filter by status' }).getByRole('button', { name: /^Pending/ });
+    await expect(chip).toContainText(String(mine.submitted));
+    await page.getByRole('searchbox', { name: 'Search requests' }).fill(r.title);
+    await expect(chip).toHaveText('Pending1');
+    await expect(figure).toHaveText(String(counts.submitted));
+    // The figure's link lists what it counts: the search goes, also one typed a moment ago.
+    const box = page.getByRole('searchbox', { name: 'Search requests' });
+    const rows = page.locator('#fin-panel tbody tr');
+    await pending.click();
+    await expect(page).toHaveURL(/scope=all&status=pending/);
+    await expect(box).toHaveValue('');
+    await expect(rows).toHaveCount(counts.submitted);
+    await box.pressSequentially('no such purchase');
+    await pending.click();
+    await expect(box).toHaveValue('');
+    await page.waitForTimeout(400); // past the search's own delay
+    await expect(rows).toHaveCount(counts.submitted);
+    // A status button keeps it.
+    await box.fill(r.title);
+    await expect(rows).toHaveCount(1);
+    await openFilters(page);
+    await chip.click();
+    await expect(box).toHaveValue(r.title);
+  } finally {
+    await devLogin(page, 'coordinator');
+    for (const { id } of [r, other]) await page.request.post(`/api/requests/${id}/transition`, { data: { to: 'cancelled' } });
+  }
+});
+
+test('figures that can’t be loaded at first say so while the list works, and Retry gets them', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const { counts } = await (await page.request.get('/api/requests?scope=all&limit=1')).json();
+  let down = true;
+  await page.route(/\/api\/requests\?(?=.*scope=all)(?=.*limit=1(&|$))/, (route) => (down ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'No' } } }) : route.fallback()));
+  await page.goto('/finance');
+  const awaiting = page.locator('[data-stat="awaiting-payment"]');
+  await expect(awaiting).toContainText('Unavailable');
+  await expect(page.locator('#fin-panel tbody tr').first()).toBeVisible();
+  down = false;
+  await awaiting.getByRole('button', { name: 'Retry' }).click();
+  await expect(awaiting.locator('.stat-tile-value')).toHaveText(String(counts.reimbursed ?? 0));
+  await expect(page.locator('[data-stat="pending"] .stat-tile-value')).toHaveText(String(counts.submitted ?? 0));
+});
+
+test('figures that can’t be loaded again say so, and Retry on them leaves the list alone', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const r = await draftRequest(page);
+  expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
+  const { counts } = await (await page.request.get('/api/requests?scope=all&limit=1')).json();
+  let down = false;
+  let hold = Promise.resolve();
+  await page.route(/\/api\/requests\?(?=.*scope=all)(?=.*limit=1(&|$))/, async (route) => {
+    await hold;
+    return down ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'No' } } }) : route.fallback();
+  });
+  await page.goto(`/finance?id=${r.id}`);
+  await settle(page);
+  const pending = page.locator('[data-stat="pending"]');
+  const figure = pending.locator('.stat-tile-value');
+  await expect(figure).toHaveText(String(counts.submitted));
+  down = true;
+  const panel = openDialog(page);
+  await panel.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Cancel request' }).click();
+  await answer(page);
+  await expect(panel.getByText('Cancelled.')).toBeVisible();
+  await panel.locator('.drawer-tools').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(pending).toContainText('Unavailable');
+  await expect(figure).toHaveText('—');
+  await expect(page.locator('#fin-panel tbody tr').first()).toBeVisible();
+  const address = page.url();
+  down = false;
+  let release!: () => void;
+  hold = new Promise<void>((done) => (release = done));
+  await pending.getByRole('button', { name: 'Retry' }).click();
+  // The old number is known to be wrong: it doesn't come back meanwhile.
+  await expect(pending).toHaveAttribute('aria-busy', 'true');
+  release();
+  await expect(figure).toHaveText(String(counts.submitted - 1));
+  expect(page.url()).toBe(address);
 });

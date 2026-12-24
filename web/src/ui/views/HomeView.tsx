@@ -34,9 +34,12 @@ export default function HomeView({ me }: { me: CurrentUser }) {
     next.textContent = greeting;
     next.style.width = 'max-content';
     heading.replaceChildren(old, next);
-    // Rounded up: a hair too little room would cut the last letter.
-    const em = next.getBoundingClientRect().width / parseFloat(getComputedStyle(next).fontSize);
+    // Without the letter spacing, which changes with the window's width. Rounded up: a hair too little room would cut the last letter.
+    const css = getComputedStyle(next);
+    const letters = [...greeting].length;
+    const em = (next.getBoundingClientRect().width - letters * parseFloat(css.letterSpacing)) / parseFloat(css.fontSize);
     next.style.setProperty('--greeting-em', String(Math.ceil(em * 100) / 100));
+    next.style.setProperty('--greeting-letters', String(letters));
     next.style.width = '';
     old.addEventListener('animationend', () => old.remove(), { once: true });
     const announcement = document.querySelector('[data-home-greeting-announcement]');

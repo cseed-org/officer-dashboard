@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api, isStorageUnavailable, STORAGE_UNAVAILABLE_MESSAGE } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import {
@@ -20,7 +20,6 @@ import { href } from '../../../lib/routes';
 import { safeUrl } from '../../../lib/url';
 import { useAsk } from '../../components/ask';
 import { Confetti } from '../../components/Confetti';
-import { DesignLinks } from '../../components/DesignLinks';
 import { useDrawerForm } from '../../components/Drawer';
 import { Icon } from '../../components/Icon';
 import { describe, Field } from '../../components/kit';
@@ -218,7 +217,6 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
       )}
 
       {failedAt('next')}
-      {/* The next step first, then the request's design file and folder. */}
       <div class="design-next-row">
         {next && p.moveTo.includes(next.to) && (
           <button type="button" class="btn btn--primary" disabled={!!busy} data-next-step onClick={() => move('Moving…', next.to, `Moved to ${STAGE_LABEL[next.to]}.`)}>
@@ -235,8 +233,6 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
             Request changes
           </button>
         )}
-        {/* No link data yet: an agent will fill these (see DesignLinks). */}
-        <DesignLinks links={{}} title={r.title} />
       </div>
 
       {works && <DesignerActions r={r} designers={data.designers} me={me} busy={!!busy} run={run} onStep={onUpdate} onChosen={setChosen} failed={failedAt('worker')} />}
@@ -380,10 +376,10 @@ function DesignerActions({
   const [assignee, setAssignee] = useState(r.assignee?.id ?? '');
   const [stage, setStage] = useState<DesignStage>(r.stage);
   const [due, setDue] = useState(r.dueDate ?? '');
-  // Re-sync each select only when its own server value changes, so a partial update keeps the other choice.
-  useEffect(() => setAssignee(r.assignee?.id ?? ''), [r.assignee?.id]);
-  useEffect(() => setStage(r.stage), [r.stage]);
-  useEffect(() => setDue(r.dueDate ?? ''), [r.dueDate]);
+  // Each follows its own server value, so a partial update keeps the other choices. Before the paint, or opening would undo a choice made at once.
+  useLayoutEffect(() => setAssignee(r.assignee?.id ?? ''), [r.assignee?.id]);
+  useLayoutEffect(() => setStage(r.stage), [r.stage]);
+  useLayoutEffect(() => setDue(r.dueDate ?? ''), [r.dueDate]);
 
   const options = designers.filter((d) => p.canAssign || d.id === me.id || d.id === r.assignee?.id);
   // Whoever has the request is named here, also after leaving the design team.

@@ -235,8 +235,8 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
           The last sync was {stamp(data!.lastSync!)}. It should run every day, so this list may be out of date.
         </p>
       )}
-      <section class="tidy-people-card" aria-label="Member directory" aria-busy={loading || undefined} data-people-card="members">
-        <div class="tidy-people-tools">
+      <section class="tidy-card" aria-label="Member directory" aria-busy={loading || undefined} data-people-card="members">
+        <div class="tidy-card-tools">
           <Toolbar
             note={<span data-members-sync>{synced}</span>}
             filters={{
