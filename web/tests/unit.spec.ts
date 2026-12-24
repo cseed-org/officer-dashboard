@@ -5,7 +5,7 @@ import { looksDirs } from './shots';
 import { ApiError } from '../src/lib/contracts';
 import { h } from 'preact';
 import { render } from 'preact-render-to-string';
-import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesFilter, matchesSearch, thisWeek, withHistory } from '../src/lib/design';
+import { designMoveTargets, designStats, dueText, laneItems, laneOf, laneTarget, matchesFilter, matchesSearch, thisWeek, withHistory } from '../src/lib/design';
 import type { CalendarFeedItem, DesignRequestItem, DesignRequestsListResponse } from '../src/lib/contracts';
 import { isEmail, isGradMonth, isLinkedIn } from '../src/lib/profileRules';
 import { LINK_ICONS } from '../src/core/constants';
@@ -362,17 +362,6 @@ test('Design lanes map the five stages and only offer moves the viewer may make'
   // A requester outside the design team may only send their review back to Doing.
   expect(laneTarget(item('in-review'), 'doing', officer)).toBe('in-progress');
   expect(laneTarget(item('new'), 'doing', officer)).toBeNull();
-});
-
-test('DesignLinks picks Figma or Canva from the URL host', () => {
-  expect(designTool('https://www.figma.com/design/abc/Poster')).toBe('figma');
-  expect(designTool('https://figma.com/file/x')).toBe('figma');
-  expect(designTool('https://www.canva.com/design/DAF/edit')).toBe('canva');
-  expect(designTool('https://canva.link/abc')).toBe('canva');
-  expect(designTool('https://evilfigma.com/x')).toBe('file');
-  expect(designTool('https://drive.google.com/drive/folders/1')).toBe('file');
-  expect(designTool('not a url')).toBe('file');
-  expect(designTool(null)).toBe('file');
 });
 
 test('Design: what is due this week, and the order of the cards in a lane', () => {

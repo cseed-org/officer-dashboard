@@ -40,7 +40,7 @@
   "web/src/ui/views/calendar/CalendarView.tsx": 539,
   "web/src/ui/views/calendar/ItemCard.tsx": 559,
   "web/src/ui/views/calendar/MeetingForm.tsx": 457,
-  "web/src/ui/views/design/DesignRequestDetail.tsx": 615,
+  "web/src/ui/views/design/DesignRequestDetail.tsx": 614,
   "web/src/ui/views/design/DesignView.tsx": 512,
   "web/src/ui/views/events/EventEditor.tsx": 521,
   "web/src/ui/views/finance/RequestDetail.tsx": 729,

@@ -50,8 +50,7 @@ Query: `?view=board|list|mine`, `?filter=mine|waiting|unassigned|due`, `?type=`,
 `?new=1[&eventId=]`, and `?lane=doing|review|done`, the lane a phone shows (stage tabs up to 767px). A drop
 on a lane sets its stage only when `laneTarget` in `lib/design.ts` allows it (it mirrors the server's move
 rules); refused lanes fade while dragging. Keyboard: Space picks up, arrows choose a lane, Space drops,
-Escape cancels, Enter opens. The detail shows the `DesignLinks` buttons (Figma/Canva + Folder). Nothing
-stores those links, so they read "Not linked yet".
+Escape cancels, Enter opens.
 
 Each page is a static file. Details, drawers, tabs and filters live in the query string, so **no SPA
 fallback is needed**: serve `<path>/index.html` for `<path>` and `<path>/` (Astro
