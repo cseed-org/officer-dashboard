@@ -178,3 +178,158 @@ test('the agenda says which items run on into a day', async ({ page }) => {
   await expect(page.locator('[data-agenda-day="2026-12-23"]')).toContainText('Continues: Retreat');
   await expect(page.locator('[data-agenda-day="2026-12-22"]')).not.toContainText('Continues');
 });
+
+const member = (id: string, first: string) => ({ person_id: id, first_name: first, preferred_name: null, last_name: 'Example', uw_email: null, cs_email: null, personal_email: null, major: null, grad_year: null, campus: null, pronouns: null, demographics: null, join_date: '2026-09-01', agreed_to_membership_agreement: 1, has_been_cseed_officer: 0 });
+const found = (...items: object[]) => ({ officers: [], officerRows: [], items, total: items.length, limit: 8, offset: 0, connected: true, lastSync: null, syncError: '', facets: { campus: [], grad_year: [] } });
+
+test('Enter never links a member found for the words before, nor sends the form', async ({ page }) => {
+  const { held, release } = gate();
+  let works = false;
+  await page.route('**/api/members?*', async (r) => {
+    if (new URL(r.request().url()).searchParams.get('q') === 'ada') return r.fulfill({ json: found(member('m-ada', 'Ada')) });
+    await held;
+    return works ? r.fulfill({ json: found(member('m-sam', 'Sam')) }) : refuse(r);
+  });
+  await open(page, 'Picker');
+  const search = page.getByRole('combobox');
+  const chosen = page.locator('input[name="memberId"]');
+  await search.fill('ada');
+  await expect(page.getByRole('option', { name: 'Ada Example' })).toBeVisible();
+  // In one go, as fast typing does: no paint between the new words and Enter.
+  await search.evaluate((el: HTMLInputElement) => {
+    el.value = 'sam';
+    el.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  await search.press('Enter');
+  await expect(chosen).toHaveValue('');
+  await expect(page.getByText('Searching…')).toBeVisible();
+  release();
+  await expect(page.getByRole('alert')).toContainText('The server said no.');
+  await expect(page.getByRole('option')).toHaveCount(0);
+  await search.press('Enter');
+  await expect(chosen).toHaveValue('');
+  await expect(page.locator('form')).toHaveAttribute('data-sent', '0');
+  works = true;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('option', { name: 'Sam Example' })).toBeVisible();
+  await search.press('Enter');
+  await expect(chosen).toHaveValue('m-sam');
+});
+
+for (const second of ['held', 'refused'] as const)
+  test(`a late reply to the words before is dropped while the next search is ${second}`, async ({ page }) => {
+    await open(page, 'Picker');
+    // The first search ignores being cancelled, as one that had already been answered does.
+    await page.evaluate(({ reply, second }) => {
+      const real = window.fetch;
+      window.fetch = (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (!url.includes('/api/members?')) return real(input, init);
+        if (url.includes('q=ada')) return new Promise((done) => ((window as any).answer = () => done(new Response(JSON.stringify(reply), { headers: { 'content-type': 'application/json' } }))));
+        return second === 'held' ? new Promise(() => {}) : Promise.resolve(new Response('{"error":{"code":"internal","message":"The server said no."}}', { status: 500, headers: { 'content-type': 'application/json' } }));
+      };
+    }, { reply: found(member('m-ada', 'Ada')), second });
+    const search = page.getByRole('combobox');
+    await search.fill('ada');
+    await page.waitForFunction(() => 'answer' in window);
+    await search.evaluate((el: HTMLInputElement) => {
+      el.value = 'sam';
+      el.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      (window as any).answer();
+    });
+    await expect(second === 'held' ? page.getByText('Searching…') : page.getByRole('alert')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.getByRole('option')).toHaveCount(0);
+    await search.press('Enter');
+    await expect(page.locator('input[name="memberId"]')).toHaveValue('');
+    await expect(search).toHaveValue('sam');
+  });
+
+/** The calendar with these feed items, no meetings, and what `/api/orgcal/events` answers a write. */
+async function calendar(page: Page, query: string, items: object[], write: (r: Route) => unknown = refuse) {
+  await page.route('**/api/calendar/feed?*', (r) => r.fulfill({ json: { items, timezone: 'America/Los_Angeles', sources: [{ id: 'buildspace-weekly', label: 'Buildspace', icon: 'check', hue: 'teal' }] } }));
+  await page.route('**/api/orgcal/events*', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { events: [] } }) : write(r)));
+  await open(page, 'Calendar', { me: { ...me, permissions: [] } }, query);
+}
+const checkIn = (i: number) => ({ id: `w-${i}`, source: 'buildspace-weekly', type: 'deadline', title: `Weekly check-in due · Project ${i}`, date: '2027-01-17', startsAt: null, endsAt: null, lumaUrl: null, location: null, href: `/buildspace-launchpad?project=p-${i}`, done: false });
+
+test('a meeting cannot be changed or closed while it is saved, and a refused one is kept', async ({ page }) => {
+  const { held, release } = gate();
+  await calendar(page, '?new=2027-01-15T10:00&w=2027-01-11', [], async (r) => {
+    await held;
+    return refuse(r);
+  });
+  const editor = page.locator('dialog#orgcal-editor');
+  const title = editor.getByLabel('Title');
+  await title.fill('Board meeting');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor.locator('.oc-ed-fields')).toHaveAttribute('inert', '');
+  await expect(editor.locator('.oc-ed-head button')).toBeDisabled();
+  await expect(editor.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeVisible();
+  release();
+  await expect(editor.getByRole('alert')).toContainText('The server said no.');
+  await expect(editor.locator('.oc-ed-fields')).not.toHaveAttribute('inert', '');
+  await expect(editor.locator('.oc-ed-head button')).toBeEnabled();
+  await expect(title).toHaveValue('Board meeting');
+  await title.fill('Board meeting, moved');
+  await expect(title).toHaveValue('Board meeting, moved');
+});
+
+test('a link to a day’s check-ins opens them while their overlay is off, and leaves it off', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('cseed-orgcal-toggles', '{"buildspace":false}'));
+  await calendar(page, '?id=feed~buildspace-weekly~2027-01-17&m=2027-01&w=2027-01-11', [checkIn(1), checkIn(2)]);
+  const card = page.locator('dialog#orgcal-item');
+  await expect(card.getByRole('link', { name: /Project 1/ })).toBeVisible();
+  await expect(card.getByRole('link', { name: /Project 2/ })).toBeVisible();
+  await expect(page.locator('[data-cal-event^="feed~"]')).toHaveCount(0);
+  await expect(page.locator('[data-overlay="buildspace"] input')).not.toBeChecked();
+});
+
+test('the last of a day’s grouped check-ins is reached by scrolling and by keyboard', async ({ page }) => {
+  const group = Array.from({ length: 12 }, (_, i) => checkIn(i + 1));
+  await open(page, 'Chip', { item: { ...checkIn(1), id: 'g', title: 'Weekly check-in due (12)', href: '/calendar', group } });
+  const chip = page.getByRole('link', { name: /Weekly check-in due \(12\)/ });
+  const list = page.locator('.cw-popover-group');
+  const last = list.getByRole('link', { name: /Project 12$/ });
+  await chip.hover();
+  await list.hover();
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(last).toBeInViewport();
+  await page.mouse.move(700, 500);
+  await expect(list).toHaveCount(0);
+  await chip.focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Tab');
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+  await page.evaluate(() => window.scrollBy(0, 100));
+  await expect(list).toHaveCount(0);
+});
+
+test('an empty People tab offers inviting only to those who can', async ({ page }) => {
+  for (const canInvite of [true, false]) {
+    await open(page, 'Nothing', { tab: 'people', archivedToo: false, canAdd: true, canInvite, hasProjects: true });
+    await expect(page.getByRole('button', { name: 'Add builder' })).toBeVisible();
+    await expect(page.getByText(/Invites tab/)).toHaveCount(canInvite ? 1 : 0);
+  }
+});
+
+test('Launchpad setup marks what is required, and gives the focus back when finishing fails', async ({ page }) => {
+  await page.route('**/api/portal/builder', (r) => r.fulfill({ json: { ...builder, onboarded: false, me: null } }));
+  await page.route('**/api/portal/builder/onboarding', refuse);
+  await open(page, 'Builder', { me: portalMe });
+  const next = page.locator('[data-onboarding-next]');
+  const required = page.locator('.portal-form .field-label', { hasText: '(required)' });
+  await expect(required).toHaveText('Your name (required)');
+  await expect(required.locator('.field-req')).toHaveCSS('font-weight', '400');
+  await next.click();
+  await expect(required).toHaveText('Project name (required)');
+  await page.getByLabel('Project name').fill('Rocket');
+  await next.click();
+  await next.click();
+  await expect(page.getByRole('alert')).toContainText('The server said no.');
+  await expect(next).toBeFocused();
+});

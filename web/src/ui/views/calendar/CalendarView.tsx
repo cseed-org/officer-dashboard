@@ -158,13 +158,13 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
     }
     if (feed.status === 'ready') {
       const sources = new Map(feed.data.sources.map((s) => [s.id, s]));
-      const shownItems = feed.data.items.filter((it) => OVERLAYS.some((o) => toggles[o.key] && (o.sources as readonly string[]).includes(it.source)));
-      for (const group of overlayGroups(shownItems)) {
+      for (const group of overlayGroups(feed.data.items)) {
         const source = sources.get(group[0]!.source);
         const entry = overlayEntry(group, source);
         if (items.has(entry.id)) continue;
+        // A link opens a group whose overlay is off; the calendar itself leaves it out.
         items.set(entry.id, { kind: 'feed', items: group, source, hue: entry.hue });
-        entries.push(entry);
+        if (OVERLAYS.some((o) => toggles[o.key] && (o.sources as readonly string[]).includes(group[0]!.source))) entries.push(entry);
       }
     }
     return { entries, items };

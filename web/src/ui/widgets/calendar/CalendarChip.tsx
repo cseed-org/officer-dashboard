@@ -56,7 +56,8 @@ export function CalendarChip({ item, source, index, twoLine }: { item: HomeItem;
   };
   useEffect(() => {
     if (!position) return;
-    const close = () => setPosition(null);
+    // The list inside the card scrolls too, by hand and when Tab reaches a link further down.
+    const close = (event: Event) => { if (!card.current?.contains(event.target as Node | null)) setPosition(null); };
     window.addEventListener('scroll', close, true);
     window.addEventListener('resize', close);
     return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };
