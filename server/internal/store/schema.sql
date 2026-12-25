@@ -1294,6 +1294,11 @@ CREATE TABLE `oauth_refresh_history` (
 
 CREATE INDEX `oauth_refresh_history_grant` ON `oauth_refresh_history` (`grant_id`);
 
+CREATE VIEW officer_address AS
+SELECT id AS user_id, lower(trim(school_email, char(9,10,13,32))) AS email, 1 AS rank FROM users WHERE trim(school_email, char(9,10,13,32)) <> ''
+UNION ALL SELECT id, lower(trim(personal_email, char(9,10,13,32))), 2 FROM users WHERE trim(personal_email, char(9,10,13,32)) <> ''
+UNION ALL SELECT id, lower(trim(email, char(9,10,13,32))), 3 FROM users WHERE trim(email, char(9,10,13,32)) <> '';
+
 CREATE TABLE officer_calendars (
  user_id TEXT PRIMARY KEY REFERENCES users(id),
  google_calendar_id TEXT UNIQUE, acl_rule_id TEXT, shared_to TEXT,
@@ -1306,6 +1311,10 @@ CREATE TABLE officer_calendars (
 CREATE TRIGGER officer_calendar_delivery AFTER UPDATE OF google_calendar_id ON officer_calendars BEGIN
  UPDATE org_cal_invite_state SET generation=generation+1;
 END;
+
+CREATE VIEW officer_member AS
+SELECT a.user_id, CASE WHEN min(m.person_id) = max(m.person_id) THEN min(m.person_id) END AS person_id
+FROM officer_address a JOIN member_email m ON m.email = a.email GROUP BY a.user_id;
 
 CREATE TABLE "officer_profiles" (
  user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1419,14 +1428,14 @@ CREATE VIEW person_events AS
 WITH person_email AS (
  SELECT email, 'member' AS kind, person_id, 0 AS rank FROM member_email
  UNION ALL SELECT email, 'attendee', id, 10 FROM attendees
+), officer_match AS MATERIALIZED (
+ SELECT user_id, person_id FROM officer_member
 ), officer_person AS (
- SELECT user_id, kind, person_id, min(rank) FROM (
-  SELECT u.user_id, p.kind, p.person_id, p.rank + u.rank AS rank FROM (
-   SELECT id AS user_id, lower(trim(school_email)) AS email, 1 AS rank FROM users
-   UNION ALL SELECT id, lower(trim(personal_email)), 2 FROM users
-   UNION ALL SELECT id, lower(trim(email)), 3 FROM users
-  ) u JOIN person_email p ON p.email = u.email
- ) GROUP BY user_id
+ SELECT user_id, 'member' AS kind, person_id FROM officer_match
+ UNION ALL SELECT user_id, 'attendee', person_id FROM (
+  SELECT u.user_id, a.id AS person_id, min(u.rank) FROM officer_address u JOIN attendees a ON a.email = u.email
+  WHERE u.user_id NOT IN (SELECT user_id FROM officer_match) GROUP BY u.user_id
+ )
 ), luma_host AS (
  SELECT l.event_id, l.host_id, p.kind, p.person_id, min(p.rank) FROM event_luma_hosts l JOIN person_email p ON p.email = l.email GROUP BY l.event_id, l.host_id
 )

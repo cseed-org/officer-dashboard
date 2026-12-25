@@ -31,7 +31,8 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
   const missing = state.status === 'error' && state.error instanceof ApiCallError && state.error.status === 404;
   // An officer with no member record has no profile: their officer summary is this address's page.
   const officers = useApi('membersList', { query: { limit: 1 } }, null, missing);
-  const officer = officers.data?.officers.find((o) => o.id === id && !o.memberId);
+  const account = officers.data?.officers.find((o) => o.id === id);
+  const officer = account?.memberId ? undefined : account;
   const admin = useMemberAdmin(me, {
     onChanged: state.reload,
     onMarked: (who, potentialAlum) => state.set((p) => (p.id === who ? { ...p, potentialAlum } : p)),
@@ -40,10 +41,11 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
   const [undone, setUndone] = useState<{ text: string; personId: string | null; name: string } | null>(null);
   const [copied, copy] = useCopied();
 
-  // The link was to a guest who is this member now.
+  // The link was to a guest or an officer who is this member now.
+  const now = profile?.id ?? account?.memberId;
   useEffect(() => {
-    if (profile && profile.id !== id) navigate(href.person(profile.id), { replace: true });
-  }, [profile?.id]);
+    if (now && now !== id) navigate(href.person(now), { replace: true });
+  }, [now]);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!profile) return;
@@ -265,9 +267,12 @@ function About({ me, p, onUndone, onFailed }: { me: CurrentUser; p: PersonProfil
   const [asking, setAsking] = useState<PersonMerge | null>(null);
   const m = p.member;
   const canUndo = can(me, 'edit_officers');
-  const summary = [p.emails.length ? plural(p.emails.length, 'email') : 'No emails', p.officer ? 'officer account' : 'no officer account', p.merges.length && plural(p.merges.length, 'linked guest')].filter(Boolean).join(' · ');
+  const summary = [p.emails.length ? plural(p.emails.length, 'email') : 'No emails', p.officers.length ? (p.officers.length > 1 ? `${p.officers.length} officer accounts` : 'officer account') : 'no officer account', p.merges.length && plural(p.merges.length, 'linked guest')].filter(Boolean).join(' · ');
   const facts: [string, ComponentChildren][] = [
-    ['Officer account', p.officer ? <a href={`/officers?person=${encodeURIComponent(p.officer.id)}`}>{[p.officer.name, p.officer.title].filter(Boolean).join(', ')}</a> : 'None'],
+    [
+      p.officers.length > 1 ? 'Officer accounts' : 'Officer account',
+      p.officers.length ? p.officers.map((o) => <a key={o.id} class="profile-account" href={`/officers?person=${encodeURIComponent(o.id)}`}>{[o.name, o.title].filter(Boolean).join(', ')}</a>) : 'None',
+    ],
     ...(m
       ? ([
           ...(m.preferred_name && m.preferred_name !== m.first_name ? [['Goes by', m.preferred_name]] : []),

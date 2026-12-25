@@ -24,7 +24,7 @@ import (
 // ApplyPermissions is what the API token of an apply run needs, in the names the
 // Cloudflare token form shows (an Edit permission includes its Read). It lists every
 // permission the engine names when Cloudflare refuses one of its requests
-// (cfprovision/apply.go; TestApplyTokenPermissionsCoverWhatTheEngineCalls keeps them in
+// (package cfprovision; TestApplyTokenPermissionsCoverWhatTheEngineCalls keeps them in
 // step) and the reads discovery makes, as in the spike report's S4 table. Limit the token
 // to your account and the dashboard's zone, give it a short expiry, and delete it after.
 const ApplyPermissions = `Account (your account only):

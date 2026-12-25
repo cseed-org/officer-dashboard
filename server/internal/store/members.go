@@ -15,6 +15,8 @@ import (
 type MemberFilter struct {
 	Search, Campus, GradYear, Officer string
 	Limit, Offset                     int
+	// FoundOfficerIDs are member rows matched to active officers that Search finds.
+	FoundOfficerIDs []string
 	// CurrentOfficerIDs are member rows matched to active officers; display-time only, so they
 	// count as officers for the yes/no filter even when the mirror flag is stale.
 	CurrentOfficerIDs []string
@@ -26,8 +28,13 @@ func memberWhere(f MemberFilter) (string, []any) {
 	where := " WHERE 1=1"
 	args := []any{}
 	if f.Search != "" {
-		where += " AND instr(fold(first_name||' '||last_name||' '||coalesce(uw_email,'')||' '||coalesce(json_extract(record_json,'$.cs_email'),'')||' '||coalesce(json_extract(record_json,'$.personal_email'),'')||' '||coalesce(json_extract(record_json,'$.preferred_name'),'')),?)>0"
+		where += " AND (instr(fold(first_name||' '||last_name||' '||coalesce(uw_email,'')||' '||coalesce(json_extract(record_json,'$.cs_email'),'')||' '||coalesce(json_extract(record_json,'$.personal_email'),'')||' '||coalesce(json_extract(record_json,'$.preferred_name'),'')),?)>0"
 		args = append(args, Fold(f.Search))
+		if len(f.FoundOfficerIDs) > 0 {
+			where += " OR person_id IN (SELECT value FROM json_each(?))"
+			args = append(args, jsonList(f.FoundOfficerIDs))
+		}
+		where += ")"
 	}
 	for _, v := range []struct{ k, v string }{{"campus", f.Campus}, {"grad_year", f.GradYear}} {
 		if v.v != "" {
@@ -250,16 +257,9 @@ func (q *Queries) MemberSignupCounts(ctx context.Context, at time.Time) (map[str
 	return counts, err
 }
 
-// MemberIDsByEmail maps every folded member email in D1 (UW, CS, personal) that is one
-// member's to its person ID (the member_email view), so officers can be matched to an
-// existing member row without copying any member data.
+// MemberIDsByEmail maps every member email in D1 (UW, CS, personal) that is one member's to its
+// person ID, as the member_email view writes it, so officers can be matched to an existing member
+// row without copying any member data.
 func (q *Queries) MemberIDsByEmail(ctx context.Context) (map[string]string, error) {
-	all, err := q.MemberMatches(ctx)
-	out := make(map[string]string, len(all))
-	for email, m := range all {
-		if m.Via == "email" {
-			out[email] = m.PersonID
-		}
-	}
-	return out, err
+	return q.textPairs(ctx, `SELECT email, person_id FROM member_email WHERE via = 'email'`)
 }

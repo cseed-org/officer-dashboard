@@ -6,7 +6,7 @@ import { plainClick } from '../../../lib/nav';
 import { href } from '../../../lib/routes';
 import { PersonDrawer, PersonFacts, PersonSection, usePersonParam } from '../../components/PersonDrawer';
 import { ErrorState, Loading } from '../../components/states';
-import { PersonChips } from '../members/PersonChips';
+import { officerLinks, PersonChips } from '../members/PersonChips';
 
 /** A person's name: a click opens the quick panel (`?person=`), and a new tab their profile. */
 export function PersonLink({ id, className, children }: { id: string; className: string; children: ComponentChildren }) {
@@ -52,7 +52,7 @@ function Panel({ id, onClose }: { id: string; onClose: () => void }) {
           ? [
               { label: 'Open profile', icon: 'arrow-right', href: href.person(p.id), primary: true, data: 'open-profile' },
               ...(email ? [{ label: 'Email', icon: 'mail' as const, href: `mailto:${email}` }] : []),
-              ...(p.officer ? [{ label: 'Officer profile', icon: 'user' as const, href: `/officers?person=${encodeURIComponent(p.officer.id)}` }] : []),
+              ...officerLinks(p.officers),
             ]
           : []
       }

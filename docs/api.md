@@ -723,8 +723,9 @@ calendar](calendar-widget.md).
 
 `GET /api/members` pages in SQL (50 by default, at most 200) with exact campus, graduation and officer
 filters; `total` counts the matches. Officers without a member record come first, in `officerRows`, and
-count in `total`. The CSV export holds only real member records: every match, or the page `limit` and
-`offset` ask for, counted without the officer-only rows, so the same page can hold other people than the
+count in `total`. A search (`q`) also finds a member by the name and emails of their officer account, but
+only by emails the viewer may see. The CSV export holds only real member records: every match, or the
+page `limit` and `offset` ask for, counted without the officer-only rows, so the same page can hold other people than the
 directory's. It refuses `removed=yes` (400) and neutralizes spreadsheet formulas. Reading past the first
 page writes `members.paged`; it and `members.exported` record that there was a search, not its text.
 

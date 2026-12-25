@@ -4,6 +4,7 @@ import { Dash, type Column } from "../../components/kit";
 import type { ResponseOf } from "../../../lib/api/client";
 import type { Member } from "../../../lib/contracts";
 import { RowMenu } from "../../components/people";
+import { OfficerCount } from "./PersonChips";
 import { removalLine, type useMemberAdmin } from "./MemberAdmin";
 
 export const fullName = (m: Pick<Member, "first_name" | "last_name">) => `${m.first_name} ${m.last_name}`;
@@ -12,9 +13,12 @@ export type MembersData = ResponseOf<"membersList">;
 /** One line of the directory: a member, or an officer with no member record. */
 export type Row = { id: string; name: string; officer?: MembersData["officerRows"][number]; member?: Member };
 
-// Officers are club members: current officers are listed too (display only). One that shares an
-// email with a member row badges that row instead of adding a second line.
-export const officersByMember = (data: MembersData | null) => new Map((data?.officers ?? []).flatMap((o) => (o.memberId ? [[o.memberId, o] as const] : [])));
+/** Officers are club members: current officers are listed too (display only). One who is a member badges that row instead of adding a second line. */
+export function officersByMember(data: MembersData | null) {
+  const out = new Map<string, MembersData["officers"]>();
+  for (const o of data?.officers ?? []) if (o.memberId) out.set(o.memberId, [...(out.get(o.memberId) ?? []), o]);
+  return out;
+}
 
 export function memberColumns({ data, showingRemoved, admin, open }: {
   data: MembersData | null;
@@ -28,7 +32,7 @@ export function memberColumns({ data, showingRemoved, admin, open }: {
   const goesBy = (m: Member) => m.preferred_name && m.preferred_name !== m.first_name && `Goes by ${m.preferred_name}`;
   const officerChip = ({ officer, member: m }: Row) =>
     officer || (m && officerOf.has(m.person_id)) ? (
-      <PeopleChip hue="blue" data={{ "data-officer-badge": "" }}>Officer</PeopleChip>
+      <PeopleChip hue="blue" data={{ "data-officer-badge": "" }}><OfficerCount n={officer || !m ? 1 : officerOf.get(m.person_id)!.length} /></PeopleChip>
     ) : m?.has_been_cseed_officer ? (
       <PeopleChip ghost>Former</PeopleChip>
     ) : null;

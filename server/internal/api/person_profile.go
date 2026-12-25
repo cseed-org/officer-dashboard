@@ -38,7 +38,7 @@ type PersonProfileDTO struct {
 	Past          *PastRemovalDTO    `json:"past"`
 	PotentialAlum *MemberAlumDTO     `json:"potentialAlum"`
 	Accounts      []MemberAccountDTO `json:"accounts"`
-	Officer       *PersonOfficerDTO  `json:"officer"`
+	Officers      []PersonOfficerDTO `json:"officers"`
 	Figures       PersonFiguresDTO   `json:"figures"`
 	Emails        []PersonEmailDTO   `json:"emails"`
 	Events        []PersonEventDTO   `json:"events"`
@@ -196,9 +196,11 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 		}
 		out.Emails = append(out.Emails, d)
 	}
-	if out.Officer, err = personOfficer(ctx, q, p.ID, known); err != nil {
+	accounts, err := c.memberOfficerAccounts(ctx, q, p.ID, kept != nil)
+	if err != nil {
 		return nil, err
 	}
+	out.Officers = activeOfficers(accounts)
 	merges, err := q.PersonMerges(ctx, p.ID)
 	if err != nil {
 		return nil, err
@@ -213,7 +215,13 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 		}
 		out.Merges = append(out.Merges, d)
 	}
-	return out, c.personHistory(ctx, q, out, personMember, p.JoinDate, kept)
+	hosted := []string{}
+	if kept != nil {
+		for _, u := range accounts {
+			hosted = append(hosted, u.ID)
+		}
+	}
+	return out, c.personHistory(ctx, q, out, personMember, p.JoinDate, kept, hosted)
 }
 
 // pastProfile is a member whose 30 days are over: their name is left only with a potential alum
@@ -230,12 +238,12 @@ func (c *Ctx) pastProfile(ctx context.Context, q *store.Queries, st store.Member
 	if f.Name == nil {
 		return nil, store.ErrNotFound
 	}
-	out := &PersonProfileDTO{ID: st.PersonID, Kind: personRemoved, Name: *f.Name, Accounts: []MemberAccountDTO{}, Emails: []PersonEmailDTO{}, Merges: []PersonMergeDTO{},
+	out := &PersonProfileDTO{ID: st.PersonID, Kind: personRemoved, Name: *f.Name, Accounts: []MemberAccountDTO{}, Officers: []PersonOfficerDTO{}, Emails: []PersonEmailDTO{}, Merges: []PersonMergeDTO{},
 		Past: &PastRemovalDTO{PersonID: st.PersonID, Name: f.Name, RemovedAt: isoMs(st.RemovedAt), UndoEndedAt: isoMs(st.UndoUntil), PotentialAlum: f.PotentialAlumAt != nil}}
 	if out.PotentialAlum, err = alumDTO(ctx, q, f); err != nil {
 		return nil, err
 	}
-	return out, c.personHistory(ctx, q, out, personMember, "", nil)
+	return out, c.personHistory(ctx, q, out, personMember, "", nil, nil)
 }
 
 func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) (*PersonProfileDTO, error) {
@@ -249,10 +257,12 @@ func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) 
 	if out.Name == "" {
 		out.Name = a.Email
 	}
-	if out.Officer, err = personOfficer(ctx, q, a.ID, []string{store.Fold(a.Email)}); err != nil {
+	accounts, err := c.guestOfficerAccounts(ctx, q, a.Email)
+	if err != nil {
 		return nil, err
 	}
-	if err := c.personHistory(ctx, q, out, personAttendee, "", nil); err != nil || len(out.Events) == 0 {
+	out.Officers = activeOfficers(accounts)
+	if err := c.personHistory(ctx, q, out, personAttendee, "", nil, nil); err != nil || len(out.Events) == 0 {
 		return out, err
 	}
 	// Without a registration time on the list, first seen is when it was imported.
@@ -262,23 +272,9 @@ func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) 
 	return out, nil
 }
 
-// personOfficer is the active officer account with one of these emails, unless another member has
-// the email too.
-func personOfficer(ctx context.Context, q *store.Queries, id string, emails []string) (*PersonOfficerDTO, error) {
-	accounts, err := linkedAccounts(ctx, q, id, emails)
-	if err != nil {
-		return nil, err
-	}
-	i := slices.IndexFunc(accounts, func(a linkedAccount) bool { return !a.shared })
-	if i < 0 {
-		return nil, nil
-	}
-	return &PersonOfficerDTO{accounts[i].ID, accounts[i].Name, accounts[i].Title}, nil
-}
-
 // personHistory fills in the timeline and the figures.
-func (c *Ctx) personHistory(ctx context.Context, q *store.Queries, out *PersonProfileDTO, kind, joined string, kept []string) error {
-	events, err := q.PersonEvents(ctx, kind, out.ID, kept)
+func (c *Ctx) personHistory(ctx context.Context, q *store.Queries, out *PersonProfileDTO, kind, joined string, kept, accounts []string) error {
+	events, err := q.PersonEvents(ctx, kind, out.ID, kept, accounts)
 	if err != nil {
 		return err
 	}
