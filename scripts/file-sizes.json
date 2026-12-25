@@ -13,7 +13,6 @@
   "server/internal/api/requests.go": 1031,
   "server/internal/files/drive.go": 1185,
   "server/internal/setup/cffake/account.go": 841,
-  "server/internal/setup/cfprovision/apply.go": 1589,
   "server/internal/setup/cfprovision/discover.go": 937,
   "server/internal/setup/verify_cmd.go": 872,
   "server/internal/store/member_erase.go": 1221,
