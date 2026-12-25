@@ -406,6 +406,20 @@ func requestDetail(ctx context.Context, q *store.Queries, cat *catalog, r *store
 	return d, nil
 }
 
+// savedRequest is a purchase write's answer: the request, with the moves its officer has now. They
+// may have lost some since they sent it.
+func (c *Ctx) savedRequest(w *store.Queries, r *store.Request) (RequestDetail, error) {
+	cat, err := loadCatalog(c.Context(), w, true)
+	if err != nil {
+		return RequestDetail{}, err
+	}
+	u, err := cat.user(c.User.ID)
+	if err != nil {
+		return RequestDetail{}, err
+	}
+	return requestDetail(c.Context(), w, cat, r, u, c.S.cfg.Tolerance)
+}
+
 func decideMove(r *store.Request, u *store.User, approver bool, to string, tol purchases.Tolerance) purchases.Decision {
 	return purchases.Decide(purchases.Request{Type: r.Type, Status: r.Status, RequesterID: r.RequesterID, TotalCents: r.TotalCents},
 		purchases.Officer{ID: u.ID, Approver: approver, Owner: u.IsOwner}, to, tol)
