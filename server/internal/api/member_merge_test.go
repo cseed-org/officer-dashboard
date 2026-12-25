@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -52,6 +53,25 @@ type mergeLab struct {
 	kind mergeKind
 	d1   *fakeD1
 	p    *d1Proxy
+	// mu is held while a hook runs, see heard.
+	mu sync.Mutex
+}
+
+// on scripts the requests to D1.
+func (l *mergeLab) on(hook func(w http.ResponseWriter, body string, pass func()) bool) {
+	l.p.on(func(w http.ResponseWriter, body string, pass func()) bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return hook(w, body, pass)
+	})
+}
+
+// heard orders the test after a request that D1 dropped: no answer does that.
+func (l *mergeLab) heard() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.d1.mu.Lock()
+	defer l.d1.mu.Unlock()
 }
 
 func newMergeLab(t *testing.T, kind mergeKind) *mergeLab {
@@ -101,6 +121,7 @@ func (l *mergeLab) locked(f func(s *cfsync.Service) error) error {
 		l.t.Fatal("the lock is taken")
 	}
 	defer s.Unlock()
+	defer l.heard()
 	return f(s)
 }
 
@@ -150,6 +171,7 @@ func (l *mergeLab) settle() {
 	l.t.Helper()
 	l.clock = l.clock.Add(16 * time.Minute)
 	l.srv.MemberUpkeep(l.t.Context())
+	l.heard()
 }
 
 func isMergeWrite(body string) bool { return strings.Contains(body, "json_extract(") }
@@ -175,7 +197,7 @@ func (l *mergeLab) some(body string, n int) {
 // once handles the next write of a merge; ones after it pass. It returns the body it saw.
 func (l *mergeLab) once(handle func(w http.ResponseWriter, body string)) *string {
 	seen := new(string)
-	l.p.on(func(w http.ResponseWriter, body string, pass func()) bool {
+	l.on(func(w http.ResponseWriter, body string, pass func()) bool {
 		if *seen != "" || !isMergeWrite(body) {
 			return false
 		}
@@ -213,7 +235,7 @@ func mergeEnds(t *testing.T, kind mergeKind) (before, after string, steps, undoS
 	l := newMergeLab(t, kind)
 	before = l.d1.dump()
 	count := func(n *int) {
-		l.p.on(func(_ http.ResponseWriter, body string, _ func()) bool {
+		l.on(func(_ http.ResponseWriter, body string, _ func()) bool {
 			if isMergeWrite(body) {
 				*n = len(batchOf(t, body))
 			}
@@ -242,10 +264,11 @@ func eachMergeKind(t *testing.T, f func(t *testing.T, kind mergeKind)) {
 }
 
 func TestMergeThereAndBack(t *testing.T) {
+	t.Parallel()
 	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
 		l := newMergeLab(t, kind)
 		before := l.d1.dump()
-		l.p.on(func(_ http.ResponseWriter, body string, _ func()) bool {
+		l.on(func(_ http.ResponseWriter, body string, _ func()) bool {
 			if isMergeWrite(body) && l.state() == "" {
 				t.Error("sent before it was saved")
 			}
@@ -293,6 +316,7 @@ func TestMergeThereAndBack(t *testing.T) {
 
 // D1 stops after each statement: it refuses the next one, its answer is lost, or it runs later.
 func TestMergeStopsAfterEachStatement(t *testing.T) {
+	t.Parallel()
 	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
 		eachMergeStep(t, kind, func(s mergeStep) {
 			for _, how := range []string{"refused", "lost", "late"} {
@@ -416,6 +440,7 @@ func (l *mergeLab) unsettled(undo bool) {
 
 // When D1 never takes a step, the ones before it are taken back.
 func TestMergeTakenBackWhenAStepIsRefused(t *testing.T) {
+	t.Parallel()
 	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
 		for _, refuse := range []string{"UPDATE Membership_submissions SET person_id=?", "DELETE FROM People", `UPDATE People SET "has_been_cseed_officer"`} {
 			l := newMergeLab(t, kind)
@@ -452,6 +477,7 @@ func TestMergeTakenBackWhenAStepIsRefused(t *testing.T) {
 // A merge nobody heard back from is given up, made again and undone. Then the first one runs, on
 // exactly the rows it was written for. Its deadline has passed.
 func TestMergeLateStatementsNeverMatchAgain(t *testing.T) {
+	t.Parallel()
 	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
 		l := newMergeLab(t, kind)
 		before := l.d1.dump()
@@ -522,6 +548,7 @@ var mergeArrivals = []mergeArrival{
 // Something else is written to D1 between two statements. It is never overwritten or lost, both
 // originals are kept, and once it is out of the way again the merge or undo settles.
 func TestMergeLeavesWhatArrivesInBetween(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []mergeKind{mergeKinds[1], mergeKinds[4]} {
 		t.Run(kind.name, func(t *testing.T) {
 			eachMergeStep(t, kind, func(s mergeStep) {
@@ -598,6 +625,7 @@ func (s mergeStep) outOfTheWay(t *testing.T, l *mergeLab, a mergeArrival) {
 // nothing once something else has arrived. Only a new row that names the extra member may come
 // before the delete, which then doesn't happen.
 func TestMergeGuardsStandAlone(t *testing.T) {
+	t.Parallel()
 	eachMergeStep(t, mergeKinds[4], func(s mergeStep) {
 		for i, a := range mergeArrivals {
 			names := i == 4 || i == 5
@@ -635,6 +663,7 @@ func (s mergeStep) alone(t *testing.T, a mergeArrival, names bool) {
 
 // An OK proves nothing: D1 is read back, and only what it holds counts.
 func TestMergeDoesNotTrustAnOK(t *testing.T) {
+	t.Parallel()
 	ok := func(w http.ResponseWriter) {
 		_, _ = io.WriteString(w, `{"success":true,"result":[{"success":true,"results":[],"meta":{"changes":1}}],"errors":[]}`)
 	}
@@ -658,6 +687,7 @@ func TestMergeDoesNotTrustAnOK(t *testing.T) {
 
 // D1 made the change and the dashboard's own commit fails: the next look finishes it.
 func TestMergeLocalCommitFails(t *testing.T) {
+	t.Parallel()
 	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
 		l := newMergeLab(t, kind)
 		before := l.d1.dump()
@@ -692,6 +722,7 @@ func TestMergeLocalCommitFails(t *testing.T) {
 
 // What a merge can't undo is refused before anything is written, here or in D1.
 func TestMergeRefusesBeforeWriting(t *testing.T) {
+	t.Parallel()
 	d1Says := func(q ...string) func(l *mergeLab) {
 		return func(l *mergeLab) {
 			for _, s := range q {
@@ -776,6 +807,7 @@ func TestMergeRefusesBeforeWriting(t *testing.T) {
 
 // Undo puts back what the merge changed, and only that.
 func TestMergeUndoKeepsLaterChanges(t *testing.T) {
+	t.Parallel()
 	merged := func(t *testing.T) *mergeLab {
 		l := newMergeLab(t, mergeKinds[1])
 		if err := l.merge(); err != nil {
@@ -831,6 +863,7 @@ func TestMergeUndoKeepsLaterChanges(t *testing.T) {
 
 // While D1 may be half way, the directory keeps both members as they were. The sync settles first.
 func TestMergeAndTheDailySync(t *testing.T) {
+	t.Parallel()
 	l := newMergeLab(t, mergeKinds[1])
 	owner := l.owner()
 	mirror := func() string {
@@ -863,6 +896,7 @@ func TestMergeAndTheDailySync(t *testing.T) {
 
 // A merge that needs a person is said so once a day, without a name, and never expires.
 func TestMergeUpkeepAsksForAPerson(t *testing.T) {
+	t.Parallel()
 	l := newMergeLab(t, mergeKinds[1])
 	l.once(func(_ http.ResponseWriter, body string) {
 		l.some(body, 3)
@@ -896,6 +930,7 @@ func TestMergeUpkeepAsksForAPerson(t *testing.T) {
 
 // Local changes are saved with the merge before D1 hears of it, and stay as they were.
 func TestMergeSavesLocalChangesFirst(t *testing.T) {
+	t.Parallel()
 	l := newMergeLab(t, mergeKinds[0])
 	r := l.request()
 	r.Local.Sections = map[string]store.MergeSection{
@@ -916,7 +951,7 @@ func TestMergeSavesLocalChangesFirst(t *testing.T) {
 			t.Errorf("%s: a feature that didn't exist reads as %v %v", when, ok, err)
 		}
 	}
-	l.p.on(func(_ http.ResponseWriter, body string, _ func()) bool {
+	l.on(func(_ http.ResponseWriter, body string, _ func()) bool {
 		if isMergeWrite(body) {
 			look("before the first attempt")
 		}
@@ -931,6 +966,7 @@ func TestMergeSavesLocalChangesFirst(t *testing.T) {
 // Random merges, undos, syncs and failing D1 calls. At every moment both originals are in D1 or in
 // the private copy, and once D1 answers again it holds one end or the other.
 func TestMergeRandomFailuresLoseNothing(t *testing.T) {
+	t.Parallel()
 	seeds := 60
 	if testing.Short() {
 		seeds = 10
@@ -940,7 +976,7 @@ func TestMergeRandomFailuresLoseNothing(t *testing.T) {
 		t.Run(fmt.Sprintf("%d %s", seed, kind.name), func(t *testing.T) {
 			c := &mergeChaos{mergeLab: newMergeLab(t, kind), rng: rand.New(rand.NewSource(int64(seed)))}
 			c.before = c.d1.dump()
-			c.p.on(c.fail)
+			c.on(c.fail)
 			for range 14 {
 				c.step()
 			}
@@ -1014,6 +1050,7 @@ func (c *mergeChaos) step() {
 		}
 	case "sync":
 		_ = c.svc().Run(context.Background(), nil)
+		c.heard()
 	case "wait":
 		c.flush()
 		c.settle()
